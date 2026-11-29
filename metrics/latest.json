@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-11-29T12:20:15Z",
-  "data_commit": "a77d491ab204b1bb5d24316c3eb6ef99558e4605",
+  "as_of": "2026-11-29T18:20:15Z",
+  "data_commit": "efb593f5903b3fe8317f0026e8bad5f53decd45a",
   "weeks": {
     "2026-W46": {
       "jobs": {
@@ -4374,7 +4374,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 1024
+          "runs": 1030
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -5130,7 +5130,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 430
+          "runs": 436
         },
         "housekeeping.yml/digest": {
           "failed": 0,
@@ -5646,7 +5646,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 155
+          "runs": 161
         },
         "pipeline-review.yml/count": {
           "failed": 0,
@@ -6130,8 +6130,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 8139,
-        "runs_with_jobs": 8139
+        "eligible_runs": 8157,
+        "runs_with_jobs": 8157
       },
       "lines": {
         "building": {
@@ -6154,7 +6154,7 @@
         },
         "merging": {
           "failed": 0,
-          "runs": 3271,
+          "runs": 3283,
           "schedule_total": 0,
           "workflow_rate": 0
         },
@@ -6166,7 +6166,7 @@
         },
         "scheduled": {
           "failed": 0,
-          "runs": 220,
+          "runs": 226,
           "schedule_total": 0,
           "workflow_rate": 0
         },
@@ -6188,7 +6188,7 @@
         "automerge-epic-subpr.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 1024
+          "runs": 1030
         },
         "build-review.yml": {
           "failed": 4,
@@ -6248,7 +6248,7 @@
         "handoff-sweep.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 430
+          "runs": 436
         },
         "housekeeping.yml": {
           "failed": 0,
@@ -6308,7 +6308,7 @@
         "pipeline-metrics.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 155
+          "runs": 161
         },
         "pipeline-review.yml": {
           "failed": 0,
