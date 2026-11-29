@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-11-28T20:20:15Z",
-  "data_commit": "e0f6bb10de6edfe3fecd825e9ea6fe0be77390a4",
+  "as_of": "2026-11-29T00:20:15Z",
+  "data_commit": "f67bd1d0dd17a34f9c90992655de2aeb52338e43",
   "weeks": {
     "2026-W46": {
       "jobs": {
@@ -4374,7 +4374,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 1004
+          "runs": 1005
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -6130,8 +6130,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 8060,
-        "runs_with_jobs": 8060
+        "eligible_runs": 8061,
+        "runs_with_jobs": 8061
       },
       "lines": {
         "building": {
@@ -6154,7 +6154,7 @@
         },
         "merging": {
           "failed": 0,
-          "runs": 3228,
+          "runs": 3229,
           "schedule_total": 0,
           "workflow_rate": 0
         },
@@ -6188,7 +6188,7 @@
         "automerge-epic-subpr.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 1004
+          "runs": 1005
         },
         "build-review.yml": {
           "failed": 4,
