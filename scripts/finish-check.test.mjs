@@ -2,6 +2,8 @@
 // no real git, Fallow, node --test or vitest runs here — the fake `exec` answers by command.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   parseStatus,
   fallowCommand,
@@ -19,6 +21,13 @@ const IGNORE = 'fallow' + '-ignore';
 const SKIP = 'it' + '.skip(';
 const TODO = 'test' + '.todo(';
 const ONLY = 'it' + '.only(';
+const LINT_NEXT = '// ' + 'eslint' + '-disable-next-line no-console';
+const LINT_BLOCK = '/* ' + 'eslint' + '-disable */';
+const TS_IGN = '// @ts-' + 'ignore';
+const TS_EXP = '// @ts-' + 'expect-error';
+const COE = 'continue-on-' + 'error: true';
+const ORT = '|| ' + 'true';
+const GATED = 'Gates untouched';
 
 const PASS = { code: 0, stdout: JSON.stringify({ verdict: 'pass', complexity: { findings: [] } }), stderr: '' };
 
@@ -437,6 +446,94 @@ test('the Rule: Fallow exit 0 without a verdict → not run, never green', () =>
 
   const emptyJson = finishCheck(world({ status: ' M scripts/a.mjs\n', fallow: { code: 0, stdout: '{}', stderr: '' } }).deps);
   assert.equal(emptyJson.status, 'not-run');
+});
+
+/** A diff with ` ` context and `+` added rows (each row is `[' ' | '+', text]`) under one `@@` header. */
+function diffWithContext(file, start, rows) {
+  const newCount = rows.length;
+  const oldCount = rows.filter(([k]) => k !== '+').length;
+  return [
+    `diff --git a/${file} b/${file}`,
+    `--- a/${file}`,
+    `+++ b/${file}`,
+    `@@ -${start},${oldCount} +${start},${newCount} @@`,
+    ...rows.map(([k, t]) => `${k}${t}`),
+  ].join('\n');
+}
+
+const gated = (findings) => findings.filter((f) => f.message.includes(GATED));
+const scanDiff = (diffText) => gated(scanSuppressions({ diffText, untracked: {}, paths: [] }));
+const scanFile = (file, content) => gated(scanSuppressions({ diffText: '', untracked: { [file]: content }, paths: [] }));
+
+// covers: T1
+test('lint-disable and ts-ignore markers on added lines → one finding each; removed/context → none', () => {
+  for (const marker of [LINT_NEXT, LINT_BLOCK, TS_IGN, TS_EXP]) {
+    const f = scanDiff(diffFor('scripts/a.mjs', 5, ['const a = 1;', marker]));
+    assert.equal(f.length, 1, marker);
+    assert.equal(f[0].line, 6);
+    assert.equal(f[0].file, 'scripts/a.mjs');
+    const removed = [
+      'diff --git a/scripts/a.mjs b/scripts/a.mjs', '--- a/scripts/a.mjs', '+++ b/scripts/a.mjs',
+      '@@ -5,2 +5,1 @@', `-${marker}`, ' const a = 1;',
+    ].join('\n');
+    assert.equal(scanDiff(removed).length, 0, `removed ${marker}`);
+    assert.equal(scanDiff(diffWithContext('scripts/a.mjs', 5, [[' ', marker], ['+', 'const b = 2;']])).length, 0, `context ${marker}`);
+  }
+  assert.match(scanDiff(diffFor('scripts/a.mjs', 1, [LINT_NEXT]))[0].message, /fix the code instead/);
+  assert.match(scanDiff(diffFor('scripts/a.mjs', 1, [TS_IGN]))[0].message, /fix the type instead/);
+});
+
+// covers: T2
+test('continue-on-error set to true needs a # reason on this or the previous line', () => {
+  const file = '.github/workflows/x.yml';
+  assert.equal(scanDiff(diffFor(file, 3, ['        # safe: only a breadcrumb', `        ${COE}`])).length, 0);
+  assert.equal(scanDiff(diffFor(file, 3, [`        ${COE} # why: best effort`])).length, 0);
+  const none = scanDiff(diffFor(file, 3, [`        ${COE}`]));
+  assert.equal(none.length, 1);
+  assert.match(none[0].message, /no reason comment/);
+  const always = scanDiff(diffWithContext(file, 3, [[' ', '        if: ${{ always() }}'], ['+', `        ${COE}`]]));
+  assert.equal(always.length, 1);
+  assert.equal(always[0].line, 4);
+});
+
+// covers: T3
+test('OR-true needs a # reason; extra spaces still count', () => {
+  assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`npm run x ${ORT}`])).length, 1);
+  assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`foo ${ORT} # best effort, the step retries`])).length, 0);
+  assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`npm run x ||  ${'true'}`])).length, 1);
+});
+
+// covers: T4
+test('the same rules on an untracked file read the previous line from the file', () => {
+  const bad = scanFile('scripts/new.mjs', ['steps:', `  ${COE}`, TS_IGN].join('\n'));
+  assert.equal(bad.length, 2);
+  assert.deepEqual(bad.map((f) => f.line).sort(), [2, 3]);
+  const good = scanFile('scripts/new.mjs', ['steps:', '  # why: optional step', `  ${COE}`].join('\n'));
+  assert.equal(good.length, 0);
+});
+
+// covers: T5
+test('end to end: diff read with one context line; context # reason green, context always() red', () => {
+  const file = '.github/workflows/x.yml';
+  const ok = world({ status: ` M ${file}\n`, diff: diffWithContext(file, 3, [[' ', '        # why: optional'], ['+', `        ${COE}`]]) });
+  const r1 = finishCheck(ok.deps);
+  const diffCall = ok.calls.find((c) => c[0] === 'git' && c[1] === 'diff');
+  assert.ok(diffCall.includes('--unified=1'));
+  assert.equal(r1.status, 'green');
+
+  const bad = world({ status: ` M ${file}\n`, diff: diffWithContext(file, 3, [[' ', '        if: ${{ always() }}'], ['+', `        ${COE}`]]) });
+  const r2 = finishCheck(bad.deps);
+  assert.equal(r2.status, 'red');
+  assert.ok(r2.findings.some((f) => f.file === file && f.line === 4 && f.message.includes(GATED)));
+});
+
+// covers: T6
+test('the finish check and its test do not flag themselves when scanned as fully added', () => {
+  for (const name of ['finish-check.mjs', 'finish-check.test.mjs']) {
+    const content = fs.readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), 'utf8');
+    assert.deepEqual(scanFile(`scripts/${name}`, content), [], name);
+  }
+  assert.equal(scanFile('scripts/control.mjs', TS_IGN).length, 1);
 });
 
 /** A minimal `git diff HEAD --unified=0` for added lines starting at `start` in `file`. */
