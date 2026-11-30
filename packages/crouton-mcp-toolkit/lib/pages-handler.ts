@@ -78,16 +78,84 @@ export function resolveToolkitSetup(
   return { enabled: true, genericTools, pages: pagesOk, pagesAtRoot: pagesOk && mcpOAuth, warnings: [] }
 }
 
+/** A root's package.json `name`, or null without a readable one (e.g. the app's own root). */
+function packageNameOf(root: string): string | null {
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name?: unknown }
+    return typeof pkg.name === 'string' && pkg.name ? pkg.name : null
+  } catch {
+    return null
+  }
+}
+
 /** The `name` of each layer root's package.json; roots without a readable one are skipped. */
 export function layerPackageNames(roots: string[]): string[] {
-  const names: string[] = []
+  return roots.map(packageNameOf).filter((name): name is string => name !== null)
+}
+
+// ─── page catalog (#4606) ───────────────────────────────────────────────────
+
+/** The Nitro virtual module `deps.ts` reads the core blocks + page-type strings from. */
+export const PAGE_CATALOG_VIRTUAL = '#crouton-mcp-toolkit/page-catalog'
+
+/** crouton-pages' core block registry, relative to its layer root (pure data, type-only imports). */
+const PAGES_BLOCK_REGISTRY = 'app/utils/block-registry'
+
+/** The first layer root whose package is `name`, else null. */
+export function layerRootOf(roots: string[], name: string): string | null {
+  return roots.find(root => packageNameOf(root) === name) ?? null
+}
+
+const joinKey = (prefix: string, key: string): string => prefix ? `${prefix}.${key}` : key
+
+/** Nested strings → `a.b.c` keys. Non-string leaves (numbers, null) are dropped. */
+function flatten(obj: unknown, prefix: string, out: Record<string, string>): void {
+  if (typeof obj === 'string') {
+    out[prefix] = obj
+    return
+  }
+  // Object(x): null/undefined → {}, numbers/booleans → a wrapper with no entries
+  for (const [k, v] of Object.entries(Object(obj) as object)) flatten(v, joinKey(prefix, k), out)
+}
+
+/** One locale file's `*.pageTypes.*` strings as `[key, text]` pairs. */
+function pageTypeEntries(file: unknown): Array<[string, string]> {
+  const flat: Record<string, string> = {}
+  flatten(file, '', flat)
+  return Object.entries(flat).filter(([key]) => key.includes('.pageTypes.'))
+}
+
+/**
+ * The page-type strings (`*.pageTypes.*` keys) from the layers' locale files,
+ * flattened to `key → text`. Layers come highest-priority first (the app, then
+ * its layers), so an earlier file wins a key, as in the app's i18n.
+ */
+export function pageTypeMessages(localeFiles: unknown[]): Record<string, string> {
+  // Lowest priority first, so a later (higher-priority) entry overwrites it
+  return Object.fromEntries([...localeFiles].reverse().flatMap(pageTypeEntries))
+}
+
+/** Each layer's `i18n/locales/<locale>.json`, parsed; missing / unreadable files are skipped. */
+export function readLayerLocaleFiles(roots: string[], locale = 'en'): unknown[] {
+  const files: unknown[] = []
   for (const root of roots) {
     try {
-      const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name?: unknown }
-      if (typeof pkg.name === 'string' && pkg.name) names.push(pkg.name)
+      files.push(JSON.parse(readFileSync(join(root, 'i18n/locales', `${locale}.json`), 'utf8')))
     } catch {
-      // No package.json (e.g. the app's own root without one) — not a package layer
+      // This layer ships no strings in that locale
     }
   }
-  return names
+  return files
+}
+
+/**
+ * The virtual module's source: crouton-pages' `blockRegistry` as `coreBlocks`
+ * (from its layer root, so the registry stays crouton-pages' own list), and the
+ * page-type strings. No crouton-pages layer → no core blocks.
+ */
+export function pageCatalogVirtualSource(pagesLayerRoot: string | null, messages: Record<string, string>): string {
+  const blocks = pagesLayerRoot
+    ? `export { blockRegistry as coreBlocks } from ${JSON.stringify(join(pagesLayerRoot, PAGES_BLOCK_REGISTRY))}`
+    : 'export const coreBlocks = {}'
+  return `${blocks}\nexport const pageTypeMessages = ${JSON.stringify(messages)}\n`
 }
