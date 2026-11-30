@@ -9,7 +9,9 @@
  * by `resolveSignInAccess`. No page key, no session fallback.
  *
  * The token names a user, never a team: each tool takes a `team` argument
- * (from `list_teams`), checked with `canEditPages` on every call.
+ * (from `list_teams`), checked on every call: the page tools with `canEditPages`,
+ * `update_team` (#4609, a core-settings tool) with `team:manage` — the Team
+ * settings screen's rule.
  */
 import { createError, getHeader, getRequestURL, setResponseHeader, type H3Event } from 'h3'
 import { resolveSignInAccess, signInDeps } from './lib/auth'
@@ -21,6 +23,7 @@ import addLayout from './tools/add-layout'
 import listLayoutBlocks from './tools/list-layout-blocks'
 import createPage from './tools/create-page'
 import listPageOptions from './tools/list-page-options'
+import updateTeam from './tools/update-team'
 
 /**
  * The request as the sign-in check reads it (URL + `Authorization`). Built by hand
@@ -40,9 +43,10 @@ export default defineMcpHandler({
     'Then list_pages, then read_page to see the blocks and their indexes. Use edit_page to insert / replace / delete TipTap blocks at an index.',
     'To place a layout: list_layout_blocks first, arrange the blocks into a panes tree ({ renderer: "panes", root: { type: "split", direction: "horizontal", children: [{ type: "leaf", blockId }] } }),',
     'keep it viable at 1280px (every block gets its minWidth — add_layout refuses otherwise), then add phone behaviour (breakpoints / collapse) for any 768 / 375 warnings add_layout returns.',
-    'To start a new page use create_page (default locale, title, slug, optional parentId / blocks / settings): it is saved as a DRAFT and never published — the owner publishes it in the Pages admin.'
+    'To start a new page use create_page (default locale, title, slug, optional parentId / blocks / settings): it is saved as a DRAFT and never published — the owner publishes it in the Pages admin.',
+    'To rename a team use update_team (team, name): only a team admin/owner may, the name must be 2–50 characters; it changes nothing else.'
   ].join(' '),
-  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions],
+  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, updateTeam],
   // Explicitly empty: a missing field makes the toolkit fall back to the shared
   // pool (`defaultHandlerStrategy: 'orphans'`), which would hand every signed-in
   // user the generic collection resources and the data-entry prompt.
