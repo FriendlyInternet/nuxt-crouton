@@ -118,6 +118,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   test('collection list reaches the bottom; last row clears the pill; panes and desktop get no space', async ({ page }) => {
     test.setTimeout(240000)
     const slug = teamSlug()
+    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
     await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => {})
@@ -188,6 +189,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   // covers: T2
   test('Uiterlijk runs to the bottom; last card and the save bar clear the pill', async ({ page }) => {
     test.setTimeout(240000)
+    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
     await page.goto(`${base}/admin/${teamSlug()}/team/look-and-feel`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 120000 })
@@ -217,6 +219,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
     const db = openDb()
     await db.execute({ sql: 'update user set superAdmin = 1 where email = ?', args: [config.testUser.email] })
     try {
+      await ensureAuthed(page, base)
       await page.setViewportSize(PHONE)
       await page.goto(`${base}/super-admin`, { waitUntil: 'domcontentloaded' })
       await page.waitForLoadState('networkidle').catch(() => {})
@@ -273,6 +276,7 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
   test('media grid scrolls in its panel body; last tile clears the pill', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
+    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
     await page.goto(`${base}/admin/${teamSlug()}/media`, { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => {})
@@ -327,6 +331,7 @@ if (FIXTURE === 'with-pages') test.describe('pill space (with-pages)', () => {
   test('workspace sidebar list reaches the bottom; its end clears the pill', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
+    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
     await page.goto(`${base}/admin/${teamSlug()}/workspace`, { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => {})
