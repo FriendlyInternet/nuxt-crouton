@@ -73,4 +73,144 @@ async function openAdminPage(page: Page, base: string, url: string): Promise<voi
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientR
+    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
+}
+
+const metrics = (page: Page) => page.evaluate(() => ({
+  scrollHeight: document.scrollingElement!.scrollHeight,
+  innerHeight,
+  scrollY: window.scrollY
+}))
+
+async function scrollPageToEnd(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    window.scrollTo(0, document.scrollingElement!.scrollHeight)
+    await new Promise(r => requestAnimationFrame(() => r(null)))
+  })
+}
+
+const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
+  .evaluate(el => getComputedStyle(el).position)
+
+if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  const created: string[] = []
+  let base = 'http://localhost:3000'
+  let tid = ''
+
+  test.beforeAll(async ({ browser, baseURL }) => {
+    base = baseURL || base
+    const page = await browser.newPage()
+    await ensureAuthed(page, base)
+    tid = await teamId(page, base, teamSlug())
+    for (let i = 1; i <= 30; i++) {
+      const res = await page.request.post(`${base}/api/teams/${tid}/main-items`, {
+        headers: headers(base),
+        data: { name: `docscroll seed ${i} ${Date.now()}` }
+      })
+      expect(res.ok(), `seed row failed: ${res.status()} ${await res.text()}`).toBeTruthy()
+      const body = await res.json().catch(() => ({}))
+      if (body?.id) created.push(body.id)
+    }
+    await page.close()
+  })
+
+  test.afterAll(async ({ browser }) => {
+    if (!created.length) return
+    const page = await browser.newPage()
+    for (const id of created) {
+      await page.request.delete(`${base}/api/teams/${tid}/main-items/${id}`, { headers: headers(base) }).catch(() => {})
+    }
+    await page.close()
+  })
+
+  // covers: T1
+  test('collection list scrolls the page with a sticky header; opted-out builder and desktop keep the fixed box', async ({ page }) => {
+    test.setTimeout(240000)
+    const slug = teamSlug()
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, collectionUrl(base, slug, 'mainItems'))
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+
+    const before = await metrics(page)
+    expect(before.scrollHeight, 'the page itself scrolls').toBeGreaterThan(before.innerHeight)
+    await scrollPageToEnd(page)
+    const after = await metrics(page)
+    expect(after.scrollY, 'window scrolled').toBeGreaterThan(0)
+
+    const header = page.locator('[data-crouton-sticky-top]').first()
+    await expect(header).toBeVisible()
+    const headerTop = await header.evaluate(el => el.getBoundingClientRect().top)
+    expect(Math.abs(headerTop)).toBeLessThanOrEqual(1)
+
+    const lastRow = await page.evaluate(() => {
+      const rows = document.querySelectorAll('.crouton-collection li')
+      return rows[rows.length - 1]!.getBoundingClientRect().bottom
+    })
+    expect(lastRow).toBeLessThanOrEqual(await pillTop(page))
+
+    // The layout builder opts out (data-crouton-fill): the group stays fixed.
+    await page.goto(`${base}/admin/${slug}/layout`, { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    expect(await groupPosition(page)).toBe('fixed')
+
+    // Desktop: unchanged — fixed group, the page does not scroll.
+    await page.setViewportSize(DESKTOP)
+    await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    // desktop shows the table layout, not list rows
+    await expect(page.getByText(/docscroll seed/).first()).toBeVisible({ timeout: 60000 })
+    expect(await groupPosition(page)).toBe('fixed')
+    const desk = await metrics(page)
+    expect(desk.scrollHeight).toBe(desk.innerHeight)
+  })
+
+  // covers: T2
+  test('Uiterlijk scrolls the page with the navbar pinned', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
+    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
+
+    await scrollPageToEnd(page)
+    expect((await metrics(page)).scrollY, 'window scrolled').toBeGreaterThan(0)
+    const navbar = page.locator('[data-slot=root]:has(> [data-slot=body] [data-testid=team-theme-controls]) > [data-slot=root]:first-child').first()
+    const navTop = await navbar.evaluate(el => el.getBoundingClientRect().top)
+    expect(Math.abs(navTop)).toBeLessThanOrEqual(1)
+  })
+
+  // covers: T7
+  test('Uiterlijk: Save sits in the user pill, fully on screen, and saving clears it', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
+    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
+
+    // Make a change so the notice appears (retry: the saved theme can reset the first click).
+    await page.waitForLoadState('networkidle').catch(() => {})
+    const notice = page.getByTestId('pill-notice')
+    const save = notice.getByRole('button', { name: 'Save' })
+    await expect(async () => {
+      const current = await page.getByText(/Main color · /).first().textContent().catch(() => '')
+      const color = /red/i.test(current || '') ? 'blue' : 'red'
+      await page.locator(`button[title="${color}"]`).first().click()
+      await expect(save).toBeVisible({ timeout: 3000 })
+    }).toPass({ timeout: 60000 })
+
+    // The old floating bar is gone, and the whole Save button is inside the viewport.
+    await expect(page.locator('.sticky.bottom-4')).toHaveCount(0)
+    await page.waitForTimeout(400) // slide-out transition (300ms)
+    const box = await save.boundingBox()
+    expect(box, 'Save has a box').not.toBeNull()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(PHONE.width)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(PHONE.height)
+
+    await save.click()
+    await expect(notice.getByText('Theme settings saved')).toBeVisible({ timeout: 30000 })
+    await expect(save).toHaveCount(0)
+  })
+})
