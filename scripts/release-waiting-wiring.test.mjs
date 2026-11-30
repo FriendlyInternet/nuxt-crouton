@@ -65,6 +65,22 @@ test('build-review and work-issue-pidev keep their warn-only walk (soft: true)',
   }
 })
 
+// covers: T7 (#3403)
+test('work-issue-pidev walks at the end of every run while a ticket waits; the walk reads MAX_WORKERS', () => {
+  const wf = read('work-issue-pidev.yml')
+  const j = job(wf, 'release-traffic')
+  assert.match(j, /with:\n      soft: true/)
+  const cond = j.match(/^    if: (.*)$/m)?.[1] || ''
+  assert.match(cond, /needs\.work-pi\.outputs\.held == '1' \|\| needs\.work-pi\.outputs\.waiting == '1'/)
+  assert.doesNotMatch(cond, /inputs\.mode/)
+  const w = job(wf, 'work-pi')
+  assert.match(w, /^      waiting: \$\{\{ steps\.waiting\.outputs\.waiting \}\}$/m)
+  const step = w.slice(w.indexOf('        id: waiting'))
+  assert.match(step, /labels: 'traffic:waiting'/)
+  assert.match(step, /steps\.traffic\.outcome != 'failure'/)
+  assert.match(job(read('release-waiting.yml'), 'walk'), /MAX_WORKERS: \$\{\{ vars\.MAX_WORKERS \}\}/)
+})
+
 // covers: T2
 test('on-issue-close release-traffic unlabel filter equals RELEASE_ON_UNLABEL + SCOPE_PREFIXES', () => {
   const j = job(read('on-issue-close.yml'), 'release-traffic')
