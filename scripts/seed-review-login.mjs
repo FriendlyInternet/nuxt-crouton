@@ -551,13 +551,21 @@ async function main() {
   //    (autoCreateOnSignup / defaultTeamSlug apps do; the allowCreate pattern does not).
   let hasActiveOrg = false
   let userId = null
-  try {
-    const { json } = await get('/api/auth/get-session')
-    hasActiveOrg = !!json?.session?.activeOrganizationId
-    userId = json?.user?.id || null
-    if (hasActiveOrg) info('session already has an active team.')
-  } catch (e) {
-    warn(`get-session error: ${e?.message || e}`)
+  // A brand-new Worker can still be rolling out its auth secret, so get-session may
+  // briefly return no user right after sign-in: retry a few times before giving up.
+  for (let tries = 1; tries <= 4 && !userId; tries++) {
+    try {
+      const { json } = await get('/api/auth/get-session')
+      hasActiveOrg = !!json?.session?.activeOrganizationId
+      userId = json?.user?.id || null
+      if (hasActiveOrg) info('session already has an active team.')
+    } catch (e) {
+      warn(`get-session error: ${e?.message || e}`)
+    }
+    if (!userId && tries < 4) {
+      info(`get-session returned no user — retrying in 3s (attempt ${tries}/4)`)
+      await new Promise(r => setTimeout(r, 3000))
+    }
   }
 
   // 3a. --seed-team (#832): attach the review user to the SEEDED demo org so the
