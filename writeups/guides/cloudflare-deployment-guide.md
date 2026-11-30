@@ -3,7 +3,7 @@
 > ⚠️ **Superseded (kept for history).** Crouton apps now deploy to **Cloudflare Workers
 > (static assets) with auto-provisioning**, not Pages (#108/#114), under the two-domain
 > topology (production → `friendlyinter.net`, staging → `pmcp.dev`; #133). Current,
-> canonical instructions live in **`CLAUDE.md` → "NuxtHub's role + Deployment"** and the
+> canonical instructions live in **the `crouton-ci-and-deploy-map` skill → "NuxtHub's role + deploy anatomy"** and the
 > **`/deploy` skill** (`.claude/skills/deploy/SKILL.md`). triage/velo/fanfare are migrated.
 > This Pages-era guide is retained only for historical reference.
 
@@ -333,9 +333,15 @@ Several patterns that work in SPA mode break under SSR on Cloudflare:
 // BAD — breaks all /api/teams/:id/* routes
 '/api/teams/*/pages/**': { swr: 600 },
 
-// GOOD — target specific public endpoints
+// ALSO BAD — a `*` rule on any prefix that also has `[id]` handlers shadows the
+// deeper ones (#4300: velo's bookings update/cancel/charts all 404'd)
 '/api/crouton-bookings/teams/*/availability': { swr: 300 },
+
+// GOOD — cache in the handler instead
+export default defineCachedEventHandler(async (event) => { /* … */ }, { maxAge: 300 })
 ```
+
+`scripts/lib/route-rules-shadow.test.mjs` fails CI on any such rule in an `apps/`, `pocs/` or `packages/` `nuxt.config.ts`.
 
 ### 10. @nuxthub/core Version Conflicts
 

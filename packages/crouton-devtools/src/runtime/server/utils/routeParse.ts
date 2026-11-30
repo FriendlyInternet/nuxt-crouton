@@ -72,3 +72,75 @@ export function detectOperation(method: string, path: string): Operation['operat
 
   return 'list'
 }
+
+/**
+ * #3255: map each registered collection's `apiPath` to its collection name, from
+ * `croutonCollections` in app config (`{ [key]: { name?, apiPath? } }`).
+ */
+export function buildApiPathIndex(collections: Record<string, unknown>): Map<string, string> {
+  const index = new Map<string, string>()
+  for (const [key, config] of Object.entries(collections || {})) {
+    const cfg = config as { name?: unknown, apiPath?: unknown } | null
+    if (cfg && typeof cfg === 'object' && typeof cfg.apiPath === 'string') {
+      index.set(cfg.apiPath, typeof cfg.name === 'string' ? cfg.name : key)
+    }
+  }
+  return index
+}
+
+// Generated routes after /api/teams/<teamId>/<apiPath>: '', /<id>, /reorder, /<id>/move
+const TEAM_COLLECTION_ROUTE = /^\/api\/teams\/[^/]+\/([^/]+)(?:\/([^/]+)(\/move)?)?\/?$/
+
+const WRITE_OPERATIONS: Record<string, Operation['operation']> = {
+  POST: 'create',
+  PATCH: 'update',
+  PUT: 'update',
+  DELETE: 'delete'
+}
+
+/**
+ * #3255: recognise a generated collection route, `/api/teams/<teamId>/<apiPath>[/<itemId>[/move]]`.
+ * Returns undefined when the path isn't one, or `<apiPath>` isn't a registered collection.
+ */
+export function parseTeamCollectionRoute(
+  method: string,
+  path: string,
+  index: Map<string, string>
+): { collection: string, operation: Operation['operation'], itemId?: string } | undefined {
+  const [, apiPath = '', segment] = path.replace(/\?.*$/, '').match(TEAM_COLLECTION_ROUTE) ?? []
+  const collection = index.get(apiPath)
+  if (!collection) return undefined
+
+  const itemId = segment === 'reorder' ? undefined : segment
+  const operation = WRITE_OPERATIONS[method.toUpperCase()] ?? (itemId ? 'get' : 'list')
+  return { collection, operation, itemId }
+}
+
+export interface TrackedPrefix { prefix: string, routeGroup: string }
+
+/**
+ * Decide what the operation tracker records for a request, or undefined to skip it.
+ * Generated team routes first (#3255), then the tracked prefixes (`/api/crouton-collection/`
+ * plus each package's `croutonApps.*.apiRoutes`).
+ */
+export function classifyRequest(
+  method: string,
+  path: string,
+  prefixes: TrackedPrefix[],
+  index: Map<string, string>
+): { collection: string, operation: Operation['operation'], itemId?: string, routeGroup: string } | undefined {
+  const teamRoute = parseTeamCollectionRoute(method, path, index)
+  if (teamRoute) return { ...teamRoute, routeGroup: 'collection' }
+
+  const matched = prefixes.find(({ prefix }) => path.startsWith(prefix))
+  if (!matched) return undefined
+
+  const isCollection = matched.routeGroup === 'collection'
+  return {
+    // Collection routes name their collection; other routes use the first meaningful segment
+    collection: isCollection ? extractCollectionName(path) : extractRouteLabel(path, matched.prefix),
+    operation: detectOperation(method, path),
+    itemId: isCollection ? extractItemId(path) : undefined,
+    routeGroup: matched.routeGroup
+  }
+}

@@ -21,8 +21,9 @@
  */
 import type { Team, MemberRole, Member, MemberWithUser } from '../../types'
 import { useAuthClient, requireAuthClient } from '../../types/auth-client'
-import { mapOrganizationToTeam } from '../../shared/utils/auth'
+import { mapOrganizationToTeam, isSuperAdminUser } from '../../shared/utils/auth'
 import { AuthError, AUTH_ERROR_CODES } from '../utils/errors'
+import { useCanAnswers } from './useCanAnswers'
 
 export interface CreateTeamData {
   name: string
@@ -132,7 +133,7 @@ export function useTeam() {
 
   // Use useSession's activeOrganization which is properly populated via getFullOrganization()
   // Also get activeOrgRaw which includes members array for role checking
-  const { activeOrganization: sessionActiveOrg, activeOrgRaw } = useSession()
+  const { activeOrganization: sessionActiveOrg, activeOrgRaw, user: sessionUser } = useSession()
 
   // fallbackTeams is populated by `refreshTeams()` below and, crucially, by
   // `team-context.global.ts` during SSR — which is why a full page load
@@ -224,26 +225,32 @@ export function useTeam() {
 
   const canCreateTeam = computed(() => {
     if (config?.teams?.allowCreate === false) return false
+    if (config?.teams?.allowCreate === 'superAdmin' && !isSuperAdminUser(sessionUser.value as { role?: string, superAdmin?: boolean } | null)) return false
     const limit = config?.teams?.limit ?? 0 // 0 = unlimited
     if (limit === 0) return true
     return teams.value.length < limit
   })
 
-  const canInviteMembers = computed(() => {
+  // `team:manage` (#4105): the real answer once any `useCan('team:manage')` on
+  // the page has fetched it, else today's role default (the same answer when
+  // there is no site config). Reads the shared answer state only — calling
+  // `useCan` here would loop (useCan → useTeamContext → useTeam) and create
+  // `useAsyncData` inside plugin getters / computeds.
+  const canAnswers = useCanAnswers()
+  const canManageTeam = computed(() => {
+    const id = currentTeam.value?.id
+    const known = id ? canAnswers.value[id]?.['team:manage'] : undefined
+    if (typeof known === 'boolean') return known
     const role = currentRole.value
     return role === 'owner' || role === 'admin'
   })
 
-  const canManageMembers = computed(() => {
-    const role = currentRole.value
-    return role === 'owner' || role === 'admin'
-  })
+  const canInviteMembers = canManageTeam
+  const canManageMembers = canManageTeam
 
   const isOwner = computed(() => currentRole.value === 'owner')
-  const isAdmin = computed(() => {
-    const role = currentRole.value
-    return role === 'owner' || role === 'admin'
-  })
+  /** @deprecated use useCan('team:manage') or the screen's own action (#4105) */
+  const isAdmin = canManageTeam
 
   // ============================================================================
   // Team Methods

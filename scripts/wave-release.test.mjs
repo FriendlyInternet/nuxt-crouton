@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { releaseReady, closeLinkedIssues, mayCloseHeldIssue } from './wave-release.mjs'
+import { releaseReady, retryOnCiFinished, closeLinkedIssues, mayCloseHeldIssue } from './wave-release.mjs'
 
 const lbl = names => names.map(name => ({ name }))
 
@@ -48,6 +48,15 @@ test('one blocker open → hold (no label, no comment)', async () => {
   await releaseReady(w)
   assert.equal(w.calls.addLabels.length, 0)
   assert.ok(w.log.some(m => m.includes('blockers-open')))
+})
+
+test('Blocked-by blocker with an open held PR (still open issue) → not released (#3583)', async () => {
+  const w = world({
+    found: [{ number: 10, body: 'Blocked-by: #1', labels: [] }],
+    issues: { 1: { state: 'open', labels: lbl(['status:blocked']) } },
+  })
+  await releaseReady(w)
+  assert.equal(w.calls.addLabels.length, 0)
 })
 
 test('already-dispatched dependent is skipped', async () => {
@@ -132,6 +141,47 @@ test('closeLinkedIssues: unmerged PR does nothing', async () => {
   assert.equal(w.calls.updates.length, 0)
 })
 
+// #3086: the count tells on-pr-close whether on-issue-close will walk instead.
+// covers: T3
+test('closeLinkedIssues returns 0: unmerged PR', async () => {
+  const w = prWorld('Closes #5', { 5: { state: 'open', labels: [] } })
+  w.context.payload.pull_request.merged = false
+  assert.equal(await closeLinkedIssues(w), 0)
+})
+// covers: T3
+test('closeLinkedIssues returns 0: no Closes line', async () => {
+  assert.equal(await closeLinkedIssues(prWorld('just prose', {})), 0)
+})
+// covers: T3
+test('closeLinkedIssues returns 0: base is not main/epic', async () => {
+  const w = prWorld('Closes #5', { 5: { state: 'open', labels: [] } })
+  w.context.payload.pull_request.base.ref = 'feature/x'
+  assert.equal(await closeLinkedIssues(w), 0)
+  assert.equal(w.calls.updates.length, 0)
+})
+// covers: T3
+test('closeLinkedIssues returns 1 when it closes its one issue', async () => {
+  assert.equal(await closeLinkedIssues(prWorld('Closes #5', { 5: { state: 'open', labels: [] } })), 1)
+})
+// covers: T3
+test('closeLinkedIssues returns 0 for an issue that was already closed', async () => {
+  assert.equal(await closeLinkedIssues(prWorld('Closes #6', { 6: { state: 'closed', labels: [] } })), 0)
+})
+// covers: T3
+test('closeLinkedIssues returns 0 for a held issue it left open', async () => {
+  const w = prWorld('Closes #7', { 7: { state: 'open', labels: lbl(['status:blocked']) } })
+  w.context.payload.pull_request.merged_by = { login: 'nuxt-harness[bot]' }
+  w.github.paginate = async () => []
+  assert.equal(await closeLinkedIssues(w), 0)
+  assert.equal(w.calls.updates.length, 0)
+})
+// covers: T3
+test('closeLinkedIssues returns 0 when issues.update throws', async () => {
+  const w = prWorld('Closes #5', { 5: { state: 'open', labels: [] } })
+  w.github.rest.issues.update = async () => { throw new Error('boom') }
+  assert.equal(await closeLinkedIssues(w), 0)
+})
+
 const held = [{ name: 'status:blocked' }]
 const may = (o) => mayCloseHeldIssue({ labels: [], prLabels: [], mergedBy: 'bot', owner: 'pmcp', ...o })
 test('mayCloseHeldIssue: unheld issue closes', () => assert.equal(may({}), true))
@@ -139,3 +189,71 @@ test('mayCloseHeldIssue: bot merge keeps the hold', () => assert.equal(may({ lab
 test('mayCloseHeldIssue: missing mergedBy keeps the hold', () => assert.equal(may({ labels: held, mergedBy: undefined }), false))
 test('mayCloseHeldIssue: owner merge closes a held issue', () => assert.equal(may({ labels: held, mergedBy: 'pmcp' }), true))
 test('mayCloseHeldIssue: build:approved closes a held issue', () => assert.equal(may({ labels: held, prLabels: ['build:approved'] }), true))
+
+// #3368: a bot merge driven by the owner's `ok` on the PR releases the hold.
+const OK = { user: { login: 'pmcp', type: 'User' }, body: 'ok', created_at: '2026-11-04T19:58:32Z' }
+const commitAt = (d, parents = [1]) => ({ parents, commit: { committer: { date: d } } })
+function okWorld({ comments = [OK], commits = [commitAt('2026-11-04T19:00:00Z')], throws = false } = {}) {
+  const w = prWorld('Closes #3131', { 3131: { state: 'open', labels: lbl(['status:blocked']) } })
+  w.context.payload.pull_request.number = 3192
+  w.context.payload.pull_request.merged_by = { login: 'nuxt-harness[bot]' }
+  w.fetched = 0
+  w.github.rest.pulls.listCommits = () => 'commits'
+  w.github.rest.issues.listComments = () => 'comments'
+  w.github.paginate = async fn => {
+    w.fetched++
+    if (throws) throw new Error('boom')
+    return fn() === 'commits' ? commits : comments
+  }
+  return w
+}
+test('mayCloseHeldIssue: owner ok on the PR closes a held issue (bot merge)', () => assert.equal(may({ labels: held, ownerGo: true }), true))
+test('closeLinkedIssues: held issue + owner ok comment → closes', async () => {
+  const w = okWorld(); await closeLinkedIssues(w)
+  assert.deepEqual(w.calls.updates.map(u => [u.issue_number, u.state]), [[3131, 'closed']])
+})
+test('closeLinkedIssues: held issue + owner ok voided by a later worker commit → stays open', async () => {
+  const w = okWorld({ commits: [commitAt('2026-11-04T20:00:00Z')] }); await closeLinkedIssues(w)
+  assert.equal(w.calls.updates.length, 0)
+})
+test('closeLinkedIssues: held issue, comments fetch throws → stays open', async () => {
+  const w = okWorld({ throws: true }); await closeLinkedIssues(w)
+  assert.equal(w.calls.updates.length, 0)
+})
+test('closeLinkedIssues: unheld issue → no comment fetch', async () => {
+  const w = okWorld(); w.context.payload.pull_request.body = 'Closes #5'
+  w.github.rest.issues.get = async () => ({ data: { state: 'open', labels: [] } })
+  await closeLinkedIssues(w)
+  assert.equal(w.fetched, 0)
+  assert.equal(w.calls.updates.length, 1)
+})
+
+// #3879: the CI-green retry only re-checks tickets of the epic branch that went green
+// (a green epic/2561 once released parked #2886 from epic/2882).
+function ciGreenWorld(body, head_branch = 'epic/A') {
+  const w = world({ found: [{ number: 10, body, labels: [] }], issues: { 1: { state: 'closed' } } })
+  w.context.payload.workflow_run = { head_branch, conclusion: 'success' }
+  return w
+}
+const marker = branch => `<!-- pipeline: epic=2 depth=1 epic_branch=${branch} dispatch=work-this -->`
+
+test('retryOnCiFinished on epic/A leaves a ready Blocked-by issue whose epic_branch is epic/B unreleased', async () => { // covers: T1
+  const w = ciGreenWorld(`Blocked-by: #1\n${marker('epic/B')}`)
+  await retryOnCiFinished(w)
+  assert.equal(w.calls.addLabels.length, 0)
+  assert.ok(w.log.some(m => m.includes('other-epic')))
+})
+
+test('retryOnCiFinished on epic/A still releases a ready issue whose epic_branch is epic/A', async () => { // covers: T1
+  const w = ciGreenWorld(`Blocked-by: #1\n${marker('epic/A')}`)
+  await retryOnCiFinished(w)
+  assert.equal(w.calls.addLabels.length, 1)
+  assert.deepEqual(w.calls.addLabels[0].labels, ['work-this'])
+})
+
+test('retryOnCiFinished on epic/A skips a ready issue with no marker whose blocker PR did not land on epic/A', async () => { // covers: T2
+  const w = ciGreenWorld('Blocked-by: #1')
+  await retryOnCiFinished(w)
+  assert.equal(w.calls.addLabels.length, 0)
+  assert.ok(w.log.some(m => m.includes('other-epic')))
+})

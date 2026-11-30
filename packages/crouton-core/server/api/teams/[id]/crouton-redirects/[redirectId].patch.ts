@@ -1,7 +1,7 @@
 import { updateCroutonRedirect } from '../../../../database/queries/redirects'
-import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { requireCan, can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { invalidateRedirectCache } from '../../../../utils/redirectCache'
-import type { CroutonRedirect } from '../../../../../types/redirects'
+import { validateRedirectInput } from '../../../../utils/redirectValidation'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
@@ -12,10 +12,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const authTimer = timing.start('auth')
-  const { team, user, membership } = await resolveTeamAndCheckMembership(event)
+  const { team, user } = await requireCan(event, 'site:manage')
   authTimer.end()
 
-  const body = await readBody<Partial<CroutonRedirect>>(event)
+  const body = validateRedirectInput(await readBody(event), true)
 
   const dbTimer = timing.start('db')
   const result = await updateCroutonRedirect(redirectId, team.id, user.id, {
@@ -23,7 +23,7 @@ export default defineEventHandler(async (event) => {
     toPath: body.toPath,
     statusCode: body.statusCode,
     isActive: body.isActive
-  }, { role: membership.role })
+  }, { seesAll: await can(team.id, user.id, 'site:manage', event) })
   dbTimer.end()
 
   invalidateRedirectCache()

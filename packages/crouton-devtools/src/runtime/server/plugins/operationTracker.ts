@@ -6,9 +6,12 @@
  */
 
 import { defineNitroPlugin, useRuntimeConfig } from 'nitropack/runtime'
+// Nuxt's useAppConfig (via #imports) includes the layers' app.config.ts files, where
+// collections register; nitropack/runtime's only has the inline config (#3255).
+import { useAppConfig } from '#imports'
 import type { NitroApp } from 'nitropack'
 import { operationStore, type Operation } from '../utils/operationStore'
-import { extractCollectionName, extractItemId, extractRouteLabel, detectOperation } from '../utils/routeParse'
+import { buildApiPathIndex, classifyRequest, type TrackedPrefix } from '../utils/routeParse'
 import { systemOperationStore } from '../utils/systemOperationStore'
 
 /**
@@ -26,21 +29,20 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
 
   // Build tracked prefix list: collection routes are always included;
   // additional prefixes come from croutonApps.*.apiRoutes via runtimeConfig.
-  const runtimePrefixes: Array<{ prefix: string, routeGroup: string }> =
+  const runtimePrefixes: TrackedPrefix[] =
     (useRuntimeConfig() as any).croutonDevtools?.apiRoutePrefixes ?? []
 
-  const TRACKED_PREFIXES: Array<{ prefix: string, routeGroup: string }> = [
+  const TRACKED_PREFIXES: TrackedPrefix[] = [
     { prefix: '/api/crouton-collection/', routeGroup: 'collection' },
     ...runtimePrefixes
   ]
 
-  /**
-   * Find the tracked prefix entry that matches a given path.
-   * Returns undefined if the path is not tracked.
-   */
-  function matchPrefix(path: string): { prefix: string, routeGroup: string } | undefined {
-    return TRACKED_PREFIXES.find(({ prefix }) => path.startsWith(prefix))
-  }
+  // #3255: generated collections are served at /api/teams/<teamId>/<apiPath>. Map each
+  // registered collection's apiPath → name, read from app config on first use (layers
+  // register collections in app.config.ts, so they're only complete at runtime).
+  let apiPathIndex: Map<string, string> | undefined
+  const getApiPathIndex = () =>
+    (apiPathIndex ??= buildApiPathIndex((useAppConfig() as any).croutonCollections ?? {}))
 
   // Track request timing
   const requestTimings = new Map<string, {
@@ -73,30 +75,12 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
     const path = event.path || event.node.req.url || ''
     const method = event.method || event.node.req.method || 'GET'
 
-    const matched = matchPrefix(path)
-    if (!matched) {
+    const tracked = classifyRequest(method, path, TRACKED_PREFIXES, getApiPathIndex())
+    if (!tracked) {
       return
     }
 
-    const id = generateId()
-    // For collection routes, extract the collection name from the path.
-    // For other routes, use the last meaningful path segment as the "collection" label.
-    const collection = matched.routeGroup === 'collection'
-      ? extractCollectionName(path)
-      : extractRouteLabel(path, matched.prefix)
-    const operation = detectOperation(method, path)
-    const itemId = matched.routeGroup === 'collection' ? extractItemId(path) : undefined
-
-    requestTimings.set(event.node.req as any, {
-      startTime: Date.now(),
-      id,
-      path,
-      method,
-      collection,
-      operation,
-      itemId,
-      routeGroup: matched.routeGroup
-    })
+    requestTimings.set(event.node.req as any, { startTime: Date.now(), id: generateId(), path, method, ...tracked })
   })
 
   // Hook: After response

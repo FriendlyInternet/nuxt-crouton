@@ -4,6 +4,9 @@
 //
 // Every function takes the github-script globals: `{ github, context, core }`.
 import * as gate from './wave-gate.mjs'
+import { handoffGuard } from './handoff-exec.mjs'
+import { ownerMergeGo } from './lib/owner-merge-go.mjs'
+import { parsePipelineBlock } from './pipeline-context.mjs'
 
 /** Collapse an epic branch's CI into success | failure | pending | unknown. */
 async function branchStatus({ github, context, core }, ref) {
@@ -48,6 +51,12 @@ async function postHoldOnce({ github, context }, it, ref, doneNumber) {
 async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
   const { github, context, core } = ctx
   const { owner, repo } = context.repo
+  if (branch) {
+    // Retry path only. #3879: a CI-green on one epic only re-checks that epic's tickets — never a ticket that
+    // belongs to another epic (that released parked #2886 off epic/2561's green CI).
+    const own = parsePipelineBlock(it.body).epic_branch || await epicBranchOf(ctx, blockers[blockers.length - 1])
+    if (own !== branch) { core.info(`#${it.number}: other-epic (${own || 'no epic branch'})`); return }
+  }
   const blockerStates = []
   for (const b of blockers) {
     const bi = await github.rest.issues.get({ owner, repo, issue_number: b })
@@ -69,7 +78,9 @@ async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
   }
 
   const releaseWith = decision.label || 'delegate'
-  await github.rest.issues.addLabels({ owner, repo, issue_number: it.number, labels: [releaseWith] })
+  // A limit / 5xx on the start label is saved and replayed hourly (#3306), not lost.
+  await handoffGuard({ kind: 'label', issue: it.number, label: releaseWith },
+    () => github.rest.issues.addLabels({ owner, repo, issue_number: it.number, labels: [releaseWith] }))
   await github.rest.issues.createComment({ owner, repo, issue_number: it.number,
     body: gate.formatReleaseComment({ doneNumber, branchStatus: status, label: releaseWith }) })
   core.info(`Released #${it.number} with ${releaseWith} (${decision.reason})`)
@@ -119,45 +130,67 @@ const hasLabel = (labels, name) => (labels || []).some(l => (typeof l === 'strin
 /**
  * #1035: never auto-close a HELD issue (`status:blocked` = a human step is pending), unless
  * #3039 the PR carries `build:approved` (the held label is a stale no-go) or
- * #3202 the owner merged it by hand (that merge is the human step).
+ * #3202 the owner merged it by hand (that merge is the human step), or
+ * #3368 the owner's standing `ok` on the PR drove a bot merge (`ownerGo`).
  */
-export function mayCloseHeldIssue({ labels, prLabels, mergedBy, owner }) {
+export function mayCloseHeldIssue({ labels, prLabels, mergedBy, owner, ownerGo = false }) {
   if (!hasLabel(labels, 'status:blocked')) return true
-  return hasLabel(prLabels, 'build:approved') || (!!mergedBy && mergedBy === owner)
+  return ownerGo || hasLabel(prLabels, 'build:approved') || (!!mergedBy && mergedBy === owner)
+}
+
+/** #3368: did the owner's standing `ok` on the PR drive this merge? Unreadable => false (keep the hold). */
+async function ownerOkOnPr({ github, context, core }, pr, n, ownerLogin) {
+  const { owner, repo } = context.repo
+  try {
+    const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 })
+    const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pr.number, per_page: 100 })
+    const { go } = ownerMergeGo({ comments, commits, owner: ownerLogin })
+    if (go) core.info(`#${n}: owner ok on the PR drove the merge - releasing the hold.`)
+    return go
+  } catch (e) { core.warning(`#${n}: could not check owner ok (${e.message}) - keeping the hold.`); return false }
 }
 
 /**
  * A merged PR closes its `Closes #NN` issues. Sub-PRs merge into the EPIC branch, so GitHub does
  * NOT auto-close them (auto-close is default-branch only) — close them here; the resulting
- * `issues: closed` event drives the release path (one release codepath).
+ * `issues: closed` event drives the release path (one release codepath). Returns how many issues
+ * it closed itself, so on-pr-close skips its own walk when it closed one (#3086). An issue that was
+ * already closed (e.g. by GitHub's auto-close, which may start no workflow) does not count.
  */
 export async function closeLinkedIssues(ctx) {
   const { github, context, core } = ctx
   const { owner, repo } = context.repo
   const pr = context.payload.pull_request
-  if (!pr.merged) { core.info('PR closed unmerged — nothing to do.'); return }
+  if (!pr.merged) { core.info('PR closed unmerged — nothing to do.'); return 0 }
 
   // #1021 defence-in-depth: only act on merges into the default branch or an epic/* branch.
   const base = pr.base.ref
   const defaultBranch = context.payload.repository.default_branch
   if (base !== defaultBranch && !/^epic\//.test(base)) {
-    core.info(`PR merged into '${base}' (not ${defaultBranch}/epic/*) — not a close-driving merge.`); return
+    core.info(`PR merged into '${base}' (not ${defaultBranch}/epic/*) — not a close-driving merge.`); return 0
   }
 
   // #1021 root fix: match `Closes #NN` the way GitHub's native auto-close does — NEVER inside
   // code (the #839 incident: a quoted example closed a real issue).
   const prose = (pr.body || '').replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '')
   const closes = [...prose.matchAll(/\bCloses\s+#(\d+)/gi)].map(x => Number(x[1]))
-  if (!closes.length) { core.info('Merged PR has no `Closes #NN` (in prose) — nothing to do.'); return }
+  if (!closes.length) { core.info('Merged PR has no `Closes #NN` (in prose) — nothing to do.'); return 0 }
+  let closed = 0
   for (const n of closes) {
     try {
       const gi = await github.rest.issues.get({ owner, repo, issue_number: n })
       if (gi.data.state === 'closed') continue
-      if (!mayCloseHeldIssue({ labels: gi.data.labels, prLabels: pr.labels, mergedBy: pr.merged_by?.login, owner: process.env.OWNER_LOGIN || 'pmcp' })) {
+      const ownerLogin = process.env.OWNER_LOGIN || 'pmcp'
+      const check = (ownerGo = false) => mayCloseHeldIssue({ labels: gi.data.labels, prLabels: pr.labels, mergedBy: pr.merged_by?.login, owner: ownerLogin, ownerGo })
+      // #3368: a bot merge driven by the owner's `ok` on the PR is the human step too.
+      const may = check() || check(await ownerOkOnPr(ctx, pr, n, ownerLogin))
+      if (!may) {
         core.info(`#${n} is status:blocked (held for a human) — NOT auto-closing.`); continue
       }
       await github.rest.issues.update({ owner, repo, issue_number: n, state: 'closed', state_reason: 'completed' })
+      closed++
       core.info(`Closed #${n} (its PR merged into ${base}) — release runs on the issues:closed event.`)
     } catch (e) { core.warning(`Could not close #${n}: ${e.message}`) }
   }
+  return closed
 }

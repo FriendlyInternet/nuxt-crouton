@@ -7,7 +7,8 @@ name: E2E
 # Smart selection (#622): on a PR we run ONLY the fixtures a change can affect, computed
 # by the `detect` job from the changed paths + each fixture's e2e.manifest.json `packages`
 # list (mirrors deploy-pocs.yml's detect→matrix pattern). Backstops keep coverage honest:
-# push to `main` and the nightly schedule always run the FULL matrix.
+# push to `main` and the nightly clock run (04:00 UTC, started by the status app's clock) always
+# run the FULL matrix.
 on:
   push:
     branches: [main]
@@ -27,13 +28,18 @@ on:
   # The `changes` job re-implements the same path set; the heavy jobs skip on it and the
   # gate still reports (the ci.yml / #1698 shape).
   pull_request:
-  schedule:
-    - cron: '0 4 * * *'   # nightly full-matrix backstop (selection can't silently hide a regression)
-  workflow_dispatch:        # manual full-matrix run
+  # timer: the status app's clock (pocs/status/server/utils/clock-jobs.ts) — nightly 04:00 UTC
+  # full-matrix backstop (selection can't silently hide a regression)
+  workflow_dispatch:        # manual or clock full-matrix run
+    inputs:
+      clock:
+        description: "started by the status app's clock: behave as the timed run"
+        type: boolean
+        default: false
 
 # Cancel superseded PR runs when a new commit is pushed; each PR is its own group
 # (ref in the key). cancel-in-progress is event-conditional so the push→main backstop,
-# the nightly schedule, and manual dispatches are NEVER cancelled mid-flight. (#1523)
+# the nightly clock run, and manual dispatches are NEVER cancelled mid-flight. (#1523)
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -47,6 +53,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       relevant: ${{ steps.filter.outputs.relevant }}
+      base_is_epic: ${{ steps.filter.outputs.base_is_epic }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,10 +69,19 @@ jobs:
             echo "Non-PR event ($EVENT) → relevant (full matrix)."
             exit 0
           fi
-          git fetch --no-tags origin "$BASE_REF" >/dev/null 2>&1 || true
+          if ! git fetch --no-tags origin "$BASE_REF" >/dev/null 2>&1; then
+            echo "::error::Could not fetch the PR base branch '$BASE_REF' from origin — cannot compute the changed files. Re-run the job; if it persists, check the base branch still exists."
+            exit 1
+          fi
           base="$(git merge-base "origin/$BASE_REF" HEAD)"
           files="$(git diff --name-only "$base" HEAD)"
           echo "changed files:"; echo "$files" | sed 's/^/  /'
+          if [[ "$BASE_REF" == epic/* ]] && ! echo "$files" | grep -qE '^(fixtures/|e2e/)'; then
+            echo "base_is_epic=true" >> "$GITHUB_OUTPUT"
+            echo "base_is_epic=true  (leaf PR into $BASE_REF — e2e matrix runs on the epic → main PR; E2E Gate still reports)" >&2
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if echo "$files" | grep -qE '^(packages/|fixtures/|e2e/|pnpm-lock\.yaml$|\.github/workflows/e2e\.yml$)'; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
@@ -94,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           # CI fixtures.
-          ALL="minimal with-pages with-bookings with-assets with-maps with-devtools with-sales with-collab"
+          ALL="minimal with-pages with-bookings with-assets with-maps with-devtools with-sales with-collab with-relations"
           # Packages whose change can affect EVERY fixture (shared base + generator + harness inputs).
           UNIVERSAL="crouton crouton-core crouton-i18n crouton-cli crouton-auth"
 
@@ -102,7 +118,7 @@ jobs:
           add() { case " $pick " in *" $1 "*) ;; *) pick="$pick $1";; esac; }
 
           if [ "$EVENT" != "pull_request" ]; then
-            # push to main / schedule / manual → full matrix backstop.
+            # push to main / nightly clock / manual → full matrix backstop.
             pick="$ALL"
             echo "Non-PR event ($EVENT) → full matrix."
           else
@@ -200,6 +216,11 @@ jobs:
       - name: Regenerate the fixture (prove current generator output)
         working-directory: fixtures/${{ matrix.fixture }}
         run: node ../../packages/crouton-cli/bin/crouton-generate.js config --force
+
+      # Drift gate (#3152): the committed fixture must equal what the current
+      # generator emits. `git status --porcelain` catches changed AND new files.
+      - name: Fail on generated-output drift
+        run: node scripts/fixture-drift.mjs fixtures/${{ matrix.fixture }}
 
       - name: Type-check the generated fixture
         run: pnpm --filter "e2e-fixture-${{ matrix.fixture }}" typecheck

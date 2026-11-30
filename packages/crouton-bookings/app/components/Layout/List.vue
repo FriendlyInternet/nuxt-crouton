@@ -2,7 +2,8 @@
 /**
  * CroutonBookingsLayoutList — the bookings LIST as a placeable, atomic layout
  * block (#924). Self-fetches team bookings via `useBookingsList` (shared
- * `useFetch` cache key ⇒ no duplicate network calls across blocks) and applies
+ * `useFetch` cache key + `dedupe: 'defer'` ⇒ one network call per key across
+ * blocks, #3789) and applies
  * the shared layout filter store, then renders `CroutonBookingsList`.
  *
  * Atomicity note (#924 gap report): the native Panel also feeds List a bundle of
@@ -16,7 +17,9 @@ const props = withDefaults(defineProps<{
   scope?: 'personal' | 'team'
 }>(), { scope: 'team' })
 
-const { bookings, loading, error } = useBookingsList({ scope: props.scope })
+// refresh: the list emits `updated` after a booking is edited or cancelled; it can't
+// refresh data it was handed, so this block refreshes the shared fetch (#4562)
+const { bookings, loading, error, refresh } = useBookingsList({ scope: props.scope })
 const { applyFilters, hasActiveFilters, filters } = useBookingsLayoutFilters()
 
 const filteredBookings = computed(() => applyFilters(bookings.value ?? []))
@@ -30,6 +33,7 @@ const filteredBookings = computed(() => applyFilters(bookings.value ?? []))
       :error="error"
       :has-active-filters="hasActiveFilters"
       :active-location-filter="filters.locations"
+      @updated="refresh()"
     />
   </div>
 </template>
