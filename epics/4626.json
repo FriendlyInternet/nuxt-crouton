@@ -1,0 +1,32 @@
+{
+  "epic": 4626,
+  "runs": 7,
+  "epicRuns": 3,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46528127864",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 4627,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": null,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 0,
+    "links": []
+  },
+  "stepLine": "1 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46535484790",
+  "stored_at": "2026-11-30T23:27:17.600Z"
+}
