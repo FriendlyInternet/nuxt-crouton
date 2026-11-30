@@ -118,6 +118,16 @@ const handleOf = (dialog: Locator) => dialog.getByRole('button', { name: 'Switch
 
 const centreY = (b: { y: number, height: number }) => b.y + b.height / 2
 
+// The full-screen modal opens with a scale-in animation; a box measured mid-animation is a few px off
+// its resting place (#4586 saw 3–4.3px, different on each retry). Wait for every finite animation to end.
+async function settled(page: Page) {
+  await page.evaluate(() => Promise.all(
+    document.getAnimations()
+      .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})),
+  ))
+}
+
 async function closeFullScreen(page: Page, dialog: Locator) {
   await dialog.getByRole('button', { name: 'Close full screen' }).click()
   await expect(dialog).toHaveCount(0)
@@ -245,6 +255,7 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     const close = dialog.getByRole('button', { name: 'Close full screen' })
     const label = dialog.getByTitle('Go to today')
     await expect(label).toBeVisible({ timeout: FIRST_HIT })
+    await settled(page)
 
     const closeBox = (await close.boundingBox())!
     const labelBox = (await label.boundingBox())!
@@ -282,6 +293,7 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     expect(await positions()).toEqual(before)
 
     // #4586: the toggle and the X stay exactly where they were in week view
+    await settled(page)
     const toggleMonth = (await handleOf(dialog).boundingBox())!
     const closeMonth = (await close.boundingBox())!
     expect(Math.abs(toggleMonth.y - toggleBox.y)).toBeLessThanOrEqual(0.5)
