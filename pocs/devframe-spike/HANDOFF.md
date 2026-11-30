@@ -20,9 +20,19 @@ Spike for epic #3109 / issue #3111. A throwaway crouton app that mounts a Devfra
 - The old package tab did **not** log `NDT_DEP_0005`; only `NDT_DEP_0003` (`extendServerRpc`) appeared.
   Likely because `@fyit/crouton-devtools` carries its own kit ^3. Not worked around.
 
+- Real browser (headless Chromium via Playwright, PR #4530, 30 Nov): `pnpm --filter devframe-spike dev` in a
+  real terminal prints `Authorize with code NNNNNN` (DevTools 4.2.2 → `useTerminal().notify` → `@nuxt/cli` 4.0.3's
+  terminal UI; without the UI, e.g. `CI=true`, kit falls back to a boxed log line with the same code). Opening
+  `/__devtools/`, typing that code, then clicking the "Crouton (Devframe)" dock shows the collections table
+  (croutonRedirects, translationsUi, spikeTasks), loaded over the browser's WebSocket RPC.
+- A "Permissions required … check your terminal for the instructions" screen is the DevTools **3** client
+  (`@nuxt/devtools@3.4.3`); v4.2.2 shows "Authorize Nuxt DevTools — find the 6-digit code". If you see the v3
+  screen, the browser is talking to another (DevTools 3) dev server or a stale tab on that port, whose code goes to
+  *that* server's terminal.
+
 ## What it does NOT prove
-- The dock iframe was not driven in a real browser (no DevTools UI in CI); the page URL, RPC and MCP were checked over HTTP.
-- WebSocket RPC from the browser client (only the connection descriptor was checked).
+- The in-page dock (Shift+Alt+D) is not drawn by headless Chromium; the browser check used the standalone
+  `/__devtools/` page, which is the same DevTools hub and the same authorization.
 
 ## Design rules
 - Everything is dev-only: `modules/crouton-devframe.ts` returns early unless `nuxt.options.dev`.
