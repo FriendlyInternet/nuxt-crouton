@@ -193,6 +193,14 @@ const TEXT_NODES: CatalogEditorBlock[] = [
     example: { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Quote' }] }] }
   },
   {
+    type: 'codeBlock',
+    name: 'Code',
+    description: 'A block of code shown as written; content is one text node (newlines kept)',
+    source: 'text',
+    fields: [{ name: 'language', type: 'text' }, { name: 'content', type: 'text node' }],
+    example: { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'code' }] }
+  },
+  {
     type: 'horizontalRule',
     name: 'Divider',
     description: 'A horizontal line',
@@ -201,6 +209,9 @@ const TEXT_NODES: CatalogEditorBlock[] = [
     example: { type: 'horizontalRule' }
   }
 ]
+
+/** The built-in text node types (`paragraph`, `heading`, …). */
+export const TEXT_NODE_TYPES: readonly string[] = TEXT_NODES.map(n => n.type)
 
 /** Blocks another tool places (they need a checked layout, not raw attrs). */
 const PLACED_BY: Record<string, string> = { paneBlock: 'add_layout' }
