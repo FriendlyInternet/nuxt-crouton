@@ -52,7 +52,11 @@ const panelUi = computed(() => ({
 </script>
 
 <template>
-  <UDashboardPanel :ui="panelUi">
+  <!-- fill: keep the admin layout's fixed box on phones (#4594) -->
+  <UDashboardPanel
+    :ui="panelUi"
+    :data-crouton-fill="fill || undefined"
+  >
     <template #header>
       <UDashboardNavbar
         :title="title"
