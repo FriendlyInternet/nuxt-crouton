@@ -192,7 +192,8 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins under the gate. |
 | `src/runtime/composables/useFeedbackTools.ts` | Tool **registry** — `registerTool()` + reactive `tools`/`toggle` the launcher reads. Unit-tested. |
 | `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. |
-| `src/runtime/overlay/mount.ts` | `mountOverlayInBody()` — appContext-mount helper (launcher + future overlays). |
+| `src/runtime/overlay/mount.ts` | `mountOverlayInBody()` — appContext-mount helper (launcher + future overlays); the container gets `pointer-events:auto` + `data-crouton-ui` so overlays stay tappable over a modal (#4616). |
+| `src/runtime/overlay/modalPassthrough.ts` | `isFeedbackUiTarget()` + `installModalPassthrough()` — window capture guard so an open UModal/USlideover/UDrawer neither ignores, dismisses on, nor steals focus from taps on our UI (`[data-crouton-ui]`, `#eruda`) (#4616). |
 | `src/runtime/tools/console.ts` | **Console** tool factory — eruda, lazy-loaded on toggle; injectable loader (unit-tested). Injects a floating **Close console ✕** on activate (top-left, clear of the bottom-right launcher) wired to the registry's `deactivate` via the `onRequestClose` callback — eruda hides its own entry button, so this is the panel's only reachable close (#1174). |
 | `src/runtime/tools/annotate.ts` | **Annotate** tool factory — maps activate/deactivate → select-mode start/stop. |
 | `src/runtime/tools/changelog.ts` | **Changelog** tool factory — `vNN` badge + open/close the timeline (unit-tested). |
@@ -219,7 +220,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/server/api/feedback.post.ts` | `POST /api/_feedback` → validates + dispatches to the configured sink. |
 | `src/runtime/server/sinks/` | `types.ts` (`FeedbackSink`), `webhook.ts` · `slack.ts` · `discord.ts` · `github.ts` (the four sinks), `index.ts` (`resolveSink`). |
 | `src/runtime/server/utils/githubApp.ts` | Dependency-free WebCrypto App-token mint used by the `github` sink. Unit-tested. |
-| `src/runtime/plugins/feedback.client.ts` | Mounts the launcher into the host app's `<body>` context. |
+| `src/runtime/plugins/feedback.client.ts` | Mounts the launcher into the host app's `<body>` context and installs the modal passthrough guard. |
 | `src/runtime/plugins/tools/console.client.ts` · `annotate.client.ts` | Register the two tools (Annotate also mounts its overlay). |
 | `module.mjs` | Build-less dev entry (re-exports `src/module.ts`). |
 | `build.config.ts` | unbuild config — module entry + per-dir mkdist runtime entries. |

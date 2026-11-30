@@ -1,6 +1,7 @@
 import { defineNuxtPlugin, useRuntimeConfig } from 'nuxt/app'
 import FeedbackLauncher from '../components/FeedbackLauncher.vue'
 import { mountOverlayInBody } from '../overlay/mount'
+import { installModalPassthrough } from '../overlay/modalPassthrough'
 
 /**
  * Mounts the unified feedback-tools launcher.
@@ -21,5 +22,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   nuxtApp.hook('app:mounted', () => {
     mountOverlayInBody(FeedbackLauncher, nuxtApp.vueApp._context, '__feedback_launcher_root')
+    // Keep our UI tappable/focusable over an open modal without dismissing it (#4616).
+    installModalPassthrough()
   })
 })
