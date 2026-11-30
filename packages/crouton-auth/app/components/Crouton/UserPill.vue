@@ -82,7 +82,8 @@ const TYPE_ICON_COLOR: Record<string, string> = {
 const TYPE_SURFACE: Record<string, string> = {
   success: 'bg-default bg-linear-to-r from-success/10 to-success/10 border-success/30 text-success',
   info: 'bg-default bg-linear-to-r from-info/10 to-info/10 border-info/30 text-info',
-  warning: 'bg-default bg-linear-to-r from-warning/10 to-warning/10 border-warning/30 text-warning',
+  // Warning text in yellow is unreadable on the pale tint (#4612): only the border/tint is yellow
+  warning: 'bg-default bg-linear-to-r from-warning/15 to-warning/15 border-warning text-highlighted',
   error: 'bg-default bg-linear-to-r from-error/10 to-error/10 border-error/30 text-error',
   primary: 'bg-default bg-linear-to-r from-primary/10 to-primary/10 border-primary/30 text-primary',
   neutral: 'bg-muted border-default text-default'
@@ -98,6 +99,9 @@ const TYPE_DOT: Record<string, string> = {
 }
 
 const status = computed(() => (props.showStatus ? shown.value : undefined))
+// A page notice (not a timed message) is showing: on a phone the fixed pill then spans the width (#4612)
+const pageNoticeOpen = computed(() => !!status.value && !current.value)
+const widePill = computed(() => pageNoticeOpen.value && props.placement === 'fixed')
 const surface = computed(() => (status.value ? TYPE_SURFACE[status.value.color ?? 'neutral'] : 'bg-muted border-default text-default'))
 const dotClass = computed(() => {
   if (status.value) return TYPE_DOT[status.value.color ?? 'neutral']
@@ -194,7 +198,7 @@ function retry() {
   <!-- fallow-ignore-next-line complexity -->
   <div v-if="visible"
     :class="placement === 'fixed'
-      ? 'fixed z-50 left-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+      ? ['fixed z-50 left-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))]', widePill ? 'max-sm:right-3' : '']
       : 'relative shrink-0'"
   >
     <UDropdownMenu
@@ -214,13 +218,17 @@ function retry() {
 
     <div
       v-else
+      data-testid="user-pill-bar"
       class="flex h-11 items-center rounded-full border transition-colors duration-300"
-      :class="[surface, placement === 'fixed' ? 'flex-row-reverse' : '']"
+      :class="[surface, placement === 'fixed' ? 'flex-row-reverse' : '', widePill ? 'max-sm:w-full' : '']"
     >
       <!-- Status message: widens via max-width; the feed owns the lifetime -->
       <div
         class="overflow-hidden transition-[max-width,opacity] duration-300 ease-out"
-        :class="status ? 'max-w-[min(260px,calc(100vw-8rem))] opacity-100' : 'max-w-0 opacity-0'"
+        :class="[
+          status ? 'max-w-[min(260px,calc(100vw-8rem))] opacity-100' : 'max-w-0 opacity-0',
+          widePill ? 'max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1' : ''
+        ]"
         aria-live="polite"
       >
         <CroutonPillNotice

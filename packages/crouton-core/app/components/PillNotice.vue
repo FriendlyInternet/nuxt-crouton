@@ -79,10 +79,11 @@ const buttons = computed(() => props.actions.map(a => ({ size: 'sm' as const, ..
   <span
     v-if="hosted"
     data-testid="pill-notice"
-    class="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm"
+    class="flex w-full min-w-0 items-center gap-2 whitespace-nowrap text-sm"
   >
     <UIcon v-if="icon" :name="icon" class="size-4 shrink-0" />
-    <span v-if="title" class="min-w-0 truncate">{{ title }}</span>
+    <!-- Takes the free space, so actions sit at the far end when the pill is wide -->
+    <span v-if="title" class="min-w-0 flex-1 truncate font-medium">{{ title }}</span>
     <UButton
       v-for="(action, i) in buttons"
       :key="i"

@@ -70,7 +70,7 @@ const isSaving = ref(false)
 
 // Unsaved changes live in the user pill's slide-out (#4612): Save there, Undo first in its menu
 const unsavedActions = computed(() => [
-  { label: t('common.save'), color: 'warning' as const, variant: 'solid' as const, size: 'sm' as const, loading: isSaving.value, disabled: !isAdmin.value, onClick: handleSave }
+  { label: t('common.save'), color: 'neutral' as const, variant: 'solid' as const, size: 'sm' as const, loading: isSaving.value, disabled: !isAdmin.value, onClick: handleSave }
 ])
 const unsavedMenuItems = computed(() => [
   { label: t('themeSettings.undo'), icon: 'i-lucide-undo-2', disabled: isSaving.value, onSelect: revertChanges }
