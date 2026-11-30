@@ -30,6 +30,7 @@
     "vue": "^3.5.26",
     "vue-router": "^4.6.4",
     "@fyit/crouton-editor": "workspace:*",
+    "@fyit/crouton-email": "workspace:*",
     "@fyit/crouton-pages": "workspace:*",
     "@fyit/crouton-assets": "workspace:*",
     "@fyit/crouton-layout": "workspace:*",

@@ -15,6 +15,13 @@
       "when": 1795644773923,
       "tag": "0001_kdm_no_demo_page",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796000000000,
+      "tag": "0002_kdm_site_admin",
+      "breakpoints": true
     }
   ]
 }
