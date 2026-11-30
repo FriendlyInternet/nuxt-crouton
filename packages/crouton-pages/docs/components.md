@@ -10,6 +10,7 @@ File: `app/components/BlockContent.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `content` | `string \| PageBlockContent \| null \| undefined` | - | yes | Raw JSON content string or parsed PageBlockContent |
+| `headerMedia` | `boolean` | - | no | Page setting "photo header" (`config.headerMedia`): when the first block is an image, it runs full width at the top, pulled up behind the nav by the layout's `--crouton-top-offset` (published by `layouts/public.vue`). |
 | `ignoreVisibility` | `boolean` | - | no | Render every block regardless of its `blockVisibility`. Used by the editor previews, where an author must always see the block they are configuring — even one they have just hidden from themselves. |
 
 ## CroutonPagesEditorBlockEditor
