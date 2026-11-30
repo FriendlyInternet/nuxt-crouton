@@ -10,6 +10,7 @@
  * which has no <Suspense> boundary.
  */
 import type { ImageBlockAttrs } from '../../../types/blocks'
+import { hasImageFrame } from '../../../utils/block-display'
 
 interface Props {
   attrs: ImageBlockAttrs
@@ -26,6 +27,9 @@ const widthClass = computed(() => {
     default: return 'max-w-full'
   }
 })
+
+// Frame (rounded border + shadow) is on unless switched off — logos and cut-outs look better bare.
+const framed = computed(() => hasImageFrame(props.attrs))
 </script>
 
 <template>
@@ -44,7 +48,8 @@ const widthClass = computed(() => {
       v-else
       :src="attrs.src"
       :alt="attrs.alt || ''"
-      class="rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 w-full"
+      class="w-full"
+      :class="framed ? 'rounded-xl shadow-sm border border-gray-200 dark:border-gray-700' : ''"
     >
 
     <!-- Caption -->

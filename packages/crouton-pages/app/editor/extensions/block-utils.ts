@@ -30,6 +30,24 @@ export const blockIdAttribute = {
 }
 
 /**
+ * Boolean attribute spec for TipTap extensions that survives the HTML round trip.
+ * `parseHTML` reads `data-<name>`: absent → `fallback`, otherwise the boolean
+ * `value !== 'false'`; `renderHTML` writes it back as `'true'` / `'false'`.
+ */
+export function booleanAttr(name: string, fallback: boolean) {
+  return {
+    default: fallback,
+    parseHTML: (element: Element): boolean => {
+      const value = element.getAttribute(`data-${name}`)
+      return value === null ? fallback : value !== 'false'
+    },
+    renderHTML: (attributes: Record<string, unknown>) => ({
+      [`data-${name}`]: String(attributes[name] !== false)
+    })
+  }
+}
+
+/**
  * Block size attribute definition for TipTap extensions.
  * Controls the wrapper width when the block is rendered on the public page.
  */
