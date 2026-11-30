@@ -336,7 +336,107 @@ test('held=1 is set in its own step right after finish, and release-traffic read
   assert.ok(finish > 0 && held > finish && line > held, 'held step must follow finish')
   assert.equal(wf.split('echo "held=1"').length - 1, 1)
   assert.match(wf, /held: \$\{\{ steps\.held\.outputs\.held \}\}/)
-  assert.match(wf, /if: \$\{\{ always\(\) && needs\.work-pi\.outputs\.held == '1' \}\}/)
+  assert.match(wf, /if: \$\{\{ always\(\) && \(needs\.work-pi\.outputs\.held == '1' \|\| needs\.work-pi\.outputs\.waiting == '1'\) \}\}/)
+  assert.match(wf, /waiting: \$\{\{ steps\.waiting\.outputs\.waiting \}\}/)
+})
+
+// ── (#3403) the run cap + urgent ───────────────────────────────────────────────────────
+import { countInFlight, parseMax } from './traffic-control.mjs'
+
+const busy = { number: 1, labels: ['pkg:b', 'status:in-progress', 'delegate'] }
+
+test('T1 decideTraffic run cap: under/at cap, urgent, no cap, no scope, urgent beats scope wait', () => {
+  const d = (o) => decideTraffic({ issue: 9, labels: ['pkg:b'], others: [], ...o })
+  assert.equal(d({ inFlight: 5, max: 6 }).action, 'proceed')
+  const full = d({ inFlight: 6, max: 6 })
+  assert.equal(full.action, 'wait')
+  assert.equal(full.cap, true)
+  assert.equal(full.reason, '6 pipeline runs already going (cap 6)')
+  assert.equal(d({ inFlight: 6, max: 6, labels: ['pkg:b', 'urgent'] }).action, 'proceed')
+  assert.equal(d({ inFlight: 6, max: null }).action, 'proceed')
+  assert.equal(d({ inFlight: 6, max: 6, labels: ['delegate'] }).action, 'wait')
+  assert.equal(d({ labels: ['pkg:b', 'urgent'], others: [busy] }).action, 'proceed')
+  assert.equal(d({ others: [busy] }).action, 'wait')
+})
+
+test('T2 plan mode: only the run cap applies (#3214)', () => {
+  const d = (o) => decideTraffic({ issue: 9, labels: ['pkg:b'], mode: 'plan', ...o })
+  assert.equal(d({ inFlight: 6, max: 6, others: [] }).action, 'wait')
+  assert.equal(d({ inFlight: 5, max: 6, others: [busy] }).action, 'proceed')
+})
+
+function capHarness({ total, runs = [], parked }) {
+  const added = []
+  const github = {
+    request: async () => ({ data: { total_count: total, workflow_runs: runs } }),
+    paginate: async (fn, o) => {
+      if (fn === 'list') return o.labels === 'status:blocked,traffic:waiting' ? parked.map((p) => p.it) : []
+      if (fn === 'events') return []
+      return [{ id: o.issue_number, body: WAIT_MARKER, created_at: parked.find((p) => p.it.number === o.issue_number).at }]
+    },
+    rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
+      removeLabel: async () => {}, addLabels: async (o) => added.push(o.issue_number), updateComment: async () => {} },
+      pulls: { list: async () => ({ data: [] }) } } }
+  return { added, github }
+}
+const parkedT = (number, scope, at, extra = []) => ({ at, it: { number, title: 't', labels: ['status:blocked', 'traffic:waiting', scope, ...extra].map((name) => ({ name })) } })
+
+test('T3 releaseWaiting under a cap releases urgent first, then the oldest wait, up to the budget', async () => {
+  const { github, added } = capHarness({ total: 4, parked: [
+    parkedT(10, 'pkg:a', '2026-11-20T03:00:00Z'),
+    parkedT(11, 'pkg:b', '2026-11-20T01:00:00Z'),
+    parkedT(12, 'pkg:c', '2026-11-20T02:00:00Z'),
+    parkedT(13, 'pkg:d', '2026-11-20T09:00:00Z', ['urgent']),
+  ] })
+  const released = await releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' }, runId: 1 }, env: { MAX_WORKERS: '6' } })
+  assert.deepEqual(released, [13, 11])
+  assert.deepEqual(added, [13, 11])
+})
+
+test('T4 countInFlight leaves out its own run; error → null + one warning; full cap releases nothing', async () => {
+  const context = { repo: { owner: 'o', repo: 'r' }, runId: 42 }
+  const gh = (data) => ({ request: async () => ({ data }) })
+  assert.equal(await countInFlight({ github: gh({ total_count: 7, workflow_runs: [{ id: 1 }, { id: 42 }] }), context }), 6)
+  assert.equal(await countInFlight({ github: gh({ total_count: 7, workflow_runs: [{ id: 1 }] }), context }), 7)
+  const warnings = []
+  const bad = { request: async () => { throw new Error('nope') } }
+  assert.equal(await countInFlight({ github: bad, context, core: { warning: (m) => warnings.push(m) } }), null)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /no cap this time/)
+  const { github, added } = capHarness({ total: 6, parked: [parkedT(10, 'pkg:a', '2026-11-20T03:00:00Z')] })
+  assert.deepEqual(await releaseWaiting({ github, context, env: { MAX_WORKERS: '6' } }), [])
+  assert.deepEqual(added, [])
+})
+
+test('T5 parseMax; applyWait with a cap verdict posts the cap sentence and keeps WAIT_MARKER', async () => {
+  assert.equal(parseMax('6'), 6)
+  for (const raw of [undefined, '', 'abc', '0', '-1']) assert.equal(parseMax(raw), null, String(raw))
+  const log = []
+  const github = { rest: { issues: {
+    addLabels: async (o) => log.push(['add', o.labels]),
+    removeLabel: async (o) => log.push(['rm', o.name]),
+    createComment: async (o) => log.push(['comment', o.body]) } } }
+  await applyWait({ github, context: { repo: { owner: 'o', repo: 'r' } }, issueNumber: 1, verdict: { reason: 'r', cap: true } })
+  assert.deepEqual(log[0], ['add', ['status:blocked', 'traffic:waiting']])
+  assert.match(log[2][1], /Too many pipeline runs are going at once/)
+  assert.doesNotMatch(log[2][1], /same package/)
+  assert.ok(log[2][1].includes(WAIT_MARKER))
+})
+
+test('T6 work-issue-pidev traffic step runs for plans, reads MAX_WORKERS from env; plan step skips a parked run', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = readFileSync(new URL('../.github/workflows/work-issue-pidev.yml', import.meta.url), 'utf8')
+  const start = wf.indexOf('        id: traffic\n')
+  assert.ok(start > 0, 'traffic step not found')
+  const step = wf.slice(start, wf.indexOf('\n      - ', start))
+  assert.match(step, /^        if: \$\{\{ inputs\.feedback == '' \}\}$/m)
+  assert.doesNotMatch(step, /inputs\.mode != 'plan'/)
+  assert.match(step, /^          MAX_WORKERS: \$\{\{ vars\.MAX_WORKERS \}\}$/m)
+  const script = step.slice(step.indexOf('script: |'))
+  assert.doesNotMatch(script, /vars\.MAX_WORKERS/)
+  assert.match(script, /process\.env\.MAX_WORKERS/)
+  const plan = wf.slice(wf.indexOf('      - id: plan\n'))
+  assert.match(plan.split('\n')[1], /steps\.traffic\.outcome != 'failure'/)
 })
 
 // #3086: only a label whose removal can free a waiter starts a release walk.
