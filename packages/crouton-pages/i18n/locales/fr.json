@@ -187,6 +187,8 @@
       "chromeHideNavDescription": "Masquer la pilule de navigation sur cette page",
       "chromeHideAuth": "Masquer les boutons de connexion et de compte",
       "chromeHideAuthDescription": "Masquer les menus de connexion, de compte et d’administration sur cette page — la langue et le mode sombre restent disponibles",
+      "chromeHeaderMedia": "Photo en bandeau",
+      "chromeHeaderMediaDescription": "Quand la page commence par une image, elle occupe toute la largeur en haut, derrière le menu",
       "contentLabel": "Contenu",
       "block": "bloc",
       "blocks": "blocs",
@@ -596,6 +598,34 @@
           }
         }
       },
+      "mediaText": {
+        "name": "Image + texte",
+        "description": "Une photo à côté du texte ; la photo peut rester visible pendant que le texte défile",
+        "fields": {
+          "src": {
+            "label": "Image"
+          },
+          "alt": {
+            "label": "Texte alternatif",
+            "description": "Décrivez l’image pour les lecteurs d’écran"
+          },
+          "side": {
+            "label": "Côté de l’image",
+            "options": {
+              "left": "Gauche",
+              "right": "Droite"
+            }
+          },
+          "sticky": {
+            "label": "Garder l’image visible",
+            "description": "L’image reste en place pendant que le texte défile (grands écrans)"
+          },
+          "frame": {
+            "label": "Cadre",
+            "description": "Bordure arrondie et ombre autour de l’image"
+          }
+        }
+      },
       "twoColumn": {
         "name": "Deux colonnes",
         "description": "Disposition à deux colonnes côte à côte",
@@ -680,6 +710,10 @@
               "medium": "Moyenne (60%)",
               "small": "Petite (40%)"
             }
+          },
+          "frame": {
+            "label": "Cadre",
+            "description": "Bordure arrondie et ombre autour de l’image"
           }
         }
       },

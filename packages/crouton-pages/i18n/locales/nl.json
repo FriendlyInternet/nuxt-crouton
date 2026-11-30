@@ -187,6 +187,8 @@
       "chromeHideNavDescription": "Verberg de navigatiepil op deze pagina",
       "chromeHideAuth": "Verberg login- en accountknoppen",
       "chromeHideAuthDescription": "Verberg login-, account- en beheermenu’s op deze pagina — taal en donkere modus blijven beschikbaar",
+      "chromeHeaderMedia": "Foto als banner",
+      "chromeHeaderMediaDescription": "Begint de pagina met een afbeelding, dan loopt die over de volle breedte bovenaan, achter het menu",
       "contentLabel": "Content",
       "block": "blok",
       "blocks": "blokken",
@@ -596,6 +598,34 @@
           }
         }
       },
+      "mediaText": {
+        "name": "Afbeelding + tekst",
+        "description": "Een foto naast tekst; de foto kan in beeld blijven terwijl de tekst scrolt",
+        "fields": {
+          "src": {
+            "label": "Afbeelding"
+          },
+          "alt": {
+            "label": "Alt-tekst",
+            "description": "Beschrijf de afbeelding voor schermlezers"
+          },
+          "side": {
+            "label": "Kant van de afbeelding",
+            "options": {
+              "left": "Links",
+              "right": "Rechts"
+            }
+          },
+          "sticky": {
+            "label": "Afbeelding in beeld houden",
+            "description": "De afbeelding blijft staan terwijl de tekst scrolt (brede schermen)"
+          },
+          "frame": {
+            "label": "Kader",
+            "description": "Afgeronde rand en schaduw rond de afbeelding"
+          }
+        }
+      },
       "twoColumn": {
         "name": "Twee kolommen",
         "description": "Naast elkaar geplaatste lay-out met twee kolommen",
@@ -680,6 +710,10 @@
               "medium": "Middel (60%)",
               "small": "Klein (40%)"
             }
+          },
+          "frame": {
+            "label": "Kader",
+            "description": "Afgeronde rand en schaduw rond de afbeelding"
           }
         }
       },

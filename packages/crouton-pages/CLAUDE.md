@@ -26,7 +26,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/components/Renderer.vue` | `CroutonPagesRenderer` - Renders page based on type |
 | `app/components/CollectionPageRenderer.vue` | `CroutonPagesCollectionPageRenderer` - Bridge for publishable collection pages |
 | `app/components/RegularContent.vue` | `CroutonPagesRegularContent` - Rich text content display |
-| `app/components/BlockContent.vue` | `CroutonPagesBlockContent` - Block-based content display. **Lazy-resolves every block renderer** (`getLazyBlockComponent` → `Lazy{Name}`) so each renderer is a per-block code-split chunk, loaded only when a page contains that block type; SSR markup is preserved (async components resolve server-side, so first paint/LCP is unaffected). Native TipTap nodes other than heading/paragraph (lists, quote, code block, divider) render via `app/utils/block-html.ts` (`blockHtmlRenderers`, sanitized); `test/editor-toolbar-coverage.test.ts` fails if a kind in crouton-editor's `blockTypesGroup` has no public renderer (#4437). |
+| `app/components/BlockContent.vue` | `CroutonPagesBlockContent` - Block-based content display. **Lazy-resolves every block renderer** (`getLazyBlockComponent` → `Lazy{Name}`) so each renderer is a per-block code-split chunk, loaded only when a page contains that block type; SSR markup is preserved (async components resolve server-side, so first paint/LCP is unaffected). Native TipTap nodes other than heading/paragraph (lists, quote, code block, divider) render via `app/utils/block-html.ts` (`blockHtmlRenderers`, sanitized); `test/editor-toolbar-coverage.test.ts` fails if a kind in crouton-editor's `blockTypesGroup` has no public renderer (#4437). `headerMedia` prop: the first image block runs full width behind the nav (`config.headerMedia`, offset from `--crouton-top-offset` published by `layouts/public.vue`; passed by `Renderer.vue`); `mediaTextBlock` children render through BlockContent recursively (`childProps` passes `blocks` to that renderer only). |
 | `app/components/Footer.vue` | `CroutonPagesFooter` - Self-contained footer for layouts (uses UFooter) |
 | `app/components/FooterRenderer.vue` | `CroutonPagesFooterRenderer` - Footer page renderer (used by Renderer.vue) |
 | `app/components/Workspace/Editor.vue` | `CroutonPagesWorkspaceEditor` — the page editor. **Mobile-first tabbed layout (#307):** one consolidated toolbar (`CroutonPagesEditorToolbar`), then a **language bar** (`CroutonSubBar`: locale dropdown + Preview) whose **shared editing locale drives every tab's translatable fields**, then **Content / SEO / Settings** tabs (Settings first — carries title/slug + page setup). Title/slug + block content use `CroutonI18nInput` in **tabs layout with `active-locale` + `hide-locale-switcher`** (the language bar is the single switcher). SEO is translatable (follows the bar); SEO-title placeholder = the live page title; an AI "Generate" button (gated on `hasApp('ai')`) drafts the description via `/api/ai/generate-seo`. Emits `back` (mobile slideover dismiss). |
@@ -241,6 +241,9 @@ The package includes a block-based page editor using TipTap and Nuxt UI page com
 | `ctaBlock` | UPageCTA | Call-to-action banner |
 | `cardGridBlock` | UPageGrid + UPageCard | Grid of cards |
 | `separatorBlock` | USeparator | Visual divider |
+| `imageBlock` | figure + img | Standalone image. `frame` switch (default on; rounded border + shadow) — off for logos and cut-outs. The extension parses `data-frame` with `booleanAttr` (`block-utils.ts`); the renderer asks `hasImageFrame` (`utils/block-display.ts`). |
+| `logoBlock` | UPageLogos | Logo row. Wraps onto more lines on narrow screens (`flex-wrap`, logos may shrink). Items are mapped by `toLogoItems` (`utils/block-display.ts`). |
+| `mediaTextBlock` | MediaTextBlock (render) / MediaTextBlockView (editor) | **Image + text** (#4599) — a node that HOLDS child blocks (`content: 'block+'`): a photo (`src`, `alt`, `frame`) on one `side` (left/right, optionally `sticky`) next to editable rich content. Columns by container query: two from a 40rem-wide block, stacked (photo first) below. Not an extension of `twoColumnBlock`, whose columns are plain text fields. |
 | `richTextBlock` | prose div | Standard text content. Editor node `editor/extensions/rich-text-block.ts` (#4436) keeps it intact through an editor save (read-only view; not offered in the insert menu). |
 | `qrCodeBlock` | CroutonQrCode | Scannable QR code linking to a CMS page (via the `page` field picker) or a custom URL. Resolves `pageId` → absolute public URL with `usePageLink().resolve()` + `useRequestURL().origin`. |
 | `paneBlock` | CroutonLayoutRenderer (render) / CroutonLayout (editor) | **Bridge block (#716, completed #706)** — hosts a *pane layout* inside the document flow. `attrs.layout` is a `LayoutTree` (the "layout is data" shape) + `attrs.height`. Public render delegates to crouton-core's `CroutonLayoutRenderer`; the **in-editor composer** (`Blocks/Views/PaneBlockView.vue`) hosts the editable `CroutonLayout` so authors arrange panes inline. The TipTap node (`editor/extensions/pane-block.ts`) round-trips `attrs.layout` through an editor save (serializes to `data-layout` JSON; JSON content storage preserves the object). The pane tree serializes into the page's existing `content` JSON — no new page type or table. `attrs.layout` is untrusted → `sanitizeLayoutTree` on render; the renderer allowlists each leaf `blockId`. |
@@ -490,6 +493,10 @@ interface PageRecord {
 }
 ```
 
+### Photo header (`config.headerMedia`, #4599)
+
+Page setting **"Photo header"** (Settings, next to "Hide page navigation"): when the first block is an image, it renders full viewport width at the very top, behind the floating nav (max 60vh, cropped, no frame). It has no effect unless the first block is an image. `headerMedia` is a page-level config key (kept on save by `PAGE_LEVEL_CONFIG_KEYS`). No page state is involved: `layouts/public.vue` marks its top padding with `crouton-pt-nav` / `crouton-pt-bare`, which publish the same padding as `--crouton-top-offset`; the header block (`.crouton-header-media` in `BlockContent.vue`) pulls itself up by that variable — correct in the server HTML, no jump on hydration. Keep the CSS variable in step with the `pt-*` classes in `topPadding`. The default layout clips horizontal overflow (`overflow-x-clip`) so the 100vw breakout adds no sideways scroll.
+
 ### Per-page chrome flags (`config.hideNav` / `config.hideAuthControls`)
 
 Pages can hide pieces of the floating nav on their public render — e.g. a
@@ -506,7 +513,7 @@ flags via `useState('pageChrome')` (same pattern as `pageLayout`), `Nav.vue`
 consumes it, and the scoped-page 401 payload echoes them as `data.chrome` so
 the access gate renders chrome-less too. On regular pages `handleSubmit`
 strips config to the page-level keys (`hideNav`, `hideAuthControls`,
-`requiredScope`) instead of nulling it — type-specific config still resets
+`headerMedia`, `requiredScope` — see "Photo header") instead of nulling it — type-specific config still resets
 when the page type changes.
 
 ### The floating nav pill (`Nav.vue`) — theme quick-select + action slot

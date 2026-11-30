@@ -187,6 +187,8 @@
       "chromeHideNavDescription": "Hide the navigation pill on this page",
       "chromeHideAuth": "Hide login & account controls",
       "chromeHideAuthDescription": "Hide login, account and admin menus on this page — language and dark mode stay available",
+      "chromeHeaderMedia": "Photo header",
+      "chromeHeaderMediaDescription": "When the page starts with an image, it spans the full width at the top, behind the menu",
       "contentLabel": "Content",
       "block": "block",
       "blocks": "blocks",
@@ -596,6 +598,34 @@
           }
         }
       },
+      "mediaText": {
+        "name": "Image + text",
+        "description": "A photo beside text; the photo can stay in view while the text scrolls",
+        "fields": {
+          "src": {
+            "label": "Image"
+          },
+          "alt": {
+            "label": "Alt text",
+            "description": "Describe the image for screen readers"
+          },
+          "side": {
+            "label": "Image side",
+            "options": {
+              "left": "Left",
+              "right": "Right"
+            }
+          },
+          "sticky": {
+            "label": "Keep image in view",
+            "description": "The image stays in place while the text scrolls (wide screens)"
+          },
+          "frame": {
+            "label": "Frame",
+            "description": "Rounded border and shadow around the image"
+          }
+        }
+      },
       "twoColumn": {
         "name": "Two Columns",
         "description": "Side-by-side two-column layout",
@@ -680,6 +710,10 @@
               "medium": "Medium (60%)",
               "small": "Small (40%)"
             }
+          },
+          "frame": {
+            "label": "Frame",
+            "description": "Rounded border and shadow around the image"
           }
         }
       },
