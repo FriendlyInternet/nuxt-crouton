@@ -1,5 +1,5 @@
 /**
- * The seven page tools (#3982, #4097, #4193), as plain functions with injected deps so
+ * The eight page tools (#3982, #4097, #4193, #4606), as plain functions with injected deps so
  * the rules are testable without Nitro:
  *
  * - **Rule A — team isolation.** The team comes from the tool's `team` argument
@@ -30,6 +30,7 @@ import {
   type TiptapNode
 } from '@fyit/crouton-collab/shared/tiptap-yjs'
 import type { PagesAccess } from './auth'
+import type { PageCatalog } from './page-catalog'
 
 // ─── deps ───────────────────────────────────────────────────────────────────
 
@@ -131,6 +132,8 @@ export interface PagesToolDeps {
   defaultLocale: string
   /** The registered page type ids (`appId:typeId`, `layer:collection-detail`). */
   pageTypes: string[]
+  /** The site's page types and editor blocks with their fields (#4606, `page-catalog.ts`). */
+  catalog?: PageCatalog
 }
 
 // ─── results ────────────────────────────────────────────────────────────────
@@ -356,6 +359,21 @@ export function listLayoutBlocksTool(ctx: PagesAccess | undefined, deps: PagesTo
     sizing: b.sizing ?? null,
     config: (b.configSchema ?? []).map(f => f.name)
   })))
+}
+
+/**
+ * The page types and editor blocks this site offers (#4606), each with name,
+ * description and fields. Reads only app registries (no team data): needs
+ * access, no `team` argument.
+ */
+export function listPageOptionsTool(ctx: PagesAccess | undefined, deps: PagesToolDeps): PagesToolResult {
+  if (!ctx) return fail(NO_ACCESS_ERROR)
+  const catalog = deps.catalog ?? { pageTypes: [], blocks: [] }
+  return ok({
+    pageTypes: catalog.pageTypes,
+    blocks: catalog.blocks,
+    note: 'Use a page type id as create_page `pageType`. Put a block\'s `example` (with your attrs filled in from its fields) in create_page / edit_page `blocks`. Blocks with `useTool` are placed with that tool.'
+  })
 }
 
 const NEVER_PUBLISH_ERROR = 'create_page never publishes: leave status/publishedAt out, publish in the Pages admin'
