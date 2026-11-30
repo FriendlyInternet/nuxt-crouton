@@ -425,6 +425,19 @@ Icon Picker Searchable icon picker using the Iconify public API. Supports collec
 | `optionsCollection` | `string` | yes |  |
 | `optionsField` | `string` | yes |  |
 
+## CroutonPillNotice
+
+CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the pill shows it, with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the pill menu. With no pill showing (signed out, hideAuthControls, no crouton-auth) it renders a UAlert in place, so its actions never disappear
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | no |  |
+| `icon` | `string` | no |  |
+| `color` | `PillNoticeColor` | no |  |
+| `actions` | `ButtonProps[]` | no | Buttons, same shape as UAlert actions |
+| `menuItems` | `DropdownMenuItem[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
+| `hosted` | `boolean` | no | Set by the pill, not by pages: render the notice's content only |
+
 ## CroutonQrCode
 
 QR Code (`<CroutonQrCode />`) Renders any string (typically a URL) as a scannable QR code. Uses `uqr` to generate an inline SVG — zero runtime dependencies, deterministic, and SSR/prerender-safe (no canvas, no network). The wrapper controls the display size; the SVG scales to fill it.
