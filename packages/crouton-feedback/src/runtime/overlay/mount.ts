@@ -12,6 +12,9 @@ export function mountOverlayInBody(component: Component, appContext: unknown, id
 
   const container = document.createElement('div')
   container.id = id
+  // A modal layer sets body pointer-events:none, which our overlays would inherit (#4616).
+  container.style.pointerEvents = 'auto'
+  container.setAttribute('data-crouton-ui', '')
   document.body.appendChild(container)
 
   const vnode = createVNode(component)

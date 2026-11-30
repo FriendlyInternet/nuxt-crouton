@@ -360,13 +360,21 @@ export function ghCreateIssue(exec, repo, { title, file, labels = [] }) {
  */
 export function runActions(actions, { repo, exec = realExec, log = console.error, writeBody = defaultWriteBody } = {}) {
   const state = { repo, exec, writeBody, log, refToNumber: {}, created: [], labelled: [], held: [], artifacts: [], blocked: [], pending: [], stepsPosted: [] }
-  for (const a of actions) {
-    const handler = ACTION_HANDLERS[a.type]
-    if (!handler) throw new Error(`unknown action type: ${a.type}`)
-    handler(a, state)
+  try {
+    for (const a of actions) {
+      const handler = ACTION_HANDLERS[a.type]
+      if (!handler) throw new Error(`unknown action type: ${a.type}`)
+      handler(a, state)
+    }
+  } catch (e) {
+    // Keep the progress on the error so a caller (epic-scaffold) can say what was already created (#4625).
+    e.summary = snapshot(state)
+    throw e
   }
-  return { created: state.created, labelled: state.labelled, held: state.held, artifacts: state.artifacts, blocked: state.blocked, pending: state.pending, stepsPosted: state.stepsPosted, mockupMissing: !!state.mockupMissing }
+  return snapshot(state)
 }
+
+const snapshot = (state) => ({ created: state.created, labelled: state.labelled, held: state.held, artifacts: state.artifacts, blocked: state.blocked, pending: state.pending, stepsPosted: state.stepsPosted, mockupMissing: !!state.mockupMissing })
 
 // Render the artifacts pi proposed for a design sign-off. BEST-EFFORT: every render is guarded so a
 // bad proposal (wrong fieldsFile shape, unrenderable HTML) is skipped and the questions still post.
@@ -565,13 +573,13 @@ const ACTION_HANDLERS = {
   // Hold-then-review (#2776): start the ticket review run, which releases the first tickets on go.
   'request-ticket-review'(a, { repo, exec, log, ...st }) {
     deferHandoff(exec, { kind: 'dispatch', issue: a.epic, workflow: 'ticket-review.yml', inputs: { epic: String(a.epic) } },
-      () => exec('gh', ['workflow', 'run', 'ticket-review.yml', '--repo', repo, '-f', `epic=${a.epic}`]), { ...st, log })
+      () => exec('gh', ['api', '--method', 'POST', `repos/${repo}/actions/workflows/ticket-review.yml/dispatches`, '-f', 'ref=main', '-f', `inputs[epic]=${a.epic}`]), { ...st, log })
     log(`ticket review requested for epic #${a.epic} — no ticket starts until it is approved`)
   },
   // Rolling plan review (#3846): same shape as request-ticket-review, for the step list.
   'request-plan-review'(a, { repo, exec, log, ...st }) {
     deferHandoff(exec, { kind: 'dispatch', issue: a.epic, workflow: 'ticket-review.yml', inputs: { epic: String(a.epic), subject: 'plan' } },
-      () => exec('gh', ['workflow', 'run', 'ticket-review.yml', '--repo', repo, '-f', `epic=${a.epic}`, '-f', 'subject=plan']), { ...st, log })
+      () => exec('gh', ['api', '--method', 'POST', `repos/${repo}/actions/workflows/ticket-review.yml/dispatches`, '-f', 'ref=main', '-f', `inputs[epic]=${a.epic}`, '-f', 'inputs[subject]=plan']), { ...st, log })
     log(`plan review requested for rolling epic #${a.epic} — no ticket starts until it is approved`)
   },
   // The step list (#3846): one harness-bot comment, edited in place on a re-run of the same split
@@ -678,7 +686,7 @@ export function applySignoffFallback(plan, { text = '', comments = [] } = {}) {
 function withSignoffFallback(plan, args) {
   if (!plan.leaf) return plan
   try {
-    const issue = JSON.parse(realExec('gh', ['issue', 'view', String(args.target), '--repo', args.repo, '--json', 'title,body,comments']))
+    const issue = JSON.parse(realExec('gh', ['issue', 'view', String(args.target), '--repo', args.repo, '--json', 'title,body,comments'])) // gh-graphql-ok: main() runs only in CI
     return applySignoffFallback(plan, { text: `${issue.title}\n${issue.body}`, comments: (issue.comments || []).map(c => ({ body: c.body })) })
   } catch (e) {
     console.error(`signoff fallback skipped: ${e.message}`)
