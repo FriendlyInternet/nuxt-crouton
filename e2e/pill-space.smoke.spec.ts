@@ -10,7 +10,8 @@
  *   with-assets — T5 media grid scrolls in its panel body
  *   with-pages  — T6 pages workspace sidebar list
  *
- * Uses the saved auth state. Rows the app has no create API for (assets without a
+ * Re-authenticates per test (auth.smoke signs the saved session out) and waits
+ * for the page itself before looking for scrollers. Rows the app has no create API for (assets without a
  * real upload, pages) and the super-admin flag are written straight into the
  * fixture's local sqlite file, then removed again.
  */
@@ -59,6 +60,22 @@ async function pillTop(page: Page): Promise<number> {
   })
   expect(top, 'the floating user pill is on the page').not.toBeNull()
   return top as number
+}
+
+/**
+ * Open an admin page and wait for the page itself — not for a data-dependent
+ * selector. CI's first failures (#4590) all sat 120 s on a selector while the
+ * page showed the login dialog (the saved session had been signed out by
+ * auth.smoke), so: re-auth, refuse the login page loudly, then wait for the
+ * admin layout's floating user pill, which renders with or without rows.
+ */
+async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
+  await ensureAuthed(page, base)
+  await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await page.waitForLoadState('networkidle').catch(() => {})
+  await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
+    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
 }
 
 async function scrollToEnd(loc: Locator): Promise<void> {
@@ -118,13 +135,11 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   test('collection list reaches the bottom; last row clears the pill; panes and desktop get no space', async ({ page }) => {
     test.setTimeout(240000)
     const slug = teamSlug()
-    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
-    await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
-    await page.waitForLoadState('networkidle').catch(() => {})
+    await openAdminPage(page, base, collectionUrl(base, slug, 'mainItems'))
 
     const viewer = page.locator('div.min-h-0.overflow-auto:has(> .crouton-collection)').first()
-    await expect(viewer).toBeVisible({ timeout: 120000 })
+    await expect(viewer).toBeVisible({ timeout: 60000 })
     await expect(page.locator('.crouton-collection [data-slot=body] > *').first()).toBeVisible({ timeout: 60000 })
 
     // List layout (the phone default)
@@ -189,10 +204,9 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   // covers: T2
   test('Uiterlijk runs to the bottom; last card and the save bar clear the pill', async ({ page }) => {
     test.setTimeout(240000)
-    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
-    await page.goto(`${base}/admin/${teamSlug()}/team/look-and-feel`, { waitUntil: 'domcontentloaded' })
-    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 120000 })
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
+    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
 
     const body = page.locator('[data-slot=body]:has([data-testid=team-theme-controls])').last()
     expect(Math.abs(await bottom(body) - PHONE.height)).toBeLessThanOrEqual(1)
@@ -219,12 +233,10 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
     const db = openDb()
     await db.execute({ sql: 'update user set superAdmin = 1 where email = ?', args: [config.testUser.email] })
     try {
-      await ensureAuthed(page, base)
       await page.setViewportSize(PHONE)
-      await page.goto(`${base}/super-admin`, { waitUntil: 'domcontentloaded' })
-      await page.waitForLoadState('networkidle').catch(() => {})
+      await openAdminPage(page, base, `${base}/super-admin`)
       const scroller = page.locator('[data-slot=root] > div.flex-1.overflow-y-auto:not([data-slot])').first()
-      await expect(scroller).toBeVisible({ timeout: 120000 })
+      await expect(scroller).toBeVisible({ timeout: 60000 })
       expect(Math.abs(await bottom(scroller) - PHONE.height)).toBeLessThanOrEqual(1)
       await scrollToEnd(scroller)
       expect(await lastChildBottom(scroller)).toBeLessThanOrEqual(await pillTop(page))
@@ -276,13 +288,11 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
   test('media grid scrolls in its panel body; last tile clears the pill', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
-    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
-    await page.goto(`${base}/admin/${teamSlug()}/media`, { waitUntil: 'domcontentloaded' })
-    await page.waitForLoadState('networkidle').catch(() => {})
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/media`)
 
     const container = page.locator('[data-slot=body]:has(.crouton-collection)').first()
-    await expect(container).toBeVisible({ timeout: 120000 })
+    await expect(container).toBeVisible({ timeout: 60000 })
     const lastTile = page.locator('.crouton-collection .grid > :last-child').first()
     await expect(lastTile).toBeAttached({ timeout: 60000 })
     expect(Math.abs(await bottom(container) - PHONE.height)).toBeLessThanOrEqual(1)
@@ -331,13 +341,11 @@ if (FIXTURE === 'with-pages') test.describe('pill space (with-pages)', () => {
   test('workspace sidebar list reaches the bottom; its end clears the pill', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
-    await ensureAuthed(page, base)
     await page.setViewportSize(PHONE)
-    await page.goto(`${base}/admin/${teamSlug()}/workspace`, { waitUntil: 'domcontentloaded' })
-    await page.waitForLoadState('networkidle').catch(() => {})
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/workspace`)
 
     const list = page.locator(`[id$='-panel-pages-sidebar'] .flex-1.overflow-auto`).first()
-    await expect(list).toBeVisible({ timeout: 120000 })
+    await expect(list).toBeVisible({ timeout: 60000 })
     await expect(page.getByText('Pill seed 1', { exact: true }).first()).toBeAttached({ timeout: 60000 })
     expect(Math.abs(await bottom(list) - PHONE.height)).toBeLessThanOrEqual(1)
     await wheelOver(page, list)
