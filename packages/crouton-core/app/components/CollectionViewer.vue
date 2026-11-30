@@ -72,9 +72,10 @@
     <!-- Content area - fills remaining space -->
     <div class="flex-1 min-h-0 flex">
       <!-- Left: collection layout (shrinks when inline editor is open) -->
+      <!-- end space for the floating user pill — only on the collection this viewer shows, never on embedded collections (#4571) -->
       <div
         :class="showInlineEditor ? 'w-2/5 border-r border-default' : 'w-full'"
-        class="transition-all duration-200 min-h-0 overflow-auto"
+        class="transition-all duration-200 min-h-0 overflow-auto [&>.crouton-collection>[data-slot=root]>[data-slot=body]]:pb-[var(--crouton-pill-space,0px)] [&>.crouton-collection>div:not([data-slot])]:pb-[var(--crouton-pill-space,0px)]"
       >
         <!-- Workspace layout: render CroutonWorkspace directly -->
         <CroutonWorkspace
