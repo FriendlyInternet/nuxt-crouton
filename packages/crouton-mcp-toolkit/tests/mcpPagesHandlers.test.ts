@@ -78,6 +78,7 @@ const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBloc
 
 describe('/mcp page-tools handler definitions', () => {
   // covers: T6
+  // covers: T8
   it('is the unnamed default handler with exactly the nine tools (eight page tools + update_team)', () => {
     const def = pagesHandler as unknown as { name?: string, tools: Tool[] }
     expect(def.name).toBeUndefined()
@@ -123,6 +124,7 @@ describe('/mcp page-tools handler definitions', () => {
   })
 
   // covers: T6
+  // covers: T8
   it('every tool without access is refused and touches no team, page or room', async () => {
     const args = { team: 'team-a', pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [], layout: {}, title: 'T', slug: 't', name: 'X Y' }
     for (const tool of ALL) {

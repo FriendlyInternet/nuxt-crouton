@@ -164,6 +164,7 @@ describe('coreSettingsDeps (real wiring)', () => {
   beforeEach(() => vi.stubGlobal('useEvent', () => ({})))
   afterEach(() => vi.unstubAllGlobals())
 
+  // covers: T7
   it('renameTeam sets ONLY organization.name for that team id, then re-reads the team', async () => {
     const { coreSettingsDeps } = await import('../server/mcp-pages/lib/core-settings-deps')
     const res = await updateTeamTool(ctx, { team: 'team_A', name: 'Renamed' }, coreSettingsDeps())
