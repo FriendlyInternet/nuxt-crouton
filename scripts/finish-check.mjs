@@ -43,6 +43,8 @@ const LINT_OFF_RE = new RegExp('eslint' + '-disable');
 const TS_OFF_RE = new RegExp('@ts-' + '(ignore|expect-error)\\b');
 const OR_TRUE_RE = new RegExp('\\|\\|\\s*' + 'true\\b');
 const COE_RE = new RegExp('continue-on-error' + ':\\s*true\\b');
+// Only where `#` comments exist and OR-true swallows a failing command; in JS/TS it is an ordinary expression.
+const OR_TRUE_FILE_RE = /\.(ya?ml|sh)$/;
 const GATES = '(build review: Gates untouched)';
 const PARKED_RE = /\b(it|test|describe)\.(skip|todo)\b/;
 // Both `max*` (e.g. maxCrap) and `min*` (e.g. duplicates.minOccurrences) limits hide findings when raised.
@@ -248,7 +250,7 @@ function lineFindings(file, { line, text, prev = '' }, removed) {
   if (IGNORE_RE.test(text)) out.push('adds a Fallow ignore comment');
   if (LINT_OFF_RE.test(text)) out.push(`adds an ${LINT_OFF} comment — fix the code instead ${GATES}`);
   if (TS_OFF_RE.test(text)) out.push(`adds a ${TS_OFF} comment — fix the type instead ${GATES}`);
-  if (OR_TRUE_RE.test(text) && !hasReason(text, prev, OR_TRUE_RE)) out.push(`adds "${OR_TRUE}" with no reason comment (# why) on this or the previous line ${GATES}`);
+  if (OR_TRUE_FILE_RE.test(file) && OR_TRUE_RE.test(text) && !hasReason(text, prev, OR_TRUE_RE)) out.push(`adds "${OR_TRUE}" with no reason comment (# why) on this or the previous line ${GATES}`);
   if (COE_RE.test(text) && !hasReason(text, prev, COE_RE)) out.push(`adds ${COE_TRUE} with no reason comment (# why) on this or the previous line ${GATES}`);
   if (TEST_LIKE_RE.test(file) && PARKED_RE.test(text)) out.push('adds a skipped/todo test');
   if (path.basename(file) === '.fallowrc.json') out.push(thresholdRaised(text, removed));

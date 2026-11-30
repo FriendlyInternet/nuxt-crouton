@@ -501,6 +501,14 @@ test('OR-true needs a # reason; extra spaces still count', () => {
   assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`npm run x ${ORT}`])).length, 1);
   assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`foo ${ORT} # best effort, the step retries`])).length, 0);
   assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`npm run x ||  ${'true'}`])).length, 1);
+  assert.equal(scanDiff(diffFor('.github/workflows/x.yml', 1, [`  run: npm run x ${ORT}`])).length, 1);
+  assert.equal(scanDiff(diffFor('.github/workflows/x.yaml', 1, [`  run: npm run x ${ORT}`])).length, 1);
+});
+
+test('OR-true in a JS/TS file is an ordinary expression → no finding', () => {
+  assert.equal(scanDiff(diffFor('scripts/a.mjs', 1, [`const x = a ${ORT}`])).length, 0);
+  assert.equal(scanDiff(diffFor('packages/p/a.ts', 1, [`const x = a ${ORT}`])).length, 0);
+  assert.equal(scanFile('scripts/new.mjs', `const x = a ${ORT}`).length, 0);
 });
 
 // covers: T4
