@@ -89,7 +89,11 @@ export default defineNuxtConfig({
     }
   },
 
-  css: [join(currentDir, 'app/assets/css/typography.css')],
+  css: [
+    join(currentDir, 'app/assets/css/typography.css'),
+    // phone page scrolling for the admin layouts (#4594)
+    join(currentDir, 'app/assets/css/admin-doc-scroll.css')
+  ],
 
   // App chrome (admin, auth, account, onboarding) is never public content:
   // keep it out of every app's sitemap and robots.txt (#2244). Staging is made
