@@ -29,6 +29,13 @@
       "when": 1793700000001,
       "tag": "0003_verify_existing_users",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796055963776,
+      "tag": "0004_clean_the_hood",
+      "breakpoints": true
     }
   ]
 }
