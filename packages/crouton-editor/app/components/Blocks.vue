@@ -33,24 +33,19 @@ import {
   bubbleTurnIntoSlim,
   bubbleMarksSlim
 } from '../utils/toolbarPresets'
+import {
+  buildInserterGroups,
+  chooseInserterItem,
+  insertTargetTransaction,
+  shouldShowInsertButton
+} from '../utils/block-inserter'
+import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
 
-export interface BlockSuggestionItem {
-  /** Block type name (e.g., 'heroBlock') */
-  type: string
-  /** Display label in menu */
-  label: string
-  /** Description shown in menu */
-  description?: string
-  /** Icon name (e.g., 'i-lucide-layout-template') */
-  icon?: string
-  /** Category for grouping */
-  category?: string
-  /** TipTap command name (e.g., 'insertHeroBlock') */
-  command: string
-}
+/** A block offered by the « / » menu and the « + » insert buttons (see utils/block-inserter). */
+export type BlockSuggestionItem = InserterItem
 
 /** TipTap JSON document structure */
-type TipTapDoc = { type: 'doc'; content: unknown[] }
+type TipTapDoc = { type: 'doc', content: unknown[] }
 
 interface Props {
   modelValue?: string | TipTapDoc | null
@@ -64,8 +59,14 @@ interface Props {
   showToolbar?: boolean
   /** Show bubble toolbar on selection */
   showBubbleToolbar?: boolean
-  /** Block items for slash command menu */
+  /** Block items for the slash menu and the « + » insert buttons */
   suggestionItems?: BlockSuggestionItem[]
+  /**
+   * Labels for the « + » insert buttons and the phone sheet (English defaults).
+   * `insert` is the buttons' aria-label and the sheet title, `search` the search
+   * placeholder, `empty` the text when the search finds nothing.
+   */
+  inserterLabels?: { insert?: string, search?: string, empty?: string }
   /**
    * Y.XmlFragment for real-time collaboration.
    * When provided, editor syncs to Yjs instead of using modelValue.
@@ -81,7 +82,7 @@ interface Props {
   /**
    * User info for collaboration cursors.
    */
-  collabUser?: { id?: string; name: string; color?: string }
+  collabUser?: { id?: string, name: string, color?: string }
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -192,8 +193,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string | TipTapDoc]
   'create': [{ editor: Editor }]
   'update': [{ editor: Editor }]
-  'block:select': [{ node: any; pos: number } | null]
-  'block:edit': [{ node: any; pos: number }]
+  'block:select': [{ node: any, pos: number } | null]
+  'block:edit': [{ node: any, pos: number }]
 }>()
 
 // Empty TipTap document - must have at least one paragraph node
@@ -241,14 +242,14 @@ const editorInstance = ref<Editor | null>(null)
 const editorId = `crouton-editor-${Math.random().toString(36).slice(2, 11)}`
 
 // State for property panel
-const selectedNode = ref<{ pos: number; node: any } | null>(null)
+const selectedNode = ref<{ pos: number, node: any } | null>(null)
 const isPropertyPanelOpen = ref(false)
 
 // Listen for block edit requests from NodeView components
 // (They can't use provide/inject due to VueNodeViewRenderer boundary)
 // IMPORTANT: Only handle events for THIS editor instance (check editorId)
 function handleBlockEditRequest(event: Event) {
-  const customEvent = event as CustomEvent<{ node: any; pos: number; editorId?: string }>
+  const customEvent = event as CustomEvent<{ node: any, pos: number, editorId?: string }>
   const eventEditorId = customEvent.detail.editorId
 
   // Only handle if event has an editorId that matches this editor
@@ -409,24 +410,15 @@ function deleteSelectedBlock() {
   isPropertyPanelOpen.value = false
 }
 
-// Convert block items to suggestion menu items with handlers
+// Convert block items to suggestion menu items with handlers.
+// Grouping is shared with the phone sheet (buildInserterGroups) so both lists match.
 const suggestionMenuItems = computed<EditorSuggestionMenuItem[][]>(() => {
   if (!props.suggestionItems?.length) return []
-
-  // Group by category
-  const categories = new Map<string, BlockSuggestionItem[]>()
-  for (const item of props.suggestionItems) {
-    const cat = item.category || 'Blocks'
-    if (!categories.has(cat)) {
-      categories.set(cat, [])
-    }
-    categories.get(cat)!.push(item)
-  }
 
   // Build menu structure
   const result: EditorSuggestionMenuItem[][] = []
 
-  for (const [category, items] of categories) {
+  for (const { category, items } of buildInserterGroups(props.suggestionItems)) {
     const group: EditorSuggestionMenuItem[] = [
       { type: 'label', label: category }
     ]
@@ -450,7 +442,7 @@ const suggestionMenuItems = computed<EditorSuggestionMenuItem[][]>(() => {
 // These are passed to UEditor and used by UEditorSuggestionMenu
 // Format: { [kind]: { execute: (editor) => chain, isActive?: (editor) => boolean } }
 const blockHandlers = computed(() => {
-  const handlers: Record<string, { execute: (editor: Editor) => any; isActive?: (editor: Editor) => boolean }> = {}
+  const handlers: Record<string, { execute: (editor: Editor) => any, isActive?: (editor: Editor) => boolean }> = {}
 
   for (const item of props.suggestionItems || []) {
     handlers[item.command] = {
@@ -482,11 +474,140 @@ const blockHandlers = computed(() => {
   return handlers
 })
 
+// ── « + » insert buttons (#4614) ──
+// A round « + » next to the cursor on an empty line, and one leading the toolbar.
+// Below `lg` they open a bottom sheet with the block list; at `lg`+ the « / » popup.
+const labels = computed(() => ({
+  insert: props.inserterLabels?.insert || 'Insert block',
+  search: props.inserterLabels?.search || 'Search blocks…',
+  empty: props.inserterLabels?.empty || 'No blocks found'
+}))
+
+// Same breakpoint as the workspace (Tailwind `lg`, useBreakpoints().smaller('lg'))
+const isSmallScreen = ref(false)
+let smallScreenQuery: MediaQueryList | null = null
+function onSmallScreenChange() {
+  isSmallScreen.value = !!smallScreenQuery?.matches
+}
+onMounted(() => {
+  smallScreenQuery = window.matchMedia('(max-width: 1023.98px)')
+  onSmallScreenChange()
+  smallScreenQuery.addEventListener('change', onSmallScreenChange)
+})
+onUnmounted(() => smallScreenQuery?.removeEventListener('change', onSmallScreenChange))
+
+const editorWrapRef = ref<HTMLElement | null>(null)
+const insertBtn = ref<{ top: number, left: number } | null>(null)
+const INSERT_BTN_SIZE = 32
+
+function updateInsertButton(editor: Editor | null, focused?: boolean) {
+  const wrap = editorWrapRef.value
+  if (!editor || !wrap || editor.isDestroyed || !props.suggestionItems?.length) {
+    insertBtn.value = null
+    return
+  }
+  const show = shouldShowInsertButton(editor.state, {
+    editable: props.editable && editor.isEditable,
+    focused: focused ?? editor.view.hasFocus()
+  })
+  if (!show) {
+    insertBtn.value = null
+    return
+  }
+  try {
+    const coords = editor.view.coordsAtPos(editor.state.selection.from)
+    const rect = wrap.getBoundingClientRect()
+    insertBtn.value = {
+      top: (coords.top + coords.bottom) / 2 - rect.top - INSERT_BTN_SIZE / 2,
+      left: coords.left - rect.left + 6
+    }
+  } catch {
+    insertBtn.value = null
+  }
+}
+
+// Re-place the empty-line « + » whenever the editor changes, focuses, blurs or scrolls
+let detachInsertListeners: (() => void) | null = null
+watch(editorInstance, (ed) => {
+  detachInsertListeners?.()
+  detachInsertListeners = null
+  // The ref unwraps the Editor class type; it is the same runtime object
+  const editor = ed as Editor | null
+  if (!editor) return
+  const refresh = () => updateInsertButton(editor)
+  const onBlur = () => updateInsertButton(editor, false)
+  const onFocus = () => updateInsertButton(editor, true)
+  editor.on('transaction', refresh)
+  editor.on('selectionUpdate', refresh)
+  editor.on('focus', onFocus)
+  editor.on('blur', onBlur)
+  const scroller = editor.view.dom.parentElement
+  scroller?.addEventListener('scroll', refresh, { passive: true })
+  detachInsertListeners = () => {
+    editor.off('transaction', refresh)
+    editor.off('selectionUpdate', refresh)
+    editor.off('focus', onFocus)
+    editor.off('blur', onBlur)
+    scroller?.removeEventListener('scroll', refresh)
+  }
+})
+onUnmounted(() => detachInsertListeners?.())
+
+const drawerOpen = ref(false)
+const inserterQuery = ref('')
+const inserterGroups = computed(() => buildInserterGroups(props.suggestionItems || [], inserterQuery.value))
+watch(drawerOpen, (open) => {
+  if (!open) inserterQuery.value = ''
+})
+
+/** Shared by both « + » buttons. */
+function openInserter() {
+  const editor = editorInstance.value as Editor | null
+  if (!editor || !props.suggestionItems?.length) return
+  if (isSmallScreen.value) {
+    // Close the keyboard; the selection stays in editor.state. The target line is only
+    // made when a row is chosen, so closing the sheet leaves the document untouched.
+    editor.commands.blur()
+    drawerOpen.value = true
+    return
+  }
+  // Computer: move to an empty line, then type « / » so the usual popup opens there
+  const tr = insertTargetTransaction(editor.state)
+  if (tr) editor.view.dispatch(tr)
+  editor.chain().focus().insertContent('/').run()
+}
+
+function chooseFromSheet(item: BlockSuggestionItem) {
+  const editor = editorInstance.value as Editor | null
+  if (!editor) return
+  chooseInserterItem(item, {
+    prepare: () => {
+      const tr = insertTargetTransaction(editor.state)
+      if (tr) editor.view.dispatch(tr)
+    },
+    execute: command => blockHandlers.value[command]?.execute(editor),
+    close: () => {
+      drawerOpen.value = false
+      inserterQuery.value = ''
+    }
+  })
+}
+
 // Base toolbar items - computed to conditionally include undo/redo
 // In collab mode, undo/redo is handled by y-prosemirror which doesn't
 // register the same commands, so we hide the buttons to avoid errors
 const toolbarItems = computed<EditorToolbarItem[][]>(() => {
   const items: EditorToolbarItem[][] = []
+
+  // « + » insert button leads the bar when there are blocks to insert (#4614)
+  if (props.editable && props.suggestionItems?.length) {
+    items.push([{
+      'icon': 'i-lucide-plus',
+      'tooltip': { text: labels.value.insert },
+      'aria-label': labels.value.insert,
+      'onClick': () => openInserter()
+    } as EditorToolbarItem])
+  }
 
   // Only include undo/redo when NOT in collab mode
   if (!isCollabMode.value) {
@@ -516,12 +637,17 @@ defineExpose({
   openPropertyPanel,
   closePropertyPanel,
   updateBlockAttrs,
-  deleteSelectedBlock
+  deleteSelectedBlock,
+  openInserter
 })
 </script>
 
 <template>
-  <div class="crouton-editor-blocks h-full flex flex-col overflow-hidden" :data-editor-id="editorId">
+  <div
+    class="crouton-editor-blocks h-full flex flex-col overflow-hidden"
+    :class="{ 'crouton-insert-visible': !!insertBtn }"
+    :data-editor-id="editorId"
+  >
     <!-- Toolbar using captured editor instance -->
     <UEditorToolbar
       v-if="editorInstance && showToolbar"
@@ -534,77 +660,154 @@ defineExpose({
     <!-- Editor with slash command suggestion menu -->
     <!-- In collab mode, content syncs via Yjs, not v-model -->
     <!-- Key forces recreation when collab extensions load -->
-    <UEditor
-      ref="ueditorRef"
-      v-slot="{ editor, handlers }"
-      :key="editorKey"
-      v-model="(content as any)"
-      :content-type="contentType"
-      :placeholder="placeholder"
-      :editable="editable"
-      :autofocus="autofocus"
-      :starter-kit="(starterKitOptions as any)"
-      :extensions="allExtensions"
-      :handlers="(blockHandlers as any)"
-      class="flex-1 min-h-0"
-      :ui="{
-        root: 'h-full flex flex-col',
-        content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
-      }"
-      @create="handleEditorCreate as any"
-      @update="handleEditorUpdate as any"
+    <div
+      ref="editorWrapRef"
+      class="relative flex-1 min-h-0"
     >
-      <!-- Global drag handle for all blocks -->
-      <UEditorDragHandle
-        v-if="editable"
-        v-slot="{ ui, onClick }"
-        :editor="editor"
+      <!-- Empty-line « + » (#4614): no breakpoint class — it must show on phones.
+         pointerdown.prevent keeps the editor focused so the tap reaches click. -->
+      <UButton
+        v-if="insertBtn"
+        icon="i-lucide-plus"
+        color="primary"
+        variant="outline"
+        size="sm"
+        square
+        class="crouton-insert-btn rounded-full absolute z-10"
+        :style="{ top: `${insertBtn.top}px`, left: `${insertBtn.left}px` }"
+        :aria-label="labels.insert"
+        @pointerdown.prevent
+        @mousedown.prevent
+        @click="openInserter"
+      />
+      <UEditor
+        ref="ueditorRef"
+        v-slot="{ editor, handlers }"
+        :key="editorKey"
+        v-model="(content as any)"
+        :content-type="contentType"
+        :placeholder="placeholder"
+        :editable="editable"
+        :autofocus="autofocus"
+        :starter-kit="(starterKitOptions as any)"
+        :extensions="allExtensions"
+        :handlers="(blockHandlers as any)"
+        class="h-full"
+        :ui="{
+          root: 'h-full flex flex-col',
+          content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
+        }"
+        @create="handleEditorCreate as any"
+        @update="handleEditorUpdate as any"
       >
-        <!-- Plus button to add blocks -->
-        <UButton
-          icon="i-lucide-plus"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          :class="ui.handle()"
-          @click="(e: MouseEvent) => {
-            e.stopPropagation()
-            const selected = onClick()
-            if (suggestionMenuItems.length > 0) {
-              handlers.suggestion?.execute(editor, { pos: selected?.pos }).run()
-            }
+        <!-- Global drag handle for all blocks -->
+        <UEditorDragHandle
+          v-if="editable"
+          v-slot="{ ui, onClick }"
+          :editor="editor"
+        >
+          <!-- Plus button to add blocks -->
+          <UButton
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :class="ui.handle()"
+            @click="(e: MouseEvent) => {
+              e.stopPropagation()
+              const selected = onClick()
+              if (suggestionMenuItems.length > 0) {
+                handlers.suggestion?.execute(editor, { pos: selected?.pos }).run()
+              }
+            }"
+          />
+          <!-- Drag grip -->
+          <UButton
+            icon="i-lucide-grip-vertical"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :class="ui.handle()"
+          />
+        </UEditorDragHandle>
+
+        <!-- Slash command menu for block insertion -->
+        <UEditorSuggestionMenu
+          v-if="suggestionMenuItems.length > 0"
+          :editor="editor"
+          :items="suggestionMenuItems"
+        />
+
+        <!-- Bubble toolbar on text selection -->
+        <UEditorToolbar
+          v-if="showBubbleToolbar"
+          :editor="editor"
+          :items="bubbleToolbarItems"
+          layout="bubble"
+          :should-show="({ view, state }: any) => {
+            if (!view.docView) return false
+            const { selection } = state
+            return view.hasFocus() && !selection.empty
           }"
         />
-        <!-- Drag grip -->
-        <UButton
-          icon="i-lucide-grip-vertical"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          :class="ui.handle()"
+      </UEditor>
+    </div>
+
+    <!-- Phone block list (#4614): opened by the « + » buttons below `lg` -->
+    <UDrawer
+      v-model:open="drawerOpen"
+      direction="bottom"
+      :title="labels.insert"
+      :close="true"
+      :ui="{ content: 'max-h-[85dvh]', body: 'flex flex-col gap-3 min-h-0 overflow-y-auto' }"
+    >
+      <template #body>
+        <UInput
+          v-model="inserterQuery"
+          icon="i-lucide-search"
+          :placeholder="labels.search"
+          :aria-label="labels.search"
+          class="w-full"
         />
-      </UEditorDragHandle>
-
-      <!-- Slash command menu for block insertion -->
-      <UEditorSuggestionMenu
-        v-if="suggestionMenuItems.length > 0"
-        :editor="editor"
-        :items="suggestionMenuItems"
-      />
-
-      <!-- Bubble toolbar on text selection -->
-      <UEditorToolbar
-        v-if="showBubbleToolbar"
-        :editor="editor"
-        :items="bubbleToolbarItems"
-        layout="bubble"
-        :should-show="({ view, state }: any) => {
-          if (!view.docView) return false
-          const { selection } = state
-          return view.hasFocus() && !selection.empty
-        }"
-      />
-    </UEditor>
+        <div
+          v-for="group in inserterGroups"
+          :key="group.category"
+          role="group"
+          :aria-label="group.category"
+        >
+          <p class="px-1 pt-2 pb-1 text-xs font-medium uppercase tracking-wider text-muted">
+            {{ group.category }}
+          </p>
+          <button
+            v-for="item in group.items"
+            :key="item.command"
+            type="button"
+            class="min-h-11 w-full flex items-center gap-3 rounded-md px-1 py-2 text-start hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+            @click="chooseFromSheet(item)"
+          >
+            <span class="size-9 shrink-0 flex items-center justify-center rounded-lg border border-default bg-elevated">
+              <UIcon
+                :name="item.icon || 'i-lucide-square'"
+                class="size-5 text-muted"
+              />
+            </span>
+            <span class="min-w-0">
+              <span class="block text-sm text-highlighted">{{ item.label }}</span>
+              <span
+                v-if="item.description"
+                class="block text-xs text-muted"
+              >{{ item.description }}</span>
+            </span>
+          </button>
+        </div>
+        <p
+          v-if="inserterGroups.length === 0"
+          class="py-6 text-center text-sm text-muted"
+        >
+          {{ labels.empty }}
+        </p>
+      </template>
+    </UDrawer>
 
     <!-- Property Panel Slot -->
     <slot
@@ -643,6 +846,11 @@ defineExpose({
   font-weight: 500;
   white-space: nowrap;
   user-select: none;
+}
+
+/* While the empty-line « + » shows, move the placeholder hint past it (#4614) */
+.crouton-insert-visible .ProseMirror :is(p, h1, h2, h3, h4, h5, h6).is-empty::before {
+  margin-inline-start: 2.5rem;
 }
 
 /* Block selection styling */

@@ -140,6 +140,8 @@
       "tabEditor": "Editor",
       "tabPreview": "Preview",
       "insertBlock": "Insert Block",
+      "searchBlocks": "Search blocks…",
+      "noBlocksFound": "No blocks found",
       "slashHint": "Type / to insert blocks",
       "zoomTo100": "Zoom to 100%",
       "zoomToPercent": "Zoom to {percent}%",

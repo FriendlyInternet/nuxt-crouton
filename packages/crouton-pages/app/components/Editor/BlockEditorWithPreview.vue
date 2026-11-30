@@ -287,6 +287,7 @@ defineExpose({
             :editable="editable"
             :extensions="pageBlockExtensions"
             :suggestion-items="blockSuggestionItems"
+            :inserter-labels="{ insert: t('pages.editor.insertBlock'), search: t('pages.editor.searchBlocks'), empty: t('pages.editor.noBlocksFound') }"
             :yxml-fragment="yxmlFragment"
             :collab-provider="collabProvider"
             :collab-user="collabUser"
