@@ -110,8 +110,8 @@ collection or token tools). Claude signs in, no key (`croutonAuth.mcpOAuth: true
 1. In the Claude app: Settings → Connectors → **Add custom connector**.
 2. Paste `<preview origin>/mcp` (for example `https://kdm.pmcp.dev/mcp`, or the PR preview's address).
 3. Claude opens the kdm sign-in page; sign in and allow access.
-4. Ask Claude to list the pages of team `kdm` and change the demo page's text. With the page
-   open in the editor, the change shows up live (live sync: `"collab": true` in
+4. Ask Claude to list the pages of team `kdm` (empty until you fill them, below). With a page
+   open in the editor, a change Claude makes shows up live (live sync: `"collab": true` in
    `deploy.config.json` deploys the sync worker).
 
 What changed for this (#4493): `@fyit/crouton-collab` + `@fyit/crouton-mcp-toolkit` added
@@ -128,6 +128,120 @@ migration (`0000_*`) already creates the sign-in tables (`jwks`, `oauth*`), so
 | T7 `/mcp` no token and `Bearer x` → 401 with `WWW-Authenticate`; protected-resource names `<origin>/mcp` | pass | `check-public-routes.mjs` cases 7a–7c |
 | T8 signed in, `/api/auth/oauth2/get-consents` → 200 | pass | `check-browser-cases.mjs --case 8` (no browser needed) |
 | T9 Claude connects and edits a page live | manual, open | a person with a Claude account |
+
+## Fill Kasper's pages (step 4)
+
+Claude makes Kasper's 6 pages with the `create_page` tool (#4193). You then do 4 things by hand.
+
+### 1. Connect Claude
+
+Follow [Connect Claude (#4493)](#connect-claude-4493) above: connector address
+`https://kdm.pmcp.dev/mcp`, sign in with the kdm login.
+
+### 2. Paste this message into Claude
+
+Only 6 of the 8 files in `pmcp/kdm/content/` are used. `test.md` is a test file. The two album
+files are the same list; the short-named `a-list-of-albums-you-can-borrow.md` has 6 more albums
+(Vetiver, Josh Rouse, The War on Drugs, Cal Smith, Eric Satie, Charley Patton), so it is the longer
+body and the one we keep (epic decision "keep the longer one"). The long-named file only adds an
+empty `Jason Isbell -` line. Its old address is forwarded in step 3.4 below.
+
+```text
+Please make Kasper's website pages on team "kdm" with the create_page tool.
+
+Read these 6 files from the public GitHub repo pmcp/kdm, folder content/:
+- content/home.md
+- content/t-i-c.md
+- content/organigram.md
+- content/new-now-how.md
+- content/een-tekst-voor-shelter-van-renee-lorie.md
+- content/a-list-of-albums-you-can-borrow.md
+Do NOT use content/test.md or the long-named album file
+(a-list-of-albums-listened-to-by-kasper-demeulemeester-...md).
+
+Call create_page once per file, with exactly these fields:
+- team: "kdm"
+- locale: "en"
+- slug: the file name without .md (home, t-i-c, organigram, new-now-how,
+  een-tekst-voor-shelter-van-renee-lorie, a-list-of-albums-you-can-borrow)
+- title: the title from the file's frontmatter
+- showInNavigation: false
+- config: { "hideAuthControls": true }
+- blocks: the page body as TipTap block nodes (see below)
+Do NOT send status, publishedAt, parentId or order. Pages are created as drafts;
+the tool refuses status and publishedAt.
+
+Blocks:
+- The first block of every page is a level-1 heading with the title text:
+  { "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "<title>" }] }
+- Drop the frontmatter.
+- Convert the markdown to TipTap nodes: paragraph; heading (### becomes level 3);
+  bulletList / orderedList > listItem > paragraph (keep the nesting); hardBreak for a
+  line break inside a paragraph; text marks bold, italic and link (attrs.href,
+  mailto: links too).
+- Keep the text exactly as it is, including the capitals and the mixed Dutch and
+  English. Turn tab characters into a single space.
+
+In home.md, rewrite every link to Kasper's T I C page as /kdm/t-i-c: both the short link [T I C ](/t-i-c/) (home.md line 143) and the full address https://kasperdemeulemeester.be/t-i-c/ (lines 88, 96, 103, 112, 127).
+Do NOT change links to jakobvandenbroucke.be (another site, even though its path is also /t-i-c/). Leave every other link as it is.
+
+In t-i-c.md there are three kinds of image line:
+1. The 2 real images. Put a paragraph in their place:
+   - where the first image is (line 5):
+     [PHOTO 1 — upload whatsapp-image-nov-8-2024-1-.jpeg here: "T I C fields of flowers"]
+   - where the second image is (line 22):
+     [PHOTO 2 — upload whatsapp-image-nov-8-2024.jpeg here]
+2. The 8 titled image lines with no file, like ![TITLE]( "caption") (lines 64-86).
+   Keep each one as a plain visible paragraph, in the same place under its
+   "UITGAVE n" / "VADEMECUM DISSEMINATIE" heading, written as TITLE — caption
+   (the text once when title and caption are the same). These are the 8 paragraphs:
+   HOW NOW PART 1 — How Now, featuring the && enentity.
+   ENTITIJD COVERS — Rubbings of Jes Geys's school building form the texture of the cover.
+   PUBLICATION DISPLAY — Displayed at Watou / Whathow, 2024
+   DE DERDE FASE VIER KLEUREN COVERS — Vierkleuren
+   DE DERDE FASE BINNENWERK — Losse A4's
+   DISSEMINATIE COVER
+   afdeling Moortebeek
+   Informatie over Informatie Cover
+3. The truly empty ![]() lines (9 of them, lines 26-58). Drop only these.
+   Do not drop anything else.
+
+When all 6 calls are done, list the 6 returned pageIds with their slugs.
+```
+
+If Claude can't open GitHub, paste each file's text into the chat after the message.
+
+### 3. By hand afterwards, in this order
+
+1. **Make Home the home page.** In `/admin/kdm/workspace`, click the button with the up-and-down
+   arrows next to the "Drafts" switch (its label is "Reorder pages"). **Turn reorder mode on
+   first:** outside it, a drag saves straight away. Then **drag Home down one place, then drag it
+   back to the top, then click "Publish" in the bar at the bottom.** If Home is already last, just
+   drag it to the top. The bar should say "5 changes" before you click.
+   ⚠️ This "Publish" button only saves the page order. It does not publish any page.
+   Why the detour: all 6 pages start at order 0, so the list breaks the tie by page id
+   (`crouton-pages` `Workspace/Sidebar.vue:95`) and the home page (the first published root page
+   by order, `fetchHomepage` in `server/api/teams/[id]/pages/[...slug].get.ts`) is otherwise left
+   to chance. The down-then-up drag makes `applyLocalMove` (`useReorderMode.ts`) give Home order 0
+   and the other five 1–5.
+2. **Publish each of the 6 pages** in `/admin/kdm/workspace`: click the page, open the status menu
+   at the left of the editor's top bar (it shows "Draft" with a pencil icon), pick **"Published"**,
+   then click **"Save"** (the floppy-disk button at the right; on a narrow screen it's icon-only).
+3. **Upload the 2 photos** into the T I C page in the editor, in place of the `[PHOTO 1 …]` /
+   `[PHOTO 2 …]` lines, then delete those lines. Give photo 1 the caption "T I C fields of flowers"
+   if the image block offers one. Leave the 8 caption paragraphs under the UITGAVE headings alone:
+   they stay as text.
+4. **Add the album forward** in `/admin/kdm/team/redirects` ("Redirects"):
+   From Path `/a-list-of-albums-listened-to-by-kasper-demeulemeester-not-making-use-of-a-computer-or-smartphone-all-of-which-can-be-borrowed-on-simple-request`,
+   To Path `/a-list-of-albums-you-can-borrow`, Status Code `301`, Active on.
+   Write From Path without `/kdm`: the redirect check strips the team prefix and puts it back on
+   the target, so the same row works on kdm.pmcp.dev and on Kasper's own domain later.
+
+**Check:**
+- `/kdm/` shows "The Estate of Kasper Demeulemeester" with no menu.
+- `/kdm/t-i-c` opens (also from the T I C links on Home).
+- `/kdm/t-i-c` shows "HOW NOW PART 1 — How Now, featuring the && enentity." under "UITGAVE 4: HOW NOW".
+- The long album address forwards to `/kdm/a-list-of-albums-you-can-borrow`.
 
 ## Known package gaps
 
