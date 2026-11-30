@@ -99,6 +99,18 @@ function absolutizeMigrations(out, base, changed) {
   }
 }
 
+/**
+ * Switch Workers Logs on for the preview (#4620), so the browser console a review build ships
+ * to `/api/_feedback/logs` is readable afterwards. Only previews: production (`cf:deploy`) and
+ * plain staging (`cf:staging`) never pass through this rewrite, so their log settings stay as
+ * committed. Other `observability` keys (sampling, traces) are kept.
+ */
+function enableWorkersLogs(out, changed) {
+  const prev = out.observability && typeof out.observability === 'object' ? out.observability : {}
+  out.observability = { ...prev, enabled: true }
+  changed.push('observability.enabled=true')
+}
+
 const isAbsolutePath = (p) => p.startsWith('/')
 const joinPath = (a, b) => `${a.replace(/\/+$/, '')}/${b.replace(/^\.\//, '')}`
 
@@ -123,6 +135,7 @@ export function toPrPreview(config, app, pr, opts = {}) {
   detachFromRealEnvs(out, changed)
   scrubBindings(out, name, changed)
   absolutizeMigrations(out, opts.migrationsBase, changed)
+  enableWorkersLogs(out, changed)
 
   return { config: out, name, changed }
 }
