@@ -68,11 +68,12 @@ const isCustom = computed(() =>
 // Saving state
 const isSaving = ref(false)
 
-// Buttons of the unsaved-changes bar (UAlert actions). `size: 'md'` because
-// UAlert defaults action buttons to `xs`.
-const saveBarActions = computed(() => [
-  { label: t('themeSettings.undo'), color: 'neutral' as const, variant: 'ghost' as const, size: 'md' as const, disabled: isSaving.value, onClick: revertChanges },
-  { label: t('common.saveChanges'), color: 'primary' as const, size: 'md' as const, loading: isSaving.value, disabled: !isAdmin.value, onClick: handleSave }
+// Unsaved changes live in the user pill's slide-out (#4612): Save there, Undo first in its menu
+const unsavedActions = computed(() => [
+  { label: t('common.save'), color: 'warning' as const, variant: 'solid' as const, size: 'sm' as const, loading: isSaving.value, disabled: !isAdmin.value, onClick: handleSave }
+])
+const unsavedMenuItems = computed(() => [
+  { label: t('themeSettings.undo'), icon: 'i-lucide-undo-2', disabled: isSaving.value, onSelect: revertChanges }
 ])
 
 // Apply live preview whenever local theme changes
@@ -364,20 +365,14 @@ function presetDescription(key: ThemePreset, preset: (typeof THEME_PRESETS)['cus
 
       </div>
 
-      <!-- Unsaved-changes bar: only while something differs from the saved theme -->
-      <UAlert
+      <!-- Unsaved changes: shown in the user pill while something differs from the saved theme (#4612) -->
+      <CroutonPillNotice
         v-if="hasChanges"
-        color="primary"
-        variant="outline"
-        orientation="horizontal"
+        color="warning"
+        icon="i-lucide-circle-alert"
         :title="t('themeSettings.unsavedChanges')"
-        :actions="saveBarActions"
-        class="sticky bottom-4 bg-default p-3"
-        :ui="{
-          root: 'flex-col items-stretch sm:flex-row sm:items-center',
-          title: 'text-default font-sans',
-          actions: 'justify-end gap-2'
-        }"
+        :actions="unsavedActions"
+        :menu-items="unsavedMenuItems"
       />
 
       <!-- Admin Warning -->

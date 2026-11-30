@@ -49,6 +49,7 @@ export default defineCroutonManifest({
       { name: 'CroutonDetail', description: 'Generic detail view using display config' },
       { name: 'CroutonFormLayout', description: 'Form layout with slots' },
       { name: 'CroutonDefaultCard', description: 'Display-aware card' },
+      { name: 'CroutonPillNotice', description: 'Notice that slides out of the user pill and stays while mounted; falls back to an alert in place' },
       { name: 'CroutonImageUpload', description: 'File picker with optional crop support' },
       { name: 'CroutonBlockFrame', description: 'Shared chrome for editor-block node views: selected border, label row, edit and delete buttons' },
       { name: 'CroutonBoolean', description: 'Check or cross icon for a boolean value' },
