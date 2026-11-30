@@ -3,13 +3,14 @@
  *
  * Every query is scoped by `teamId` — a page id from another team reads as
  * not found. The reads only SELECT: the edit tools change the live collab room
- * and the owner saves. `createPageForMcp` is the one write: it inserts a NEW
- * page as a draft and never updates, publishes or deletes an existing one.
+ * and the owner saves. Two writes: `createPageForMcp` inserts a NEW page as a
+ * draft, and `setHomePageForMcp` (#4613) renumbers the team's top-level page
+ * `order` only. Neither publishes, deletes or changes a page's content.
  */
 import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesPages } from '../../collections/pages/server/database/schema'
-import { createPagesPage } from '../../collections/pages/server/database/queries'
+import { createPagesPage, reorderSiblingsPagesPages } from '../../collections/pages/server/database/queries'
 
 type Translations = Record<string, { title?: string, slug?: string, content?: unknown } | undefined>
 
@@ -198,6 +199,47 @@ export async function createPageForMcp(
   const id = nanoid()
   await createPagesPage(draftRow(id, teamId, userId, input, parent) as any)
   return { data: { pageId: id }, error: null }
+}
+
+export type McpSetHomePageError = 'page_not_found' | 'not_root'
+
+interface OrderRow { id: string, depth: number, order: number | null, status: string, createdAt: unknown }
+
+function timeOf(value: unknown): number {
+  if (value instanceof Date) return value.getTime()
+  if (typeof value === 'number') return value
+  if (typeof value === 'string') return Date.parse(value) || 0
+  return 0
+}
+
+/**
+ * Make one of the team's top-level pages its home page (#4613). The home page is
+ * the published top-level page with the lowest `order` (`fetchHomepage`), so this
+ * gives the page order 0 and the other top-level pages 1..n in their current
+ * (order, createdAt) order. Writes only `order`, through the collection's own
+ * reorder query — never `status`, so a draft stays a draft. Refuses, writing
+ * nothing, a page that is not in this team (`page_not_found`) or not top-level
+ * (`not_root`).
+ */
+export async function setHomePageForMcp(
+  teamId: string,
+  pageId: string
+): Promise<{ data: { pageId: string, status: string } | null, error: McpSetHomePageError | null }> {
+  const rows = await (useDB() as any)
+    .select({ id: pagesPages.id, depth: pagesPages.depth, order: pagesPages.order, status: pagesPages.status, createdAt: pagesPages.createdAt })
+    .from(pagesPages)
+    .where(eq(pagesPages.teamId, teamId)) as OrderRow[]
+
+  const page = rows.find(r => r.id === pageId)
+  if (!page) return { data: null, error: 'page_not_found' }
+  if ((page.depth || 0) !== 0) return { data: null, error: 'not_root' }
+
+  const others = rows
+    .filter(r => (r.depth || 0) === 0 && r.id !== pageId)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || timeOf(a.createdAt) - timeOf(b.createdAt))
+  const updates = [{ id: pageId, order: 0 }, ...others.map((r, i) => ({ id: r.id, order: i + 1 }))]
+  await reorderSiblingsPagesPages(teamId, updates, undefined, { seesAll: true })
+  return { data: { pageId, status: page.status }, error: null }
 }
 
 /** undefined = top level (no parentId) · null = parentId is not a page of this team. */
