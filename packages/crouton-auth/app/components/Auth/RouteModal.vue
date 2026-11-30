@@ -223,8 +223,7 @@ watch(
   [loginFormRef, () => state.value.prefillEmail, () => state.value.prefillPassword],
   ([form, email, password]) => {
     if (!form?.state) return
-    if (email) form.state.email = email
-    if (password) form.state.password = password
+    applyLoginPrefill(form.state, { email, password })
   },
   { immediate: true, flush: 'post' }
 )
