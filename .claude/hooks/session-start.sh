@@ -58,6 +58,13 @@ if [ -n "$_chat_id" ]; then
   echo "[session-start] 🪪 chat id: $_chat_id — put \"chat $_chat_id\" in your 🤖 header; claim what you drive: node scripts/claim.mjs claim <epic> --name <nick>"
 fi
 
+# Chat color (#4627) — interactive chats only. CI bots (claude-code-action, the pi pipeline) run
+# this hook too with GITHUB_ACTIONS=true and must not post a #3999 color comment or wait for a yes.
+# Not keyed on CLAUDE_CODE_REMOTE: web chats set it and are real chats. Never fails the hook.
+if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+  echo "[session-start] 🎨 first reply, before any work: run node scripts/chat-color.mjs propose and say its line to the owner; claim or comment on nothing until they say yes."
+fi
+
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
