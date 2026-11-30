@@ -114,7 +114,8 @@ function onActivate(value: any) {
 <template>
   <div class="flex flex-col w-full touch-pan-y">
     <!-- Label row; #header-start / #header-end sit at the edges, the label stays centred (#4516) -->
-    <div class="grid grid-cols-[1fr_auto_1fr] items-center">
+    <!-- min-h-9: same row height as Week.vue, so the edge controls don't jump on fold (#4586) -->
+    <div class="grid grid-cols-[1fr_auto_1fr] items-center min-h-9">
       <div class="flex justify-start">
         <slot name="header-start" />
       </div>
