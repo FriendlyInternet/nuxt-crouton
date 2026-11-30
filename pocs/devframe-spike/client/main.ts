@@ -10,7 +10,12 @@ function table(rows: unknown): string {
     list.map((r: any) => `<tr>${cols.map(c => `<td>${esc(r?.[c])}</td>`).join('')}</tr>`).join('')}</table>`
 }
 
-const rpc = await connectDevframe()
+// Load OUR descriptor explicitly. Inside the DevTools dock iframe, a bare
+// connectDevframe() reuses the connection the DevTools hub published on the
+// parent window (same origin), so our crouton-df:* calls went to the hub, which
+// does not know them, and the panel stayed on "loading…" forever.
+const connectionMeta = await fetch('./__connection.json').then(r => r.json())
+const rpc = await connectDevframe({ connectionMeta })
 const call = rpc.call as (name: string, ...args: unknown[]) => Promise<unknown>
 document.getElementById('collections')!.innerHTML = table(await call('crouton-df:list-collections'))
 const refreshOperations = async () => {

@@ -19,7 +19,7 @@
     "db:migrate:prod": "npx wrangler d1 migrations apply devframe-spike-db --remote",
     "db:migrate:staging": "npx wrangler d1 migrations apply devframe-spike-staging-db --env staging --remote",
     "build:df-client": "vite build --config client/vite.config.ts",
-    "predev": "pnpm build:df-client",
+    "predev": "nuxt prepare && pnpm build:df-client",
     "check:prod-build": "nuxt build && ! grep -rq -e __crouton_df -e crouton-df .output/server"
   },
   "dependencies": {
