@@ -778,11 +778,13 @@ defineExpose({
           <p class="px-1 pt-2 pb-1 text-xs font-medium uppercase tracking-wider text-muted">
             {{ group.category }}
           </p>
-          <button
+          <UButton
             v-for="item in group.items"
             :key="item.command"
-            type="button"
-            class="min-h-11 w-full flex items-center gap-3 rounded-md px-1 py-2 text-start hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+            color="neutral"
+            variant="ghost"
+            block
+            class="min-h-11 justify-start gap-3 px-1 py-2 text-start"
             @click="chooseFromSheet(item)"
           >
             <span class="size-9 shrink-0 flex items-center justify-center rounded-lg border border-default bg-elevated">
@@ -798,7 +800,7 @@ defineExpose({
                 class="block text-xs text-muted"
               >{{ item.description }}</span>
             </span>
-          </button>
+          </UButton>
         </div>
         <p
           v-if="inserterGroups.length === 0"
