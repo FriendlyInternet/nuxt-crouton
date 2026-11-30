@@ -4,7 +4,8 @@
   "productionUrl": "https://velo.friendlyinter.net",
   "layerPackages": "@fyit/crouton-core @fyit/crouton-auth @fyit/crouton-i18n @fyit/crouton-assets @fyit/crouton-bookings @fyit/crouton-email @fyit/crouton-pages @fyit/crouton-collab @fyit/crouton-mcp-toolkit",
   "smoke": {
-    "crud": {
+    "crud": [
+    {
       "create": {
         "path": "/api/teams/{teamId}/pages-pages",
         "method": "POST",
@@ -57,6 +58,39 @@
         "method": "DELETE"
       }
     },
+    {
+      "name": "booking",
+      "refuseIf": {
+        "path": "/api/teams/{teamId}/bookings-emailtemplates",
+        "find": { "triggerType": "booking_created", "isActive": true }
+      },
+      "create": {
+        "path": "/api/crouton-bookings/teams/{teamId}/customer-bookings-batch",
+        "method": "POST",
+        "body": {
+          "bookings": [
+            {
+              "id": "smoke-{rand}",
+              "locationId": "seed:bookings-location:test1:kayak-rental",
+              "locationTitle": "smoke-{rand}",
+              "date": "2099-01-01",
+              "day": "2099-01-01",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      "idFrom": "bookings.0.id",
+      "read": {
+        "path": "/api/teams/{teamId}/bookings-bookings?ids={id}",
+        "expectIncludes": "{id}"
+      },
+      "delete": {
+        "path": "/api/teams/{teamId}/bookings-bookings/{id}",
+        "method": "DELETE"
+      }
+    }
+    ],
     "required": true,
     "reads": [
       { "path": "/api/teams/{teamId}/bookings-settings" },
