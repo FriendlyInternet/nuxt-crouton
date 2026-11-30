@@ -13,6 +13,9 @@ import { pathToFileURL } from 'node:url'
 
 const defaultSleep = ms => new Promise(r => setTimeout(r, ms))
 
+/** Waits between tries (ms) — shared with review-flag-check.mjs so both halves of the step agree (#4624). */
+export const RETRY_WAITS = [5000, 10000, 15000, 20000]
+
 /**
  * POST <base>/api/_feedback until it answers something other than 404 / no answer.
  * @returns {Promise<{ ok: boolean, code: number, tries: number, statuses: number[] }>}
@@ -20,7 +23,7 @@ const defaultSleep = ms => new Promise(r => setTimeout(r, ms))
 export async function checkEndpoint(base, {
   fetchImpl = fetch,
   sleep = defaultSleep,
-  waits = [5000, 10000, 15000, 20000],
+  waits = RETRY_WAITS,
   timeoutMs = 30000,
   log = () => {},
 } = {}) {
