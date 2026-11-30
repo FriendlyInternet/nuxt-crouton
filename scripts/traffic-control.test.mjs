@@ -365,7 +365,8 @@ test('T2 plan mode: only the run cap applies (#3214)', () => {
   assert.equal(d({ inFlight: 5, max: 6, others: [busy] }).action, 'proceed')
 })
 
-function capHarness({ total, runs = [], parked }) {
+function capHarness({ total, runs, parked }) {
+  runs = runs || Array.from({ length: total }, (_, i) => ({ id: 1000 + i, status: 'in_progress' }))
   const added = []
   const github = {
     request: async () => ({ data: { total_count: total, workflow_runs: runs } }),
@@ -396,8 +397,8 @@ test('T3 releaseWaiting under a cap releases urgent first, then the oldest wait,
 test('T4 countInFlight leaves out its own run; error → null + one warning; full cap releases nothing', async () => {
   const context = { repo: { owner: 'o', repo: 'r' }, runId: 42 }
   const gh = (data) => ({ request: async () => ({ data }) })
-  assert.equal(await countInFlight({ github: gh({ total_count: 7, workflow_runs: [{ id: 1 }, { id: 42 }] }), context }), 6)
-  assert.equal(await countInFlight({ github: gh({ total_count: 7, workflow_runs: [{ id: 1 }] }), context }), 7)
+  assert.equal(await countInFlight({ github: gh({ total_count: 7, workflow_runs: [{ id: 1, status: 'in_progress' }, { id: 42, status: 'in_progress' }] }), context }), 1)
+  assert.equal(await countInFlight({ github: gh({ total_count: 7, workflow_runs: [{ id: 1, status: 'in_progress' }] }), context }), 1)
   const warnings = []
   const bad = { request: async () => { throw new Error('nope') } }
   assert.equal(await countInFlight({ github: bad, context, core: { warning: (m) => warnings.push(m) } }), null)
@@ -406,6 +407,46 @@ test('T4 countInFlight leaves out its own run; error → null + one warning; ful
   const { github, added } = capHarness({ total: 6, parked: [parkedT(10, 'pkg:a', '2026-11-20T03:00:00Z')] })
   assert.deepEqual(await releaseWaiting({ github, context, env: { MAX_WORKERS: '6' } }), [])
   assert.deepEqual(added, [])
+})
+
+const ctx4595 = { repo: { owner: 'o', repo: 'r' }, runId: 42 }
+const gh4595 = (data) => ({ request: async () => ({ data }) })
+const ip = (id) => ({ id, status: 'in_progress' })
+
+// covers: T1
+// covers: T5
+test('#4595 countInFlight ignores a lagging total_count when no runs are listed; error → null + one warning', async () => {
+  assert.equal(await countInFlight({ github: gh4595({ total_count: 6, workflow_runs: [] }), context: ctx4595 }), 0)
+  const warnings = []
+  const bad = { request: async () => { throw new Error('nope') } }
+  assert.equal(await countInFlight({ github: bad, context: ctx4595, core: { warning: (m) => warnings.push(m) } }), null)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /no cap this time/)
+})
+
+// covers: T2
+test('#4595 countInFlight counts every listed in_progress run even when total_count is lower', async () => {
+  assert.equal(await countInFlight({ github: gh4595({ total_count: 1, workflow_runs: [ip(1), ip(2)] }), context: ctx4595 }), 2)
+})
+
+// covers: T3
+test('#4595 countInFlight leaves out the listed run that is this run', async () => {
+  assert.equal(await countInFlight({ github: gh4595({ total_count: 9, workflow_runs: [ip(1), ip(42)] }), context: ctx4595 }), 1)
+})
+
+// covers: T4
+test('#4595 countInFlight does not count listed runs that are queued or completed', async () => {
+  const runs = [{ id: 1, status: 'queued' }, { id: 2, status: 'completed' }, ip(3)]
+  assert.equal(await countInFlight({ github: gh4595({ total_count: 2, workflow_runs: runs }), context: ctx4595 }), 1)
+})
+
+// covers: T6
+test('#4595 countInFlight warns when a full page of 100 runs is listed', async () => {
+  const runs = Array.from({ length: 100 }, (_, i) => ip(i === 0 ? 42 : 1000 + i))
+  const warnings = []
+  assert.equal(await countInFlight({ github: gh4595({ total_count: 150, workflow_runs: runs }), context: ctx4595, core: { warning: (m) => warnings.push(m) } }), 99)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /may be short/)
 })
 
 test('T5 parseMax; applyWait with a cap verdict posts the cap sentence and keeps WAIT_MARKER', async () => {

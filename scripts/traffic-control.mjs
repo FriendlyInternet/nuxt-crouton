@@ -100,15 +100,18 @@ export function parseMax(raw) {
 
 /**
  * Running work-issue-pidev runs, leaving out the run this code is part of (the end-of-run walk is a
- * job of that run, #3403). One API call. On error: null (no cap this time) plus a warning.
+ * job of that run, #3403). One API call. Counted from the listed runs (`status === 'in_progress'`),
+ * not `total_count`, which lags the list (#4595); a full page of 100 logs a warning. On error: null
+ * (no cap this time) plus a warning.
  */
 export async function countInFlight({ github, context, core }) {
   try {
     const { owner, repo } = context.repo
     const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/work-issue-pidev.yml/runs',
       { owner, repo, status: 'in_progress', per_page: 100 })
-    const self = (data.workflow_runs || []).some((r) => r.id === context.runId) ? 1 : 0
-    return Number(data.total_count || 0) - self
+    const runs = data.workflow_runs || []
+    if (runs.length >= 100) core?.warning?.(`run cap: a full page of ${runs.length} running pipeline runs — the count may be short`)
+    return runs.filter((r) => r.status === 'in_progress' && r.id !== context.runId).length
   } catch (e) {
     core?.warning?.(`run cap: could not count running pipeline runs (${e.message}) — no cap this time`)
     return null
