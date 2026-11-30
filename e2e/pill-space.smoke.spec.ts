@@ -54,6 +54,15 @@ async function teamId(page: Page, base: string, slug: string): Promise<string> {
   return id
 }
 
+/** Make the fixture team the session's active team, and check it took. */
+async function activateFixtureTeam(page: Page, base: string): Promise<void> {
+  const id = await teamId(page, base, teamSlug())
+  const res = await page.request.post(`${base}/api/auth/organization/set-active`, { headers: headers(base), data: { organizationId: id } })
+  expect(res.ok(), `set-active failed: ${res.status()}`).toBeTruthy()
+  const session = await (await page.request.get(`${base}/api/auth/get-session`, { headers: headers(base) })).json().catch(() => null)
+  expect(session?.session?.activeOrganizationId, 'fixture team is the active team').toBe(id)
+}
+
 /** Top of the fixed user pill (`fixed left-3 bottom-…`), 788 at an 844px viewport. */
 async function pillTop(page: Page): Promise<number> {
   const top = await page.evaluate(() => {
@@ -71,9 +80,16 @@ async function pillTop(page: Page): Promise<number> {
  * page showed the login dialog (the saved session had been signed out by
  * auth.smoke), so: re-auth, refuse the login page loudly, then wait for the
  * admin layout's floating user pill, which renders with or without rows.
+ *
+ * Also make the fixture team the ACTIVE team first (#4601): auth.smoke's
+ * "create a second team" leaves the newest team active for the user's later
+ * sessions, and a hard load of /admin/<fixture team>/… while another team is
+ * active rendered Uiterlijk as "Access Restricted" and the media grid as the
+ * empty state (server-rendered for the other team).
  */
 async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
   await ensureAuthed(page, base)
+  await activateFixtureTeam(page, base)
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })

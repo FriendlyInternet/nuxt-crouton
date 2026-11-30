@@ -50,9 +50,24 @@ async function pillTop(page: Page): Promise<number> {
   return top as number
 }
 
-/** Re-auth, refuse the login page loudly, then wait for the admin layout's pill (see pill-space spec). */
+/** Make the fixture team the session's active team, and check it took (see pill-space spec). */
+async function activateFixtureTeam(page: Page, base: string): Promise<void> {
+  const id = await teamId(page, base, teamSlug())
+  const res = await page.request.post(`${base}/api/auth/organization/set-active`, { headers: headers(base), data: { organizationId: id } })
+  expect(res.ok(), `set-active failed: ${res.status()}`).toBeTruthy()
+  const session = await (await page.request.get(`${base}/api/auth/get-session`, { headers: headers(base) })).json().catch(() => null)
+  expect(session?.session?.activeOrganizationId, 'fixture team is the active team').toBe(id)
+}
+
+/**
+ * Re-auth, make the fixture team active (auth.smoke's "create a second team"
+ * leaves another team active, and Uiterlijk then hard-loads as "Access
+ * Restricted" — #4601), refuse the login page loudly, then wait for the admin
+ * layout's pill (see pill-space spec).
+ */
 async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
   await ensureAuthed(page, base)
+  await activateFixtureTeam(page, base)
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
