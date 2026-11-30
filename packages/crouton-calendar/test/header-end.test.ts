@@ -104,6 +104,13 @@ describe('calendar label row: #header-end + today (#4516)', () => {
       wrapper.unmount()
     })
 
+    it(`${c.name}: the label row has a fixed minimum height (min-h-9) so it cannot shrink with the label's text size (#4586)`, () => {
+      const { wrapper } = mountIt(c.comp(), true)
+      const row = wrapper.element.querySelector(c.label)!.parentElement!.parentElement!
+      expect(row.classList.contains('min-h-9')).toBe(true)
+      wrapper.unmount()
+    })
+
     it(`${c.name}: tapping the label shows today and emits today once`, async () => {
       const { wrapper, dates } = mountIt(c.comp(), false)
       ;(wrapper.element.querySelector(c.label) as HTMLButtonElement).click()
@@ -114,4 +121,18 @@ describe('calendar label row: #header-end + today (#4516)', () => {
       wrapper.unmount()
     })
   }
+
+  it('Month and Week label rows carry identical classes, so the toggle and X sit at the same height in both views (#4586)', () => {
+    const rowClasses = (comp: Component, label: string) => {
+      const { wrapper } = mountIt(comp, true)
+      const row = wrapper.element.querySelector(label)!.parentElement!.parentElement!
+      const cls = [...row.classList].sort()
+      wrapper.unmount()
+      return cls
+    }
+    const month = rowClasses(Month, cases[0]!.label)
+    const week = rowClasses(Week, cases[1]!.label)
+    expect(month).toContain('min-h-9')
+    expect(month).toEqual(week)
+  })
 })
