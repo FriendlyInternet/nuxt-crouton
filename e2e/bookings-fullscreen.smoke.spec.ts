@@ -281,6 +281,14 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     await expect(dialog.getByRole('button', { name: 'Next week' })).toHaveCount(0)
     expect(await positions()).toEqual(before)
 
+    // #4586: the toggle and the X stay exactly where they were in week view
+    const toggleMonth = (await handleOf(dialog).boundingBox())!
+    const closeMonth = (await close.boundingBox())!
+    expect(Math.abs(toggleMonth.y - toggleBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(toggleMonth.x - toggleBox.x)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(closeMonth.y - closeBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(closeMonth.x - closeBox.x)).toBeLessThanOrEqual(0.5)
+
     // month → week: the toggle folds to one week row
     await handleOf(dialog).click()
     await expect(handleOf(dialog)).toHaveAttribute('aria-expanded', 'false')

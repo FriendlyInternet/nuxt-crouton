@@ -181,7 +181,8 @@ const sizeClasses = computed(() => {
 <template>
   <div class="flex flex-col touch-pan-y">
     <!-- Header: Nav + Month Label (calendar style); #header-start / #header-end sit at the edges (#4516) -->
-    <div class="grid grid-cols-[1fr_auto_1fr] items-center">
+    <!-- min-h-9: same row height as Month.vue, so the edge controls don't jump on fold (#4586) -->
+    <div class="grid grid-cols-[1fr_auto_1fr] items-center min-h-9">
       <div class="flex justify-start">
         <slot name="header-start" />
       </div>
