@@ -29,7 +29,7 @@ MCP Toolkit integration that automatically exposes all Crouton collections as MC
 | `server/mcp-pages/tools/` | The eight page tools, incl. `list_teams`, `create_page` and `list_page_options` (thin glue over `lib/tools.ts`) |
 | `server/mcp-pages/lib/{auth,tools,deps,team-lookup,page-types}.ts` | Sign-in token check (JWT + consent), the tool logic (injected deps, tested), the real deps, the real team lookups, the page types `create_page` accepts |
 | `server/mcp-pages/lib/page-catalog.ts` | `buildPageCatalog`: the site's page types + editor blocks (name, description, fields, example node) for `list_page_options` |
-| `server/mcp-pages/page-catalog.d.ts` | Types for the Nitro virtual `#crouton-mcp-toolkit/page-catalog` (module.ts: crouton-pages' core `blockRegistry` + the layers' English page-type strings) |
+| `server/mcp-pages/lib/page-catalog-virtual.d.ts` | Types for the Nitro virtual `#crouton-mcp-toolkit/page-catalog` (module.ts: crouton-pages' core `blockRegistry` + the layers' English page-type strings). Lives in `lib/`: every top-level file in `server/mcp-pages/` is loaded as an MCP handler, so a `.d.ts` there breaks the build |
 
 ## Architecture
 

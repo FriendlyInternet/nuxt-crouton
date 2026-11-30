@@ -1,4 +1,4 @@
-/// <reference path="../page-catalog.d.ts" />
+/// <reference path="./page-catalog-virtual.d.ts" />
 /**
  * The real deps for the pages tools (#3982): crouton-pages' read-only page
  * source, crouton-collab's live-room helpers and crouton-layout's placement

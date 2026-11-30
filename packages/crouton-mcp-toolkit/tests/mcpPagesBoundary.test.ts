@@ -49,6 +49,14 @@ describe('pages handler boundary (#3982)', () => {
     expect(existsSync(join(dir, 'handlers'))).toBe(false)
   })
 
+  // #4606: @nuxtjs/mcp-toolkit loads every top-level file of a handlers path as an
+  // MCP handler (default import) — a stray page-catalog.d.ts there broke velo's build.
+  it('server/mcp-pages/ holds only index.ts plus folders at its top level', () => {
+    const dir = join(pkgDir, 'server/mcp-pages')
+    const strays = readdirSync(dir).filter(e => e !== 'index.ts' && !statSync(join(dir, e)).isDirectory())
+    expect(strays).toEqual([])
+  })
+
   // covers: T12
   it('no page-key text is left in server/ or velo\'s config', () => {
     const scanned = [...files(join(pkgDir, 'server')), resolve(packagesDir, '../apps/velo/nuxt.config.ts')]
