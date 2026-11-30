@@ -7,7 +7,9 @@ name: Release waiting tickets
 # GitHub drops the waiting walk and keeps the newest — fine, the newest walk reads the newest state.
 #
 # Callers: on-pr-close.yml (`release-traffic`), on-issue-close.yml (`release-traffic`),
-# build-review.yml and work-issue-pidev.yml (`release-traffic`, `soft: true`, #3583).
+# build-review.yml and work-issue-pidev.yml (`release-traffic`, `soft: true`, #3583); work-issue-pidev
+# also at the end of every run while a ticket waits (#3403). Reads `vars.MAX_WORKERS` for the
+# per-walk release budget.
 # scripts/release-waiting-wiring.test.mjs fails CI if any other workflow calls releaseWaiting.
 
 on:
@@ -48,12 +50,13 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SOFT: ${{ inputs.soft }}
+          MAX_WORKERS: ${{ vars.MAX_WORKERS }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
             try {
               const { releaseWaiting } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/traffic-control.mjs`)
-              const released = await releaseWaiting({ github, context })
+              const released = await releaseWaiting({ github, context, core })
               core.info(released.length ? `traffic released: ${released.map((n) => '#' + n).join(', ')}` : 'traffic: nothing to release')
             } catch (e) {
               if (process.env.SOFT !== 'true') throw e
