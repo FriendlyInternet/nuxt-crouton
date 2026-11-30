@@ -1600,6 +1600,7 @@ jobs:
       - name: Any ticket waiting?
         id: waiting
         if: ${{ always() && steps.traffic.outcome != 'failure' }}
+        # Safe to ignore: this lookup only decides whether to fire the release walk early; the walk also runs whenever a PR or issue closes, so a failed lookup only delays a parked ticket — it never loses it, and must not fail this run.
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
