@@ -2,7 +2,7 @@
   "collab": true,
   "stagingUrl": "https://kdm.pmcp.dev",
   "reviewTeam": "kdm",
-  "layerPackages": "@fyit/crouton-core @fyit/crouton-auth @fyit/crouton-i18n @fyit/crouton-editor @fyit/crouton-pages @fyit/crouton-assets @fyit/crouton-layout @fyit/crouton-collab @fyit/crouton-mcp-toolkit",
+  "layerPackages": "@fyit/crouton-core @fyit/crouton-auth @fyit/crouton-i18n @fyit/crouton-email @fyit/crouton-editor @fyit/crouton-pages @fyit/crouton-assets @fyit/crouton-layout @fyit/crouton-collab @fyit/crouton-mcp-toolkit",
   "smoke": {
     "reads": [
       { "path": "/api/teams/{teamId}/pages-pages" },

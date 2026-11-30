@@ -11,6 +11,7 @@ export default defineNuxtConfig({
   extends: [
     '@fyit/crouton-core',
     '@fyit/crouton-i18n',
+    '@fyit/crouton-email',
     '@fyit/crouton-editor',
     '@fyit/crouton-pages',
     '@fyit/crouton-assets',
@@ -62,13 +63,28 @@ export default defineNuxtConfig({
   },
 
   // One-language public site: plain addresses (/about, not /en/about).
+  // E-mail is on (#4596): sign-up asks to confirm the address by mail, so only the
+  // mailbox owner can claim the site admin address (see migration 0002).
   runtimeConfig: {
+    email: {
+      from: 'noreply@messages.friendlyinter.net',
+      fromName: 'Kasper Demeulemeester'
+    },
     public: {
       croutonPages: {
         hideLocaleInUrl: true,
         // kdm.pmcp.dev is the app's own (staging) address; the client's own domain is connected to the team on production at launch (#4569)
         appDomains: ['kdm.pmcp.dev']
-      }
+      },
+      // as any: crouton-auth's type augmentation (types/nuxt.d.ts) only knows public.crouton.auth, so 'email' is TS2353 without it (velo does the same).
+      crouton: {
+        email: {
+          brand: {
+            name: 'Kasper Demeulemeester',
+            url: 'https://kdm.pmcp.dev'
+          }
+        }
+      } as any
     }
   },
 

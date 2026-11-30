@@ -109,7 +109,9 @@ collection or token tools). Claude signs in, no key (`croutonAuth.mcpOAuth: true
 
 1. In the Claude app: Settings → Connectors → **Add custom connector**.
 2. Paste `<preview origin>/mcp` (for example `https://kdm.pmcp.dev/mcp`, or the PR preview's address).
-3. Claude opens the kdm sign-in page; sign in and allow access.
+3. Claude opens the kdm sign-in page; sign in with `kdm@maartenlauwaert.eu` (sign up first on
+   `https://kdm.pmcp.dev/auth/login` and confirm the mail, see [Site admin account](#site-admin-account-4596))
+   and allow access.
 4. Ask Claude to list the pages of team `kdm` (empty until you fill them, below). With a page
    open in the editor, a change Claude makes shows up live (live sync: `"collab": true` in
    `deploy.config.json` deploys the sync worker).
@@ -136,7 +138,8 @@ Claude makes Kasper's 6 pages with the `create_page` tool (#4193). You then do 4
 ### 1. Connect Claude
 
 Follow [Connect Claude (#4493)](#connect-claude-4493) above: connector address
-`https://kdm.pmcp.dev/mcp`, sign in with the kdm login.
+`https://kdm.pmcp.dev/mcp`. Sign up or sign in on `https://kdm.pmcp.dev/auth/login` with
+`kdm@maartenlauwaert.eu`, then connect Claude with that account.
 
 ### 2. Paste this message into Claude
 
@@ -250,6 +253,42 @@ If Claude can't open GitHub, paste each file's text into the chat after the mess
   crouton-pages seeds the page as one `richTextBlock`; the public page renders it, but the
   editor has no node for that block type and drops it. Re-check case 6 once #4465 reaches
   this branch: the script then prints `case 6 (editor body): PASS`.
+
+## Site admin account (#4596)
+
+The rule: each site's admin address is `<site>@maartenlauwaert.eu`. For kdm that is
+`kdm@maartenlauwaert.eu`. Whoever signs up with it (and confirms the mail) is team **admin** of
+`kdm`, so `/admin/kdm/workspace` and Claude's page tools work for them. Every other new account
+stays a plain member and gets Access denied on the admin.
+
+- **How:** migration `server/db/migrations/sqlite/0002_kdm_site_admin.sql` adds a trigger: when
+  the default-team join adds the address to team `kdm` as `member`, it becomes `admin`. It never
+  lowers or removes an `owner`/`admin` row and never touches the review login.
+- **An account that already existed:** the migration removes its plain-member row in `kdm` and
+  signs out its sessions and Claude connections. The next confirmed sign-in re-adds the row as admin.
+- **Taking over the address if it already had an account:** sign-up shows the same "check your
+  e-mail" screen but no mail comes. Then use Forgot password with the address: the reset mail only
+  reaches the mailbox, it sets your password and signs every other session out. Then sign in: you
+  get a confirmation mail; click it and you're in.
+- **E-mail is on** (`@fyit/crouton-email` in package.json, `extends`, `layerPackages`): sender
+  `noreply@messages.friendlyinter.net`, brand "Kasper Demeulemeester". The deploy pushes the
+  `RESEND_API_KEY` repo secret to the Worker as `NUXT_EMAIL_RESEND_API_KEY`.
+- Accounts already on staging, other than the review login, must confirm their address before
+  they can sign in again (no verify-existing-users migration; fine for staging).
+- **Known gap (accepted for staging):** an existing database migrates a few seconds before the
+  new Worker goes live (`scripts/deploy-order.mjs`, migrate-first). Someone signing in as the
+  address in exactly that window, on the old Worker without mail confirmation, would get admin.
+
+| Case (#4596) | Result | Tool |
+|---|---|---|
+| T1 owner address (any case) joining kdm becomes admin | pass | `pnpm --filter kdm exec vitest run tests/site-admin.test.ts` |
+| T2 another address in kdm, and the owner address in another team, stay member | pass | same |
+| T3 existing owner/admin rows for the address are not lowered or removed | pass | same |
+| T4 review login keeps its owner row and session | pass | same |
+| T5 pre-existing account: row removed, sessions/tokens gone, re-join becomes admin | pass | same |
+| T6 crouton-email on (extends, brand, sender, dependency, layerPackages) | pass | `pnpm --filter kdm exec vitest run tests/email-config.test.ts` |
+| T7 PR preview: signing up with a fresh address asks to confirm by mail | manual, open | deployed preview + a real inbox |
+| T8 PR preview: `kdm@maartenlauwaert.eu` confirmed → `/admin/kdm/workspace`; another address → Access denied; Claude lists/creates pages | manual, open | the owner (mailbox + Claude account) |
 
 ## Notes for the next step
 
