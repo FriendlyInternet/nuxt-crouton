@@ -78,12 +78,8 @@ const props = withDefaults(defineProps<Props>(), {
   previewScale: 0.6
 })
 
-// Computed styles for zoom effect
-const previewZoomStyle = computed(() => ({
-  transform: `scale(${currentScale.value})`,
-  transformOrigin: 'top left',
-  width: `${100 / currentScale.value}%`
-}))
+// zoom (not transform: scale + widened width) so the layout box shrinks too — a transform leaves it full width and the preview scrolls sideways (#4607)
+const previewZoomStyle = computed(() => ({ zoom: String(currentScale.value) }))
 
 const emit = defineEmits<{
   'update:modelValue': [value: string | TipTapDoc]
