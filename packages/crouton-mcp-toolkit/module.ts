@@ -14,7 +14,17 @@ import {
 import { defu } from 'defu'
 import type { Nuxt } from '@nuxt/schema'
 import type { CroutonMcpToolkitConfig } from './types'
-import { PAGES_MCP_DIR, layerPackageNames, resolveToolkitSetup, type ToolkitSetupPlan } from './lib/pages-handler'
+import {
+  PAGES_MCP_DIR,
+  PAGE_CATALOG_VIRTUAL,
+  layerPackageNames,
+  layerRootOf,
+  pageCatalogVirtualSource,
+  pageTypeMessages,
+  readLayerLocaleFiles,
+  resolveToolkitSetup,
+  type ToolkitSetupPlan
+} from './lib/pages-handler'
 import { resolveAiReady, type AiReadyConfig } from './lib/ai-ready'
 
 export const name = '@fyit/crouton-mcp-toolkit'
@@ -65,7 +75,10 @@ export default defineNuxtModule<CroutonMcpToolkitConfig>({
       name: config.name
     })
 
-    if (plan.pagesAtRoot) registerPagesHandler(nuxt)
+    if (plan.pagesAtRoot) {
+      registerPagesHandler(nuxt)
+      registerPageCatalog(nuxt)
+    }
 
     // 404 for the toolkit's routes under /mcp; /mcp itself passes only when it serves the page tools
     if (!plan.genericTools) {
@@ -126,6 +139,22 @@ function registerPagesHandler(nuxt: Nuxt): void {
   hook('mcp:definitions:paths', (paths) => {
     paths.handlers = [...(paths.handlers ?? []), PAGES_MCP_DIR]
   })
+}
+
+/**
+ * `list_page_options` (#4606): crouton-pages' core block registry and the layers'
+ * page-type strings, as a Nitro virtual module `deps.ts` imports. The registry is
+ * read from the crouton-pages layer folder (it is not a published export), so the
+ * list is always that package's own; package blocks come from `croutonBlocks`.
+ */
+function registerPageCatalog(nuxt: Nuxt): void {
+  const roots = getLayerDirectories(nuxt).map(d => d.root)
+  const source = pageCatalogVirtualSource(
+    layerRootOf(roots, '@fyit/crouton-pages'),
+    pageTypeMessages(readLayerLocaleFiles(roots, 'en'))
+  )
+  nuxt.options.nitro.virtual ||= {}
+  nuxt.options.nitro.virtual[PAGE_CATALOG_VIRTUAL] = () => source
 }
 
 function logEndpoints(dev: boolean, plan: ToolkitSetupPlan): void {
