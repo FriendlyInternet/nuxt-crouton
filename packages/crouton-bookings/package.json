@@ -13,6 +13,7 @@
     "i18n",
     "dist",
     "nuxt.config.ts",
+    "crouton-hooks.d.ts",
     "crouton.manifest.ts",
     "README.md",
     "SCHEMAS.md",
