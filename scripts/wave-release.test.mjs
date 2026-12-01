@@ -9,6 +9,7 @@ function world({ found = [], issues = {} } = {}) {
   const calls = { addLabels: [], comments: [], updates: [] }
   const github = {
     paginate: async fn => (fn === github.rest.search.issuesAndPullRequests ? found : []),
+    request: async () => ({ data: [] }),
     rest: {
       search: { issuesAndPullRequests: () => {} },
       checks: { listForRef: () => {} },
@@ -38,6 +39,32 @@ test('all blockers closed → release with delegate', async () => {
   assert.equal(w.calls.addLabels.length, 1)
   assert.deepEqual(w.calls.addLabels[0].labels, ['delegate'])
   assert.equal(w.calls.comments.length, 1)
+})
+
+// ── #4662: an issue already split into sub-issues is never released ──
+const BODY_4626 = '## Steps\n1. a\n3. Claims need a confirmed color. Blocked-by: #4625 (the Pipeline faults chat\'s ticket).\n4. b\n\n## Notes\nBlocked-by: #4625\n'
+
+test('S2 an issue with sub-issues is not released; without sub-issues it is', async () => {
+  const split = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } } })
+  split.github.request = async () => ({ data: [{ number: 4627 }] })
+  await releaseReady(split)
+  assert.equal(split.calls.addLabels.length, 0)
+  assert.equal(split.calls.comments.length, 0)
+  assert.ok(split.log.some(m => m.includes('#10: already-split')))
+
+  const leaf = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } } })
+  await releaseReady(leaf)
+  assert.equal(leaf.calls.addLabels.length, 1)
+  assert.deepEqual(leaf.calls.addLabels[0].labels, ['delegate'])
+})
+
+test('S3 a failed sub-issues read releases as today, with a warning', async () => {
+  const w = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } } })
+  w.github.request = async () => { throw new Error('boom') }
+  await releaseReady(w)
+  assert.equal(w.calls.addLabels.length, 1)
+  assert.deepEqual(w.calls.addLabels[0].labels, ['delegate'])
+  assert.ok(w.log.some(m => m.includes('sub-issues lookup failed for #10')))
 })
 
 test('one blocker open → hold (no label, no comment)', async () => {
