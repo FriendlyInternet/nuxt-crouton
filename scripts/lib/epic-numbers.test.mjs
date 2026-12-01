@@ -148,10 +148,12 @@ function fakeGh() {
         { number: 3716, title: 'other', state: 'closed', state_reason: 'not_planned', body: '' }
       ].map(x => JSON.stringify(x)).join('\n')
     }
-    if (a.includes('--search #3715 in:body')) return JSON.stringify([{ number: 3719, baseRefName: 'main', mergedAt: '2026-11-10T22:00:00Z', body: 'Closes #3715\n' }])
+    // REST only (#4625): search/issues for the body search, pulls/<n> for each PR
+    if (a === 'api search/issues?q=repo:o/r+is:pr+%233715+in:body&per_page=50') return JSON.stringify({ items: [{ number: 3719, body: 'Closes #3715\n' }] })
     // a plain body search also matches a mention: #3989 belongs to another issue
-    if (a.includes('--search #3716 in:body')) return JSON.stringify([{ number: 3989, baseRefName: 'main', body: 'Closes #3780\nsee #3716' }])
-    if (a.includes('--head epic/3714-quiz')) return '[]'
+    if (a === 'api search/issues?q=repo:o/r+is:pr+%233716+in:body&per_page=50') return JSON.stringify({ items: [{ number: 3989, body: 'Closes #3780\nsee #3716' }] })
+    if (a === 'api repos/o/r/pulls/3719') return JSON.stringify({ number: 3719, base: { ref: 'main' }, head: { ref: 'work-3715' }, merged_at: '2026-11-10T22:00:00Z', html_url: 'u3719', body: 'Closes #3715\n' })
+    if (a === 'api repos/o/r/pulls?state=all&head=o:epic/3714-quiz&per_page=20') return '[]'
     if (a.includes('/comments')) return a.includes('issues/3714/') ? JSON.stringify({ body: 'why?', user: { login: 'pmcp' }, html_url: 'c1' }) : ''
     throw new Error(`unexpected gh ${a}`)
   }

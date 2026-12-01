@@ -39,6 +39,8 @@ export function createConsoleTool(
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.setAttribute('aria-label', 'Close console')
+    // Mark as our UI so tapping it doesn't dismiss an open modal underneath (#4616).
+    btn.setAttribute('data-crouton-ui', '')
     btn.textContent = '✕'
     btn.style.cssText = [
       'position:fixed', 'top:max(12px,env(safe-area-inset-top))', 'left:12px',

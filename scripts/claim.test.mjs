@@ -440,3 +440,51 @@ test('T18 an adopt in the same command as a label change is still judged by the 
   const labelOnly = adoptHook(bash('gh issue edit 4380 --add-label work-this'), file)
   assert.equal(labelOnly.status, 0, labelOnly.stderr)
 })
+
+// #4625 — ghFacts runs from a chat, where GraphQL (`gh issue|pr …`, `gh api graphql`) answers 403.
+function restGh() {
+  const calls = []
+  const gh = (args) => {
+    calls.push(args)
+    const a = args.join(' ')
+    if (a === 'api repos/{owner}/{repo}/issues/7') return JSON.stringify({ state: 'open', body: 'b', labels: [{ name: 'epic' }] })
+    if (a === 'api --paginate --slurp repos/{owner}/{repo}/issues/7/comments?per_page=100') {
+      return JSON.stringify([[{ body: 'c1', created_at: '2026-11-01T00:00:00Z' }], [{ body: 'c2', created_at: '2026-11-02T00:00:00Z' }]])
+    }
+    if (a === 'api repos/{owner}/{repo}/pulls/12') return JSON.stringify({ body: 'Closes #7', head: { ref: 'work-7' } })
+    if (a === 'api repos/{owner}/{repo}/pulls/13') throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' })
+    if (a === 'api --paginate --slurp repos/{owner}/{repo}/pulls?state=open&per_page=100') return JSON.stringify([[{ number: 12, head: { ref: 'work-7' } }]])
+    if (a === 'api --paginate --slurp repos/{owner}/{repo}/issues?state=open&per_page=100') {
+      return JSON.stringify([[{ number: 1, node_id: 'I_other' }], [{ number: 4625, node_id: 'I_kwDOP2Ji6M8AAAABj8gSaw' }]])
+    }
+    throw new Error(`unexpected gh ${a}`)
+  }
+  return { gh, calls }
+}
+
+// covers: T6
+test('ghFacts(gh) reads GitHub over REST only and keeps the old return shapes', async () => {
+  const { ghFacts } = await import('./claim.mjs')
+  const { gh, calls } = restGh()
+  const f = ghFacts(gh)
+  assert.deepEqual(f.issue(7), {
+    state: 'OPEN', body: 'b', labels: ['epic'],
+    comments: [{ body: 'c1', createdAt: '2026-11-01T00:00:00Z' }, { body: 'c2', createdAt: '2026-11-02T00:00:00Z' }],
+  })
+  assert.deepEqual(f.pr(12), { body: 'Closes #7', headRefName: 'work-7' })
+  assert.equal(f.pr(13), null)
+  assert.deepEqual(f.openPrs(), [{ number: 12, headRefName: 'work-7' }])
+  assert.ok(calls.length >= 5)
+  assert.ok(calls.every(c => c[0] === 'api'), 'every call is `gh api`')
+  assert.ok(!calls.some(c => c[1] === 'graphql'), 'no `gh api graphql`')
+})
+
+// covers: T8
+test('ghFacts(gh).numberOfNode finds the open issue by node_id over REST; unknown node throws', async () => {
+  const { ghFacts } = await import('./claim.mjs')
+  const { gh, calls } = restGh()
+  const f = ghFacts(gh)
+  assert.equal(f.numberOfNode(issueNodeId(1063412456, 6707221099)), 4625)
+  assert.throws(() => f.numberOfNode('I_nope'), /no open issue for node I_nope/)
+  assert.ok(!calls.some(c => c.includes('graphql')))
+})

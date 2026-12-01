@@ -233,6 +233,60 @@ describe('create_page — Rule C, a new page is always a draft (#4193)', () => {
   })
 })
 
+describe('create_page — markdown instead of blocks (#4613)', () => {
+  const md = 'Intro with [a link](https://x.io) and [mail](mailto:a@b.c)  \nsecond line\n\n- one\n- two\n  - nested\n\n![Team](https://cdn.example.com/t.jpg "Us")'
+  const t = (text: string, marks?: any[]) => (marks ? { type: 'text', text, marks } : { type: 'text', text })
+  const li = (...content: any[]) => ({ type: 'listItem', content })
+  const sameAsBlocks = [
+    { type: 'paragraph', content: [
+      t('Intro with '), t('a link', [{ type: 'link', attrs: { href: 'https://x.io' } }]), t(' and '),
+      t('mail', [{ type: 'link', attrs: { href: 'mailto:a@b.c' } }]), { type: 'hardBreak' }, t('second line')
+    ] },
+    { type: 'bulletList', content: [
+      li({ type: 'paragraph', content: [t('one')] }),
+      li({ type: 'paragraph', content: [t('two')] }, { type: 'bulletList', content: [li({ type: 'paragraph', content: [t('nested')] })] })
+    ] },
+    { type: 'imageBlock', attrs: { src: 'https://cdn.example.com/t.jpg', alt: 'Team', caption: 'Us', width: 'full' } }
+  ]
+
+  // covers: T2
+  it('markdown gives createPageForMcp exactly the blocks of the matching hand-written blocks call', async () => {
+    const a = makeDeps()
+    await createPageTool(ctxA, { team: A, locale: 'en', title: 'About', slug: 'about', markdown: md }, a.deps)
+    const b = makeDeps()
+    await createPageTool(ctxA, { team: A, locale: 'en', title: 'About', slug: 'about', blocks: sameAsBlocks }, b.deps)
+    const fromMarkdown = (a.deps.pages.createPageForMcp as any).mock.calls[0][2]
+    const fromBlocks = (b.deps.pages.createPageForMcp as any).mock.calls[0][2]
+    expect(fromMarkdown).toEqual(fromBlocks)
+    expect(fromMarkdown).not.toHaveProperty('markdown')
+    expect(a.pages.find(p => p.id === 'new1').translations.en.content).toBe(JSON.stringify({ type: 'doc', content: sameAsBlocks }))
+  })
+
+  // covers: T2
+  it('blocks and markdown together → refused, nothing written', async () => {
+    const { deps, pages } = makeDeps()
+    const res = await createPageTool(ctxA, { team: A, locale: 'en', title: 'X', slug: 'x', markdown: '# Hi', blocks: [para('Hi')] }, deps)
+    expectRefused(res, 'give blocks or markdown, not both', deps, pages, 2)
+  })
+
+  // covers: T2
+  it('the real create_page input schema keeps `markdown` (a plain shape would strip it and make an empty page)', () => {
+    const parsed = z.object(createPageInputSchema).parse({ team: A, locale: 'en', title: 'About', slug: 'about', markdown: '# Hi' })
+    expect(parsed.markdown).toBe('# Hi')
+  })
+
+  // covers: T2
+  it('a block type the site\'s editor doesn\'t have is refused, naming the ones it has; nothing written', async () => {
+    const { deps, pages } = makeDeps()
+    deps.catalog = { pageTypes: [], blocks: ['paragraph', 'imageBlock'].map(type => ({ type, name: type, description: type, source: 'text' as const, fields: [], example: { type } })) }
+    const res = await createPageTool(ctxA, { team: A, locale: 'en', title: 'X', slug: 'x', blocks: [para('ok'), { type: 'imgBlock' }] }, deps)
+    expectRefused(res, 'blocks[1] has type "imgBlock", which this site\'s editor doesn\'t have; it has: paragraph, imageBlock', deps, pages, 2)
+    // markdown output is checked the same way: an image is a known block here
+    const okRes = await createPageTool(ctxA, { team: A, locale: 'en', title: 'Y', slug: 'y', markdown: 'Hi\n\n![a](https://x.io/a.png)' }, deps)
+    expect(okRes.isError).toBeUndefined()
+  })
+})
+
 describe('registeredPageTypes — the page types create_page accepts', () => {
   // covers: T11
   it('builds appId:typeId for every app and layer:collection-detail for publishable collections', () => {
