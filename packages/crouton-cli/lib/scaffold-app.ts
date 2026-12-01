@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import consola from 'consola'
 import { findModuleKey, loadModules } from './module-registry.ts'
-import { findPackagesDir } from './utils/manifest-loader.ts'
+import { isCroutonMonorepo } from './utils/manifest-loader.ts'
 import { inspectPreservedConfig } from './utils/preserved-config.ts'
 
 // crouton-cli version, stamped into each scaffolded app's .crouton.json (provenance, #1233).
@@ -16,14 +16,8 @@ const CROUTON_CLI_VERSION = (() => {
   } catch { return 'unknown' }
 })()
 
-/** True when cwd is inside the crouton monorepo: a pnpm-workspace packages/ dir that holds @fyit/crouton-core. */
-export async function isCroutonMonorepo(cwd: string): Promise<boolean> {
-  const packagesDir = await findPackagesDir(cwd)
-  if (!packagesDir) return false
-  try {
-    return JSON.parse(readFileSync(join(packagesDir, 'crouton-core', 'package.json'), 'utf8')).name === '@fyit/crouton-core'
-  } catch { return false }
-}
+// Lives in manifest-loader (module-registry needs it too); re-exported for existing importers.
+export { isCroutonMonorepo }
 
 // Wrangler helper scripts are shipped as raw templates (they're app-name-agnostic —
 // they read the app's own wrangler.jsonc at runtime) and copied verbatim into the
