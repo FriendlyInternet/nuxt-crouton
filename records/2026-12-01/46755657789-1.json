@@ -1,0 +1,39 @@
+{
+  "ts": "2026-12-01T22:16:19.250Z",
+  "flow": "fix-ci-on-failure.yml",
+  "skill": null,
+  "harness": "pi",
+  "model": "claude-sonnet-5-5",
+  "cost_usd": null,
+  "turns": null,
+  "wall_s": null,
+  "artifact_gate": "na",
+  "ci": "na",
+  "outcome": "pending",
+  "human": null,
+  "fix_rounds": null,
+  "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46755657789",
+  "notes": null,
+  "pr": 4736,
+  "stage": "fix-ci",
+  "run_id": "46755657789",
+  "attempt": "1",
+  "workflow": "fix-ci-on-failure.yml",
+  "started_at": "2026-12-01T22:03:34Z",
+  "ended_at": "2026-12-01T22:16:19.250Z",
+  "conclusion": "success",
+  "attribution": "exact",
+  "source": "live",
+  "rule": "marker",
+  "token": "app",
+  "no_commit_reason": "head-moved",
+  "precheck": "still-red",
+  "produced": [
+    "commit"
+  ],
+  "produced_ids": [
+    "7fad7e9"
+  ],
+  "overlap": [],
+  "api_calls": 36
+}
