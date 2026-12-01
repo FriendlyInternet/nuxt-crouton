@@ -62,7 +62,35 @@ consumes this module via `installModule`, and docs + the e2e smoke landed.
 **Gating:** the launcher + tools register only in local dev or when a build sets
 `NUXT_PUBLIC_CROUTON_FEEDBACK=true` (→ `runtimeConfig.public.croutonFeedback`);
 the client plugins re-check at runtime, so production ships nothing. The
-source-stamp transform + `/api/_feedback` handler register under the same gate.
+source-stamp transform + `/api/_feedback` and `/api/_feedback/logs` handlers register
+under the same gate.
+
+## Browser console → Workers Logs (#4620)
+
+On a gated build (dev / review / `NUXT_PUBLIC_CROUTON_FEEDBACK=true`) the Console
+plugin also SENDS what it captures to its own server, so a phone error is readable
+later without a screenshot:
+
+```
+console.* / window errors / Vue handlers / failed fetch (≥400 or network)
+  → console-capture.ts  (onRecord hook, wall-clock t)
+  → console-serialize.ts  serializeConsoleArgs → ONE redacted string ≤ 2 KB
+  → console-ship.ts  queue: flush 5 s or at 20 · ≤50 entries & ≤48 KB per batch ·
+                     500/page then one "limit reached" · repeats collapse · sendBeacon on pagehide
+  → POST /api/_feedback/logs  (server/api/feedback-logs.post.ts → utils/browserLogs.ts)
+       same-origin only · ≤64 KB · ≤50 entries · known levels · redacts AGAIN
+       → one console.log({ src:'browser-console', level, msg, path, t, session, repeat?, ua }) per entry → 204
+```
+
+Redaction order (the security boundary, `console-serialize.ts`): sensitive KEYS
+(`password`/`passwd`/`secret`/`token`/`apiKey`/`authorization`/`cookie`/`set-cookie`,
+any case) → `[redacted]` while serializing; then on the text: Authorization header →
+JWT (`eyJ…`) `[token]` → email `m***@domain` → query string dropped → 32+ char run with a
+digit and a letter `[key]`; then the 2 KB cut. Known gap: an all-letter secret is not
+caught by the run rule. Workers Logs is switched on ONLY for PR previews, by
+`toPrPreview` in `scripts/lib/pr-preview-wrangler.mjs` — production and plain staging
+keep their committed log settings. The route is POST-only on review builds, so it is
+not in any app's `smoke.reads`. Filter on `src = browser-console` in the Worker's Logs.
 
 ## Feedback flow (Annotate → sink)
 
@@ -189,7 +217,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 
 | File | Purpose |
 |------|---------|
-| `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins under the gate. |
+| `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins + the `/api/_feedback` and `/api/_feedback/logs` server routes under the gate. |
 | `src/runtime/composables/useFeedbackTools.ts` | Tool **registry** — `registerTool()` + reactive `tools`/`toggle` the launcher reads. Unit-tested. |
 | `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. |
 | `src/runtime/overlay/mount.ts` | `mountOverlayInBody()` — appContext-mount helper (launcher + future overlays); the container gets `pointer-events:auto` + `data-crouton-ui` so overlays stay tappable over a modal (#4616). |
@@ -218,10 +246,14 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` (selector / source-file / Markdown). Unit-tested. |
 | `src/runtime/transform/sourceStamp.ts` | Build-time `data-feedback-src` stamper (compiler transform). Unit-tested. |
 | `src/runtime/server/api/feedback.post.ts` | `POST /api/_feedback` → validates + dispatches to the configured sink. |
+| `src/runtime/server/api/feedback-logs.post.ts` | `POST /api/_feedback/logs` → browser console batches → one `console.log` per entry (Workers Logs), 204. Logic in `server/utils/browserLogs.ts` (`parseBrowserLogs`, `isOwnOrigin`). Tested through real h3 (#4620). |
+| `src/runtime/tools/console-capture.ts` | Early capture buffer (#1080), replayed into eruda; wall-clock `t` + `onRecord` hook (#4620). |
+| `src/runtime/tools/console-serialize.ts` | Pure `serializeConsoleArgs` / `redactLogText` / `capBytes` — the redaction boundary for shipped logs (#4620). |
+| `src/runtime/tools/console-ship.ts` | Pure `createConsoleShipper` (queue/limit/repeat) + `packBatches` (≤50 entries, ≤48 KB bodies) + `createLogSend` (sendBeacon on hide, else fetch) + `wrapFetchForLogs` (failed fetch → entry) (#4620). |
 | `src/runtime/server/sinks/` | `types.ts` (`FeedbackSink`), `webhook.ts` · `slack.ts` · `discord.ts` · `github.ts` (the four sinks), `index.ts` (`resolveSink`). |
 | `src/runtime/server/utils/githubApp.ts` | Dependency-free WebCrypto App-token mint used by the `github` sink. Unit-tested. |
 | `src/runtime/plugins/feedback.client.ts` | Mounts the launcher into the host app's `<body>` context and installs the modal passthrough guard. |
-| `src/runtime/plugins/tools/console.client.ts` · `annotate.client.ts` | Register the two tools (Annotate also mounts its overlay). |
+| `src/runtime/plugins/tools/console.client.ts` · `annotate.client.ts` | Register the two tools (Annotate also mounts its overlay). The Console plugin is also the ONLY place the log sender is created (#4620). |
 | `module.mjs` | Build-less dev entry (re-exports `src/module.ts`). |
 | `build.config.ts` | unbuild config — module entry + per-dir mkdist runtime entries. |
 | `playground/` | Plain Nuxt UI app (no crouton-core) that installs the module + wires Nuxt UI CSS. |

@@ -2,6 +2,8 @@ import { defineNuxtPlugin, useRuntimeConfig } from 'nuxt/app'
 import { useFeedbackTools } from '../../composables/useFeedbackTools'
 import { createConsoleTool } from '../../tools/console'
 import { installEarlyConsoleCapture } from '../../tools/console-capture'
+import { serializeConsoleArgs } from '../../tools/console-serialize'
+import { createConsoleShipper, createLogSend, wrapFetchForLogs } from '../../tools/console-ship'
 
 /**
  * Registers the Console (eruda) tool and starts the early-capture buffer at page
@@ -9,12 +11,39 @@ import { installEarlyConsoleCapture } from '../../tools/console-capture'
  * lazy init — are still there when you open Console. Also feeds Vue's own error /
  * warn handlers (e.g. "Failed to resolve component") into the buffer, chaining any
  * existing handler. Dev/review-gated, so production ships nothing.
+ *
+ * #4620: every captured entry (plus failed `fetch` calls) is also redacted and sent
+ * to `POST /api/_feedback/logs`, which writes it to Workers Logs. The gate below is
+ * the ONLY place the sender is created, so a build without the flag sends nothing.
  */
 export default defineNuxtPlugin((nuxtApp) => {
   if (!import.meta.client) return
   if (!(import.meta.dev || useRuntimeConfig().public.croutonFeedback)) return
 
-  const capture = installEarlyConsoleCapture()
+  // The un-wrapped fetch: the sender's own requests must never be recorded as entries.
+  const origFetch: typeof fetch = window.fetch.bind(window)
+  const shipper = createConsoleShipper({
+    session: Math.random().toString(36).slice(2, 10),
+    send: createLogSend(origFetch, window.navigator)
+  })
+
+  const capture = installEarlyConsoleCapture(300, {
+    onRecord: e => shipper.push({
+      level: e.level,
+      msg: serializeConsoleArgs(e.args),
+      path: window.location.pathname,
+      t: e.t
+    })
+  })
+
+  // Failed requests (status ≥ 400 / network error) become warn/error entries.
+  window.fetch = wrapFetchForLogs(origFetch, capture.record, window.location.origin)
+
+  const flushOnHide = () => shipper.flush(true)
+  window.addEventListener('pagehide', flushOnHide)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushOnHide()
+  })
 
   const app = nuxtApp.vueApp
   const prevError = app.config.errorHandler
