@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// gh-wait stand-in (#4639): first `gh` on the PATH after .github/actions/gh-wait runs. Calls the real
+// gh by its full path ($GH_WAIT_REAL, never `gh` by name), and on a GitHub rate-limit refusal waits
+// for the refusing counter and tries again. Decisions: ../lib/gh-wait.mjs.
+// CommonJS + dynamic import() on purpose: an extensionless file is CJS here, on any Node version.
+'use strict'
+const { spawn } = require('node:child_process')
+const { appendFileSync } = require('node:fs')
+
+function exec(cmd, args, stdinBytes) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: [stdinBytes ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+    const out = []
+    const err = []
+    child.stdout.on('data', (c) => out.push(c))
+    child.stderr.on('data', (c) => err.push(c))
+    child.on('error', (e) => resolve({ code: 127, stdout: Buffer.alloc(0), stderr: Buffer.from(`gh-wait: ${e.message}\n`) }))
+    child.on('close', (code, signal) => resolve({
+      code: code == null ? (signal ? 128 : 1) : code,
+      stdout: Buffer.concat(out),
+      stderr: Buffer.concat(err),
+    }))
+    if (stdinBytes) {
+      child.stdin.on('error', () => {})
+      child.stdin.end(stdinBytes)
+    }
+  })
+}
+
+function readAll() {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    process.stdin.on('data', (c) => chunks.push(c))
+    process.stdin.on('end', () => resolve(Buffer.concat(chunks)))
+    process.stdin.on('error', reject)
+  })
+}
+
+const write = (stream) => (data) => new Promise((resolve) => {
+  if (data == null || data.length === 0) return resolve()
+  stream.write(data, () => resolve())
+})
+
+import('../lib/gh-wait.mjs').then(async ({ runGhWait, readStdinIfNeeded }) => {
+  const args = process.argv.slice(2)
+  const env = process.env
+  const stdinBytes = env.GH_WAIT_REAL ? await readStdinIfNeeded(args, readAll) : null
+  const writeOut = write(process.stdout)
+  const writeErr = write(process.stderr)
+  const pending = []
+  const code = await runGhWait({
+    args,
+    stdinBytes,
+    env,
+    exec,
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
+    writeOut: (d) => pending.push(writeOut(d)),
+    writeErr: (d) => pending.push(writeErr(d)),
+    appendSummary: (line) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, line) },
+  })
+  await Promise.all(pending)
+  process.exitCode = code
+}).catch((e) => {
+  process.stderr.write(`gh-wait: ${e && e.stack ? e.stack : e}\n`)
+  process.exitCode = 1
+})
