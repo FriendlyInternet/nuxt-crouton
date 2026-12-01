@@ -17,7 +17,8 @@ File: `app/components/Blocks.vue`
 | `extensions` | `any[]` | - | no | Custom TipTap extensions for blocks |
 | `showToolbar` | `boolean` | `true` | no | Show the default toolbar |
 | `showBubbleToolbar` | `boolean` | `true` | no | Show bubble toolbar on selection |
-| `suggestionItems` | `BlockSuggestionItem[]` | `[]` | no | Block items for slash command menu |
+| `suggestionItems` | `BlockSuggestionItem[]` | `[]` | no | Block items for the slash menu and the « + » insert buttons |
+| `inserterLabels` | `{ insert?: string \| undefined; search?: string \| undefined; empty?: string \| undefined; }` | - | no | Labels for the « + » insert buttons and the phone sheet (English defaults). `insert` is the buttons' aria-label and the sheet title, `search` the search placeholder, `empty` the text when the search finds nothing. |
 | `yxmlFragment` | `YXmlFragment` | - | no | Y.XmlFragment for real-time collaboration. When provided, editor syncs to Yjs instead of using modelValue. Content is stored in the Y.XmlFragment and synced via WebSocket. |
 | `collabProvider` | `{ awareness?: any; }` | - | no | Collab provider for cursor awareness (optional). Pass a crouton-collab connection (it carries `awareness`). Shows other people's carets/selections via y-tiptap and shares this editor's selection while focused. |
 | `collabUser` | `{ id?: string \| undefined; name: string; color?: string \| undefined; }` | - | no | User info for collaboration cursors. |

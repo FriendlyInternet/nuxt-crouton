@@ -1,14 +1,14 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { LocaleObject } from '@nuxtjs/i18n'
-import { getCroutonLocales } from '@fyit/crouton-i18n/config-utils'
+import { getLayerLocales } from '@fyit/crouton-i18n/config-utils'
 
 const currentDir = fileURLToPath(new URL('.', import.meta.url))
 
 // Locales are driven by the app's crouton.config.js (same source the
-// crouton-i18n layer uses). Keeping both layers on getCroutonLocales()
-// stops crouton-core from silently re-adding locales an app turned off.
-const croutonLocales = getCroutonLocales()
+// crouton-i18n layer uses). Keeping both layers on getLayerLocales()
+// stops crouton-core from silently re-adding locales an app turned off;
+// a locale with no texts file here is declared without one (falls back).
 
 // Development startup log (deduplicated across layer resolution)
 const _dependencies = (globalThis as unknown as Record<string, Set<string>>).__croutonLayers ??= new Set()
@@ -89,7 +89,11 @@ export default defineNuxtConfig({
     }
   },
 
-  css: [join(currentDir, 'app/assets/css/typography.css')],
+  css: [
+    join(currentDir, 'app/assets/css/typography.css'),
+    // phone page scrolling for the admin layouts (#4594)
+    join(currentDir, 'app/assets/css/admin-doc-scroll.css')
+  ],
 
   // App chrome (admin, auth, account, onboarding) is never public content:
   // keep it out of every app's sitemap and robots.txt (#2244). Staging is made
@@ -107,7 +111,7 @@ export default defineNuxtConfig({
   },
 
   i18n: {
-    locales: croutonLocales.map(l => ({ code: l.code, name: l.name, file: l.file })) as LocaleObject[],
+    locales: getLayerLocales(join(currentDir, 'i18n/locales')) as LocaleObject[],
     langDir: '../i18n/locales'
   },
 

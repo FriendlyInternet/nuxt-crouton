@@ -500,7 +500,8 @@ test('1. runActions posts the step list with ticket 1\'s number, dispatches subj
   const s = runActions(planToActions(ROLLING(), CTX), { repo: 'o/r', exec, log: () => {}, writeBody: (t, b) => { bodies[t] = b; return `/tmp/${t}` } })
   assert.deepEqual(s.stepsPosted, [{ epic: 1706, comment: 777 }])
   assert.deepEqual(s.created.map(c => c.number), [5001])
-  assert.ok(calls.some(c => c.includes('workflow') && c.includes('ticket-review.yml') && c.includes('subject=plan')))
+  // REST dispatch (#4625), not `gh workflow run`
+  assert.ok(calls.some(c => c.includes('repos/o/r/actions/workflows/ticket-review.yml/dispatches') && c.includes('inputs[subject]=plan')))
   const posted = { body: bodies['steps-1706'], user: { login: 'nuxt-harness[bot]', type: 'Bot' } }
   const steps = parseSteps([posted])
   assert.equal(steps[0].ticket, 5001)
@@ -538,4 +539,31 @@ test('7. needsTicketReview: a plain split keeps today\'s whole-set review; a rol
   assert.equal(needsTicketReview(ROLLING(), ctx, { hasLabel: () => false, hasChildren: () => false }), 'rolling')
   assert.equal(needsTicketReview(ROLLING(), ctx, { hasLabel: (n, l) => l === 'tickets:rolling', hasChildren: () => true }), 'rolling')
   assert.throws(() => needsTicketReview(ROLLING(), ctx, { hasLabel: () => false, hasChildren: () => true }), /tickets:rolling/)
+})
+
+// covers: T3 — #4625: the review dispatches are REST (`gh workflow run` is GraphQL, 403 in a chat)
+test('request-ticket-review / request-plan-review dispatch through REST, never `gh workflow run`', () => {
+  for (const [type, extra] of [['request-ticket-review', []], ['request-plan-review', ['-f', 'inputs[subject]=plan']]]) {
+    const calls = []
+    runActions([{ type, epic: 42 }], { repo: 'o/r', exec: (file, args) => { calls.push([file, ...args]); return '' }, log: () => {} })
+    assert.deepEqual(calls, [['gh', 'api', '--method', 'POST', 'repos/o/r/actions/workflows/ticket-review.yml/dispatches', '-f', 'ref=main', '-f', 'inputs[epic]=42', ...extra]], type)
+    assert.ok(!calls.some(c => c[1] === 'workflow'))
+  }
+})
+
+// covers: T4 — #4625: a throw after a child was created still says which children exist
+test('runActions puts its progress on a thrown error: e.summary.created has the child made before the throw', () => {
+  const exec = (file, args) => {
+    if (args.includes('repos/o/r/issues') && args.includes('POST')) return '777'
+    if (args.some(a => String(a).endsWith('/dispatches'))) throw Object.assign(new Error('HTTP 403: forbidden'), { stderr: 'HTTP 403: forbidden' })
+    return ''
+  }
+  let err
+  try {
+    runActions([{ type: 'create', ref: 'child0', title: 'A', body: 'b', labels: [] }, { type: 'request-ticket-review', epic: 42 }],
+      { repo: 'o/r', exec, log: () => {}, writeBody: (t) => `/tmp/${t}` })
+  } catch (e) { err = e }
+  assert.ok(err, 'runActions threw')
+  assert.equal(err.summary.created.length, 1)
+  assert.equal(err.summary.created[0].number, 777)
 })

@@ -259,6 +259,25 @@ useCroutonPagination()
 
 _Source: `packages/crouton-core/app/composables/useCroutonPagination.ts`_
 
+## useCroutonPillNotice
+
+```ts
+useCroutonPillNotice(options: PillNoticeOptions = {})
+```
+
+_Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
+
+## useCroutonPillHost
+
+The pill calls this once: while `when()` is true (and only in the browser) it
+counts as a host, so page notices show in it instead of in place.
+
+```ts
+useCroutonPillHost(when: () => boolean)
+```
+
+_Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
+
 ## useCroutonRedirects
 
 ```ts
@@ -397,6 +416,16 @@ useRemoteCollectionRefresh(collection: string, refresh: () => unknown)
 ```
 
 _Source: `packages/crouton-core/app/composables/useRemoteCollectionRefresh.ts`_
+
+## useSortableOn
+
+Start SortableJS on a template ref — only once the element exists (#4643).
+
+```ts
+useSortableOn(target: Ref<HTMLElement | null | undefined>, options: () => Sortable.Options, enabled: () => boolean = () => true): { instance: ShallowRef<Sortable | null> }
+```
+
+_Source: `packages/crouton-core/app/composables/useSortableOn.ts`_
 
 ## useTableColumns
 

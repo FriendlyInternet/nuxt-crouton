@@ -34,6 +34,53 @@ test('parseBlockers dedupes and tolerates no line', () => {
   assert.deepEqual(parseBlockers(undefined), [])
 })
 
+// ── #4662: only a line-start Blocked-by: outside ## Steps and code fences counts ──
+const STEP_4626 = '3. Claims need a confirmed color and carry it; the claim guard refuses a chat with no color. Blocked-by: #4625 (the Pipeline faults chat\'s ticket that moves `claim.mjs` to REST).'
+
+test('W1 the #4626 step-list line does not read as blocked', () => {
+  assert.deepEqual(parseBlockers(`## Steps\n1. a\n${STEP_4626}\n4. b`), [])
+})
+
+test('W2 a mid-sentence Blocked-by outside a Steps list does not block', () => {
+  assert.deepEqual(parseBlockers('Some text. Blocked-by: #12 here'), [])
+})
+
+test('W3 a line-start Blocked-by inside ## Steps is ignored; under a later ## heading it counts', () => {
+  assert.deepEqual(parseBlockers('## Steps\nBlocked-by: #7\n'), [])
+  assert.deepEqual(parseBlockers('## Steps\n1. a\n## Notes\nBlocked-by: #7\n'), [7])
+})
+
+test('W4 a line-start Blocked-by outside the list still blocks', () => {
+  assert.deepEqual(parseBlockers('Blocked-by: #454'), [454])
+})
+
+test('W5 a bullet before Blocked-by is allowed', () => {
+  assert.deepEqual(parseBlockers('- Blocked-by: #3929'), [3929])
+  assert.deepEqual(parseBlockers('* Blocked-by: #1'), [1])
+})
+
+test('W6 every line counts, any case, spaces around the colon', () => {
+  assert.deepEqual(parseBlockers('blocked-by :  #5,#6  #7\nBlocked-by: #8'), [5, 6, 7, 8])
+  assert.deepEqual(parseBlockers('Blocked-by: #5, #5'), [5])
+})
+
+test('W7 a trailing note adds nothing', () => {
+  assert.deepEqual(parseBlockers('Blocked-by: #4389 (only after #9999)'), [4389])
+})
+
+test('W8 a Blocked-by inside a fenced code block is ignored', () => {
+  assert.deepEqual(parseBlockers('```\nBlocked-by: #3\n```'), [])
+})
+
+test('W9 a ### sub-heading stays inside ## Steps', () => {
+  assert.deepEqual(parseBlockers('## Steps\n### Later\nBlocked-by: #9\n'), [])
+})
+
+test('S1 an issue that already has sub-issues is never released', () => {
+  assert.deepEqual(shouldRelease({ blockerStates: ['closed'], labels: [], hasSubIssues: true }), { release: false, reason: 'already-split' })
+  assert.equal(shouldRelease({ blockerStates: ['closed'], labels: [], hasSubIssues: false }).release, true)
+})
+
 test('isDispatched catches every in-flight label, in either shape', () => {
   assert.equal(isDispatched(['delegate']), true)
   assert.equal(isDispatched([{ name: 'status:in-progress' }]), true)

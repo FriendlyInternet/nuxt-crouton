@@ -1,12 +1,15 @@
 /**
  * Pill-space smoke (#4571, keeps #2745 fixed). Below `lg` the admin layouts set
- * `--crouton-pill-space` and use it as END padding on the page-level scroller's
- * content — not as padding on the layout's outer box, which left an empty band
- * under every page. So at 390×844 each admin scroller must reach the screen's
- * bottom, and its last item must still scroll clear of the floating user pill.
+ * `--crouton-pill-space` and use it as END padding on the page-level content —
+ * not as padding on the layout's outer box, which left an empty band under
+ * every page. Since #4594 admin pages scroll the PAGE itself below `lg` (so iOS
+ * Safari can run content behind its bottom bar): at 390×844 the page must
+ * scroll, and after scrolling it to the end the last item must sit clear of the
+ * floating user pill. Opted-out tools (`data-crouton-fill`, e.g. the pages
+ * workspace) keep their own scroller, so T6 still scrolls that.
  *
  *   minimal     — T1 collection list (list + grid; a layout-pane collection gets
- *                 no space; 1280 unchanged), T2 Uiterlijk (+ save bar), T3 /super-admin
+ *                 no space; 1280 unchanged), T2 Uiterlijk (save now lives in the pill, #4612), T3 /super-admin
  *   with-assets — T5 media grid scrolls in its panel body
  *   with-pages  — T6 pages workspace sidebar list
  *
@@ -51,6 +54,15 @@ async function teamId(page: Page, base: string, slug: string): Promise<string> {
   return id
 }
 
+/** Make the fixture team the session's active team, and check it took. */
+async function activateFixtureTeam(page: Page, base: string): Promise<void> {
+  const id = await teamId(page, base, teamSlug())
+  const res = await page.request.post(`${base}/api/auth/organization/set-active`, { headers: headers(base), data: { organizationId: id } })
+  expect(res.ok(), `set-active failed: ${res.status()}`).toBeTruthy()
+  const session = await (await page.request.get(`${base}/api/auth/get-session`, { headers: headers(base) })).json().catch(() => null)
+  expect(session?.session?.activeOrganizationId, 'fixture team is the active team').toBe(id)
+}
+
 /** Top of the fixed user pill (`fixed left-3 bottom-…`), 788 at an 844px viewport. */
 async function pillTop(page: Page): Promise<number> {
   const top = await page.evaluate(() => {
@@ -68,21 +80,21 @@ async function pillTop(page: Page): Promise<number> {
  * page showed the login dialog (the saved session had been signed out by
  * auth.smoke), so: re-auth, refuse the login page loudly, then wait for the
  * admin layout's floating user pill, which renders with or without rows.
+ *
+ * Also make the fixture team the ACTIVE team first (#4601): auth.smoke's
+ * "create a second team" leaves the newest team active for the user's later
+ * sessions, and a hard load of /admin/<fixture team>/… while another team is
+ * active rendered Uiterlijk as "Access Restricted" and the media grid as the
+ * empty state (server-rendered for the other team).
  */
 async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
   await ensureAuthed(page, base)
+  await activateFixtureTeam(page, base)
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
     .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
-}
-
-async function scrollToEnd(loc: Locator): Promise<void> {
-  await loc.evaluate(async (el) => {
-    el.scrollTop = el.scrollHeight
-    await new Promise(r => requestAnimationFrame(() => r(null)))
-  })
 }
 
 async function wheelOver(page: Page, loc: Locator, turns = 40): Promise<void> {
@@ -91,6 +103,19 @@ async function wheelOver(page: Page, loc: Locator, turns = 40): Promise<void> {
   await page.mouse.move(box!.x + box!.width / 2, box!.y + Math.min(box!.height / 2, 300))
   for (let i = 0; i < turns; i++) await page.mouse.wheel(0, 600)
   await page.waitForTimeout(300)
+}
+
+/** The page itself scrolls (document scrolling, #4594) — not an inner box. */
+async function expectPageScrolls(page: Page): Promise<void> {
+  const m = await page.evaluate(() => ({ sh: document.scrollingElement!.scrollHeight, ih: innerHeight }))
+  expect(m.sh, 'the page itself scrolls (scrollHeight > innerHeight)').toBeGreaterThan(m.ih)
+}
+
+async function scrollPageToEnd(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    window.scrollTo(0, document.scrollingElement!.scrollHeight)
+    await new Promise(r => requestAnimationFrame(() => r(null)))
+  })
 }
 
 const bottom = (loc: Locator) => loc.evaluate(el => el.getBoundingClientRect().bottom)
@@ -132,7 +157,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   })
 
   // covers: T1
-  test('collection list reaches the bottom; last row clears the pill; panes and desktop get no space', async ({ page }) => {
+  test('collection list scrolls the page; last row clears the pill; panes and desktop get no space', async ({ page }) => {
     test.setTimeout(240000)
     const slug = teamSlug()
     await page.setViewportSize(PHONE)
@@ -143,8 +168,8 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
     await expect(page.locator('.crouton-collection [data-slot=body] > *').first()).toBeVisible({ timeout: 60000 })
 
     // List layout (the phone default)
-    expect(Math.abs(await bottom(viewer) - PHONE.height)).toBeLessThanOrEqual(1)
-    await scrollToEnd(viewer)
+    await expectPageScrolls(page)
+    await scrollPageToEnd(page)
     const listBody = viewer.locator(':scope > .crouton-collection > [data-slot=root] > [data-slot=body]')
     const lastRow = await listBody.evaluate((el) => {
       const items = el.querySelectorAll('li, [role=listitem], [data-slot=item]')
@@ -158,8 +183,8 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
     await page.getByRole('menuitem', { name: 'Grid' }).first().click()
     const grid = viewer.locator(':scope > .crouton-collection > div:not([data-slot])').first()
     await expect(grid).toBeVisible({ timeout: 30000 })
-    expect(Math.abs(await bottom(viewer) - PHONE.height)).toBeLessThanOrEqual(1)
-    await scrollToEnd(viewer)
+    await expectPageScrolls(page)
+    await scrollPageToEnd(page)
     const lastCard = await grid.evaluate((el) => {
       const g = el.querySelector('.grid') || el
       return g.lastElementChild!.getBoundingClientRect().bottom
@@ -202,33 +227,20 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   })
 
   // covers: T2
-  test('Uiterlijk runs to the bottom; last card and the save bar clear the pill', async ({ page }) => {
+  test('Uiterlijk scrolls the page; last card clears the pill', async ({ page }) => {
     test.setTimeout(240000)
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
     await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
 
     const body = page.locator('[data-slot=body]:has([data-testid=team-theme-controls])').last()
-    expect(Math.abs(await bottom(body) - PHONE.height)).toBeLessThanOrEqual(1)
-    await scrollToEnd(body)
+    await expectPageScrolls(page)
+    await scrollPageToEnd(page)
     expect(await lastChildBottom(body)).toBeLessThanOrEqual(await pillTop(page))
-
-    // Make a change so the sticky save bar appears. Retry: the saved theme can land after
-    // the first click and reset the local choice.
-    await page.waitForLoadState('networkidle').catch(() => {})
-    const bar = page.locator('.sticky.bottom-4').first()
-    await expect(async () => {
-      const current = await page.getByText(/Main color · /).first().textContent().catch(() => '')
-      const color = /red/i.test(current || '') ? 'blue' : 'red'
-      await page.locator(`button[title="${color}"]`).first().click()
-      await expect(bar).toBeVisible({ timeout: 3000 })
-    }).toPass({ timeout: 60000 })
-    await scrollToEnd(body)
-    expect(await bottom(bar)).toBeLessThanOrEqual(await pillTop(page))
   })
 
   // covers: T3
-  test('/super-admin scroller reaches the bottom; last child clears the pill', async ({ page }) => {
+  test('/super-admin scrolls the page; last child clears the pill', async ({ page }) => {
     test.setTimeout(240000)
     const db = openDb()
     await db.execute({ sql: 'update user set superAdmin = 1 where email = ?', args: [config.testUser.email] })
@@ -237,8 +249,9 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
       await openAdminPage(page, base, `${base}/super-admin`)
       const scroller = page.locator('[data-slot=root] > div.flex-1.overflow-y-auto:not([data-slot])').first()
       await expect(scroller).toBeVisible({ timeout: 60000 })
-      expect(Math.abs(await bottom(scroller) - PHONE.height)).toBeLessThanOrEqual(1)
-      await scrollToEnd(scroller)
+      await expect(scroller.locator(':scope > *').first()).toBeAttached({ timeout: 60000 })
+      await expectPageScrolls(page)
+      await scrollPageToEnd(page)
       expect(await lastChildBottom(scroller)).toBeLessThanOrEqual(await pillTop(page))
     }
     finally {
@@ -285,7 +298,7 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
   })
 
   // covers: T5
-  test('media grid scrolls in its panel body; last tile clears the pill', async ({ page, baseURL }) => {
+  test('media grid scrolls the page; last tile clears the pill', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
     await page.setViewportSize(PHONE)
@@ -295,8 +308,8 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
     await expect(container).toBeVisible({ timeout: 60000 })
     const lastTile = page.locator('.crouton-collection .grid > :last-child').first()
     await expect(lastTile).toBeAttached({ timeout: 60000 })
-    expect(Math.abs(await bottom(container) - PHONE.height)).toBeLessThanOrEqual(1)
-    await wheelOver(page, container)
+    await expectPageScrolls(page)
+    await scrollPageToEnd(page)
     expect(await bottom(lastTile)).toBeLessThanOrEqual(await pillTop(page))
 
     await page.setViewportSize(DESKTOP)

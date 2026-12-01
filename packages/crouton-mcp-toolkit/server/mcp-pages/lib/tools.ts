@@ -1,5 +1,5 @@
 /**
- * The seven page tools (#3982, #4097, #4193), as plain functions with injected deps so
+ * The nine page tools (#3982, #4097, #4193, #4606, #4613), as plain functions with injected deps so
  * the rules are testable without Nitro:
  *
  * - **Rule A — team isolation.** The team comes from the tool's `team` argument
@@ -9,10 +9,14 @@
  *   `page not found`, before any room is read or written.
  * - **Rule B — never save for the owner.** The tools only touch the page's live
  *   collab room (what the open editor shows). They never write the page record —
- *   the owner reviews and clicks Save. Exception: `create_page` (Rule C).
+ *   the owner reviews and clicks Save. Exceptions: `create_page` (Rule C) and
+ *   `set_home_page`, which writes only the team's top-level page `order` (#4613).
  * - **Rule C — create only drafts (#4193).** `create_page` inserts a NEW page,
  *   always `status: 'draft'` with no `publishedAt`; it refuses any status /
  *   publishedAt input. No tool publishes or deletes a page.
+ * - **Rule D — blocks the site has (#4613).** `create_page` / `edit_page` take
+ *   `blocks` or `markdown` (converted by `markdown.ts`), not both, and refuse a
+ *   top-level block type the site's editor doesn't have (the #4606 catalog).
  *
  * The tool files in `server/mcp-pages/tools/` are thin glue that build `deps` from
  * crouton-pages / crouton-collab / crouton-layout / crouton-auth and call these.
@@ -30,6 +34,8 @@ import {
   type TiptapNode
 } from '@fyit/crouton-collab/shared/tiptap-yjs'
 import type { PagesAccess } from './auth'
+import type { PageCatalog } from './page-catalog'
+import { markdownToBlocks } from './markdown'
 
 // ─── deps ───────────────────────────────────────────────────────────────────
 
@@ -52,6 +58,8 @@ export interface PagesToolCreateInput extends PagesToolCreateSettings {
   slug: string
   parentId?: string
   blocks?: unknown[]
+  /** Markdown instead of `blocks`; converted to blocks before the page source sees it. */
+  markdown?: string
 }
 
 export interface PagesToolPageSource {
@@ -61,6 +69,11 @@ export interface PagesToolPageSource {
   createPageForMcp: (teamId: string, userId: string, input: PagesToolCreateInput) => Promise<{
     data: { pageId: string } | null
     error: 'parent_not_found' | 'slug_taken' | null
+  }>
+  /** crouton-pages' order-only write: this top-level page first (#4613). Never publishes. */
+  setHomePageForMcp?: (teamId: string, pageId: string) => Promise<{
+    data: { pageId: string, status: string } | null
+    error: 'page_not_found' | 'not_root' | null
   }>
 }
 
@@ -131,6 +144,8 @@ export interface PagesToolDeps {
   defaultLocale: string
   /** The registered page type ids (`appId:typeId`, `layer:collection-detail`). */
   pageTypes: string[]
+  /** The site's page types and editor blocks with their fields (#4606, `page-catalog.ts`). */
+  catalog?: PageCatalog
 }
 
 // ─── results ────────────────────────────────────────────────────────────────
@@ -210,11 +225,43 @@ function parseStored(content: unknown): unknown {
   }
 }
 
-/** A block must be a TipTap node: an object with a string `type` that is not `doc`/`text`. */
-function invalidBlocks(blocks: unknown[] | undefined): string | null {
-  const i = (blocks ?? []).findIndex(block => !isTiptapElementNode(block))
-  return i === -1 ? null : `blocks[${i}] must be a TipTap block node: an object with a string "type" (not "doc" or "text")`
+/**
+ * A block must be a TipTap node: an object with a string `type` that is not
+ * `doc`/`text` — and, when the site's catalog is known, a type its editor has
+ * (Rule D). A misspelled type would be saved and break the editor.
+ */
+function invalidBlocks(blocks: unknown[] | undefined, deps: PagesToolDeps): string | null {
+  const list = blocks ?? []
+  const i = list.findIndex(block => !isTiptapElementNode(block))
+  if (i !== -1) return `blocks[${i}] must be a TipTap block node: an object with a string "type" (not "doc" or "text")`
+  const known = deps.catalog?.blocks.map(b => b.type) ?? []
+  if (!known.length) return null
+  const j = list.findIndex(block => !known.includes((block as { type: string }).type))
+  if (j === -1) return null
+  return `blocks[${j}] has type "${(list[j] as { type: string }).type}", which this site's editor doesn't have; it has: ${known.join(', ')}`
 }
+
+/** Rule D: `blocks` or `markdown` (converted), not both. */
+function resolveBlocks(args: { blocks?: unknown[], markdown?: string }): { blocks?: unknown[], error?: string } {
+  if (args.markdown !== undefined && args.blocks !== undefined) return { error: 'give blocks or markdown, not both' }
+  if (args.markdown !== undefined) return { blocks: markdownToBlocks(args.markdown) }
+  return { blocks: args.blocks }
+}
+
+/**
+ * The common blocks, named in the `create_page` / `edit_page` descriptions so
+ * Claude needs no code (#4613). Every block and field here exists in
+ * crouton-pages' `blockRegistry` (mcpPagesDescriptions.test.ts). The full list,
+ * with package blocks, is `list_page_options` (#4606).
+ */
+export const COMMON_BLOCKS_TEXT = 'Common blocks: paragraph, heading {level 1-6}, bulletList / orderedList > listItem > paragraph, blockquote, codeBlock, horizontalRule, '
+  + 'imageBlock {src, alt, caption, width: full|large|medium|small}, '
+  + 'videoBlock {src, caption, width: full|large|medium|small, autoplay, loop, muted, controls}, '
+  + 'embedBlock {url, height: 300|400|550|720, caption}. '
+  + 'imageBlock.src may be an external https URL: it is stored as a link, not a copy (same as the editor\'s "Paste URL").'
+
+/** What `markdown` accepts, for the input descriptions. */
+export const MARKDOWN_INPUT_TEXT = 'Markdown text instead of blocks: headings, paragraphs, nested lists, bold/italic/links (incl. mailto:), line breaks, quotes, code, images (![alt](https://… "caption") become imageBlock). Give blocks or markdown, not both.'
 
 /**
  * Seed the locale from the stored page when the live fragment is empty — the
@@ -334,13 +381,15 @@ export async function readPageTool(
 
 export async function editPageTool(
   ctx: PagesAccess | undefined,
-  args: { team: string, pageId: string, locale: string, action: FragmentEditOp['action'], index: number, count?: number, blocks?: unknown[] },
+  args: { team: string, pageId: string, locale: string, action: FragmentEditOp['action'], index: number, count?: number, blocks?: unknown[], markdown?: string },
   deps: PagesToolDeps
 ): Promise<PagesToolResult> {
   return withPage(ctx, args, deps, async (page) => {
-    const bad = invalidBlocks(args.blocks)
+    const { blocks, error } = resolveBlocks(args)
+    if (error) return fail(error)
+    const bad = invalidBlocks(blocks, deps)
     if (bad) return fail(bad)
-    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks: args.blocks }, deps)
+    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks }, deps)
   })
 }
 
@@ -358,6 +407,21 @@ export function listLayoutBlocksTool(ctx: PagesAccess | undefined, deps: PagesTo
   })))
 }
 
+/**
+ * The page types and editor blocks this site offers (#4606), each with name,
+ * description and fields. Reads only app registries (no team data): needs
+ * access, no `team` argument.
+ */
+export function listPageOptionsTool(ctx: PagesAccess | undefined, deps: PagesToolDeps): PagesToolResult {
+  if (!ctx) return fail(NO_ACCESS_ERROR)
+  const catalog = deps.catalog ?? { pageTypes: [], blocks: [] }
+  return ok({
+    pageTypes: catalog.pageTypes,
+    blocks: catalog.blocks,
+    note: 'Use a page type id as create_page `pageType`. Put a block\'s `example` (with your attrs filled in from its fields) in create_page / edit_page `blocks`. Blocks with `useTool` are placed with that tool.'
+  })
+}
+
 const NEVER_PUBLISH_ERROR = 'create_page never publishes: leave status/publishedAt out, publish in the Pages admin'
 
 /**
@@ -373,9 +437,12 @@ export async function createPageTool(
   const raw = args as { status?: unknown, publishedAt?: unknown }
   if (raw.status !== undefined || raw.publishedAt !== undefined) return fail(NEVER_PUBLISH_ERROR)
   return withTeam(ctx, args.team, deps, async (access, teamId) => {
-    const refused = createInputRefusal(args, deps)
+    const { blocks, error } = resolveBlocks(args)
+    if (error) return fail(error)
+    const refused = createInputRefusal(args, blocks, deps)
     if (refused) return fail(refused)
-    const { team: _team, ...input } = args
+    const { team: _team, markdown: _markdown, blocks: _blocks, ...rest } = args
+    const input: PagesToolCreateInput = blocks === undefined ? rest : { ...rest, blocks }
     const out = await deps.pages.createPageForMcp(teamId, access.userId, input)
     if (!out.data) return fail(createErrorMessage(out.error, args.slug))
     return ok({
@@ -387,20 +454,46 @@ export async function createPageTool(
 }
 
 /** The input checks that need the app (locale, page type) plus the blocks check; null = fine. */
-function createInputRefusal(args: PagesToolCreateInput, deps: PagesToolDeps): string | null {
+function createInputRefusal(args: PagesToolCreateInput, blocks: unknown[] | undefined, deps: PagesToolDeps): string | null {
   if (args.locale !== deps.defaultLocale) {
     return `create the page in the default locale "${deps.defaultLocale}" first; add other locales with edit_page`
   }
   if (args.pageType !== undefined && !deps.pageTypes.includes(args.pageType)) {
     return `unknown pageType "${args.pageType}"; known: ${deps.pageTypes.join(', ')}`
   }
-  return invalidBlocks(args.blocks)
+  return invalidBlocks(blocks, deps)
 }
 
 function createErrorMessage(error: 'parent_not_found' | 'slug_taken' | null, slug: string): string {
   if (error === 'parent_not_found') return 'parent page not found'
   if (error === 'slug_taken') return `slug "${slug}" is already used in this team`
   return 'page not created'
+}
+
+const NOT_ROOT_ERROR = 'only a top-level page can be the home page — move it to the top level in the Pages admin'
+
+/**
+ * Make a top-level page the team's home page (#4613): the home page is the
+ * published top-level page with the lowest `order`, so this puts the page first.
+ * Writes only the order (crouton-pages `setHomePageForMcp`); never publishes.
+ */
+export async function setHomePageTool(
+  ctx: PagesAccess | undefined,
+  args: { team: string, pageId: string },
+  deps: PagesToolDeps
+): Promise<PagesToolResult> {
+  return withTeam(ctx, args.team, deps, async (_access, teamId) => {
+    if (!deps.pages.setHomePageForMcp) return fail('set_home_page is not available on this site')
+    const out = await deps.pages.setHomePageForMcp(teamId, args.pageId)
+    if (!out.data) return fail(out.error === 'not_root' ? NOT_ROOT_ERROR : PAGE_NOT_FOUND_ERROR)
+    const draft = out.data.status !== 'published'
+    return ok({
+      pageId: out.data.pageId,
+      homePage: true,
+      note: 'This page is now first among the top-level pages, so it is the team\'s home page ("/").'
+        + (draft ? ' It is still a draft: it becomes "/" once the owner publishes it.' : '')
+    })
+  })
 }
 
 export async function addLayoutTool(

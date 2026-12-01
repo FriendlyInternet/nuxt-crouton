@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseScaffoldPlan, scaffoldActions, epicBranch, slugify, renderTree, v1LabelWarning, ensureBranch } from './epic-scaffold.mjs'
+import { parseScaffoldPlan, scaffoldActions, epicBranch, slugify, renderTree, v1LabelWarning, ensureBranch, scaffoldFailureLines } from './epic-scaffold.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
 import { PlanError } from './apply-decompose-plan.mjs'
 
@@ -159,6 +159,16 @@ test('ensureBranch: an existing epic/9-x is never duplicated (#3881)', (t) => {
   const r = recorder(bare)
   assert.equal(ensureBranch('epic/9-x', sha, r.run), false)
   assert.equal(r.calls.filter(a => a[0] === 'push').length, 0)
+})
+
+// covers: T5 — #4625: the failure message names the children already created, not a stale 0
+test('scaffoldFailureLines lists the created children by number', () => {
+  const lines = scaffoldFailureLines({ epic: 9, url: 'u', branch: 'epic/9-x', made: true, summary: { created: [{ number: 777 }] }, total: 1, message: 'HTTP 403' })
+  assert.equal(lines[0], 'epic-scaffold: FAILED after creating epic #9 (u): HTTP 403')
+  assert.equal(lines[1], '  branch epic/9-x: created')
+  assert.equal(lines[2], '  children created: 1/1 (#777) — finish the rest by hand, or close #9 and re-run')
+  assert.equal(scaffoldFailureLines({ epic: 9, url: 'u', branch: 'b', made: false, summary: { created: [] }, total: 2, message: 'x' })[2],
+    '  children created: 0/2 — finish the rest by hand, or close #9 and re-run')
 })
 
 test('v1LabelWarning: warns on pipeline:v1, silent otherwise (#3501)', () => {

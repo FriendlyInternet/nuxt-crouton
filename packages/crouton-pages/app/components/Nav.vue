@@ -169,6 +169,19 @@ const pillClass = 'pointer-events-auto flex items-center gap-1 bg-muted/80 backd
 // strip. Same 'pageLayout' state the route publishes and the layout reads.
 const pageLayout = useState<'default' | 'full-height' | 'full-screen'>('pageLayout', () => 'default')
 const dockBottom = computed(() => pageLayout.value === 'full-screen')
+
+// The page editor's preview frame (/pages-preview) sets this: no account button
+// inside the frame (#4701). Real pages keep the pill.
+const pagesPreview = useState<boolean>('pagesPreview', () => false)
+
+// User pill: bottom-left (fixed), or the left end of the dock on full-screen pages.
+// The pill's single root takes the class, so no wrapper div is needed.
+const userPill = computed(() => {
+  if (pagesPreview.value) return null
+  return dockBottom.value
+    ? { placement: 'inline' as const, class: 'pointer-events-auto order-first' }
+    : { placement: 'fixed' as const, class: 'pointer-events-auto' }
+})
 </script>
 
 <template>
@@ -253,10 +266,7 @@ const dockBottom = computed(() => pageLayout.value === 'full-screen')
 
       <!-- User pill: bottom-left (fixed), or the left end of the dock on full-screen pages -->
       <ClientOnly>
-        <div v-if="dockBottom" class="pointer-events-auto order-first">
-          <CroutonUserPill placement="inline" use-modal :extra-items="manageSiteItems" />
-        </div>
-        <CroutonUserPill v-else class="pointer-events-auto" placement="fixed" use-modal :extra-items="manageSiteItems" />
+        <CroutonUserPill v-if="userPill" :class="userPill.class" :placement="userPill.placement" use-modal :extra-items="manageSiteItems" />
       </ClientOnly>
 
       <!-- Package-contributed pill actions (e.g. the edit-page pencil).

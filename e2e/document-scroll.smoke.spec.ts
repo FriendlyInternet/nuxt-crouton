@@ -1,0 +1,216 @@
+/**
+ * Document-scroll smoke (#4594). iOS Safari only runs content behind its bottom
+ * bar (and shrinks the bar) when the PAGE itself scrolls. Nuxt UI's
+ * UDashboardGroup is `fixed inset-0 overflow-hidden`, so below `lg` crouton-core
+ * switches the admin layouts to page scrolling (`app/assets/css/admin-doc-scroll.css`):
+ * the group goes `static`, the inner scrollers stop clipping, and the top bar
+ * (panel navbar, or a `data-crouton-sticky-top` row) sticks to the top.
+ *
+ *   T1 — collection list at 390×844 scrolls the page, CollectionViewer's header
+ *        row stays at the top, the last row ends at/above the user pill; the
+ *        layout builder (opted out with `data-crouton-fill`) keeps the fixed
+ *        group; at 1280×844 the group stays fixed and the page does not scroll.
+ *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
+ *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
+ *        saving shows the saved message and removes it (#4612).
+ *
+ * Headless Chromium has no Safari toolbar: this measures the page-scroll
+ * geometry Safari needs, not the bar itself (that is a manual iPhone check).
+ */
+import { test, expect, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { collectionUrl, ensureAuthed, TEAM_FILE, FIXTURE } from './helpers'
+
+const PHONE = { width: 390, height: 844 }
+const DESKTOP = { width: 1280, height: 844 }
+
+function teamSlug(): string {
+  return JSON.parse(readFileSync(TEAM_FILE, 'utf8')).slug
+}
+
+function headers(base: string) {
+  return { Origin: base, Referer: `${base}/` }
+}
+
+async function teamId(page: Page, base: string, slug: string): Promise<string> {
+  const res = await page.request.get(`${base}/api/auth/organization/list`, { headers: headers(base) })
+  const orgs = res.ok() ? await res.json().catch(() => []) : []
+  const id = (Array.isArray(orgs) ? orgs : []).find((o: any) => o.slug === slug)?.id
+  expect(id, `team id for slug ${slug}`).toBeTruthy()
+  return id
+}
+
+/** Top of the fixed user pill (`fixed left-3 bottom-…`). */
+async function pillTop(page: Page): Promise<number> {
+  const top = await page.evaluate(() => {
+    const el = [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
+      .find(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0)
+    return el ? el.getBoundingClientRect().top : null
+  })
+  expect(top, 'the floating user pill is on the page').not.toBeNull()
+  return top as number
+}
+
+/** Make the fixture team the session's active team, and check it took (see pill-space spec). */
+async function activateFixtureTeam(page: Page, base: string): Promise<void> {
+  const id = await teamId(page, base, teamSlug())
+  const res = await page.request.post(`${base}/api/auth/organization/set-active`, { headers: headers(base), data: { organizationId: id } })
+  expect(res.ok(), `set-active failed: ${res.status()}`).toBeTruthy()
+  const session = await (await page.request.get(`${base}/api/auth/get-session`, { headers: headers(base) })).json().catch(() => null)
+  expect(session?.session?.activeOrganizationId, 'fixture team is the active team').toBe(id)
+}
+
+/**
+ * Re-auth, make the fixture team active (auth.smoke's "create a second team"
+ * leaves another team active, and Uiterlijk then hard-loads as "Access
+ * Restricted" — #4601), refuse the login page loudly, then wait for the admin
+ * layout's pill (see pill-space spec).
+ */
+async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
+  await ensureAuthed(page, base)
+  await activateFixtureTeam(page, base)
+  await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await page.waitForLoadState('networkidle').catch(() => {})
+  await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
+    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
+}
+
+const metrics = (page: Page) => page.evaluate(() => ({
+  scrollHeight: document.scrollingElement!.scrollHeight,
+  innerHeight,
+  scrollY: window.scrollY
+}))
+
+async function scrollPageToEnd(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    window.scrollTo(0, document.scrollingElement!.scrollHeight)
+    await new Promise(r => requestAnimationFrame(() => r(null)))
+  })
+}
+
+const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
+  .evaluate(el => getComputedStyle(el).position)
+
+if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  const created: string[] = []
+  let base = 'http://localhost:3000'
+  let tid = ''
+
+  test.beforeAll(async ({ browser, baseURL }) => {
+    base = baseURL || base
+    const page = await browser.newPage()
+    await ensureAuthed(page, base)
+    tid = await teamId(page, base, teamSlug())
+    for (let i = 1; i <= 30; i++) {
+      const res = await page.request.post(`${base}/api/teams/${tid}/main-items`, {
+        headers: headers(base),
+        data: { name: `docscroll seed ${i} ${Date.now()}` }
+      })
+      expect(res.ok(), `seed row failed: ${res.status()} ${await res.text()}`).toBeTruthy()
+      const body = await res.json().catch(() => ({}))
+      if (body?.id) created.push(body.id)
+    }
+    await page.close()
+  })
+
+  test.afterAll(async ({ browser }) => {
+    if (!created.length) return
+    const page = await browser.newPage()
+    for (const id of created) {
+      await page.request.delete(`${base}/api/teams/${tid}/main-items/${id}`, { headers: headers(base) }).catch(() => {})
+    }
+    await page.close()
+  })
+
+  // covers: T1
+  test('collection list scrolls the page with a sticky header; opted-out builder and desktop keep the fixed box', async ({ page }) => {
+    test.setTimeout(240000)
+    const slug = teamSlug()
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, collectionUrl(base, slug, 'mainItems'))
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+
+    const before = await metrics(page)
+    expect(before.scrollHeight, 'the page itself scrolls').toBeGreaterThan(before.innerHeight)
+    await scrollPageToEnd(page)
+    const after = await metrics(page)
+    expect(after.scrollY, 'window scrolled').toBeGreaterThan(0)
+
+    const header = page.locator('[data-crouton-sticky-top]').first()
+    await expect(header).toBeVisible()
+    const headerTop = await header.evaluate(el => el.getBoundingClientRect().top)
+    expect(Math.abs(headerTop)).toBeLessThanOrEqual(1)
+
+    const lastRow = await page.evaluate(() => {
+      const rows = document.querySelectorAll('.crouton-collection li')
+      return rows[rows.length - 1]!.getBoundingClientRect().bottom
+    })
+    expect(lastRow).toBeLessThanOrEqual(await pillTop(page))
+
+    // The layout builder opts out (data-crouton-fill): the group stays fixed.
+    await page.goto(`${base}/admin/${slug}/layout`, { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    expect(await groupPosition(page)).toBe('fixed')
+
+    // Desktop: unchanged — fixed group, the page does not scroll.
+    await page.setViewportSize(DESKTOP)
+    await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    // desktop shows the table layout, not list rows
+    await expect(page.getByText(/docscroll seed/).first()).toBeVisible({ timeout: 60000 })
+    expect(await groupPosition(page)).toBe('fixed')
+    const desk = await metrics(page)
+    expect(desk.scrollHeight).toBe(desk.innerHeight)
+  })
+
+  // covers: T2
+  test('Uiterlijk scrolls the page with the navbar pinned', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
+    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
+
+    await scrollPageToEnd(page)
+    expect((await metrics(page)).scrollY, 'window scrolled').toBeGreaterThan(0)
+    const navbar = page.locator('[data-slot=root]:has(> [data-slot=body] [data-testid=team-theme-controls]) > [data-slot=root]:first-child').first()
+    const navTop = await navbar.evaluate(el => el.getBoundingClientRect().top)
+    expect(Math.abs(navTop)).toBeLessThanOrEqual(1)
+  })
+
+  // covers: T7
+  test('Uiterlijk: Save sits in the user pill, fully on screen, and saving clears it', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
+    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
+
+    // Make a change so the notice appears (retry: the saved theme can reset the first click).
+    await page.waitForLoadState('networkidle').catch(() => {})
+    const notice = page.getByTestId('pill-notice')
+    const save = notice.getByRole('button', { name: 'Save' })
+    await expect(async () => {
+      const current = await page.getByText(/Main color · /).first().textContent().catch(() => '')
+      const color = /red/i.test(current || '') ? 'blue' : 'red'
+      await page.locator(`button[title="${color}"]`).first().click()
+      await expect(save).toBeVisible({ timeout: 3000 })
+    }).toPass({ timeout: 60000 })
+
+    // The old floating bar is gone, and the whole Save button is inside the viewport.
+    await expect(page.locator('.sticky.bottom-4')).toHaveCount(0)
+    await page.waitForTimeout(400) // slide-out transition (300ms)
+    const box = await save.boundingBox()
+    expect(box, 'Save has a box').not.toBeNull()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(PHONE.width)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(PHONE.height)
+
+    await save.click()
+    await expect(notice.getByText('Theme settings saved')).toBeVisible({ timeout: 30000 })
+    await expect(save).toHaveCount(0)
+  })
+})
