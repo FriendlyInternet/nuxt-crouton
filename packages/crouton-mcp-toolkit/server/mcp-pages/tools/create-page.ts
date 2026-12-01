@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { createPageTool } from '../lib/tools'
+import { COMMON_BLOCKS_TEXT, MARKDOWN_INPUT_TEXT, createPageTool } from '../lib/tools'
 import { pagesAccess, pagesToolDeps } from '../lib/deps'
 
 /**
@@ -14,8 +14,9 @@ export const createPageInputSchema = {
   slug: z.string().min(1).describe('URL part, unique in the team, e.g. "about-us"'),
   parentId: z.string().optional().describe('Parent page id from list_pages (nests the page under it)'),
   blocks: z.array(z.object({ type: z.string() }).passthrough()).optional()
-    .describe('TipTap block nodes, e.g. { "type": "paragraph", "content": [{ "type": "text", "text": "Hi" }] }'),
-  pageType: z.string().optional().describe('A registered page type, default "pages:regular"'),
+    .describe('TipTap block nodes, e.g. { "type": "paragraph", "content": [{ "type": "text", "text": "Hi" }] }; list_page_options lists every block this site accepts (images, embeds, package blocks) with an example node'),
+  markdown: z.string().optional().describe(MARKDOWN_INPUT_TEXT),
+  pageType: z.string().optional().describe('A page type id from list_page_options, default "pages:regular"'),
   visibility: z.enum(['public', 'members', 'admin', 'scoped', 'hidden']).optional()
     .describe('Who can see it, default "public" ("scoped": set the access code in the admin)'),
   showInNavigation: z.boolean().optional(),
@@ -36,7 +37,10 @@ export const createPageInputSchema = {
 
 export default defineMcpTool({
   name: 'create_page',
-  description: 'Create a new page as a DRAFT (never published) in a team, in the app\'s default locale, with its title, slug, optional parent, text blocks and settings (who can see it, SEO, navigation). The owner publishes it in the Pages admin. Settings can\'t be changed later with this tool. Returns { pageId }.',
+  description: 'Create a new page as a DRAFT (never published) in a team, in the app\'s default locale, with its title, slug, optional parent, content and settings (who can see it, SEO, navigation). '
+    + 'Saves the new page as a DRAFT right away (no Save needed). Give the content as blocks or as markdown (converted for you), not both. '
+    + `${COMMON_BLOCKS_TEXT} `
+    + 'Call list_page_options to see every page type and block this site offers (a block type the site doesn\'t have is refused). The owner publishes it in the Pages admin; set_home_page makes it the team\'s home page. Settings can\'t be changed later with this tool. Returns { pageId }.',
   inputSchema: createPageInputSchema,
   async handler(args) {
     return createPageTool(pagesAccess(), args as Parameters<typeof createPageTool>[1], pagesToolDeps())

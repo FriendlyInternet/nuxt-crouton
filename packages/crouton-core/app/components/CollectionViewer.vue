@@ -1,7 +1,10 @@
 <template>
-  <div class="flex flex-col h-full min-h-0">
+  <!-- crouton-viewer / data-crouton-sticky-top / crouton-viewer-scroller: hooks for phone page scrolling (admin-doc-scroll.css, #4594) -->
+  <div class="crouton-viewer flex flex-col h-full min-h-0">
     <!-- Header with title and layout switcher - fixed height -->
-    <div class="px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-2 shrink-0">
+    <div
+      data-crouton-sticky-top
+      class="px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-2 shrink-0">
       <!-- Below sm only: TableHeader's navbar supplies its own toggle from sm up -->
       <div
         v-if="$slots.leading"
@@ -75,7 +78,7 @@
       <!-- end space for the floating user pill — only on the collection this viewer shows, never on embedded collections (#4571) -->
       <div
         :class="showInlineEditor ? 'w-2/5 border-r border-default' : 'w-full'"
-        class="transition-all duration-200 min-h-0 overflow-auto [&>.crouton-collection>[data-slot=root]>[data-slot=body]]:pb-[var(--crouton-pill-space,0px)] [&>.crouton-collection>div:not([data-slot])]:pb-[var(--crouton-pill-space,0px)]"
+        class="crouton-viewer-scroller transition-all duration-200 min-h-0 overflow-auto [&>.crouton-collection>[data-slot=root]>[data-slot=body]]:pb-[var(--crouton-pill-space,0px)] [&>.crouton-collection>div:not([data-slot])]:pb-[var(--crouton-pill-space,0px)]"
       >
         <!-- Workspace layout: render CroutonWorkspace directly -->
         <CroutonWorkspace

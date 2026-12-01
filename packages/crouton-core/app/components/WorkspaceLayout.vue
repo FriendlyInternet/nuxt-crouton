@@ -232,8 +232,10 @@ defineExpose({
 <template>
   <!-- Panel 1: Resizable sidebar -->
   <!-- sidebar root fills the panel under its navbar (not h-full, which overflows by the navbar's height); its last element gets the pill space (#4571) -->
+  <!-- data-crouton-fill: keep the admin layout's fixed box on phones (#4594) -->
   <UDashboardPanel
     :id="sidebarId"
+    data-crouton-fill
     class="[&>:last-child]:flex-1 [&>:last-child]:min-h-0 [&>:last-child>:last-child]:pb-[var(--crouton-pill-space,0px)]"
     :default-size="sidebarSize"
     :min-size="sidebarMinSize"
