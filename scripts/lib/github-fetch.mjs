@@ -1,0 +1,73 @@
+// github-fetch (#4695): `fetch` for GitHub API calls that waits out GitHub's rate limit instead of
+// failing, decided exactly like the `gh` stand-in (scripts/lib/gh-wait.mjs `decideWait`). The refused
+// response carries the refusing counter's own x-ratelimit-* headers, so no probe call is needed.
+// Every other response is returned unchanged after one call; a refusal past the wait budget
+// (GH_WAIT_MAX_MIN, 20 min when unset) is returned unchanged so the caller's own handling runs.
+// Node core only.
+import { appendFileSync } from 'node:fs'
+import { decideWait, isSecondaryLimit, limitLine, secondaryLine, giveUpLine, budgetMinutes, makeNote } from './gh-wait.mjs'
+
+const numHeader = (res, name) => {
+  const v = res.headers.get(name)
+  if (v == null || String(v).trim() === '') return null
+  const n = Number(String(v).trim())
+  return Number.isFinite(n) ? n : null
+}
+
+/** The counter in the shape parseLimitHeaders returns, read from a response's headers. */
+export function countersFrom(res) {
+  const resource = res.headers.get('x-ratelimit-resource')
+  return {
+    status: res.status,
+    limit: numHeader(res, 'x-ratelimit-limit'),
+    remaining: numHeader(res, 'x-ratelimit-remaining'),
+    used: numHeader(res, 'x-ratelimit-used'),
+    reset: numHeader(res, 'x-ratelimit-reset'),
+    resource: resource ? String(resource).trim() : null,
+    retryAfter: numHeader(res, 'retry-after'),
+  }
+}
+
+/** A gh-style error text for decideWait: body message + (HTTP n) + marker words from the headers. */
+export async function reasonFrom(res, counter = countersFrom(res)) {
+  let message = ''
+  try {
+    const text = await res.clone().text()
+    try { message = String(JSON.parse(text)?.message || '') } catch { message = text.slice(0, 500) }
+  } catch { message = '' }
+  let reason = `${message} (HTTP ${res.status})`
+  if (counter.remaining === 0) reason += ' API rate limit exceeded'
+  if (counter.retryAfter != null && counter.remaining !== 0) reason += ' secondary rate limit'
+  return reason.trim()
+}
+
+export async function waitingFetch(url, init, deps = {}) {
+  const {
+    fetchImpl = fetch,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    now = Date.now,
+    env = process.env,
+    writeErr = (s) => process.stderr.write(s),
+    appendSummary = (s) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, s) },
+  } = deps
+  const budgetEnd = now() + budgetMinutes(env.GH_WAIT_MAX_MIN) * 60000
+  const note = makeNote(writeErr, appendSummary)
+  let attempt = 0
+  for (;;) {
+    const res = await fetchImpl(url, init)
+    if (res.status !== 403 && res.status !== 429) return res
+    const counter = countersFrom(res)
+    const reason = await reasonFrom(res, counter)
+    const t = now()
+    const d = decideWait({ stderr: reason, counter, now: t, budgetEnd, attempt })
+    if (d.kind === 'pass') return res
+    if (d.kind === 'give-up') {
+      note(`::error::${giveUpLine(d.resetIso)}`)
+      return res
+    }
+    const secondary = isSecondaryLimit(reason)
+    note(`::warning::${secondary ? secondaryLine(d.untilMs - t) : limitLine(counter, d.untilMs)}`)
+    await sleep(Math.max(0, d.untilMs - t))
+    if (secondary) attempt++
+  }
+}
