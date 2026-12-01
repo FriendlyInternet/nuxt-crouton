@@ -7,12 +7,12 @@
       bar already names the page, so the row keeps only "+" (#4677).
     -->
     <div
-      v-if="!inViewer && !(inTabsPanel && !createButton)"
+      v-if="showPhoneRow"
       class="flex sm:hidden items-center gap-2 px-4 py-3"
-      :class="inTabsPanel ? 'justify-end' : 'justify-between'"
+      :class="showTitle ? 'justify-between' : 'justify-end'"
     >
       <h2
-        v-if="!inTabsPanel"
+        v-if="showTitle"
         class="text-lg font-semibold truncate min-w-0"
       >
         {{ title || collection }}
@@ -35,7 +35,7 @@
       >
         <template #left>
           <!-- Inside a CroutonTabsPanel the bar above already names the page (#4677) -->
-          <h2 v-if="!inTabsPanel">
+          <h2 v-if="showTitle">
             {{ title }}
           </h2>
         </template>
@@ -70,7 +70,8 @@
 </template>
 
 <script setup lang="ts">
-import { inject } from 'vue'
+// fallow-ignore-file unprovided-inject -- false positive: CROUTON_VIEWER_HEADER_KEY is provided by CollectionViewer.vue, CROUTON_TABS_PANEL_KEY by TabsPanel.vue (cross-file provides; next-line ignores don't match because fallow numbers SFC inject lines from the script block)
+import { computed, inject } from 'vue'
 import { CROUTON_ITEM_ACTION_KEY, CROUTON_TABS_PANEL_KEY, CROUTON_VIEWER_HEADER_KEY } from '../types/table'
 
 const { t } = useT()
@@ -95,6 +96,11 @@ const props = withDefaults(defineProps<{
   importButton: true,
   rows: () => []
 })
+
+// Inside a CroutonTabsPanel the bar above already names the page (#4677)
+const showTitle = computed(() => !inTabsPanel)
+// Phone row: hidden inside a viewer, and inside a tabs panel when there's no "+"
+const showPhoneRow = computed(() => !inViewer && (showTitle.value || props.createButton))
 
 // Theme variant support
 const getVariant = (base: string) => {
