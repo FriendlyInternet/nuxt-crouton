@@ -137,6 +137,14 @@
       "done": "Terminé",
       "pagePreview": "Aperçu de la page",
       "draftPreview": "Aperçu du brouillon",
+      "previewWidth": {
+        "label": "Largeur de l'aperçu",
+        "phone": "Téléphone",
+        "tablet": "Tablette",
+        "desktop": "Ordinateur",
+        "wide": "Large",
+        "caption": "{width} px de large · affiché à {percent} %"
+      },
       "tabEditor": "Éditeur",
       "tabPreview": "Aperçu",
       "insertBlock": "Insérer un bloc",
