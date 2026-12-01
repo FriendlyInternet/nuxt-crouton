@@ -92,3 +92,65 @@ test('a failing step carries the first 500 chars of the response body (#2812)', 
   assert.match(failures[0], /^crud\.update: HTTP 422 — \{"message":"bad x+/)
   assert.ok(failures[0].length < 560)
 })
+
+// ── #3977: named blocks + the refuseIf guard ──
+
+// covers: T1
+test('a named block prefixes its failures with crud(<name>)', async () => {
+  const { http } = fake({ 'POST /api/teams/t1/things': bad(500) })
+  const f = await runCrud({ ...crud, name: 'booking' }, deps(http))
+  assert.equal(f.length, 1)
+  assert.ok(f[0].startsWith('crud(booking).create: HTTP 500'), f[0])
+
+  const { http: http2 } = fake({ ...happy, 'DELETE /api/teams/t1/things/r1': bad(500) })
+  const f2 = await runCrud({ ...crud, name: 'booking' }, deps(http2))
+  assert.equal(f2.length, 1)
+  assert.ok(f2[0].startsWith('crud(booking).delete: '), f2[0])
+})
+
+const booking = {
+  name: 'booking',
+  refuseIf: { path: '/api/teams/{teamId}/bookings-emailtemplates', find: { triggerType: 'booking_created', isActive: true } },
+  create: { path: '/api/crouton-bookings/teams/{teamId}/customer-bookings-batch', body: { bookings: [{ id: 'smoke-{rand}', locationId: 'loc1' }] } },
+  idFrom: 'bookings.0.id',
+  read: { path: '/api/teams/{teamId}/bookings-bookings?ids={id}', expectIncludes: '{id}' },
+  delete: { path: '/api/teams/{teamId}/bookings-bookings/{id}' }
+}
+const bookingRoutes = guard => ({
+  'GET /api/teams/t1/bookings-emailtemplates': guard,
+  'POST /api/crouton-bookings/teams/t1/customer-bookings-batch': ok({ success: true, bookings: [{ id: 'b1' }] }),
+  'GET /api/teams/t1/bookings-bookings?ids=b1': ok([{ id: 'b1' }]),
+  'DELETE /api/teams/t1/bookings-bookings/b1': ok({ success: true })
+})
+
+// covers: T2
+test('refuseIf blocks the POST on a matching row, a non-OK answer, or a non-list', async () => {
+  const cases = [
+    [ok([{ triggerType: 'booking_created', isActive: true }]), /has a matching row — refusing to create/],
+    [bad(500), /HTTP 500/],
+    [ok({ rows: [] }), /response is not a list/]
+  ]
+  for (const [guard, re] of cases) {
+    const { http, calls } = fake(bookingRoutes(guard))
+    const f = await runCrud(booking, deps(http))
+    assert.equal(f.length, 1)
+    assert.ok(f[0].startsWith('crud(booking).refuseIf'), f[0])
+    assert.match(f[0], re)
+    assert.equal(calls.filter(c => c.method === 'POST').length, 0)
+  }
+})
+
+// covers: T3
+test('refuseIf lets the POST through when clear: guard GET → POST → read → DELETE', async () => {
+  for (const guard of [ok([]), ok([{ triggerType: 'booking_created', isActive: false }])]) {
+    const { http, calls } = fake(bookingRoutes(guard))
+    assert.deepEqual(await runCrud(booking, deps(http)), [])
+    assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), [
+      'GET /api/teams/t1/bookings-emailtemplates',
+      'POST /api/crouton-bookings/teams/t1/customer-bookings-batch',
+      'GET /api/teams/t1/bookings-bookings?ids=b1',
+      'DELETE /api/teams/t1/bookings-bookings/b1'
+    ])
+    assert.equal(calls[0].auth, true)
+  }
+})

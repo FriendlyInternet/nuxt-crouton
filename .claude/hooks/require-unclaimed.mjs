@@ -12,6 +12,8 @@
 // GraphQL `addSubIssue`, MCP `sub_issue_write`) when it is already being built — `work-this`,
 // `plan:approved`, `status:blocked` or an open `work-<n>` PR — unless this chat holds its claim.
 // The label check and the adopt check BOTH run on a call; the first refusal refuses it.
+// When both allow, an interactive chat (not GITHUB_ACTIONS) with no confirmed color on #3999 is
+// still refused any of these guarded actions (#4668).
 //
 // Decisions are in scripts/lib/chat-claim.mjs (unit-tested via scripts/claim.test.mjs); this file
 // is plumbing. Exit 2 cancels the call and sends stderr back to the agent. Unrelated calls return
@@ -22,7 +24,7 @@ import {
   confirmLabelChange, decideAdoptGuard, decideClaimGuard, detectAdopts, detectGuardedAction,
   hasWorkerLine, issueNodeId, shortChatId, ticketFromPr,
 } from '../../scripts/lib/chat-claim.mjs'
-import { claimChain, loadFacts } from '../../scripts/claim.mjs'
+import { claimChain, confirmedColor, loadFacts, noColorHint } from '../../scripts/claim.mjs'
 import { parseBlockers } from '../../scripts/wave-gate.mjs'
 
 /** A `--body-file` comment counts only when the file has a **Worker:** line. */
@@ -98,6 +100,7 @@ process.stdin.on('end', () => {
     const myChat = shortChatId(input.session_id) || String(process.env.CROUTON_CHAT_ID || '').toLowerCase()
     if (action) reason = labelReason(facts, action, myChat)
     if (!reason && adopts.length) reason = adoptReason(facts, adopts, myChat)
+    if (!reason && process.env.GITHUB_ACTIONS !== 'true' && !confirmedColor(facts, myChat)) reason = noColorHint(myChat)
   } catch (e) {
     process.stderr.write(`require-unclaimed: lookup failed, allowing (${`${e.stderr || e.message || e}`.trim().split('\n')[0]})\n`)
     process.exit(0)

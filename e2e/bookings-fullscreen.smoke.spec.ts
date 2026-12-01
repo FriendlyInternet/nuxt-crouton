@@ -118,6 +118,16 @@ const handleOf = (dialog: Locator) => dialog.getByRole('button', { name: 'Switch
 
 const centreY = (b: { y: number, height: number }) => b.y + b.height / 2
 
+// The full-screen modal opens with a scale-in animation; a box measured mid-animation is a few px off
+// its resting place (#4586 saw 3–4.3px, different on each retry). Wait for every finite animation to end.
+async function settled(page: Page) {
+  await page.evaluate(() => Promise.all(
+    document.getAnimations()
+      .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})),
+  ))
+}
+
 async function closeFullScreen(page: Page, dialog: Locator) {
   await dialog.getByRole('button', { name: 'Close full screen' }).click()
   await expect(dialog).toHaveCount(0)
@@ -245,6 +255,7 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     const close = dialog.getByRole('button', { name: 'Close full screen' })
     const label = dialog.getByTitle('Go to today')
     await expect(label).toBeVisible({ timeout: FIRST_HIT })
+    await settled(page)
 
     const closeBox = (await close.boundingBox())!
     const labelBox = (await label.boundingBox())!
@@ -280,6 +291,15 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Next week' })).toHaveCount(0)
     expect(await positions()).toEqual(before)
+
+    // #4586: the toggle and the X stay exactly where they were in week view
+    await settled(page)
+    const toggleMonth = (await handleOf(dialog).boundingBox())!
+    const closeMonth = (await close.boundingBox())!
+    expect(Math.abs(toggleMonth.y - toggleBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(toggleMonth.x - toggleBox.x)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(closeMonth.y - closeBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(closeMonth.x - closeBox.x)).toBeLessThanOrEqual(0.5)
 
     // month → week: the toggle folds to one week row
     await handleOf(dialog).click()
@@ -372,16 +392,19 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await handleOf(dialog).tap()
       await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible({ timeout: FIRST_HIT })
       await page.waitForTimeout(500)
-      // An empty, open, unselected day of this month, numbered 7–25 so the number is unique
-      // (days 1–6 and 26–31 can also show as the neighbour months' days)
-      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
+      // An empty, open, unselected day of this month, numbered 7–25. Only this month's days count:
+      // a six-week grid can also show the next month's 7–13 (December 2026 shows 4–10 January),
+      // so days drawn outside the month (`data-outside-view` on the day button) are left out.
+      // The day button is reka-ui's cell trigger, a `<div role="button">`, not a `<button>`.
+      const inMonth = '[role="button"][data-slot="cellTrigger"]:not([data-outside-view]) div.group[style*="min-height"]'
+      // `.first()` below is kept as a second guard (main, #4643): this month's cell comes first in the DOM.
+      const cell = (n: string) => dialog.locator(inMonth)
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
-      const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
+      const empty = dialog.locator(`${inMonth}:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)`)
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
-      const day = cell(n!)
-      await expect(day).toHaveCount(1)
+      const day = cell(n!).first()
       const box = (await day.boundingBox())!
       // the strip sits on the bottom edge of the day: tap 3px above the bottom
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 3)

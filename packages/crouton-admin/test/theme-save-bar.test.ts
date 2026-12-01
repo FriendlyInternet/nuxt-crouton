@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 /**
- * #4536 — the unsaved-changes bar on the Look & Feel page is a solid, wrapping
- * Nuxt UI UAlert (vertical on phones, one row from `sm`), not a hand-styled
- * 5%-opaque flex row that crushes its label at 390px.
+ * #4536 made the unsaved-changes bar on the Look & Feel page readable on a
+ * phone; #4612 then moved it out of the page into the user pill's slide-out
+ * (`<CroutonPillNotice>`): Save is the pill's action, Undo goes first in the
+ * pill menu, and no sticky bar floats over the pill any more.
  *
  * Source-shape test: crouton-admin has no component-mount harness (vitest env
  * `node`), so this reads the component the page actually renders.
@@ -24,16 +25,16 @@ function saveBarBlock(): string {
 }
 
 describe('TeamThemeSettings unsaved-changes bar', () => {
-  // covers: T1
-  it('is an outline UAlert with a solid background that stacks on phones', () => {
+  // covers: #4612 T7 — the notice lives in the user pill, not in a sticky bar
+  it('is a CroutonPillNotice with Save as its action and Undo in the pill menu', () => {
     const bar = saveBarBlock()
-    expect(bar.startsWith('<UAlert')).toBe(true)
-    expect(bar).toContain('variant="outline"')
-    expect(bar).toContain('orientation="horizontal"')
-    expect(bar).toMatch(/class="[^"]*\bsticky\b[^"]*"/)
-    expect(bar).toMatch(/class="[^"]*\bbg-default\b[^"]*"/)
-    expect(bar).toMatch(/root: '[^']*flex-col[^']*sm:flex-row[^']*'/)
-    expect(bar).toContain(':actions="saveBarActions"')
+    expect(bar.startsWith('<CroutonPillNotice')).toBe(true)
+    expect(bar).toContain(":title=\"t('themeSettings.unsavedChanges')\"")
+    expect(bar).toContain(':actions="unsavedActions"')
+    expect(bar).toContain(':menu-items="unsavedMenuItems"')
+    expect(bar).not.toMatch(/\bsticky\b/)
+    expect(source).toMatch(/const unsavedActions = computed\(\(\) => \[\s*\{ label: t\('common\.save'\)[^\n]*onClick: handleSave/)
+    expect(source).toMatch(/const unsavedMenuItems = computed\(\(\) => \[\s*\{ label: t\('themeSettings\.undo'\)[^\n]*onSelect: revertChanges/)
   })
 
   // covers: T1
@@ -42,9 +43,9 @@ describe('TeamThemeSettings unsaved-changes bar', () => {
     expect(saveBarBlock()).not.toContain('bg-primary/5')
   })
 
-  // covers: T1 — Editorial's serif body must not reach the bar title
-  it('sets a sans title through the UAlert ui prop', () => {
-    expect(saveBarBlock()).toMatch(/title: '[^']*\bfont-sans\b[^']*'/)
+  // covers: #4612 — the old floating bar is gone from the page
+  it('no longer renders the sticky bottom-4 bar', () => {
+    expect(source).not.toContain('sticky bottom-4')
   })
 })
 

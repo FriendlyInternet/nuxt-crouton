@@ -25,7 +25,7 @@ A delivery card for an epic whose merged `Epic #N:` PR into main was found carri
 and `prCount` (newest merged PR by `merged_at`; the line links that PR's Files tab and says "newest of N PRs into main"
 when N > 1, #4501). A failed search or file read leaves the card unchanged for that sync.
 A card whose ticket is claimed by a chat (#4019) — directly, or via its parent epic up to 3 hops; a PR card uses its
-`Closes #N` issue — carries `payload.claim = { chat, name }` and shows a `<chat> · <name>` badge
+`Closes #N` issue — carries `payload.claim = { chat, name }` and shows a `run by: <color>` badge (the claim's name when it is one of the 20 chat colors, a copy of `COLORS` in `scripts/lib/chat-color.mjs` — keep in step), else `run by: <chat>`; every other card shows `run by: nobody` (#4687)
 (`server/utils/claim-core.ts`, a copy of `activeClaim` from `scripts/lib/chat-claim.mjs` — keep in step;
 `app/utils/claim-badge.ts`). Only open `claimed`-labelled issues are read; a failed claim read keeps each card's stored claim.
 
@@ -123,6 +123,17 @@ Owner step: set the repo secret `STATUS_WEBHOOK_SECRET`, redeploy, then add a re
 `https://status.pmcp.dev/api/github/webhook`, content type `application/json`, the same secret, events Issues,
 Issue comments, Pull requests, Pull request reviews, Workflow runs (until Workflow runs is ticked the red-check badge
 never shows; nothing else changes).
+
+## Browser console logs
+
+`GET /api/status/logs?app=<app>&key=pr<N>&level=<log|info|warn|error>&minutes=<1–10080, default 60>` (#4682) returns
+`{ data: { worker, entries: [{ t, level, msg, path, session, repeat }] }, error }`, newest first, at most 200 — what that
+PR preview's browser console sent (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
+Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). Only PR previews keep browser
+logs (`key=main` → 400). Pure logic: `server/utils/cf-logs-core.ts`. The account id + token are pushed to shared staging
+only, so a PR preview of status answers `Cloudflare logs token is not set on this Worker`.
+Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Edit** (the query
+endpoint accepts no read-only permission), scoped to the one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`.
 
 ## Owner email
 

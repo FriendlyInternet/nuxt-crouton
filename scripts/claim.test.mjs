@@ -19,6 +19,8 @@ import {
   activeClaim, claimMarker, confirmLabelChange, decideAdoptGuard, decideClaimGuard, describeClaim,
   detectAdopts, detectGuardedAction, issueNodeId, releaseMarker, shortChatId, ticketFromPr,
 } from './lib/chat-claim.mjs'
+import { reservationLine } from './lib/chat-color.mjs'
+import { main as claimMain } from './claim.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const HOOK = join(root, '.claude/hooks/require-unclaimed.mjs')
@@ -29,6 +31,12 @@ const hoursAgo = (h) => new Date(NOW - h * 3600e3).toISOString()
 const A = 'c7f3a1'
 const A_SESSION = 'c7f3a1d2-0000-4000-8000-000000000000'
 const B_SESSION = '9b8e7d6c-0000-4000-8000-000000000000'
+const B_CHAT = '9b8e7d'
+// #4668: both test chats hold a confirmed color on #3999, so the color rule allows them by default.
+const colorComment = (id, color, chat, state = 'confirmed') =>
+  ({ id, body: reservationLine({ color, chat, state, since: '2026-11-16T22:00Z' }), updated_at: hoursAgo(1), createdAt: hoursAgo(1) })
+const colors = (...comments) => ({ state: 'OPEN', body: '', labels: [], comments, parent: null })
+const BOTH_COLORS = colors(colorComment(100, 'teal', A), colorComment(101, 'coral', B_CHAT))
 
 // ── T1 ──
 test('T1 shortChatId turns a session UUID into a 6-char id', () => {
@@ -179,6 +187,7 @@ function fixture(extra = {}) {
       3897: { state: 'OPEN', body: '', comments: [{ body: claimMarker(epicClaim), createdAt: hoursAgo(1) }], parent: null },
       3988: { state: 'OPEN', body: '', labels: [], comments: [], parent: 3897 },
       3980: { state: 'OPEN', body: '', comments: [] },
+      3999: BOTH_COLORS,
       ...extra,
     },
     prs: { 12: { body: 'Closes #3988', headRefName: 'pi/work-3988' } },
@@ -187,7 +196,7 @@ function fixture(extra = {}) {
 }
 
 const runHook = (hook, input, env = {}) => spawnSync('node', [hook], {
-  input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CROUTON_CHAT_ID: '', ...env },
+  input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CROUTON_CHAT_ID: '', GITHUB_ACTIONS: '', ...env },
 })
 
 test('T6 hook refuses gh issue edit --add-label work-this from another chat', () => {
@@ -249,10 +258,11 @@ test('T6 hook fails open when a lookup fails', () => {
 // ── T7: provenance hook requires the chat id on interactive headers ──
 test('T7 provenance hook refuses an interactive header without chat <id>', () => {
   const body = '✅ **done**\n> 🤖 **Claude Code** · interactive agent · posted from `@pmcp` · _x_\n\nok'
-  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body } })
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body } }, { CLAIM_FACTS_FILE: fixture().file })
   assert.equal(r.status, 2)
   assert.match(r.stderr, /chat c7f3a1/)
-  const ok = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: body.replace('interactive agent', 'interactive agent · chat c7f3a1') } })
+  const ok = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: body.replace('interactive agent', 'interactive agent · teal chat · chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: fixture().file })
   assert.equal(ok.status, 0, ok.stderr)
 })
 
@@ -264,10 +274,76 @@ test('T7 provenance hook leaves pipeline headers alone', () => {
   assert.equal(runHook(PROVENANCE, { tool_input: { body: interactive } }).status, 0)
 })
 
+// ── #4678: an interactive header must carry the chat's confirmed #3999 color too ──
+const interactiveHeader = (mid) => `✅ **done**\n> 🤖 **Claude Code** · interactive agent · ${mid} · posted from \`@pmcp\` · _x_\n\nok`
+
+// covers: T1
+test('P1 provenance hook allows a header naming the confirmed color and the chat id', () => {
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('teal chat · chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: fixture().file })
+  assert.equal(r.status, 0, r.stderr)
+})
+
+// covers: T1
+test('P2 provenance hook refuses a header with the chat id but no color, and names the exact header', () => {
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: fixture().file })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /teal chat · chat c7f3a1/)
+})
+
+// covers: T2
+test('P3 provenance hook refuses a chat with no reservation on #3999', () => {
+  const { file } = fixture({ 3999: colors() })
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } }, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /no confirmed color for chat c7f3a1/)
+  const ci = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: file, GITHUB_ACTIONS: 'true' })
+  assert.equal(ci.status, 0, ci.stderr)
+})
+
+// covers: T2
+test('P4 provenance hook refuses a chat whose color is only proposed, but not under GitHub Actions', () => {
+  const { file } = fixture({ 3999: colors(colorComment(100, 'teal', A, 'proposed')) })
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } }, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /no confirmed color for chat c7f3a1/)
+  const ci = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: file, GITHUB_ACTIONS: 'true' })
+  assert.equal(ci.status, 0, ci.stderr)
+})
+
+// covers: T3
+test('P5 provenance hook does no lookup for a pipeline header', () => {
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: '> 🤖 **pi.dev harness** · agent pipeline (CI) · _x_\n\nok' } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
+})
+
+// covers: T3
+test('P6 provenance hook fails open to the chat-id check when the color lookup fails', () => {
+  const ok = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json' })
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.match(ok.stderr, /lookup failed/)
+  const bad = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('teal chat') } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json' })
+  assert.equal(bad.status, 2)
+})
+
+// covers: T3
+test('P8 provenance hook does no lookup when no chat id is known', () => {
+  const r = runHook(PROVENANCE, { tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json', CROUTON_CHAT_ID: '' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
+})
+
 // ── #4517: putting a ticket that is already being built under an epic (adopt) ──
 // The 23 Nov incident: #4375, #4376 and #4377 were put under new epics after they had started.
 // The fixtures replay their shapes on that day (live labels have moved on since).
-const B_CHAT = '9b8e7d'
 const REPO_ID = 1063412456
 const ID_4375 = 6592202606 // any id: the fixture maps its node id to #4375
 function adoptFixture(issues = {}, prs = {}) {
@@ -283,6 +359,7 @@ function adoptFixture(issues = {}, prs = {}) {
       4376: { state: 'OPEN', body: '', labels: ['work-this', 'status:blocked'], comments: [], parent: null },
       4377: { state: 'OPEN', body: '', labels: ['plan:approved'], comments: [], parent: null },
       4380: { state: 'OPEN', body: '', labels: ['type:feat'], comments: [], parent: null },
+      3999: BOTH_COLORS,
       ...issues,
     },
     prs: { 4381: { body: 'Closes #4377', headRefName: 'work-4377' }, 4300: { body: '', headRefName: 'work-4380', state: 'MERGED' }, ...prs },
@@ -439,4 +516,236 @@ test('T18 an adopt in the same command as a label change is still judged by the 
     { kind: 'add-work-this', number: 4375 })
   const labelOnly = adoptHook(bash('gh issue edit 4380 --add-label work-this'), file)
   assert.equal(labelOnly.status, 0, labelOnly.stderr)
+})
+
+// #4625 — ghFacts runs from a chat, where GraphQL (`gh issue|pr …`, `gh api graphql`) answers 403.
+function restGh() {
+  const calls = []
+  const gh = (args) => {
+    calls.push(args)
+    const a = args.join(' ')
+    if (a === 'api repos/{owner}/{repo}/issues/7') return JSON.stringify({ state: 'open', body: 'b', labels: [{ name: 'epic' }] })
+    if (a === 'api --paginate --slurp repos/{owner}/{repo}/issues/7/comments?per_page=100') {
+      return JSON.stringify([
+        [{ id: 1, body: 'c1', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T01:00:00Z' }],
+        [{ id: 2, body: 'c2', created_at: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T01:00:00Z' }],
+      ])
+    }
+    if (a === 'api repos/{owner}/{repo}/pulls/12') return JSON.stringify({ body: 'Closes #7', head: { ref: 'work-7' } })
+    if (a === 'api repos/{owner}/{repo}/pulls/13') throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' })
+    if (a === 'api --paginate --slurp repos/{owner}/{repo}/pulls?state=open&per_page=100') return JSON.stringify([[{ number: 12, head: { ref: 'work-7' } }]])
+    if (a === 'api --paginate --slurp repos/{owner}/{repo}/issues?state=open&per_page=100') {
+      return JSON.stringify([[{ number: 1, node_id: 'I_other' }], [{ number: 4625, node_id: 'I_kwDOP2Ji6M8AAAABj8gSaw' }]])
+    }
+    throw new Error(`unexpected gh ${a}`)
+  }
+  return { gh, calls }
+}
+
+// covers: T6
+test('ghFacts(gh) reads GitHub over REST only and keeps the old return shapes', async () => {
+  const { ghFacts } = await import('./claim.mjs')
+  const { gh, calls } = restGh()
+  const f = ghFacts(gh)
+  assert.deepEqual(f.issue(7), {
+    state: 'OPEN', body: 'b', labels: ['epic'],
+    comments: [
+      { id: 1, body: 'c1', createdAt: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T01:00:00Z' },
+      { id: 2, body: 'c2', createdAt: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T01:00:00Z' },
+    ],
+  })
+  assert.deepEqual(f.pr(12), { body: 'Closes #7', headRefName: 'work-7' })
+  assert.equal(f.pr(13), null)
+  assert.deepEqual(f.openPrs(), [{ number: 12, headRefName: 'work-7' }])
+  assert.ok(calls.length >= 5)
+  assert.ok(calls.every(c => c[0] === 'api'), 'every call is `gh api`')
+  assert.ok(!calls.some(c => c[1] === 'graphql'), 'no `gh api graphql`')
+})
+
+// covers: T8
+test('ghFacts(gh).numberOfNode finds the open issue by node_id over REST; unknown node throws', async () => {
+  const { ghFacts } = await import('./claim.mjs')
+  const { gh, calls } = restGh()
+  const f = ghFacts(gh)
+  assert.equal(f.numberOfNode(issueNodeId(1063412456, 6707221099)), 4625)
+  assert.throws(() => f.numberOfNode('I_nope'), /no open issue for node I_nope/)
+  assert.ok(!calls.some(c => c.includes('graphql')))
+})
+
+// ── #4668: a chat can claim, or trigger a guarded action, only once its color is confirmed ──
+/** Run fn with stdout/stderr captured; returns { code, out, err }. */
+function capture(fn) {
+  const so = process.stdout.write, se = process.stderr.write
+  let out = '', err = ''
+  process.stdout.write = (c) => { out += c; return true }
+  process.stderr.write = (c) => { err += c; return true }
+  try {
+    return { code: fn(), out, err }
+  } finally {
+    process.stdout.write = so
+    process.stderr.write = se
+  }
+}
+const recordingGh = () => {
+  const calls = []
+  return { calls, fakeGh: (args) => { calls.push(args); return '' } }
+}
+const claimA = (file, gh) => capture(() => claimMain(['claim', '3988', '--chat', A], { CLAIM_FACTS_FILE: file }, gh))
+
+// covers: T1
+test('K1 claim with no #3999 reservation for the chat is refused with the hint, nothing posted', () => {
+  const { file } = fixture({ 3999: colors(colorComment(101, 'coral', B_CHAT)) })
+  const { calls, fakeGh } = recordingGh()
+  const r = claimA(file, fakeGh)
+  assert.equal(r.code, 1, r.err)
+  assert.match(r.err, new RegExp(`no confirmed color for chat ${A}`))
+  assert.match(r.err, /finish --chat <that id>/)
+  assert.equal(calls.length, 0)
+})
+
+// covers: T2
+test('K2 claim with only a proposed reservation is refused the same way', () => {
+  const { file } = fixture({ 3999: colors(colorComment(100, 'teal', A, 'proposed')) })
+  const { calls, fakeGh } = recordingGh()
+  const r = claimA(file, fakeGh)
+  assert.equal(r.code, 1, r.err)
+  assert.match(r.err, new RegExp(`no confirmed color for chat ${A}`))
+  assert.equal(calls.length, 0)
+})
+
+// covers: T3
+test('K3 a confirmed teal chat\'s claim carries its color in the marker, header and claim line', () => {
+  const { file } = fixture()
+  const { calls, fakeGh } = recordingGh()
+  const r = claimA(file, fakeGh)
+  assert.equal(r.code, 0, r.err)
+  const post = calls[0]
+  assert.deepEqual(post.slice(0, 4), ['api', '--method', 'POST', 'repos/{owner}/{repo}/issues/3988/comments'])
+  const body = post.find(a => a.startsWith('body='))
+  assert.match(body, /name="teal"/)
+  const headerLine = body.split('\n').find(l => l.includes('> 🤖'))
+  assert.ok(headerLine.includes(`teal chat · chat ${A}`), headerLine)
+  assert.ok(body.includes(`Claimed by teal chat · chat ${A}`), body)
+  assert.match(r.out, new RegExp(`claimed #3988 for teal chat · chat ${A}`))
+})
+
+const UNCLAIMED_3988 = { state: 'OPEN', body: '', labels: [], comments: [], parent: null }
+const addWorkThis = { session_id: B_SESSION, tool_name: 'Bash', tool_input: { command: 'gh issue edit 3988 --add-label work-this' } }
+
+// covers: T4
+test('K4 hook refuses work-this from a chat with no confirmed color, allows it once confirmed', () => {
+  const none = fixture({ 3988: UNCLAIMED_3988, 3999: colors(colorComment(100, 'teal', A)) })
+  const r = runHook(HOOK, addWorkThis, { CLAIM_FACTS_FILE: none.file })
+  assert.equal(r.status, 2, r.stderr)
+  assert.match(r.stderr, new RegExp(`no confirmed color for chat ${B_CHAT}`))
+  assert.match(r.stderr, /finish --chat/)
+  const ok = fixture({ 3988: UNCLAIMED_3988, 3999: colors(colorComment(101, 'coral', B_CHAT)) })
+  const allowed = runHook(HOOK, addWorkThis, { CLAIM_FACTS_FILE: ok.file })
+  assert.equal(allowed.status, 0, allowed.stderr)
+})
+
+// covers: T5
+test('K5 the pipeline\'s bots (GITHUB_ACTIONS=true) are never refused by the color rule', () => {
+  const none = fixture({ 3988: UNCLAIMED_3988, 3999: colors(colorComment(100, 'teal', A)) })
+  const r = runHook(HOOK, addWorkThis, { CLAIM_FACTS_FILE: none.file, GITHUB_ACTIONS: 'true' })
+  assert.equal(r.status, 0, r.stderr)
+})
+
+// covers: T6
+test('K6 a failed #3999 read fails open with the lookup note', () => {
+  const { file } = fixture({ 3988: UNCLAIMED_3988, 3999: undefined })
+  const r = runHook(HOOK, addWorkThis, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /lookup failed, allowing/)
+})
+
+// covers: T7
+test('K7 a color confirmed under a made-up id does not count; the hint names the session id and says finish first', () => {
+  const { file } = fixture({ 3988: UNCLAIMED_3988, 3999: colors(colorComment(102, 'mint', 'a1b2c3')) })
+  const r = runHook(HOOK, addWorkThis, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 2, r.stderr)
+  assert.match(r.stderr, new RegExp(`no confirmed color for chat ${B_CHAT}`))
+  assert.match(r.stderr, /finish --chat <that id>/)
+})
+
+// ── #4699: claim/release rewrite the live-chats table at the top of #3999 ──
+const BOARD_BODY = 'hand line above\n<!-- chat-board:start -->\nold\n<!-- chat-board:end -->\nhand line below\n'
+
+/** A stateful sync gh: #3999 (A teal confirmed + its body) and issue 3988, both changed by the calls it gets. */
+function boardStore({ failBodyPatch = false } = {}) {
+  const store = {
+    calls: [],
+    body: BOARD_BODY,
+    colorComments: [{ id: 100, body: reservationLine({ color: 'teal', chat: A, state: 'confirmed', since: '2026-11-16T22:00Z' }), updated_at: hoursAgo(1) }],
+    issue: { number: 3988, state: 'open', labels: [], comments: [] },
+  }
+  // One handler per `METHOD path` (query strings stripped); each gets a field(name) reader.
+  const R = 'repos/{owner}/{repo}/issues'
+  const routes = {
+    [`GET ${R}/3999/comments`]: () => store.colorComments.map(c => JSON.stringify([c.id, c.updated_at, c.body])).join('\n'),
+    [`GET ${R}/3999`]: () => JSON.stringify({ number: 3999, body: store.body }),
+    [`PATCH ${R}/3999`]: (field) => {
+      if (failBodyPatch) throw new Error('HTTP 403: Resource not accessible\nmore')
+      store.body = field('body')
+      return '{}'
+    },
+    [`GET ${R}`]: () => {
+      const { comments, ...i } = store.issue
+      return JSON.stringify([i.labels.includes('claimed') ? [i] : []])
+    },
+    [`POST ${R}/3988/comments`]: (field) => {
+      store.issue.comments.push({ body: field('body'), created_at: new Date(NOW).toISOString() })
+      return '{}'
+    },
+    [`GET ${R}/3988/comments`]: () => JSON.stringify([store.issue.comments]),
+    [`POST ${R}/3988/labels`]: (field) => { store.issue.labels.push(field('labels[]')); return '[]' },
+    [`DELETE ${R}/3988/labels/claimed`]: () => {
+      store.issue.labels = store.issue.labels.filter(l => l !== 'claimed')
+      return ''
+    },
+  }
+  store.gh = (args) => {
+    store.calls.push(args)
+    const method = args.includes('--method') ? args[args.indexOf('--method') + 1] : 'GET'
+    const path = (args.find(a => a.startsWith('repos/')) || '').split('?')[0]
+    const handler = routes[`${method} ${path}`]
+    if (!handler) throw new Error(`unexpected gh ${args.join(' ')}`)
+    return handler((k) => (args.find(a => a.startsWith(`${k}=`)) || '').slice(k.length + 1))
+  }
+  return store
+}
+const boardOf = (body) => body.slice(body.indexOf('<!-- chat-board:start -->'), body.indexOf('<!-- chat-board:end -->'))
+const runWith = (argv, fake) => capture(() => claimMain(argv, { CLAIM_FACTS_FILE: fixture().file }, fake.gh))
+
+// covers: T9
+test('K8 claim 3988 puts #3988 in the teal chat\'s row; the lines outside the section are unchanged', () => {
+  const fake = boardStore()
+  const r = runWith(['claim', '3988', '--chat', A], fake)
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.err, '')
+  assert.ok(boardOf(fake.body).includes(`| teal | ${A} | confirmed | (not set yet) | #3988 |`), fake.body)
+  assert.ok(fake.body.startsWith('hand line above\n<!-- chat-board:start -->\n'), fake.body)
+  assert.ok(fake.body.endsWith('<!-- chat-board:end -->\nhand line below\n'), fake.body)
+})
+
+// covers: T10
+test('K9 release 3988 takes #3988 out of the row; the teal chat\'s row stays', () => {
+  const fake = boardStore()
+  assert.equal(runWith(['claim', '3988', '--chat', A], fake).code, 0)
+  const r = runWith(['release', '3988', '--chat', A], fake)
+  assert.equal(r.code, 0, r.err)
+  assert.ok(!fake.body.includes('#3988'), fake.body)
+  assert.ok(boardOf(fake.body).includes(`| teal | ${A} | confirmed | (not set yet) | — |`), fake.body)
+  assert.ok(fake.body.endsWith('<!-- chat-board:end -->\nhand line below\n'), fake.body)
+})
+
+// covers: T11
+test('K10 a failing #3999 PATCH leaves the claim at exit 0 with a note on stderr', () => {
+  const fake = boardStore({ failBodyPatch: true })
+  const r = runWith(['claim', '3988', '--chat', A], fake)
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, new RegExp(`claimed #3988 for teal chat · chat ${A}`))
+  assert.equal(fake.issue.comments.length, 1, 'claim comment posted')
+  assert.match(r.err, /note: #3999 list not updated \(HTTP 403: Resource not accessible\)/)
+  assert.equal(fake.body, BOARD_BODY)
 })

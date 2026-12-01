@@ -36,12 +36,16 @@ export interface PreparedSchema {
 
 /**
  * The pre-drizzle phase: resolve the schema graph and run the duplicate-table
- * gate. Throws {@link DuplicateTableError} on a genuine clash; otherwise returns
- * the resolved paths plus any unresolved `extends` specs (the caller defers on
- * those).
+ * gate. While any `extends` is unresolved the duplicate check is SKIPPED and the
+ * resolved paths plus the unresolved specs are returned — that path always
+ * defers and writes no migration, and the app's own schema may import a layer
+ * that is not installed yet (#4709); the check runs on the next run after
+ * install. When every layer resolves, a genuine clash throws
+ * {@link DuplicateTableError}.
  */
 export async function prepareSchemaForMigration(appDir: string): Promise<PreparedSchema> {
   const { paths, unresolved } = resolveSchemaGraph(appDir)
+  if (unresolved.length > 0) return { paths, unresolved }
   const duplicates = await findDuplicateTables(paths)
   if (duplicates.length > 0) {
     const d = duplicates[0]

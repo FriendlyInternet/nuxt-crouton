@@ -14,7 +14,8 @@ vi.mock('sortablejs', () => ({
 // The SFC relies on Nuxt auto-imports
 Object.assign(globalThis, {
   useT: () => ({ t: (k: string) => k }),
-  useCrouton: () => ({ open: vi.fn() })
+  useCrouton: () => ({ open: vi.fn() }),
+  useNotify: () => ({ error: vi.fn() })
 })
 
 const stubs = {

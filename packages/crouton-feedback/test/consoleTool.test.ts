@@ -76,6 +76,15 @@ describe('console tool', () => {
     expect(eruda.hide).toHaveBeenCalledOnce()
   })
 
+  it('marks the injected ✕ as our UI so tapping it does not dismiss an open modal (#4616)', async () => {
+    const eruda: ErudaLike = { init: vi.fn(), show: vi.fn(), hide: vi.fn() }
+    const tool = createConsoleTool(null, async () => eruda)
+    await tool.activate!()
+    const btn = document.querySelector('button[aria-label="Close console"]') as HTMLButtonElement
+    expect(btn.hasAttribute('data-crouton-ui')).toBe(true)
+    tool.deactivate!()
+  })
+
   it('falls back to eruda.hide() when no onRequestClose is wired', async () => {
     const eruda: ErudaLike = { init: vi.fn(), show: vi.fn(), hide: vi.fn() }
     const tool = createConsoleTool(null, async () => eruda)

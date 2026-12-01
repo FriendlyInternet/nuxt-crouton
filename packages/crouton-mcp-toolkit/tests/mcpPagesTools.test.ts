@@ -78,14 +78,18 @@ function makeDeps() {
       getStoredPageContentForMcp: vi.fn(async (teamId: string, pageId: string, locale: string) => {
         const p = pages.find(x => x.id === pageId && x.teamId === teamId)
         return p ? { id: p.id, locale, content: JSON.parse(p.content) } : null
-      })
+      }),
+      // create_page has its own suite (mcpPagesCreate.test.ts); unused here
+      createPageForMcp: vi.fn(async () => ({ data: null, error: null }))
     },
     room,
     registry: {
       'calendar': { id: 'calendar', name: 'Calendar', minWidth: 500 },
       'bookings-list': { id: 'bookings-list', name: 'Bookings', minWidth: 320, configSchema: [{ name: 'limit' }] }
     },
-    checkLayout: checkLayoutForPlacement
+    checkLayout: checkLayoutForPlacement,
+    defaultLocale: 'fr',
+    pageTypes: ['pages:regular']
   }
   return { deps, room, rooms }
 }
@@ -230,6 +234,33 @@ describe('Rule B — edits go into the live room only', () => {
     rooms.set('team_A:pagesPages:pagesPages-pA', doc)
     await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 1, blocks: [heading('Added')] }, deps)
     expect(yFragmentToTiptap(doc.getXmlFragment('content-fr')).content).toEqual([heading('Typed live'), heading('Added')])
+  })
+
+  // #4613 T3
+  it('edit_page with markdown inserts the converted blocks into the live doc', async () => {
+    const { deps, rooms } = makeDeps()
+    const res = await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 1, markdown: '## Under the video\n\n- one\n  - two' }, deps)
+    expect(res.isError).toBeUndefined()
+    const live = yFragmentToTiptap(rooms.get('team_A:pagesPages:pagesPages-pA')!.getXmlFragment('content-fr'))
+    expect(live.content).toEqual([
+      storedHome.content[0],
+      heading('Under the video'),
+      { type: 'bulletList', content: [{ type: 'listItem', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'one' }] },
+        { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'two' }] }] }] }
+      ] }] }
+    ])
+    expect(json(res).blocks.map((b: any) => b.type)).toEqual(['paragraph', 'heading', 'bulletList'])
+    expectNoRecordWrites()
+  })
+
+  // #4613 T3
+  it('edit_page with blocks and markdown together is refused before any room write', async () => {
+    const { deps, room } = makeDeps()
+    const res = await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [heading('x')], markdown: '# x' }, deps)
+    expect(res.isError).toBe(true)
+    expect(res.content[0]!.text).toBe('give blocks or markdown, not both')
+    expect(room.updateCollabRoomDoc).not.toHaveBeenCalled()
   })
 
   it('edit_page refuses a block that is not a TipTap node, without touching the room', async () => {

@@ -17,6 +17,10 @@
  *   </CroutonTabsPanel>
  */
 import type { NavigationMenuItem } from '@nuxt/ui'
+import { CROUTON_TABS_PANEL_KEY } from '../types/table'
+
+// Pages inside already have the sidebar toggle in this bar — TableHeader drops its own (#4636)
+provide(CROUTON_TABS_PANEL_KEY, true)
 
 // On a phone the active tab can sit off-screen (e.g. the last tab) — bring it into view.
 // The row's width is only final after layout, so react to its size (first observation
@@ -52,7 +56,11 @@ const panelUi = computed(() => ({
 </script>
 
 <template>
-  <UDashboardPanel :ui="panelUi">
+  <!-- fill: keep the admin layout's fixed box on phones (#4594) -->
+  <UDashboardPanel
+    :ui="panelUi"
+    :data-crouton-fill="fill || undefined"
+  >
     <template #header>
       <UDashboardNavbar
         :title="title"
