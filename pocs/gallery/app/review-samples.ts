@@ -15,4 +15,6 @@ export const reviewSamples: Record<string, Record<string, unknown>> = {
   SalesSyncStatus: { teamParam: 'review' },
   // Kitchen display ticket (#4480): one (order × location) card; `armed: true` shows the confirm overlay.
   SalesBlocksKitchenDisplayTile: { job: { id: 'o1:loc1', orderNumber: '42', clientName: 'Ada', isPersonnel: false, items: [{ title: 'Fries', quantity: 2, remarks: 'no salt' }, { title: 'Burger', quantity: 1 }] }, age: '1m 20s', armed: false, confirmed: false },
+  // Tabbed admin section shell (#4636): a title and four tabs, so the bar looks like itself.
+  CroutonTabsPanel: { title: 'Team', tabs: [{ label: 'Members', icon: 'i-lucide-users', to: '/' }, { label: 'Domains', icon: 'i-lucide-globe' }, { label: 'Redirects', icon: 'i-lucide-arrow-left-right' }, { label: 'Translations', icon: 'i-lucide-languages' }] },
 }

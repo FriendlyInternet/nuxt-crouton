@@ -36,6 +36,7 @@
       "select": "Selecteren",
       "cancel": "Annuleren",
       "clearSelection": "Selectie wissen",
+      "back": "Terug",
       "assetCount": "{count} asset | {count} assets"
     }
   },

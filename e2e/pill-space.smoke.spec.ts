@@ -9,7 +9,7 @@
  * workspace) keep their own scroller, so T6 still scrolls that.
  *
  *   minimal     — T1 collection list (list + grid; a layout-pane collection gets
- *                 no space; 1280 unchanged), T2 Uiterlijk (+ save bar), T3 /super-admin
+ *                 no space; 1280 unchanged), T2 Uiterlijk (save now lives in the pill, #4612), T3 /super-admin
  *   with-assets — T5 media grid scrolls in its panel body
  *   with-pages  — T6 pages workspace sidebar list
  *
@@ -227,7 +227,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   })
 
   // covers: T2
-  test('Uiterlijk scrolls the page; last card and the save bar clear the pill', async ({ page }) => {
+  test('Uiterlijk scrolls the page; last card clears the pill', async ({ page }) => {
     test.setTimeout(240000)
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
@@ -237,19 +237,6 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
     await expectPageScrolls(page)
     await scrollPageToEnd(page)
     expect(await lastChildBottom(body)).toBeLessThanOrEqual(await pillTop(page))
-
-    // Make a change so the sticky save bar appears. Retry: the saved theme can land after
-    // the first click and reset the local choice.
-    await page.waitForLoadState('networkidle').catch(() => {})
-    const bar = page.locator('.sticky.bottom-4').first()
-    await expect(async () => {
-      const current = await page.getByText(/Main color · /).first().textContent().catch(() => '')
-      const color = /red/i.test(current || '') ? 'blue' : 'red'
-      await page.locator(`button[title="${color}"]`).first().click()
-      await expect(bar).toBeVisible({ timeout: 3000 })
-    }).toPass({ timeout: 60000 })
-    await scrollPageToEnd(page)
-    expect(await bottom(bar)).toBeLessThanOrEqual(await pillTop(page))
   })
 
   // covers: T3

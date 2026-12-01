@@ -70,7 +70,13 @@ async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
 
   // `body` feeds releaseLabel (#1923): a child the decomposer created records the trigger label
   // it would have been dispatched with, so a blocked LEAF goes straight to its worker.
-  const decision = gate.shouldRelease({ blockerStates, labels: it.labels, branchStatus: status, body: it.body })
+  // #4662: an issue that already has sub-issues was split — releasing it would re-dispatch an epic.
+  let hasSubIssues = false
+  try {
+    const { data } = await github.request('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { owner, repo, issue_number: it.number, per_page: 1 })
+    hasSubIssues = Array.isArray(data) && data.length > 0
+  } catch (e) { core.warning(`sub-issues lookup failed for #${it.number}: ${e.message}`) }
+  const decision = gate.shouldRelease({ blockerStates, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues })
   if (!decision.release) {
     core.info(`#${it.number}: ${decision.reason}`)
     if (decision.reason === 'branch-red') await postHoldOnce(ctx, it, ref, doneNumber)

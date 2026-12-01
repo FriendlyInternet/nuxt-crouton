@@ -137,6 +137,14 @@
       "done": "Klaar",
       "pagePreview": "Paginavoorbeeld",
       "draftPreview": "Conceptvoorbeeld",
+      "previewWidth": {
+        "label": "Breedte van het voorbeeld",
+        "phone": "Telefoon",
+        "tablet": "Tablet",
+        "desktop": "Desktop",
+        "wide": "Breed",
+        "caption": "{width} px breed · getoond op {percent}%"
+      },
       "tabEditor": "Editor",
       "tabPreview": "Voorbeeld",
       "insertBlock": "Blok invoegen",

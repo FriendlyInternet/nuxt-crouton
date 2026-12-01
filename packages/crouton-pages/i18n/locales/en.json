@@ -137,6 +137,14 @@
       "done": "Done",
       "pagePreview": "Page Preview",
       "draftPreview": "Draft Preview",
+      "previewWidth": {
+        "label": "Preview width",
+        "phone": "Phone",
+        "tablet": "Tablet",
+        "desktop": "Desktop",
+        "wide": "Wide",
+        "caption": "{width} px wide · shown at {percent}%"
+      },
       "tabEditor": "Editor",
       "tabPreview": "Preview",
       "insertBlock": "Insert Block",

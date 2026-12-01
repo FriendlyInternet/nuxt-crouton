@@ -73,20 +73,60 @@ File: `app/components/Library.vue`
 
 ## CroutonAssetsPicker
 
-Asset picker with gallery modal for selecting from media library
+Asset picker: media library as a bottom sheet on a phone, a centred window on desktop, with upload as a step inside it
 
 File: `app/components/Picker.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `collection` | `string` | - | no |  |
-| `crop` | `boolean \| { aspectRatio?: number \| undefined; }` | - | no |  |
+| `crop` | `boolean \| { aspectRatio?: number \| AspectRatioPreset \| undefined; }` | - | no |  |
+| `initialStep` | `"library" \| "upload"` | - | no |  |
 | `modelValue` | `string` | - | no |  |
+| `open` | `boolean` | `false` | no |  |
 
 | Event | Payload |
 | --- | --- |
 | `update:modelValue` | `[value: string \| undefined]` |
-| `select` | `[asset: Record<string, any>]` |
+| `update:open` | `[value: boolean]` |
+| `select` | `[asset: Record<string, any>, meta: { uploaded: boolean; }]` |
+
+## CroutonAssetsPickerLibrary
+
+Library step of the asset picker (search, type filter, asset grid, footer buttons)
+
+File: `app/components/PickerLibrary.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `assets` | `Record<string, any>[] \| null` | - | yes |  |
+| `pending` | `boolean` | - | no |  |
+| `selected` | `string \| null` | `null` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `edit` | `[asset: Record<string, any>]` |
+| `delete` | `[asset: Record<string, any>]` |
+| `upload` | `[]` |
+| `update:selected` | `[value: string \| null]` |
+| `cancel` | `[]` |
+| `confirm` | `[]` |
+
+## CroutonAssetsPickerTrigger
+
+Compact form button of the asset picker (selected asset or empty state, clear button)
+
+File: `app/components/PickerTrigger.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `asset` | `Record<string, any>` | - | no |  |
+| `hasValue` | `boolean` | - | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `open` | `[]` |
+| `clear` | `[]` |
 
 ## CroutonAssetsUploader
 
