@@ -8,6 +8,10 @@
  *   - with-bookings: the shared tab bar (`CroutonTabsPanel`) and the booking
  *     card's location tabs (scoped to the list, so it never matches the panel
  *     row above it);
+ *   - with-bookings: the phone top bar (#4677) — below sm it is 48px, names the
+ *     active page (its visible h1) and shows no tab row; at 640px the tab row is
+ *     back and scrolls sideways only; at 1280px tabs show and the bar is 64px;
+ *   - with-assets: a page with its own bar (`/admin/{team}/media`) is 48px too;
  *   - with-sales: kassa's category tabs, in view mode (UTabs) and edit mode
  *     (the sortable `<ul role="tablist">`).
  *
@@ -30,6 +34,19 @@ import {
 
 const FIRST_HIT = 180000
 const PHONE = { width: 390, height: 844 }
+
+/** The dashboard top bar: the navbar root around the first h1 title (#4677). */
+function topBar(page: Page): Locator {
+  return page.locator('h1[data-slot="title"]').first().locator('xpath=ancestor::*[@data-slot="root"][1]')
+}
+
+async function barHeight(page: Page): Promise<number> {
+  const bar = topBar(page)
+  await expect(bar).toBeVisible({ timeout: FIRST_HIT })
+  const box = await bar.boundingBox()
+  expect(box, 'top bar box').toBeTruthy()
+  return box!.height
+}
 
 /** The row must scroll sideways but never vertically (#4330, #4386). */
 async function expectSidewaysOnly(page: Page, inside: Locator) {
@@ -72,14 +89,40 @@ async function openBookingsPage(page: Page, baseURL: string | undefined) {
 test.describe('tab rows scroll sideways only', () => {
   if (FIXTURE === 'with-bookings') test.describe('with-bookings', () => {
 
-    // covers: T1
-    test('phone: the shared tab bar scrolls sideways only', async ({ page, baseURL }) => {
+    // covers: T3
+    test('phone: a 48px bar that names the page, with no tab row', async ({ page, baseURL }) => {
       await page.setViewportSize(PHONE)
       await openBookingsPage(page, baseURL)
-      await expectSidewaysOnly(page, page.getByRole('link', { name: 'Email logs' }))
+      expect(await barHeight(page), 'phone bar height').toBeLessThanOrEqual(48)
+      // The visible heading is the page name; the section title sits outside it, on the right.
+      // (Not toContainText on the bar: the CSS-hidden tab row still has "Overview" in its text.)
+      await expect(page.getByRole('heading', { level: 1, name: 'Overview', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name: 'Bookings', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Email logs' })).not.toBeVisible()
     })
 
-    // covers: T1
+    // covers: T3
+    test('640px: the shared tab row is back and scrolls sideways only', async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 640, height: 900 })
+      await openBookingsPage(page, baseURL)
+      const link = page.getByRole('link', { name: 'Email logs' })
+      await expect(link).toBeVisible({ timeout: FIRST_HIT })
+      const oy = await link.evaluate(e => {
+        const row = e.closest('.overflow-x-auto')
+        return row ? getComputedStyle(row).overflowY : null
+      })
+      expect(oy, 'computed overflow-y of the tab row').toBe('hidden')
+    })
+
+    // covers: T3
+    test('desktop: tabs visible and the bar is 64px', async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await openBookingsPage(page, baseURL)
+      await expect(page.getByRole('link', { name: 'Email logs' })).toBeVisible({ timeout: FIRST_HIT })
+      expect(await barHeight(page), 'desktop bar height').toBe(64)
+    })
+
+    // covers: T3
     test('phone: the booking card location tabs scroll sideways only', async ({ page, baseURL }) => {
       await ensureBookingLocations(page, baseURL, 8)
       await page.setViewportSize(PHONE)
@@ -94,9 +137,22 @@ test.describe('tab rows scroll sideways only', () => {
     })
   })
 
+  if (FIXTURE === 'with-assets') test.describe('with-assets', () => {
+
+    // covers: T4
+    test('phone: a page with its own bar (media) is 48px too', async ({ page, baseURL }) => {
+      const base = baseURL || 'http://localhost:3000'
+      const slug = JSON.parse(readFileSync(TEAM_FILE, 'utf8')).slug
+      await ensureAuthed(page, base)
+      await page.setViewportSize(PHONE)
+      await page.goto(surfaceUrl(base, slug, '/admin/{team}/media'), { waitUntil: 'domcontentloaded' })
+      await page.waitForLoadState('networkidle').catch(() => {})
+      expect(await barHeight(page), 'phone bar height').toBeLessThanOrEqual(48)
+    })
+  })
+
   if (FIXTURE === 'with-sales') test.describe('with-sales', () => {
 
-    // covers: T2
     test('phone: kassa category tabs scroll sideways only, in view and edit mode', async ({ page, baseURL }) => {
       const base = baseURL || 'http://localhost:3000'
       const headers = { Origin: base, Referer: `${base}/` }
