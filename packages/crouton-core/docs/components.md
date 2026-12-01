@@ -543,6 +543,25 @@ File: `app/components/OptionsFieldCardMini.vue`
 | `optionsCollection` | `string` | - | yes |  |
 | `optionsField` | `string` | - | yes |  |
 
+## CroutonPillNotice
+
+Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
+
+File: `app/components/PillNotice.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | `undefined` | no |  |
+| `icon` | `string` | `undefined` | no |  |
+| `color` | `PillNoticeColor` | `"neutral"` | no |  |
+| `actions` | `ButtonProps[]` | `[]` | no | Buttons, same shape as UAlert actions |
+| `menuItems` | `DropdownMenuItem[]` | `[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
+| `hosted` | `boolean` | `false` | no | Set by the pill, not by pages: render the notice's content only |
+
+| Slot | Props |
+| --- | --- |
+| `default` | `{}` |
+
 ## CroutonQrCode
 
 Renders any string (typically a URL) as a scannable QR code
