@@ -191,6 +191,22 @@ export async function deleteKvrSetting(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.kvrSettings.id })
+        .from(tables.kvrSettings)
+        .where(and(
+          eq(tables.kvrSettings.id, recordId),
+          eq(tables.kvrSettings.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'KvrSetting can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'KvrSetting not found or unauthorized'

@@ -179,6 +179,22 @@ export async function deleteMainSnippet(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainSnippets.id })
+        .from(tables.mainSnippets)
+        .where(and(
+          eq(tables.mainSnippets.id, recordId),
+          eq(tables.mainSnippets.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainSnippet can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainSnippet not found or unauthorized'
