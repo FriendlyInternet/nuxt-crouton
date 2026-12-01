@@ -150,7 +150,8 @@
     "moveToRoot": "Déplacer à la racine",
     "add": "Ajouter",
     "createFirstItem": "Créez votre premier élément pour voir l'arborescence.",
-    "toggleChildren": "Éléments enfants de {name} ({count})"
+    "toggleChildren": "Éléments enfants de {name} ({count})",
+    "dragUnavailable": "Le glisser-déposer n'est pas disponible — rechargez la page."
   },
   "image": {
     "cropImage": "Recadrer l'image",

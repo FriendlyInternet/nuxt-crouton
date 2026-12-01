@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, nextTick, onBeforeUnmount, getCurrentInstance, resolveComponent, inject, useId, type ComputedRef } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, getCurrentInstance, resolveComponent, inject, useId, type ComputedRef } from 'vue'
 import type { Component } from 'vue'
 import type { TreeNode as TreeNodeType } from './Tree.vue'
 import type { CollabPresenceConfig } from '../types/table'
-import type SortableType from 'sortablejs'
 import type { SortableEvent, MoveEvent } from 'sortablejs'
+import { useSortableOn } from '../composables/useSortableOn'
 
 const { t } = useT()
 const { open } = useCrouton()
@@ -53,7 +53,6 @@ const emit = defineEmits<{
 const childrenRef = ref<HTMLElement | null>(null)
 // Links the expand toggle to the children container (aria-controls, #4463)
 const childrenId = useId()
-let sortableInstance: SortableType | null = null
 
 // Computed
 const isGhost = computed(() => !!(props.item as any)._ghost)
@@ -231,103 +230,89 @@ function getItemActions(item: TreeNodeType) {
 
 // ============ SortableJS Setup ============
 
-async function initSortable() {
-  if (!import.meta.client || !childrenRef.value) return
+// The children list exists only while `showChildren` is true (v-if): drag starts
+// when it appears, is destroyed when it goes, and never starts on a removed list (#4643)
+useSortableOn(childrenRef, () => ({
+  group: 'tree',
+  animation: 150,
+  fallbackOnBody: true,
+  swapThreshold: 0.65,
+  handle: '.drag-handle',
+  ghostClass: 'tree-ghost',
+  chosenClass: 'tree-chosen',
+  dragClass: 'tree-drag',
+  forceFallback: true,
+  removeCloneOnHide: true,
 
-  // Destroy existing instance
-  if (sortableInstance) {
-    sortableInstance.destroy()
-    sortableInstance = null
+  onStart: (evt: SortableEvent) => {
+    const id = (evt.item as HTMLElement).dataset.id
+    if (id) treeDrag.startDrag(id)
+  },
+
+  onEnd: (evt: SortableEvent) => {
+    // Check if the move was blocked by onMove
+    const wasBlocked = treeDrag.isMoveBlocked()
+
+    treeDrag.endDrag()
+
+    // If the move was blocked, don't emit
+    if (wasBlocked) {
+      return
+    }
+
+    // Only handle if this container is the source
+    if (evt.from !== childrenRef.value) return
+
+    const itemId = (evt.item as HTMLElement).dataset.id
+    if (!itemId) return
+
+    const toContainer = evt.to as HTMLElement
+    const toParentId = toContainer.dataset.parentId
+    const newIndex = evt.newIndex ?? 0
+
+    // Find the target column ID by traversing up to find [data-column-id]
+    const targetColumnEl = toContainer.closest('[data-column-id]') as HTMLElement | null
+    const targetColumnId = targetColumnEl?.dataset.columnId || null
+
+    emit('move', itemId, toParentId || null, newIndex, targetColumnId)
+  },
+
+  // Track drop target for line highlighting + auto-expand
+  // Return false to prevent invalid drops (circular references)
+  onMove: (evt: MoveEvent) => {
+    const toContainer = evt.to as HTMLElement
+    const targetParentId = toContainer.dataset.parentId
+
+    // Block nesting when allowNesting is false (sortable-only mode)
+    // Only allow moves to root level (empty parentId)
+    if (!props.allowNesting && targetParentId) {
+      treeDrag.setMoveBlocked(true)
+      treeDrag.setDropTarget(null) // Clear highlight
+      return false
+    }
+
+    // Prevent dropping an item into its own descendants
+    const shouldBlock = treeDrag.isDescendantDrop(toContainer)
+
+    // Track the block state for onEnd to check
+    treeDrag.setMoveBlocked(shouldBlock)
+
+    if (shouldBlock) {
+      return false
+    }
+
+    const parentId = toContainer.dataset.parentId
+    treeDrag.setDropTarget(parentId || null)
+
+    // Schedule auto-expand for collapsed nodes (500ms delay in composable)
+    const related = evt.related as HTMLElement
+    const relatedNode = related.closest('[data-id]') as HTMLElement | null
+    if (relatedNode?.dataset.id) {
+      treeDrag.scheduleAutoExpand(relatedNode.dataset.id)
+    }
+    return true
   }
-
-  try {
-    const { default: Sortable } = await import('sortablejs')
-
-    sortableInstance = new Sortable(childrenRef.value, {
-      group: 'tree',
-      animation: 150,
-      fallbackOnBody: true,
-      swapThreshold: 0.65,
-      handle: '.drag-handle',
-      ghostClass: 'tree-ghost',
-      chosenClass: 'tree-chosen',
-      dragClass: 'tree-drag',
-      forceFallback: true,
-      removeCloneOnHide: true,
-
-      onStart: (evt: SortableEvent) => {
-        const id = (evt.item as HTMLElement).dataset.id
-        if (id) treeDrag.startDrag(id)
-      },
-
-      onEnd: (evt: SortableEvent) => {
-        // Check if the move was blocked by onMove
-        const wasBlocked = treeDrag.isMoveBlocked()
-
-        treeDrag.endDrag()
-
-        // If the move was blocked, don't emit
-        if (wasBlocked) {
-          return
-        }
-
-        // Only handle if this container is the source
-        if (evt.from !== childrenRef.value) return
-
-        const itemId = (evt.item as HTMLElement).dataset.id
-        if (!itemId) return
-
-        const toContainer = evt.to as HTMLElement
-        const toParentId = toContainer.dataset.parentId
-        const newIndex = evt.newIndex ?? 0
-
-        // Find the target column ID by traversing up to find [data-column-id]
-        const targetColumnEl = toContainer.closest('[data-column-id]') as HTMLElement | null
-        const targetColumnId = targetColumnEl?.dataset.columnId || null
-
-        emit('move', itemId, toParentId || null, newIndex, targetColumnId)
-      },
-
-      // Track drop target for line highlighting + auto-expand
-      // Return false to prevent invalid drops (circular references)
-      onMove: (evt: MoveEvent) => {
-        const toContainer = evt.to as HTMLElement
-        const targetParentId = toContainer.dataset.parentId
-
-        // Block nesting when allowNesting is false (sortable-only mode)
-        // Only allow moves to root level (empty parentId)
-        if (!props.allowNesting && targetParentId) {
-          treeDrag.setMoveBlocked(true)
-          treeDrag.setDropTarget(null) // Clear highlight
-          return false
-        }
-
-        // Prevent dropping an item into its own descendants
-        const shouldBlock = treeDrag.isDescendantDrop(toContainer)
-
-        // Track the block state for onEnd to check
-        treeDrag.setMoveBlocked(shouldBlock)
-
-        if (shouldBlock) {
-          return false
-        }
-
-        const parentId = toContainer.dataset.parentId
-        treeDrag.setDropTarget(parentId || null)
-
-        // Schedule auto-expand for collapsed nodes (500ms delay in composable)
-        const related = evt.related as HTMLElement
-        const relatedNode = related.closest('[data-id]') as HTMLElement | null
-        if (relatedNode?.dataset.id) {
-          treeDrag.scheduleAutoExpand(relatedNode.dataset.id)
-        }
-        return true
-      }
-    })
-  } catch (error) {
-    console.warn('Sortable not available:', error)
-  }
-}
+}))
 
 // ============ Lifecycle ============
 
@@ -363,26 +348,7 @@ const childrenClass = computed(() => [
   !hasChildren.value ? 'min-h-2 !border-transparent' : ''
 ])
 
-watch(showChildren, async (show) => {
-  if (show) {
-    await nextTick()
-    initSortable()
-  } else {
-    sortableInstance?.destroy()
-    sortableInstance = null
-  }
-})
-
-onMounted(async () => {
-  if (showChildren.value) {
-    await nextTick()
-    initSortable()
-  }
-})
-
 onBeforeUnmount(() => {
-  sortableInstance?.destroy()
-  sortableInstance = null
   treeDrag.cancelAutoExpand(props.item.id)
 })
 </script>
