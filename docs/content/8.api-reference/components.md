@@ -434,6 +434,18 @@ QR Code (`<CroutonQrCode />`) Renders any string (typically a URL) as a scannabl
 | `data` | `string` | yes | The string to encode (a URL, in most cases). |
 | `size` | `number` | no | Rendered size in pixels (square). |
 
+## CroutonRedirectsCard
+
+CroutonRedirectsCard — one redirect as a compact row: `from → to`, the status code and whether it's active. CroutonCollection picks it up by name for the `croutonRedirects` collection in its list/grid layouts, so CroutonRedirectsList reads well on a phone (#4636).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `item` | `any` | yes |  |
+| `layout` | `"list" \| "grid"` | yes |  |
+| `collection` | `string` | yes |  |
+| `size` | `GridSize` | no | Grid size variant (only used when layout='grid') |
+| `stateless` | `boolean` | no | When true, hides action buttons (stateless/preview mode) |
+
 ## CroutonRedirectsForm
 
 | Prop | Type | Required | Description |

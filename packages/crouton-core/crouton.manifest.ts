@@ -74,6 +74,7 @@ export default defineCroutonManifest({
       { name: 'CroutonItemCardMini', description: 'Compact card that fetches and shows a referenced item' },
       { name: 'CroutonOptionsFieldCardMini', description: 'Shows options field values resolved from a settings collection' },
       { name: 'CroutonQrCode', description: 'Renders any string (typically a URL) as a scannable QR code' },
+      { name: 'CroutonRedirectsCard', description: 'One team URL redirect as a compact row (from → to, status, active) for the list layout' },
       { name: 'CroutonRedirectsList', description: 'List of team URL redirects' },
       { name: 'CroutonSubBar', description: 'Thin secondary bar under a primary toolbar or header' },
       { name: 'CroutonTableHeader', description: 'Header bar for a collection table' },
