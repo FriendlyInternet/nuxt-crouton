@@ -150,7 +150,8 @@
     "moveToRoot": "Move to root",
     "add": "Add",
     "createFirstItem": "Create your first item to see the tree structure.",
-    "toggleChildren": "Children of {name} ({count})"
+    "toggleChildren": "Children of {name} ({count})",
+    "dragUnavailable": "Drag to reorder isn't available right now — reload the page."
   },
   "image": {
     "cropImage": "Crop Image",

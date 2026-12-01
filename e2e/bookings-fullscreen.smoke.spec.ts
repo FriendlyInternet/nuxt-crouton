@@ -392,11 +392,10 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await handleOf(dialog).tap()
       await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible({ timeout: FIRST_HIT })
       await page.waitForTimeout(500)
-      // An empty, open, unselected day of this month, numbered 7–25 so the number is unique
-      // (days 1–6 and 26–31 can also show as the neighbour months' days)
-      // (dimmed neighbour-month days carry opacity-40 and can repeat the number, e.g. Jan 7 in the Dec grid)
-      // Next month's trailing days are NOT dimmed (only unavailable days get opacity-40), so a
-      // number alone is not unique: pick the day by its position, after this month's "1".
+      // An empty, open, unselected day of this month, numbered 7–25. The 6-week grid can also show
+      // the neighbour months' days (e.g. 7 Jan in December), and next month's trailing days are NOT
+      // dimmed (only unavailable days get opacity-40), so a number alone is not unique: pick the day
+      // by its position, after this month's "1" (this month's cells always precede next month's).
       const cells = dialog.locator('div.group[style*="min-height"]')
       const info = await cells.evaluateAll(els => els.map(el => ({
         n: Number((el.querySelector(':scope > span')?.textContent ?? '').trim()),

@@ -398,6 +398,16 @@ useRemoteCollectionRefresh(collection: string, refresh: () => unknown)
 
 _Source: `packages/crouton-core/app/composables/useRemoteCollectionRefresh.ts`_
 
+## useSortableOn
+
+Start SortableJS on a template ref — only once the element exists (#4643).
+
+```ts
+useSortableOn(target: Ref<HTMLElement | null | undefined>, options: () => Sortable.Options, enabled: () => boolean = () => true): { instance: ShallowRef<Sortable | null> }
+```
+
+_Source: `packages/crouton-core/app/composables/useSortableOn.ts`_
+
 ## useTableColumns
 
 ```ts
