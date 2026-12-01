@@ -36,6 +36,7 @@
       "select": "Select",
       "cancel": "Cancel",
       "clearSelection": "Clear selection",
+      "back": "Back",
       "assetCount": "{count} asset | {count} assets"
     }
   },

@@ -388,6 +388,7 @@ const previewPage = computed(() => {
     slug: '',
     pageType: state.value.pageType,
     config: state.value.config,
+    layout: state.value.layout,
     status: state.value.status,
     visibility: state.value.visibility,
     showInNavigation: state.value.showInNavigation,

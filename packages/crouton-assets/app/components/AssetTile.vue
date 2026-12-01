@@ -46,7 +46,7 @@ const emit = defineEmits<{
     <!-- Action buttons overlay -->
     <div
       v-if="selectable"
-      class="absolute top-1.5 right-1.5 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+      class="absolute top-1.5 right-1.5 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-150"
       @click.stop
     >
       <UButton
@@ -67,8 +67,8 @@ const emit = defineEmits<{
       />
     </div>
 
-    <!-- Filename + size overlay on hover -->
-    <div class="absolute bottom-0 left-0 right-0 bg-black/60 text-white p-2 text-xs opacity-0 group-hover:opacity-100 transition-opacity">
+    <!-- Filename + size overlay: on hover/focus, always shown on touch screens -->
+    <div class="absolute bottom-0 left-0 right-0 bg-black/60 text-white p-2 text-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
       <p class="truncate">{{ asset.filename }}</p>
       <p v-if="asset.size" class="text-[10px] text-white/70">{{ formatFileSize(asset.size) }}</p>
     </div>

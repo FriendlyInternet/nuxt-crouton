@@ -21,11 +21,28 @@ import { parsePipelineBlock } from './pipeline-context.mjs'
 /** Dedupe marker so a held wave is explained once, not on every re-check. */
 export const HOLD_MARKER = '<!-- wave-gate:held -->'
 
-/** `Blocked-by: #454` / `Blocked-by: #275, #276` → [454] / [275, 276]. */
+/**
+ * `Blocked-by: #454` / `Blocked-by: #275, #276` → [454] / [275, 276] (#4662).
+ *
+ * Only a line that STARTS with `Blocked-by:` (optionally after a `- * +` bullet) counts, and
+ * only its leading run of `#N` references. Every such line is read. Lines inside a code fence
+ * or inside a `## Steps` section (up to the next `#`/`##` heading; `###` stays inside) are
+ * ignored — a step list describing an order is not a wait.
+ */
 export function parseBlockers(body) {
-  const m = String(body || '').match(/Blocked-by:\s*([#\d,\s]+)/i)
-  if (!m) return []
-  return [...new Set((m[1].match(/\d+/g) || []).map(Number))]
+  const out = []
+  let inFence = false
+  let inSteps = false
+  for (const line of String(body || '').split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue }
+    if (inFence) continue
+    const h = line.match(/^(#{1,2})\s+(.*)$/)
+    if (h) { inSteps = h[1].length === 2 && /^steps\b/i.test(h[2].trim()); continue }
+    if (inSteps) continue
+    const m = line.match(/^\s*(?:[-*+]\s+)?blocked-by\s*:\s*((?:#\d+[\s,]*)+)/i)
+    if (m) out.push(...(m[1].match(/\d+/g) || []).map(Number))
+  }
+  return [...new Set(out)]
 }
 
 /**
@@ -70,8 +87,10 @@ export function summarizeChecks(checkRuns = []) {
  * and this workflow has no timer to rescue it — the failure mode we are fixing is a SILENT
  * bad release, not a slow one.
  */
-export function shouldRelease({ blockerStates = [], labels = [], branchStatus = 'unknown', body = '' } = {}) {
+export function shouldRelease({ blockerStates = [], labels = [], branchStatus = 'unknown', body = '', hasSubIssues = false } = {}) {
   if (isDispatched(labels)) return { release: false, reason: 'already-dispatched' }
+  // #4662: an issue already split into sub-issues is an epic, not a leaf — never re-release it.
+  if (hasSubIssues) return { release: false, reason: 'already-split' }
   if (!blockerStates.length) return { release: false, reason: 'no-blockers' }
   if (blockerStates.some(s => s !== 'closed')) return { release: false, reason: 'blockers-open' }
   if (branchStatus === 'failure') return { release: false, reason: 'branch-red' }
