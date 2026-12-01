@@ -7,7 +7,6 @@
  */
 
 import type { H3Event } from 'h3'
-import type { RecordActivityInput } from './utils/record-activity'
 
 declare module 'nitropack' {
   interface NitroRuntimeHooks {
@@ -21,7 +20,17 @@ declare module 'nitropack' {
       timestamp?: number
     }) => void | Promise<void>
     /** Record one Activité row from server code (see server/utils/record-activity.ts). */
-    'crouton:activity': (payload: { event?: H3Event } & RecordActivityInput) => void | Promise<void>
+    'crouton:activity': (payload: {
+      event?: H3Event
+      teamId: string
+      operation: 'create' | 'update' | 'delete'
+      collection: string
+      itemId: string
+      before?: Record<string, unknown> | null
+      after?: Record<string, unknown> | null
+      actor?: { userId?: string, name?: string }
+      source?: string
+    }) => void | Promise<void>
   }
 }
 
