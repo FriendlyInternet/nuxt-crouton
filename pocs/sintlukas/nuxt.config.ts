@@ -51,6 +51,8 @@ export default defineNuxtConfig({
   },
 
   croutonAuth: {
+    // Invite-only: only people with a pending invitation can create an account (#3340, stop-gap until #4711)
+    signup: 'invite',
     methods: {
       passkeys: false
     },
