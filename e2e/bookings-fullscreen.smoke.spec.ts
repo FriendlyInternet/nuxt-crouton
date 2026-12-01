@@ -392,16 +392,16 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await handleOf(dialog).tap()
       await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible({ timeout: FIRST_HIT })
       await page.waitForTimeout(500)
-      // An empty, open, unselected day of this month, numbered 7–25 so the number is unique
-      // (days 1–6 and 26–31 can also show as the neighbour months' days)
+      // An empty, open, unselected day of this month, numbered 7–25. The 6-week grid can also show
+      // days 1–10 of the next month (e.g. 7 Jan in December), so take the first match: this
+      // month's cell always comes before the next month's in the DOM.
       const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
       const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
-      const day = cell(n!)
-      await expect(day).toHaveCount(1)
+      const day = cell(n!).first()
       const box = (await day.boundingBox())!
       // the strip sits on the bottom edge of the day: tap 3px above the bottom
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 3)
