@@ -10,4 +10,6 @@ export * from './translations-ui'
 // Named, not `export *`: NuxtHub 0.10.8 bundles this into a schema.mjs plus a
 // rolldown helper chunk for `export *` of an external module, but copies only
 // schema.mjs into node_modules/@nuxthub/db — so local dev 500s on the missing chunk.
-export { croutonOperations, croutonEvents } from '@fyit/crouton-events/server/database/schema'
+// Relative path, not the package name: when the schema is built from outside velo
+// (crouton-pages' app-segments test) the package name counts as a library and its types go missing.
+export { croutonOperations, croutonEvents } from '../../../../packages/crouton-events/server/database/schema'

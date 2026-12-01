@@ -15,7 +15,7 @@ export const croutonOperations = sqliteTable('crouton_operations', {
 })
 
 
-interface EventChange {
+export interface EventChange {
   fieldName: string
   oldValue: string | null
   newValue: string | null
