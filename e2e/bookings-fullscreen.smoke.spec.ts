@@ -395,7 +395,8 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       // An empty, open, unselected day of this month, numbered 7–25. Only this month's days count:
       // a six-week grid can also show the next month's 7–13 (December 2026 shows 4–10 January),
       // so days drawn outside the month (`data-outside-view` on the day button) are left out.
-      const inMonth = 'button:not([data-outside-view]) div.group[style*="min-height"]'
+      // The day button is reka-ui's cell trigger, a `<div role="button">`, not a `<button>`.
+      const inMonth = '[role="button"][data-slot="cellTrigger"]:not([data-outside-view]) div.group[style*="min-height"]'
       const cell = (n: string) => dialog.locator(inMonth)
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
       const empty = dialog.locator(`${inMonth}:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)`)
