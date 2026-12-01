@@ -258,10 +258,11 @@ test('T6 hook fails open when a lookup fails', () => {
 // ── T7: provenance hook requires the chat id on interactive headers ──
 test('T7 provenance hook refuses an interactive header without chat <id>', () => {
   const body = '✅ **done**\n> 🤖 **Claude Code** · interactive agent · posted from `@pmcp` · _x_\n\nok'
-  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body } })
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body } }, { CLAIM_FACTS_FILE: fixture().file })
   assert.equal(r.status, 2)
   assert.match(r.stderr, /chat c7f3a1/)
-  const ok = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: body.replace('interactive agent', 'interactive agent · chat c7f3a1') } })
+  const ok = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: body.replace('interactive agent', 'interactive agent · teal chat · chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: fixture().file })
   assert.equal(ok.status, 0, ok.stderr)
 })
 
@@ -271,6 +272,73 @@ test('T7 provenance hook leaves pipeline headers alone', () => {
   // no session id (e.g. an older harness) → the old rule only
   const interactive = '> 🤖 **Claude Code** · interactive agent · _x_'
   assert.equal(runHook(PROVENANCE, { tool_input: { body: interactive } }).status, 0)
+})
+
+// ── #4678: an interactive header must carry the chat's confirmed #3999 color too ──
+const interactiveHeader = (mid) => `✅ **done**\n> 🤖 **Claude Code** · interactive agent · ${mid} · posted from \`@pmcp\` · _x_\n\nok`
+
+// covers: T1
+test('P1 provenance hook allows a header naming the confirmed color and the chat id', () => {
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('teal chat · chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: fixture().file })
+  assert.equal(r.status, 0, r.stderr)
+})
+
+// covers: T1
+test('P2 provenance hook refuses a header with the chat id but no color, and names the exact header', () => {
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: fixture().file })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /teal chat · chat c7f3a1/)
+})
+
+// covers: T2
+test('P3 provenance hook refuses a chat with no reservation on #3999', () => {
+  const { file } = fixture({ 3999: colors() })
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } }, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /no confirmed color for chat c7f3a1/)
+  const ci = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: file, GITHUB_ACTIONS: 'true' })
+  assert.equal(ci.status, 0, ci.stderr)
+})
+
+// covers: T2
+test('P4 provenance hook refuses a chat whose color is only proposed, but not under GitHub Actions', () => {
+  const { file } = fixture({ 3999: colors(colorComment(100, 'teal', A, 'proposed')) })
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } }, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /no confirmed color for chat c7f3a1/)
+  const ci = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: file, GITHUB_ACTIONS: 'true' })
+  assert.equal(ci.status, 0, ci.stderr)
+})
+
+// covers: T3
+test('P5 provenance hook does no lookup for a pipeline header', () => {
+  const r = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: '> 🤖 **pi.dev harness** · agent pipeline (CI) · _x_\n\nok' } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
+})
+
+// covers: T3
+test('P6 provenance hook fails open to the chat-id check when the color lookup fails', () => {
+  const ok = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json' })
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.match(ok.stderr, /lookup failed/)
+  const bad = runHook(PROVENANCE, { session_id: A_SESSION, tool_input: { body: interactiveHeader('teal chat') } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json' })
+  assert.equal(bad.status, 2)
+})
+
+// covers: T3
+test('P8 provenance hook does no lookup when no chat id is known', () => {
+  const r = runHook(PROVENANCE, { tool_input: { body: interactiveHeader('chat c7f3a1') } },
+    { CLAIM_FACTS_FILE: '/nonexistent/facts.json', CROUTON_CHAT_ID: '' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
 })
 
 // ── #4517: putting a ticket that is already being built under an epic (adopt) ──

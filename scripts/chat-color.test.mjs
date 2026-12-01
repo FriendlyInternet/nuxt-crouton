@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { run } from './chat-color.mjs'
 import {
-  COLORS, parseReservations, liveReservations, pickColor, loserOf, quietest, reservationLine,
+  COLORS, parseReservations, liveReservations, pickColor, loserOf, quietest, reservationLine, firstBody,
 } from './lib/chat-color.mjs'
 
 const HOOK = fileURLToPath(new URL('../.claude/hooks/session-start.sh', import.meta.url))
@@ -213,9 +213,15 @@ test('C9 a first propose posts a body that starts with the 🤖 header and holds
   await cli(['propose', '--chat', 'abc123'], store)
   assert.equal(store.comments.length, 1)
   const body = store.comments[0].body
-  assert.ok(body.startsWith('> 🤖 **Claude Code** · interactive agent · red chat · abc123 · posted from `@pmcp`'), body)
+  assert.ok(body.startsWith('> 🤖 **Claude Code** · interactive agent · red chat · chat abc123 · posted from `@pmcp`'), body)
   assert.match(body, /## red chat · started 2026-11-30\nWorks on: \(not set yet\)/)
   assert.ok(body.includes('<!-- chat-color: color=red chat=abc123 state=proposed since=2026-11-30T23:21Z -->'))
+})
+
+// covers: T4
+test('P7 firstBody header names the color and the chat id the provenance hook requires', () => {
+  const body = firstBody({ color: 'teal', chat: 'c7f3a1', date: '2026-11-30', marker: '<!-- x -->' })
+  assert.ok(body.split('\n')[0].includes('teal chat · chat c7f3a1'), body)
 })
 
 test('C10 propose prints one line with an id, two lines when it mints one', async () => {

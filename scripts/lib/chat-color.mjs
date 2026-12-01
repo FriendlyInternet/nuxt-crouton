@@ -122,7 +122,7 @@ export function swapColorWord(body, oldColor, newColor, marker) {
 /** The body of a chat's first #3999 comment (no previous comment to copy). */
 export function firstBody({ color, chat, date, marker }) {
   return [
-    `> 🤖 **Claude Code** · interactive agent · ${color} chat · ${chat} · posted from \`@pmcp\`'s account (not Maarten) · _color reservation_`,
+    `> 🤖 **Claude Code** · interactive agent · ${color} chat · chat ${chat} · posted from \`@pmcp\`'s account (not Maarten) · _color reservation_`,
     '',
     `## ${color} chat · started ${date}`,
     'Works on: (not set yet)',
