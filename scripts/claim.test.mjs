@@ -667,3 +667,85 @@ test('K7 a color confirmed under a made-up id does not count; the hint names the
   assert.match(r.stderr, new RegExp(`no confirmed color for chat ${B_CHAT}`))
   assert.match(r.stderr, /finish --chat <that id>/)
 })
+
+// ── #4699: claim/release rewrite the live-chats table at the top of #3999 ──
+const BOARD_BODY = 'hand line above\n<!-- chat-board:start -->\nold\n<!-- chat-board:end -->\nhand line below\n'
+
+/** A stateful sync gh: #3999 (A teal confirmed + its body) and issue 3988, both changed by the calls it gets. */
+function boardStore({ failBodyPatch = false } = {}) {
+  const store = {
+    calls: [],
+    body: BOARD_BODY,
+    colorComments: [{ id: 100, body: reservationLine({ color: 'teal', chat: A, state: 'confirmed', since: '2026-11-16T22:00Z' }), updated_at: hoursAgo(1) }],
+    issue: { number: 3988, state: 'open', labels: [], comments: [] },
+  }
+  // One handler per `METHOD path` (query strings stripped); each gets a field(name) reader.
+  const R = 'repos/{owner}/{repo}/issues'
+  const routes = {
+    [`GET ${R}/3999/comments`]: () => store.colorComments.map(c => JSON.stringify([c.id, c.updated_at, c.body])).join('\n'),
+    [`GET ${R}/3999`]: () => JSON.stringify({ number: 3999, body: store.body }),
+    [`PATCH ${R}/3999`]: (field) => {
+      if (failBodyPatch) throw new Error('HTTP 403: Resource not accessible\nmore')
+      store.body = field('body')
+      return '{}'
+    },
+    [`GET ${R}`]: () => {
+      const { comments, ...i } = store.issue
+      return JSON.stringify([i.labels.includes('claimed') ? [i] : []])
+    },
+    [`POST ${R}/3988/comments`]: (field) => {
+      store.issue.comments.push({ body: field('body'), created_at: new Date(NOW).toISOString() })
+      return '{}'
+    },
+    [`GET ${R}/3988/comments`]: () => JSON.stringify([store.issue.comments]),
+    [`POST ${R}/3988/labels`]: (field) => { store.issue.labels.push(field('labels[]')); return '[]' },
+    [`DELETE ${R}/3988/labels/claimed`]: () => {
+      store.issue.labels = store.issue.labels.filter(l => l !== 'claimed')
+      return ''
+    },
+  }
+  store.gh = (args) => {
+    store.calls.push(args)
+    const method = args.includes('--method') ? args[args.indexOf('--method') + 1] : 'GET'
+    const path = (args.find(a => a.startsWith('repos/')) || '').split('?')[0]
+    const handler = routes[`${method} ${path}`]
+    if (!handler) throw new Error(`unexpected gh ${args.join(' ')}`)
+    return handler((k) => (args.find(a => a.startsWith(`${k}=`)) || '').slice(k.length + 1))
+  }
+  return store
+}
+const boardOf = (body) => body.slice(body.indexOf('<!-- chat-board:start -->'), body.indexOf('<!-- chat-board:end -->'))
+const runWith = (argv, fake) => capture(() => claimMain(argv, { CLAIM_FACTS_FILE: fixture().file }, fake.gh))
+
+// covers: T9
+test('K8 claim 3988 puts #3988 in the teal chat\'s row; the lines outside the section are unchanged', () => {
+  const fake = boardStore()
+  const r = runWith(['claim', '3988', '--chat', A], fake)
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.err, '')
+  assert.ok(boardOf(fake.body).includes(`| teal | ${A} | confirmed | (not set yet) | #3988 |`), fake.body)
+  assert.ok(fake.body.startsWith('hand line above\n<!-- chat-board:start -->\n'), fake.body)
+  assert.ok(fake.body.endsWith('<!-- chat-board:end -->\nhand line below\n'), fake.body)
+})
+
+// covers: T10
+test('K9 release 3988 takes #3988 out of the row; the teal chat\'s row stays', () => {
+  const fake = boardStore()
+  assert.equal(runWith(['claim', '3988', '--chat', A], fake).code, 0)
+  const r = runWith(['release', '3988', '--chat', A], fake)
+  assert.equal(r.code, 0, r.err)
+  assert.ok(!fake.body.includes('#3988'), fake.body)
+  assert.ok(boardOf(fake.body).includes(`| teal | ${A} | confirmed | (not set yet) | — |`), fake.body)
+  assert.ok(fake.body.endsWith('<!-- chat-board:end -->\nhand line below\n'), fake.body)
+})
+
+// covers: T11
+test('K10 a failing #3999 PATCH leaves the claim at exit 0 with a note on stderr', () => {
+  const fake = boardStore({ failBodyPatch: true })
+  const r = runWith(['claim', '3988', '--chat', A], fake)
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, new RegExp(`claimed #3988 for teal chat · chat ${A}`))
+  assert.equal(fake.issue.comments.length, 1, 'claim comment posted')
+  assert.match(r.err, /note: #3999 list not updated \(HTTP 403: Resource not accessible\)/)
+  assert.equal(fake.body, BOARD_BODY)
+})
