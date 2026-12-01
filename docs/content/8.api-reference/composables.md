@@ -259,6 +259,25 @@ useCroutonPagination()
 
 _Source: `packages/crouton-core/app/composables/useCroutonPagination.ts`_
 
+## useCroutonPillNotice
+
+```ts
+useCroutonPillNotice(options: PillNoticeOptions = {})
+```
+
+_Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
+
+## useCroutonPillHost
+
+The pill calls this once: while `when()` is true (and only in the browser) it
+counts as a host, so page notices show in it instead of in place.
+
+```ts
+useCroutonPillHost(when: () => boolean)
+```
+
+_Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
+
 ## useCroutonRedirects
 
 ```ts
