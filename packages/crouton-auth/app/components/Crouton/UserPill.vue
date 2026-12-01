@@ -195,10 +195,11 @@ function retry() {
 
 <template>
   <!-- One pill, seven display states; the branches are display variations, not independent logic -->
+  <!-- Bottom gap ≈ the 12px side gap: the home-indicator inset minus 20px still clears the indicator bar; keep --crouton-pill-space in admin/super-admin layouts in step (#4612, #4571) -->
   <!-- fallow-ignore-next-line complexity -->
   <div v-if="visible"
     :class="placement === 'fixed'
-      ? ['fixed z-50 left-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))]', widePill ? 'max-sm:right-3' : '']
+      ? ['fixed z-50 left-3 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_1.25rem))]', widePill ? 'max-sm:right-3' : '']
       : 'relative shrink-0'"
   >
     <UDropdownMenu
