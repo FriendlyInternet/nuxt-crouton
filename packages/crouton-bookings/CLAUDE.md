@@ -187,7 +187,7 @@ The email template editor supports:
 - Rich text editing via TipTap
 - Variable insertion by typing `{{` to trigger autocomplete
 - Live preview with realistic demo data
-- Translation tabs (EN, NL, FR) for multilingual templates
+- Translation tabs (one per language in the app's `crouton.config.js`) for multilingual templates
 - Location selector (specific location or "All Locations")
 - Responsive layout (side-by-side on desktop, tabs on mobile)
 
@@ -224,7 +224,7 @@ Package expects tables prefixed with `bookings`:
 
 ## i18n Keys
 
-Translations in `i18n/locales/{en,nl}.json`:
+Translations in `i18n/locales/{en,nl,fr}.json`; which of them load is decided by the app's `crouton.config.js` `locales` (via `getLayerLocales`):
 
 ```
 bookings.
