@@ -394,7 +394,8 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await page.waitForTimeout(500)
       // An empty, open, unselected day of this month, numbered 7–25 so the number is unique
       // (days 1–6 and 26–31 can also show as the neighbour months' days)
-      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
+      // (dimmed neighbour-month days carry opacity-40 and can repeat the number, e.g. Jan 7 in the Dec grid)
+      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]:not(.opacity-40)')
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
       const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
