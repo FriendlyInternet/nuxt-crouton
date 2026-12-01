@@ -394,17 +394,14 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await page.waitForTimeout(500)
       // An empty, open, unselected day of this month, numbered 7–25 so the number is unique
       // (days 1–6 and 26–31 can also show as the neighbour months' days)
-      // (neighbour-month days are dimmed with opacity-40: skip them, a 6-row grid can show the 7th twice)
-      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]:not(.opacity-40)')
+      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
       const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
-      // a 6-row grid also shows next month's 1st–10th undimmed, so the number can match twice:
-      // the current month's cell comes first in the DOM (leading neighbour days are 26+)
-      const day = cell(n!).first()
-      await expect(day).toBeVisible()
+      const day = cell(n!)
+      await expect(day).toHaveCount(1)
       const box = (await day.boundingBox())!
       // the strip sits on the bottom edge of the day: tap 3px above the bottom
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 3)
