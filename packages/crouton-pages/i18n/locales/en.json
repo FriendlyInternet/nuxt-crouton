@@ -116,6 +116,12 @@
       "backToList": "Back to list"
     },
     "editor": {
+      "notSaved": "Not saved",
+      "unsavedTitle": "Changes not saved · Visitors still see the saved version",
+      "throwAway": "Throw away",
+      "throwAwayConfirmTitle": "Throw away changes?",
+      "throwAwayConfirmBody": "The page goes back to the last saved version, for everyone who has it open. This can't be undone.",
+      "throwAwayFailed": "Couldn't throw away the changes",
       "settings": "Settings",
       "pageSettings": "Page Settings",
       "sectionGeneral": "General",

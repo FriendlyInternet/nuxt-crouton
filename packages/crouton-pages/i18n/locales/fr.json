@@ -116,6 +116,12 @@
       "backToList": "Retour à la liste"
     },
     "editor": {
+      "notSaved": "Non enregistré",
+      "unsavedTitle": "Modifications non enregistrées · Les visiteurs voient toujours la version enregistrée",
+      "throwAway": "Abandonner",
+      "throwAwayConfirmTitle": "Abandonner les modifications ?",
+      "throwAwayConfirmBody": "La page revient à la dernière version enregistrée, pour tous ceux qui l'ont ouverte. Impossible d'annuler.",
+      "throwAwayFailed": "Impossible d'abandonner les modifications",
       "settings": "Paramètres",
       "pageSettings": "Paramètres de la page",
       "sectionGeneral": "Général",

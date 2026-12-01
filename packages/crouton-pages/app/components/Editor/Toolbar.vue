@@ -62,6 +62,8 @@ interface Props {
   hasAi?: boolean
   /** Whether the save action is in progress */
   isSaving: boolean
+  /** The live copy differs from the saved page: shows the "Not saved" badge (#4743) */
+  unsaved?: boolean
   /** Whether to show the X close button (used by InlineEditor) */
   showClose?: boolean
   /** Whether to show the leading back arrow (mobile workspace slideover) */
@@ -80,6 +82,7 @@ const props = withDefaults(defineProps<Props>(), {
   pageId: null,
   publicUrl: null,
   hasAi: false,
+  unsaved: false,
   localeOptions: () => []
 })
 
@@ -280,6 +283,19 @@ const overflowItems = computed(() => {
         </span>
       </template>
     </UDropdownMenu>
+
+    <!-- Not saved (#4743) — the live copy differs from the saved page -->
+    <UBadge
+      v-if="unsaved"
+      color="warning"
+      variant="subtle"
+      size="sm"
+      class="shrink-0 gap-1.5"
+      data-review="editor-not-saved"
+    >
+      <span class="block size-1.5 rounded-full bg-warning" aria-hidden="true" />
+      {{ t('pages.editor.notSaved') }}
+    </UBadge>
 
     <!-- Tabs (#2114) — share the row with the controls from @2xl up; on a phone
          the slot drops to its own full-width row below (order-last + basis-full). -->
