@@ -68,6 +68,8 @@ CroutonBooking
 | `/api/crouton-bookings/teams/[id]/bookings/[bookingId]` | PATCH | Update a booking (owner or team admin; others get 403); accepts `quantity` (whole number ≥ 1, re-checked against stock, 409 when it doesn't fit, #4112); a saved change (incl. cancel) records one Activité `update` with before/after (#4690) |
 | `/api/crouton-bookings/teams/[id]/bookings/[bookingId]/resend-email` | POST | Resend email (if enabled; 409 when the team switched booking emails off) |
 
+Collection endpoints `bookings-{bookings,locations,settings,emailtemplates}` POST / PATCH / DELETE record one Activité entry each after a successful save (`crouton:activity`, `collection` = registry key e.g. `bookingsLocations`, before = plain table row, awaited; a hook failure is logged, never fails the save; nothing on a refusal; `emaillogs` not recorded, #4689). Tests: `test/collection-activity.test.ts`
+
 ### Counting (#4061)
 
 Free places are counted per product, per day, per slot:
