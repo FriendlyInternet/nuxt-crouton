@@ -41,6 +41,7 @@ URLs always include `[team]` param (industry standard: Linear, Notion, Vercel, G
 | `types/config.ts` | `CroutonAuthConfig` configuration type |
 | `types/connector.ts` | `BetterAuthConnector` interface |
 | `app/utils/security.ts` | Client-side security utilities (public API for consumer apps) |
+| `app/utils/siteHomePath.ts` | `siteHomePath(resolvedRoute)` — where `RouteModal`'s "Go home" goes: the crouton-pages public site behind the window (`/<team>/<locale>` or `/<team>`), else `/` (#4623) |
 | `seed/index.ts` | Seed provider (`@fyit/crouton-auth/seed`) — upserts the team `organization`; creates no login (#2357, #2365) |
 
 ## Public Utilities
