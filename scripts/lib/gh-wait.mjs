@@ -125,7 +125,7 @@ export function budgetMinutes(raw) {
   return raw !== undefined && raw !== '' && Number.isFinite(n) ? n : 20
 }
 
-function makeNote(writeErr, appendSummary) {
+export function makeNote(writeErr, appendSummary) {
   return (line) => {
     writeErr(`${line}\n`)
     try { appendSummary(`${line}\n`) } catch { /* the summary is a record, never a reason to fail */ }
