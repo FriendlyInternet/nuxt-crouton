@@ -4,8 +4,8 @@
  * A site that grants `pages:edit` to `member` lets that member create, update and
  * delete ANOTHER member's page (the update/delete queries drop the owner
  * condition: `seesAll: true`) and use the page access-code route. Without the
- * grant (the no-config default) the same member stays limited to their own pages
- * and is refused the access code.
+ * grant (the no-config default) the same member is refused page writes (#4711)
+ * and the access code.
  *
  * The real route handlers and the real update/delete queries run; drizzle is a
  * recorder (as in page-move-reorder-authz.test.ts) so the test can read the
@@ -122,10 +122,10 @@ describe('pages:edit granted to member (#4108)', () => {
 })
 
 describe('no site config: member has no pages:edit (#4108)', () => {
-  it('update and delete stay scoped to the member\'s own pages', async () => {
-    await patchHandler({ ...page, __body: { status: 'published' } } as any)
-    await deleteHandler(page as any)
-    expect(h.where.map(ownerScoped)).toEqual([true, true])
+  it('update and delete are refused (403), nothing written (#4711)', async () => {
+    await expect(patchHandler({ ...page, __body: { status: 'published' } } as any)).rejects.toMatchObject({ status: 403 })
+    await expect(deleteHandler(page as any)).rejects.toMatchObject({ status: 403 })
+    expect(h.where).toEqual([])
   })
 
   it('access code is refused (403), nothing written', async () => {
