@@ -66,8 +66,12 @@ const columns = computed<TableColumn<ChangeRow>[]>(() => {
 
     <template #before-cell="{ row }">
       <template v-if="row.original.display.hasOld">
+        <span
+          v-if="row.original.display.isOldLong"
+          class="text-xs text-dimmed italic"
+        >{{ t('events.changes.longContent') }}</span>
         <pre
-          v-if="row.original.display.isOldComplex"
+          v-else-if="row.original.display.isOldComplex"
           class="text-xs whitespace-pre-wrap text-error bg-error/10 rounded p-2 overflow-x-auto max-h-32"
         >{{ row.original.display.oldValue }}</pre>
         <span
@@ -84,8 +88,12 @@ const columns = computed<TableColumn<ChangeRow>[]>(() => {
 
     <template #after-cell="{ row }">
       <template v-if="row.original.display.hasNew">
+        <span
+          v-if="row.original.display.isNewLong"
+          class="text-xs text-dimmed italic"
+        >{{ t('events.changes.longContent') }}</span>
         <pre
-          v-if="row.original.display.isNewComplex"
+          v-else-if="row.original.display.isNewComplex"
           class="text-xs whitespace-pre-wrap text-success bg-success/10 rounded p-2 overflow-x-auto max-h-32"
         >{{ row.original.display.newValue }}</pre>
         <span

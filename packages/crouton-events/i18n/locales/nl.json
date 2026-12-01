@@ -58,7 +58,8 @@
       "before": "Voor",
       "after": "Na",
       "value": "Waarde",
-      "empty": "Geen wijzigingen vastgelegd"
+      "empty": "Geen wijzigingen vastgelegd",
+      "longContent": "lange inhoud gewijzigd"
     }
   }
 }
