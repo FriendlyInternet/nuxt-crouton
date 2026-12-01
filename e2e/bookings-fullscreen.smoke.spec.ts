@@ -400,7 +400,9 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       const cells = dialog.locator('div.group[style*="min-height"]')
       const info = await cells.evaluateAll(els => els.map(el => ({
         n: Number((el.querySelector(':scope > span')?.textContent ?? '').trim()),
-        cls: el.className,
+        // only the classes in effect now: every open, unselected day carries `hover:bg-elevated/80`,
+        // which a word-boundary match on `bg-elevated` would wrongly read as "selected"
+        cls: [...el.classList].filter(t => !t.includes(':')).join(' '),
       })))
       const first = info.findIndex(c => c.n === 1)
       const idx = info.findIndex((c, i) => i > first && c.n >= 7 && c.n <= 25
