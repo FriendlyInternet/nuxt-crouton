@@ -11,6 +11,9 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 | `app/composables/useT.ts` | Translation function with team override support |
 | `app/composables/useEntityTranslations.ts` | Entity-specific translation helpers |
 | `app/composables/useTranslationsUi.ts` | Translations collection config |
+| `app/composables/uiTranslationRows.ts` | Pure helpers behind the admin Translations list (#4641): `buildTranslationRows` (merge locale-file keys with DB/team overrides; `id` = keyPath), `translationCategories`, `filterByCategory`, `rowDisplayText`. Import explicitly |
+| `app/collection-components/UiList.vue` | `TranslationsUiList` — admin Translations list, rendered through `CroutonCollection` (`layout="table"`) + `CroutonTableHeader`; category funnel filter in the header's `extraButtons`, own actions column, keeps the edit/override modal (#4641) |
+| `app/collection-components/UiCard.vue` | `TranslationsUiCard` — one translation as a compact phone row (key, text, "overridden" badge, edit); shown below `lg` (#4641) |
 | `app/components/Input.vue` | Multi-language input component |
 | `app/components/Display.vue` | Translated content display |
 | `cli/seed.ts` | Translation seeding CLI |
@@ -111,6 +114,10 @@ All components auto-import with `CroutonI18n` prefix:
 - `Input.vue` → `<CroutonI18nInput />`
 - `Display.vue` → `<CroutonI18nDisplay />`
 - `LanguageSwitcher.vue` → `<CroutonI18nLanguageSwitcher />`
+
+Collection components (`app/collection-components/`) register with the collection prefix instead:
+- `UiList.vue` → `<TranslationsUiList />`
+- `UiCard.vue` → `<TranslationsUiCard />` (the `translationsUi` card)
 
 ## Database Schema
 
