@@ -8,7 +8,8 @@ const h = vi.hoisted(() => ({
   rows: [] as any[],
   wheres: [] as any[],
   writes: vi.fn(),
-  created: [] as any[]
+  created: [] as any[],
+  reorders: [] as any[]
 }))
 
 vi.mock('drizzle-orm', () => ({
@@ -18,15 +19,18 @@ vi.mock('drizzle-orm', () => ({
 vi.mock('../collections/pages/server/database/schema', () => ({
   pagesPages: {
     id: 'id', teamId: 'teamId', pageType: 'pageType', status: 'status', parentId: 'parentId',
-    title: 'title', slug: 'slug', translations: 'translations', path: 'path', depth: 'depth'
+    title: 'title', slug: 'slug', translations: 'translations', path: 'path', depth: 'depth',
+    order: 'order', createdAt: 'createdAt'
   }
 }))
 // The collection's own insert (#4193): captured, so a test sees exactly what is written
 vi.mock('../collections/pages/server/database/queries', () => ({
-  createPagesPage: async (data: any) => { h.created.push(data); h.rows.push(data); return data }
+  createPagesPage: async (data: any) => { h.created.push(data); h.rows.push(data); return data },
+  // #4613: the collection's own reorder, captured with its arguments (it writes only `order`)
+  reorderSiblingsPagesPages: async (...args: any[]) => { h.reorders.push(args); return [] }
 }))
 
-import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp } from '../server/utils/page-live-source'
+import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, setHomePageForMcp } from '../server/utils/page-live-source'
 
 /** Fake drizzle that filters the rows by the where clause, so a wrong scope shows up as a leak. */
 function matches(row: any, cond: any): boolean {
@@ -185,5 +189,41 @@ describe('createPageForMcp (#4193)', () => {
       showInNavigation: true, config: { hideNav: true }, status: 'draft', publishedAt: null
     })
     expect(row.translations.en).toMatchObject({ seoTitle: 'SEO t', seoDescription: 'SEO d' })
+  })
+})
+
+// #4613 T6 — the home page is the published top-level page with the lowest order
+describe('setHomePageForMcp (#4613)', () => {
+  beforeEach(() => {
+    h.wheres = []
+    h.reorders = []
+    h.writes.mockClear()
+    h.rows = [
+      { id: 'h1', teamId: 'team_A', depth: 0, order: 0, status: 'published', createdAt: new Date('2026-01-01') },
+      { id: 'h2', teamId: 'team_A', depth: 0, order: 0, status: 'published', createdAt: new Date('2026-01-02') },
+      { id: 'h3', teamId: 'team_A', depth: 0, order: 3, status: 'draft', createdAt: new Date('2026-01-03') },
+      { id: 'h4', teamId: 'team_A', depth: 1, order: 0, status: 'published', createdAt: new Date('2026-01-04') },
+      { id: 'hB', teamId: 'team_B', depth: 0, order: 0, status: 'published', createdAt: new Date('2026-01-01') }
+    ]
+    installDb()
+  })
+
+  // covers: T6
+  it('gives the page order 0 and the other top-level pages 1..n in their old order, via the collection reorder with seesAll', async () => {
+    expect(await setHomePageForMcp('team_A', 'h3')).toEqual({ data: { pageId: 'h3', status: 'draft' }, error: null })
+    expect(h.reorders).toEqual([['team_A', [{ id: 'h3', order: 0 }, { id: 'h1', order: 1 }, { id: 'h2', order: 2 }], undefined, { seesAll: true }]])
+    expect(contains(h.wheres[0], { op: 'eq', a: 'teamId', b: 'team_A' })).toBe(true)
+    // Only `order` is written: no raw update/insert, and no update carries a status
+    expect(h.writes).not.toHaveBeenCalled()
+    expect(JSON.stringify(h.reorders)).not.toContain('status')
+  })
+
+  // covers: T6
+  it('a nested page → not_root; another team\'s or an unknown page → page_not_found; nothing written', async () => {
+    expect(await setHomePageForMcp('team_A', 'h4')).toEqual({ data: null, error: 'not_root' })
+    expect(await setHomePageForMcp('team_A', 'hB')).toEqual({ data: null, error: 'page_not_found' })
+    expect(await setHomePageForMcp('team_A', 'nope')).toEqual({ data: null, error: 'page_not_found' })
+    expect(h.reorders).toEqual([])
+    expect(h.writes).not.toHaveBeenCalled()
   })
 })
