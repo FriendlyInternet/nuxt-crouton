@@ -1,0 +1,40 @@
+{
+  "epic": 4638,
+  "runs": 11,
+  "epicRuns": 3,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46535067789",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46542707218",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4639
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 4639,
+      "runs": 8,
+      "planRounds": 2,
+      "buildRounds": 1,
+      "revises": 1,
+      "silent": 1
+    }
+  ],
+  "timeToMainHours": null,
+  "ownerTouches": {
+    "typed": 1,
+    "viaAgent": 0,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4639#issuecomment-7305017360"
+    ]
+  },
+  "stepLine": "1 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46618161169",
+  "stored_at": "2026-12-01T09:40:17.218Z"
+}
