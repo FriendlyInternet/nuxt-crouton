@@ -19,6 +19,7 @@ vi.stubGlobal('useState', (key: string, init: () => any) => {
   return stateStore[key]
 })
 vi.stubGlobal('useCrouton', () => ({ open: vi.fn() }))
+vi.stubGlobal('useNotify', () => ({ error: vi.fn() }))
 vi.stubGlobal('useT', () => ({
   t: (k: string, o?: Record<string, unknown>) => [k, ...Object.values(o ?? {})].join(' ')
 }))
