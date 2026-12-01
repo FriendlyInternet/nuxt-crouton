@@ -140,6 +140,8 @@
       "tabEditor": "Editor",
       "tabPreview": "Voorbeeld",
       "insertBlock": "Blok invoegen",
+      "searchBlocks": "Blok zoeken…",
+      "noBlocksFound": "Geen blokken gevonden",
       "slashHint": "Typ / om blokken in te voegen",
       "zoomTo100": "Zoom naar 100%",
       "zoomToPercent": "Zoom naar {percent}%",

@@ -376,7 +376,9 @@ one they just hid from themselves.
 ### Block i18n (`useBlockI18n`)
 
 Block-definition strings (`name`, `description`, field `label`/`description`,
-and select-option labels) are translated for the insert menu (`BlockEditor`,
+and select-option labels) are translated for the insert menu (the « / » popup and
+the « + » insert sheet, whose labels come from `pages.editor.insertBlock` /
+`searchBlocks` / `noBlocksFound` via `inserterLabels`) (`BlockEditor`,
 `BlockEditorWithPreview`, `BlockToolbar`) and the property panel
 (`BlockPropertyPanel`) via the `useBlockI18n()` composable. It supports two
 conventions at once:

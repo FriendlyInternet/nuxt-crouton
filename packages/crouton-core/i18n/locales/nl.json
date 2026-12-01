@@ -150,7 +150,8 @@
     "moveToRoot": "Naar hoofdniveau verplaatsen",
     "add": "Toevoegen",
     "createFirstItem": "Maak je eerste item aan om de boomstructuur te zien.",
-    "toggleChildren": "Onderliggende items van {name} ({count})"
+    "toggleChildren": "Onderliggende items van {name} ({count})",
+    "dragUnavailable": "Slepen om te ordenen werkt nu niet — herlaad de pagina."
   },
   "image": {
     "cropImage": "Afbeelding bijsnijden",

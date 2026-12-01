@@ -327,6 +327,7 @@ interface EditorVariableGroup {
 ## Features (via Nuxt UI)
 
 - Slash commands (`/`)
+- **Insert buttons** (`CroutonEditorBlocks`) — a round « + » next to the cursor on an empty line, plus a « + » leading the toolbar (only when `suggestionItems` is set). Below `lg` they open a bottom sheet (`UDrawer`: search, categories, descriptions); at `lg`+ the slash popup. Labels via `inserterLabels` (`{ insert, search, empty }`, English defaults); pure logic in `app/utils/block-inserter.ts`, also exposed as `openInserter()`.
 - Mentions (`@`)
 - Emoji picker (`:`)
 - **Variables (`{{`)** - NEW
