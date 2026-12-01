@@ -55,7 +55,7 @@ if [ -n "$_chat_id" ]; then
     # An unwritable env file only loses the export (claim.mjs then needs --chat); never fail the hook.
     echo "export CROUTON_CHAT_ID=$_chat_id" >> "$CLAUDE_ENV_FILE" 2>/dev/null || true
   fi
-  echo "[session-start] 🪪 chat id: $_chat_id — put \"chat $_chat_id\" in your 🤖 header; claim what you drive: node scripts/claim.mjs claim <epic> --name <nick>"
+  echo "[session-start] 🪪 chat id: $_chat_id — put \"chat $_chat_id\" in your 🤖 header; claim what you drive: node scripts/claim.mjs claim <epic>"
 fi
 
 # Chat color (#4627) — interactive chats only. CI bots (claude-code-action, the pi pipeline) run

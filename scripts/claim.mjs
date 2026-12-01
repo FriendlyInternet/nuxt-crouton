@@ -2,19 +2,20 @@
 /**
  * #3996 — a chat claims the tickets it drives.
  *
- *   node scripts/claim.mjs claim   <issue> [--name <nick>] [--chat <id>]
+ *   node scripts/claim.mjs claim   <issue> [--chat <id>]
  *   node scripts/claim.mjs release <issue> [--chat <id>]
  *   node scripts/claim.mjs who     <issue>
  *   node scripts/claim.mjs chat-id            (reads hook JSON on stdin, prints the short id)
  *
  * The chat id comes from `--chat`, else `$CROUTON_CHAT_ID` (exported by session-start.sh).
- * The nickname comes from `--name`, else `$CROUTON_CHAT_NAME`.
+ * A claim needs the chat's confirmed color on #3999 (#4668) and carries it as the claim name;
+ * `--name` / `$CROUTON_CHAT_NAME` are ignored.
  *
  * A claim is a hidden marker comment + the `claimed` label. A child ticket counts as claimed
  * through its parent epic (up to 3 hops). Decisions live in scripts/lib/chat-claim.mjs; this file
  * only talks to GitHub. `CLAIM_FACTS_FILE=<json>` replaces every GitHub lookup with a fixture
  * (tests and dry runs):
- *   { "issues": { "3988": { "state", "body", "labels", "comments": [{ body, createdAt }], "parent": 3897|null } },
+ *   { "issues": { "3988": { "state", "body", "labels", "comments": [{ id?, body, createdAt, updated_at? }], "parent": 3897|null } },
  *     "prs": { "12": { "body", "headRefName", "state"?: "OPEN"|"MERGED"|"CLOSED" } },
  *     "repoId": 1063412456, "nodes": { "<issue node id>": <number> }, "now": "<iso>" }
  * (`repoId` + `nodes` turn a sub-issue database id into its number for the adopt check, #4517;
@@ -26,6 +27,8 @@ import { pathToFileURL } from 'node:url'
 import {
   activeClaim, claimMarker, describeClaim, releaseMarker, shortChatId, sinceStamp,
 } from './lib/chat-claim.mjs'
+import { myLatest, parseReservations } from './lib/chat-color.mjs'
+import { ISSUE as COLOR_ISSUE } from './chat-color.mjs'
 
 export const MAX_HOPS = 3
 
@@ -47,7 +50,7 @@ export function ghFacts(gh = realGh) {
         state: j.state === 'open' ? 'OPEN' : 'CLOSED',
         body: j.body,
         labels: (j.labels || []).map(l => (typeof l === 'string' ? l : l.name)),
-        comments: comments.map(c => ({ body: c.body, createdAt: c.created_at })),
+        comments: comments.map(c => ({ id: c.id, body: c.body, createdAt: c.created_at, updated_at: c.updated_at })),
       }
     },
     parent(n) {
@@ -114,6 +117,21 @@ export function loadFacts(env = process.env) {
   return env.CLAIM_FACTS_FILE ? fixtureFacts(env.CLAIM_FACTS_FILE) : ghFacts()
 }
 
+/**
+ * The chat's confirmed color on #3999 (#4668), or null. Its newest reservation must say
+ * state=confirmed. A read error throws (callers decide).
+ */
+export function confirmedColor(facts, chat) {
+  const r = myLatest(parseReservations(facts.issue(COLOR_ISSUE).comments), chat)
+  return r && r.state === 'confirmed' ? r.color : null
+}
+
+/** The refusal both claim.mjs and the require-unclaimed hook give a chat with no confirmed color. */
+export function noColorHint(chat) {
+  if (!chat) return 'Refused: no chat id, so no confirmed color can be found.'
+  return `Refused: no confirmed color for chat ${chat}. If you hold a color under another id, first run node scripts/chat-color.mjs finish --chat <that id>. Then run node scripts/chat-color.mjs propose --chat ${chat} and wait for the owner's yes.`
+}
+
 /** [{ issue, claim }] for the ticket and its parents (nearest first). `first` = an already-read ticket. */
 export function claimChain(facts, ticket, first) {
   const out = []
@@ -137,8 +155,8 @@ function parseArgs(argv) {
   return opts
 }
 
-const header = (chat, ctx) =>
-  `> 🤖 **Claude Code** · interactive agent · chat ${chat} · posted from \`@pmcp\`'s account (not Maarten) · _${ctx}_`
+const header = (chat, ctx, color) =>
+  `> 🤖 **Claude Code** · interactive agent · ${color ? `${color} chat · ` : ''}chat ${chat} · posted from \`@pmcp\`'s account (not Maarten) · _${ctx}_`
 
 function readStdin() {
   try { return readFileSync(0, 'utf8') } catch { return '' }
@@ -146,7 +164,6 @@ function readStdin() {
 
 const firstLine = (e) => `${e.stderr || e.message || e}`.trim().split('\n')[0]
 const fail = (msg) => { process.stderr.write(msg + '\n'); return 1 }
-const withName = (chat, name) => `${chat}${name ? ` (${name})` : ''}`
 
 function cmdChatId() {
   let sid = ''
@@ -161,42 +178,44 @@ function cmdWho({ n, chain }) {
   return 0
 }
 
-function cmdClaim({ n, chain, chat, facts, opts, env }) {
+function cmdClaim({ n, chain, chat, color, facts, opts, env, gh }) {
   const held = chain.find(c => c.claim)
   if (held && held.claim.chat !== chat) return fail(`Refused: #${n} is ${describeClaim(n, chain)} — ask the owner.`)
-  const name = opts.name || env.CROUTON_CHAT_NAME || ''
+  if (opts.name || env.CROUTON_CHAT_NAME) {
+    process.stderr.write('note: --name/CROUTON_CHAT_NAME is ignored; a claim carries the chat\'s confirmed color.\n')
+  }
   const body = [
-    header(chat, 'claim'),
+    header(chat, 'claim', color),
     '',
-    `🪪 Claimed by chat ${withName(chat, name)} — other chats: don't start, unblock or rework this; ask the owner.`,
+    `🪪 Claimed by ${color} chat · chat ${chat} — other chats: don't start, unblock or rework this; ask the owner.`,
     '',
-    claimMarker({ chat, name, since: sinceStamp(facts.now) }),
+    claimMarker({ chat, name: color, since: sinceStamp(facts.now) }),
   ].join('\n')
-  realGh(['api', '--method', 'POST', issueApi(n, '/comments'), '-f', `body=${body}`])
-  try { realGh(['api', '--method', 'POST', issueApi(n, '/labels'), '-f', 'labels[]=claimed']) } catch (e) {
+  gh(['api', '--method', 'POST', issueApi(n, '/comments'), '-f', `body=${body}`])
+  try { gh(['api', '--method', 'POST', issueApi(n, '/labels'), '-f', 'labels[]=claimed']) } catch (e) {
     process.stderr.write(`note: could not add the claimed label: ${firstLine(e)}\n`)
   }
-  process.stdout.write(`claimed #${n} for chat ${withName(chat, name)}\n`)
+  process.stdout.write(`claimed #${n} for ${color} chat · chat ${chat}\n`)
   return 0
 }
 
-function cmdRelease({ n, chain, chat }) {
+function cmdRelease({ n, chain, chat, gh }) {
   const held = chain.find(c => c.claim)
   if (held && held.issue === n && held.claim.chat !== chat) {
     return fail(`Refused: #${n} is ${describeClaim(n, chain)}, not by chat ${chat} — ask the owner.`)
   }
   const body = [header(chat, 'release'), '', `🪪 Released by chat ${chat}.`, '', releaseMarker(chat)].join('\n')
-  realGh(['api', '--method', 'POST', issueApi(n, '/comments'), '-f', `body=${body}`])
-  try { realGh(['api', '--method', 'DELETE', issueApi(n, '/labels/claimed')]) } catch { /* label may be absent */ }
+  gh(['api', '--method', 'POST', issueApi(n, '/comments'), '-f', `body=${body}`])
+  try { gh(['api', '--method', 'DELETE', issueApi(n, '/labels/claimed')]) } catch { /* label may be absent */ }
   process.stdout.write(`released #${n}\n`)
   return 0
 }
 
 const ISSUE_COMMANDS = { who: cmdWho, claim: cmdClaim, release: cmdRelease }
-const USAGE = 'usage: claim.mjs claim|release|who <issue> [--name <nick>] [--chat <id>] | chat-id'
+const USAGE = 'usage: claim.mjs claim|release|who <issue> [--chat <id>] | chat-id'
 const NO_CHAT = 'No chat id: pass --chat <6-hex id> or set CROUTON_CHAT_ID (session-start prints it).'
 
-export function main(argv = process.argv.slice(2), env = process.env) {
+export function main(argv = process.argv.slice(2), env = process.env, gh = realGh) {
   const [cmd, ...rest] = argv
   if (cmd === 'chat-id') return cmdChatId()
   const opts = parseArgs(rest)
@@ -206,7 +225,12 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   const chat = String(opts.chat || env.CROUTON_CHAT_ID || '').toLowerCase()
   if (cmd !== 'who' && !/^[0-9a-f]{6}$/.test(chat)) return fail(NO_CHAT)
   const facts = loadFacts(env)
-  return run({ n, chain: claimChain(facts, n), chat, facts, opts, env })
+  let color = null
+  if (cmd === 'claim') {
+    color = confirmedColor(facts, chat)
+    if (!color) return fail(noColorHint(chat))
+  }
+  return run({ n, chain: claimChain(facts, n), chat, color, facts, opts, env, gh })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
