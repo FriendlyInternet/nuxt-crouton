@@ -19,6 +19,11 @@
  *                       bind the app's custom domain — which staging already owns, and
  *                       which would either fail or steal the real hostname.
  *
+ * Separately (#4620), the preview also gets `observability.enabled=true` so Workers Logs
+ * capture the browser console lines `/api/_feedback/logs` re-logs on the server. That is
+ * not an isolation step; it only turns logging on for the preview Worker, never for the
+ * app's own staging/prod config.
+ *
  * Miss (2) and the preview writes to staging's database. Miss (3) and it fights staging for
  * the domain. Renaming alone would look right and be worse than doing nothing, because the
  * comment would finally be telling the truth about a Worker that still wasn't isolated.

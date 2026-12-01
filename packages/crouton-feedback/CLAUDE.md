@@ -62,7 +62,8 @@ consumes this module via `installModule`, and docs + the e2e smoke landed.
 **Gating:** the launcher + tools register only in local dev or when a build sets
 `NUXT_PUBLIC_CROUTON_FEEDBACK=true` (→ `runtimeConfig.public.croutonFeedback`);
 the client plugins re-check at runtime, so production ships nothing. The
-source-stamp transform + `/api/_feedback` handler register under the same gate.
+source-stamp transform + `/api/_feedback` and `/api/_feedback/logs` handlers register
+under the same gate.
 
 ## Browser console → Workers Logs (#4620)
 
@@ -216,7 +217,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 
 | File | Purpose |
 |------|---------|
-| `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins under the gate. |
+| `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins + the `/api/_feedback` and `/api/_feedback/logs` server routes under the gate. |
 | `src/runtime/composables/useFeedbackTools.ts` | Tool **registry** — `registerTool()` + reactive `tools`/`toggle` the launcher reads. Unit-tested. |
 | `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. |
 | `src/runtime/overlay/mount.ts` | `mountOverlayInBody()` — appContext-mount helper (launcher + future overlays); the container gets `pointer-events:auto` + `data-crouton-ui` so overlays stay tappable over a modal (#4616). |
