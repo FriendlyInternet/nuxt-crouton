@@ -48,7 +48,7 @@ const _mainProductsConfig = {
     title: '',
     categoryId: '',
     price: 0,
-    inStock: false
+    inStock: true
   },
   columns: mainProductsColumns,
   fields: [
