@@ -28,13 +28,14 @@
       />
     </div>
     <div class="hidden sm:block">
-      <!-- Inside a CroutonTabsPanel the tab bar already has the ☰ (#4636) -->
+      <!-- Inside a CroutonTabsPanel the bar above already has the ☰ (#4636) -->
       <UDashboardNavbar
         :title="collection || t('table.data')"
         :toggle="!inTabsPanel"
       >
         <template #left>
-          <h2>
+          <!-- Inside a CroutonTabsPanel the bar above already names the page (#4677) -->
+          <h2 v-if="!inTabsPanel">
             {{ title }}
           </h2>
         </template>

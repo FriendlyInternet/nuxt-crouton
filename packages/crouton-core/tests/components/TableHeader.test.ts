@@ -74,6 +74,17 @@ describe('TableHeader', () => {
   })
 
   // covers: T2
+  it('inside a CroutonTabsPanel the sm+ navbar has no title (the bar names the page) but keeps Create', async () => {
+    const inPanel = await mountHeader({ [CROUTON_TABS_PANEL_KEY as symbol]: true })
+    const nav = inPanel.find('.hidden.sm\\:block nav')
+    expect(nav.exists()).toBe(true)
+    expect(nav.find('h2').exists()).toBe(false)
+    expect(nav.find('button').text()).toContain('common.create')
+    const standalone = await mountHeader()
+    expect(standalone.find('.hidden.sm\\:block nav h2').text()).toBe('Redirects')
+  })
+
+  // covers: T2
   it('inside a CroutonTabsPanel with no create button there is no phone row at all', async () => {
     const w = await mountHeader({ [CROUTON_TABS_PANEL_KEY as symbol]: true }, { createButton: false })
     expect(w.find('.sm\\:hidden').exists()).toBe(false)

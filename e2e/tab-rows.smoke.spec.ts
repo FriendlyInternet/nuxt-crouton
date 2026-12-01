@@ -5,12 +5,9 @@
  * right, but a vertical swipe/wheel over it must not nudge the row up or down.
  * The fix is `SCROLL_ROW_X` (crouton-core `app/utils/scroll-row.ts`); this spec
  * checks the behaviour on screen for every row that uses it:
- *   - with-bookings: the shared tab bar (`CroutonTabsPanel`) and the booking
- *     card's location tabs (scoped to the list, so it never matches the panel
- *     row above it);
- *   - with-bookings: the phone top bar (#4677) — below sm it is 48px, names the
- *     active page (its visible h1) and shows no tab row; at 640px the tab row is
- *     back and scrolls sideways only; at 1280px tabs show and the bar is 64px;
+ *   - with-bookings: the booking card's location tabs (scoped to the list);
+ *   - with-bookings: the section top bar (`CroutonTabsPanel`, #4677) — no tabs at
+ *     any width; it names the active page (its h1); 48px on a phone, 64px at 1280px;
  *   - with-assets: a page with its own bar (`/admin/{team}/media`) is 48px too;
  *   - with-sales: kassa's category tabs, in view mode (UTabs) and edit mode
  *     (the sortable `<ul role="tablist">`).
@@ -89,37 +86,26 @@ async function openBookingsPage(page: Page, baseURL: string | undefined) {
 test.describe('tab rows scroll sideways only', () => {
   if (FIXTURE === 'with-bookings') test.describe('with-bookings', () => {
 
+    /** The Bookings bar names the active page and holds no tab links (#4677). */
+    async function expectPageNameNoTabs(page: Page) {
+      await expect(page.getByRole('heading', { level: 1, name: 'Overview', exact: true })).toBeVisible({ timeout: FIRST_HIT })
+      await expect(page.getByRole('heading', { level: 1, name: 'Bookings', exact: true })).toHaveCount(0)
+      await expect(topBar(page).locator('a[href$="/email-logs"]')).toHaveCount(0)
+    }
+
     // covers: T3
-    test('phone: a 48px bar that names the page, with no tab row', async ({ page, baseURL }) => {
+    test('phone: a 48px bar that names the page, with no tabs', async ({ page, baseURL }) => {
       await page.setViewportSize(PHONE)
       await openBookingsPage(page, baseURL)
+      await expectPageNameNoTabs(page)
       expect(await barHeight(page), 'phone bar height').toBeLessThanOrEqual(48)
-      // The visible heading is the page name; the section title sits outside it, on the right.
-      // (Not toContainText on the bar: the CSS-hidden tab row still has "Overview" in its text.)
-      await expect(page.getByRole('heading', { level: 1, name: 'Overview', exact: true })).toBeVisible()
-      await expect(page.getByRole('heading', { level: 1, name: 'Bookings', exact: true })).toHaveCount(0)
-      await expect(page.getByRole('link', { name: 'Email logs' })).not.toBeVisible()
     })
 
     // covers: T3
-    test('640px: the shared tab row is back and scrolls sideways only', async ({ page, baseURL }) => {
-      await page.setViewportSize({ width: 640, height: 900 })
+    test('desktop: a 64px bar that names the page, with no tabs', async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 844 })
       await openBookingsPage(page, baseURL)
-      const link = page.getByRole('link', { name: 'Email logs' })
-      await expect(link).toBeVisible({ timeout: FIRST_HIT })
-      const oy = await link.evaluate(e => {
-        const row = e.closest('.overflow-x-auto')
-        return row ? getComputedStyle(row).overflowY : null
-      })
-      expect(oy, 'computed overflow-y of the tab row').toBe('hidden')
-    })
-
-    // covers: T3
-    test('desktop: tabs visible and the bar is 64px', async ({ page, baseURL }) => {
-      await page.setViewportSize({ width: 1280, height: 900 })
-      await openBookingsPage(page, baseURL)
-      // Scoped to the top bar: at lg+ the sidebar lists the same pages, so a page-wide match hits 3 links.
-      await expect(topBar(page).getByRole('link', { name: 'Email logs' })).toBeVisible({ timeout: FIRST_HIT })
+      await expectPageNameNoTabs(page)
       expect(await barHeight(page), 'desktop bar height').toBe(64)
     })
 

@@ -562,12 +562,12 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 
 ## CroutonTabsPanel
 
-CroutonTabsPanel — the shared shell for a tabbed admin section (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle, the section title and the section's tabs, with the active tab's page below it (#2380). - Phone (below sm): a 48px bar with the menu button and the active tab's name (falls back to the title); the section title sits small on the right. No tab row — the menu lists every pa
+CroutonTabsPanel — the shared shell for an admin section with several pages (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle and the name of the page you're on, with that page below it (#2380). - The bar shows no tabs at any width — the side menu already lists every page (#4677). Its title is the active page's name (falls back to the section title); the section title sits small and
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | `string` | yes | Section name — the bar title at `sm`+; on phones shown small on the right next to the active page's name. |
-| `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | yes | The section's tabs (usually `{ label, icon, to }`, `exact` on the index tab), flat or grouped. |
+| `title` | `string` | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |
 
