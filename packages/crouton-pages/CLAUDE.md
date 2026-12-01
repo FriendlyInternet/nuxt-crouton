@@ -433,7 +433,7 @@ Components auto-import with `CroutonPages` prefix:
   last segment isn't a page slug, it's treated as a binder item id (binder ids are
   nanoids, so they never collide with human slugs).
 - **Admin**: `/admin/[team]/pages` (uses CroutonCollection with tree layout)
-- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`; Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
+- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`, ties broken by page id (same rule as the Workspace list, `comparePageOrder`); Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
 
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang

@@ -5,6 +5,15 @@
  * A floating action bar shows pending changes with Publish/Discard buttons.
  * Publish sends all moves to the server; Discard reverts to the last-saved state.
  */
+import { comparePageOrder } from '../utils/page-order'
+
+export interface ReorderPublishFns {
+  /** Moves one page to a new parent (rewrites path/depth). */
+  move: (id: string, parentId: string | null, order: number) => Promise<void>
+  /** Saves many order-only changes in one request. */
+  reorder: (updates: Array<{ id: string, order: number }>) => Promise<void>
+}
+
 export function useReorderMode() {
   const isActive = ref(false)
   const originalSnapshot = ref<Record<string, any>[]>([])
@@ -43,7 +52,7 @@ export function useReorderMode() {
     // Remove from old siblings order
     const oldSiblings = items
       .filter((p: any) => (p.parentId ?? null) === oldParentId && p.id !== id)
-      .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0))
+      .sort(comparePageOrder)
     oldSiblings.forEach((s: any, i: number) => { s.order = i })
 
     // Update the moved item
@@ -53,7 +62,7 @@ export function useReorderMode() {
     // Re-index new siblings (insert at newOrder position)
     const newSiblings = items
       .filter((p: any) => (p.parentId ?? null) === newParentId && p.id !== id)
-      .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0))
+      .sort(comparePageOrder)
 
     // Insert the moved item at the correct position
     newSiblings.splice(newOrder, 0, item)
@@ -96,13 +105,27 @@ export function useReorderMode() {
   }
 
   /**
-   * Publish pending changes — call moveNode for each changed item, then deactivate.
+   * Publish pending changes, then deactivate (#4649).
+   * Pages that changed parent go through `move` one by one (only the move route rewrites
+   * path/depth); every order-only change goes in ONE `reorder` call, so a save can't be
+   * left half-done by a reload mid-publish.
    */
-  async function publish(moveNodeFn: (id: string, parentId: string | null, order: number) => Promise<void>) {
+  async function publish({ move, reorder }: ReorderPublishFns) {
     publishing.value = true
     try {
-      for (const change of pendingChanges.value) {
-        await moveNodeFn(change.id, change.parentId, change.order)
+      const snapshotMap = new Map(
+        originalSnapshot.value.map((p: any) => [p.id, p])
+      )
+      const changes = pendingChanges.value
+      const parentChanged = changes.filter(c =>
+        c.parentId !== (snapshotMap.get(c.id)?.parentId ?? null))
+      const orderOnly = changes.filter(c => !parentChanged.includes(c))
+
+      for (const change of parentChanged) {
+        await move(change.id, change.parentId, change.order)
+      }
+      if (orderOnly.length > 0) {
+        await reorder(orderOnly.map(c => ({ id: c.id, order: c.order })))
       }
       deactivate()
     } finally {
