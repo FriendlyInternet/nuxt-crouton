@@ -6,8 +6,9 @@
  * apps (better-auth's `oauth2/get-consents` returns only the caller's). "Revoke"
  * deletes that one consent, after which /mcp refuses the connection's tokens.
  */
-import type { ClaudeConnection, Fetcher, OAuthConsentRow } from '~/utils/claudeConnections'
-import { fetchClientNames, revokeClaudeConnection, toClaudeConnections } from '~/utils/claudeConnections'
+// velo's helpers, used in place rather than copied (one copy; tested in apps/velo/tests/claudeConnections.test.ts).
+import type { ClaudeConnection, Fetcher, OAuthConsentRow } from '../../../../apps/velo/app/utils/claudeConnections'
+import { fetchClientNames, revokeClaudeConnection, toClaudeConnections } from '../../../../apps/velo/app/utils/claudeConnections'
 
 definePageMeta({ middleware: 'auth' })
 
