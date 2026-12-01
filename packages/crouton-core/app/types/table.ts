@@ -34,6 +34,18 @@ export type CroutonItemAction = (action: 'create' | 'update' | 'delete' | 'view'
 /** Injection key for croutonItemAction */
 export const CROUTON_ITEM_ACTION_KEY: InjectionKey<CroutonItemAction> = Symbol('croutonItemAction')
 
+/**
+ * Provided `true` by CollectionViewer: it shows its own phone title + "+" row, so
+ * TableHeader stays hidden below `sm` there. Standalone lists show their own (#4636).
+ */
+export const CROUTON_VIEWER_HEADER_KEY: InjectionKey<boolean> = Symbol('croutonViewerHeader')
+
+/**
+ * Provided `true` by CroutonTabsPanel: its top bar already holds the sidebar toggle,
+ * so TableHeader's navbar drops its own (one ☰, not two — #4636).
+ */
+export const CROUTON_TABS_PANEL_KEY: InjectionKey<boolean> = Symbol('croutonTabsPanel')
+
 // Layout types
 export type LayoutType = 'table' | 'list' | 'grid' | 'tree' | 'kanban' | 'workspace'
 
