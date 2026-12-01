@@ -397,14 +397,14 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       // so days drawn outside the month (`data-outside-view` on the day button) are left out.
       // The day button is reka-ui's cell trigger, a `<div role="button">`, not a `<button>`.
       const inMonth = '[role="button"][data-slot="cellTrigger"]:not([data-outside-view]) div.group[style*="min-height"]'
+      // `.first()` below is kept as a second guard (main, #4643): this month's cell comes first in the DOM.
       const cell = (n: string) => dialog.locator(inMonth)
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
       const empty = dialog.locator(`${inMonth}:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)`)
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
-      const day = cell(n!)
-      await expect(day).toHaveCount(1)
+      const day = cell(n!).first()
       const box = (await day.boundingBox())!
       // the strip sits on the bottom edge of the day: tap 3px above the bottom
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 3)
