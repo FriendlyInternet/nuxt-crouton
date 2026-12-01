@@ -392,12 +392,15 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await handleOf(dialog).tap()
       await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible({ timeout: FIRST_HIT })
       await page.waitForTimeout(500)
-      // An empty, open, unselected day of this month, numbered 7–25. The 6-week grid can also show
-      // days 1–10 of the next month (e.g. 7 Jan in December), so take the first match: this
-      // month's cell always comes before the next month's in the DOM.
-      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
+      // An empty, open, unselected day of this month, numbered 7–25. Only this month's days count:
+      // a six-week grid can also show the next month's 7–13 (December 2026 shows 4–10 January),
+      // so days drawn outside the month (`data-outside-view` on the day button) are left out.
+      // The day button is reka-ui's cell trigger, a `<div role="button">`, not a `<button>`.
+      const inMonth = '[role="button"][data-slot="cellTrigger"]:not([data-outside-view]) div.group[style*="min-height"]'
+      // `.first()` below is kept as a second guard (main, #4643): this month's cell comes first in the DOM.
+      const cell = (n: string) => dialog.locator(inMonth)
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
-      const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
+      const empty = dialog.locator(`${inMonth}:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)`)
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()

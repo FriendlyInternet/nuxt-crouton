@@ -304,7 +304,7 @@ const {
 
 Block properties with `type: 'image'` are rendered with `ImageEditor.vue`, which provides:
 - Image preview with edit/delete overlay buttons
-- Upload via `CroutonImageUpload` (auto-uploads to `/api/upload-image`)
+- Upload: with crouton-assets installed, opens `CroutonAssetsPicker` on its upload step (crop → alt text → saved to the media library; no second crop afterwards); without it, `CroutonImageUpload` auto-uploads to `/api/upload-image`
 - Direct URL input mode
 - Emits image URL string via `v-model`
 
