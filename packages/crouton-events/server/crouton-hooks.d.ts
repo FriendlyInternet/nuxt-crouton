@@ -6,6 +6,9 @@
  * of the crouton-events package.
  */
 
+import type { H3Event } from 'h3'
+import type { RecordActivityInput } from './utils/record-activity'
+
 declare module 'nitropack' {
   interface NitroRuntimeHooks {
     'crouton:operation': (payload: {
@@ -17,6 +20,8 @@ declare module 'nitropack' {
       metadata?: Record<string, any>
       timestamp?: number
     }) => void | Promise<void>
+    /** Record one Activité row from server code (see server/utils/record-activity.ts). */
+    'crouton:activity': (payload: { event?: H3Event } & RecordActivityInput) => void | Promise<void>
   }
 }
 

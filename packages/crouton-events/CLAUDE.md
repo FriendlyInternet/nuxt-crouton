@@ -2,7 +2,7 @@
 
 ## Package Purpose
 
-Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks into `crouton:mutation` events to log all CREATE, UPDATE, DELETE operations with smart diff and user attribution.
+Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks into `crouton:mutation` events to log all CREATE, UPDATE, DELETE operations with smart diff and user attribution; server code can also record directly with `recordActivity` or the `crouton:activity` Nitro hook.
 
 ## Key Files
 
@@ -20,6 +20,9 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 | `server/database/schema.ts` | Internal Drizzle schema for crouton_events table |
 | `server/database/migrations/` | SQL migrations bundled with the package |
 | `server/api/teams/[id]/crouton-collection-events/index.post.ts` | Write endpoint (called by tracker) |
+| `server/utils/record-activity.ts` | Server-side write: `recordActivity(event, input)`, never throws |
+| `server/utils/activity-changes.ts` | Field diff + value rule for server writes (`buildActivityChanges`, `toEventValue`) |
+| `server/plugins/activity-listener.ts` | `crouton:activity` hook → recordActivity |
 | `server/api/teams/[id]/crouton-events/index.get.ts` | Query endpoint (called by useCroutonEvents) |
 | `server/api/teams/[id]/crouton-events/export.get.ts` | Export API endpoint |
 | `events-schema.json` | Event collection schema |
@@ -37,6 +40,30 @@ User Action → nuxt-crouton mutation → crouton:mutation hook
                                             ↓
                                     crouton_events table
 ```
+
+## Server-side recording
+
+Saves that never pass through the browser (guest bookings, kassa orders, MCP tools, nightly tasks) write their Activité row on the server:
+
+```typescript
+import { recordActivity } from '@fyit/crouton-events/server/utils/record-activity'
+
+await recordActivity(event /* or null */, {
+  teamId, operation: 'create' | 'update' | 'delete', collection, itemId,
+  before, after,          // records; the diff is built for you
+  actor: { userId, name }, // optional: who did it when nobody is signed in
+  source: 'kassa'          // optional: stored as metadata.mutationSource (default 'server')
+})
+
+// or, without importing the package:
+await useNitroApp().hooks.callHook('crouton:activity', { event, teamId, operation, collection, itemId, before, after, source })
+```
+
+- **Who did it**, in order: the signed-in user of `event` (then `actor` is ignored) → `actor` (`userId ?? ''`, `name ?? source ?? ''`) → `source` (`userId ''`, name `source ?? ''`). `userId ''` means "no account".
+- `userName` for a session user follows `snapshotUserName` (name, email, `'Unknown User'`, or `''` when off).
+- Diff: create logs every field (oldValue null), update only changed fields, delete every field (newValue null); `id`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`, `teamId`, `owner` are skipped. Values over 1000 JSON characters are stored as the long-content marker.
+- `croutonEvents.enabled === false` writes nothing. Failures are logged with `console.error('[CroutonEvents] recordActivity failed', err)` and never thrown.
+- The `crouton:activity` hook is declared in `server/crouton-hooks.d.ts`; a calling package adds its own local declaration (as for `crouton:operation`).
 
 ## Configuration
 
