@@ -33,7 +33,9 @@
 - `CroutonKanban`: Kanban board grouping collection items into drag-and-drop columns; optional read-only mode
 - `CroutonKanbanColumn`: One kanban column of draggable item cards
 - `CroutonOptionsFieldCardMini`: Shows options field values resolved from a settings collection
+- `CroutonPillNotice`: Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
 - `CroutonQrCode`: Renders any string (typically a URL) as a scannable QR code
+- `CroutonRedirectsCard`: One team URL redirect as a compact row (from → to, status, active) for the list layout
 - `CroutonRedirectsList`: List of team URL redirects
 - `CroutonSubBar`: Thin secondary bar under a primary toolbar or header
 - `CroutonTableHeader`: Header bar for a collection table
