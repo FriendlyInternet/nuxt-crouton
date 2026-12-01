@@ -86,16 +86,23 @@ const ListStub = defineComponent({
     }
   },
 })
-/** Renders each checkbox item as a button that toggles it, the way the real menu does. */
-const DropdownStub = defineComponent({
-  name: 'UDropdownMenu',
-  props: ['items'],
-  setup(p, { slots }) {
-    return () => h('div', [
-      slots.default?.(),
-      ...(p.items as any[][]).flat().filter(i => i.type === 'checkbox').map(i =>
-        h('button', { 'data-item': i.label, onClick: () => i.onUpdateChecked(!i.checked) }, i.label)),
-    ])
+/** The "Show cancelled" text toggle, emitting the flipped value the way the real ListToggles does. */
+const ListTogglesStub = defineComponent({
+  name: 'CroutonBookingsListToggles',
+  props: ['showCancelled'],
+  emits: ['update:showCancelled'],
+  setup(p, { emit }) {
+    return () => h('button', { 'data-item': 'bookings.filters.cancelled', onClick: () => emit('update:showCancelled', !p.showCancelled) })
+  },
+})
+/** One button per location tab, emitting its id the way the real LocationTabs does. */
+const LocationTabsStub = defineComponent({
+  name: 'CroutonBookingsLocationTabs',
+  props: ['locations', 'modelValue'],
+  emits: ['update:modelValue'],
+  setup(p, { emit }) {
+    return () => h('div', (p.locations as { id: string, title: string }[]).map(l =>
+      h('button', { 'data-item': l.title, onClick: () => emit('update:modelValue', l.id) }, l.title)))
   },
 })
 const Pass = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
@@ -111,7 +118,8 @@ beforeEach(() => {
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useFetch', useFetchStub)
-  vi.stubGlobal('useTeam', () => ({ currentTeam: ref({ id: TEAM }), isAdmin: ref(true) }))
+  vi.stubGlobal('useTeam', () => ({ currentTeam: ref({ id: TEAM }) }))
+  vi.stubGlobal('useCan', () => ref(true))
   vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   vi.stubGlobal('useNotify', () => ({ warning: () => {} }))
   vi.stubGlobal('useCrouton', () => ({ open: () => {} }))
@@ -142,7 +150,8 @@ async function mountPage() {
         CroutonBookingsLayoutLocations: LayoutLocations,
         CroutonBookingsPanelFilters: PanelFilters,
         CroutonBookingsList: ListStub,
-        UDropdownMenu: DropdownStub,
+        CroutonBookingsListToggles: ListTogglesStub,
+        CroutonBookingsLocationTabs: LocationTabsStub,
         UChip: Pass,
         UButton: Pass,
         UFieldGroup: Pass,
