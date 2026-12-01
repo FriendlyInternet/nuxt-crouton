@@ -76,6 +76,7 @@ export default defineCroutonManifest({
       { name: 'CroutonQrCode', description: 'Renders any string (typically a URL) as a scannable QR code' },
       { name: 'CroutonRedirectsList', description: 'List of team URL redirects' },
       { name: 'CroutonSubBar', description: 'Thin secondary bar under a primary toolbar or header' },
+      { name: 'CroutonFilterButton', description: 'Filters button with an active-count badge that opens a popover (wide) or right slide-out (narrow); owns no filter logic' },
       { name: 'CroutonTableHeader', description: 'Header bar for a collection table' },
       { name: 'CroutonTabsPanel', description: 'Shared shell for a tabbed admin section: one top bar with title and tabs' },
       { name: 'CroutonTreeView', description: 'Hierarchical drag-and-drop tree of collection items' },

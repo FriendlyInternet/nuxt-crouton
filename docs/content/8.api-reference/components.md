@@ -185,6 +185,15 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 | `color` | `any` | no | Button color |
 | `disabled` | `boolean` | no | Disable the button |
 
+## CroutonFilterButton
+
+CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640). Wide screens (≥768px) open a UPopover under the button; narrow screens open a USlideover from the right. The shell owns NO filter logic: the parent passes `activeCount` and fills the default slot (the controls) and the optional `#footer` slot (e.g. Clear all).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `activeCount` | `number` | yes | How many filter groups differ from their default; 0 hides the badge |
+| `label` | `string` | no | Button label; defaults to the translated "Filters" |
+
 ## CroutonFormActionButton
 
 | Prop | Type | Required | Description |

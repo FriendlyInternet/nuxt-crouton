@@ -294,5 +294,10 @@
   "collab": {
     "editingCount": "{count} bewerken",
     "currentlyEditing": "Nu aan het bewerken:"
+  },
+  "filters": {
+    "label": "Filters",
+    "activeLabel": "Filters, {count} actief",
+    "clearAll": "Alles wissen"
   }
 }
