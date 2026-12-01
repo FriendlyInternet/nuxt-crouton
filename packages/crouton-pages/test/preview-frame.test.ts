@@ -4,6 +4,7 @@ import {
   PREVIEW_READY_TYPE,
   PREVIEW_WIDTHS,
   acceptPreviewMessage,
+  contentPreviewPage,
   frameLayout,
   isReadyMessage,
   parseConfig,
@@ -115,5 +116,37 @@ describe('acceptPreviewMessage (#4622)', () => {
   it('ignores a message without a page', () => {
     expect(acceptPreviewMessage({ origin, data: { type: PREVIEW_MESSAGE_TYPE, locale: 'en' } }, origin)).toBeNull()
     expect(acceptPreviewMessage({ origin, data: null }, origin)).toBeNull()
+  })
+})
+
+// Rule (#4688): the Content tab's Preview goes through the same width frame as the
+// drawer — it sends a draft regular page carrying only the editor's content.
+describe('contentPreviewPage (#4688)', () => {
+  const doc = { type: 'doc', content: [{ type: 'heroBlock', attrs: { title: 'Hi' } }] }
+
+  it('wraps an object doc as a regular page with no translations and JSON content', () => {
+    const page = contentPreviewPage(doc)
+    expect(page.pageType).toBe('regular')
+    expect(page).not.toHaveProperty('translations')
+    expect(page.content).toBe(JSON.stringify(doc))
+  })
+
+  it('passes a string doc through unchanged', () => {
+    const text = JSON.stringify(doc)
+    expect(contentPreviewPage(text).content).toBe(text)
+  })
+
+  it('gives an empty doc at least one paragraph', () => {
+    for (const input of [{ type: 'doc', content: [] }, null, undefined]) {
+      const parsed = JSON.parse(contentPreviewPage(input).content as string)
+      expect(parsed.content.some((n: { type: string }) => n.type === 'paragraph')).toBe(true)
+    }
+  })
+
+  it('is accepted by the frame as a preview message', () => {
+    const origin = 'https://velo.pmcp.dev'
+    const result = acceptPreviewMessage({ origin, data: { type: PREVIEW_MESSAGE_TYPE, page: contentPreviewPage(doc) } }, origin)
+    expect(result).not.toBeNull()
+    expect(result?.page.pageType).toBe('regular')
   })
 })
