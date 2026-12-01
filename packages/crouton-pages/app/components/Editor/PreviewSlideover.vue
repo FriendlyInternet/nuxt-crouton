@@ -1,6 +1,6 @@
 <!--
   The editor's preview drawer (#2325, slice 4 of #1640): renders the page as the public
-  site would, for any locale that has content. The editor hands it the assembled preview
+  site would, for any locale that has content, at a picked width (#4622, PreviewFrame). The editor hands it the assembled preview
   page and the locale being edited; everything else is this component's own.
 -->
 <script setup lang="ts">
@@ -13,6 +13,7 @@ interface PreviewPage {
   pageType: string
   content?: string | null
   config?: Record<string, unknown> | null
+  layout?: string | null
   status: string
   visibility: string
   showInNavigation: boolean
@@ -81,12 +82,8 @@ const isDraft = computed(() => props.page.status === 'draft')
           </div>
         </div>
 
-        <!-- Rendered page content -->
-        <div class="flex-1 overflow-auto">
-          <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            <CroutonPagesRenderer :page="page" :locale="previewLocale" />
-          </div>
-        </div>
+        <!-- The page laid out at a picked width, scaled to fit (#4622) -->
+        <CroutonPagesEditorPreviewFrame class="flex-1 min-h-0" :page="page" :locale="previewLocale" />
       </div>
     </template>
   </USlideover>
