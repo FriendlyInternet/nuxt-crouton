@@ -88,6 +88,27 @@ function isFromFrame(event: { origin: string, source: unknown }, ownOrigin: stri
   return !!frameWindow && event.origin === ownOrigin && event.source === frameWindow
 }
 
+/** An empty TipTap doc — the renderer needs at least one paragraph node. */
+const EMPTY_PREVIEW_DOC = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })
+
+function hasBlocks(doc: unknown): doc is Record<string, unknown> {
+  return isObject(doc) && Array.isArray(doc.content) && doc.content.length > 0
+}
+
+function previewContentString(content: string | Record<string, unknown> | null | undefined): string {
+  if (typeof content === 'string') return content
+  return hasBlocks(content) ? JSON.stringify(content) : EMPTY_PREVIEW_DOC
+}
+
+/**
+ * The page the Content tab's Preview sends to the width frame (#4688): a draft regular
+ * page carrying only the editor's content — no translations, so the renderer reads
+ * `page.content` and shows the visitor view.
+ */
+export function contentPreviewPage(content: string | Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return { id: 'preview', pageType: 'regular', status: 'draft', content: previewContentString(content) }
+}
+
 /** The chrome a previewed page gets: its own hideNav, auth controls always hidden. */
 export function previewChrome(config: unknown): { hideNav: boolean, hideAuthControls: boolean } {
   return { hideNav: !!parseConfig(config).hideNav, hideAuthControls: true }
