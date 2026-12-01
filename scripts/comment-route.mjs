@@ -15,6 +15,7 @@
 //          `pr.sourceIssue`) is status:blocked (scripts/lib/owner-screens.mjs) → resume on a pipeline-owned issue / revise on a
 //          pi PR, else none. Checked BEFORE the bot drop, and it never reaches the approval,
 //          quiz, test-card or interpret routes — it is feedback, never an `ok`.
+//   claim (#4645): a comment carrying a chat's claim/release marker (scripts/lib/chat-claim.mjs isClaimComment) → none, before every issue/PR route below — it is bookkeeping posted from the owner's login, never an answer.
 //   issue: owner `/fresh-branch` on an `epic` → fresh-branch (#3881) · /close-epic → close-epic · slash/rocket command → dispatch · quiz-shaped owner reply
 //          (`1B 2A 3C`, `2 code`) → quiz-reply (before test-card/resume, so a quiz answer never
 //          resumes, approves or re-plans anything; #3715) · `ok`/`not ok:` on a
@@ -38,6 +39,7 @@
 
 import { pathToFileURL } from 'node:url'
 import { isApproval, parseTestReply } from './approval.mjs'
+import { isClaimComment } from './lib/chat-claim.mjs'
 import { parseCommand, stripNonCommandRegions } from './comment-command.mjs'
 import { routePrComment } from './revise-route.mjs'
 import { isQuizReply } from './owner-quiz.mjs'
@@ -206,6 +208,8 @@ function routeBase({ comment = {}, issue = {}, pr, record = null, owner: ownerLo
   // interactive agent uses to post `**Worker:**` change requests as the owner (#3029).
   if (comment.performedViaGithubApp && comment.performedViaGithubApp !== 'Claude') return out('none', 'posted via a GitHub App')
   if (!body.trim()) return out('none', 'empty comment')
+  // A chat's claim/release comment is posted from the owner's login but is bookkeeping, never an answer (#4645).
+  if (isClaimComment(body)) return out('none', "a chat's claim or release comment starts nothing")
 
   if (!issue.isPr) return routeIssue({ body, owner, ownerLogin, userLogin: comment.userLogin, collab, issue, out, userType: comment.userType, record })
 
