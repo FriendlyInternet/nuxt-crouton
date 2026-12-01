@@ -287,6 +287,84 @@ test('#3751 no --require-data → an empty team still logs in (other apps unchan
   assert.doesNotMatch(r.out, /data:/)
 })
 
+// ── #4744: get-session answers without a user on a first preview ──
+// The real CLI against a real SQLite file (teamDb) and a stateful fake Worker:
+// `handle(path, body, n)` answers each request; `n` counts get-session reads.
+async function runSeedTeam(dbFile, binDir, handle) {
+  let sessionCalls = 0
+  const server = createServer((req, res) => {
+    let raw = ''
+    req.on('data', c => { raw += c })
+    req.on('end', () => {
+      let body = null
+      try { body = JSON.parse(raw) } catch { /* GET */ }
+      if (req.url === '/api/auth/get-session') sessionCalls++
+      const out = handle(req.url, body, sessionCalls) || {}
+      res.writeHead(out.status || 200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(out.body ?? {}))
+    })
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${server.address().port}`
+  const result = await new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, '--url', url, '--email', 'review+t@example.com', '--password', 'pw',
+      '--seed-team', 'test1', '--sqlite', dbFile],
+    { env: { ...process.env, PATH: `${binDir}:${process.env.PATH}`, SEED_SIGNUP_RETRY_DELAYS_MS: '0,0' } },
+    (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: `${stdout}${stderr}` }))
+  })
+  await new Promise(r => server.close(r))
+  return { ...result, sessionCalls }
+}
+
+function memberOf(file, userId) {
+  const d = new DatabaseSync(file)
+  const rows = d.prepare('SELECT "organizationId" FROM "member" WHERE "userId" = ?').all(userId).map(r => r.organizationId)
+  d.close()
+  return rows
+}
+
+// covers: T1
+test('#4744 get-session answers {} twice, then a user → attached to the seeded team, each empty answer logged', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const r = await runSeedTeam(db.file, db.bin, (path, _body, n) => {
+    if (path === '/api/auth/get-session') return { body: n <= 2 ? {} : { user: { id: 'u1' }, session: {} } }
+  })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /attached review\+t@example\.com to seeded team "test1"/)
+  assert.equal((r.out.match(/get-session attempt \d\/3: no user \(HTTP 200/g) || []).length, 2, r.out)
+  assert.doesNotMatch(r.out, /created team/)
+  assert.deepEqual(memberOf(db.file, 'u1'), [ORG])
+  assert.equal(r.sessionCalls, 3)
+})
+
+// covers: T2
+test('#4744 get-session never returns a user → exit 1, no fresh team, nothing advertised', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const r = await runSeedTeam(db.file, db.bin, () => ({ body: {} }))
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /NOT advertising/)
+  assert.match(r.out, /after 3 attempt\(s\) \(HTTP 200, body keys: none\)/)
+  assert.doesNotMatch(r.out, /created team/)
+  assert.equal(r.sessionCalls, 3)
+})
+
+// covers: T3
+test('#4744 seeded team missing (set-active refused) → the fresh-team fallback still runs, exit 0', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const d = new DatabaseSync(db.file)
+  d.exec(`DELETE FROM "user"; DELETE FROM "account";`) // a brand-new review user
+  d.close()
+  const r = await runSeedTeam(db.file, db.bin, (path, body) => {
+    if (path === '/api/auth/sign-up/email') return { body: { token: 't' } }
+    if (path === '/api/auth/get-session') return { body: { user: { id: 'u-new' }, session: {} } }
+    if (path === '/api/auth/organization/create') return { body: { id: 'o-new' } }
+    if (path === '/api/auth/organization/set-active' && body?.organizationId === ORG) return { status: 400, body: { code: 'ORGANIZATION_NOT_FOUND' } }
+  })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /set-active returned HTTP 400/)
+  assert.match(r.out, /created team "Review Team"/)
+})
+
 test('#3751 teamDataCountSql refuses a non-identifier table name', () => {
   assert.throws(() => teamDataCountSql('x"; DROP TABLE user; --', ORG), /invalid table name/)
   assert.match(teamDataCountSql('bookings_locations', "a'b"), /"teamId"='a''b'/)
