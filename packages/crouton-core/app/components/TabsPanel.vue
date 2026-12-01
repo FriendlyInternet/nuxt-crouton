@@ -4,9 +4,8 @@
  * Sales…): ONE top bar holding the sidebar toggle, the section title and the
  * section's tabs, with the active tab's page below it (#2380).
  *
- * - Phone: menu button + tabs on one row; the title is screen-reader only.
- *   Tabs keep their full labels and swipe sideways when they don't fit.
- * - Desktop: title + tabs on the same row.
+ * - Phone (below sm): a 48px bar with the menu button and the active tab's name (falls back to the title); the section title sits small on the right. No tab row — the menu lists every page.
+ * - sm and up: title + tabs on the same row; tabs keep their full labels and swipe sideways when they don't fit.
  * - The body adds NO padding. Pages own their gutter and use `p-4 sm:p-6`
  *   (CroutonCollectionViewer already does) so content lines up with the top
  *   bar's own 16/24px inset.
@@ -37,7 +36,7 @@ useResizeObserver(tabsEl, revealActiveTab)
 watch(() => route.path, revealActiveTab, { flush: 'post' })
 
 const props = withDefaults(defineProps<{
-  /** Section name — shown on desktop, screen-reader only on phones. */
+  /** Section name — the bar title at `sm`+; on phones shown small on the right next to the active page's name. */
   title: string
   /** The section's tabs (usually `{ label, icon, to }`, `exact` on the index tab), flat or grouped. */
   tabs: NavigationMenuItem[] | NavigationMenuItem[][]
@@ -49,6 +48,9 @@ const props = withDefaults(defineProps<{
   maxWidth: 'max-w-5xl',
   fill: false
 })
+
+// Phone title: the tab row is hidden below sm, so the bar names the page instead (#4677)
+const pageName = computed(() => activeTabLabel(props.tabs, route.path))
 
 const panelUi = computed(() => ({
   body: props.fill ? 'p-0 sm:p-0 gap-0 sm:gap-0 overflow-hidden' : 'p-0 sm:p-0 gap-0 sm:gap-0'
@@ -63,9 +65,13 @@ const panelUi = computed(() => ({
   >
     <template #header>
       <UDashboardNavbar
-        :title="title"
-        :ui="{ left: 'flex-1 self-stretch', title: 'max-sm:sr-only shrink-0 sm:me-2' }"
+        :ui="{ left: 'flex-1 self-stretch', title: 'min-w-0 sm:shrink-0 sm:me-2' }"
       >
+        <template #title>
+          <span class="sm:hidden truncate">{{ pageName ?? title }}</span>
+          <span class="max-sm:hidden">{{ title }}</span>
+        </template>
+
         <template #leading>
           <UDashboardSidebarCollapse class="hidden lg:flex" />
         </template>
@@ -75,7 +81,7 @@ const panelUi = computed(() => ({
                Scrolls sideways only — SCROLL_ROW_X (app/utils/scroll-row.ts, #2399/#4330). -->
           <div
             ref="tabsEl"
-            class="flex-1 min-w-0 self-stretch [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            class="max-sm:hidden flex-1 min-w-0 self-stretch [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             :class="SCROLL_ROW_X"
           >
             <UNavigationMenu
@@ -93,6 +99,13 @@ const panelUi = computed(() => ({
               }"
             />
           </div>
+        </template>
+
+        <template #right>
+          <span
+            v-if="pageName"
+            class="sm:hidden text-xs text-muted truncate"
+          >{{ title }}</span>
         </template>
       </UDashboardNavbar>
     </template>

@@ -3,13 +3,18 @@
     <!--
       Below `sm` the navbar is hidden. Inside a CollectionViewer that's all: the
       viewer shows its own title + icon actions (#691). Standalone lists get a
-      compact title + "+" row here instead (#4636).
+      compact title + "+" row here instead (#4636). Inside a CroutonTabsPanel the
+      bar already names the page, so the row keeps only "+" (#4677).
     -->
     <div
-      v-if="!inViewer"
-      class="flex sm:hidden items-center justify-between gap-2 px-4 py-3"
+      v-if="!inViewer && !(inTabsPanel && !createButton)"
+      class="flex sm:hidden items-center gap-2 px-4 py-3"
+      :class="inTabsPanel ? 'justify-end' : 'justify-between'"
     >
-      <h2 class="text-lg font-semibold truncate min-w-0">
+      <h2
+        v-if="!inTabsPanel"
+        class="text-lg font-semibold truncate min-w-0"
+      >
         {{ title || collection }}
       </h2>
       <UButton

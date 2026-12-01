@@ -22,10 +22,10 @@ const stubs = {
   CroutonExportButton: true
 }
 
-async function mountHeader(provide: Record<symbol, unknown> = {}) {
+async function mountHeader(provide: Record<symbol, unknown> = {}, props: Record<string, unknown> = {}) {
   const TableHeader = (await import('../../app/components/TableHeader.vue')).default
   return mount(TableHeader, {
-    props: { title: 'Redirects', collection: 'croutonRedirects', createButton: true },
+    props: { title: 'Redirects', collection: 'croutonRedirects', createButton: true, ...props },
     global: {
       stubs,
       provide,
@@ -37,7 +37,7 @@ async function mountHeader(provide: Record<symbol, unknown> = {}) {
 beforeEach(() => open.mockClear())
 
 describe('TableHeader', () => {
-  // covers: T1
+  // covers: T2
   it('shows a phone title + "+" row on a standalone list, and "+" opens the create form', async () => {
     const w = await mountHeader()
     const row = w.find('.sm\\:hidden')
@@ -49,18 +49,33 @@ describe('TableHeader', () => {
     expect(open).toHaveBeenCalledWith('create', 'croutonRedirects', [], 'slideover')
   })
 
-  // covers: T1
+  // covers: T2
   it('leaves the phone row out inside a CollectionViewer, which shows its own', async () => {
     const w = await mountHeader({ [CROUTON_VIEWER_HEADER_KEY as symbol]: true })
     expect(w.find('.sm\\:hidden').exists()).toBe(false)
     expect(w.find('.hidden.sm\\:block nav').exists()).toBe(true)
   })
 
-  // covers: T4
+  // covers: T2
   it('drops its own ☰ inside a CroutonTabsPanel and keeps it elsewhere', async () => {
     const inPanel = await mountHeader({ [CROUTON_TABS_PANEL_KEY as symbol]: true })
     expect(inPanel.find('nav').attributes('data-toggle')).toBe('false')
     const standalone = await mountHeader()
     expect(standalone.find('nav').attributes('data-toggle')).toBe('true')
+  })
+
+  // covers: T2
+  it('inside a CroutonTabsPanel the phone row drops its title (the bar names the page) but keeps "+"', async () => {
+    const w = await mountHeader({ [CROUTON_TABS_PANEL_KEY as symbol]: true })
+    const row = w.find('.sm\\:hidden')
+    expect(row.exists()).toBe(true)
+    expect(row.find('h2').exists()).toBe(false)
+    expect(row.find('button[aria-label="common.create"]').exists()).toBe(true)
+  })
+
+  // covers: T2
+  it('inside a CroutonTabsPanel with no create button there is no phone row at all', async () => {
+    const w = await mountHeader({ [CROUTON_TABS_PANEL_KEY as symbol]: true }, { createButton: false })
+    expect(w.find('.sm\\:hidden').exists()).toBe(false)
   })
 })

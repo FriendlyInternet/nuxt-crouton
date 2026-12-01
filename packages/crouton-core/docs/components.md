@@ -643,7 +643,7 @@ File: `app/components/TabsPanel.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `title` | `string` | - | yes | Section name — shown on desktop, screen-reader only on phones. |
+| `title` | `string` | - | yes | Section name — the bar title at `sm`+; on phones shown small on the right next to the active page's name. |
 | `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | - | yes | The section's tabs (usually `{ label, icon, to }`, `exact` on the index tab), flat or grouped. |
 | `maxWidth` | `string` | `"max-w-5xl"` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | `false` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |
