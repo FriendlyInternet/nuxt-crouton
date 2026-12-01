@@ -294,5 +294,10 @@
   "collab": {
     "editingCount": "{count} editing",
     "currentlyEditing": "Currently editing:"
+  },
+  "filters": {
+    "label": "Filters",
+    "activeLabel": "Filters, {count} active",
+    "clearAll": "Clear all"
   }
 }

@@ -204,7 +204,6 @@
       "anonymous": "Anonyme"
     },
     "sidebar": {
-      "drafts": "Brouillons",
       "noResults": "Aucune page ne correspond à votre recherche",
       "createFirst": "Créer la première page",
       "changes": "{count} modification | {count} modifications",

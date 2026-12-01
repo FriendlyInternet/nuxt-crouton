@@ -13,6 +13,7 @@
  */
 import { type Component } from 'vue'
 import CroutonPagesCardDirect from '../Card.vue'
+import { defaultPageFilters, countActivePageFilters, matchesPageFilters, type PageFilters } from '../../utils/page-filters'
 
 interface Props {
   /** Currently selected page ID */
@@ -40,8 +41,9 @@ const CroutonPagesCard = CroutonPagesCardDirect as Component
 const searchQuery = ref('')
 const searchInputRef = ref<HTMLInputElement | null>(null)
 
-// Draft toggle
-const showDrafts = ref(true)
+// List filters (Filters button, #4640) — plain ref, resets on each visit
+const filters = ref<PageFilters>(defaultPageFilters())
+const activeFilterCount = computed(() => countActivePageFilters(filters.value))
 
 // Ghost page state from shared composable
 const { ghost: ghostPage } = useGhostPage()
@@ -118,18 +120,12 @@ const getLocalizedTitle = (page: any): string => {
     || t('pages.untitled')
 }
 
-// Filter pages for the main tree (excludes archived, optionally excludes drafts)
+// Filter pages for the main tree (archived never shows; status per the Filters button)
 const filteredPages = computed(() => {
   const source = reorderMode.isActive.value ? reorderMode.localPages.value : pages.value
   if (!source) return []
 
-  let result = source.filter((page: any) => {
-    // Always exclude archived from main tree
-    if (page.status === 'archived') return false
-    // Exclude drafts unless toggle is on
-    if (!showDrafts.value && page.status === 'draft') return false
-    return true
-  })
+  let result = source.filter((page: any) => matchesPageFilters(page, filters.value))
 
   if (searchQuery.value.trim()) {
     const query = searchQuery.value.toLowerCase()
@@ -271,7 +267,7 @@ defineExpose({
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- Search + Draft toggle (min-h matches editor header bar) -->
+    <!-- Search + Filters button (min-h matches editor header bar) -->
     <div class="flex items-center gap-2 min-h-12 px-4 py-2 border-b border-default bg-elevated/30">
       <UInput
         ref="searchInputRef"
@@ -281,12 +277,38 @@ defineExpose({
         size="sm"
         class="flex-1"
       />
-      <UCheckbox
-        v-model="showDrafts"
-        :label="t('pages.sidebar.drafts')"
-        size="sm"
+      <CroutonFilterButton
+        :active-count="activeFilterCount"
         class="shrink-0"
-      />
+      >
+        <fieldset class="flex flex-col gap-2">
+          <legend class="text-xs font-medium text-muted mb-1">
+            {{ t('pages.fields.status') }}
+          </legend>
+          <UCheckbox
+            v-model="filters.status.draft"
+            :label="t('pages.status.draft')"
+            size="sm"
+          />
+          <UCheckbox
+            v-model="filters.status.published"
+            :label="t('pages.status.published')"
+            size="sm"
+          />
+        </fieldset>
+        <template #footer>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            icon="i-lucide-x"
+            :label="t('filters.clearAll')"
+            :disabled="activeFilterCount === 0"
+            block
+            @click="filters = defaultPageFilters()"
+          />
+        </template>
+      </CroutonFilterButton>
       <!-- Reorder toggle (#1407): the ACTIVE state is variant-less so the
            theme's defaultVariants reach it; inactive stays quiet ghost. -->
       <UButton

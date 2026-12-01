@@ -294,5 +294,10 @@
   "collab": {
     "editingCount": "{count} en cours d'édition",
     "currentlyEditing": "En cours d'édition :"
+  },
+  "filters": {
+    "label": "Filtres",
+    "activeLabel": "Filtres, {count} actif(s)",
+    "clearAll": "Tout effacer"
   }
 }
