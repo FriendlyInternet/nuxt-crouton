@@ -3,6 +3,7 @@
  * Provides smart diff tracking and event persistence
  */
 import type { EventChange } from '../types/events'
+import { toEventValue } from '../utils/event-display'
 
 interface TrackEventOptions {
   operation: 'create' | 'update' | 'delete'
@@ -15,6 +16,74 @@ interface TrackEventOptions {
   beforeData?: any
 }
 
+/**
+ * Build smart diff - only include changed fields.
+ * Every logged value goes through `toEventValue` (undefined → null, long JSON → marker),
+ * so it always passes the write endpoint's `string | null`, ≤ 10,000 chars check.
+ */
+export function buildChangesDiff(before: any, after: any): EventChange[] {
+  const changes: EventChange[] = []
+
+  // For CREATE operations (no before data)
+  if (!before && after) {
+    Object.keys(after).forEach((key) => {
+      // Skip internal/metadata fields
+      if (['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'teamId', 'owner'].includes(key)) {
+        return
+      }
+
+      changes.push({
+        fieldName: key,
+        oldValue: null,
+        newValue: toEventValue(after[key])
+      })
+    })
+    return changes
+  }
+
+  // For UPDATE operations (compare before and after)
+  if (before && after) {
+    Object.keys(after).forEach((key) => {
+      // Skip internal/metadata fields
+      if (['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'teamId', 'owner'].includes(key)) {
+        return
+      }
+
+      const oldValue = before[key]
+      const newValue = after[key]
+
+      // Only track if value actually changed
+      if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) {
+        changes.push({
+          fieldName: key,
+          oldValue: toEventValue(oldValue),
+          newValue: toEventValue(newValue)
+        })
+      }
+    })
+    return changes
+  }
+
+  // For DELETE operations (only before data)
+  if (before && !after) {
+    Object.keys(before).forEach((key) => {
+      // Skip internal/metadata fields
+      if (['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'teamId', 'owner'].includes(key)) {
+        return
+      }
+
+      changes.push({
+        fieldName: key,
+        oldValue: toEventValue(before[key]),
+        newValue: null
+      })
+    })
+    return changes
+  }
+
+  return changes
+}
+
 export function useCroutonEventTracker() {
   // crouton-auth's session (better-auth). This was `useUserSession()` — the nuxt-auth-utils API,
   // which crouton doesn't install — so every app extending this package 500'd on SSR (#2602).
@@ -23,72 +92,6 @@ export function useCroutonEventTracker() {
   const appConfig = useAppConfig()
   // Get team context at setup time to avoid calling composables in async callbacks
   const { getTeamId } = useTeamContext()
-
-  /**
-   * Build smart diff - only include changed fields
-   */
-  const buildChangesDiff = (before: any, after: any): EventChange[] => {
-    const changes: EventChange[] = []
-
-    // For CREATE operations (no before data)
-    if (!before && after) {
-      Object.keys(after).forEach((key) => {
-        // Skip internal/metadata fields
-        if (['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'teamId', 'owner'].includes(key)) {
-          return
-        }
-
-        changes.push({
-          fieldName: key,
-          oldValue: null,
-          newValue: JSON.stringify(after[key])
-        })
-      })
-      return changes
-    }
-
-    // For UPDATE operations (compare before and after)
-    if (before && after) {
-      Object.keys(after).forEach((key) => {
-        // Skip internal/metadata fields
-        if (['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'teamId', 'owner'].includes(key)) {
-          return
-        }
-
-        const oldValue = before[key]
-        const newValue = after[key]
-
-        // Only track if value actually changed
-        if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) {
-          changes.push({
-            fieldName: key,
-            oldValue: JSON.stringify(oldValue),
-            newValue: JSON.stringify(newValue)
-          })
-        }
-      })
-      return changes
-    }
-
-    // For DELETE operations (only before data)
-    if (before && !after) {
-      Object.keys(before).forEach((key) => {
-        // Skip internal/metadata fields
-        if (['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'teamId', 'owner'].includes(key)) {
-          return
-        }
-
-        changes.push({
-          fieldName: key,
-          oldValue: JSON.stringify(before[key]),
-          newValue: null
-        })
-      })
-      return changes
-    }
-
-    return changes
-  }
 
   /**
    * Track an event asynchronously (non-blocking)
@@ -131,7 +134,7 @@ export function useCroutonEventTracker() {
           changes = Object.keys(updates).map(key => ({
             fieldName: key,
             oldValue: null, // We don't have the old value
-            newValue: JSON.stringify(updates[key])
+            newValue: toEventValue(updates[key])
           }))
         }
         break

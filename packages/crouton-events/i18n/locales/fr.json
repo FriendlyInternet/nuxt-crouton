@@ -58,7 +58,8 @@
       "before": "Avant",
       "after": "Après",
       "value": "Valeur",
-      "empty": "Aucune modification enregistrée"
+      "empty": "Aucune modification enregistrée",
+      "longContent": "contenu long modifié"
     }
   }
 }

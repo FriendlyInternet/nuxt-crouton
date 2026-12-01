@@ -58,7 +58,8 @@
       "before": "Before",
       "after": "After",
       "value": "Value",
-      "empty": "No changes recorded"
+      "empty": "No changes recorded",
+      "longContent": "long content changed"
     }
   }
 }

@@ -1,5 +1,23 @@
 import type { CroutonEvent, EventChange, EventOperation } from '../types/events'
 
+/** Longest JSON a logged value may be; longer values are stored as `LONG_VALUE_MARKER`. */
+export const MAX_LOGGED_VALUE = 1000
+
+/** Stored instead of a value whose JSON is over `MAX_LOGGED_VALUE` characters. */
+export const LONG_VALUE_MARKER = JSON.stringify('(changed — long content not stored)')
+
+/**
+ * The string the tracker logs for a value: `undefined` (and functions/symbols) → `null`,
+ * JSON over `MAX_LOGGED_VALUE` characters → `LONG_VALUE_MARKER`, otherwise the JSON.
+ */
+export function toEventValue(value: unknown): string | null {
+  if (value === undefined) return null
+  const json = JSON.stringify(value)
+  if (json === undefined) return null
+  if (json.length > MAX_LOGGED_VALUE) return LONG_VALUE_MARKER
+  return json
+}
+
 /** Parse a JSON-stringified event value for display */
 export function parseEventValue(value: string | null): unknown {
   if (value === null) return null
@@ -38,6 +56,8 @@ export function getChangeDisplay(change: EventChange) {
     newValue: formatEventValue(newVal),
     isOldComplex: isComplexValue(oldVal),
     isNewComplex: isComplexValue(newVal),
+    isOldLong: change.oldValue === LONG_VALUE_MARKER,
+    isNewLong: change.newValue === LONG_VALUE_MARKER,
     hasOld: change.oldValue !== null,
     hasNew: change.newValue !== null,
   }
