@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, existsSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, chmodSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -336,36 +336,115 @@ test('W14 isLimitRefusal: real 30 Nov line, GraphQL "already exceeded", secondar
 })
 
 // ── W9 wiring ───────────────────────────────────────────────────────────────────────────────
-const JOBS = [
-  ['.github/workflows/on-comment.yml', 'plan-review', null],
-  ['.github/workflows/ticket-review.yml', 'review', null],
-  ['.github/workflows/preview-screenshot.yml', 'capture', '10'],
-  ['.github/workflows/work-issue-pidev.yml', 'work-pi', '10'],
+// #4670: every job that makes a Harness App token, read from the workflow files (not a hand list).
+// Jobs split the same way as before (`^  name:` under `jobs:`); steps are lines matching `^\s+- `.
+const WF_DIR = join(ROOT, '.github/workflows')
+// No checkout, so nothing to copy the stand-in from — W9c proves they also run no gh/scripts.
+const EXEMPT = [['on-comment.yml', 'rl-start'], ['status.yml', 'board']]
+// #4639's four steps came before the transition guard and need no `if:` (W9e skips them).
+const FIRST_FOUR = [
+  ['on-comment.yml', 'plan-review'], ['ticket-review.yml', 'review'],
+  ['preview-screenshot.yml', 'capture'], ['work-issue-pidev.yml', 'work-pi'],
 ]
+const has = (list, f, j) => list.some(([a, b]) => a === f && b === j)
+const code = (l) => !/^\s*#/.test(l)
+const RUNS_GH = /(^|[\s$("'`|;&])gh\s+(api|issue|pr|run|label|workflow|search|repo|release)\b|node\s+["$A-Za-z_{}./-]*scripts\//
+const GUARD = "hashFiles('.github/actions/gh-wait/action.yml')"
 
-function jobLines(file, job) {
-  const L = readFileSync(join(ROOT, file), 'utf8').split('\n')
-  const start = L.findIndex((l) => l === `  ${job}:`)
-  assert.ok(start >= 0, `${file}: job ${job} not found`)
-  let end = L.findIndex((l, i) => i > start && /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l))
-  if (end < 0) end = L.length
-  return L.slice(start, end)
+function workflowJobs(file) {
+  const L = readFileSync(join(WF_DIR, file), 'utf8').split('\n')
+  const j0 = L.findIndex((l) => /^jobs:\s*$/.test(l))
+  if (j0 < 0) return []
+  const starts = []
+  for (let i = j0 + 1; i < L.length; i++) if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(L[i])) starts.push(i)
+  return starts.map((s, k) => ({ file, job: L[s].trim().slice(0, -1), L: L.slice(s, starts[k + 1] ?? L.length) }))
 }
 
-const RUNS_GH = /(^|[\s$("'`|;&])gh\s+(api|issue|pr|run|label|workflow|search|repo|release)\b|node\s+["$A-Za-z_{}./-]*scripts\//
+// A job's steps as [{ lines }] — each step's own lines under `steps:`, comment lines dropped.
+// A step starts at a `- ` line at the indent of the first one, so `- ` inside a run block is body.
+function steps(L) {
+  const out = []
+  let indent = -1
+  for (const l of L.slice(L.findIndex((x) => /^ {4}steps:\s*$/.test(x)) + 1)) {
+    if (!code(l)) continue
+    if (indent < 0 && /^\s+- /.test(l)) indent = l.indexOf('-')
+    if (indent >= 0 && l.indexOf('- ') === indent && /^\s+- /.test(l)) out.push({ lines: [l] })
+    else if (out.length) out[out.length - 1].lines.push(l)
+  }
+  return out
+}
 
-test('W9 each of the four jobs runs gh-wait after its checkout and before its first gh step', () => {
-  for (const [file, job, max] of JOBS) {
-    const L = jobLines(file, job)
-    const code = (l) => !/^\s*#/.test(l)
-    const checkout = L.findIndex((l) => code(l) && /uses: actions\/checkout@/.test(l))
-    const wait = L.findIndex((l) => code(l) && /uses: \.\/\.github\/actions\/gh-wait\s*$/.test(l))
-    const firstGh = L.findIndex((l) => code(l) && RUNS_GH.test(l))
-    assert.ok(checkout >= 0, `${file} ${job}: no checkout`)
-    assert.ok(wait > checkout, `${file} ${job}: gh-wait must follow the checkout`)
-    assert.ok(firstGh < 0 || firstGh > wait, `${file} ${job}: line "${L[firstGh]?.trim()}" runs gh before gh-wait`)
-    assert.equal(L.filter((l) => /actions\/gh-wait/.test(l)).length, 1, `${file} ${job}: exactly one gh-wait step`)
-    if (max) assert.match(L.slice(wait, wait + 3).join('\n'), new RegExp(`max-minutes: ${max}\\b`), `${file} ${job}: max-minutes ${max}`)
-    else assert.doesNotMatch(L.slice(wait + 1, wait + 3).join('\n'), /max-minutes/, `${file} ${job}: default budget`)
+const ALL_JOBS = readdirSync(WF_DIR).filter((f) => f.endsWith('.yml')).sort().flatMap(workflowJobs)
+const APP_JOBS = ALL_JOBS.filter((j) => j.L.some((l) => code(l) && /create-github-app-token@/.test(l)))
+const JUDGED = APP_JOBS.filter((j) => !has(EXEMPT, j.file, j.job))
+const isCheckout = (s) => s.lines.some((l) => /uses: actions\/checkout@/.test(l))
+const isWait = (s) => s.lines.some((l) => /uses: \.\/\.github\/actions\/gh-wait\s*$/.test(l))
+
+test('W9a every App-token job runs exactly one gh-wait step right after its first checkout, within its time limit', () => {
+  for (const { file, job, L } of JUDGED) {
+    const S = steps(L)
+    const co = S.findIndex(isCheckout)
+    assert.ok(co >= 0, `${file} ${job}: no checkout`)
+    const waits = S.filter(isWait)
+    assert.equal(waits.length, 1, `${file} ${job}: exactly one gh-wait step (found ${waits.length})`)
+    assert.ok(S[co + 1] && isWait(S[co + 1]), `${file} ${job}: gh-wait must be the next step after the first checkout`)
+    const max = Number(waits[0].lines.join('\n').match(/max-minutes:\s*'?(\d+)/)?.[1] ?? 20)
+    const timeout = Number(L.find((l) => /^ {4}timeout-minutes:/.test(l))?.split(':')[1])
+    assert.ok(Number.isFinite(timeout), `${file} ${job}: no timeout-minutes`)
+    assert.ok(max < timeout, `${file} ${job}: max-minutes ${max} must be under timeout-minutes ${timeout}`)
+  }
+})
+
+test('W9b a sparse first checkout lists scripts and .github/actions/gh-wait as lines of a | block', () => {
+  for (const { file, job, L } of JUDGED) {
+    const co = steps(L).find(isCheckout)
+    const i = co.lines.findIndex((l) => /^\s+sparse-checkout:/.test(l))
+    if (i < 0) continue
+    assert.match(co.lines[i], /sparse-checkout:\s*\|\s*$/, `${file} ${job}: sparse-checkout must be a | block`)
+    const ind = co.lines[i].search(/\S/)
+    const paths = []
+    for (const l of co.lines.slice(i + 1)) { if (l.search(/\S/) <= ind) break; paths.push(l.trim()) }
+    for (const p of ['scripts', '.github/actions/gh-wait']) assert.ok(paths.includes(p), `${file} ${job}: sparse-checkout lacks a "${p}" line`)
+  }
+})
+
+test('W9c the exempt jobs really have no checkout and run no gh or scripts', () => {
+  for (const [file, job] of EXEMPT) {
+    const j = APP_JOBS.find((x) => x.file === file && x.job === job)
+    assert.ok(j, `${file} ${job}: exempt job not found among App-token jobs`)
+    assert.ok(!j.L.some((l) => code(l) && /uses: actions\/checkout@/.test(l)), `${file} ${job}: has a checkout — wire gh-wait instead`)
+    const gh = j.L.find((l) => code(l) && RUNS_GH.test(l))
+    assert.equal(gh, undefined, `${file} ${job}: runs "${gh?.trim()}" without gh-wait`)
+  }
+})
+
+test('W9d the corpus check judged at least 47 jobs', () => {
+  assert.ok(JUDGED.length >= 47, `only ${JUDGED.length} App-token jobs judged`)
+})
+
+test('W9e every gh-wait step after #4639 carries the hashFiles transition guard', () => {
+  let guarded = 0
+  for (const { file, job, L } of JUDGED) {
+    if (has(FIRST_FOUR, file, job)) continue
+    const w = steps(L).find(isWait)
+    assert.ok(w, `${file} ${job}: no gh-wait step`)
+    const cond = w.lines.find((l) => /^\s+(- )?if:/.test(l)) ?? ''
+    assert.ok(cond.includes(GUARD), `${file} ${job}: gh-wait step needs if: ${GUARD} != ''`)
+    if (file === 'handoff-sweep.yml' && job === 'sweep') assert.ok(cond.includes("steps.pending.outputs.n != '0'"), `${file} ${job}: gh-wait step must keep the pending check`)
+    guarded++
+  }
+  assert.ok(guarded >= 43, `only ${guarded} guarded gh-wait steps`)
+})
+
+test('W9f no App-token job runs gh or scripts before its first checkout, bar the sweep\'s workflow-token gate', () => {
+  for (const { file, job, L } of JUDGED) {
+    const S = steps(L)
+    const co = S.findIndex(isCheckout)
+    for (const s of S.slice(0, co)) {
+      const gh = s.lines.find((l) => RUNS_GH.test(l))
+      if (!gh) continue
+      assert.ok(file === 'handoff-sweep.yml' && job === 'sweep', `${file} ${job}: "${gh.trim()}" runs before the checkout (no gh-wait yet)`)
+      assert.ok(s.lines.some((l) => /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/.test(l)), `${file} ${job}: the pre-checkout gh step must use the workflow token`)
+    }
   }
 })
