@@ -2,17 +2,22 @@
 // Maps short aliases to full package information
 // Source of truth: crouton.manifest.ts files (via manifest-loader)
 
-import { loadModuleRegistryMap } from './utils/manifest-loader.ts'
+import { isCroutonMonorepo, loadModuleRegistryMap } from './utils/manifest-loader.ts'
+import { readRegistrySnapshot } from './registry-snapshot.ts'
 
 // Lazily loaded registry (populated on first access)
 let _modules: Record<string, Record<string, any>> | null = null
 
 /**
  * Load MODULES from manifests (async, cached).
+ * Inside the crouton monorepo this is live discovery only. Outside it, the
+ * shipped snapshot is the base and every manifest really found (under
+ * node_modules/@fyit or a user's own packages/) replaces its own entry (#4709).
  */
 export async function loadModules(): Promise<Record<string, Record<string, any>>> {
   if (!_modules) {
-    _modules = await loadModuleRegistryMap()
+    const live = await loadModuleRegistryMap()
+    _modules = (await isCroutonMonorepo(process.cwd())) ? live : { ...readRegistrySnapshot(), ...live }
   }
   return _modules
 }
