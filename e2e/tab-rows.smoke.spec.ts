@@ -118,7 +118,8 @@ test.describe('tab rows scroll sideways only', () => {
     test('desktop: tabs visible and the bar is 64px', async ({ page, baseURL }) => {
       await page.setViewportSize({ width: 1280, height: 900 })
       await openBookingsPage(page, baseURL)
-      await expect(page.getByRole('link', { name: 'Email logs' })).toBeVisible({ timeout: FIRST_HIT })
+      // Scoped to the top bar: at lg+ the sidebar lists the same pages, so a page-wide match hits 3 links.
+      await expect(topBar(page).getByRole('link', { name: 'Email logs' })).toBeVisible({ timeout: FIRST_HIT })
       expect(await barHeight(page), 'desktop bar height').toBe(64)
     })
 
