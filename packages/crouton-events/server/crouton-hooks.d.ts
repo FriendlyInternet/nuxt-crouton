@@ -19,7 +19,7 @@ declare module 'nitropack' {
       metadata?: Record<string, any>
       timestamp?: number
     }) => void | Promise<void>
-    /** Record one Activité row from server code (see server/utils/record-activity.ts). */
+    /** Record one Activité row from server code (see server/utils/record-activity.ts). Canonical type: CroutonActivityEvent in crouton-core/crouton-hooks.d.ts — keep this identical to it. */
     'crouton:activity': (payload: {
       event?: H3Event
       teamId: string
