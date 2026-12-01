@@ -401,8 +401,10 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
-      const day = cell(n!)
-      await expect(day).toHaveCount(1)
+      // a 6-row grid also shows next month's 1st–10th undimmed, so the number can match twice:
+      // the current month's cell comes first in the DOM (leading neighbour days are 26+)
+      const day = cell(n!).first()
+      await expect(day).toBeVisible()
       const box = (await day.boundingBox())!
       // the strip sits on the bottom edge of the day: tap 3px above the bottom
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 3)
