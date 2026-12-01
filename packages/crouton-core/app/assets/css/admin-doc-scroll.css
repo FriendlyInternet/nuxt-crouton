@@ -1,0 +1,30 @@
+/*
+ * Admin page (document) scrolling on phones (#4594).
+ *
+ * Nuxt UI's UDashboardGroup is `fixed inset-0 overflow-hidden` and the page
+ * panel body scrolls inside itself, so the page never scrolls. iOS Safari only
+ * runs content behind its bottom bar (and shrinks the bar) when the page itself
+ * scrolls. Below `lg` the admin/super-admin layouts therefore let the page
+ * scroll: the group stops being fixed, the inner scrollers stop clipping, and
+ * the panel navbar (or a `data-crouton-sticky-top` row) sticks to the top.
+ *
+ * A fixed-height tool opts out by carrying `data-crouton-fill` anywhere inside
+ * the layout (WorkspaceLayout, TabsPanel `fill`, the collection workspace view,
+ * the layout builder) — the layout then keeps today's fixed box.
+ *
+ * Plain CSS outside any @layer on purpose: it must beat the Tailwind utilities
+ * (`h-full`, `overflow-hidden`, `fixed`) Nuxt UI puts on these elements.
+ */
+@media (width < 64rem) {
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) { position: static; overflow: visible; min-height: 100svh; }
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-page-frame { overflow: visible; }
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-page-frame > [data-slot=root] { height: auto; overflow: visible; }
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-page-frame > [data-slot=root] > [data-slot=body],
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-page-scroller { overflow: visible; }
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-page-frame > [data-slot=root] > [data-slot=root]:first-child,
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) [data-crouton-sticky-top] { position: sticky; top: 0; z-index: 10; background: var(--ui-bg); }
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer { height: auto; }
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller,
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller > .crouton-collection > [data-slot=root],
+  .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller > .crouton-collection > [data-slot=root] > [data-slot=body] { overflow: visible; }
+}

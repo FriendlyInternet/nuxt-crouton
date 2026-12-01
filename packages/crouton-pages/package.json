@@ -53,6 +53,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0"
+  },
   "peerDependencies": {
     "@fyit/crouton-auth": "workspace:0.x",
     "@fyit/crouton-core": "workspace:0.x",

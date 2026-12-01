@@ -543,6 +543,25 @@ File: `app/components/OptionsFieldCardMini.vue`
 | `optionsCollection` | `string` | - | yes |  |
 | `optionsField` | `string` | - | yes |  |
 
+## CroutonPillNotice
+
+Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
+
+File: `app/components/PillNotice.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | `undefined` | no |  |
+| `icon` | `string` | `undefined` | no |  |
+| `color` | `PillNoticeColor` | `"neutral"` | no |  |
+| `actions` | `ButtonProps[]` | `[]` | no | Buttons, same shape as UAlert actions |
+| `menuItems` | `DropdownMenuItem[]` | `[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
+| `hosted` | `boolean` | `false` | no | Set by the pill, not by pages: render the notice's content only |
+
+| Slot | Props |
+| --- | --- |
+| `default` | `{}` |
+
 ## CroutonQrCode
 
 Renders any string (typically a URL) as a scannable QR code
@@ -554,6 +573,20 @@ File: `app/components/QrCode.vue`
 | `data` | `string` | - | yes | The string to encode (a URL, in most cases). |
 | `size` | `number` | `200` | no | Rendered size in pixels (square). |
 
+## CroutonRedirectsCard
+
+One team URL redirect as a compact row (from → to, status, active) for the list layout
+
+File: `app/components/RedirectsCard.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `item` | `any` | - | yes |  |
+| `layout` | `"list" \| "grid"` | - | yes |  |
+| `collection` | `string` | - | yes |  |
+| `size` | `GridSize` | `"comfortable"` | no | Grid size variant (only used when layout='grid') |
+| `stateless` | `boolean` | `false` | no | When true, hides action buttons (stateless/preview mode) |
+
 ## CroutonRedirectsList
 
 List of team URL redirects
@@ -562,7 +595,7 @@ File: `app/components/RedirectsList.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `layout` | `any` | `"table"` | no |  |
+| `layout` | `any` | `"mobile-friendly"` | no |  |
 
 ## CroutonSubBar
 

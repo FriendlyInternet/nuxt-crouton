@@ -31,20 +31,22 @@ export function loadRecords(dir) {
 
 const lines = s => String(s || '').split('\n').filter(Boolean).map(l => JSON.parse(l))
 const prShape = p => ({ number: p.number, baseRef: p.baseRefName, mergedAt: p.mergedAt || null, url: p.url })
+// REST only (#4625): `gh pr|repo ...` go through GraphQL, blocked in Claude Code chats. A REST pull
+// object is mapped to the old field names here so prShape stays as it was.
+const restPr = p => prShape({ number: p.number, baseRefName: p.base?.ref, mergedAt: p.merged_at, url: p.html_url, headRefName: p.head?.ref })
 const closesRe = n => new RegExp(`^\\s*Closes\\s+#${n}\\b`, 'im')
 
-const PR_FIELDS = 'number,baseRefName,mergedAt,url,body,headRefName'
 const epicBranchOf = body => String(body || '').match(/epic_branch=(epic\/\S+?)(?:\s|-->)/)?.[1] || null
 
 // A child's PRs: a body search filtered to a real `Closes #N` line (a plain search also matches
 // mentions), plus every PR its run records name.
 function childPrs({ gh, repo, records, number }) {
   const prs = new Map()
-  const found = JSON.parse(gh(['pr', 'list', '--repo', repo, '--state', 'all', '--search', `#${number} in:body`, '--json', PR_FIELDS, '--limit', '50']))
-  for (const p of found.filter(p => closesRe(number).test(p.body || ''))) prs.set(p.number, prShape(p))
+  const found = JSON.parse(gh(['api', `search/issues?q=repo:${repo}+is:pr+%23${number}+in:body&per_page=50`])).items || []
+  for (const p of found.filter(p => closesRe(number).test(p.body || ''))) prs.set(p.number, restPr(JSON.parse(gh(['api', `repos/${repo}/pulls/${p.number}`]))))
   const seen = records.filter(r => Number(r.issue) === number && Number(r.pr)).map(r => Number(r.pr))
   for (const n of seen.filter(n => !prs.has(n))) {
-    try { prs.set(n, prShape(JSON.parse(gh(['pr', 'view', String(n), '--repo', repo, '--json', PR_FIELDS])))) } catch { /* a deleted PR */ }
+    try { prs.set(n, restPr(JSON.parse(gh(['api', `repos/${repo}/pulls/${n}`])))) } catch { /* a deleted PR */ }
   }
   return [...prs.values()]
 }
@@ -61,7 +63,7 @@ export async function gatherEpic({ epic, repo, records, gh = realGh, ownerLogin 
   }))
   const epicBranch = kids.map(k => epicBranchOf(k.body)).find(Boolean)
   const epicPrs = epicBranch
-    ? JSON.parse(gh(['pr', 'list', '--repo', repo, '--state', 'all', '--head', epicBranch, '--json', PR_FIELDS, '--limit', '20'])).map(prShape)
+    ? JSON.parse(gh(['api', `repos/${repo}/pulls?state=all&head=${repo.split('/')[0]}:${epicBranch}&per_page=20`])).map(restPr)
     : []
   // The epic's own comments carry its step list (#4316) — fetched once, reused for owner touches.
   const epicComments = pages(`repos/${repo}/issues/${epic}/comments?per_page=100`)
@@ -93,7 +95,7 @@ export async function runEpicNumbers({ epic, outDir, recordsDir, env = process.e
   try {
     if (env.SIMULATE_NUMBERS_FAILURE === 'true') throw new Error('simulate_numbers_failure set — failing on purpose')
     if (!Number(epic)) throw new Error(`not an epic number: ${epic}`)
-    const repo = env.GITHUB_REPOSITORY || JSON.parse(gh(['repo', 'view', '--json', 'nameWithOwner'])).nameWithOwner
+    const repo = env.GITHUB_REPOSITORY || gh(['api', 'repos/{owner}/{repo}', '--jq', '.full_name']).trim()
     const records = loadRecords(recordsDir)
     const { numbers, children } = await gatherEpic({ epic: Number(epic), repo, records, gh, ownerLogin: env.OWNER_LOGIN || 'pmcp' })
     writeFileSync(join(outDir, 'numbers.json'), JSON.stringify(numbers, null, 2) + '\n')

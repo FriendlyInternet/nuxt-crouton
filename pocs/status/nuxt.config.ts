@@ -55,7 +55,11 @@ export default defineNuxtConfig({
     reviewSeedSecret: '',
     // `pr<N>` on a PR preview Worker only (NUXT_REVIEW_PREVIEW_KEY, pushed by the deploy): turns on
     // /api/review/preview-session so CI can screenshot the link-only login. Empty everywhere else.
-    reviewPreviewKey: ''
+    reviewPreviewKey: '',
+    // Cloudflare account id for the browser-logs read (NUXT_CLOUDFLARE_ACCOUNT_ID, #4682); pushed by deploy-app.yml to shared staging only.
+    cloudflareAccountId: '',
+    // Cloudflare API token (Workers Observability Edit) for the browser-logs read (NUXT_CLOUDFLARE_LOGS_TOKEN, #4682); shared staging only.
+    cloudflareLogsToken: ''
   },
 
   // Cloudflare Workers deployment — stub passkey/webauthn packages (tsyringe is
