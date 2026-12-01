@@ -1,0 +1,28 @@
+{
+  "epic": 4697,
+  "runs": 5,
+  "epicRuns": 1,
+  "silent": [],
+  "perChild": [
+    {
+      "issue": 4698,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": null,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 2,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4697#issuecomment-7317837642",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4703#issuecomment-7319567128"
+    ]
+  },
+  "stepLine": "1 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46706285244",
+  "stored_at": "2026-12-01T17:58:41.581Z"
+}
