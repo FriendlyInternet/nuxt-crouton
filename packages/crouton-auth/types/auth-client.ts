@@ -11,6 +11,9 @@
 // returning `DeepReadonly<Ref<…>>`. That mismatch is what made `useTeam.ts` "not callable"
 // (TS2349) and every `as CroutonAuthClient` cast stop overlapping (TS2352).
 import { createAuthClient } from 'better-auth/vue'
+// Explicit import: this file is reached from server code through the `types` barrel,
+// and the server project has no `useNuxtApp` auto-import (#4728).
+import { useNuxtApp } from 'nuxt/app'
 import {
   organizationClient,
   twoFactorClient,
