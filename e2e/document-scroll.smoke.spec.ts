@@ -10,8 +10,9 @@
  *        row stays at the top, the last row ends at/above the user pill; the
  *        layout builder (opted out with `data-crouton-fill`) keeps the fixed
  *        group; at 1280×844 the group stays fixed and the page does not scroll.
- *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned; the
- *        sticky save bar ends above the pill.
+ *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
+ *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
+ *        saving shows the saved message and removes it (#4612).
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
@@ -167,7 +168,7 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
   })
 
   // covers: T2
-  test('Uiterlijk scrolls the page with the navbar pinned; the save bar clears the pill', async ({ page }) => {
+  test('Uiterlijk scrolls the page with the navbar pinned', async ({ page }) => {
     test.setTimeout(240000)
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
@@ -178,18 +179,38 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     const navbar = page.locator('[data-slot=root]:has(> [data-slot=body] [data-testid=team-theme-controls]) > [data-slot=root]:first-child').first()
     const navTop = await navbar.evaluate(el => el.getBoundingClientRect().top)
     expect(Math.abs(navTop)).toBeLessThanOrEqual(1)
+  })
 
-    // Make a change so the sticky save bar appears (retry: the saved theme can reset the first click).
+  // covers: T7
+  test('Uiterlijk: Save sits in the user pill, fully on screen, and saving clears it', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
+    await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
+
+    // Make a change so the notice appears (retry: the saved theme can reset the first click).
     await page.waitForLoadState('networkidle').catch(() => {})
-    const bar = page.locator('.sticky.bottom-4').first()
+    const notice = page.getByTestId('pill-notice')
+    const save = notice.getByRole('button', { name: 'Save' })
     await expect(async () => {
       const current = await page.getByText(/Main color · /).first().textContent().catch(() => '')
       const color = /red/i.test(current || '') ? 'blue' : 'red'
       await page.locator(`button[title="${color}"]`).first().click()
-      await expect(bar).toBeVisible({ timeout: 3000 })
+      await expect(save).toBeVisible({ timeout: 3000 })
     }).toPass({ timeout: 60000 })
-    await scrollPageToEnd(page)
-    const barBottom = await bar.evaluate(el => el.getBoundingClientRect().bottom)
-    expect(barBottom).toBeLessThanOrEqual(await pillTop(page))
+
+    // The old floating bar is gone, and the whole Save button is inside the viewport.
+    await expect(page.locator('.sticky.bottom-4')).toHaveCount(0)
+    await page.waitForTimeout(400) // slide-out transition (300ms)
+    const box = await save.boundingBox()
+    expect(box, 'Save has a box').not.toBeNull()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(PHONE.width)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(PHONE.height)
+
+    await save.click()
+    await expect(notice.getByText('Theme settings saved')).toBeVisible({ timeout: 30000 })
+    await expect(save).toHaveCount(0)
   })
 })

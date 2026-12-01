@@ -328,6 +328,7 @@ function waveWorld({ found = [], issues = {} } = {}) {
   const calls = { addLabels: [], comments: [] }
   const github = {
     paginate: async (fn) => (fn === github.rest.search.issuesAndPullRequests ? found : []),
+    request: async () => ({ data: [] }),
     rest: {
       search: { issuesAndPullRequests: () => {} },
       checks: { listForRef: () => {} },

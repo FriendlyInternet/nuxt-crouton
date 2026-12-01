@@ -32,6 +32,9 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/components/Workspace/Editor.vue` | `CroutonPagesWorkspaceEditor` — the page editor. **Mobile-first tabbed layout (#307):** one consolidated toolbar (`CroutonPagesEditorToolbar`), then a **language bar** (`CroutonSubBar`: locale dropdown + Preview) whose **shared editing locale drives every tab's translatable fields**, then **Content / Settings / SEO** tabs (#4608: Content first; an existing page opens on Content, a new page opens on Settings where its empty required title/slug live — order + default in `app/utils/editor-tabs.ts`). Title/slug + block content use `CroutonI18nInput` in **tabs layout with `active-locale` + `hide-locale-switcher`** (the language bar is the single switcher). SEO is translatable (follows the bar); SEO-title placeholder = the live page title; an AI "Generate" button (gated on `hasApp('ai')`) drafts the description via `/api/ai/generate-seo`. Emits `back` (mobile slideover dismiss). |
 | `app/components/Editor/BlockEditorWithPreview.vue` | `CroutonPagesEditorBlockEditorWithPreview` — block editor + live preview tabs. Renders **inline at every size** (hosted in the full-height Content tab, #307) with an optional fullscreen focus mode (teleports the same instance into a modal). |
 | `app/components/Editor/BlockEditor.vue` | Block-based page editor |
+| `app/components/Editor/PreviewSlideover.vue` | `CroutonPagesEditorPreviewSlideover` - The editor's « Preview » drawer: header, language buttons, draft badge; hosts `CroutonPagesEditorPreviewFrame` (#4622). |
+| `app/components/Editor/PreviewFrame.vue` | `CroutonPagesEditorPreviewFrame` - Phone 390 / Tablet 820 / Desktop 1280 / Wide 1600 picker; an iframe of `/admin/[team]/pages-preview` at the real width (so window breakpoints follow it), scaled to fit with « N px wide · shown at P% ». Sends the unsaved page over same-origin postMessage after the frame's ready message, and on every change. Logic in `app/utils/preview-frame.ts` (`frameLayout`, `acceptPreviewMessage`, tested). |
+| `app/pages/admin/[team]/pages-preview.vue` | The preview frame's route (`public` layout, `pages:edit` guard, noindex): renders the page it receives by postMessage, follows the page's layout + `hideNav`, always hides auth controls; never sets `pageEditing`. |
 | `app/components/Editor/Toolbar.vue` | `CroutonPagesEditorToolbar` - **One consolidated bar** (#307 mobile redesign): `← back · ●status · visibility-icon · page name · ⋮ overflow · Save`. Back arrow (`showBack`/`@back`) shows on mobile only (folds in the workspace slideover's back affordance). Status + visibility are always-visible icon dropdowns (parent-provided `*DropdownItems` mutate state directly — no `update:*` emit). The `⋮` overflow holds only Preview / Open / (AI) / Delete — **Settings and Visibility are no longer here** (Settings is a tab, Visibility is its own icon). "Open" uses `window.open` via `onSelect` so the menu shows no external-link ↗ glyph. |
 | `app/components/Editor/SettingsPanel.vue` | `CroutonPagesEditorSettingsPanel` - Page-settings fields panel, rendered **inline in the editor's "Settings" tab** (#307 — no longer a slideover). Sections: General (page type, parent), Appearance (layout), Navigation (in-menu + chrome toggles), Access (scoped access code). Owns no state — re-emits `update:*` events for the parent to apply. |
 | `app/components/Editor/LayoutPicker.vue` | `CroutonPagesEditorLayoutPicker` - Visual layout selector: a grid of selectable cards (wireframe thumbnail + icon + label + description) over `layoutOptions`. Emits `update:modelValue` + `layout-change`. |
@@ -301,7 +304,7 @@ const {
 
 Block properties with `type: 'image'` are rendered with `ImageEditor.vue`, which provides:
 - Image preview with edit/delete overlay buttons
-- Upload via `CroutonImageUpload` (auto-uploads to `/api/upload-image`)
+- Upload: with crouton-assets installed, opens `CroutonAssetsPicker` on its upload step (crop → alt text → saved to the media library; no second crop afterwards); without it, `CroutonImageUpload` auto-uploads to `/api/upload-image`
 - Direct URL input mode
 - Emits image URL string via `v-model`
 
@@ -373,7 +376,9 @@ one they just hid from themselves.
 ### Block i18n (`useBlockI18n`)
 
 Block-definition strings (`name`, `description`, field `label`/`description`,
-and select-option labels) are translated for the insert menu (`BlockEditor`,
+and select-option labels) are translated for the insert menu (the « / » popup and
+the « + » insert sheet, whose labels come from `pages.editor.insertBlock` /
+`searchBlocks` / `noBlocksFound` via `inserterLabels`) (`BlockEditor`,
 `BlockEditorWithPreview`, `BlockToolbar`) and the property panel
 (`BlockPropertyPanel`) via the `useBlockI18n()` composable. It supports two
 conventions at once:

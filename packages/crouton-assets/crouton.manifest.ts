@@ -39,7 +39,9 @@ export default defineCroutonManifest({
   provides: {
     composables: ['useAssetUpload'],
     components: [
-      { name: 'CroutonAssetsPicker', description: 'Asset picker with gallery modal for selecting from media library' },
+      { name: 'CroutonAssetsPicker', description: 'Asset picker: media library as a bottom sheet on a phone, a centred window on desktop, with upload as a step inside it' },
+      { name: 'CroutonAssetsPickerTrigger', description: 'Compact form button of the asset picker (selected asset or empty state, clear button)' },
+      { name: 'CroutonAssetsPickerLibrary', description: 'Library step of the asset picker (search, type filter, asset grid, footer buttons)' },
       { name: 'CroutonAssetsLibrary', description: 'Full media library browser using CroutonCollection' },
       { name: 'CroutonAssetsUploader', description: 'Upload component with optional crop step and metadata form' },
       { name: 'CroutonAssetsCard', description: 'Media card for CroutonCollection grid (image/icon, edit/delete)' },
