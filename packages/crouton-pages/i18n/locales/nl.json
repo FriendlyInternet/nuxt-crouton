@@ -1,4 +1,7 @@
 {
+  "permissions": {
+    "pagesEdit": "Pagina's bewerken"
+  },
   "pages": {
     "title": "Pagina's",
     "search": "Zoek pagina's...",
@@ -134,9 +137,19 @@
       "done": "Klaar",
       "pagePreview": "Paginavoorbeeld",
       "draftPreview": "Conceptvoorbeeld",
+      "previewWidth": {
+        "label": "Breedte van het voorbeeld",
+        "phone": "Telefoon",
+        "tablet": "Tablet",
+        "desktop": "Desktop",
+        "wide": "Breed",
+        "caption": "{width} px breed · getoond op {percent}%"
+      },
       "tabEditor": "Editor",
       "tabPreview": "Voorbeeld",
       "insertBlock": "Blok invoegen",
+      "searchBlocks": "Blok zoeken…",
+      "noBlocksFound": "Geen blokken gevonden",
       "slashHint": "Typ / om blokken in te voegen",
       "zoomTo100": "Zoom naar 100%",
       "zoomToPercent": "Zoom naar {percent}%",

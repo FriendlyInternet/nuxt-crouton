@@ -25,9 +25,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useT()
-const { isAdmin, currentTeam } = useTeam()
+// Editing the team theme is the `site:manage` action (#4105)
+const isAdmin = useCan('site:manage')
+const { currentTeam } = useTeam()
 const notify = useNotify()
-const { theme, isLoading, updateTheme, applyTheme } = useTeamTheme()
+const { theme, isLoading, error, refresh, updateTheme, applyTheme } = useTeamTheme()
 
 // Local form state for live preview
 const localTheme = reactive<TeamThemeSettings>({
@@ -65,6 +67,14 @@ const isCustom = computed(() =>
 
 // Saving state
 const isSaving = ref(false)
+
+// Unsaved changes live in the user pill's slide-out (#4612): Save there, Undo first in its menu
+const unsavedActions = computed(() => [
+  { label: t('common.save'), color: 'neutral' as const, variant: 'solid' as const, size: 'sm' as const, loading: isSaving.value, disabled: !isAdmin.value, onClick: handleSave }
+])
+const unsavedMenuItems = computed(() => [
+  { label: t('themeSettings.undo'), icon: 'i-lucide-undo-2', disabled: isSaving.value, onSelect: revertChanges }
+])
 
 // Apply live preview whenever local theme changes
 watch(localTheme, (newTheme) => {
@@ -192,9 +202,22 @@ function presetDescription(key: ThemePreset, preset: (typeof THEME_PRESETS)['cus
       />
     </div>
 
+    <!-- Load failed: hide the controls so the default theme can't be saved over the real one (#4551) -->
+    <UAlert
+      v-else-if="error"
+      color="error"
+      icon="i-lucide-circle-alert"
+      :title="t('themeSettings.loadFailed')"
+      :description="error"
+      :actions="[{ label: t('common.retry'), color: 'error', variant: 'outline', onClick: () => { refresh() } }]"
+    />
+
     <template v-else>
       <!-- Controls + preview: side by side when the pane is wide, stacked (preview on top) when narrow -->
-      <div class="flex flex-col @2xl:flex-row gap-6 @2xl:gap-8 @2xl:items-start">
+      <div
+        data-testid="team-theme-controls"
+        class="flex flex-col @2xl:flex-row gap-6 @2xl:gap-8 @2xl:items-start"
+      >
         <!-- Preview: first in the DOM (top on a narrow pane), right on a wide pane -->
         <div class="space-y-2 @2xl:order-last @2xl:w-64 @2xl:shrink-0 @2xl:sticky @2xl:top-4">
           <div class="border border-muted rounded-(--ui-radius) overflow-hidden">
@@ -342,33 +365,15 @@ function presetDescription(key: ThemePreset, preset: (typeof THEME_PRESETS)['cus
 
       </div>
 
-      <!-- Unsaved-changes bar: only while something differs from the saved theme -->
-      <div
+      <!-- Unsaved changes: shown in the user pill while something differs from the saved theme (#4612) -->
+      <CroutonPillNotice
         v-if="hasChanges"
-        class="flex items-center justify-between gap-3 p-3 rounded-lg border border-primary/40 bg-primary/5 sticky bottom-4"
-      >
-        <p class="text-sm font-medium text-default">
-          {{ t('themeSettings.unsavedChanges') }}
-        </p>
-        <div class="flex gap-2">
-          <UButton
-            variant="ghost"
-            color="neutral"
-            :disabled="isSaving"
-            @click="revertChanges"
-          >
-            {{ t('themeSettings.undo') }}
-          </UButton>
-          <UButton
-            color="primary"
-            :loading="isSaving"
-            :disabled="!isAdmin"
-            @click="handleSave"
-          >
-            {{ $t('common.saveChanges') }}
-          </UButton>
-        </div>
-      </div>
+        color="warning"
+        icon="i-lucide-circle-alert"
+        :title="t('themeSettings.unsavedChanges')"
+        :actions="unsavedActions"
+        :menu-items="unsavedMenuItems"
+      />
 
       <!-- Admin Warning -->
       <UAlert

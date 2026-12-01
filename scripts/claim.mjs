@@ -15,7 +15,10 @@
  * only talks to GitHub. `CLAIM_FACTS_FILE=<json>` replaces every GitHub lookup with a fixture
  * (tests and dry runs):
  *   { "issues": { "3988": { "state", "body", "labels", "comments": [{ body, createdAt }], "parent": 3897|null } },
- *     "prs": { "12": { "body", "headRefName" } }, "now": "<iso>" }
+ *     "prs": { "12": { "body", "headRefName", "state"?: "OPEN"|"MERGED"|"CLOSED" } },
+ *     "repoId": 1063412456, "nodes": { "<issue node id>": <number> }, "now": "<iso>" }
+ * (`repoId` + `nodes` turn a sub-issue database id into its number for the adopt check, #4517;
+ * a PR's `state` defaults to OPEN.)
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -26,19 +29,25 @@ import {
 
 export const MAX_HOPS = 3
 
-const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const realGh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+
+// REST only (#4625): `gh issue|pr ...` and `gh api graphql` go through GraphQL, which is blocked
+// in Claude Code chats — and this file runs from a chat. `gh api repos/...` is plain REST.
+const issueApi = (n, tail = '') => `repos/{owner}/{repo}/issues/${n}${tail}`
 
 /** GitHub-backed facts. Each getter throws on a lookup error (callers decide open/closed). */
-export function ghFacts() {
+export function ghFacts(gh = realGh) {
+  const pages = (path) => JSON.parse(gh(['api', '--paginate', '--slurp', path])).flat()
   return {
     now: Date.now(),
     issue(n) {
-      const j = JSON.parse(gh(['issue', 'view', String(n), '--json', 'state,body,labels,comments']))
+      const j = JSON.parse(gh(['api', issueApi(n)]))
+      const comments = pages(issueApi(n, '/comments?per_page=100'))
       return {
-        state: j.state,
+        state: j.state === 'open' ? 'OPEN' : 'CLOSED',
         body: j.body,
-        labels: (j.labels || []).map(l => l.name),
-        comments: (j.comments || []).map(c => ({ body: c.body, createdAt: c.createdAt })),
+        labels: (j.labels || []).map(l => (typeof l === 'string' ? l : l.name)),
+        comments: comments.map(c => ({ body: c.body, createdAt: c.created_at })),
       }
     },
     parent(n) {
@@ -51,11 +60,24 @@ export function ghFacts() {
     },
     pr(n) {
       try {
-        return JSON.parse(gh(['pr', 'view', String(n), '--json', 'body,headRefName']))
+        const j = JSON.parse(gh(['api', `repos/{owner}/{repo}/pulls/${n}`]))
+        return { body: j.body, headRefName: j.head?.ref }
       } catch (e) {
-        if (/Could not resolve|no pull requests? found|Not Found/i.test(`${e.stderr || e.message || e}`)) return null
+        if (/HTTP 404|Not Found/i.test(`${e.stderr || e.message || e}`)) return null
         throw e
       }
+    },
+    repoId() {
+      return Number(gh(['api', 'repos/{owner}/{repo}', '--jq', '.id']).trim())
+    },
+    // Open issues only: a closed child is allowed by the adopt guard anyway, and a throw ends in allow too.
+    numberOfNode(id) {
+      const n = pages('repos/{owner}/{repo}/issues?state=open&per_page=100').find(i => i.node_id === id)?.number
+      if (!n) throw new Error(`no open issue for node ${id}`)
+      return n
+    },
+    openPrs() {
+      return pages('repos/{owner}/{repo}/pulls?state=open&per_page=100').map(p => ({ number: p.number, headRefName: p.head.ref }))
     },
   }
 }
@@ -73,6 +95,18 @@ export function fixtureFacts(file) {
     },
     parent: (n) => (issues[n] && issues[n].parent) || null,
     pr: (n) => (f.prs && f.prs[n]) || null,
+    repoId() {
+      if (!f.repoId) throw new Error('fixture: no repoId')
+      return f.repoId
+    },
+    numberOfNode(id) {
+      const n = f.nodes && f.nodes[id]
+      if (!n) throw new Error(`fixture: no node ${id}`)
+      return n
+    },
+    openPrs: () => Object.entries(f.prs || {})
+      .filter(([, p]) => String(p.state || 'OPEN').toUpperCase() === 'OPEN')
+      .map(([number, p]) => ({ number: Number(number), headRefName: p.headRefName || '' })),
   }
 }
 
@@ -138,8 +172,8 @@ function cmdClaim({ n, chain, chat, facts, opts, env }) {
     '',
     claimMarker({ chat, name, since: sinceStamp(facts.now) }),
   ].join('\n')
-  gh(['issue', 'comment', String(n), '--body', body])
-  try { gh(['issue', 'edit', String(n), '--add-label', 'claimed']) } catch (e) {
+  realGh(['api', '--method', 'POST', issueApi(n, '/comments'), '-f', `body=${body}`])
+  try { realGh(['api', '--method', 'POST', issueApi(n, '/labels'), '-f', 'labels[]=claimed']) } catch (e) {
     process.stderr.write(`note: could not add the claimed label: ${firstLine(e)}\n`)
   }
   process.stdout.write(`claimed #${n} for chat ${withName(chat, name)}\n`)
@@ -152,8 +186,8 @@ function cmdRelease({ n, chain, chat }) {
     return fail(`Refused: #${n} is ${describeClaim(n, chain)}, not by chat ${chat} — ask the owner.`)
   }
   const body = [header(chat, 'release'), '', `🪪 Released by chat ${chat}.`, '', releaseMarker(chat)].join('\n')
-  gh(['issue', 'comment', String(n), '--body', body])
-  try { gh(['issue', 'edit', String(n), '--remove-label', 'claimed']) } catch { /* label may be absent */ }
+  realGh(['api', '--method', 'POST', issueApi(n, '/comments'), '-f', `body=${body}`])
+  try { realGh(['api', '--method', 'DELETE', issueApi(n, '/labels/claimed')]) } catch { /* label may be absent */ }
   process.stdout.write(`released #${n}\n`)
   return 0
 }

@@ -12,7 +12,9 @@ AI hint: use when app has media uploads or file management
 - `CroutonAssetsForm`: Asset create/upload form (the assets collection form)
 - `CroutonAssetsFormUpdate`: Asset update/metadata edit form
 - `CroutonAssetsLibrary`: Full media library browser using CroutonCollection
-- `CroutonAssetsPicker`: Asset picker with gallery modal for selecting from media library
+- `CroutonAssetsPicker`: Asset picker: media library as a bottom sheet on a phone, a centred window on desktop, with upload as a step inside it
+- `CroutonAssetsPickerLibrary`: Library step of the asset picker (search, type filter, asset grid, footer buttons)
+- `CroutonAssetsPickerTrigger`: Compact form button of the asset picker (selected asset or empty state, clear button)
 - `CroutonAssetsUploader`: Upload component with optional crop step and metadata form
 
 Props, events and slots: [components.md](components.md)

@@ -83,6 +83,7 @@
       "@nuxt/nitro-server": "catalog:",
       "@nuxt/cli": "^4.1.0",
       "@nuxt/ui": "catalog:",
+      "@nuxt/icon@^2": "2.6.3",
       "@nuxt/devtools": "^3.4.2",
       "@nuxt/devtools-kit": "^3.4.2",
       "unimport": "4.1.1",

@@ -50,8 +50,8 @@ function closeWithEvidence(repo, issue, run, hit, io) {
     '',
     `Seen working in run ${run.html_url}: \`${hit.title ?? ''}: ${hit.message ?? ''}\``,
   ].join('\n')
-  io.ghSend(['issue', 'comment', String(issue.number), '--repo', repo, '--body', body])
-  io.ghSend(['issue', 'close', String(issue.number), '--repo', repo, '--reason', 'completed'])
+  io.ghSend(['issue', 'comment', String(issue.number), '--repo', repo, '--body', body]) // gh-graphql-ok: runs only in verify-fix-evidence.yml
+  io.ghSend(['issue', 'close', String(issue.number), '--repo', repo, '--reason', 'completed']) // gh-graphql-ok: runs only in verify-fix-evidence.yml
 }
 
 /** Open `workflow` issues that name evidence AND whose fix PR has merged (cheap reads only). */
