@@ -361,9 +361,12 @@ Auth is read defensively: crouton-auth is not a dependency of this package, so
 means **show** the block — a missing auth package can never blank a page. Same
 for corrupt stored values: every unusable input fails *open*.
 
-Editor previews (`BlockPropertyPanel`, `BlockEditorWithPreview`) pass
+The block property panel's preview (`BlockPropertyPanel`) passes
 `ignore-visibility` so an author always sees the block being configured, even
-one they just hid from themselves.
+one they just hid from themselves. The page previews (the Content tab's Preview
+and the « Preview » drawer, both `CroutonPagesEditorPreviewFrame`) render through
+`CroutonPagesRenderer` without it: viewport rules follow the picked width, and
+blocks for signed-out visitors are hidden from the signed-in editor (#4688).
 
 ### Adding Custom Blocks
 

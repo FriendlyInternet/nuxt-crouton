@@ -151,8 +151,6 @@
       "searchBlocks": "Blok zoeken…",
       "noBlocksFound": "Geen blokken gevonden",
       "slashHint": "Typ / om blokken in te voegen",
-      "zoomTo100": "Zoom naar 100%",
-      "zoomToPercent": "Zoom naar {percent}%",
       "defaultPageType": "Pagina",
       "regularPage": "Gewone pagina",
       "shownInMenu": "Getoond in menu",
