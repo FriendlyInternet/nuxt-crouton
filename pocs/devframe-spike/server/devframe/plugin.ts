@@ -5,6 +5,7 @@ import { initDevframe } from 'devframe/initiate'
 import { useRuntimeConfig } from 'nitropack/runtime'
 import { createCroutonDevframe } from './definition'
 import { state } from './state'
+import { DEVFRAME_BASE } from './paths'
 
 export default (nitroApp: { hooks: { hook: (name: string, fn: () => void) => void } }) => {
   const cfg = useRuntimeConfig() as { croutonDevframe?: { distDir?: string } }
@@ -15,7 +16,7 @@ export default (nitroApp: { hooks: { hook: (name: string, fn: () => void) => voi
   const instance = initDevframe(
     createCroutonDevframe({ fetchJson, clientAssets: distDir }),
     {
-      base: '/__crouton_df/',
+      base: DEVFRAME_BASE,
       auth: false, // single-user localhost; whole module is dev-only
       ws: { sidecar: true },
       mcp: { path: 'mcp' },

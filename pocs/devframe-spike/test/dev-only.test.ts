@@ -32,6 +32,8 @@ describe('dev-only registration', () => {
     const cfg: any = {}
     call![1](cfg)
     expect(cfg.plugins).toEqual(['../server/devframe/plugin'])
-    expect(addServerHandler).toHaveBeenCalledOnce()
+    // The bare folder is routed too, so /__crouton_df/ never falls through to Nuxt's 404.
+    expect(addServerHandler.mock.calls.map(c => c[0].route)).toEqual(['/__crouton_df', '/__crouton_df/', '/__crouton_df/**'])
+    expect(new Set(addServerHandler.mock.calls.map(c => c[0].handler))).toEqual(new Set(['../server/devframe/handler']))
   })
 })

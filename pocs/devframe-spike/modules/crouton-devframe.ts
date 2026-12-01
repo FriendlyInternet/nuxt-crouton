@@ -1,5 +1,6 @@
 import { defineNuxtModule, createResolver, addServerHandler } from '@nuxt/kit'
 import { onDevtoolsReady } from '@nuxt/devtools-kit'
+import { DEVFRAME_ROUTES, DOCK_URL } from '../server/devframe/paths'
 
 export default defineNuxtModule({
   meta: { name: 'crouton-devframe' },
@@ -18,7 +19,9 @@ export default defineNuxtModule({
       c.plugins.push(resolve('../server/devframe/plugin'))
     })
 
-    addServerHandler({ route: '/__crouton_df/**', handler: resolve('../server/devframe/handler') })
+    for (const route of DEVFRAME_ROUTES) {
+      addServerHandler({ route, handler: resolve('../server/devframe/handler') })
+    }
 
     onDevtoolsReady((ctx: any) => {
       ctx.docks.register({
@@ -26,7 +29,7 @@ export default defineNuxtModule({
         title: 'Crouton (Devframe)',
         icon: 'carbon:data-table',
         type: 'iframe',
-        url: '/__crouton_df/'
+        url: DOCK_URL
       })
     })
   }

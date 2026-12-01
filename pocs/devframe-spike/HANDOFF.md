@@ -30,6 +30,14 @@ Spike for epic #3109 / issue #3111. A throwaway crouton app that mounts a Devfra
   screen, the browser is talking to another (DevTools 3) dev server or a stale tab on that port, whose code goes to
   *that* server's terminal.
 
+- Dock URL (PR #4530 review, 1 Dec): on the owner's machine `GET /__crouton_df/` returned **404 with
+  `x-frame-options: DENY`** while `/__crouton_df/index.html` returned 200, so the dock iframe showed an error. That
+  header comes from Nitro's error handler, not from devframe (devframe's own 404 has no body and no such header), so
+  the bare folder never reached our handler. It did not reproduce on Linux CI, which is why the earlier Playwright
+  screenshot worked. Fix: the dock now opens `/__crouton_df/index.html` (`DOCK_URL` in `server/devframe/paths.ts`),
+  the bare `/__crouton_df` and `/__crouton_df/` are routed explicitly, and the handler answers them with
+  `index.html`. `test/dock-url.test.ts` drives the real handler through Nitro's h3 v1.
+
 ## What it does NOT prove
 - The in-page dock (Shift+Alt+D) is not drawn by headless Chromium; the browser check used the standalone
   `/__devtools/` page, which is the same DevTools hub and the same authorization.
