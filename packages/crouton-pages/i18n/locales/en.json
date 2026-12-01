@@ -151,8 +151,6 @@
       "searchBlocks": "Search blocks…",
       "noBlocksFound": "No blocks found",
       "slashHint": "Type / to insert blocks",
-      "zoomTo100": "Zoom to 100%",
-      "zoomToPercent": "Zoom to {percent}%",
       "defaultPageType": "Page",
       "regularPage": "Regular Page",
       "shownInMenu": "Shown in Menu",

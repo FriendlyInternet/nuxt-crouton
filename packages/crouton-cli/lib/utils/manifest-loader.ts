@@ -19,7 +19,7 @@ import type {
   GeneratorContribution,
   FieldTypeMapping,
 } from '@fyit/crouton-core/shared/manifest'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 // Re-export types for consumers
 export type { CroutonManifest, FieldTypeDefinition, ManifestDetects, DetectionResult, DetectedField, GeneratorContribution }
@@ -477,6 +477,15 @@ export async function findPackagesDir(startDir: string): Promise<string | null> 
   }
 
   return null
+}
+
+/** True when cwd is inside the crouton monorepo: a pnpm-workspace packages/ dir that holds @fyit/crouton-core. */
+export async function isCroutonMonorepo(cwd: string): Promise<boolean> {
+  const packagesDir = await findPackagesDir(cwd)
+  if (!packagesDir) return false
+  try {
+    return JSON.parse(readFileSync(join(packagesDir, 'crouton-core', 'package.json'), 'utf8')).name === '@fyit/crouton-core'
+  } catch { return false }
 }
 
 // ── Convenience helpers (discover + compute in one call) ──────────

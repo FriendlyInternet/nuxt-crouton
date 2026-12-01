@@ -17,7 +17,7 @@ import {
 
 const props = defineProps<{
   page: Record<string, any>
-  locale: string
+  locale?: string
 }>()
 
 const { t } = useT()

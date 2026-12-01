@@ -361,9 +361,12 @@ Auth is read defensively: crouton-auth is not a dependency of this package, so
 means **show** the block — a missing auth package can never blank a page. Same
 for corrupt stored values: every unusable input fails *open*.
 
-Editor previews (`BlockPropertyPanel`, `BlockEditorWithPreview`) pass
+The block property panel's preview (`BlockPropertyPanel`) passes
 `ignore-visibility` so an author always sees the block being configured, even
-one they just hid from themselves.
+one they just hid from themselves. The page previews (the Content tab's Preview
+and the « Preview » drawer, both `CroutonPagesEditorPreviewFrame`) render through
+`CroutonPagesRenderer` without it: viewport rules follow the picked width, and
+blocks for signed-out visitors are hidden from the signed-in editor (#4688).
 
 ### Adding Custom Blocks
 
@@ -786,6 +789,8 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 | `/api/teams/[id]/pages/[slug]` | GET | Get single page by slug |
 | `/api/public/[team]/[collection]` | GET | Public collection list (no auth, SWR cached) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
+
+The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member.
 
 ### Public Collection Endpoints
 
