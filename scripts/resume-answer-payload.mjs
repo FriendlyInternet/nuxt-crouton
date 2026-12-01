@@ -18,6 +18,7 @@
 
 import { writeFileSync } from 'node:fs'
 import { isOwnerScreenSource, parseDiagramSave, readDiagramScene } from './lib/owner-screens.mjs'
+import { waitingFetch } from './lib/github-fetch.mjs'
 
 /** Where the edited diagram's scene is written for the resume agent (#3691). */
 const SCENE_FILE = '.resume-diagram.excalidraw'
@@ -34,7 +35,7 @@ const clip = (s) => {
 }
 
 async function gh(path) {
-  const res = await fetch(`https://api.github.com${path}`, {
+  const res = await waitingFetch(`https://api.github.com${path}`, {
     headers: {
       accept: 'application/vnd.github+json',
       'user-agent': 'resume-answer-payload',
