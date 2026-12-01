@@ -1,0 +1,184 @@
+// github-fetch (#4695): waitingFetch waits out GitHub's rate limit like the gh stand-in (#4639).
+// Fake fetch / sleep / clock — no network.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { waitingFetch, countersFrom, reasonFrom } from './lib/github-fetch.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const NOW = 1796077000 * 1000 // a fixed clock, in ms
+
+// A harness: scripted responses, recorded calls/sleeps/notes, a clock that advances on sleep.
+function harness(responses, { env = {} } = {}) {
+  let t = NOW
+  const calls = []
+  const sleeps = []
+  const err = []
+  const summary = []
+  const queue = [...responses]
+  const deps = {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init, at: t })
+      const next = queue.shift()
+      if (!next) throw new Error('unexpected extra call')
+      return typeof next === 'function' ? next() : next
+    },
+    sleep: async (ms) => { sleeps.push(ms); t += ms },
+    now: () => t,
+    env,
+    writeErr: (s) => err.push(s),
+    appendSummary: (s) => summary.push(s),
+  }
+  return { deps, calls, sleeps, err, summary }
+}
+
+const json = (body, status, headers = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+
+// covers: T1
+test('F1: a 200 is returned after one call, same object, no sleep', async () => {
+  const ok = json({ ok: true }, 200)
+  const h = harness([ok])
+  const res = await waitingFetch('https://api.github.com/x', { headers: { a: '1' } }, h.deps)
+  assert.equal(res, ok)
+  assert.equal(h.calls.length, 1)
+  assert.deepEqual(h.sleeps, [])
+  assert.deepEqual(h.err, [])
+})
+
+// covers: T2
+test('F2: a 404 and a non-limit 403 are returned unchanged after one call each', async () => {
+  const notFound = json({ message: 'Not Found' }, 404)
+  const h1 = harness([notFound])
+  assert.equal(await waitingFetch('https://api.github.com/x', {}, h1.deps), notFound)
+  assert.equal(h1.calls.length, 1)
+  assert.deepEqual(h1.sleeps, [])
+
+  const forbidden = json({ message: 'Resource not accessible by integration' }, 403)
+  const h2 = harness([forbidden])
+  const res = await waitingFetch('https://api.github.com/x', {}, h2.deps)
+  assert.equal(res, forbidden)
+  assert.equal(h2.calls.length, 1)
+  assert.deepEqual(h2.sleeps, [])
+  assert.deepEqual(h2.err, [])
+  assert.equal((await res.json()).message, 'Resource not accessible by integration')
+})
+
+// covers: T3
+test('F3: an hourly-limit 403 waits until reset (+5 s) and retries the same request once', async () => {
+  const reset = NOW / 1000 + 300
+  const refused = json({ message: 'API rate limit exceeded for installation ID 1' }, 403, {
+    'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset), 'x-ratelimit-resource': 'core',
+    'x-ratelimit-limit': '5000', 'x-ratelimit-used': '5000',
+  })
+  const ok = json({ done: true }, 200)
+  const h = harness([refused, ok])
+  const init = { method: 'PATCH', headers: { authorization: 'Bearer t' }, body: JSON.stringify({ body: 'x' }) }
+  const res = await waitingFetch('https://api.github.com/repos/o/r/issues/comments/1', init, h.deps)
+  assert.equal(res, ok)
+  assert.equal(h.sleeps.length, 1)
+  assert.ok(h.sleeps[0] >= 300000 && h.sleeps[0] <= 305000, `slept ${h.sleeps[0]}`)
+  assert.equal(h.calls.length, 2)
+  assert.ok(h.calls[1].at >= NOW + 300000, 'second call only after the sleep')
+  assert.equal(h.calls[1].url, h.calls[0].url)
+  assert.equal(h.calls[1].init.method, 'PATCH')
+  assert.deepEqual(h.calls[1].init.headers, init.headers)
+  assert.equal(h.calls[1].init.body, init.body)
+})
+
+// covers: T4
+test('F4: a secondary limit waits retry-after seconds, not until reset', async () => {
+  const far = String(NOW / 1000 + 900)
+  const sec = json({ message: 'You have exceeded a secondary rate limit' }, 403, {
+    'retry-after': '30', 'x-ratelimit-remaining': '40', 'x-ratelimit-reset': far,
+  })
+  const h1 = harness([sec, json({}, 200)])
+  await waitingFetch('https://api.github.com/x', {}, h1.deps)
+  assert.deepEqual(h1.sleeps, [30000])
+
+  const tooMany = new Response('', { status: 429, headers: { 'retry-after': '30', 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': far } })
+  const h2 = harness([tooMany, json({}, 200)])
+  await waitingFetch('https://api.github.com/x', {}, h2.deps)
+  assert.deepEqual(h2.sleeps, [30000])
+  assert.match(h2.err.join(''), /::warning::GitHub secondary limit — waiting 30 s/)
+})
+
+// covers: T5
+test('F5: a reset past the budget gives up at once with an ::error:: line and returns the 403', async () => {
+  const reset = NOW / 1000 + 3600
+  const refused = json({ message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) })
+  const h = harness([refused], { env: { GH_WAIT_MAX_MIN: '20' } })
+  const res = await waitingFetch('https://api.github.com/x', {}, h.deps)
+  assert.equal(res, refused)
+  assert.equal(res.status, 403)
+  assert.deepEqual(h.sleeps, [])
+  assert.equal(h.calls.length, 1)
+  const hhmm = new Date(reset * 1000).toISOString().slice(11, 16)
+  assert.deepEqual(h.err, [`::error::GitHub limit until ${hhmm} UTC — longer than this job can wait\n`])
+})
+
+// covers: T6
+test('F6: a 403 without a remaining header but saying "API rate limit exceeded" is a refusal; body stays readable', async () => {
+  const refused = json({ message: 'API rate limit exceeded for user ID 7.' }, 403)
+  assert.equal(countersFrom(refused).remaining, null)
+  assert.match(await reasonFrom(refused), /API rate limit exceeded.*\(HTTP 403\)/)
+  const h = harness([refused, json({}, 200)])
+  await waitingFetch('https://api.github.com/x', {}, h.deps)
+  assert.equal(h.calls.length, 2)
+  assert.equal(h.sleeps.length, 1)
+
+  // past the budget the refused response comes back and the caller can still read its body
+  const again = json({ message: 'API rate limit exceeded for user ID 7.' }, 403)
+  const h2 = harness([again], { env: { GH_WAIT_MAX_MIN: '0' } })
+  const res = await waitingFetch('https://api.github.com/x', {}, h2.deps)
+  assert.equal(res, again)
+  assert.equal((await res.json()).message, 'API rate limit exceeded for user ID 7.')
+})
+
+// covers: T7
+test('F7: the waiting line goes to stderr and the step summary, never stdout', async () => {
+  const reset = 1796077468
+  const refused = json({ message: 'API rate limit exceeded' }, 403, {
+    'x-ratelimit-resource': 'core', 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '0',
+    'x-ratelimit-used': '5000', 'x-ratelimit-reset': String(reset),
+  })
+  const h = harness([refused, json({}, 200)])
+  const origLog = console.log
+  const origWrite = process.stdout.write
+  const stdout = []
+  console.log = (...a) => stdout.push(a.join(' '))
+  process.stdout.write = (s) => { stdout.push(String(s)); return true }
+  try {
+    await waitingFetch('https://api.github.com/x', {}, h.deps)
+  } finally {
+    console.log = origLog
+    process.stdout.write = origWrite
+  }
+  const line = '::warning::GitHub limit (core, 5000/h, 0 left, 5000 used) — waiting until 22:24 UTC\n'
+  assert.deepEqual(h.err, [line])
+  assert.deepEqual(h.summary, [line])
+  assert.deepEqual(stdout, [])
+})
+
+// covers: T8
+test('F8: none of the six scripts calls bare fetch( on a GitHub API URL', () => {
+  const files = [
+    'publish-review-captures.mjs', 'preview-sweep.mjs', 'resume-answer-payload.mjs',
+    'eval-ledger/record-run.mjs', 'fetch-artifacts.mjs', 'lib/reply-receipt.mjs',
+  ]
+  const allowed = [
+    /await fetch\(url\)/, // publish-review-captures: raw image URL check
+    /fetch\(f\.download_url\)/, // record-run: raw file download
+  ]
+  for (const f of files) {
+    const src = readFileSync(join(here, f), 'utf8')
+    assert.match(src, /waitingFetch/, `${f} does not use waitingFetch`)
+    const bare = src.split('\n')
+      .map((l, i) => ({ l, n: i + 1 }))
+      .filter(({ l }) => /(^|[^\w.])fetch\(/.test(l) && !/^\s*(\/\/|\*)/.test(l))
+      .filter(({ l }) => !allowed.some((re) => re.test(l)))
+    assert.deepEqual(bare.map(({ n, l }) => `${f}:${n}: ${l.trim()}`), [])
+  }
+})

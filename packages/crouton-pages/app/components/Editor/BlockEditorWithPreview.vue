@@ -14,6 +14,7 @@ import { PageBlocks } from '../../editor/extensions/page-blocks'
  * module-level extensions are reused across editor remounts or HMR reloads.
  */
 import { getBlockMenuItems } from '../../utils/block-registry'
+import { contentPreviewPage } from '../../utils/preview-frame'
 
 const { t } = useT()
 const { blockName, blockDescription } = useBlockI18n()
@@ -47,16 +48,8 @@ interface Props {
   modelValue?: string | TipTapDoc | null
   placeholder?: string
   editable?: boolean
-  /** Preview panel title */
-  previewTitle?: string
   /** Default active tab */
   defaultTab?: 'editor' | 'preview'
-  /**
-   * Preview zoom scale (0.5 = 50%, 1 = 100%).
-   * Smaller values show more content in less space.
-   * @default 0.6
-   */
-  previewScale?: number
   /**
    * Y.XmlFragment for real-time collaboration.
    * When provided, editor syncs to Yjs instead of using modelValue.
@@ -74,16 +67,8 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   editable: true,
-  defaultTab: 'editor',
-  previewScale: 0.6
+  defaultTab: 'editor'
 })
-
-// Computed styles for zoom effect
-const previewZoomStyle = computed(() => ({
-  transform: `scale(${currentScale.value})`,
-  transformOrigin: 'top left',
-  width: `${100 / currentScale.value}%`
-}))
 
 const emit = defineEmits<{
   'update:modelValue': [value: string | TipTapDoc]
@@ -138,12 +123,8 @@ const content = computed({
   }
 })
 
-// Preview content - uses local state for immediate updates
-const previewContent = computed(() => localContent.value)
-
-// Zoom state - can toggle between scaled and 100%
-const isZoomedOut = ref(true)
-const currentScale = computed(() => isZoomedOut.value ? props.previewScale : 1)
+// Preview page - uses local state for immediate updates; laid out at the picked width (#4688)
+const previewPage = computed(() => contentPreviewPage(localContent.value))
 
 // Tab state
 const activeTab = ref(props.defaultTab)
@@ -287,6 +268,7 @@ defineExpose({
             :editable="editable"
             :extensions="pageBlockExtensions"
             :suggestion-items="blockSuggestionItems"
+            :inserter-labels="{ insert: t('pages.editor.insertBlock'), search: t('pages.editor.searchBlocks'), empty: t('pages.editor.noBlocksFound') }"
             :yxml-fragment="yxmlFragment"
             :collab-provider="collabProvider"
             :collab-user="collabUser"
@@ -303,36 +285,8 @@ defineExpose({
           class="flex-1 min-h-0 pt-2"
         >
           <div class="border border-default rounded-lg overflow-hidden h-full flex flex-col">
-            <!-- Header -->
-            <div class="flex items-center justify-between px-4 py-2 border-b border-default bg-muted/30 flex-shrink-0">
-              <div class="flex items-center gap-2">
-                <UIcon name="i-lucide-eye" class="size-4 text-muted" />
-                <span class="text-sm font-medium">{{ previewTitle ?? t('pages.editor.pagePreview') }}</span>
-              </div>
-              <!-- Zoom toggle -->
-              <UButton
-                :icon="isZoomedOut ? 'i-lucide-zoom-in' : 'i-lucide-zoom-out'"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :title="isZoomedOut ? t('pages.editor.zoomTo100') : t('pages.editor.zoomToPercent', { percent: Math.round(previewScale * 100) })"
-                @click="isZoomedOut = !isZoomedOut"
-              >
-                <span class="text-xs text-muted ml-1">{{ Math.round(currentScale * 100) }}%</span>
-              </UButton>
-            </div>
-
-            <!-- Preview content - uses local state for immediate updates -->
-            <!-- Zoomed out to show more content in small containers -->
-            <div class="flex-1 overflow-auto">
-              <div :style="previewZoomStyle">
-                <CroutonPagesBlockContent
-                  :content="previewContent as any"
-                  ignore-visibility
-                  class="p-4"
-                />
-              </div>
-            </div>
+            <!-- Width-picking frame (#4688): the frame's own width row heads the box -->
+            <CroutonPagesEditorPreviewFrame :page="previewPage" class="h-full" />
           </div>
         </div>
       </div>

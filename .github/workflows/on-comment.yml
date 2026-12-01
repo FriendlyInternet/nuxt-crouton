@@ -170,7 +170,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .github/actions/gh-wait
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 1
       - name: Write the receipt on the question
         continue-on-error: true # the receipt is advisory (#4207): a failed edit must never block the reply's real work
         env:
@@ -217,6 +223,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -245,12 +255,12 @@ jobs:
               `mutation($id:ID!){ markPullRequestReadyForReview(input:{pullRequestId:$id}){ pullRequest { id } } }`,
               { id: pr.node_id })
 
-            // #2054: release the issue-side status:blocked the draft-open step (work-issue-pidev.yml)
-            // may have set. Resolve the issue from "Closes #NN" in the PR body — same pattern
-            // resume-on-comment.yml uses. Best-effort: a PR with no Closes line just has nothing to clear.
+            // #2054: release the issue-side status:blocked the draft-open step (work-issue-pidev.yml) may have
+            // set; the issue is "Closes #NN" in the PR body. Best-effort: no Closes line, nothing to clear.
             const closesMatch = (pr.body || '').match(/\bCloses\s+#(\d+)/i)
             if (closesMatch) {
               try {
+                // status:blocked remover (#3086): review hold (owner `ok` un-drafts the PR)
                 await github.rest.issues.removeLabel({ owner, repo, issue_number: Number(closesMatch[1]), name: 'status:blocked' })
               } catch (e) { /* label may not have been set (non-UI PR) — fine */ }
             }
@@ -294,6 +304,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 7
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -378,8 +392,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 7
 
       # Logic in scripts/close-epic.mjs (#3425): push-access check, the two gating labels, and the
       # postmortem start (through handoffGuard) when only `status:ready-to-close` is missing.
@@ -412,8 +432,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 7
 
       # Logic in scripts/fresh-epic-branch.mjs (#3881): push-access check, one branch across the
       # tree, no open PRs on it, rename to archive/<branch>, confirm, reply. Creates nothing.
@@ -449,6 +475,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -533,6 +563,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
@@ -578,6 +612,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       # ── Superseded-close re-check (#1253) ────────────────────────────────────────
       # The job guard reads labels from the EVENT PAYLOAD snapshot — a close seconds
@@ -719,6 +757,7 @@ jobs:
             } catch (e) { core.warning(`sub-issue check: ${e.message}`) }
             if (!isDesignHold({ labels, comments: comments.map(c => ({ body: c.body || '' })), noChildren })) { core.setOutput('redispatch', 'false'); core.info('Not a pi design-hold — the claude resume path handles it.'); return }
             // Re-dispatch: clear the block, then remove-then-add delegate-pi for a fresh labeled event.
+            // status:blocked remover (#3086): worker question / design hold (owner reply re-runs pi)
             try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'status:blocked' }) } catch (e) {}
             try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'delegate-pi' }) } catch (e) {}
             const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
@@ -1485,6 +1524,10 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false # no token in .git/config
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: interpret-*
@@ -1634,6 +1677,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/gh-wait
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -1797,7 +1841,12 @@ jobs:
           sparse-checkout: |
             scripts
             .claude/pipeline-models.json
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
@@ -1841,7 +1890,12 @@ jobs:
           sparse-checkout: |
             scripts
             .claude/pipeline-models.json
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
