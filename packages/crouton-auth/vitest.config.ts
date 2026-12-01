@@ -41,6 +41,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '#app': resolve(__dirname, 'tests/mocks/nuxt-app'),
+      'nuxt/app': resolve(__dirname, 'tests/mocks/nuxt-app'),
       '#imports': resolve(__dirname, 'tests/mocks/imports'),
       'nitropack/runtime': resolve(__dirname, 'tests/mocks/nitropack-runtime')
     }
