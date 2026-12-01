@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import consola from 'consola'
 import { findModuleKey, loadModules } from './module-registry.ts'
-import { findPackagesDir, isCroutonMonorepo } from './utils/manifest-loader.ts'
+import { isCroutonMonorepo } from './utils/manifest-loader.ts'
 import { inspectPreservedConfig } from './utils/preserved-config.ts'
 
 // crouton-cli version, stamped into each scaffolded app's .crouton.json (provenance, #1233).
