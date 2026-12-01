@@ -86,8 +86,10 @@ watch(canManageMembers, async (allowed) => {
   if (allowed) await refreshTeamRoles()
 })
 
-// Reload when team changes
-watch(currentTeam, async () => {
+// Reload when the team changes. Watch the id, not the object: currentTeam is
+// rebuilt on every active-org refetch, which loadMembers itself triggers —
+// watching the object loops and clears the selection (#4720).
+watch(() => currentTeam.value?.id, async () => {
   await loadMembers()
   selectedMemberIds.value.clear()
   if (canManageMembers.value) await refreshTeamRoles()
