@@ -119,6 +119,26 @@ const visible = computed(() => (isMember.value && showControls.value) || isVisit
 // Page notices show here only while the slide-out exists (never the guest button); browser-only
 useCroutonPillHost(() => visible.value && !showGuest.value && props.showStatus)
 
+// Extra groups from another package (crouton-feedback's "Developer" row on test builds, #4686).
+// While they show, count this pill so the floating glasses button can step aside; browser-only.
+const pillExtras = useNuxtApp().$croutonUserPillExtras
+const extrasHosts = useState<number>('crouton-user-pill-extras-hosts', () => 0)
+let extrasHeld = false
+let stopExtrasWatch: (() => void) | undefined
+const takeExtras = () => { if (!extrasHeld) { extrasHeld = true; extrasHosts.value++ } }
+const releaseExtras = () => { if (extrasHeld) { extrasHeld = false; extrasHosts.value = Math.max(0, extrasHosts.value - 1) } }
+onMounted(() => {
+  stopExtrasWatch = watch(
+    () => visible.value && !showGuest.value && !!pillExtras?.value?.length,
+    on => (on ? takeExtras() : releaseExtras()),
+    { immediate: true }
+  )
+})
+onUnmounted(() => {
+  stopExtrasWatch?.()
+  releaseExtras()
+})
+
 const displayName = computed(() => (isVisitor.value ? scopedSession.value!.displayName : user.value?.name ?? ''))
 const firstName = computed(() => displayName.value.split(' ')[0])
 const initial = computed(() => (isVisitor.value ? (displayName.value[0] ?? '?').toUpperCase() : userInitials.value))
@@ -134,12 +154,12 @@ const guestMenuItems = computed<DropdownMenuItem[][]>(() => [
 
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (isVisitor.value) {
-    return [
+    return insertPillExtras([
       ...menuGroups.value,
       [{ label: `${displayName.value} · ${t('userPill.helper')}`, avatar: { text: initial.value, alt: displayName.value }, type: 'label' }],
       preferenceItems.value,
       [{ label: t('userPill.signOutHelper'), icon: 'i-lucide-log-out', color: 'error', onSelect: logoutScopedSession }]
-    ]
+    ], pillExtras?.value)
   }
 
   const subtitle = [currentTeam.value?.name, currentRole.value].filter(Boolean).join(' · ')
@@ -171,7 +191,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   const [, ...rest] = dropdownItems.value
   const withExtras = props.extraItems.length ? [rest[0] ?? [], props.extraItems, ...rest.slice(1)] : rest
   // Page notice items (e.g. Undo) go first (#4612)
-  return [...menuGroups.value, header, ...(recentItem ? [[recentItem]] : []), ...withExtras]
+  return insertPillExtras([...menuGroups.value, header, ...(recentItem ? [[recentItem]] : []), ...withExtras], pillExtras?.value)
 })
 
 // Opening marks everything seen, so the in-menu badge shows the count from just before opening
