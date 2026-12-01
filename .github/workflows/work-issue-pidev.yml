@@ -156,6 +156,9 @@ jobs:
         with:
           fetch-depth: 1
           token: ${{ steps.app-token.outputs.token }}   # writes the App token into the git remote → pushes cascade
+      - uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       # ── CLAIM GUARD (#1890) — is someone already on this issue? ──────────────────────
       # Five workflows stamped `status:in-progress` and NOTHING read it, so two runners could
@@ -1652,7 +1655,12 @@ jobs:
           sparse-checkout: |
             scripts
             .claude/pipeline-models.json
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:

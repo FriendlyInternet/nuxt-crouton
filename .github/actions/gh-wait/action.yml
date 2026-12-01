@@ -1,0 +1,26 @@
+name: gh-wait
+description: >-
+  Put a `gh` stand-in first on the PATH that waits out GitHub's rate limit and tries again (#4639).
+  Copied to $RUNNER_TEMP so a job that replaces or edits the work tree keeps it. No network call.
+inputs:
+  max-minutes:
+    description: Longest a single gh call may wait for the limit to reset
+    required: false
+    default: '20'
+runs:
+  using: composite
+  steps:
+    - name: Set up gh-wait
+      shell: bash
+      env:
+        MAX_MIN: ${{ inputs.max-minutes }}
+      run: |
+        set -euo pipefail
+        DEST="$RUNNER_TEMP/gh-wait"
+        mkdir -p "$DEST/gh-wait" "$DEST/lib"
+        cp "$GITHUB_WORKSPACE/scripts/gh-wait/gh" "$DEST/gh-wait/gh"
+        cp "$GITHUB_WORKSPACE/scripts/lib/gh-wait.mjs" "$GITHUB_WORKSPACE/scripts/lib/rate-limit.mjs" "$DEST/lib/"
+        chmod +x "$DEST/gh-wait/gh"
+        echo "GH_WAIT_REAL=$(command -v gh)" >> "$GITHUB_ENV"
+        echo "GH_WAIT_MAX_MIN=${MAX_MIN}" >> "$GITHUB_ENV"
+        echo "$RUNNER_TEMP/gh-wait/gh-wait" >> "$GITHUB_PATH"
