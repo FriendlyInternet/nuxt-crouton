@@ -25,7 +25,7 @@ A delivery card for an epic whose merged `Epic #N:` PR into main was found carri
 and `prCount` (newest merged PR by `merged_at`; the line links that PR's Files tab and says "newest of N PRs into main"
 when N > 1, #4501). A failed search or file read leaves the card unchanged for that sync.
 A card whose ticket is claimed by a chat (#4019) — directly, or via its parent epic up to 3 hops; a PR card uses its
-`Closes #N` issue — carries `payload.claim = { chat, name }` and shows a `<chat> · <name>` badge
+`Closes #N` issue — carries `payload.claim = { chat, name }` and shows a `run by: <color>` badge (the claim's name when it is one of the 20 chat colors, a copy of `COLORS` in `scripts/lib/chat-color.mjs` — keep in step), else `run by: <chat>`; every other card shows `run by: nobody` (#4687)
 (`server/utils/claim-core.ts`, a copy of `activeClaim` from `scripts/lib/chat-claim.mjs` — keep in step;
 `app/utils/claim-badge.ts`). Only open `claimed`-labelled issues are read; a failed claim read keeps each card's stored claim.
 

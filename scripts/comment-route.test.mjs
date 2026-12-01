@@ -4,6 +4,7 @@ import { routeComment, KINDS } from './comment-route.mjs'
 import { sourceIssueFor } from './lib/owner-screens.mjs'
 import { isRejectedTwice } from './plan-hold.mjs'
 import { QUESTION_RECORD, REJECTED_RECORD } from './lib/plan-verdict.mjs'
+import { isClaimComment, claimMarker, releaseMarker } from './lib/chat-claim.mjs' // #4645
 
 // The owner is a login (#4168): an OWNER/MEMBER fixture is the owner's account `pmcp`, any other role is someone else.
 const c = (body, authorAssociation = 'OWNER', userType = 'User', userLogin = ['OWNER', 'MEMBER'].includes(authorAssociation) ? 'pmcp' : 'someone-else') => ({ body, authorAssociation, userType, userLogin })
@@ -389,4 +390,40 @@ function chatHead(ctx) { return `> 🤖 **Claude Code** · interactive agent · 
 
 test("#4168 a collaborator's pipeline command on a blocked issue still dispatches", () => {
   assert.equal(kind({ comment: c('/build', 'COLLABORATOR', 'User', 'someone-else'), issue: issue(['status:blocked']) }), 'dispatch')
+})
+
+// ── #4645: a chat's claim/release comment starts nothing ─────────────────────────────────────────────────────────────
+const claimHead = (ctx) => `> 🤖 **Claude Code** · interactive agent · chat ab12cd · posted from \`@pmcp\`'s account (not Maarten) · _${ctx}_`
+const CLAIM_BODY = [claimHead('claim'), '', "🪪 Claimed by chat ab12cd — other chats: don't start, unblock or rework this; ask the owner.", '', claimMarker({ chat: 'ab12cd', name: 'colors', since: '2026-11-30T23:05Z' })].join('\n')
+const RELEASE_BODY = [claimHead('release'), '', '🪪 Released by chat ab12cd.', '', releaseMarker('ab12cd')].join('\n')
+
+test('#4645 T1 a claim/release comment from the owner routes to none; owner replies still resume', () => {
+  const held = { ...issue(['status:blocked', 'work-this']), body: '<!-- pipeline: base=main -->', planHeld: false }
+  // cases 1–2: claim and release on a held, pipeline-owned ticket
+  assert.equal(kind({ comment: c(CLAIM_BODY), issue: held }), 'none')
+  assert.equal(kind({ comment: c(RELEASE_BODY), issue: held }), 'none')
+  // case 3: with an open question record, and on a twice-rejected plan
+  assert.equal(kind({ comment: c(CLAIM_BODY), issue: held, record: QUESTION_RECORD('Keep the legacy path?') }), 'none')
+  assert.equal(kind({ comment: c(CLAIM_BODY), issue: { ...held, planHeld: true }, record: REJECTED_RECORD }), 'none')
+  // case 4: an issue that isn't blocked → none, not interpret
+  assert.equal(kind({ comment: c(CLAIM_BODY), issue: issue([]) }), 'none')
+  assert.equal(kind({ comment: c(RELEASE_BODY), issue: issue(['work-this']) }), 'none')
+  // also on a PR
+  assert.equal(kind({ comment: c(CLAIM_BODY), issue: prIssue, pr: pr() }), 'none')
+  // case 5: everything else routes as today
+  assert.equal(kind({ comment: c('ok'), issue: held }), 'resume')
+  assert.equal(kind({ comment: c('Please keep the legacy path for now.'), issue: held }), 'resume')
+})
+
+test('#4645 T2 isClaimComment: true only for a real claim or release marker', () => {
+  assert.equal(isClaimComment(CLAIM_BODY), true)
+  assert.equal(isClaimComment(RELEASE_BODY), true)
+  assert.equal(isClaimComment(claimMarker({ chat: 'ab12cd', since: '2026-11-30T23:05Z' })), true)
+  assert.equal(isClaimComment(releaseMarker('ab12cd')), true)
+  assert.equal(isClaimComment('I will claim this ticket, chat=ab12cd'), false)
+  assert.equal(isClaimComment('claim: chat=ab12cd'), false)
+  assert.equal(isClaimComment(''), false)
+  assert.equal(isClaimComment(undefined), false)
+  // no lastIndex state between calls
+  assert.equal(isClaimComment(CLAIM_BODY), true)
 })

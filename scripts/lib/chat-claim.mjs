@@ -57,6 +57,12 @@ export function releaseMarker(chat) {
 const CLAIM_RE = /<!--\s*claim:\s*chat=([0-9a-f]+)(?:\s+name="([^"]*)")?(?:\s+since=(\S+))?\s*-->/i
 const RELEASE_RE = /<!--\s*claim-release:\s*chat=([0-9a-f]+)\s*-->/i
 
+/** True when a comment carries a claim or release marker (#4645) — such a comment starts no job. */
+export function isClaimComment(body) {
+  const s = String(body || '')
+  return CLAIM_RE.test(s) || RELEASE_RE.test(s)
+}
+
 const timeOf = (c) => Date.parse(c.createdAt || c.created_at || '') || 0
 
 /**
