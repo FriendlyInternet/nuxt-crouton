@@ -5,7 +5,8 @@
     <div
       data-crouton-sticky-top
       class="px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-2 shrink-0">
-      <!-- Below sm only: TableHeader's navbar supplies its own toggle from sm up -->
+      <!-- Below sm only: TableHeader's navbar supplies its own toggle from sm up,
+           unless a CroutonTabsPanel bar above already has one (#4636) -->
       <div
         v-if="$slots.leading"
         class="sm:hidden shrink-0"
@@ -144,6 +145,7 @@
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import type { CroutonItemAction } from '../types/table'
+import { CROUTON_VIEWER_HEADER_KEY } from '../types/table'
 
 interface Props {
   collectionName: string
@@ -186,6 +188,8 @@ const showInlineEditor = computed(() =>
 )
 
 provideSelectionItemActions(() => props.collectionName, selections)
+// This viewer shows its own phone title + "+", so TableHeader stays hidden below sm (#4636)
+provide(CROUTON_VIEWER_HEADER_KEY, true)
 const handleItemAction: CroutonItemAction = (action, ids, initialData) => selection.value.act(action, ids, initialData)
 
 const handleInlineSave = (item: any) => selection.value.saved(item)

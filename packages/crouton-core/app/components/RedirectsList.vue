@@ -27,7 +27,8 @@
     </template>
     <template #fromPath-cell="{ row }">
       <span class="font-mono text-sm">{{ row.original.fromPath }}</span>
-      <span class="text-[var(--ui-text-dimmed)] mx-1">&rarr;</span>
+    </template>
+    <template #toPath-cell="{ row }">
       <span class="font-mono text-sm">{{ row.original.toPath }}</span>
     </template>
   </CroutonCollection>
@@ -39,7 +40,8 @@ import useCroutonRedirects from '../composables/useCroutonRedirects'
 withDefaults(defineProps<{
   layout?: any
 }>(), {
-  layout: 'table'
+  // Cards (CroutonRedirectsCard) below lg, the table from lg up (#4636)
+  layout: 'mobile-friendly'
 })
 
 const { t } = useT()

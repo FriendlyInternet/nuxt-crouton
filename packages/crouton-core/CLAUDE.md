@@ -105,7 +105,9 @@ export default defineNuxtConfig({
 | `app/components/BlockFrame.vue` | `<CroutonBlockFrame>` (#2414) — shared chrome for editor-block NodeViews: selected border, label row, edit/delete (shown on hover, on keyboard focus and while a menu is open; always on `pointer-coarse`), double-click opens panel. Props `node`, `getPos`, `selected`, `icon`, `label`, `tapToOpen` (default false); emits `delete`; slots default, `#actions`, `#meta`. The block keeps its own `<NodeViewWrapper>` (tiptap stays out of core) |
 | `app/composables/useBlockEditRequest.ts` | `findEditorId` + `useBlockEditRequest(ref).openPanel(node, pos)` — dispatches the bubbling `block-edit-request`. Import explicitly in NodeViews (composables aren't auto-imported there) |
 | `app/composables/useCroutonRedirects.ts` | Built-in redirects collection config, Zod schema, columns |
-| `app/components/RedirectsList.vue` | `CroutonRedirectsList` — Admin list with path display and status badge |
+| `app/components/RedirectsList.vue` | `CroutonRedirectsList` — Admin list with path display and status badge. Layout defaults to `mobile-friendly` (cards below `lg`, table from `lg`, #4636) |
+| `app/components/RedirectsCard.vue` | `CroutonRedirectsCard` — the `croutonRedirects` card (picked up by name): one row `from → to` · status badge · active · edit/delete (#4636) |
+| `app/components/TableHeader.vue` | `CroutonTableHeader` — list header (title, import/export, Create). Below `sm` the navbar hides; standalone lists get a compact title + "+" row, but inside `CroutonCollectionViewer` (provides `CROUTON_VIEWER_HEADER_KEY`) that row is left out because the viewer shows its own. Inside `CroutonTabsPanel` (provides `CROUTON_TABS_PANEL_KEY`) the navbar drops its ☰ so there's only one (#691, #4636) |
 | `app/components/RedirectsForm.vue` | `CroutonRedirectsForm` — Create/edit form for redirects |
 | `server/middleware/redirects.ts` | Server middleware — team-scoped: team from custom domain or `/<slug>` (looked up per request, no slug cache), falling back to `auth.teams.defaultTeamSlug` for single-team apps; only same-site targets |
 | `server/utils/redirectCache.ts` | In-memory redirect cache with thundering herd protection |
@@ -480,7 +482,7 @@ any layout on the left (shrinks to 40%) + `WorkspaceEditor` on the right.
 `CollectionViewer` provides `CROUTON_ITEM_ACTION_KEY` via Vue's provide/inject — through the shared
 `useCollectionSelection` (#2598), the same selection crouton-layout's List/Form blocks use; in inline
 mode its editor panel registers as the on-screen editor.
-All child components (Table, DefaultCard, KanbanColumn, Detail, ItemCardMini, TableHeader)
+All child components (Table, DefaultCard, RedirectsCard, KanbanColumn, Detail, ItemCardMini, TableHeader)
 inject this handler instead of calling `crouton.open()` directly. This allows the container type
 to be changed without modifying any layout component.
 
