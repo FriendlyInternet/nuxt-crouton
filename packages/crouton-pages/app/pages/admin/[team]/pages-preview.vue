@@ -27,7 +27,11 @@ function onMessage(event: MessageEvent) {
   locale.value = accepted.locale
 }
 
+// Tells the public layout's Nav to drop the account button inside this frame (#4701).
+const pagesPreview = useState<boolean>('pagesPreview', () => false)
+
 onMounted(() => {
+  pagesPreview.value = true
   window.addEventListener('message', onMessage)
   if (window.parent && window.parent !== window) {
     window.parent.postMessage({ type: PREVIEW_READY_TYPE }, window.location.origin)
@@ -49,6 +53,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   pageLayout.value = 'default'
   pageChrome.value = { hideNav: false, hideAuthControls: false }
+  pagesPreview.value = false
 })
 </script>
 
