@@ -181,6 +181,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # --ignore-scripts skips better-sqlite3's native build; a POC test that runs real
+      # better-auth on in-memory SQLite (pocs/status, #4715) dies on "Could not locate
+      # the bindings file" without it. Same step as the unit-test job (#1880).
+      - name: Build better-sqlite3's native binding
+        run: pnpm rebuild better-sqlite3
+
       - uses: ./.github/actions/warm-packages
 
       - name: Typecheck and test each changed POC
