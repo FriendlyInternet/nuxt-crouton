@@ -1,5 +1,6 @@
 <template>
-  <div>
+  <!-- Fills the page's fixed-height panel body so only the rows scroll and the pager stays put (#4641) -->
+  <div class="h-full flex flex-col min-h-0">
     <!-- Error state -->
     <UAlert
       v-if="error"
@@ -10,13 +11,20 @@
     />
 
     <!-- Translations list: the standard collection list (search, Display menu, pager) -->
+    <!--
+      Phone cards (TranslationsUiCard) below lg, the table from lg up (#4641). Not the
+      'mobile-friendly' list layout Redirects uses: that one has no search box or pager,
+      and this list has hundreds of rows. So the table stays, and below lg its key cell
+      shows the card while the other columns hide.
+    -->
     <CroutonCollection
       v-else
       collection="translationsUi"
       layout="table"
+      class="flex-1 min-h-0 flex flex-col"
       :columns="columns"
       :rows="filteredRows"
-      :hide-default-columns="{ select: true, createdAt: true, updatedAt: true, createdBy: true, updatedBy: true, presence: true, actions: false }"
+      :hide-default-columns="{ select: true, createdAt: true, updatedAt: true, createdBy: true, updatedBy: true, presence: true, actions: true }"
     >
       <template #header>
         <CroutonTableHeader
@@ -26,23 +34,50 @@
           :export-button="false"
         >
           <template #extraButtons>
+            <!-- Icon-only "+" in the phone title row, labelled from sm up -->
             <UButton
               icon="i-lucide-plus"
               color="primary"
+              :aria-label="t('admin.translations.addTranslation')"
               @click="openNewModal"
             >
-              {{ t('admin.translations.addTranslation') }}
+              <span class="hidden sm:inline">{{ t('admin.translations.addTranslation') }}</span>
             </UButton>
           </template>
         </CroutonTableHeader>
-        <div class="px-4 pt-3">
-          <USelect
-            v-model="categoryFilter"
-            :items="categoryItems"
-            :placeholder="t('admin.translations.allCategories')"
-            class="w-full sm:w-48"
-          />
-        </div>
+        <!--
+          Category filter: a funnel button in the table's own search row (next to the
+          search box and Display), moved there from here so the shared table needs no
+          new slot (#4641). The target is CroutonTable's filter row (root id = collection).
+        -->
+        <ClientOnly>
+          <Teleport
+            defer
+            to="#translationsUi > div.py-3"
+          >
+            <UDropdownMenu
+              :items="categoryMenuItems"
+              :content="{ align: 'end' }"
+              :ui="{ content: 'max-h-80' }"
+            >
+              <UButton
+                icon="i-lucide-funnel"
+                color="neutral"
+                variant="outline"
+                class="shrink-0"
+                :aria-label="t('common.filter')"
+              >
+                <UBadge
+                  v-if="activeFilterCount"
+                  color="primary"
+                  size="sm"
+                >
+                  {{ activeFilterCount }}
+                </UBadge>
+              </UButton>
+            </UDropdownMenu>
+          </Teleport>
+        </ClientOnly>
       </template>
 
       <template #empty>
@@ -51,9 +86,16 @@
           <span class="text-sm">{{ t('admin.translations.noTranslationsFound') }}</span>
         </div>
       </template>
-      <!-- Key Path -->
+      <!-- Key Path (below lg: the whole row as a card) -->
       <template #keyPath-cell="{ row }">
-        <code class="text-xs bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">
+        <TranslationsUiCard
+          class="lg:hidden"
+          :item="row.original"
+          :locale="locale"
+          @update="openOverrideModal(row.original)"
+          @delete="deleteOverride(row.original)"
+        />
+        <code class="hidden lg:inline text-xs bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">
           {{ row.original.keyPath }}
         </code>
       </template>
@@ -228,7 +270,7 @@ const { teamSlug } = useTeamContext()
 const notify = useNotify()
 
 // Locales for override form (derived from i18n config)
-const { locales: i18nLocales, getLocaleMessage, loadLocaleMessages } = useI18n()
+const { locale, locales: i18nLocales, getLocaleMessage, loadLocaleMessages } = useI18n()
 const locales = computed(() =>
   i18nLocales.value.map((l: any) => typeof l === 'string' ? l : l.code)
 )
@@ -261,13 +303,22 @@ const items = computed(() =>
   buildTranslationRows(flatKeys.value.map(k => k.key), dbItems.value, key => systemValuesFor(key))
 )
 
-// Table columns (the standard table adds its own `actions` column first)
+// Table columns. Below lg only the key cell shows (it holds the phone card); every
+// other column, headers included, shows from lg up — the desktop table is unchanged.
+const lgOnly = { class: { th: 'hidden lg:table-cell', td: 'hidden lg:table-cell' } }
 const columns = computed(() => [
-  { accessorKey: 'keyPath', header: t('admin.translations.columnKey') },
-  { accessorKey: 'category', header: t('admin.translations.columnCategory') },
-  { accessorKey: 'systemValues', header: t('admin.translations.columnValueEn') },
-  { accessorKey: 'teamValues', header: t('admin.translations.columnOverride') },
-  { accessorKey: 'status', header: t('admin.translations.columnStatus') }
+  // Our own `actions` column (first, like the standard one) so it can hide below lg
+  { accessorKey: 'actions', id: 'actions', header: t('table.actions'), enableSorting: false, enableHiding: false, meta: lgOnly },
+  {
+    accessorKey: 'keyPath',
+    header: t('admin.translations.columnKey'),
+    // On a phone the cell spans the row and lets the card truncate
+    meta: { class: { th: 'hidden lg:table-cell', td: 'max-lg:w-full max-lg:max-w-0 max-lg:px-0 max-lg:py-3' } }
+  },
+  { accessorKey: 'category', header: t('admin.translations.columnCategory'), meta: lgOnly },
+  { accessorKey: 'systemValues', header: t('admin.translations.columnValueEn'), meta: lgOnly },
+  { accessorKey: 'teamValues', header: t('admin.translations.columnOverride'), meta: lgOnly },
+  { accessorKey: 'status', header: t('admin.translations.columnStatus'), meta: lgOnly }
 ])
 
 // Key list = union over every language (English value preferred for the label)
@@ -299,10 +350,17 @@ const selectedKeySystemValues = computed(() => {
 // Category filter (search and paging come from the standard table)
 const categoryFilter = ref<string | undefined>(undefined)
 
-const categoryItems = computed(() => [
-  { label: t('admin.translations.allCategories'), value: undefined },
-  ...translationCategories(items.value).map(c => ({ label: c, value: c }))
-])
+// Funnel menu: "All categories" + one entry per category, the chosen one checked
+const categoryMenuItems = computed(() =>
+  [undefined, ...translationCategories(items.value)].map(value => ({
+    label: value ?? t('admin.translations.allCategories'),
+    type: 'checkbox' as const,
+    checked: categoryFilter.value === value,
+    onSelect: () => { categoryFilter.value = value }
+  }))
+)
+
+const activeFilterCount = computed(() => categoryFilter.value ? 1 : 0)
 
 const filteredRows = computed(() => filterByCategory(items.value, categoryFilter.value))
 

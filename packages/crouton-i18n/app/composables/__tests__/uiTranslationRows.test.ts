@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 
-import { buildTranslationRows, filterByCategory, translationCategories } from '../uiTranslationRows'
+import { buildTranslationRows, filterByCategory, rowDisplayText, translationCategories } from '../uiTranslationRows'
 import type { TranslationDbItem } from '../uiTranslationRows'
 
 const systemValuesFor = (key: string) => ({ en: `EN ${key}`, fr: `FR ${key}` })
@@ -86,5 +86,32 @@ describe('translationCategories / filterByCategory', () => {
 
   it('returns only the rows of the chosen category', () => {
     expect(filterByCategory(rows, 'common').map(r => r.keyPath)).toEqual(['common.save', 'common.cancel'])
+  })
+})
+
+// The text under the key on the phone card (#4641)
+describe('rowDisplayText', () => {
+  const system = { hasOverride: false, teamValues: null, systemValues: { en: 'Save', nl: 'Opslaan' } }
+
+  it('shows the system value in the chosen language', () => {
+    expect(rowDisplayText(system, 'nl')).toBe('Opslaan')
+  })
+
+  it('falls back to English when the language has no value', () => {
+    expect(rowDisplayText(system, 'fr')).toBe('Save')
+    expect(rowDisplayText(system)).toBe('Save')
+  })
+
+  it('shows the team override when there is one for that language', () => {
+    expect(rowDisplayText(override, 'en')).toBe('Store')
+  })
+
+  it('uses the system value for a language the override does not cover', () => {
+    const partial = { hasOverride: true, teamValues: { en: 'Store' }, systemValues: { en: 'Save', nl: 'Opslaan' } }
+    expect(rowDisplayText(partial, 'nl')).toBe('Opslaan')
+  })
+
+  it('returns an empty string when nothing is set', () => {
+    expect(rowDisplayText({ hasOverride: false, teamValues: null, systemValues: {} }, 'en')).toBe('')
   })
 })

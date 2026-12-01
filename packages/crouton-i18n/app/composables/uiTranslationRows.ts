@@ -74,6 +74,20 @@ export function translationCategories(rows: Pick<TranslationRow, 'category'>[]):
   return [...new Set(rows.map(r => r.category))]
 }
 
+/**
+ * The text a row shows on a phone card, in `locale` (falling back to English):
+ * the team's override when it has one for that language, else the system value.
+ */
+export function rowDisplayText(
+  row: Pick<TranslationRow, 'hasOverride' | 'teamValues' | 'systemValues'>,
+  locale?: string
+): string {
+  const team = row.hasOverride ? (row.teamValues ?? {}) : {}
+  const system = row.systemValues ?? {}
+  const pick = (lang: string) => team[lang] || system[lang]
+  return (locale && pick(locale)) || pick('en') || ''
+}
+
 /** Rows in one category; every row when the category is empty. */
 export function filterByCategory<T extends Pick<TranslationRow, 'category'>>(rows: T[], category?: string): T[] {
   if (!category) return rows

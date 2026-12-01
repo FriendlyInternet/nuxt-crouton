@@ -12,15 +12,22 @@
       <h2 class="text-lg font-semibold truncate min-w-0">
         {{ title || collection }}
       </h2>
-      <UButton
-        v-if="createButton"
-        icon="i-lucide-plus"
-        color="primary"
-        size="sm"
-        :variant="getVariant('solid')"
-        :aria-label="t('common.create')"
-        @click="handleCreate"
-      />
+      <!-- extraButtons show here too, so a list's own "+" isn't lost on a phone (#4641) -->
+      <div
+        v-if="$slots.extraButtons || createButton"
+        class="flex items-center gap-2 shrink-0"
+      >
+        <slot name="extraButtons" />
+        <UButton
+          v-if="createButton"
+          icon="i-lucide-plus"
+          color="primary"
+          size="sm"
+          :variant="getVariant('solid')"
+          :aria-label="t('common.create')"
+          @click="handleCreate"
+        />
+      </div>
     </div>
     <div class="hidden sm:block">
       <!-- Inside a CroutonTabsPanel the tab bar already has the ☰ (#4636) -->
