@@ -51,4 +51,33 @@ describe('early console capture (#1080)', () => {
     expect(cap.entries[0]!.args).toEqual([2]) // 0 and 1 dropped
     cap.uninstall()
   })
+
+  it('#4620: stamps a wall-clock time and calls onRecord once per entry (not on replay)', () => {
+    const seen: string[] = []
+    const before = Date.now()
+    const cap = installEarlyConsoleCapture(300, { onRecord: e => seen.push(e.level) })
+    cap.record('error', ['x'])
+    expect(cap.entries[0]!.t).toBeGreaterThanOrEqual(before)
+    cap.replay(() => {})
+    expect(seen).toEqual(['error'])
+    cap.uninstall()
+  })
+
+  it('#4620: a throwing or logging onRecord never breaks or recurses into console.*', () => {
+    const original = console.log
+    console.log = () => {}
+    let calls = 0
+    const cap = installEarlyConsoleCapture(300, {
+      onRecord: () => {
+        calls++
+        console.log('from hook') // would recurse without the suspend
+        throw new Error('hook failed')
+      }
+    })
+    expect(() => console.log('hi')).not.toThrow()
+    expect(calls).toBe(1)
+    expect(cap.entries).toHaveLength(1)
+    cap.uninstall()
+    console.log = original
+  })
 })
