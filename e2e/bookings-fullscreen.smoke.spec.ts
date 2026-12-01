@@ -393,23 +393,15 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible({ timeout: FIRST_HIT })
       await page.waitForTimeout(500)
       // An empty, open, unselected day of this month, numbered 7–25. The 6-week grid can also show
-      // the neighbour months' days (e.g. 7 Jan in December), and next month's trailing days are NOT
-      // dimmed (only unavailable days get opacity-40), so a number alone is not unique: pick the day
-      // by its position, after this month's "1" (this month's cells always precede next month's).
-      const cells = dialog.locator('div.group[style*="min-height"]')
-      const info = await cells.evaluateAll(els => els.map(el => ({
-        n: Number((el.querySelector(':scope > span')?.textContent ?? '').trim()),
-        // only the classes in effect now: every open, unselected day carries `hover:bg-elevated/80`,
-        // which a word-boundary match on `bg-elevated` would wrongly read as "selected"
-        cls: [...el.classList].filter(t => !t.includes(':')).join(' '),
-      })))
-      const first = info.findIndex(c => c.n === 1)
-      const idx = info.findIndex((c, i) => i > first && c.n >= 7 && c.n <= 25
-        && !/\b(cursor-pointer|opacity-40|bg-elevated)\b/.test(c.cls))
-      expect(first, 'the 1st of this month').toBeGreaterThanOrEqual(0)
-      expect(idx, 'an empty day between the 7th and the 25th').toBeGreaterThan(first)
-      const day = cells.nth(idx)
-      await expect(day).toHaveCount(1)
+      // days 1–10 of the next month (e.g. 7 Jan in December), so take the first match: this
+      // month's cell always comes before the next month's in the DOM.
+      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
+        .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
+      const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
+      const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
+      const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
+      expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
+      const day = cell(n!).first()
       const box = (await day.boundingBox())!
       // the strip sits on the bottom edge of the day: tap 3px above the bottom
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 3)
