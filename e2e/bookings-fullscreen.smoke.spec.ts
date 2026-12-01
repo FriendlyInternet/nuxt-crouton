@@ -392,11 +392,13 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
       await handleOf(dialog).tap()
       await expect(dialog.getByRole('button', { name: 'Next month' })).toBeVisible({ timeout: FIRST_HIT })
       await page.waitForTimeout(500)
-      // An empty, open, unselected day of this month, numbered 7–25 so the number is unique
-      // (days 1–6 and 26–31 can also show as the neighbour months' days)
-      const cell = (n: string) => dialog.locator('div.group[style*="min-height"]')
+      // An empty, open, unselected day of this month, numbered 7–25. Only this month's days count:
+      // a six-week grid can also show the next month's 7–13 (December 2026 shows 4–10 January),
+      // so days drawn outside the month (`data-outside-view` on the day button) are left out.
+      const inMonth = 'button:not([data-outside-view]) div.group[style*="min-height"]'
+      const cell = (n: string) => dialog.locator(inMonth)
         .filter({ has: page.locator('span', { hasText: new RegExp(`^${n}$`) }) })
-      const empty = dialog.locator('div.group[style*="min-height"]:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)')
+      const empty = dialog.locator(`${inMonth}:not(.cursor-pointer):not(.opacity-40):not(.bg-elevated)`)
       const numbers = (await empty.locator('> span').allTextContents()).map(s => s.trim())
       const n = numbers.find(s => Number(s) >= 7 && Number(s) <= 25)
       expect(n, 'an empty day between the 7th and the 25th').toBeTruthy()
