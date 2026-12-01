@@ -119,6 +119,60 @@ export function swapColorWord(body, oldColor, newColor, marker) {
   return out
 }
 
+// ── The live-chats board at the top of #3999 (#4699) ──────────────────────────────────────
+
+export const BOARD_START = '<!-- chat-board:start -->'
+export const BOARD_END = '<!-- chat-board:end -->'
+
+/** The text after `Works on:` in a reservation comment, or ''. */
+export function worksOnOf(body) {
+  const m = /^Works on:[ \t]*(.*)$/m.exec(String(body || ''))
+  return m ? m[1].trim() : ''
+}
+
+/**
+ * One row per chat, from that chat's NEWEST reservation; a chat whose newest one is finished has
+ * no row (an older unfinished leftover can't bring it back). Rows in COLORS order.
+ */
+export function boardRows(list) {
+  const chats = [...new Set((list || []).map((r) => r.chat))]
+  return chats
+    .map((chat) => myLatest(list, chat))
+    .filter((r) => r && r.state !== 'finished')
+    .sort((a, b) => COLORS.indexOf(a.color) - COLORS.indexOf(b.color) || a.commentId - b.commentId)
+}
+
+const cell = (s) => String(s ?? '').replace(/[|\s]+/g, ' ').trim()
+
+/**
+ * The board table. `list` = reservations or rows ({ color, chat, state, worksOn }); finished
+ * chats are dropped via boardRows. `claimsByChat` = { [chat]: number[] }; claims by a chat with
+ * no row are left out.
+ */
+export function renderBoard(list, claimsByChat = {}) {
+  const rows = boardRows((list || []).map((r, i) => ({ commentId: i, ...r })))
+  const out = [
+    "## 🎨 Live chats — written by scripts/chat-color.mjs, don't edit by hand",
+    '| Color | Chat | State | Works on | Runs |',
+    '|---|---|---|---|---|',
+  ]
+  if (!rows.length) return [...out.slice(0, 1), '', '_No chat holds a color right now._'].join('\n')
+  for (const r of rows) {
+    const runs = [...new Set(claimsByChat[r.chat] || [])].sort((a, b) => a - b).map((n) => `#${n}`).join(' ') || '—'
+    out.push(`| ${cell(r.color)} | ${cell(r.chat)} | ${cell(r.state)} | ${cell(r.worksOn) || '(not set yet)'} | ${runs} |`)
+  }
+  return out.join('\n')
+}
+
+/** Put `table` between the markers; every byte outside them survives. No markers → add them on top. */
+export function replaceBoard(body, table) {
+  const s = String(body ?? '')
+  const start = s.indexOf(BOARD_START)
+  const end = start === -1 ? -1 : s.indexOf(BOARD_END, start + BOARD_START.length)
+  if (start === -1 || end === -1) return `${BOARD_START}\n${table}\n${BOARD_END}\n\n${s}`
+  return `${s.slice(0, start + BOARD_START.length)}\n${table}\n${s.slice(end)}`
+}
+
 /** The body of a chat's first #3999 comment (no previous comment to copy). */
 export function firstBody({ color, chat, date, marker }) {
   return [

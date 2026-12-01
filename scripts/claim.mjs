@@ -11,6 +11,9 @@
  * A claim needs the chat's confirmed color on #3999 (#4668) and carries it as the claim name;
  * `--name` / `$CROUTON_CHAT_NAME` are ignored.
  *
+ * claim/release then rewrite the live-chats table at the top of #3999 (#4699); a failed rewrite
+ * prints a `note:` on stderr and keeps exit 0.
+ *
  * A claim is a hidden marker comment + the `claimed` label. A child ticket counts as claimed
  * through its parent epic (up to 3 hops). Decisions live in scripts/lib/chat-claim.mjs; this file
  * only talks to GitHub. `CLAIM_FACTS_FILE=<json>` replaces every GitHub lookup with a fixture
@@ -28,7 +31,7 @@ import {
   activeClaim, claimMarker, describeClaim, releaseMarker, shortChatId, sinceStamp,
 } from './lib/chat-claim.mjs'
 import { myLatest, parseReservations } from './lib/chat-color.mjs'
-import { ISSUE as COLOR_ISSUE } from './chat-color.mjs'
+import { ISSUE as COLOR_ISSUE, updateBoard } from './chat-color.mjs'
 
 export const MAX_HOPS = 3
 
@@ -230,7 +233,14 @@ export function main(argv = process.argv.slice(2), env = process.env, gh = realG
     color = confirmedColor(facts, chat)
     if (!color) return fail(noColorHint(chat))
   }
-  return run({ n, chain: claimChain(facts, n), chat, color, facts, opts, env, gh })
+  const code = run({ n, chain: claimChain(facts, n), chat, color, facts, opts, env, gh })
+  // #4699: a claim or release changes the Runs column of #3999's live-chats table.
+  if (code === 0 && (cmd === 'claim' || cmd === 'release')) {
+    try { updateBoard(gh, { now: facts.now }) } catch (e) {
+      process.stderr.write(`note: #${COLOR_ISSUE} list not updated (${firstLine(e)})\n`)
+    }
+  }
+  return code
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

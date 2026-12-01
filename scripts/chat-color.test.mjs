@@ -4,10 +4,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { run } from './chat-color.mjs'
+import { run, updateBoard } from './chat-color.mjs'
 import {
   COLORS, parseReservations, liveReservations, pickColor, loserOf, quietest, reservationLine, firstBody,
+  renderBoard, replaceBoard, BOARD_START, BOARD_END,
 } from './lib/chat-color.mjs'
+import { claimMarker } from './lib/chat-claim.mjs'
 
 const HOOK = fileURLToPath(new URL('../.claude/hooks/session-start.sh', import.meta.url))
 const NOW = Date.parse('2026-11-30T23:21:00Z')
@@ -37,6 +39,49 @@ function makeIssue(initial = []) {
     if (method === 'PATCH') store.comments.find((c) => c.id === id).body = body
     return ''
   }
+  // #4699: the board's sync gh. Its calls are recorded apart (boardCalls / bodyWrites) so the counts
+  // above stay about the reservation itself. Serves #3999's comments, its body, the claimed list and
+  // each claimed issue's comments. opts.beforeBodyRead (once) runs inside the first body GET;
+  // opts.failPatch makes the body PATCH throw.
+  store.body = ''
+  store.claimed = [] // [{ number, state, pull_request?, comments: [{ body, created_at }] }]
+  store.boardCalls = []
+  store.bodyWrites = 0
+  const R = 'repos/{owner}/{repo}/issues'
+  const boardRoutes = (opts) => ({
+    [`GET ${R}/3999/comments`]: () => store.comments.map((c) => JSON.stringify([c.id, c.updated_at, c.body])).join('\n'),
+    [`GET ${R}/3999`]: () => {
+      const snap = JSON.stringify({ number: 3999, body: store.body })
+      const hook = opts.beforeBodyRead
+      opts.beforeBodyRead = null
+      if (hook) hook()
+      return snap
+    },
+    [`PATCH ${R}/3999`]: (args) => {
+      if (opts.failPatch) throw new Error('HTTP 403: Resource not accessible\nmore')
+      store.bodyWrites++
+      store.body = (args.find((a) => a.startsWith('body=')) || '').slice(5)
+      return '{}'
+    },
+    [`GET ${R}`]: () => JSON.stringify([store.claimed.map(({ comments, ...i }) => i)]),
+  })
+  const claimedComments = (path) => {
+    const m = /^repos\/\{owner\}\/\{repo\}\/issues\/(\d+)\/comments$/.exec(path)
+    const issue = m && store.claimed.find((i) => i.number === Number(m[1]))
+    return issue ? JSON.stringify([issue.comments]) : null
+  }
+  store.syncGh = (opts = {}) => {
+    const routes = boardRoutes(opts)
+    return (args) => {
+      store.boardCalls.push(args)
+      const method = args.includes('--method') ? args[args.indexOf('--method') + 1] : 'GET'
+      const path = (args.find((a) => a.startsWith('repos/')) || '').split('?')[0]
+      const handler = routes[`${method} ${path}`]
+      const out = handler ? handler(args) : claimedComments(path)
+      if (out === null) throw new Error(`unexpected board gh ${args.join(' ')}`)
+      return out
+    }
+  }
   return store
 }
 
@@ -47,6 +92,7 @@ async function cli(argv, store, extra = {}) {
   const lines = []
   const code = await run(argv, {
     gh: store.gh(extra.ghOpts),
+    boardGh: extra.boardGh || store.syncGh(),
     env: extra.env || {},
     sleep: extra.sleep || (async () => {}),
     now: () => NOW,
@@ -232,6 +278,121 @@ test('C10 propose prints one line with an id, two lines when it mints one', asyn
   const two = await cli(['propose'], makeIssue())
   assert.equal(two.lines.length, 2)
   assert.ok(two.lines[1].startsWith('your id: f00baa'), two.lines[1])
+})
+
+// ── #4699: the live-chats board at the top of #3999 ──
+
+const rowsOf = (table) => table.split('\n').filter((l) => /^\| (?!Color|---)/.test(l))
+const sectionOf = (body) => body.slice(body.indexOf(BOARD_START), body.indexOf(BOARD_END))
+const claimedIssue = (number, chat, h = 1) =>
+  ({ number, state: 'open', comments: [{ body: claimMarker({ chat, name: 'x', since: 's' }), created_at: new Date(NOW - h * 3600e3).toISOString() }] })
+
+// covers: T1
+test('W1 renderBoard: two live reservations and one finished → two rows, finished absent', () => {
+  const list = parseReservations([res(1, 'teal', 'aaaaaa'), res(2, 'red', 'bbbbbb', 'proposed'), res(3, 'amber', 'cccccc', 'finished')])
+  const table = renderBoard(list, {})
+  const rows = rowsOf(table)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0], '| red | bbbbbb | proposed | (not set yet) | — |')
+  assert.equal(rows[1], '| teal | aaaaaa | confirmed | (not set yet) | — |')
+  assert.ok(!table.includes('cccccc'), table)
+  // an older unfinished comment can't bring back a chat whose newest reservation is finished
+  assert.equal(rowsOf(renderBoard(parseReservations([res(4, 'lime', 'dddddd'), res(5, 'lime', 'dddddd', 'finished')]))).length, 0)
+})
+
+// covers: T2
+test('W2 a chat\'s claimed tickets appear in its row; a claim by a chat with no live color is left out', () => {
+  const rows = [{ color: 'amber', chat: 'abc123', state: 'confirmed', worksOn: 'chat | colors\nnow' }]
+  const table = renderBoard(rows, { abc123: [4699, 4626], ffffff: [77] })
+  assert.deepEqual(rowsOf(table), ['| amber | abc123 | confirmed | chat colors now | #4626 #4699 |'])
+  assert.ok(!table.includes('ffffff') && !table.includes('#77'), table)
+})
+
+// covers: T3
+test('W3 replaceBoard keeps every byte outside the markers; with no markers it adds them on top', () => {
+  const before = 'hand line above\r\n  '
+  const after = '\r\nhand line below\n\n  '
+  const body = `${before}${BOARD_START}\nold table\n${BOARD_END}${after}`
+  const next = replaceBoard(body, 'NEW')
+  assert.ok(next.startsWith(`${before}${BOARD_START}`), next)
+  assert.ok(next.endsWith(`${BOARD_END}${after}`), next)
+  assert.equal(next, `${before}${BOARD_START}\nNEW\n${BOARD_END}${after}`)
+  assert.equal(replaceBoard('rules\n', 'NEW'), `${BOARD_START}\nNEW\n${BOARD_END}\n\nrules\n`)
+  assert.equal(replaceBoard(next, 'NEW'), next)
+})
+
+// covers: T4
+test('W4 an unchanged section means no PATCH', () => {
+  const store = makeIssue([res(1, 'teal', 'aaaaaa')])
+  updateBoard(store.syncGh(), { now: NOW })
+  assert.equal(store.bodyWrites, 1)
+  updateBoard(store.syncGh(), { now: NOW })
+  assert.equal(store.bodyWrites, 1, 'second run found nothing to write')
+})
+
+// covers: T5
+test('W5 propose with a board PATCH that throws still exits 0 and prints the note', async () => {
+  const store = makeIssue()
+  const { code, lines } = await cli(['propose', '--chat', 'abc123'], store, { boardGh: store.syncGh({ failPatch: true }) })
+  assert.equal(code, 0)
+  assert.equal(lines[0], 'I\'m red. ok? (start this chat\'s title with "red")')
+  assert.ok(lines.some((l) => l.startsWith('note: #3999 list not updated (HTTP 403: Resource not accessible)')), lines.join('\n'))
+  assert.equal(colorOf(store, 'abc123'), 'red', 'the reservation itself was written')
+})
+
+// covers: T6
+test('W6 works-on rewrites the reservation\'s Works on line and the board row shows it', async () => {
+  const store = makeIssue()
+  await cli(['propose', '--chat', 'abc123'], store)
+  store.claimed = [claimedIssue(4626, 'abc123')]
+  const { code, lines } = await cli(['works-on', 'chat colors', '--chat', 'abc123'], store)
+  assert.equal(code, 0)
+  assert.deepEqual(lines, ['Works on: chat colors'])
+  assert.match(store.comments[0].body, /^Works on: chat colors$/m)
+  assert.ok(!store.comments[0].body.includes('(not set yet)'), store.comments[0].body)
+  assert.deepEqual(rowsOf(sectionOf(store.body)), ['| red | abc123 | proposed | chat colors | #4626 |'])
+  // no text → usage; no held color → exit 4
+  assert.equal((await cli(['works-on', '--chat', 'abc123'], store)).code, 1)
+  const none = await cli(['works-on', 'x', '--chat', 'dddddd'], store)
+  assert.equal(none.code, 4)
+  assert.deepEqual(none.lines, ['No color held by chat dddddd: propose first.'])
+  // a comment with no Works on line gets one just above the marker
+  const bare = makeIssue([res(1, 'teal', 'aaaaaa')])
+  await cli(['works-on', 'epic #1', '--chat', 'aaaaaa'], bare)
+  assert.match(bare.comments[0].body, /^## teal chat\nWorks on: epic #1\n<!-- chat-color:/)
+})
+
+// covers: T7
+test('W7 every gh and boardGh call is REST, never `api graphql`', async () => {
+  const store = makeIssue([res(1, 'red', 'aaaaaa')])
+  store.claimed = [claimedIssue(10, 'aaaaaa'), { number: 11, state: 'open', pull_request: {}, comments: [] }]
+  await cli(['propose', '--chat', 'bbbbbb'], store)
+  await cli(['works-on', 'x', '--chat', 'bbbbbb'], store)
+  await cli(['confirm', '--chat', 'bbbbbb'], store)
+  await cli(['finish', '--chat', 'bbbbbb'], store)
+  assert.equal((await cli(['board'], store)).code, 0)
+  assert.ok(store.boardCalls.length > 5)
+  for (const args of [...store.calls, ...store.boardCalls]) {
+    assert.equal(args[0], 'api')
+    assert.ok(!args.includes('graphql'), args.join(' '))
+  }
+  assert.ok(!store.boardCalls.some((a) => a.some((x) => x.includes('/issues/11/'))), 'pull requests are skipped')
+  assert.deepEqual(rowsOf(sectionOf(store.body)), ['| red | aaaaaa | confirmed | (not set yet) | #10 |'])
+})
+
+// covers: T8
+test('W8 two board writes at the same moment end with both chats listed and the outside text intact', () => {
+  const store = makeIssue([res(1, 'teal', 'aaaaaa')])
+  const outside = ['hand line above\n', '\nhand line below\n']
+  store.body = `${outside[0]}${BOARD_START}\nold\n${BOARD_END}${outside[1]}`
+  const runTwo = () => {
+    store.comments.push(res(2, 'coral', 'bbbbbb'))
+    updateBoard(store.syncGh(), { now: NOW })
+  }
+  updateBoard(store.syncGh({ beforeBodyRead: runTwo }), { now: NOW })
+  assert.deepEqual(rowsOf(sectionOf(store.body)).map((r) => r.split(' | ')[1]), ['aaaaaa', 'bbbbbb'])
+  assert.ok(store.body.startsWith(`${outside[0]}${BOARD_START}\n`), store.body)
+  assert.ok(store.body.endsWith(`${BOARD_END}${outside[1]}`), store.body)
 })
 
 test('C11 the hook prints the 🎨 line in interactive chats, never under GITHUB_ACTIONS=true', () => {
