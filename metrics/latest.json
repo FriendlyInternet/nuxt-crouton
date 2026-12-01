@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-01T01:24:17Z",
-  "data_commit": "58e3317d2bd8ad8332d62079149b854215545ac0",
+  "data_commit": "df20d6cc06a5b6944c74b615f01313a500d08768",
   "weeks": {
     "2026-W46": {
       "jobs": {
@@ -6434,7 +6434,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 267
+          "runs": 285
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -6446,7 +6446,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 38
+          "runs": 40
         },
         "build-review.yml/review": {
           "failed": 1,
@@ -6457,8 +6457,8 @@
           "green_on_rerun": 1,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0263,
-          "runs": 38
+          "rate": 0.025,
+          "runs": 40
         },
         "ci.yml/Actionlint workflows": {
           "failed": 0,
@@ -6482,7 +6482,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 53
+          "runs": 55
         },
         "ci.yml/Build kassa (node-server)": {
           "failed": 0,
@@ -6494,7 +6494,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 53
+          "runs": 55
         },
         "ci.yml/Build packages": {
           "failed": 2,
@@ -6505,20 +6505,20 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0308,
-          "runs": 65
+          "rate": 0.0294,
+          "runs": 68
         },
         "ci.yml/CI Gate": {
-          "failed": 18,
-          "failed_alone": 18,
+          "failed": 19,
+          "failed_alone": 19,
           "failed_no_pr": 0,
           "failed_with_others": 0,
-          "green_new_sha": 14,
+          "green_new_sha": 17,
           "green_on_rerun": 0,
           "green_same_sha": 0,
-          "never_green": 4,
-          "rate": 0.2338,
-          "runs": 77
+          "never_green": 2,
+          "rate": 0.2375,
+          "runs": 80
         },
         "ci.yml/Compile changed .vue": {
           "failed": 0,
@@ -6530,7 +6530,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 69
+          "runs": 72
         },
         "ci.yml/Conflict markers": {
           "failed": 0,
@@ -6542,7 +6542,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 75
+          "runs": 78
         },
         "ci.yml/Detect changes": {
           "failed": 0,
@@ -6554,7 +6554,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 77
+          "runs": 80
         },
         "ci.yml/Fallow Audit": {
           "failed": 0,
@@ -6566,7 +6566,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 58
+          "runs": 60
         },
         "ci.yml/MCP Server (typecheck + tests)": {
           "failed": 0,
@@ -6578,7 +6578,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 30
+          "runs": 31
         },
         "ci.yml/Node checks (docs, drift, sync, scripts tests, shellcheck)": {
           "failed": 1,
@@ -6589,8 +6589,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 1,
-          "rate": 0.0147,
-          "runs": 68
+          "rate": 0.0141,
+          "runs": 71
         },
         "ci.yml/Package Validation": {
           "failed": 0,
@@ -6602,19 +6602,19 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 68
+          "runs": 71
         },
         "ci.yml/Plan checks": {
           "failed": 4,
           "failed_alone": 4,
           "failed_no_pr": 0,
           "failed_with_others": 0,
-          "green_new_sha": 2,
+          "green_new_sha": 3,
           "green_on_rerun": 0,
           "green_same_sha": 0,
-          "never_green": 2,
-          "rate": 0.0556,
-          "runs": 72
+          "never_green": 1,
+          "rate": 0.0533,
+          "runs": 75
         },
         "ci.yml/Removed tests": {
           "failed": 0,
@@ -6626,7 +6626,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 62
+          "runs": 65
         },
         "ci.yml/Test Suite": {
           "failed": 2,
@@ -6637,8 +6637,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0333,
-          "runs": 60
+          "rate": 0.0323,
+          "runs": 62
         },
         "ci.yml/Type Check Apps": {
           "failed": 0,
@@ -6650,7 +6650,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 60
+          "runs": 62
         },
         "ci.yml/Type Check Packages": {
           "failed": 0,
@@ -6662,7 +6662,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 60
+          "runs": 63
         },
         "ci.yml/Typecheck POC": {
           "failed": 0,
@@ -6710,7 +6710,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 33
+          "runs": 37
         },
         "deploy-apps.yml/deploy (velo, staging, https://velo.pmcp.dev, https://velo.friendlyinter.net, @fyit/crouton-core ... / Deploy velo (staging)": {
           "failed": 3,
@@ -6721,8 +6721,8 @@
           "green_on_rerun": 1,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0652,
-          "runs": 46
+          "rate": 0.06,
+          "runs": 50
         },
         "deploy-apps.yml/detect": {
           "failed": 0,
@@ -6734,7 +6734,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 53
+          "runs": 58
         },
         "deploy-apps.yml/report-bumped-preview": {
           "failed": 0,
@@ -6746,7 +6746,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 7
+          "runs": 8
         },
         "deploy-docs.yml/Deploy docs to Cloudflare Workers": {
           "failed": 0,
@@ -6758,7 +6758,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 11
+          "runs": 14
         },
         "deploy-pocs.yml/deploy (booking-demo, staging, https://booking-demo.pmcp.dev, @fyit/crouton-core @fyit/crouton-au... / Deploy booking-demo (staging)": {
           "failed": 0,
@@ -6770,7 +6770,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 27
+          "runs": 31
         },
         "deploy-pocs.yml/deploy (crate, staging, https://crate-staging.pmcp.dev, https://crate.pmcp.dev, @fyit/crouton-cor... / Deploy crate (staging)": {
           "failed": 0,
@@ -6782,7 +6782,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 22
+          "runs": 26
         },
         "deploy-pocs.yml/deploy (crouton-builder, staging, https://crouton-builder.pmcp.dev, @fyit/crouton-core @fyit/crou... / Deploy crouton-builder (staging)": {
           "failed": 1,
@@ -6793,8 +6793,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.037,
-          "runs": 27
+          "rate": 0.0323,
+          "runs": 31
         },
         "deploy-pocs.yml/deploy (devframe-spike, @fyit/crouton-core @fyit/crouton-i18n) / Deploy devframe-spike (staging)": {
           "failed": 0,
@@ -6830,7 +6830,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 36
+          "runs": 40
         },
         "deploy-pocs.yml/deploy (kdm, staging, https://kdm.pmcp.dev, @fyit/crouton-core @fyit/crouton-auth @fyit/crouton-i... / Deploy kdm (staging)": {
           "failed": 0,
@@ -6854,7 +6854,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 13
+          "runs": 15
         },
         "deploy-pocs.yml/deploy (pins, staging, https://pins.pmcp.dev, @fyit/crouton-core @fyit/crouton-auth @fyit/crouton... / Deploy pins (staging)": {
           "failed": 0,
@@ -6866,7 +6866,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 22
+          "runs": 26
         },
         "deploy-pocs.yml/deploy (snippets, staging, @fyit/crouton-core @fyit/crouton-auth @fyit/crouton-i18n, false) / Deploy snippets (staging)": {
           "failed": 0,
@@ -6878,7 +6878,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 22
+          "runs": 26
         },
         "deploy-pocs.yml/deploy (status, staging, https://status.pmcp.dev, @fyit/crouton-core @fyit/crouton-auth @fyit/cro... / Deploy status (staging)": {
           "failed": 1,
@@ -6889,8 +6889,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0455,
-          "runs": 22
+          "rate": 0.0385,
+          "runs": 26
         },
         "deploy-pocs.yml/detect": {
           "failed": 0,
@@ -6902,7 +6902,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 58
+          "runs": 63
         },
         "e2e.yml/Detect relevant changes": {
           "failed": 0,
@@ -6914,7 +6914,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 73
+          "runs": 78
         },
         "e2e.yml/E2E (minimal)": {
           "failed": 6,
@@ -6925,8 +6925,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 1,
-          "rate": 0.1875,
-          "runs": 32
+          "rate": 0.1765,
+          "runs": 34
         },
         "e2e.yml/E2E (with-assets)": {
           "failed": 4,
@@ -6937,20 +6937,20 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.1538,
-          "runs": 26
+          "rate": 0.1429,
+          "runs": 28
         },
         "e2e.yml/E2E (with-bookings)": {
-          "failed": 3,
-          "failed_alone": 3,
+          "failed": 4,
+          "failed_alone": 4,
           "failed_no_pr": 0,
           "failed_with_others": 0,
-          "green_new_sha": 1,
+          "green_new_sha": 4,
           "green_on_rerun": 0,
           "green_same_sha": 0,
-          "never_green": 2,
-          "rate": 0.1154,
-          "runs": 26
+          "never_green": 0,
+          "rate": 0.1429,
+          "runs": 28
         },
         "e2e.yml/E2E (with-collab)": {
           "failed": 1,
@@ -6961,8 +6961,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0385,
-          "runs": 26
+          "rate": 0.0357,
+          "runs": 28
         },
         "e2e.yml/E2E (with-devtools)": {
           "failed": 1,
@@ -6973,8 +6973,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.037,
-          "runs": 27
+          "rate": 0.0345,
+          "runs": 29
         },
         "e2e.yml/E2E (with-maps)": {
           "failed": 1,
@@ -6985,8 +6985,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0385,
-          "runs": 26
+          "rate": 0.0357,
+          "runs": 28
         },
         "e2e.yml/E2E (with-pages)": {
           "failed": 2,
@@ -6997,8 +6997,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0645,
-          "runs": 31
+          "rate": 0.0606,
+          "runs": 33
         },
         "e2e.yml/E2E (with-relations)": {
           "failed": 1,
@@ -7009,8 +7009,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0385,
-          "runs": 26
+          "rate": 0.0357,
+          "runs": 28
         },
         "e2e.yml/E2E (with-sales)": {
           "failed": 1,
@@ -7021,20 +7021,20 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0385,
-          "runs": 26
+          "rate": 0.0357,
+          "runs": 28
         },
         "e2e.yml/E2E Gate": {
-          "failed": 17,
-          "failed_alone": 16,
+          "failed": 18,
+          "failed_alone": 17,
           "failed_no_pr": 1,
           "failed_with_others": 0,
-          "green_new_sha": 8,
+          "green_new_sha": 15,
           "green_on_rerun": 0,
           "green_same_sha": 0,
-          "never_green": 8,
-          "rate": 0.2329,
-          "runs": 73
+          "never_green": 2,
+          "rate": 0.2308,
+          "runs": 78
         },
         "e2e.yml/detect": {
           "failed": 0,
@@ -7046,7 +7046,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 45
+          "runs": 47
         },
         "epic-digest.yml/digest": {
           "failed": 0,
@@ -7069,8 +7069,8 @@
           "green_on_rerun": 3,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0556,
-          "runs": 18
+          "rate": 0.0526,
+          "runs": 19
         },
         "fix-ci-on-failure.yml/Record run outcome": {
           "failed": 0,
@@ -7082,7 +7082,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 18
+          "runs": 19
         },
         "fix-ci-on-failure.yml/Review the diagnosis (round 1)": {
           "failed": 0,
@@ -7130,7 +7130,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 18
+          "runs": 19
         },
         "guard-package-approval.yml/No committed approval file": {
           "failed": 0,
@@ -7142,7 +7142,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 44
+          "runs": 45
         },
         "handoff-sweep.yml/sweep": {
           "failed": 3,
@@ -7153,8 +7153,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0297,
-          "runs": 101
+          "rate": 0.0286,
+          "runs": 105
         },
         "housekeeping.yml/digest": {
           "failed": 0,
@@ -7190,7 +7190,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 79
+          "runs": 82
         },
         "labels.yml/labeler": {
           "failed": 0,
@@ -7442,7 +7442,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 24
+          "runs": 25
         },
         "on-issue-close.yml/epic-ready-pr": {
           "failed": 1,
@@ -7453,8 +7453,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0417,
-          "runs": 24
+          "rate": 0.04,
+          "runs": 25
         },
         "on-issue-close.yml/postmortem / auto-close": {
           "failed": 1,
@@ -7490,7 +7490,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 24
+          "runs": 25
         },
         "on-issue-close.yml/postmortem / write": {
           "failed": 0,
@@ -7514,7 +7514,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 24
+          "runs": 25
         },
         "on-issue-close.yml/release": {
           "failed": 0,
@@ -7526,7 +7526,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 24
+          "runs": 25
         },
         "on-issue-close.yml/release-traffic / walk": {
           "failed": 1,
@@ -7537,8 +7537,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0169,
-          "runs": 59
+          "rate": 0.0161,
+          "runs": 62
         },
         "on-issue-close.yml/strip-status": {
           "failed": 0,
@@ -7550,7 +7550,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 24
+          "runs": 25
         },
         "on-pr-close.yml/cleanup-epic-branch": {
           "failed": 0,
@@ -7586,7 +7586,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 28
+          "runs": 29
         },
         "on-pr-close.yml/owner-quiz / post": {
           "failed": 0,
@@ -7682,7 +7682,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 28
+          "runs": 29
         },
         "packages-guard.yml/Packages edit declared": {
           "failed": 0,
@@ -7694,7 +7694,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 80
+          "runs": 81
         },
         "pi-key-canary.yml/canary": {
           "failed": 0,
@@ -7789,8 +7789,8 @@
           "green_on_rerun": 4,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.1558,
-          "runs": 77
+          "rate": 0.1429,
+          "runs": 84
         },
         "quality-digest.yml/gather": {
           "failed": 0,
@@ -7814,7 +7814,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 14
+          "runs": 15
         },
         "review.yml/diff": {
           "failed": 0,
@@ -7826,7 +7826,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 68
+          "runs": 74
         },
         "review.yml/frontend-review": {
           "failed": 1,
@@ -7837,8 +7837,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0294,
-          "runs": 34
+          "rate": 0.027,
+          "runs": 37
         },
         "review.yml/red-team": {
           "failed": 0,
@@ -7850,7 +7850,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 22
+          "runs": 23
         },
         "review.yml/simplify": {
           "failed": 0,
@@ -7862,7 +7862,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 32
+          "runs": 33
         },
         "routing-registry.yml/check": {
           "failed": 0,
@@ -7898,7 +7898,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 62
+          "runs": 63
         },
         "skills-doc.yml/check": {
           "failed": 1,
@@ -7909,8 +7909,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0667,
-          "runs": 15
+          "rate": 0.0556,
+          "runs": 18
         },
         "status.yml/board": {
           "failed": 0,
@@ -7922,7 +7922,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 228
+          "runs": 236
         },
         "status.yml/pr-comment": {
           "failed": 0,
@@ -7934,7 +7934,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 348
+          "runs": 367
         },
         "sync-changelogs.yml/sync": {
           "failed": 0,
@@ -8018,7 +8018,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 91
+          "runs": 92
         },
         "warn-closes-blocked.yml/warn": {
           "failed": 0,
@@ -8030,7 +8030,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 31
+          "runs": 32
         },
         "weekly.yml/advisor": {
           "failed": 0,
@@ -8090,7 +8090,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 114
+          "runs": 116
         },
         "work-issue-pidev.yml/Release parked tickets / walk": {
           "failed": 0,
@@ -8102,7 +8102,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 71
+          "runs": 73
         },
         "work-issue-pidev.yml/work-pi": {
           "failed": 22,
@@ -8113,13 +8113,13 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.193,
-          "runs": 114
+          "rate": 0.1897,
+          "runs": 116
         }
       },
       "jobs_coverage": {
         "eligible_runs": 2559,
-        "runs_with_jobs": 2445
+        "runs_with_jobs": 2559
       },
       "lines": {
         "building": {
