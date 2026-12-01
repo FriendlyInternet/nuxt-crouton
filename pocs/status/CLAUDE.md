@@ -124,6 +124,17 @@ Owner step: set the repo secret `STATUS_WEBHOOK_SECRET`, redeploy, then add a re
 Issue comments, Pull requests, Pull request reviews, Workflow runs (until Workflow runs is ticked the red-check badge
 never shows; nothing else changes).
 
+## Browser console logs
+
+`GET /api/status/logs?app=<app>&key=pr<N>&level=<log|info|warn|error>&minutes=<1–10080, default 60>` (#4682) returns
+`{ data: { worker, entries: [{ t, level, msg, path, session, repeat }] }, error }`, newest first, at most 200 — what that
+PR preview's browser console sent (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
+Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). Only PR previews keep browser
+logs (`key=main` → 400). Pure logic: `server/utils/cf-logs-core.ts`. The account id + token are pushed to shared staging
+only, so a PR preview of status answers `Cloudflare logs token is not set on this Worker`.
+Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Edit** (the query
+endpoint accepts no read-only permission), scoped to the one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`.
+
 ## Owner email
 
 The single email allowed to sign in is read from the Worker var `NUXT_STATUS_OWNER_EMAIL` only.
