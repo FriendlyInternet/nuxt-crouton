@@ -814,7 +814,8 @@
         "CroutonI18nInput",
         "CroutonI18nLanguageSwitcher",
         "CroutonI18nListCards",
-        "TranslationsUiList"
+        "TranslationsUiList",
+        "TranslationsUiCard"
       ]
     }
   },
