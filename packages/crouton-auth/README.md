@@ -1018,7 +1018,7 @@ pnpm test:unit
 pnpm test:integration
 
 # Type check
-npx nuxt typecheck
+pnpm typecheck  # per-package check: nuxt prepare + vue-tsc + tsc over module.ts/types/seed/scripts
 ```
 
 ---
