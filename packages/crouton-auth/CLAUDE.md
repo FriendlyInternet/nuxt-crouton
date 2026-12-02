@@ -74,7 +74,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 | `usePasswordReset()` | Forgot password and reset flows |
 | `useSession()` | Reactive session state |
 | `useTeam()` | Team/organization management |
-| `useTeamContext()` | Current team context |
+| `useTeamContext()` | Current team context — provided by `@fyit/crouton-core` (needs core in the same app) |
 | `useTeamState()` | Team state management |
 | `useCan(action)` | May the signed-in member do `action` in the current team? `ComputedRef<boolean>`, SSR-safe (#4104) |
 | `useCan(action, { server: false })` | Same, browser only — for shared-cached public pages, so no visitor's answer lands in the cached HTML (#4105) |

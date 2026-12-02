@@ -1,6 +1,7 @@
 {
   "gate": [
     "@fyit/canary-target",
+    "@fyit/crouton-admin",
     "@fyit/crouton-audio",
     "@fyit/crouton-bookings",
     "@fyit/crouton-calendar",
@@ -13,7 +14,6 @@
     "@fyit/crouton-themes"
   ],
   "excluded": {
-    "@fyit/crouton-admin": "#3871",
     "@fyit/crouton-ai": "#3871",
     "@fyit/crouton-analytics": "#3871",
     "@fyit/crouton-assets": "#3871",
