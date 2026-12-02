@@ -58,7 +58,9 @@ The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` l
 
 Claude connects at `<origin>/mcp` (#4715): `@fyit/crouton-mcp-toolkit` with `appTools: { dir: 'mcp-status', scope: 'logs' }`
 and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['logs']` (no generic tools). The handler is `server/mcp-status/index.ts`
-(`defineSignedInMcpHandler('logs', …)`); the only tool is `check_connection` (`tools/check-connection.ts`, reads nothing).
+(`defineSignedInMcpHandler('logs', …)`); two tools: `check_connection` (`tools/check-connection.ts`, reads nothing) and `read_console_logs`
+(`tools/read-console-logs.ts`, #4764: a PR preview's browser-console entries, newest first, `limit` default 50 / max 200
+plus `more`; same read as `GET /api/status/logs`, shared in `server/utils/cf-logs-read.ts`).
 Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
 `isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.
 the review login, can exist). Signed-out connect: the provider sends Claude to `/auth/login?…&sig=…`; the app's own
@@ -148,10 +150,10 @@ never shows; nothing else changes).
 `{ data: { worker, entries: [{ t, level, msg, path, session, repeat }] }, error }`, newest first, at most 200 — what that
 PR preview's browser console sent (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
 Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). Only PR previews keep browser
-logs (`key=main` → 400). Pure logic: `server/utils/cf-logs-core.ts`. The account id + token are pushed to shared staging
+logs (`key=main` → 400). Pure logic: `server/utils/cf-logs-core.ts`; the Cloudflare call itself: `server/utils/cf-logs-read.ts` (also used by `read_console_logs`). The account id + token are pushed to shared staging
 only, so a PR preview of status answers `Cloudflare logs token is not set on this Worker`.
-Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Edit** (the query
-endpoint accepts no read-only permission), scoped to the one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`.
+Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Read**, scoped to the
+one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`. Proven 1 Dec 2026: a Read-only token returned 15 entries from `velo-pr4650`.
 
 ## Owner email
 
