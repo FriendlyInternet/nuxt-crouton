@@ -30,6 +30,7 @@
  */
 
 import { spawn, execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { buildLoginUrl } from './seed-review-login.mjs'
@@ -119,6 +120,21 @@ export function findDevUrl(chunk) {
   return chunk.match(/https?:\/\/localhost:\d+/)?.[0] || null
 }
 
+/**
+ * The env for the dev spawn (#4081). crouton-auth throws without a BETTER_AUTH_SECRET,
+ * so a checkout with neither an env var nor one in the app's `.env` (a fresh CI runner)
+ * gets a throwaway secret for this run only. A `.env` secret is left alone: Nuxt's dotenv
+ * never overrides an existing env var, so injecting would shadow the developer's own.
+ * Returns `env` itself when nothing is injected; never mutates it.
+ */
+export function devSpawnEnv(env, dir, read = p => readFileSync(p, 'utf8'), makeSecret = () => randomBytes(32).toString('hex')) {
+  if (env.BETTER_AUTH_SECRET) return env
+  let dotenv = ''
+  try { dotenv = read(`${dir}/.env`) } catch { dotenv = '' }
+  if (/^[ \t]*(?:export[ \t]+)?BETTER_AUTH_SECRET[ \t]*=[ \t]*['"]?[^\s'"#]/m.test(dotenv)) return env
+  return { ...env, BETTER_AUTH_SECRET: makeSecret() }
+}
+
 function listApps() {
   return APP_DIRS.flatMap(ws => (existsSync(ws) ? readdirSync(ws) : []).filter(a => existsSync(`${ws}/${a}/package.json`)))
 }
@@ -145,7 +161,9 @@ async function main() {
 
   // ── 1. Boot dev, wait for the URL it prints ──────────────────────────────────
   log(`booting ${target.dir}`)
-  const dev = spawn('pnpm', ['--filter', args.app, 'dev'], { stdio: ['inherit', 'pipe', 'inherit'] })
+  const devEnv = devSpawnEnv(process.env, target.dir)
+  if (devEnv !== process.env) log('no BETTER_AUTH_SECRET set — using a throwaway one for this run')
+  const dev = spawn('pnpm', ['--filter', args.app, 'dev'], { stdio: ['inherit', 'pipe', 'inherit'], env: devEnv })
   let devUrl = null
   let booted = false
 
