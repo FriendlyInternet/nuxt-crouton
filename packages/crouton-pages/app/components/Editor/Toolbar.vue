@@ -104,18 +104,6 @@ const emit = defineEmits<{
 
 const { t } = useT()
 
-// Save split-button menu (#4743): "Not saved yet" heading (only while unsaved),
-// Save, and "Reset to last save" (disabled when there is nothing to reset).
-const saveMenuItems = computed(() => {
-  const items: any[] = []
-  if (props.unsaved) items.push({ type: 'label', label: t('pages.editor.notSavedYet') })
-  items.push(
-    { label: t('common.save'), icon: 'i-lucide-save', onSelect: () => emit('save') },
-    { label: t('pages.editor.resetToLastSave'), icon: 'i-lucide-undo-2', color: 'error', disabled: !props.unsaved, onSelect: () => emit('reset-to-save') }
-  )
-  return [items]
-})
-
 // The status / visibility menus (#2326): the toolbar owns their labels, icons and
 // items; picking one emits the new value, the editor writes it into the record.
 const statusConfig: Record<string, StatusConfigEntry> = {
@@ -372,33 +360,14 @@ const overflowItems = computed(() => {
       <span class="hidden @md:inline">{{ t('common.create') }}</span>
     </UButton>
 
-    <!-- Save split button (#4743) — a dot + solid while the live copy is unsaved;
-         quiet (neutral outline) but still clickable when nothing is unsaved.
-         The arrow opens: "Not saved yet" · Save · Reset to last save. -->
-    <UFieldGroup v-else class="shrink-0" size="xs">
-      <UChip :show="unsaved" color="warning" size="md" inset data-review="editor-not-saved">
-        <UButton
-          type="submit"
-          :variant="unsaved ? 'solid' : 'outline'"
-          :color="unsaved ? 'primary' : 'neutral'"
-          icon="i-lucide-save"
-          :loading="isSaving"
-          :aria-label="t('common.save')"
-        >
-          <span class="hidden @md:inline">{{ t('common.save') }}</span>
-        </UButton>
-      </UChip>
-      <UDropdownMenu :items="saveMenuItems" :content="{ align: 'end' }">
-        <UButton
-          type="button"
-          :variant="unsaved ? 'solid' : 'outline'"
-          :color="unsaved ? 'primary' : 'neutral'"
-          icon="i-lucide-chevron-down"
-          :aria-label="t('common.more', 'More')"
-          data-review="editor-save-menu"
-        />
-      </UDropdownMenu>
-    </UFieldGroup>
+    <!-- Save split button (#4743): dot + menu ("Not saved yet" · Save · Reset to last save) -->
+    <CroutonPagesEditorSaveSplitButton
+      v-else
+      :unsaved="unsaved"
+      :is-saving="isSaving"
+      @save="emit('save')"
+      @reset-to-save="emit('reset-to-save')"
+    />
 
     <!-- Close (inline editor context) -->
     <UButton

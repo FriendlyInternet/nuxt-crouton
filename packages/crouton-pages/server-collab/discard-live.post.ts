@@ -8,10 +8,11 @@
  * Same access as Save (#4711): `pages:edit`. A page from another team is 404.
  * Registered by ./module.ts only when crouton-collab is a layer (kassa has pages
  * without collab, so this file must stay outside the scanned `server/`).
+ * `updateCollabRoomDoc` is crouton-collab's own Nitro auto-import — not
+ * imported by name, so crouton-pages does not depend on crouton-collab.
  */
 import type { H3Event } from 'h3'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
-import { updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
 import { getStoredPageContentForMcp } from '../server/utils/page-live-source'
 import { resetLiveFragment } from './reset-live'
 

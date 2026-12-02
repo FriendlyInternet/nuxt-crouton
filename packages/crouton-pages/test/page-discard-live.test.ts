@@ -55,15 +55,15 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
   h.stub = stub
   return stub.module
 })
-vi.mock('@fyit/crouton-collab/server/utils/collabServerDoc', () => ({
-  updateCollabRoomDoc: async (ref: any, mutate: (doc: any) => void) => {
-    h.roomCalls.push(ref)
-    if (h.roomError) return { doc: null, error: h.roomError }
-    const doc = h.rooms.get(`${ref.teamId}:${ref.roomId}`)
-    doc.transact(() => mutate(doc))
-    return { doc, error: null }
-  }
-}))
+// Nitro auto-imports in the app (collab's server util + the one ./module.ts adds)
+;(globalThis as any).updateCollabRoomDoc = async (ref: any, mutate: (doc: any) => void) => {
+  h.roomCalls.push(ref)
+  if (h.roomError) return { doc: null, error: h.roomError }
+  const doc = h.rooms.get(`${ref.teamId}:${ref.roomId}`)
+  doc.transact(() => mutate(doc))
+  return { doc, error: null }
+}
+;(globalThis as any).tiptapToYFragment = tiptapToYFragment
 
 import { resetLiveFragment } from '../server-collab/reset-live'
 import handler from '../server-collab/discard-live.post'

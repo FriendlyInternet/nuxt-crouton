@@ -7,9 +7,12 @@
  * already knows those structs (as deleted) and re-applying them leaves the page
  * EMPTY. Inserting with `tiptapToYFragment` into the room's own doc creates new
  * structs and brings the saved text back.
+ *
+ * `tiptapToYFragment` (crouton-collab's shared/tiptap-yjs) is a server
+ * auto-import that ./module.ts adds only when crouton-collab is a layer — no
+ * import by name, so crouton-pages does not depend on crouton-collab.
  */
 import type * as Y from 'yjs'
-import { tiptapToYFragment } from '@fyit/crouton-collab/shared/tiptap-yjs'
 
 /**
  * A mutation for `updateCollabRoomDoc`: empty `fragmentName`, then fill it with
