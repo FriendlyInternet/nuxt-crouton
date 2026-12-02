@@ -232,6 +232,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const pull_number = context.payload.issue.number
 
@@ -317,6 +318,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const pull_number = context.payload.issue.number
             const { decideEpicMerge } = await import(
@@ -408,6 +410,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runCloseEpic } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/close-epic.mjs`)
             await runCloseEpic({ github, context, core })
 
@@ -448,6 +451,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runFreshBranch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/fresh-epic-branch.mjs`)
             await runFreshBranch({ github, context, core })
 
@@ -487,6 +491,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const issue_number = context.payload.issue.number
             const comment_id = context.payload.comment.id
@@ -573,6 +578,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { approvePlan } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/plan-held.mjs`)
             await approvePlan({ github, context, core })
 
@@ -743,6 +749,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token-early.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const issue_number = context.payload.issue.number
             // A pi design-hold (#3238): see isDesignHold — a real hold comment (own-line heading or marker,
             // not a quote), no children yet, and an epic or the hold is still the newest question.
@@ -921,6 +928,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const issue_number = context.payload.issue.number
             const body = context.payload.comment.body || ''
             // Approval only — a change-request reply must NOT merge anything.
@@ -1549,6 +1557,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const fs = require('node:fs')
             const root = process.env.GITHUB_WORKSPACE
             const { readAs, modelText } = await import(`${root}/scripts/comment-interpret.mjs`)
