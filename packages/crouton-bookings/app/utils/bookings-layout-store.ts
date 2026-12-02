@@ -8,19 +8,28 @@
  * copy inside the layout store scope's own setup, so the data loads once and is
  * owned by a component that does not remount when panes stack.
  *
- * The blocks (`Layout/List.vue`, `Layout/Filters.vue`, `Layout/Locations.vue`)
- * take props and emit events; the feeds below map this store to them.
+ * The four atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
+ * `Layout/Locations.vue`, `Layout/CalendarOnly.vue`) take props and emit events;
+ * the feeds below map this store to them (#3651, #3652). The calendar's week/month
+ * view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
  */
 import { inject, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { CroutonLayoutStoreDefinition } from '@fyit/crouton-core/app/types/layout'
-import type { Booking, LocationData } from '../types/booking'
+import type { Booking, LocationData, SettingsData } from '../types/booking'
 import { createBookingsStore, type BookingsFilterState, type BookingsStore } from '../composables/useBookingsStore'
 import { useBookingsList } from '../composables/useBookingsList'
 
 export interface BookingsLayoutStore extends BookingsStore {
   scope: 'team' | 'personal'
   bookings: ComputedRef<Booking[]>
+  /** Everything taking a slot — what the calendar marks (the whole team in personal scope). */
+  calendarBookings: ComputedRef<Booking[]>
   locations: ComputedRef<LocationData[]>
+  settings: ComputedRef<SettingsData | null>
+  /** The calendar tooltip for a closed / blocked day, or null when it is open. */
+  blockedReason: (date: Date) => string | null
+  /** How many list blocks on this copy are mounted — a calendar's Automatic date tap reads it. */
+  listReaders: Ref<number>
   loading: ComputedRef<boolean> | Ref<boolean>
   error: ComputedRef<unknown> | Ref<unknown>
   reload: () => Promise<unknown>
@@ -29,6 +38,23 @@ export interface BookingsLayoutStore extends BookingsStore {
   canManageLocations: Ref<boolean> | ComputedRef<boolean>
   addLocation: () => void
   editLocation: (loc: { id: string }) => void
+}
+
+export type DateTapMode = 'auto' | 'list' | 'none'
+
+/**
+ * What a calendar day tap does (#3652): `list` scrolls the list to it, `none` does
+ * nothing, anything else (`auto`, missing, a bad saved value) scrolls only when a
+ * list reads the same store copy.
+ */
+export function resolveDateTap(mode: unknown, hasList: boolean): 'list' | 'none' {
+  if (mode === 'list') return 'list'
+  if (mode === 'none') return 'none'
+  return hasList ? 'list' : 'none'
+}
+
+function tapDay(s: BookingsLayoutStore, date: Date | null | undefined, mode: unknown) {
+  if (date && resolveDateTap(mode, s.listReaders.value > 0) === 'list') s.selectDay(date)
 }
 
 export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutStore> = {
@@ -68,6 +94,13 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
 
     // Same safety net as Panel: the `created` event can be lost when the refresh
     // unmounts the create card mid-propagation, so the cart's signal also closes it.
+    function blockedReason(date: Date): string | null {
+      const reason = store.closedReason(date)
+      if (!reason) return null
+      if (reason.kind === 'blocked') return reason.reason || t('bookings.calendar.blocked')
+      return t('bookings.calendar.closed')
+    }
+
     const { lastBookingCreatedAt } = useBookingCart()
     watch(lastBookingCreatedAt, (ts) => {
       if (ts && store.creatingAt.value) store.finishCreate(list.refresh)
@@ -77,7 +110,11 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       ...store,
       scope,
       bookings: list.bookings,
+      calendarBookings: list.calendarBookings,
       locations: list.locations,
+      settings: list.settings,
+      blockedReason,
+      listReaders: ref(0),
       loading: list.loading,
       error: list.error,
       reload: list.refresh,
@@ -108,6 +145,32 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         cancel: s => s.cancelCreate(),
         // a booking was edited or cancelled in the list (#4562)
         updated: s => { s.reload() },
+        // a list mounted / unmounted on this copy (#3652): `auto` date taps follow it
+        attach: s => { s.listReaders.value++ },
+        detach: s => { s.listReaders.value = Math.max(0, s.listReaders.value - 1) },
+      },
+    },
+    // No `view` prop: it would override the block's "Start in" setting, and the
+    // week/month view is the block's own state (#3652).
+    'bookings-calendar-only': {
+      props: s => ({
+        bookings: s.calendarBookings.value,
+        locations: s.locations.value,
+        settings: s.settings.value,
+        filters: s.filters.value,
+        selectedDate: s.selectedDate.value,
+        creatingAtDate: s.creatingAt.value,
+        date: s.shownDate.value,
+        isDateUnavailable: (d: Date) => s.closedReason(d) !== null,
+        getBlockedReason: s.blockedReason,
+      }),
+      events: {
+        select: (s, d: Date | null, mode: unknown) => tapDay(s, d, mode),
+        dayClick: (s, d: Date, mode: unknown) => tapDay(s, d, mode),
+        'update:filters': (s, f: BookingsFilterState) => { s.filters.value = { ...f } },
+        hoverBooking: (s, id: string | null) => s.hover(id),
+        today: s => s.goToToday(),
+        'update:date': (s, d: Date) => s.showPeriod(d),
       },
     },
     'bookings-filters': {

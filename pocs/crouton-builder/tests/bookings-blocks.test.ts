@@ -61,11 +61,12 @@ describe('bookings blocks in the Builder block row (#2559)', () => {
     }
   })
 
-  // covers: T9
-  it('keeps the scope option only on the calendar block, the others are fed by the `bookings` source', () => {
+  // covers: T4 (#3652)
+  it('offers the calendar with its own settings (date tap, start view, switch) and no scope; the others have none', () => {
     const fields = registry['bookings-calendar-only']!.configSchema ?? []
-    expect(fields.map(f => f.name)).toEqual(['scope'])
-    expect(fields[0]!.default).toBe('team')
+    expect(fields.map(f => f.name)).toEqual(['dateTap', 'view', 'allowViewSwitch'])
+    expect(fields.map(f => f.default)).toEqual(['auto', 'month', true])
+    expect(registry['bookings-calendar-only']!.defaultConfig).toEqual({ dateTap: 'auto', view: 'month', allowViewSwitch: true })
     expect(registry['bookings-locations']!.configSchema).toBeUndefined()
     expect(registry['bookings-package-list']!.configSchema).toBeUndefined()
   })
