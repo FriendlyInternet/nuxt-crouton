@@ -133,6 +133,8 @@
       "editBlock": "Modifier le bloc",
       "livePreview": "Aperçu en direct",
       "unknownBlockType": "Type de bloc inconnu",
+      "unknownBlocksLocked": "Cette page contient un bloc que cet éditeur ne connaît pas : {types}. La modification est désactivée pour ne rien perdre. Les réglages et le SEO fonctionnent toujours.",
+      "contentLocked": "Cette page contient du contenu que cet éditeur ne sait pas lire. La modification est désactivée pour ne rien perdre. Les réglages et le SEO fonctionnent toujours.",
       "deleteBlock": "Supprimer le bloc",
       "done": "Terminé",
       "pagePreview": "Aperçu de la page",
