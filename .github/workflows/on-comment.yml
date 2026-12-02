@@ -188,6 +188,10 @@ jobs:
           REPLY_URL: ${{ github.event.comment.html_url }}
           REPLY_AT: ${{ github.event.comment.created_at }}
         run: node scripts/lib/reply-receipt.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   automerge-go:
     needs: route
@@ -282,6 +286,10 @@ jobs:
                 ['scripts/flow-checklist.mjs', String(closes), 'ok', '--link', context.payload.comment.html_url],
                 { env: { ...process.env, GH_TOKEN: '${{ steps.app-token.outputs.token }}', GITHUB_REPOSITORY: `${owner}/${repo}` }, stdio: 'inherit' })
             } catch (e) { core.warning(`flow checklist tick failed (non-fatal): ${e.message}`) }
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   approve-epic:
     needs: route
@@ -368,6 +376,10 @@ jobs:
             }
             await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'merge', sha: pr.head.sha })
             await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, both gates green.`)
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   close-epic:
     needs: route
@@ -413,6 +425,10 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runCloseEpic } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/close-epic.mjs`)
             await runCloseEpic({ github, context, core })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   fresh-branch:
     needs: route
@@ -454,6 +470,10 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runFreshBranch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/fresh-epic-branch.mjs`)
             await runFreshBranch({ github, context, core })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   dispatch:
     needs: route
@@ -546,6 +566,10 @@ jobs:
             await github.rest.issues.createComment({ owner, repo, issue_number,
               body: '<!-- pipeline-note -->\n' + `🟢 **On it — the ${lane} is picking this up now.**${why}\n\n<sub>🤖 comment-dispatch · applied \`${label}\`</sub>` })
             core.info(`Dispatched #${issue_number} via comment (command: ${command}, label: ${label}, rerouted: ${rerouted}).`)
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # Owner override of a plan held after two reviewer rejections (#3272). scripts/plan-held.mjs
   # approvePlan posts the reason AS THE BOT (the only record the build trusts), logs a dated line on
@@ -581,6 +605,10 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { approvePlan } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/plan-held.mjs`)
             await approvePlan({ github, context, core })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # A bare approval on a twice-rejected plan (#3272): ask for the reason once; the hold stays.
   plan-needs-reason:
@@ -1135,6 +1163,10 @@ jobs:
               body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _resume timed out_\n\n'
                 + '⏱️ This resume was **cancelled** — almost always the 30-min job timeout. It may have '
                 + `partially progressed. 🔗 [Run log](${runUrl}) — comment again to retry.` })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   explain-skipped-approval:
     needs: route
@@ -1612,6 +1644,10 @@ jobs:
               await relabel(label)
               await say(`🛠 ${opener}. Starting it now (\`${label}\`).`)
             }
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Plan review (#2756, folded in from plan-review.yml by #3313) ─────────────────────────
   # A separate reviewer on the strongest model (the `review` tier of .claude/pipeline-models.json)
@@ -1826,6 +1862,10 @@ jobs:
               fi
               ;;
           esac
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # Run record for the plan-review job (#3251). Its own job: the shared record-outcome below is
   # tied to the interpret chain, and a run holds either a review (bot plan) or an interpret (human).
@@ -1872,6 +1912,10 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Run record (#3251) ─────────────────────────────────────────────────────────────────
   # One record per workflow RUN, written after every other job finished (`needs:` all, always()).
@@ -1921,3 +1965,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

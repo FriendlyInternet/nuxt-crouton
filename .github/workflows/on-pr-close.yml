@@ -184,6 +184,10 @@ jobs:
             if (!closes) { core.info('v1 PR without a Closes line — no tick.'); return }
             require('node:child_process').execFileSync('node', ['scripts/flow-checklist.mjs', String(closes), 'merged', '--link', pr.html_url],
               { env: { ...process.env, GH_TOKEN: process.env.FLOW_TOKEN, GITHUB_REPOSITORY: `${context.repo.owner}/${context.repo.repo}` }, stdio: 'inherit' })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   owner-quiz:
     # (#3715) A product epic (or a work-<N> ticket) merged to main → a 3–5 question owner quiz on

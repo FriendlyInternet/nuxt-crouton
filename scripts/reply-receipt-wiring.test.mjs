@@ -45,6 +45,6 @@ test('T5 the receipt job: needs route, only on a record, one-at-a-time per quest
   assert.match(run, /REPLY_URL: \$\{\{ github\.event\.comment\.html_url \}\}/)
   assert.match(run, /REPLY_AT: \$\{\{ github\.event\.comment\.created_at \}\}/)
   // free text only through env: the run line interpolates nothing
-  assert.match(run, /\n        run: node scripts\/lib\/reply-receipt\.mjs\n/)
+  assert.match(run, /\n        run: node scripts\/lib\/reply-receipt\.mjs(\n|$)/)
   assert.doesNotMatch(run.slice(run.indexOf('run:')), /\$\{\{/)
 })

@@ -29,9 +29,11 @@ exports[`scaffoldApp default output is unchanged by --site (#4263) > app scaffol
   },
   "dependencies": {
     "@fyit/crouton-core": "workspace:*",
+    "@fyit/crouton-auth": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@libsql/client": "^0.17.0",
     "drizzle-orm": "^0.45.1",
+    "nanoid": "^5.0.0",
     "nuxt": "^4.2.2",
     "vue": "^3.5.26",
     "vue-router": "^4.6.4"
@@ -428,9 +430,11 @@ exports[`scaffoldApp default output is unchanged by --site (#4263) > poc scaffol
   },
   "dependencies": {
     "@fyit/crouton-core": "workspace:*",
+    "@fyit/crouton-auth": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@libsql/client": "^0.17.0",
     "drizzle-orm": "^0.45.1",
+    "nanoid": "^5.0.0",
     "nuxt": "^4.2.2",
     "vue": "^3.5.26",
     "vue-router": "^4.6.4"

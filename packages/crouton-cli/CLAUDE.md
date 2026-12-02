@@ -187,6 +187,7 @@ Failure contract (strengthens #1302 / #1286, fixes #1357's exit-0 disease):
   `cause: 'no-db-generate-script'`; the summary's step 1 says to add the script.
 - **drizzle-kit error** → `{ reason: 'generate-failed', detail }` → non-zero.
 
+Every scaffold (with or without `--cf`) gets `drizzle.config.ts` and the `db:generate` script (#4751).
 The scaffolded `drizzle.config.ts` (`tmplDrizzleConfig`) calls
 `resolveSchemaSourcesSync(process.cwd())` at runtime — a **sync** resolver
 (drizzle-kit's esbuild config loader is CJS and rejects top-level await), imported
@@ -222,9 +223,10 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
+| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` deps | always | always (#4751) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
-`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm dev`.
+`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
 `--noCf` is kept as a deprecated alias for `--no-cf`.
 
 ### Init Options
@@ -319,7 +321,6 @@ NOT Cloudflare Pages. Generated artifacts:
 | `deploy.config.json` | The opt-in the generic **Deploy Apps/POCs** pipeline reads (#481/#638) — `layerPackages` + the deploy URLs. #1367/#1371: `stagingUrl`/`productionUrl` are emitted **only with `--domain`** (= exactly when the matching custom-domain routes are written), so staging is `https://<name>-staging.<zone>` (NOT the prod pattern) for apps; a `--poc` gets `stagingUrl: https://<name>.<zone>` and no `productionUrl`, matching its only route and what `scripts/scaffold-poc-deploy.mjs` writes (#4142). **Without `--domain` → `stagingUrl: ""`**, and the deploy resolves the real `*.workers.dev` URL (#1369) rather than advertising an alias that was never bound (the dead-preview bug). `tmplDeployConfig` in `lib/scaffold-app.ts` |
 | `scripts/sync-wrangler-ids.mjs` | After provisioning, queries `wrangler d1 list`/`kv namespace list` and writes the ids back into `wrangler.jsonc` (D1 by `database_name`, KV by the deterministic `<worker>-<binding>` title). Idempotent, comment-preserving |
 | `scripts/inject-wrangler-env.mjs` | Re-injects the `env` block Nitro strips from `.output/server/wrangler.json` (nitro#3429) + drops the redirect so `--env staging` deploys work |
-| `drizzle.config.ts` | Resolves the bundled schema path (`.nuxt/` or the cache buildDir) so `db:generate` works unedited |
 
 Both `scripts/*.mjs` are **app-name-agnostic** (they read the app's own
 `wrangler.jsonc`), shipped as raw templates in `lib/templates/wrangler/` and copied
@@ -398,12 +399,16 @@ crouton db-pull --config ./custom-wrangler.jsonc
 Re-running the generator over an existing collection **preserves files that already exist**
 by default — it never silently clobbers hand-edits — and reports what it skipped
 (`⏭ preserved N existing file(s) — use --force to overwrite`). Files that don't exist yet are
-always written, so a schema change still scaffolds new artifacts. Pass **`--force`** to overwrite
+always written, so a schema change still scaffolds new artifacts. Missing files are still written,
+except when a new file needs something a kept file doesn't have (e.g. turning a collection sortable
+adds `reorder.patch.ts`, which needs `reorderSiblings…` the kept `queries.ts` lacks) — then the run
+stops before writing anything and asks for `--force` (#4439, `lib/utils/regenerate-guard.ts`). Pass **`--force`** to overwrite
 existing scaffold files (this is what the generated files' *"regeneration requires --force flag"*
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract test: `tests/integration/regenerate-preserve.test.ts`.
+(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`.
 
 ## Key Files
 
@@ -939,8 +944,8 @@ features: {
 |--------|------|-------------|
 | `name` | string | Collection name (required) |
 | `fieldsFile` | string | Path to JSON schema file (required) |
-| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships |
-| `sortable` | boolean \| object | Enable drag-drop reordering |
+| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439) |
+| `sortable` | boolean \| object | Enable drag-drop reordering; the order field is always `order` — `orderField` accepts only `'order'`, any other value stops the generator (#4439) |
 | `seed` | boolean \| object | Generate seed data file with Faker |
 | `collab` | boolean | Enable real-time presence indicators |
 | `translatable` | boolean | Mark all string fields as translatable |

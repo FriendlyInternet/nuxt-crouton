@@ -5,7 +5,8 @@
 //   metrics/runs/<day>.jsonl       one run row per line (day = run's created date, UTC)
 //   metrics/jobs/<day>.jsonl       one line per run: {run_id, attempt, jobs:[…]}
 //   metrics/schedules/<day>.json   {workflow.yml: [cron…]} from main's workflow files
-//   metrics/state.json             {runs_fetched_at:{day:iso}} — fetch bookkeeping only
+//   metrics/gh-calls/<day>.jsonl   one row per gh-calls_ artifact (day = its created date, UTC) (#4786)
+//   metrics/state.json             {runs_fetched_at:{day:iso}, gh_calls_until:iso} — fetch bookkeeping only
 //
 // Runs hourly and resumes: jobs lines are merged to disk after every batch, and the run
 // stops cleanly when the call budget, the time budget or the rate-limit reserve is reached.
@@ -16,6 +17,8 @@ import { join, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fetchAllPages } from '../lib/gh-paginate.mjs'
 import { readRateLimit } from '../lib/rate-limit.mjs'
+import { recordCall } from '../lib/gh-wait.mjs'
+import { listArtifacts } from '../fetch-artifacts.mjs'
 
 const DAY = 86400000
 export const WINDOW_CAP = 1000
@@ -133,6 +136,83 @@ async function fetchRuns(ctx, o, state) {
   } catch (e) { st.error = String(e.message || e); st.stopReason = `error: ${st.error}` }
 }
 
+const CALLS_RE = /^gh-calls_([A-Za-z0-9-]+)_([A-Za-z0-9-]+)_a(\d+)_c(\d+)_g(\d+)_s(\d+)_o(\d+)_p(\d+)_r(\d+)_w(\d+)_x([0-9a-f]{8})$/
+
+/** The counts in a `gh-calls_…` artifact name (the inverse of gh-wait's callsArtifactName); null for any other name. */
+export function parseCallsArtifact(name) {
+  const m = CALLS_RE.exec(String(name ?? ''))
+  if (!m) return null
+  const [, workflow, job, ...nums] = m
+  const [attempt, core, graphql, search, other, paged, refused, w] = nums.slice(0, 8).map(Number)
+  return { workflow, job, attempt, core, graphql, search, other, paged, refused, w }
+}
+
+/**
+ * List the `gh-calls_` artifacts saved since 10 min before `state.gh_calls_until` (first run: from
+ * the start of yesterday) and add one row per new artifact to metrics/gh-calls/<day>.jsonl (#4786).
+ * A budget stop or a failed listing writes nothing and leaves state alone; it never sets st.error,
+ * so the jobs phase still runs.
+ */
+async function fetchGhCalls(ctx, state) {
+  const { st, nowMs } = ctx
+  const before = st.used
+  const from = state.gh_calls_until ? Date.parse(state.gh_calls_until) : Math.floor(nowMs / DAY) * DAY - DAY
+  let listed
+  try {
+    listed = await listCallsArtifacts(ctx, new Date(from - 10 * 60000))
+  } catch (e) {
+    ctx.log(e?.budget === true ? `collect: gh-calls listing stopped: ${st.stopReason}` : `collect: gh-calls listing failed: ${e?.message || e}`)
+    return
+  }
+  const rows = callsRows(listed)
+  const added = mergeCallsRows(ctx.m, rows)
+  if (rows.length) state.gh_calls_until = rows.reduce((mx, r) => (r.created > mx ? r.created : mx), '')
+  ctx.log(`collect: gh-calls artifacts ${rows.length}, rows added ${added}, calls used ${st.used - before}`)
+}
+
+/** List `gh-calls_` artifacts back to `cutoff`; a budget stop throws `{budget:true}` at once. */
+function listCallsArtifacts(ctx, cutoff) {
+  return listArtifacts({
+    prefixes: ['gh-calls_'], cutoff, marginMs: 10 * 60000,
+    isFatal: (e) => e?.budget === true,
+    fetchPage: async (n) => {
+      if (ctx.overBudget()) throw Object.assign(new Error('budget'), { budget: true })
+      return (await ctx.api(`/actions/artifacts?per_page=100&page=${n}`)).json?.artifacts ?? []
+    },
+  })
+}
+
+/** One row per distinct, parseable count artifact. */
+function callsRows(listed) {
+  const seen = new Set(), rows = []
+  for (const a of listed) {
+    const p = parseCallsArtifact(a.name)
+    if (!p || seen.has(a.name)) continue
+    seen.add(a.name)
+    const { workflow, job, attempt, ...counts } = p
+    rows.push({ name: a.name, run_id: a.workflow_run?.id ?? null, workflow, job, attempt, created: a.created_at, ...counts })
+  }
+  return rows
+}
+
+const byCreatedThenName = (x, y) => (x.created < y.created ? -1 : x.created > y.created ? 1 : sortByName(x, y))
+
+/** Add rows not yet on disk to metrics/gh-calls/<day>.jsonl; returns how many were added. */
+function mergeCallsRows(m, rows) {
+  const byDay = Object.groupBy(rows, (r) => r.created.slice(0, 10))
+  let added = 0
+  for (const [day, dayRows] of Object.entries(byDay)) {
+    const p = join(m, 'gh-calls', `${day}.jsonl`)
+    const have = readJsonl(p)
+    const names = new Set(have.map(r => r.name))
+    const fresh = dayRows.filter(r => !names.has(r.name))
+    if (!fresh.length) continue
+    added += fresh.length
+    writeJsonl(p, [...have, ...fresh].sort(byCreatedThenName))
+  }
+  return added
+}
+
 /** Jobs for one run; a run whose jobs are gone (404/410) records an empty list. */
 async function fetchJobsFor(ctx, run) {
   try {
@@ -231,13 +311,16 @@ function makeCtx(o, m, nowMs, log) {
  * @param {{ data:string, workflowsDir?:string, repo:string,
  *   fetchImpl:(url:string, init?:{signal?:AbortSignal})=>Promise<{status:number,headers:Record<string,string>,json:any}>,
  *   nowMs?:number, maxCalls?:number, reserve?:number, remaining?:number|null, days?:number,
- *   maxMs?:number, callTimeoutMs?:number, clock?:()=>number, log?:(s:string)=>void }} o
+ *   maxMs?:number, callTimeoutMs?:number, clock?:()=>number, log?:(s:string)=>void,
+ *   token?:string, env?:Record<string,string|undefined> }} o
+ * At the end, its own `calls used` go to the job's GitHub call count (#4776): collect stays out
+ * of the wait helper, so it records them itself.
  */
 export async function collect(o) {
   const nowMs = o.nowMs ?? Date.now()
   const log = o.log || console.log
   const m = join(o.data, 'metrics')
-  for (const d of ['runs', 'jobs', 'schedules']) mkdirSync(join(m, d), { recursive: true })
+  for (const d of ['runs', 'jobs', 'schedules', 'gh-calls']) mkdirSync(join(m, d), { recursive: true })
   const statePath = join(m, 'state.json')
   const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {}
   state.runs_fetched_at ??= {}
@@ -246,6 +329,7 @@ export async function collect(o) {
 
   snapshotSchedules(o, m, dayOf(nowMs))
   await fetchRuns(ctx, o, state)
+  await fetchGhCalls(ctx, state)
   writeFileSync(statePath, `${JSON.stringify(state)}\n`)
 
   const { runsByDay, jobsByDay } = loadDays(m)
@@ -254,6 +338,7 @@ export async function collect(o) {
   const pending = work.length - done
   const oldest = pending ? work[done].day : 'none'
   log(`::notice::collect: runs days written ${st.runsDays}, jobs lines added ${st.jobsAdded}, jobs pending ${pending} (oldest pending day ${oldest}), calls used ${st.used}, stopped: ${st.stopReason || 'done'}`)
+  recordCall(o.env ?? process.env, { counter: 'core', token: o.token, n: st.used })
   return { ...st, pending, oldestPending: oldest }
 }
 
@@ -279,7 +364,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   }
   const rl = await readRateLimit(token)
   const out = await collect({
-    data: arg('data'), workflowsDir: arg('workflows'), repo, fetchImpl,
+    data: arg('data'), workflowsDir: arg('workflows'), repo, fetchImpl, token,
     maxCalls: Number(arg('max-calls', 1500)), remaining: 'remaining' in rl ? rl.remaining : null,
     days: Number(arg('days', 1)), maxMs: Number(arg('max-minutes', 20)) * 60000,
     callTimeoutMs: Number(arg('call-timeout-seconds', 30)) * 1000,
