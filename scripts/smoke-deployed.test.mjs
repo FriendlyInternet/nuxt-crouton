@@ -20,6 +20,9 @@ let signInCount = 0
 // two-block smoke.crud (#3977): every non-auth request is recorded; the booking POST status is injectable
 let bookingStatus = 200
 const seen = []
+// empty get-session injection (#4744): the next `sessionEmptyFirst` reads answer `{}` with HTTP 200
+let sessionEmptyFirst = 0
+let sessionCount = 0
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'smoke-e2e-'))
@@ -31,6 +34,8 @@ before(async () => {
       return send(200, '{}', { 'set-cookie': 'sid=1; Path=/' })
     }
     if (req.url === '/api/auth/get-session') {
+      sessionCount++
+      if (sessionEmptyFirst > 0) { sessionEmptyFirst--; return send(200, '{}') }
       return send(200, JSON.stringify({ user: { id: 'u1' }, session: { activeOrganizationId: 't1' } }))
     }
     if (req.url === '/api/pkg/teams/t1/sync-status') return send(syncStatus, '{"ok":true}')
@@ -119,6 +124,18 @@ test('a 401 on sign-in is not retried', async () => {
   assert.match(r.stderr, /login: sign-in returned HTTP 401 after 1 attempt\(s\)/)
   assert.equal(signInCount, 1)
   resetSignIn(0)
+})
+
+// covers: T4
+test('#4744 get-session answers {} once, then a user → retried, the empty answer logged with its status', async () => {
+  resetSignIn(0)
+  sessionEmptyFirst = 1; sessionCount = 0
+  const r = await run(['--email', 'a@b.c', '--password', 'x'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /get-session attempt 1\/4: no user \(HTTP 200, body keys: none/)
+  assert.match(r.stdout, /✓ login proof/)
+  assert.ok(sessionCount >= 2, `get-session read ${sessionCount} time(s)`)
+  sessionEmptyFirst = 0
 })
 
 test('reads declared but no login fails instead of silently skipping', async () => {
