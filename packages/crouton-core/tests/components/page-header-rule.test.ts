@@ -1,0 +1,175 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { computed, defineComponent, h, inject, provide, ref, watchEffect } from 'vue'
+import { collectionForms } from '#build/crouton-collection-forms.mjs'
+import { activeTabLabel } from '../../app/utils/active-tab-label'
+import { CROUTON_ITEM_ACTION_KEY } from '../../app/types/table'
+import PageHeader from '../../app/components/PageHeader.vue'
+import TableHeader from '../../app/components/TableHeader.vue'
+import ImportButton from '../../app/components/ImportButton.vue'
+
+/*
+ * Rule (#4749): every page has exactly one ☰ and one bar per level — the section
+ * bar (if any) plus the page's own bar, never a third. Checked on the three real
+ * setups. No CSS here, so "one ☰" = at most one Collapse (lg+) and at most one
+ * Toggle (below lg), both in the same bar. A navbar with data-toggle="true"
+ * draws Nuxt UI's built-in ☰, so it counts as a Toggle.
+ */
+const route = { path: '/admin/t/x', meta: {} as Record<string, unknown> }
+const act = vi.fn()
+
+// Nuxt auto-imports used by the real components
+Object.assign(globalThis, {
+  ref, computed, provide, inject, watchEffect,
+  useRoute: () => route,
+  activeTabLabel,
+  useT: () => ({ t: (k: string) => k, tString: (k: string) => k }),
+  useFormatCollections: () => ({
+    camelToTitleCase: (s: string) => s.charAt(0).toUpperCase() + s.slice(1),
+    toPascalCase: (s: string) => s.charAt(0).toUpperCase() + s.slice(1),
+    collectionWithCapitalSingular: (s: string) => s
+  }),
+  useCollections: () => ({ getConfig: () => undefined }),
+  useCrouton: () => ({ open: vi.fn() }),
+  provideCollectionSelections: () => ({
+    get: () => ({
+      attachEditor: () => () => {},
+      itemId: ref(null),
+      sessionKey: ref(0),
+      mode: ref(null),
+      act
+    })
+  }),
+  provideSelectionItemActions: () => {
+    provide(CROUTON_ITEM_ACTION_KEY, (...args: any[]) => act(...args))
+  }
+})
+
+const stubs = {
+  UButton: { inheritAttrs: false, template: '<button v-bind="$attrs"><slot /></button>' },
+  UDashboardPanel: { template: '<div><slot name="header" /><div data-slot="body"><slot name="body" /></div></div>' },
+  UDashboardNavbar: {
+    props: { toggle: { type: Boolean, default: true }, title: String },
+    template: '<nav :data-toggle="String(toggle)"><slot name="leading" /><slot name="left" /><slot name="title" /><slot name="right" /></nav>'
+  },
+  UDashboardSidebarCollapse: { template: '<button data-collapse />' },
+  UDashboardSidebarToggle: { template: '<button data-sidebar-toggle />' },
+  UDropdownMenu: { template: '<div><slot /></div>' },
+  UIcon: true,
+  CroutonImportPreviewModal: true,
+  CroutonExportButton: true,
+  CroutonWorkspace: true,
+  CroutonWorkspaceEditor: true,
+  CroutonCollectionSkeleton: true
+}
+
+const components = {
+  CroutonPageHeader: PageHeader,
+  CroutonTableHeader: TableHeader,
+  CroutonImportButton: ImportButton
+}
+
+// The viewer's generated list, stubbed by one that renders the real TableHeader
+collectionForms.LocationsList = defineComponent({
+  props: ['layout'],
+  setup: () => () => h(TableHeader, { collection: 'locations', title: 'Locations', createButton: true })
+})
+
+const TabsPanelP = import('../../app/components/TabsPanel.vue').then(m => m.default)
+const ViewerP = import('../../app/components/CollectionViewer.vue').then(m => m.default)
+
+function counts(w: ReturnType<typeof mount>) {
+  const navs = w.findAll('nav')
+  const navToggles = navs.filter(n => n.attributes('data-toggle') === 'true')
+  return {
+    navs,
+    collapses: w.findAll('[data-collapse]'),
+    toggles: [...w.findAll('[data-sidebar-toggle]'), ...navToggles]
+  }
+}
+
+async function mountInPanel(child: any) {
+  const TabsPanel = await TabsPanelP
+  const w = mount(TabsPanel, {
+    props: { title: 'Section', tabs: [{ label: 'Page', to: route.path }] },
+    slots: { default: child },
+    global: { stubs, components }
+  })
+  await flushPromises()
+  return w
+}
+
+beforeEach(() => {
+  route.meta = {}
+  act.mockClear()
+})
+
+describe('one ☰, one bar per level', () => {
+  // covers: T4
+  it('(a) Team › Leden: TabsPanel + pageHeader meta + a CroutonPageHeader child → one bar, one ☰ pair, full width', async () => {
+    route.meta = { pageHeader: true }
+    const Leden = defineComponent({ setup: () => () => h('div', [h(PageHeader, { title: 'Leden', meta: '1 lid', section: 'Team' })]) })
+    const w = await mountInPanel(Leden)
+    const { navs, collapses, toggles } = counts(w)
+    expect(navs).toHaveLength(1)
+    expect(collapses).toHaveLength(1)
+    expect(toggles).toHaveLength(1)
+    const nav = navs[0]!
+    expect(nav.element.contains(collapses[0]!.element)).toBe(true)
+    expect(nav.attributes('data-toggle')).toBe('true')
+    expect(nav.element.closest('.max-w-5xl')).toBeNull()
+  })
+
+  // covers: T4
+  it('(b) Bookings › Locaties: section bar + the real CollectionViewer → ≤1 ☰ pair in the section bar, ≤2 bars', async () => {
+    const Viewer = await ViewerP
+    const Locations = defineComponent({ setup: () => () => h(Viewer, { collectionName: 'locations' }) })
+    const w = await mountInPanel(Locations)
+    const { navs, collapses, toggles } = counts(w)
+    expect(navs.length).toBeLessThanOrEqual(2)
+    expect(navs.length).toBe(2)
+    expect(collapses.length).toBeLessThanOrEqual(1)
+    expect(toggles.length).toBeLessThanOrEqual(1)
+    const [sectionBar, viewerBar] = navs
+    for (const b of [...collapses, ...w.findAll('[data-sidebar-toggle]')]) {
+      expect(sectionBar!.element.contains(b.element)).toBe(true)
+    }
+    expect(viewerBar!.attributes('data-toggle')).toBe('false')
+    expect(viewerBar!.text()).toContain('Locations')
+  })
+
+  // covers: T4
+  it('(c) admin collection page: #leading = UDashboardSidebarToggle → exactly one Toggle, viewer bar data-toggle=false', async () => {
+    const Viewer = await ViewerP
+    const w = mount(Viewer, {
+      props: { collectionName: 'locations' },
+      slots: { leading: '<UDashboardSidebarToggle />' },
+      global: { stubs, components }
+    })
+    await flushPromises()
+    const { navs, toggles } = counts(w)
+    expect(navs).toHaveLength(1)
+    expect(toggles).toHaveLength(1)
+    expect(w.findAll('[data-sidebar-toggle]')).toHaveLength(1)
+    expect(navs[0]!.attributes('data-toggle')).toBe('false')
+    // Create in the bar runs the viewer's create action
+    await w.find('button.hidden.sm\\:inline-flex').trigger('click')
+    expect(act).toHaveBeenCalledWith('create', undefined, undefined)
+  })
+
+  // covers: T7
+  it('the viewer\'s phone import button keeps its name for screen readers (sr-only, not hidden)', async () => {
+    const Viewer = await ViewerP
+    const w = mount(Viewer, {
+      props: { collectionName: 'locations' },
+      global: { stubs, components }
+    })
+    await flushPromises()
+    const importBtn = w.find('button[icon="i-lucide-upload"]')
+    expect(importBtn.exists()).toBe(true)
+    expect(importBtn.text()).toContain('common.import')
+    const label = importBtn.find('span')
+    expect(label.classes()).toEqual(expect.arrayContaining(['sr-only', 'sm:not-sr-only']))
+    expect(label.classes()).not.toContain('hidden')
+  })
+})

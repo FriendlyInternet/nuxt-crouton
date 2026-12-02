@@ -1,4 +1,5 @@
 import type { InjectionKey } from 'vue'
+import type { ButtonProps } from '@nuxt/ui'
 
 // Table component types
 export interface TableColumn {
@@ -35,8 +36,8 @@ export type CroutonItemAction = (action: 'create' | 'update' | 'delete' | 'view'
 export const CROUTON_ITEM_ACTION_KEY: InjectionKey<CroutonItemAction> = Symbol('croutonItemAction')
 
 /**
- * Provided `true` by CollectionViewer: it shows its own phone title + "+" row, so
- * TableHeader stays hidden below `sm` there. Standalone lists show their own (#4636).
+ * Provided `true` by CollectionViewer: its CroutonPageHeader owns the title and
+ * buttons, so TableHeader renders nothing there. Standalone lists show their own (#4636, #4749).
  */
 export const CROUTON_VIEWER_HEADER_KEY: InjectionKey<boolean> = Symbol('croutonViewerHeader')
 
@@ -45,6 +46,16 @@ export const CROUTON_VIEWER_HEADER_KEY: InjectionKey<boolean> = Symbol('croutonV
  * so TableHeader's navbar drops its own (one ☰, not two — #4636).
  */
 export const CROUTON_TABS_PANEL_KEY: InjectionKey<boolean> = Symbol('croutonTabsPanel')
+
+/** One button in CroutonPageHeader's `actions` (#4749). */
+export interface PageHeaderAction {
+  label: string
+  icon: string
+  color?: ButtonProps['color']
+  onClick: () => void
+  disabled?: boolean
+  loading?: boolean
+}
 
 // Layout types
 export type LayoutType = 'table' | 'list' | 'grid' | 'tree' | 'kanban' | 'workspace'

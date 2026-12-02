@@ -1,57 +1,52 @@
 <template>
   <!-- crouton-viewer / data-crouton-sticky-top / crouton-viewer-scroller: hooks for phone page scrolling (admin-doc-scroll.css, #4594) -->
   <div class="crouton-viewer flex flex-col h-full min-h-0">
-    <!-- Header with title and layout switcher - fixed height -->
-    <div
-      data-crouton-sticky-top
-      class="px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-2 shrink-0">
-      <!-- Below sm only: TableHeader's navbar supplies its own toggle from sm up,
-           unless a CroutonTabsPanel bar above already has one (#4636) -->
-      <div
+    <!-- The one page bar (#4749): title, layout switch, import, create. The list's TableHeader draws nothing here. -->
+    <CroutonPageHeader
+      :title="camelToTitleCase(collectionName)"
+      :actions="headerActions"
+      class="shrink-0"
+    >
+      <template
         v-if="$slots.leading"
-        class="sm:hidden shrink-0"
+        #leading
       >
         <slot name="leading" />
-      </div>
-      <h2 class="text-lg sm:text-xl font-semibold truncate min-w-0 flex-1 sm:flex-none">
-        {{ camelToTitleCase(collectionName) }}
-      </h2>
-      <!-- Layout Switcher: inline icon group on desktop -->
-      <div class="hidden sm:flex items-center gap-1 p-1 bg-muted rounded-lg shrink-0 overflow-x-auto">
-        <UButton
-          v-for="layoutOption in layoutOptions"
-          :key="layoutOption.value"
-          :icon="layoutOption.icon"
-          :color="displayedLayout === layoutOption.value ? 'primary' : 'neutral'"
-          :variant="displayedLayout === layoutOption.value ? 'solid' : 'ghost'"
-          size="sm"
-          :aria-label="t(`collection.layouts.${layoutOption.value}`)"
-          :aria-pressed="displayedLayout === layoutOption.value"
-          @click="selectLayout(layoutOption.value)"
-        />
-      </div>
-
-      <!--
-        Mobile: single consolidated header. The layout switcher collapses to a
-        menu button, and the import/create actions (shown in the table navbar on
-        desktop) appear here as compact icon buttons so there's one header row,
-        not two. Export stays desktop-only (needs the row data). (#691, #692)
-      -->
-      <div class="flex sm:hidden items-center gap-1 shrink-0">
-        <UDropdownMenu
-          :items="switcherMenuItems"
-          :content="{ align: 'end' }"
-        >
+      </template>
+      <template #controls>
+        <!-- Layout Switcher: inline icon group on desktop -->
+        <div class="hidden sm:flex items-center gap-1 p-1 bg-muted rounded-lg shrink-0 overflow-x-auto">
           <UButton
-            :icon="currentLayoutIcon"
-            color="neutral"
-            variant="outline"
+            v-for="layoutOption in layoutOptions"
+            :key="layoutOption.value"
+            :icon="layoutOption.icon"
+            :color="displayedLayout === layoutOption.value ? 'primary' : 'neutral'"
+            :variant="displayedLayout === layoutOption.value ? 'solid' : 'ghost'"
             size="sm"
-            trailing-icon="i-lucide-chevron-down"
-            :aria-label="t('collection.changeLayout')"
+            :aria-label="t(`collection.layouts.${layoutOption.value}`)"
+            :aria-pressed="displayedLayout === layoutOption.value"
+            @click="selectLayout(layoutOption.value)"
           />
-        </UDropdownMenu>
+        </div>
 
+        <!-- Phone: the layout switcher collapses to a menu button (#691) -->
+        <div class="flex sm:hidden items-center shrink-0">
+          <UDropdownMenu
+            :items="switcherMenuItems"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              :icon="currentLayoutIcon"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              trailing-icon="i-lucide-chevron-down"
+              :aria-label="t('collection.changeLayout')"
+            />
+          </UDropdownMenu>
+        </div>
+
+        <!-- Import keeps its CSV/JSON dropdown; icon-only below sm, but screen readers always read the word -->
         <CroutonImportButton
           :collection="collectionName"
           color="neutral"
@@ -59,19 +54,11 @@
           size="sm"
         >
           <template #default>
-            <span class="sr-only">{{ t('common.import') }}</span>
+            <span class="sr-only sm:not-sr-only">{{ t('common.import') }}</span>
           </template>
         </CroutonImportButton>
-
-        <UButton
-          icon="i-lucide-plus"
-          color="primary"
-          size="sm"
-          :aria-label="t('common.create')"
-          @click="handleItemAction('create')"
-        />
-      </div>
-    </div>
+      </template>
+    </CroutonPageHeader>
 
     <!-- Content area - fills remaining space -->
     <div class="flex-1 min-h-0 flex">
@@ -144,7 +131,7 @@
 <script setup lang="ts">
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
-import type { CroutonItemAction } from '../types/table'
+import type { CroutonItemAction, PageHeaderAction } from '../types/table'
 import { CROUTON_VIEWER_HEADER_KEY } from '../types/table'
 
 interface Props {
@@ -188,9 +175,13 @@ const showInlineEditor = computed(() =>
 )
 
 provideSelectionItemActions(() => props.collectionName, selections)
-// This viewer shows its own phone title + "+", so TableHeader stays hidden below sm (#4636)
+// The viewer's bar owns title + actions, so TableHeader draws nothing (#4636, #4749)
 provide(CROUTON_VIEWER_HEADER_KEY, true)
 const handleItemAction: CroutonItemAction = (action, ids, initialData) => selection.value.act(action, ids, initialData)
+
+const headerActions = computed<PageHeaderAction[]>(() => [
+  { label: t('common.create'), icon: 'i-lucide-plus', color: 'primary', onClick: () => handleItemAction('create') }
+])
 
 const handleInlineSave = (item: any) => selection.value.saved(item)
 const handleInlineDelete = () => selection.value.deleted()
