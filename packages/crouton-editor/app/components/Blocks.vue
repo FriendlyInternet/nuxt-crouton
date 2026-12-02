@@ -708,16 +708,14 @@ defineExpose({
 </script>
 
 <template>
-  <!-- The pre-open content check (#4799) gates the toolbar, « + » and editor: display
-     variations on one flag, not independent logic. -->
-  <!-- fallow-ignore-next-line complexity -->
-  <div :class="{ 'crouton-insert-visible': !!insertBtn }"
-       class="crouton-editor-blocks h-full flex flex-col overflow-hidden"
-       :data-editor-id="editorId"
+  <div
+    class="crouton-editor-blocks h-full flex flex-col overflow-hidden"
+    :class="{ 'crouton-insert-visible': !!insertBtn }"
+    :data-editor-id="editorId"
   >
     <!-- Toolbar using captured editor instance -->
     <UEditorToolbar
-      v-if="editorInstance && showToolbar && showEditor"
+      v-if="editorInstance && showToolbar"
       :editor="(editorInstance as any)"
       :items="toolbarItems"
       class="border-b border-default px-2 py-1.5 flex-shrink-0 flex-nowrap overflow-x-auto overscroll-x-contain touch-pan-x"
@@ -727,14 +725,18 @@ defineExpose({
     <!-- Editor with slash command suggestion menu -->
     <!-- In collab mode, content syncs via Yjs, not v-model -->
     <!-- Key forces recreation when collab extensions load -->
+    <!-- Not rendered when the content doesn't fit the schema (#4799): an unmounted
+       editor can never write an emptied doc back. The toolbar goes too, because
+       the failure watcher clears editorInstance. -->
     <div
+      v-if="showEditor"
       ref="editorWrapRef"
       class="relative flex-1 min-h-0"
     >
       <!-- Empty-line « + » (#4614): no breakpoint class — it must show on phones.
          pointerdown.prevent keeps the editor focused so the tap reaches click. -->
       <UButton
-        v-if="insertBtn && showEditor"
+        v-if="insertBtn"
         icon="i-lucide-plus"
         color="primary"
         variant="outline"
@@ -747,10 +749,7 @@ defineExpose({
         @mousedown.prevent
         @click="openInserter"
       />
-      <!-- Not rendered when the content doesn't fit the schema (#4799): an unmounted
-         editor can never write an emptied doc back. -->
       <UEditor
-        v-if="showEditor"
         ref="ueditorRef"
         v-slot="{ editor, handlers }"
         :key="editorKey"
@@ -839,45 +838,11 @@ defineExpose({
           :aria-label="labels.search"
           class="w-full"
         />
-        <div
-          v-for="group in inserterGroups"
-          :key="group.category"
-          role="group"
-          :aria-label="group.category"
-        >
-          <p class="px-1 pt-2 pb-1 text-xs font-medium uppercase tracking-wider text-muted">
-            {{ group.category }}
-          </p>
-          <UButton
-            v-for="item in group.items"
-            :key="item.command"
-            color="neutral"
-            variant="ghost"
-            block
-            class="min-h-11 justify-start gap-3 px-1 py-2 text-start"
-            @click="chooseFromSheet(item)"
-          >
-            <span class="size-9 shrink-0 flex items-center justify-center rounded-lg border border-default bg-elevated">
-              <UIcon
-                :name="item.icon || 'i-lucide-square'"
-                class="size-5 text-muted"
-              />
-            </span>
-            <span class="min-w-0">
-              <span class="block text-sm text-highlighted">{{ item.label }}</span>
-              <span
-                v-if="item.description"
-                class="block text-xs text-muted"
-              >{{ item.description }}</span>
-            </span>
-          </UButton>
-        </div>
-        <p
-          v-if="inserterGroups.length === 0"
-          class="py-6 text-center text-sm text-muted"
-        >
-          {{ labels.empty }}
-        </p>
+        <CroutonEditorInserterList
+          :groups="inserterGroups"
+          :empty-label="labels.empty"
+          @choose="chooseFromSheet"
+        />
       </template>
     </UDrawer>
 
