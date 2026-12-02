@@ -158,7 +158,9 @@ function execSeedSql(args, sql) {
 export const SIGNUP_RETRY_DELAYS_MS = [2000, 4000, 8000, 15000, 15000, 15000]
 
 export function isMissingSecretError(code) {
-  return /BETTER_AUTH_SECRET is required/i.test(String(code ?? ''))
+  // A brand-new workers.dev Worker can also answer 404 for a few seconds before its
+  // route is live (kassa PR #4745) — same "not ready yet" case, same retry.
+  return /BETTER_AUTH_SECRET is required|^HTTP 404$/i.test(String(code ?? ''))
 }
 
 /** 'ok' | 'exists' | 'invite-only' | 'retry' | 'give-up' for one sign-up attempt. */
