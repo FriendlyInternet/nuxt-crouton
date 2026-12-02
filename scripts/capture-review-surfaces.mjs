@@ -20,8 +20,11 @@
 // one the page is guessed from the changed files — a package page only on apps that use that
 // package (#4201). A PR that changes a screen and names/guesses no page gets NO capture (the check
 // goes red); only a PR that changes no screen (or carries `<!-- review-surface-none -->`) falls
-// back to a single surface at reviewLogin.landing (or "/"). A named or guessed page must stay on
-// its path: a redirect elsewhere (e.g. to login) is rejected (#4201). Sign-in pages (`/auth`, `/auth/…`)
+// back to a single surface at reviewLogin.landing (or "/"). A named page's `{team}` or
+// `[team]`/`[teamSlug]`/`[team-slug]` segment is filled with the review team. A named page must stay
+// on its path (a redirect elsewhere is rejected, #4201). A guessed page that redirects or 404s is
+// skipped, and its PNG deleted, so it can't spoil a run that got a good shot; with no shot left the
+// check is still red (#4798). Sign-in pages (`/auth`, `/auth/…`)
 // are opened in a second browser with no session; one that opens as a sign-in pop-up (a form in a
 // dialog) over `/` counts as shown (#4235).
 //
@@ -39,7 +42,7 @@
 // capture miss — a missing capture just means no evidence, and the sign-off gate withholds.
 
 import { resolve, basename, dirname } from 'node:path'
-import { readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { parseArgs } from './lib/cli-args.mjs'
 import { signIn, previewSignIn, jarToContextCookies } from './lib/review-login.mjs'
 import { launchChromium } from './lib/chromium-launch.mjs'
@@ -109,6 +112,15 @@ export function landingRejection(surface, finalUrl) {
   return `landed on ${landed} instead of ${surface.path}`
 }
 
+/** How a surface that wasn't kept is reported (#4798): a GUESSED page that redirects or 404s is `skipped`, everything else `rejected`. */
+export function rejectionOutcome(surface, { reason, landedUrl, httpStatus } = {}) {
+  if (surface?.origin === 'derived') {
+    if (landedUrl && reason === landingRejection(surface, landedUrl)) return { status: 'skipped', reason: `guessed page ${surface.path} redirects to ${pathOf(landedUrl)}` }
+    if (httpStatus === 404) return { status: 'skipped', reason: `guessed page ${surface.path} shows a 404` }
+  }
+  return { status: 'rejected', reason }
+}
+
 /** True for a page under `/auth` (`/auth` or `/auth/…`) — only these get a signed-out second try (#4235, #4248). */
 export function isAuthPath(path) {
   let p = String(path ?? '').split(/[?#]/)[0]
@@ -168,7 +180,8 @@ export function authTryDecision(surface, tries) {
  * Surfaces a PR declares for one app (#2433), copied there from its issue:
  *   <!-- review-surface: <app> <path> [name:<x>] [wait:<ms>] [click:<selector>] -->
  * The worker knows which screen it changed; the app's fixed landing page usually doesn't show it.
- * Every `{team}` in the path becomes the app's review team (#4141).
+ * Every `{team}`, and every `[team]`/`[teamSlug]`/`[team-slug]` path segment, becomes the app's
+ * review team (#4141, #4798); `[slug]` never does (#3886).
  */
 export function parsePrSurfaces(prBody, app, team = DEFAULT_REVIEW_TEAM) {
   const out = []
@@ -181,6 +194,7 @@ export function parsePrSurfaces(prBody, app, team = DEFAULT_REVIEW_TEAM) {
     let name = slug(base)
     while (out.some(s => s.name === name)) name = `${name}-${out.length + 1}`
     const filled = path.replaceAll('{team}', team)
+      .replace(/(^|\/)\[(?:team|teamSlug|team-slug)\](?=\/|$|[?#])/gi, (_, pre) => pre + team)
     out.push({ name, path: filled.startsWith('/') ? filled : `/${filled}`, do: steps })
   }
   return out
@@ -252,13 +266,13 @@ export function resolveSurfaces({ manifest, prBody, app, changedFiles, team: dep
   // key (no nuxt.config text) is only the fallback for a record written before that field existed.
   const team = (typeof deployedTeam === 'string' && deployedTeam.trim()) || resolveReviewTeam({ manifest }).team
   const declared = parsePrSurfaces(prBody, app, team)
-  const tag = list => list.map(s => ({ ...s, checkLanding: true }))
-  if (declared.length) return { surfaces: tag(declared), reason: 'declared on the PR' }
+  const tag = (list, origin) => list.map(s => ({ ...s, checkLanding: true, origin }))
+  if (declared.length) return { surfaces: tag(declared, 'declared'), reason: 'declared on the PR' }
   // A reasoned "no screen to check" beats the guesses below (#4252); the picture names say so.
   const why = noneReason(prBody)
   if (why) return { surfaces: parseSurfaces(manifest).map(sf => ({ ...sf, name: `no-screen-${sf.name}` })), reason: `no screen to check: ${why}` }
   const derived = deriveSurfaces({ changedFiles, app, team, packages })
-  if (derived.length) return { surfaces: tag(derived), reason: 'derived from the changed files (#2698)' }
+  if (derived.length) return { surfaces: tag(derived, 'derived'), reason: 'derived from the changed files (#2698)' }
   const body = String(prBody || '')
   if (body.includes(HOLD_MARKER)) {
     return { surfaces: [], reason: `held for visual sign-off but declares no review-surface for ${app} — not capturing the start page (#2433)` }
@@ -554,8 +568,9 @@ async function captureWithTries(inContext, signedOut, origin, surface, file) {
       kept = t2
     }
     if (decision.reject) {
-      log(`✗ ${surface.name}: ${decision.reject} — discarding`)
-      report(surface.name, 'rejected', decision.reject)
+      const out = rejectionOutcome(surface, { reason: decision.reject, landedUrl: kept.url })
+      log(`✗ ${surface.name}: ${out.reason} — ${out.status === 'skipped' ? 'skipping (guessed page)' : 'discarding'}`)
+      report(surface.name, out.status, out.reason)
       return null
     }
     if (decision.popup) log(`✓ ${surface.name}: sign-in page opens as a pop-up on / — keeping`)
@@ -569,8 +584,8 @@ async function captureWithTries(inContext, signedOut, origin, surface, file) {
   }
 }
 
-/** Interact → screenshot → validate a page already where it should be. Never throws. */
-async function finishCapture(page, status, surface, file) {
+/** Interact → screenshot → validate a page already where it should be. A shot that isn't kept is deleted (#4798). Never throws. */
+export async function finishCapture(page, status, surface, file) {
   try {
     await runInteractions(page, surface, log)
     await page.waitForTimeout(600)
@@ -579,8 +594,10 @@ async function finishCapture(page, status, surface, file) {
     await page.screenshot({ path: resolve(file), fullPage: true })
     const rejection = await captureRejection({ status, text: bodyText, title, file, browser: page.context().browser() })
     if (rejection) {
-      log(`✗ ${surface.name}: ${rejection} — discarding`)
-      report(surface.name, 'rejected', rejection)
+      rmSync(resolve(file), { force: true })
+      const out = rejectionOutcome(surface, rejection)
+      log(`✗ ${surface.name}: ${out.reason} — ${out.status === 'skipped' ? 'skipping (guessed page)' : 'discarding'}`)
+      report(surface.name, out.status, out.reason)
       return null
     }
     log(`✓ ${surface.name} → ${file}`)
@@ -593,13 +610,13 @@ async function finishCapture(page, status, surface, file) {
   }
 }
 
-/** Why a screenshot is NOT evidence (loader, error page, blank frame), or null when it is. Fails closed: an undecodable frame is rejected (#2526). */
+/** Why a screenshot is NOT evidence (loader, error page, blank frame) as `{ reason, httpStatus? }`, or null when it is. Fails closed: an undecodable frame is rejected (#2526). */
 async function captureRejection({ status, text, title, file, browser }) {
-  if (looksLikeLoadingScreen({ text, title })) return "stuck on Nuxt's loading screen"
-  if (looksLikeErrorPage({ status, text, title })) return `error page (status ${status}, title "${title}")`
+  if (looksLikeLoadingScreen({ text, title })) return { reason: "stuck on Nuxt's loading screen" }
+  if (looksLikeErrorPage({ status, text, title })) return { reason: `error page (status ${status}, title "${title}")`, httpStatus: status }
   const flat = await frameIsFlat(file, browser)
-  if (flat === true) return 'blank/flat capture'
-  return flat === false ? null : 'could not verify the frame is not blank'
+  if (flat === true) return { reason: 'blank/flat capture' }
+  return flat === false ? null : { reason: 'could not verify the frame is not blank' }
 }
 
 // A function declaration, not a const: main() runs at module top level before the
