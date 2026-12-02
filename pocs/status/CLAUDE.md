@@ -51,7 +51,25 @@ signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.
 
 Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`);
 `/apps` is the six-tab page (Apps, To test, Decisions, Changelog, Clock, Pipeline).
+`/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
+
+## Connector for Claude
+
+Claude connects at `<origin>/mcp` (#4715): `@fyit/crouton-mcp-toolkit` with `appTools: { dir: 'mcp-status', scope: 'logs' }`
+and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['logs']` (no generic tools). The handler is `server/mcp-status/index.ts`
+(`defineSignedInMcpHandler('logs', …)`); the only tool is `check_connection` (`tools/check-connection.ts`, reads nothing).
+Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
+`isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.
+the review login, can exist). Signed-out connect: the provider sends Claude to `/auth/login?…&sig=…`; the app's own
+`app/pages/auth/login.vue` rebuilds the authorize address with `connectReturnPath` (`shared/connect-return.ts`: drops
+`sig/exp/ba_iat/ba_pl/ba_param` and `prompt=login`) and redirects to `/signin?redirect=<it>`; the emailed link lands back
+on it signed in and the provider continues to `/auth/consent`. The consent line for `logs` is the only string in
+`i18n/locales/{en,fr,nl}.json` (merged with the layers'). `/connections` lists the owner's consents and revokes one
+(`app/utils/claudeConnections.ts`, a copy of velo's helper with a copy of its tests in `tests/claudeConnections.test.ts`). The status tests
+run real better-auth on SQLite, so `pnpm test` first runs `scripts/ensure-sqlite-binding.mjs` (rebuilds
+better-sqlite3's native binding only when an `--ignore-scripts` install left it out). A real connect only works on status.pmcp.dev: the
+token audience is `<BETTER_AUTH_URL>/mcp`, not a PR preview host.
 
 ## Pipeline board
 

@@ -10,7 +10,15 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
-  extends: ['@fyit/crouton-core', '@fyit/crouton-i18n', '@fyit/crouton-email', './layers/inbox', './layers/pipeline'],
+  extends: ['@fyit/crouton-core', '@fyit/crouton-i18n', '@fyit/crouton-email', '@fyit/crouton-mcp-toolkit', './layers/inbox', './layers/pipeline'],
+
+  // Connector for Claude (#4715): only the status app's own tools, at <origin>/mcp,
+  // behind Claude's sign-in (croutonAuth.mcpOAuth below). Tools: server/mcp-status/.
+  croutonMcpToolkit: {
+    enabled: true,
+    genericTools: false,
+    appTools: { dir: 'mcp-status', scope: 'logs' }
+  },
   hub: {
     db: 'sqlite',
     kv: true
@@ -31,7 +39,20 @@ export default defineNuxtConfig({
       passkeys: false,
       // Link stays valid 60 minutes (default is 5)
       magicLink: { expiresIn: 3600 }
-    }
+    },
+    // Claude signs in to <origin>/mcp (#4715); `logs` is the only scope it can ask for
+    mcpOAuth: true,
+    mcpScopes: ['logs']
+  },
+
+  // The status app's own strings: only the consent line for the `logs` scope, merged with the layers'
+  i18n: {
+    locales: [
+      { code: 'en', name: 'English', file: 'en.json' },
+      { code: 'fr', name: 'Français', file: 'fr.json' },
+      { code: 'nl', name: 'Nederlands', file: 'nl.json' }
+    ],
+    langDir: '../i18n/locales'
   },
 
   runtimeConfig: {
