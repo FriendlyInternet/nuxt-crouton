@@ -50,17 +50,25 @@ function toDoc(input: unknown): Record<string, any> | null {
   return typeof input === 'object' ? input as Record<string, any> : null
 }
 
-function collectUnknown(node: any, schema: Schema, out: string[]) {
-  if (!node || typeof node !== 'object') return
+function collectUnknownNodeType(node: any, schema: Schema, out: string[]) {
   if (typeof node.type === 'string' && !schema.nodes[node.type] && !out.includes(node.type)) {
     out.push(node.type)
   }
+}
+
+function collectUnknownMarks(node: any, schema: Schema, out: string[]) {
   if (Array.isArray(node.marks)) {
     for (const mark of node.marks) {
       const name = typeof mark === 'string' ? mark : mark?.type
       if (typeof name === 'string' && !schema.marks[name] && !out.includes(name)) out.push(name)
     }
   }
+}
+
+function collectUnknown(node: any, schema: Schema, out: string[]) {
+  if (!node || typeof node !== 'object') return
+  collectUnknownNodeType(node, schema, out)
+  collectUnknownMarks(node, schema, out)
   if (Array.isArray(node.content)) {
     for (const child of node.content) collectUnknown(child, schema, out)
   }

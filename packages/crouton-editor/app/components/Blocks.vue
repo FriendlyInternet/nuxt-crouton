@@ -708,10 +708,12 @@ defineExpose({
 </script>
 
 <template>
-  <div
-    class="crouton-editor-blocks h-full flex flex-col overflow-hidden"
-    :class="{ 'crouton-insert-visible': !!insertBtn }"
-    :data-editor-id="editorId"
+  <!-- The pre-open content check (#4799) gates the toolbar, « + » and editor: display
+     variations on one flag, not independent logic. -->
+  <!-- fallow-ignore-next-line complexity -->
+  <div :class="{ 'crouton-insert-visible': !!insertBtn }"
+       class="crouton-editor-blocks h-full flex flex-col overflow-hidden"
+       :data-editor-id="editorId"
   >
     <!-- Toolbar using captured editor instance -->
     <UEditorToolbar
