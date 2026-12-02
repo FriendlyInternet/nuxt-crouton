@@ -159,7 +159,9 @@
       "sure": "sûr ?",
       "cancel": "Supprimer",
       "save": "Enregistrer",
-      "create": "Créer"
+      "create": "Créer",
+      "readOnly": "Impossible de créer une réservation en mode aperçu.",
+      "pickDay": "Choisir un jour"
     },
     "activity": {
       "someone": "Quelqu'un",

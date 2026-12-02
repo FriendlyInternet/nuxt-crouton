@@ -26,6 +26,7 @@ import LayoutRenderer from '../../../packages/crouton-layout/app/components/Layo
 import LayoutStoreScope from '../../../packages/crouton-layout/app/components/LayoutStoreScope.vue'
 import LayoutList from '../../../packages/crouton-bookings/app/components/Layout/List.vue'
 import LayoutCalendarOnly from '../../../packages/crouton-bookings/app/components/Layout/CalendarOnly.vue'
+import LayoutCreate from '../../../packages/crouton-bookings/app/components/Layout/Create.vue'
 import { bookingsLayoutStore } from '../../../packages/crouton-bookings/app/utils/bookings-layout-store'
 
 const TEAM = 'seed:org:test1'
@@ -74,8 +75,27 @@ const FoldHandleStub = defineComponent({
 })
 const ListStub = defineComponent({
   name: 'CroutonBookingsList',
-  props: ['bookings', 'selectedDate', 'scrollTarget'],
+  props: ['bookings', 'selectedDate', 'scrollTarget', 'creatingAtDate'],
   setup: () => () => h('div', { 'data-stub': 'list' }),
+})
+// UModal: draws its #content only while open, like the real one (#2562).
+const ModalStub = defineComponent({
+  name: 'UModal',
+  props: ['open', 'title'],
+  emits: ['update:open'],
+  setup: (props, { slots }) => () => h('div', { 'data-stub': 'modal' }, props.open ? slots.content?.() : []),
+})
+const CreateCardStub = defineComponent({
+  name: 'CroutonBookingsBookingCreateCard',
+  props: ['date', 'activeLocationFilter'],
+  emits: ['created', 'cancel'],
+  setup: () => () => h('div', { 'data-stub': 'create-card' }),
+})
+const PickerStub = defineComponent({
+  name: 'CroutonCalendar',
+  props: { picker: Boolean, date: null, isDateDisabled: null, placeholder: null },
+  emits: ['update:date'],
+  setup: () => () => h('div', { 'data-stub': 'picker' }),
 })
 
 let registry: Record<string, { component: string, configSchema?: { name: string }[] }>
@@ -111,6 +131,7 @@ afterEach(() => vi.unstubAllGlobals())
 const calendar = (config: Record<string, unknown>, source = 'bookings'): LayoutNode =>
   ({ type: 'leaf', blockId: 'bookings-calendar-only', source, config } as LayoutNode)
 const list = (source = 'bookings'): LayoutNode => ({ type: 'leaf', blockId: 'bookings-list', source } as LayoutNode)
+const createCard = (source = 'bookings'): LayoutNode => ({ type: 'leaf', blockId: 'bookings-create', source } as LayoutNode)
 
 const SOURCES = { bookings: { options: { scope: 'team' } }, 'bookings#mine': { options: { scope: 'personal' } } }
 
@@ -131,9 +152,13 @@ async function mountTree(children: LayoutNode[]): Promise<VueWrapper> {
         CroutonLayoutCollapseHandle: defineComponent({ render: () => null }),
         CroutonBookingsLayoutCalendarOnly: LayoutCalendarOnly,
         CroutonBookingsLayoutList: LayoutList,
+        CroutonBookingsLayoutCreate: LayoutCreate,
         CroutonBookingsCalendar: CalendarStub,
         CroutonBookingsCalendarFoldHandle: FoldHandleStub,
         CroutonBookingsList: ListStub,
+        CroutonBookingsBookingCreateCard: CreateCardStub,
+        CroutonCalendar: PickerStub,
+        UModal: ModalStub,
       },
     },
   })
@@ -171,6 +196,9 @@ describe('composed bookings page: the calendar is fed by the store (#3652)', () 
     expect(w.findComponent(ListStub).props('selectedDate')).toBeNull()
     expect(w.findComponent(ListStub).props('scrollTarget')).toBeNull()
     expect(w.findComponent(CalendarStub).props('selectedDate')).toBeNull()
+    // no list reads the team copy, so Automatic opens the form there (#2562) — not on #mine
+    expect(w.findComponent(CalendarStub).props('creatingAtDate')).toBe(day)
+    expect(w.findComponent(ListStub).props('creatingAtDate')).toBeNull()
     w.unmount()
   })
 
@@ -199,6 +227,57 @@ describe('composed bookings page: the calendar is fed by the store (#3652)', () 
     ;[one, two] = w.findAllComponents(CalendarStub)
     expect(one!.props('view')).toBe('week')
     expect(two!.props('view')).toBe('month')
+    w.unmount()
+  })
+})
+
+describe('composed bookings page: where the new-booking form shows (#2562)', () => {
+  const modalsOpen = (w: VueWrapper) => w.findAllComponents(ModalStub).map(m => m.props('open'))
+
+  // covers: T3
+  it('two calendars, no list or card: tapping the `create` one opens exactly its pop-up; the `none` one does nothing', async () => {
+    const w = await mountTree([calendar({ dateTap: 'create' }), calendar({ dateTap: 'none' })])
+    expect(modalsOpen(w)).toEqual([false, false])
+
+    w.findAllComponents(CalendarStub)[1]!.vm.$emit('select', day)
+    await nextTick()
+    expect(modalsOpen(w)).toEqual([false, false])
+
+    w.findAllComponents(CalendarStub)[0]!.vm.$emit('select', day)
+    await nextTick()
+    expect(modalsOpen(w)).toEqual([true, false])
+    expect(w.findAllComponents(CreateCardStub)).toHaveLength(1)
+    expect(w.findComponent(CreateCardStub).props('date')).toBe(day)
+
+    // closing the pop-up cancels: both closed again
+    w.findAllComponents(ModalStub)[0]!.vm.$emit('update:open', false)
+    await nextTick()
+    expect(modalsOpen(w)).toEqual([false, false])
+    w.unmount()
+  })
+
+  // covers: T3 — the epic's Must-pass (owner, 2026-11-11)
+  it('one calendar on Automatic, no list and no card: a tap opens the pop-up', async () => {
+    const w = await mountTree([calendar({ dateTap: 'auto' })])
+    w.findComponent(CalendarStub).vm.$emit('day-click', day)
+    await nextTick()
+    expect(modalsOpen(w)).toEqual([true])
+    expect(w.findComponent(CreateCardStub).props('date')).toBe(day)
+    w.unmount()
+  })
+
+  // covers: T3
+  it('with a New booking card on the copy, the tap opens no pop-up and the card shows the form', async () => {
+    const w = await mountTree([calendar({ dateTap: 'create' }), createCard(), list()])
+    expect(w.findComponent(PickerStub).exists()).toBe(true)
+    w.findComponent(CalendarStub).vm.$emit('select', day)
+    await nextTick()
+    expect(modalsOpen(w)).toEqual([false])
+    const cards = w.findAllComponents(CreateCardStub)
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.props('date')).toBe(day)
+    // one form: the list does not show it too
+    expect(w.findComponent(ListStub).props('creatingAtDate')).toBeNull()
     w.unmount()
   })
 })

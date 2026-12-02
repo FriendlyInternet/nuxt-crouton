@@ -8,9 +8,11 @@
  * copy inside the layout store scope's own setup, so the data loads once and is
  * owned by a component that does not remount when panes stack.
  *
- * The four atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
- * `Layout/Locations.vue`, `Layout/CalendarOnly.vue`) take props and emit events;
- * the feeds below map this store to them (#3651, #3652). The calendar's week/month
+ * The five atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
+ * `Layout/Locations.vue`, `Layout/CalendarOnly.vue`, `Layout/Create.vue`) take
+ * props and emit events; the feeds below map this store to them (#3651, #3652,
+ * #2562). One new-booking form shows per copy: in a New booking block if one is
+ * mounted, else in the list, else in a pop-up from the calendar that was tapped. The calendar's week/month
  * view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
  */
 import { inject, ref, watch, type ComputedRef, type Ref } from 'vue'
@@ -30,6 +32,12 @@ export interface BookingsLayoutStore extends BookingsStore {
   blockedReason: (date: Date) => string | null
   /** How many list blocks on this copy are mounted — a calendar's Automatic date tap reads it. */
   listReaders: Ref<number>
+  /** Preview mode: new bookings can't be made. */
+  readOnly: Ref<boolean>
+  /** How many New booking blocks on this copy are mounted. */
+  createReaders: Ref<number>
+  /** Id of the calendar whose tap started the current new booking. */
+  createOrigin: Ref<string | null>
   loading: ComputedRef<boolean> | Ref<boolean>
   error: ComputedRef<unknown> | Ref<unknown>
   reload: () => Promise<unknown>
@@ -40,21 +48,43 @@ export interface BookingsLayoutStore extends BookingsStore {
   editLocation: (loc: { id: string }) => void
 }
 
-export type DateTapMode = 'auto' | 'list' | 'none'
+export type DateTapMode = 'auto' | 'list' | 'none' | 'create'
 
 /**
- * What a calendar day tap does (#3652): `list` scrolls the list to it, `none` does
- * nothing, anything else (`auto`, missing, a bad saved value) scrolls only when a
- * list reads the same store copy.
+ * What a calendar day tap does (#3652, #2562): `list` scrolls the list to it,
+ * `none` does nothing, `create` opens the new-booking form. Anything else (`auto`,
+ * missing, a bad saved value) scrolls the list when a list reads the same store
+ * copy, else opens the new-booking form (owner rule, 11 Nov, epic #2561:
+ * "Auto = list if one is on the page, else popup").
  */
-export function resolveDateTap(mode: unknown, hasList: boolean): 'list' | 'none' {
-  if (mode === 'list') return 'list'
-  if (mode === 'none') return 'none'
-  return hasList ? 'list' : 'none'
+type DateTapAction = 'list' | 'none' | 'create'
+const FIXED_TAPS = new Map<unknown, DateTapAction>([['list', 'list'], ['none', 'none'], ['create', 'create']])
+
+export function resolveDateTap(mode: unknown, hasList: boolean): DateTapAction {
+  return FIXED_TAPS.get(mode) ?? (hasList ? 'list' : 'create')
 }
 
-function tapDay(s: BookingsLayoutStore, date: Date | null | undefined, mode: unknown) {
-  if (date && resolveDateTap(mode, s.listReaders.value > 0) === 'list') s.selectDay(date)
+/**
+ * Which calendar shows the new-booking form as a pop-up (#2562): only when a booking
+ * is being made and neither a New booking block nor a list on the copy shows it —
+ * then the calendar whose tap started it. Null means no pop-up anywhere.
+ */
+export function createPopupFor(x: { creatingAt: Date | null, createReaders: number, listReaders: number, createOrigin: string | null }): string | null {
+  return x.creatingAt !== null && x.createReaders === 0 && x.listReaders === 0 ? x.createOrigin : null
+}
+
+/** A calendar day was tapped; `origin` is the tapping calendar's id. */
+const TAP_ACTIONS: Record<DateTapAction, (s: BookingsLayoutStore, date: Date, origin?: string) => void> = {
+  list: (s, date) => s.selectDay(date),
+  none: () => {},
+  create: (s, date, origin) => {
+    s.createOrigin.value = origin || s.createOrigin.value
+    s.newBooking(date)
+  },
+}
+
+export function tapDay(s: BookingsLayoutStore, date: Date | null | undefined, mode: unknown, origin?: string) {
+  if (date) TAP_ACTIONS[resolveDateTap(mode, s.listReaders.value > 0)](s, date, origin)
 }
 
 export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutStore> = {
@@ -115,6 +145,9 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       settings: list.settings,
       blockedReason,
       listReaders: ref(0),
+      readOnly,
+      createReaders: ref(0),
+      createOrigin: ref<string | null>(null),
       loading: list.loading,
       error: list.error,
       reload: list.refresh,
@@ -135,7 +168,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         scrollTarget: s.scrollTarget.value,
         hasActiveFilters: s.hasActiveFilters.value,
         activeLocationFilter: s.filters.value.locations,
-        creatingAt: s.creatingAt.value,
+        // a New booking block on this copy shows the form instead (#2562)
+        creatingAt: s.createReaders.value > 0 ? null : s.creatingAt.value,
         isDayFullyBooked: s.isFullyBooked,
       }),
       events: {
@@ -163,14 +197,41 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         date: s.shownDate.value,
         isDateUnavailable: (d: Date) => s.closedReason(d) !== null,
         getBlockedReason: s.blockedReason,
+        // the one calendar that shows the form as a pop-up, or null (#2562)
+        createPopupFor: createPopupFor({
+          creatingAt: s.creatingAt.value,
+          createReaders: s.createReaders.value,
+          listReaders: s.listReaders.value,
+          createOrigin: s.createOrigin.value,
+        }),
+        activeLocationFilter: s.filters.value.locations,
       }),
       events: {
-        select: (s, d: Date | null, mode: unknown) => tapDay(s, d, mode),
-        dayClick: (s, d: Date, mode: unknown) => tapDay(s, d, mode),
+        select: (s, d: Date | null, mode: unknown, id: unknown) => tapDay(s, d, mode, id as string),
+        dayClick: (s, d: Date, mode: unknown, id: unknown) => tapDay(s, d, mode, id as string),
+        created: s => { s.finishCreate(s.reload) },
+        cancel: s => s.cancelCreate(),
         'update:filters': (s, f: BookingsFilterState) => { s.filters.value = { ...f } },
         hoverBooking: (s, id: string | null) => s.hover(id),
         today: s => s.goToToday(),
         'update:date': (s, d: Date) => s.showPeriod(d),
+      },
+    },
+    // The New booking card (#2562): a day picker, or the form once a day is chosen.
+    'bookings-create': {
+      props: s => ({
+        creatingAt: s.creatingAt.value,
+        activeLocationFilter: s.filters.value.locations,
+        isDateUnavailable: (d: Date) => s.closedReason(d) !== null || s.isFullyBooked(d),
+        readOnly: s.readOnly.value,
+      }),
+      events: {
+        newBooking: (s, d: Date) => s.newBooking(d),
+        created: s => { s.finishCreate(s.reload) },
+        cancel: s => s.cancelCreate(),
+        // a card mounted / unmounted on this copy: the list hides its own form while one is up
+        attach: s => { s.createReaders.value++ },
+        detach: s => { s.createReaders.value = Math.max(0, s.createReaders.value - 1) },
       },
     },
     'bookings-filters': {

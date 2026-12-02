@@ -7,17 +7,22 @@
  * store feeds it the bookings, locations, filters and shared day state, and
  * handles its events. Without props it draws an empty calendar.
  *
- * Its own settings: `dateTap` (what a day tap does — the store resolves `auto`
- * against the lists on the same copy), `view` (Start in week | month) and
+ * Its own settings: `dateTap` (what a day tap does: `list` scrolls the list,
+ * `create` opens the new-booking form, `none` nothing; the store resolves `auto`
+ * to `list` when a list reads the same copy, else to `create`), `view` (Start in week | month) and
  * `allowViewSwitch` (shows the fold handle). The week/month view is this block's
  * own state, not the store's `calendarView` (owner, 2 Dec, #3652), so two
  * calendars on one copy can show week and month side by side.
+ *
+ * Each calendar has its own `useId()`, sent with every tap. When no New booking
+ * block or list on the copy shows the form, the store names the tapping
+ * calendar in `createPopupFor` and only that calendar opens it as a pop-up (#2562).
  */
-import { ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { Booking, LocationData, SettingsData } from '../../types/booking'
 import type { BookingsFilterState } from '../../composables/useBookingsStore'
 
-type DateTap = 'auto' | 'list' | 'none'
+type DateTap = 'auto' | 'list' | 'none' | 'create'
 
 const props = withDefaults(defineProps<{
   bookings?: Booking[]
@@ -36,6 +41,9 @@ const props = withDefaults(defineProps<{
   view?: 'week' | 'month' | string
   /** Setting: show the week/month switch. */
   allowViewSwitch?: boolean
+  /** Id of the calendar that shows the new-booking pop-up, or null. */
+  createPopupFor?: string | null
+  activeLocationFilter?: string[]
 }>(), {
   bookings: () => [],
   locations: () => [],
@@ -49,11 +57,15 @@ const props = withDefaults(defineProps<{
   dateTap: 'auto',
   view: 'month',
   allowViewSwitch: true,
+  createPopupFor: null,
+  activeLocationFilter: () => [],
 })
 
 const emit = defineEmits<{
-  'select': [date: Date, dateTap: string]
-  'dayClick': [date: Date, dateTap: string]
+  'select': [date: Date, dateTap: string, id: string]
+  'dayClick': [date: Date, dateTap: string, id: string]
+  'created': []
+  'cancel': []
   'update:filters': [filters: BookingsFilterState]
   'hoverBooking': [bookingId: string | null]
   'today': []
@@ -66,9 +78,17 @@ const currentView = ref<'week' | 'month'>(toView(props.view))
 // A change to "Start in" made in the Builder applies.
 watch(() => props.view, (v) => { currentView.value = toView(v) })
 
+const id = useId()
+const { t } = useT()
+
 function onSelect(date: Date | null) {
-  if (date) emit('select', date, props.dateTap)
+  if (date) emit('select', date, props.dateTap, id)
 }
+
+const popupOpen = computed({
+  get: () => !!props.createPopupFor && props.createPopupFor === id && !!props.creatingAtDate,
+  set: (v: boolean) => { if (!v) emit('cancel') },
+})
 </script>
 
 <template>
@@ -85,7 +105,7 @@ function onSelect(date: Date | null) {
       :view="currentView"
       :date="date ?? undefined"
       @select="onSelect"
-      @day-click="emit('dayClick', $event, dateTap)"
+      @day-click="emit('dayClick', $event, dateTap, id)"
       @update:filters="emit('update:filters', $event as BookingsFilterState)"
       @hover-booking="emit('hoverBooking', $event)"
       @today="emit('today')"
@@ -95,5 +115,16 @@ function onSelect(date: Date | null) {
         <CroutonBookingsCalendarFoldHandle v-if="allowViewSwitch" v-model="currentView" />
       </template>
     </CroutonBookingsCalendar>
+    <UModal v-model:open="popupOpen" :title="t('bookings.calendar.newBooking')">
+      <template #content>
+        <CroutonBookingsBookingCreateCard
+          v-if="creatingAtDate"
+          :date="creatingAtDate"
+          :active-location-filter="activeLocationFilter"
+          @created="emit('created')"
+          @cancel="emit('cancel')"
+        />
+      </template>
+    </UModal>
   </div>
 </template>

@@ -159,7 +159,9 @@
       "sure": "sure?",
       "cancel": "Delete",
       "save": "Save",
-      "create": "Create"
+      "create": "Create",
+      "readOnly": "New bookings can't be made in preview.",
+      "pickDay": "Pick a day"
     },
     "activity": {
       "someone": "Someone",

@@ -159,7 +159,9 @@
       "sure": "zeker?",
       "cancel": "Verwijderen",
       "save": "Opslaan",
-      "create": "Aanmaken"
+      "create": "Aanmaken",
+      "readOnly": "In voorbeeldmodus kun je geen boekingen maken.",
+      "pickDay": "Kies een dag"
     },
     "activity": {
       "someone": "Iemand",
