@@ -91,6 +91,7 @@ describe('scaffoldApp standalone mode (#3392)', () => {
         '@fyit/crouton-auth': 'workspace:*',
         '@fyit/crouton-i18n': 'workspace:*',
         '@libsql/client': '^0.17.0',
+        '@nuxthub/core': '^0.10.0',
         'drizzle-orm': '^0.45.1',
         // #4751 — server/db/translations-ui.ts imports it
         'nanoid': '^5.0.0',
