@@ -159,6 +159,22 @@ export async function deleteContentLocation(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentLocations.id })
+        .from(tables.contentLocations)
+        .where(and(
+          eq(tables.contentLocations.id, recordId),
+          eq(tables.contentLocations.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentLocation can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentLocation not found or unauthorized'

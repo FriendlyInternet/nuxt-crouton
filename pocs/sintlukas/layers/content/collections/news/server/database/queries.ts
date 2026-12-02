@@ -159,6 +159,22 @@ export async function deleteContentNew(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentNews.id })
+        .from(tables.contentNews)
+        .where(and(
+          eq(tables.contentNews.id, recordId),
+          eq(tables.contentNews.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentNew can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentNew not found or unauthorized'

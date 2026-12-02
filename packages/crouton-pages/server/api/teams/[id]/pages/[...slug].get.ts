@@ -12,7 +12,8 @@
  *
  * GET /api/teams/[id]/pages/[...slug]
  */
-import { eq, and, or, asc } from 'drizzle-orm'
+import { eq, and, or } from 'drizzle-orm'
+import { homepageOrderBy } from '../../../../utils/homepage-order'
 
 interface RequiredScope {
   resourceType?: string
@@ -139,7 +140,7 @@ async function fetchHomepage(ctx: PageLookupCtx): Promise<any> {
         eq(pagesSchema.pagesPages.depth as any, 0) // Root level only
       )
     )
-    .orderBy(asc(pagesSchema.pagesPages.order as any))
+    .orderBy(...homepageOrderBy(pagesSchema.pagesPages as any))
     .limit(1)
     .then((rows: any[]) => rows[0])
 
@@ -374,7 +375,7 @@ async function enforceScopedVisibility(event: any, database: any, authSchema: an
 
 /**
  * Enforce `visibility: 'members' | 'admin'`: requires an authenticated team
- * member; admin pages additionally require the admin or owner role.
+ * member; admin pages additionally require the `admin:access` action (#4108).
  */
 async function enforceMemberVisibility(event: any, database: any, authSchema: any, teamId: string, page: any): Promise<void> {
   // Members/admin-only pages require authentication
@@ -409,12 +410,15 @@ async function enforceMemberVisibility(event: any, database: any, authSchema: an
       })
     }
 
-    // Admin-only pages require admin or owner role
-    if (page.visibility === 'admin' && membership.role !== 'admin' && membership.role !== 'owner') {
-      throw createError({
-        status: 403,
-        statusText: 'Access denied - admin access required'
-      })
+    // Admin-only pages require the admin:access action (owner/admin by default)
+    if (page.visibility === 'admin') {
+      const { can } = await import('@fyit/crouton-auth/server/utils/team-auth')
+      if (!(await can(teamId, session.user.id, 'admin:access', event))) {
+        throw createError({
+          status: 403,
+          statusText: 'Access denied - admin access required'
+        })
+      }
     }
 
     // Prevent ISR/SWR from caching restricted page responses

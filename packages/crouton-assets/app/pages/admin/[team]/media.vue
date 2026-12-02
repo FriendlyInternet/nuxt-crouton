@@ -1,18 +1,24 @@
 <script setup lang="ts">
 definePageMeta({
   layout: 'admin',
-  middleware: ['auth', 'team-admin']
+  middleware: ['auth', 'can'],
+  can: 'media:manage'
 })
 </script>
 
 <template>
-  <UDashboardPanel id="assets-library">
-    <UDashboardNavbar :title="$t('assets.admin.media')">
-      <template #leading>
-        <UDashboardSidebarCollapse />
-      </template>
-    </UDashboardNavbar>
+  <!-- navbar in #header, library in #body: the default slot stays empty so the body renders and scrolls (#4571) -->
+  <UDashboardPanel id="assets-library" :ui="{ body: 'p-0 sm:p-0' }">
+    <template #header>
+      <UDashboardNavbar :title="$t('assets.admin.media')">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+      </UDashboardNavbar>
+    </template>
 
-    <CroutonAssetsLibrary />
+    <template #body>
+      <CroutonAssetsLibrary />
+    </template>
   </UDashboardPanel>
 </template>

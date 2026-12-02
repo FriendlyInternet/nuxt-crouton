@@ -276,3 +276,27 @@ describe('generateFormComponent — reference to another layer', () => {
     expect(result).toContain('collection="mainAssets"')
   })
 })
+
+// #4446 case 7 — a schema default seeds new items only; editing an existing
+// item with a stored null falls back to the TYPE default, not the schema one.
+describe('generateFormComponent — schema default on the edit path (#4446)', () => {
+  it('emits a typeDefaults map for fields with a schema default', () => {
+    const data = {
+      ...formComponentData,
+      fields: [
+        { name: 'status', type: 'string', default: "''", zod: 'z.string()', tsType: 'string', meta: { displayAs: 'optionsSelect', default: 'published' } }
+      ]
+    }
+    const result = generateFormComponent(data, minimalConfig)
+    expect(result).toContain("const typeDefaults: Record<string, unknown> = { status: '' }")
+    expect(result).toContain('key in typeDefaults ? typeDefaults[key] : defaultRecord[key]')
+    const typeDefaultsLine = result.split('\n').find(l => l.includes('const typeDefaults')) || ''
+    expect(typeDefaultsLine).not.toMatch(/published/)
+  })
+
+  it('keeps the plain null fallback when no field has a schema default', () => {
+    const result = generateFormComponent(formComponentData, minimalConfig)
+    expect(result).not.toContain('typeDefaults')
+    expect(result).toContain('if (initialRecord[key] === null && defaultRecord[key] !== null)')
+  })
+})

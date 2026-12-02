@@ -30,6 +30,16 @@ useBlockEditRequest(innerRef: Ref<HTMLElement | null>)
 
 _Source: `packages/crouton-core/app/composables/useBlockEditRequest.ts`_
 
+## useCollectionCacheKeys
+
+The ONE place that names collection cache slots (#4506).
+
+```ts
+useCollectionCacheKeys(collection: string): CollectionCacheKeys
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionCacheKeys.ts`_
+
 ## useCollectionExport
 
 Collection export composable
@@ -249,6 +259,25 @@ useCroutonPagination()
 
 _Source: `packages/crouton-core/app/composables/useCroutonPagination.ts`_
 
+## useCroutonPillNotice
+
+```ts
+useCroutonPillNotice(options: PillNoticeOptions = {})
+```
+
+_Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
+
+## useCroutonPillHost
+
+The pill calls this once: while `when()` is true (and only in the browser) it
+counts as a host, so page notices show in it instead of in place.
+
+```ts
+useCroutonPillHost(when: () => boolean)
+```
+
+_Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
+
 ## useCroutonRedirects
 
 ```ts
@@ -332,6 +361,20 @@ detectGroupableFields(items: T[], exclude: string[] = ['id', 'teamId', 'owner', 
 
 _Source: `packages/crouton-core/app/composables/useKanban.ts`_
 
+## useMutationListener
+
+Listen to the `crouton:mutation` hook (a record was created/updated/deleted/
+moved/reordered). Call it before any `await` in a composable (a top-level
+`await` before it is fine in `<script setup>`) so the Nuxt context + effect
+scope are still active; the listener is removed when that scope is disposed.
+App-lifetime listeners in plugins keep `nuxtApp.hook` on purpose.
+
+```ts
+useMutationListener(handler: (event: CroutonMutationEvent) => void | Promise<void>)
+```
+
+_Source: `packages/crouton-core/app/composables/useMutationListener.ts`_
+
 ## hasStatusPill
 
 The app "has the pill" when crouton-auth (which ships CroutonUserPill) is a layer
@@ -373,6 +416,16 @@ useRemoteCollectionRefresh(collection: string, refresh: () => unknown)
 ```
 
 _Source: `packages/crouton-core/app/composables/useRemoteCollectionRefresh.ts`_
+
+## useSortableOn
+
+Start SortableJS on a template ref — only once the element exists (#4643).
+
+```ts
+useSortableOn(target: Ref<HTMLElement | null | undefined>, options: () => Sortable.Options, enabled: () => boolean = () => true): { instance: ShallowRef<Sortable | null> }
+```
+
+_Source: `packages/crouton-core/app/composables/useSortableOn.ts`_
 
 ## useTableColumns
 
