@@ -1,4 +1,8 @@
 {
+  "permissions": {
+    "bookingsCreate": "Boekingen aanmaken",
+    "bookingsManage": "Alle boekingen beheren"
+  },
   "bookings": {
     "title": "Boekingen",
     "booking": "Boeking",
@@ -92,7 +96,8 @@
     "panel": {
       "noLocations": "Nog geen locaties",
       "membersOnly": "Log in om je boekingen te bekijken en beheren. Dit onderdeel is alleen beschikbaar voor leden.",
-      "signIn": "Inloggen"
+      "signIn": "Inloggen",
+      "calendarHandle": "Wisselen tussen week en maand"
     },
     "calendar": {
       "noBookings": "Geen boekingen",
@@ -172,17 +177,9 @@
       "cancellation": "annulering"
     },
     "filters": {
-      "settings": "Kalenderinstellingen",
-      "view": "Weergave",
-      "foldCalendar": "Kalender verbergen",
-      "unfoldCalendar": "Kalender tonen",
-      "locationCards": "Locatiekaarten",
-      "locations": "Locaties",
+      "all": "Alle",
       "map": "Kaart",
       "cancelled": "Geannuleerde tonen",
-      "today": "Vandaag",
-      "week": "Week",
-      "month": "Maand",
       "addLocation": "Locatie Toevoegen"
     },
     "locationForm": {
@@ -519,6 +516,8 @@
       "translations": "Vertalingen",
       "statuses": "Statussen",
       "groups": "Leeftijdsgroepen",
+      "sendEmails": "E-mails versturen",
+      "sendEmailsHint": "Uit: boekingsmails worden niet verstuurd en elk wordt gelogd als overgeslagen",
       "name": "Naam",
       "subject": "Onderwerp",
       "body": "Inhoud",
@@ -562,7 +561,8 @@
     "emailStatus": {
       "pending": "In afwachting",
       "sent": "Verzonden",
-      "failed": "Mislukt"
+      "failed": "Mislukt",
+      "skipped": "Overgeslagen"
     }
   }
 }

@@ -14,19 +14,20 @@ const { t } = useT()
 </script>
 
 <template>
-  <UDashboardGroup>
+  <!-- crouton-doc-scroll / crouton-page-frame / crouton-page-scroller: below lg the page itself scrolls (admin-doc-scroll.css, #4594) -->
+  <UDashboardGroup class="crouton-doc-scroll">
     <CroutonUserPill placement="fixed" />
     <CroutonAdminSidebar context="super" />
     <div class="flex flex-col flex-1 min-w-0 min-h-0">
       <ImpersonationBanner />
-      <div class="flex flex-1 min-h-0 overflow-hidden [&>div]:min-h-0 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0"> <!-- reserve room for the fixed CroutonUserPill (phone only; on lg it sits over the sidebar) -->
+      <div class="crouton-page-frame flex flex-1 min-h-0 overflow-hidden [&>div]:min-h-0 max-lg:[--crouton-pill-space:calc(3.5rem_+_max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem)))] max-sm:[--crouton-pill-space:calc(2.75rem_+_max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem)))]"> <!-- pill space: variable set here (below lg; below sm without the pill's 12px floor, in step with UserPill); end padding on the page panel's body, the super-admin scroller, CollectionViewer's collection and the workspace sidebar (#2745, #4571) -->
         <UDashboardPanel>
           <UDashboardNavbar :title="t('home.superAdmin')">
             <template #leading>
               <UDashboardSidebarCollapse class="hidden lg:flex" />
             </template>
           </UDashboardNavbar>
-          <div class="flex-1 overflow-y-auto">
+          <div class="crouton-page-scroller flex-1 overflow-y-auto pb-[var(--crouton-pill-space,0px)]">
             <slot />
           </div>
         </UDashboardPanel>

@@ -748,4 +748,4 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 
 _Source: `packages/crouton-core/app/types/table.ts`_
 
-**Also exported from `packages/crouton-core/app/types/table.ts`:** `CROUTON_ITEM_ACTION_KEY`, `layoutPresets`
+**Also exported from `packages/crouton-core/app/types/table.ts`:** `CROUTON_ITEM_ACTION_KEY`, `CROUTON_VIEWER_HEADER_KEY`, `CROUTON_TABS_PANEL_KEY`, `layoutPresets`

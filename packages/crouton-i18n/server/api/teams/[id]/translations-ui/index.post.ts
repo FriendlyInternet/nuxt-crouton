@@ -1,4 +1,4 @@
-import { requireTeamAdmin } from '@fyit/crouton-auth/server/utils/team'
+import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 
 /**
  * POST /api/teams/[id]/translations-ui
@@ -12,8 +12,8 @@ import { requireTeamAdmin } from '@fyit/crouton-auth/server/utils/team'
  * - namespace: string (optional, default 'ui')
  */
 export default defineEventHandler(async (event) => {
-  // Get team and verify membership (admin required for creating)
-  const { team, user } = await requireTeamAdmin(event)
+  // Get team and verify membership (`translations:manage` required for creating)
+  const { team, user } = await requireCan(event, 'translations:manage')
 
 
   const body = await readBody(event)
@@ -55,17 +55,17 @@ export default defineEventHandler(async (event) => {
   try {
     const result = await createTranslation(newTranslation)
 
-    // Emit hook for event tracking (non-blocking)
+    // Emit the server-side operation event (non-blocking, #4728)
     try {
-      await useNuxtApp().hooks.callHook('crouton:mutation', {
-        operation: 'create',
-        collection: 'translationsUi',
-        itemId: result.id,
-        data: newTranslation as Record<string, unknown>,
-        result
+      await useNitroApp().hooks.callHook('crouton:operation', {
+        type: 'i18n:translation-ui:created',
+        source: 'crouton-i18n',
+        teamId: team.id,
+        userId: user.id,
+        metadata: { translationId: result?.id, keyPath: newTranslation.keyPath }
       })
     } catch {
-      // Non-critical: hook may not be available in all server contexts
+      // Non-critical: a failing listener must not fail the request
     }
 
     return result

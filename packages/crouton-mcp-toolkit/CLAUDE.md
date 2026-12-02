@@ -23,10 +23,13 @@ MCP Toolkit integration that automatically exposes all Crouton collections as MC
 | `server/mcp/resources/collections-registry.ts` | All collections metadata as MCP resource |
 | `server/mcp/resources/collection-schema.ts` | Per-collection field info (template resource) |
 | `server/mcp/prompts/data-entry.ts` | Guided data creation prompt |
-| `lib/pages-handler.ts` | `resolvePagesHandler` (the `pages` opt-in decision), `layerPackageNames`, `PAGES_MCP_DIR` |
+| `lib/pages-handler.ts` | `resolvePagesHandler` (the `pages` opt-in decision), `resolveToolkitSetup` (with `croutonAuth.mcpOAuth` → `pagesAtRoot`), `layerPackageNames`, `PAGES_MCP_DIR` |
 | `server/handlers/mcp-generic-gate.ts` | `isBlockedGenericMcpPath` + the 404 middleware registered when `genericTools: false` |
-| `server/mcp-pages/handlers/pages/` | The `/mcp/pages` handler (`index.ts`) and its five tools (`tools/*.ts`) |
-| `server/mcp-pages/lib/{auth,tools,deps}.ts` | Pages-token check, the tool logic (injected deps, tested), the real deps |
+| `server/mcp-pages/index.ts` | The `/mcp` default handler: the sign-in check (middleware) and the nine page tools |
+| `server/mcp-pages/tools/` | The nine page tools, incl. `list_teams`, `create_page`, `list_page_options` and `set_home_page` (thin glue over `lib/tools.ts`) |
+| `server/mcp-pages/lib/{auth,tools,deps,team-lookup,page-types,markdown}.ts` | Sign-in token check (JWT + consent), the tool logic (injected deps, tested), the real deps, the real team lookups, the page types `create_page` accepts, `markdownToBlocks` (markdown → the editor's TipTap nodes, no dependency) |
+| `server/mcp-pages/lib/page-catalog.ts` | `buildPageCatalog`: the site's page types + editor blocks (name, description, fields, example node) for `list_page_options` |
+| `server/mcp-pages/lib/page-catalog-virtual.d.ts` | Types for the Nitro virtual `#crouton-mcp-toolkit/page-catalog` (module.ts: crouton-pages' core `blockRegistry` + the layers' English page-type strings). Lives in `lib/`: every top-level file in `server/mcp-pages/` is loaded as an MCP handler, so a `.d.ts` there breaks the build |
 
 ## Architecture
 
@@ -66,17 +69,19 @@ export default defineNuxtConfig({
 |--------|---------|-------------|
 | `name` | `'crouton'` | MCP server name shown to clients |
 | `enabled` | auto-detect | `true` in dev, `false` in prod (unless set) |
-| `genericTools` | `true` | `false` answers 404 on `/mcp` (generic CRUD + token tools) and keeps only named handlers such as `/mcp/pages` |
-| `pages` | `false` | `true` serves the live page tools at `/mcp/pages`; the build fails if crouton-pages or crouton-collab is not extended |
+| `genericTools` | `true` | `false` answers 404 on `/mcp/*`; `/mcp` itself serves the page tools only when `pages` + `croutonAuth.mcpOAuth` are both on. `true` cannot be combined with `croutonAuth.mcpOAuth` (build error) |
+| `pages` | `false` | `true` serves the live page tools at `/mcp` when `croutonAuth.mcpOAuth` is on (else a build warning, no page tools); the build fails if crouton-pages or crouton-collab is not extended |
 
-## Pages handler (`/mcp/pages`)
+## Page tools at `/mcp`
 
-Lets Claude edit a page **live** (#3982): changes go into the page's live collab document, so they appear in the open editor without a reload. **The tools never save** — the owner reviews and clicks Save.
+Lets Claude edit a page **live** (#3982): changes go into the page's live collab document, so they appear in the open editor without a reload. **The edit tools never save** — the owner reviews and clicks Save. `create_page` adds a new page as a **draft** (never published, never deletes, #4193); the owner publishes it in the Pages admin. Two writes are allowed: `create_page` saves a new draft at once, and `set_home_page` changes only the top-level page order (#4613). The tool descriptions and the connection instructions say this, so Claude tells the owner to click Save after `edit_page`. `imageBlock.src` may be an external URL (a link, not a copy). Rule: everything Claude needs is in the tools' own text (descriptions, instructions, `list_page_options`) — `tests/mcpPagesDescriptions.test.ts` holds it and checks the named blocks against crouton-pages' `blockRegistry`.
 
-- **Opt-in:** `croutonMcpToolkit: { enabled: true, pages: true }` (velo also sets `genericTools: false`). Needs `@fyit/crouton-pages` and `@fyit/crouton-collab` extended (optional peers, plus `@fyit/crouton-layout` for `add_layout`).
-- **Auth:** a team pages token in the URL (`/mcp/pages?token=…`) or `Authorization: Bearer`. Mint one as a team **admin** with `POST /api/teams/:id/mcp-tokens` `{ "scope": "pages" }` — the response's `url` is what you paste into the Claude app. 404 when the app has `pages` off. No session fallback; the team comes from the token, tools take no `teamId`.
-- **Separation:** a pages token cannot use the generic tools (`requireMcpAuth` accepts only `mcp-toolkit` tokens) and a general token cannot use the pages tools.
-- **Tools:** `list_pages` · `read_page { pageId, locale }` (live doc if any, else stored) · `edit_page { pageId, locale, action: insert|replace|delete, index, count?, blocks? }` · `list_layout_blocks` · `add_layout { pageId, locale, index, layout, height? }` (checked by crouton-layout's `checkLayoutForPlacement`: known blocks + viable at 1280, warnings at 768/375).
+- **Opt-in:** `croutonMcpToolkit: { enabled: true, genericTools: false, pages: true }` plus `croutonAuth: { mcpOAuth: true }`. Needs `@fyit/crouton-pages` and `@fyit/crouton-collab` extended (optional peers, plus `@fyit/crouton-layout` for `add_layout`).
+- **Auth:** OAuth sign-in only (crouton-auth's MCP OAuth, #4096); paste `<origin>/mcp` into the Claude app. Every request needs `Authorization: Bearer` with a JWT for `<origin>/mcp` carrying the `pages` scope; no token → 401 with a `WWW-Authenticate` challenge. The team is a tool argument, checked with `canEditPages(teamId, userId)` (today: admin or owner); a revoked connection gets 401 on its next request (its consent row is gone).
+- **Separation:** sign-in tokens only open the page tools; `requireMcpAuth` (generic tools) accepts only `mcp-toolkit` member tokens, and the two cannot be on together.
+- **Tools:** `list_teams` · `list_page_options` (page types + editor blocks, see below) · `list_pages { team }` · `read_page { team, pageId, locale }` (live doc if any, else stored) · `edit_page { team, pageId, locale, action: insert|replace|delete, index, count?, blocks?, markdown? }` · `list_layout_blocks` · `add_layout { team, pageId, locale, index, layout, height? }` (checked by crouton-layout's `checkLayoutForPlacement`: known blocks + viable at 1280, warnings at 768/375) · `create_page { team, locale, title, slug, parentId?, blocks?, markdown?, pageType?, visibility?, showInNavigation?, layout?, seoTitle?, seoDescription?, ogImage?, robots?, config? }` (draft only; default locale only; refuses `status` / `publishedAt`, an unknown parent or pageType, and a slug already used in the team; writes through crouton-pages' `createPageForMcp`) · `set_home_page { team, pageId }` (top-level page only; renumbers the team's top-level `order` so it comes first, which makes it `/` once published; never publishes; via crouton-pages' `setHomePageForMcp`).
+- **Content input (#4613):** `create_page` / `edit_page` take `blocks` or `markdown`, not both. `markdown` is converted server-side by `lib/markdown.ts` (headings, nested lists, bold/italic/links incl. `mailto:`, hard breaks, quotes, code, `---`; an image becomes a block-level `imageBlock`, splitting the paragraph). Every top-level block type is checked against the site's catalog (`list_page_options`): an unknown type is refused, naming the types the site has.
+- **What a page can hold (`list_page_options`, #4606):** page types from `croutonApps[*].pageTypes` + publishable collections (ids = what `create_page` accepts, names translated from the layers' `i18n/locales/en.json`), and editor blocks: TipTap's text nodes, crouton-pages' core `blockRegistry` (image, embed, video, hero, …) and every package block in `appConfig.croutonBlocks`. Each block has `fields` and an `example` node to put in `blocks`; `paneBlock` says `useTool: add_layout`. A package that registers a block in `croutonBlocks` is listed automatically.
 - A first edit on a page whose live document is empty seeds it from the stored content with the editor's deterministic seed, so the two merge.
 - Live edits need collab (`"collab": true`): in production the server pushes through the collab worker's `POST /update`; velo's `wrangler.jsonc` sets `global_fetch_strictly_public` so the app Worker can reach it.
 
@@ -106,7 +111,7 @@ Lets Claude edit a page **live** (#3982): changes go into the page's live collab
 
 ## How MCP Toolkit Discovery Works
 
-The `@nuxtjs/mcp-toolkit` module uses `getLayerDirectories()` from `@nuxt/kit` to scan ALL Nuxt layers for `server/mcp/{tools,resources,prompts}/` directories. Since `crouton-mcp-toolkit` is a layer, its definitions are automatically discovered without specifying absolute paths. The pages handler is deliberately outside that folder (`server/mcp-pages/`); the module adds it through the `mcp:definitions:paths` hook only when `pages: true`.
+The `@nuxtjs/mcp-toolkit` module uses `getLayerDirectories()` from `@nuxt/kit` to scan ALL Nuxt layers for `server/mcp/{tools,resources,prompts}/` directories. Since `crouton-mcp-toolkit` is a layer, its definitions are automatically discovered without specifying absolute paths. The pages handler is deliberately outside that folder (`server/mcp-pages/`); the module adds it through the `mcp:definitions:paths` hook only when `pages: true` **and** `croutonAuth.mcpOAuth` are both on; it then serves the page tools at `/mcp` as the default handler (`server/mcp-pages/index.ts`).
 
 ## Common Tasks
 
@@ -139,6 +144,6 @@ npx @modelcontextprotocol/inspector http://localhost:3000/mcp
 
 ```bash
 pnpm typecheck && pnpm typecheck:packages  # from the repo root; see root CLAUDE.md "Post-change checks"
-pnpm test           # vitest: pages opt-in, /mcp gate, pages tokens, tools, import boundary
+pnpm test           # vitest: pages opt-in, /mcp gate, sign-in tokens, tools, import boundary
 pnpm build          # Build module
 ```

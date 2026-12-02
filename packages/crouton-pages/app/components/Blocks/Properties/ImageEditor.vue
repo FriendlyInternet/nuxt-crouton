@@ -5,9 +5,14 @@
  * Follows LinksEditor.vue pattern with modelValue + update:modelValue.
  * Emits update:alt when an asset with alt text is picked from the library.
  *
+ * Upload: with crouton-assets installed, both « Upload » buttons open CroutonAssetsPicker on its
+ * upload step (crop → alt text → saved to the media library). Without it, CroutonImageUpload
+ * posts straight to /api/upload-image.
+ *
  * Supports optional `crop` config per field schema. When provided:
- * - Upload mode passes crop to CroutonImageUpload (crop-on-upload)
- * - Browse mode opens CroutonImageCropper after asset selection
+ * - Upload passes crop to the assets picker's uploader (or to CroutonImageUpload without assets)
+ * - Browse mode opens CroutonImageCropper after asset selection (not after a picker upload,
+ *   which was already cropped in the uploader)
  * - Preview mode shows a crop button to re-crop existing images
  */
 import type { BlockImageCropAspectRatio } from '../../../types/blocks'
@@ -39,6 +44,40 @@ watch(() => props.modelValue, (val) => {
 
 const { t } = useT()
 const hasImage = computed(() => !!props.modelValue)
+
+// --- Assets picker opened from outside (« Upload » goes through the media library) ---
+const pickerOpen = ref(false)
+const pickerStep = ref<'library' | 'upload'>('library')
+// A later « Browse » (the picker's own trigger) opens on the library again
+watch(pickerOpen, (open) => {
+  if (!open) pickerStep.value = 'library'
+})
+
+function startUpload() {
+  if (hasAssetsPicker) {
+    pickerStep.value = 'upload'
+    mode.value = 'browse'
+    pickerOpen.value = true
+  }
+  else {
+    mode.value = 'upload'
+  }
+}
+
+// The picker takes a numeric ratio: the crouton-core placeholder (apps without crouton-assets)
+// only types numbers. The assets uploader maps it back to the preset label.
+const PICKER_CROP_RATIO: Record<BlockImageCropAspectRatio, number | undefined> = {
+  'free': undefined,
+  '1:1': 1,
+  '16:9': 16 / 9,
+  '4:3': 4 / 3,
+  '3:2': 3 / 2
+}
+const pickerCrop = computed<boolean | { aspectRatio: number }>(() => {
+  if (!props.crop) return false
+  const ratio = props.crop.aspectRatio ? PICKER_CROP_RATIO[props.crop.aspectRatio] : undefined
+  return ratio ? { aspectRatio: ratio } : true
+})
 
 // --- Crop state ---
 const cropModalOpen = ref(false)
@@ -133,11 +172,12 @@ function handleFileSelected(file: File | null) {
   })
 }
 
-async function handleAssetSelected(asset: Record<string, any>) {
+async function handleAssetSelected(asset: Record<string, any>, meta?: { uploaded?: boolean }) {
   const url = `/images/${asset.pathname}`
 
-  // If crop is configured, open cropper before confirming
-  if (props.crop) {
+  // If crop is configured, open cropper before confirming — unless the asset was just uploaded
+  // through the picker: it was cropped there, and re-uploading would bypass the media library
+  if (props.crop && !meta?.uploaded) {
     try {
       cropFile.value = await fetchImageAsFile(url)
       pendingAlt.value = asset.alt || null
@@ -237,7 +277,8 @@ async function handleAssetSelected(asset: Record<string, any>) {
           color="neutral"
           size="xs"
           class="flex-1"
-          @click="mode = 'upload'"
+          data-image-upload
+          @click="startUpload"
         />
       </div>
     </div>
@@ -246,6 +287,9 @@ async function handleAssetSelected(asset: Record<string, any>) {
     <div v-if="mode === 'browse' && hasAssetsPicker" class="space-y-2">
       <Suspense>
         <CroutonAssetsPicker
+          v-model:open="pickerOpen"
+          :initial-step="pickerStep"
+          :crop="pickerCrop"
           @select="handleAssetSelected"
         />
         <template #fallback>
@@ -261,7 +305,8 @@ async function handleAssetSelected(asset: Record<string, any>) {
           variant="ghost"
           color="neutral"
           size="xs"
-          @click="mode = 'upload'"
+          data-image-upload-instead
+          @click="startUpload"
         />
         <UButton
           icon="i-lucide-link"

@@ -150,7 +150,11 @@ onKeyStroke('/', (e) => {
 </script>
 
 <template>
-  <div class="flex h-full">
+  <!-- data-crouton-fill: keep the admin layout's fixed box on phones (#4594) -->
+  <div
+    class="flex h-full"
+    data-crouton-fill
+  >
     <!-- Sidebar -->
     <div class="w-80 lg:w-96 shrink-0 border-r border-default flex flex-col">
       <div class="flex items-center justify-between px-4 py-3 border-b border-default min-h-14">

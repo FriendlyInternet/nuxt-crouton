@@ -1,6 +1,7 @@
 /**
- * #3136 — non-admin members may only move/reorder pages they own; a rejected
- * request must not write anything.
+ * #3136 — a rejected move/reorder must not write anything.
+ * #4711 — move/reorder require `pages:edit`: a plain member (no grant) is
+ * refused 403 even on their own pages, before any lookup or write.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -31,6 +32,11 @@ vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
     team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: h.role }
   })
 }))
+// can() (#4108): owner/admin may pages:edit with no site config, member not
+vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
+  const { teamAuthStub } = await import('./stubs/team-auth')
+  return teamAuthStub(() => ({ team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: h.role } })).module
+})
 
 import moveHandler from '../collections/pages/server/api/teams/[id]/pages-pages/[pageId]/move.patch'
 import reorderHandler from '../collections/pages/server/api/teams/[id]/pages-pages/reorder.patch'
@@ -76,10 +82,10 @@ describe('page move/reorder authorization (#3136)', () => {
     expect(h.updates).not.toHaveBeenCalled()
   })
 
-  it('member moving own page → ok', async () => {
+  it('member moving own page → 403, nothing written (#4711)', async () => {
     h.rows = [{ id: 'p1', owner: 'u1', path: '/p1/', depth: 0 }]
-    await expect(move('p1')).resolves.toBeDefined()
-    expect(h.updates).toHaveBeenCalled()
+    await expect(move('p1')).rejects.toMatchObject({ status: 403 })
+    expect(h.updates).not.toHaveBeenCalled()
   })
 
   it('admin moving anyone\'s page → ok', async () => {
@@ -89,6 +95,7 @@ describe('page move/reorder authorization (#3136)', () => {
   })
 
   it('missing page → 404', async () => {
+    h.role = 'admin'
     h.rows = []
     await expect(move('nope')).rejects.toMatchObject({ status: 404 })
   })
@@ -99,15 +106,18 @@ describe('page move/reorder authorization (#3136)', () => {
     expect(h.updates).not.toHaveBeenCalled()
   })
 
-  it('member reordering missing ids → 404, nothing written', async () => {
+  // Admins skip the own-rows lookup (seesAll), so a member is the only caller that
+  // reached the 404; since #4711 the guard refuses them before the lookup.
+  it('member reordering missing ids → 403 before any lookup, nothing written (#4711)', async () => {
     h.rows = [{ id: 'a', owner: 'u1' }]
-    await expect(reorder(['a', 'b'])).rejects.toMatchObject({ status: 404 })
+    await expect(reorder(['a', 'b'])).rejects.toMatchObject({ status: 403 })
     expect(h.updates).not.toHaveBeenCalled()
   })
 
-  it('member reordering own pages → ok', async () => {
+  it('member reordering own pages → 403, nothing written (#4711)', async () => {
     h.rows = [{ id: 'a', owner: 'u1' }, { id: 'b', owner: 'u1' }]
-    await expect(reorder(['a', 'b'])).resolves.toHaveLength(2)
+    await expect(reorder(['a', 'b'])).rejects.toMatchObject({ status: 403 })
+    expect(h.updates).not.toHaveBeenCalled()
   })
 
   it('admin reordering anyone\'s pages → ok', async () => {

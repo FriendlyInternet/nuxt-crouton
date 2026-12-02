@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { waitingFetch } from './lib/github-fetch.mjs'
 
 const MARGIN_MS = 24 * 3600 * 1000
 
@@ -56,7 +57,7 @@ export async function listArtifacts({ fetchPage, cutoff, prefixes, retries = 3 }
 }
 
 async function api(path, { raw = false } = {}) {
-  const res = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
+  const res = await waitingFetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
     headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json' }
   })
   if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`)

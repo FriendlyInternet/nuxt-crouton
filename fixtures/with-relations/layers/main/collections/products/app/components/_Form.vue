@@ -99,11 +99,15 @@ const initialValues = props.action === 'update' && props.activeItem?.id
 // DB nulls are wire/storage values, not form values (#1415): fall back to the
 // field default so the strict form schema never sees null on an untouched
 // field. No-op when the default itself is null (dates, dependent fields).
+// A schema default seeds NEW items only (#4446): on an existing item a stored
+// null falls back to the field's type default, so editing never fills it in.
+const typeDefaults: Record<string, unknown> = { inStock: false }
 const initialRecord = initialValues as Record<string, unknown>
 const defaultRecord = defaultValue as Record<string, unknown>
 for (const key of Object.keys(defaultRecord)) {
-  if (initialRecord[key] === null && defaultRecord[key] !== null) {
-    initialRecord[key] = defaultRecord[key]
+  const fallback = key in typeDefaults ? typeDefaults[key] : defaultRecord[key]
+  if (initialRecord[key] === null && fallback !== null) {
+    initialRecord[key] = fallback
   }
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecord'
 import { buildEditorFallbackPath } from '../../utils/page-path'
+import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -307,15 +308,21 @@ function handleDelete() {
 // horizontal nav so nothing hides in a slideover or an overflow menu (#307).
 // Panels are kept mounted (v-show) so switching tabs never resets the block
 // editor / i18n input state.
-// Settings is the first/default tab — it carries the page's identity (title,
-// slug) plus its setup; Content is the block canvas; SEO is the meta.
-const activeTab = ref<'content' | 'seo' | 'settings'>('settings')
-type EditorTab = { id: 'content' | 'seo' | 'settings', label: string, icon: string }
+// Content is the first tab and an existing page opens on it (#4608); a new
+// page opens on Settings, where its still-empty required title + slug live.
+// Order + default come from utils/editor-tabs.ts.
+const activeTab = ref<EditorTabId>(defaultEditorTab(props.pageId))
+watch(() => props.pageId, (id) => {
+  activeTab.value = defaultEditorTab(id)
+})
+type EditorTab = { id: EditorTabId, label: string, icon: string }
 const editorTabs = computed<EditorTab[]>(() => {
-  const tabs: EditorTab[] = [{ id: 'settings', label: t('pages.editor.settings', 'Settings'), icon: 'i-lucide-settings' }]
-  tabs.push({ id: 'content', label: t('pages.editor.tabContent', 'Content'), icon: 'i-lucide-file-text' })
-  if (!isCollectionPage.value) tabs.push({ id: 'seo', label: t('pages.editor.tabSeo', 'SEO'), icon: 'i-lucide-search' })
-  return tabs
+  const meta: Record<EditorTabId, Omit<EditorTab, 'id'>> = {
+    content: { label: t('pages.editor.tabContent', 'Content'), icon: 'i-lucide-file-text' },
+    settings: { label: t('pages.editor.settings', 'Settings'), icon: 'i-lucide-settings' },
+    seo: { label: t('pages.editor.tabSeo', 'SEO'), icon: 'i-lucide-search' }
+  }
+  return editorTabOrder(isCollectionPage.value).map(id => ({ id, ...meta[id] }))
 })
 // If the active tab disappears (e.g. switching to a collection page drops SEO),
 // fall back to Content so the body never goes blank.
@@ -381,6 +388,7 @@ const previewPage = computed(() => {
     slug: '',
     pageType: state.value.pageType,
     config: state.value.config,
+    layout: state.value.layout,
     status: state.value.status,
     visibility: state.value.visibility,
     showInNavigation: state.value.showInNavigation,

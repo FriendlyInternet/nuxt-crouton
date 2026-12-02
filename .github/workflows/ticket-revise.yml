@@ -68,6 +68,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -206,7 +210,12 @@ jobs:
           sparse-checkout: |
             scripts
             .claude/pipeline-models.json
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - name: Write the run record (never fails the run)
         # allowed to fail: the run record is observability only — losing it must never fail a ticket rewrite that already ran
         continue-on-error: true

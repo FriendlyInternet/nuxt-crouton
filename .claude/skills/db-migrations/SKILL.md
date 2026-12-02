@@ -67,7 +67,9 @@ Key paths (per app, e.g. `apps/kassa`):
   per-migration snapshots). **All committed.** wrangler applies the `.sql`;
   drizzle-kit needs `meta/` to diff the next migration. In a merge conflict they
   are never hand-merged: take the base version and regenerate
-  (`scripts/conflict-resolution.mjs` refuses a hand edit).
+  (`scripts/conflict-resolution.mjs` refuses a hand edit) — after building the
+  packages (`pnpm build:packages`), since the generator reads their built copy;
+  the conflict run does it in that order.
 - `package.json` scripts: `db:generate` (drizzle-kit), `db:migrate` (wrangler,
   `--local`), `db:migrate:prod` / `db:migrate:staging` (`--remote`),
   `db:seed*` (crouton-seed). NB: never run `npx nuxt db generate` from repo root.
@@ -231,7 +233,7 @@ rm ./.check.mjs
   schema entry + local migrations). See root CLAUDE.md.
 - Migrations are **append-only and committed** — never edit an applied `NNNN_*.sql`;
   add a new one.
-- **Migrate-first deploys (pins, booking-demo, crate, crouton-builder, gallery, notes, snippets and status — #4319, #4367; velo and kassa still deploy first):** when the database already
+- **Migrate-first deploys (pins, booking-demo, crate, crouton-builder, gallery, notes, snippets, status, velo and kassa — #4319, #4367, #4389):** when the database already
   exists, migrations run before the new code goes live, so the old code briefly
   runs on the new schema; never drop a table or column the live code still reads —
   first ship code that stops reading it, then drop it in a later deploy.
