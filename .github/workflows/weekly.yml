@@ -104,6 +104,10 @@ jobs:
           name: loop-station-usage-record
           path: usage.record.json
           if-no-files-found: ignore
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   findings:
     needs: usage
@@ -180,6 +184,10 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           bash scripts/data-pr.sh publish loop-station-findings "chore(loop-station): record accountability findings" writeups/loop-station/findings.jsonl
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   advisor:
     needs: findings

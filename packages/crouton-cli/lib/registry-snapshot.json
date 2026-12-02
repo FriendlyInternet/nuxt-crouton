@@ -696,6 +696,7 @@
         "CroutonKanbanColumn",
         "CroutonItemButtonsMini",
         "CroutonItemCardMini",
+        "CroutonPageHeader",
         "CroutonOptionsFieldCardMini",
         "CroutonQrCode",
         "CroutonRedirectsCard",
