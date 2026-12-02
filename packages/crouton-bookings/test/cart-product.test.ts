@@ -30,6 +30,7 @@ function availabilityFor(locationId: string) {
 
 const states = new Map<string, any>()
 let locations = ref<any[]>([])
+let settings = ref<any>(null)
 let rules = {
   isDateUnavailable: (_d: unknown) => false,
   isSlotAvailableByRules: (_id: string, _d: unknown) => true,
@@ -47,6 +48,7 @@ const settle = async () => {
 beforeEach(() => {
   states.clear()
   locations = ref(baseLocations())
+  settings = ref(null)
   rules = {
     isDateUnavailable: () => false,
     isSlotAvailableByRules: () => true,
@@ -62,7 +64,9 @@ beforeEach(() => {
   g.useRemoteCollectionRefresh = () => {}
   g.useState = (k: string, init: () => any) => { if (!states.has(k)) states.set(k, ref(init())); return states.get(k) }
   g.useFetch = (url: any) => ({
-    data: String(url?.() ?? '').includes('customer-locations') ? locations : ref(null),
+    data: String(url?.() ?? '').includes('customer-locations')
+      ? locations
+      : String(url?.() ?? '').includes('bookings-settings') ? settings : ref(null),
     status: ref('success'),
     refresh: async () => {},
   })
@@ -274,5 +278,39 @@ describe('a closed slot only closes itself and the full day (#4110)', () => {
     expect(c.isSlotDisabled('all-day')).toBe(true)
     c.formState.slotIds = ['am']
     expect(c.canAddToCart.value).toBe(true)
+  })
+})
+
+describe('why Create is grey (#2562)', () => {
+  // covers: #2562 owner review — Create stays grey with no group picked and nothing says why
+  it('names the first missing thing in the form\'s order, and is null exactly when Create can be used', async () => {
+    settings.value = [{ groups: [{ id: 'adults', label: 'Adults' }, { id: 'youth', label: 'Youth' }] }]
+    const c = await cartAt('court')
+    const step = (want: string | null) => {
+      expect(c.addToCartMissing.value).toBe(want)
+      expect(c.canAddToCart.value).toBe(want === null)
+    }
+    // court lists two products, so none is picked yet
+    step('product')
+    c.formState.productId = 'P'
+    // the owner's case: product, time and amount set, no Adults/Youth
+    c.formState.slotIds = ['pm']
+    step('group')
+    c.formState.groupId = 'adults'
+    step(null)
+    c.formState.slotIds = []
+    step('time')
+    c.formState.slotIds = ['all-day', 'am']
+    step('slot')
+    c.formState.slotIds = ['am']
+    c.formState.quantity = 3 // only 2 left in the morning
+    step('amount')
+    c.formState.quantity = 2
+    step(null)
+    rules.isDateUnavailable = () => true
+    c.formState.date = new Date(2026, 10, 11)
+    step('closed')
+    c.formState.locationId = null
+    step('location')
   })
 })

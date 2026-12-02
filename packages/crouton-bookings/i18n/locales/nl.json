@@ -162,7 +162,18 @@
       "save": "Opslaan",
       "create": "Aanmaken",
       "readOnly": "In voorbeeldmodus kun je geen boekingen maken.",
-      "pickDay": "Kies een dag"
+      "pickDay": "Kies een dag",
+      "missing": {
+        "location": "Kies een locatie",
+        "date": "Kies een dag",
+        "closed": "Deze dag is gesloten",
+        "product": "Kies een product",
+        "group": "Kies {groups}",
+        "time": "Kies een tijd",
+        "slot": "Een gekozen tijd is niet beschikbaar",
+        "amount": "Kies een aantal dat past",
+        "limit": "Maandelijkse boekingslimiet bereikt"
+      }
     },
     "activity": {
       "someone": "Iemand",
