@@ -17,15 +17,19 @@
       >
         {{ phoneTitle }}
       </h2>
-      <UButton
-        v-if="createButton"
-        icon="i-lucide-plus"
-        color="primary"
-        size="sm"
-        :variant="getVariant('solid')"
-        :aria-label="t('common.create')"
-        @click="handleCreate"
-      />
+      <!-- extraButtons show here too, so a list's own "+" isn't lost on a phone (#4641) -->
+      <div class="flex items-center gap-2 shrink-0">
+        <slot name="extraButtons" />
+        <UButton
+          v-if="createButton"
+          icon="i-lucide-plus"
+          color="primary"
+          size="sm"
+          :variant="getVariant('solid')"
+          :aria-label="t('common.create')"
+          @click="handleCreate"
+        />
+      </div>
     </div>
     <div
       v-if="showNavbar"
