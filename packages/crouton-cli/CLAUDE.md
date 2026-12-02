@@ -474,13 +474,16 @@ lib/generators/
 }
 ```
 
-**`refTarget` must name a collection that exists (#1957).** It is validated in `writeScaffold`
+**`refTarget` must name a collection that exists (#1957).** A collection exists when it is in
+the config's `targets`, owned by an extended package (#2311), or already generated in the app —
+the last by its folder name only (`locations`, not `location`), because the import uses the raw
+`refTarget` as the folder (#4447). It is validated in `writeScaffold`
 *before* anything is written: an unknown target throws `RefTargetError` naming the collection,
 the field, the bad target and the collections that do exist. Previously `database-queries.ts`
 fell through its `// or unknown — fall back to existing behavior` branch and emitted an import
 to a nonexistent path, so the failure surfaced minutes later as an unresolvable module in the
-*build* (the #1825 chores case). The check no-ops when no collection map is available (no
-config/targets), since nothing can be verified there.
+*build* (the #1825 chores case). The check no-ops only when no collection is known at all — no
+config targets, no package-owned collection and nothing generated yet.
 
 ### Referencing a person (`refScope: "external"`)
 
