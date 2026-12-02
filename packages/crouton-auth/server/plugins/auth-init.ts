@@ -1,3 +1,4 @@
+/// <reference path="../crouton-hooks.d.ts" />
 /**
  * Auth Initialization Plugin
  *
@@ -8,8 +9,8 @@
 
 export default defineNitroPlugin(async () => {
   // Deduplicate across layer resolution - check inside plugin, not at module load
-  if ((globalThis as Record<string, boolean>).__croutonAuthPluginLogged) return
-  (globalThis as Record<string, boolean>).__croutonAuthPluginLogged = true
+  if (globalThis.__croutonAuthPluginLogged) return
+  globalThis.__croutonAuthPluginLogged = true
 
   const config = useRuntimeConfig()
 
