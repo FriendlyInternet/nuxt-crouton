@@ -68,3 +68,7 @@ jobs:
               if (process.env.SOFT !== 'true') throw e
               core.warning(`traffic release failed: ${e.message}`)
             }
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

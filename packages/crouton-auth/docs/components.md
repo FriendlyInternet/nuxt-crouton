@@ -110,10 +110,14 @@ File: `app/components/Team/Members.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `showInviteButton` | `boolean` | `true` | no | Show invite button |
+| `hideHeader` | `boolean` | `false` | no | Hide the "Teamleden" heading block — the page draws its own bar (CroutonPageHeader, #4749) |
+| `layout` | `"grid" \| "table"` | `"grid"` | no |  |
 
 | Event | Payload |
 | --- | --- |
+| `update:layout` | `[value: "grid" \| "table"]` |
 | `invite` | `[]` |
+| `update:count` | `[count: number]` |
 
 ## TeamSettings
 

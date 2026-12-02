@@ -425,6 +425,17 @@ Icon Picker Searchable icon picker using the Iconify public API. Supports collec
 | `optionsCollection` | `string` | yes |  |
 | `optionsField` | `string` | yes |  |
 
+## CroutonPageHeader
+
+CroutonPageHeader — the one page bar for admin pages (#4749): sidebar button, page name (+ optional muted meta), and the page's buttons on the right. - From `sm` every action is a button with icon + label; below `sm` they are icon-only (aria-label = label). Past 3 actions the phone keeps the first 2 and puts the rest behind a ⋯ menu. - One ☰ per page: inside a CroutonTabsPanel section bar (which h
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | Page name, shown on the left. |
+| `meta` | `string` | no | Optional short muted text after the title (e.g. "1 lid"). |
+| `section` | `string` | no | Optional section name, shown small and muted on the right. |
+| `actions` | `PageHeaderAction[]` | no | The page's buttons, shown on the right. |
+
 ## CroutonPillNotice
 
 CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the pill shows it, with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the pill menu. With no pill showing (signed out, hideAuthControls, no crouton-auth) it renders a UAlert in place, so its actions never disappear

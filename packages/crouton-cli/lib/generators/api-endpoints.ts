@@ -455,10 +455,6 @@ export function generateReorderEndpoint(data: Record<string, any>, config: Recor
   const { pascalCase, pascalCasePlural, layerPascalCase } = data
   const prefixedPascalCasePlural = `${layerPascalCase}${pascalCasePlural}`
 
-  // Get the order field name from hierarchy config, default to 'order'
-  const hierarchy = data.hierarchy || {}
-  const orderField = hierarchy.orderField || 'order'
-
   const queriesPath = '../../../../database/queries'
   const admin = resolveAccess(data).reorder === 'admin'
 
@@ -476,16 +472,16 @@ export default defineEventHandler(async (event) => {
 
   const body = await readBody(event)
 
-  // Validate input - expect array of { id, ${orderField} }
+  // Validate input - expect array of { id, order }
   if (!Array.isArray(body.updates)) {
     throw createError({ status: 400, statusText: 'updates must be an array' })
   }
 
   for (const update of body.updates) {
-    if (!update.id || typeof update.${orderField} !== 'number') {
+    if (!update.id || typeof update.order !== 'number') {
       throw createError({
         status: 400,
-        statusText: 'Each update must have id and ${orderField} (number)'
+        statusText: 'Each update must have id and order (number)'
       })
     }
   }

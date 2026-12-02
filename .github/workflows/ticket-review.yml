@@ -162,7 +162,7 @@ jobs:
           exit "${PIPESTATUS[0]}"
 
       - name: Post the verdict and release
-        if: ${{ !cancelled() && steps.gather.outputs.held != 'true' }}
+        if: ${{ !cancelled() && steps.gather.outcome == 'success' && steps.gather.outputs.held != 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
@@ -178,14 +178,14 @@ jobs:
             exit 1
           }
           [ -s "$D/verdict.md" ] || fail "produced no verdict"
-          DECISION="$(node scripts/lib/ticket-verdict.mjs "$D/tickets.json" "$D/verdict.md" --subject "$SUBJECT")" || { echo "$DECISION"; fail "verdict was malformed"; }
+          DECISION="$(node scripts/lib/ticket-verdict.mjs "$D/tickets.json" "$D/verdict.md" --subject "$SUBJECT" --comments "$D/comments.json")" || { echo "$DECISION"; fail "verdict was malformed"; }
           echo "$DECISION" > "$D/decision.json"; VERDICT="$(jq -r .verdict "$D/decision.json")"
           read -r ROUTE ROUND < <(node scripts/ticket-revise.mjs route "$D/decision.json" "$D/comments.json" --subject "$SUBJECT")
           REV=(); [ "$ROUTE" = revise ] && REV=(--revising "$ROUND")
           # What happens next (#3846): scripts/ticket-review-actions.mjs — per ticket for a rolling epic,
           # today's whole-epic go / no-go / hold otherwise. One JSON line per hand-off.
           node scripts/ticket-review-actions.mjs "$D/decision.json" "$D/comments.json" "$D/epic.json" "$D/subs.json" "$D/steps.json" --subject "$SUBJECT" > "$D/actions.jsonl" || fail "could not decide the next step"
-          node scripts/lib/ticket-verdict.mjs render "$D/tickets.json" "$D/verdict.md" "$MODEL" "${REV[@]}" --subject "$SUBJECT" > "$D/comment.md"
+          node scripts/lib/ticket-verdict.mjs render "$D/tickets.json" "$D/verdict.md" "$MODEL" "${REV[@]}" --subject "$SUBJECT" --comments "$D/comments.json" > "$D/comment.md"
           NOTES="$(jq -r 'select(.kind == "note") | "- " + .text' "$D/actions.jsonl")"
           [ -z "$NOTES" ] || printf '\n**Next steps**\n%s\n' "$NOTES" | tee -a "$D/comment.md" >> "$GITHUB_STEP_SUMMARY"
           URL="$(gh issue comment "$EPIC" --body-file "$D/comment.md")"
@@ -197,10 +197,14 @@ jobs:
               # || true: removing a label the epic does not carry (steps:approved never set) errors, and that is fine.
               unlabel) gh issue edit "$N" --remove-label "$(jq -r .label <<<"$A")" 2>/dev/null || true ;;
               block) gh issue edit "$N" --add-label "status:blocked" ;;
-              comment) gh issue comment "$N" --body "$(jq -r .text <<<"$A")" ;;
+              comment) gh issue comment "$N" --body "$(printf '<!-- pipeline-note -->\n%s' "$(jq -r .text <<<"$A")")" ;;
               retitle) LIVE="$(gh issue view "$N" --json title --jq .title)"; if node scripts/ticket-review-actions.mjs retitle-ok "$A" "$LIVE"; then gh issue edit "$N" --title "$(jq -r .title <<<"$A")" && echo "retitle #$N"; else echo "retitle #$N skipped: title changed during review"; fi ;;
             esac
           done < "$D/actions.jsonl"
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Run record (#3251) ─────────────────────────────────────────────────────────────────
   # One record per workflow RUN, written after every other job finished (`needs:` all, always()).
@@ -250,3 +254,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
