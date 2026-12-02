@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // rollup.mjs — turn the stored run/job history into metrics/latest.json (#3679).
 // No network, no clock: `as_of` is the newest run in the data, so the same data gives
-// byte-identical output. Reads <data>/metrics/{runs,jobs,schedules}/.
+// byte-identical output. Reads <data>/metrics/{runs,jobs,schedules,gh-calls}/.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -312,11 +312,39 @@ function tallyLines(weeks, lines) {
   }
 }
 
+const CALL_KEYS = ['core', 'graphql', 'search', 'other']
+
+/**
+ * GitHub call counts (#4786): by_week[week][workflow] for every week, by_hour["YYYY-MM-DDTHH"] for the
+ * 7 UTC days ending on the newest row's day. `total` = App calls only (core+graphql+search+other, not w).
+ */
+export function ghCallsRollup(rows) {
+  const by_week = {}, by_hour = {}
+  if (!rows.length) return { by_hour, by_week }
+  const newestDay = rows.reduce((m, r) => (r.created > m ? r.created : m), '').slice(0, 10)
+  const firstDay = new Date(Date.parse(`${newestDay}T00:00:00Z`) - 6 * DAY).toISOString().slice(0, 10)
+  for (const r of rows) {
+    const n = (k) => Number(r[k]) || 0
+    const total = CALL_KEYS.reduce((s, k) => s + n(k), 0)
+    const e = ((by_week[isoWeek(r.created)] ??= {})[r.workflow] ??= { jobs: 0, core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0, total: 0 })
+    e.jobs++
+    for (const k of [...CALL_KEYS, 'paged', 'refused', 'w']) e[k] += n(k)
+    e.total += total
+    const day = r.created.slice(0, 10)
+    if (day < firstDay || day > newestDay) continue
+    const h = (by_hour[r.created.slice(0, 13)] ??= { total: 0, core: 0, graphql: 0, search: 0, other: 0, by_workflow: {} })
+    for (const k of CALL_KEYS) h[k] += n(k)
+    h.total += total
+    h.by_workflow[r.workflow] = (h.by_workflow[r.workflow] || 0) + total
+  }
+  return { by_hour, by_week }
+}
+
 /**
  * Pure. runs: run rows; jobs: {run_id, attempt, jobs[]} lines; schedules: [{date, map}] ascending;
- * lines: {line: [workflow.yml…]}.
+ * lines: {line: [workflow.yml…]}; ghCalls: metrics/gh-calls rows.
  */
-export function rollup({ runs, jobs, schedules = [], lines, dataCommit = null, asOf = null }) {
+export function rollup({ runs, jobs, schedules = [], lines, dataCommit = null, asOf = null, ghCalls = [] }) {
   const sortedSnaps = [...schedules].sort((a, b) => (a.date < b.date ? -1 : 1))
   const asOfIso = asOf || runs.reduce((m, r) => (r.created > m ? r.created : m), '') || null
   const asOfMs = asOfIso ? Date.parse(asOfIso) : 0
@@ -328,7 +356,7 @@ export function rollup({ runs, jobs, schedules = [], lines, dataCommit = null, a
   fillOutcomeDefaults(weeks)
   tallySchedules(runs, sortedSnaps, asOfMs, weeks, wk)
   tallyLines(weeks, lines)
-  return stable({ data_commit: dataCommit, as_of: asOfIso, weeks })
+  return stable({ data_commit: dataCommit, as_of: asOfIso, weeks, gh_calls: ghCallsRollup(ghCalls) })
 }
 
 export const serialize = (obj) => `${JSON.stringify(stable(obj), null, 2)}\n`
@@ -342,11 +370,12 @@ export function loadData(dataDir) {
   const runs = listFiles(join(m, 'runs'), '.jsonl').flatMap(f => readLines(join(m, 'runs', f)))
   const jobs = listFiles(join(m, 'jobs'), '.jsonl').flatMap(f => readLines(join(m, 'jobs', f)))
   const schedules = listFiles(join(m, 'schedules'), '.json').map(f => ({ date: f.slice(0, -5), map: JSON.parse(readFileSync(join(m, 'schedules', f), 'utf8')) }))
-  return { runs, jobs, schedules }
+  const ghCalls = listFiles(join(m, 'gh-calls'), '.jsonl').flatMap(f => readLines(join(m, 'gh-calls', f)))
+  return { runs, jobs, schedules, ghCalls }
 }
 
 function gitHead(dir) {
-  try { return execFileSync('git', ['-C', dir, 'log', '-1', '--format=%H', '--', 'metrics/runs', 'metrics/jobs', 'metrics/schedules'], { encoding: 'utf8' }).trim() || null } catch { return null }
+  try { return execFileSync('git', ['-C', dir, 'log', '-1', '--format=%H', '--', 'metrics/runs', 'metrics/jobs', 'metrics/schedules', 'metrics/gh-calls'], { encoding: 'utf8' }).trim() || null } catch { return null }
 }
 
 export function runRollup(dataDir, linesPath = join(HERE, 'lines.json')) {

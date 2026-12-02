@@ -2,10 +2,12 @@
 // Fake fetch / sleep / clock — no network.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, mkdirSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { waitingFetch, countersFrom, reasonFrom } from './lib/github-fetch.mjs'
+import { fingerprint } from './lib/gh-wait.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const NOW = 1796077000 * 1000 // a fixed clock, in ms
@@ -181,4 +183,43 @@ test('F8: none of the six scripts calls bare fetch( on a GitHub API URL', () => 
       .filter(({ l }) => !allowed.some((re) => re.test(l)))
     assert.deepEqual(bare.map(({ n, l }) => `${f}:${n}: ${l.trim()}`), [])
   }
+})
+
+// #4776: every try counts itself in $RUNNER_TEMP/gh-wait/calls.log.
+function countDir() {
+  const tmp = mkdtempSync(join(tmpdir(), 'ghf-count-'))
+  mkdirSync(join(tmp, 'gh-wait'))
+  const file = join(tmp, 'gh-wait/calls.log')
+  return { tmp, raw: () => (existsSync(file) ? readFileSync(file, 'utf8') : ''), log: () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []) }
+}
+
+// covers: C5
+test('C5: one line per try — counter from x-ratelimit-resource, refused try flagged, token read from either header case', async () => {
+  const d = countDir()
+  const res = (resource) => () => json({}, 200, resource ? { 'x-ratelimit-resource': resource } : {})
+  const h = harness([res('core'), res('graphql'), res('search'), res('integration_manifest'), res(null)], { env: { RUNNER_TEMP: d.tmp } })
+  for (let i = 0; i < 5; i++) await waitingFetch('https://api.github.com/x', { headers: { Authorization: 'Bearer secretTok' } }, h.deps)
+  assert.deepEqual(d.log().map((l) => l.c), ['core', 'graphql', 'search', 'other', 'other'])
+  assert.ok(d.log().every((l) => l.t === fingerprint('secretTok') && l.r === 0 && l.n === 1 && l.p === 0))
+  assert.ok(!d.raw().includes('secretTok'))
+
+  const d2 = countDir()
+  const refused = json({ message: 'API rate limit exceeded for installation ID 1' }, 403, {
+    'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(NOW / 1000 + 60), 'x-ratelimit-resource': 'core',
+  })
+  const h2 = harness([refused, json({ ok: 1 }, 200, { 'x-ratelimit-resource': 'core' })], { env: { RUNNER_TEMP: d2.tmp } })
+  const r = await waitingFetch('https://api.github.com/x', { headers: { authorization: 'token lowerTok' } }, h2.deps)
+  assert.equal(r.status, 200)
+  const fp = fingerprint('lowerTok')
+  assert.deepEqual(d2.log(), [{ c: 'core', t: fp, n: 1, p: 0, r: 1 }, { c: 'core', t: fp, n: 1, p: 0, r: 0 }])
+
+  // a non-limit 403 is not a refusal; a Headers object works too; no folder → nothing written
+  const d3 = countDir()
+  const h3 = harness([json({ message: 'Resource not accessible by integration' }, 403)], { env: { RUNNER_TEMP: d3.tmp } })
+  await waitingFetch('https://api.github.com/x', { headers: new Headers({ Authorization: 'Bearer hdrTok' }) }, h3.deps)
+  assert.deepEqual(d3.log(), [{ c: 'other', t: fingerprint('hdrTok'), n: 1, p: 0, r: 0 }])
+  const bare = mkdtempSync(join(tmpdir(), 'ghf-nofolder-'))
+  const h4 = harness([json({}, 200)], { env: { RUNNER_TEMP: bare } })
+  await waitingFetch('https://api.github.com/x', {}, h4.deps)
+  assert.equal(existsSync(join(bare, 'gh-wait')), false)
 })

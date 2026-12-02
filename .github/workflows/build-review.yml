@@ -324,6 +324,10 @@ jobs:
               fi
               ;;
           esac
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Re-check traffic when a PR becomes held (#3583) ────────────────────────────────────
   # A held PR (needs-owner / rejected twice / reviewed go, #4730) waits on the owner, not on a build, so tickets
@@ -390,3 +394,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
