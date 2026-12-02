@@ -171,12 +171,12 @@ jobs:
             // Helpers load unguarded from the default-branch checkout: a missing one fails the run loudly.
             const { shouldRunOnEvent } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/automerge-trigger.mjs`)
             const { isDone, requiredCheckState: requiredCheckStateFn, liveCheckRuns, needsLiveFilter, RED_CONCLUSIONS } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/required-check-state.mjs`)
-            const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
+            const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */, needsOwnerOk /* #4815 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
             const { isV1Base, v1Enabled } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pipeline-version.mjs`)
             const { runV1, v1OffSwitch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/v1-merge-io.mjs`)
             const { decideEpicMerge } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
             const { reviewState } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/build-review-state.mjs`)
-            const { chooseOkReply } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ok-reply.mjs`)
+            const { chooseOkReply, okVoidedNote } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ok-reply.mjs`)
             if (!shouldRunOnEvent(context.eventName, context.payload)) {
               core.info(`skip: ${context.eventName}/${context.payload.action} label=${context.payload.label?.name}`)
               return
@@ -335,9 +335,9 @@ jobs:
               // Green + presence gates above still apply — `ok` never overrides a red check.
               const prComments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pull_number, per_page: 100 })
               const prCommits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number, per_page: 100 })
-              const { ownerMergeGo } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`)
-              const go = ownerMergeGo({ comments: prComments, commits: prCommits, owner: OWNER })
-              core.info(`#${pull_number} owner go: ${go.go} (${go.reason})`)
+              const { ownerMergeGo } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`); const go = ownerMergeGo({ comments: prComments, commits: prCommits, owner: OWNER }); core.info(`#${pull_number} owner go: ${go.go} (${go.reason})`)
+              // #4815: a later commit voided the owner's ok and the PR needs it → say so once (labels as after a go review, like build-review's needs-ok). note.body opens with <!-- pipeline-note -->. Never fails the job.
+              if (go.code === 'revised') try { const note = okVoidedNote({ go, comments: prComments, needsOk: needsOwnerOk({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: [...(pr.labels || []).map(l => l.name), 'build:approved'], files: changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number })), headReview: { kind: 'other' }, go }) }); if (note) await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body: note.body }) } catch (e) { core.warning(`#${pull_number}: ok-voided note: ${e.message}`) }
               // The merge decision (#2777, #3103): one pure call owns the whole rule — who said yes
               // (owner `ok` for anything → main, except an incubator-only work-* PR with a build-review go on its head
               // (#3757); `build:approved` for epic-based PRs), any red check, CI Gate, mergeable. Green + presence still gate: `ok` never overrides a red check.
