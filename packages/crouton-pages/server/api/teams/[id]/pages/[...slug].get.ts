@@ -12,7 +12,8 @@
  *
  * GET /api/teams/[id]/pages/[...slug]
  */
-import { eq, and, or, asc } from 'drizzle-orm'
+import { eq, and, or } from 'drizzle-orm'
+import { homepageOrderBy } from '../../../../utils/homepage-order'
 
 interface RequiredScope {
   resourceType?: string
@@ -139,7 +140,7 @@ async function fetchHomepage(ctx: PageLookupCtx): Promise<any> {
         eq(pagesSchema.pagesPages.depth as any, 0) // Root level only
       )
     )
-    .orderBy(asc(pagesSchema.pagesPages.order as any))
+    .orderBy(...homepageOrderBy(pagesSchema.pagesPages as any))
     .limit(1)
     .then((rows: any[]) => rows[0])
 
