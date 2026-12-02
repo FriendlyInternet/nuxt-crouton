@@ -18,7 +18,6 @@ const ALLOW = [
   { file: 'on-comment', has: '--body-file "$D/comment.md"', reason: 'the plan review verdict itself (plan-review job, #3313) — carries its own verdict marker, counted as `verdict`' },
   { file: 'build-review', has: 'comment.md', reason: 'the review verdict itself' },
   { file: 'ticket-review', has: 'comment.md', reason: 'the review verdict itself' },
-  { file: 'ticket-review', has: 'comment) gh issue comment "$N"', reason: 'a ticket note from ticket-review-actions.mjs (no producer emits it yet); before #4776 it passed only because a next-job code comment sat in the window — the real fix is #4793' },
   { file: 'on-comment', has: 'const say = (brief, more)', reason: "the interpreter's own comment (posted by interpret-act) is agent output" },
   { file: 'work-issue-pidev', has: '--body-file "$REC"', reason: 'run-record file; its first line is the marker (asserted below)', fileHas: 'echo "<!-- pipeline-note -->"' },
   { file: 'fix-bot-guard', has: 'handback.md', reason: 'hand-back file; its first line is the marker (asserted below)', fileHas: 'echo "<!-- pipeline-note -->"' },

@@ -197,7 +197,7 @@ jobs:
               # || true: removing a label the epic does not carry (steps:approved never set) errors, and that is fine.
               unlabel) gh issue edit "$N" --remove-label "$(jq -r .label <<<"$A")" 2>/dev/null || true ;;
               block) gh issue edit "$N" --add-label "status:blocked" ;;
-              comment) gh issue comment "$N" --body "$(jq -r .text <<<"$A")" ;;
+              comment) gh issue comment "$N" --body "$(printf '<!-- pipeline-note -->\n%s' "$(jq -r .text <<<"$A")")" ;;
               retitle) LIVE="$(gh issue view "$N" --json title --jq .title)"; if node scripts/ticket-review-actions.mjs retitle-ok "$A" "$LIVE"; then gh issue edit "$N" --title "$(jq -r .title <<<"$A")" && echo "retitle #$N"; else echo "retitle #$N skipped: title changed during review"; fi ;;
             esac
           done < "$D/actions.jsonl"
