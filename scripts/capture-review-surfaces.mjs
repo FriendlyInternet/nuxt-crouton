@@ -609,11 +609,11 @@ function okReason(file, surface) {
   return file.split('/').pop() + (surface.clickFailed ? ` (click selector not found: ${surface.clickFailed} — captured as-is)` : '')
 }
 
-/** True while the page is Nuxt's dev loading template or no app content is visible yet. */
-async function isLoading(page) {
+/** True while the page is Nuxt's loading template or Nuxt is still hydrating — never on text length (#4750). */
+export async function isLoading(page) {
   const html = await page.content().catch(() => '')
-  const textLen = await page.evaluate(() => (document.body?.innerText || '').trim().length).catch(() => 0)
-  return looksLikeLoadingScreen({ html }) || textLen <= 50
+  if (looksLikeLoadingScreen({ html })) return true
+  return (await page.evaluate(() => window.useNuxtApp?.()?.isHydrating === true).catch(() => false)) === true
 }
 
 /** Wait (≤30s) until Nuxt has hydrated and the route rendered content, not just the SSR shell (#2699, #4134). Returns early on Nuxt's loader. Best-effort: a miss falls through to the rejection checks. */
