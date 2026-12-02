@@ -184,6 +184,22 @@ export async function deleteMainMembernote(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainMembernotes.id })
+        .from(tables.mainMembernotes)
+        .where(and(
+          eq(tables.mainMembernotes.id, recordId),
+          eq(tables.mainMembernotes.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainMembernote can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainMembernote not found or unauthorized'

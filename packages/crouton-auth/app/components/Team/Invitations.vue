@@ -78,9 +78,11 @@ async function loadInvitations() {
   }
 }
 
-// Load on mount and when team changes
+// Load on mount and when the team changes. Watch the id, not the object:
+// currentTeam is rebuilt on every active-org refetch, which our own
+// /organization/* call triggers — watching the object loops (#4720).
 onMounted(loadInvitations)
-watch(currentTeam, loadInvitations)
+watch(() => currentTeam.value?.id, loadInvitations)
 
 // Handle resend invitation
 async function handleResend(invitationId: string) {

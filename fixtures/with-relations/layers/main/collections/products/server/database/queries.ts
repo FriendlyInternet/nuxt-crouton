@@ -188,6 +188,22 @@ export async function deleteMainProduct(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainProducts.id })
+        .from(tables.mainProducts)
+        .where(and(
+          eq(tables.mainProducts.id, recordId),
+          eq(tables.mainProducts.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainProduct can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainProduct not found or unauthorized'

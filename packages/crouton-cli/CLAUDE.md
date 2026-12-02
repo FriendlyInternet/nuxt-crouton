@@ -173,7 +173,8 @@ poll for `.nuxt/hub/db/schema.mjs` → kill) is gone. Used by `crouton config` a
 
 Failure contract (strengthens #1302 / #1286, fixes #1357's exit-0 disease):
 - **Duplicate table** (two DISTINCT defs share a name) → throws `DuplicateTableError`
-  naming both files → the CLI exits **non-zero**.
+  naming both files → the CLI exits **non-zero** — checked only once every layer resolves;
+  while any `extends` is unresolved the check is skipped and the run defers (#4709).
 - **Unresolvable `extends`** (e.g. an out-of-monorepo scaffold whose deps aren't
   installed, so a layer can't resolve) → **defers** softly: `{ generated: false,
   reason: 'deferred', cause: 'unresolved-layers', recipe, unresolved }`, the caller prints `manualMigrationSteps()`
@@ -210,8 +211,11 @@ crouton init my-app --dry-run
 ### Standalone vs monorepo
 
 `init` / `scaffold-app` detect where they run (#3392): `isCroutonMonorepo(cwd)` in
-`lib/scaffold-app.ts` uses `findPackagesDir` (walk up to a `pnpm-workspace.yaml` with a
+`lib/utils/manifest-loader.ts` (re-exported from `scaffold-app.ts`) uses `findPackagesDir` (walk up to a `pnpm-workspace.yaml` with a
 `packages/` dir) and checks `packages/crouton-core` is `@fyit/crouton-core`.
+Outside the repo the package list (`loadModules`) starts from the shipped `lib/registry-snapshot.json`
+(regenerate with `pnpm --filter @fyit/crouton-cli snapshot`); a manifest found under
+`node_modules/@fyit` replaces its own entry (#4709).
 
 | | Inside the crouton monorepo | Anywhere else (standalone) |
 |---|---|---|
@@ -416,7 +420,8 @@ rewritten every run regardless. Guarded by the write loop in `writeScaffold`
 | `lib/generators/collection-test.ts` | Emits `<Layer><Collections>.test.ts` — a runtime-free Zod schema smoke (valid parses / invalid rejected). Sample derived from each field's `zod`. Opt-in with `--tests` (#785, off by default since #2286). Also exports the shared sample derivation (`buildCollectionSample`) reused by the API test |
 | `lib/generators/api-test.ts` | Emits `<Layer><Collections>.api.test.ts` — drives the generated route handlers (get/post/[id].patch/[id].delete + move/reorder) with a mocked team-auth util + queries module and a fake H3 event; covers team-scoping + 400/403/404 error paths, and (for collections with reference fields) same-team reference cases: other-team id / missing id → 400 with no write, same-team + null → ok, optional single and list refs (#3424, #3600). Same `--tests` gate (#791) |
 | `lib/db-pull.ts` | Remote D1 → local dev pull |
-| `lib/module-registry.ts` | Module definitions for `crouton add` |
+| `lib/module-registry.ts` | Module definitions for `crouton add`; outside the repo it is merged over `lib/registry-snapshot.json` (#4709) |
+| `lib/registry-snapshot.ts` | `readRegistrySnapshot()` — reads the shipped `registry-snapshot.json` (written by `scripts/gen-registry-snapshot.ts`, `pnpm --filter @fyit/crouton-cli snapshot`; drift-guarded by `tests/unit/registry-snapshot.test.ts`) (#4709) |
 | `lib/add-module.ts` | Module installation implementation |
 | `lib/rollback-collection.ts` | Remove a collection — files, schema barrel, `app.config`, `extends`. Barrel via `getSchemaPath` (modern→legacy). `orphanTableName`/`dropTableWarning` (the code-only-rollback warning) + `generateDropMigration` (`--drop-table` emit / `--dry-run` temp-out preview) — #1445 WS4 |
 | `lib/utils/generate-migrations.ts` | Direct migration generation (`generateMigrations`, `prepareSchemaForMigration`, `DuplicateTableError`) — resolve graph → duplicate gate → app's `db:generate` (drizzle-kit, no Nuxt). Deferral/throw failure contract. Used by config/`add`/`init` (#1445 WS2) |
@@ -508,7 +513,7 @@ collection path and wrote an import to a `users` collection nobody created.
 | `required` | boolean | Field is required |
 | `maxLength` | number | Max string length |
 | `translatable` | boolean | Enable i18n translation support |
-| `default` | any | Default value |
+| `default` | any | What a **new** item starts with (form default values; also the column default for boolean/date). Editing an existing item never fills it in. Date fields' form value stays `null` (`"now"` = today, column only) (#4446) |
 | `primaryKey` | boolean | Mark as primary key |
 | `label` | string | Human-readable label |
 | `area` | string | Form area: main/sidebar/meta |

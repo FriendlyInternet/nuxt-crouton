@@ -8,6 +8,7 @@ import { mkdtempSync, readdirSync, copyFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { captureRef, rawImageUrl } from './lib/review-captures.mjs'
+import { waitingFetch } from './lib/github-fetch.mjs'
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : undefined }
 const dir = arg('dir')
@@ -35,7 +36,7 @@ git('commit', '-q', '-m', `review captures ${key}`)
 const localSha = git('rev-parse', 'HEAD')
 
 const api = async (method, path, body) => {
-  const r = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
+  const r = await waitingFetch(`https://api.github.com/repos/${repo}/${path}`, {
     method,
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,

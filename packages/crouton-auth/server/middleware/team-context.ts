@@ -12,7 +12,7 @@
  * for authenticated requests. API routes should use `requireTeamMember()`
  * for authorization checks.
  */
-import type { Team } from '../../types'
+import type { Team } from '../../types/auth'
 import type { CroutonAuthConfig } from '../../types/config'
 import { getServerSession } from '../utils/useServerAuth'
 

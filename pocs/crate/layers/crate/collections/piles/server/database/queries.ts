@@ -182,6 +182,22 @@ export async function deleteCratePile(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.cratePiles.id })
+        .from(tables.cratePiles)
+        .where(and(
+          eq(tables.cratePiles.id, recordId),
+          eq(tables.cratePiles.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'CratePile can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'CratePile not found or unauthorized'

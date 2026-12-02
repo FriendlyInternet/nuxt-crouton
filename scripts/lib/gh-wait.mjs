@@ -2,6 +2,8 @@
 // GitHub's rate limit instead of failing the job. Pure helpers + one runner whose side effects
 // (exec, sleep, clock, output) are injected, like ghFactory in scripts/handoff-exec.mjs.
 // Node core only — the setup action copies this file and rate-limit.mjs to $RUNNER_TEMP/gh-wait/lib.
+// waitOnLimit (#4718) hooks the same decisions into an actions/github-script Octokit client.
+import { appendFileSync } from 'node:fs'
 import { fromGhStderr } from './rate-limit.mjs'
 
 // A gh refusal caused by a rate limit. fromGhStderr covers the REST wording seen on 30 Nov
@@ -125,10 +127,110 @@ export function budgetMinutes(raw) {
   return raw !== undefined && raw !== '' && Number.isFinite(n) ? n : 20
 }
 
-function makeNote(writeErr, appendSummary) {
+export function makeNote(writeErr, appendSummary) {
   return (line) => {
     writeErr(`${line}\n`)
     try { appendSummary(`${line}\n`) } catch { /* the summary is a record, never a reason to fail */ }
+  }
+}
+
+// The counter in the shape parseLimitHeaders returns, from an Octokit headers object (lower-case
+// keys). Missing or blank headers become null.
+export function counterFromHeaders(status, headers) {
+  const h = headers || {}
+  const num = (name) => {
+    const v = h[name]
+    if (v == null || String(v).trim() === '') return null
+    const n = Number(String(v).trim())
+    return Number.isFinite(n) ? n : null
+  }
+  const resource = h['x-ratelimit-resource']
+  return {
+    status: status ?? null,
+    limit: num('x-ratelimit-limit'),
+    remaining: num('x-ratelimit-remaining'),
+    used: num('x-ratelimit-used'),
+    reset: num('x-ratelimit-reset'),
+    resource: resource != null && String(resource).trim() !== '' ? String(resource).trim() : null,
+    retryAfter: num('retry-after'),
+  }
+}
+
+const MARK = Symbol.for('gh-wait.waitOnLimit')
+
+// A GraphQL 200 answer that refuses for a rate limit: its RATE_LIMITED error entry, else null.
+function graphqlLimitError(options, res) {
+  if (!String(options?.url || '').endsWith('/graphql')) return null
+  const errors = res?.data?.errors
+  if (!Array.isArray(errors)) return null
+  return errors.find((e) => e?.type === 'RATE_LIMITED' || /rate limit/i.test(e?.message || '')) || null
+}
+
+// A REST error refused for a rate limit as { counter, reason }; null for any other error.
+function restRefusal(e) {
+  if (e?.status !== 403 && e?.status !== 429) return null
+  const counter = counterFromHeaders(e.status, e.response?.headers)
+  let reason = `${e.message} (HTTP ${e.status})`
+  if (counter.remaining === 0) reason += ' API rate limit exceeded'
+  if (counter.retryAfter != null && counter.remaining !== 0) reason += ' secondary rate limit'
+  return { counter, reason }
+}
+
+// A GraphQL 200 answer refused for a rate limit as { counter, reason }; null otherwise.
+function graphqlRefusal(options, res) {
+  const ge = graphqlLimitError(options, res)
+  return ge ? { counter: counterFromHeaders(res.status, res.headers), reason: `${ge.message || ''} RATE_LIMITED` } : null
+}
+
+// One try: { refusal|null, settle } — settle() returns the answer or throws the error, unchanged.
+async function tryOnce(request, options) {
+  try {
+    const res = await request(options)
+    return { refusal: graphqlRefusal(options, res), settle: () => res }
+  } catch (e) {
+    return { refusal: restRefusal(e), settle: () => { throw e } }
+  }
+}
+
+/**
+ * #4718: make an Octokit client (actions/github-script's `github`) wait out GitHub's rate limit.
+ * A request refused for a limit (REST 403/429, or a GraphQL 200 with a RATE_LIMITED error) is
+ * retried with the same options after the time decideWait gives, within GH_WAIT_MAX_MIN minutes;
+ * anything else, or a refusal past the budget, comes back unchanged after one call.
+ * Marks the client so a second call adds no second wait. Returns true.
+ */
+export function waitOnLimit(github, deps = {}) {
+  const {
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    now = Date.now,
+    env = process.env,
+    writeErr = (s) => process.stderr.write(s),
+    appendSummary = (s) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, s) },
+  } = deps
+  if (github[MARK]) return true
+  github[MARK] = true
+  const minutes = budgetMinutes(env.GH_WAIT_MAX_MIN)
+  writeErr(`gh-wait: this step waits for GitHub's limit (budget ${minutes} min)\n`)
+  const note = makeNote(writeErr, appendSummary)
+  github.hook.wrap('request', (request, options) => retryOnLimit(request, options, { sleep, now, note, minutes }))
+  return true
+}
+
+// The wait loop behind waitOnLimit: same options every try, decided by decideWait.
+async function retryOnLimit(request, options, { sleep, now, note, minutes }) {
+  const budgetEnd = now() + minutes * 60000
+  let attempt = 0
+  for (;;) {
+    const { refusal, settle } = await tryOnce(request, options)
+    if (!refusal) return settle()
+    const t = now()
+    const d = decideWait({ stderr: refusal.reason, counter: refusal.counter, now: t, budgetEnd, attempt })
+    if (d.kind === 'give-up') note(`::error::${giveUpLine(d.resetIso)}`)
+    if (d.kind !== 'wait') return settle()
+    const secondary = isSecondaryLimit(refusal.reason)
+    note(`::warning::${secondary ? secondaryLine(d.untilMs - t) : limitLine(refusal.counter, d.untilMs)}`)
+    await sleep(Math.max(0, d.untilMs - t))
+    if (secondary) attempt++
   }
 }
 

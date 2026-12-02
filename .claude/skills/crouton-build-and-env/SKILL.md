@@ -75,7 +75,7 @@ pnpm typecheck              # = pnpm -r --filter './apps/*' typecheck  (each app
 pnpm typecheck:fixtures     # same for fixtures/*
 ```
 
-**Why per-app and never from root:** each app's `tsconfig.json` is just `{"extends": "./.nuxt/tsconfig.json"}` — the config Nuxt *generates* into `.nuxt/` with that app's aliases and auto-imports. `npx nuxt typecheck` from the repo root has no app context, so every auto-import and `#`-alias is unresolved → **thousands of false positives** (missing `defineNuxtConfig`, unresolvable `#imports`, etc.). The rule itself is root CLAUDE.md's; the mechanics above are the why.
+**Why per-app and never from root:** each app's `tsconfig.json` points at the config Nuxt *generates* into `.nuxt/` — either the legacy single `{"extends": "./.nuxt/tsconfig.json"}` (app code only), or the Nuxt 4 shape `"files": []` + references to `.nuxt/tsconfig.{app,server,shared,node}.json` (kassa, #4728), which makes `nuxt typecheck` run `vue-tsc -b` and check server code too — with that app's aliases and auto-imports. `npx nuxt typecheck` from the repo root has no app context, so every auto-import and `#`-alias is unresolved → **thousands of false positives** (missing `defineNuxtConfig`, unresolvable `#imports`, etc.). The rule itself is root CLAUDE.md's; the mechanics above are the why.
 
 Known deltas:
 

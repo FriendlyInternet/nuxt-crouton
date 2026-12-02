@@ -17,6 +17,8 @@
  *      (D1 + secrets + better-auth), the thing typecheck can't see. A 5xx/network error
  *      on sign-in is retried (SMOKE_LOGIN_RETRY_DELAYS_MS, default 2s,5s,10s); a 4xx fails
  *      at once (#3654). The final failure carries a body excerpt so it names its cause.
+ *      An answer with no user is retried on the same delays and each empty answer is
+ *      logged with its status and body keys (#4744).
  *   2. CRUD + PUBLIC READ (only when the app declares one `smoke.crud` block or an array of
  *      them, each run in turn) — create a record via its API (authenticated), then read it
  *      back (publicly when asked) and assert the content is there. No declaration → skipped,
@@ -60,6 +62,7 @@ import { resolve } from 'node:path'
 import { runCrud } from './lib/smoke-crud.mjs'
 import { runReads } from './lib/smoke-reads.mjs'
 import { loginRetryDecision, loginRetryDelays } from './lib/smoke-login.mjs'
+import { readSessionUser } from './lib/session-read.mjs'
 import { mergeCookies, cookieHeader } from './lib/review-login.mjs'
 
 // ── args ────────────────────────────────────────────────────────────────────
@@ -165,11 +168,18 @@ async function loginProof() {
     fail(msg)
     return false
   }
-  const { json } = await http('GET', '/api/auth/get-session')
-  const userId = json?.user?.id || json?.session?.userId
+  const { userId, json, attempts, last } = await readSessionUser({
+    fetchSession: async () => {
+      const { res, json, text } = await http('GET', '/api/auth/get-session')
+      return { status: res.status, json, text }
+    },
+    delays,
+    log: m => info(m),
+  })
   if (!userId) {
-    failures.push('login: get-session has no authenticated user')
-    fail('login: get-session returned no user')
+    const msg = `login: get-session returned no user after ${attempts} attempt(s) (${last})`
+    failures.push(msg)
+    fail(msg)
     return false
   }
   info(`✓ login proof — authenticated as ${json?.user?.email || userId}`)

@@ -776,6 +776,22 @@ export async function delete${ctx.prefixedPascalCase}(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.${ctx.tableName}.id })
+        .from(tables.${ctx.tableName})
+        .where(and(
+          eq(tables.${ctx.tableName}.id, recordId),
+          eq(tables.${ctx.tableName}.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: '${ctx.prefixedPascalCase} can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: '${ctx.prefixedPascalCase} not found or unauthorized'

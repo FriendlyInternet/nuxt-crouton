@@ -23,7 +23,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "snapshot": "jiti scripts/gen-registry-snapshot.ts"
   },
   "keywords": [
     "nuxt",
