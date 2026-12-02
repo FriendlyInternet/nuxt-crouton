@@ -73,9 +73,13 @@ exact word they reply.
    issue; it starts once this one closes.
 5. **Checks and build review.** `ci.yml` (the `CI Gate` check) plus `build-review.yml`
    (`scripts/build-review-pick.mjs`). The build review has three answers: `go` → the reviewer adds
-   `build:approved`; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
+   `build:approved`; when the PR still needs the owner's `ok` to merge (any `work-*` → `main` PR that is
+   not incubator-only, or an epic PR touching `.github/workflows/`), the `go` comment says **Next:** reply
+   `ok` to merge; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
    `status:blocked` for the owner; `needs-owner` → one yes/no question on the PR and `status:blocked`
    on the issue: **owner decides here (`ok` / `not ok: …`)**. A red build → `fix-ci-on-failure.yml`.
+   A draft held for visual sign-off gets one 👀 Ready for your ok note once its CI Gate is green and its
+   screenshot is posted (`scripts/lib/held-draft-ready.mjs`).
    The reviewer is given the PR's `plan-checks` table (`scripts/lib/build-review-prompt.mjs`) as the
    record of which plan tests ran and passed on that commit, and judges only whether each test aims
    at the ticket's rule.
