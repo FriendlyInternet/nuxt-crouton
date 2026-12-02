@@ -159,6 +159,22 @@ export async function deleteContentDownload(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentDownloads.id })
+        .from(tables.contentDownloads)
+        .where(and(
+          eq(tables.contentDownloads.id, recordId),
+          eq(tables.contentDownloads.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentDownload can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentDownload not found or unauthorized'

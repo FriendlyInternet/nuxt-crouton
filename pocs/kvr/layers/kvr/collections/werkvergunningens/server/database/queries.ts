@@ -231,6 +231,22 @@ export async function deleteKvrWerkvergunningen(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.kvrWerkvergunningens.id })
+        .from(tables.kvrWerkvergunningens)
+        .where(and(
+          eq(tables.kvrWerkvergunningens.id, recordId),
+          eq(tables.kvrWerkvergunningens.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'KvrWerkvergunningen can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'KvrWerkvergunningen not found or unauthorized'
