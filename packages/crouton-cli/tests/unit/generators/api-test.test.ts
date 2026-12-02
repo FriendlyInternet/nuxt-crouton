@@ -206,3 +206,52 @@ describe('generateApiTest — list references use the schema generator\'s list r
     expect(out).toContain("slots: 'ref_1'")
   })
 })
+
+describe('generateApiTest — Activité rule (#4766)', () => {
+  const code = generateApiTest(baseData, null)
+  const count = (s: string) => code.split(s).length - 1
+
+  it('mocks nitropack/runtime with a hoisted hookSpy and defines the useDB global', () => {
+    expect(code).toContain("vi.mock('nitropack/runtime'")
+    expect(code).toContain('useNitroApp: () => ({ hooks: { callHook: hookSpy } })')
+    expect(code).toContain('const { hookSpy, whereSpy } = vi.hoisted(')
+    expect(code).toMatch(/g\.useDB = \(\) => \(\{ select: \(\) => \(\{ from: \(\) => \(\{ where: /)
+    expect(code).toContain("const COLLECTION = 'shopProducts'")
+    // reset per test
+    expect(code).toContain('hookSpy.mockReset().mockResolvedValue(undefined)')
+    expect(code).toContain('whereSpy.mockReset().mockResolvedValue([])')
+  })
+
+  it('success → one call, for create, update and delete', () => {
+    for (const op of ['create', 'update', 'delete']) {
+      expect(code).toContain(`records one Activité entry on a successful ${op}`)
+      expect(code).toContain(`expect.objectContaining({ operation: '${op}', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' })`)
+    }
+    expect(count('expect(hookSpy).toHaveBeenCalledTimes(1)')).toBeGreaterThanOrEqual(5)
+  })
+
+  it('failed save → zero calls in the 404 (PATCH, DELETE) and unauthenticated (POST, PATCH, DELETE) cases', () => {
+    expect(count('expect(hookSpy).not.toHaveBeenCalled()')).toBe(5)
+    for (const block of code.split("it('propagates a not-found from the query as a 404'").slice(1)) {
+      expect(block.slice(0, block.indexOf('\n    })'))).toContain('expect(hookSpy).not.toHaveBeenCalled()')
+    }
+    const unauthBlocks = code.split("it('rejects an unauthenticated request and never writes'").slice(1)
+    expect(unauthBlocks).toHaveLength(3)
+    for (const block of unauthBlocks) {
+      expect(block.slice(0, block.indexOf('\n    })'))).toContain('expect(hookSpy).not.toHaveBeenCalled()')
+    }
+  })
+
+  it('a failing hook never fails the save, per verb', () => {
+    expect(count("it('a failing Activité hook never fails the save'")).toBe(3)
+    expect(count("hookSpy.mockRejectedValueOnce(new Error('boom'))")).toBe(3)
+    expect(code).toContain(".resolves.toMatchObject({ id: 'rec_1' })")
+    expect(code).toContain('.resolves.toMatchObject({ success: true })')
+  })
+
+  it('a failing before-read never fails the save, for PATCH and DELETE', () => {
+    expect(count("it('a failing before-read never fails the save'")).toBe(2)
+    expect(count("whereSpy.mockRejectedValueOnce(new Error('db'))")).toBe(2)
+    expect(count('expect.objectContaining({ before: null })')).toBe(2)
+  })
+})

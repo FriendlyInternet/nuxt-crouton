@@ -22,7 +22,7 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 | `server/api/teams/[id]/crouton-collection-events/index.post.ts` | Write endpoint (called by tracker) |
 | `server/utils/record-activity.ts` | Server-side write: `recordActivity(event, input)`, never throws |
 | `server/utils/activity-changes.ts` | Field diff + value rule for server writes (`buildActivityChanges`, `toEventValue`) |
-| `server/plugins/activity-listener.ts` | `crouton:activity` hook → recordActivity |
+| `server/plugins/activity-listener.ts` | `crouton:activity` hook → recordActivity; with a request the write finishes after the reply (`event.waitUntil`), without one it is awaited |
 | `server/api/teams/[id]/crouton-events/index.get.ts` | Query endpoint (called by useCroutonEvents) |
 | `server/api/teams/[id]/crouton-events/export.get.ts` | Export API endpoint |
 | `events-schema.json` | Event collection schema |
@@ -63,6 +63,7 @@ await useNitroApp().hooks.callHook('crouton:activity', { event, teamId, operatio
 - `userName` for a session user follows `snapshotUserName` (name, email, `'Unknown User'`, or `''` when off).
 - Diff: create logs every field (oldValue null), update only changed fields, delete every field (newValue null); `id`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`, `teamId`, `owner` are skipped. Values over 1000 JSON characters are stored as the long-content marker.
 - `croutonEvents.enabled === false` writes nothing. Failures are logged with `console.error('[CroutonEvents] recordActivity failed', err)` and never thrown.
+- Called with `event`, the hook returns before the row is written: the write is handed to `event.waitUntil`, so a save never waits for Activité (#4766). Generated create/update/delete endpoints call this hook (crouton-cli).
 - The `crouton:activity` hook is declared in `server/crouton-hooks.d.ts`; a calling package adds its own local declaration (as for `crouton:operation`).
 
 ## Configuration
