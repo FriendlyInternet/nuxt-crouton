@@ -223,7 +223,7 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
-| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` deps | always | always (#4751) |
+| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` + `@nuxthub/core` deps | always | always (#4751, #4797) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
 `--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
