@@ -379,6 +379,7 @@ Agent definitions live in `.claude/agents/*.md` (the recursive `task-orchestrato
 ## You HAVE a headless browser (verify capabilities, don't assume)
 
 Chromium is pre-installed at `/opt/pw-browsers`; `npx playwright install` fails (egress-blocked) but is not needed. Probe before declaring any tool absent — `node scripts/app-shots.mjs <baseUrl> <path:name>`; full how-to, staging reach and the fidelity ladder: `crouton-harness-observability` §5 and `crouton-run-and-operate`.
+A PR preview broke on the owner's phone? Read its browser console yourself with the Status connector's `read_console_logs` (app + PR) before asking them to copy errors — rule and limits: `crouton-run-and-operate` §5.
 
 ## Sign-off gates (UI · Schema · Test)
 
