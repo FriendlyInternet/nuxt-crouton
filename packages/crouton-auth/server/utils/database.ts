@@ -12,8 +12,8 @@ export { eq, and, or, ne, not, lt, gt, asc, desc, count, inArray, sql } from 'dr
 // Export schema as tables for easy access
 export const tables = schema
 
-// NuxtHub v0.10+ provides 'db' from 'hub:db' as an auto-import
-declare const db: any
+// Explicit, not auto-imported: unimport ≥7 treats a `declare const db` as a local and skips it (#4797)
+import { db } from 'hub:db'
 
 /**
  * Get a Drizzle database instance
