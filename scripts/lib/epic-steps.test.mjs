@@ -11,7 +11,7 @@ import {
   normalizeSteps, renderSteps, parseSteps, stepsPending, narrowToSubject, splitVerdict, nextAction,
   countRounds, planWrongOnRecord, stepOf, subjectMarker, PlanError, isHarnessBot, HARNESS_BOT,
   PLAN_WRONG_MARKER, PLAN_GO_MARKER, ROLLING_LABEL, stepClosed,
-  ticketOutcome, stepStates, stepSummary,
+  ticketOutcome, stepStates, stepSummary, stepsToWrite,
 } from './epic-steps.mjs'
 import { isHarnessBot as reExported } from '../ticket-revise.mjs'
 
@@ -256,6 +256,28 @@ test('#4316 ticketOutcome: not_planned/duplicate → not_planned; completed or n
   assert.equal(ticketOutcome({ state: 'closed', state_reason: 'completed' }), 'completed')
   assert.equal(ticketOutcome({ state: 'closed', state_reason: null }), 'completed')
   assert.equal(ticketOutcome({ state: 'closed' }), 'completed')
+})
+
+// ── #4163: which steps are ready to have their ticket written ──
+const rest0 = (reason) => ({ number: 11, state: 'closed', state_reason: reason, body: '<!-- pipeline: epic=7 step=0 -->' })
+// covers: T1
+test('#4163: step 0 closed (REST sub-issue) → step 1 is the one step to write', () => {
+  const s = steps4()
+  assert.deepEqual(stepsToWrite({ labels: [ROLLING_LABEL], comments: [listComment(s)], subIssues: [rest0('completed')] }),
+    [{ step: 1, title: 'Step 1', goal: 'goal 1' }])
+})
+// covers: T2
+test('#4163: step 0 closed as not planned still unblocks step 1', () => {
+  const s = steps4()
+  assert.deepEqual(stepsToWrite({ labels: [ROLLING_LABEL], comments: [listComment(s)], subIssues: [rest0('not_planned')] }).map((x) => x.step), [1])
+})
+// covers: T3
+test('#4163: nothing to write once step 1 has a ticket, for a non-rolling epic, or with no bot step list', () => {
+  const s = steps4()
+  const step1 = { number: 12, state: 'open', body: '<!-- pipeline: epic=7 step=1 -->' }
+  assert.deepEqual(stepsToWrite({ labels: [ROLLING_LABEL], comments: [listComment(s)], subIssues: [rest0('completed'), step1] }), [])
+  assert.deepEqual(stepsToWrite({ labels: ['epic'], comments: [listComment(s)], subIssues: [rest0('completed')] }), [])
+  assert.deepEqual(stepsToWrite({ labels: [ROLLING_LABEL], comments: [human(renderSteps(s))], subIssues: [rest0('completed')] }), [])
 })
 
 test('stepOf reads step=<k> from the pipeline block only', () => {
