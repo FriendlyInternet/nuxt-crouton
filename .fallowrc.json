@@ -7,6 +7,8 @@
     "**/server/api/**/*.ts",
     "**/server/routes/**/*.ts",
     "**/server/plugins/**/*.ts",
+    // Nitro tasks are run by name (scheduledTasks / runTask), so every file is an entry point
+    "**/server/tasks/**/*.ts",
     "**/server/middleware/**/*.ts",
     // Generated collection components: auto-registered (BookingsBookingsList) and
     // resolved dynamically via the croutonCollections registry — invisible statically
@@ -62,7 +64,7 @@
     "**/durable-objects/**",
     "packages/crouton-collab/worker-template/**",
     "packages/crouton-devtools/eruda/**",
-    // Root-level tool configs (changelogithub, harness stage model) + docs scripts
+    // Root-level tool configs (harness stage model) + docs scripts
     "**/*.config.{js,mjs,ts}",
     "docs/scripts/**",
     // Package test harnesses incl. mocks wired via vitest config aliases

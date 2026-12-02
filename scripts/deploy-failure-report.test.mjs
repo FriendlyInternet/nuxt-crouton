@@ -10,7 +10,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyLogs, slugFromPath, decideReport, runMarker, keyMarker } from './deploy-failure-report.mjs'
+import { readFileSync, readdirSync } from 'node:fs'
+import {
+  classifyLogs, slugFromPath, decideReport, runMarker, keyMarker,
+  lastErrorLine, parseFailedJobs, failedJobsMarker, decideRecovery, isMainWatch
+} from './deploy-failure-report.mjs'
 
 const runBase = {
   id: 999, name: 'Deploy Apps (Cloudflare Workers)', event: 'push', path: '.github/workflows/deploy-apps.yml',
@@ -97,4 +101,200 @@ test('a push run states the commit plainly', () => {
 test('a workflow_dispatch run caveats the attribution (the #1617 trap)', () => {
   const d = decideReport({ run: { ...runBase, event: 'workflow_dispatch' }, classification: { transient: false, reason: null } })
   assert.match(d.body, /not necessarily the cause/)
+})
+
+// ── CI / E2E on main (#4784) ───────────────────────────────────────────────────────────
+// Real shape of run 46654013917 (E2E on main, 1 Dec): two failed jobs.
+const e2eRun = { ...runBase, id: 46654013917, name: 'E2E', path: '.github/workflows/e2e.yml',
+  html_url: 'https://github.com/O/R/actions/runs/46654013917' }
+const e2eJobs = [
+  { name: 'E2E (with-sales)', lastErrorLine: 'Error: element(s) not found' },
+  { name: 'E2E Gate', lastErrorLine: '##[error]E2E Gate FAILED — not every job succeeded or skipped:' }
+]
+const real = { transient: false, reason: null }
+
+test('T1 E2E failure on main, no ticket → create a pinging "main is red" ticket with jobs + marker + label', () => {
+  const d = decideReport({ run: e2eRun, classification: real, failedJobs: e2eJobs })
+  assert.equal(d.action, 'create')
+  assert.equal(d.title, '🚨 E2E failed on main (post-merge)')
+  assert.match(d.body, /main is red: `E2E` failed on `main`/)
+  assert.match(d.body, /- \*\*E2E \(with-sales\)\*\* — `Error: element\(s\) not found`/)
+  assert.match(d.body, /- \*\*E2E Gate\*\* — `##\[error\]E2E Gate FAILED/)
+  assert.ok(d.body.includes(failedJobsMarker(['E2E (with-sales)', 'E2E Gate'])))
+  assert.ok(d.body.includes(keyMarker('E2E', null)))
+  assert.match(d.body, /confirm those jobs pass on main/)
+  assert.ok(d.labels.includes('post-merge-red'))
+  assert.equal(d.ping, true)
+  assert.match(d.body, /@pmcp/)
+})
+
+test('T2 second E2E failure with the ticket open → comment, its jobs join the set', () => {
+  const first = decideReport({ run: e2eRun, classification: real, failedJobs: e2eJobs })
+  const run2 = { ...e2eRun, id: 46677051250 }
+  const d = decideReport({ run: run2, classification: real, existing: { number: 7, text: first.body },
+    failedJobs: [{ name: 'E2E (velo)', lastErrorLine: 'Error: boom' }] })
+  assert.equal(d.action, 'comment')
+  assert.equal(d.issueNumber, 7)
+  assert.equal(d.commentPrefix, 'new failure on main')
+  assert.ok(d.body.includes(failedJobsMarker(['E2E (velo)'])))
+  assert.match(d.body, /E2E \(velo\)\*\* — `Error: boom`/)
+  assert.deepEqual([...parseFailedJobs(first.body + '\n' + d.body)].sort(), ['E2E (velo)', 'E2E (with-sales)', 'E2E Gate'])
+})
+
+test('T3 CI and E2E key separately; a deploy keeps its wording, prefix and labels', () => {
+  assert.notEqual(keyMarker('CI', null), keyMarker('E2E', null))
+  const ci = decideReport({ run: { ...e2eRun, name: 'CI', path: '.github/workflows/ci.yml' }, classification: real,
+    failedJobs: [{ name: 'Typecheck (velo)', lastErrorLine: 'error TS2345: nope' }] })
+  const e2e = decideReport({ run: e2eRun, classification: real, failedJobs: e2eJobs })
+  assert.ok(ci.body.includes(keyMarker('CI', null)) && !ci.body.includes(keyMarker('E2E', null)))
+  assert.ok(e2e.body.includes(keyMarker('E2E', null)) && !e2e.body.includes(keyMarker('CI', null)))
+  assert.equal(ci.title, '🚨 CI failed on main (post-merge)')
+  const dep = decideReport({ run: runBase, classification: real, failedJobs: e2eJobs })
+  assert.equal(dep.commentPrefix, 'new failure on this deploy')
+  assert.ok(!dep.labels.includes('post-merge-red'))
+  assert.match(dep.body, /a post-merge deploy failed/)
+  assert.doesNotMatch(dep.body, /failed-jobs|main is red|## Failed jobs/)
+  assert.equal(isMainWatch('Deploy Docs'), false)
+})
+
+test('T3b a transient CI/E2E failure does not ping but is still tracked for recovery', () => {
+  const d = decideReport({ run: e2eRun, classification: { transient: true, reason: 'x' }, failedJobs: e2eJobs })
+  assert.equal(d.ping, false)
+  assert.doesNotMatch(d.body, /@pmcp/)
+  assert.ok(d.labels.includes('post-merge-red') && d.labels.includes('transient-infra'))
+  assert.ok(d.body.includes(failedJobsMarker(['E2E (with-sales)', 'E2E Gate'])))
+})
+
+test('T4 lastErrorLine: last matching line, timestamp + ANSI stripped, noise skipped, fallback', () => {
+  assert.equal(lastErrorLine('2026-12-01T13:20:01.123Z Error: one\n2026-12-01T13:20:02.123Z Error: two\n2026-12-01T13:20:03.123Z done'), 'Error: two')
+  assert.equal(lastErrorLine('\x1b[36;1mError: coloured\x1b[0m'), 'Error: coloured')
+  assert.equal(lastErrorLine('step one\nstep two\n\n'), 'step two')
+  assert.equal(lastErrorLine(''), '')
+  assert.equal(lastErrorLine('x'.repeat(300)).length, 200)
+  // Real tails of run 46654013917 (the issue's rule alone would pick "Process completed…").
+  const withSales = [
+    '2026-12-01T13:20:01.1234567Z     Error: element(s) not found',
+    '2026-12-01T13:20:01.1234567Z     test-results/foo-chromium/test-failed-2.png',
+    '2026-12-01T13:20:01.1234567Z     Error Context: test-results/foo/error-context.md',
+    '2026-12-01T13:20:01.1234567Z   1 failed',
+    '2026-12-01T13:20:01.1234567Z  ELIFECYCLE  Command failed with exit code 1.',
+    '2026-12-01T13:20:01.1234567Z ##[error]Process completed with exit code 1.'
+  ].join('\n')
+  assert.equal(lastErrorLine(withSales), 'Error: element(s) not found')
+  const gate = [
+    '2026-12-01T13:20:01.1234567Z \x1b[36;1mecho "checking"\x1b[0m',
+    '2026-12-01T13:20:01.1234567Z ##[error]E2E Gate FAILED — not every job succeeded or skipped:',
+    '2026-12-01T13:20:01.1234567Z ##[error]Process completed with exit code 1.'
+  ].join('\n')
+  assert.equal(lastErrorLine(gate), '##[error]E2E Gate FAILED — not every job succeeded or skipped:')
+})
+
+test('T5 a failed Playwright test beats a network line in the same log → real, not transient', () => {
+  const log = [
+    '  1) [chromium] › e2e/crud.spec.ts:10:5 › saves a record',
+    '    Error: expect(locator).toBeVisible() failed',
+    '  1 failed',
+    'TypeError: fetch failed',
+    'connect ETIMEDOUT 1.2.3.4:443'
+  ].join('\n')
+  assert.equal(classifyLogs(log).transient, false)
+  assert.equal(classifyLogs('    1 failed\n[WebServer] fetch failed').transient, false)
+})
+
+test('T5b the new test-failure signatures leave the Cloudflare hiccups transient', () => {
+  assert.equal(classifyLogs('✘ [ERROR] A request to the Cloudflare API (…/d1/…/query) failed.\n  D1 DB is overloaded. Requests queued for too long. [code: 7429]').transient, true)
+  assert.equal(classifyLogs('▲ [WARNING] A fetch request failed, likely due to a connectivity issue.\n✘ [ERROR] fetch failed').transient, true)
+})
+
+test('T6 decideRecovery closes only when every recorded failed job passed in a green run on main', () => {
+  const ticketText = decideReport({ run: e2eRun, classification: real, failedJobs: e2eJobs }).body
+  const ticket = { number: 7, text: ticketText }
+  const green = { id: 46696089304, name: 'E2E', conclusion: 'success', head_sha: 'feedface12345678',
+    html_url: 'https://github.com/O/R/actions/runs/46696089304', repoFullName: 'O/R' }
+  const ok = j => ({ name: j, conclusion: 'success' })
+
+  const close = decideRecovery({ run: green, jobs: [ok('E2E (with-sales)'), ok('E2E Gate'), ok('E2E (velo)')], ticket })
+  assert.equal(close.action, 'close')
+  assert.equal(close.issueNumber, 7)
+  assert.match(close.comment, /main is green again at \[`feedfac`\]\(https:\/\/github\.com\/O\/R\/commit\/feedface12345678\)/)
+  assert.match(close.comment, /\[run\]\(https:\/\/github\.com\/O\/R\/actions\/runs\/46696089304\)/)
+
+  // failed job absent from (or skipped in) the green run → stays open
+  assert.equal(decideRecovery({ run: green, jobs: [ok('E2E Gate')], ticket }).action, 'none')
+  assert.equal(decideRecovery({ run: green, jobs: [ok('E2E Gate'), { name: 'E2E (with-sales)', conclusion: 'skipped' }], ticket }).action, 'none')
+  // one failed job still failing → stays open
+  assert.equal(decideRecovery({ run: green, jobs: [ok('E2E Gate'), { name: 'E2E (with-sales)', conclusion: 'failure' }], ticket }).action, 'none')
+  // a job added by a later failure comment must also pass
+  const grown = { number: 7, text: ticketText + '\n' + failedJobsMarker(['E2E (velo)']) }
+  assert.equal(decideRecovery({ run: green, jobs: [ok('E2E (with-sales)'), ok('E2E Gate')], ticket: grown }).action, 'none')
+  // a CI success never closes the E2E ticket
+  assert.equal(decideRecovery({ run: { ...green, name: 'CI' }, jobs: [ok('E2E (with-sales)'), ok('E2E Gate')], ticket }).action, 'none')
+  // a deploy run never closes anything; nor does a failed run or a missing ticket
+  assert.equal(decideRecovery({ run: { ...green, name: 'Deploy Docs' }, jobs: [], ticket }).action, 'none')
+  assert.equal(decideRecovery({ run: { ...green, conclusion: 'failure' }, jobs: [ok('E2E Gate'), ok('E2E (with-sales)')], ticket }).action, 'none')
+  assert.equal(decideRecovery({ run: green, jobs: [], ticket: null }).action, 'none')
+})
+
+// ── Corpus checks on the real workflow + label files (Node core only: node-checks has no install) ──
+const WF_DIR = new URL('../.github/workflows/', import.meta.url)
+const watchdog = readFileSync(new URL('report-failed-deploy.yml', WF_DIR), 'utf8')
+
+test('T7 every watched workflow name matches the name: of a real workflow file', () => {
+  const block = /^\s+workflows:\n((?:\s+- .*\n)+)/m.exec(watchdog)?.[1] || ''
+  const watched = [...block.matchAll(/-\s+"([^"]+)"/g)].map(m => m[1])
+  const real = new Set(readdirSync(WF_DIR).filter(f => /\.ya?ml$/.test(f))
+    .map(f => /^name:\s*["']?(.+?)["']?\s*$/m.exec(readFileSync(new URL(f, WF_DIR), 'utf8'))?.[1]).filter(Boolean))
+  assert.ok(watched.includes('CI') && watched.includes('E2E'), `watched: ${watched}`)
+  assert.equal(watched.length, 5)
+  for (const n of watched) assert.ok(real.has(n), `"${n}" is not the name: of any .github/workflows file — it would never fire`)
+})
+
+test('T8 labels.yml declares post-merge-red', () => {
+  const labels = readFileSync(new URL('../.github/labels.yml', import.meta.url), 'utf8')
+  assert.match(labels, /^\s*-\s*name:\s*["']?post-merge-red["']?\s*$/m)
+})
+
+// The job `if:` rules, evaluated on event payloads. Translates the few GitHub expression forms the
+// file uses (contains(fromJSON('[..]'), x), ==, &&, ||, !) to JS and runs the REAL condition text.
+function jobIf(job) {
+  const m = new RegExp(`^  ${job}:\\n    if: >\\n((?:      .*\\n)+)`, 'm').exec(watchdog)
+  assert.ok(m, `no if: for job ${job}`)
+  const js = m[1].replace(/\s+/g, ' ').trim()
+    .replace(/contains\(fromJSON\('([^']*)'\), ([\w.]+)\)/g, "JSON.parse('$1').includes($2)")
+  assert.doesNotMatch(js, /contains|fromJSON|\$\{\{/)
+  return wr => Function('github', `return (${js})`)({ event: { workflow_run: wr } })
+}
+const report = jobIf('report')
+const recover = jobIf('recover')
+const ev = (name, event, conclusion, head_branch = 'main') => ({ name, event, conclusion, head_branch })
+
+test('report job: CI/E2E only from push/dispatch on main; deploys exactly as before', () => {
+  assert.equal(report(ev('E2E', 'push', 'failure')), true)
+  assert.equal(report(ev('CI', 'workflow_dispatch', 'failure')), true)
+  assert.equal(report(ev('E2E', 'pull_request', 'failure')), false, 'a fork PR whose branch is called main')
+  assert.equal(report(ev('CI', 'push', 'failure', 'feature')), false)
+  assert.equal(report(ev('CI', 'push', 'success')), false)
+  // deploys: any event on main, as today
+  assert.equal(report(ev('Deploy Docs', 'push', 'failure')), true)
+  assert.equal(report(ev('Deploy Apps (Cloudflare Workers)', 'workflow_dispatch', 'failure')), true)
+  assert.equal(report(ev('Deploy POCs (preview)', 'pull_request', 'failure')), true)
+  assert.equal(report(ev('Deploy Docs', 'push', 'failure', 'x')), false)
+})
+
+test('recover job: only a green CI/E2E push/dispatch run on main; never deploys', () => {
+  assert.equal(recover(ev('E2E', 'push', 'success')), true)
+  assert.equal(recover(ev('CI', 'workflow_dispatch', 'success')), true)
+  assert.equal(recover(ev('CI', 'pull_request', 'success')), false)
+  assert.equal(recover(ev('E2E', 'push', 'failure')), false)
+  assert.equal(recover(ev('E2E', 'push', 'success', 'feature')), false)
+  assert.equal(recover(ev('Deploy Docs', 'push', 'success')), false)
+})
+
+test('recover job finds the ticket by label (no 30-day window) and stops before any other call', () => {
+  const rec = watchdog.slice(watchdog.indexOf('  recover:'))
+  assert.match(rec, /labels: MAIN_RED_LABEL, state: 'open'/)
+  assert.doesNotMatch(rec, /since/)
+  const listIdx = rec.indexOf('issues.listForRepo')
+  const stopIdx = rec.indexOf('if (!found)')
+  assert.ok(listIdx > 0 && stopIdx > listIdx && rec.indexOf('listJobsForWorkflowRun') > stopIdx && rec.indexOf('listComments') > stopIdx)
 })

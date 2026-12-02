@@ -2,7 +2,7 @@
 // URL builder. Run: node --test scripts/app-preview.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand } from './app-preview.mjs'
+import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand, devSpawnEnv } from './app-preview.mjs'
 import { buildLoginUrl } from './seed-review-login.mjs'
 
 test('resolveApp finds an app in either workspace, apps/ first', () => {
@@ -72,4 +72,38 @@ test('waitFor gives up at the deadline and hands back the falsy value', async ()
 test('buildLoginUrl omits redirect when there is no landing path', () => {
   const url = buildLoginUrl({ url: 'https://kassa.pmcp.dev', email: 'a@b.c', password: 'p' })
   assert.equal(new URL(url).searchParams.get('redirect'), null)
+})
+
+// #4081 — a fresh runner has no auth secret; crouton-auth throws without one.
+const noDotenv = () => { throw new Error('ENOENT') }
+
+test('devSpawnEnv injects a fresh secret when neither env nor .env has one', () => {
+  const env = { PATH: '/bin' }
+  const a = devSpawnEnv(env, 'apps/velo', noDotenv)
+  const b = devSpawnEnv(env, 'apps/velo', noDotenv)
+  assert.match(a.BETTER_AUTH_SECRET, /^[0-9a-f]{64}$/)
+  assert.ok(a.BETTER_AUTH_SECRET.length >= 32)
+  assert.notEqual(a.BETTER_AUTH_SECRET, b.BETTER_AUTH_SECRET)
+  assert.equal(a.PATH, '/bin')
+  assert.deepEqual(env, { PATH: '/bin' }, 'input env is not mutated')
+})
+
+test('devSpawnEnv leaves env alone when the env already has a secret', () => {
+  const env = { BETTER_AUTH_SECRET: 'mine' }
+  assert.equal(devSpawnEnv(env, 'apps/velo', noDotenv), env)
+})
+
+test('devSpawnEnv leaves env alone when the app .env sets the secret', () => {
+  const env = { PATH: '/bin' }
+  const read = p => (p === 'apps/velo/.env' ? 'FOO=1\nBETTER_AUTH_SECRET=abc123\n' : noDotenv())
+  assert.equal(devSpawnEnv(env, 'apps/velo', read), env)
+})
+
+test('devSpawnEnv injects when .env has an empty secret line, or is unreadable', () => {
+  const empty = devSpawnEnv({}, 'apps/velo', () => 'BETTER_AUTH_SECRET=\nOTHER=1\n')
+  assert.match(empty.BETTER_AUTH_SECRET, /^[0-9a-f]{64}$/)
+  const unreadable = devSpawnEnv({}, 'apps/velo', noDotenv)
+  assert.match(unreadable.BETTER_AUTH_SECRET, /^[0-9a-f]{64}$/)
+  const emptyEnvVar = devSpawnEnv({ BETTER_AUTH_SECRET: '' }, 'apps/velo', noDotenv)
+  assert.match(emptyEnvVar.BETTER_AUTH_SECRET, /^[0-9a-f]{64}$/)
 })

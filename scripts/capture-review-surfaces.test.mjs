@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
-import { slug, outName, parseSurfaces, parseAction, isFlatFrame, parsePrSurfaces, resolveSurfaces, resultLine, deriveSurfaces, readPrBody, pickSurfaces, settlePage, waitForHydration, changesScreen, appPackages, landingRejection, isAuthPath, authTryDecision, noneReason, sessionFromResponse } from './capture-review-surfaces.mjs'
+import { slug, outName, parseSurfaces, parseAction, isFlatFrame, parsePrSurfaces, resolveSurfaces, resultLine, deriveSurfaces, readPrBody, pickSurfaces, settlePage, waitForHydration, isLoading, changesScreen, appPackages, landingRejection, isAuthPath, authTryDecision, noneReason, sessionFromResponse, rejectionOutcome, finishCapture } from './capture-review-surfaces.mjs'
 import * as captureModule from './capture-review-surfaces.mjs'
 import { LOADING_MARKERS } from './lib/capture-validate.mjs'
 
@@ -391,7 +391,8 @@ function fakeSettle({ states, drawAfterMs = Infinity, drawText = 'x'.repeat(400)
   const sleeps = []
   const page = {
     content: async () => cur().html,
-    evaluate: async () => (drawn ? drawText : cur().text).trim().length,
+    // The real isLoading reads Nuxt's hydration state through page.evaluate (#4750).
+    evaluate: async () => Boolean(cur().hydrating),
     reload: async () => {
       load++
       loadedAt = clock.t
@@ -498,6 +499,98 @@ test('waitForHydration: real predicate exits early on a loader, waits on a short
 
   const drawn = await runHydrationPredicate({ outerHTML: '<div id="__nuxt">x</div>', rootText: 'x'.repeat(60), nuxtApp: { isHydrating: false } })
   assert.equal(drawn.result, true, 'a 60-char hydrated #__nuxt is done')
+})
+
+// ── #4750: isLoading decides on loader markers + hydration, never on text length ─────────
+// The REAL isLoading against a stubbed globalThis.window (its evaluate predicate is self-contained).
+async function runIsLoading({ html, nuxtApp }) {
+  const saved = globalThis.window
+  globalThis.window = nuxtApp ? { useNuxtApp: () => nuxtApp } : {}
+  try {
+    return await isLoading({ content: async () => html, evaluate: async fn => fn() })
+  } finally {
+    globalThis.window = saved
+  }
+}
+
+// The REAL settlePage + REAL waitForHydration + REAL isLoading on a fake clock. The stubbed
+// document shows `shellText` until `drawAt` ms after the last load, then 400 chars.
+async function realSettle({ html = '<div id="__nuxt">…</div>', shellText, drawAt = Infinity, hydrating = false }) {
+  const saved = { document: globalThis.document, window: globalThis.window }
+  const clock = { t: 0 }
+  let loadedAt = 0
+  let reloads = 0
+  const text = () => (clock.t - loadedAt >= drawAt ? 'x'.repeat(400) : shellText)
+  globalThis.document = {
+    documentElement: { get outerHTML() { return html } },
+    body: { get innerText() { return text() } },
+    querySelector: sel => (sel === '#__nuxt' ? { get innerText() { return text() } } : null)
+  }
+  globalThis.window = { useNuxtApp: () => ({ isHydrating: hydrating }) }
+  try {
+    const page = {
+      content: async () => html,
+      evaluate: async fn => fn(),
+      waitForFunction: async (fn, arg, { timeout }) => {
+        const start = clock.t
+        for (;;) {
+          if (fn(arg)) return true
+          if (clock.t - start >= timeout) throw new Error('Timeout')
+          clock.t += 100
+        }
+      },
+      reload: async () => {
+        reloads++
+        loadedAt = clock.t
+        return { status: () => 200 }
+      }
+    }
+    const r = await settlePage(page, { deadline: 300_000, now: () => clock.t, sleep: async (ms) => { clock.t += ms }, status: 200 })
+    return { loading: r.loading, reloads: r.reloads, t: clock.t, textAtSettle: text().length }
+  } finally {
+    globalThis.document = saved.document
+    globalThis.window = saved.window
+  }
+}
+
+// covers: T6
+test('isLoading: a hydrated page whose visible text is "Login" is not loading (#4750 issue T1)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt"><h1>Login</h1><form></form></div>', nuxtApp: { isHydrating: false } }), false)
+})
+
+// covers: T7
+test('settlePage (real draw-wait + real isLoading): a finished short page settles; a client-drawn shell still waits for its content (#4750, #4134)', async () => {
+  const login = await realSettle({ shellText: 'Login' })
+  assert.equal(login.loading, false)
+  assert.equal(login.reloads, 0)
+  assert.equal(login.t, 30000, 'only the best-effort 30s draw-wait, no reload loop')
+
+  const shell = await realSettle({ shellText: 'RT\nPages Workspace\nDrafts', drawAt: 5000 })
+  assert.equal(shell.loading, false)
+  assert.equal(shell.reloads, 0)
+  assert.equal(shell.t, 5000)
+  assert.equal(shell.textAtSettle, 400, 'the client-drawn content is on the page when settlePage returns')
+})
+
+// covers: T8
+test('isLoading: Nuxt\'s dev loading template is still loading (#4750 issue T2)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="nuxt-loading">Nuxt is generating types</div>', nuxtApp: { isHydrating: false } }), true)
+})
+
+// covers: T9
+test('isLoading: a short page that is still hydrating is loading, and settlePage reloads it to the deadline (#4750 issue T3)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt">Login</div>', nuxtApp: { isHydrating: true } }), true)
+  const r = await realSettle({ shellText: 'Login', hydrating: true })
+  assert.equal(r.loading, true)
+  assert.ok(r.reloads > 0)
+})
+
+// covers: T10
+test('isLoading: a blank page is not loading; the flat-frame check still rejects its capture (#4750 issue T4)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt"></div>', nuxtApp: { isHydrating: false } }), false)
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt"></div>' }), false, 'no useNuxtApp fails open to the flat-frame check')
+  const frame = decodePng(readFileSync(new URL('./lib/__fixtures__/blank-white-390.png', import.meta.url)))
+  assert.equal(isFlatFrame(frame), true)
 })
 
 // ── #4201: shoot the changed screen, or go red ────────────────────────────────
@@ -685,4 +778,112 @@ test('resolveSurfaces: a reasoned "no screen to check" keeps the manifest\'s own
   const manifest = { reviewSurfaces: [{ name: 'home', path: '/dashboard' }] }
   const r = resolveSurfaces({ manifest, prBody: '<!-- review-surface-none: scripts only -->', app: 'kassa', changedFiles: ['packages/crouton-core/app/components/X.vue'] })
   assert.deepEqual(r.surfaces.map(s => [s.name, s.path]), [['no-screen-home', '/dashboard']])
+})
+
+// covers: T1
+test('#4798 parsePrSurfaces fills a declared [team]/[teamSlug]/[team-slug] segment, never [slug]', () => {
+  for (const seg of ['[team]', '[teamSlug]', '[team-slug]', '{team}']) {
+    const [s] = parsePrSurfaces(`<!-- review-surface: booking-demo /admin/${seg}/blocks -->`, 'booking-demo', 'test1')
+    assert.equal(s.path, '/admin/test1/blocks', seg)
+  }
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /admin/[team] -->', 'a', 'test1')[0].path, '/admin/test1')
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /admin/[team]?tab=x -->', 'a', 'test1')[0].path, '/admin/test1?tab=x')
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /x/[slug] -->', 'a', 'test1')[0].path, '/x/[slug]')
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /x/[teams]/y -->', 'a', 'test1')[0].path, '/x/[teams]/y')
+})
+
+// covers: T2
+test('#4798 resolveSurfaces records where each surface came from', () => {
+  const declared = resolveSurfaces({ manifest: {}, prBody: '<!-- review-surface: kdm /admin/{team}/x -->', app: 'kdm', changedFiles: [] })
+  assert.deepEqual(declared.surfaces.map(s => s.origin), ['declared'])
+  const derived = resolveSurfaces({ manifest: {}, prBody: '', app: 'kdm', changedFiles: ['pocs/kdm/app/pages/admin/[team]/workspace.vue'] })
+  assert.deepEqual(derived.surfaces.map(s => s.origin), ['derived'])
+  const start = resolveSurfaces({ manifest: {}, prBody: '', app: 'kdm', changedFiles: ['scripts/x.mjs'] })
+  assert.equal(start.surfaces.length, 1)
+  assert.equal(start.surfaces[0].origin, undefined)
+})
+
+// covers: T3
+test('#4798 a guessed /auth/login that lands on /signin twice is skipped, not rejected', () => {
+  const surface = { name: 'auth-login', path: '/auth/login', checkLanding: true, origin: 'derived' }
+  const tries = [{ url: 'https://x.dev/signin', session: true }, { url: 'https://x.dev/signin', dialogForm: false }]
+  const decision = authTryDecision(surface, tries)
+  assert.equal(decision.reject, 'landed on /signin instead of /auth/login')
+  const out = rejectionOutcome(surface, { reason: decision.reject, landedUrl: tries[1].url })
+  assert.deepEqual(out, { status: 'skipped', reason: 'guessed page /auth/login redirects to /signin' })
+  assert.equal(resultLine(surface.name, out.status, out.reason), 'surface=auth-login status=skipped reason=guessed page /auth/login redirects to /signin')
+})
+
+// covers: T4
+test('#4798 a declared redirect and a guessed pop-up rejection stay rejected', () => {
+  const declared = { name: 'auth-login', path: '/auth/login', checkLanding: true, origin: 'declared' }
+  const tries = [{ url: 'https://x.dev/signin', session: true }, { url: 'https://x.dev/signin', dialogForm: false }]
+  const d = authTryDecision(declared, tries)
+  assert.deepEqual(rejectionOutcome(declared, { reason: d.reject, landedUrl: tries[1].url }), { status: 'rejected', reason: 'landed on /signin instead of /auth/login' })
+  const guessed = { name: 'auth-consent', path: '/auth/consent', checkLanding: true, origin: 'derived' }
+  const popTries = [{ url: 'https://x.dev/auth/login', session: true }, { url: 'https://x.dev/', dialogForm: true }]
+  const p = authTryDecision(guessed, popTries)
+  assert.match(p.reject, /^a sign-in pop-up on \/ is not \/auth\/consent/)
+  assert.deepEqual(rejectionOutcome(guessed, { reason: p.reject, landedUrl: popTries[1].url }), { status: 'rejected', reason: p.reject })
+})
+
+// A fake Playwright page: screenshot writes a small file, everything else answers as given.
+async function runFinish({ surface, status, title, text }) {
+  const { mkdtempSync, writeFileSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'cap4798-'))
+  const file = join(dir, 'shot.png')
+  const page = {
+    waitForTimeout: async () => {},
+    title: async () => title,
+    evaluate: async () => text,
+    screenshot: async ({ path }) => writeFileSync(path, 'png'),
+    context: () => ({ browser: () => null }),
+  }
+  const lines = []
+  const orig = console.log
+  console.log = (...a) => { lines.push(a.join(' ')) }
+  let result
+  try { result = await finishCapture(page, status, surface, file) } finally { console.log = orig }
+  return { result, exists: existsSync(file), line: lines.find(l => l.startsWith('surface=')) }
+}
+
+// covers: T5
+test('#4798 finishCapture skips a guessed page that shows a 404 and deletes its PNG', async () => {
+  const r = await runFinish({ surface: { name: 'x', path: '/x', checkLanding: true, origin: 'derived', do: [] }, status: 404, title: 'Page not found', text: 'Page not found' })
+  assert.equal(r.result, null)
+  assert.equal(r.exists, false)
+  assert.equal(r.line, 'surface=x status=skipped reason=guessed page /x shows a 404')
+})
+
+// covers: T6
+test('#4798 finishCapture rejects a declared page that shows a 404 and deletes its PNG', async () => {
+  const r = await runFinish({ surface: { name: 'x', path: '/x', checkLanding: true, origin: 'declared', do: [] }, status: 404, title: 'Page not found', text: 'Page not found' })
+  assert.equal(r.result, null)
+  assert.equal(r.exists, false)
+  assert.equal(r.line, 'surface=x status=rejected reason=error page (status 404, title "Page not found")')
+})
+
+// covers: T7
+test('#4798 finishCapture still rejects a guessed page stuck on Nuxt\'s loading screen', async () => {
+  const r = await runFinish({ surface: { name: 'x', path: '/x', checkLanding: true, origin: 'derived', do: [] }, status: 200, title: '', text: 'Nuxt is loading' })
+  assert.equal(r.result, null)
+  assert.equal(r.exists, false)
+  assert.equal(r.line, "surface=x status=rejected reason=stuck on Nuxt's loading screen")
+})
+
+// covers: T8
+test('#4798 the workflow\'s red-check grep ignores skipped, and the script prints only known statuses', () => {
+  const src = readFileSync(new URL('./capture-review-surfaces.mjs', import.meta.url), 'utf8')
+  const statuses = new Set([...src.matchAll(/report\([^,]+,\s*'([a-z]+)'/g)].map(m => m[1]))
+  for (const m of src.matchAll(/status: '([a-z]+)'/g)) statuses.add(m[1])
+  assert.deepEqual([...statuses].sort(), ['error', 'none', 'ok', 'rejected', 'skipped'])
+  const yml = readFileSync(new URL('../.github/workflows/preview-screenshot.yml', import.meta.url), 'utf8')
+  const bad = /grep -E '(\^surface=\[\^ \]\+ status=\(rejected\|error\) )'/.exec(yml)
+  assert.ok(bad, 'BAD grep found in preview-screenshot.yml')
+  const re = new RegExp(bad[1])
+  assert.ok(re.test(resultLine('a', 'rejected', 'r')))
+  assert.ok(re.test(resultLine('a', 'error', 'r')))
+  assert.ok(!re.test(resultLine('a', 'skipped', 'r')))
 })

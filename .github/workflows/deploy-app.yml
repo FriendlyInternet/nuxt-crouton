@@ -4,10 +4,16 @@ name: Deploy App (reusable, Cloudflare Workers)
 #
 # Per-app callers stay tiny — they just say which app + environment and pass
 # secrets (see deploy-three-demo.yml for the reference caller). All the real work
-# lives in the app's own `cf:deploy` / `cf:staging` scripts (build → deploy →
-# auto-provision id-less D1/KV → sync ids back into wrangler.jsonc → remote D1
-# migrate), so the pipeline has ONE source of truth: package.json. CI only adds
-# the environment, the workspace layer builds, and the PR staging-URL comment.
+# lives in the app's own `cf:deploy` / `cf:staging` scripts (for the current
+# apps: build → scripts/deploy-order.mjs, which runs remote D1 migrate THEN
+# deploy when the D1 database already has an id, so new code never goes live on
+# an old schema; only a very first deploy runs deploy → auto-provision id-less
+# D1/KV → sync ids back into wrangler.jsonc → migrate. A freshly scaffolded app
+# still deploys first until its scripts adopt deploy-order.mjs), so the pipeline
+# has ONE source of truth: package.json. PR previews are the exception: CI
+# builds, deploys a PR-scoped Worker, then migrates its own database (see the
+# Deploy step). CI only adds the environment, the workspace layer builds, and
+# the PR staging-URL comment.
 #
 # Domain convention (#133): production → friendlyinter.net, staging → pmcp.dev.
 #
@@ -329,7 +335,7 @@ jobs:
           LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
           echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-key-check.mjs" before deploy.config.json
 
-      - name: Deploy (build → provision → sync ids → migrate)
+      - name: Deploy (build → migrate/deploy in the app's order; PR previews deploy then migrate)
         id: deploy
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
@@ -372,14 +378,14 @@ jobs:
               .output/server/wrangler.json "${{ inputs.app }}" "$PR_NUM")"
             PREVIEW_DB="$(printf '%s\n' "$PREVIEW_OUT" | sed -n 's/^db=//p')"
             # Reuse storage this preview already has, before EVERY attempt (#2608): an attempt that created D1/KV and then failed must not make the next one create them again.
-            # its D1/KV but before the Worker existed leaves them bound to nothing; wrangler then
-            # tries to create them again on every deploy and Cloudflare refuses ("already exists"),
-            # so the preview stays broken for good (#2571). Pin what exists; create only the rest.
+            # Otherwise wrangler re-creates them, Cloudflare refuses ("already exists") and the preview stays broken (#2571).
             # Cloudflare's assets-upload-session sometimes answers "unknown error [code: 10013]"
             # on a fresh PR Worker; the same deploy passes on retry. Retry, and say why on failure.
+            # A new preview Worker gets BETTER_AUTH_SECRET WITH its first deploy, so no secret-less version serves (#4755).
+            SECRETS_FILE="$(node "$GITHUB_WORKSPACE/scripts/pr-preview-secrets.mjs" .output/server/wrangler.json "$RUNNER_TEMP/pr-preview-secrets.json")"
             for attempt in 1 2 3; do
               node "$GITHUB_WORKSPACE/scripts/pr-preview-reuse.mjs" .output/server/wrangler.json
-              if npx wrangler deploy --config .output/server/wrangler.json 2>&1 | tee deploy.log; then
+              if npx wrangler deploy --config .output/server/wrangler.json ${SECRETS_FILE:+--secrets-file "$SECRETS_FILE"} 2>&1 | tee deploy.log; then
                 break
               fi
               if [ "$attempt" -eq 3 ]; then
@@ -388,7 +394,7 @@ jobs:
               fi
               echo "::warning::wrangler deploy attempt $attempt failed; retrying in 15s"
               sleep 15
-            done
+            done; rm -f "$RUNNER_TEMP/pr-preview-secrets.json"
             # The preview DB is kept between deploys (#2608); pr-preview-migrate.mjs empties it only when its recorded migrations no longer match the files (#4004).
             # --config is REQUIRED here (#2078). The PR-scoped database name exists ONLY in the
             # rewritten built config; the committed wrangler.jsonc carries <app>-db /
@@ -768,6 +774,10 @@ jobs:
       # secret list can't be read (e.g. an app whose wrangler.jsonc has no `name`),
       # we skip generation rather than risk clobbering. BETTER_AUTH_URL isn't needed:
       # better-auth infers it from the request for email/password login.
+      # A per-PR preview no longer reaches this branch: its first `wrangler deploy` already carries
+      # the secret (`--secrets-file` from scripts/pr-preview-secrets.mjs, #4755), because a secret
+      # put AFTER the first deploy left a secret-less version serving for a while (a 403 from a
+      # swallowed `can()` error, a 500 from get-session). This stays as the fallback.
       - name: Ensure BETTER_AUTH_SECRET (auto-generate if missing)
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
