@@ -197,6 +197,25 @@ export function pendingDetail({ labels = [], comments = [], subIssues = [] } = {
   return { pending, reason: `${pending} of ${steps.length} step(s) not finished` }
 }
 
+/** PURE (#4163). The hidden marker of the one next-step note per (epic, step). */
+export const nextStepMarker = (epic, step) => `<!-- next-step-needed:${epic}:${step} -->`
+
+/**
+ * PURE (#4163). The steps of a rolling epic that are ready to have their ticket written: no ticket
+ * yet and every blocker closed (a blocker closed as not planned still counts as closed). `[]` for a
+ * non-rolling epic, no bot step list, or an unreadable one (held elsewhere). REST sub-issues are
+ * read as they are, so `step=<k>` comes from their body. → `[{ step, title, goal }]`
+ */
+export function stepsToWrite({ labels = [], comments = [], subIssues = [] } = {}) {
+  if (!isRolling(labels)) return []
+  const { steps, error } = readSteps(comments)
+  if (error || !steps) return []
+  const byStep = ticketsByStep(steps, subIssues)
+  return steps
+    .filter((s) => !byStep[s.step] && s.blockedBy.every((b) => stepClosed(b, steps, subIssues)))
+    .map(({ step, title, goal }) => ({ step, title, goal }))
+}
+
 const isPendingState = (s) => s.state === 'open' || s.state === 'no-ticket'
 
 /**
