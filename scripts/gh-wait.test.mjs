@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import {
   isLimitRefusal, parseLimitHeaders, pickCounter, decideWait, limitLine, runGhWait, readStdinIfNeeded,
   waitOnLimit, giveUpLine, counterFromHeaders,
+  fingerprint, recordCall, ghArgsCounter, callsArtifactName, saveCalls,
 } from './lib/gh-wait.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -656,4 +657,214 @@ test('G7 corpus: every App-token github-script step (bar status.yml board) opens
     assert.ok(!L.some((l) => code(l) && /uses: actions\/checkout@/.test(l)), `${file} ${job}: exempt job has a checkout — wire gh-wait instead`)
   }
   assert.equal(wired.length, 25)
+})
+
+// ── C: counting GitHub calls (#4776) ──────────────────────────────────────────────────────────────────────────
+// A temp RUNNER_TEMP with the gh-wait folder the setup action makes; log() reads calls.log back.
+function countDir() {
+  const tmp = mkdtempSync(join(tmpdir(), 'ghw-count-'))
+  mkdirSync(join(tmp, 'gh-wait'))
+  const file = join(tmp, 'gh-wait/calls.log')
+  return { tmp, file, raw: () => (existsSync(file) ? readFileSync(file, 'utf8') : ''), log: () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []) }
+}
+const TOKEN = 'ghs_secretAppToken123'
+
+test('C1 stand-in: counter from args, paged flag, fingerprint of GH_TOKEN; the token is never written', async () => {
+  const cases = [
+    [['api', 'repos/o/r/issues/1'], 'core', 0],
+    [['api', 'graphql', '-f', 'query={viewer{login}}'], 'graphql', 0],
+    [['api', 'search/issues?q=x'], 'search', 0],
+    [['api', '/search/code?q=x'], 'search', 0],
+    [['pr', 'view', '1'], 'other', 0],
+    [['api', '--paginate', 'repos/o/r/issues'], 'core', 1],
+  ]
+  for (const [args, c, p] of cases) {
+    assert.equal(ghArgsCounter(args), c, args.join(' '))
+    const d = countDir()
+    const h = harness({ args, main: () => ({ code: 0, stdout: 'x', stderr: '' }), env: { RUNNER_TEMP: d.tmp, GH_TOKEN: TOKEN, GITHUB_TOKEN: 'other' } })
+    assert.equal(await h.run(), 0)
+    assert.deepEqual(d.log(), [{ c, t: fingerprint(TOKEN), n: 1, p, r: 0 }], args.join(' '))
+    assert.ok(!d.raw().includes(TOKEN), 'token string written to calls.log')
+  }
+  assert.match(fingerprint(TOKEN), /^[0-9a-f]{12}$/)
+  assert.equal(fingerprint(''), 'none')
+  assert.equal(fingerprint(undefined), 'none')
+  // GITHUB_TOKEN when GH_TOKEN is unset (gh's own order)
+  const d = countDir()
+  await harness({ main: () => ({ code: 0, stdout: '', stderr: '' }), env: { RUNNER_TEMP: d.tmp, GITHUB_TOKEN: 'gt' } }).run()
+  assert.equal(d.log()[0].t, fingerprint('gt'))
+})
+
+test('C2 a refused try, its two probes, then success — four lines in order; output and exit code as without counting', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 60
+  const mk = (env) => harness({
+    main: refusedOnce('{"ok":2}'),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset }), stderr: REST_REFUSAL }),
+    env,
+  })
+  const d = countDir()
+  const counted = mk({ RUNNER_TEMP: d.tmp, GH_TOKEN: TOKEN })
+  const plain = mk({})
+  assert.equal(await counted.run(), await plain.run())
+  assert.equal(counted.out(), plain.out())
+  assert.equal(counted.err(), plain.err())
+  const fp = fingerprint(TOKEN)
+  assert.deepEqual(d.log(), [
+    { c: 'core', t: fp, n: 1, p: 0, r: 1 },
+    { c: 'core', t: fp, n: 1, p: 0, r: 0 },
+    { c: 'graphql', t: fp, n: 1, p: 0, r: 0 },
+    { c: 'core', t: fp, n: 1, p: 0, r: 0 },
+  ])
+})
+
+test('C3 no gh-wait folder, or an unwritable calls.log: no throw, nothing written, output and exit code unchanged', async () => {
+  const bare = mkdtempSync(join(tmpdir(), 'ghw-nofolder-'))
+  const h = harness({ main: () => ({ code: 3, stdout: 'o', stderr: 'e' }), env: { RUNNER_TEMP: bare, GH_TOKEN: TOKEN } })
+  assert.equal(await h.run(), 3)
+  assert.equal(h.out(), 'o'); assert.equal(h.err(), 'e')
+  assert.deepEqual(readdirSync(bare), [])
+  // calls.log is a directory → appendFileSync throws EISDIR (even as root)
+  const d = countDir()
+  mkdirSync(d.file)
+  const h2 = harness({ main: () => ({ code: 0, stdout: 'ok', stderr: '' }), env: { RUNNER_TEMP: d.tmp, GH_TOKEN: TOKEN } })
+  assert.equal(await h2.run(), 0)
+  assert.equal(h2.out(), 'ok')
+  assert.deepEqual(readdirSync(d.file), [])
+  assert.doesNotThrow(() => recordCall({}, { counter: 'core' }))
+  assert.doesNotThrow(() => recordCall(undefined, { counter: 'core' }))
+})
+
+test('C4 waitOnLimit: one line per HTTP try, counter from x-ratelimit-resource, RATE_LIMITED try flagged, token from github.auth()', async () => {
+  const d = countDir()
+  const res = (resource) => ({ status: 200, headers: resource ? { 'x-ratelimit-resource': resource } : {}, data: {} })
+  const h = octo([res('core'), res('graphql'), res('search'), res('integration_manifest'), res(null)], { env: { RUNNER_TEMP: d.tmp } })
+  let authCalls = 0
+  h.client.auth = async () => { authCalls++; return { type: 'token', token: TOKEN } }
+  waitOnLimit(h.client, h.deps)
+  for (let i = 0; i < 5; i++) await h.send({ url: '/x' })
+  const fp = fingerprint(TOKEN)
+  assert.deepEqual(d.log().map((l) => l.c), ['core', 'graphql', 'search', 'other', 'other'])
+  assert.ok(d.log().every((l) => l.t === fp && l.r === 0 && l.n === 1))
+  assert.equal(authCalls, 1, 'token read once')
+  assert.ok(!d.raw().includes(TOKEN))
+
+  const d2 = countDir()
+  const limited = { status: 200, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(BASE + 60), 'x-ratelimit-resource': 'graphql' }, data: { errors: [{ type: 'RATE_LIMITED', message: 'API rate limit already exceeded' }] } }
+  const good = { status: 200, headers: { 'x-ratelimit-resource': 'graphql' }, data: { data: {} } }
+  const g = octo([limited, good], { env: { RUNNER_TEMP: d2.tmp } })
+  g.client.auth = async () => ({ token: TOKEN })
+  waitOnLimit(g.client, g.deps)
+  assert.equal(await g.send({ method: 'POST', url: '/graphql' }), good)
+  assert.deepEqual(d2.log(), [{ c: 'graphql', t: fp, n: 1, p: 0, r: 1 }, { c: 'graphql', t: fp, n: 1, p: 0, r: 0 }])
+
+  // no auth on the client, and a request that throws without a response → 'none', other; error unchanged
+  const d3 = countDir()
+  const boom = new Error('socket hang up')
+  const b = octo([boom], { env: { RUNNER_TEMP: d3.tmp } })
+  waitOnLimit(b.client, b.deps)
+  await assert.rejects(b.send({ url: '/x' }), (e) => e === boom)
+  assert.deepEqual(d3.log(), [{ c: 'other', t: 'none', n: 1, p: 0, r: 0 }])
+})
+
+const SAVE_ENV = (tmp, extra = {}) => ({
+  RUNNER_TEMP: tmp, JOB_TOKEN: 'ghs_jobToken', GITHUB_OUTPUT: join(tmp, 'out'),
+  GITHUB_WORKFLOW_REF: 'FriendlyInternet/nuxt-crouton/.github/workflows/pipeline-metrics.yml@refs/heads/main',
+  GITHUB_JOB: 'plan_review.x', GITHUB_RUN_ATTEMPT: '2', ...extra,
+})
+const NAME_RE = /^gh-calls_[A-Za-z0-9-]+_[A-Za-z0-9-]+_a\d+_c\d+_g\d+_s\d+_o\d+_p\d+_r\d+_w\d+_x[0-9a-f]{8}$/
+
+test('C6 saveCalls: totals (job-token calls to w), calls.json, the exact notice, the name in GITHUB_OUTPUT; missing log → zeros', () => {
+  const d = countDir()
+  const env = SAVE_ENV(d.tmp)
+  for (const c of ['core', 'core', 'graphql', 'search']) recordCall(env, { counter: c, token: TOKEN })
+  recordCall(env, { counter: 'core', token: TOKEN, refused: true })
+  recordCall(env, { counter: 'other', token: TOKEN, n: 37, paged: true })
+  recordCall(env, { counter: 'core', token: env.JOB_TOKEN })
+  recordCall(env, { counter: 'graphql', token: env.JOB_TOKEN, refused: true })
+  writeFileSync(d.file, `${readFileSync(d.file, 'utf8')}not json\n\n`)
+  const out = []
+  const r = saveCalls(env, { rand: () => 'deadbeef', writeOut: (s) => out.push(s) })
+  const want = { workflow: 'pipeline-metrics', job: 'plan-review-x', attempt: '2', core: 3, graphql: 1, search: 1, other: 37, paged: 37, refused: 1, w: 2 }
+  assert.deepEqual(r.totals, want)
+  assert.equal(r.name, 'gh-calls_pipeline-metrics_plan-review-x_a2_c3_g1_s1_o37_p37_r1_w2_xdeadbeef')
+  assert.match(r.name, NAME_RE)
+  assert.equal(r.name, callsArtifactName(want, 'deadbeef'))
+  assert.deepEqual(JSON.parse(readFileSync(join(d.tmp, 'gh-wait/calls.json'), 'utf8')), want)
+  assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), `name=${r.name}\n`)
+  assert.deepEqual(out, ["::notice::GitHub calls this job (App): core 3, graphql 1, search 1, other 37 (paged 37, refused 1); with the job's own token: 2\n"])
+
+  const e = countDir()
+  const z = saveCalls(SAVE_ENV(e.tmp), { rand: () => '00000000', writeOut: () => {} })
+  assert.equal(z.name, 'gh-calls_pipeline-metrics_plan-review-x_a2_c0_g0_s0_o0_p0_r0_w0_x00000000')
+  assert.match(readFileSync(join(e.tmp, 'out'), 'utf8'), /^name=gh-calls_/)
+})
+
+test('C7 (name half) two saveCalls runs with equal env and counts — two matrix legs — get different names', () => {
+  const a = countDir(); const b = countDir()
+  const n1 = saveCalls(SAVE_ENV(a.tmp), { writeOut: () => {} }).name
+  const n2 = saveCalls(SAVE_ENV(b.tmp), { writeOut: () => {} }).name
+  assert.match(n1, NAME_RE); assert.match(n2, NAME_RE)
+  assert.notEqual(n1, n2)
+  assert.equal(n1.replace(/_x\w+$/, ''), n2.replace(/_x\w+$/, ''))
+})
+
+const SAVE_IF = "if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''"
+const SAVE_WHY = '# the call count is a record, never a reason to fail the job (#4776)'
+const isSave = (s) => s.lines.some((l) => /^\s+- name: Save GitHub call count\s*$/.test(l))
+
+test('C12 corpus: every gh-wait job ends with the Save GitHub call count step; no other job has it; sparse lists cover it', () => {
+  let judged = 0
+  for (const { file, job, L } of ALL_JOBS) {
+    const S = steps(L)
+    const saves = S.filter(isSave)
+    if (!S.some(isWait)) { assert.equal(saves.length, 0, `${file} ${job}: has the save step but no gh-wait setup`); continue }
+    judged++
+    assert.equal(saves.length, 1, `${file} ${job}: exactly one save step (found ${saves.length})`)
+    const last = S[S.length - 1]
+    assert.ok(isSave(last), `${file} ${job}: the save step must be the job's last step`)
+    const t = last.lines.map((l) => l.trim()).filter(Boolean)
+    // # why: the expected step text — the count is a record, never a reason to fail the job (#4776)
+    assert.deepEqual(t, ['- name: Save GitHub call count', SAVE_IF, `continue-on-error: true ${SAVE_WHY}`, 'uses: ./.github/actions/gh-wait/save'], `${file} ${job}`)
+    const co = S.find(isCheckout)
+    const i = co.lines.findIndex((l) => /^\s+sparse-checkout:/.test(l))
+    if (i < 0) continue
+    const ind = co.lines[i].search(/\S/)
+    const paths = []
+    for (const l of co.lines.slice(i + 1)) { if (l.search(/\S/) <= ind) break; paths.push(l.trim().replace(/\/$/, '')) }
+    const target = '.github/actions/gh-wait/save/action.yml'
+    assert.ok(paths.some((p) => target === p || target.startsWith(`${p}/`)), `${file} ${job}: sparse-checkout does not cover ${target}`)
+  }
+  assert.ok(judged >= 47, `only ${judged} gh-wait jobs judged`)
+})
+
+test('C13 the save action: pinned upload, 3-day retention, ignore missing file, continue-on-error, JOB_TOKEN, imports the RUNNER_TEMP copy', () => {
+  const yml = readFileSync(join(ROOT, '.github/actions/gh-wait/save/action.yml'), 'utf8')
+  assert.match(yml, /using: composite/)
+  assert.match(yml, /uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7\.0\.2/)
+  const upload = yml.slice(yml.indexOf('- name: Upload GitHub call count'))
+  // # why: the upload must never fail the job — the count is a record (#4776)
+  assert.match(upload, /continue-on-error: true/)
+  assert.match(upload, /retention-days: 3\b/)
+  assert.match(upload, /if-no-files-found: ignore/)
+  assert.match(upload, /name: \$\{\{ steps\.sum\.outputs\.name \}\}/)
+  assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/gh-wait\/calls\.json/)
+  assert.match(yml, /id: sum/)
+  assert.match(yml, /JOB_TOKEN: \$\{\{ github\.token \}\}/)
+  const after = yml.split('run: |\n')[1].split('\n')
+  const run = after.slice(0, after.findIndex((l) => !/^ {8}\S/.test(l)))
+  assert.ok(run.length >= 1 && run.length <= 3, `node step is ${run.length} lines`)
+  assert.match(run.join('\n'), /node --input-type=module -e/)
+  assert.match(run.join('\n'), /process\.env\.RUNNER_TEMP \+ '\/gh-wait\/lib\/gh-wait\.mjs'/)
+  assert.doesNotMatch(run.join('\n'), /GITHUB_WORKSPACE|scripts\/lib/)
+  assert.match(run.join('\n'), /saveCalls\(process\.env\)/)
+
+  // the step's own command, against a copy laid out like the setup action makes it
+  const tmp = mkdtempSync(join(tmpdir(), 'ghw-save-'))
+  mkdirSync(join(tmp, 'gh-wait/lib'), { recursive: true })
+  for (const f of ['gh-wait.mjs', 'rate-limit.mjs']) copyFileSync(join(ROOT, 'scripts/lib', f), join(tmp, 'gh-wait/lib', f))
+  recordCall({ RUNNER_TEMP: tmp }, { counter: 'search', token: TOKEN })
+  const env = { ...process.env, ...SAVE_ENV(tmp) }
+  const stdout = execFileSync('bash', ['-c', run.map((l) => l.trim()).join('\n')], { env, cwd: tmp }).toString()
+  assert.match(stdout, /^::notice::GitHub calls this job \(App\): core 0, graphql 0, search 1, other 0/)
+  assert.match(readFileSync(join(tmp, 'out'), 'utf8'), /^name=gh-calls_pipeline-metrics_plan-review-x_a2_c0_g0_s1_o0_p0_r0_w0_x[0-9a-f]{8}\n$/)
 })

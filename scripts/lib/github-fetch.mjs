@@ -5,7 +5,24 @@
 // (GH_WAIT_MAX_MIN, 20 min when unset) is returned unchanged so the caller's own handling runs.
 // Node core only.
 import { appendFileSync } from 'node:fs'
-import { decideWait, isSecondaryLimit, limitLine, secondaryLine, giveUpLine, budgetMinutes, makeNote } from './gh-wait.mjs'
+import { decideWait, isSecondaryLimit, limitLine, secondaryLine, giveUpLine, budgetMinutes, makeNote, recordCall } from './gh-wait.mjs'
+
+// The token a request sends: its authorization header (any case, plain object or Headers),
+// without the `Bearer ` / `token ` prefix. Undefined when there is none (#4776).
+export function tokenFromInit(init) {
+  try {
+    const h = init?.headers
+    if (!h) return undefined
+    let v
+    if (typeof h.get === 'function') v = h.get('authorization')
+    else {
+      const entries = Array.isArray(h) ? h : Object.entries(h)
+      v = entries.find(([k]) => String(k).toLowerCase() === 'authorization')?.[1]
+    }
+    if (v == null) return undefined
+    return String(v).replace(/^\s*(bearer|token)\s+/i, '').trim() || undefined
+  } catch { return undefined }
+}
 
 const numHeader = (res, name) => {
   const v = res.headers.get(name)
@@ -53,13 +70,21 @@ export async function waitingFetch(url, init, deps = {}) {
   const budgetEnd = now() + budgetMinutes(env.GH_WAIT_MAX_MIN) * 60000
   const note = makeNote(writeErr, appendSummary)
   let attempt = 0
+  const token = tokenFromInit(init)
+  // #4776: one count per try; `refused` when decideWait treated it as a limit refusal.
+  const record = (res, refused) => {
+    let counter = null
+    try { counter = res.headers.get('x-ratelimit-resource') } catch { counter = null }
+    recordCall(env, { counter, token, refused })
+  }
   for (;;) {
     const res = await fetchImpl(url, init)
-    if (res.status !== 403 && res.status !== 429) return res
+    if (res.status !== 403 && res.status !== 429) { record(res, false); return res }
     const counter = countersFrom(res)
     const reason = await reasonFrom(res, counter)
     const t = now()
     const d = decideWait({ stderr: reason, counter, now: t, budgetEnd, attempt })
+    record(res, d.kind !== 'pass')
     if (d.kind === 'pass') return res
     if (d.kind === 'give-up') {
       note(`::error::${giveUpLine(d.resetIso)}`)
