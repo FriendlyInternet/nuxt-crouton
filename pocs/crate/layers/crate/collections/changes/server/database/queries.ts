@@ -188,6 +188,22 @@ export async function deleteCrateChange(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.crateChanges.id })
+        .from(tables.crateChanges)
+        .where(and(
+          eq(tables.crateChanges.id, recordId),
+          eq(tables.crateChanges.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'CrateChange can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'CrateChange not found or unauthorized'

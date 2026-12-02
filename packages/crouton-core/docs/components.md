@@ -465,6 +465,7 @@ File: `app/components/ItemButtonsMini.vue`
 | `updateLoading` | `boolean` | `false` | no |  |
 | `deleteLoading` | `boolean` | `false` | no |  |
 | `disabledTooltip` | `string` | `''` | no |  |
+| `itemName` | `string` | `''` | no |  |
 
 ## CroutonItemCardMini
 
@@ -542,6 +543,25 @@ File: `app/components/OptionsFieldCardMini.vue`
 | `optionsCollection` | `string` | - | yes |  |
 | `optionsField` | `string` | - | yes |  |
 
+## CroutonPillNotice
+
+Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
+
+File: `app/components/PillNotice.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | `undefined` | no |  |
+| `icon` | `string` | `undefined` | no |  |
+| `color` | `PillNoticeColor` | `"neutral"` | no |  |
+| `actions` | `ButtonProps[]` | `[]` | no | Buttons, same shape as UAlert actions |
+| `menuItems` | `DropdownMenuItem[]` | `[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
+| `hosted` | `boolean` | `false` | no | Set by the pill, not by pages: render the notice's content only |
+
+| Slot | Props |
+| --- | --- |
+| `default` | `{}` |
+
 ## CroutonQrCode
 
 Renders any string (typically a URL) as a scannable QR code
@@ -553,6 +573,20 @@ File: `app/components/QrCode.vue`
 | `data` | `string` | - | yes | The string to encode (a URL, in most cases). |
 | `size` | `number` | `200` | no | Rendered size in pixels (square). |
 
+## CroutonRedirectsCard
+
+One team URL redirect as a compact row (from → to, status, active) for the list layout
+
+File: `app/components/RedirectsCard.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `item` | `any` | - | yes |  |
+| `layout` | `"list" \| "grid"` | - | yes |  |
+| `collection` | `string` | - | yes |  |
+| `size` | `GridSize` | `"comfortable"` | no | Grid size variant (only used when layout='grid') |
+| `stateless` | `boolean` | `false` | no | When true, hides action buttons (stateless/preview mode) |
+
 ## CroutonRedirectsList
 
 List of team URL redirects
@@ -561,7 +595,7 @@ File: `app/components/RedirectsList.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `layout` | `any` | `"table"` | no |  |
+| `layout` | `any` | `"mobile-friendly"` | no |  |
 
 ## CroutonSubBar
 
@@ -609,8 +643,8 @@ File: `app/components/TabsPanel.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `title` | `string` | - | yes | Section name — shown on desktop, screen-reader only on phones. |
-| `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | - | yes | The section's tabs (usually `{ label, icon, to }`, `exact` on the index tab), flat or grouped. |
+| `title` | `string` | - | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | - | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | `"max-w-5xl"` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | `false` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |
 

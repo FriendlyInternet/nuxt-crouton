@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import { ref, computed, watch, onMounted, nextTick, onBeforeUnmount, resolveComponent, inject, type Component } from 'vue'
+import { ref, computed, resolveComponent, inject, type Component } from 'vue'
 import { CROUTON_ITEM_ACTION_KEY } from '../types/table'
-import type SortableType from 'sortablejs'
 import type { SortableEvent, MoveEvent } from 'sortablejs'
+import { useSortableOn } from '../composables/useSortableOn'
 import type { CollabPresenceConfig } from '../types/table'
 
 interface Props {
@@ -53,76 +53,47 @@ const emit = defineEmits<{
 }>()
 
 const columnRef = ref<HTMLElement | null>(null)
-let sortableInstance: SortableType | null = null
 
-async function initSortable() {
-  if (props.readonly || !columnRef.value) return
-  if (sortableInstance) return
+// Drag runs while the column element exists and the column isn't readonly;
+// useSortableOn starts/stops it from the element itself, no mount timing (#4643)
+useSortableOn(columnRef, () => ({
+  group: 'kanban',
+  animation: 150,
+  fallbackOnBody: true,
+  swapThreshold: 0.65,
+  handle: '.kanban-card',
+  ghostClass: 'kanban-ghost',
+  chosenClass: 'kanban-chosen',
+  dragClass: 'kanban-drag',
+  forceFallback: true,
+  removeCloneOnHide: true,
 
-  try {
-    const { default: Sortable } = await import('sortablejs')
+  onStart: (evt: SortableEvent) => {
+    const id = (evt.item as HTMLElement).dataset.id
+    if (id) emit('dragStart', id)
+  },
 
-    sortableInstance = new Sortable(columnRef.value, {
-      group: 'kanban',
-      animation: 150,
-      fallbackOnBody: true,
-      swapThreshold: 0.65,
-      handle: '.kanban-card',
-      ghostClass: 'kanban-ghost',
-      chosenClass: 'kanban-chosen',
-      dragClass: 'kanban-drag',
-      forceFallback: true,
-      removeCloneOnHide: true,
+  onEnd: (evt: SortableEvent) => {
+    emit('dragEnd')
 
-      onStart: (evt: SortableEvent) => {
-        const id = (evt.item as HTMLElement).dataset.id
-        if (id) emit('dragStart', id)
-      },
+    // Only handle if this container is the source
+    if (evt.from !== columnRef.value) return
 
-      onEnd: (evt: SortableEvent) => {
-        emit('dragEnd')
+    const itemId = (evt.item as HTMLElement).dataset.id
+    if (!itemId) return
 
-        // Only handle if this container is the source
-        if (evt.from !== columnRef.value) return
+    const toContainer = evt.to as HTMLElement
+    const toColumnValue = toContainer.dataset.columnValue ?? null
+    const newIndex = evt.newIndex ?? 0
 
-        const itemId = (evt.item as HTMLElement).dataset.id
-        if (!itemId) return
+    emit('move', itemId, toColumnValue, newIndex)
+  },
 
-        const toContainer = evt.to as HTMLElement
-        const toColumnValue = toContainer.dataset.columnValue ?? null
-        const newIndex = evt.newIndex ?? 0
-
-        emit('move', itemId, toColumnValue, newIndex)
-      },
-
-      onMove: (_evt: MoveEvent) => {
-        // Allow all moves within kanban
-        return true
-      }
-    })
-  } catch (error) {
-    console.warn('[KanbanColumn] Sortable not available:', error)
+  onMove: (_evt: MoveEvent) => {
+    // Allow all moves within kanban
+    return true
   }
-}
-
-onBeforeUnmount(() => {
-  sortableInstance?.destroy()
-  sortableInstance = null
-})
-
-onMounted(async () => {
-  await nextTick()
-  initSortable()
-})
-
-watch(() => props.readonly, (ro) => {
-  if (ro) {
-    sortableInstance?.destroy()
-    sortableInstance = null
-  } else {
-    initSortable()
-  }
-})
+}), () => !props.readonly)
 
 // Badge color mapping
 const badgeColor = computed(() => {
@@ -180,6 +151,29 @@ const { t } = useT()
 // Crouton for actions
 const itemAction = inject(CROUTON_ITEM_ACTION_KEY, undefined)
 const crouton = useCrouton()
+
+// Template bindings live in script so the template stays simple (fallow complexity)
+function itemLabel(item: any): string {
+  return item.name || item.title || item.label || item.id
+}
+
+function runItemAction(action: 'delete' | 'update', id: string) {
+  if (itemAction) return itemAction(action, [id])
+  crouton?.open(action, props.collection, [id])
+}
+
+function showCollabBadge(item: any): boolean {
+  return Boolean(collabEditingBadgeComponent.value && item.id)
+}
+
+const collabBadgeProps = computed(() => ({
+  roomType: collabConfig.value.roomType || props.collection,
+  currentUserId: collabConfig.value.currentUserId,
+  pollInterval: collabConfig.value.pollInterval || 5000,
+  showSelf: collabConfig.value.showSelf
+}))
+
+const showEmptyState = computed(() => props.items.length === 0 && !props.readonly)
 </script>
 
 <template>
@@ -234,7 +228,7 @@ const crouton = useCrouton()
           class="hover:shadow-md transition-shadow group relative"
         >
           <div class="text-sm">
-            {{ item.name || item.title || item.label || item.id }}
+            {{ itemLabel(item) }}
           </div>
           <div
             v-if="item.description"
@@ -246,25 +240,22 @@ const crouton = useCrouton()
           <!-- Action buttons (show on hover) -->
           <div
             v-if="!readonly"
-            class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 transition-opacity">
+            class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100 transition-opacity">
             <CroutonItemButtonsMini
               delete
               update
-              @delete.stop="itemAction ? itemAction('delete', [item.id]) : crouton?.open('delete', collection, [item.id])"
-              @update.stop="itemAction ? itemAction('update', [item.id]) : crouton?.open('update', collection, [item.id])"
+              @delete.stop="runItemAction('delete', item.id)"
+              @update.stop="runItemAction('update', item.id)"
             />
           </div>
         </UCard>
 
         <!-- Collab presence badge overlay -->
         <component
-          v-if="collabEditingBadgeComponent && item.id"
+          v-if="showCollabBadge(item)"
           :is="collabEditingBadgeComponent"
           :room-id="getCollabRoomId(item)"
-          :room-type="collabConfig.roomType || collection"
-          :current-user-id="collabConfig.currentUserId"
-          :poll-interval="collabConfig.pollInterval || 5000"
-          :show-self="collabConfig.showSelf"
+          v-bind="collabBadgeProps"
           size="sm"
           class="absolute top-2 right-2"
         />
@@ -272,7 +263,7 @@ const crouton = useCrouton()
 
       <!-- Empty state -->
       <div
-        v-if="items.length === 0 && !readonly"
+        v-if="showEmptyState"
         class="flex items-center justify-center h-20 text-muted text-sm border-2 border-dashed border-muted/30 rounded-lg"
       >
         {{ t('kanban.dropItemsHere') }}

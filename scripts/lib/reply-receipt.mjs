@@ -14,6 +14,7 @@
 // CLI (the `receipt` job in on-comment.yml): env GH_TOKEN, GITHUB_REPOSITORY, COMMENT_ID (the
 // question), KIND, STARTS, REASON (the router's decision), REPLY_URL, REPLY_AT (the reply).
 import { pathToFileURL } from 'node:url'
+import { waitingFetch } from './github-fetch.mjs'
 
 const STARTS = {
   'replan-with-yes': 'read as **yes** → re-planning with your yes',
@@ -92,13 +93,13 @@ async function main(env = process.env) {
   }
   const url = `${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}`
   const headers = { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
-  const got = await fetch(url, { headers })
+  const got = await waitingFetch(url, { headers })
   if (!got.ok) throw new Error(`GET comment ${COMMENT_ID}: HTTP ${got.status}`)
   const { body } = await got.json()
   const line = receiptLine({ kind: KIND, starts, reason: REASON, replyUrl: REPLY_URL, date: REPLY_AT })
   const next = applyReceipt(body, line, REPLY_AT)
   if (next === body) return console.log(`receipt: comment ${COMMENT_ID} unchanged (a newer reply already has its receipt)`)
-  const put = await fetch(url, { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ body: next }) })
+  const put = await waitingFetch(url, { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ body: next }) })
   if (!put.ok) throw new Error(`PATCH comment ${COMMENT_ID}: HTTP ${put.status}`)
   console.log(`receipt: comment ${COMMENT_ID} updated — ${line}`)
 }

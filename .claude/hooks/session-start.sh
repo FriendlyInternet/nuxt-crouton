@@ -55,7 +55,14 @@ if [ -n "$_chat_id" ]; then
     # An unwritable env file only loses the export (claim.mjs then needs --chat); never fail the hook.
     echo "export CROUTON_CHAT_ID=$_chat_id" >> "$CLAUDE_ENV_FILE" 2>/dev/null || true
   fi
-  echo "[session-start] 🪪 chat id: $_chat_id — put \"chat $_chat_id\" in your 🤖 header; claim what you drive: node scripts/claim.mjs claim <epic> --name <nick>"
+  echo "[session-start] 🪪 chat id: $_chat_id — put \"<your color> chat · chat $_chat_id\" in your 🤖 header (your color is the one the owner said yes to after node scripts/chat-color.mjs propose); claim what you drive: node scripts/claim.mjs claim <epic>"
+fi
+
+# Chat color (#4627) — interactive chats only. CI bots (claude-code-action, the pi pipeline) run
+# this hook too with GITHUB_ACTIONS=true and must not post a #3999 color comment or wait for a yes.
+# Not keyed on CLAUDE_CODE_REMOTE: web chats set it and are real chats. Never fails the hook.
+if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+  echo "[session-start] 🎨 first reply, before any work: run node scripts/chat-color.mjs propose and say its line to the owner; claim or comment on nothing until they say yes."
 fi
 
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then

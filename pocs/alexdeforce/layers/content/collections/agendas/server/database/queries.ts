@@ -159,6 +159,22 @@ export async function deleteContentAgenda(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentAgendas.id })
+        .from(tables.contentAgendas)
+        .where(and(
+          eq(tables.contentAgendas.id, recordId),
+          eq(tables.contentAgendas.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentAgenda can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentAgenda not found or unauthorized'

@@ -103,8 +103,9 @@ function main(argv) {
     console.log(section)
     return
   }
-  const cur = execFileSync('gh', ['issue', 'view', epic, '--json', 'body', '-q', '.body'], { encoding: 'utf8' })
-  execFileSync('gh', ['issue', 'edit', epic, '--body-file', '-'], { input: upsertSection(cur, section) })
+  // REST, not `gh issue view|edit` (GraphQL, blocked in Claude Code chats — #4625)
+  const cur = execFileSync('gh', ['api', `repos/{owner}/{repo}/issues/${epic}`, '-q', '.body'], { encoding: 'utf8' })
+  execFileSync('gh', ['api', '--method', 'PATCH', `repos/{owner}/{repo}/issues/${epic}`, '-F', 'body=@-'], { input: upsertSection(cur, section) })
   console.log(`updated Design section on #${epic}`)
 }
 

@@ -15,6 +15,7 @@
 //          `pr.sourceIssue`) is status:blocked (scripts/lib/owner-screens.mjs) → resume on a pipeline-owned issue / revise on a
 //          pi PR, else none. Checked BEFORE the bot drop, and it never reaches the approval,
 //          quiz, test-card or interpret routes — it is feedback, never an `ok`.
+//   claim (#4645): a comment carrying a chat's claim/release marker (scripts/lib/chat-claim.mjs isClaimComment) → none, before every issue/PR route below — it is bookkeeping posted from the owner's login, never an answer.
 //   issue: owner `/fresh-branch` on an `epic` → fresh-branch (#3881) · /close-epic → close-epic · slash/rocket command → dispatch · quiz-shaped owner reply
 //          (`1B 2A 3C`, `2 code`) → quiz-reply (before test-card/resume, so a quiz answer never
 //          resumes, approves or re-plans anything; #3715) · `ok`/`not ok:` on a
@@ -22,7 +23,8 @@
 //          a non-owner's reply on a status:blocked issue → none (owner = login, scripts/lib/owner.mjs, #4168) ·
 //          a reply on a held question that carries a reply record (#4145): readReply() decides once —
 //          owner `ok: <reason>` / approval on a twice-rejected plan → approve-plan / plan-needs-reason,
-//          anything else it accepts → resume carrying `starts` (the re-plan step follows it); no record,
+//          anything else it accepts → resume carrying `starts` (the re-plan step follows it); a chat's
+//          status note on a plan record (a 🤖 comment, not the owner's voice, no `**Worker:**` line) → none (#4531); no record,
 //          or nothing it accepts → the record-less routes below ·
 //          owner reply on a plan rejected twice → approve-plan (`ok: <reason>`) /
 //          plan-needs-reason (bare approval) (#3272; other replies fall through to the re-plan) ·
@@ -37,12 +39,13 @@
 
 import { pathToFileURL } from 'node:url'
 import { isApproval, parseTestReply } from './approval.mjs'
+import { isClaimComment } from './lib/chat-claim.mjs'
 import { parseCommand, stripNonCommandRegions } from './comment-command.mjs'
 import { routePrComment } from './revise-route.mjs'
 import { isQuizReply } from './owner-quiz.mjs'
 import { isOwnerScreenComment } from './lib/owner-screens.mjs'
 import { parseOverride } from './lib/decision-line.mjs'
-import { readReply } from './lib/reply-record.mjs'
+import { readReply, isStatusNote } from './lib/reply-record.mjs'
 import { isOwner } from './lib/owner.mjs'
 
 export const KINDS = [
@@ -85,6 +88,8 @@ function routeHeldPlan({ body, owner, ownerLogin, userLogin, issue, out, userTyp
 function routeRecord({ body, owner, ownerLogin, userLogin, issue, labels, out, userType, record }) {
   if (!record || !out.blocked) return null
   const { starts } = readReply(record, { body, userLogin, owner: ownerLogin, userType })
+  // A chat's status note on a held plan must not fall through to the record-less resume (#4531).
+  if (isStatusNote(record, { body, userLogin, owner: ownerLogin, userType })) return out('none', "a chat's status note on a held plan starts nothing")
   if (!starts) return null
   if (starts === 'approve-plan' || starts === 'plan-needs-reason') {
     return owner ? out(starts, `record: ${starts === 'approve-plan' ? 'ok: <reason>' : 'bare approval'} on a twice-rejected plan`) : null
@@ -203,6 +208,8 @@ function routeBase({ comment = {}, issue = {}, pr, record = null, owner: ownerLo
   // interactive agent uses to post `**Worker:**` change requests as the owner (#3029).
   if (comment.performedViaGithubApp && comment.performedViaGithubApp !== 'Claude') return out('none', 'posted via a GitHub App')
   if (!body.trim()) return out('none', 'empty comment')
+  // A chat's claim/release comment is posted from the owner's login but is bookkeeping, never an answer (#4645).
+  if (isClaimComment(body)) return out('none', "a chat's claim or release comment starts nothing")
 
   if (!issue.isPr) return routeIssue({ body, owner, ownerLogin, userLogin: comment.userLogin, collab, issue, out, userType: comment.userType, record })
 

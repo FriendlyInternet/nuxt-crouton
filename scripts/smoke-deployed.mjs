@@ -17,9 +17,12 @@
  *      (D1 + secrets + better-auth), the thing typecheck can't see. A 5xx/network error
  *      on sign-in is retried (SMOKE_LOGIN_RETRY_DELAYS_MS, default 2s,5s,10s); a 4xx fails
  *      at once (#3654). The final failure carries a body excerpt so it names its cause.
- *   2. CRUD + PUBLIC READ (only when the app declares a `smoke.crud` block) — create a
- *      record via its API (authenticated), then read it back (publicly when asked) and
- *      assert the content is there. No declaration → skipped, not failed.
+ *      An answer with no user is retried on the same delays and each empty answer is
+ *      logged with its status and body keys (#4744).
+ *   2. CRUD + PUBLIC READ (only when the app declares one `smoke.crud` block or an array of
+ *      them, each run in turn) — create a record via its API (authenticated), then read it
+ *      back (publicly when asked) and assert the content is there. No declaration → skipped,
+ *      not failed.
  *   3. READS (only when the app declares `smoke.reads`) — GET every listed package endpoint
  *      or page as the review login and assert status / text, so an endpoint the app consumes
  *      but CRUD never touches (a 500 from a missing migration) turns the smoke red (#3077).
@@ -36,7 +39,9 @@
  *   "smoke": {
  *     "required": true,                 // caller gates the deploy on this smoke
  *     "screenshotPath": "/",            // authenticated page to screenshot (default "/")
- *     "crud": {
+ *     "crud": {                         // one block, or an array of blocks run in order
+ *       "name":       "booking",        // optional: failures read crud(booking).<step>
+ *       "refuseIf":   { "path": "/api/teams/{teamId}/x", "find": { "isActive": true } }, // optional guard GET: a matching row (or a non-OK / non-list answer) fails the block before create
  *       "create":     { "path": "/api/teams/{teamId}/posts", "method": "POST", "body": { ... } },
  *       "idFrom":     "id",             // dot-path to the new record's id in the create response
  *       "update":     { "path": "/api/teams/{teamId}/posts/{id}", "method": "PATCH", "body": { ... } },  // optional
@@ -57,6 +62,7 @@ import { resolve } from 'node:path'
 import { runCrud } from './lib/smoke-crud.mjs'
 import { runReads } from './lib/smoke-reads.mjs'
 import { loginRetryDecision, loginRetryDelays } from './lib/smoke-login.mjs'
+import { readSessionUser } from './lib/session-read.mjs'
 import { mergeCookies, cookieHeader } from './lib/review-login.mjs'
 
 // ── args ────────────────────────────────────────────────────────────────────
@@ -162,11 +168,18 @@ async function loginProof() {
     fail(msg)
     return false
   }
-  const { json } = await http('GET', '/api/auth/get-session')
-  const userId = json?.user?.id || json?.session?.userId
+  const { userId, json, attempts, last } = await readSessionUser({
+    fetchSession: async () => {
+      const { res, json, text } = await http('GET', '/api/auth/get-session')
+      return { status: res.status, json, text }
+    },
+    delays,
+    log: m => info(m),
+  })
   if (!userId) {
-    failures.push('login: get-session has no authenticated user')
-    fail('login: get-session returned no user')
+    const msg = `login: get-session returned no user after ${attempts} attempt(s) (${last})`
+    failures.push(msg)
+    fail(msg)
     return false
   }
   info(`✓ login proof — authenticated as ${json?.user?.email || userId}`)
@@ -174,16 +187,19 @@ async function loginProof() {
 }
 
 async function crudProof(smoke, loggedIn) {
-  const crud = smoke?.crud
-  if (!crud?.create) { info('no smoke.crud declared — skipping CRUD check.'); return }
+  // one block or an array of blocks (#3977); each runs in turn, a red block never stops the next
+  const blocks = [].concat(smoke?.crud ?? []).filter(b => b?.create)
+  if (!blocks.length) { info('no smoke.crud declared — skipping CRUD check.'); return }
   if (!loggedIn) { failures.push('crud: declared but not logged in'); fail('crud declared but login failed — cannot CRUD.'); return }
 
-  const failed = await runCrud(crud, {
-    http,
-    getTeamId: resolveTeamId,
-    log: m => info(m),
-  })
-  for (const f of failed) { failures.push(f); fail(f) }
+  for (const crud of blocks) {
+    const failed = await runCrud(crud, {
+      http,
+      getTeamId: resolveTeamId,
+      log: m => info(m),
+    })
+    for (const f of failed) { failures.push(f); fail(f) }
+  }
 }
 
 async function readsProof(smoke, loggedIn) {

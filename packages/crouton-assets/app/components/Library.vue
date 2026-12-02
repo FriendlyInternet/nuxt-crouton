@@ -28,6 +28,5 @@ const assetCardComponent = CroutonAssetsCardComponent
     :rows="items || []"
     :card-component="assetCardComponent"
     create
-    class="h-full"
   />
 </template>

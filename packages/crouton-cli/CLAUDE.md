@@ -73,7 +73,8 @@ app's own rows + layout still seed. `crouton-seed` throws only if **every** chun
 The contract (`SeedProvider`, `SeedContext`, `createPageWithBlocks`) lives in
 `@fyit/crouton-core/shared/seed`; each package ships its provider at `<pkg>/seed`.
 Wire it into an app with `db:seed:local` / `db:seed:remote` scripts (see
-`apps/fanfare/package.json`).
+`apps/fanfare/package.json`). `crouton init` now writes `db:seed` (local) and
+`db:seed:staging` for you; `pnpm preview` calls `db:seed` (#4377).
 
 **Scoped to the tables the app actually has (#1165):** provider discovery follows
 `extends` + *dependencies* (transitively), but a table only exists if the app *extended*
@@ -95,6 +96,8 @@ runner also loads every generated collection's `layers/*/collections/*/seed.json
 app's public surfaces aren't empty. Idempotent (stable ids) — re-deploys upsert
 in place. Edit `seed.json` to replace the samples with real content, or delete it
 to seed nothing for that collection. Hierarchy collections get no fixture.
+Select fields seed the option's plain `value` (a `{value,label}` option becomes
+`"fr"`), matching the string column (#4377).
 
 ## Add Command (Module Installation)
 
@@ -170,7 +173,8 @@ poll for `.nuxt/hub/db/schema.mjs` → kill) is gone. Used by `crouton config` a
 
 Failure contract (strengthens #1302 / #1286, fixes #1357's exit-0 disease):
 - **Duplicate table** (two DISTINCT defs share a name) → throws `DuplicateTableError`
-  naming both files → the CLI exits **non-zero**.
+  naming both files → the CLI exits **non-zero** — checked only once every layer resolves;
+  while any `extends` is unresolved the check is skipped and the run defers (#4709).
 - **Unresolvable `extends`** (e.g. an out-of-monorepo scaffold whose deps aren't
   installed, so a layer can't resolve) → **defers** softly: `{ generated: false,
   reason: 'deferred', cause: 'unresolved-layers', recipe, unresolved }`, the caller prints `manualMigrationSteps()`
@@ -183,6 +187,7 @@ Failure contract (strengthens #1302 / #1286, fixes #1357's exit-0 disease):
   `cause: 'no-db-generate-script'`; the summary's step 1 says to add the script.
 - **drizzle-kit error** → `{ reason: 'generate-failed', detail }` → non-zero.
 
+Every scaffold (with or without `--cf`) gets `drizzle.config.ts` and the `db:generate` script (#4751).
 The scaffolded `drizzle.config.ts` (`tmplDrizzleConfig`) calls
 `resolveSchemaSourcesSync(process.cwd())` at runtime — a **sync** resolver
 (drizzle-kit's esbuild config loader is CJS and rejects top-level await), imported
@@ -207,17 +212,21 @@ crouton init my-app --dry-run
 ### Standalone vs monorepo
 
 `init` / `scaffold-app` detect where they run (#3392): `isCroutonMonorepo(cwd)` in
-`lib/scaffold-app.ts` uses `findPackagesDir` (walk up to a `pnpm-workspace.yaml` with a
+`lib/utils/manifest-loader.ts` (re-exported from `scaffold-app.ts`) uses `findPackagesDir` (walk up to a `pnpm-workspace.yaml` with a
 `packages/` dir) and checks `packages/crouton-core` is `@fyit/crouton-core`.
+Outside the repo the package list (`loadModules`) starts from the shipped `lib/registry-snapshot.json`
+(regenerate with `pnpm --filter @fyit/crouton-cli snapshot`); a manifest found under
+`node_modules/@fyit` replaces its own entry (#4709).
 
 | | Inside the crouton monorepo | Anywhere else (standalone) |
 |---|---|---|
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
+| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` deps | always | always (#4751) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
-`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm dev`.
+`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
 `--noCf` is kept as a deprecated alias for `--no-cf`.
 
 ### Init Options
@@ -255,14 +264,20 @@ crouton init my-site --site --poc
    (has `.crouton.json` or `package.json`); it **scaffolds *into* a config-only dir** (one that has
    just `crouton.config.js`, e.g. the schema-sign-off step's output) and **preserves that reviewed
    config** — so the schema-first pipeline is a single `crouton init` command, not a manual
-   workaround (#1233).
-2. **generate** — Generates collections from `crouton.config.js` (if collections are defined)
+   workaround (#1233). When the preserved config's schemas use a field type a package detects
+   (image/file → `@fyit/crouton-assets`, with `hub.blob` + R2 buckets), that package is added to
+   `extends` and dependencies; a collection with `seed` adds the `drizzle-seed` devDependency;
+   CF scaffolds get `db:seed` / `db:seed:staging` (`crouton-seed`) scripts (#4377).
+2. **generate** — Generates collections from `crouton.config.js` (if collections are defined);
+   if generation throws, init prints the real error and skips migrations, and it says
+   'no collections' only when the config has none (#4377).
 3. **migrations** — Generates the initial D1 migrations **directly** (drizzle-kit,
    no Nuxt build — see the `crouton add` section). On an out-of-monorepo scaffold
    whose deps aren't installed (so a layer can't resolve) it **defers** and the
    summary prints the exact `pnpm install` → `db:generate` sequence — so a fresh
    app is never silently shipped without its migrations (#523, #1445 WS2).
-4. **doctor** — Validates everything is wired correctly
+4. **doctor** — Validates everything is wired correctly — including a warning for any `locales`
+   entry outside the built-in UI languages (en, nl, fr), which falls back to the default locale (#4377).
 5. **Summary** — Prints next steps (dev server, deploy)
 
 ## Rollback Command (`crouton rollback`)
@@ -306,7 +321,6 @@ NOT Cloudflare Pages. Generated artifacts:
 | `deploy.config.json` | The opt-in the generic **Deploy Apps/POCs** pipeline reads (#481/#638) — `layerPackages` + the deploy URLs. #1367/#1371: `stagingUrl`/`productionUrl` are emitted **only with `--domain`** (= exactly when the matching custom-domain routes are written), so staging is `https://<name>-staging.<zone>` (NOT the prod pattern) for apps; a `--poc` gets `stagingUrl: https://<name>.<zone>` and no `productionUrl`, matching its only route and what `scripts/scaffold-poc-deploy.mjs` writes (#4142). **Without `--domain` → `stagingUrl: ""`**, and the deploy resolves the real `*.workers.dev` URL (#1369) rather than advertising an alias that was never bound (the dead-preview bug). `tmplDeployConfig` in `lib/scaffold-app.ts` |
 | `scripts/sync-wrangler-ids.mjs` | After provisioning, queries `wrangler d1 list`/`kv namespace list` and writes the ids back into `wrangler.jsonc` (D1 by `database_name`, KV by the deterministic `<worker>-<binding>` title). Idempotent, comment-preserving |
 | `scripts/inject-wrangler-env.mjs` | Re-injects the `env` block Nitro strips from `.output/server/wrangler.json` (nitro#3429) + drops the redirect so `--env staging` deploys work |
-| `drizzle.config.ts` | Resolves the bundled schema path (`.nuxt/` or the cache buildDir) so `db:generate` works unedited |
 
 Both `scripts/*.mjs` are **app-name-agnostic** (they read the app's own
 `wrangler.jsonc`), shipped as raw templates in `lib/templates/wrangler/` and copied
@@ -385,12 +399,16 @@ crouton db-pull --config ./custom-wrangler.jsonc
 Re-running the generator over an existing collection **preserves files that already exist**
 by default — it never silently clobbers hand-edits — and reports what it skipped
 (`⏭ preserved N existing file(s) — use --force to overwrite`). Files that don't exist yet are
-always written, so a schema change still scaffolds new artifacts. Pass **`--force`** to overwrite
+always written, so a schema change still scaffolds new artifacts. Missing files are still written,
+except when a new file needs something a kept file doesn't have (e.g. turning a collection sortable
+adds `reorder.patch.ts`, which needs `reorderSiblings…` the kept `queries.ts` lacks) — then the run
+stops before writing anything and asks for `--force` (#4439, `lib/utils/regenerate-guard.ts`). Pass **`--force`** to overwrite
 existing scaffold files (this is what the generated files' *"regeneration requires --force flag"*
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract test: `tests/integration/regenerate-preserve.test.ts`.
+(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`.
 
 ## Key Files
 
@@ -407,7 +425,8 @@ rewritten every run regardless. Guarded by the write loop in `writeScaffold`
 | `lib/generators/collection-test.ts` | Emits `<Layer><Collections>.test.ts` — a runtime-free Zod schema smoke (valid parses / invalid rejected). Sample derived from each field's `zod`. Opt-in with `--tests` (#785, off by default since #2286). Also exports the shared sample derivation (`buildCollectionSample`) reused by the API test |
 | `lib/generators/api-test.ts` | Emits `<Layer><Collections>.api.test.ts` — drives the generated route handlers (get/post/[id].patch/[id].delete + move/reorder) with a mocked team-auth util + queries module and a fake H3 event; covers team-scoping + 400/403/404 error paths, and (for collections with reference fields) same-team reference cases: other-team id / missing id → 400 with no write, same-team + null → ok, optional single and list refs (#3424, #3600). Same `--tests` gate (#791) |
 | `lib/db-pull.ts` | Remote D1 → local dev pull |
-| `lib/module-registry.ts` | Module definitions for `crouton add` |
+| `lib/module-registry.ts` | Module definitions for `crouton add`; outside the repo it is merged over `lib/registry-snapshot.json` (#4709) |
+| `lib/registry-snapshot.ts` | `readRegistrySnapshot()` — reads the shipped `registry-snapshot.json` (written by `scripts/gen-registry-snapshot.ts`, `pnpm --filter @fyit/crouton-cli snapshot`; drift-guarded by `tests/unit/registry-snapshot.test.ts`) (#4709) |
 | `lib/add-module.ts` | Module installation implementation |
 | `lib/rollback-collection.ts` | Remove a collection — files, schema barrel, `app.config`, `extends`. Barrel via `getSchemaPath` (modern→legacy). `orphanTableName`/`dropTableWarning` (the code-only-rollback warning) + `generateDropMigration` (`--drop-table` emit / `--dry-run` temp-out preview) — #1445 WS4 |
 | `lib/utils/generate-migrations.ts` | Direct migration generation (`generateMigrations`, `prepareSchemaForMigration`, `DuplicateTableError`) — resolve graph → duplicate gate → app's `db:generate` (drizzle-kit, no Nuxt). Deferral/throw failure contract. Used by config/`add`/`init` (#1445 WS2) |
@@ -499,7 +518,7 @@ collection path and wrote an import to a `users` collection nobody created.
 | `required` | boolean | Field is required |
 | `maxLength` | number | Max string length |
 | `translatable` | boolean | Enable i18n translation support |
-| `default` | any | Default value |
+| `default` | any | What a **new** item starts with (form default values; also the column default for boolean/date). Editing an existing item never fills it in. Date fields' form value stays `null` (`"now"` = today, column only) (#4446) |
 | `primaryKey` | boolean | Mark as primary key |
 | `label` | string | Human-readable label |
 | `area` | string | Form area: main/sidebar/meta |
@@ -853,8 +872,10 @@ export default {
     { name: 'bookings', fieldsFile: './schemas/bookings.json', collab: true },      // enable collab presence
     { name: 'articles', fieldsFile: './schemas/articles.json', kind: 'content' },
     { name: 'gallery', fieldsFile: './schemas/gallery.json', kind: 'media' },       // media kind
-    // Access (optional; absent = output unchanged). create/reorder: 'member'|'admin'
+    // Access (optional). create/reorder: 'member'|'admin'
     // (reorder also guards [id]/move); list: 'team'|'own' ('own' filters list AND ?ids= for non-admins)
+    // action: '<pkg>:<verb>' (default 'collections:manage') — 'admin' guards and 'own'/update/delete
+    // "sees all rows" ask can(action) / requireCan(event, action), never a role name (#4108)
     { name: 'notes', fieldsFile: './schemas/notes.json', access: { create: 'admin', list: 'own' } }
     // Generator also emits an `<X>Access` export in queries.ts and registers it as `access` in the query registry (read by crouton-pages public endpoints)
   ],
@@ -923,8 +944,8 @@ features: {
 |--------|------|-------------|
 | `name` | string | Collection name (required) |
 | `fieldsFile` | string | Path to JSON schema file (required) |
-| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships |
-| `sortable` | boolean \| object | Enable drag-drop reordering |
+| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439) |
+| `sortable` | boolean \| object | Enable drag-drop reordering; the order field is always `order` — `orderField` accepts only `'order'`, any other value stops the generator (#4439) |
 | `seed` | boolean \| object | Generate seed data file with Faker |
 | `collab` | boolean | Enable real-time presence indicators |
 | `translatable` | boolean | Mark all string fields as translatable |

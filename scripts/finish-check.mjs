@@ -3,9 +3,14 @@
 // touched?" (#3761, epic #3700). Looks ONLY at what the worker changed in this run: the
 // uncommitted edits and new untracked files (`git status --porcelain -uall`, the list the
 // workflow later commits), minus deletions and the workflow's own junk (`DENY`).
+// It also flags the build review's "Gates untouched" markers on added lines: an ESLint or
+// TypeScript disable comment, and a shell OR-true or a workflow continue-on-error set to true
+// with no `#` reason on the same or previous line (#3397).
+// And, when the API reference generator's inputs changed (or were deleted), whether
+// `node scripts/gen-api-reference.mjs --check` finds stale pages (#4796) — the skills-doc CI step.
 //
-// Rule: green only when Fallow and the changed tests really ran on every changed file and found
-// nothing. Anything it could not check is "not run", never green.
+// Rule: green only when Fallow, the changed tests and (when triggered) the API reference check
+// really ran and found nothing. Anything it could not check is "not run", never green.
 //
 //   node scripts/finish-check.mjs [--json] [--timeout <ms>]
 //   exit 0 green · 1 red · 2 not run (missing binary, not a git checkout, timeout, internal error)
@@ -32,6 +37,17 @@ const NODE_TEST_RE = /^scripts\/(lib\/|metrics\/)?[^/]+\.test\.mjs$/;
 const VITEST_RE = /^packages\/[^/]+\/.+\.(test|spec)\.[cm]?[jt]sx?$/;
 const TEST_LIKE_RE = /[.-](test|spec)\.[cm]?[jt]sx?$/;
 const IGNORE_RE = new RegExp('fallow' + '-ignore');
+const LINT_OFF = 'eslint' + '-disable';
+const TS_OFF = '@ts-' + 'ignore/@ts-' + 'expect-error';
+const OR_TRUE = '|| ' + 'true';
+const COE_TRUE = 'continue-on-' + 'error: true';
+const LINT_OFF_RE = new RegExp('eslint' + '-disable');
+const TS_OFF_RE = new RegExp('@ts-' + '(ignore|expect-error)\\b');
+const OR_TRUE_RE = new RegExp('\\|\\|\\s*' + 'true\\b');
+const COE_RE = new RegExp('continue-on-error' + ':\\s*true\\b');
+// Only where `#` comments exist and OR-true swallows a failing command; in JS/TS it is an ordinary expression.
+const OR_TRUE_FILE_RE = /\.(ya?ml|sh)$/;
+const GATES = '(build review: Gates untouched)';
 const PARKED_RE = /\b(it|test|describe)\.(skip|todo)\b/;
 // Both `max*` (e.g. maxCrap) and `min*` (e.g. duplicates.minOccurrences) limits hide findings when raised.
 const THRESHOLD_RE = /"((?:max|min)\w+)"\s*:\s*(\d+)/;
@@ -39,6 +55,50 @@ const NOT_COVERED = 'not covered by the finish check';
 const NOT_INCLUDED = "not matched by its package's vitest include";
 
 class NotRun extends Error {}
+
+// ── generated API reference (#4796) ─────────────────────────────────────────────────────────
+
+/** Inputs of scripts/gen-api-reference.mjs (prefixes: over-matching only costs a ~5 s check). */
+export const API_REFERENCE = {
+  inputs: [
+    /^packages\/crouton-core\/app\/components\//,
+    /^packages\/crouton-core\/app\/composables\//,
+    /^packages\/crouton-core\/app\/types\//,
+    /^packages\/[^/]+\/crouton\.manifest\.ts$/,
+    /^packages\/crouton-cli\/bin\//,
+    /^packages\/crouton-cli\/lib\/utils\/load-fields\.ts$/,
+    /^packages\/(crouton-core|crouton-auth)\/server\/utils\//,
+    /^scripts\/gen-api-reference\.mjs$/,
+    /^scripts\/lib\/component-meta\.mjs$/,
+    /^scripts\/lib\/read-manifest\.mjs$/,
+  ],
+  check: ['node', ['scripts/gen-api-reference.mjs', '--check']],
+  fix: 'node scripts/gen-api-reference.mjs',
+};
+
+export function touchesApiReference(paths) {
+  return paths.some((p) => API_REFERENCE.inputs.some((re) => re.test(p)));
+}
+
+/** The generator's `--check` result → { ran, findings, reason }. `stale:` lines go to stderr. */
+export function parseApiReference(result) {
+  if (result.error) return { ran: false, findings: [], reason: `API reference check could not run: ${result.error.message}` };
+  if (result.code === 0) return { ran: true, findings: [] };
+  const out = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const pages = [...out.matchAll(/^stale: (\S+)/gm)].map((m) => m[1]);
+  if (result.code === 1 && pages.length) {
+    return {
+      ran: true,
+      findings: [{
+        file: 'docs/content/8.api-reference',
+        line: 0,
+        message: `API reference pages are stale: run ${API_REFERENCE.fix} and keep the regenerated files (stale: ${pages.join(', ')})`,
+      }],
+    };
+  }
+  const why = firstLine(result.stderr) || firstLine(result.stdout) || `exit ${result.code}`;
+  return { ran: false, findings: [], reason: `API reference check did not run cleanly: ${why}` };
+}
 
 // ── git status ───────────────────────────────────────────────────────────────────────────────
 
@@ -180,9 +240,12 @@ export function selectTests(changed, { vitestIncludes }) {
 
 // ── suppression scan ─────────────────────────────────────────────────────────────────────────
 
-/** `git diff HEAD --unified=0` → hunks `{ file, added: [{line,text}], removed: [text] }`. */
+/**
+ * `git diff HEAD --unified=1` → hunks `{ file, added: [{line,text,prev}], removed: [text] }`;
+ * context lines only feed `prev`, they are never scanned.
+ */
 function parseDiff(diffText) {
-  const s = { hunks: [], file: null, oldFile: null, header: false, hunk: null, next: 0 };
+  const s = { hunks: [], file: null, oldFile: null, header: false, hunk: null, next: 0, prev: '' };
   for (const raw of String(diffText).split('\n')) {
     if (!diffHeaderLine(s, raw)) diffBodyLine(s, raw);
   }
@@ -196,16 +259,28 @@ function diffHeaderLine(s, raw) {
   if (s.header && raw.startsWith('+++ ')) return Object.assign(s, { file: raw === '+++ /dev/null' ? s.oldFile : unquotePath(raw.slice(4)).replace(/^b\//, '') });
   const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
   if (!m) return false;
-  Object.assign(s, { header: false, next: Number(m[1]), hunk: { file: s.file, added: [], removed: [] } });
+  Object.assign(s, { header: false, next: Number(m[1]), prev: '', hunk: { file: s.file, added: [], removed: [] } });
   s.hunks.push(s.hunk);
   return true;
 }
 
 function diffBodyLine(s, raw) {
   if (!s.hunk || s.header) return;
-  if (raw.startsWith('+')) s.hunk.added.push({ line: s.next++, text: raw.slice(1) });
-  else if (raw.startsWith('-')) s.hunk.removed.push(raw.slice(1));
-  else if (raw.startsWith(' ')) s.next++;
+  if (raw.startsWith('+')) {
+    s.hunk.added.push({ line: s.next++, text: raw.slice(1), prev: s.prev });
+    s.prev = raw.slice(1);
+  } else if (raw.startsWith('-')) s.hunk.removed.push(raw.slice(1));
+  else if (raw.startsWith(' ')) {
+    s.next++;
+    s.prev = raw.slice(1);
+  }
+}
+
+/** A `# why` after the marker on the same line, or a `#` comment as the whole previous line. */
+function hasReason(text, prev, re) {
+  const m = re.exec(text);
+  const after = m ? text.slice(m.index + m[0].length) : '';
+  return /\s#/.test(after) || String(prev).trim().startsWith('#');
 }
 
 function thresholdRaised(text, removed) {
@@ -216,9 +291,13 @@ function thresholdRaised(text, removed) {
   return before ? `raises a Fallow threshold (${m[1]} ${before[2]} → ${m[2]})` : `raises a Fallow threshold (adds ${m[1]} ${m[2]})`;
 }
 
-function lineFindings(file, { line, text }, removed) {
+function lineFindings(file, { line, text, prev = '' }, removed) {
   const out = [];
   if (IGNORE_RE.test(text)) out.push('adds a Fallow ignore comment');
+  if (LINT_OFF_RE.test(text)) out.push(`adds an ${LINT_OFF} comment — fix the code instead ${GATES}`);
+  if (TS_OFF_RE.test(text)) out.push(`adds a ${TS_OFF} comment — fix the type instead ${GATES}`);
+  if (OR_TRUE_FILE_RE.test(file) && OR_TRUE_RE.test(text) && !hasReason(text, prev, OR_TRUE_RE)) out.push(`adds "${OR_TRUE}" with no reason comment (# why) on this or the previous line ${GATES}`);
+  if (COE_RE.test(text) && !hasReason(text, prev, COE_RE)) out.push(`adds ${COE_TRUE} with no reason comment (# why) on this or the previous line ${GATES}`);
   if (TEST_LIKE_RE.test(file) && PARKED_RE.test(text)) out.push('adds a skipped/todo test');
   if (path.basename(file) === '.fallowrc.json') out.push(thresholdRaised(text, removed));
   return out.filter(Boolean).map((message) => ({ file, line, message }));
@@ -234,7 +313,8 @@ export function scanSuppressions({ diffText, untracked, paths }) {
     for (const a of h.added) findings.push(...lineFindings(h.file, a, h.removed));
   }
   for (const [file, content] of Object.entries(untracked)) {
-    String(content).split('\n').forEach((text, i) => findings.push(...lineFindings(file, { line: i + 1, text }, [])));
+    const lines = String(content).split('\n');
+    lines.forEach((text, i) => findings.push(...lineFindings(file, { line: i + 1, text, prev: lines[i - 1] ?? '' }, [])));
   }
   for (const p of paths) if (BASELINE_FILES.has(p)) findings.push({ file: p, line: 1, message: 'changes a Fallow baseline file' });
   return findings;
@@ -273,7 +353,7 @@ function readUntracked(deps, root, files, state) {
 
 /** `git diff HEAD` text, or null (with a not-run reason) when git could not produce it. */
 function readDiff(run, state) {
-  const diff = run('git', ['diff', 'HEAD', '--unified=0', '--no-color', '--no-ext-diff']);
+  const diff = run('git', ['diff', 'HEAD', '--unified=1', '--no-color', '--no-ext-diff']);
   if (!diff.error && diff.code === 0) return diff.stdout || '';
   state.reasons.push(`suppression scan not run: git diff failed (${firstLine(diff.stderr) || diff.error?.message || `exit ${diff.code}`})`);
   return null;
@@ -298,10 +378,26 @@ function runTestBatch(run, files, [cmd, args], state) {
   }
 }
 
+/** Runs the generator's `--check` only when its inputs changed; a timeout here skips only this check. */
+function checkApiReference(run, status, state) {
+  if (!touchesApiReference([...status.changed, ...status.deleted])) return;
+  let parsed;
+  try {
+    parsed = parseApiReference(run(...API_REFERENCE.check));
+  } catch (err) {
+    if (!(err instanceof NotRun)) throw err;
+    state.reasons.push(`API reference check not run: ${err.message}`);
+    return;
+  }
+  state.findings.push(...parsed.findings);
+  if (!parsed.ran) state.reasons.push(parsed.reason);
+}
+
 function checkChanged(deps, run, root, status, state) {
   const diffText = readDiff(run, state);
   const untracked = readUntracked(deps, root, status.untracked, state);
   state.findings.push(...scanSuppressions({ diffText: diffText ?? '', untracked, paths: [...status.changed, ...status.deleted] }));
+  checkApiReference(run, status, state);
   if (!status.changed.length) return;
   const hasCoverage = deps.exists(path.join(root, COVERAGE_FILE));
   if (!hasCoverage) state.note = COVERAGE_NOTE;

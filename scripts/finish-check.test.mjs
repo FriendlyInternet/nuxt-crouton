@@ -2,6 +2,8 @@
 // no real git, Fallow, node --test or vitest runs here — the fake `exec` answers by command.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   parseStatus,
   fallowCommand,
@@ -11,6 +13,9 @@ import {
   finishCheck,
   formatText,
   unquotePath,
+  API_REFERENCE,
+  touchesApiReference,
+  parseApiReference,
 } from './finish-check.mjs';
 
 const ROOT = '/repo';
@@ -19,6 +24,13 @@ const IGNORE = 'fallow' + '-ignore';
 const SKIP = 'it' + '.skip(';
 const TODO = 'test' + '.todo(';
 const ONLY = 'it' + '.only(';
+const LINT_NEXT = '// ' + 'eslint' + '-disable-next-line no-console';
+const LINT_BLOCK = '/* ' + 'eslint' + '-disable */';
+const TS_IGN = '// @ts-' + 'ignore';
+const TS_EXP = '// @ts-' + 'expect-error';
+const COE = 'continue-on-' + 'error: true';
+const ORT = '|| ' + 'true';
+const GATED = 'Gates untouched';
 
 const PASS = { code: 0, stdout: JSON.stringify({ verdict: 'pass', complexity: { findings: [] } }), stderr: '' };
 
@@ -34,6 +46,7 @@ function world({
   nodeTest = { code: 0, stdout: '', stderr: '' },
   vitestRun = { code: 0, stdout: '', stderr: '' },
   rootFails = false,
+  apiRef = { code: 0, stdout: 'api-reference pages are up to date\n', stderr: '' },
   timeoutMs,
   clock,
 } = {}) {
@@ -53,6 +66,7 @@ function world({
     if (key.startsWith('npx --no-install vitest') && args[2] === 'list') return { code: 0, stdout: vitestList, stderr: '' };
     if (key.startsWith('npx --no-install vitest') && args[2] === 'run') return vitestRun;
     if (cmd === 'node' && args[0] === '--test') return nodeTest;
+    if (cmd === 'node' && args[0] === 'scripts/gen-api-reference.mjs' && args[1] === '--check') return apiRef;
     throw new Error(`unexpected exec: ${cmd} ${args.join(' ')}`);
   };
   const readFile = (p) => {
@@ -437,6 +451,205 @@ test('the Rule: Fallow exit 0 without a verdict → not run, never green', () =>
 
   const emptyJson = finishCheck(world({ status: ' M scripts/a.mjs\n', fallow: { code: 0, stdout: '{}', stderr: '' } }).deps);
   assert.equal(emptyJson.status, 'not-run');
+});
+
+/** A diff with ` ` context and `+` added rows (each row is `[' ' | '+', text]`) under one `@@` header. */
+function diffWithContext(file, start, rows) {
+  const newCount = rows.length;
+  const oldCount = rows.filter(([k]) => k !== '+').length;
+  return [
+    `diff --git a/${file} b/${file}`,
+    `--- a/${file}`,
+    `+++ b/${file}`,
+    `@@ -${start},${oldCount} +${start},${newCount} @@`,
+    ...rows.map(([k, t]) => `${k}${t}`),
+  ].join('\n');
+}
+
+const gated = (findings) => findings.filter((f) => f.message.includes(GATED));
+const scanDiff = (diffText) => gated(scanSuppressions({ diffText, untracked: {}, paths: [] }));
+const scanFile = (file, content) => gated(scanSuppressions({ diffText: '', untracked: { [file]: content }, paths: [] }));
+
+// covers: T1
+test('lint-disable and ts-ignore markers on added lines → one finding each; removed/context → none', () => {
+  for (const marker of [LINT_NEXT, LINT_BLOCK, TS_IGN, TS_EXP]) {
+    const f = scanDiff(diffFor('scripts/a.mjs', 5, ['const a = 1;', marker]));
+    assert.equal(f.length, 1, marker);
+    assert.equal(f[0].line, 6);
+    assert.equal(f[0].file, 'scripts/a.mjs');
+    const removed = [
+      'diff --git a/scripts/a.mjs b/scripts/a.mjs', '--- a/scripts/a.mjs', '+++ b/scripts/a.mjs',
+      '@@ -5,2 +5,1 @@', `-${marker}`, ' const a = 1;',
+    ].join('\n');
+    assert.equal(scanDiff(removed).length, 0, `removed ${marker}`);
+    assert.equal(scanDiff(diffWithContext('scripts/a.mjs', 5, [[' ', marker], ['+', 'const b = 2;']])).length, 0, `context ${marker}`);
+  }
+  assert.match(scanDiff(diffFor('scripts/a.mjs', 1, [LINT_NEXT]))[0].message, /fix the code instead/);
+  assert.match(scanDiff(diffFor('scripts/a.mjs', 1, [TS_IGN]))[0].message, /fix the type instead/);
+});
+
+// covers: T2
+test('continue-on-error set to true needs a # reason on this or the previous line', () => {
+  const file = '.github/workflows/x.yml';
+  assert.equal(scanDiff(diffFor(file, 3, ['        # safe: only a breadcrumb', `        ${COE}`])).length, 0);
+  assert.equal(scanDiff(diffFor(file, 3, [`        ${COE} # why: best effort`])).length, 0);
+  const none = scanDiff(diffFor(file, 3, [`        ${COE}`]));
+  assert.equal(none.length, 1);
+  assert.match(none[0].message, /no reason comment/);
+  const always = scanDiff(diffWithContext(file, 3, [[' ', '        if: ${{ always() }}'], ['+', `        ${COE}`]]));
+  assert.equal(always.length, 1);
+  assert.equal(always[0].line, 4);
+});
+
+// covers: T3
+test('OR-true needs a # reason; extra spaces still count', () => {
+  assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`npm run x ${ORT}`])).length, 1);
+  assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`foo ${ORT} # best effort, the step retries`])).length, 0);
+  assert.equal(scanDiff(diffFor('scripts/a.sh', 1, [`npm run x ||  ${'true'}`])).length, 1);
+  assert.equal(scanDiff(diffFor('.github/workflows/x.yml', 1, [`  run: npm run x ${ORT}`])).length, 1);
+  assert.equal(scanDiff(diffFor('.github/workflows/x.yaml', 1, [`  run: npm run x ${ORT}`])).length, 1);
+});
+
+test('OR-true in a JS/TS file is an ordinary expression → no finding', () => {
+  assert.equal(scanDiff(diffFor('scripts/a.mjs', 1, [`const x = a ${ORT}`])).length, 0);
+  assert.equal(scanDiff(diffFor('packages/p/a.ts', 1, [`const x = a ${ORT}`])).length, 0);
+  assert.equal(scanFile('scripts/new.mjs', `const x = a ${ORT}`).length, 0);
+});
+
+// covers: T4
+test('the same rules on an untracked file read the previous line from the file', () => {
+  const bad = scanFile('scripts/new.mjs', ['steps:', `  ${COE}`, TS_IGN].join('\n'));
+  assert.equal(bad.length, 2);
+  assert.deepEqual(bad.map((f) => f.line).sort(), [2, 3]);
+  const good = scanFile('scripts/new.mjs', ['steps:', '  # why: optional step', `  ${COE}`].join('\n'));
+  assert.equal(good.length, 0);
+});
+
+// covers: T5
+test('end to end: diff read with one context line; context # reason green, context always() red', () => {
+  const file = '.github/workflows/x.yml';
+  const ok = world({ status: ` M ${file}\n`, diff: diffWithContext(file, 3, [[' ', '        # why: optional'], ['+', `        ${COE}`]]) });
+  const r1 = finishCheck(ok.deps);
+  const diffCall = ok.calls.find((c) => c[0] === 'git' && c[1] === 'diff');
+  assert.ok(diffCall.includes('--unified=1'));
+  assert.equal(r1.status, 'green');
+
+  const bad = world({ status: ` M ${file}\n`, diff: diffWithContext(file, 3, [[' ', '        if: ${{ always() }}'], ['+', `        ${COE}`]]) });
+  const r2 = finishCheck(bad.deps);
+  assert.equal(r2.status, 'red');
+  assert.ok(r2.findings.some((f) => f.file === file && f.line === 4 && f.message.includes(GATED)));
+});
+
+// covers: T6
+test('the finish check and its test do not flag themselves when scanned as fully added', () => {
+  for (const name of ['finish-check.mjs', 'finish-check.test.mjs']) {
+    const content = fs.readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), 'utf8');
+    assert.deepEqual(scanFile(`scripts/${name}`, content), [], name);
+  }
+  assert.equal(scanFile('scripts/control.mjs', TS_IGN).length, 1);
+});
+
+// ── generated API reference (#4796) ─────────────────────────────────────────────────────────
+
+const STALE = (...pages) => ({ code: 1, stdout: '', stderr: `${pages.map((p) => `stale: ${p}`).join('\n')}\nRun: node scripts/gen-api-reference.mjs\n` });
+const apiCalls = (calls) => calls.filter((c) => c.includes('scripts/gen-api-reference.mjs'));
+
+// covers: T1
+test('API reference: a changed core component with stale pages → red, one finding naming the fix and the page', () => {
+  const { deps } = world({ status: ' M packages/crouton-core/app/components/Foo.vue\n', apiRef: STALE('docs/content/8.api-reference/components.md') });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'red');
+  const api = r.findings.filter((f) => f.message.includes('API reference'));
+  assert.equal(api.length, 1);
+  assert.match(api[0].message, /node scripts\/gen-api-reference\.mjs/);
+  assert.match(api[0].message, /docs\/content\/8\.api-reference\/components\.md/);
+});
+
+// covers: T2
+test('API reference: a changed core component with up-to-date pages → no finding, checked once', () => {
+  const { deps, calls } = world({ status: ' M packages/crouton-core/app/components/Foo.vue\n' });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'green');
+  assert.ok(!r.findings.some((f) => f.message.includes('API reference')));
+  assert.equal(apiCalls(calls).length, 1);
+  assert.deepEqual(apiCalls(calls)[0], [API_REFERENCE.check[0], ...API_REFERENCE.check[1]]);
+});
+
+// covers: T3
+test('API reference: a run that only deletes a core composable still runs the check, and stale is red', () => {
+  const { deps, calls } = world({ status: ' D packages/crouton-core/app/composables/useBar.ts\n', apiRef: STALE('docs/content/8.api-reference/composables.md') });
+  const r = finishCheck(deps);
+  assert.equal(apiCalls(calls).length, 1);
+  assert.equal(r.status, 'red');
+  assert.ok(r.findings.some((f) => f.message.includes('composables.md')));
+});
+
+// covers: T4
+test('API reference: core types and auth server utils both trigger the check', () => {
+  for (const file of ['packages/crouton-core/app/types/x.ts', 'packages/crouton-auth/server/utils/y.ts']) {
+    const { deps, calls } = world({ status: ` M ${file}\n` });
+    finishCheck(deps);
+    assert.equal(apiCalls(calls).length, 1, file);
+  }
+});
+
+// covers: T5
+test('API reference: an app-only change never runs the check', () => {
+  const { deps, calls } = world({ status: ' M apps/velo/app/pages/index.vue\n' });
+  finishCheck(deps);
+  assert.equal(apiCalls(calls).length, 0);
+});
+
+// covers: T6
+test('API reference: a crash (exit 1, no stale line) → not-run, never a stale finding', () => {
+  const { deps } = world({ status: ' M packages/crouton-core/app/components/Foo.vue\n', apiRef: { code: 1, stdout: '', stderr: 'TypeError: boom\n    at x\n' } });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'not-run');
+  assert.match(r.reason, /API reference check/);
+  assert.ok(!r.findings.some((f) => f.message.includes('gen-api-reference.mjs and keep')));
+  assert.ok(!r.reason.includes('gen-api-reference.mjs and keep'));
+});
+
+// covers: T7
+test('API reference: a timed-out check is not-run for itself only — Fallow still runs and reports', () => {
+  const file = 'packages/crouton-core/app/components/Foo.vue';
+  const { deps } = world({
+    status: ` M ${file}\n`,
+    timeoutMs: 1000000,
+    apiRef: { code: null, signal: 'SIGTERM', error: { code: 'ETIMEDOUT', message: 'spawnSync node ETIMEDOUT' } },
+    fallow: fallowFail({ complexity: { findings: [{ path: file, line: 3, name: 'f', cyclomatic: 30, introduced: true }] } }),
+  });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'red');
+  assert.match(r.reason, /API reference check not run: timed out/);
+  assert.ok(r.findings.some((f) => f.file === file && /cyclomatic 30/.test(f.message)));
+});
+
+// covers: T8
+test('API reference: every API-reference path in the skills-doc workflow is a trigger here', () => {
+  const yml = fs.readFileSync(fileURLToPath(new URL('../.github/workflows/skills-doc.yml', import.meta.url)), 'utf8');
+  const prBlock = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('push:'));
+  const globs = [...prBlock.matchAll(/^\s*- '([^']+)'/gm)].map((m) => m[1]);
+  const skip = new Set([
+    '.claude/skills/**', '.claude/agents/**', 'scripts/gen-skills-doc.mjs', 'scripts/harness-layers.mjs',
+    'docs/content/8.api-reference/**', 'writeups/architecture/skills-and-triggers.html',
+  ]);
+  const checked = globs.filter((g) => !skip.has(g));
+  assert.ok(checked.length >= 6, `only ${checked.length} globs parsed`);
+  for (const glob of checked) {
+    const sample = glob.replace('**', 'a/b.ts').replace('*', 'pkg');
+    assert.ok(touchesApiReference([sample]), `${glob} (sample ${sample}) does not trigger the check`);
+  }
+});
+
+// covers: T9
+test('parseApiReference: spawn error and exit 2 are not-run; two stale lines → one finding listing both', () => {
+  assert.equal(parseApiReference({ error: new Error('spawn node ENOENT') }).ran, false);
+  assert.equal(parseApiReference({ code: 2, stdout: '', stderr: 'bad flag\n' }).ran, false);
+  const r = parseApiReference(STALE('docs/content/8.api-reference/a.md', 'docs/content/8.api-reference/b.md'));
+  assert.equal(r.ran, true);
+  assert.equal(r.findings.length, 1);
+  assert.match(r.findings[0].message, /a\.md, docs\/content\/8\.api-reference\/b\.md/);
 });
 
 /** A minimal `git diff HEAD --unified=0` for added lines starting at `start` in `file`. */
