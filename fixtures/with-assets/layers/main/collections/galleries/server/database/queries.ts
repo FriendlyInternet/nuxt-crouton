@@ -188,6 +188,22 @@ export async function deleteMainGallery(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainGalleries.id })
+        .from(tables.mainGalleries)
+        .where(and(
+          eq(tables.mainGalleries.id, recordId),
+          eq(tables.mainGalleries.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainGallery can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainGallery not found or unauthorized'

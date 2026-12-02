@@ -134,10 +134,17 @@ export interface PagesToolTeams {
   listUserTeams: (userId: string) => Promise<Array<PagesToolTeam & { role: string }>>
 }
 
+/** crouton-collab's server-side "this collection changed" signal (#4746). */
+export interface PagesToolSync {
+  signalCollectionChange: (teamId: string, collection: string) => Promise<unknown>
+}
+
 export interface PagesToolDeps {
   teams: PagesToolTeams
   pages: PagesToolPageSource
   room: PagesToolRoom
+  /** Tells open Pages lists the page list changed (collab sites only). */
+  sync?: PagesToolSync
   registry: Record<string, PagesToolBlockDefinition>
   checkLayout: (input: unknown, registry: any) => PagesToolLayoutCheck
   /** The app's default locale — a new page starts in it (the create endpoint's rule). */
@@ -171,6 +178,20 @@ const PAGE_NOT_FOUND_ERROR = 'page not found'
 // ─── helpers ────────────────────────────────────────────────────────────────
 
 const PAGES_ROOM_TYPE = 'pagesPages'
+/** The collection key the Pages lists refresh on (`useCollectionQuery('pagesPages')`). */
+export const PAGES_COLLECTION = 'pagesPages'
+
+/**
+ * After a write that changes the page list, tell the team's open Pages lists to
+ * refresh (#4746). A failed signal never fails the write.
+ */
+async function signalPagesChanged(deps: PagesToolDeps, teamId: string): Promise<void> {
+  try {
+    await deps.sync?.signalCollectionChange(teamId, PAGES_COLLECTION)
+  } catch {
+    // the page is saved; the open list refreshes on its next load
+  }
+}
 const DEFAULT_PANE_HEIGHT = 480
 
 function roomRef(teamId: string, ctx: PagesAccess, pageId: string): PagesToolRoomRef {
@@ -445,6 +466,7 @@ export async function createPageTool(
     const input: PagesToolCreateInput = blocks === undefined ? rest : { ...rest, blocks }
     const out = await deps.pages.createPageForMcp(teamId, access.userId, input)
     if (!out.data) return fail(createErrorMessage(out.error, args.slug))
+    await signalPagesChanged(deps, teamId)
     return ok({
       pageId: out.data.pageId,
       status: 'draft',
@@ -486,6 +508,7 @@ export async function setHomePageTool(
     if (!deps.pages.setHomePageForMcp) return fail('set_home_page is not available on this site')
     const out = await deps.pages.setHomePageForMcp(teamId, args.pageId)
     if (!out.data) return fail(out.error === 'not_root' ? NOT_ROOT_ERROR : PAGE_NOT_FOUND_ERROR)
+    await signalPagesChanged(deps, teamId)
     const draft = out.data.status !== 'published'
     return ok({
       pageId: out.data.pageId,

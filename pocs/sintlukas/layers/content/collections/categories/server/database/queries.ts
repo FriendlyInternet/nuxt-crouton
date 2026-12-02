@@ -159,6 +159,22 @@ export async function deleteContentCategorie(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentCategories.id })
+        .from(tables.contentCategories)
+        .where(and(
+          eq(tables.contentCategories.id, recordId),
+          eq(tables.contentCategories.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentCategorie can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentCategorie not found or unauthorized'

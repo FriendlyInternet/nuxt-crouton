@@ -159,6 +159,22 @@ export async function deleteContentTag(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentTags.id })
+        .from(tables.contentTags)
+        .where(and(
+          eq(tables.contentTags.id, recordId),
+          eq(tables.contentTags.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentTag can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentTag not found or unauthorized'

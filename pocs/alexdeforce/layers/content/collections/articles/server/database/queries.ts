@@ -253,6 +253,22 @@ export async function deleteContentArticle(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentArticles.id })
+        .from(tables.contentArticles)
+        .where(and(
+          eq(tables.contentArticles.id, recordId),
+          eq(tables.contentArticles.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentArticle can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentArticle not found or unauthorized'

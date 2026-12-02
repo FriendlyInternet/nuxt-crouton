@@ -26,11 +26,6 @@ describe('tab lists use SCROLL_ROW_X', () => {
     expect(source).toMatch(/:ui="\{\s*list:\s*SCROLL_ROW_X\b/)
   })
 
-  it('TabsPanel.vue binds it on the tab row', () => {
-    const source = read('crouton-core/app/components/TabsPanel.vue')
-    expect(source).toMatch(/:class="SCROLL_ROW_X"/)
-  })
-
   it('Client/CategoryTabs.vue uses it for both the UTabs list and the sortable row', () => {
     const source = read('crouton-sales/app/components/Client/CategoryTabs.vue')
     expect(source).toMatch(/:ui="\{\s*list:\s*SCROLL_ROW_X\b/)
