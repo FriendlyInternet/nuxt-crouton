@@ -543,6 +543,24 @@ File: `app/components/OptionsFieldCardMini.vue`
 | `optionsCollection` | `string` | - | yes |  |
 | `optionsField` | `string` | - | yes |  |
 
+## CroutonPageHeader
+
+The one page bar for admin pages: sidebar button, page name, and the page's buttons (icons on a phone, a menu past three)
+
+File: `app/components/PageHeader.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | - | yes | Page name, shown on the left. |
+| `meta` | `string` | `""` | no | Optional short muted text after the title (e.g. "1 lid"). |
+| `section` | `string` | `""` | no | Optional section name, shown small and muted on the right. |
+| `actions` | `PageHeaderAction[]` | `[]` | no | The page's buttons, shown on the right. |
+
+| Slot | Props |
+| --- | --- |
+| `leading` | `{}` |
+| `controls` | `{}` |
+
 ## CroutonPillNotice
 
 Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
