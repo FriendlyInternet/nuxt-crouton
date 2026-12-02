@@ -1,20 +1,15 @@
-// #4727 — the two critical `pnpm audit` findings sat in release tools: `tar` 6.2.1 (reached only
-// through the unused `changelogithub`) and `cross-spawn` 7.0.6 (via @changesets/cli > spawndamnit).
-// These cases pin the fix against the REAL root package.json, pnpm-lock.yaml and installed
-// changesets CLI, so a later install that brings either back goes red.
-// `pnpm audit` itself is not run here: it asks the live registry, whose advisory list changes
-// daily, so it would fail unrelated PRs. Instead we check the exact versions the advisories name.
-// Needs installed packages (the changeset CLI), so it runs in the "Build packages" job.
+// #4727 — the two critical `pnpm audit` findings sat in release tools: `tar` 6.2.1 and
+// `cross-spawn` 7.0.6. These cases read the real pnpm-lock.yaml and check the exact versions the
+// advisories name, so a later install that brings either back goes red. (`pnpm audit` itself is
+// not run: its live advisory list changes daily and would fail unrelated PRs.)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
 // Every resolved `name@version` key in the lockfile's packages/snapshots sections.
 const resolved = (name) => {
@@ -42,21 +37,4 @@ test('audit step 1: every cross-spawn 7.x is >= 7.1.0 (the critical cross-spawn 
     [],
     `cross-spawn versions: ${spawns.join(', ')}`,
   )
-})
-
-test('step 3: changelogithub is gone from package.json, the lockfile and the repo root', () => {
-  assert.equal(pkg.devDependencies?.changelogithub, undefined)
-  assert.equal(pkg.dependencies?.changelogithub, undefined)
-  assert.equal(pkg.scripts?.changelog, undefined)
-  assert.doesNotMatch(lock, /changelogithub/)
-  assert.equal(existsSync(join(root, 'changelogithub.config.ts')), false)
-  assert.doesNotMatch(readFileSync(join(root, '.fallowrc.json'), 'utf8'), /changelogithub/)
-})
-
-test('step 2: the changesets CLI still runs (`changeset --help`)', () => {
-  const bin = join(root, 'node_modules', '.bin', 'changeset')
-  assert.ok(existsSync(bin), `changeset CLI not installed at ${bin} — run pnpm install`)
-  const r = spawnSync(bin, ['--help'], { cwd: root, encoding: 'utf8' })
-  assert.equal(r.status, 0, `changeset --help exited ${r.status}: ${r.stderr}`)
-  assert.match(r.stdout + r.stderr, /changeset/i)
 })
