@@ -66,7 +66,7 @@ the review login, can exist). Signed-out connect: the provider sends Claude to `
 `sig/exp/ba_iat/ba_pl/ba_param` and `prompt=login`) and redirects to `/signin?redirect=<it>`; the emailed link lands back
 on it signed in and the provider continues to `/auth/consent`. The consent line for `logs` is the only string in
 `i18n/locales/{en,fr,nl}.json` (merged with the layers'). `/connections` lists the owner's consents and revokes one
-(imports velo's `apps/velo/app/utils/claudeConnections.ts` directly — one copy, tested in velo). The status tests
+(`app/utils/claudeConnections.ts`, a copy of velo's helper with a copy of its tests in `tests/claudeConnections.test.ts`). The status tests
 run real better-auth on SQLite, so `pnpm test` first runs `scripts/ensure-sqlite-binding.mjs` (rebuilds
 better-sqlite3's native binding only when an `--ignore-scripts` install left it out). A real connect only works on status.pmcp.dev: the
 token audience is `<BETTER_AUTH_URL>/mcp`, not a PR preview host.

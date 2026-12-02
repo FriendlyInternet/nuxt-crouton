@@ -6,8 +6,8 @@
  * apps (better-auth's `oauth2/get-consents` returns only the caller's). "Revoke"
  * deletes that one consent, after which /mcp refuses the connection's tokens.
  */
-import type { Connection, Fetcher } from '~/utils/connections'
-import { listConnections, revokeConnection } from '~/utils/connections'
+import type { ClaudeConnection, Fetcher, OAuthConsentRow } from '~/utils/claudeConnections'
+import { fetchClientNames, revokeClaudeConnection, toClaudeConnections } from '~/utils/claudeConnections'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -28,8 +28,14 @@ async function copyUrl() {
 const fetcher = $fetch as unknown as Fetcher
 const revoking = ref<string | null>(null)
 
-const { data, error, status } = useAsyncData('status-connections', () => listConnections(fetcher), { server: false })
-const rows = computed<Connection[]>(() => data.value ?? [])
+async function loadConnections(): Promise<ClaudeConnection[]> {
+  const consents = (await fetcher('/api/auth/oauth2/get-consents') as OAuthConsentRow[] | null) ?? []
+  const names = await fetchClientNames(consents.map(c => c.clientId), fetcher)
+  return toClaudeConnections(consents, names)
+}
+
+const { data, error, status } = useAsyncData('status-connections', loadConnections, { server: false })
+const rows = computed<ClaudeConnection[]>(() => data.value ?? [])
 
 const loading = computed(() => status.value === 'pending' || status.value === 'idle')
 
@@ -40,8 +46,7 @@ function formatDate(iso: string) {
 async function revoke(id: string) {
   revoking.value = id
   try {
-    await revokeConnection(id, fetcher)
-    data.value = rows.value.filter(r => r.id !== id)
+    data.value = await revokeClaudeConnection(rows.value, id, fetcher)
   }
   catch {
     toast.add({ title: 'Could not revoke this connection.', color: 'error' })
