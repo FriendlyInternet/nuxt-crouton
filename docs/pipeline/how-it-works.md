@@ -30,7 +30,10 @@ exact word they reply.
      step list plus only the first ticket; `ticket-review.yml -f subject=plan` reviews the step list
      once, and the orchestrator writes each later ticket by hand (with `step=<k>` in its pipeline
      block) and runs `gh workflow run ticket-review.yml -f epic=<E> -f subject=<n>`, which reviews
-     that ticket alone against the epic branch (`scripts/epic-checkout.mjs`); a no-go holds only that
+     that ticket alone against the epic branch (`scripts/epic-checkout.mjs`); when a step's ticket
+     closes and the next step becomes ready (its blockers closed, no ticket yet), the issue-close job
+     posts one note on the epic naming that step and these two commands (`scripts/epic-ready-pr.mjs`,
+     once per step); a no-go holds only that
      ticket and the steps after it (`scripts/ticket-review-actions.mjs`, `scripts/lib/epic-steps.mjs`).
      If a step list turns out wrong, the epic is held: fix the step-list comment by hand and run
      `gh workflow run ticket-review.yml -f epic=<E> -f subject=plan`. If that edit leaves the list
@@ -39,6 +42,9 @@ exact word they reply.
      the field that is wrong. To move an existing epic to
      per-ticket verdicts, add the `tickets:rolling` label; write any missing ticket by hand. A rolling
      epic counts as finished (epic→main PR, postmortem) only when every step has a closed ticket.
+     The issue-close job finds the epic from the closed ticket's pipeline line, else from GitHub's
+     parent link (nearest open parent with an `epic/<n>-*` branch, same rule as the worker), else
+     the ticket's own number (`scripts/epic-ready-pr.mjs`).
      A step whose tickets were all closed as not planned counts as dropped: it does not hold the
      epic, but it is never counted as built, and the epic's status comment, its PR into main and its
      postmortem name it (built N, dropped M).
@@ -67,9 +73,13 @@ exact word they reply.
    issue; it starts once this one closes.
 5. **Checks and build review.** `ci.yml` (the `CI Gate` check) plus `build-review.yml`
    (`scripts/build-review-pick.mjs`). The build review has three answers: `go` → the reviewer adds
-   `build:approved`; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
+   `build:approved`; when the PR still needs the owner's `ok` to merge (any `work-*` → `main` PR that is
+   not incubator-only, or an epic PR touching `.github/workflows/`), the `go` comment says **Next:** reply
+   `ok` to merge; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
    `status:blocked` for the owner; `needs-owner` → one yes/no question on the PR and `status:blocked`
    on the issue: **owner decides here (`ok` / `not ok: …`)**. A red build → `fix-ci-on-failure.yml`.
+   A draft held for visual sign-off gets one 👀 Ready for your ok note once its CI Gate is green and its
+   screenshot is posted (`scripts/lib/held-draft-ready.mjs`).
    The reviewer is given the PR's `plan-checks` table (`scripts/lib/build-review-prompt.mjs`) as the
    record of which plan tests ran and passed on that commit, and judges only whether each test aims
    at the ticket's rule.

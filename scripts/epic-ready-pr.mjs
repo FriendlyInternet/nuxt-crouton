@@ -5,7 +5,33 @@
 // Functions take the github-script `{ github, context, core }` (same shape as wave-release.mjs).
 import { parsePipelineBlock } from './pipeline-context.mjs'
 import { parseEpicNumber, decideOpen, resolveEpicTarget, packagesApprovalCarry, closesNumbers, collectApprovalLines, buildEpicMainPr } from './epic-ready.mjs'
-import { stepsPending, stepSummary } from './lib/epic-steps.mjs'
+import { stepsPending, stepSummary, stepsToWrite, nextStepMarker, isHarnessBot } from './lib/epic-steps.mjs'
+import { walkAncestors, chooseEpicBase } from './epic-base.mjs'
+
+/**
+ * #4828: a hand-attached or plan-split ticket carries no epic in its pipeline line. Ask GitHub's
+ * parent link (same rule as the worker, #3504). Returns { epic, epic_branch } or null; never throws.
+ */
+async function epicFromParentLink({ github, core }, owner, repo, closed, block) {
+  if (block.epic || block.epic_branch || block.base) return null
+  const labels = (closed.labels || []).map(l => (typeof l === 'string' ? l : l?.name))
+  if (labels.includes('epic')) return null
+  const api = async (path) => {
+    try { return (await github.request('GET /' + path)).data } catch (e) {
+      throw new Error(e.status ? `HTTP ${e.status} ${e.message}` : e.message)
+    }
+  }
+  try {
+    const { ancestors, readError } = await walkAncestors(closed.number, `${owner}/${repo}`, api)
+    const r = chooseEpicBase({ block, ancestors, readError })
+    if (r.source === 'parent') {
+      core.info(`epic from parent link: #${r.epic} (${r.epic_branch})`)
+      return { epic: r.epic, epic_branch: r.epic_branch }
+    }
+    if (readError) core.info(`parent link not used: ${r.log}`)
+  } catch (e) { core.warning(`parent link lookup for #${closed.number}: ${e.message}`) }
+  return null
+}
 
 /**
  * Resolve (epicNumber, epicBranch) from either the closed child's pipeline block
@@ -31,6 +57,8 @@ export async function resolveEpicAndBranch({ github, context, core }, { dispatch
     blockEpicNumber = block.epic
     epicNumber = block.epic ?? closed.number
     epicBranch = block.epic_branch
+    const parent = await epicFromParentLink({ github, core }, owner, repo, closed, block)
+    if (parent) { epicNumber = parent.epic; epicBranch = parent.epic_branch }
   }
 
   // Fall back to matching-refs if the block carried no branch (older children, or a
@@ -84,6 +112,48 @@ export async function gatherCarryInput({ github, core, context }, epicBranch) {
   return { subPrs: carryInput, complete: true, unchecked: [] }
 }
 
+/**
+ * PURE (#4163). The note posted on a rolling epic when step k becomes ready (blockers closed, no
+ * ticket yet). No `@` — an FYI-shaped action note must not ping anyone.
+ */
+export function nextStepComment(epic, s) {
+  const cmd = `gh workflow ${'run'} ticket-review.yml -f epic=${epic} -f subject=<ticket>`
+  return [
+    '<!-- pipeline-note -->',
+    `🛠 **Step ${s.step} is next: ${s.title}** — its ticket isn't written yet.`,
+    `Write a ticket with \`<!-- pipeline: epic=${epic} step=${s.step} -->\` in its body, add it as a sub-issue of #${epic}, then run \`${cmd}\`.`,
+    '',
+    `<details><summary>Step ${s.step} goal</summary>`,
+    '',
+    String(s.goal || ''),
+    '',
+    '</details>',
+    '',
+    '> 🤖 **pi.dev harness** · agent pipeline (CI) · _next step (#4163)_',
+    nextStepMarker(epic, s.step),
+  ].join('\n')
+}
+
+const hasNote = (comments, epic, step) =>
+  (comments || []).some((c) => isHarnessBot(c) && String(c.body || '').includes(nextStepMarker(epic, step)))
+
+/** #4163: post one next-step note per ready step of a rolling epic. Never fails the run. */
+async function noteStepsToWrite({ github, core, owner, repo, epicNumber, labels, comments, subIssues }) {
+  try {
+    let ready = stepsToWrite({ labels, comments, subIssues }).filter((s) => !hasNote(comments, epicNumber, s.step))
+    if (!ready.length) return
+    // Re-read the comments just before posting: a concurrent run may have posted one meanwhile.
+    const fresh = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: epicNumber, per_page: 100 })
+    ready = ready.filter((s) => !hasNote(fresh, epicNumber, s.step))
+    for (const s of ready) {
+      try {
+        await github.rest.issues.createComment({ owner, repo, issue_number: epicNumber, body: nextStepComment(epicNumber, s) })
+        core.info(`epic #${epicNumber}: posted next-step note for step ${s.step}`)
+      } catch (e) { core.warning(`epic #${epicNumber}: next-step note for step ${s.step} failed: ${e.message}`) }
+    }
+  } catch (e) { core.warning(`epic #${epicNumber}: next-step notes: ${e.message}`) }
+}
+
 function adjustForSoloLeaf({ core, epicNumber, closedIssueNumber, blockEpicNumber, subIssues }) {
   if (closedIssueNumber === null || epicNumber !== closedIssueNumber) return subIssues
   const { isSolo } = resolveEpicTarget({ closedIssueNumber, blockEpicNumber, subIssueCount: subIssues.length })
@@ -125,6 +195,10 @@ export async function runEpicReadyPr({ github, context, core }, { ownerLogin, di
   if (adjusted === null) return
   subIssues = adjusted
 
+  // 1b) a rolling epic whose next step is ready but has no ticket yet gets one note (#4163).
+  const epicLabels = (epic.labels || []).map(l => (typeof l === 'string' ? l : l.name))
+  await noteStepsToWrite({ github, core, owner, repo, epicNumber, labels: epicLabels, comments: epicComments, subIssues })
+
   // 2) any existing OPEN epic→main PR (idempotency guard)
   const existing = await github.paginate(github.rest.pulls.list,
     { owner, repo, state: 'open', head: `${owner}:${epicBranch}`, base: 'main', per_page: 100 })
@@ -138,7 +212,6 @@ export async function runEpicReadyPr({ github, context, core }, { ownerLogin, di
     changedFiles = (cmp.files || []).length
   } catch (e) { core.warning(`compare main...${epicBranch}: ${e.message}`); return }
 
-  const epicLabels = (epic.labels || []).map(l => (typeof l === 'string' ? l : l.name))
   const pendingSteps = stepsPending({ labels: epicLabels, comments: epicComments, subIssues })
   const { open, reason } = decideOpen({ subIssues, existingEpicMainPrs: existing, changedFiles, pendingSteps })
   core.info(`epic #${epicNumber} (${epicBranch}): ${open ? 'OPEN' : 'skip'} — ${reason}`)

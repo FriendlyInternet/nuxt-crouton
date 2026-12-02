@@ -81,6 +81,8 @@ function buildDependencies(features: string[], modules: Record<string, any>, dep
     '@fyit/crouton-auth': depVersion,
     '@fyit/crouton-i18n': depVersion,
     '@libsql/client': '^0.17.0',
+    // NuxtHub writes node_modules/@nuxthub/* shims into the app that import it (#4797) — declared, not hoisted.
+    '@nuxthub/core': '^0.10.0',
     'drizzle-orm': '^0.45.1',
     // server/db/translations-ui.ts imports it (#4751); same range as crouton-sales/printing.
     'nanoid': '^5.0.0',
