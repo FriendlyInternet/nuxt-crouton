@@ -57,6 +57,18 @@ describe('TableHeader', () => {
     expect(w.text()).toBe('')
   })
 
+  // #4641: a list's own button in #extraButtons (Translations' "Add") isn't lost on a phone
+  it('renders the extraButtons slot in the phone row too', async () => {
+    const TableHeader = (await import('../../app/components/TableHeader.vue')).default
+    const w = mount(TableHeader, {
+      props: { title: 'Translations', collection: 'translationsUi' },
+      slots: { extraButtons: '<button class="extra">add</button>' },
+      global: { stubs }
+    })
+    expect(w.find('.sm\\:hidden .extra').exists()).toBe(true)
+    expect(w.find('.hidden.sm\\:block nav .extra').exists()).toBe(true)
+  })
+
   // covers: T2
   it('drops its own ☰ inside a CroutonTabsPanel and keeps it elsewhere', async () => {
     const inPanel = await mountHeader({ [CROUTON_TABS_PANEL_KEY as symbol]: true })

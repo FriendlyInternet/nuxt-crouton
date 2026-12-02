@@ -20,6 +20,7 @@ export default defineCroutonManifest({
       { name: 'CroutonI18nLanguageSwitcher', description: 'Select menu to switch the current language' },
       { name: 'CroutonI18nListCards', description: 'Translation status badges for an entity' },
       { name: 'TranslationsUiList', description: 'Searchable list of UI translations' },
+      { name: 'TranslationsUiCard', description: 'One UI translation as a compact phone row (key, text, overridden badge, edit)' },
     ],
   },
 })

@@ -11,6 +11,9 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 | `app/composables/useT.ts` | Translation function with team override support |
 | `app/composables/useEntityTranslations.ts` | Entity-specific translation helpers |
 | `app/composables/useTranslationsUi.ts` | Translations collection config |
+| `app/composables/uiTranslationRows.ts` | Pure helpers behind the admin Translations list (#4641): `buildTranslationRows` (merge locale-file keys with DB/team overrides; `id` = keyPath), `translationCategories`, `filterByCategory`, `rowDisplayText`. Import explicitly |
+| `app/collection-components/UiList.vue` | `TranslationsUiList` — admin Translations list, rendered through `CroutonCollection` (`layout="table"`) + `CroutonTableHeader`; category funnel filter in the header's `extraButtons`, own actions column, keeps the edit/override modal (#4641) |
+| `app/collection-components/UiCard.vue` | `TranslationsUiCard` — one translation as a compact phone row (key, text, "overridden" badge, edit); shown below `lg` (#4641) |
 | `app/components/Input.vue` | Multi-language input component |
 | `app/components/Display.vue` | Translated content display |
 | `cli/seed.ts` | Translation seeding CLI |
@@ -112,6 +115,10 @@ All components auto-import with `CroutonI18n` prefix:
 - `Display.vue` → `<CroutonI18nDisplay />`
 - `LanguageSwitcher.vue` → `<CroutonI18nLanguageSwitcher />`
 
+Collection components (`app/collection-components/`) register with the collection prefix instead:
+- `UiList.vue` → `<TranslationsUiList />`
+- `UiCard.vue` → `<TranslationsUiCard />` (the `translationsUi` card)
+
 ## Database Schema
 
 ```typescript
@@ -163,7 +170,9 @@ export default defineNuxtConfig({
 The active locale set comes from the app's `crouton.config.js` `locales` field —
 **not** from per-package hardcoded arrays. All crouton layers that contribute
 i18n locales (`crouton-i18n`, `crouton-core`, `crouton-auth`, `crouton-admin`,
-`crouton-pages`, `crouton-sales`) call `getLayerLocales(<their locales folder>)`
+`crouton-pages`, `crouton-sales`, `crouton-assets`, `crouton-bookings`,
+`crouton-calendar`, `crouton-catalog`, `crouton-events`, `crouton-flow`,
+`crouton-three`) call `getLayerLocales(<their locales folder>)`
 (built on `getCroutonLocales()`) from `@fyit/crouton-i18n/config-utils`, so they
 stay in sync.
 
@@ -178,6 +187,9 @@ defaultLocale: 'nl',
 - If `locales` is set, you get **exactly** that set across every layer. Adding a
   locale code that a layer ships no `{code}.json` for is fine: `getLayerLocales()`
   declares it with `files: []`, so that layer's texts fall back to the default locale.
+- Each locale also carries a `language` (default: its code) — the value `<html lang>`
+  and `og:locale` are built from (via @nuxtjs/seo's site config, #4417). Set
+  `{ code: 'nl', language: 'nl-BE' }` for a region-specific `lang` and an `og:locale`.
 - The **base/required locale** in translation inputs (`CroutonI18nInput`,
   `FormTranslatableOptionItem`, etc.) — the tab marked `*`, the fallback source,
   and the value mirrored to a collection's root field — follows the configured

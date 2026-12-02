@@ -23,7 +23,8 @@ MCP Toolkit integration that automatically exposes all Crouton collections as MC
 | `server/mcp/resources/collections-registry.ts` | All collections metadata as MCP resource |
 | `server/mcp/resources/collection-schema.ts` | Per-collection field info (template resource) |
 | `server/mcp/prompts/data-entry.ts` | Guided data creation prompt |
-| `lib/pages-handler.ts` | `resolvePagesHandler` (the `pages` opt-in decision), `resolveToolkitSetup` (with `croutonAuth.mcpOAuth` → `pagesAtRoot`), `layerPackageNames`, `PAGES_MCP_DIR` |
+| `lib/pages-handler.ts` | `resolvePagesHandler` (the `pages` opt-in decision), `resolveToolkitSetup` (with `croutonAuth.mcpOAuth` → `pagesAtRoot` or `appToolsAtRoot`), `layerPackageNames`, `PAGES_MCP_DIR` |
+| `server/utils/mcp-sign-in.ts` | `defineSignedInMcpHandler(scope, def)`: an app's own `/mcp` handler behind the sign-in (#4698) |
 | `server/handlers/mcp-generic-gate.ts` | `isBlockedGenericMcpPath` + the 404 middleware registered when `genericTools: false` |
 | `server/mcp-pages/index.ts` | The `/mcp` default handler: the sign-in check (middleware) and the nine page tools |
 | `server/mcp-pages/tools/` | The nine page tools, incl. `list_teams`, `create_page`, `list_page_options` and `set_home_page` (thin glue over `lib/tools.ts`) |
@@ -69,8 +70,9 @@ export default defineNuxtConfig({
 |--------|---------|-------------|
 | `name` | `'crouton'` | MCP server name shown to clients |
 | `enabled` | auto-detect | `true` in dev, `false` in prod (unless set) |
-| `genericTools` | `true` | `false` answers 404 on `/mcp/*`; `/mcp` itself serves the page tools only when `pages` + `croutonAuth.mcpOAuth` are both on. `true` cannot be combined with `croutonAuth.mcpOAuth` (build error) |
+| `genericTools` | `true` | `false` answers 404 on `/mcp/*`; `/mcp` itself serves the page tools (`pages`) or the app's tools (`appTools`), only with `croutonAuth.mcpOAuth` on. `true` cannot be combined with `croutonAuth.mcpOAuth` (build error) |
 | `pages` | `false` | `true` serves the live page tools at `/mcp` when `croutonAuth.mcpOAuth` is on (else a build warning, no page tools); the build fails if crouton-pages or crouton-collab is not extended |
+| `appTools` | — | `{ dir, scope }`: the app's `server/<dir>/index.ts` served at `/mcp` behind the sign-in with `scope`; needs `croutonAuth.mcpOAuth` (else a warning), not with `pages: true`, `scope` must be in `croutonAuth.mcpScopes` (build errors) |
 
 ## Page tools at `/mcp`
 
@@ -84,6 +86,25 @@ Lets Claude edit a page **live** (#3982): changes go into the page's live collab
 - **What a page can hold (`list_page_options`, #4606):** page types from `croutonApps[*].pageTypes` + publishable collections (ids = what `create_page` accepts, names translated from the layers' `i18n/locales/en.json`), and editor blocks: TipTap's text nodes, crouton-pages' core `blockRegistry` (image, embed, video, hero, …) and every package block in `appConfig.croutonBlocks`. Each block has `fields` and an `example` node to put in `blocks`; `paneBlock` says `useTool: add_layout`. A package that registers a block in `croutonBlocks` is listed automatically.
 - A first edit on a page whose live document is empty seeds it from the stored content with the editor's deterministic seed, so the two merge.
 - Live edits need collab (`"collab": true`): in production the server pushes through the collab worker's `POST /update`; velo's `wrangler.jsonc` sets `global_fetch_strictly_public` so the app Worker can reach it.
+
+## An app's own tools
+
+An app can serve its OWN tools at `/mcp` instead of the page tools, behind the same Claude sign-in (#4698). One tool set per address: not with `pages: true`.
+
+```ts
+// nuxt.config.ts
+croutonAuth: { mcpOAuth: true, mcpScopes: ['logs'] },
+croutonMcpToolkit: { enabled: true, genericTools: false, appTools: { dir: 'mcp-logs', scope: 'logs' } }
+```
+
+```ts
+// server/mcp-logs/index.ts (only index.ts + subfolders like tools/ at this folder's top level)
+import listLogs from './tools/list-logs'
+export default defineSignedInMcpHandler('logs', { description: 'Read the app logs', tools: [listLogs] })
+// in a tool: const { userId } = useEvent().context.croutonMcpSignIn  — the token names a user, never a team
+```
+
+Ship `auth.consent.scopes.logs` in the app's locale files so the consent page names the scope. `resources` / `prompts` are always empty (no shared-pool fallback).
 
 ## Tools Reference
 
@@ -111,7 +132,7 @@ Lets Claude edit a page **live** (#3982): changes go into the page's live collab
 
 ## How MCP Toolkit Discovery Works
 
-The `@nuxtjs/mcp-toolkit` module uses `getLayerDirectories()` from `@nuxt/kit` to scan ALL Nuxt layers for `server/mcp/{tools,resources,prompts}/` directories. Since `crouton-mcp-toolkit` is a layer, its definitions are automatically discovered without specifying absolute paths. The pages handler is deliberately outside that folder (`server/mcp-pages/`); the module adds it through the `mcp:definitions:paths` hook only when `pages: true` **and** `croutonAuth.mcpOAuth` are both on; it then serves the page tools at `/mcp` as the default handler (`server/mcp-pages/index.ts`).
+The `@nuxtjs/mcp-toolkit` module uses `getLayerDirectories()` from `@nuxt/kit` to scan ALL Nuxt layers for `server/mcp/{tools,resources,prompts}/` directories. Since `crouton-mcp-toolkit` is a layer, its definitions are automatically discovered without specifying absolute paths. The pages handler is deliberately outside that folder (`server/mcp-pages/`); the module adds it through the `mcp:definitions:paths` hook only when `pages: true` **and** `croutonAuth.mcpOAuth` are both on; it then serves the page tools at `/mcp` as the default handler (`server/mcp-pages/index.ts`). With `appTools`, the app's own `server/<dir>/` goes through the same hook (the toolkit finds an index that only the app has; proven while planning #4698). Keep only `index.ts` + subfolders at its top level: every other top-level file loads as a named handler.
 
 ## Common Tasks
 

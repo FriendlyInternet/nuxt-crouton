@@ -101,7 +101,7 @@ Inputs: `app`, `workspace` (apps|pocs), `environment`, `staging-url`/`production
 1. `pnpm install --frozen-lockfile --ignore-scripts` → `pnpm rebuild better-sqlite3 || true`.
 2. Layer-dist cache keyed on **build-set hash + `hashFiles('packages/**/*.ts')`** (the #745 cross-app cache-collision fix). `@fyit/crouton-devtools` is always appended to the layer set.
 3. `nuxt prepare`, then **the one real step** — which script runs depends on the trigger: `pnpm run cf:deploy` (prod) or `cf:staging` (a `push`/`workflow_dispatch` staging deploy — the source of truth is the app's `package.json`, so CI and a dev's laptop run the identical script) — but a `pull_request` deploy runs neither: it builds directly, then rewrites the config into the isolated per-PR preview (`pr-preview-wrangler.mjs`, #2020) before its own inline `wrangler deploy`, so the shared staging Worker is never touched by a PR.
-4. Optional `wrangler secret bulk` from `WORKER_SECRETS_JSON` (see §3 trap).
+4. Optional `wrangler secret bulk` from `WORKER_SECRETS_JSON` (see §3 trap). Then (shared staging only) the app's own entry from `RESEND_WEBHOOK_SECRETS_JSON` → `NUXT_EMAIL_RESEND_WEBHOOK_SECRET` (#3554).
 5. Preview-review bridge (#607): staging + PR-tied only — pushes `NUXT_CROUTON_REVIEW_*` Worker secrets so in-page overlay comments post to the PR as `nuxt-harness[bot]`.
 6. `BETTER_AUTH_SECRET` auto-generated (`openssl rand -hex 32`) if the Worker has none; never rotates an existing one; skips (with `::warning::`) if `wrangler secret list` fails. A new PR-preview Worker gets it earlier, with its first `wrangler deploy` (`--secrets-file`, `scripts/pr-preview-secrets.mjs`, #4755), so no version without the secret ever serves.
 7. Demo data seeded (staging only, #1370): `crouton-seed` into the staging or PR-preview DB — the ONLY seed per deploy (#2366); `"seed": false` in `deploy.config.json` opts out.
@@ -154,6 +154,7 @@ Flow for pins, booking-demo, crate, crouton-builder, gallery, notes, snippets an
 | `HARNESS_APP_ID` + `HARNESS_APP_PRIVATE_KEY` | many workflows (grep for it) | The "Nuxt Harness" GitHub App — see the cascade rule below |
 | `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | deploy/db workflows | Token scopes: account Workers Scripts/D1/KV/R2 Edit + zone Workers Routes + DNS Edit (details: `deploy` skill, Credentials) |
 | `WORKER_SECRETS_JSON` | `deploy-app.yml` | Optional bundle of Worker secrets — **see the trap below** |
+| `RESEND_WEBHOOK_SECRETS_JSON` | `deploy-app.yml` | Per-app Resend webhook signing secrets `{ "<app>": "whsec_…" }` → `NUXT_EMAIL_RESEND_WEBHOOK_SECRET` on that app's shared-staging Worker only; repo-level (same trap as below) (#3554) |
 | `RESEND_API_KEY` | digests, red-team email | Email rail; steps skip green when unset |
 | `REVIEW_SEED_SECRET` | deploy-app.yml | **Required** salt for review-login passwords — unset → no review login, pre-prod gate refuses (#2358) |
 | `PI_PROVIDER_KEY` | pi.dev variants | pi's model-provider key; required by `decompose-on-issue-pidev.yml` (live via the `work-this` router / bot-applied `delegate*`, #3208). Funding state not verifiable from the repo — if a pi run errors at the agent step, check this key's credit first |
