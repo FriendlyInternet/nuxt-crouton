@@ -47,11 +47,17 @@ export interface ToolkitSetupPlan {
   pages: boolean
   /** Serve the page tools at `/mcp` (the default handler); the gate lets only `/mcp` through. */
   pagesAtRoot: boolean
+  /** The app's own handler folder (#4698), when it is served. */
+  appTools: { dir: string, scope: string } | null
+  /** Serve the app's own tools at `/mcp` (the default handler); the gate lets only `/mcp` through. */
+  appToolsAtRoot: boolean
   /** Build-time warnings module.ts prints (dev and prod). */
   warnings: string[]
 }
 
 export const PAGES_NEED_SIGN_IN_WARNING = 'croutonMcpToolkit.pages: page tools need croutonAuth.mcpOAuth (sign-in); none served'
+export const APP_TOOLS_NEED_SIGN_IN_WARNING = 'croutonMcpToolkit.appTools: an app\'s tools need croutonAuth.mcpOAuth (sign-in); none served'
+export const APP_TOOLS_WITH_PAGES_ERROR = 'croutonMcpToolkit.appTools cannot be combined with croutonMcpToolkit.pages: one set of tools per address — pick one'
 const SIGN_IN_WITH_GENERIC_TOOLS_ERROR = 'croutonAuth.mcpOAuth cannot be combined with croutonMcpToolkit.genericTools: the generic collection tools still use member tokens — set genericTools: false'
 
 /**
@@ -60,22 +66,80 @@ const SIGN_IN_WITH_GENERIC_TOOLS_ERROR = 'croutonAuth.mcpOAuth cannot be combine
  * `mcpOAuth` is `croutonAuth.mcpOAuth`: the page tools are served only with it
  * (else a warning, no page tools), and it cannot be combined with the generic
  * tools (they would share `/mcp` but still take member tokens — build error).
+ *
+ * `appTools` (#4698): the app's own handler folder served at `/mcp` instead of
+ * the page tools. Not with `pages: true` (one tool set per address), only with
+ * sign-in (else a warning), and its `scope` must be one of `mcpScopes`
+ * (`croutonAuth.mcpScopes`, default `['pages']`). No package check: it needs
+ * neither crouton-pages nor crouton-collab.
  */
 export function resolveToolkitSetup(
-  config: { enabled?: boolean, genericTools?: boolean, pages?: boolean },
+  config: { enabled?: boolean, genericTools?: boolean, pages?: boolean, appTools?: { dir: string, scope: string } },
   dev: boolean,
   layerPackages: () => string[],
-  mcpOAuth = false
+  mcpOAuth = false,
+  mcpScopes: string[] = ['pages']
 ): ToolkitSetupPlan {
-  const enabled = config.enabled ?? dev
-  if (!enabled) return { enabled: false, genericTools: false, pages: false, pagesAtRoot: false, warnings: [] }
-  const genericTools = config.genericTools !== false
-  if (mcpOAuth && genericTools) throw new Error(SIGN_IN_WITH_GENERIC_TOOLS_ERROR)
-  const { enabled: pagesOk } = resolvePagesHandler({ pages: config.pages, layerPackages: layerPackages() })
-  if (pagesOk && !mcpOAuth) {
-    return { enabled: true, genericTools, pages: false, pagesAtRoot: false, warnings: [PAGES_NEED_SIGN_IN_WARNING] }
+  if (!toolkitEnabled(config.enabled, dev)) return { ...OFF_PLAN, warnings: [] }
+  const genericTools = genericToolsAllowed(config.genericTools, mcpOAuth)
+  if (config.appTools) return resolveAppTools(config.appTools, config.pages, genericTools, mcpOAuth, mcpScopes)
+  return resolvePagesPlan(config.pages, genericTools, layerPackages, mcpOAuth)
+}
+
+const OFF_PLAN = { enabled: false, genericTools: false, pages: false, pagesAtRoot: false, appTools: null, appToolsAtRoot: false } as const
+
+/** `enabled` unset → on in dev only. */
+function toolkitEnabled(enabled: boolean | undefined, dev: boolean): boolean {
+  return enabled ?? dev
+}
+
+/** Generic tools are on unless `false`; with sign-in on they are refused (build error). */
+function genericToolsAllowed(genericTools: boolean | undefined, mcpOAuth: boolean): boolean {
+  const on = genericTools !== false
+  if (mcpOAuth && on) throw new Error(SIGN_IN_WITH_GENERIC_TOOLS_ERROR)
+  return on
+}
+
+/** The `pages` branch of `resolveToolkitSetup` (toolkit on, no `appTools`). */
+function resolvePagesPlan(
+  pages: boolean | undefined,
+  genericTools: boolean,
+  layerPackages: () => string[],
+  mcpOAuth: boolean
+): ToolkitSetupPlan {
+  const { enabled: pagesOk } = resolvePagesHandler({ pages, layerPackages: layerPackages() })
+  const base = { enabled: true, genericTools, appTools: null, appToolsAtRoot: false } as const
+  if (pagesOk && !mcpOAuth) return { ...base, pages: false, pagesAtRoot: false, warnings: [PAGES_NEED_SIGN_IN_WARNING] }
+  return { ...base, pages: pagesOk, pagesAtRoot: pagesOk, warnings: [] }
+}
+
+/**
+ * The toolkit's inputs from `croutonAuth`: the sign-in flag, and `mcpScopes`
+ * (unset or empty → `['pages']`, the same fallback crouton-auth applies).
+ */
+export function toolkitAuthInputs(croutonAuth: { mcpOAuth?: unknown, mcpScopes?: unknown } = {}): { mcpOAuth: boolean, mcpScopes: string[] } {
+  return { mcpOAuth: croutonAuth.mcpOAuth === true, mcpScopes: configuredMcpScopes(croutonAuth.mcpScopes) }
+}
+
+function configuredMcpScopes(scopes: unknown): string[] {
+  return Array.isArray(scopes) && scopes.length > 0 ? scopes as string[] : ['pages']
+}
+
+/** The `appTools` branch of `resolveToolkitSetup` (toolkit already on). */
+function resolveAppTools(
+  appTools: { dir: string, scope: string },
+  pages: boolean | undefined,
+  genericTools: boolean,
+  mcpOAuth: boolean,
+  mcpScopes: string[]
+): ToolkitSetupPlan {
+  if (pages === true) throw new Error(APP_TOOLS_WITH_PAGES_ERROR)
+  const off = { enabled: true, genericTools, pages: false, pagesAtRoot: false } as const
+  if (!mcpOAuth) return { ...off, appTools: null, appToolsAtRoot: false, warnings: [APP_TOOLS_NEED_SIGN_IN_WARNING] }
+  if (!mcpScopes.includes(appTools.scope)) {
+    throw new Error(`croutonMcpToolkit.appTools.scope "${appTools.scope}" is not in croutonAuth.mcpScopes (${mcpScopes.join(', ')}) — add it there`)
   }
-  return { enabled: true, genericTools, pages: pagesOk, pagesAtRoot: pagesOk && mcpOAuth, warnings: [] }
+  return { ...off, appTools, appToolsAtRoot: true, warnings: [] }
 }
 
 /** A root's package.json `name`, or null without a readable one (e.g. the app's own root). */
