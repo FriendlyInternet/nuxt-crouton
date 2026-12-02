@@ -25,7 +25,7 @@ const PACKAGES = [
   'crouton-three',
 ]
 
-type LayerLocale = { code: string, name: string, file?: string, files?: string[] }
+type LayerLocale = { code: string, name: string, language?: string, file?: string, files?: string[] }
 
 const g = globalThis as unknown as Record<string, unknown>
 let hadDefine = false
@@ -90,8 +90,8 @@ describe('package layers declare exactly the app\'s locales', () => {
     appWith(['en', 'es'])
     const locales = await layerLocales(pkg)
     expect(locales).toEqual([
-      { code: 'en', name: 'English', file: 'en.json' },
-      { code: 'es', name: 'Español', files: [] },
+      { code: 'en', name: 'English', file: 'en.json', language: 'en' },
+      { code: 'es', name: 'Español', files: [], language: 'es' },
     ])
   })
 })
