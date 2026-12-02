@@ -386,6 +386,26 @@ describe('bookings layout store: the New booking block and the `create` date tap
     expect(s.creatingAt.value).toBeNull()
   })
 
+  // PR #4840 review: a booking saved from the New booking card must reach the list and calendar
+  it('bookings-create: a saved booking is in the store\'s bookings, list and calendar after the reload', async () => {
+    const jan = new Date(2027, 0, 4)
+    // The reload returns what the batch endpoint saved: status `active`, a later month
+    refresh = vi.fn(async () => {
+      bookingsData.value = [...bookingsData.value, { id: 'new', date: '2027-01-03T23:00:00.000Z', status: 'active', location: 'a' }]
+    })
+    const s = copy('bookings')
+    fire('bookings-create', 'newBooking', s, jan)
+    fire('bookings-create', 'created', s)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(s.bookings.value.map(b => b.id)).toContain('new')
+    // default filters do not hide it (not cancelled, no status/location filter)
+    expect(props('bookings-list', s).bookings.map((b: any) => b.id)).toContain('new')
+    expect(props('bookings-calendar-only', s).bookings.map((b: any) => b.id)).toContain('new')
+    expect(s.creatingAt.value).toBeNull()
+  })
+
   // covers: T1
   it('in preview mode newBooking does nothing and readOnly is passed down', () => {
     const s = copy('bookings')
