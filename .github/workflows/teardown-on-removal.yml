@@ -173,3 +173,7 @@ jobs:
         run: |
           echo "::error::Not everything was deleted for: $FAILED — see the Delete Cloudflare resources step."
           exit 1
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

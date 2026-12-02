@@ -1,21 +1,21 @@
 <template>
+  <!-- Inside a CollectionViewer this renders nothing: the viewer's CroutonPageHeader owns the title and buttons (#4749) -->
   <div>
     <!--
-      Below `sm` the navbar is hidden. Inside a CollectionViewer that's all: the
-      viewer shows its own title + icon actions (#691). Standalone lists get a
-      compact title + "+" row here instead (#4636). Inside a CroutonTabsPanel the
-      bar already names the page, so the row keeps only "+" (#4677).
+      Below `sm` the navbar is hidden. Standalone lists get a compact title +
+      "+" row here instead (#4636). Inside a CroutonTabsPanel the bar already
+      names the page, so the row keeps only "+" (#4677).
     -->
     <div
       v-if="showPhoneRow"
       class="flex sm:hidden items-center gap-2 px-4 py-3"
-      :class="showTitle ? 'justify-between' : 'justify-end'"
+      :class="phoneRowJustify"
     >
       <h2
         v-if="showTitle"
         class="text-lg font-semibold truncate min-w-0"
       >
-        {{ title || collection }}
+        {{ phoneTitle }}
       </h2>
       <UButton
         v-if="createButton"
@@ -27,10 +27,13 @@
         @click="handleCreate"
       />
     </div>
-    <div class="hidden sm:block">
+    <div
+      v-if="showNavbar"
+      class="hidden sm:block"
+    >
       <!-- Inside a CroutonTabsPanel the bar above already has the ☰ (#4636) -->
       <UDashboardNavbar
-        :title="collection || t('table.data')"
+        :title="navbarTitle"
         :toggle="!inTabsPanel"
       >
         <template #left>
@@ -43,13 +46,13 @@
           <slot name="extraButtons" />
 
           <CroutonImportButton
-            v-if="importButton && collection"
+            v-if="showImport"
             :collection="collection"
             @import-complete="$emit('import-complete')"
           />
 
           <CroutonExportButton
-            v-if="exportButton && rows?.length"
+            v-if="showExport"
             :collection="collection"
             :rows="rows"
           />
@@ -101,6 +104,13 @@ const props = withDefaults(defineProps<{
 const showTitle = computed(() => !inTabsPanel)
 // Phone row: hidden inside a viewer, and inside a tabs panel when there's no "+"
 const showPhoneRow = computed(() => !inViewer && (showTitle.value || props.createButton))
+const phoneRowJustify = computed(() => showTitle.value ? 'justify-between' : 'justify-end')
+const phoneTitle = computed(() => props.title || props.collection)
+// The sm+ navbar: none inside a viewer (#4749)
+const showNavbar = !inViewer
+const navbarTitle = computed(() => props.collection || t('table.data'))
+const showImport = computed(() => props.importButton && !!props.collection)
+const showExport = computed(() => props.exportButton && !!props.rows?.length)
 
 // Theme variant support
 const getVariant = (base: string) => {

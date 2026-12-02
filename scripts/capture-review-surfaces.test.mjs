@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
-import { slug, outName, parseSurfaces, parseAction, isFlatFrame, parsePrSurfaces, resolveSurfaces, resultLine, deriveSurfaces, readPrBody, pickSurfaces, settlePage, waitForHydration, isLoading, changesScreen, appPackages, landingRejection, isAuthPath, authTryDecision, noneReason, sessionFromResponse } from './capture-review-surfaces.mjs'
+import { slug, outName, parseSurfaces, parseAction, isFlatFrame, parsePrSurfaces, resolveSurfaces, resultLine, deriveSurfaces, readPrBody, pickSurfaces, settlePage, waitForHydration, isLoading, changesScreen, appPackages, landingRejection, isAuthPath, authTryDecision, noneReason, sessionFromResponse, rejectionOutcome, finishCapture } from './capture-review-surfaces.mjs'
 import * as captureModule from './capture-review-surfaces.mjs'
 import { LOADING_MARKERS } from './lib/capture-validate.mjs'
 
@@ -778,4 +778,112 @@ test('resolveSurfaces: a reasoned "no screen to check" keeps the manifest\'s own
   const manifest = { reviewSurfaces: [{ name: 'home', path: '/dashboard' }] }
   const r = resolveSurfaces({ manifest, prBody: '<!-- review-surface-none: scripts only -->', app: 'kassa', changedFiles: ['packages/crouton-core/app/components/X.vue'] })
   assert.deepEqual(r.surfaces.map(s => [s.name, s.path]), [['no-screen-home', '/dashboard']])
+})
+
+// covers: T1
+test('#4798 parsePrSurfaces fills a declared [team]/[teamSlug]/[team-slug] segment, never [slug]', () => {
+  for (const seg of ['[team]', '[teamSlug]', '[team-slug]', '{team}']) {
+    const [s] = parsePrSurfaces(`<!-- review-surface: booking-demo /admin/${seg}/blocks -->`, 'booking-demo', 'test1')
+    assert.equal(s.path, '/admin/test1/blocks', seg)
+  }
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /admin/[team] -->', 'a', 'test1')[0].path, '/admin/test1')
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /admin/[team]?tab=x -->', 'a', 'test1')[0].path, '/admin/test1?tab=x')
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /x/[slug] -->', 'a', 'test1')[0].path, '/x/[slug]')
+  assert.equal(parsePrSurfaces('<!-- review-surface: a /x/[teams]/y -->', 'a', 'test1')[0].path, '/x/[teams]/y')
+})
+
+// covers: T2
+test('#4798 resolveSurfaces records where each surface came from', () => {
+  const declared = resolveSurfaces({ manifest: {}, prBody: '<!-- review-surface: kdm /admin/{team}/x -->', app: 'kdm', changedFiles: [] })
+  assert.deepEqual(declared.surfaces.map(s => s.origin), ['declared'])
+  const derived = resolveSurfaces({ manifest: {}, prBody: '', app: 'kdm', changedFiles: ['pocs/kdm/app/pages/admin/[team]/workspace.vue'] })
+  assert.deepEqual(derived.surfaces.map(s => s.origin), ['derived'])
+  const start = resolveSurfaces({ manifest: {}, prBody: '', app: 'kdm', changedFiles: ['scripts/x.mjs'] })
+  assert.equal(start.surfaces.length, 1)
+  assert.equal(start.surfaces[0].origin, undefined)
+})
+
+// covers: T3
+test('#4798 a guessed /auth/login that lands on /signin twice is skipped, not rejected', () => {
+  const surface = { name: 'auth-login', path: '/auth/login', checkLanding: true, origin: 'derived' }
+  const tries = [{ url: 'https://x.dev/signin', session: true }, { url: 'https://x.dev/signin', dialogForm: false }]
+  const decision = authTryDecision(surface, tries)
+  assert.equal(decision.reject, 'landed on /signin instead of /auth/login')
+  const out = rejectionOutcome(surface, { reason: decision.reject, landedUrl: tries[1].url })
+  assert.deepEqual(out, { status: 'skipped', reason: 'guessed page /auth/login redirects to /signin' })
+  assert.equal(resultLine(surface.name, out.status, out.reason), 'surface=auth-login status=skipped reason=guessed page /auth/login redirects to /signin')
+})
+
+// covers: T4
+test('#4798 a declared redirect and a guessed pop-up rejection stay rejected', () => {
+  const declared = { name: 'auth-login', path: '/auth/login', checkLanding: true, origin: 'declared' }
+  const tries = [{ url: 'https://x.dev/signin', session: true }, { url: 'https://x.dev/signin', dialogForm: false }]
+  const d = authTryDecision(declared, tries)
+  assert.deepEqual(rejectionOutcome(declared, { reason: d.reject, landedUrl: tries[1].url }), { status: 'rejected', reason: 'landed on /signin instead of /auth/login' })
+  const guessed = { name: 'auth-consent', path: '/auth/consent', checkLanding: true, origin: 'derived' }
+  const popTries = [{ url: 'https://x.dev/auth/login', session: true }, { url: 'https://x.dev/', dialogForm: true }]
+  const p = authTryDecision(guessed, popTries)
+  assert.match(p.reject, /^a sign-in pop-up on \/ is not \/auth\/consent/)
+  assert.deepEqual(rejectionOutcome(guessed, { reason: p.reject, landedUrl: popTries[1].url }), { status: 'rejected', reason: p.reject })
+})
+
+// A fake Playwright page: screenshot writes a small file, everything else answers as given.
+async function runFinish({ surface, status, title, text }) {
+  const { mkdtempSync, writeFileSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'cap4798-'))
+  const file = join(dir, 'shot.png')
+  const page = {
+    waitForTimeout: async () => {},
+    title: async () => title,
+    evaluate: async () => text,
+    screenshot: async ({ path }) => writeFileSync(path, 'png'),
+    context: () => ({ browser: () => null }),
+  }
+  const lines = []
+  const orig = console.log
+  console.log = (...a) => { lines.push(a.join(' ')) }
+  let result
+  try { result = await finishCapture(page, status, surface, file) } finally { console.log = orig }
+  return { result, exists: existsSync(file), line: lines.find(l => l.startsWith('surface=')) }
+}
+
+// covers: T5
+test('#4798 finishCapture skips a guessed page that shows a 404 and deletes its PNG', async () => {
+  const r = await runFinish({ surface: { name: 'x', path: '/x', checkLanding: true, origin: 'derived', do: [] }, status: 404, title: 'Page not found', text: 'Page not found' })
+  assert.equal(r.result, null)
+  assert.equal(r.exists, false)
+  assert.equal(r.line, 'surface=x status=skipped reason=guessed page /x shows a 404')
+})
+
+// covers: T6
+test('#4798 finishCapture rejects a declared page that shows a 404 and deletes its PNG', async () => {
+  const r = await runFinish({ surface: { name: 'x', path: '/x', checkLanding: true, origin: 'declared', do: [] }, status: 404, title: 'Page not found', text: 'Page not found' })
+  assert.equal(r.result, null)
+  assert.equal(r.exists, false)
+  assert.equal(r.line, 'surface=x status=rejected reason=error page (status 404, title "Page not found")')
+})
+
+// covers: T7
+test('#4798 finishCapture still rejects a guessed page stuck on Nuxt\'s loading screen', async () => {
+  const r = await runFinish({ surface: { name: 'x', path: '/x', checkLanding: true, origin: 'derived', do: [] }, status: 200, title: '', text: 'Nuxt is loading' })
+  assert.equal(r.result, null)
+  assert.equal(r.exists, false)
+  assert.equal(r.line, "surface=x status=rejected reason=stuck on Nuxt's loading screen")
+})
+
+// covers: T8
+test('#4798 the workflow\'s red-check grep ignores skipped, and the script prints only known statuses', () => {
+  const src = readFileSync(new URL('./capture-review-surfaces.mjs', import.meta.url), 'utf8')
+  const statuses = new Set([...src.matchAll(/report\([^,]+,\s*'([a-z]+)'/g)].map(m => m[1]))
+  for (const m of src.matchAll(/status: '([a-z]+)'/g)) statuses.add(m[1])
+  assert.deepEqual([...statuses].sort(), ['error', 'none', 'ok', 'rejected', 'skipped'])
+  const yml = readFileSync(new URL('../.github/workflows/preview-screenshot.yml', import.meta.url), 'utf8')
+  const bad = /grep -E '(\^surface=\[\^ \]\+ status=\(rejected\|error\) )'/.exec(yml)
+  assert.ok(bad, 'BAD grep found in preview-screenshot.yml')
+  const re = new RegExp(bad[1])
+  assert.ok(re.test(resultLine('a', 'rejected', 'r')))
+  assert.ok(re.test(resultLine('a', 'error', 'r')))
+  assert.ok(!re.test(resultLine('a', 'skipped', 'r')))
 })

@@ -59,7 +59,7 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 | `deploy-pocs.yml` | push to main + PR (paths `pocs/**, packages/**`, lockfile) + `workflow_dispatch(app, mode)` | POC staging deploys (trunk = staging; only POCs whose folder or a package they use changed) + POC staging previews; `mode: version` = immutable Workers-version preview URL. Steps: `poc-deploy` skill |
 | `deploy-docs.yml` | push to main (`docs/**`) / PR build-smoke / dispatch | Docs site — self-contained, NOT via deploy-app.yml |
 | `deploy-sandbox.yml` | dispatch | Manual `sandboxes/*` deploy |
-| `report-failed-deploy.yml` | `workflow_run[completed]` of the deploy workflows | On failure on `main`, opens exactly one issue per failing run (idempotency marker, #340). |
+| `report-failed-deploy.yml` | `workflow_run[completed]` of the deploy workflows + `CI` + `E2E` | On failure on `main`, one rolling ticket per workflow[+app] (commented on re-failure, #1639). CI/E2E tickets carry `post-merge-red` and close themselves once every failed job passes in a later run on `main` (#4784). |
 
 ### Agent pipeline (see §5 for the chain)
 
@@ -103,7 +103,7 @@ Inputs: `app`, `workspace` (apps|pocs), `environment`, `staging-url`/`production
 3. `nuxt prepare`, then **the one real step** — which script runs depends on the trigger: `pnpm run cf:deploy` (prod) or `cf:staging` (a `push`/`workflow_dispatch` staging deploy — the source of truth is the app's `package.json`, so CI and a dev's laptop run the identical script) — but a `pull_request` deploy runs neither: it builds directly, then rewrites the config into the isolated per-PR preview (`pr-preview-wrangler.mjs`, #2020) before its own inline `wrangler deploy`, so the shared staging Worker is never touched by a PR.
 4. Optional `wrangler secret bulk` from `WORKER_SECRETS_JSON` (see §3 trap).
 5. Preview-review bridge (#607): staging + PR-tied only — pushes `NUXT_CROUTON_REVIEW_*` Worker secrets so in-page overlay comments post to the PR as `nuxt-harness[bot]`.
-6. `BETTER_AUTH_SECRET` auto-generated (`openssl rand -hex 32`) if the Worker has none; never rotates an existing one; skips (with `::warning::`) if `wrangler secret list` fails.
+6. `BETTER_AUTH_SECRET` auto-generated (`openssl rand -hex 32`) if the Worker has none; never rotates an existing one; skips (with `::warning::`) if `wrangler secret list` fails. A new PR-preview Worker gets it earlier, with its first `wrangler deploy` (`--secrets-file`, `scripts/pr-preview-secrets.mjs`, #4755), so no version without the secret ever serves.
 7. Demo data seeded (staging only, #1370): `crouton-seed` into the staging or PR-preview DB — the ONLY seed per deploy (#2366); `"seed": false` in `deploy.config.json` opts out.
 8. Review login seeded (staging only, #608): deterministic `review+<app>-<key>@example.com` via `scripts/seed-review-login.mjs`; password derived from the required `REVIEW_SEED_SECRET`, reset on rotation (#2358). The one-click sign-in link is **emailed** to the owner (Resend), never posted.
 9. Deployed smoke: `scripts/smoke-deployed.mjs` (login + CRUD + screenshot, artifact `smoke-<app>`). Report-only unless `smoke.required` in `deploy.config.json`.

@@ -104,7 +104,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 
 ### Team Components
 - `CreateForm`, `Switcher`, `Settings`
-- `Members`, `MemberRow`, `MemberInviteForm`
+- `Members` (props `showInviteButton`, `hideHeader`; `v-model:layout` grid|table; emits `invite`, `update:count`), `MemberRow`, `MemberInviteForm`
 - `Invitations`, `DeleteConfirm`
 
 ### Admin Components

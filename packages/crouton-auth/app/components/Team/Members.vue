@@ -19,15 +19,20 @@ import type { MemberRole, Member, MemberWithUser } from '../../../types'
 interface Props {
   /** Show invite button */
   showInviteButton?: boolean
+  /** Hide the "Teamleden" heading block — the page draws its own bar (CroutonPageHeader, #4749) */
+  hideHeader?: boolean
 }
 
-withDefaults(defineProps<Props>(), {
-  showInviteButton: true
+const props = withDefaults(defineProps<Props>(), {
+  showInviteButton: true,
+  hideHeader: false
 })
 
 const emit = defineEmits<{
   /** Emitted when invite is clicked */
   invite: []
+  /** The number of members, whenever it changes (so a page bar can show it) */
+  'update:count': [count: number]
 }>()
 
 const { t } = useT()
@@ -46,6 +51,7 @@ const {
 const canManageTeam = useCan('team:manage')
 const canManageMembers = canManageTeam
 const canInviteMembers = canManageTeam
+const showInvite = computed(() => props.showInviteButton && canInviteMembers.value)
 
 // The team's own roles (#4106), offered in the role picker after the base roles.
 const { roles: teamRoles, refresh: refreshTeamRoles } = useTeamRoles()
@@ -66,14 +72,26 @@ const {
 const { user } = useSession()
 const notify = useNotify()
 
-// Layout toggle
-const layout = ref<'grid' | 'table'>('grid')
+// Layout toggle — `v-model:layout` lets a page bar drive it (#4749)
+const layout = defineModel<'grid' | 'table'>('layout', { default: 'grid' })
+
+// Look of one layout-switch button: highlighted when it is the current layout
+function layoutButton(value: 'grid' | 'table') {
+  const active = layout.value === value
+  return {
+    variant: active ? 'subtle' as const : 'ghost' as const,
+    color: active ? 'primary' as const : 'neutral' as const,
+    'aria-pressed': active
+  }
+}
 
 // Local loading state
 const loadingMemberId = ref<string | null>(null)
 
 // Selection state for bulk actions
 const selectedMemberIds = ref<Set<string>>(new Set())
+
+watch(() => members.value.length, n => emit('update:count', n), { immediate: true })
 
 // Load members on mount
 onMounted(async () => {
@@ -410,7 +428,10 @@ const columns = computed<TableColumn<MemberRow>[]>(() => {
 
 <template>
   <div class="space-y-6">
-    <div class="flex items-center justify-between">
+    <div
+      v-if="!hideHeader"
+      class="flex items-center justify-between"
+    >
       <div>
         <h3 class="text-lg font-semibold">
           {{ t('teams.teamMembers') }}
@@ -422,27 +443,23 @@ const columns = computed<TableColumn<MemberRow>[]>(() => {
       <div class="flex items-center gap-2">
         <div class="flex items-center rounded-md border border-default">
           <UButton
+            v-bind="layoutButton('grid')"
             icon="i-lucide-layout-grid"
-            :variant="layout === 'grid' ? 'subtle' : 'ghost'"
-            :color="layout === 'grid' ? 'primary' : 'neutral'"
             size="xs"
             :aria-label="t('teams.gridLayout')"
-            :aria-pressed="layout === 'grid'"
             @click="layout = 'grid'"
           />
           <UButton
+            v-bind="layoutButton('table')"
             icon="i-lucide-list"
-            :variant="layout === 'table' ? 'subtle' : 'ghost'"
-            :color="layout === 'table' ? 'primary' : 'neutral'"
             size="xs"
             :aria-label="t('teams.tableLayout')"
-            :aria-pressed="layout === 'table'"
             @click="layout = 'table'"
           />
         </div>
 
         <UButton
-          v-if="showInviteButton && canInviteMembers"
+          v-if="showInvite"
           icon="i-lucide-user-plus"
           @click="emit('invite')"
         >
