@@ -187,6 +187,7 @@ Failure contract (strengthens #1302 / #1286, fixes #1357's exit-0 disease):
   `cause: 'no-db-generate-script'`; the summary's step 1 says to add the script.
 - **drizzle-kit error** → `{ reason: 'generate-failed', detail }` → non-zero.
 
+Every scaffold (with or without `--cf`) gets `drizzle.config.ts` and the `db:generate` script (#4751).
 The scaffolded `drizzle.config.ts` (`tmplDrizzleConfig`) calls
 `resolveSchemaSourcesSync(process.cwd())` at runtime — a **sync** resolver
 (drizzle-kit's esbuild config loader is CJS and rejects top-level await), imported
@@ -222,9 +223,10 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
+| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` deps | always | always (#4751) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
-`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm dev`.
+`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
 `--noCf` is kept as a deprecated alias for `--no-cf`.
 
 ### Init Options
@@ -319,7 +321,6 @@ NOT Cloudflare Pages. Generated artifacts:
 | `deploy.config.json` | The opt-in the generic **Deploy Apps/POCs** pipeline reads (#481/#638) — `layerPackages` + the deploy URLs. #1367/#1371: `stagingUrl`/`productionUrl` are emitted **only with `--domain`** (= exactly when the matching custom-domain routes are written), so staging is `https://<name>-staging.<zone>` (NOT the prod pattern) for apps; a `--poc` gets `stagingUrl: https://<name>.<zone>` and no `productionUrl`, matching its only route and what `scripts/scaffold-poc-deploy.mjs` writes (#4142). **Without `--domain` → `stagingUrl: ""`**, and the deploy resolves the real `*.workers.dev` URL (#1369) rather than advertising an alias that was never bound (the dead-preview bug). `tmplDeployConfig` in `lib/scaffold-app.ts` |
 | `scripts/sync-wrangler-ids.mjs` | After provisioning, queries `wrangler d1 list`/`kv namespace list` and writes the ids back into `wrangler.jsonc` (D1 by `database_name`, KV by the deterministic `<worker>-<binding>` title). Idempotent, comment-preserving |
 | `scripts/inject-wrangler-env.mjs` | Re-injects the `env` block Nitro strips from `.output/server/wrangler.json` (nitro#3429) + drops the redirect so `--env staging` deploys work |
-| `drizzle.config.ts` | Resolves the bundled schema path (`.nuxt/` or the cache buildDir) so `db:generate` works unedited. **Not CF-only** (#4751): every scaffold gets it plus the `db:generate` script, since `init` prints `pnpm db:generate` and NuxtHub applies the migrations at `nuxt dev` start. Every scaffold also declares `@fyit/crouton-auth` + `nanoid`, which its own `server/db/*.ts` import (`tests/unit/scaffold-db-generate.test.ts` D5 keeps imports ⊆ deps) |
 
 Both `scripts/*.mjs` are **app-name-agnostic** (they read the app's own
 `wrangler.jsonc`), shipped as raw templates in `lib/templates/wrangler/` and copied

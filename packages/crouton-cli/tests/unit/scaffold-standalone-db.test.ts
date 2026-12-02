@@ -47,18 +47,21 @@ describe('every scaffold can run `pnpm db:generate` (#4751)', () => {
     vi.restoreAllMocks()
   })
 
+  // covers: T1
   it('D1 — cf: false gets the db:generate script and drizzle.config.ts', async () => {
     const { files } = await scaffoldApp('my-app', { cf: false, dryRun: true })
     expect(pkgOf(files).scripts['db:generate']).toBe('drizzle-kit generate')
     expect(find(files, 'drizzle.config.ts')).toBe(tmplDrizzleConfig())
   })
 
+  // covers: T1
   it('D2 — cf: false + site: true gets the same', async () => {
     const { files } = await scaffoldApp('my-app', { cf: false, site: true, dryRun: true })
     expect(pkgOf(files).scripts['db:generate']).toBe('drizzle-kit generate')
     expect(find(files, 'drizzle.config.ts')).toBe(tmplDrizzleConfig())
   })
 
+  // covers: T1
   it('D3 — cf: true keeps its file list, order and script order', async () => {
     const { files } = await scaffoldApp('my-app', { cf: true, dryRun: true })
     expect(files.map(f => f.path)).toEqual(CF_FILES_BEFORE)
@@ -72,6 +75,7 @@ describe('every scaffold can run `pnpm db:generate` (#4751)', () => {
     expect(pkg.dependencies.nanoid).toBe('^5.0.0')
   })
 
+  // covers: T1
   it('D4 — every `pnpm <script>` the init summary prints exists in the written package.json', async () => {
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'crouton-db-generate-')))
     tmpDirs.push(tmp)
@@ -96,6 +100,7 @@ describe('every scaffold can run `pnpm db:generate` (#4751)', () => {
   }, 120_000)
 
   for (const cf of [false, true]) {
+    // covers: T1
     it(`D5 — cf: ${cf} declares every package its scaffolded files import`, async () => {
       const { files } = await scaffoldApp('my-app', { cf, dryRun: true })
       const pkg = pkgOf(files)

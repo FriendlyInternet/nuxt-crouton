@@ -46,11 +46,10 @@ describe('scaffoldApp resolves feature dependencies (#4291)', () => {
   })
 
   // covers: T1 (R5) — auth is bundled by core, so it is never a layer in `extends`.
-  // It IS a dependency (#4751): the scaffolded server/db/schema.ts imports it directly.
-  it.each([['admin'], ['bookings']])('features [%s] never lists @fyit/crouton-auth', async (feature) => {
-    const { extendsList, deps } = await scaffold({ features: [feature] })
+  // (It is a dependency since #4751: the scaffolded server/db/schema.ts imports it.)
+  it.each([['admin'], ['bookings']])('features [%s] never extends @fyit/crouton-auth', async (feature) => {
+    const { extendsList } = await scaffold({ features: [feature] })
     expect(extendsList).not.toContain('@fyit/crouton-auth')
-    expect(deps.filter(d => d === '@fyit/crouton-auth')).toHaveLength(1)
   })
 
   // covers: T1 (R6)
