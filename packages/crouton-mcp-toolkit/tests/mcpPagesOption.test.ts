@@ -8,6 +8,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  APP_TOOLS_NEED_SIGN_IN_WARNING,
+  APP_TOOLS_WITH_PAGES_ERROR,
+  toolkitAuthInputs,
   PAGES_MCP_DIR,
   PAGES_NEED_SIGN_IN_WARNING,
   layerPackageNames,
@@ -47,29 +50,29 @@ describe('resolveToolkitSetup (what module.ts installs)', () => {
   it('is off in production unless enabled, and then never scans layers', () => {
     let scanned = false
     expect(resolveToolkitSetup({ pages: true }, false, () => { scanned = true; return [] }, true))
-      .toEqual({ enabled: false, genericTools: false, pages: false, pagesAtRoot: false, warnings: [] })
+      .toEqual({ enabled: false, genericTools: false, pages: false, pagesAtRoot: false, appTools: null, appToolsAtRoot: false, warnings: [] })
     expect(scanned).toBe(false)
   })
   // covers: T10
   it('defaults to on in dev with generic tools and no pages handler', () => {
     expect(resolveToolkitSetup({}, true, () => both))
-      .toEqual({ enabled: true, genericTools: true, pages: false, pagesAtRoot: false, warnings: [] })
+      .toEqual({ enabled: true, genericTools: true, pages: false, pagesAtRoot: false, appTools: null, appToolsAtRoot: false, warnings: [] })
   })
   // covers: T10
   it('velo\'s config with the sign-in flag off: no page tools, one warning', () => {
     expect(resolveToolkitSetup({ enabled: true, genericTools: false, pages: true }, false, () => both, false))
-      .toEqual({ enabled: true, genericTools: false, pages: false, pagesAtRoot: false, warnings: [PAGES_NEED_SIGN_IN_WARNING] })
+      .toEqual({ enabled: true, genericTools: false, pages: false, pagesAtRoot: false, appTools: null, appToolsAtRoot: false, warnings: [PAGES_NEED_SIGN_IN_WARNING] })
     expect(PAGES_NEED_SIGN_IN_WARNING).toBe('croutonMcpToolkit.pages: page tools need croutonAuth.mcpOAuth (sign-in); none served')
   })
   // covers: T10
   it('velo\'s config with the sign-in flag on: page tools at /mcp', () => {
     expect(resolveToolkitSetup({ enabled: true, genericTools: false, pages: true }, false, () => both, true))
-      .toEqual({ enabled: true, genericTools: false, pages: true, pagesAtRoot: true, warnings: [] })
+      .toEqual({ enabled: true, genericTools: false, pages: true, pagesAtRoot: true, appTools: null, appToolsAtRoot: false, warnings: [] })
   })
   // covers: T16
   it('sign-in on but pages off: pagesAtRoot stays false, so the gate keeps /mcp at 404', () => {
     expect(resolveToolkitSetup({ enabled: true, genericTools: false, pages: false }, false, () => both, true))
-      .toEqual({ enabled: true, genericTools: false, pages: false, pagesAtRoot: false, warnings: [] })
+      .toEqual({ enabled: true, genericTools: false, pages: false, pagesAtRoot: false, appTools: null, appToolsAtRoot: false, warnings: [] })
   })
   // covers: T9
   it('sign-in on with the generic tools on fails the setup with a clear message', () => {
@@ -84,6 +87,55 @@ describe('resolveToolkitSetup (what module.ts installs)', () => {
   // covers: T10
   it('pages: true without collab fails the setup', () => {
     expect(() => resolveToolkitSetup({ enabled: true, pages: true }, false, () => ['@fyit/crouton-pages'])).toThrow('missing: @fyit/crouton-collab')
+  })
+})
+
+describe('resolveToolkitSetup — an app\'s own tools (#4698)', () => {
+  const appTools = { dir: 'mcp-x', scope: 'logs' }
+
+  // covers: T5 (ticket case 5)
+  it('appTools + sign-in + its scope configured: served at /mcp, no package scan', () => {
+    let scanned = false
+    const plan = resolveToolkitSetup({ enabled: true, genericTools: false, appTools }, false, () => { scanned = true; return ['@fyit/crouton-core'] }, true, ['logs'])
+    expect(plan).toEqual({ enabled: true, genericTools: false, pages: false, pagesAtRoot: false, appTools, appToolsAtRoot: true, warnings: [] })
+    expect(scanned).toBe(false)
+  })
+
+  // covers: T6 (ticket case 6)
+  it('appTools with sign-in off: one warning, nothing served', () => {
+    const plan = resolveToolkitSetup({ enabled: true, genericTools: false, appTools }, false, () => [], false, ['logs'])
+    expect(plan.warnings).toEqual([APP_TOOLS_NEED_SIGN_IN_WARNING])
+    expect(plan.appToolsAtRoot).toBe(false)
+    expect(plan.appTools).toBeNull()
+  })
+
+  // covers: T7 (ticket case 7)
+  it('appTools + pages: true fails the build, naming both options', () => {
+    let message = ''
+    try {
+      resolveToolkitSetup({ enabled: true, genericTools: false, pages: true, appTools }, false, () => both, true, ['logs'])
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toBe(APP_TOOLS_WITH_PAGES_ERROR)
+    expect(message).toContain('croutonMcpToolkit.appTools')
+    expect(message).toContain('croutonMcpToolkit.pages')
+  })
+
+  // covers: T8
+  it('toolkitAuthInputs: the sign-in flag and croutonAuth.mcpScopes, unset or empty → [\'pages\']', () => {
+    expect(toolkitAuthInputs()).toEqual({ mcpOAuth: false, mcpScopes: ['pages'] })
+    expect(toolkitAuthInputs({ mcpOAuth: true, mcpScopes: [] })).toEqual({ mcpOAuth: true, mcpScopes: ['pages'] })
+    expect(toolkitAuthInputs({ mcpOAuth: 'yes', mcpScopes: ['logs'] })).toEqual({ mcpOAuth: false, mcpScopes: ['logs'] })
+  })
+
+  // covers: T8 (ticket case 8)
+  it('appTools.scope not in croutonAuth.mcpScopes fails the build', () => {
+    expect(() => resolveToolkitSetup({ enabled: true, genericTools: false, appTools }, false, () => [], true, ['pages']))
+      .toThrow(/"logs".*croutonAuth\.mcpScopes/)
+    // default scopes are ['pages']
+    expect(() => resolveToolkitSetup({ enabled: true, genericTools: false, appTools }, false, () => [], true))
+      .toThrow('croutonAuth.mcpScopes')
   })
 })
 
