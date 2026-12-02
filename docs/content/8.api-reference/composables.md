@@ -50,6 +50,16 @@ useCollectionExport(collection: string): UseCollectionExportReturn
 
 _Source: `packages/crouton-core/app/composables/useCollectionExport.ts`_
 
+## useCollectionFormLabel
+
+Form labels in the site's language (#4768).
+
+```ts
+useCollectionFormLabel()
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionFormLabel.ts`_
+
 ## useCollectionImport
 
 Collection import composable
