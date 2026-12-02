@@ -5,14 +5,7 @@ export const mockNuxtApp = {
   $authClient: null as unknown
 }
 
-// Tests stub `useNuxtApp` globally (vi.stubGlobal). Source files that import it
-// explicitly from 'nuxt/app' resolve here via the vitest alias, so forward to the
-// test's stub when one exists; otherwise fall back to the static mock (#4728).
-export function useNuxtApp(): any {
-  const stubbed = (globalThis as { useNuxtApp?: () => unknown }).useNuxtApp
-  if (typeof stubbed === 'function' && stubbed !== useNuxtApp) {
-    return stubbed()
-  }
+export function useNuxtApp() {
   return mockNuxtApp
 }
 
