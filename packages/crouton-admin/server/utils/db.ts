@@ -10,10 +10,7 @@
 import * as authSchema from '@fyit/crouton-auth/server/database/schema/auth'
 
 // Explicit, not auto-imported: unimport ≥7 treats a `declare const db` as a local and skips it (#4797)
-import { db as hubDb } from 'hub:db'
-
-// Typed loosely on purpose: consumers rely on the untyped `db` this replaced
-const db: any = hubDb
+import { db } from 'hub:db'
 
 // Re-export schema from crouton-auth
 export const user = authSchema.user
@@ -38,7 +35,8 @@ export function useAdminDb() {
   if (typeof db === 'undefined' || db === null) {
     throw new Error('[crouton/admin] No database available. Ensure NuxtHub is configured with hub.db')
   }
-  return db
+  // Typed loosely on purpose: consumers rely on the untyped `db` this import replaced
+  return db as any
 }
 
 export type AdminDb = ReturnType<typeof useAdminDb>

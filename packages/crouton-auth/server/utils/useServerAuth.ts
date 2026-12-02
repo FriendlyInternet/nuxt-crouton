@@ -29,10 +29,7 @@ import type { CroutonAuthConfig } from '../../types/config'
 import * as authSchema from '../database/schema/auth'
 
 // Explicit, not auto-imported: unimport ≥7 treats a `declare const db` as a local and skips it (#4797)
-import { db as hubDb } from 'hub:db'
-
-// Typed loosely on purpose: consumers rely on the untyped `db` this replaced
-const db: any = hubDb
+import { db } from 'hub:db'
 
 /**
  * Get or create the Better Auth instance
@@ -95,7 +92,8 @@ export function useServerAuth(event?: H3Event): AuthInstance {
   // Create the auth instance
   const auth = createAuth({
     config: authConfig,
-    db,
+    // Typed loosely on purpose: createAuth relied on the untyped `db` this import replaced
+    db: db as any,
     provider: 'sqlite',
     secret,
     baseURL,
