@@ -187,6 +187,9 @@ defaultLocale: 'nl',
 - If `locales` is set, you get **exactly** that set across every layer. Adding a
   locale code that a layer ships no `{code}.json` for is fine: `getLayerLocales()`
   declares it with `files: []`, so that layer's texts fall back to the default locale.
+- Each locale also carries a `language` (default: its code) — the value `<html lang>`
+  and `og:locale` are built from (via @nuxtjs/seo's site config, #4417). Set
+  `{ code: 'nl', language: 'nl-BE' }` for a region-specific `lang` and an `og:locale`.
 - The **base/required locale** in translation inputs (`CroutonI18nInput`,
   `FormTranslatableOptionItem`, etc.) — the tab marked `*`, the fallback source,
   and the value mirrored to a collection's root field — follows the configured
