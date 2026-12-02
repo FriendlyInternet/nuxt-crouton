@@ -361,7 +361,7 @@
     "tableLayout": "Tabelweergave",
     "addMember": "Lid toevoegen",
     "removeMember": "Lid verwijderen",
-    "memberCount": "{count} lid/leden",
+    "memberCount": "{count} lid | {count} leden",
     "loadingMembers": "Leden laden...",
     "noMembersFound": "Geen leden gevonden",
     "noActions": "Geen acties beschikbaar",

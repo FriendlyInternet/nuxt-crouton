@@ -361,7 +361,7 @@
     "tableLayout": "Table layout",
     "addMember": "Add Member",
     "removeMember": "Remove Member",
-    "memberCount": "{count} member(s)",
+    "memberCount": "{count} member | {count} members",
     "loadingMembers": "Loading members...",
     "noMembersFound": "No members found",
     "noActions": "No actions available",
