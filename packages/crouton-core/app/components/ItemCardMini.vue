@@ -109,7 +109,7 @@ const badgeValue = computed(() => {
   <!-- Display-aware rendering -->
   <div
     v-else
-    class="group relative"
+    class="group relative isolate w-fit"
   >
     <UBadge
       color="neutral"
@@ -144,7 +144,7 @@ const badgeValue = computed(() => {
       >{{ $t('errors.errorLoading') }}</span>
     </UBadge>
 
-    <div class="bg-neutral absolute -top-1 right-2 transition-all delay-150 duration-300 ease-in-out group-hover:-top-6 group-hover:scale-110">
+    <div class="bg-neutral absolute -top-1 right-2 -z-10 transition-all delay-150 duration-300 ease-in-out group-hover:-top-6 group-hover:scale-110">
       <CroutonItemButtonsMini
         v-if="item"
         update
