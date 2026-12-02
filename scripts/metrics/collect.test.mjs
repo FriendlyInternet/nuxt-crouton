@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { fingerprint } from '../lib/gh-wait.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { splitWindow, toRunRow, toJobRow, selectRunDays, jobsWorkList, collect, parseCrons } from './collect.mjs'
@@ -99,6 +100,20 @@ test('collect stops at the reserve and keeps what it fetched; a second collect r
   assert.equal(s2.calls.jobs, 2)
   assert.equal(lines(data).length, 5)
   assert.equal(second.pending, 0)
+})
+
+test('C14 collect adds its own calls used to the job\'s GitHub call count; writes nothing without the gh-wait folder', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'collect-count-'))
+  mkdirSync(join(tmp, 'gh-wait'))
+  const out = await collect(opts(mkdtempSync(join(tmpdir(), 'collect-')), stub(2).fetchImpl, { token: 'collectTok', env: { RUNNER_TEMP: tmp } }))
+  assert.ok(out.used > 0)
+  const log = readFileSync(join(tmp, 'gh-wait/calls.log'), 'utf8')
+  assert.deepEqual(log.split('\n').filter(Boolean).map((l) => JSON.parse(l)), [{ c: 'core', t: fingerprint('collectTok'), n: out.used, p: 0, r: 0 }])
+  assert.ok(!log.includes('collectTok'))
+
+  const bare = mkdtempSync(join(tmpdir(), 'collect-nofolder-'))
+  await collect(opts(mkdtempSync(join(tmpdir(), 'collect-')), stub(2).fetchImpl, { token: 'collectTok', env: { RUNNER_TEMP: bare } }))
+  assert.deepEqual(readdirSync(bare), [])
 })
 
 test('parseCrons reads cron lines and skips comments', () => {

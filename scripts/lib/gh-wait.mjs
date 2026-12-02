@@ -1,10 +1,114 @@
 // gh-wait (#4639): the decisions behind the `gh` stand-in (scripts/gh-wait/gh) that waits out
 // GitHub's rate limit instead of failing the job. Pure helpers + one runner whose side effects
 // (exec, sleep, clock, output) are injected, like ghFactory in scripts/handoff-exec.mjs.
-// Node core only — the setup action copies this file and rate-limit.mjs to $RUNNER_TEMP/gh-wait/lib.
+// Node core only — the setup action copies this file and rate-limit.mjs to $RUNNER_TEMP/gh-wait/lib,
+// so it must not import any other repo file (the save step imports the copy, #4776).
 // waitOnLimit (#4718) hooks the same decisions into an actions/github-script Octokit client.
-import { appendFileSync } from 'node:fs'
+// #4776: every call also counts itself (recordCall → $RUNNER_TEMP/gh-wait/calls.log); the job's last
+// step sums the log (saveCalls) into a tiny artifact whose name holds the numbers.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { join } from 'node:path'
 import { fromGhStderr } from './rate-limit.mjs'
+
+// ── call counting (#4776) ───────────────────────────────────────────────────────────────────
+const COUNTERS = ['core', 'graphql', 'search', 'other']
+
+/** First 12 hex characters of the token's SHA-256; 'none' without a token. The token is never kept. */
+export function fingerprint(token) {
+  return token ? createHash('sha256').update(String(token)).digest('hex').slice(0, 12) : 'none'
+}
+
+/** A counter name from an x-ratelimit-resource value: core | graphql | search, anything else other. */
+export function counterName(resource) {
+  const r = resource == null ? '' : String(resource).trim()
+  return COUNTERS.slice(0, 3).includes(r) ? r : 'other'
+}
+
+const logDir = (env) => (env?.RUNNER_TEMP ? join(env.RUNNER_TEMP, 'gh-wait') : null)
+
+/**
+ * Append one line {c,t,n,p,r} to $RUNNER_TEMP/gh-wait/calls.log. Writes nothing when RUNNER_TEMP is
+ * unset or the folder is missing (never creates it); a failing write is swallowed — counting never
+ * changes a call's result, output or exit code.
+ */
+export function recordCall(env, { counter, token, n = 1, paged = false, refused = false } = {}) {
+  try {
+    const dir = logDir(env)
+    if (!dir || !existsSync(dir)) return
+    const line = { c: counterName(counter), t: fingerprint(token), n: Number(n) || 0, p: paged ? 1 : 0, r: refused ? 1 : 0 }
+    appendFileSync(join(dir, 'calls.log'), `${JSON.stringify(line)}\n`)
+  } catch { /* a count is a record, never a reason to fail */ }
+}
+
+/** The counter a gh invocation hits, from its args: graphql | search | core for `gh api`, other otherwise. */
+export function ghArgsCounter(args) {
+  const a = (args || []).map(String)
+  if (a[0] !== 'api') return 'other'
+  if (a.includes('graphql')) return 'graphql'
+  if (a.some((x) => x.startsWith('search/') || x.startsWith('/search/'))) return 'search'
+  return 'core'
+}
+
+const safe = (v) => String(v ?? '').replace(/[^A-Za-z0-9-]/g, '-')
+
+/** gh-calls_<workflow>_<job>_a<attempt>_c<core>_g<graphql>_s<search>_o<other>_p<paged>_r<refused>_w<w>_x<rand> */
+export function callsArtifactName(t, rand) {
+  return `gh-calls_${t.workflow}_${t.job}_a${t.attempt}_c${t.core}_g${t.graphql}_s${t.search}_o${t.other}_p${t.paged}_r${t.refused}_w${t.w}_x${rand}`
+}
+
+// `owner/repo/.github/workflows/<file>.yml@ref` → `<file>`.
+function workflowFromRef(ref) {
+  const m = String(ref || '').match(/\/([^/@]+?)\.ya?ml(@|$)/)
+  return m ? safe(m[1]) : 'unknown'
+}
+
+// Run fn; a failure is swallowed (a missing file means no upload, never a failed job).
+function quietly(fn) {
+  try { fn() } catch { /* the count is a record */ }
+}
+
+// The parsed lines of calls.log; a missing log or a line that is not JSON is skipped.
+function readCallLines(dir) {
+  let text = ''
+  quietly(() => { if (dir) text = readFileSync(join(dir, 'calls.log'), 'utf8') })
+  return text.split('\n').flatMap((raw) => {
+    try { return raw.trim() ? [JSON.parse(raw)] : [] } catch { return [] }
+  })
+}
+
+// Totals per counter; lines made with the job's own token (fingerprint jobFp) go to `w` only.
+function sumCalls(lines, jobFp) {
+  const t = { core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0 }
+  for (const l of lines) {
+    const n = Number(l?.n) || 0
+    if (jobFp && l?.t === jobFp) { t.w += n; continue }
+    t[counterName(l?.c)] += n
+    t.paged += l?.p ? n : 0
+    t.refused += l?.r ? n : 0
+  }
+  return t
+}
+
+/**
+ * The save step (#4776): sum calls.log (missing = zeros) into calls.json, write `name=<artifact name>`
+ * to $GITHUB_OUTPUT and print the ::notice:: line. Calls made with JOB_TOKEN go to `w` only.
+ * deps: { rand: () => 8 hex chars, writeOut: (line) => void }. Returns { totals, name }.
+ */
+export function saveCalls(env, deps = {}) {
+  const { rand = () => randomBytes(4).toString('hex'), writeOut = (s) => process.stdout.write(s) } = deps
+  const dir = logDir(env)
+  const t = {
+    workflow: workflowFromRef(env.GITHUB_WORKFLOW_REF), job: safe(env.GITHUB_JOB) || 'unknown',
+    attempt: safe(env.GITHUB_RUN_ATTEMPT) || '1',
+    ...sumCalls(readCallLines(dir), env.JOB_TOKEN ? fingerprint(env.JOB_TOKEN) : null),
+  }
+  const name = callsArtifactName(t, rand())
+  quietly(() => dir && writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(t)}\n`))
+  quietly(() => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `name=${name}\n`))
+  writeOut(`::notice::GitHub calls this job (App): core ${t.core}, graphql ${t.graphql}, search ${t.search}, other ${t.other} (paged ${t.paged}, refused ${t.refused}); with the job's own token: ${t.w}\n`)
+  return { totals: t, name }
+}
 
 // A gh refusal caused by a rate limit. fromGhStderr covers the REST wording seen on 30 Nov
 // (`gh: API rate limit exceeded for installation ID … (HTTP 403)`), the secondary limit and 429;
@@ -111,9 +215,13 @@ export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep
   const budgetEnd = now() + budgetMinutes(env.GH_WAIT_MAX_MIN) * 60000
   const note = makeNote(writeErr, appendSummary)
   let attempt = 0
+  const token = env.GH_TOKEN || env.GITHUB_TOKEN
+  const counter = ghArgsCounter(args)
+  const paged = args.includes('--paginate')
+  const onTry = (refused) => recordCall(env, { counter, token, paged, refused })
   for (;;) {
     const r = await exec(env.GH_WAIT_REAL, args, stdinBytes)
-    const step = await nextStep({ r, env, exec, now, budgetEnd, attempt })
+    const step = await nextStep({ r, env, exec, now, budgetEnd, attempt, onTry })
     if (step.kind !== 'wait') return finishTry(step, r, { writeOut, writeErr, note })
     note(step.line)
     await sleep(step.ms)
@@ -182,13 +290,13 @@ function graphqlRefusal(options, res) {
   return ge ? { counter: counterFromHeaders(res.status, res.headers), reason: `${ge.message || ''} RATE_LIMITED` } : null
 }
 
-// One try: { refusal|null, settle } — settle() returns the answer or throws the error, unchanged.
+// One try: { refusal|null, headers, settle } — settle() returns the answer or throws the error, unchanged.
 async function tryOnce(request, options) {
   try {
     const res = await request(options)
-    return { refusal: graphqlRefusal(options, res), settle: () => res }
+    return { refusal: graphqlRefusal(options, res), headers: res?.headers, settle: () => res }
   } catch (e) {
-    return { refusal: restRefusal(e), settle: () => { throw e } }
+    return { refusal: restRefusal(e), headers: e?.response?.headers, settle: () => { throw e } }
   }
 }
 
@@ -212,16 +320,23 @@ export function waitOnLimit(github, deps = {}) {
   const minutes = budgetMinutes(env.GH_WAIT_MAX_MIN)
   writeErr(`gh-wait: this step waits for GitHub's limit (budget ${minutes} min)\n`)
   const note = makeNote(writeErr, appendSummary)
-  github.hook.wrap('request', (request, options) => retryOnLimit(request, options, { sleep, now, note, minutes }))
+  // #4776: the token is read once (github.auth() → { token }) and only its fingerprint is used.
+  let tokenP
+  const token = () => (tokenP ??= Promise.resolve().then(() => github.auth?.()).then((a) => a?.token, () => undefined))
+  const record = async (headers, refused) => {
+    try { recordCall(env, { counter: headers?.['x-ratelimit-resource'], token: await token(), refused }) } catch { /* never fail a call */ }
+  }
+  github.hook.wrap('request', (request, options) => retryOnLimit(request, options, { sleep, now, note, minutes, record }))
   return true
 }
 
 // The wait loop behind waitOnLimit: same options every try, decided by decideWait.
-async function retryOnLimit(request, options, { sleep, now, note, minutes }) {
+async function retryOnLimit(request, options, { sleep, now, note, minutes, record = async () => {} }) {
   const budgetEnd = now() + minutes * 60000
   let attempt = 0
   for (;;) {
-    const { refusal, settle } = await tryOnce(request, options)
+    const { refusal, headers, settle } = await tryOnce(request, options)
+    await record(headers, !!refusal)
     if (!refusal) return settle()
     const t = now()
     const d = decideWait({ stderr: refusal.reason, counter: refusal.counter, now: t, budgetEnd, attempt })
@@ -235,20 +350,29 @@ async function retryOnLimit(request, options, { sleep, now, note, minutes }) {
 }
 
 // Ask both counters with headers (a refused probe costs nothing) and pick the refusing one.
-async function findCounter(exec, real, repo) {
-  const probe = async (probeArgs) => {
-    try { return parseLimitHeaders(String((await exec(real, probeArgs, null)).stdout || '')) } catch { return null }
+// #4776: each probe is counted (core for the REST probe, graphql for the rateLimit query).
+async function findCounter(exec, env) {
+  const real = env.GH_WAIT_REAL, repo = env.GITHUB_REPOSITORY
+  const token = env.GH_TOKEN || env.GITHUB_TOKEN
+  const probe = async (probeArgs, counter) => {
+    let r = null
+    try { r = await exec(real, probeArgs, null) } catch { r = null }
+    recordCall(env, { counter, token })
+    try { return r ? parseLimitHeaders(String(r.stdout || '')) : null } catch { return null }
   }
-  const rest = await probe(['api', '-i', repo ? `repos/${repo}` : 'rate_limit'])
-  const graphql = await probe(['api', '-i', 'graphql', '-f', 'query={rateLimit{remaining}}'])
+  const rest = await probe(['api', '-i', repo ? `repos/${repo}` : 'rate_limit'], 'core')
+  const graphql = await probe(['api', '-i', 'graphql', '-f', 'query={rateLimit{remaining}}'], 'graphql')
   return pickCounter(rest, graphql)
 }
 
 // What to do after one try: pass | give-up | wait({ ms, line, secondary }).
-async function nextStep({ r, env, exec, now, budgetEnd, attempt }) {
+// onTry(refused) counts the try (#4776) — called before the probes, so the log keeps call order.
+async function nextStep({ r, env, exec, now, budgetEnd, attempt, onTry = () => {} }) {
   const stderr = String(r.stderr || '')
-  if (r.code === 0 || !isLimitRefusal(stderr)) return { kind: 'pass' }
-  const counter = await findCounter(exec, env.GH_WAIT_REAL, env.GITHUB_REPOSITORY)
+  const pass = r.code === 0 || !isLimitRefusal(stderr)
+  onTry(!pass)
+  if (pass) return { kind: 'pass' }
+  const counter = await findCounter(exec, env)
   const t = now()
   const d = decideWait({ stderr, counter, now: t, budgetEnd, attempt })
   if (d.kind !== 'wait') return d
