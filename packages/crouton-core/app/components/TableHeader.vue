@@ -9,7 +9,7 @@
     <div
       v-if="showPhoneRow"
       class="flex sm:hidden items-center gap-2 px-4 py-3"
-      :class="showTitle ? 'justify-between' : 'justify-end'"
+      :class="phoneRowJustify"
     >
       <h2
         v-if="showTitle"
@@ -18,10 +18,7 @@
         {{ title || collection }}
       </h2>
       <!-- extraButtons show here too, so a list's own "+" isn't lost on a phone (#4641) -->
-      <div
-        v-if="$slots.extraButtons || createButton"
-        class="flex items-center gap-2 shrink-0"
-      >
+      <div class="flex items-center gap-2 shrink-0">
         <slot name="extraButtons" />
         <UButton
           v-if="createButton"
@@ -108,6 +105,7 @@ const props = withDefaults(defineProps<{
 const showTitle = computed(() => !inTabsPanel)
 // Phone row: hidden inside a viewer, and inside a tabs panel when there's no "+"
 const showPhoneRow = computed(() => !inViewer && (showTitle.value || props.createButton))
+const phoneRowJustify = computed(() => showTitle.value ? 'justify-between' : 'justify-end')
 
 // Theme variant support
 const getVariant = (base: string) => {
