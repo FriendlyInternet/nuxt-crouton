@@ -16,12 +16,6 @@ import { eq, and, or } from 'drizzle-orm'
 import { resolveQueryRegistry } from '@fyit/crouton-core/shared/utils/query-registry'
 import { stripInternalFields } from '../../../utils/strip-internal-fields'
 
-// Optionally auto-imported by Nitro from the consuming app's generated
-// server/utils/crouton-query-registry.ts. Apps that haven't generated a
-// registry yet won't have it, so usage is guarded with `typeof`. Declared
-// (module-scoped) so the guard type-checks without assuming the import exists.
-declare const queryRegistry: Record<string, unknown> | undefined
-
 export default defineCachedEventHandler(async (event) => {
   const teamParam = getRouterParam(event, 'team')
   const collectionParam = getRouterParam(event, 'collection')
@@ -89,6 +83,7 @@ export default defineCachedEventHandler(async (event) => {
     // queryRegistry is auto-imported by Nitro from the app's server/utils/
     // Use globalThis fallback for apps that haven't generated a registry yet
     // Package-owned collections (#2309) + the app's generated registry, app winning on a clash
+    // @ts-ignore — auto-imported by Nitro only when the app has generated server/utils/crouton-query-registry.ts (#4845); no `declare`, or unimport 7 skips the import
     const registry = resolveQueryRegistry(typeof queryRegistry !== 'undefined' ? queryRegistry : null)
 
     const collectionQueries = registry[collectionParam]
