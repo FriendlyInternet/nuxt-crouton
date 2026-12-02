@@ -93,7 +93,7 @@ describe('generateApiTest (#791)', () => {
   it('emits move + reorder cases when hierarchy is enabled', () => {
     const h = generateApiTest({
       ...baseData,
-      hierarchy: { enabled: true, parentField: 'parentId', orderField: 'order', pathField: 'path', depthField: 'depth' },
+      hierarchy: { enabled: true, parentField: 'parentId', pathField: 'path', depthField: 'depth' },
     }, null)
     expect(h).toContain("from './server/api/teams/[id]/shop-products/[productId]/move.patch.ts'")
     expect(h).toContain("from './server/api/teams/[id]/shop-products/reorder.patch.ts'")
@@ -104,7 +104,7 @@ describe('generateApiTest (#791)', () => {
   it('emits a reorder case (no move) for a sortable-only collection', () => {
     const s = generateApiTest({
       ...baseData,
-      sortable: { enabled: true, orderField: 'order' },
+      sortable: { enabled: true },
     }, null)
     expect(s).toContain('reorder.patch.ts')
     expect(s).not.toContain('move.patch.ts')
