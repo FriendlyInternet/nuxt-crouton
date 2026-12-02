@@ -45,7 +45,7 @@ import { checkEditorContent } from '../utils/content-check'
 import type { ContentCheck } from '../utils/content-check'
 
 /** A block offered by the « / » menu and the « + » insert buttons (see utils/block-inserter). */
-export type BlockSuggestionItem = InserterItem
+type BlockSuggestionItem = InserterItem
 
 /** TipTap JSON document structure */
 type TipTapDoc = { type: 'doc', content: unknown[] }
