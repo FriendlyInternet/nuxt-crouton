@@ -70,6 +70,38 @@ export function collabRoomKey(ref: CollabRoomRef): string {
   return `${ref.teamId}:${ref.roomType}:${ref.roomId}`
 }
 
+/**
+ * The team's collection-sync room — the one every open list in that team joins
+ * (`useCollectionSyncSignal`: roomType `sync`, roomId `team:<teamId>:sync`).
+ * Worker key `<teamId>:sync:team:<teamId>:sync`; local key `sync` / `<teamId>:team:<teamId>:sync`.
+ */
+export function collectionSyncRoom(teamId: string): CollabRoomRef {
+  return { teamId, roomType: 'sync', roomId: `team:${teamId}:sync` }
+}
+
+/**
+ * Bump `versions[collection]` in the team's sync room so every open list of that
+ * collection refreshes — the server-side twin of a browser save (#4746). Pass the
+ * CANONICAL team id. Collab off (production without a worker URL) → silent no-op.
+ * Never throws.
+ */
+export async function signalCollectionChange(
+  teamId: string,
+  collection: string,
+  options: CollabServerDocOptions = {}
+): Promise<{ signalled: boolean, error: string | null }> {
+  const out = await updateCollabRoomDoc(
+    { ...collectionSyncRoom(teamId), actorId: 'server' },
+    (doc) => {
+      const versions = doc.getMap<number>('versions')
+      versions.set(collection, (versions.get(collection) ?? 0) + 1)
+    },
+    options
+  )
+  if (out.error === COLLAB_NOT_LIVE_ERROR) return { signalled: false, error: null }
+  return { signalled: out.error === null, error: out.error }
+}
+
 function workerBase(url: string): string {
   return url.replace(/^ws(s?):\/\//, 'http$1://').replace(/\/+$/, '')
 }
