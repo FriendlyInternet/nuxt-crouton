@@ -24,6 +24,8 @@ vi.mock('drizzle-orm', () => ({
   sql: (() => ({})) as any
 }))
 vi.mock('drizzle-orm/sqlite-core', () => ({ alias: (t: any) => t }))
+// The Activité hook (#4785) is a no-op here; the real nitropack/runtime doesn't load outside a Nitro build
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 vi.mock('../collections/pages/server/database/schema', () => ({
   pagesPages: { id: 'id', teamId: 'teamId', owner: 'owner', path: 'path', order: 'order' }
 }))
