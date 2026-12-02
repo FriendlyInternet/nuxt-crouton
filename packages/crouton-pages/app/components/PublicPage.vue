@@ -37,8 +37,9 @@ const { t } = useT()
 const { getPageType } = usePageTypes()
 const { hideTeamInUrl, hideTeamInLinks, hideLocaleInUrl } = useDomainContext()
 
-// i18n for locale handling and SEO
-const { locale: i18nLocale, locales, setLocale } = useI18n()
+// i18n locales for validating the URL locale. The active locale itself is set
+// from the address before render by plugins/route-locale.ts (#4417).
+const { locales } = useI18n()
 
 // Get team, locale, and slug
 const team = computed(() => teamId.value || null)
@@ -65,11 +66,6 @@ const isValidLocale = computed(() => validLocales.value.includes(urlLocale.value
 
 if (!isValidLocale.value) {
   showError({ statusCode: 404, statusMessage: 'Page Not Found' })
-}
-
-// Sync URL locale with i18n locale
-if (urlLocale.value !== i18nLocale.value) {
-  setLocale(urlLocale.value as any)
 }
 
 // Build API URL - slug might be empty for homepage

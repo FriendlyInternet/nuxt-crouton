@@ -7,7 +7,9 @@
  * 1. a JWT signed with the app's own keys (`auth.api.getJwks()` — no HTTP),
  *    issued by `<origin>/api/auth` for the audience `<origin>/mcp`;
  * 2. not DPoP-bound (`cnf.jkt` → refused; the provider issues none today);
- * 3. carries the `pages` scope (else 403 `insufficient_scope`);
+ * 3. carries the tool set's scope — `pages` by default, or the scope an app's
+ *    own handler names (`defineSignedInMcpHandler`, #4698) — else 403
+ *    `insufficient_scope`;
  * 4. its consent row (client + user) still exists — a revoked connection loses
  *    access on its next request, even while the JWT has not expired.
  *
@@ -27,6 +29,9 @@ export interface PagesAccess {
   tokenId: string
 }
 
+/** The signed-in caller, for any tool set (the page tools or an app's own). */
+export type SignInAccess = PagesAccess
+
 export interface SignInDeps {
   /** The app's base URL, no trailing slash; the resource is `${origin}/mcp`. */
   origin: string
@@ -39,7 +44,6 @@ export interface SignInDeps {
 }
 
 const PAGES_SCOPE = 'pages'
-const CHALLENGE_SCOPES = [PAGES_SCOPE, 'offline_access'] as const
 
 /** One stable key so the JWKS is cached between requests (same rules as a URL source). */
 const JWKS_CACHE_KEY = {}
@@ -63,8 +67,8 @@ function unauthorized(message: string): SignInError {
 }
 
 /** The error with its `WWW-Authenticate` challenge (falls back to the raw error). */
-function challenge(error: SignInError, origin: string): SignInError {
-  return createResourceServerChallenge(error, `${origin}/mcp`, { challengeScopes: CHALLENGE_SCOPES }) ?? error
+function challenge(error: SignInError, origin: string, scope: string): SignInError {
+  return createResourceServerChallenge(error, `${origin}/mcp`, { challengeScopes: [scope, 'offline_access'] }) ?? error
 }
 
 function bearerToken(request: Request): string | null {
@@ -73,8 +77,8 @@ function bearerToken(request: Request): string | null {
   return header.slice(7).trim() || null
 }
 
-export async function resolveSignInAccess(request: Request, deps: SignInDeps): Promise<SignInResult> {
-  const fail = (error: SignInError): SignInResult => ({ data: null, error: challenge(error, deps.origin) })
+export async function resolveSignInAccess(request: Request, deps: SignInDeps, scope: string = PAGES_SCOPE): Promise<SignInResult> {
+  const fail = (error: SignInError): SignInResult => ({ data: null, error: challenge(error, deps.origin, scope) })
 
   const token = bearerToken(request)
   if (!token) return fail(unauthorized('sign in required'))
@@ -94,7 +98,7 @@ export async function resolveSignInAccess(request: Request, deps: SignInDeps): P
   if (cnf?.jkt) return fail(unauthorized('DPoP-bound tokens are not accepted'))
 
   const scopes = typeof payload.scope === 'string' ? payload.scope.split(' ').filter(Boolean) : []
-  if (!scopes.includes(PAGES_SCOPE)) return fail(createInsufficientScopeError([PAGES_SCOPE]))
+  if (!scopes.includes(scope)) return fail(createInsufficientScopeError([scope]))
 
   const userId = typeof payload.sub === 'string' ? payload.sub : null
   const clientId = typeof payload.azp === 'string'
