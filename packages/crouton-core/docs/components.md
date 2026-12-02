@@ -614,6 +614,7 @@ File: `app/components/RedirectsList.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `layout` | `any` | `"mobile-friendly"` | no |  |
+| `hideHeader` | `boolean` | `false` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonSubBar
 

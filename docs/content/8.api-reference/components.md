@@ -485,6 +485,7 @@ CroutonRedirectsCard — one redirect as a compact row: `from → to`, the statu
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `layout` | `any` | no |  |
+| `hideHeader` | `boolean` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonShortcutHint
 
