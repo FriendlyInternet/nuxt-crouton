@@ -947,23 +947,47 @@ async function createCollectionDirs(base: string, apiPath: string, hierarchy: Hi
   console.log('✓ Directory structure created')
 }
 
+// Every collection folder already generated under layers/<layer>/collections/ (#4447),
+// lowercased folder name → layer. First layer wins on a duplicate name.
+async function discoverGeneratedCollections(): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  for (const layer of await getAllLayers()) {
+    for (const name of await getAllCollectionsInLayer(layer)) {
+      const key = name.toLowerCase()
+      if (!map.has(key)) map.set(key, layer)
+    }
+  }
+  return map
+}
+
 // Map every configured collection name to its layer (used by the queries
 // generator to resolve cross-collection references).
 // Package-owned collections (#2311) are added by plural directory name; the app's own
 // entries win on a clash (an app `shop/assets` next to the assets package stays the app's).
-function buildCollectionLayerMap(config: Record<string, any> | null, owned?: Map<string, OwnedRefTarget>): Map<string, string> {
+// Collections already generated in the app (`disk`, folder name → layer, #4447) sit between:
+// order is config targets > disk > package-owned.
+// Exported only so the unit test can call it.
+export function buildCollectionLayerMap(config: Record<string, any> | null, owned: Map<string, OwnedRefTarget> = new Map(), disk: Map<string, string> = new Map()): Map<string, string> {
+  const map = configCollectionLayers(config?.targets)
+  addMissing(map, disk)
+  addMissing(map, new Map([...owned].map(([dir, t]) => [dir, t.layer])))
+  return map
+}
+
+// Config targets → lowercased collection name → layer.
+function configCollectionLayers(targets: Array<{ layer: string, collections: string[] }> = []): Map<string, string> {
   const map = new Map<string, string>()
-  if (config?.targets) {
-    for (const t of config.targets) {
-      for (const c of t.collections) {
-        map.set(c.toLowerCase(), t.layer)
-      }
-    }
-  }
-  for (const [dir, target] of owned ?? []) {
-    if (!map.has(dir)) map.set(dir, target.layer)
+  for (const t of targets) {
+    for (const c of t.collections) map.set(c.toLowerCase(), t.layer)
   }
   return map
+}
+
+// Copy entries from `source` into `map` only where `map` has no entry yet (earlier source wins).
+function addMissing(map: Map<string, string>, source: Map<string, string>): void {
+  for (const [dir, layer] of source) {
+    if (!map.has(dir)) map.set(dir, layer)
+  }
 }
 
 // Every name a `refTarget` may legitimately use (#1957). BOTH forms are accepted because
@@ -971,15 +995,14 @@ function buildCollectionLayerMap(config: Record<string, any> | null, owned?: Map
 // `buildCollectionLayerMap`) is keyed by the collection name as written. apps/velo configures
 // `location` and its schema correctly says `refTarget: "locations"`; checking only the config
 // key would reject that valid, shipping schema. Verified by scanning every schema in the repo.
+// Plus every collection already generated in the app (#4447) — by FOLDER name only, no
+// singular/plural variant, because the import uses the raw `refTarget` as the folder.
 // Plus every collection an extended package owns (#2311), in both spellings.
-function buildKnownRefTargets(config: Record<string, any> | null, owned?: Map<string, OwnedRefTarget>): Set<string> {
-  const names = new Set<string>()
-  for (const key of buildCollectionLayerMap(config).keys()) {
-    names.add(key)
-    names.add(toCase(key).plural.toLowerCase())
-  }
-  for (const name of ownedRefTargetNames(owned ?? new Map())) names.add(name)
-  return names
+// Exported only so the unit test can call it.
+export function buildKnownRefTargets(config: Record<string, any> | null, owned: Map<string, OwnedRefTarget> = new Map(), disk: Map<string, string> = new Map()): Set<string> {
+  const configNames = [...buildCollectionLayerMap(config).keys()]
+    .flatMap(key => [key, toCase(key).plural.toLowerCase()])
+  return new Set([...configNames, ...disk.keys(), ...ownedRefTargetNames(owned)])
 }
 
 // Build the core file set every collection gets: components, composable, CRUD
@@ -1269,7 +1292,10 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // A collection an EXTENDED package owns (`refTarget: "assets"`) is a valid target too (#2311):
   // the queries file imports its table from the package, the UI uses its registered key.
   const owned = ownedRefTargets(await discoverManifests(), resolveExtendedPackages(process.cwd()))
-  validateRefTargets(fields, buildKnownRefTargets(config, owned), collection)
+  // Collections the app already generated (#4447) — `crouton generate` passes no config, so
+  // without these a sibling under layers/ would be unknown.
+  const disk = await discoverGeneratedCollections()
+  validateRefTargets(fields, buildKnownRefTargets(config, owned, disk), collection)
 
   // REFUSE a collection a package ships end to end (#2278) — a second copy would fork it.
   assertNoOwnedCollections({ targets: [{ layer, collections: [collection] }] }, await discoverManifests())
@@ -1288,7 +1314,7 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   const data: Record<string, any> = buildGeneratorData({ layer, collection, fields, hierarchy, sortable, collab, config, collectionConfig })
   const { layerPascalCase, layerCamelCase } = data
   // refTarget → owning layer, for every generator that turns a reference into a collection key
-  data.collectionLayerMap = buildCollectionLayerMap(config, owned)
+  data.collectionLayerMap = buildCollectionLayerMap(config, owned, disk)
 
   // Manifest-driven detection + contributions (may auto-detect the form component)
   collectionConfig = await applyManifestEnhancements({ data, fields, config, collectionConfig, dialect, collection })

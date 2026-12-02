@@ -74,8 +74,8 @@ const PERSON_TARGETS = new Set(['user', 'users', 'person', 'people', 'member', '
  *                        collection name and its plural directory form (see the NAMING note)
  * @param collectionName  the collection being generated, for the message
  *
- * No-ops when the set is EMPTY: that means no config/targets were supplied, so nothing is known
- * and nothing can be verified. Refusing every relation there would break generation paths that
+ * No-ops when the set is EMPTY: no config targets, no package-owned collection and nothing
+ * generated in the app yet, so nothing can be verified. Refusing every relation there would break generation paths that
  * never had a map to begin with — absence of the map is not evidence of a bad target.
  */
 export function validateRefTargets(

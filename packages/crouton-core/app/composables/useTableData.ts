@@ -1,3 +1,4 @@
+import { computed, watch } from 'vue'
 import type { Ref } from 'vue'
 import type { TableSort, PaginationData } from '../types/table'
 
@@ -39,6 +40,20 @@ export function useTableData(options: UseTableDataOptions) {
 
   // Filtered rows based on search
   const searchedRows = computed(() => filterRowsBySearch(rows.value, search.value))
+
+  // Client-side pagination: never leave the user on an empty page while
+  // matching rows exist. Server pagination resets through fetchPage instead.
+  if (!serverPagination) {
+    // A new search term starts on page 1.
+    watch(search, () => { page.value = 1 }, { flush: 'sync' })
+
+    // When the rows shrink (a filter, a delete), snap back to the last real
+    // page — but keep the current page when it is still valid (a refresh).
+    watch(() => searchedRows.value.length, (len) => {
+      const last = Math.max(1, Math.ceil(len / Number(pageCount.value)))
+      if (page.value > last) page.value = last
+    }, { flush: 'sync' })
+  }
 
   // Calculate pagination totals
   const itemCountFromServer = computed(() => {
