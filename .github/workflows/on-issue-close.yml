@@ -165,6 +165,10 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runEpicReadyPr } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-ready-pr.mjs`)
             await runEpicReadyPr({ github, context, core }, { ownerLogin: process.env.OWNER_LOGIN || 'pmcp', dispatchBranch: process.env.DISPATCH_BRANCH })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   cleanup-epic-branch:
     # (#2788) An epic's integration branch is deleted when the epic CLOSES, and only if it is fully
@@ -243,6 +247,10 @@ jobs:
             const { releaseReady } = await import(`${ws}/scripts/wave-release.mjs`)
             core.info(`Completed workstream: #${context.payload.issue.number}`)
             await releaseReady({ github, context, core }, { onlyBlockedBy: context.payload.issue.number })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   release-traffic:
     # (#2786, #3086) Re-check every ticket parked by the scope-label traffic check, through the one
