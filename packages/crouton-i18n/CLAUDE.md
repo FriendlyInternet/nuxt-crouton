@@ -14,7 +14,7 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 | `app/components/Input.vue` | Multi-language input component |
 | `app/components/Display.vue` | Translated content display |
 | `cli/seed.ts` | Translation seeding CLI |
-| `locales/*.json` | Default locale files (en, es, fr, it, pt) |
+| `locales/*.json` | Default locale files (en, fr, nl) |
 
 ## Translation Lookup Order
 
@@ -22,8 +22,8 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 useT() lookup:
 1. Team Override (DB) → translations_ui WHERE teamId = :team
 2. System Translation (DB) → translations_ui WHERE teamId IS NULL
-3. JSON Locale Files → layers/*/i18n/locales/*.json
-4. Key as fallback → Returns [keyPath]
+3. JSON Locale Files → current language, then the app's default language (`i18n/i18n.config.ts` fallbackLocale)
+4. Key as fallback → Returns [keyPath] only when the default language lacks it too
 ```
 
 ## Composables
@@ -101,7 +101,7 @@ When `showAITranslate` is enabled, a "Translate" button appears next to the Engl
 
 - `AITranslateButton.vue` — real one from `@fyit/crouton-ai`
 - `CroutonPagesEditorBlockEditor.vue` — real one from `@fyit/crouton-pages`
-- `CroutonPagesEditorBlockEditorWithPreview.vue` — real one from `@fyit/crouton-pages`
+- `CroutonPagesEditorBlockEditorWithPreview.vue` — real one from `@fyit/crouton-pages`. In tabs layout a `CroutonPagesEditorBlockEditorWithPreview` field fills the input's height (`flex-1`, min 350px) instead of a fixed 500px box (#4091).
 
 The `with-pages` e2e fixture asserts the real block editor (`.ProseMirror`) mounts rather than a stub.
 
@@ -163,8 +163,9 @@ export default defineNuxtConfig({
 The active locale set comes from the app's `crouton.config.js` `locales` field —
 **not** from per-package hardcoded arrays. All crouton layers that contribute
 i18n locales (`crouton-i18n`, `crouton-core`, `crouton-auth`, `crouton-admin`,
-`crouton-pages`, `crouton-sales`) call `getCroutonLocales()` from
-`@fyit/crouton-i18n/config-utils`, so they stay in sync.
+`crouton-pages`, `crouton-sales`) call `getLayerLocales(<their locales folder>)`
+(built on `getCroutonLocales()`) from `@fyit/crouton-i18n/config-utils`, so they
+stay in sync.
 
 ```js
 // crouton.config.js
@@ -175,7 +176,8 @@ defaultLocale: 'nl',
 - If `locales` is **omitted**, the default is `en`, `nl`, `fr` (the set the
   packages historically hardcoded — preserves existing apps).
 - If `locales` is set, you get **exactly** that set across every layer. Adding a
-  locale code that no package ships a `{code}.json` for will warn/skip.
+  locale code that a layer ships no `{code}.json` for is fine: `getLayerLocales()`
+  declares it with `files: []`, so that layer's texts fall back to the default locale.
 - The **base/required locale** in translation inputs (`CroutonI18nInput`,
   `FormTranslatableOptionItem`, etc.) — the tab marked `*`, the fallback source,
   and the value mirrored to a collection's root field — follows the configured
@@ -198,7 +200,7 @@ defaultLocale: 'nl',
 
 ### Override system translation for team
 1. Insert into `translations_ui` with `teamId` set
-2. Or use admin UI at `/admin/translations`
+2. Or use the admin UI at `/admin/[team]/translations` — it loads every configured language first (`loadLocaleMessages`), since `@nuxtjs/i18n` 10 only loads the current language's file.
 
 ## Common Pitfalls
 
@@ -218,5 +220,5 @@ langDir: './locales'
 ## Testing
 
 ```bash
-pnpm typecheck  # MANDATORY after changes (checks this package only)
+pnpm typecheck && pnpm typecheck:packages  # from the repo root; see root CLAUDE.md "Post-change checks"
 ```

@@ -14,13 +14,14 @@ import { pathToFileURL } from 'node:url'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { waitingFetch } from './lib/github-fetch.mjs'
 
 const MARGIN_MS = 24 * 3600 * 1000
 
 /** True when every artifact on the page is older than the cutoff minus the margin. */
-export function shouldStop(page, cutoff) {
+export function shouldStop(page, cutoff, marginMs = MARGIN_MS) {
   if (!page.length) return true
-  const limit = cutoff.getTime() - MARGIN_MS
+  const limit = cutoff.getTime() - marginMs
   return page.every(a => new Date(a.created_at).getTime() < limit)
 }
 
@@ -32,31 +33,39 @@ export function selectArtifacts(page, prefixes, cutoff) {
     && new Date(a.created_at).getTime() >= cutoff.getTime())
 }
 
-/** List matching artifacts. `fetchPage(n)` resolves to an array of artifacts or throws. */
-export async function listArtifacts({ fetchPage, cutoff, prefixes, retries = 3 }) {
+/**
+ * List matching artifacts. `fetchPage(n)` resolves to an array of artifacts or throws.
+ * `marginMs` = how far past the cutoff to keep paging (default 24 h); an error for which
+ * `isFatal(err)` is true (e.g. a caller's budget stop) is rethrown at once, never retried.
+ */
+export async function listArtifacts({ fetchPage, cutoff, prefixes, retries = 3, marginMs = MARGIN_MS, isFatal = () => false }) {
   const found = []
   let seen = 0
   for (let n = 1; ; n++) {
-    let page
-    for (let attempt = 1; ; attempt++) {
-      try {
-        page = await fetchPage(n)
-        break
-      } catch (err) {
-        if (attempt >= retries) {
-          throw new Error(`listed ${n - 1} pages / ${seen} artifacts, failed at page ${n}: ${err.message}`)
-        }
-      }
-    }
+    const page = await fetchWithRetry(fetchPage, n, { retries, isFatal, seen })
     seen += page.length
     found.push(...selectArtifacts(page, prefixes, cutoff))
-    if (shouldStop(page, cutoff)) break
+    if (shouldStop(page, cutoff, marginMs)) break
   }
   return found
 }
 
+/** One page, retried up to `retries` times; a fatal error is rethrown as is. */
+async function fetchWithRetry(fetchPage, n, { retries, isFatal, seen }) {
+  let last
+  for (let attempt = 1; attempt <= Math.max(1, retries); attempt++) {
+    try {
+      return await fetchPage(n)
+    } catch (err) {
+      if (isFatal(err)) throw err
+      last = err
+    }
+  }
+  throw new Error(`listed ${n - 1} pages / ${seen} artifacts, failed at page ${n}: ${last?.message}`)
+}
+
 async function api(path, { raw = false } = {}) {
-  const res = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
+  const res = await waitingFetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
     headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json' }
   })
   if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`)

@@ -22,6 +22,8 @@ export const version = '0.1.0'
 
 // Default configuration
 const defaults: CroutonAuthConfig = {
+  // Kept here so `signup` survives the module's replace of runtimeConfig (#4728)
+  signup: 'open',
   methods: {
     password: true,
     oauth: undefined,
@@ -101,7 +103,7 @@ function validateConfig(config: CroutonAuthConfig): void {
 
   if (teams.defaultTeamSlug) {
     console.info(
-      `[${name}] defaultTeamSlug set: All new users will join team "${teams.defaultTeamSlug}".`
+      `[${name}] defaultTeamSlug set: Every user joins team "${teams.defaultTeamSlug}" on sign-up and sign-in.`
     )
   }
 }

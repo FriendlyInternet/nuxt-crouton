@@ -16,13 +16,18 @@
 import { betterAuth } from 'better-auth'
 import { APIError } from 'better-auth/api'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { organization, twoFactor, magicLink, admin, haveIBeenPwned, type TwoFactorOptions } from 'better-auth/plugins'
+import { organization, twoFactor, magicLink, admin, haveIBeenPwned, jwt, type TwoFactorOptions } from 'better-auth/plugins'
 import { i18n } from '@better-auth/i18n'
+import { mcp } from '@better-auth/mcp'
+import { mcpScopes } from './mcp-scopes'
+import { mcpClientCleanup } from './mcp-oauth'
 import { passkey } from '@better-auth/passkey'
 import { sql } from 'drizzle-orm'
 import { useNitroApp } from 'nitropack/runtime'
 import { isSuperAdminUser } from '../../shared/utils/auth'
 import { resolveInitialOrgId, getOrgBySlug } from './session-org'
+import { buildAccessControl, setAccessControl, type CroutonAccessControl } from './access'
+import { buildAuthHooks, seedTeamAdminRole } from './team-admin-role'
 import type { BetterAuthOptions } from 'better-auth'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type {
@@ -77,6 +82,12 @@ export interface CreateAuthOptions {
    * the app can send e-mail (crouton-email installed).
    */
   requireEmailVerification?: boolean
+  /**
+   * Crouton actions → Better Auth access control (#4104). `useServerAuth`
+   * builds it from every layer's `croutonActions` + `teams.roles`. When left
+   * out, it is built from `config.teams.roles` and the built-in actions.
+   */
+  access?: CroutonAccessControl
 }
 
 /**
@@ -114,6 +125,10 @@ export function createAuth(options: CreateAuthOptions) {
     requireEmailVerification = false
   } = options
 
+  // One access-control definition for the organization plugin and can() (#4104).
+  const access = options.access ?? buildAccessControl({ roles: config.teams?.roles })
+  setAccessControl(access)
+
   // Build Better Auth configuration
   const authConfig: BetterAuthOptions = {
     // Database adapter
@@ -133,19 +148,7 @@ export function createAuth(options: CreateAuthOptions) {
 
     // Email verification (changeEmail; and, with crouton-email, sign-up — #3141)
     emailVerification: {
-      sendVerificationEmail: async ({ user, url }: { user: { email: string, name?: string }, url: string }) => {
-        if (config.debug) {
-          console.log(`[crouton/auth] Verification email for ${user.email}: ${url}`)
-        }
-        let _event: any; try { _event = useEvent() } catch {}
-        await useNitroApp().hooks.callHook('crouton:auth:email', {
-          _event,
-          type: 'verification',
-          to: user.email,
-          url,
-          userName: user.name
-        }).catch(() => {})
-      },
+      sendVerificationEmail: (args: AuthEmailArgs) => sendAuthEmail(config, 'verification', args),
       // Must follow the signal: better-auth uses `sendOnSignUp ?? requireEmailVerification`,
       // so a hard-coded `false` would require verification but never send the e-mail.
       sendOnSignUp: requireEmailVerification,
@@ -225,10 +228,14 @@ export function createAuth(options: CreateAuthOptions) {
     },
 
     // Plugins - Organization (Teams), Passkey, and 2FA support
-    plugins: buildPlugins(config, baseURL, config.debug, db),
+    plugins: buildPlugins(config, baseURL, config.debug, db, access),
+
+    // The team's admin row (#4130): seeded on first use, only the owner edits it,
+    // nobody renames or deletes it (server/lib/team-admin-role.ts).
+    hooks: buildAuthHooks(access, db),
 
     // Database hooks for single-tenant mode (auto-add users to default org)
-    databaseHooks: buildDatabaseHooks(config, db)
+    databaseHooks: buildDatabaseHooks(config, db, access)
   }
 
   // Create and return the Better Auth instance
@@ -258,19 +265,7 @@ function buildEmailPasswordConfig(
       requireEmailVerification,
       // A reset signs out every session, everywhere (#3141).
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }: { user: { email: string, name?: string }, url: string }) => {
-        if (config.debug) {
-          console.log(`[crouton/auth] Password reset email for ${user.email}: ${url}`)
-        }
-        let _event: any; try { _event = useEvent() } catch {}
-        await useNitroApp().hooks.callHook('crouton:auth:email', {
-          _event,
-          type: 'password-reset',
-          to: user.email,
-          url,
-          userName: user.name
-        }).catch(() => {})
-      }
+      sendResetPassword: (args: AuthEmailArgs) => sendAuthEmail(config, 'password-reset', args)
     }
   }
 
@@ -285,21 +280,33 @@ function buildEmailPasswordConfig(
     revokeSessionsOnPasswordReset: true,
     // Password reset
     sendResetPassword: customConfig.resetEnabled !== false
-      ? async ({ user, url }: { user: { email: string, name?: string }, url: string }) => {
-        if (config.debug) {
-          console.log(`[crouton/auth] Password reset email for ${user.email}: ${url}`)
-        }
-        let _event: any; try { _event = useEvent() } catch {}
-        await useNitroApp().hooks.callHook('crouton:auth:email', {
-          _event,
-          type: 'password-reset',
-          to: user.email,
-          url,
-          userName: user.name
-        }).catch(() => {})
-      }
+      ? (args: AuthEmailArgs) => sendAuthEmail(config, 'password-reset', args)
       : undefined
   }
+}
+
+interface AuthEmailArgs { user: { email: string, name?: string }, url: string }
+
+/**
+ * Hand a verification / password-reset e-mail to the `crouton:auth:email` hook (crouton-email
+ * sends it). Logs the link in debug mode; a failed send never fails the auth flow.
+ */
+async function sendAuthEmail(
+  config: CroutonAuthConfig,
+  type: 'verification' | 'password-reset',
+  { user, url }: AuthEmailArgs
+): Promise<void> {
+  if (config.debug) {
+    console.log(`[crouton/auth] ${type === 'verification' ? 'Verification' : 'Password reset'} email for ${user.email}: ${url}`)
+  }
+  let _event: any; try { _event = useEvent() } catch {}
+  await useNitroApp().hooks.callHook('crouton:auth:email', {
+    _event,
+    type,
+    to: user.email,
+    url,
+    userName: user.name
+  }).catch(() => {})
 }
 
 /**
@@ -433,8 +440,8 @@ function buildSessionConfig(sessionConfig?: SessionConfig): BetterAuthOptions['s
  * These hooks automatically:
  *
  * **defaultTeamSlug (company app pattern):**
- * 1. Create the default organization on first user signup (lazy creation)
- * 2. Add new users to the default organization
+ * 1. Create the default organization on the first sign-up or sign-in (lazy creation)
+ * 2. Add every user to it on sign-up and on every sign-in (`session.create.before`, #3786)
  * 3. Set the default organization as active for new sessions
  *
  * **autoCreateOnSignup (personal workspace pattern):**
@@ -508,7 +515,8 @@ export function signupGate(config: Pick<CroutonAuthConfig, 'signup'>) {
 
 function buildDatabaseHooks(
   config: CroutonAuthConfig,
-  db: DrizzleD1Database<Record<string, unknown>>
+  db: DrizzleD1Database<Record<string, unknown>>,
+  access?: CroutonAccessControl
 ): BetterAuthOptions['databaseHooks'] {
   const teams = config.teams ?? {}
   const hasDefaultTeam = !!teams.defaultTeamSlug
@@ -535,7 +543,7 @@ function buildDatabaseHooks(
           if (hasDefaultTeam) {
             const defaultTeamSlug = teams.defaultTeamSlug!
             // 1. Ensure default org exists (lazy creation)
-            await ensureDefaultOrgExists(db, defaultTeamSlug, appName)
+            await ensureDefaultOrgExists(db, defaultTeamSlug, appName, access)
 
             // 2. Add user to default org as member
             await addUserToDefaultOrg(db, user.id, defaultTeamSlug)
@@ -547,7 +555,7 @@ function buildDatabaseHooks(
 
           // Handle auto-create personal workspace
           if (hasAutoCreate) {
-            const orgId = await createPersonalOrg(db, user.id, user.name, user.email, config.appName)
+            const orgId = await createPersonalOrg(db, user.id, user.name, user.email, config.appName, access)
 
             if (config.debug) {
               console.log(`[crouton/auth] Personal org ${orgId} created for user ${user.email}`)
@@ -565,6 +573,21 @@ function buildDatabaseHooks(
         // that null for up to five minutes. `before` merges its returned `data`
         // into the record actually created, so it lands in the cookie too.
         before: async (session) => {
+          // One-team apps: join the default team on every sign-in, not just at
+          // sign-up, so accounts made before `defaultTeamSlug` was set (or removed
+          // from the team later) aren't activated into a team they can't use (#3786).
+          // Both helpers are idempotent.
+          if (hasDefaultTeam) {
+            const defaultTeamSlug = teams.defaultTeamSlug!
+            try {
+              await ensureDefaultOrgExists(db, defaultTeamSlug, appName, access)
+              await addUserToDefaultOrg(db, session.userId, defaultTeamSlug)
+            } catch (error) {
+              // Never block sign-in over the default-team join (#3786)
+              console.error(`[crouton/auth] Could not add ${session.userId} to default org "${defaultTeamSlug}":`, error)
+            }
+          }
+
           const orgId = await resolveInitialOrgId(db, session.userId, teams)
 
           if (!orgId) {
@@ -591,16 +614,18 @@ function buildDatabaseHooks(
  * Ensure the default organization exists (lazy creation)
  *
  * Creates the default organization if it doesn't exist.
- * This is called on first user signup when defaultTeamSlug is set.
+ * Called on every sign-up and every sign-in when defaultTeamSlug is set (a cheap slug lookup once the org exists).
  *
  * @param db - Drizzle database instance
  * @param slug - Default team slug from config
  * @param appName - Application name for the default org
+ * @param access - Access control; the new org gets its admin row from it (#4130)
  */
 async function ensureDefaultOrgExists(
   db: DrizzleD1Database<Record<string, unknown>>,
   slug: string,
-  appName: string
+  appName: string,
+  access?: CroutonAccessControl
 ): Promise<void> {
   // Check if org exists by slug
   const existing = await getOrgBySlug(db, slug)
@@ -613,6 +638,7 @@ async function ensureDefaultOrgExists(
       INSERT INTO organization (id, name, slug, isDefault, personal, createdAt)
       VALUES (${orgId}, ${appName}, ${slug}, 1, 0, ${now})
     `)
+    await seedTeamAdminRole(db, orgId, access)
     console.log(`[crouton/auth] Created default organization "${appName}" (slug: ${slug})`)
   }
 }
@@ -677,6 +703,7 @@ async function addUserToDefaultOrg(
  * @param userName - User's name for workspace naming
  * @param userEmail - User's email (fallback for naming)
  * @param _appName - Application name (reserved for metadata)
+ * @param access - Access control; the new org gets its admin row from it (#4130)
  * @returns The created organization ID
  */
 async function createPersonalOrg(
@@ -684,7 +711,8 @@ async function createPersonalOrg(
   userId: string,
   userName: string | null,
   userEmail: string,
-  _appName?: string
+  _appName?: string,
+  access?: CroutonAccessControl
 ): Promise<string> {
   const orgId = crypto.randomUUID()
   const now = new Date().toISOString()
@@ -701,6 +729,7 @@ async function createPersonalOrg(
     INSERT INTO organization (id, name, slug, personal, isDefault, ownerId, createdAt)
     VALUES (${orgId}, ${orgName}, ${slug}, 1, 0, ${userId}, ${now})
   `)
+  await seedTeamAdminRole(db, orgId, access)
 
   // Add user as owner (member with 'owner' role)
   const memberId = crypto.randomUUID()
@@ -734,13 +763,14 @@ function buildPlugins(
   config: CroutonAuthConfig,
   baseURL: string,
   debug?: boolean,
-  db?: DrizzleD1Database<Record<string, unknown>>
+  db?: DrizzleD1Database<Record<string, unknown>>,
+  access?: CroutonAccessControl
 ) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- typing as BetterAuthPlugin[] widens the tuple betterAuth infers auth.api's plugin endpoints from
   const plugins: any[] = [
     // Organization plugin is always enabled (teams support)
     // Cast to any to work around strict typing - config is validated at runtime
-    organization(buildOrganizationConfig(config, db) as any),
+    organization(buildOrganizationConfig(config, db, access) as any),
 
     // Admin plugin - user management (ban, impersonate, revoke sessions, etc.)
     admin({
@@ -838,7 +868,43 @@ function buildPlugins(
     }))
   }
 
+  // Sign-in for Claude and other MCP apps (#4096). `mcp()` IS the OAuth
+  // provider (no separate oauthProvider()); jwt() signs its access tokens and
+  // serves /jwks. No cimd(): its pinned fetch can't run on Workers (#4120),
+  // so clients register through open DCR, rate-limited to 10/min per IP and
+  // cleaned up by mcpClientCleanup(). No postLogin / consentReferenceId and
+  // no team claim: the token names the user + scopes only; /mcp checks the
+  // team on every call.
+  if (config.mcpOAuth) {
+    plugins.push(
+      jwt(),
+      mcp(buildMcpOAuthOptions(baseURL)),
+      mcpClientCleanup()
+    )
+  }
+
   return plugins
+}
+
+/**
+ * Options for the `mcp()` sign-in provider (#4096). Exported for tests.
+ */
+export function buildMcpOAuthOptions(baseURL: string) {
+  const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
+  return {
+    resource: `${base}/mcp`,
+    loginPage: '/auth/login',
+    consentPage: '/auth/consent',
+    // Replaces the library defaults. offline_access is needed for a refresh
+    // token (without it the connection dies after the 1-hour access token).
+    scopes: ['offline_access', ...mcpScopes],
+    allowDynamicClientRegistration: true,
+    // Claude is a public client: it registers without a login.
+    allowUnauthenticatedClientRegistration: true,
+    // 10 registrations per minute per IP (crouton's '/**' rule keeps this
+    // per cf-connecting-ip).
+    rateLimit: { register: { window: 60, max: 10 } }
+  }
 }
 
 // ============================================================================
@@ -1216,11 +1282,12 @@ function buildGenericProviderConfig(config: OAuthProviderConfig): SocialProvider
  * - `allowCreate`: Whether users can create new organizations
  * - `limit`: Maximum organizations per user (0 = unlimited)
  * - `autoCreateOnSignup`: Auto-create personal workspace
- * - `defaultTeamSlug`: Everyone joins this team on signup
+ * - `defaultTeamSlug`: Everyone joins this team on sign-up and on sign-in
  */
 export function buildOrganizationConfig(
   config: CroutonAuthConfig,
-  db?: DrizzleD1Database<Record<string, unknown>>
+  db?: DrizzleD1Database<Record<string, unknown>>,
+  access?: CroutonAccessControl
 ) {
   const teamsConfig = config.teams ?? {}
 
@@ -1252,6 +1319,16 @@ export function buildOrganizationConfig(
   }
 
   return {
+    // Roles carry crouton actions on top of Better Auth's own statements (#4104).
+    // A custom `roles` map replaces Better Auth's defaults, so buildAccessControl
+    // merges ownerAc/memberAc into each role. `admin` is left out on purpose
+    // (#4130): each team stores its own `admin` row (seeded below and by
+    // buildAuthHooks), which only the owner may change.
+    // Dynamic access control (#4106): each team can add its own roles (stored in
+    // `organizationRole`), which Better Auth's hasPermission — and so can() —
+    // loads per team. It needs `ac`, so it is tied to `access`.
+    ...(access && { ac: access.ac, roles: access.roles, dynamicAccessControl: { enabled: true } }),
+
     // Organization creation control
     allowUserToCreateOrganization: getAllowUserToCreateOrganization(),
 
@@ -1290,6 +1367,7 @@ export function buildOrganizationConfig(
           type: 'invitation',
           to: data.email,
           invitationId: data.id,
+          organizationId: data.organization.id,
           organizationName: data.organization.name,
           inviterName: data.inviter.user.name,
           inviterEmail: data.inviter.user.email,
@@ -1303,7 +1381,7 @@ export function buildOrganizationConfig(
     },
 
     // Organization lifecycle hooks
-    organizationHooks: buildOrganizationHooks(config, db)
+    organizationHooks: buildOrganizationHooks(config, db, access)
   }
 }
 
@@ -1312,7 +1390,8 @@ export function buildOrganizationConfig(
  */
 function buildOrganizationHooks(
   config: CroutonAuthConfig,
-  db?: DrizzleD1Database<Record<string, unknown>>
+  db?: DrizzleD1Database<Record<string, unknown>>,
+  access?: CroutonAccessControl
 ) {
   const teams = config.teams ?? {}
 
@@ -1334,6 +1413,8 @@ function buildOrganizationHooks(
         } catch (e) {
           console.error(`[crouton/auth] Failed to set ownerId on organization:`, e)
         }
+        // The team's own admin row, from the config template (#4130).
+        if (access) await seedTeamAdminRole(db, ctx.organization.id, access)
       }
 
       // Emit operation event for team creation

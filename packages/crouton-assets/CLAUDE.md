@@ -8,7 +8,9 @@ Centralized asset management for Nuxt Crouton. Provides picker/uploader componen
 
 | File | Purpose |
 |------|---------|
-| `app/components/Picker.vue` | Compact trigger button → UModal browser for selecting assets in forms |
+| `app/components/Picker.vue` | Compact trigger button → library overlay (full-height UDrawer below 640px, UModal above) with a library step and an upload step; `v-model:open` + `initialStep` let callers open it on the upload step; emits `select(asset, { uploaded })` |
+| `app/components/PickerTrigger.vue` | The picker's compact form button (selected asset or empty state, clear button) |
+| `app/components/PickerLibrary.vue` | The picker's library step (search, swipeable type filter, 3/4-column grid, footer buttons) |
 | `app/components/Library.vue` | Full media browser using CroutonCollection (search, grid, CRUD for free) |
 | `app/components/Card.vue` | Media card for CroutonCollection grid (image/icon, edit/delete) |
 | `app/components/AssetTile.vue` | Selection tile for Picker modal (selected state, checkmark) |
@@ -97,6 +99,8 @@ crouton-pages' public collection endpoints can serve it without the app generati
 
 ```vue
 <CroutonAssetsPicker v-model="selectedAssetId" />
+<!-- Opened from outside, straight on the upload step (crop → alt text → upload) -->
+<CroutonAssetsPicker v-model:open="open" initial-step="upload" :crop="{ aspectRatio: 1 }" @select="(asset, { uploaded }) => …" />
 ```
 
 ## Component Naming
@@ -146,5 +150,5 @@ Query with `contentType` filter (e.g., `image/*`).
 ## Testing
 
 ```bash
-pnpm typecheck  # MANDATORY after changes (checks this package only)
+pnpm typecheck && pnpm typecheck:packages  # from the repo root; see root CLAUDE.md "Post-change checks"
 ```

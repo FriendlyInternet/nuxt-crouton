@@ -53,29 +53,37 @@ export default defineNuxtConfig({
 | `app/composables/useCrouton.ts` | Modal/slideover state management (nested up to 5 levels) |
 | `app/composables/useCollectionQuery.ts` | Async data fetching with query-based caching |
 | `app/composables/useCollectionMutation.ts` | Create/update/delete with auto cache invalidation |
+| `app/composables/useMutationListener.ts` | Listen to `crouton:mutation`; the listener is removed when the calling component/scope ends — use this in components and per-screen composables, never bare `nuxtApp.hook` |
 | `app/composables/useCollections.ts` | Collection config registry from `app.config.croutonCollections` |
+| `app/composables/useSortableOn.ts` | `useSortableOn(ref, options, enabled?)` — starts SortableJS on a template ref only once the element exists, rebuilds it when the element is replaced, destroys it when it goes away; a failed start toasts `tree.dragUnavailable` (#4643). Used by TreeView, TreeNode, KanbanColumn |
+| `app/theme/disabled-button.ts` | Shared disabled `UButton` look (#4329): `ui.button.compoundVariants` in `app/app.config.ts` make a disabled button of any colour neutral (`bg-elevated`, `text-muted`, grey ring) for the six standard variants only; loading buttons and themes' named variants keep their own look |
 | `app/composables/useCroutonShortcuts.ts` | Keyboard shortcuts for CRUD operations |
 | `app/composables/useCollectionSelection.ts` | Which record of a collection is open, and where (#2598). Pure `createCollectionSelections({ open, containerFor })` (one selection per collection: `itemId`/`mode`/`sessionKey`, `act`, `attachEditor`, `saved`/`deleted`/`cancelled`) + Nuxt glue: `provideCollectionSelections()` (call once per page), `useCollectionSelections()` (inject, or a private set = overlay behaviour), `provideSelectionItemActions(collection)` (route child rows' actions to it). A mounted editor `attachEditor()`s → rows open in it; none → the collection's overlay; delete always a modal. Used by `CollectionViewer` (inline mode) and crouton-layout's List/Form blocks |
 | `app/composables/useCollectionExport.ts` | CSV/JSON export for collection data |
-| `app/composables/useCollectionImport.ts` | CSV/JSON import with column mapping, validation, and batched POST |
+| `app/composables/useCollectionImport.ts` | CSV/JSON import with column mapping, validation, and batched POST; columns match a field's name or label (#4511) |
 | `app/composables/useDisplayConfig.ts` | Resolves display config (title/subtitle/image/badge/description) with auto-inference |
 | `app/components/Collection.vue` | Multi-layout display (table, list, grid, tree, kanban) |
+| `app/components/Kanban.vue` | `CroutonKanban` — kanban layout (one `CroutonKanbanColumn` per group, SortableJS drag). `readonly` (default off, #4348): no dragging, no `move`, no Edit/Delete on default cards; clicks still emit `select` |
+| `app/components/FormRepeater.vue` | `CroutonFormRepeater` — repeatable rows (SortableJS drag). Each row has a ⋮ menu with Move up / Move down / Remove; drag and menu share one `moveItem`, focus returns to the moved row's menu, and a hidden `aria-live` line announces the new position (#4470) |
 | `app/components/CollectionSkeleton.vue` | `CroutonCollectionSkeleton` — layout-aware shimmer (table/list/grid) used as the `<Suspense>` fallback in `CollectionViewer` so the viewer reveals the populated result at once instead of flashing a loader + filling in row-by-row |
 | `app/components/Form.vue` | Main CRUD form handler with nested modal support. Resolves the form by canonical name `<Layer><Plural>Form` (`app/utils/form-resolver.ts`, lazy via the build-time map) — no per-collection setting. To replace one, add `app/components/<Layer><Plural>Form.vue` (or `…List.vue`) in the app; it wins, delete it to revert (docs: `5.customization/2.eject.md`) |
 | `app/utils/init-form-state.ts` | `initFormState(defaultValue, activeItem)` — builds an edit form's initial state, coercing a nullable column's loaded `null` back to the form default so it never reaches the narrow client schema and silently blocks submit (#1498; the hand-written form analog of the generator's #1415 coercion). Used by `RedirectsForm` + `crouton-sales`'s `useSalesCollectionForm`. |
+| `app/utils/scroll-row.ts` | `SCROLL_ROW_X` (auto-imported) — the classes for a row that scrolls sideways only (tab bars, chip strips). Use it instead of a bare `overflow-x-auto`, which also scrolls vertically; `scripts/check-runtime-cost.mjs` kind F flags a new bare tab row (#4330). Used by crouton-bookings `BookingCreateCard`, crouton-sales `CategoryTabs`. |
+| `app/utils/active-tab-label.ts` | `activeTabLabel(tabs, path)` (auto-imported) — label of the tab matching the route (exact / prefix, longest wins); TabsPanel's bar title (#4677). Related: crouton-core's `app.config.ts` sets `ui.dashboardNavbar.slots.root: 'max-sm:h-12'`, so every dashboard navbar is 48px below `sm` (64px from `sm`). |
 | `app/components/Detail.vue` | `CroutonDetail` — Generic detail view using display config and runtime field metadata |
 | `app/components/DefaultCard.vue` | `CroutonDefaultCard` — Display-aware card (title/image/badge from display config) |
 | `app/components/ItemCardMini.vue` | `CroutonItemCardMini` — Display-aware mini card for references and lists |
 | `app/components/ShortcutHint.vue` | Visual keyboard shortcut badges (`<kbd>` elements) |
 | `app/components/ExportButton.vue` | Ready-to-use export dropdown button |
 | `app/components/ImportButton.vue` | Ready-to-use import button with file picker |
-| `app/components/ImportPreviewModal.vue` | Multi-step import preview with mapping, validation, and progress |
+| `app/components/ImportPreviewModal.vue` | Multi-step import preview with mapping, validation, and progress; read, mapping and import errors and failed rows (by file row number) show in the dialog (#4511) |
 | `app/components/SubBar.vue` | `CroutonSubBar` — Thin **presentational** secondary bar that sits under a primary toolbar/header: a bordered, padded horizontal strip with `#leading` / default / `#trailing` slots, optionally `sticky` over a scrolling container (`bordered` prop, default true). **`auto-hide`** (implies sticky) slides it up on scroll-down and reveals it on scroll-up — a capture-phase scroll listener tracks whichever ancestor actually scrolls, so the bar must live INSIDE that scroll container. Owns ONLY layout (spacing, divider, bg, horizontal-overflow scroll, sticky) — **never** the tabs/filter/dropdown logic it hosts (that's slot content; a `mode="tabs\|filters"` prop would be the smell to stop). Consumers (#307): pages editor language bar (leading=language dropdown, trailing=Preview), and — planned — sales settings tabs + the orders filter bar. |
-| `app/components/TabsPanel.vue` | `CroutonTabsPanel` — **the** shell for a tabbed admin section (#2380); use it instead of hand-rolling `UDashboardPanel` + `UDashboardNavbar` + `UNavigationMenu`. Props: `title`, `tabs` (`NavigationMenuItem[]`, flat or grouped), `maxWidth?` (default `max-w-5xl`, left-aligned), `fill?` (default `false`; opt-in — bounds the body to the panel height with `overflow-hidden` so the page owns its scrolling; used only by the bookings overview). Default slot = the tab's page (`<NuxtPage />`). One top-bar row: sidebar toggle/collapse, title (screen-reader only on phones), full-label tabs that swipe sideways and auto-scroll the active tab into view. **Gutter convention:** the body adds no padding — each tab page owns it with `p-4 sm:p-6` (16/24px = the top bar's inset; `CroutonCollectionViewer` already matches). Consumers: crouton-admin `team.vue`, crouton-bookings `bookings.vue`, crouton-sales `sales.vue`. |
-| `app/components/WorkspaceLayout.vue` | `CroutonWorkspaceLayout` — Reusable split-panel workspace shell (resizable sidebar + content, state machine, URL sync, mobile slideover, keyboard shortcuts). Used by crouton-pages and crouton-flow. On mobile the detail opens in a full-screen `USlideover`; the shell renders a **back bar** to dismiss it (there's no tappable backdrop). A consumer that folds its own back affordance into the detail (pages' editor toolbar) sets **`content-provides-back`** to suppress that bar and uses the **`onClose`** content-slot prop to deselect. |
-| `app/layouts/admin.vue`, `super-admin.vue` | Mount `<CroutonUserPill placement="fixed" />` (crouton-auth; no-op stub in core) top-right; on phones the layouts add end padding to navbar roots (`[data-slot=root]:has(>[data-slot=right])`) so the pill never covers page tabs (#2466). The old bottom `AdminStatusBar`, `useAdminStatusBar()` and the sidebar `UserMenu` footer are gone (#2424) — status comes from `useCroutonStatus()` / `useNotify()`. |
+| `app/components/TabsPanel.vue` | `CroutonTabsPanel` — **the** shell for an admin section with several pages (#2380); use it instead of hand-rolling `UDashboardPanel` + `UDashboardNavbar`. Props: `title`, `tabs` (`NavigationMenuItem[]`, flat or grouped; not rendered — only names the active page), `maxWidth?` (default `max-w-5xl`, left-aligned), `fill?` (default `false`; opt-in — bounds the body to the panel height with `overflow-hidden` so the page owns its scrolling; used only by the bookings overview). Default slot = the tab's page (`<NuxtPage />`). One top bar: sidebar toggle/collapse + the active page's name (`activeTabLabel`, falls back to `title`), with the section `title` small and muted on the right. **No tabs at any width** — the side menu lists every page (#4677). 48px below `sm`, 64px from `sm`. **Gutter convention:** the body adds no padding — each tab page owns it with `p-4 sm:p-6` (16/24px = the top bar's inset; `CroutonCollectionViewer` already matches). Consumers: crouton-admin `team.vue`, crouton-bookings `bookings.vue`, crouton-sales `sales.vue`. |
+| `app/components/WorkspaceLayout.vue` | `CroutonWorkspaceLayout` — Reusable split-panel workspace shell (resizable sidebar + content, state machine, URL sync, mobile slideover, keyboard shortcuts). Used by crouton-pages and crouton-flow. On mobile the detail opens in a full-screen `USlideover`; the shell renders a **back bar** to dismiss it (there's no tappable backdrop). A consumer that folds its own back affordance into the detail (pages' editor toolbar) sets **`content-provides-back`** to suppress that bar and uses the **`onClose`** content-slot prop to deselect. The sidebar slot's root fills the panel under its navbar (`flex-1 min-h-0`, so a `h-full` root doesn't overflow), and its last element gets `--crouton-pill-space` as end padding on phones, so a sidebar list or footer ends above the user pill (#4571). Marks itself `data-crouton-fill`, so the admin layout keeps its fixed box on phones (#4594). |
+| `app/layouts/admin.vue`, `super-admin.vue` | Mount `<CroutonUserPill placement="fixed" />` (crouton-auth; no-op stub in core) bottom-left; below `lg` the layouts set `--crouton-pill-space` (3.5rem + safe-area) and use it as end padding on the page panel's body, the super-admin scroller, the collection `CroutonCollectionViewer` shows (never on embedded collections) and the last element of a `CroutonWorkspaceLayout` sidebar, so pages run to the screen's bottom and the last row still scrolls clear of the pill (#2745, #4571). Below `lg` the layouts switch to page (document) scrolling via `app/assets/css/admin-doc-scroll.css`: the panel navbar (or a `data-crouton-sticky-top` row, e.g. CollectionViewer's header) sticks, so iOS Safari can run content behind its bottom bar (#4594). A fixed-height tool opts out with `data-crouton-fill` (WorkspaceLayout, TabsPanel `fill`, the collection workspace view, the layout builder). The old bottom `AdminStatusBar`, `useAdminStatusBar()` and the sidebar `UserMenu` footer are gone (#2424) — status comes from `useCroutonStatus()` / `useNotify()`. |
 | `app/composables/useCroutonStatus.ts` | Status feed. `refreshTeamEvents(force)` merges crouton-events rows into the feed (returns the count of new teammate rows, `null` when skipped/failed). With collab, `onRemoteChange()` (fed by `crouton:remoteChange`, debounced 1 s) refreshes at once and retries once after 2 s only if no new teammate row came back (never on request errors). `mergeTeamEvents(..., ownFloor)` keeps 3 of the 5 feed slots for own changes (own = local entries + fetched rows of the current user); with collab a separate 3-row own fetch runs beside the team fetch. |
 | `app/composables/useNotify.ts` | The ONE notification sink (#2465). Every level goes to the status feed when the app has the pill (`appConfig.crouton.status === 'pill'`, set by crouton-auth) — decided from config, never from mount state; no pill → toast; `target: 'toast'` opts out. `useNotify().add()` is a drop-in for `useToast().add()`: success/info/warning/error/primary-coloured toasts without `actions` go to the feed, anything else (neutral, action buttons) stays a toast. Don't call `useToast().add()` for status messages. |
+| `app/components/PillNotice.vue` + `app/composables/useCroutonPillNotice.ts` + `app/utils/pill-notice.ts` | `CroutonPillNotice` — a notice in the user pill's slide-out (#4612). A page mounts `<CroutonPillNotice v-if="…" :title :icon :color :actions :menu-items />`; while mounted the pill shows it (no timer), timed status messages show over it for their normal life, and its `menuItems` are the first menu group. Unlike `useNotify`, it decides from mount state: no pill hosting (signed out, `hideAuthControls`, no crouton-auth) → it renders a `UAlert` in place, so its actions never disappear. The pill hosts via `useCroutonPillHost(when)` (browser-only) and renders the shown notice with `hosted`. First user: crouton-admin Uiterlijk. |
 | `app/composables/useTeamContext.ts` | Team context access (teamId, teamSlug from route or auth) |
 | `app/composables/useImageCrop.ts` | Cropperjs v2 composable for image cropping |
 | `app/components/ImageCropper.vue` | Reusable image crop modal with rotate/zoom/aspect ratio |
@@ -83,7 +91,7 @@ export default defineNuxtConfig({
 | `app/components/QrCode.vue` | `CroutonQrCode` — renders any string (usually a URL) as an inline SVG QR code via `uqr` (zero-dep, SSR-safe). Props: `data`, `size?` (px). |
 | `app/components/DeleteButton.vue` | `CroutonDeleteButton` — two-step pill delete (click arms "sure?", click again emits `confirm`; mouseleave disarms). Props: `loading?`, `expanded?` (always show the label; collapsed mode is an icon pill that expands on hover — pointer-only, so forms/touch surfaces pass `expanded`). Parent performs the delete. A `UButton` (soft, neutral→error) so themes reach it (#1410); free height + `min-h-7`: stretches to match neighbors in a `flex items-stretch` row (sales form footers pair it with `CroutonFormActionButton class="flex-1"`). |
 | `server/api/upload-image.post.ts` | Authenticated file upload to blob storage. Type allow-list (`server/utils/upload-types.ts`): raster images + PDF/Office/text; SVG allowed (served sandboxed); HTML and video are refused (400). An empty `allowedTypes` falls back to the defaults. |
-| `server/api/upload-image.delete.ts` | Authenticated file deletion. Team-scoped: only `users/<self>/` or `teams/<activeTeam>/` (owner/admin); `..` refused (403). Legacy un-prefixed files can't be deleted here. |
+| `server/api/upload-image.delete.ts` | Authenticated file deletion. Team-scoped: only `users/<self>/` or `teams/<activeTeam>/` (`collections:manage`; owner/admin by default, #4108); `..` refused (403). Legacy un-prefixed files can't be deleted here. |
 | `server/routes/images/[pathname].get.ts` | Image serving with cache headers; always `nosniff`, and SVG gets `CSP: sandbox…` + `attachment`; anything else non-raster is sent as `attachment` |
 | `app/components/stubs/` | No-op stubs (`priority: -1`) for optional package components |
 | `app/composables/useCroutonApps.ts` | App registry — `hasApp('assets')` for optional package detection |
@@ -97,16 +105,18 @@ export default defineNuxtConfig({
 > **`app/utils/layout-tree.ts` — `sanitizeLayoutTree`** (auto-imported): the pure shape gate that validates an untrusted `LayoutTree` (from a page's embedded `paneBlock`) before render, or returns `null`. It lives HERE (paired with the `layout.ts` types), not in crouton-layout, so `crouton-pages`' `PaneBlock` validates an embedded layout WITHOUT the app extending crouton-layout (#1618 — was in layout since #756; moved back when crouton-pages became a consumer). crouton-layout re-imports it from `@fyit/crouton-core/app/utils/layout-tree`. It keeps a leaf's `source` string and a tree's `sources` map (#3650).
 
 > **Layout stores (#3650)** — `app/utils/layout-stores.ts` `collectLayoutStores(tree)` (pure, auto-imported; also `@fyit/crouton-core/app/utils/layout-stores`): every store copy a layout needs (leaf sources + `sources` keys across root, breakpoint roots and nested sub-layouts; outer options win; sorted). `app/utils/layout-store-registry.ts` `defineCroutonLayoutStore({ id, setup, feeds })` — **call from a Nuxt plugin**; one registry per Nuxt app (so per server request), re-registering the same definition is silent, a different one under a taken id warns in dev. Read with `useCroutonLayoutStoreRegistry()` (`get`/`list`). A domain package registers stores with only a core dependency; the scope + binding live in crouton-layout.
-| `app/components/BlockFrame.vue` | `<CroutonBlockFrame>` (#2414) — shared chrome for editor-block NodeViews: selected border, label row, edit/delete (hover on desktop, always on `pointer-coarse`), double-click opens panel. Props `node`, `getPos`, `selected`, `icon`, `label`, `tapToOpen` (default false); emits `delete`; slots default, `#actions`, `#meta`. The block keeps its own `<NodeViewWrapper>` (tiptap stays out of core) |
+| `app/components/BlockFrame.vue` | `<CroutonBlockFrame>` (#2414) — shared chrome for editor-block NodeViews: selected border, label row, edit/delete (shown on hover, on keyboard focus and while a menu is open; always on `pointer-coarse`), double-click opens panel. Props `node`, `getPos`, `selected`, `icon`, `label`, `tapToOpen` (default false); emits `delete`; slots default, `#actions`, `#meta`. The block keeps its own `<NodeViewWrapper>` (tiptap stays out of core) |
 | `app/composables/useBlockEditRequest.ts` | `findEditorId` + `useBlockEditRequest(ref).openPanel(node, pos)` — dispatches the bubbling `block-edit-request`. Import explicitly in NodeViews (composables aren't auto-imported there) |
 | `app/composables/useCroutonRedirects.ts` | Built-in redirects collection config, Zod schema, columns |
-| `app/components/RedirectsList.vue` | `CroutonRedirectsList` — Admin list with path display and status badge |
+| `app/components/RedirectsList.vue` | `CroutonRedirectsList` — Admin list with path display and status badge. Layout defaults to `mobile-friendly` (cards below `lg`, table from `lg`, #4636) |
+| `app/components/RedirectsCard.vue` | `CroutonRedirectsCard` — the `croutonRedirects` card (picked up by name): one row `from → to` · status badge · active · edit/delete (#4636) |
+| `app/components/TableHeader.vue` | `CroutonTableHeader` — list header (title, import/export, Create). Below `sm` the navbar hides; standalone lists get a compact title + "+" row, but inside `CroutonCollectionViewer` (provides `CROUTON_VIEWER_HEADER_KEY`) that row is left out because the viewer shows its own. Inside `CroutonTabsPanel` (provides `CROUTON_TABS_PANEL_KEY`) the navbar drops its ☰ so there's only one (#691, #4636), and, since the bar names the page, the `sm`+ navbar drops its `<h2>` title (buttons stay) and the phone row shows only "+", or isn't rendered without a create button (#4677) |
 | `app/components/RedirectsForm.vue` | `CroutonRedirectsForm` — Create/edit form for redirects |
 | `server/middleware/redirects.ts` | Server middleware — team-scoped: team from custom domain or `/<slug>` (looked up per request, no slug cache), falling back to `auth.teams.defaultTeamSlug` for single-team apps; only same-site targets |
 | `server/utils/redirectCache.ts` | In-memory redirect cache with thundering herd protection |
 | `server/database/schema/redirects.ts` | Drizzle schema for `crouton_redirects` table |
 | `server/database/queries/redirects.ts` | CRUD queries + `getActiveCroutonRedirects()` for cache |
-| `server/api/teams/[id]/crouton-redirects/` | Team-scoped CRUD API — admin-only (`requireTeamAdmin`); input validated by `server/utils/redirectValidation.ts` (status 301/302/307/308, same-site `toPath`) |
+| `server/api/teams/[id]/crouton-redirects/` | Team-scoped CRUD API — `requireCan(event, 'site:manage')` (#4108; queries take `{ seesAll }`, not a role); input validated by `server/utils/redirectValidation.ts` (status 301/302/307/308, same-site `toPath`) |
 | `types/redirects.ts` | `CroutonRedirect`, `CroutonRedirectFormData`, `NewCroutonRedirect` types |
 
 ## Architecture
@@ -233,14 +243,16 @@ export default defineAppConfig({
 ## Cache Keys
 
 ```
-collection:{name}:{queryJSON}     # List queries
-collection-item:{name}:{id}       # Single items
+collection:{name}:{teamId|super-admin}:{queryJSON}     # List queries
+collection-item:{name}:{teamId|super-admin}:{id}   # Single items (reactive getter key: changing id or team changes the key)
 ```
+
+Both are built only by `useCollectionCacheKeys(collection)` (`itemKey`, `listKey`, `refreshLists`, `refreshItems`); never build a key by hand (a test fails if another file does).
 
 The list key is a reactive `computed`, so changing a query on one instance changes
 that instance's key (two lists with different filters never share data).
 
-Mutations invalidate ALL cache keys for the collection.
+Mutations, reorders, imports and Table page changes refresh only the current team's list keys of the collection (`collection:{name}:{team}:` prefix) and the exact item keys `collection-item:{name}:{team}:{id}`. Another team's slots are never refreshed.
 
 ## Server Pagination
 
@@ -278,11 +290,13 @@ not the number of pages.
 ## Hooks
 
 ```typescript
-// Listen for mutations (for event tracking)
-useNuxtApp().hook('crouton:mutation', ({ operation, collection, itemId, data }) => {
+// Listen for mutations — removed when the component/scope ends
+useMutationListener(({ operation, collection, itemId, data }) => {
   // operation: 'create' | 'update' | 'delete' | 'move' | 'reorder'
 })
 ```
+
+App-lifetime listeners in plugins keep `nuxtApp.hook('crouton:mutation', …)` on purpose.
 
 `update` events carry `beforeData` (the item as it was) **only when `@fyit/crouton-events` is
 installed** (`useCroutonApps().hasApp('events')`): fetching it costs a GET before every PATCH,
@@ -393,8 +407,7 @@ Routes from child apps are automatically included in the parent's sidebar group.
 
 ### Add a new component
 1. Create file in `app/components/{Name}.vue`
-2. Use `<script setup lang="ts">`
-3. Auto-imports as `Crouton{Name}`
+2. Auto-imports as `Crouton{Name}`
 
 ### Modify team-auth logic
 1. Team auth is now in `@crouton/auth` package
@@ -472,7 +485,7 @@ any layout on the left (shrinks to 40%) + `WorkspaceEditor` on the right.
 `CollectionViewer` provides `CROUTON_ITEM_ACTION_KEY` via Vue's provide/inject — through the shared
 `useCollectionSelection` (#2598), the same selection crouton-layout's List/Form blocks use; in inline
 mode its editor panel registers as the on-screen editor.
-All child components (Table, DefaultCard, KanbanColumn, Detail, ItemCardMini, TableHeader)
+All child components (Table, DefaultCard, RedirectsCard, KanbanColumn, Detail, ItemCardMini, TableHeader)
 inject this handler instead of calling `crouton.open()` directly. This allows the container type
 to be changed without modifying any layout component.
 
@@ -482,6 +495,6 @@ Delete actions always use modal overlay regardless of container type.
 ## Testing
 
 ```bash
-pnpm typecheck  # MANDATORY after changes (checks this package only)
+pnpm typecheck && pnpm typecheck:packages  # from the repo root; see root CLAUDE.md "Post-change checks"
 pnpm build          # Verify build works
 ```

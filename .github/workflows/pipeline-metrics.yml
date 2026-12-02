@@ -7,10 +7,13 @@ name: Pipeline metrics (collect + roll up run history)
 # Workflow-change: new hourly metrics collector (owner merges).
 
 on:
-  schedule:
-    - cron: '23 * * * *'
+  # timer: the status app's clock (pocs/status/server/utils/clock-jobs.ts)
   workflow_dispatch:
     inputs:
+      clock:
+        description: "started by the status app's clock: behave as the timed run"
+        type: boolean
+        default: false
       max_calls:
         description: 'Max GitHub API calls this run may use'
         default: '1500'
@@ -42,7 +45,12 @@ jobs:
           sparse-checkout: |
             scripts
             .github/workflows
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,3 +82,7 @@ jobs:
 
       - name: Publish roll-up
         run: 'node scripts/metrics/publish.mjs --data data --message "data(metrics): rollup"'
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

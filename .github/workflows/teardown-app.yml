@@ -77,6 +77,10 @@ jobs:
       ISSUES: ${{ inputs.close_issues }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -128,6 +132,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const app = process.env.APP
             const dry = process.env.DRY === 'true'
@@ -196,3 +201,7 @@ jobs:
             echo "| cloudflare | ${{ inputs.delete_cloudflare }} |"
             echo "| result | ${{ job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

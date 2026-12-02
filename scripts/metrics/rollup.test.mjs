@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, cpSyn
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { rollup, expandCron, serialize, runRollup, isoWeek } from './rollup.mjs'
+import { rollup, expandCron, serialize, runRollup, isoWeek, loadData } from './rollup.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const LINES = { a: ['x.yml', 'ci.yml', 'e2e.yml', 'weekly.yml', 'hourly.yml', 'm.yml'] }
@@ -85,6 +85,237 @@ test('rollup is byte-identical on the same data, whatever the input order', () =
   assert.equal(a, b)
 })
 
+// --- what happened after a failed job (#4270) ---
+const prRun = (o) => run({ workflow: 'ci.yml', event: 'pull_request', branch: 'work-1', sha: 'A', ...o })
+const jobLine = (r, conclusion, o = {}) => ({ run_id: r.id, attempt: r.attempt, jobs: [{ name: 'gate', conclusion, started: r.started, ...o }] })
+const outcomes = (pairs, week = '2026-W45') => {
+  const rows = pairs.map(([r]) => r)
+  const jobs = pairs.map(([r, c, o]) => jobLine(r, c, o))
+  return rollup({ runs: rows, jobs, lines: LINES }).weeks[week].jobs['ci.yml/gate']
+}
+const t = (h) => `2026-11-04T${String(h).padStart(2, '0')}:00:00Z`
+
+// covers: T1
+test('a failed job that later goes green on the same sha counts as green_same_sha', () => {
+  const e = outcomes([[prRun({ created: t(10), conclusion: 'failure' }), 'failure'], [prRun({ created: t(11) }), 'success']])
+  assert.equal(e.green_same_sha, 1); assert.equal(e.green_new_sha, 0); assert.equal(e.never_green, 0)
+})
+
+// covers: T2
+test('a failed job that later goes green on a new sha counts as green_new_sha', () => {
+  const e = outcomes([[prRun({ created: t(10) }), 'failure'], [prRun({ created: t(11), sha: 'B' }), 'success']])
+  assert.equal(e.green_new_sha, 1); assert.equal(e.green_same_sha, 0)
+})
+
+// covers: T3
+test('a later green on the same sha wins over one on a new sha', () => {
+  const e = outcomes([[prRun({ created: t(10) }), 'failure'], [prRun({ created: t(11), sha: 'B' }), 'success'], [prRun({ created: t(12) }), 'success']])
+  assert.equal(e.green_same_sha, 1); assert.equal(e.green_new_sha, 0)
+})
+
+// covers: T4
+test('a failed job with no later success counts as never_green', () => {
+  const e = outcomes([[prRun({ created: t(10) }), 'failure']])
+  assert.equal(e.never_green, 1)
+})
+
+// covers: T5
+test('an earlier success does not count', () => {
+  const e = outcomes([[prRun({ created: t(9) }), 'success'], [prRun({ created: t(10) }), 'failure']])
+  assert.equal(e.never_green, 1); assert.equal(e.green_same_sha, 0)
+})
+
+// covers: T6
+test('a later success of another job or on another branch does not count', () => {
+  const fail = prRun({ created: t(10) })
+  const other = prRun({ created: t(11), branch: 'work-2' })
+  const otherJob = prRun({ created: t(12) })
+  const jobs = [jobLine(fail, 'failure'), jobLine(other, 'success'), { run_id: otherJob.id, attempt: 1, jobs: [{ name: 'lint', conclusion: 'success' }] }]
+  const e = rollup({ runs: [fail, other, otherJob], jobs, lines: LINES }).weeks['2026-W45'].jobs['ci.yml/gate']
+  assert.equal(e.never_green, 1); assert.equal(e.green_same_sha, 0); assert.equal(e.green_new_sha, 0)
+})
+
+// covers: T7
+test('a job that succeeds in a re-run attempt counts as green_on_rerun', () => {
+  const r = prRun({ attempt: 2, created: t(10), started: t(12) })
+  const e = outcomes([[r, 'success', { started: '2026-11-04T12:01:00Z' }]])
+  assert.equal(e.green_on_rerun, 1); assert.equal(e.failed, 0)
+})
+
+// covers: T8
+test('a failed job of a run with no PR counts as failed_no_pr only', () => {
+  const e = outcomes([[run({ workflow: 'ci.yml', event: 'schedule', created: t(10) }), 'failure'], [run({ workflow: 'ci.yml', event: 'schedule', created: t(11) }), 'success']])
+  assert.deepEqual([e.failed_no_pr, e.green_same_sha, e.green_new_sha, e.never_green], [1, 0, 0, 0])
+})
+
+const mixed = () => {
+  const pairs = [
+    [prRun({ created: t(1) }), 'failure'], [prRun({ created: t(2) }), 'success'],
+    [prRun({ created: t(3), branch: 'work-2' }), 'failure'], [prRun({ created: t(4), branch: 'work-2', sha: 'B' }), 'success'],
+    [prRun({ created: t(5), branch: 'work-3' }), 'timed_out'],
+    [run({ workflow: 'ci.yml', event: 'push', created: t(6) }), 'failure'],
+    [prRun({ created: t(7), branch: 'work-4', attempt: 2, started: t(8) }), 'success', { started: t(9) }],
+    [prRun({ created: '2026-11-10T01:00:00Z', branch: 'work-5' }), 'failure'],
+  ]
+  return { runs: pairs.map(([r]) => r), jobs: pairs.map(([r, c, o]) => jobLine(r, c, o)) }
+}
+
+// covers: T9
+test('failed equals the sum of the four failure buckets on every job entry', () => {
+  const { runs, jobs } = mixed()
+  const out = rollup({ runs, jobs, lines: LINES })
+  let n = 0
+  for (const w of Object.values(out.weeks)) for (const e of Object.values(w.jobs)) {
+    assert.equal(e.failed, e.green_same_sha + e.green_new_sha + e.never_green + e.failed_no_pr)
+    n++
+  }
+  assert.ok(n >= 2)
+})
+
+// covers: T10
+test('outcome keys are byte-identical whatever the input order', () => {
+  const { runs, jobs } = mixed()
+  const a = serialize(rollup({ runs, jobs, lines: LINES }))
+  const b = serialize(rollup({ runs: [...runs].reverse(), jobs: [...jobs].reverse(), lines: LINES }))
+  assert.equal(a, b)
+  assert.match(a, /"green_new_sha": 1/)
+})
+
+// covers: T11
+test('a success carried over from an earlier attempt is not green_on_rerun', () => {
+  const r = prRun({ attempt: 2, created: t(10), started: t(12) })
+  const e = outcomes([[r, 'success', { started: t(10) }]])
+  assert.equal(e.green_on_rerun, 0)
+})
+
+// covers: T12
+test('a pull_request run with no PR number is linked by branch', () => {
+  const e = outcomes([[prRun({ created: t(10), prs: [] }), 'failure'], [prRun({ created: t(11), sha: 'B', prs: [] }), 'success']])
+  assert.equal(e.green_new_sha, 1); assert.equal(e.failed_no_pr, 0)
+})
+
+// --- failed with other PRs, or alone (#4303) ---
+const m = (min) => `2026-11-04T10:${String(min).padStart(2, '0')}:00Z`
+const at = (iso, plusMin) => new Date(Date.parse(iso) + plusMin * 60000).toISOString().replace('.000Z', 'Z')
+
+// covers: T13
+test('the same job failing on three PRs within the window counts as failed_with_others', () => {
+  const e = outcomes([
+    [prRun({ created: m(0), branch: 'work-1' }), 'failure'],
+    [prRun({ created: m(20), branch: 'work-2' }), 'failure'],
+    [prRun({ created: m(40), branch: 'work-3' }), 'failure'],
+  ])
+  assert.equal(e.failed_with_others, 3); assert.equal(e.failed_alone, 0)
+})
+
+// covers: T14
+test('a job failing on one PR only counts as failed_alone', () => {
+  const e = outcomes([[prRun({ created: m(0) }), 'failure']])
+  assert.equal(e.failed_alone, 1); assert.equal(e.failed_with_others, 0)
+})
+
+// covers: T15
+test('two failures on the same PR are not others', () => {
+  const e = outcomes([
+    [prRun({ created: m(0), branch: 'work-1' }), 'failure'],
+    [prRun({ created: m(10), branch: 'work-1', sha: 'B' }), 'failure'],
+    [prRun({ created: m(20), branch: 'work-2' }), 'failure'],
+  ])
+  assert.equal(e.failed_alone, 3); assert.equal(e.failed_with_others, 0)
+})
+
+// covers: T16
+test('failures of another job, or more than 60 minutes away, are not others', () => {
+  const base = '2026-11-04T10:00:00Z'
+  const fail = prRun({ created: base, branch: 'work-1' })
+  const lintA = prRun({ created: at(base, 5), branch: 'work-2' })
+  const lintB = prRun({ created: at(base, 10), branch: 'work-3' })
+  const farA = prRun({ created: at(base, 61), branch: 'work-4' })
+  const farB = prRun({ created: at(base, -61), branch: 'work-5' })
+  const lint = (r) => ({ run_id: r.id, attempt: 1, jobs: [{ name: 'lint', conclusion: 'failure' }] })
+  const jobs = [jobLine(fail, 'failure'), lint(lintA), lint(lintB), jobLine(farA, 'failure'), jobLine(farB, 'failure')]
+  const out = rollup({ runs: [fail, lintA, lintB, farA, farB], jobs, lines: LINES }).weeks['2026-W45'].jobs['ci.yml/gate']
+  assert.equal(out.failed_alone, 3); assert.equal(out.failed_with_others, 0)
+})
+
+// covers: T17
+test('a run with no PR is tied to the PR run with the same sha', () => {
+  const e = outcomes([
+    [prRun({ created: t(9), branch: 'work-1', sha: 'A' }), 'success'],
+    [run({ workflow: 'ci.yml', event: 'workflow_run', branch: 'main', sha: 'A', prs: [], created: t(10) }), 'failure'],
+    [prRun({ created: t(11), branch: 'work-1', sha: 'B' }), 'success'],
+  ])
+  assert.equal(e.green_new_sha, 1); assert.equal(e.failed_no_pr, 0); assert.equal(e.failed_alone, 1)
+})
+
+// covers: T18
+test('a run with no PR and an unshared sha is failed_no_pr and neither with others nor alone', () => {
+  const e = outcomes([
+    [prRun({ created: t(9), sha: 'A' }), 'success'],
+    [run({ workflow: 'ci.yml', event: 'workflow_run', branch: 'main', sha: 'Z', prs: [], created: t(10) }), 'failure'],
+  ])
+  assert.equal(e.failed_no_pr, 1); assert.equal(e.failed_with_others, 0); assert.equal(e.failed_alone, 0)
+})
+
+const clusterMixed = () => {
+  const { runs, jobs } = mixed()
+  const pairs = [
+    [prRun({ created: '2026-11-05T10:00:00Z', branch: 'work-7', sha: 'S' }), 'failure'],
+    [prRun({ created: '2026-11-05T10:10:00Z', branch: 'work-6', sha: 'S' }), 'failure'],
+    [prRun({ created: '2026-11-05T10:20:00Z', branch: 'work-8' }), 'failure'],
+    [run({ workflow: 'ci.yml', event: 'workflow_run', branch: 'main', sha: 'S', prs: [], created: '2026-11-05T11:30:00Z' }), 'failure'],
+    [run({ workflow: 'ci.yml', event: 'push', branch: 'main', sha: 'N', created: '2026-11-05T10:40:00Z' }), 'failure'],
+  ]
+  return { runs: [...runs, ...pairs.map(([r]) => r)], jobs: [...jobs, ...pairs.map(([r, c, o]) => jobLine(r, c, o))] }
+}
+
+// covers: T19
+test('failed splits into with others + alone + no PR, and with others + alone match the green buckets', () => {
+  const { runs, jobs } = clusterMixed()
+  const out = rollup({ runs, jobs, lines: LINES })
+  let n = 0
+  for (const w of Object.values(out.weeks)) for (const e of Object.values(w.jobs)) {
+    assert.equal(e.failed, e.failed_with_others + e.failed_alone + e.failed_no_pr)
+    assert.equal(e.failed_with_others + e.failed_alone, e.green_same_sha + e.green_new_sha + e.never_green)
+    n++
+  }
+  assert.ok(n >= 2)
+})
+
+// covers: T20
+test('with others / alone are byte-identical whatever the input order', () => {
+  const { runs, jobs } = clusterMixed()
+  const a = serialize(rollup({ runs, jobs, lines: LINES }))
+  const b = serialize(rollup({ runs: [...runs].reverse(), jobs: [...jobs].reverse(), lines: LINES }))
+  assert.equal(a, b)
+  assert.match(a, /"failed_with_others": 3/)
+})
+
+// covers: T21
+test('the sha tie picks the smallest branch name whatever the input order', () => {
+  const pairs = [
+    [prRun({ created: t(8), branch: 'work-2', sha: 'A' }), 'success'],
+    [prRun({ created: t(9), branch: 'work-1', sha: 'A' }), 'failure'],
+    [run({ workflow: 'ci.yml', event: 'workflow_run', branch: 'main', sha: 'A', prs: [], created: t(10) }), 'failure'],
+    [prRun({ created: t(11), branch: 'work-1', sha: 'B' }), 'success'],
+  ]
+  const runs = pairs.map(([r]) => r)
+  const jobs = pairs.map(([r, c]) => jobLine(r, c))
+  for (const [rs, js] of [[runs, jobs], [[...runs].reverse(), [...jobs].reverse()]]) {
+    const e = rollup({ runs: rs, jobs: js, lines: LINES }).weeks['2026-W45'].jobs['ci.yml/gate']
+    assert.equal(e.failed_no_pr, 0)
+    assert.equal(e.green_new_sha, 2) // both failures are work-1's, green later on sha B
+  }
+})
+
+// covers: T22
+test('many other PRs passing in the window keep a failure alone (base rate)', () => {
+  const pairs = []
+  for (let i = 1; i <= 9; i++) pairs.push([prRun({ created: m(i * 5), branch: `work-${i}` }), i <= 3 ? 'failure' : 'success'])
+  const e = outcomes(pairs)
+  assert.equal(e.failed_alone, 3); assert.equal(e.failed_with_others, 0)
+})
+
 function fixtureDir() {
   const d = mkdtempSync(join(tmpdir(), 'metrics-'))
   cpSync(join(HERE, '__fixtures__', 'metrics'), join(d, 'metrics'), { recursive: true })
@@ -155,4 +386,43 @@ test('data_commit needs full history: a --depth 1 clone reports the newest commi
   execFileSync('git', ['clone', '-q', `file://${src}`, full])
   // Expected: the full clone skips the rollup commit and returns the last commit that touched metrics data.
   assert.equal(runRollup(full).data_commit, dataCommit)
+})
+
+// --- GitHub call counts (#4786) ---
+const gh = (name, workflow, created, o = {}) => ({ name, run_id: 1, workflow, job: 'j', attempt: 1, created, core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0, ...o })
+const GH_ROWS = [
+  gh('n1', 'ci', '2026-11-15T22:10:00Z', { core: 10, graphql: 2, paged: 3, w: 100 }), // Sun, W46
+  gh('n2', 'pi-worker', '2026-11-15T22:40:00Z', { core: 5, search: 1, other: 4, refused: 1 }),
+  gh('n3', 'ci', '2026-11-16T09:05:00Z', { core: 7, w: 50 }), // Mon, W47 (newest)
+  gh('n4', 'ci', '2026-11-16T09:55:00Z', { graphql: 3 }),
+  gh('n5', 'ci', '2026-11-08T12:00:00Z', { core: 1 }), // 8 days before the newest: by_week only
+]
+
+test('C11 gh_calls: exact by_week and by_hour; totals leave out w; old rows stay out of by_hour', () => {
+  const { gh_calls } = R([run({})], { ghCalls: GH_ROWS })
+  const e = (o) => ({ jobs: 0, core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0, total: 0, ...o })
+  assert.deepEqual(gh_calls.by_week, {
+    '2026-W45': { ci: e({ jobs: 1, core: 1, total: 1 }) },
+    '2026-W46': { ci: e({ jobs: 1, core: 10, graphql: 2, paged: 3, w: 100, total: 12 }), 'pi-worker': e({ jobs: 1, core: 5, search: 1, other: 4, refused: 1, total: 10 }) },
+    '2026-W47': { ci: e({ jobs: 2, core: 7, graphql: 3, w: 50, total: 10 }) },
+  })
+  assert.deepEqual(gh_calls.by_hour, {
+    '2026-11-15T22': { total: 22, core: 15, graphql: 2, search: 1, other: 4, by_workflow: { ci: 12, 'pi-worker': 10 } },
+    '2026-11-16T09': { total: 10, core: 7, graphql: 3, search: 0, other: 0, by_workflow: { ci: 10 } },
+  })
+})
+
+test('C11 gh_calls with no rows is empty; shuffled input gives the same bytes', () => {
+  assert.deepEqual(R([run({})]).gh_calls, { by_hour: {}, by_week: {} })
+  const a = serialize(R([run({})], { ghCalls: GH_ROWS }))
+  const b = serialize(R([run({})], { ghCalls: [GH_ROWS[3], GH_ROWS[0], GH_ROWS[4], GH_ROWS[2], GH_ROWS[1]] }))
+  assert.equal(a, b)
+})
+
+test('C11 loadData reads metrics/gh-calls/*.jsonl', () => {
+  const d = mkdtempSync(join(tmpdir(), 'rollup-gh-'))
+  mkdirSync(join(d, 'metrics', 'gh-calls'), { recursive: true })
+  writeFileSync(join(d, 'metrics', 'gh-calls', '2026-11-15.jsonl'), GH_ROWS.slice(0, 2).map(r => `${JSON.stringify(r)}\n`).join(''))
+  writeFileSync(join(d, 'metrics', 'gh-calls', '2026-11-16.jsonl'), GH_ROWS.slice(2, 4).map(r => `${JSON.stringify(r)}\n`).join(''))
+  assert.deepEqual(loadData(d).ghCalls, GH_ROWS.slice(0, 4))
 })

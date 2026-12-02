@@ -10,6 +10,7 @@ Rich text editor addon for Nuxt Crouton. Wraps Nuxt UI's `UEditor` (TipTap-based
 |------|---------|
 | `app/components/Simple.vue` | `CroutonEditorSimple` - Full-featured UEditor wrapper |
 | `app/components/Blocks.vue` | `CroutonEditorBlocks` - Block editor with property panel support |
+| `app/utils/remote-change-highlight.ts` | Collab-only TipTap extension: a block added by someone else gets a thin primary line on its left for ~2 s that then fades; removed blocks just go (local edits/undo/first load never mark anything) |
 | `app/components/Variables.vue` | `CroutonEditorVariables` - Variable insertion menu ({{ trigger) |
 | `app/components/Preview.vue` | `CroutonEditorPreview` - Live preview with variable interpolation |
 | `app/components/WithPreview.vue` | `CroutonEditorWithPreview` - Editor + preview side-by-side |
@@ -326,6 +327,7 @@ interface EditorVariableGroup {
 ## Features (via Nuxt UI)
 
 - Slash commands (`/`)
+- **Insert buttons** (`CroutonEditorBlocks`) — a round « + » next to the cursor on an empty line, plus a « + » leading the toolbar (only when `suggestionItems` is set). Below `lg` they open a bottom sheet (`UDrawer`: search, categories, descriptions); at `lg`+ the slash popup. Labels via `inserterLabels` (`{ insert, search, empty }`, English defaults); pure logic in `app/utils/block-inserter.ts`, also exposed as `openInserter()`.
 - Mentions (`@`)
 - Emoji picker (`:`)
 - **Variables (`{{`)** - NEW
@@ -438,5 +440,5 @@ const variables = [
 ## Testing
 
 ```bash
-pnpm typecheck  # MANDATORY after changes (checks this package only)
+pnpm typecheck && pnpm typecheck:packages  # from the repo root; see root CLAUDE.md "Post-change checks"
 ```

@@ -66,3 +66,15 @@ export const urlToBase64 = (url: string): Promise<string> =>
     reader.onerror = rej
     reader.readAsDataURL(b)
   }))
+
+// Crop ratio presets the cropper labels by name (same set as crouton-core's useImageCrop)
+const CROP_PRESETS = [['1:1', 1], ['16:9', 16 / 9], ['4:3', 4 / 3], ['3:2', 3 / 2]] as const
+
+/**
+ * Turn a numeric crop ratio that equals a known preset back into the preset name, so the
+ * cropper opens locked to it AND labelled with it. Anything else is returned unchanged.
+ */
+export const cropPresetFor = <T extends number | string | undefined>(ratio: T): T | typeof CROP_PRESETS[number][0] =>
+  typeof ratio === 'number'
+    ? (CROP_PRESETS.find(([, value]) => Math.abs(value - ratio) < 1e-6)?.[0] ?? ratio)
+    : ratio

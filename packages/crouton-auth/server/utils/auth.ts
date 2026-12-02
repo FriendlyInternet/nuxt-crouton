@@ -18,7 +18,7 @@
  * ```
  */
 import type { H3Event } from 'h3'
-import type { User, Team, Member } from '../../types'
+import type { User, Team, Member } from '../../types/auth'
 import { getServerSession } from './useServerAuth'
 import {
   resolveTeamAndCheckMembership,

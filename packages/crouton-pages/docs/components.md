@@ -39,9 +39,7 @@ File: `app/components/Editor/BlockEditorWithPreview.vue`
 | `modelValue` | `string \| TipTapDoc \| null` | - | no |  |
 | `placeholder` | `string` | - | no |  |
 | `editable` | `boolean` | `true` | no |  |
-| `previewTitle` | `string` | - | no | Preview panel title |
 | `defaultTab` | `"editor" \| "preview"` | `"editor"` | no | Default active tab |
-| `previewScale` | `number` | `0.6` | no | Preview zoom scale (0.5 = 50%, 1 = 100%). Smaller values show more content in less space. |
 | `yxmlFragment` | `YXmlFragment` | - | no | Y.XmlFragment for real-time collaboration. When provided, editor syncs to Yjs instead of using modelValue. |
 | `collabProvider` | `{ awareness: any; }` | - | no | Collab provider for cursor awareness (optional). |
 | `collabUser` | `{ name: string; color?: string \| undefined; }` | - | no | User info for collaboration cursors. |
@@ -49,6 +47,16 @@ File: `app/components/Editor/BlockEditorWithPreview.vue`
 | Event | Payload |
 | --- | --- |
 | `update:modelValue` | `[value: string \| TipTapDoc]` |
+
+## CroutonPagesPublicPage
+
+Public page view (fetch, SEO, render) shared by both public routes
+
+File: `app/components/PublicPage.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `locale` | `string` | - | yes | The page's locale code (from the URL, or the app's one locale when hidden). |
 
 ## CroutonPagesRegularContent
 

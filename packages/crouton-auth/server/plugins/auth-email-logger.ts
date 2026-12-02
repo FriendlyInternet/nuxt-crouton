@@ -17,27 +17,26 @@ interface AuthEmailPayload {
   organizationName?: string
   role?: string
   invitationId?: string
+  /** The team an invitation belongs to; the team email log scopes on it (#3546). */
+  organizationId?: string
   inviterEmail?: string
   expiresAt?: Date
 }
 
+/** Which optional payload fields each email type logs as metadata. */
+const METADATA_FIELDS: Record<AuthEmailPayload['type'], Array<'userName' | 'inviterName' | 'organizationName' | 'role'>> = {
+  'verification': ['userName'],
+  'password-reset': ['userName'],
+  'invitation': ['inviterName', 'organizationName', 'role'],
+  'magic-link': []
+}
+
 function extractMetadata(payload: AuthEmailPayload): Record<string, string> {
   const meta: Record<string, string> = {}
-
-  switch (payload.type) {
-    case 'verification':
-    case 'password-reset':
-      if (payload.userName) meta.userName = payload.userName
-      break
-    case 'invitation':
-      meta.inviterName = payload.inviterName
-      meta.organizationName = payload.organizationName
-      meta.role = payload.role
-      break
-    case 'magic-link':
-      break
+  for (const key of METADATA_FIELDS[payload.type] ?? []) {
+    const value = payload[key]
+    if (value) meta[key] = value
   }
-
   return meta
 }
 
@@ -55,6 +54,8 @@ export default defineNitroPlugin((nitroApp) => {
 
       await db.insert(tables.authEmailLog).values({
         id: logId,
+        // Only invitations belong to a team; the rest stay null (#3546)
+        organizationId: payload.type === 'invitation' ? payload.organizationId ?? null : null,
         emailType: payload.type,
         recipientEmail: payload.to,
         status: 'pending',

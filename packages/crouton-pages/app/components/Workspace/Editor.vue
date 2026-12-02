@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecord'
+import { buildEditorFallbackPath } from '../../utils/page-path'
+import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -70,6 +72,8 @@ const getCurrentUser = () => {
       if (sessionUser?.value) {
         const u = sessionUser.value as unknown as Record<string, unknown>
         return {
+          // The real user id rides along so the collab room names who is here (#3984)
+          ...(u.id != null ? { id: String(u.id) } : {}),
           name: String(u.name || u.email || t('pages.editor.anonymous')),
           color: undefined
         }
@@ -200,10 +204,15 @@ watch(
     if (collabLocalizedContent && pageData.translations) {
       const translations = pageData.translations as Record<string, { content?: string }>
 
-      watch(
+      // Fill once per load and never force: a reconnect must not refill or
+      // replace the room, or two open windows double the page (#3983).
+      let filled = false
+      let stopFill: (() => void) | undefined
+      stopFill = watch(
         () => collabLocalizedContent?.synced?.value,
         (synced) => {
-          if (synced) {
+          if (synced && !filled) {
+            filled = true
             for (const [loc, data] of Object.entries(translations)) {
               if (data?.content) {
                 try {
@@ -217,10 +226,12 @@ watch(
               }
             }
             contentReady.value = true
+            stopFill?.()
           }
         },
         { immediate: true }
       )
+      if (filled) stopFill()
     } else {
       contentReady.value = true
     }
@@ -297,15 +308,21 @@ function handleDelete() {
 // horizontal nav so nothing hides in a slideover or an overflow menu (#307).
 // Panels are kept mounted (v-show) so switching tabs never resets the block
 // editor / i18n input state.
-// Settings is the first/default tab — it carries the page's identity (title,
-// slug) plus its setup; Content is the block canvas; SEO is the meta.
-const activeTab = ref<'content' | 'seo' | 'settings'>('settings')
-type EditorTab = { id: 'content' | 'seo' | 'settings', label: string, icon: string }
+// Content is the first tab and an existing page opens on it (#4608); a new
+// page opens on Settings, where its still-empty required title + slug live.
+// Order + default come from utils/editor-tabs.ts.
+const activeTab = ref<EditorTabId>(defaultEditorTab(props.pageId))
+watch(() => props.pageId, (id) => {
+  activeTab.value = defaultEditorTab(id)
+})
+type EditorTab = { id: EditorTabId, label: string, icon: string }
 const editorTabs = computed<EditorTab[]>(() => {
-  const tabs: EditorTab[] = [{ id: 'settings', label: t('pages.editor.settings', 'Settings'), icon: 'i-lucide-settings' }]
-  tabs.push({ id: 'content', label: t('pages.editor.tabContent', 'Content'), icon: 'i-lucide-file-text' })
-  if (!isCollectionPage.value) tabs.push({ id: 'seo', label: t('pages.editor.tabSeo', 'SEO'), icon: 'i-lucide-search' })
-  return tabs
+  const meta: Record<EditorTabId, Omit<EditorTab, 'id'>> = {
+    content: { label: t('pages.editor.tabContent', 'Content'), icon: 'i-lucide-file-text' },
+    settings: { label: t('pages.editor.settings', 'Settings'), icon: 'i-lucide-settings' },
+    seo: { label: t('pages.editor.tabSeo', 'SEO'), icon: 'i-lucide-search' }
+  }
+  return editorTabOrder(isCollectionPage.value).map(id => ({ id, ...meta[id] }))
 })
 // If the active tab disappears (e.g. switching to a collection page drops SEO),
 // fall back to Content so the body never goes blank.
@@ -371,6 +388,7 @@ const previewPage = computed(() => {
     slug: '',
     pageType: state.value.pageType,
     config: state.value.config,
+    layout: state.value.layout,
     status: state.value.status,
     visibility: state.value.visibility,
     showInNavigation: state.value.showInNavigation,
@@ -386,6 +404,7 @@ const previewPage = computed(() => {
 // leaf-slug URL when the page isn't in the resolver's list yet (e.g. just
 // published and not refetched).
 const { resolve: resolvePageUrl } = usePageLink()
+const { hideLocaleInUrl } = useDomainContext()
 const publicUrl = computed(() => {
   const teamSlug = teamSlugRef.value
   if (!teamSlug || action.value === 'create') return null
@@ -398,7 +417,7 @@ const publicUrl = computed(() => {
     || (translations ? Object.values(translations)[0]?.slug : null)
   if (!slug && slug !== '') return null
   const loc = locale.value || 'en'
-  return slug ? `/${teamSlug}/${loc}/${slug}` : `/${teamSlug}/${loc}/`
+  return buildEditorFallbackPath({ team: teamSlug, locale: loc, slug, hideLocaleInUrl: hideLocaleInUrl.value })
 })
 
 // Expose state for parent components (e.g., InlineEditor live preview)

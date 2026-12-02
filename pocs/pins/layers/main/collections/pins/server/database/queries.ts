@@ -179,6 +179,22 @@ export async function deleteMainPin(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainPins.id })
+        .from(tables.mainPins)
+        .where(and(
+          eq(tables.mainPins.id, recordId),
+          eq(tables.mainPins.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainPin can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainPin not found or unauthorized'

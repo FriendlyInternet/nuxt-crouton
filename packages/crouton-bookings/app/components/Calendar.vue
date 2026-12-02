@@ -2,6 +2,7 @@
 import { toDateKey, isSameDay } from '@fyit/crouton-core/shared/utils/date'
 import { isDayFullyBooked as isDayFull } from '../utils/day-availability'
 import { createHoverCard } from '../utils/hover-card'
+import { slotMarks } from '../utils/slot-marks'
 import type { Booking, LocationData, SettingsData, SlotItem } from '../types/booking'
 
 interface FilterState {
@@ -46,6 +47,8 @@ const emit = defineEmits<{
   'update:filters': [value: FilterState]
   'update:view': [value: 'week' | 'month']
   'hoverBooking': [bookingId: string | null]
+  /** The month/week label was tapped (#4516) */
+  'today': []
 }>()
 
 // The period being shown (owned by the parent; standalone use keeps its own)
@@ -103,19 +106,6 @@ function toggleStatus(statusValue: string) {
     current.splice(index, 1)
   }
   emit('update:filters', { ...props.filters, statuses: current })
-}
-
-// Toggle location filter
-function toggleLocation(locationId: string) {
-  const current = [...props.filters.locations]
-  const index = current.indexOf(locationId)
-  if (index === -1) {
-    current.push(locationId)
-  }
-  else {
-    current.splice(index, 1)
-  }
-  emit('update:filters', { ...props.filters, locations: current })
 }
 
 // Get status color
@@ -195,9 +185,6 @@ interface IndicatorData {
   cancelledSlotIds: string[]
   bookings: Booking[]
   slotStatuses: SlotStatus[]
-  isInventoryMode: boolean
-  inventoryQuantity: number
-  inventoryBookedCount: number
 }
 
 // Locations to show (respect location filter)
@@ -222,93 +209,40 @@ function getIndicatorsForDate(date: Date): IndicatorData[] {
   const indicators: IndicatorData[] = []
 
   for (const location of visibleLocations.value) {
-    const isInventoryMode = !!location.inventoryMode
-    // Inventory mode ignores named slots — treat as single all-day unit
-    const locationSlots = isInventoryMode ? [] : parseLocationSlots(location)
+    // No named slots = slotless, like the server (#4111, #4172)
+    const locationSlots = parseLocationSlots(location)
     const effectiveSlots = locationSlots.length > 0
       ? locationSlots
       : [{ id: 'all-day', label: t('bookings.allDay') }]
 
     const locationBookings = byLocation.get(location.id) || []
 
-    // For inventory mode, capacity is the location quantity
-    const inventoryQuantity = location.quantity ?? 1
-
-    // Build per-slot statuses with capacity awareness
-    const slotStatuses: SlotStatus[] = []
-    const bookedSlotIds: string[] = []
-    const partialSlotIds: string[] = []
-    const cancelledSlotIds: string[] = []
-
-    for (const slot of effectiveSlots) {
-      // For inventory mode, capacity comes from location quantity
-      const capacity = isInventoryMode ? inventoryQuantity : (slot.capacity ?? 1)
-
-      let activeCount = 0
-      let cancelledCount = 0
-
-      for (const booking of locationBookings) {
-        // Inventory mode: slot is null, all bookings match; sum quantity
-        if (isInventoryMode) {
-          const qty = booking.quantity ?? 1
-          if (booking.status === 'cancelled') {
-            cancelledCount += qty
-          } else {
-            activeCount += qty
-          }
-          continue
-        }
-
-        const slotIds = parseSlotIds(booking.slot)
-        const matchesSlot = slotIds.includes(slot.id) || slotIds.includes('all-day')
-        if (!matchesSlot) continue
-
-        if (booking.status === 'cancelled') {
-          cancelledCount++
-        } else {
-          activeCount++
-        }
-      }
-
-      const isFull = activeCount >= capacity
-
-      slotStatuses.push({
-        id: slot.id,
-        label: slot.label || slot.id,
-        bookedCount: activeCount,
-        cancelledCount,
-        capacity,
-        isFull,
-      })
-
-      if (isFull) {
-        bookedSlotIds.push(slot.id)
-      } else if (activeCount > 0) {
-        partialSlotIds.push(slot.id)
-      }
-
-      if (cancelledCount > 0) {
-        cancelledSlotIds.push(slot.id)
-      }
-    }
-
-    const totalActiveBookings = locationBookings
-      .filter(b => b.status !== 'cancelled')
-      .reduce((sum, b) => sum + (b.quantity ?? 1), 0)
+    // Per-slot marks by the product rule: booked / summed stock, full only when
+    // every listed product is at 0 in that slot (#4111)
+    const marks = slotMarks(
+      { slots: locationSlots, products: location.products },
+      locationBookings.map(b => ({
+        product: b.product,
+        quantity: b.quantity,
+        slotIds: parseSlotIds(b.slot),
+        cancelled: b.status === 'cancelled',
+      })),
+    )
+    const slotStatuses: SlotStatus[] = marks.statuses.map((s, i) => ({
+      ...s,
+      label: effectiveSlots[i]?.label || s.id,
+    }))
 
     indicators.push({
       locationId: location.id,
       locationTitle: getLocationTitle(location),
       color: location.color || '#3b82f6',
       slots: effectiveSlots,
-      bookedSlotIds,
-      partialSlotIds,
-      cancelledSlotIds,
+      bookedSlotIds: marks.bookedSlotIds,
+      partialSlotIds: marks.partialSlotIds,
+      cancelledSlotIds: marks.cancelledSlotIds,
       bookings: locationBookings,
       slotStatuses,
-      isInventoryMode,
-      inventoryQuantity,
-      inventoryBookedCount: totalActiveBookings,
     })
   }
 
@@ -369,8 +303,8 @@ const maxIndicatorCount = computed(() => visibleLocations.value.length)
 const maxSlotCount = computed(() => {
   let max = 0
   for (const location of visibleLocations.value) {
-    // Inventory mode locations have a single all-day slot (count as 1)
-    const slotCount = location.inventoryMode ? 1 : Math.max(parseLocationSlots(location).length, 1)
+    // A location without slots has a single all-day slot (count as 1)
+    const slotCount = Math.max(parseLocationSlots(location).length, 1)
     if (slotCount > max) max = slotCount
   }
   return max
@@ -398,9 +332,10 @@ function getLocationAddress(locationId: string): string | null {
 // Month cell height matches the real stack (#3046), for n indicator rows:
 //   4 (pt-1) + 16 (day number) + 2 (mt-0.5)
 //   + 4n (2xs bars/dots) + 2(n-1) (gap-0.5) + 4 (pb-1)
-//   = 24 + 6n, with a 40px floor.
+//   = 24 + 6n, with a 32px floor (#4516: a tighter month; with several
+//   locations the cells still grow to fit).
 const monthCellHeight = computed(() => {
-  return Math.max(40, 24 + 6 * maxIndicatorCount.value)
+  return Math.max(32, 24 + 6 * maxIndicatorCount.value)
 })
 
 // ONE shared location card (#3895) instead of one UPopover per indicator per day.
@@ -428,8 +363,17 @@ onBeforeUnmount(card.close)
       :selected-date="selectedDate"
       :active-date="creatingAtDate"
       :is-date-disabled="isDateUnavailable ? isDayUnavailable : undefined"
+      :hold-key="maxIndicatorCount"
       @select="onWeekSelect"
+      @today="emit('today')"
     >
+      <template v-if="$slots['header-start']" #header-start>
+        <slot name="header-start" />
+      </template>
+      <template v-if="$slots['header-end']" #header-end>
+        <slot name="header-end" />
+      </template>
+
       <!-- Add booking tab (slides down from under the date block on hover) -->
       <!-- Deliberately a raw button (#1410): a calendar hover cell whose
            geometry (absolute slide-down tab under the date block) and
@@ -481,7 +425,14 @@ onBeforeUnmount(card.close)
     </CroutonCalendarWeek>
 
     <!-- Month View -->
-    <CroutonCalendarMonth v-else v-model:date="date" @select="onMonthSelect">
+    <!-- hold-key: picking a location tab shrinks the cells, so the strip's held height is measured again (#4516) -->
+    <CroutonCalendarMonth v-else v-model:date="date" :hold-key="maxIndicatorCount" @select="onMonthSelect" @today="emit('today')">
+      <template v-if="$slots['header-start']" #header-start>
+        <slot name="header-start" />
+      </template>
+      <template v-if="$slots['header-end']" #header-end>
+        <slot name="header-end" />
+      </template>
       <template #day="{ day, jsDate, neighbour }">
           <!-- Neighbour months: day number + dots only, so 3x stays cheap -->
           <div
@@ -508,10 +459,14 @@ onBeforeUnmount(card.close)
             </div>
           </div>
           <!-- Presentation only — day activation (mouse + keyboard) arrives via
-               CroutonCalendarMonth's cellTrigger button → onMonthSelect. -->
+               CroutonCalendarMonth's cellTrigger button → onMonthSelect.
+               `transition`, not `transition-all`: a min-height change must not animate,
+               or the month's held height is re-measured mid-shrink and keeps the old height (#4516).
+               A day with bookings gets no background of its own (#4516): a permanent tint read as
+               "still highlighted" after another day was tapped, and it hid the selected background. -->
           <div
             v-else
-            class="group relative w-full flex flex-col items-center justify-start pt-1 pb-1 rounded-md transition-all duration-200"
+            class="group relative w-full flex flex-col items-center justify-start pt-1 pb-1 rounded-md transition duration-200"
             :style="{ minHeight: `${monthCellHeight}px` }"
             :class="[
               isDayUnavailable(jsDate)
@@ -522,7 +477,7 @@ onBeforeUnmount(card.close)
                     ? 'bg-elevated shadow-sm'
                     : 'hover:bg-elevated/80',
               hasBookings(jsDate) && !isDayUnavailable(jsDate)
-                ? 'bg-muted/30 cursor-pointer'
+                ? 'cursor-pointer'
                 : '',
             ]"
             :title="getDayBlockedReason(jsDate) || undefined"
@@ -569,12 +524,14 @@ onBeforeUnmount(card.close)
             <!-- Deliberately a raw button (#1410): a calendar hover cell whose
                  geometry (absolute slide-down tab under the date block) and
                  booked-state colors are the widget itself — no Nuxt UI equivalent.
-                 Colors use semantic tokens where possible. -->
+                 Colors use semantic tokens where possible.
+                 Only on devices that can hover (#4516): on a touch screen the strip is
+                 display:none, so a tap anywhere on the day selects it (no hidden hit area). -->
             <button
               v-if="!isCreatingDate(jsDate)"
               type="button"
               :disabled="isDayFullyBooked(jsDate)"
-              class="absolute bottom-0 left-0 right-0 translate-y-0 flex items-center justify-center h-4 rounded-b-md opacity-0 transition-all duration-200 ease-out group-hover:translate-y-1 group-hover:opacity-100 z-10"
+              class="absolute bottom-0 left-0 right-0 translate-y-0 hidden [@media(hover:hover)]:flex items-center justify-center h-4 rounded-b-md opacity-0 transition-all duration-200 ease-out group-hover:translate-y-1 group-hover:opacity-100 z-10"
               :class="isDayFullyBooked(jsDate)
                 ? 'bg-neutral-700 cursor-default'
                 : 'bg-primary cursor-pointer hover:bg-primary/80 active:scale-[0.98]'"
@@ -614,16 +571,8 @@ onBeforeUnmount(card.close)
             {{ getLocationAddress(cardState.data.locationId) }}
           </p>
 
-          <!-- Inventory mode summary -->
-          <div v-if="cardState.data.isInventoryMode" class="mt-2 flex items-center justify-between text-xs">
-            <span class="text-muted">{{ t('bookings.calendar.units') }}</span>
-            <span class="tabular-nums" :class="cardState.data.inventoryBookedCount >= cardState.data.inventoryQuantity ? 'text-red-400' : 'text-dimmed'">
-              {{ cardState.data.inventoryBookedCount }} / {{ cardState.data.inventoryQuantity }}
-            </span>
-          </div>
-
-          <!-- Slot mode: per-slot breakdown -->
-          <div v-else-if="cardState.data.slotStatuses.length > 1 || (cardState.data.slotStatuses[0]?.capacity ?? 0) > 1" class="mt-2 flex flex-col gap-0.5">
+          <!-- Per-slot breakdown: booked / stock summed over the listed products -->
+          <div v-if="cardState.data.slotStatuses.length > 1 || (cardState.data.slotStatuses[0]?.capacity ?? 0) > 1" class="mt-2 flex flex-col gap-0.5">
             <div
               v-for="slot in cardState.data.slotStatuses"
               :key="slot.id"

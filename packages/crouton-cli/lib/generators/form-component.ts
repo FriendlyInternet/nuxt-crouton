@@ -2,6 +2,7 @@
 import { isPersonRef } from '../utils/team-ref-fields.ts'
 import { toCase, jsString, htmlAttr, jsLiteral } from '../utils/helpers.ts'
 import { resolveRefCollectionKey } from '../utils/ref-collection.ts'
+import { schemaDefaultLiteral } from '../utils/field-default.ts'
 
 /**
  * Generate AI context header for _Form.vue components
@@ -425,7 +426,7 @@ function analyzeFields(data: Record<string, any>, config: Record<string, any>) {
         parentField,
         hierarchy.pathField || 'path',
         hierarchy.depthField || 'depth',
-        hierarchy.orderField || 'order'
+        'order'
       ]
     : []
 
@@ -668,7 +669,7 @@ const hierarchyDefaults = {
   ${parentField}: null,
   ${hierarchy.pathField || 'path'}: '/',
   ${hierarchy.depthField || 'depth'}: 0,
-  ${hierarchy.orderField || 'order'}: 0
+  order: 0
 }`
     : ''
 }
@@ -798,6 +799,16 @@ ${sidebarAreaMarkup}
 </template>`
 }
 
+// Type-default entries for fields whose schema `meta.default` differs from the
+// type default (#4446): the edit path's null fallback uses these, so editing an
+// existing item never fills a stored null with the new-item default.
+export function buildTypeDefaultsCode(fields: Array<Record<string, any>>): string {
+  return fields
+    .filter(f => f.name !== 'id' && schemaDefaultLiteral(f) !== null)
+    .map(f => `${f.name}: ${f.default ?? "''"}`)
+    .join(', ')
+}
+
 // Assemble the <script setup> half of the generated SFC
 function renderScriptSection(opts: {
   prefixedPascalCase: string
@@ -812,6 +823,7 @@ function renderScriptSection(opts: {
   dateInitCode: string
   scriptAdditions: string
   handleSubmitCode: string
+  typeDefaultsCode?: string
 }): string {
   const {
     prefixedPascalCase,
@@ -825,8 +837,29 @@ function renderScriptSection(opts: {
     hasHierarchy,
     dateInitCode,
     scriptAdditions,
-    handleSubmitCode
+    handleSubmitCode,
+    typeDefaultsCode = ''
   } = opts
+
+  const nullFallbackCode = typeDefaultsCode
+    ? `// A schema default seeds NEW items only (#4446): on an existing item a stored
+// null falls back to the field's type default, so editing never fills it in.
+const typeDefaults: Record<string, unknown> = { ${typeDefaultsCode} }
+const initialRecord = initialValues as Record<string, unknown>
+const defaultRecord = defaultValue as Record<string, unknown>
+for (const key of Object.keys(defaultRecord)) {
+  const fallback = key in typeDefaults ? typeDefaults[key] : defaultRecord[key]
+  if (initialRecord[key] === null && fallback !== null) {
+    initialRecord[key] = fallback
+  }
+}`
+    : `const initialRecord = initialValues as Record<string, unknown>
+const defaultRecord = defaultValue as Record<string, unknown>
+for (const key of Object.keys(defaultRecord)) {
+  if (initialRecord[key] === null && defaultRecord[key] !== null) {
+    initialRecord[key] = defaultRecord[key]
+  }
+}`
 
   return `<script setup lang="ts">
 import type { ${prefixedPascalCase}FormProps, ${prefixedPascalCase}FormData } from '${typesPath}'
@@ -857,13 +890,7 @@ const initialValues = props.action === 'update' && props.activeItem?.id
 // DB nulls are wire/storage values, not form values (#1415): fall back to the
 // field default so the strict form schema never sees null on an untouched
 // field. No-op when the default itself is null (dates, dependent fields).
-const initialRecord = initialValues as Record<string, unknown>
-const defaultRecord = defaultValue as Record<string, unknown>
-for (const key of Object.keys(defaultRecord)) {
-  if (initialRecord[key] === null && defaultRecord[key] !== null) {
-    initialRecord[key] = defaultRecord[key]
-  }
-}
+${nullFallbackCode}
 
 // Draft state: seeded from defaults (required fields may start null/empty until
 // the user fills them; the zod schema validates on submit), so cast the initial
@@ -957,7 +984,8 @@ export function generateFormComponent(data: Record<string, any>, config: Record<
     dateInitCode: buildDateInitCode(hasDateFields, regularFields),
     scriptAdditions: (formEnhancements.scriptAdditions || []).join('\n')
       + (fieldsToDisplay.some(isPersonRef) ? PERSON_PICKER_SCRIPT : ''),
-    handleSubmitCode: buildHandleSubmitCode(hasDateFields, regularFields, useTabs)
+    handleSubmitCode: buildHandleSubmitCode(hasDateFields, regularFields, useTabs),
+    typeDefaultsCode: buildTypeDefaultsCode(fields)
   })
 
   return `${aiHeader}${templateSection}

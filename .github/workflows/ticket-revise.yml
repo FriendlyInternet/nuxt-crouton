@@ -68,6 +68,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -180,6 +184,10 @@ jobs:
           LIST="$(printf '#%s, ' "${DONE[@]}")"; LIST="${LIST%, }"
           gh issue comment "$EPIC" --body "$(printf "${HEAD}"'🔁 Rewrote %s from the review; checking again.' "$LIST")"
           node scripts/handoff-exec.mjs dispatch "$(jq -nc --argjson i "$EPIC" --arg s "$SUBJECT" '{kind:"dispatch",issue:$i,workflow:"ticket-review.yml",inputs:({epic:($i|tostring)} + (if $s == "" then {} else {subject:$s} end))}')"
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Run record (#3251) ─────────────────────────────────────────────────────────────────
   # One record per workflow RUN, written after every other job finished. Read-only against
@@ -206,7 +214,12 @@ jobs:
           sparse-checkout: |
             scripts
             .claude/pipeline-models.json
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - name: Write the run record (never fails the run)
         # allowed to fail: the run record is observability only — losing it must never fail a ticket rewrite that already ran
         continue-on-error: true
@@ -224,3 +237,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

@@ -17,6 +17,8 @@ import { addToNuxtConfigExtends, addRuntimeConfig } from './utils/update-nuxt-co
 import { resolveExtendedPackages } from './utils/extended-packages.ts'
 import { addNamedSchemaExport, getSchemaPath } from './utils/update-schema-index.ts'
 import { validateRefTargets } from './utils/validate-ref-targets.ts'
+import { findHalfNewConflicts } from './utils/regenerate-guard.ts'
+import { schemaDefaultLiteral } from './utils/field-default.ts'
 import { assertNoOwnedCollections, ownedRefTargets, ownedRefTargetNames, type OwnedRefTarget } from './utils/owned-collections.ts'
 import { resolveRefCollectionKey } from './utils/ref-collection.ts'
 import { generateMigrations, DuplicateTableError } from './utils/generate-migrations.ts'
@@ -458,7 +460,7 @@ ${translationsFieldSchema}
 }
 
 // Build the default-values object body for the generated form state.
-function buildFieldsDefault(params: {
+export function buildFieldsDefault(params: {
   fields: Field[]
   config: Record<string, any> | null
   hierarchy: HierarchyConfig
@@ -471,7 +473,7 @@ function buildFieldsDefault(params: {
     if (dependent) {
       return `${f.name}: null`
     }
-    return `${f.name}: ${f.default}`
+    return `${f.name}: ${schemaDefaultLiteral(f) ?? f.default}`
   }).join(',\n    ')
   if (hierarchy?.enabled) {
     fieldDefaults = fieldDefaults ? `${fieldDefaults},\n    parentId: null` : 'parentId: null'
@@ -533,7 +535,7 @@ export function buildFieldsTypes(params: {
       `${hierarchy.parentField || 'parentId'}?: string | null`,
       `${hierarchy.pathField || 'path'}?: string`,
       `${hierarchy.depthField || 'depth'}?: number`,
-      `${hierarchy.orderField || 'order'}?: number`
+      `order?: number`
     )
   }
   return typeLines.join('\n  ')
@@ -543,8 +545,8 @@ function buildGeneratorData(params: {
   layer: string
   collection: string
   fields: Field[]
-  hierarchy: { enabled: boolean; parentField?: string; orderField?: string; pathField?: string; depthField?: string }
-  sortable: { enabled: boolean; orderField?: string }
+  hierarchy: { enabled: boolean; parentField?: string; pathField?: string; depthField?: string }
+  sortable: { enabled: boolean }
   collab: { enabled: boolean }
   config: Record<string, any> | null
   collectionConfig: Record<string, any> | null
@@ -614,25 +616,59 @@ interface GeneratedFile {
 interface HierarchyConfig {
   enabled: boolean
   parentField?: string
-  orderField?: string
   pathField?: string
   depthField?: string
 }
 
 interface SortableConfig {
   enabled: boolean
-  orderField?: string
+}
+
+// Sortable and tree collections always store their position in a column named
+// `order` (#4439). `orderField: 'order'` is still accepted silently; any other
+// value used to rename only SOME generated files (schema vs queries vs reorder
+// endpoint disagreed), so it now stops the generator before anything is written.
+function nestedOrderField(option: unknown): unknown {
+  return option && typeof option === 'object' ? (option as Record<string, unknown>).orderField : undefined
+}
+
+function assertOrderFieldIsOrder(collectionConfig: Record<string, any> | null): void {
+  const c = collectionConfig ?? {}
+  const candidates = [
+    nestedOrderField(c.hierarchy),
+    nestedOrderField(c.sortable),
+    c.sortable === true ? c.orderField : undefined
+  ]
+  const bad = candidates.find(value => value !== undefined && value !== 'order')
+  if (bad === undefined) return
+  throw new Error(`orderField "${String(bad)}" is not supported — sortable and tree collections always use "order" (#4439)`)
+}
+
+// Refuse a regeneration (without --force) that would write a new file importing
+// something a kept file on disk doesn't export — a half-new set won't build (#4439).
+function assertNoHalfNewSet(files: GeneratedFile[], ctx: { base: string; layer: string; collection: string; force: boolean }): void {
+  if (ctx.force) return
+  const conflicts = findHalfNewConflicts(files, existsSync, p => readFileSync(p, 'utf8'))
+  if (conflicts.length === 0) return
+  const lines = conflicts.map(c =>
+    `  - ${path.relative(ctx.base, c.newFile)} needs ${c.missing.join(', ')} from ${path.relative(ctx.base, c.keptFile)}`
+  )
+  throw new Error(
+    `Regenerating ${ctx.layer}/${ctx.collection} without --force would leave a half-new set of files:\n`
+    + `${lines.join('\n')}\n`
+    + 'The kept file was generated before this change. Re-run with --force to regenerate the whole collection (#4439).'
+  )
 }
 
 // Resolve the structural options (hierarchy / sortable / collab) from the
 // collection config or CLI flag.
 function resolveStructureConfig(collectionConfig: Record<string, any> | null, hierarchyFlag: boolean): { hierarchy: HierarchyConfig; sortable: SortableConfig; collab: { enabled: boolean } } {
+  assertOrderFieldIsOrder(collectionConfig)
   // Detect hierarchy configuration from collection config or CLI flag
   const hierarchy: HierarchyConfig = collectionConfig?.hierarchy === true || hierarchyFlag === true
     ? {
         enabled: true,
         parentField: 'parentId',
-        orderField: 'order',
         pathField: 'path',
         depthField: 'depth'
       }
@@ -640,24 +676,15 @@ function resolveStructureConfig(collectionConfig: Record<string, any> | null, hi
         ? {
             enabled: true,
             parentField: collectionConfig.hierarchy.parentField || 'parentId',
-            orderField: collectionConfig.hierarchy.orderField || 'order',
             pathField: collectionConfig.hierarchy.pathField || 'path',
             depthField: collectionConfig.hierarchy.depthField || 'depth'
           }
         : { enabled: false })
 
-  // Detect sortable configuration (simpler than hierarchy, just needs order field for drag-and-drop)
-  const sortable: SortableConfig = collectionConfig?.sortable === true
-    ? {
-        enabled: true,
-        orderField: collectionConfig.orderField || 'order'
-      }
-    : (typeof collectionConfig?.sortable === 'object'
-        ? {
-            enabled: true,
-            orderField: collectionConfig.sortable.orderField || 'order'
-          }
-        : { enabled: false })
+  // Detect sortable configuration (simpler than hierarchy, just needs the `order` field for drag-and-drop)
+  const sortable: SortableConfig = collectionConfig?.sortable === true || typeof collectionConfig?.sortable === 'object'
+    ? { enabled: true }
+    : { enabled: false }
 
   // Detect collab configuration (enables presence indicators in List.vue)
   const collab = collectionConfig?.collab === true
@@ -1292,6 +1319,11 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // Files that don't exist yet are always written, so a schema change still scaffolds new
   // artifacts. Derived machine-owned files (schema index, registries, app.config.ts) are
   // written by later steps and keep always-rewriting — only these scaffold files are guarded.
+  // One exception (#4439): if a NEW file imports something a KEPT file on disk doesn't
+  // export (e.g. the collection just became sortable), stop before writing anything —
+  // a half-new set would not build. A plainly deleted file still comes back as before.
+  assertNoHalfNewSet(files, { base, layer, collection, force })
+
   const preserved: string[] = []
   for (const file of files) {
     if (!force && existsSync(file.path)) {

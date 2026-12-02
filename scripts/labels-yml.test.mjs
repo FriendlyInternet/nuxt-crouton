@@ -43,6 +43,12 @@ test('every label description fits GitHub\'s 100-character limit', () => {
   assert.deepEqual(tooLong, [], `GitHub rejects these and the label sync stops: ${tooLong.join(', ')}`)
 })
 
+test('the urgent label exists with a short description (#3403)', () => {
+  const u = labels.find(l => l.name === 'urgent')
+  assert.ok(u, 'urgent label missing')
+  assert.ok(u.description && [...u.description].length <= 100)
+})
+
 test('label names are unique', () => {
   const seen = new Set()
   const dupes = labels.map(l => l.name.toLowerCase()).filter(n => seen.has(n) || !seen.add(n))

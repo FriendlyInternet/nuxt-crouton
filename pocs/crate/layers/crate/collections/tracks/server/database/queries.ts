@@ -182,6 +182,22 @@ export async function deleteCrateTrack(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.crateTracks.id })
+        .from(tables.crateTracks)
+        .where(and(
+          eq(tables.crateTracks.id, recordId),
+          eq(tables.crateTracks.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'CrateTrack can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'CrateTrack not found or unauthorized'

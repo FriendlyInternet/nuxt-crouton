@@ -1,7 +1,7 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
-// The resolveTeamAndCheckMembership utility handles team resolution and auth
+// requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
 import { deletePagesPage } from '../../../../database/queries'
-import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
@@ -12,11 +12,11 @@ export default defineEventHandler(async (event) => {
   }
 
   const authTimer = timing.start('auth')
-  const { team, user, membership } = await resolveTeamAndCheckMembership(event)
+  const { team, user } = await requireCan(event, 'pages:edit')
   authTimer.end()
 
   const dbTimer = timing.start('db')
-  const result = await deletePagesPage(pageId, team.id, user.id, { role: membership.role })
+  const result = await deletePagesPage(pageId, team.id, user.id, { seesAll: true })
   dbTimer.end()
   return result
 })

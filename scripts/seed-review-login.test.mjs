@@ -175,6 +175,7 @@ test('#3474 isMissingSecretError', () => {
   assert.ok(isMissingSecretError(MISSING.message))
   assert.ok(!isMissingSecretError('USER_ALREADY_EXISTS'))
   assert.ok(!isMissingSecretError('HTTP 500'))
+  assert.ok(isMissingSecretError('HTTP 404'))
 })
 test('#3474 signUpDecision', () => {
   const base = { ok: false, attempt: 1, maxAttempts: 7 }
@@ -226,7 +227,8 @@ function teamDb({ locations, bookings }) {
   for (let i = 0; i < locations; i++) d.exec(`INSERT INTO "bookings_locations" VALUES ('l${i}', '${ORG}')`)
   for (let i = 0; i < bookings; i++) d.exec(`INSERT INTO "bookings_bookings" VALUES ('b${i}', '${ORG}')`)
   d.close()
-  // The membership prune shells out to wrangler; a failing `npx` keeps the test offline.
+  // Every --sqlite write (the prune too, #4141) goes through node:sqlite; a failing `npx`
+  // still guards against any stray wrangler call reaching the network.
   writeFileSync(join(dir, 'npx'), '#!/bin/sh\nexit 1\n')
   chmodSync(join(dir, 'npx'), 0o755)
   return { file, bin: dir }
@@ -286,6 +288,84 @@ test('#3751 no --require-data → an empty team still logs in (other apps unchan
   assert.doesNotMatch(r.out, /data:/)
 })
 
+// ── #4744: get-session answers without a user on a first preview ──
+// The real CLI against a real SQLite file (teamDb) and a stateful fake Worker:
+// `handle(path, body, n)` answers each request; `n` counts get-session reads.
+async function runSeedTeam(dbFile, binDir, handle) {
+  let sessionCalls = 0
+  const server = createServer((req, res) => {
+    let raw = ''
+    req.on('data', c => { raw += c })
+    req.on('end', () => {
+      let body = null
+      try { body = JSON.parse(raw) } catch { /* GET */ }
+      if (req.url === '/api/auth/get-session') sessionCalls++
+      const out = handle(req.url, body, sessionCalls) || {}
+      res.writeHead(out.status || 200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(out.body ?? {}))
+    })
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${server.address().port}`
+  const result = await new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, '--url', url, '--email', 'review+t@example.com', '--password', 'pw',
+      '--seed-team', 'test1', '--sqlite', dbFile],
+    { env: { ...process.env, PATH: `${binDir}:${process.env.PATH}`, SEED_SIGNUP_RETRY_DELAYS_MS: '0,0' } },
+    (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: `${stdout}${stderr}` }))
+  })
+  await new Promise(r => server.close(r))
+  return { ...result, sessionCalls }
+}
+
+function memberOf(file, userId) {
+  const d = new DatabaseSync(file)
+  const rows = d.prepare('SELECT "organizationId" FROM "member" WHERE "userId" = ?').all(userId).map(r => r.organizationId)
+  d.close()
+  return rows
+}
+
+// covers: T1
+test('#4744 get-session answers {} twice, then a user → attached to the seeded team, each empty answer logged', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const r = await runSeedTeam(db.file, db.bin, (path, _body, n) => {
+    if (path === '/api/auth/get-session') return { body: n <= 2 ? {} : { user: { id: 'u1' }, session: {} } }
+  })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /attached review\+t@example\.com to seeded team "test1"/)
+  assert.equal((r.out.match(/get-session attempt \d\/3: no user \(HTTP 200/g) || []).length, 2, r.out)
+  assert.doesNotMatch(r.out, /created team/)
+  assert.deepEqual(memberOf(db.file, 'u1'), [ORG])
+  assert.equal(r.sessionCalls, 3)
+})
+
+// covers: T2
+test('#4744 get-session never returns a user → exit 1, no fresh team, nothing advertised', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const r = await runSeedTeam(db.file, db.bin, () => ({ body: {} }))
+  assert.equal(r.code, 1, r.out)
+  assert.match(r.out, /NOT advertising/)
+  assert.match(r.out, /after 3 attempt\(s\) \(HTTP 200, body keys: none\)/)
+  assert.doesNotMatch(r.out, /created team/)
+  assert.equal(r.sessionCalls, 3)
+})
+
+// covers: T3
+test('#4744 seeded team missing (set-active refused) → the fresh-team fallback still runs, exit 0', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const d = new DatabaseSync(db.file)
+  d.exec(`DELETE FROM "user"; DELETE FROM "account";`) // a brand-new review user
+  d.close()
+  const r = await runSeedTeam(db.file, db.bin, (path, body) => {
+    if (path === '/api/auth/sign-up/email') return { body: { token: 't' } }
+    if (path === '/api/auth/get-session') return { body: { user: { id: 'u-new' }, session: {} } }
+    if (path === '/api/auth/organization/create') return { body: { id: 'o-new' } }
+    if (path === '/api/auth/organization/set-active' && body?.organizationId === ORG) return { status: 400, body: { code: 'ORGANIZATION_NOT_FOUND' } }
+  })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /set-active returned HTTP 400/)
+  assert.match(r.out, /created team "Review Team"/)
+})
+
 test('#3751 teamDataCountSql refuses a non-identifier table name', () => {
   assert.throws(() => teamDataCountSql('x"; DROP TABLE user; --', ORG), /invalid table name/)
   assert.match(teamDataCountSql('bookings_locations', "a'b"), /"teamId"='a''b'/)
@@ -294,6 +374,65 @@ test('#3751 teamDataCountSql refuses a non-identifier table name', () => {
 test('#3751 missingTeamData: zero and failed counts are missing', () => {
   assert.deepEqual(missingTeamData({ a: 1, b: 0, c: null }), ['b', 'c'])
   assert.deepEqual(missingTeamData({ a: 4 }), [])
+})
+
+// #4141 case 3: a `defaultTeamSlug` app's sign-up already joined the seeded team with a
+// random member id; the seeded upsert adds a second row in the SAME team. The prune keeps
+// only the seeded row — the account ends with exactly one membership.
+import { pruneOtherMembershipsSql } from './seed-review-login.mjs'
+
+const KDM_ORG = 'seed:org:kdm'
+const KDM_MEMBER = 'seed:member:kdm:review-t-example-com'
+const memberRows = file => {
+  const d = new DatabaseSync(file)
+  try { return d.prepare('SELECT "id","userId","organizationId" FROM "member" ORDER BY "id"').all().map(r => ({ ...r })) } finally { d.close() }
+}
+
+test('#4141 pruneOtherMembershipsSql keeps only the seeded row, same-team sign-up row included', () => {
+  const d = new DatabaseSync(':memory:')
+  d.exec(`
+    CREATE TABLE "member" ("id" TEXT PRIMARY KEY, "userId" TEXT, "organizationId" TEXT);
+    INSERT INTO "member" VALUES
+      ('rand-signup', 'u1', '${KDM_ORG}'),
+      ('rand-other',  'u1', 'personal-org'),
+      ('${KDM_MEMBER}', 'u1', '${KDM_ORG}'),
+      ('theirs',      'u2', '${KDM_ORG}');
+  `)
+  d.exec(pruneOtherMembershipsSql('u1', KDM_MEMBER))
+  const left = d.prepare('SELECT "id","userId" FROM "member" ORDER BY "id"').all().map(r => ({ ...r }))
+  assert.deepEqual(left, [{ id: KDM_MEMBER, userId: 'u1' }, { id: 'theirs', userId: 'u2' }])
+  assert.match(pruneOtherMembershipsSql("a'b", 'm'), /"userId"='a''b'/)
+})
+
+test('#4141 --seed-team kdm on --sqlite leaves the review user exactly one membership', async () => {
+  const db = teamDb({ locations: 0, bookings: 0 })
+  const d = new DatabaseSync(db.file)
+  d.exec(`INSERT INTO "member" VALUES
+    ('rand-signup', 'u1', '${KDM_ORG}', 'member', 1),
+    ('rand-other',  'u1', 'personal-org', 'owner', 1),
+    ('theirs',      'u2', '${KDM_ORG}', 'member', 1);`)
+  d.close()
+  const server = createServer((req, res) => {
+    let body = {}
+    if (req.url === '/api/auth/get-session') body = { user: { id: 'u1' }, session: {} }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(body))
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${server.address().port}`
+  const r = await new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, '--url', url, '--email', 'review+t@example.com', '--password', 'pw',
+      '--seed-team', 'kdm', '--sqlite', db.file],
+    { env: { ...process.env, PATH: `${db.bin}:${process.env.PATH}`, SEED_SIGNUP_RETRY_DELAYS_MS: '0,0' } },
+    (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: `${stdout}${stderr}` }))
+  })
+  await new Promise(r => server.close(r))
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /pruned .* other memberships/)
+  assert.deepEqual(memberRows(db.file), [
+    { id: KDM_MEMBER, userId: 'u1', organizationId: KDM_ORG },
+    { id: 'theirs', userId: 'u2', organizationId: KDM_ORG }
+  ])
 })
 
 // The deploy step must pass the app's `reviewLogin.requireData` through, and booking-demo

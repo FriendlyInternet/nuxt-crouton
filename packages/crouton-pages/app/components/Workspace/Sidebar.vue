@@ -13,6 +13,7 @@
  */
 import { type Component } from 'vue'
 import CroutonPagesCardDirect from '../Card.vue'
+import { comparePageOrder } from '../../utils/page-order'
 
 interface Props {
   /** Currently selected page ID */
@@ -58,7 +59,7 @@ watch(ghostPage, (ghost) => {
 const { items: pages, pending, refresh } = await useCollectionQuery('pagesPages') as any
 
 // Tree mutation for reordering
-const { moveNode } = useTreeMutation('pagesPages')
+const { moveNode, reorderSiblings } = useTreeMutation('pagesPages')
 
 // Reorder mode
 const reorderMode = useReorderMode()
@@ -72,9 +73,7 @@ function toggleReorderMode() {
 }
 
 async function handlePublish() {
-  await reorderMode.publish(async (id, parentId, order) => {
-    await moveNode(id, parentId, order)
-  })
+  await reorderMode.publish({ move: moveNode, reorder: reorderSiblings })
   await refresh()
 }
 
@@ -92,7 +91,7 @@ const buildTree = (items: any[], parentId: string | null = null, scoped = false)
     : items.filter((item: any) => item.parentId === parentId)
 
   return roots
-    .sort((a: any, b: any) => (a.order || 0) - (b.order || 0) || (a.id || '').localeCompare(b.id || ''))
+    .sort(comparePageOrder)
     .map((item: any) => ({
       ...item,
       children: buildChildren(items, item.id)
@@ -102,7 +101,7 @@ const buildTree = (items: any[], parentId: string | null = null, scoped = false)
 const buildChildren = (items: any[], parentId: string): any[] => {
   return items
     .filter((item: any) => item.parentId === parentId)
-    .sort((a: any, b: any) => (a.order || 0) - (b.order || 0) || (a.id || '').localeCompare(b.id || ''))
+    .sort(comparePageOrder)
     .map((item: any) => ({
       ...item,
       children: buildChildren(items, item.id)
@@ -281,17 +280,14 @@ defineExpose({
         size="sm"
         class="flex-1"
       />
-      <!-- Toggle pills (#1407): the ACTIVE state is variant-less so the
+      <UCheckbox
+        v-model="showDrafts"
+        :label="t('pages.sidebar.drafts')"
+        size="sm"
+        class="shrink-0"
+      />
+      <!-- Reorder toggle (#1407): the ACTIVE state is variant-less so the
            theme's defaultVariants reach it; inactive stays quiet ghost. -->
-      <UButton
-        size="xs"
-        :color="showDrafts ? undefined : 'neutral'"
-        :variant="showDrafts ? undefined : 'ghost'"
-        icon="i-lucide-file-pen-line"
-        @click="showDrafts = !showDrafts"
-      >
-        {{ t('pages.sidebar.drafts') }}
-      </UButton>
       <UButton
         size="xs"
         :color="reorderMode.isActive.value ? undefined : 'neutral'"

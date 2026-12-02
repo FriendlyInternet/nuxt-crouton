@@ -1,3 +1,4 @@
+/// <reference path="../crouton-hooks.d.ts" />
 /**
  * Team Initialization Plugin
  *
@@ -14,8 +15,8 @@ import type { CroutonAuthConfig } from '../../types/config'
 
 export default defineNitroPlugin(async () => {
   // Deduplicate across layer resolution
-  if ((globalThis as Record<string, boolean>).__croutonTeamPluginLogged) return
-  (globalThis as Record<string, boolean>).__croutonTeamPluginLogged = true
+  if (globalThis.__croutonTeamPluginLogged) return
+  globalThis.__croutonTeamPluginLogged = true
 
   const config = useRuntimeConfig().public.crouton?.auth as CroutonAuthConfig | undefined
   const teams = config?.teams
@@ -35,7 +36,7 @@ export default defineNitroPlugin(async () => {
   // Log default team configuration
   if (teams.defaultTeamSlug) {
     console.log(`🍞 crouton:auth Default team enabled`)
-    console.log(`🍞 crouton:auth Default team "${appName}" (slug: ${teams.defaultTeamSlug}) will be created on first user signup`)
+    console.log(`🍞 crouton:auth Default team "${appName}" (slug: ${teams.defaultTeamSlug}) will be created on the first sign-up or sign-in`)
   }
 
   // Log combined behavior if both are set

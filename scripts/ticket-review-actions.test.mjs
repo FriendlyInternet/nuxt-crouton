@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, chmodSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { reviewActions } from './ticket-review-actions.mjs'
+import { reviewActions, retitleActions, shouldRetitle, gatherGate } from './ticket-review-actions.mjs'
 import { decide, renderComment } from './lib/ticket-verdict.mjs'
 import { normalizeSteps, renderSteps, stepsPending, HARNESS_BOT, PLAN_WRONG_MARKER, PLAN_GO_MARKER } from './lib/epic-steps.mjs'
 
@@ -180,15 +180,51 @@ test('3. the next ready step is only a NOTE (written by hand), never a dispatch'
 test('7. an epic without tickets:rolling keeps today\'s whole-epic flow', () => {
   const subs = [sub(1, 0, { body: 'Rule: x. Test: y.' }), sub(2, 0, { body: 'Rule: x. Test: y.\nBlocked-by: #1' })]
   const go = decide(subs, verdictFile(ticketSection(1), ticketSection(2)))
+  // #4456: the whole-epic path removes tickets:approved first (moved here from ticket-review.yml)
+  const unapprove = { kind: 'unlabel', issue: 9, label: 'tickets:approved' }
   assert.deepEqual(reviewActions({ epic: 9, labels: ['epic'], decision: go, comments: [], tickets: subs }), [
-    { kind: 'label', issue: 9, label: 'tickets:approved' }, { kind: 'label', issue: 1, label: 'work-this' },
+    unapprove, { kind: 'label', issue: 9, label: 'tickets:approved' }, { kind: 'label', issue: 1, label: 'work-this' },
   ])
   const nogo = decide(subs, verdictFile(ticketSection(1), ticketSection(2, 'no-go', '3')))
   assert.deepEqual(reviewActions({ epic: 9, labels: ['epic'], decision: nogo, comments: [], tickets: subs }), [
-    { kind: 'dispatch', issue: 9, workflow: 'ticket-revise.yml', inputs: { epic: '9' } },
+    unapprove, { kind: 'dispatch', issue: 9, workflow: 'ticket-revise.yml', inputs: { epic: '9' } },
   ])
   const legacy = bot('<!-- ticket-review:v1 -->\n<!-- ticket-review-verdict:no-go -->')
-  assert.deepEqual(reviewActions({ epic: 9, labels: ['epic'], decision: nogo, comments: [legacy, legacy], tickets: subs }), [{ kind: 'block', issue: 9 }])
+  assert.deepEqual(reviewActions({ epic: 9, labels: ['epic'], decision: nogo, comments: [legacy, legacy], tickets: subs }), [unapprove, { kind: 'block', issue: 9 }])
+})
+
+// covers: T5
+test('T5 (#4456): a ticket subject on an epic without tickets:rolling touches only that ticket', () => {
+  const plain = (n) => sub(n, 0, { body: 'Rule: x. Test: y.' })
+  const subs = [plain(11), plain(12), plain(13)]
+  const labels = ['epic', 'tickets:approved']
+  const one = [subs[0]]
+  const go = decide(one, verdictFile(ticketSection(11)), { subject: '11' })
+  assert.equal(go.ok, true, String(go.errors))
+  const goLines = kinds(reviewActions({ epic: 10, subject: '11', labels, decision: go, comments: [], tickets: one, subIssues: subs }))
+  assert.deepEqual(goLines, [{ kind: 'unlabel', issue: 11, label: 'work-this' }, { kind: 'label', issue: 11, label: 'work-this' }])
+  assert.ok(!goLines.some((l) => l.label === 'tickets:approved'), 'a per-ticket review leaves tickets:approved alone')
+  const nogo = decide(one, verdictFile(ticketSection(11, 'no-go', '3')), { subject: '11' })
+  const nogoLines = kinds(reviewActions({ epic: 10, subject: '11', labels, decision: nogo, comments: [], tickets: one, subIssues: subs }))
+  assert.deepEqual(nogoLines, [{ kind: 'dispatch', issue: 10, workflow: 'ticket-revise.yml', inputs: { epic: '10', subject: '11' } }])
+  // a blank subject keeps the whole-epic flow, which removes tickets:approved first
+  const all = decide(subs, verdictFile(ticketSection(11), ticketSection(12), ticketSection(13)))
+  const blank = reviewActions({ epic: 10, subject: '', labels, decision: all, comments: [], tickets: subs })
+  assert.deepEqual(blank[0], { kind: 'unlabel', issue: 10, label: 'tickets:approved' })
+  assert.deepEqual(blank.slice(1).map((l) => l.issue), [10, 11, 12, 13])
+})
+
+// covers: T5
+test('T5 (#4456): the CLI with --subject 11 on a non-rolling epic labels only #11', () => {
+  const d = mkdtempSync(join(tmpdir(), 'tra-gate-'))
+  const w = (n, v) => { writeFileSync(join(d, n), typeof v === 'string' ? v : JSON.stringify(v)); return join(d, n) }
+  const plain = (n) => sub(n, 0, { body: 'Rule: x. Test: y.' })
+  const subs = [plain(11), plain(12), plain(13)]
+  const decision = decide([subs[0]], verdictFile(ticketSection(11)), { subject: '11' })
+  const out = execFileSync('node', [new URL('./ticket-review-actions.mjs', import.meta.url).pathname,
+    w('decision.json', decision), w('comments.json', []), w('epic.json', { number: 10, labels: ['epic', 'tickets:approved'] }), w('subs.json', subs), w('steps.json', ''), '--subject', '11'], { encoding: 'utf8' })
+  const lines = out.trim().split('\n').map((l) => JSON.parse(l))
+  assert.deepEqual(kinds(lines), [{ kind: 'unlabel', issue: 11, label: 'work-this' }, { kind: 'label', issue: 11, label: 'work-this' }])
 })
 
 test('the CLI prints one JSON line per hand-off (the path ticket-review.yml runs)', () => {
@@ -235,7 +271,59 @@ test('ticket-review.yml has the subject input and runs the scripted hand-offs', 
   // a gather hold skips the reviewer and the verdict step (one comment, from the gather step)
   assert.match(t, /- name: Gather the epic and its tickets\n\s+id: gather\n/)
   assert.match(t, /- id: pi\n\s+if: \$\{\{ steps\.gather\.outputs\.held != 'true' \}\}/)
-  assert.match(t, /- name: Post the verdict and release\n\s+if: \$\{\{ !cancelled\(\) && steps\.gather\.outputs\.held != 'true' \}\}/)
+  assert.match(t, /- name: Post the verdict and release\n\s+if: \$\{\{ !cancelled\(\) && steps\.gather\.outcome == 'success' && steps\.gather\.outputs\.held != 'true' \}\}/)
+})
+
+// ── #4353: the reviewer's suggested title renames a go ticket before it starts ──
+const BAD = 'velo: the bookings cancel route returns 404'
+const GOOD = 'Cancelling a booking works again'
+const titled = (n, suggestion, v = 'go', fail = '') => ticketSection(n, v, fail).replace(`## Ticket #${n}\n`, `## Ticket #${n}\nSuggested title: ${suggestion}\n`)
+
+test('T5: go + valid suggestion + rule-breaking title → a retitle line before the label, legacy and rolling', () => {
+  const legacySubs = [sub(1, 0, { title: BAD, body: 'Rule: x. Test: y.' })]
+  const ld = decide(legacySubs, verdictFile(titled(1, GOOD)))
+  assert.equal(ld.ok, true, String(ld.errors))
+  const legacy = reviewActions({ epic: 9, labels: ['epic'], decision: ld, comments: [], tickets: legacySubs })
+  const r1 = legacy.findIndex((l) => l.kind === 'retitle')
+  assert.deepEqual(legacy[r1], { kind: 'retitle', issue: 1, title: GOOD, seenTitle: BAD })
+  assert.ok(r1 < legacy.findIndex((l) => l.kind === 'label' && l.issue === 1))
+
+  const steps = normalizeSteps([STEP(0, { ticket: 11 }), STEP(1)])
+  const subs = [sub(11, 0, { title: BAD })]
+  const rd = decide(subs, verdictFile(planSection(), titled(11, GOOD)), { subject: 'plan' })
+  const rolling = reviewActions({ epic: 9, subject: 'plan', labels: ROLLING, decision: rd, comments: [bot(renderSteps(steps))], tickets: subs, subIssues: subs, steps })
+  const r2 = rolling.findIndex((l) => l.kind === 'retitle')
+  assert.deepEqual(rolling[r2], { kind: 'retitle', issue: 11, title: GOOD, seenTitle: BAD })
+  const lab = rolling.findIndex((l) => l.kind === 'label' && l.issue === 11)
+  assert.ok(lab > r2, JSON.stringify(rolling))
+})
+
+test('T6: no retitle for a no-go ticket, a bad suggestion, or a title that already follows the rule', () => {
+  const subs = [sub(1, 0, { title: BAD, body: 'Rule: x. Test: y.' })]
+  assert.deepEqual(retitleActions(decide(subs, verdictFile(titled(1, GOOD, 'no-go', '3')))), [])
+  assert.deepEqual(retitleActions(decide(subs, verdictFile(titled(1, 'x'.repeat(141))))), [])
+  assert.deepEqual(retitleActions(decide(subs, verdictFile(titled(1, 'fix(velo): cancel works')))), [])
+  const fine = [sub(1, 0, { title: 'Bookings can be cancelled', body: 'Rule: x. Test: y.' })]
+  assert.deepEqual(retitleActions(decide(fine, verdictFile(titled(1, GOOD)))), [])
+})
+
+test('T7: rename only when the live title still equals the one the review saw (pure + CLI)', () => {
+  const a = { kind: 'retitle', issue: 1, title: GOOD, seenTitle: BAD }
+  assert.equal(shouldRetitle(a, BAD), true)
+  assert.equal(shouldRetitle(a, 'Someone renamed it'), false)
+  const cli = (live) => spawnSync('node', [new URL('./ticket-review-actions.mjs', import.meta.url).pathname, 'retitle-ok', JSON.stringify(a), live]).status
+  assert.equal(cli(BAD), 0)
+  assert.equal(cli('Someone renamed it'), 1)
+})
+
+test('T8: ticket-review.yml feeds the title check to the reviewer and runs the retitle line', () => {
+  const t = wf('ticket-review.yml')
+  assert.match(t, /node scripts\/lib\/title-rule\.mjs notes "\$D\/tickets\.json" >> "\$D\/epic\.md"/)
+  const c = t.match(/^\s+retitle\)[^\n]*$/m)?.[0] || ''
+  assert.match(c, /ticket-review-actions\.mjs retitle-ok "\$A" "\$LIVE"/)
+  assert.match(c, /gh issue edit "\$N" --title/)
+  // the notes run after tickets.json is written
+  assert.ok(t.indexOf('title-rule.mjs notes') > t.indexOf('> "$D/tickets.json"'))
 })
 
 test('ticket-revise.yml passes the subject on to the re-review', () => {
@@ -285,18 +373,42 @@ test('C. subject=plan: the reviewer\'s broken list ("ticket": "#11") holds the e
   assert.match(comments[0][4], /cannot be read: step\[0\]\.ticket must be an issue number or null, got "#11"/)
 })
 
-test('C. subject=plan: a valid list goes on to the review, a missing list fails as before', () => {
+test('C. subject=plan: a valid list goes on to the review', () => {
   const valid = runGather({ comments: [bot(renderSteps(normalizeSteps([STEP(0, { ticket: 11 }), STEP(1)])))], subs: [sub(11, 0)] })
   assert.equal(valid.status, 0, valid.stderr + valid.stdout)
   assert.equal(JSON.parse(valid.steps).length, 2)
   assert.deepEqual(valid.calls, [])
   assert.equal(valid.output, '')
-  const missing = runGather({ comments: [], subs: [sub(11, 0)] })
-  assert.equal(missing.status, 1)
-  assert.equal(missing.steps, '')
-  assert.match(missing.stdout, /::error::epic #9 has no open sub-issues to review/)
-  assert.deepEqual(missing.calls, [])
-  assert.equal(missing.output, '')
+})
+
+// covers: T3 (#4771) — replaces the old "a missing list fails" half: no step list + subject=plan is a skip, not a failure
+test('T3 (#4771): subject=plan on an epic with no step list → one note, held=true, exit 0', () => {
+  const g = gatherGate({ epic: 9, subject: 'plan', comments: [], tickets: [], steps: null })
+  assert.equal(g.skip, true)
+  assert.match(g.note, /subject=<ticket>/)
+  const r = runGather({ comments: [], subs: [sub(11, 0)], labels: ['epic'] })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.equal(r.steps, '')
+  assert.match(r.output, /^held=true$/m)
+  assert.deepEqual(r.calls.filter((c) => c[1] === 'edit'), [])
+  const comments = r.calls.filter((c) => c[1] === 'comment')
+  assert.equal(comments.length, 1)
+  assert.equal(comments[0][2], '9')
+  assert.match(comments[0][4], /<!-- pipeline-note -->/)
+  assert.match(comments[0][4], /has no step list/)
+})
+
+// covers: T5 (#4771)
+test('T5 (#4771): a ticket subject with no open ticket fails the gather and says why on the epic', () => {
+  const r = runGather({ comments: [], subs: [], labels: ['epic'], subject: '99' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /::error::epic #9 has no open sub-issues to review/)
+  const comments = r.calls.filter((c) => c[1] === 'comment')
+  assert.equal(comments.length, 1)
+  assert.equal(comments[0][2], '9')
+  assert.match(comments[0][4], /<!-- ticket-review-failed -->/)
+  assert.match(comments[0][4], /epic #9 has no open sub-issues to review/)
+  assert.equal(r.output, '')
 })
 
 test('epic-steps.mjs steps: no step list (exit 0, nothing) is told apart from an unreadable one (exit 3)', () => {
@@ -307,4 +419,73 @@ test('epic-steps.mjs steps: no step list (exit 0, nothing) is told apart from an
   assert.equal(none.status, 0); assert.equal(none.stdout, '')
   const bad = run([bot(`${'<!-- epic-steps:v1 -->'}\n\`\`\`json\n[{"title":"t","goal":"g","proves":"p","ticket":"#11"}]\n\`\`\``)])
   assert.equal(bad.status, 3); assert.equal(bad.stdout, ''); assert.match(bad.stderr, /step\[0\]\.ticket/)
+})
+
+// ── #4771: an epic with NO step list never gets a step-list hold or instruction ──
+// Rule: with no bot step-list comment, a plan problem is a yes/no question for the owner on the
+// ticket; nothing tells the owner to fix a step list that does not exist. Epics with a step list
+// behave as before (test 5 above).
+
+// covers: T1 (#4771)
+test('T1 (#4771): no step list — a plan-wrong ticket becomes one needs-owner question, no step-list wording', () => {
+  const t = sub(3394, 0, { body: 'Rule: x. Test: y.' })
+  const d = decide([t], verdictFile(ticketSection(3394, 'plan-wrong')), { subject: '3394', comments: [] })
+  assert.equal(d.ok, true, String(d.errors))
+  assert.equal(d.verdict, 'needs-owner')
+  assert.equal(d.tickets[0].verdict, 'needs-owner')
+  assert.ok(d.tickets[0].question.startsWith('step 2 needs a migration step first'))
+  assert.ok(d.tickets[0].question.endsWith('yes/no'))
+  const lines = reviewActions({ epic: 3391, subject: '3394', labels: ['pkg:crouton-cli', 'type:feat', 'epic', 'claimed'], decision: d, comments: [], tickets: [t], subIssues: [t], steps: null })
+  assert.deepEqual(kinds(lines), [{ kind: 'block', issue: 3391 }])
+  assert.ok(lines.some((l) => l.kind === 'note' && /#3394 is held \(needs your answer\)/.test(l.text)))
+  assert.ok(!lines.some((l) => l.kind === 'unlabel'))
+  assert.ok(!lines.some((l) => l.kind === 'note' && /step.list/i.test(l.text)), JSON.stringify(lines))
+  const c = renderComment(d, { subject: '3394' })
+  assert.match(c, /🔀 \*\*Needs your call\*\*/)
+  assert.doesNotMatch(c, /step.list/i)
+  assert.match(c, /step 2 needs a migration step first/)
+  // without comments (old callers) nothing changes
+  assert.equal(decide([t], verdictFile(ticketSection(3394, 'plan-wrong')), { subject: '3394' }).verdict, 'plan-wrong')
+})
+
+// covers: T6 (#4771) — the issue's T1b
+test('T6 (#4771): no step list — a bot epic-plan-wrong comment does not hold a go ticket', () => {
+  const t = sub(12, 0, { body: 'Rule: x. Test: y.' })
+  const d = decide([t], verdictFile(ticketSection(12)), { subject: '12' })
+  const lines = reviewActions({ epic: 9, subject: '12', labels: ['epic'], decision: d, comments: [bot(PLAN_WRONG_MARKER)], tickets: [t], subIssues: [t], steps: null })
+  assert.ok(!lines.some((l) => l.kind === 'block' || (l.kind === 'unlabel' && l.issue === 9)), JSON.stringify(lines))
+  assert.ok(!lines.some((l) => l.kind === 'note' && /step.list/i.test(l.text)))
+  // only the ticket's own go release (remove-then-add, #4456)
+  assert.deepEqual(kinds(lines), [{ kind: 'unlabel', issue: 12, label: 'work-this' }, { kind: 'label', issue: 12, label: 'work-this' }])
+})
+
+// covers: T2 (#4771)
+test('T2 (#4771): the ticket-verdict CLI reads --comments; a real step list keeps plan-wrong', () => {
+  const d = mkdtempSync(join(tmpdir(), 'tv-'))
+  const w = (n, v) => { writeFileSync(join(d, n), typeof v === 'string' ? v : JSON.stringify(v)); return join(d, n) }
+  const cli = new URL('./lib/ticket-verdict.mjs', import.meta.url).pathname
+  const tickets = w('t.json', [sub(12, 1)])
+  const verdict = w('v.md', verdictFile(ticketSection(12, 'plan-wrong')))
+  const none = w('none.json', [])
+  const withList = w('list.json', [bot(renderSteps(normalizeSteps([STEP(0, { ticket: 11 }), STEP(1, { ticket: 12 })])))])
+  const run = (...a) => spawnSync('node', [cli, ...a], { encoding: 'utf8' })
+  const a = run(tickets, verdict, '--subject', '12', '--comments', none)
+  assert.equal(a.status, 0, a.stderr)
+  assert.equal(JSON.parse(a.stdout).verdict, 'needs-owner')
+  assert.match(run('render', tickets, verdict, 'm', '--subject', '12', '--comments', none).stdout, /🔀 \*\*Needs your call\*\*/)
+  const b = run(tickets, verdict, '--subject', '12', '--comments', withList)
+  assert.equal(b.status, 0, b.stderr)
+  assert.equal(JSON.parse(b.stdout).verdict, 'plan-wrong')
+  assert.match(run('render', tickets, verdict, 'm', '--subject', '12', '--comments', withList).stdout, /\*\*Why the step list is wrong:\*\*/)
+})
+
+// covers: T4 (#4771)
+test('T4 (#4771): the verdict step runs only after a good gather, and both verdict calls get the comments', () => {
+  const t = wf('ticket-review.yml')
+  const ifLine = t.match(/- name: Post the verdict and release\n\s+if: ([^\n]+)/)?.[1] || ''
+  assert.match(ifLine, /steps\.gather\.outcome == 'success'/)
+  assert.match(ifLine, /held != 'true'/)
+  const calls = t.split('\n').filter((l) => /node scripts\/lib\/ticket-verdict\.mjs/.test(l))
+  assert.equal(calls.length, 2)
+  for (const l of calls) assert.ok(l.includes('--comments "$D/comments.json"'), l)
 })
