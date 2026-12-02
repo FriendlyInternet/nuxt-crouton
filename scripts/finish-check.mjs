@@ -6,9 +6,11 @@
 // It also flags the build review's "Gates untouched" markers on added lines: an ESLint or
 // TypeScript disable comment, and a shell OR-true or a workflow continue-on-error set to true
 // with no `#` reason on the same or previous line (#3397).
+// And, when the API reference generator's inputs changed (or were deleted), whether
+// `node scripts/gen-api-reference.mjs --check` finds stale pages (#4796) — the skills-doc CI step.
 //
-// Rule: green only when Fallow and the changed tests really ran on every changed file and found
-// nothing. Anything it could not check is "not run", never green.
+// Rule: green only when Fallow, the changed tests and (when triggered) the API reference check
+// really ran and found nothing. Anything it could not check is "not run", never green.
 //
 //   node scripts/finish-check.mjs [--json] [--timeout <ms>]
 //   exit 0 green · 1 red · 2 not run (missing binary, not a git checkout, timeout, internal error)
@@ -53,6 +55,50 @@ const NOT_COVERED = 'not covered by the finish check';
 const NOT_INCLUDED = "not matched by its package's vitest include";
 
 class NotRun extends Error {}
+
+// ── generated API reference (#4796) ─────────────────────────────────────────────────────────
+
+/** Inputs of scripts/gen-api-reference.mjs (prefixes: over-matching only costs a ~5 s check). */
+export const API_REFERENCE = {
+  inputs: [
+    /^packages\/crouton-core\/app\/components\//,
+    /^packages\/crouton-core\/app\/composables\//,
+    /^packages\/crouton-core\/app\/types\//,
+    /^packages\/[^/]+\/crouton\.manifest\.ts$/,
+    /^packages\/crouton-cli\/bin\//,
+    /^packages\/crouton-cli\/lib\/utils\/load-fields\.ts$/,
+    /^packages\/(crouton-core|crouton-auth)\/server\/utils\//,
+    /^scripts\/gen-api-reference\.mjs$/,
+    /^scripts\/lib\/component-meta\.mjs$/,
+    /^scripts\/lib\/read-manifest\.mjs$/,
+  ],
+  check: ['node', ['scripts/gen-api-reference.mjs', '--check']],
+  fix: 'node scripts/gen-api-reference.mjs',
+};
+
+export function touchesApiReference(paths) {
+  return paths.some((p) => API_REFERENCE.inputs.some((re) => re.test(p)));
+}
+
+/** The generator's `--check` result → { ran, findings, reason }. `stale:` lines go to stderr. */
+export function parseApiReference(result) {
+  if (result.error) return { ran: false, findings: [], reason: `API reference check could not run: ${result.error.message}` };
+  if (result.code === 0) return { ran: true, findings: [] };
+  const out = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const pages = [...out.matchAll(/^stale: (\S+)/gm)].map((m) => m[1]);
+  if (result.code === 1 && pages.length) {
+    return {
+      ran: true,
+      findings: [{
+        file: 'docs/content/8.api-reference',
+        line: 0,
+        message: `API reference pages are stale: run ${API_REFERENCE.fix} and keep the regenerated files (stale: ${pages.join(', ')})`,
+      }],
+    };
+  }
+  const why = firstLine(result.stderr) || firstLine(result.stdout) || `exit ${result.code}`;
+  return { ran: false, findings: [], reason: `API reference check did not run cleanly: ${why}` };
+}
 
 // ── git status ───────────────────────────────────────────────────────────────────────────────
 
@@ -332,10 +378,26 @@ function runTestBatch(run, files, [cmd, args], state) {
   }
 }
 
+/** Runs the generator's `--check` only when its inputs changed; a timeout here skips only this check. */
+function checkApiReference(run, status, state) {
+  if (!touchesApiReference([...status.changed, ...status.deleted])) return;
+  let parsed;
+  try {
+    parsed = parseApiReference(run(...API_REFERENCE.check));
+  } catch (err) {
+    if (!(err instanceof NotRun)) throw err;
+    state.reasons.push(`API reference check not run: ${err.message}`);
+    return;
+  }
+  state.findings.push(...parsed.findings);
+  if (!parsed.ran) state.reasons.push(parsed.reason);
+}
+
 function checkChanged(deps, run, root, status, state) {
   const diffText = readDiff(run, state);
   const untracked = readUntracked(deps, root, status.untracked, state);
   state.findings.push(...scanSuppressions({ diffText: diffText ?? '', untracked, paths: [...status.changed, ...status.deleted] }));
+  checkApiReference(run, status, state);
   if (!status.changed.length) return;
   const hasCoverage = deps.exists(path.join(root, COVERAGE_FILE));
   if (!hasCoverage) state.note = COVERAGE_NOTE;

@@ -59,7 +59,7 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 | `deploy-pocs.yml` | push to main + PR (paths `pocs/**, packages/**`, lockfile) + `workflow_dispatch(app, mode)` | POC staging deploys (trunk = staging; only POCs whose folder or a package they use changed) + POC staging previews; `mode: version` = immutable Workers-version preview URL. Steps: `poc-deploy` skill |
 | `deploy-docs.yml` | push to main (`docs/**`) / PR build-smoke / dispatch | Docs site — self-contained, NOT via deploy-app.yml |
 | `deploy-sandbox.yml` | dispatch | Manual `sandboxes/*` deploy |
-| `report-failed-deploy.yml` | `workflow_run[completed]` of the deploy workflows | On failure on `main`, opens exactly one issue per failing run (idempotency marker, #340). |
+| `report-failed-deploy.yml` | `workflow_run[completed]` of the deploy workflows + `CI` + `E2E` | On failure on `main`, one rolling ticket per workflow[+app] (commented on re-failure, #1639). CI/E2E tickets carry `post-merge-red` and close themselves once every failed job passes in a later run on `main` (#4784). |
 
 ### Agent pipeline (see §5 for the chain)
 

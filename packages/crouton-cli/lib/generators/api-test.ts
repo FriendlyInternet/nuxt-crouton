@@ -144,9 +144,6 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
   const hierarchy = data.hierarchy?.enabled === true
   const sortable = !hierarchy && data.sortable?.enabled === true
   const hasReorder = hierarchy || sortable
-  const orderField = hierarchy
-    ? (data.hierarchy.orderField || 'order')
-    : (sortable ? (data.sortable.orderField || 'order') : 'order')
 
   // --- mock factory: every query name the routes import must be present, else the
   // route gets `undefined` for it and throws on call. Extra exports are harmless.
@@ -401,7 +398,7 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
 
     it('reorders scoped to the resolved team', async () => {
       ;(reorderSiblings${P} as any).mockResolvedValue([])
-      await reorderHandler({ __body: { updates: [{ id: 'a', ${orderField}: 0 }] } } as any)
+      await reorderHandler({ __body: { updates: [{ id: 'a', order: 0 }] } } as any)
       expect((reorderSiblings${P} as any).mock.calls[0][0]).toBe(TEAM.id)
     })
   })` : ''
