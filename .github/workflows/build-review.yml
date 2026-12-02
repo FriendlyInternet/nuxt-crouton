@@ -265,10 +265,9 @@ jobs:
         run: |
           set -uo pipefail
           D="$RUNNER_TEMP/build-review"
-          # The parser and the hand-off helper (#3306) are trusted code from the default branch: the checkout is
-          # the PR head, which must not run with the write token. Copy the whole scripts/ tree (#4206) so every
-          # import resolves — a hand-kept file list broke silently each time a script gained an import.
-          # harness.config.mjs too: pr-merge-gate.mjs (needsOwnerOk, #4164) imports it from the repo root.
+          # Parser + hand-off helper (#3306) are trusted default-branch code (the checkout is the PR head; no write token).
+          # Copy the whole scripts/ tree (#4206) so every import resolves — a hand-kept list broke on each new import —
+          # and harness.config.mjs too: pr-merge-gate.mjs (needsOwnerOk, #4164) imports it from the repo root.
           DEF="origin/${{ github.event.repository.default_branch }}"
           mkdir -p "$RUNNER_TEMP/trusted" && git archive "$DEF" scripts harness.config.mjs | tar -x -C "$RUNNER_TEMP/trusted"
           PRIOR="$(cat "$D/prior" 2>/dev/null || echo 0)"; ROUND=$((PRIOR + 1))
