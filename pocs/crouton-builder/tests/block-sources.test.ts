@@ -15,6 +15,11 @@ describe('withBlockSources (#3651)', () => {
     expect(withBlockSources(leaf('bookings-package-list'))).toEqual({ type: 'leaf', blockId: 'bookings-package-list', source: 'bookings' })
   })
 
+  // covers: T4 (#3652)
+  it('gives a placed calendar block the `bookings` source', () => {
+    expect(withBlockSources(leaf('bookings-calendar-only'))).toEqual({ type: 'leaf', blockId: 'bookings-calendar-only', source: 'bookings' })
+  })
+
   // covers: T10
   it('fills sources inside a split and inside a nested layout', () => {
     const tree: LayoutNode = {
