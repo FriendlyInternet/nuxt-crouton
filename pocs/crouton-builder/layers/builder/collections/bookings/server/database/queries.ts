@@ -185,6 +185,22 @@ export async function deleteBuilderBooking(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.builderBookings.id })
+        .from(tables.builderBookings)
+        .where(and(
+          eq(tables.builderBookings.id, recordId),
+          eq(tables.builderBookings.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'BuilderBooking can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'BuilderBooking not found or unauthorized'

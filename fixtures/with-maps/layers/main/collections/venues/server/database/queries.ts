@@ -182,6 +182,22 @@ export async function deleteMainVenue(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainVenues.id })
+        .from(tables.mainVenues)
+        .where(and(
+          eq(tables.mainVenues.id, recordId),
+          eq(tables.mainVenues.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainVenue can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainVenue not found or unauthorized'
