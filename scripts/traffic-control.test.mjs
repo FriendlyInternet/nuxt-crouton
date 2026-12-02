@@ -7,6 +7,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyWait, WAIT_MARKER, decideTraffic, releaseWaiting, scopeLabels, releasesOnUnlabel, waitNoteBody } from './traffic-control.mjs'
 
+/** `{ n: pr }` → open PRs on the `o:work-<n>` branch, as `paginate(pulls.list)` returns them (#4856). */
+function workPrs(map) {
+  return Object.entries(map).filter(([, pr]) => pr)
+    .map(([n, pr]) => ({ ...pr, head: { sha: 'x', ...pr.head, label: `o:work-${n}`, ref: `work-${n}` } }))
+}
+
 test('no other work → proceed', () => {
   const v = decideTraffic({ issue: 2, labels: ['pkg:crouton-bookings'], others: [] })
   assert.equal(v.action, 'proceed')
@@ -80,10 +86,10 @@ test('releaseWaiting releases only the lowest number per scope', async () => {
   const mk = (number, l) => ({ number, labels: l.map((name) => ({ name })) })
   const waiting = [mk(8, ['status:blocked', 'pkg:b']), mk(5, ['status:blocked', 'pkg:b']), mk(7, ['status:blocked', 'pkg:c'])]
   const added = []
-  const github = { paginate: async (fn, o) => (fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? waiting : []) : [{ body: '<!-- traffic-wait -->' }]),
+  const github = { paginate: async (fn, o) => (fn === 'pulls' ? [] : fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? waiting : []) : [{ body: '<!-- traffic-wait -->' }]),
     rest: { issues: { listForRepo: 'list', listComments: 'comments',
       removeLabel: async () => {}, addLabels: async (o) => added.push(o.issue_number) },
-      pulls: { list: async () => ({ data: [] }) } } }
+      pulls: { list: 'pulls' } } }
   const released = await releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' } } })
   assert.deepEqual(released, [5, 7])
 })
@@ -134,10 +140,11 @@ test('releaseWaiting releases a parked ticket whose body has Unblocks:', async (
   const blocker = { number: 10, labels: [{ name: 'app:velo' }] }
   const added = []
   const github = {
-    paginate: async (fn, o) => (fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? [parked] : [blocker]) : [{ body: '<!-- traffic-wait -->' }]),
+    paginate: async (fn, o) => (fn === 'pulls' ? workPrs({ 10: { number: 99 } })
+      : fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? [parked] : [blocker]) : [{ body: '<!-- traffic-wait -->' }]),
     rest: { issues: { listForRepo: 'list', listComments: 'comments',
       removeLabel: async () => {}, addLabels: async (o) => added.push(o.issue_number) },
-      pulls: { list: async (o) => ({ data: o.head.endsWith('work-10') ? [{ number: 99 }] : [] }) } } }
+      pulls: { list: 'pulls' } } }
   const released = await releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' } } })
   assert.deepEqual(released, [20])
 })
@@ -148,12 +155,13 @@ function releaseHarness({ comments, events, ownPr }) {
   const calls = []
   const store = { comments: comments.map((c, i) => ({ id: i + 1, ...c })) }
   const github = {
-    paginate: async (fn, o) => (fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? [parked] : [])
+    paginate: async (fn, o) => (fn === 'pulls' ? workPrs({ 31: ownPr && { number: 1 } })
+      : fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? [parked] : [])
       : fn === 'events' ? events : store.comments),
     rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
       removeLabel: async (o) => calls.push(`rm ${o.name}`), addLabels: async (o) => calls.push(`add ${o.labels}`),
       updateComment: async (o) => { store.comments.find((c) => c.id === o.comment_id).body = o.body } },
-      pulls: { list: async () => ({ data: ownPr ? [{ number: 1 }] : [] }) } } }
+      pulls: { list: 'pulls' } } }
   return { github, calls, store, run: () => releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' } } }) }
 }
 const blocked = (at) => ({ event: 'labeled', label: { name: 'status:blocked' }, created_at: at })
@@ -194,7 +202,7 @@ function removalHarness(failFor) {
   const parked = [mk(41, 'pkg:a'), mk(42, 'pkg:b'), mk(43, 'pkg:a')]
   const calls = []
   const github = {
-    paginate: async (fn, o) => (fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? parked : [])
+    paginate: async (fn, o) => (fn === 'pulls' ? [] : fn === 'list' ? (o.labels === 'status:blocked,traffic:waiting' ? parked : [])
       : fn === 'events' ? [] : [{ id: 1, body: '<!-- traffic-wait -->', created_at: '2026-11-02T16:18:01Z' }]),
     rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
       removeLabel: async (o) => {
@@ -204,7 +212,7 @@ function removalHarness(failFor) {
       },
       addLabels: async (o) => calls.push(`add ${o.issue_number} ${o.labels}`),
       updateComment: async () => {} },
-      pulls: { list: async () => ({ data: [] }) } } }
+      pulls: { list: 'pulls' } } }
   return { calls, run: () => releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' } } }) }
 }
 
@@ -261,6 +269,7 @@ test('parked tickets are released; held tickets traffic did not park are never r
   const reads = []
   const github = {
     paginate: async (fn, o) => {
+      if (fn === 'pulls') return []
       if (fn === 'list') {
         const want = o.labels.split(',')
         return [...store].filter(([, v]) => want.every((l) => v.labels.has(l)))
@@ -274,7 +283,7 @@ test('parked tickets are released; held tickets traffic did not park are never r
       removeLabel: async (o) => { if (!store.get(o.issue_number).labels.delete(o.name)) throw Object.assign(new Error('x'), { status: 404 }) },
       createComment: async (o) => store.get(o.issue_number).comments.push({ id: 9, body: o.body, created_at: '2026-11-03T00:00:00Z' }),
       updateComment: async (o) => { const c = store.get(50).comments.find((x) => x.id === o.comment_id); if (c) c.body = o.body } },
-      pulls: { list: async () => ({ data: [] }) } },
+      pulls: { list: 'pulls' } },
   }
   const context = { repo: { owner: 'o', repo: 'r' } }
   await applyWait({ github, context, issueNumber: 50, verdict: { reason: 'r' } })
@@ -307,9 +316,9 @@ test('gatherTrafficFacts marks held from draft or status:blocked (#3583)', async
     { number: 3, title: 't', labels: [{ name: 'pkg:b' }] },
   ]
   const draft = { 1: true, 2: false, 3: false }
-  const github = { paginate: async () => items,
+  const github = { paginate: async (fn) => (fn === 'pulls' ? workPrs(Object.fromEntries(Object.entries(draft).map(([n, d]) => [n, { draft: d }]))) : items),
     rest: { issues: { listForRepo: 'x' },
-      pulls: { list: async ({ head }) => ({ data: [{ draft: draft[Number(head.split('work-')[1])] }] }) } } }
+      pulls: { list: 'pulls' } } }
   const others = await gatherTrafficFacts({ github, context: { repo: { owner: 'o', repo: 'r' } }, issueNumber: 9, labels: ['pkg:b'] })
   assert.deepEqual(others.map((o) => o.held), [true, true, false])
 })
@@ -318,11 +327,11 @@ test('releaseWaiting releases a parked ticket behind a held draft (#3583)', asyn
   const mk = (number, l) => ({ number, labels: l.map((name) => ({ name })) })
   const waiting = [mk(5, ['status:blocked', 'pkg:b'])]
   const other = { number: 4, title: 't', labels: [{ name: 'pkg:b' }, { name: 'status:in-progress' }, { name: 'work-this' }] }
-  const github = { paginate: async (fn, o) => (fn === 'list'
+  const github = { paginate: async (fn, o) => (fn === 'pulls' ? workPrs({ 4: { draft: true } }) : fn === 'list'
       ? (o.labels === 'status:blocked,traffic:waiting' ? waiting : [other])
       : fn === 'events' ? [] : [{ body: '<!-- traffic-wait -->' }]),
     rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events', removeLabel: async () => {}, addLabels: async () => {} },
-      pulls: { list: async ({ head }) => ({ data: head.endsWith('work-4') ? [{ draft: true }] : [] }) } } }
+      pulls: { list: 'pulls' } } }
   const released = await releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' } } })
   assert.deepEqual(released, [5])
 })
@@ -338,6 +347,7 @@ function goHarness({ issues, prs = {}, reviews = {} }) {
   const lbl = (it) => it.labels.map((l) => l.name ?? l)
   const github = {
     paginate: async (fn, o) => {
+      if (fn === 'pulls') return workPrs(prs)
       if (fn === 'list') {
         if (o.labels === 'status:blocked,traffic:waiting') {
           return issues.filter((it) => lbl(it).includes('status:blocked') && lbl(it).includes('traffic:waiting'))
@@ -354,10 +364,7 @@ function goHarness({ issues, prs = {}, reviews = {} }) {
     },
     rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
       removeLabel: async () => {}, addLabels: async () => {}, updateComment: async () => {} },
-    pulls: { list: async ({ head }) => {
-      const n = Number(head.split('work-')[1])
-      return { data: prs[n] ? [prs[n]] : [] }
-    } } },
+    pulls: { list: 'pulls' } },
   }
   return { github, commentReads, context: { repo: { owner: 'o', repo: 'r' } } }
 }
@@ -468,13 +475,14 @@ function capHarness({ total, runs, parked }) {
   const github = {
     request: async () => ({ data: { total_count: total, workflow_runs: runs } }),
     paginate: async (fn, o) => {
+      if (fn === 'pulls') return []
       if (fn === 'list') return o.labels === 'status:blocked,traffic:waiting' ? parked.map((p) => p.it) : []
       if (fn === 'events') return []
       return [{ id: o.issue_number, body: WAIT_MARKER, created_at: parked.find((p) => p.it.number === o.issue_number).at }]
     },
     rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
       removeLabel: async () => {}, addLabels: async (o) => added.push(o.issue_number), updateComment: async () => {} },
-      pulls: { list: async () => ({ data: [] }) } } }
+      pulls: { list: 'pulls' } } }
   return { added, github }
 }
 const parkedT = (number, scope, at, extra = []) => ({ at, it: { number, title: 't', labels: ['status:blocked', 'traffic:waiting', scope, ...extra].map((name) => ({ name })) } })
@@ -600,6 +608,7 @@ function walkHarness({ parked, blockers = [], updateFails, running } = {}) {
     request: async () => ({ data: { total_count: running, workflow_runs: Array.from({ length: running || 0 }, (_, i) => ({ id: 1000 + i, status: 'in_progress' })) } }),
     paginate: async (fn, o) => {
       reads.push(fn)
+      if (fn === 'pulls') return workPrs(Object.fromEntries(blockers.map((b) => [b.number, { number: 1, draft: false, head: { sha: 'x' } }])))
       if (fn === 'list') return o.labels === 'status:blocked,traffic:waiting' ? issues : blockerIssues.filter((b) => b.labels[0].name === o.labels)
       if (fn === 'events') return []
       return notes.get(o.issue_number) || []
@@ -612,7 +621,7 @@ function walkHarness({ parked, blockers = [], updateFails, running } = {}) {
         if (updateFails) { const e = new Error('boom'); e.status = 500; throw e }
         for (const list of notes.values()) for (const c of list) if (c.id === o.comment_id) c.body = o.body
       } },
-    pulls: { list: async (o) => ({ data: blockers.some((b) => o.head.endsWith(`work-${b.number}`)) ? [{ number: 1, draft: false, head: { sha: 'x' } }] : [] }) } } }
+    pulls: { list: 'pulls' } } }
   const core = { info: (m) => info.push(m), warning: (m) => warning.push(m) }
   const run = (env = {}) => releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' }, runId: 1 }, core, env })
   return { run, notes, reads, updates, created, added, info, warning }
@@ -706,6 +715,203 @@ test('(#4782) T5 a waiting ticket gets its note edited, is not returned and clai
   assert.deepEqual(h.updates.map((u) => u.comment_id), [8000, 8100]) // 80's note rewritten; 81's marker retired on release
   assert.match(h.updates[0].body, /waiting for #40 \(same pkg:x, pkg:y\)/)
   assert.deepEqual(h.added, [81])
+})
+
+// ── (#4856) one walk shares its lookups: one open-PR list, one read per scope label ───────────
+// A fake GitHub that HOLDS STATE (labels and comments change what later reads return) and counts
+// every call. `pulls.list` is a real function so the fake answers both the old per-ticket
+// `pulls.list({ head })` call and the new `paginate(pulls.list)` call.
+function sharedHarness({ tickets, prs = [], comments = {}, events = {}, running } = {}) {
+  const store = new Map(tickets.map((t) => [t.number, { ...t, labels: new Set(t.labels) }]))
+  const notes = new Map(Object.entries(comments).map(([n, list]) => [Number(n), list.map((c) => ({ ...c }))]))
+  const count = { pullsPaginate: 0, pullsList: 0, listForRepo: 0, listComments: [], events: 0 }
+  const writes = []
+  const info = []
+  const asItem = (number, t) => ({ number, title: t.title || 't', body: t.body || '', labels: [...t.labels].map((name) => ({ name })) })
+  const pullsList = async (o) => {
+    count.pullsList++
+    return { data: prs.filter((p) => p.head?.label === o.head) }
+  }
+  const github = {
+    request: async () => ({ data: { workflow_runs: Array.from({ length: running || 0 }, (_, i) => ({ id: 1000 + i, status: 'in_progress' })) } }),
+    paginate: async (fn, o) => {
+      if (fn === pullsList) { count.pullsPaginate++; return prs.slice() }
+      if (fn === 'list') {
+        count.listForRepo++
+        const want = o.labels.split(',')
+        return [...store].filter(([, t]) => want.every((l) => t.labels.has(l))).map(([n, t]) => asItem(n, t))
+      }
+      if (fn === 'events') { count.events++; return events[o.issue_number] || [] }
+      count.listComments.push(o.issue_number)
+      return (notes.get(o.issue_number) || []).map((c) => ({ ...c }))
+    },
+    rest: {
+      issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
+        addLabels: async (o) => { writes.push(['add', o.issue_number, o.labels]); for (const l of o.labels) store.get(o.issue_number).labels.add(l) },
+        removeLabel: async (o) => {
+          writes.push(['rm', o.issue_number, o.name])
+          if (!store.get(o.issue_number).labels.delete(o.name)) throw Object.assign(new Error('gone'), { status: 404 })
+        },
+        updateComment: async (o) => {
+          writes.push(['update', o.comment_id, o.body])
+          for (const list of notes.values()) for (const c of list) if (c.id === o.comment_id) c.body = o.body
+        } },
+      pulls: { list: pullsList },
+    },
+  }
+  const core = { info: (m) => info.push(m), warning: (m) => info.push(`warn ${m}`) }
+  const context = { repo: { owner: 'o', repo: 'r' }, runId: 1 }
+  const run = (env = {}) => releaseWaiting({ github, context, core, env })
+  return { github, context, store, prs, notes, count, writes, info, run }
+}
+const sharedPr = (number, n, sha, { approved = false, draft = false, owner = 'o' } = {}) =>
+  ({ number, draft, labels: approved ? [{ name: 'build:approved' }] : [], head: { label: `${owner}:work-${n}`, ref: `work-${n}`, sha } })
+const waitNote = (n, at, body = WAIT_MARKER) => ({ id: n * 100, body, created_at: at })
+
+// 4 parked tickets over 3 scope labels, 20 open tickets, 6 open PRs. Walk order (oldest wait first):
+//   #101 pkg:a → released (pkg:a: a draft PR, idle tickets) ........ (a) and (c)
+//   #102 pkg:a → skipped, its package was released this walk ....... (a)
+//   #103 pkg:b → waits for #8 (plain PR); #7's approved+go PR is held (c) (d)
+//   #104 pkg:b, pkg:c → waits for #8, #12 (stale go), #13; reuses pkg:b (b) (d)
+function walkFixture() {
+  const T = (number, labels) => ({ number, labels })
+  const tickets = [
+    T(101, ['status:blocked', 'traffic:waiting', 'pkg:a']),
+    T(102, ['status:blocked', 'traffic:waiting', 'pkg:a']),
+    T(103, ['status:blocked', 'traffic:waiting', 'pkg:b']),
+    T(104, ['status:blocked', 'traffic:waiting', 'pkg:b', 'pkg:c']),
+    T(1, ['pkg:a', 'work-this']), T(2, ['pkg:a']), T(3, ['pkg:a']), T(4, ['pkg:a']), T(5, ['pkg:a']),
+    T(6, ['pkg:a', 'status:in-progress']),
+    T(7, ['pkg:b', 'work-this']), T(8, ['pkg:b', 'work-this']), T(9, ['pkg:b']), T(10, ['pkg:b']), T(11, ['pkg:b']),
+    T(12, ['pkg:c']), T(13, ['pkg:c']), T(14, ['pkg:z']), T(15, ['pkg:c']), T(16, ['pkg:c']),
+  ]
+  const prs = [
+    sharedPr(201, 1, 'a1', { draft: true }),
+    sharedPr(207, 7, 'a7', { approved: true }),
+    sharedPr(208, 8, 'a8'),
+    sharedPr(212, 12, 'a12', { approved: true }),
+    sharedPr(213, 13, 'a13'),
+    sharedPr(214, 14, 'a14'),
+  ]
+  const comments = {
+    101: [waitNote(101, '2026-12-01T01:00:00Z')],
+    102: [waitNote(102, '2026-12-01T02:00:00Z')],
+    103: [waitNote(103, '2026-12-01T03:00:00Z', staleNote)],
+    104: [waitNote(104, '2026-12-01T04:00:00Z')],
+    207: [reviewComment('a7')],
+    212: [reviewComment('0ld')],
+  }
+  return sharedHarness({ tickets, prs, comments })
+}
+
+// Recorded from the code before #4856 (one pulls.list per ticket, nothing shared) on walkFixture().
+const T1_RECORDED = {
+  released: [101],
+  writes: [
+    ['rm', 101, 'status:blocked'], ['rm', 101, 'traffic:waiting'], ['rm', 101, 'work-this'], ['add', 101, ['work-this']],
+    ['update', 10100, '<!-- traffic-released -->'],
+    ['update', 10300, waitNoteBody({ reason: 'waiting for #8 (same pkg:b)' })],
+    ['update', 10400, waitNoteBody({ reason: 'waiting for #8, #12, #13 (same pkg:b, pkg:c)' })],
+  ],
+  info: ['#102: skipped, same scope released this walk', '#103 waits for #8 (same pkg:b)', '#104 waits for #8, #12, #13 (same pkg:b, pkg:c)'],
+}
+
+// covers: T1
+test('(#4856) T1 a walk with shared lookups makes the same decisions and writes as before', async () => {
+  const h = walkFixture()
+  const released = await h.run()
+  assert.deepEqual({ released, writes: h.writes, info: h.info }, T1_RECORDED)
+})
+
+// covers: T2
+test('(#4856) T2 one walk: one open-PR list, one read per scope label, the approved PR read once; full cap reads no PRs', async () => {
+  const h = walkFixture()
+  await h.run()
+  assert.equal(h.count.pullsPaginate, 1)
+  assert.equal(h.count.pullsList, 0, 'no per-ticket pulls.list')
+  // parked list + pkg:a (#101) + pkg:b (#103) + pkg:c (#104); #102 was skipped and read nothing
+  assert.equal(h.count.listForRepo, 4)
+  assert.equal(h.count.listComments.filter((n) => n === 207).length, 1, 'approved go PR comments read once')
+  assert.equal(h.count.listComments.filter((n) => n === 212).length, 1)
+  assert.ok(!h.count.listComments.includes(208) && !h.count.listComments.includes(201), 'no read for unapproved PRs')
+
+  const capped = sharedHarness({ tickets: [{ number: 101, labels: ['status:blocked', 'traffic:waiting', 'pkg:a'] }], running: 2 })
+  assert.deepEqual(await capped.run({ MAX_WORKERS: '2' }), [])
+  assert.equal(capped.count.pullsPaginate + capped.count.pullsList, 0)
+})
+
+// covers: T3
+test('(#4856) T3 a single gatherTrafficFacts call: one open-PR list for 10 tickets; no scope label reads no PRs', async () => {
+  const { gatherTrafficFacts } = await import('./traffic-control.mjs')
+  const tickets = Array.from({ length: 10 }, (_, i) => ({ number: i + 1, labels: ['pkg:b'] }))
+  const prs = [sharedPr(301, 3, 'b3'), sharedPr(305, 5, 'b5', { draft: true })]
+  const h = sharedHarness({ tickets, prs })
+  const others = await gatherTrafficFacts({ github: h.github, context: h.context, issueNumber: 99, labels: ['pkg:b'] })
+  assert.equal(h.count.pullsPaginate, 1)
+  assert.equal(h.count.pullsList, 0)
+  assert.deepEqual(others.map((o) => [o.number, o.openPr, o.held]), [
+    [1, false, false], [2, false, false], [3, true, false], [4, false, false], [5, true, true],
+    [6, false, false], [7, false, false], [8, false, false], [9, false, false], [10, false, false]])
+
+  const none = sharedHarness({ tickets, prs })
+  assert.deepEqual(await gatherTrafficFacts({ github: none.github, context: none.context, issueNumber: 99, labels: ['delegate'] }), [])
+  assert.equal(none.count.pullsPaginate + none.count.pullsList, 0)
+})
+
+// covers: T4
+test('(#4856) T4 prsFor ignores a fork PR on a same-named work-<n> branch; head.repo null does not throw', async () => {
+  const { makeFactsLoader } = await import('./traffic-control.mjs')
+  const mine = { number: 1, head: { label: 'o:work-5', ref: 'work-5', sha: 'a', repo: null } }
+  const fork = { number: 2, head: { label: 'other:work-5', ref: 'work-5', sha: 'b', repo: { full_name: 'other/r' } } }
+  const headless = { number: 3, head: null }
+  const github = { paginate: async () => [mine, fork, headless], rest: { pulls: { list: 'pulls' } } }
+  const loader = makeFactsLoader({ github, context: { repo: { owner: 'o', repo: 'r' } } })
+  assert.deepEqual(await loader.prsFor(5), [mine])
+  assert.deepEqual(await loader.prsFor(6), [])
+})
+
+// covers: T5
+test('(#4856) T5 120 open PRs over two pages: each page read once, a PR on page 2 is found', async () => {
+  const { makeFactsLoader } = await import('./traffic-control.mjs')
+  const all = Array.from({ length: 120 }, (_, i) => ({ number: 1000 + i, head: { label: `o:work-${i + 1}`, ref: `work-${i + 1}`, sha: 'c' } }))
+  const pageReads = []
+  const github = {
+    paginate: async (fn, o) => {
+      assert.equal(fn, 'pulls')
+      assert.equal(o.per_page, 100)
+      const out = []
+      for (let page = 1; ; page++) {
+        pageReads.push(page)
+        const items = all.slice((page - 1) * o.per_page, page * o.per_page)
+        out.push(...items)
+        if (items.length < o.per_page) return out
+      }
+    },
+    rest: { pulls: { list: 'pulls' } },
+  }
+  const loader = makeFactsLoader({ github, context: { repo: { owner: 'o', repo: 'r' } } })
+  const [a, b] = await Promise.all([loader.prsFor(110), loader.prsFor(3)])
+  assert.deepEqual(a.map((p) => p.number), [1109])
+  assert.deepEqual(b.map((p) => p.number), [1002])
+  assert.deepEqual(await loader.prsFor(120).then((x) => x.map((p) => p.number)), [1119])
+  assert.deepEqual(pageReads, [1, 2])
+})
+
+// covers: T6
+test('(#4856) T6 each walk makes a new loader: a PR opened between walks is seen by the next one', async () => {
+  const h = sharedHarness({
+    tickets: [
+      { number: 50, labels: ['status:blocked', 'traffic:waiting', 'pkg:x'] },
+      { number: 51, labels: ['status:blocked', 'traffic:waiting', 'pkg:x'] },
+    ],
+    comments: { 50: [waitNote(50, '2026-12-01T01:00:00Z')], 51: [waitNote(51, '2026-12-01T02:00:00Z')] },
+  })
+  assert.deepEqual(await h.run(), [50])
+  h.prs.push(sharedPr(250, 50, 'e50')) // #50 started building between walks
+  assert.deepEqual(await h.run(), [])
+  assert.equal(h.count.pullsPaginate, 2)
+  assert.equal(h.count.pullsList, 0)
+  assert.ok(h.info.includes('#51 waits for #50 (same pkg:x)'), h.info.join('\n'))
 })
 
 // covers: T6
