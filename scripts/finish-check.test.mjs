@@ -13,6 +13,9 @@ import {
   finishCheck,
   formatText,
   unquotePath,
+  API_REFERENCE,
+  touchesApiReference,
+  parseApiReference,
 } from './finish-check.mjs';
 
 const ROOT = '/repo';
@@ -43,6 +46,7 @@ function world({
   nodeTest = { code: 0, stdout: '', stderr: '' },
   vitestRun = { code: 0, stdout: '', stderr: '' },
   rootFails = false,
+  apiRef = { code: 0, stdout: 'api-reference pages are up to date\n', stderr: '' },
   timeoutMs,
   clock,
 } = {}) {
@@ -62,6 +66,7 @@ function world({
     if (key.startsWith('npx --no-install vitest') && args[2] === 'list') return { code: 0, stdout: vitestList, stderr: '' };
     if (key.startsWith('npx --no-install vitest') && args[2] === 'run') return vitestRun;
     if (cmd === 'node' && args[0] === '--test') return nodeTest;
+    if (cmd === 'node' && args[0] === 'scripts/gen-api-reference.mjs' && args[1] === '--check') return apiRef;
     throw new Error(`unexpected exec: ${cmd} ${args.join(' ')}`);
   };
   const readFile = (p) => {
@@ -542,6 +547,109 @@ test('the finish check and its test do not flag themselves when scanned as fully
     assert.deepEqual(scanFile(`scripts/${name}`, content), [], name);
   }
   assert.equal(scanFile('scripts/control.mjs', TS_IGN).length, 1);
+});
+
+// ── generated API reference (#4796) ─────────────────────────────────────────────────────────
+
+const STALE = (...pages) => ({ code: 1, stdout: '', stderr: `${pages.map((p) => `stale: ${p}`).join('\n')}\nRun: node scripts/gen-api-reference.mjs\n` });
+const apiCalls = (calls) => calls.filter((c) => c.includes('scripts/gen-api-reference.mjs'));
+
+// covers: T1
+test('API reference: a changed core component with stale pages → red, one finding naming the fix and the page', () => {
+  const { deps } = world({ status: ' M packages/crouton-core/app/components/Foo.vue\n', apiRef: STALE('docs/content/8.api-reference/components.md') });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'red');
+  const api = r.findings.filter((f) => f.message.includes('API reference'));
+  assert.equal(api.length, 1);
+  assert.match(api[0].message, /node scripts\/gen-api-reference\.mjs/);
+  assert.match(api[0].message, /docs\/content\/8\.api-reference\/components\.md/);
+});
+
+// covers: T2
+test('API reference: a changed core component with up-to-date pages → no finding, checked once', () => {
+  const { deps, calls } = world({ status: ' M packages/crouton-core/app/components/Foo.vue\n' });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'green');
+  assert.ok(!r.findings.some((f) => f.message.includes('API reference')));
+  assert.equal(apiCalls(calls).length, 1);
+  assert.deepEqual(apiCalls(calls)[0], [API_REFERENCE.check[0], ...API_REFERENCE.check[1]]);
+});
+
+// covers: T3
+test('API reference: a run that only deletes a core composable still runs the check, and stale is red', () => {
+  const { deps, calls } = world({ status: ' D packages/crouton-core/app/composables/useBar.ts\n', apiRef: STALE('docs/content/8.api-reference/composables.md') });
+  const r = finishCheck(deps);
+  assert.equal(apiCalls(calls).length, 1);
+  assert.equal(r.status, 'red');
+  assert.ok(r.findings.some((f) => f.message.includes('composables.md')));
+});
+
+// covers: T4
+test('API reference: core types and auth server utils both trigger the check', () => {
+  for (const file of ['packages/crouton-core/app/types/x.ts', 'packages/crouton-auth/server/utils/y.ts']) {
+    const { deps, calls } = world({ status: ` M ${file}\n` });
+    finishCheck(deps);
+    assert.equal(apiCalls(calls).length, 1, file);
+  }
+});
+
+// covers: T5
+test('API reference: an app-only change never runs the check', () => {
+  const { deps, calls } = world({ status: ' M apps/velo/app/pages/index.vue\n' });
+  finishCheck(deps);
+  assert.equal(apiCalls(calls).length, 0);
+});
+
+// covers: T6
+test('API reference: a crash (exit 1, no stale line) → not-run, never a stale finding', () => {
+  const { deps } = world({ status: ' M packages/crouton-core/app/components/Foo.vue\n', apiRef: { code: 1, stdout: '', stderr: 'TypeError: boom\n    at x\n' } });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'not-run');
+  assert.match(r.reason, /API reference check/);
+  assert.ok(!r.findings.some((f) => f.message.includes('gen-api-reference.mjs and keep')));
+  assert.ok(!r.reason.includes('gen-api-reference.mjs and keep'));
+});
+
+// covers: T7
+test('API reference: a timed-out check is not-run for itself only — Fallow still runs and reports', () => {
+  const file = 'packages/crouton-core/app/components/Foo.vue';
+  const { deps } = world({
+    status: ` M ${file}\n`,
+    timeoutMs: 1000000,
+    apiRef: { code: null, signal: 'SIGTERM', error: { code: 'ETIMEDOUT', message: 'spawnSync node ETIMEDOUT' } },
+    fallow: fallowFail({ complexity: { findings: [{ path: file, line: 3, name: 'f', cyclomatic: 30, introduced: true }] } }),
+  });
+  const r = finishCheck(deps);
+  assert.equal(r.status, 'red');
+  assert.match(r.reason, /API reference check not run: timed out/);
+  assert.ok(r.findings.some((f) => f.file === file && /cyclomatic 30/.test(f.message)));
+});
+
+// covers: T8
+test('API reference: every API-reference path in the skills-doc workflow is a trigger here', () => {
+  const yml = fs.readFileSync(fileURLToPath(new URL('../.github/workflows/skills-doc.yml', import.meta.url)), 'utf8');
+  const prBlock = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('push:'));
+  const globs = [...prBlock.matchAll(/^\s*- '([^']+)'/gm)].map((m) => m[1]);
+  const skip = new Set([
+    '.claude/skills/**', '.claude/agents/**', 'scripts/gen-skills-doc.mjs', 'scripts/harness-layers.mjs',
+    'docs/content/8.api-reference/**', 'writeups/architecture/skills-and-triggers.html',
+  ]);
+  const checked = globs.filter((g) => !skip.has(g));
+  assert.ok(checked.length >= 6, `only ${checked.length} globs parsed`);
+  for (const glob of checked) {
+    const sample = glob.replace('**', 'a/b.ts').replace('*', 'pkg');
+    assert.ok(touchesApiReference([sample]), `${glob} (sample ${sample}) does not trigger the check`);
+  }
+});
+
+// covers: T9
+test('parseApiReference: spawn error and exit 2 are not-run; two stale lines → one finding listing both', () => {
+  assert.equal(parseApiReference({ error: new Error('spawn node ENOENT') }).ran, false);
+  assert.equal(parseApiReference({ code: 2, stdout: '', stderr: 'bad flag\n' }).ran, false);
+  const r = parseApiReference(STALE('docs/content/8.api-reference/a.md', 'docs/content/8.api-reference/b.md'));
+  assert.equal(r.ran, true);
+  assert.equal(r.findings.length, 1);
+  assert.match(r.findings[0].message, /a\.md, docs\/content\/8\.api-reference\/b\.md/);
 });
 
 /** A minimal `git diff HEAD --unified=0` for added lines starting at `start` in `file`. */
