@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-02T06:20:15Z",
-  "data_commit": "e3bc34f237bfbb695b143a89d1141628056d95aa",
+  "data_commit": "9fc7b0ae3636cc8c9f77ac1b49f75a2e2d2429b3",
   "weeks": {
     "2026-W46": {
       "jobs": {
@@ -6713,27 +6713,27 @@
           "runs": 16
         },
         "deploy-apps.yml/deploy (kassa, staging, https://kassa.pmcp.dev, https://kassa.friendlyinter.net, @fyit/crouton-co... / Deploy kassa (staging)": {
-          "failed": 3,
-          "failed_alone": 3,
+          "failed": 2,
+          "failed_alone": 2,
           "failed_no_pr": 0,
           "failed_with_others": 0,
           "green_new_sha": 2,
-          "green_on_rerun": 7,
+          "green_on_rerun": 8,
           "green_same_sha": 0,
-          "never_green": 1,
-          "rate": 0.0216,
+          "never_green": 0,
+          "rate": 0.0144,
           "runs": 139
         },
         "deploy-apps.yml/deploy (velo, staging, https://velo.pmcp.dev, https://velo.friendlyinter.net, @fyit/crouton-core ... / Deploy velo (staging)": {
-          "failed": 6,
-          "failed_alone": 6,
+          "failed": 5,
+          "failed_alone": 5,
           "failed_no_pr": 0,
           "failed_with_others": 0,
           "green_new_sha": 5,
-          "green_on_rerun": 7,
+          "green_on_rerun": 8,
           "green_same_sha": 0,
-          "never_green": 1,
-          "rate": 0.0377,
+          "never_green": 0,
+          "rate": 0.0314,
           "runs": 159
         },
         "deploy-apps.yml/detect": {
@@ -8177,10 +8177,10 @@
           "workflow_rate": 0.0694
         },
         "deploys": {
-          "failed": 19,
+          "failed": 18,
           "runs": 423,
           "schedule_total": 0,
-          "workflow_rate": 0.0449
+          "workflow_rate": 0.0426
         },
         "fixing": {
           "failed": 2,
@@ -8236,8 +8236,8 @@
           "runs": 16
         },
         "deploy-apps.yml": {
-          "failed": 8,
-          "rate": 0.0485,
+          "failed": 7,
+          "rate": 0.0424,
           "runs": 165
         },
         "deploy-docs.yml": {
