@@ -1,0 +1,92 @@
+{
+  "epic": 4676,
+  "runs": 34,
+  "epicRuns": 7,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46661081718",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46674395218",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 4677
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46674481197",
+      "workflow": "ticket-review.yml",
+      "stage": "ticket-review",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46687569820",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4677
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46689001700",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4677
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46708175020",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46722167345",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 4686
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46730295250",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 4686
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46742927150",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4686
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 4677,
+      "runs": 17,
+      "planRounds": 3,
+      "buildRounds": 1,
+      "revises": 5,
+      "silent": 3
+    },
+    {
+      "issue": 4686,
+      "runs": 10,
+      "planRounds": 2,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 3
+    }
+  ],
+  "timeToMainHours": 8.8,
+  "ownerTouches": {
+    "typed": 3,
+    "viaAgent": 0,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4700#issuecomment-7319841376",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4700#issuecomment-7321447281",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4700#issuecomment-7323483943"
+    ]
+  },
+  "stepLine": "2 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46860438604",
+  "stored_at": "2026-12-02T10:34:03.037Z"
+}
