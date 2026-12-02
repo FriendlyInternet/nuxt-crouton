@@ -1614,6 +1614,10 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { data } = await github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: 'traffic:waiting', per_page: 1 })
             if (data.length) core.setOutput('waiting', '1')
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Re-check traffic when a PR becomes held (#3583) or this run ends while tickets wait (#3403) ────────────────────────────────────
   # A draft PR waits on the owner, not on a build, so same-package tickets parked behind it
@@ -1692,3 +1696,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/plan-ledger.mjs --write "${{ inputs.issue }}"
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
