@@ -817,6 +817,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@vueuse/core':
         specifier: ^11.0.0
         version: 11.3.0(vue@3.5.46(typescript@5.9.3))
@@ -936,6 +939,9 @@ importers:
       '@fyit/crouton-editor':
         specifier: workspace:*
         version: link:../crouton-editor
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@fyit/crouton-maps':
         specifier: workspace:0.x
         version: link:../crouton-maps
@@ -967,6 +973,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@nuxt/ui':
         specifier: ^4.11.3
         version: 4.11.3(619b4b968c511005fe9f48904d28397e)
@@ -992,6 +1001,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       nuxt:
         specifier: ^4.7.0
         version: 4.7.1(e57de2fcb3c0a0e3ade5537de93b8d2c)
@@ -1349,6 +1361,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@nuxt/ui':
         specifier: ^4.11.3
         version: 4.11.3(619b4b968c511005fe9f48904d28397e)
@@ -1405,6 +1420,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@vue-flow/background':
         specifier: ^1.3.0
         version: 1.3.2(@vue-flow/core@1.48.1(vue@3.5.46(typescript@5.9.3)))(vue@3.5.46(typescript@5.9.3))
@@ -1749,6 +1767,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@nuxt/ui':
         specifier: ^4.11.3
         version: 4.11.3(9b6fc4acfbd3520b84260034ad0cdd44)

@@ -163,7 +163,9 @@ export default defineNuxtConfig({
 The active locale set comes from the app's `crouton.config.js` `locales` field —
 **not** from per-package hardcoded arrays. All crouton layers that contribute
 i18n locales (`crouton-i18n`, `crouton-core`, `crouton-auth`, `crouton-admin`,
-`crouton-pages`, `crouton-sales`) call `getLayerLocales(<their locales folder>)`
+`crouton-pages`, `crouton-sales`, `crouton-assets`, `crouton-bookings`,
+`crouton-calendar`, `crouton-catalog`, `crouton-events`, `crouton-flow`,
+`crouton-three`) call `getLayerLocales(<their locales folder>)`
 (built on `getCroutonLocales()`) from `@fyit/crouton-i18n/config-utils`, so they
 stay in sync.
 
