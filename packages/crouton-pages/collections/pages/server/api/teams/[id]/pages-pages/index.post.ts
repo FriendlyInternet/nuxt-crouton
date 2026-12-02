@@ -1,8 +1,8 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
-// The resolveTeamAndCheckMembership utility handles team resolution and auth
+// requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
 import { createPagesPage, getPagesPagesByIds } from '../../../../database/queries'
 import { nanoid } from 'nanoid'
-import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { z } from 'zod'
 
 const bodySchema = z.object({
@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
   const authTimer = timing.start('auth')
-  const { team, user } = await resolveTeamAndCheckMembership(event)
+  const { team, user } = await requireCan(event, 'pages:edit')
   authTimer.end()
 
   const body = await readValidatedBody(event, bodySchema.parse)

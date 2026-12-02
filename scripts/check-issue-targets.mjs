@@ -176,7 +176,8 @@ function main(argv) {
   }
   let paths = args.filter(a => a.includes('/'))
   if (!paths.length && /^\d+$/.test(args[0])) {
-    const body = sh('gh', ['issue', 'view', args[0], '--json', 'body', '--jq', '.body'])
+    // REST, not `gh issue view` (GraphQL, blocked in Claude Code chats — #4625)
+    const body = sh('gh', ['api', `repos/{owner}/{repo}/issues/${args[0]}`, '--jq', '.body'])
     paths = extractPaths(body)
   }
   const assessments = paths.map(path => assessTarget({ path, references: findReferences(path) }))

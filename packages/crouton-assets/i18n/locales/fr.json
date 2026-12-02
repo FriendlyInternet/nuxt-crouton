@@ -1,4 +1,7 @@
 {
+  "permissions": {
+    "mediaManage": "Gérer les médias"
+  },
   "assets": {
     "title": "Médias",
     "admin": {
@@ -33,6 +36,7 @@
       "select": "Sélectionner",
       "cancel": "Annuler",
       "clearSelection": "Effacer la sélection",
+      "back": "Retour",
       "assetCount": "{count} asset | {count} assets"
     }
   },

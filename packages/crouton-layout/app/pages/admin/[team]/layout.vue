@@ -48,7 +48,11 @@ onMounted(async () => {
     </template>
 
     <template #body>
-      <div class="relative h-full w-full">
+      <!-- data-crouton-fill: keep the admin layout's fixed box on phones (#4594) -->
+      <div
+        class="relative h-full w-full"
+        data-crouton-fill
+      >
         <!-- Loading overlay (#750) — avoids a blank-canvas flash while the saved tree loads. -->
         <div
           v-if="loading"

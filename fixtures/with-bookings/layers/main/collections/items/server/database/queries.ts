@@ -127,16 +127,16 @@ export async function updateMainItem(
   teamId: string,
   userId: string,
   updates: Partial<MainItem>,
-  options?: { role?: string }
+  options?: { seesAll?: boolean }
 ) {
   const db = useDB()
-  const isAdmin = options?.role === 'admin' || options?.role === 'owner'
+  const seesAll = options?.seesAll === true
 
   const conditions = [
     eq(tables.mainItems.id, recordId),
     eq(tables.mainItems.teamId, teamId),
   ]
-  if (!isAdmin) {
+  if (!seesAll) {
     conditions.push(eq(tables.mainItems.owner, userId))
   }
 
@@ -163,16 +163,16 @@ export async function deleteMainItem(
   recordId: string,
   teamId: string,
   userId: string,
-  options?: { role?: string }
+  options?: { seesAll?: boolean }
 ) {
   const db = useDB()
-  const isAdmin = options?.role === 'admin' || options?.role === 'owner'
+  const seesAll = options?.seesAll === true
 
   const conditions = [
     eq(tables.mainItems.id, recordId),
     eq(tables.mainItems.teamId, teamId),
   ]
-  if (!isAdmin) {
+  if (!seesAll) {
     conditions.push(eq(tables.mainItems.owner, userId))
   }
 
@@ -182,6 +182,22 @@ export async function deleteMainItem(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainItems.id })
+        .from(tables.mainItems)
+        .where(and(
+          eq(tables.mainItems.id, recordId),
+          eq(tables.mainItems.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainItem can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainItem not found or unauthorized'

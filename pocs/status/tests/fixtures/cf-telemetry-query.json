@@ -1,0 +1,42 @@
+{
+  "errors": [],
+  "messages": [{ "message": "Successful request" }],
+  "success": true,
+  "result": {
+    "events": {
+      "count": 5,
+      "events": [
+        {
+          "$metadata": { "id": "e1", "service": "velo-pr4650", "level": "log", "message": "browser-console" },
+          "dataset": "cloudflare-workers",
+          "timestamp": 1764599640000,
+          "source": { "src": "browser-console", "level": "warn", "msg": "GET /api/teams/x failed (500)", "path": "/dashboard", "t": 1764599640000, "session": "s1", "repeat": 4, "ua": "Mozilla/5.0" }
+        },
+        {
+          "$metadata": { "id": "e2", "service": "velo-pr4650", "level": "log", "message": "browser-console" },
+          "dataset": "cloudflare-workers",
+          "timestamp": 1764599700000,
+          "source": { "src": "browser-console", "level": "error", "msg": "TypeError: x is undefined", "path": "/dashboard", "t": 1764599700000, "session": "s1", "ua": "Mozilla/5.0" }
+        },
+        {
+          "$metadata": { "id": "e3", "service": "velo-pr4650", "level": "log", "message": "browser-console" },
+          "dataset": "cloudflare-workers",
+          "timestamp": 1764599600000,
+          "source": { "src": "browser-console", "level": "warn", "msg": "slow image", "path": "/", "t": 1764599600000, "session": "s2", "ua": "Mozilla/5.0" }
+        },
+        {
+          "$metadata": { "id": "e4", "service": "velo-pr4650", "level": "log", "message": "browser-console" },
+          "dataset": "cloudflare-workers",
+          "timestamp": 1764599660000,
+          "source": "{\"src\":\"browser-console\",\"level\":\"error\",\"msg\":\"from a string source\",\"path\":\"/x\",\"t\":1764599660000,\"session\":\"s3\"}"
+        },
+        {
+          "$metadata": { "id": "e5", "service": "velo-pr4650", "level": "log", "message": "string" },
+          "dataset": "cloudflare-workers",
+          "timestamp": 1764599720000,
+          "source": "string"
+        }
+      ]
+    }
+  }
+}

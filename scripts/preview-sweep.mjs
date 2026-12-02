@@ -21,6 +21,7 @@
  */
 import { fileURLToPath } from 'node:url'
 import { runWrangler, isAlreadyGone } from './lib/wrangler-d1.mjs'
+import { waitingFetch } from './lib/github-fetch.mjs'
 
 // <app>-pr<N>, <app>-pr<N>-collab, and either with -db / -kv. Anything else is never touched.
 const PREVIEW = /^.+-pr(\d+)(?:-collab)?(?:-db|-kv)?$/
@@ -72,8 +73,9 @@ export async function runSweep(io, log = console, { dryRun = false } = {}) {
 // ── real I/O ───────────────────────────────────────────────────────────────────────────
 function realIo(env = process.env) {
   const need = k => { if (!env[k]) throw new Error(`${k} is not set`); return env[k] }
-  const get = async (url, token) => {
-    const r = await fetch(url, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' } })
+  // doFetch: waitingFetch for GitHub (waits out its rate limit, #4695); plain fetch for Cloudflare.
+  const get = async (url, token, doFetch = fetch) => {
+    const r = await doFetch(url, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' } })
     if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`)
     return r.json()
   }
@@ -82,7 +84,7 @@ function realIo(env = process.env) {
     async listOpenPrs() {
       const out = []
       for (let page = 1; ; page++) {
-        const rows = await get(`https://api.github.com/repos/${need('GITHUB_REPOSITORY')}/pulls?state=open&per_page=100&page=${page}`, need('GH_TOKEN'))
+        const rows = await get(`https://api.github.com/repos/${need('GITHUB_REPOSITORY')}/pulls?state=open&per_page=100&page=${page}`, need('GH_TOKEN'), waitingFetch)
         out.push(...rows.map(p => p.number))
         if (rows.length < 100) return out
       }

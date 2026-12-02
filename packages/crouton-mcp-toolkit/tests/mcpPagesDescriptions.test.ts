@@ -1,0 +1,84 @@
+/**
+ * #4613 T4 — the rule: everything Claude needs to use the page tools is in the
+ * tools' own text, nothing needs the code. Read from the real tool and handler
+ * files (`defineMcpTool` / `defineMcpHandler` stubbed as identity), and the
+ * drift guard: every block and field the descriptions name exists in
+ * crouton-pages' real `blockRegistry`.
+ */
+import { describe, it, expect, vi } from 'vitest'
+import { COMMON_BLOCKS_TEXT } from '../server/mcp-pages/lib/tools'
+
+vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>
+  g.defineMcpTool = (def: unknown) => def
+  g.defineMcpHandler = (def: unknown) => def
+})
+vi.mock('../server/mcp-pages/lib/deps', () => ({ pagesToolDeps: () => ({}), pagesAccess: () => undefined }))
+vi.mock('../server/mcp-pages/lib/auth', () => ({ resolveSignInAccess: async () => ({}), signInDeps: async () => ({}) }))
+
+import createPage from '../server/mcp-pages/tools/create-page'
+import editPage from '../server/mcp-pages/tools/edit-page'
+import setHomePage from '../server/mcp-pages/tools/set-home-page'
+import pagesHandler from '../server/mcp-pages/index'
+import { TEXT_NODE_TYPES } from '../server/mcp-pages/lib/page-catalog'
+
+type Def = { name: string, description: string, inputSchema: Record<string, { description?: string }> }
+type RegistryField = { name: string, options?: Array<{ value: string }> }
+
+/** `name` or `name: a|b|c` from the description must be a field (with those options) of the block. */
+function expectField(type: string, schema: RegistryField[], field: string) {
+  const [name, options] = field.split(':').map(s => s.trim())
+  const def = schema.find(f => f.name === name)
+  expect(def, `${type}.${name}`).toBeTruthy()
+  if (options) expect(def!.options!.map(o => o.value), `${type}.${name}`).toEqual(options.split('|'))
+}
+
+function expectBlockFields(type: string, schema: RegistryField[], fields: string) {
+  expect(schema.length, type).toBeGreaterThan(0)
+  for (const field of fields.split(',')) expectField(type, schema, field.trim())
+}
+
+/** The text node types named before the first `…Block {` in the list. */
+function namedTextTypes(text: string): string[] {
+  return text.slice(0, text.indexOf('imageBlock')).replace('Common blocks:', '')
+    .replace(/\{[^}]*\}/g, '').split(/[,/>]/).map(s => s.trim()).filter(Boolean)
+}
+
+describe('page tool descriptions (#4613)', () => {
+  // covers: T4
+  it('create_page and edit_page name imageBlock with its fields and the external-URL note', () => {
+    for (const tool of [createPage, editPage] as unknown as Def[]) {
+      expect(tool.description, tool.name).toContain('imageBlock {src, alt, caption, width: full|large|medium|small}')
+      expect(tool.description, tool.name).toMatch(/external https URL: it is stored as a link, not a copy/)
+      expect(tool.description, tool.name).toContain('markdown')
+      expect(tool.inputSchema.markdown?.description, tool.name).toMatch(/imageBlock/)
+    }
+  })
+
+  // covers: T4
+  it('create_page says it saves a draft; edit_page says the owner must click Save', () => {
+    expect((createPage as unknown as Def).description).toMatch(/Saves the new page as a DRAFT right away \(no Save needed\)/)
+    expect((editPage as unknown as Def).description).toMatch(/Changes the LIVE editor only\. Nothing is saved until the owner clicks Save, so tell them to click Save\./)
+    expect((setHomePage as unknown as Def).description).toMatch(/Never publishes/)
+  })
+
+  // covers: T4
+  it('the connection instructions carry the live-vs-saved line and set_home_page', () => {
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    expect(instructions).toContain('create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).')
+    expect(instructions).toContain('set_home_page')
+    expect(instructions).toMatch(/markdown/)
+  })
+
+  // covers: T4
+  it('every block and field named in COMMON_BLOCKS_TEXT exists in crouton-pages\' block registry (or is an editor text node)', async () => {
+    const { blockRegistry } = await import('../../crouton-pages/app/utils/block-registry') as { blockRegistry: Record<string, { schema?: RegistryField[] }> }
+    const named = [...COMMON_BLOCKS_TEXT.matchAll(/(\w+Block) \{([^}]*)\}/g)]
+    expect(named.map(m => m[1])).toEqual(['imageBlock', 'videoBlock', 'embedBlock'])
+    for (const [, type, fields] of named) expectBlockFields(type!, blockRegistry[type!]?.schema ?? [], fields!)
+    const textTypes = namedTextTypes(COMMON_BLOCKS_TEXT)
+    expect(textTypes).toEqual(['paragraph', 'heading', 'bulletList', 'orderedList', 'listItem', 'paragraph', 'blockquote', 'codeBlock', 'horizontalRule'])
+    // listItem is the list's child node, not a top-level block
+    expect(textTypes.filter(type => type !== 'listItem' && !TEXT_NODE_TYPES.includes(type))).toEqual([])
+  })
+})

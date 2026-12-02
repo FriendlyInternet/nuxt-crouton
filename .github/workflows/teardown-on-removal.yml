@@ -36,6 +36,10 @@ jobs:
         with:
           # teardown-app.mjs reads the app's last config from git history.
           fetch-depth: 0
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22

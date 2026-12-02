@@ -1,0 +1,450 @@
+// gh-wait (#4639): the `gh` stand-in that waits out GitHub's rate limit. W1–W14 from the ticket.
+// Fake exec/sleep/clock for the decisions; the real stand-in as a child process (against a local
+// fake gh, no network) for W8, W10b, W11, W13 and a real retry; the real action script for W12.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, chmodSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  isLimitRefusal, parseLimitHeaders, pickCounter, decideWait, limitLine, runGhWait, readStdinIfNeeded,
+} from './lib/gh-wait.mjs'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const STANDIN = join(ROOT, 'scripts/gh-wait/gh')
+const NOW0 = 1796070000 * 1000
+
+// The real 30 Nov refusal (run 46524129939, 22:09:54), verbatim.
+const REAL_REFUSAL = 'gh: API rate limit exceeded for installation ID 141712327. If you reach out to GitHub Support for help, please include the request ID A0D9:F247E:43511A:D5B794:6B0DF431 and timestamp 2026-11-30 22:09:54 UTC. For more on scraping GitHub and how it may affect your rights, please review our Terms of Service (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) (HTTP 403)'
+const REST_REFUSAL = 'gh: API rate limit exceeded for installation ID 1. If you reach out to GitHub Support for help … (HTTP 403)\n'
+const GRAPHQL_REFUSAL = 'GraphQL: API rate limit already exceeded for installation ID 1.\n'
+const SECONDARY = 'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)\n'
+
+// A real `gh api -i` header block from a 404 (gh 2.105.0), incl. the Access-Control-Expose-Headers trap.
+const REAL_404_HEADERS = `HTTP/2.0 404 Not Found
+Access-Control-Allow-Origin: *
+Access-Control-Expose-Headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+Content-Security-Policy: default-src 'none'
+Content-Type: application/json; charset=utf-8
+Date: Mon, 30 Nov 2026 23:48:19 GMT
+Server: github.com
+X-Github-Request-Id: 54A2:388E47:135431D:3CC0E47:6B0E0B43
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4775
+X-Ratelimit-Reset: 1796084699
+X-Ratelimit-Resource: core
+X-Ratelimit-Used: 225
+X-Xss-Protection: 0
+
+{"message":"Not Found","documentation_url":"https://docs.github.com/rest/issues/issues#get-an-issue","status":"404"}`
+
+function hdr({ status = 200, limit = 5000, remaining = 4000, used, reset, resource = 'core', retryAfter } = {}) {
+  const text = status === 200 ? 'OK' : status === 403 ? 'Forbidden' : 'Too Many Requests'
+  return [
+    `HTTP/2.0 ${status} ${text}`,
+    'Access-Control-Expose-Headers: ETag, Link, Location, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset',
+    retryAfter != null ? `Retry-After: ${retryAfter}` : null,
+    `X-Ratelimit-Limit: ${limit}`,
+    `X-Ratelimit-Remaining: ${remaining}`,
+    `X-Ratelimit-Reset: ${reset ?? Math.floor(NOW0 / 1000) + 3000}`,
+    `X-Ratelimit-Resource: ${resource}`,
+    `X-Ratelimit-Used: ${used ?? limit - remaining}`,
+    '', '{}',
+  ].filter((l) => l != null).join('\n')
+}
+
+const isRestProbe = (a) => a[0] === 'api' && a[1] === '-i' && String(a[2]).startsWith('repos/')
+const isGqlProbe = (a) => a[0] === 'api' && a[1] === '-i' && a[2] === 'graphql'
+
+// Harness: `main(n)` answers the n-th real call; `rest(n)`/`gql(n)` the probes.
+function harness({ main, rest = () => ({ code: 0, stdout: hdr(), stderr: '' }), gql = () => ({ code: 0, stdout: hdr({ resource: 'graphql' }), stderr: '' }), env = {}, stdinBytes = null, args = ['api', 'repos/o/r'] }) {
+  let clock = NOW0
+  const calls = []; const sleeps = []; const out = []; const err = []; const summary = []
+  let nMain = 0; let nRest = 0; let nGql = 0
+  const exec = async (cmd, a, stdin) => {
+    calls.push({ cmd, args: a, stdin })
+    if (isRestProbe(a)) return rest(nRest++)
+    if (isGqlProbe(a)) return gql(nGql++)
+    return main(nMain++)
+  }
+  const run = () => runGhWait({
+    args, stdinBytes,
+    env: { GH_WAIT_REAL: '/usr/bin/gh-real', GH_WAIT_MAX_MIN: '20', GITHUB_REPOSITORY: 'o/r', ...env },
+    exec,
+    sleep: async (ms) => { sleeps.push(ms); clock += ms },
+    now: () => clock,
+    writeOut: (d) => out.push(String(d ?? '')),
+    writeErr: (d) => err.push(String(d ?? '')),
+    appendSummary: (l) => summary.push(l),
+  })
+  return { run, calls, sleeps, out: () => out.join(''), err: () => err.join(''), summary, mainCalls: () => calls.filter((c) => !isRestProbe(c.args) && !isGqlProbe(c.args)) }
+}
+
+const refusedOnce = (okStdout = '{"ok":2}') => (n) => (n === 0
+  ? { code: 1, stdout: '{"message":"API rate limit exceeded for installation ID 1."}', stderr: REST_REFUSAL }
+  : { code: 0, stdout: okStdout, stderr: '' })
+
+test('W1 success on the first try → one call, stdout written, exit 0, no sleep', async () => {
+  const h = harness({ main: () => ({ code: 0, stdout: 'hello\n', stderr: '' }) })
+  assert.equal(await h.run(), 0)
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.calls[0].cmd, '/usr/bin/gh-real')
+  assert.equal(h.out(), 'hello\n')
+  assert.deepEqual(h.sleeps, [])
+})
+
+test('W2 a 404 passes through unchanged after one call, no probe, no sleep', async () => {
+  const h = harness({ main: () => ({ code: 1, stdout: '{"message":"Not Found","status":"404"}', stderr: 'gh: Not Found (HTTP 404)\n' }) })
+  assert.equal(await h.run(), 1)
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.out(), '{"message":"Not Found","status":"404"}')
+  assert.equal(h.err(), 'gh: Not Found (HTTP 404)\n')
+  assert.deepEqual(h.sleeps, [])
+})
+
+test('W3 refused REST call waits for the reset once, retries, caller sees only the second try', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 300
+  const h = harness({
+    main: refusedOnce(),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset, resource: 'core' }), stderr: REST_REFUSAL }),
+  })
+  assert.equal(await h.run(), 0)
+  assert.equal(h.sleeps.length, 1)
+  assert.ok(h.sleeps[0] >= 300000 && h.sleeps[0] <= 305000, `slept ${h.sleeps[0]}`)
+  assert.equal(h.mainCalls().length, 2)
+  assert.equal(h.out(), '{"ok":2}')
+  assert.doesNotMatch(h.out(), /rate limit/)
+  assert.match(h.err(), /::warning::GitHub limit \(core, 5000\/h, 0 left, 5000 used\) — waiting until \d\d:\d\d UTC/)
+})
+
+test('W4 GraphQL counter refuses → waits for the GraphQL reset, not the REST one', async () => {
+  const base = Math.floor(NOW0 / 1000)
+  const h = harness({
+    main: (n) => (n === 0 ? { code: 1, stdout: '', stderr: GRAPHQL_REFUSAL } : { code: 0, stdout: 'ok', stderr: '' }),
+    rest: () => ({ code: 0, stdout: hdr({ remaining: 4600, reset: base + 3000 }), stderr: '' }),
+    gql: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset: base + 120, resource: 'graphql' }), stderr: GRAPHQL_REFUSAL }),
+  })
+  assert.equal(await h.run(), 0)
+  assert.equal(h.sleeps.length, 1)
+  assert.ok(h.sleeps[0] >= 120000 && h.sleeps[0] <= 125000, `slept ${h.sleeps[0]}`)
+  assert.match(h.err(), /GitHub limit \(graphql,/)
+})
+
+test('W5 reset beyond the budget → no sleep, ::error:: with the reset time, gh exit code, refused stdout not written', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 3600
+  const h = harness({
+    main: () => ({ code: 4, stdout: '{"message":"API rate limit exceeded"}', stderr: REST_REFUSAL }),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset }), stderr: REST_REFUSAL }),
+  })
+  assert.equal(await h.run(), 4)
+  assert.deepEqual(h.sleeps, [])
+  const at = new Date(reset * 1000).toISOString().slice(11, 16)
+  assert.match(h.err(), new RegExp(`::error::GitHub limit until ${at} UTC — longer than this job can wait`))
+  assert.match(h.err(), /API rate limit exceeded for installation ID 1/) // last try's stderr is written
+  assert.equal(h.out(), '')
+})
+
+test('W6 secondary limit: Retry-After 30 → 30 s; without it 60 s then 120 s', async () => {
+  const a = harness({
+    main: (n) => (n === 0 ? { code: 1, stdout: '', stderr: SECONDARY } : { code: 0, stdout: 'ok', stderr: '' }),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 4000, retryAfter: 30 }), stderr: SECONDARY }),
+  })
+  assert.equal(await a.run(), 0)
+  assert.deepEqual(a.sleeps, [30000])
+  assert.match(a.err(), /secondary limit — waiting 30 s/)
+
+  const b = harness({ main: (n) => (n < 2 ? { code: 1, stdout: '', stderr: SECONDARY } : { code: 0, stdout: 'ok', stderr: '' }) })
+  assert.equal(await b.run(), 0)
+  assert.deepEqual(b.sleeps, [60000, 120000])
+})
+
+test('W7 parseLimitHeaders reads a real gh api -i 404 block (whole lines only); limitLine wording', () => {
+  assert.deepEqual(parseLimitHeaders(REAL_404_HEADERS), {
+    status: 404, limit: 5000, remaining: 4775, used: 225, reset: 1796084699, resource: 'core', retryAfter: null,
+  })
+  // the Access-Control-Expose-Headers line alone must not read as any header
+  const trap = parseLimitHeaders('HTTP/2.0 200 OK\nAccess-Control-Expose-Headers: Retry-After, X-RateLimit-Reset, X-RateLimit-Remaining\n')
+  assert.equal(trap.retryAfter, null); assert.equal(trap.reset, null); assert.equal(trap.remaining, null)
+  const c = { resource: 'core', limit: 5000, remaining: 0, used: 5000, reset: 1796077468 }
+  assert.equal(limitLine(c, 1796077468 * 1000 + 5000), 'GitHub limit (core, 5000/h, 0 left, 5000 used) — waiting until 22:24 UTC')
+})
+
+test('pickCounter: refused probe first, else Remaining 0, else null', () => {
+  const ok = { status: 200, remaining: 4000, reset: 10 }
+  assert.equal(pickCounter(ok, { status: 200, remaining: 5, reset: 20 }), null)
+  assert.equal(pickCounter(ok, { status: 403, remaining: 0, reset: 20, resource: 'graphql' }).resource, 'graphql')
+  assert.equal(pickCounter({ status: 200, remaining: 0, reset: 30, resource: 'core' }, null).resource, 'core')
+  assert.equal(pickCounter(null, null), null)
+  assert.deepEqual(decideWait({ stderr: 'gh: Not Found (HTTP 404)', counter: null, now: 0, budgetEnd: 1e9 }), { kind: 'pass' })
+  assert.deepEqual(decideWait({ stderr: REST_REFUSAL, counter: null, now: 0, budgetEnd: 1e9 }), { kind: 'wait', untilMs: 60000 })
+})
+
+// ── real process ────────────────────────────────────────────────────────────────────────────
+function fakeGh(body) {
+  const dir = mkdtempSync(join(tmpdir(), 'gh-wait-'))
+  const p = join(dir, 'fake-gh')
+  writeFileSync(p, `#!/usr/bin/env node\n${body}\n`)
+  chmodSync(p, 0o755)
+  return { dir, path: p }
+}
+
+function runStandin(args, { env = {}, stdin = null, keepStdinOpen = false, ignoreStderr = false, timeoutMs = 15000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const e = { ...process.env, ...env }
+    if (env.GH_WAIT_REAL === undefined) delete e.GH_WAIT_REAL
+    const child = spawn(process.execPath, [STANDIN, ...args], { env: e, stdio: ['pipe', 'pipe', ignoreStderr ? 'ignore' : 'pipe'] })
+    const out = []; const err = []
+    child.stdout.on('data', (c) => out.push(c))
+    child.stderr?.on('data', (c) => err.push(c))
+    const t = setTimeout(() => { child.kill(); reject(new Error('stand-in timed out')) }, timeoutMs)
+    child.on('close', (code) => { clearTimeout(t); resolve({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString() }) })
+    if (stdin != null) child.stdin.end(stdin)
+    else if (!keepStdinOpen) child.stdin.end()
+  })
+}
+
+test('W8 the real stand-in runs $GH_WAIT_REAL by path; exits 2 without it', async () => {
+  const f = fakeGh(`require('fs').writeFileSync(require('path').join(__dirname, 'seen.json'), JSON.stringify({ self: process.argv[1], args: process.argv.slice(2) })); process.stdout.write('done')`)
+  const r = await runStandin(['issue', 'view', '7'], { env: { GH_WAIT_REAL: f.path } })
+  assert.equal(r.code, 0)
+  assert.equal(r.stdout.toString(), 'done')
+  const seen = JSON.parse(readFileSync(join(f.dir, 'seen.json'), 'utf8'))
+  assert.equal(seen.self, f.path)
+  assert.deepEqual(seen.args, ['issue', 'view', '7'])
+
+  const none = await runStandin(['issue', 'view', '7'], { env: { GH_WAIT_REAL: undefined } })
+  assert.equal(none.code, 2)
+  assert.match(none.stderr, /gh-wait: GH_WAIT_REAL not set/)
+})
+
+test('W10 the retry gets the same stdin bytes when - / @- is present; stdin is not read otherwise', async () => {
+  let n = 0
+  const h = harness({
+    args: ['api', '-X', 'PATCH', 'repos/o/r/issues/1', '--input', '-'],
+    stdinBytes: Buffer.from('{"body":"x"}'),
+    main: () => (n++ === 0 ? { code: 1, stdout: '', stderr: REST_REFUSAL } : { code: 0, stdout: 'ok', stderr: '' }),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset: Math.floor(NOW0 / 1000) + 60 }), stderr: REST_REFUSAL }),
+  })
+  assert.equal(await h.run(), 0)
+  const tries = h.mainCalls()
+  assert.equal(tries.length, 2)
+  for (const t of tries) assert.equal(String(t.stdin), '{"body":"x"}')
+
+  // readStdinIfNeeded never touches a reader that never ends when no argument asks for stdin
+  let read = false
+  const never = () => { read = true; return new Promise(() => {}) }
+  assert.equal(await readStdinIfNeeded(['api', 'repos/o/r'], never), null)
+  assert.equal(read, false)
+  assert.equal(await readStdinIfNeeded(['api', '-F', 'body=@-'], async () => Buffer.from('y')).then(String), 'y')
+
+  // real process: open stdin + no `-` does not block; `--input -` passes the bytes to the real gh
+  const f = fakeGh(`const c=[];process.stdin.on('data',d=>c.push(d));process.stdin.on('end',()=>process.stdout.write('got:'+Buffer.concat(c)))`)
+  const open = await runStandin(['api', 'repos/o/r'], { env: { GH_WAIT_REAL: f.path }, keepStdinOpen: true })
+  assert.equal(open.code, 0)
+  assert.equal(open.stdout.toString(), 'got:')
+  const piped = await runStandin(['api', '--input', '-'], { env: { GH_WAIT_REAL: f.path }, stdin: '{"body":"x"}' })
+  assert.equal(piped.stdout.toString(), 'got:{"body":"x"}')
+})
+
+test('W11 + real retry: warning lines go to stderr and the step summary, never stdout', async () => {
+  // fake gh: first real call refused; probes refused with a reset already past → the wait is ~0.
+  const f = fakeGh(`
+const fs = require('fs'), path = require('path'); const a = process.argv.slice(2)
+const reset = Math.floor(Date.now() / 1000) - 30
+if (a[1] === '-i') { process.stdout.write('HTTP/2.0 403 Forbidden\\nX-Ratelimit-Limit: 5000\\nX-Ratelimit-Remaining: 0\\nX-Ratelimit-Used: 5000\\nX-Ratelimit-Reset: ' + reset + '\\nX-Ratelimit-Resource: core\\n\\n{}'); process.exit(1) }
+const n = path.join(__dirname, 'n'); const k = fs.existsSync(n) ? Number(fs.readFileSync(n, 'utf8')) : 0; fs.writeFileSync(n, String(k + 1))
+if (k === 0) { process.stdout.write('{"message":"API rate limit exceeded"}'); process.stderr.write(${JSON.stringify(REAL_REFUSAL)} + '\\n'); process.exit(1) }
+process.stdout.write('second')`)
+  const summary = join(f.dir, 'summary.md')
+  writeFileSync(summary, '')
+  const env = { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r', GITHUB_STEP_SUMMARY: summary }
+  const r = await runStandin(['issue', 'view', '1'], { env })
+  assert.equal(r.code, 0)
+  assert.equal(r.stdout.toString(), 'second')
+  assert.match(r.stderr, /::warning::GitHub limit \(core, 5000\/h, 0 left, 5000 used\) — waiting until/)
+  assert.match(readFileSync(summary, 'utf8'), /::warning::GitHub limit \(core/)
+
+  // the caller discarding stderr (2>/dev/null) still leaves the summary record
+  writeFileSync(join(f.dir, 'n'), '0'); writeFileSync(summary, '')
+  const quiet = await runStandin(['issue', 'view', '1'], { env, ignoreStderr: true })
+  assert.equal(quiet.stdout.toString(), 'second')
+  assert.match(readFileSync(summary, 'utf8'), /::warning::GitHub limit/)
+
+  // the ::error:: line too, to stderr and summary, never stdout
+  const h = harness({
+    main: () => ({ code: 1, stdout: 'refused-json', stderr: REST_REFUSAL }),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset: Math.floor(NOW0 / 1000) + 7200 }), stderr: '' }),
+  })
+  await h.run()
+  assert.doesNotMatch(h.out(), /::error::|::warning::|refused-json/)
+  assert.match(h.err(), /::error::/)
+  assert.match(h.summary.join(''), /::error::GitHub limit until/)
+})
+
+test('W12 the action copies to $RUNNER_TEMP/gh-wait and puts $RUNNER_TEMP/gh-wait/gh-wait on the PATH', () => {
+  const yml = readFileSync(join(ROOT, '.github/actions/gh-wait/action.yml'), 'utf8')
+  assert.match(yml, /using: composite/)
+  assert.match(yml, /max-minutes:[\s\S]*?default: '20'/)
+  assert.match(yml, /echo "\$RUNNER_TEMP\/gh-wait\/gh-wait" >> "\$GITHUB_PATH"/)
+  assert.doesNotMatch(yml, /GITHUB_WORKSPACE[^\n]*>> "\$GITHUB_(PATH|ENV)"/)
+  // run the action's own script against temp dirs
+  const script = yml.split('run: |\n')[1].split('\n').map((l) => l.replace(/^ {8}/, '')).join('\n')
+  const tmp = mkdtempSync(join(tmpdir(), 'gh-wait-action-'))
+  const ENV = join(tmp, 'env'); const PATHF = join(tmp, 'path')
+  writeFileSync(ENV, ''); writeFileSync(PATHF, '')
+  execFileSync('bash', ['-c', script], { env: { ...process.env, RUNNER_TEMP: tmp, GITHUB_WORKSPACE: ROOT, GITHUB_ENV: ENV, GITHUB_PATH: PATHF, MAX_MIN: '7' } })
+  assert.equal(readFileSync(PATHF, 'utf8').trim(), join(tmp, 'gh-wait/gh-wait'))
+  assert.match(readFileSync(ENV, 'utf8'), /^GH_WAIT_MAX_MIN=7$/m)
+  assert.match(readFileSync(ENV, 'utf8'), /^GH_WAIT_REAL=\S*gh$/m)
+  for (const p of ['gh-wait/gh', 'lib/gh-wait.mjs', 'lib/rate-limit.mjs']) assert.ok(existsSync(join(tmp, 'gh-wait', p)), p)
+  // the copy works on its own (its ../lib imports resolve outside the work tree)
+  const e = { ...process.env }; delete e.GH_WAIT_REAL
+  let code = 0; let stderr = ''
+  try { execFileSync(join(tmp, 'gh-wait/gh-wait/gh'), ['x'], { env: e, stdio: 'pipe' }) } catch (err) { code = err.status; stderr = String(err.stderr) }
+  assert.equal(code, 2)
+  assert.match(stderr, /GH_WAIT_REAL not set/)
+})
+
+test('W13 2 MiB of stdout passes through the real process byte for byte', async () => {
+  const f = fakeGh(`const b = Buffer.alloc(2 * 1024 * 1024); for (let i = 0; i < b.length; i++) b[i] = (i * 31 + 7) & 255; process.stdout.write(b)`)
+  const r = await runStandin(['api', '--paginate', 'x'], { env: { GH_WAIT_REAL: f.path } })
+  assert.equal(r.code, 0)
+  const want = Buffer.alloc(2 * 1024 * 1024); for (let i = 0; i < want.length; i++) want[i] = (i * 31 + 7) & 255
+  assert.equal(r.stdout.length, want.length)
+  assert.ok(r.stdout.equals(want))
+})
+
+test('W14 isLimitRefusal: real 30 Nov line, GraphQL "already exceeded", secondary — not a 404; a refused gh issue view retries', async () => {
+  assert.equal(isLimitRefusal(REAL_REFUSAL), true)
+  assert.equal(isLimitRefusal(GRAPHQL_REFUSAL), true)
+  assert.equal(isLimitRefusal('GraphQL: something (RATE_LIMITED)'), true)
+  assert.equal(isLimitRefusal(REST_REFUSAL), true)
+  assert.equal(isLimitRefusal('You have exceeded a secondary rate limit'), true)
+  assert.equal(isLimitRefusal('gh: Not Found (HTTP 404)'), false)
+
+  const base = Math.floor(NOW0 / 1000)
+  const h = harness({
+    args: ['issue', 'view', '4639', '--json', 'body'],
+    main: (n) => (n === 0 ? { code: 1, stdout: '', stderr: GRAPHQL_REFUSAL } : { code: 0, stdout: '{"body":"b"}', stderr: '' }),
+    gql: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset: base + 120, resource: 'graphql' }), stderr: GRAPHQL_REFUSAL }),
+  })
+  assert.equal(await h.run(), 0)
+  assert.equal(h.sleeps.length, 1)
+  assert.equal(h.out(), '{"body":"b"}')
+})
+
+// ── W9 wiring ───────────────────────────────────────────────────────────────────────────────
+// #4670: every job that makes a Harness App token, read from the workflow files (not a hand list).
+// Jobs split the same way as before (`^  name:` under `jobs:`); steps are lines matching `^\s+- `.
+const WF_DIR = join(ROOT, '.github/workflows')
+// No checkout, so nothing to copy the stand-in from — W9c proves they also run no gh/scripts.
+const EXEMPT = [['on-comment.yml', 'rl-start'], ['status.yml', 'board']]
+// #4639's four steps came before the transition guard and need no `if:` (W9e skips them).
+const FIRST_FOUR = [
+  ['on-comment.yml', 'plan-review'], ['ticket-review.yml', 'review'],
+  ['preview-screenshot.yml', 'capture'], ['work-issue-pidev.yml', 'work-pi'],
+]
+const has = (list, f, j) => list.some(([a, b]) => a === f && b === j)
+const code = (l) => !/^\s*#/.test(l)
+const RUNS_GH = /(^|[\s$("'`|;&])gh\s+(api|issue|pr|run|label|workflow|search|repo|release)\b|node\s+["$A-Za-z_{}./-]*scripts\//
+const GUARD = "hashFiles('.github/actions/gh-wait/action.yml')"
+
+function workflowJobs(file) {
+  const L = readFileSync(join(WF_DIR, file), 'utf8').split('\n')
+  const j0 = L.findIndex((l) => /^jobs:\s*$/.test(l))
+  if (j0 < 0) return []
+  const starts = []
+  for (let i = j0 + 1; i < L.length; i++) if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(L[i])) starts.push(i)
+  return starts.map((s, k) => ({ file, job: L[s].trim().slice(0, -1), L: L.slice(s, starts[k + 1] ?? L.length) }))
+}
+
+// A job's steps as [{ lines }] — each step's own lines under `steps:`, comment lines dropped.
+// A step starts at a `- ` line at the indent of the first one, so `- ` inside a run block is body.
+function steps(L) {
+  const out = []
+  let indent = -1
+  for (const l of L.slice(L.findIndex((x) => /^ {4}steps:\s*$/.test(x)) + 1)) {
+    if (!code(l)) continue
+    if (indent < 0 && /^\s+- /.test(l)) indent = l.indexOf('-')
+    if (indent >= 0 && l.indexOf('- ') === indent && /^\s+- /.test(l)) out.push({ lines: [l] })
+    else if (out.length) out[out.length - 1].lines.push(l)
+  }
+  return out
+}
+
+const ALL_JOBS = readdirSync(WF_DIR).filter((f) => f.endsWith('.yml')).sort().flatMap(workflowJobs)
+const APP_JOBS = ALL_JOBS.filter((j) => j.L.some((l) => code(l) && /create-github-app-token@/.test(l)))
+const JUDGED = APP_JOBS.filter((j) => !has(EXEMPT, j.file, j.job))
+const isCheckout = (s) => s.lines.some((l) => /uses: actions\/checkout@/.test(l))
+const isWait = (s) => s.lines.some((l) => /uses: \.\/\.github\/actions\/gh-wait\s*$/.test(l))
+
+test('W9a every App-token job runs exactly one gh-wait step right after its first checkout, within its time limit', () => {
+  for (const { file, job, L } of JUDGED) {
+    const S = steps(L)
+    const co = S.findIndex(isCheckout)
+    assert.ok(co >= 0, `${file} ${job}: no checkout`)
+    const waits = S.filter(isWait)
+    assert.equal(waits.length, 1, `${file} ${job}: exactly one gh-wait step (found ${waits.length})`)
+    assert.ok(S[co + 1] && isWait(S[co + 1]), `${file} ${job}: gh-wait must be the next step after the first checkout`)
+    const max = Number(waits[0].lines.join('\n').match(/max-minutes:\s*'?(\d+)/)?.[1] ?? 20)
+    const timeout = Number(L.find((l) => /^ {4}timeout-minutes:/.test(l))?.split(':')[1])
+    assert.ok(Number.isFinite(timeout), `${file} ${job}: no timeout-minutes`)
+    assert.ok(max < timeout, `${file} ${job}: max-minutes ${max} must be under timeout-minutes ${timeout}`)
+  }
+})
+
+test('W9b a sparse first checkout lists scripts and .github/actions/gh-wait as lines of a | block', () => {
+  for (const { file, job, L } of JUDGED) {
+    const co = steps(L).find(isCheckout)
+    const i = co.lines.findIndex((l) => /^\s+sparse-checkout:/.test(l))
+    if (i < 0) continue
+    assert.match(co.lines[i], /sparse-checkout:\s*\|\s*$/, `${file} ${job}: sparse-checkout must be a | block`)
+    const ind = co.lines[i].search(/\S/)
+    const paths = []
+    for (const l of co.lines.slice(i + 1)) { if (l.search(/\S/) <= ind) break; paths.push(l.trim()) }
+    for (const p of ['scripts', '.github/actions/gh-wait']) assert.ok(paths.includes(p), `${file} ${job}: sparse-checkout lacks a "${p}" line`)
+  }
+})
+
+test('W9c the exempt jobs really have no checkout and run no gh or scripts', () => {
+  for (const [file, job] of EXEMPT) {
+    const j = APP_JOBS.find((x) => x.file === file && x.job === job)
+    assert.ok(j, `${file} ${job}: exempt job not found among App-token jobs`)
+    assert.ok(!j.L.some((l) => code(l) && /uses: actions\/checkout@/.test(l)), `${file} ${job}: has a checkout — wire gh-wait instead`)
+    const gh = j.L.find((l) => code(l) && RUNS_GH.test(l))
+    assert.equal(gh, undefined, `${file} ${job}: runs "${gh?.trim()}" without gh-wait`)
+  }
+})
+
+test('W9d the corpus check judged at least 47 jobs', () => {
+  assert.ok(JUDGED.length >= 47, `only ${JUDGED.length} App-token jobs judged`)
+})
+
+test('W9e every gh-wait step after #4639 carries the hashFiles transition guard', () => {
+  let guarded = 0
+  for (const { file, job, L } of JUDGED) {
+    if (has(FIRST_FOUR, file, job)) continue
+    const w = steps(L).find(isWait)
+    assert.ok(w, `${file} ${job}: no gh-wait step`)
+    const cond = w.lines.find((l) => /^\s+(- )?if:/.test(l)) ?? ''
+    assert.ok(cond.includes(GUARD), `${file} ${job}: gh-wait step needs if: ${GUARD} != ''`)
+    if (file === 'handoff-sweep.yml' && job === 'sweep') assert.ok(cond.includes("steps.pending.outputs.n != '0'"), `${file} ${job}: gh-wait step must keep the pending check`)
+    guarded++
+  }
+  assert.ok(guarded >= 43, `only ${guarded} guarded gh-wait steps`)
+})
+
+test('W9f no App-token job runs gh or scripts before its first checkout, bar the sweep\'s workflow-token gate', () => {
+  for (const { file, job, L } of JUDGED) {
+    const S = steps(L)
+    const co = S.findIndex(isCheckout)
+    for (const s of S.slice(0, co)) {
+      const gh = s.lines.find((l) => RUNS_GH.test(l))
+      if (!gh) continue
+      assert.ok(file === 'handoff-sweep.yml' && job === 'sweep', `${file} ${job}: "${gh.trim()}" runs before the checkout (no gh-wait yet)`)
+      assert.ok(s.lines.some((l) => /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/.test(l)), `${file} ${job}: the pre-checkout gh step must use the workflow token`)
+    }
+  }
+})

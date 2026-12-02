@@ -126,6 +126,16 @@ test('extractTicketSteps: bullets under 🤖 For agents and 🧪 How to test; ot
 })
 
 // The CLI the workflow runs, with a fake `gh` (no network in CI's node --test job).
+// covers: T7
+test('#4316: renderNumbers prints the Steps: line right after the heading, with and without run records', () => {
+  const stepLine = 'built 2 of 3 steps, dropped 1 (not planned): #12'
+  const none = renderNumbers(epicNumbers({ epic: 1, stepLine })).split('\n')
+  assert.deepEqual(none.slice(0, 3), ['### 📊 Numbers', '', `Steps: ${stepLine}`])
+  const withRuns = renderNumbers({ ...epicNumbers({ epic: 1, stepLine }), runs: 2, perChild: [] }).split('\n')
+  assert.deepEqual(withRuns.slice(0, 3), ['### 📊 Numbers', '', `Steps: ${stepLine}`])
+  assert.ok(!renderNumbers(epicNumbers({ epic: 1 })).includes('Steps:'))
+})
+
 function fakeGh() {
   const calls = []
   const gh = args => {
@@ -138,10 +148,12 @@ function fakeGh() {
         { number: 3716, title: 'other', state: 'closed', state_reason: 'not_planned', body: '' }
       ].map(x => JSON.stringify(x)).join('\n')
     }
-    if (a.includes('--search #3715 in:body')) return JSON.stringify([{ number: 3719, baseRefName: 'main', mergedAt: '2026-11-10T22:00:00Z', body: 'Closes #3715\n' }])
+    // REST only (#4625): search/issues for the body search, pulls/<n> for each PR
+    if (a === 'api search/issues?q=repo:o/r+is:pr+%233715+in:body&per_page=50') return JSON.stringify({ items: [{ number: 3719, body: 'Closes #3715\n' }] })
     // a plain body search also matches a mention: #3989 belongs to another issue
-    if (a.includes('--search #3716 in:body')) return JSON.stringify([{ number: 3989, baseRefName: 'main', body: 'Closes #3780\nsee #3716' }])
-    if (a.includes('--head epic/3714-quiz')) return '[]'
+    if (a === 'api search/issues?q=repo:o/r+is:pr+%233716+in:body&per_page=50') return JSON.stringify({ items: [{ number: 3989, body: 'Closes #3780\nsee #3716' }] })
+    if (a === 'api repos/o/r/pulls/3719') return JSON.stringify({ number: 3719, base: { ref: 'main' }, head: { ref: 'work-3715' }, merged_at: '2026-11-10T22:00:00Z', html_url: 'u3719', body: 'Closes #3715\n' })
+    if (a === 'api repos/o/r/pulls?state=all&head=o:epic/3714-quiz&per_page=20') return '[]'
     if (a.includes('/comments')) return a.includes('issues/3714/') ? JSON.stringify({ body: 'why?', user: { login: 'pmcp' }, html_url: 'c1' }) : ''
     throw new Error(`unexpected gh ${a}`)
   }
@@ -164,6 +176,8 @@ test('CLI: real records + gh → numbers.json, numbers.md, steps.md; a mention-o
   assert.equal(n.timeToMainHours, 12)
   assert.deepEqual(n.ownerTouches, { typed: 1, viaAgent: 0, links: ['c1'] })
   assert.match(readFileSync(join(out, 'numbers.md'), 'utf8'), /\*\*8 runs\*\*/)
+  // covers: T7 — #4316, through the real gather: the not-planned child is named, never counted as merged
+  assert.match(readFileSync(join(out, 'numbers.md'), 'utf8'), /^Steps: 1 merged, 1 not planned: #3716$/m)
   const steps = readFileSync(join(out, 'steps.md'), 'utf8')
   assert.match(steps, /## #3715 — quiz \(closed\)\nPRs: #3719 \(merged → main\)/)
   assert.match(steps, /- \[Do 2\] two/)

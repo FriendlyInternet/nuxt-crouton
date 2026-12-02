@@ -16,6 +16,8 @@ import { pathToFileURL } from 'node:url'
 import { validate } from './schema.mjs'
 import { classify, joinRuns, legacyClassifyComment } from '../lib/run-outcome.mjs'
 import { readRateLimit, diffRateLimit } from '../lib/rate-limit.mjs'
+import { noCommitReason } from '../lib/fix-bot-precheck.mjs'
+import { waitingFetch } from '../lib/github-fetch.mjs'
 
 const BOT = 'nuxt-harness[bot]'
 export const DATA_BRANCH = 'pipeline-data'
@@ -157,6 +159,12 @@ export async function buildRecord({ env, api, listRecords, rlEnd, now = new Date
     token: env.TOKEN_KIND === 'app' ? 'app' : 'github_token',
     ref: `https://github.com/${repo}/actions/runs/${env.RUN_ID}`,
   }
+  // #4317: a fixer run that pushed no fix names one reason; `precheck` is the still-red verdict.
+  if (env.STAGE === 'fix-ci') {
+    const needs = safeJson(env.NEEDS_JSON) || {}
+    record.no_commit_reason = noCommitReason(needs)
+    record.precheck = needs.fixbot?.outputs?.precheck || null
+  }
   const res = validate(record)
   if (!res.ok) throw new Error(`record invalid: ${res.errors.join('; ')}`)
   return res.record
@@ -171,7 +179,7 @@ const safeJson = (s) => { try { return JSON.parse(s) } catch { return null } }
  * the per-run records are always new files.
  */
 // fallow-ignore-next-line complexity -- contents-API write with bounded 409/422 retry and first-use branch creation; the branches are the retry policy (#3251)
-export async function writeRecord({ repo, token, record, path: customPath, message, overwrite = false, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export async function writeRecord({ repo, token, record, path: customPath, message, overwrite = false, fetchImpl = waitingFetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const base = process.env.GITHUB_API_URL || 'https://api.github.com'
   const call = async (method, path, body) => {
     const res = await fetchImpl(`${base}${path}`, {
@@ -217,12 +225,12 @@ async function main() {
   try {
     const base = env.GITHUB_API_URL || 'https://api.github.com'
     const api = async (path) => {
-      const res = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' } })
+      const res = await waitingFetch(`${base}${path}`, { headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' } })
       if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`)
       return res.json()
     }
     const listRecords = async (date) => {
-      const res = await fetch(`${base}/repos/${env.REPO}/contents/records/${date}?ref=${DATA_BRANCH}`, { headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' } })
+      const res = await waitingFetch(`${base}/repos/${env.REPO}/contents/records/${date}?ref=${DATA_BRANCH}`, { headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' } })
       if (!res.ok) return []
       const files = await res.json()
       const out = []

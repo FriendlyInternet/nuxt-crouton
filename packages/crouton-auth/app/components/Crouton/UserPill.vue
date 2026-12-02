@@ -38,8 +38,12 @@ const props = withDefaults(defineProps<Props>(), {
 const { t } = useT()
 const route = useRoute()
 const { user, userInitials, dropdownItems, preferenceItems } = useUserMenuItems({ useModal: props.useModal })
-const { currentTeam, currentRole, isAdmin } = useTeam()
+const { currentTeam, currentRole } = useTeam()
+// "See all" activity opens the activity page: `activity:view` (#4105); browser-only (cached public pages)
+const canViewActivity = useCan('activity:view', { server: false })
 const { current, recent, unread, markAllSeen, dismiss, refreshTeamEvents } = useCroutonStatus()
+// Timed messages + page notices (`<CroutonPillNotice>`, #4612); retry is the error message's action
+const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('userPill.retry'), onClick: retry } })
 const { hasApp } = useCroutonApps()
 const { teamSlug } = useTeamContext()
 
@@ -78,21 +82,29 @@ const TYPE_ICON_COLOR: Record<string, string> = {
 const TYPE_SURFACE: Record<string, string> = {
   success: 'bg-default bg-linear-to-r from-success/10 to-success/10 border-success/30 text-success',
   info: 'bg-default bg-linear-to-r from-info/10 to-info/10 border-info/30 text-info',
-  warning: 'bg-default bg-linear-to-r from-warning/10 to-warning/10 border-warning/30 text-warning',
-  error: 'bg-default bg-linear-to-r from-error/10 to-error/10 border-error/30 text-error'
+  // Warning text in yellow is unreadable on the pale tint (#4612): only the border/tint is yellow
+  warning: 'bg-default bg-linear-to-r from-warning/15 to-warning/15 border-warning text-highlighted',
+  error: 'bg-default bg-linear-to-r from-error/10 to-error/10 border-error/30 text-error',
+  primary: 'bg-default bg-linear-to-r from-primary/10 to-primary/10 border-primary/30 text-primary',
+  neutral: 'bg-muted border-default text-default'
 }
 
 const TYPE_DOT: Record<string, string> = {
   success: 'bg-success',
   info: 'bg-info',
   warning: 'bg-warning',
-  error: 'bg-error'
+  error: 'bg-error',
+  primary: 'bg-primary',
+  neutral: 'bg-primary'
 }
 
-const status = computed(() => (props.showStatus ? current.value : undefined))
-const surface = computed(() => (status.value ? TYPE_SURFACE[status.value.type] : 'bg-muted border-default text-default'))
+const status = computed(() => (props.showStatus ? shown.value : undefined))
+// A page notice (not a timed message) is showing: on a phone the fixed pill then spans the width (#4612)
+const pageNoticeOpen = computed(() => !!status.value && !current.value)
+const widePill = computed(() => pageNoticeOpen.value && props.placement === 'fixed')
+const surface = computed(() => (status.value ? TYPE_SURFACE[status.value.color ?? 'neutral'] : 'bg-muted border-default text-default'))
 const dotClass = computed(() => {
-  if (status.value) return TYPE_DOT[status.value.type]
+  if (status.value) return TYPE_DOT[status.value.color ?? 'neutral']
   if (props.showStatus && unread.value > 0) return 'bg-warning'
   return 'bg-primary'
 })
@@ -104,6 +116,8 @@ const isVisitor = computed(() => !isMember.value && !!scopedSession.value)
 // round settings button: language + dark mode (+ theme), plus Sign in when allowed.
 const showGuest = computed(() => !isVisitor.value && (!isMember.value || !showControls.value))
 const visible = computed(() => (isMember.value && showControls.value) || isVisitor.value || showGuest.value)
+// Page notices show here only while the slide-out exists (never the guest button); browser-only
+useCroutonPillHost(() => visible.value && !showGuest.value && props.showStatus)
 
 const displayName = computed(() => (isVisitor.value ? scopedSession.value!.displayName : user.value?.name ?? ''))
 const firstName = computed(() => displayName.value.split(' ')[0])
@@ -121,6 +135,7 @@ const guestMenuItems = computed<DropdownMenuItem[][]>(() => [
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (isVisitor.value) {
     return [
+      ...menuGroups.value,
       [{ label: `${displayName.value} · ${t('userPill.helper')}`, avatar: { text: initial.value, alt: displayName.value }, type: 'label' }],
       preferenceItems.value,
       [{ label: t('userPill.signOutHelper'), icon: 'i-lucide-log-out', color: 'error', onSelect: logoutScopedSession }]
@@ -145,7 +160,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       } as DropdownMenuItem))
     : []
 
-  const seeAll: DropdownMenuItem | null = hasApp('events') && teamSlug.value && isAdmin.value
+  const seeAll: DropdownMenuItem | null = hasApp('events') && teamSlug.value && canViewActivity.value
     ? { label: t('userPill.seeAll'), icon: 'i-lucide-list', to: `/admin/${teamSlug.value}/activity` } as DropdownMenuItem
     : null
 
@@ -155,7 +170,8 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   // First group of dropdownItems is the user header — replaced by ours above
   const [, ...rest] = dropdownItems.value
   const withExtras = props.extraItems.length ? [rest[0] ?? [], props.extraItems, ...rest.slice(1)] : rest
-  return [header, ...(recentItem ? [[recentItem]] : []), ...withExtras]
+  // Page notice items (e.g. Undo) go first (#4612)
+  return [...menuGroups.value, header, ...(recentItem ? [[recentItem]] : []), ...withExtras]
 })
 
 // Opening marks everything seen, so the in-menu badge shows the count from just before opening
@@ -179,10 +195,11 @@ function retry() {
 
 <template>
   <!-- One pill, seven display states; the branches are display variations, not independent logic -->
+  <!-- Bottom gap: the home-indicator inset minus 20px still clears the indicator bar. Phones (below sm) get no floor of our own — Safari's floating bar already adds its gap; sm and up keep the 12px floor. Keep --crouton-pill-space in admin/super-admin layouts in step (#4612, #4571) -->
   <!-- fallow-ignore-next-line complexity -->
   <div v-if="visible"
     :class="placement === 'fixed'
-      ? 'fixed z-50 left-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+      ? ['fixed z-50 left-3 bottom-[max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem))] sm:bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_1.25rem))]', widePill ? 'max-sm:right-3' : '']
       : 'relative shrink-0'"
   >
     <UDropdownMenu
@@ -202,29 +219,31 @@ function retry() {
 
     <div
       v-else
+      data-testid="user-pill-bar"
       class="flex h-11 items-center rounded-full border transition-colors duration-300"
-      :class="[surface, placement === 'fixed' ? 'flex-row-reverse' : '']"
+      :class="[surface, placement === 'fixed' ? 'flex-row-reverse' : '', widePill ? 'max-sm:w-full' : '']"
     >
       <!-- Status message: widens via max-width; the feed owns the lifetime -->
       <div
         class="overflow-hidden transition-[max-width,opacity] duration-300 ease-out"
-        :class="status ? 'max-w-[min(260px,calc(100vw-8rem))] opacity-100' : 'max-w-0 opacity-0'"
+        :class="[
+          status ? 'max-w-[min(260px,calc(100vw-8rem))] opacity-100' : 'max-w-0 opacity-0',
+          widePill ? 'max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1' : ''
+        ]"
         aria-live="polite"
       >
-        <span v-if="status" class="flex items-center gap-2 whitespace-nowrap text-sm" :class="placement === 'fixed' ? 'pl-1 pr-3' : 'pl-3 pr-1'">
-          <UIcon :name="status.icon || 'i-lucide-check'" class="size-4 shrink-0" />
-          <span class="truncate">{{ status.text }}</span>
-        </span>
+        <CroutonPillNotice
+          v-if="status"
+          hosted
+          :title="status.title"
+          :icon="status.icon"
+          :color="status.color"
+          :actions="status.actions"
+          :class="placement === 'fixed' ? 'pl-1 pr-3' : 'pl-3 pr-1'"
+        >
+          <div v-if="status.hasSlot" id="crouton-pill-notice-slot" />
+        </CroutonPillNotice>
       </div>
-
-      <UButton
-        v-if="status?.type === 'error' && status.retry"
-        color="error"
-        variant="link"
-        size="sm"
-        :label="t('userPill.retry')"
-        @click="retry"
-      />
 
       <UDropdownMenu
         :items="menuItems"

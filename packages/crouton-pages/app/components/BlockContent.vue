@@ -8,6 +8,7 @@
 import type { PageBlockContent, PageBlock, BlockSize, BlockAudienceContext, BlockAudienceRole } from '../types/blocks'
 import { parseBlockContent } from '../utils/content-detector'
 import { hasAudienceGate, matchesAudience, viewportClasses } from '../utils/block-visibility'
+import { hasBlockHtmlRenderer, blockToHtml } from '../utils/block-html'
 
 // Addon blocks from croutonBlocks registry
 const { getBlock: getAddonBlock } = useCroutonBlocks()
@@ -132,40 +133,6 @@ function isHeading(type: string): boolean {
   return type === 'heading'
 }
 
-// Check if block is a list (native TipTap node)
-function isList(type: string): boolean {
-  return type === 'bulletList' || type === 'orderedList'
-}
-
-/**
- * Convert a list block (bulletList/orderedList) to HTML.
- * Handles nested listItem > paragraph structure from TipTap.
- */
-function listToHtml(block: PageBlock): string {
-  const tag = block.type === 'orderedList' ? 'ol' : 'ul'
-  const content = (block as any).content
-  if (!content || !Array.isArray(content)) return `<${tag}></${tag}>`
-
-  const items = content.map((listItem: any) => {
-    if (listItem.type !== 'listItem' || !listItem.content) return '<li></li>'
-
-    // Each listItem can contain paragraphs (and nested lists)
-    const innerHtml = listItem.content.map((child: any) => {
-      if (child.type === 'paragraph') {
-        return inlineContentToHtml(child.content)
-      }
-      if (child.type === 'bulletList' || child.type === 'orderedList') {
-        return listToHtml(child as PageBlock)
-      }
-      return ''
-    }).join('')
-
-    return `<li>${innerHtml}</li>`
-  }).join('')
-
-  return sanitizeHtml(`<${tag}>${items}</${tag}>`)
-}
-
 /**
  * Convert heading block to HTML for rendering
  */
@@ -236,6 +203,16 @@ try {
   // No team context (or no auth package).
 }
 
+// The `admin` audience is the `admin:access` action (#4105). Browser-only:
+// this markup is shared-cached, so no server-resolved answer may land in it.
+// useAsyncData dedupes on the key, so many blocks make one request.
+let canAdminRef: { value: boolean } | null = null
+try {
+  canAdminRef = useCan('admin:access', { server: false })
+} catch {
+  // No auth package.
+}
+
 const audienceContext = computed<BlockAudienceContext>(() => {
   // Before hydration the session must not be read at all: this component's
   // markup is cached and shared between visitors.
@@ -247,7 +224,7 @@ const audienceContext = computed<BlockAudienceContext>(() => {
   const role: BlockAudienceRole | null
     = current === 'owner' || current === 'admin' || current === 'member' ? current : null
 
-  return { authenticated, role }
+  return { authenticated, role, canAdmin: canAdminRef ? canAdminRef.value : null }
 })
 
 /** The raw `blockVisibility` attr, if the block carries one. */
@@ -342,11 +319,11 @@ const headingClasses: Record<number, string> = {
             v-html="paragraphToHtml(block)"
           />
 
-          <!-- List blocks (native TipTap bulletList/orderedList) -->
+          <!-- Native TipTap nodes rendered via utils/block-html (lists, quote, code block, divider) -->
           <div
-            v-else-if="isList(block.type)"
+            v-else-if="hasBlockHtmlRenderer(block.type)"
             class="block-content-list prose prose-lg dark:prose-invert max-w-none"
-            v-html="listToHtml(block)"
+            v-html="blockToHtml(block as any)"
           />
 
           <!-- Unknown block type warning -->
