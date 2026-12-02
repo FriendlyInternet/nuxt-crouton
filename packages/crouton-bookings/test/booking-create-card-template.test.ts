@@ -158,4 +158,19 @@ describe('BookingCreateCard.vue (#4331)', () => {
     expect(script).toMatch(/if \(!isEditMode\.value\) return addToCartMissing\.value/)
     expect(script).toContain('bookings.createCard.missing.')
   })
+
+  // covers: #2562 owner review — the Adults / Youth row has its own heading, apart from Product
+  it('the group buttons sit under their own heading, not inside the Product row', () => {
+    const groupButtons = find('UButton').filter(h => h.node.loc.source.includes('groupLabel(group'))
+    expect(groupButtons).toHaveLength(1)
+    const anc = groupButtons[0]!.anc
+    // not inside the Product block
+    expect(anc.some((a: Node) => (directive(a, 'if') ?? '').includes('listedProducts'))).toBe(false)
+    // the group block (the one gated on enableGroups) leads with its own heading
+    const block = anc.find((a: Node) => (directive(a, 'if') ?? '').includes('enableGroups'))
+    expect(block).toBeDefined()
+    const first = block.children.filter(isElement)[0]
+    expect(first.tag).toBe('span')
+    expect(first.loc.source).toContain("t('bookings.fields.group')")
+  })
 })

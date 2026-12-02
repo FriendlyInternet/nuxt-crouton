@@ -453,7 +453,7 @@ const PaneCollapseSync = defineComponent({
         :key="i"
         data-crouton-pane
         class="croutonpane min-h-0 min-w-0"
-        :style="hugAlongAxis[i] ? 'flex:0 0 auto' : 'flex:1 1 0'"
+        :style="hugAlongAxis[i] ? 'flex:0 0 auto' : { flex: '1 1 0', minHeight: node.direction === 'vertical' ? `${Math.round(childSizings[i]!.minHeight)}px` : undefined }"
       >
         <CroutonLayoutRenderer
           :node="child"
