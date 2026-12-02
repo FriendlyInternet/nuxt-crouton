@@ -62,7 +62,7 @@ interface Props {
   hasAi?: boolean
   /** Whether the save action is in progress */
   isSaving: boolean
-  /** The live copy differs from the saved page: shows the "Not saved" badge (#4743) */
+  /** The live copy differs from the saved page: a dot on Save + a loud Save (#4743) */
   unsaved?: boolean
   /** Whether to show the X close button (used by InlineEditor) */
   showClose?: boolean
@@ -98,10 +98,23 @@ const emit = defineEmits<{
   'delete': []
   'close': []
   'back': []
-  'throw-away': []
+  'save': []
+  'reset-to-save': []
 }>()
 
 const { t } = useT()
+
+// Save split-button menu (#4743): "Not saved yet" heading (only while unsaved),
+// Save, and "Reset to last save" (disabled when there is nothing to reset).
+const saveMenuItems = computed(() => {
+  const items: any[] = []
+  if (props.unsaved) items.push({ type: 'label', label: t('pages.editor.notSavedYet') })
+  items.push(
+    { label: t('common.save'), icon: 'i-lucide-save', onSelect: () => emit('save') },
+    { label: t('pages.editor.resetToLastSave'), icon: 'i-lucide-undo-2', color: 'error', disabled: !props.unsaved, onSelect: () => emit('reset-to-save') }
+  )
+  return [items]
+})
 
 // The status / visibility menus (#2326): the toolbar owns their labels, icons and
 // items; picking one emits the new value, the editor writes it into the record.
@@ -285,26 +298,6 @@ const overflowItems = computed(() => {
       </template>
     </UDropdownMenu>
 
-    <!-- Not saved (#4743) — the live copy differs from the saved page. The chip
-         opens a menu with "Throw away changes"; the parent confirms and resets. -->
-    <UDropdownMenu
-      v-if="unsaved"
-      :items="[[{ label: t('pages.editor.throwAwayChanges'), icon: 'i-lucide-undo-2', color: 'error', onSelect: () => emit('throw-away') }]]"
-    >
-      <UButton
-        type="button"
-        color="warning"
-        variant="subtle"
-        size="xs"
-        class="shrink-0 gap-1.5"
-        trailing-icon="i-lucide-chevron-down"
-        data-review="editor-not-saved"
-      >
-        <span class="block size-1.5 rounded-full bg-warning" aria-hidden="true" />
-        {{ t('pages.editor.notSaved') }}
-      </UButton>
-    </UDropdownMenu>
-
     <!-- Tabs (#2114) — share the row with the controls from @2xl up; on a phone
          the slot drops to its own full-width row below (order-last + basis-full). -->
     <div class="order-last basis-full min-w-0 @2xl:order-none @2xl:basis-0 @2xl:flex-1 overflow-x-auto">
@@ -367,6 +360,7 @@ const overflowItems = computed(() => {
 
     <!-- Save — the bar's primary action (solid) -->
     <UButton
+      v-if="action === 'create'"
       type="submit"
       class="shrink-0"
       variant="solid"
@@ -375,8 +369,36 @@ const overflowItems = computed(() => {
       icon="i-lucide-save"
       :loading="isSaving"
     >
-      <span class="hidden @md:inline">{{ action === 'create' ? t('common.create') : t('common.save') }}</span>
+      <span class="hidden @md:inline">{{ t('common.create') }}</span>
     </UButton>
+
+    <!-- Save split button (#4743) — a dot + solid while the live copy is unsaved;
+         quiet (neutral outline) but still clickable when nothing is unsaved.
+         The arrow opens: "Not saved yet" · Save · Reset to last save. -->
+    <UFieldGroup v-else class="shrink-0" size="xs">
+      <UChip :show="unsaved" color="warning" size="md" inset data-review="editor-not-saved">
+        <UButton
+          type="submit"
+          :variant="unsaved ? 'solid' : 'outline'"
+          :color="unsaved ? 'primary' : 'neutral'"
+          icon="i-lucide-save"
+          :loading="isSaving"
+          :aria-label="t('common.save')"
+        >
+          <span class="hidden @md:inline">{{ t('common.save') }}</span>
+        </UButton>
+      </UChip>
+      <UDropdownMenu :items="saveMenuItems" :content="{ align: 'end' }">
+        <UButton
+          type="button"
+          :variant="unsaved ? 'solid' : 'outline'"
+          :color="unsaved ? 'primary' : 'neutral'"
+          icon="i-lucide-chevron-down"
+          :aria-label="t('common.more', 'More')"
+          data-review="editor-save-menu"
+        />
+      </UDropdownMenu>
+    </UFieldGroup>
 
     <!-- Close (inline editor context) -->
     <UButton

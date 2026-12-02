@@ -116,12 +116,12 @@
       "backToList": "Retour à la liste"
     },
     "editor": {
-      "notSaved": "Non enregistré",
-      "throwAwayChanges": "Abandonner les modifications",
-      "throwAway": "Abandonner",
-      "throwAwayConfirmTitle": "Abandonner les modifications ?",
-      "throwAwayConfirmBody": "La page revient à la dernière version enregistrée, pour tous ceux qui l'ont ouverte. Impossible d'annuler.",
-      "throwAwayFailed": "Impossible d'abandonner les modifications",
+      "notSavedYet": "Pas encore enregistré",
+      "resetToLastSave": "Revenir au dernier enregistrement",
+      "resetToLastSaveAction": "Revenir",
+      "resetToLastSaveConfirmTitle": "Revenir au dernier enregistrement ?",
+      "resetToLastSaveConfirmBody": "La page revient à la dernière version enregistrée, pour tous ceux qui l'ont ouverte. Impossible d'annuler.",
+      "resetToLastSaveFailed": "Impossible de revenir au dernier enregistrement",
       "settings": "Paramètres",
       "pageSettings": "Paramètres de la page",
       "sectionGeneral": "Général",

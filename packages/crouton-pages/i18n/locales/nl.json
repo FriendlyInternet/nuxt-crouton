@@ -116,12 +116,12 @@
       "backToList": "Terug naar overzicht"
     },
     "editor": {
-      "notSaved": "Niet opgeslagen",
-      "throwAwayChanges": "Wijzigingen weggooien",
-      "throwAway": "Weggooien",
-      "throwAwayConfirmTitle": "Wijzigingen weggooien?",
-      "throwAwayConfirmBody": "De pagina gaat terug naar de laatst opgeslagen versie, voor iedereen die hem open heeft. Dit kan niet ongedaan worden.",
-      "throwAwayFailed": "Wijzigingen weggooien mislukt",
+      "notSavedYet": "Nog niet opgeslagen",
+      "resetToLastSave": "Terug naar laatste opslag",
+      "resetToLastSaveAction": "Terugzetten",
+      "resetToLastSaveConfirmTitle": "Terug naar laatste opslag?",
+      "resetToLastSaveConfirmBody": "De pagina gaat terug naar de laatst opgeslagen versie, voor iedereen die hem open heeft. Dit kan niet ongedaan worden.",
+      "resetToLastSaveFailed": "Terugzetten naar laatste opslag mislukt",
       "settings": "Instellingen",
       "pageSettings": "Pagina-instellingen",
       "sectionGeneral": "Algemeen",

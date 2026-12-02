@@ -73,7 +73,7 @@ describe('page tool descriptions (#4613)', () => {
   // covers: #4743 T4
   it('the connection instructions say the owner can throw away unsaved edits, so Claude re-reads the page', () => {
     const { instructions } = pagesHandler as unknown as { instructions: string }
-    expect(instructions).toContain('The owner can throw away unsaved edits in the editor ("Throw away"): the page then goes back to its last saved version, so read_page again before editing further.')
+    expect(instructions).toContain('The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.')
   })
 
   // covers: T4

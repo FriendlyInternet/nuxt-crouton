@@ -344,9 +344,9 @@ const localeOptions = computed(() =>
 // Multi-locale apps only: a single-locale app needs no selector.
 const showLanguageBar = computed(() => localeOptions.value.length > 1)
 
-// "Not saved" (#4743): the live copy of the editing locale differs from the saved
+// Unsaved (#4743) — the dot on Save: the live copy of the editing locale differs from the saved
 // content. `liveTick` follows the live fragment's own change events (observeDeep),
-// so a typed edit, Claude's edit_page and a Throw away all re-run the compare.
+// so a typed edit, Claude's edit_page and a Reset to last save all re-run the compare.
 // Apps without collab have no live copy, so they never show it.
 const liveTick = ref(0)
 watch(
@@ -368,9 +368,11 @@ const isUnsaved = computed(() => {
   return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedContent(editingLocale.value))
 })
 
-// Throw away (#4743): the server resets this locale's live room to the saved
-// content. That update reaches this editor too, observeDeep fires, and the
-// notice goes away on its own.
+// Reset to last save (#4743): the server resets this locale's live room to the
+// saved content. That update reaches this editor too, observeDeep fires, and the
+// dot on Save goes away on its own.
+// The Save split-button menu's "Save" item submits the same form as the button.
+const formRef = ref<{ submit: () => Promise<void> } | null>(null)
 const showThrowAwayConfirm = ref(false)
 const isThrowingAway = ref(false)
 async function confirmThrowAway() {
@@ -384,7 +386,7 @@ async function confirmThrowAway() {
     })
     showThrowAwayConfirm.value = false
   } catch {
-    useNotify().error(t('pages.editor.throwAwayFailed'))
+    useNotify().error(t('pages.editor.resetToLastSaveFailed'))
   } finally {
     isThrowingAway.value = false
   }
@@ -501,6 +503,7 @@ defineExpose({ state })
     <!-- Form -->
     <UForm
       v-else
+      ref="formRef"
       :state="state"
       class="flex flex-col h-full"
       @submit="handleSubmit"
@@ -524,7 +527,8 @@ defineExpose({ state })
         @show-preview="showPreview = true"
         @cancel="emit('cancel')"
         @delete="handleDelete"
-        @throw-away="showThrowAwayConfirm = true"
+        @save="formRef?.submit()"
+        @reset-to-save="showThrowAwayConfirm = true"
         @close="emit('close')"
         @back="emit('back')"
       >
@@ -602,11 +606,11 @@ defineExpose({ state })
       </div>
     </UForm>
 
-    <!-- Throw away confirm (#4743) -->
+    <!-- Reset to last save confirm (#4743) -->
     <UModal
       v-model:open="showThrowAwayConfirm"
-      :title="t('pages.editor.throwAwayConfirmTitle')"
-      :description="t('pages.editor.throwAwayConfirmBody')"
+      :title="t('pages.editor.resetToLastSaveConfirmTitle')"
+      :description="t('pages.editor.resetToLastSaveConfirmBody')"
     >
       <template #footer>
         <div class="flex w-full justify-end gap-2">
@@ -614,7 +618,7 @@ defineExpose({ state })
             {{ t('common.cancel') }}
           </UButton>
           <UButton color="error" :loading="isThrowingAway" data-review="editor-throw-away-confirm" @click="confirmThrowAway">
-            {{ t('pages.editor.throwAway') }}
+            {{ t('pages.editor.resetToLastSaveAction') }}
           </UButton>
         </div>
       </template>
