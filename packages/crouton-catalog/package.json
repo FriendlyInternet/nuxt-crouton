@@ -54,6 +54,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
+  },
   "peerDependencies": {
     "nuxt": "^4.0.0",
     "@fyit/crouton-core": "workspace:0.x",
