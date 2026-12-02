@@ -1,0 +1,46 @@
+{
+  "epic": 4435,
+  "runs": 0,
+  "epicRuns": 0,
+  "silent": [],
+  "perChild": [
+    {
+      "issue": 4432,
+      "runs": 0,
+      "planRounds": 0,
+      "buildRounds": 0,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 4433,
+      "runs": 0,
+      "planRounds": 0,
+      "buildRounds": 0,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 4434,
+      "runs": 0,
+      "planRounds": 0,
+      "buildRounds": 0,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": null,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 4,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4435#issuecomment-7341647810",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4432#issuecomment-7341658712",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4433#issuecomment-7341659785",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4434#issuecomment-7341660764"
+    ]
+  },
+  "stepLine": "0 merged, 3 not planned: #4432, #4433, #4434",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46855686574",
+  "stored_at": "2026-12-02T10:13:48.471Z"
+}
