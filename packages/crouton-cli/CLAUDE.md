@@ -703,6 +703,8 @@ server/utils/crouton-query-registry.ts   # Lazy-loaded query function registry
 crouton.layout.json                       # Deterministic default layout tree (#709) — seeded into layout_configs
 ```
 
+Generated POST / PATCH / DELETE endpoints call `crouton:activity` after a successful save (PATCH/DELETE pass the plain row read before it; `collection` is `<layerCamelCase><PascalCasePlural>`, the same key the browser tracker sends), so every new list records its changes on Activité; a hook failure never fails the save. Move / reorder do not record (#4766).
+
 ## Generated Tests (#785)
 
 With `--tests` (or `tests: true` on a collection) a generated collection ships a
@@ -733,13 +735,17 @@ runtime logic the schema-smoke can't: **team-scoping** (an unauthenticated
 request is rejected and never writes; the happy path calls the query with the
 *resolved team's* id — flip `teamId: team.id` in a handler and the test goes red)
 and **error paths** (invalid body → rejected before any write, missing id param →
-400, a not-found surfaced by the query → 404).
+400, a not-found surfaced by the query → 404), and **Activité** (#4766: a successful
+create/update/delete asks for exactly one `crouton:activity` entry, a failed save
+none, a failing hook or before-read never fails the save).
 
-- **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`)
-  and the generated `./server/database/queries` module are `vi.mock`ed; the H3/Nitro
+- **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`),
+  the generated `./server/database/queries` module and `nitropack/runtime`
+  (`useNitroApp` → a `hookSpy`) are `vi.mock`ed; the H3/Nitro
   auto-imports the handlers call (`defineEventHandler`, `getQuery`,
   `getRouterParams`, `readBody`, `readValidatedBody`, `createError`,
-  `useServerTiming`) are provided as globals via `vi.hoisted` (so the route's
+  `useServerTiming`, and `useDB` as a chainable `select().from().where()` driven by
+  a `whereSpy`) are provided as globals via `vi.hoisted` (so the route's
   `export default defineEventHandler(...)` evaluates at import); each handler runs
   against a plain fake H3 event. No Nuxt server, no DB, no network.
 - **Same `--tests` gate** as the schema-smoke — it rides the one `tests` flag

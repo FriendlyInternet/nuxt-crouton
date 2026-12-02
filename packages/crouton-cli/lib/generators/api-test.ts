@@ -9,9 +9,13 @@
 //     `teamId: team.id` in a handler and this turns red).
 //   • error paths — an invalid body is rejected before any write, a missing id
 //     param 400s, and a not-found surfaced by the query becomes a 404.
+//   • Activité (#4766) — a successful create/update/delete asks for exactly one
+//     `crouton:activity` entry, a failed save none, and a failing hook or
+//     before-read never fails the save.
 //
-// It is runtime-free-ish: no Nuxt server, no DB, no network. The team-auth util
-// and the generated queries module are `vi.mock`ed, the H3/Nitro auto-imports the
+// It is runtime-free-ish: no Nuxt server, no DB, no network. The team-auth util,
+// the generated queries module and `nitropack/runtime` (useNitroApp → hookSpy) are
+// `vi.mock`ed, `useDB` is a chainable select().from().where() global, the H3/Nitro auto-imports the
 // handlers rely on are provided as globals via `vi.hoisted` (so the route's
 // `export default defineEventHandler(...)` evaluates at import), and each handler
 // is driven with a plain fake H3 event. The e2e fixture smoke still owns the real
@@ -233,6 +237,7 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
       unauth()
       await expect(postHandler({ __body: VALID_BODY } as any)).rejects.toBeTruthy()
       expect(create${S}).not.toHaveBeenCalled()
+      expect(hookSpy).not.toHaveBeenCalled()
     })
 
     it('creates scoped to the resolved team', async () => {
@@ -240,6 +245,22 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
       const result = await postHandler({ __body: VALID_BODY } as any)
       expect(create${S}).toHaveBeenCalledWith(expect.objectContaining({ teamId: TEAM.id, owner: USER.id }))
       expect(result).toMatchObject({ id: 'rec_1' })
+    })
+
+    it('records one Activité entry on a successful create', async () => {
+      ;(create${S} as any).mockResolvedValue({ id: 'rec_1' })
+      const ev = { __body: VALID_BODY } as any
+      await postHandler(ev)
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ operation: 'create', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' }))
+    })
+
+    it('a failing Activité hook never fails the save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      hookSpy.mockRejectedValueOnce(new Error('boom'))
+      ;(create${S} as any).mockResolvedValue({ id: 'rec_1' })
+      await expect(postHandler({ __body: VALID_BODY } as any)).resolves.toMatchObject({ id: 'rec_1' })
+      expect(create${S}).toHaveBeenCalled()
     })${invalidPostCase}${postRefCases}
   })`
 
@@ -253,6 +274,7 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
       unauth()
       await expect(patchHandler({ __params: { ${idParam}: 'rec_1' }, __body: {} } as any)).rejects.toBeTruthy()
       expect(update${S}).not.toHaveBeenCalled()
+      expect(hookSpy).not.toHaveBeenCalled()
     })
 
     it('updates scoped to the resolved team', async () => {
@@ -264,6 +286,31 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
     it('propagates a not-found from the query as a 404', async () => {
       ;(update${S} as any).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
       await expect(patchHandler({ __params: { ${idParam}: 'missing' }, __body: {} } as any)).rejects.toMatchObject({ status: 404 })
+      expect(hookSpy).not.toHaveBeenCalled()
+    })
+
+    it('records one Activité entry on a successful update', async () => {
+      ;(update${S} as any).mockResolvedValue({ id: 'rec_1' })
+      const ev = { __params: { ${idParam}: 'rec_1' }, __body: {} } as any
+      await patchHandler(ev)
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ operation: 'update', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' }))
+    })
+
+    it('a failing Activité hook never fails the save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      hookSpy.mockRejectedValueOnce(new Error('boom'))
+      ;(update${S} as any).mockResolvedValue({ id: 'rec_1' })
+      await expect(patchHandler({ __params: { ${idParam}: 'rec_1' }, __body: {} } as any)).resolves.toMatchObject({ id: 'rec_1' })
+      expect(update${S}).toHaveBeenCalled()
+    })
+
+    it('a failing before-read never fails the save', async () => {
+      whereSpy.mockRejectedValueOnce(new Error('db'))
+      ;(update${S} as any).mockResolvedValue({ id: 'rec_1' })
+      await expect(patchHandler({ __params: { ${idParam}: 'rec_1' }, __body: {} } as any)).resolves.toMatchObject({ id: 'rec_1' })
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ before: null }))
     })${patchRefCases}
   })`
 
@@ -277,6 +324,7 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
       unauth()
       await expect(deleteHandler({ __params: { ${idParam}: 'rec_1' } } as any)).rejects.toBeTruthy()
       expect(delete${S}).not.toHaveBeenCalled()
+      expect(hookSpy).not.toHaveBeenCalled()
     })
 
     it('deletes scoped to the resolved team', async () => {
@@ -288,6 +336,31 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
     it('propagates a not-found from the query as a 404', async () => {
       ;(delete${S} as any).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
       await expect(deleteHandler({ __params: { ${idParam}: 'missing' } } as any)).rejects.toMatchObject({ status: 404 })
+      expect(hookSpy).not.toHaveBeenCalled()
+    })
+
+    it('records one Activité entry on a successful delete', async () => {
+      ;(delete${S} as any).mockResolvedValue({ success: true })
+      const ev = { __params: { ${idParam}: 'rec_1' } } as any
+      await deleteHandler(ev)
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ operation: 'delete', teamId: TEAM.id, event: ev, collection: COLLECTION, itemId: 'rec_1' }))
+    })
+
+    it('a failing Activité hook never fails the save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      hookSpy.mockRejectedValueOnce(new Error('boom'))
+      ;(delete${S} as any).mockResolvedValue({ success: true })
+      await expect(deleteHandler({ __params: { ${idParam}: 'rec_1' } } as any)).resolves.toMatchObject({ success: true })
+      expect(delete${S}).toHaveBeenCalled()
+    })
+
+    it('a failing before-read never fails the save', async () => {
+      whereSpy.mockRejectedValueOnce(new Error('db'))
+      ;(delete${S} as any).mockResolvedValue({ success: true })
+      await expect(deleteHandler({ __params: { ${idParam}: 'rec_1' } } as any)).resolves.toMatchObject({ success: true })
+      expect(hookSpy).toHaveBeenCalledTimes(1)
+      expect(hookSpy).toHaveBeenCalledWith('crouton:activity', expect.objectContaining({ before: null }))
     })
   })`
 
@@ -345,7 +418,9 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
  * mocked team-auth util + queries module and a fake H3 event. Covers what the
  * schema-smoke can't — team-scoping (unauthenticated → rejected; queries called
  * with the resolved team id) and error paths (invalid body → rejected, missing
- * id → 400, not-found → 404). Runtime-free: no Nuxt/DB, no network.
+ * id → 400, not-found → 404) and Activité (#4766: a successful save asks for
+ * one crouton:activity entry, a failed save none, a failing hook or before-read
+ * never fails the save). Runtime-free: no Nuxt/DB, no network.
  * Regenerate with --force --tests.
  */
 `
@@ -356,8 +431,12 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
 // BEFORE the route modules import (vi.hoisted runs first) so that the route's
 // \`export default defineEventHandler(...)\` evaluates. \`createError\` attaches its
 // fields to the thrown Error so status codes stay assertable.
+// Activité (#4766): hookSpy stands in for useNitroApp().hooks.callHook, whereSpy
+// resolves the endpoints' plain "before" read (useDB().select().from().where()).
+const { hookSpy, whereSpy } = vi.hoisted(() => ({ hookSpy: vi.fn(), whereSpy: vi.fn() }))
 vi.hoisted(() => {
   const g = globalThis as any
+  g.useDB = () => ({ select: () => ({ from: () => ({ where: (...a: any[]) => whereSpy(...a) }) }) })
   g.defineEventHandler = (fn: any) => fn
   g.useServerTiming = () => ({ start: () => ({ end: () => {} }) })
   g.getQuery = (event: any) => event?.__query ?? {}
@@ -367,6 +446,9 @@ vi.hoisted(() => {
   g.createError = (err: any) => Object.assign(new Error(err?.statusText || err?.message || 'error'), err)
 })
 
+vi.mock('nitropack/runtime', () => ({
+  useNitroApp: () => ({ hooks: { callHook: hookSpy } }),
+}))
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
   resolveTeamAndCheckMembership: vi.fn(),
 }))
@@ -389,6 +471,7 @@ ${handlerImports.join('\n')}
 const TEAM = { id: 'team_1' }
 const USER = { id: 'user_1' }
 const MEMBERSHIP = { role: 'member' }
+const COLLECTION = '${data.layerCamelCase}${pascalCasePlural}'
 const VALID_BODY = ${validBodyLiteral}${invalidConst}
 
 ${usesRoleGuard
@@ -406,6 +489,9 @@ const unauth = () => (resolveTeamAndCheckMembership as any).mockRejectedValueOnc
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.restoreAllMocks()
+  hookSpy.mockReset().mockResolvedValue(undefined)
+  whereSpy.mockReset().mockResolvedValue([])
   authed()
 })
 
