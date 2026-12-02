@@ -19,6 +19,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/useNavigation.ts` | Build navigation from published pages (nested slug paths) |
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
+| `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
@@ -32,6 +33,9 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/components/Workspace/Editor.vue` | `CroutonPagesWorkspaceEditor` — the page editor. **Mobile-first tabbed layout (#307):** one consolidated toolbar (`CroutonPagesEditorToolbar`), then a **language bar** (`CroutonSubBar`: locale dropdown + Preview) whose **shared editing locale drives every tab's translatable fields**, then **Content / Settings / SEO** tabs (#4608: Content first; an existing page opens on Content, a new page opens on Settings where its empty required title/slug live — order + default in `app/utils/editor-tabs.ts`). Title/slug + block content use `CroutonI18nInput` in **tabs layout with `active-locale` + `hide-locale-switcher`** (the language bar is the single switcher). SEO is translatable (follows the bar); SEO-title placeholder = the live page title; an AI "Generate" button (gated on `hasApp('ai')`) drafts the description via `/api/ai/generate-seo`. Emits `back` (mobile slideover dismiss). |
 | `app/components/Editor/BlockEditorWithPreview.vue` | `CroutonPagesEditorBlockEditorWithPreview` — block editor + live preview tabs. Renders **inline at every size** (hosted in the full-height Content tab, #307) with an optional fullscreen focus mode (teleports the same instance into a modal). |
 | `app/components/Editor/BlockEditor.vue` | Block-based page editor |
+| `app/components/Editor/PreviewSlideover.vue` | `CroutonPagesEditorPreviewSlideover` - The editor's « Preview » drawer: header, language buttons, draft badge; hosts `CroutonPagesEditorPreviewFrame` (#4622). |
+| `app/components/Editor/PreviewFrame.vue` | `CroutonPagesEditorPreviewFrame` - Phone 390 / Tablet 820 / Desktop 1280 / Wide 1600 picker; an iframe of `/admin/[team]/pages-preview` at the real width (so window breakpoints follow it), scaled to fit with « N px wide · shown at P% ». Sends the unsaved page over same-origin postMessage after the frame's ready message, and on every change. Logic in `app/utils/preview-frame.ts` (`frameLayout`, `acceptPreviewMessage`, tested). |
+| `app/pages/admin/[team]/pages-preview.vue` | The preview frame's route (`public` layout, `pages:edit` guard, noindex): renders the page it receives by postMessage, follows the page's layout + `hideNav`, always hides auth controls; never sets `pageEditing`. |
 | `app/components/Editor/Toolbar.vue` | `CroutonPagesEditorToolbar` - **One consolidated bar** (#307 mobile redesign): `← back · ●status · visibility-icon · page name · ⋮ overflow · Save`. Back arrow (`showBack`/`@back`) shows on mobile only (folds in the workspace slideover's back affordance). Status + visibility are always-visible icon dropdowns (parent-provided `*DropdownItems` mutate state directly — no `update:*` emit). The `⋮` overflow holds only Preview / Open / (AI) / Delete — **Settings and Visibility are no longer here** (Settings is a tab, Visibility is its own icon). "Open" uses `window.open` via `onSelect` so the menu shows no external-link ↗ glyph. |
 | `app/components/Editor/SettingsPanel.vue` | `CroutonPagesEditorSettingsPanel` - Page-settings fields panel, rendered **inline in the editor's "Settings" tab** (#307 — no longer a slideover). Sections: General (page type, parent), Appearance (layout), Navigation (in-menu + chrome toggles), Access (scoped access code). Owns no state — re-emits `update:*` events for the parent to apply. |
 | `app/components/Editor/LayoutPicker.vue` | `CroutonPagesEditorLayoutPicker` - Visual layout selector: a grid of selectable cards (wireframe thumbnail + icon + label + description) over `layoutOptions`. Emits `update:modelValue` + `layout-change`. |
@@ -120,7 +124,7 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 
 1. Extend the package in `nuxt.config.ts`: `extends: ['@fyit/crouton-core', '@fyit/crouton-pages']`
 2. `pnpm db:generate` → the `pages_pages` table lands in the app's migrations
-3. Navigate to `/admin/[team]/pages`
+3. Navigate to `/admin/[team]/workspace`
 
 ## Page Type Registration
 
@@ -304,7 +308,7 @@ const {
 
 Block properties with `type: 'image'` are rendered with `ImageEditor.vue`, which provides:
 - Image preview with edit/delete overlay buttons
-- Upload via `CroutonImageUpload` (auto-uploads to `/api/upload-image`)
+- Upload: with crouton-assets installed, opens `CroutonAssetsPicker` on its upload step (crop → alt text → saved to the media library; no second crop afterwards); without it, `CroutonImageUpload` auto-uploads to `/api/upload-image`
 - Direct URL input mode
 - Emits image URL string via `v-model`
 
@@ -361,9 +365,12 @@ Auth is read defensively: crouton-auth is not a dependency of this package, so
 means **show** the block — a missing auth package can never blank a page. Same
 for corrupt stored values: every unusable input fails *open*.
 
-Editor previews (`BlockPropertyPanel`, `BlockEditorWithPreview`) pass
+The block property panel's preview (`BlockPropertyPanel`) passes
 `ignore-visibility` so an author always sees the block being configured, even
-one they just hid from themselves.
+one they just hid from themselves. The page previews (the Content tab's Preview
+and the « Preview » drawer, both `CroutonPagesEditorPreviewFrame`) render through
+`CroutonPagesRenderer` without it: viewport rules follow the picked width, and
+blocks for signed-out visitors are hidden from the signed-in editor (#4688).
 
 ### Adding Custom Blocks
 
@@ -429,8 +436,8 @@ Components auto-import with `CroutonPages` prefix:
 - **Collection binder items**: `/[team]/[locale]/{binder-slug}/{itemId}` — when the
   last segment isn't a page slug, it's treated as a binder item id (binder ids are
   nanoids, so they never collide with human slugs).
-- **Admin**: `/admin/[team]/pages` (uses CroutonCollection with tree layout)
-- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`; Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
+- **Admin**: `/admin/[team]/workspace` (the Finder-style pages workspace)
+- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`, ties broken by page id (same rule as the Workspace list, `comparePageOrder`); Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
 
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
@@ -791,6 +798,8 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 | `/api/public/[team]/[collection]` | GET | Public collection list (no auth, SWR cached) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
 
+The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member.
+
 ### Public Collection Endpoints
 
 Collection-binder pages with `visibility: 'public'` and `status: 'published'` automatically expose their bound collection via unauthenticated endpoints. These endpoints:
@@ -841,7 +850,7 @@ The pages package replaces the dashboard with a pages-based system:
 
 1. Install `nuxt-crouton-pages` layer
 2. Generate the migration: `pnpm db:generate` (the `pages` collection ships with the package)
-3. Create pages in admin: `/admin/[team]/pages`
+3. Create pages in admin: `/admin/[team]/workspace`
 4. Enable redirect (optional):
 
 ```typescript

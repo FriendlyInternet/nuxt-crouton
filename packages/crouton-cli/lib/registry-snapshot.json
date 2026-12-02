@@ -1,0 +1,1638 @@
+{
+  "admin": {
+    "alias": "admin",
+    "package": "@fyit/crouton-admin",
+    "description": "Admin dashboard components for user/team management and impersonation",
+    "hasSchema": false,
+    "bundled": true,
+    "aiHint": null,
+    "dependencies": [
+      "@fyit/crouton-auth"
+    ],
+    "category": "core",
+    "ai": {
+      "composables": [
+        "useAdminUsers",
+        "useAdminTeams",
+        "useAdminStats",
+        "useImpersonation"
+      ],
+      "components": [
+        "Dashboard",
+        "ImpersonationBanner"
+      ]
+    }
+  },
+  "ai": {
+    "alias": "ai",
+    "package": "@fyit/crouton-ai",
+    "description": "AI integration with Anthropic Claude and OpenAI",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app has AI/LLM features or chat",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        "useChat",
+        "createAIProvider"
+      ],
+      "components": [
+        "AIPageGenerator",
+        "AITranslateButton"
+      ]
+    }
+  },
+  "analytics": {
+    "alias": "analytics",
+    "package": "@fyit/crouton-analytics",
+    "description": "Provider-agnostic usage analytics — PostHog default, swappable backend, lean-loop events",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when an app or POC needs product-usage analytics (pageviews, funnels, lean-startup validation events). PostHog by default (already wired in this org); swappable to a self-host sink. NOT for CRUD audit — that is crouton-events.",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        {
+          "name": "useCroutonAnalytics",
+          "description": "track()/pageview()/identify()/optOut() with a swappable provider resolved from runtime config"
+        }
+      ]
+    }
+  },
+  "assets": {
+    "alias": "assets",
+    "package": "@fyit/crouton-assets",
+    "description": "Asset management - media library with NuxtHub blob storage",
+    "hasSchema": true,
+    "bundled": false,
+    "aiHint": "use when app has media uploads or file management",
+    "dependencies": [],
+    "category": "addon",
+    "layer": {
+      "name": "crouton",
+      "reason": "The table is croutonAssets (crouton_assets), shared by every app that extends this package."
+    },
+    "ai": {
+      "collections": [
+        {
+          "name": "asset",
+          "description": "Media library: uploaded files in blob storage with alt text and dimensions"
+        }
+      ],
+      "composables": [
+        "useAssetUpload"
+      ],
+      "components": [
+        "CroutonAssetsPicker",
+        "CroutonAssetsPickerTrigger",
+        "CroutonAssetsPickerLibrary",
+        "CroutonAssetsLibrary",
+        "CroutonAssetsUploader",
+        "CroutonAssetsCard",
+        "CroutonAssetsAssetTile",
+        "CroutonAssetsForm",
+        "CroutonAssetsFormUpdate"
+      ]
+    }
+  },
+  "auth": {
+    "alias": "auth",
+    "package": "@fyit/crouton-auth",
+    "description": "Authentication with Better Auth - teams, billing, passkeys, 2FA",
+    "hasSchema": true,
+    "bundled": true,
+    "aiHint": null,
+    "dependencies": [],
+    "category": "core",
+    "ai": {
+      "collections": [
+        {
+          "name": "user",
+          "description": "User accounts"
+        },
+        {
+          "name": "session",
+          "description": "Active sessions"
+        },
+        {
+          "name": "account",
+          "description": "OAuth accounts"
+        },
+        {
+          "name": "verification",
+          "description": "Email verification tokens"
+        },
+        {
+          "name": "organization",
+          "description": "Teams/organizations"
+        },
+        {
+          "name": "member",
+          "description": "Team members"
+        },
+        {
+          "name": "invitation",
+          "description": "Team invitations"
+        },
+        {
+          "name": "passkey",
+          "description": "WebAuthn passkeys"
+        },
+        {
+          "name": "twoFactor",
+          "description": "Two-factor auth config"
+        },
+        {
+          "name": "subscription",
+          "description": "Stripe subscriptions"
+        },
+        {
+          "name": "domain",
+          "description": "Custom domains"
+        },
+        {
+          "name": "scopedAccessToken",
+          "description": "Scoped API tokens"
+        },
+        {
+          "name": "teamSettings",
+          "description": "Per-team settings"
+        }
+      ],
+      "composables": [
+        "useAuth",
+        "useTeamContext"
+      ],
+      "components": [
+        "AccountSettingsModal",
+        "AdminEmailLogs",
+        "AuthRouteModal",
+        "CroutonUserPill",
+        "TeamCreateForm",
+        "TeamDeleteConfirm",
+        "TeamInvitations",
+        "TeamMemberInviteForm",
+        "TeamMembers",
+        "TeamSettings",
+        "TeamSwitcher"
+      ]
+    }
+  },
+  "bookings": {
+    "alias": "bookings",
+    "package": "@fyit/crouton-bookings",
+    "description": "Bookings for locations with or without time slots, each offering team products with a stock, with optional email notifications. Perfect for courts, rooms, appointments, equipment rentals, and more.",
+    "hasSchema": true,
+    "bundled": false,
+    "aiHint": "use when app involves appointments, reservations, or scheduling",
+    "dependencies": [
+      "@fyit/crouton-core",
+      "@fyit/crouton-auth",
+      "@fyit/crouton-catalog"
+    ],
+    "category": "miniapp",
+    "layer": {
+      "name": "bookings",
+      "reason": "Table names are prefixed with \"bookings\" (e.g., bookingsBookings). This cannot be changed."
+    },
+    "extensionPoints": [
+      {
+        "collection": "booking",
+        "allowedFields": [
+          "customData",
+          "metadata",
+          "notes"
+        ],
+        "description": "Add custom fields to booking records for additional data capture."
+      },
+      {
+        "collection": "location",
+        "allowedFields": [
+          "customData",
+          "metadata",
+          "amenities"
+        ],
+        "description": "Add custom fields to locations for venue-specific attributes."
+      }
+    ],
+    "configuration": {
+      "email.enabled": {
+        "type": "boolean",
+        "label": "Enable Email Notifications",
+        "description": "Send booking confirmations, reminders, and follow-ups via email.",
+        "default": false
+      },
+      "bookingModes": {
+        "type": "multiselect",
+        "label": "Booking Modes",
+        "description": "How resources can be booked.",
+        "default": [
+          "slots"
+        ],
+        "options": [
+          {
+            "value": "slots",
+            "label": "Time Slots (courts, rooms, appointments)"
+          }
+        ]
+      }
+    },
+    "ai": {
+      "collections": [
+        {
+          "name": "booking",
+          "description": "Individual booking/reservation records with date, slot, location, and customer info.",
+          "schema": {
+            "location": {
+              "type": "string",
+              "refTarget": "locations",
+              "meta": {
+                "required": true,
+                "label": "Location",
+                "area": "main",
+                "group": "bookingDetails"
+              }
+            },
+            "product": {
+              "type": "reference",
+              "meta": {
+                "label": "Product",
+                "area": "main",
+                "group": "bookingDetails",
+                "help": "The product this booking is for."
+              }
+            },
+            "date": {
+              "type": "date",
+              "meta": {
+                "required": true,
+                "label": "Booking Date",
+                "area": "main",
+                "group": "bookingDetails"
+              }
+            },
+            "slot": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Time Slot",
+                "area": "main",
+                "group": "bookingDetails",
+                "dependsOn": "location",
+                "dependsOnField": "slots",
+                "dependsOnCollection": "locations",
+                "displayAs": "slotButtonGroup"
+              }
+            },
+            "group": {
+              "type": "string",
+              "meta": {
+                "label": "Age Group",
+                "area": "main",
+                "group": "bookingDetails",
+                "optionsCollection": "bookingsSettings",
+                "optionsField": "groups",
+                "displayAs": "optionsSelect",
+                "creatable": true
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "meta": {
+                "required": true,
+                "label": "Quantity",
+                "default": 1,
+                "area": "sidebar",
+                "group": "bookingDetails",
+                "help": "Number of units being booked (1 for slot mode, N for inventory mode)"
+              }
+            },
+            "status": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "default": "confirmed",
+                "label": "Status",
+                "area": "sidebar",
+                "group": "settings",
+                "optionsCollection": "bookingsSettings",
+                "optionsField": "statuses",
+                "displayAs": "optionsSelect",
+                "creatable": true
+              }
+            }
+          }
+        },
+        {
+          "name": "location",
+          "description": "Bookable locations, with or without time slots, each listing team products with a stock.",
+          "schema": {
+            "title": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "translatable": true,
+                "label": "Title",
+                "maxLength": 200,
+                "area": "main",
+                "group": "basic"
+              }
+            },
+            "color": {
+              "type": "string",
+              "meta": {
+                "label": "Color",
+                "component": "ColorPicker",
+                "area": "sidebar",
+                "group": "basic",
+                "help": "Color used for this location's bookings in the calendar"
+              }
+            },
+            "street": {
+              "type": "string",
+              "meta": {
+                "translatable": true,
+                "label": "Street",
+                "area": "main",
+                "group": "address"
+              }
+            },
+            "zip": {
+              "type": "string",
+              "meta": {
+                "translatable": true,
+                "label": "ZIP Code",
+                "area": "main",
+                "group": "address"
+              }
+            },
+            "city": {
+              "type": "string",
+              "meta": {
+                "translatable": true,
+                "label": "City",
+                "area": "main",
+                "group": "address"
+              }
+            },
+            "location": {
+              "type": "text",
+              "meta": {
+                "label": "Coordinates (GeoJSON)",
+                "area": "main",
+                "group": "address"
+              }
+            },
+            "content": {
+              "type": "richText",
+              "meta": {
+                "translatable": true,
+                "label": "Content",
+                "area": "main",
+                "group": "content"
+              }
+            },
+            "allowedMemberIds": {
+              "type": "array",
+              "meta": {
+                "label": "Allowed Member IDs",
+                "area": "sidebar",
+                "group": "access",
+                "help": "User IDs that are allowed to book at this location"
+              }
+            },
+            "slots": {
+              "type": "repeater",
+              "meta": {
+                "label": "Available Time Slots",
+                "repeaterComponent": "Slot",
+                "addLabel": "Add Time Slot",
+                "sortable": true,
+                "area": "main",
+                "group": "scheduling",
+                "help": "Leave empty for a location booked by the whole day.",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "required": true,
+                    "label": "Slot Name"
+                  }
+                }
+              }
+            },
+            "products": {
+              "type": "repeater",
+              "meta": {
+                "label": "Products",
+                "area": "main",
+                "group": "scheduling",
+                "help": "Products this location offers, each with its own stock.",
+                "properties": {
+                  "product": {
+                    "type": "string",
+                    "required": true,
+                    "label": "Product"
+                  },
+                  "stock": {
+                    "type": "number",
+                    "required": true,
+                    "label": "Stock",
+                    "default": 1
+                  }
+                }
+              }
+            },
+            "openDays": {
+              "type": "array",
+              "meta": {
+                "nullable": true,
+                "label": "Open Days",
+                "area": "main",
+                "group": "scheduling",
+                "component": "CroutonBookingsOpenDaysPicker",
+                "help": "Days of the week this location is open. Empty/null means every day."
+              }
+            },
+            "slotSchedule": {
+              "type": "json",
+              "meta": {
+                "nullable": true,
+                "label": "Slot Schedule",
+                "area": "main",
+                "group": "scheduling",
+                "component": "CroutonBookingsScheduleGrid",
+                "help": "Per-slot day-of-week availability. Null means all slots follow open days."
+              }
+            },
+            "blockedDates": {
+              "type": "repeater",
+              "meta": {
+                "nullable": true,
+                "label": "Blocked Dates",
+                "repeaterComponent": "BlockedDateInput",
+                "addLabel": "Add Blocked Period",
+                "sortable": false,
+                "area": "main",
+                "group": "scheduling",
+                "help": "Date ranges when the location is closed (holidays, maintenance, etc.)"
+              }
+            },
+            "offerFullDay": {
+              "type": "boolean",
+              "meta": {
+                "label": "Offer a full-day option",
+                "default": false,
+                "area": "main",
+                "group": "scheduling",
+                "help": "Adds a full-day option next to the named slots. It blocks the other slots on that date, and any booked slot blocks it."
+              }
+            },
+            "maxBookingsPerMonth": {
+              "type": "number",
+              "meta": {
+                "label": "Max Bookings Per Month",
+                "area": "sidebar",
+                "group": "limits",
+                "help": "Maximum bookings a user can make per calendar month. Empty = unlimited."
+              }
+            }
+          }
+        },
+        {
+          "name": "settings",
+          "description": "Team-wide booking configuration including statuses and age groups.",
+          "schema": {
+            "statuses": {
+              "type": "repeater",
+              "meta": {
+                "label": "Booking Statuses",
+                "repeaterComponent": "CroutonFormTranslatableOptionItem",
+                "addLabel": "Add Status",
+                "sortable": true,
+                "area": "main",
+                "group": "bookingOptions"
+              }
+            },
+            "groups": {
+              "type": "repeater",
+              "meta": {
+                "label": "Age Groups",
+                "repeaterComponent": "CroutonFormTranslatableOptionItem",
+                "addLabel": "Add Group",
+                "sortable": true,
+                "area": "main",
+                "group": "bookingOptions"
+              }
+            },
+            "sendEmails": {
+              "type": "boolean",
+              "meta": {
+                "label": "Send emails",
+                "default": true,
+                "required": true,
+                "area": "main"
+              }
+            }
+          }
+        }
+      ],
+      "composables": [
+        "useBookingAvailability",
+        "useBookingCart",
+        "useBookingEmail",
+        "useBookingEmailVariables",
+        "useBookingsList",
+        "useBookingsSettings",
+        "useBookingSlots",
+        "useBookingOptions"
+      ],
+      "components": [
+        "CroutonBookingsPanel",
+        "CroutonBookingsCalendar",
+        "CroutonBookingsList",
+        "CroutonBookingsBookingCard",
+        "CroutonBookingsSlotIndicator",
+        "CroutonBookingsDateBadge",
+        "CroutonBookingsLocationTabs",
+        "CroutonBookingsLayoutList",
+        "CroutonBookingsLayoutCalendar"
+      ]
+    }
+  },
+  "calendar": {
+    "alias": "calendar",
+    "package": "@fyit/crouton-calendar",
+    "description": "Swipeable week/month calendar views",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app needs a week/month calendar view of dated items",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "components": [
+        "CroutonCalendarWeek",
+        "CroutonCalendarMonth"
+      ]
+    }
+  },
+  "catalog": {
+    "alias": "catalog",
+    "package": "@fyit/crouton-catalog",
+    "description": "Shared team product list: what a team offers, used by bookings (stock) and later sales (price)",
+    "hasSchema": true,
+    "bundled": false,
+    "aiHint": "use when a team needs one shared list of products that other packages build on",
+    "dependencies": [],
+    "category": "addon",
+    "layer": {
+      "name": "catalog",
+      "reason": "Table names are prefixed with \"catalog\" (catalogProducts). This cannot be changed."
+    },
+    "ai": {
+      "collections": [
+        {
+          "name": "product",
+          "description": "What a team offers: products that bookings gives a stock and sales gives a price."
+        }
+      ]
+    }
+  },
+  "charts": {
+    "alias": "charts",
+    "package": "@fyit/crouton-charts",
+    "description": "Chart visualizations powered by nuxt-charts, connected to collections",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app needs data visualization, graphs, charts, analytics dashboards",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        {
+          "name": "useCollectionChart",
+          "description": "Fetch and transform collection data for charting"
+        }
+      ],
+      "components": [
+        "CroutonChartsWidget",
+        "CroutonChartsBlocksChartBlockRender",
+        "CroutonChartsBlocksChartBlockView"
+      ]
+    }
+  },
+  "collab": {
+    "alias": "collab",
+    "package": "@fyit/crouton-collab",
+    "description": "Real-time collaboration with Yjs CRDTs — WebSocket rooms, presence, and cross-client collection sync",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app needs real-time collaboration or cross-client list sync",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        "useCollabConnection",
+        "useCollabSync",
+        "useCollabPresence",
+        "useCollabEditor",
+        "useCollabLocalizedContent",
+        "useCollabRoomUsers",
+        "useCollectionSyncSignal",
+        "useFormCollabPresence"
+      ],
+      "components": [
+        "CollabStatus",
+        "CollabPresence",
+        "CollabCursors",
+        "CollabIndicator",
+        "CollabEditingBadge"
+      ]
+    }
+  },
+  "core": {
+    "alias": "core",
+    "package": "@fyit/crouton-core",
+    "description": "Base CRUD framework with collections, forms, tables, and team support",
+    "hasSchema": false,
+    "bundled": true,
+    "aiHint": null,
+    "dependencies": [],
+    "category": "core",
+    "ai": {
+      "composables": [
+        "useCollections",
+        "useCollectionImport",
+        "useCroutonApps",
+        "useDisplayConfig"
+      ],
+      "components": [
+        "CroutonCollection",
+        "CroutonDetail",
+        "CroutonFormLayout",
+        "CroutonDefaultCard",
+        "CroutonPillNotice",
+        "CroutonImageUpload",
+        "CroutonBlockFrame",
+        "CroutonBoolean",
+        "CroutonCalendar",
+        "CroutonCollectionViewer",
+        "CroutonConfirmButton",
+        "CroutonDate",
+        "CroutonDeleteButton",
+        "CroutonDependentFieldCardMini",
+        "CroutonFormActionButton",
+        "CroutonFormColorPicker",
+        "CroutonFormDependentFieldLoader",
+        "CroutonFormDependentSelectOption",
+        "CroutonFormOptionsSelect",
+        "CroutonFormReferenceSelect",
+        "CroutonFormRepeater",
+        "CroutonIconPicker",
+        "CroutonImageCropper",
+        "CroutonImportButton",
+        "CroutonKanban",
+        "CroutonKanbanColumn",
+        "CroutonItemButtonsMini",
+        "CroutonItemCardMini",
+        "CroutonOptionsFieldCardMini",
+        "CroutonQrCode",
+        "CroutonRedirectsCard",
+        "CroutonRedirectsList",
+        "CroutonSubBar",
+        "CroutonTableHeader",
+        "CroutonTabsPanel",
+        "CroutonTreeView",
+        "CroutonUsersCardMini",
+        "CroutonValidationErrorSummary",
+        "CroutonWorkspaceEditor",
+        "CroutonWorkspaceLayout"
+      ]
+    }
+  },
+  "devtools": {
+    "alias": "devtools",
+    "package": "@fyit/crouton-devtools",
+    "description": "Nuxt Devtools integration for Crouton",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": null,
+    "dependencies": [],
+    "category": "addon"
+  },
+  "editor": {
+    "alias": "editor",
+    "package": "@fyit/crouton-editor",
+    "description": "Rich text editor - TipTap-based with slash commands, variables, and live preview",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app has content/articles/posts/rich text",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        "useEditorVariables"
+      ],
+      "components": [
+        "CroutonEditorSimple",
+        "CroutonEditorBlocks",
+        "CroutonEditorVariables",
+        "CroutonEditorPreview",
+        "CroutonEditorWithPreview"
+      ]
+    }
+  },
+  "email": {
+    "alias": "email",
+    "package": "@fyit/crouton-email",
+    "description": "Email integration with Vue Email and Resend",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app sends transactional or marketing emails",
+    "dependencies": [],
+    "category": "addon"
+  },
+  "events": {
+    "alias": "events",
+    "package": "@fyit/crouton-events",
+    "description": "Event tracking - audit trail for all CRUD operations",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app needs audit trail or event tracking",
+    "dependencies": [],
+    "category": "addon"
+  },
+  "flow": {
+    "alias": "flow",
+    "package": "@fyit/crouton-flow",
+    "description": "Interactive node graph visualization for collections with real-time multiplayer sync",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app needs graph/DAG visualization, decision trees, or flow diagrams",
+    "dependencies": [
+      "crouton-collab"
+    ],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        "useFlowSync",
+        "useFlowPresence",
+        "useFlowData",
+        "useFlowLayout",
+        "useFlowMutation"
+      ],
+      "components": [
+        "CroutonFlow",
+        "CroutonFlowSiteFlow"
+      ]
+    }
+  },
+  "i18n": {
+    "alias": "i18n",
+    "package": "@fyit/crouton-i18n",
+    "description": "Multi-language support with database-backed translations",
+    "hasSchema": true,
+    "bundled": true,
+    "aiHint": null,
+    "dependencies": [
+      "@fyit/crouton-auth"
+    ],
+    "category": "core",
+    "ai": {
+      "collections": [
+        {
+          "name": "translationsUi",
+          "description": "UI translation overrides"
+        }
+      ],
+      "composables": [
+        "useT"
+      ],
+      "components": [
+        "CroutonI18nBlockTranslateTrigger",
+        "CroutonI18nInput",
+        "CroutonI18nLanguageSwitcher",
+        "CroutonI18nListCards",
+        "TranslationsUiList"
+      ]
+    }
+  },
+  "layout": {
+    "alias": "layout",
+    "package": "@fyit/crouton-layout",
+    "description": "Deterministic layout engine — editor, renderer, default-layout pass, placeable blocks, and layout_configs storage",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": null,
+    "dependencies": [],
+    "category": "core",
+    "ai": {
+      "components": [
+        "CroutonLayout",
+        "CroutonLayoutBreakpointAuthor",
+        "CroutonLayoutCollection",
+        "CroutonLayoutForm",
+        "CroutonLayoutRenderer",
+        "CroutonLayoutSpikeStats",
+        "CroutonLayoutStoreScope"
+      ]
+    }
+  },
+  "maps": {
+    "alias": "maps",
+    "package": "@fyit/crouton-maps",
+    "description": "MapLibre GL integration (@geoql/v-maplibre) with map components, markers, Nominatim geocoding, and OpenFreeMap style presets — no API key required. Used by crouton-bookings for location maps.",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app has location features or map displays",
+    "dependencies": [],
+    "category": "addon",
+    "layer": {
+      "name": "maps",
+      "reason": "No database tables — provides components and composables only."
+    },
+    "extensionPoints": [],
+    "configuration": {
+      "style": {
+        "runtimeConfig": "public",
+        "type": "select",
+        "label": "Default Map Style",
+        "description": "Default OpenFreeMap style for all maps. Keyless — no token required. Can be overridden per component or via MAPS_STYLE env var.",
+        "default": "liberty",
+        "options": [
+          {
+            "value": "liberty",
+            "label": "Liberty (default)"
+          },
+          {
+            "value": "positron",
+            "label": "Positron (light)"
+          },
+          {
+            "value": "bright",
+            "label": "Bright"
+          },
+          {
+            "value": "dark",
+            "label": "Dark"
+          },
+          {
+            "value": "fiord",
+            "label": "Fiord (muted)"
+          }
+        ]
+      },
+      "geocodingUrl": {
+        "runtimeConfig": "server",
+        "type": "string",
+        "label": "Nominatim URL",
+        "description": "Base URL for the Nominatim geocoding server. Set via NOMINATIM_URL env var. Defaults to the public OpenStreetMap instance; point at a self-hosted instance to avoid rate limits.",
+        "default": "https://nominatim.openstreetmap.org"
+      }
+    },
+    "ai": {
+      "collections": [],
+      "composables": [
+        "useGeocode",
+        "useMapConfig",
+        "useMarkerColor",
+        "useMapStyles",
+        "useCurrentLocation"
+      ],
+      "components": [
+        "CroutonMapsMap",
+        "CroutonMapsMarker",
+        "CroutonMapsPopup",
+        "CroutonMapsPreview",
+        "CroutonMapsCurrentLocationButton"
+      ]
+    }
+  },
+  "mcp-toolkit": {
+    "alias": "mcp-toolkit",
+    "package": "@fyit/crouton-mcp-toolkit",
+    "description": "Model Context Protocol toolkit for AI-powered collection generation",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": null,
+    "dependencies": [],
+    "category": "addon"
+  },
+  "pages": {
+    "alias": "pages",
+    "package": "@fyit/crouton-pages",
+    "description": "CMS-like page management with page types from app packages, tree/sortable layout, public rendering, and custom domain support.",
+    "hasSchema": true,
+    "bundled": false,
+    "aiHint": "use when app has CMS pages or landing pages",
+    "dependencies": [
+      "@fyit/crouton-core",
+      "@fyit/crouton-editor"
+    ],
+    "category": "addon",
+    "layer": {
+      "name": "pages",
+      "reason": "Table names are prefixed with \"pages\" (e.g., pagesPages). This cannot be changed."
+    },
+    "ai": {
+      "collections": [
+        {
+          "name": "pages",
+          "description": "CMS pages with support for page types from app packages"
+        }
+      ],
+      "composables": [
+        "usePageTypes",
+        "useDomainContext",
+        "useNavigation",
+        "usePageBlocks"
+      ],
+      "components": [
+        "CroutonPagesRenderer",
+        "CroutonPagesPublicPage",
+        "CroutonPagesRegularContent",
+        "CroutonPagesBlockContent",
+        "CroutonPagesEditorBlockEditor",
+        "CroutonPagesEditorBlockEditorWithPreview"
+      ]
+    }
+  },
+  "printing": {
+    "alias": "printing",
+    "package": "@fyit/crouton-printing",
+    "description": "Domain-agnostic printing: a shared print-job queue, ESC/POS engine, output drivers, and on-site transport that any package can print through",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when a package needs to print receipts/tickets/labels to thermal or browser printers; provides enqueuePrintJob() over a shared print-job queue",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "components": [
+        "CroutonPrintingTransportPicker"
+      ]
+    }
+  },
+  "sales": {
+    "alias": "sales",
+    "package": "@fyit/crouton-sales",
+    "description": "Event-based POS system for pop-up events, markets, and temporary retail. Includes products, categories, orders, and optional thermal receipt printing.",
+    "hasSchema": true,
+    "bundled": false,
+    "aiHint": "use when app needs point of sale, product catalog, or order management",
+    "dependencies": [
+      "@fyit/crouton",
+      "@fyit/crouton-auth"
+    ],
+    "category": "miniapp",
+    "layer": {
+      "name": "sales",
+      "reason": "Table names are prefixed with \"sales\" (e.g., salesProducts, salesOrders). This cannot be changed."
+    },
+    "extensionPoints": [
+      {
+        "collection": "product",
+        "allowedFields": [
+          "customData",
+          "metadata"
+        ],
+        "description": "Add custom fields to products for additional attributes."
+      },
+      {
+        "collection": "order",
+        "allowedFields": [
+          "customData",
+          "metadata"
+        ],
+        "description": "Add custom fields to orders for additional tracking data."
+      },
+      {
+        "collection": "event",
+        "allowedFields": [
+          "customData",
+          "metadata"
+        ],
+        "description": "Add custom fields to events for venue-specific information."
+      }
+    ],
+    "configuration": {
+      "print.enabled": {
+        "runtimeConfig": "server",
+        "type": "boolean",
+        "label": "Enable Thermal Printing",
+        "description": "Enable receipt printing to thermal printers. Requires network-connected printers.",
+        "default": false
+      }
+    },
+    "ai": {
+      "collections": [
+        {
+          "name": "event",
+          "description": "Event records with dates, status, and helper PIN for volunteer login.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "title": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Event Name",
+                "maxLength": 200
+              }
+            },
+            "slug": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "unique": true,
+                "label": "URL Slug"
+              }
+            },
+            "description": {
+              "type": "text",
+              "meta": {
+                "label": "Description"
+              }
+            },
+            "eventType": {
+              "type": "string",
+              "meta": {
+                "label": "Event Type",
+                "default": "standard"
+              }
+            },
+            "startDate": {
+              "type": "date",
+              "meta": {
+                "label": "Start Date"
+              }
+            },
+            "endDate": {
+              "type": "date",
+              "meta": {
+                "label": "End Date"
+              }
+            },
+            "status": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Status",
+                "default": "upcoming"
+              }
+            },
+            "isCurrent": {
+              "type": "boolean",
+              "meta": {
+                "label": "Current Event",
+                "default": false
+              }
+            },
+            "requiresClient": {
+              "type": "boolean",
+              "meta": {
+                "label": "Requires Client",
+                "default": true,
+                "helpText": "When enabled, orders must be linked to a client. Disable for loose orders."
+              }
+            },
+            "helperPin": {
+              "type": "string",
+              "meta": {
+                "label": "Helper PIN",
+                "maxLength": 6,
+                "helpText": "PIN for volunteer login"
+              }
+            },
+            "currency": {
+              "type": "string",
+              "meta": {
+                "label": "Currency",
+                "default": "EUR",
+                "helpText": "Currency used to display prices for this event (EUR or USD)."
+              }
+            },
+            "metadata": {
+              "type": "json",
+              "meta": {
+                "label": "Metadata"
+              }
+            },
+            "archivedAt": {
+              "type": "date",
+              "meta": {
+                "label": "Archived At"
+              }
+            }
+          }
+        },
+        {
+          "name": "product",
+          "description": "Products with prices, options, and category assignments.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "eventId": {
+              "type": "uuid",
+              "refTarget": "events",
+              "meta": {
+                "required": true,
+                "label": "Event"
+              }
+            },
+            "categoryId": {
+              "type": "uuid",
+              "refTarget": "categories",
+              "meta": {
+                "required": true,
+                "label": "Category"
+              }
+            },
+            "locationId": {
+              "type": "uuid",
+              "refTarget": "locations",
+              "meta": {
+                "required": true,
+                "label": "Prep Location"
+              }
+            },
+            "title": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Product Name",
+                "maxLength": 200
+              }
+            },
+            "description": {
+              "type": "text",
+              "meta": {
+                "label": "Description"
+              }
+            },
+            "price": {
+              "type": "decimal",
+              "meta": {
+                "required": true,
+                "label": "Price",
+                "precision": 10,
+                "scale": 2
+              }
+            },
+            "isActive": {
+              "type": "boolean",
+              "meta": {
+                "label": "Active",
+                "default": true
+              }
+            },
+            "requiresRemark": {
+              "type": "boolean",
+              "meta": {
+                "label": "Requires Remark",
+                "default": false
+              }
+            },
+            "remarkPrompt": {
+              "type": "string",
+              "meta": {
+                "label": "Remark Prompt"
+              }
+            },
+            "hasOptions": {
+              "type": "boolean",
+              "meta": {
+                "label": "Has Options",
+                "default": false
+              }
+            },
+            "multipleOptionsAllowed": {
+              "type": "boolean",
+              "meta": {
+                "label": "Multiple Options",
+                "default": false
+              }
+            },
+            "options": {
+              "type": "repeater",
+              "meta": {
+                "label": "Options",
+                "helpText": "Product variants like sizes or extras",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "label": "Label",
+                    "required": true
+                  },
+                  "priceModifier": {
+                    "type": "decimal",
+                    "label": "Price +/-",
+                    "default": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "category",
+          "description": "Product categories for organizing menu items.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "eventId": {
+              "type": "uuid",
+              "refTarget": "events",
+              "meta": {
+                "required": true,
+                "label": "Event"
+              }
+            },
+            "title": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Category Name",
+                "maxLength": 100
+              }
+            },
+            "displayOrder": {
+              "type": "integer",
+              "meta": {
+                "label": "Display Order",
+                "default": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "order",
+          "description": "Customer orders with status tracking and optional client linkage.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "eventId": {
+              "type": "uuid",
+              "refTarget": "events",
+              "meta": {
+                "required": true,
+                "label": "Event"
+              }
+            },
+            "clientId": {
+              "type": "uuid",
+              "refTarget": "clients",
+              "meta": {
+                "label": "Client"
+              }
+            },
+            "clientName": {
+              "type": "string",
+              "meta": {
+                "label": "Client Name",
+                "maxLength": 200
+              }
+            },
+            "eventOrderNumber": {
+              "type": "integer",
+              "meta": {
+                "label": "Order Number"
+              }
+            },
+            "overallRemarks": {
+              "type": "text",
+              "meta": {
+                "label": "Special Instructions"
+              }
+            },
+            "locationRemarks": {
+              "type": "json",
+              "meta": {
+                "label": "Location Remarks",
+                "helpText": "Free-text remark per location, printed on that location's kitchen ticket. Not counted in sales."
+              }
+            },
+            "isPersonnel": {
+              "type": "boolean",
+              "meta": {
+                "label": "Staff Order",
+                "default": false
+              }
+            },
+            "status": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Status",
+                "default": "pending"
+              }
+            }
+          }
+        },
+        {
+          "name": "orderItem",
+          "description": "Line items within orders including quantity, price, and selected options.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "orderId": {
+              "type": "uuid",
+              "refTarget": "orders",
+              "meta": {
+                "required": true,
+                "label": "Order"
+              }
+            },
+            "productId": {
+              "type": "uuid",
+              "refTarget": "products",
+              "meta": {
+                "required": true,
+                "label": "Product"
+              }
+            },
+            "quantity": {
+              "type": "integer",
+              "meta": {
+                "required": true,
+                "label": "Quantity",
+                "default": 1
+              }
+            },
+            "unitPrice": {
+              "type": "decimal",
+              "meta": {
+                "required": true,
+                "label": "Unit Price",
+                "precision": 10,
+                "scale": 2
+              }
+            },
+            "totalPrice": {
+              "type": "decimal",
+              "meta": {
+                "required": true,
+                "label": "Total Price",
+                "precision": 10,
+                "scale": 2
+              }
+            },
+            "remarks": {
+              "type": "text",
+              "meta": {
+                "label": "Item Remarks"
+              }
+            },
+            "selectedOptions": {
+              "type": "json",
+              "meta": {
+                "label": "Selected Options"
+              }
+            }
+          }
+        },
+        {
+          "name": "location",
+          "description": "Preparation locations/stations within an event.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "eventId": {
+              "type": "uuid",
+              "refTarget": "events",
+              "meta": {
+                "required": true,
+                "label": "Event"
+              }
+            },
+            "title": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Location Name",
+                "maxLength": 100
+              }
+            },
+            "requiresHandover": {
+              "type": "boolean",
+              "meta": {
+                "label": "Moet bevestigd worden",
+                "default": true,
+                "helpText": "Aan: dit deel verschijnt op een scherm en iemand tikt Afgegeven zodra het buiten is. Uit: geen scherm, telt meteen als afgegeven."
+              }
+            }
+          }
+        },
+        {
+          "name": "client",
+          "description": "Customer records that can be reused across events.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "title": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Client Name",
+                "maxLength": 200
+              }
+            },
+            "isReusable": {
+              "type": "boolean",
+              "meta": {
+                "label": "Reusable",
+                "default": true,
+                "helpText": "Can be used across events"
+              }
+            },
+            "isActive": {
+              "type": "boolean",
+              "meta": {
+                "label": "Active",
+                "default": true,
+                "helpText": "Cleared when the end-of-tab receipt is printed"
+              }
+            }
+          }
+        },
+        {
+          "name": "eventSetting",
+          "description": "Key-value settings per event for custom configuration.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "eventId": {
+              "type": "uuid",
+              "refTarget": "events",
+              "meta": {
+                "required": true,
+                "label": "Event"
+              }
+            },
+            "settingKey": {
+              "type": "string",
+              "meta": {
+                "required": true,
+                "label": "Setting Key",
+                "maxLength": 100
+              }
+            },
+            "settingValue": {
+              "type": "text",
+              "meta": {
+                "label": "Setting Value"
+              }
+            },
+            "description": {
+              "type": "text",
+              "meta": {
+                "label": "Description"
+              }
+            }
+          }
+        },
+        {
+          "name": "kdsBump",
+          "description": "Kitchen-display bump records — one per (order × location) cleared off a screen, so kitchen and bar screens bump the same order independently.",
+          "schema": {
+            "id": {
+              "type": "uuid",
+              "meta": {
+                "primaryKey": true
+              }
+            },
+            "eventId": {
+              "type": "uuid",
+              "refTarget": "events",
+              "meta": {
+                "required": true,
+                "label": "Event"
+              }
+            },
+            "orderId": {
+              "type": "uuid",
+              "refTarget": "orders",
+              "meta": {
+                "required": true,
+                "label": "Order"
+              }
+            },
+            "locationId": {
+              "type": "uuid",
+              "refTarget": "locations",
+              "meta": {
+                "required": true,
+                "label": "Location",
+                "helpText": "One row per (order × location) cleared off a kitchen display — lets the kitchen and bar screens bump the same order independently."
+              }
+            }
+          }
+        }
+      ],
+      "composables": [
+        "usePosOrder",
+        "useHelperAuth"
+      ],
+      "components": [
+        "SalesClientOrderInterface",
+        "SalesClientCart",
+        "SalesClientProductList",
+        "SalesClientCategoryTabs",
+        "SalesClientProductOptionsSelect",
+        "SalesClientCartTotal",
+        "SalesClientSelector",
+        "SalesClientOfflineBanner",
+        "SalesPosOrdersList",
+        "SalesAdminPosSidebar",
+        "SalesSettingsReceiptSettingsModal",
+        "SalesSettingsPrintPreviewModal"
+      ]
+    }
+  },
+  "themes": {
+    "alias": "themes",
+    "package": "@fyit/crouton-themes",
+    "description": "Swappable UI themes for Nuxt UI — KO, Minimal, KR-11, and Black & White themes with theme switcher",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": null,
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "composables": [
+        "useThemeSwitcher",
+        "useThemeMenuItems"
+      ],
+      "components": [
+        "ThemeSwitcher",
+        "ThemeCompactPicker",
+        "KoLed",
+        "KoKnob",
+        "KoPanel",
+        "KoDisplay",
+        "KoButton",
+        "KoLabel",
+        "KoPunchHole",
+        "KoSpeakerGrill",
+        "KrDisplay",
+        "KrPad",
+        "KrLed",
+        "KrKnob",
+        "KrSpeakerGrill"
+      ]
+    }
+  },
+  "three": {
+    "alias": "three",
+    "package": "@fyit/crouton-three",
+    "description": "TresJS (Three.js for Vue) integration — flexible 3D scenes, a glTF/.glb model viewer, keyboard controls, and a 3D model pages block. Build interactive 3D content and games inside a crouton app.",
+    "hasSchema": false,
+    "bundled": false,
+    "aiHint": "use when app needs 3D rendering, WebGL scenes, glTF/glb model display, or interactive 3D/game experiences",
+    "dependencies": [],
+    "category": "addon",
+    "ai": {
+      "collections": [],
+      "composables": [
+        "useThreeControls"
+      ],
+      "components": [
+        "CroutonThreeScene",
+        "CroutonThreeModelViewer",
+        "CroutonThreeStarterScene"
+      ]
+    }
+  }
+}

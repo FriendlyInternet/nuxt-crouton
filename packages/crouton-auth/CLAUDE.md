@@ -114,7 +114,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 - `AuthSidebar`, `TeamSection`
 
 ### Pill
-- `CroutonUserPill` (`app/components/Crouton/UserPill.vue`) — one pill for account + status (member / PIN visitor / signed out). Menu from `useUserMenuItems()`, status from `useCroutonStatus()`; recent status entries + "See all activity" sit in one "Recent" slide-out (`buildRecentMenuItem`, `app/utils/userPillRecent.ts`); marks the app as pill-bearing via `appConfig.crouton.status = 'pill'` (app.config.ts) so `useNotify()` routes every notification to the feed — never from mount state. Props: `showStatus`, `compact`, `placement`, `extraItems`, `useModal`. Core ships a no-op stub (`stubs/CroutonUserPill.vue`).
+- `CroutonUserPill` (`app/components/Crouton/UserPill.vue`) — one pill for account + status (member / PIN visitor / signed out). Menu from `useUserMenuItems()`, status from `useCroutonStatus()` plus page notices from `useCroutonPillNotice()` (crouton-core `CroutonPillNotice`, #4612), rendered through `CroutonPillNotice hosted` in the slide-out; a page notice's menu items go first in the menu; the pill hosts page notices only when it shows status (not as the guest button); recent status entries + "See all activity" sit in one "Recent" slide-out (`buildRecentMenuItem`, `app/utils/userPillRecent.ts`); marks the app as pill-bearing via `appConfig.crouton.status = 'pill'` (app.config.ts) so `useNotify()` routes every notification to the feed — never from mount state. Props: `showStatus`, `compact`, `placement`, `extraItems`, `useModal`. Core ships a no-op stub (`stubs/CroutonUserPill.vue`).
 
 ## Server Utilities
 

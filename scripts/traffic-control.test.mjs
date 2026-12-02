@@ -327,6 +327,103 @@ test('releaseWaiting releases a parked ticket behind a held draft (#3583)', asyn
   assert.deepEqual(released, [5])
 })
 
+// ── (#4730) an approved PR reviewed `go` on its current head is held ──────────────────────────────────────────
+// One fake GitHub: `issues` are open tickets, `prs[n]` the open work-<n> PR, `reviews[prNumber]`
+// the reviewer bot's verdict comments on that PR. Parked tickets get the traffic-wait comment.
+const reviewComment = (sha, verdict = 'go', at = '2026-12-01T02:00:00Z') => ({
+  user: { type: 'Bot', login: 'nuxt-harness[bot]' }, created_at: at,
+  body: `<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:${verdict} -->\n✅ **Build review: go**` })
+function goHarness({ issues, prs = {}, reviews = {} }) {
+  const commentReads = []
+  const lbl = (it) => it.labels.map((l) => l.name ?? l)
+  const github = {
+    paginate: async (fn, o) => {
+      if (fn === 'list') {
+        if (o.labels === 'status:blocked,traffic:waiting') {
+          return issues.filter((it) => lbl(it).includes('status:blocked') && lbl(it).includes('traffic:waiting'))
+        }
+        return issues.filter((it) => lbl(it).includes(o.labels))
+      }
+      if (fn === 'events') return []
+      if (fn === 'comments') {
+        commentReads.push(o.issue_number)
+        if (reviews[o.issue_number]) return reviews[o.issue_number]
+        return [{ id: 1, body: WAIT_MARKER, created_at: '2026-12-01T01:00:00Z' }]
+      }
+      return []
+    },
+    rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
+      removeLabel: async () => {}, addLabels: async () => {}, updateComment: async () => {} },
+    pulls: { list: async ({ head }) => {
+      const n = Number(head.split('work-')[1])
+      return { data: prs[n] ? [prs[n]] : [] }
+    } } },
+  }
+  return { github, commentReads, context: { repo: { owner: 'o', repo: 'r' } } }
+}
+const ticket = (number, labels) => ({ number, title: 't', body: '', labels: labels.map((name) => ({ name })) })
+const workPr = (number, sha, { approved = true, draft = false } = {}) =>
+  ({ number, draft, head: { sha }, labels: approved ? [{ name: 'build:approved' }] : [] })
+
+// covers: T1
+test('gatherTrafficFacts: approved + go on the current head is held; stale/no-go/plain are not (#4730)', async () => {
+  const { gatherTrafficFacts } = await import('./traffic-control.mjs')
+  const issues = [1, 2, 3, 4, 5, 6].map((n) => ticket(n, n === 6 ? ['pkg:b', 'status:blocked'] : ['pkg:b']))
+  const prs = {
+    1: workPr(101, 'aaa'), // approved, go on head → held
+    2: workPr(102, 'bbb'), // approved, go only on an older commit → not held
+    3: workPr(103, 'ccc'), // approved, but head reviewed no-go → not held
+    4: workPr(104, 'ddd', { approved: false }), // plain open PR → not held, no comment read
+    5: workPr(105, 'eee', { approved: false, draft: true }), // draft → held
+    6: workPr(106, 'fff', { approved: false }), // ticket status:blocked → held
+  }
+  const reviews = { 101: [reviewComment('aaa')], 102: [reviewComment('old')], 103: [reviewComment('ccc', 'no-go')], 104: [reviewComment('ddd')] }
+  const h = goHarness({ issues, prs, reviews })
+  const others = await gatherTrafficFacts({ github: h.github, context: h.context, issueNumber: 9, labels: ['pkg:b'] })
+  assert.deepEqual(others.map((o) => [o.number, o.held]), [[1, true], [2, false], [3, false], [4, false], [5, true], [6, true]])
+  assert.ok(!h.commentReads.includes(104), 'no comment read for a PR without build:approved')
+  assert.ok(!h.commentReads.includes(105) && !h.commentReads.includes(106), 'cheap held cases skip the read')
+})
+
+// covers: T2
+test('an approved + go PR on the same scope does not block; Blocked-by on it still waits (#4730)', async () => {
+  const { gatherTrafficFacts } = await import('./traffic-control.mjs')
+  const h = goHarness({ issues: [ticket(1, ['pkg:b'])], prs: { 1: workPr(101, 'aaa') }, reviews: { 101: [reviewComment('aaa')] } })
+  const others = await gatherTrafficFacts({ github: h.github, context: h.context, issueNumber: 9, labels: ['pkg:b'] })
+  assert.equal(decideTraffic({ issue: 9, labels: ['pkg:b'], body: '', others }).action, 'proceed')
+  const v = decideTraffic({ issue: 9, labels: ['pkg:b'], body: 'Blocked-by: #1', others })
+  assert.equal(v.action, 'wait')
+  assert.deepEqual(v.waitingFor, [1])
+})
+
+// covers: T3
+test('replay 1 Dec 02:23: #4375 stays parked while #4643 head is unreviewed, released after a go on it (#4730)', async () => {
+  const scopes = ['pkg:crouton-admin', 'pkg:crouton-auth', 'pkg:crouton-core', 'pkg:crouton-i18n', 'pkg:crouton-pages', 'pkg:crouton-sales']
+  const issues = [
+    ticket(4375, ['status:blocked', 'traffic:waiting', ...scopes]),
+    ticket(4614, ['pkg:crouton-pages']),
+    ticket(4623, ['pkg:crouton-auth']),
+    ticket(4643, ['pkg:crouton-core']),
+  ]
+  const prs = { 4614: workPr(4635, 'aaa'), 4623: workPr(4636, 'bbb'), 4643: workPr(4650, 'b2bcf27') }
+  const reviews = { 4635: [reviewComment('aaa')], 4636: [reviewComment('bbb')], 4650: [reviewComment('3133d68')] }
+  const h = goHarness({ issues, prs, reviews })
+  assert.deepEqual(await releaseWaiting({ github: h.github, context: h.context, env: {} }), [])
+  reviews[4650].push(reviewComment('b2bcf27', 'go', '2026-12-01T02:30:00Z'))
+  assert.deepEqual(await releaseWaiting({ github: h.github, context: h.context, env: {} }), [4375])
+})
+
+// covers: T4
+test('build-review.yml go) case writes held=1 so release-traffic walks (#4730)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = readFileSync(new URL('../.github/workflows/build-review.yml', import.meta.url), 'utf8')
+  const start = wf.indexOf('            go) ')
+  const end = wf.indexOf('needs-owner)', start)
+  assert.ok(start > 0 && end > start, 'go) case found before needs-owner)')
+  assert.ok(wf.slice(start, end).includes('echo "held=1" >> "$GITHUB_OUTPUT"'))
+  assert.match(wf, /if: \$\{\{ always\(\) && needs\.review\.outputs\.held == '1' \}\}/)
+})
+
 test('held=1 is set in its own step right after finish, and release-traffic reads that step (#3583)', async () => {
   const { readFileSync } = await import('node:fs')
   const wf = readFileSync(new URL('../.github/workflows/work-issue-pidev.yml', import.meta.url), 'utf8')

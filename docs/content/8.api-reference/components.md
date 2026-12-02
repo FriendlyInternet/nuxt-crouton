@@ -425,6 +425,19 @@ Icon Picker Searchable icon picker using the Iconify public API. Supports collec
 | `optionsCollection` | `string` | yes |  |
 | `optionsField` | `string` | yes |  |
 
+## CroutonPillNotice
+
+CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the pill shows it, with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the pill menu. With no pill showing (signed out, hideAuthControls, no crouton-auth) it renders a UAlert in place, so its actions never disappear
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | no |  |
+| `icon` | `string` | no |  |
+| `color` | `PillNoticeColor` | no |  |
+| `actions` | `ButtonProps[]` | no | Buttons, same shape as UAlert actions |
+| `menuItems` | `DropdownMenuItem[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
+| `hosted` | `boolean` | no | Set by the pill, not by pages: render the notice's content only |
+
 ## CroutonQrCode
 
 QR Code (`<CroutonQrCode />`) Renders any string (typically a URL) as a scannable QR code. Uses `uqr` to generate an inline SVG — zero runtime dependencies, deterministic, and SSR/prerender-safe (no canvas, no network). The wrapper controls the display size; the SVG scales to fill it.
@@ -433,6 +446,18 @@ QR Code (`<CroutonQrCode />`) Renders any string (typically a URL) as a scannabl
 | --- | --- | --- | --- |
 | `data` | `string` | yes | The string to encode (a URL, in most cases). |
 | `size` | `number` | no | Rendered size in pixels (square). |
+
+## CroutonRedirectsCard
+
+CroutonRedirectsCard — one redirect as a compact row: `from → to`, the status code and whether it's active. CroutonCollection picks it up by name for the `croutonRedirects` collection in its list/grid layouts, so CroutonRedirectsList reads well on a phone (#4636).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `item` | `any` | yes |  |
+| `layout` | `"list" \| "grid"` | yes |  |
+| `collection` | `string` | yes |  |
+| `size` | `GridSize` | no | Grid size variant (only used when layout='grid') |
+| `stateless` | `boolean` | no | When true, hides action buttons (stateless/preview mode) |
 
 ## CroutonRedirectsForm
 
@@ -537,12 +562,12 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 
 ## CroutonTabsPanel
 
-CroutonTabsPanel — the shared shell for a tabbed admin section (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle, the section title and the section's tabs, with the active tab's page below it (#2380). - Phone: menu button + tabs on one row; the title is screen-reader only. Tabs keep their full labels and swipe sideways when they don't fit. - Desktop: title + tabs on the same row. - 
+CroutonTabsPanel — the shared shell for an admin section with several pages (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle and the name of the page you're on, with that page below it (#2380). - The bar shows no tabs at any width — the side menu already lists every page (#4677). Its title is the active page's name (falls back to the section title); the section title sits small and
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | `string` | yes | Section name — shown on desktop, screen-reader only on phones. |
-| `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | yes | The section's tabs (usually `{ label, icon, to }`, `exact` on the index tab), flat or grouped. |
+| `title` | `string` | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |
 
