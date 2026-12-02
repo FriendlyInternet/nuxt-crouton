@@ -18,6 +18,7 @@ import { useNitroApp } from 'nitropack/runtime'
 import { requiredLocale } from '@fyit/crouton-catalog/required-locale'
 import { bookingsEmailtemplates } from '../../collections/emailtemplates/server/database/schema'
 import { bookingsEmaillogs } from '../../collections/emaillogs/server/database/schema'
+import { bookingsSettings } from '../../collections/settings/server/database/schema'
 import {
   isBookingEmailEnabled,
   getBookingEmailService,
@@ -72,6 +73,8 @@ export interface SendBookingEmailOptions {
   adminEmail?: string
   /** Locale for translations and date formatting (default: 'en') */
   locale?: string
+  /** Send only these templates (the daily scheduled job knows which one is due, #3930) */
+  templateIds?: string[]
   /** H3 event — required on Cloudflare Workers for runtimeConfig access */
   event?: any
 }
@@ -84,6 +87,31 @@ export interface SendBookingEmailsResult {
   customerResult?: BookingEmailResult
   adminResult?: BookingEmailResult
   errors?: string[]
+  /** True when the team switched booking emails off: nothing was sent, each send was logged as skipped (#3929) */
+  skipped?: boolean
+}
+
+const TEAM_EMAILS_OFF = 'Booking emails are switched off in the booking settings'
+
+/**
+ * Is the team's "Send emails" switch on? (#3929)
+ *
+ * Off when ANY of the team's bookings_settings rows says off; no row means on.
+ * If the column/table is missing (migration not applied) this logs and returns
+ * true — the behaviour from before the switch existed.
+ */
+export async function isTeamBookingEmailOn(teamId: string): Promise<boolean> {
+  try {
+    const rows = await useDB()
+      .select({ sendEmails: bookingsSettings.sendEmails })
+      .from(bookingsSettings)
+      .where(eq(bookingsSettings.teamId as any, teamId))
+    return !rows.some((r: { sendEmails: unknown }) => r.sendEmails === false || r.sendEmails === 0)
+  }
+  catch (error) {
+    console.error('[booking-email] Could not read the team email switch:', error)
+    return true
+  }
 }
 
 /**
@@ -181,7 +209,7 @@ export async function logEmailSend(options: {
   templateId: string
   recipientEmail: string
   triggerType: string
-  status: 'pending' | 'sent' | 'failed'
+  status: 'pending' | 'sent' | 'failed' | 'skipped'
   error?: string
 }): Promise<string | null> {
   // Early return if email is not enabled
@@ -413,11 +441,14 @@ export async function sendBookingEmails(
   const nitroApp = useNitroApp()
 
   // Get templates for this trigger
-  const templates = await getActiveTemplatesForTrigger(
+  const activeTemplates = await getActiveTemplatesForTrigger(
     teamId,
     triggerType,
     booking.location
   )
+  const templates = options.templateIds
+    ? activeTemplates.filter(t => options.templateIds!.includes(t.id))
+    : activeTemplates
 
   if (templates.length === 0) {
     console.warn(`[booking-email] No active templates found for trigger: ${triggerType} (team: ${teamId})`)
@@ -439,8 +470,65 @@ export async function sendBookingEmails(
     errors: []
   }
 
+  // The team's "Send emails" switch (#3929)
+  const teamOn = await isTeamBookingEmailOn(teamId)
+
   // Process each matching template
   for (const template of templates) {
+    // Team switched booking emails off: log each intended send as skipped, send nothing
+    if (!teamOn) {
+      const recipientType = template.recipientType || 'customer'
+      const customerEmail = options.recipientEmail || variables.customer_email
+      const recipients: Array<{ email: string, type: 'customer' | 'admin' }> = []
+      if ((recipientType === 'customer' || recipientType === 'both') && customerEmail) {
+        recipients.push({ email: customerEmail, type: 'customer' })
+      }
+      if ((recipientType === 'admin' || recipientType === 'both') && adminEmail) {
+        recipients.push({ email: adminEmail, type: 'admin' })
+      }
+      console.warn(`[booking-email] Skipping ${triggerType} (template ${template.id}): ${TEAM_EMAILS_OFF} (team: ${teamId})`)
+      for (const r of recipients) {
+        const logId = await logEmailSend({
+          teamId,
+          userId,
+          bookingId: booking.id,
+          templateId: template.id,
+          recipientEmail: r.email,
+          triggerType,
+          status: 'skipped',
+          error: TEAM_EMAILS_OFF
+        })
+        nitroApp.hooks.callHook('crouton:operation', {
+          type: 'booking:email-skipped',
+          source: 'crouton-bookings',
+          teamId,
+          userId,
+          metadata: {
+            bookingId: booking.id,
+            recipient: r.email,
+            recipientType: r.type,
+            template: triggerType,
+            status: 'skipped',
+            templateId: template.id,
+            emailLogId: logId || undefined,
+            error: TEAM_EMAILS_OFF,
+          },
+        }).catch(() => {})
+        const skippedResult = {
+          success: true,
+          sent: false,
+          skipped: true,
+          reason: 'team-emails-off',
+          templateId: template.id,
+          emailLogId: logId || undefined
+        }
+        if (r.type === 'customer') results.customerResult = skippedResult
+        else results.adminResult = skippedResult
+      }
+      results.skipped = true
+      continue
+    }
+
     // Resolve subject/body: customer language → default language → main field → any translation
     const tr = template.translations as Record<string, Record<string, string>> | null
     const resolvedSubject = resolveTranslatedField(template.subject, tr, 'subject', locale ?? defaultLocale, defaultLocale)
@@ -699,9 +787,9 @@ export async function triggerBookingCancelledEmail(
  * D1 has a 100-parameter limit per query. Chunk arrays to stay under the limit.
  * Reserve 5 params for non-array conditions (e.g. teamId, isActive).
  */
-const D1_PARAM_CHUNK_SIZE = 95
+export const D1_PARAM_CHUNK_SIZE = 95
 
-function chunkArray<T>(arr: T[], size: number): T[][] {
+export function chunkArray<T>(arr: T[], size: number): T[][] {
   const chunks: T[][] = []
   for (let i = 0; i < arr.length; i += size) {
     chunks.push(arr.slice(i, i + size))

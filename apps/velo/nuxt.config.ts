@@ -1,8 +1,16 @@
 import { fileURLToPath } from 'node:url'
-import { dirname, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
+const bookingsDir = dirname(createRequire(import.meta.url).resolve('@fyit/crouton-bookings'))
+
+// The daily reminder timer runs ONLY on the deployed Cloudflare build (owner, #3930):
+// `$production` never applies to `nuxt dev`, and the preset check keeps a local
+// `nuxt build`/`nuxt preview` without NITRO_PRESET timer-free.
+// Must match the top-level triggers.crons in wrangler.jsonc.
+const cloudflareBuild = (process.env.NITRO_PRESET ?? '').startsWith('cloudflare')
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -31,9 +39,9 @@ export default defineNuxtConfig({
     '@fyit/crouton-mcp-toolkit',
   ],
 
-  // Claude edits a page live (#3982): only the /mcp/pages tools, never the generic
-  // collection CRUD + token tools at /mcp. Connect with a pages token
-  // (POST /api/teams/:id/mcp-tokens { scope: 'pages' } → url).
+  // Claude edits a page live (#3982): only the page tools, never the generic
+  // collection CRUD + token tools. Page tools are served at <origin>/mcp
+  // (croutonAuth.mcpOAuth is on below); Claude signs in there, no key.
   croutonMcpToolkit: {
     enabled: true,
     genericTools: false,
@@ -86,20 +94,31 @@ export default defineNuxtConfig({
     teams: { allowCreate: 'superAdmin' },
     methods: {
       passkeys: false
-    }
+    },
+    // Claude / ChatGPT sign in to <origin>/mcp (#4096/#4098)
+    mcpOAuth: true
+  },
+
+  // Velo's own strings (the Assistants IA page, #4098) — merged with the layers'
+  i18n: {
+    locales: [
+      { code: 'fr', name: 'Français', file: 'fr.json' },
+      { code: 'nl', name: 'Nederlands', file: 'nl.json' },
+      { code: 'en', name: 'English', file: 'en.json' }
+    ],
+    langDir: '../i18n/locales'
   },
 
   routeRules: {
     // Static assets — immutable cache (hashed filenames)
     '/_nuxt/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
 
-    // Booking public APIs — SWR 5min (availability changes frequently)
-    '/api/crouton-bookings/teams/*/availability': { swr: 300 },
-    '/api/crouton-bookings/teams/*/locations': { swr: 600 },
-
-    // NOTE: Do NOT add '/api/teams/*/pages' SWR rules here — the wildcard
-    // conflicts with radix3's :id parameter routing and breaks ALL
-    // /api/teams/:id/* generated collection routes (bookings-settings, etc.)
+    // NOTE: Do NOT add swr/isr/cache rules with a '*' segment on any
+    // parameterised API prefix (/api/teams/*, /api/crouton-bookings/teams/*, …).
+    // Nuxt registers its page renderer on the rule's path, so radix3 then sees
+    // two ':param' children and sends deeper routes to "Page Not Found" (#4300).
+    // To cache an endpoint, do it in its handler (defineCachedEventHandler).
+    // Guarded by scripts/lib/route-rules-shadow.test.mjs.
 
     // Auth pages — prerender (static, no data) + no caching fallback
     '/auth/login': { prerender: true },
@@ -122,5 +141,17 @@ export default defineNuxtConfig({
       '@peculiar/x509': cfStubs,
       '@simplewebauthn/server': cfStubs
     }
-  }
+  },
+
+  $production: cloudflareBuild
+    ? {
+        nitro: {
+          experimental: { tasks: true },
+          tasks: {
+            'bookings:scheduled-emails': { handler: join(bookingsDir, 'server/tasks/bookings/scheduled-emails.ts') }
+          },
+          scheduledTasks: { '0 7 * * *': ['bookings:scheduled-emails'] }
+        }
+      }
+    : {}
 })

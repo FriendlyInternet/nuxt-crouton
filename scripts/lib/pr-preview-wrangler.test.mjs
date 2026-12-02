@@ -56,6 +56,12 @@ test('any nested env block is dropped — it would smuggle the staging bindings 
   assert.ok(!('env' in config))
 })
 
+test('#3930: a cron trigger is dropped — a preview must never run the daily booking emails', () => {
+  const { config, changed } = toPrPreview({ ...built(), triggers: { crons: ['0 7 * * *'] } }, 'kassa', 2011)
+  assert.ok(!('triggers' in config))
+  assert.ok(changed.includes('dropped triggers'), 'the drop is reported, so it is visible in the log')
+})
+
 test('no staging identifier survives anywhere in the output', () => {
   // The blunt end-to-end assertion: if any real id or the staging DB name is still present,
   // the preview is not isolated, however tidy the individual fields look.
@@ -153,4 +159,25 @@ test('#2078: the isolation guarantees still hold alongside the rewrite', () => {
   const db = config.d1_databases[0]
   assert.ok(!('database_id' in db), 'still must provision fresh')
   assert.equal(db.database_name, 'kassa-pr2074-db')
+})
+
+test('#4620: Workers Logs is switched on for the preview', () => {
+  const { config, changed } = toPrPreview(built(), 'kassa', 4620)
+  assert.equal(config.observability.enabled, true)
+  assert.ok(changed.includes('observability.enabled=true'), changed.join(' | '))
+})
+
+test('#4620: an existing observability block keeps its other keys', () => {
+  const cfg = { ...built(), observability: { enabled: false, head_sampling_rate: 0.5, logs: { invocation_logs: false } } }
+  const { config } = toPrPreview(cfg, 'kassa', 4620)
+  assert.deepEqual(config.observability, { enabled: true, head_sampling_rate: 0.5, logs: { invocation_logs: false } })
+})
+
+test('#4620: the input config is not changed by the observability rewrite', () => {
+  const cfg = { ...built(), observability: { enabled: false, head_sampling_rate: 0.5 } }
+  toPrPreview(cfg, 'kassa', 4620)
+  assert.deepEqual(cfg.observability, { enabled: false, head_sampling_rate: 0.5 })
+  const bare = built()
+  toPrPreview(bare, 'kassa', 4620)
+  assert.ok(!('observability' in bare))
 })

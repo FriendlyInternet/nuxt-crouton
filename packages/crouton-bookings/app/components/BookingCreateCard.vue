@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, useTemplateRef } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import type { Booking, LocationData } from '../types/booking'
 import { toDateKey } from '@fyit/crouton-core/shared/utils/date'
 import { applyBookingToForm, editBookingBody, groupLabel, initialFormFromBooking } from '../utils/booking-form'
@@ -34,6 +34,7 @@ const {
   formState,
   locations,
   locationsStatus,
+  teamProducts,
   selectedLocation,
   allSlots,
   isSlotDisabled,
@@ -56,16 +57,6 @@ const notify = useNotify()
 const { t } = useT()
 
 const { locale } = useI18n()
-
-// Get localized location title with fallbacks
-function getLocationTitle(location: LocationData): string {
-  const translations = location.translations as Record<string, { title?: string }> | undefined
-
-  return translations?.[locale.value]?.title
-    || translations?.en?.title
-    || location.title
-    || t('bookings.untitled')
-}
 
 // Get localized location content/description
 function getLocationContent(location: LocationData): string | null {
@@ -137,6 +128,12 @@ watch(localLocationId, (v) => {
   }
   localSlotIds.value = []
   formState.slotIds = []
+  localGroupId.value = null
+})
+
+// Setup is done: the user's first location switch must reset the form too (#4331)
+onMounted(() => {
+  isInitialEditSetup.value = false
 })
 
 // Sync local slots to form state
@@ -181,28 +178,9 @@ watch(
   { immediate: true },
 )
 
-// === Location tabs (#4112) ===
-// One sideways-scrolling row; the selected tab is brought into view (as CroutonTabsPanel does)
-const locationTabs = computed(() => (locations.value ?? []).map((l: LocationData) => ({
-  value: l.id,
-  label: getLocationTitle(l),
-  disabled: !isLocationEnabled(l.id),
-  color: isLocationEnabled(l.id) ? (l.color || '#3b82f6') : '#9ca3af',
-  ui: { trigger: isLocationEnabled(l.id) ? '' : 'opacity-40' },
-})))
-
-const tabsWrap = useTemplateRef<HTMLElement>('tabsWrap')
-function revealActiveTab() {
-  const active = tabsWrap.value?.querySelector<HTMLElement>('[data-state="active"]')
-    ?? tabsWrap.value?.querySelector<HTMLElement>('[aria-selected="true"]')
-  active?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-}
-useResizeObserver(tabsWrap, revealActiveTab)
-watch(localLocationId, revealActiveTab, { flush: 'post' })
-
 // === Products (#4112) ===
-// The team's products give titles + the active flag; the location lists which it offers
-const { items: teamProducts } = await useCollectionQuery('catalogProducts')
+// The team's products give titles + the active flag; the location lists which it offers.
+// They come from the cart, not awaited, so the card draws at once (#4314).
 const { t: entityT } = useEntityTranslations()
 
 type TeamProduct = { id: string, active?: boolean | null, title?: string }
@@ -355,24 +333,14 @@ const isAlreadyCancelled = computed(() => props.booking?.status === 'cancelled')
 
     <!-- Body: location tabs on top, content full width below (#4112) -->
     <div class="flex flex-col min-h-0">
-        <!-- Location tabs: one row, scrolls sideways, never wraps -->
-        <div ref="tabsWrap" class="border-b border-default px-1">
-          <UTabs
-            :items="locationTabs"
-            :model-value="localLocationId ?? undefined"
-            :content="false"
-            variant="link"
-            size="sm"
-            :ui="{ list: 'overflow-x-auto', trigger: 'min-w-fit' }"
-            @update:model-value="v => localLocationId = String(v)"
-          >
-            <template #leading="{ item }">
-              <span
-                class="w-2 h-2 rounded-full shrink-0"
-                :style="{ backgroundColor: item.color }"
-              />
-            </template>
-          </UTabs>
+        <!-- Location tabs: one row, scrolls sideways, never wraps; none with one location (#4471) -->
+        <div v-if="(locations?.length ?? 0) > 1" class="border-b border-default px-1">
+          <CroutonBookingsLocationTabs
+            :locations="locations ?? []"
+            :model-value="localLocationId"
+            :is-disabled="id => !isLocationEnabled(id)"
+            @update:model-value="v => localLocationId = v"
+          />
         </div>
 
         <div class="p-4 flex flex-col gap-4">
@@ -448,7 +416,7 @@ const isAlreadyCancelled = computed(() => props.booking?.status === 'cancelled')
           <!-- Amount: − booked/free +, + stops at the number free -->
           <div v-if="localLocationId" class="flex flex-col gap-1.5">
             <span class="text-sm font-medium text-default">{{ t('bookings.createCard.amount') }}</span>
-            <div class="relative w-32">
+            <div v-if="maxQuantity >= 1 || availabilityLoading" class="relative w-32">
               <UInputNumber
                 v-model="formState.quantity"
                 :min="1"
@@ -464,6 +432,15 @@ const isAlreadyCancelled = computed(() => props.booking?.status === 'cancelled')
                 class="pointer-events-none absolute inset-y-0 start-18 flex items-center text-xs text-muted"
               >/{{ maxQuantity }}</span>
             </div>
+            <UBadge
+              v-else
+              color="neutral"
+              variant="soft"
+              size="sm"
+              class="self-start"
+            >
+              {{ t('bookings.calendar.fullyBooked') }}
+            </UBadge>
           </div>
 
           <!-- No location selected -->

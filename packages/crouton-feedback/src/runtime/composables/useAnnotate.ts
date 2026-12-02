@@ -1,6 +1,7 @@
 import { ref, shallowRef } from 'vue'
 import { buildAnnotation } from '../overlay/capture'
 import { readEnvProfile } from '../overlay/envProfile'
+import { isFeedbackUiTarget } from '../overlay/modalPassthrough'
 
 /** Viewport-relative box for the highlight outline. */
 export interface AnnotateBox {
@@ -35,7 +36,7 @@ function isOurs(t: EventTarget | null): boolean {
   // `[data-crouton-ui]` covers our own UI that Nuxt UI TELEPORTS to <body> (popovers / menus like
   // the launcher's tool switch) — those render OUTSIDE the overlay roots, so an id-only `closest`
   // misses them and the switch becomes an annotation target. The marker catches them too.
-  return t.closest('[data-crouton-ui]') !== null || OVERLAY_IDS.some(id => t.closest(`#${id}`) !== null)
+  return isFeedbackUiTarget(t) || OVERLAY_IDS.some(id => t.closest(`#${id}`) !== null)
 }
 
 function boxOf(el: Element): AnnotateBox {

@@ -19,6 +19,11 @@
  *                       bind the app's custom domain — which staging already owns, and
  *                       which would either fail or steal the real hostname.
  *
+ * Separately (#4620), the preview also gets `observability.enabled=true` so Workers Logs
+ * capture the browser console lines `/api/_feedback/logs` re-logs on the server. That is
+ * not an isolation step; it only turns logging on for the preview Worker, never for the
+ * app's own staging/prod config.
+ *
  * Miss (2) and the preview writes to staging's database. Miss (3) and it fights staging for
  * the domain. Renaming alone would look right and be worse than doing nothing, because the
  * comment would finally be telling the truth about a Worker that still wasn't isolated.
@@ -43,10 +48,11 @@ const BINDING_SECTIONS = [
 /**
  * Strip everything that ties the config to a REAL environment: the custom-domain route it
  * would otherwise fight staging for, and any nested `env` block that would smuggle staging's
- * bindings straight back in.
+ * bindings straight back in. Also `triggers`: a per-PR copy must not run scheduled jobs
+ * (the daily booking reminders, #3930) — it would mail customers from a preview.
  */
 function detachFromRealEnvs(out, changed) {
-  for (const key of ['routes', 'route', 'env']) {
+  for (const key of ['routes', 'route', 'env', 'triggers']) {
     if (out[key]) { delete out[key]; changed.push(`dropped ${key}`) }
   }
   // The workers.dev hostname IS the deliverable — without it there is no link to post.
@@ -99,6 +105,18 @@ function absolutizeMigrations(out, base, changed) {
   }
 }
 
+/**
+ * Switch Workers Logs on for the preview (#4620), so the browser console a review build ships
+ * to `/api/_feedback/logs` is readable afterwards. Only previews: production (`cf:deploy`) and
+ * plain staging (`cf:staging`) never pass through this rewrite, so their log settings stay as
+ * committed. Other `observability` keys (sampling, traces) are kept.
+ */
+function enableWorkersLogs(out, changed) {
+  const prev = out.observability && typeof out.observability === 'object' ? out.observability : {}
+  out.observability = { ...prev, enabled: true }
+  changed.push('observability.enabled=true')
+}
+
 const isAbsolutePath = (p) => p.startsWith('/')
 const joinPath = (a, b) => `${a.replace(/\/+$/, '')}/${b.replace(/^\.\//, '')}`
 
@@ -123,6 +141,7 @@ export function toPrPreview(config, app, pr, opts = {}) {
   detachFromRealEnvs(out, changed)
   scrubBindings(out, name, changed)
   absolutizeMigrations(out, opts.migrationsBase, changed)
+  enableWorkersLogs(out, changed)
 
   return { config: out, name, changed }
 }

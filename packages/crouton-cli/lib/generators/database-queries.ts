@@ -13,7 +13,6 @@ interface TreeQueryContext {
   parentField: string
   pathField: string
   depthField: string
-  orderField: string
 }
 
 // Section banner + the TreeItem interface shared by the tree query templates
@@ -52,7 +51,7 @@ interface TreeItem {
   id: string
   ${ctx.pathField}: string
   ${ctx.depthField}: number
-  ${ctx.orderField}: number
+  order: number
   [key: string]: any
 }`
 }
@@ -68,7 +67,7 @@ export async function getTreeData${ctx.prefixedPascalCasePlural}(teamId: string)
     .select()
     .from(tables.${ctx.tableName})
     .where(eq(tables.${ctx.tableName}.teamId, teamId))
-    .orderBy(tables.${ctx.tableName}.${ctx.pathField}, tables.${ctx.tableName}.${ctx.orderField})
+    .orderBy(tables.${ctx.tableName}.${ctx.pathField}, tables.${ctx.tableName}.order)
 
   return ${ctx.camelCasePlural} as TreeItem[]
 }`
@@ -151,7 +150,7 @@ export async function updatePosition${ctx.prefixedPascalCase}(
       ${ctx.parentField}: newParentId,
       ${ctx.pathField}: newPath,
       ${ctx.depthField}: newDepth,
-      ${ctx.orderField}: newOrder
+      order: newOrder
     })
     .where(
       and(
@@ -199,7 +198,7 @@ function buildTreeReorderSiblingsQuery(ctx: TreeQueryContext): string {
 
 export async function reorderSiblings${ctx.prefixedPascalCasePlural}(
   teamId: string,
-  updates: { id: string; ${ctx.orderField}: number }[]
+  updates: { id: string; order: number }[]
 ) {
   const db = useDB()
 
@@ -208,7 +207,7 @@ export async function reorderSiblings${ctx.prefixedPascalCasePlural}(
   for (const update of updates) {
     const [updated] = await (db as any)
       .update(tables.${ctx.tableName})
-      .set({ ${ctx.orderField}: update.${ctx.orderField} })
+      .set({ order: update.order })
       .where(
         and(
           eq(tables.${ctx.tableName}.id, update.id),
@@ -241,8 +240,7 @@ function generateTreeQueries(data: Record<string, any>, tableName: string, prefi
     camelCasePlural,
     parentField: hierarchy.parentField || 'parentId',
     pathField: hierarchy.pathField || 'path',
-    depthField: hierarchy.depthField || 'depth',
-    orderField: hierarchy.orderField || 'order'
+    depthField: hierarchy.depthField || 'depth'
   }
 
   // Note: Type assertions (as any) are used throughout to handle drizzle-orm version mismatches
@@ -262,23 +260,21 @@ function generateSortableQueries(data: Record<string, any>, tableName: string, p
     return ''
   }
 
-  const orderField = sortable.orderField || 'order'
-
   return `
 
 // Sortable reorder queries (auto-generated when sortable: true)
 
 export async function reorderSiblings${prefixedPascalCasePlural}(
   teamId: string,
-  updates: { id: string; ${orderField}: number }[]
+  updates: { id: string; order: number }[]
 ) {
   const db = useDB()
 
   const results = await Promise.all(
-    updates.map(({ id, ${orderField} }) =>
+    updates.map(({ id, order }) =>
       (db as any)
         .update(tables.${tableName})
-        .set({ ${orderField} })
+        .set({ order })
         .where(
           and(
             eq(tables.${tableName}.id, id),
@@ -584,7 +580,7 @@ function buildArrayRefProcessing(
 // (total via a parallel count(*)); otherwise it returns the bare array — so
 // existing non-paginated callers are unaffected (enforced by the overloads).
 function buildGetAllOpts(filterFields: string[], tableName: string, own = false): { overload1Opts: string; overload2Opts: string; implOpts: string; filterConditions: string } {
-  // list: 'own' adds an ownerId option (callers pass it for non-admins only)
+  // list: 'own' adds an ownerId option (callers pass it unless they have the collection's action)
   const fkTypeFields = [...filterFields.map(f => `${f}?: string`), ...(own ? ['ownerId?: string'] : [])].join('; ')
   return {
     overload1Opts: `opts?: {${fkTypeFields ? ` ${fkTypeFields} ` : ''}}`,
@@ -707,7 +703,7 @@ export async function create${ctx.prefixedPascalCase}(data: New${ctx.prefixedPas
 }`
 }
 
-// update* — team-scoped update with owner check (admins bypass) + 404 guard
+// update* — team-scoped update with owner check (callers with the action bypass: seesAll) + 404 guard
 function buildUpdateQuery(ctx: QueryTemplateContext): string {
   return `
 
@@ -716,16 +712,16 @@ export async function update${ctx.prefixedPascalCase}(
   teamId: string,
   userId: string,
   updates: Partial<${ctx.prefixedPascalCase}>,
-  options?: { role?: string }
+  options?: { seesAll?: boolean }
 ) {
   const db = useDB()
-  const isAdmin = options?.role === 'admin' || options?.role === 'owner'
+  const seesAll = options?.seesAll === true
 
   const conditions = [
     eq(tables.${ctx.tableName}.id, recordId),
     eq(tables.${ctx.tableName}.teamId, teamId),
   ]
-  if (!isAdmin) {
+  if (!seesAll) {
     conditions.push(eq(tables.${ctx.tableName}.owner, userId))
   }
 
@@ -749,7 +745,7 @@ export async function update${ctx.prefixedPascalCase}(
 }`
 }
 
-// delete* — team-scoped delete with owner check (admins bypass) + 404 guard
+// delete* — team-scoped delete with owner check (callers with the action bypass: seesAll) + 404 guard
 function buildDeleteQuery(ctx: QueryTemplateContext): string {
   return `
 
@@ -757,16 +753,16 @@ export async function delete${ctx.prefixedPascalCase}(
   recordId: string,
   teamId: string,
   userId: string,
-  options?: { role?: string }
+  options?: { seesAll?: boolean }
 ) {
   const db = useDB()
-  const isAdmin = options?.role === 'admin' || options?.role === 'owner'
+  const seesAll = options?.seesAll === true
 
   const conditions = [
     eq(tables.${ctx.tableName}.id, recordId),
     eq(tables.${ctx.tableName}.teamId, teamId),
   ]
-  if (!isAdmin) {
+  if (!seesAll) {
     conditions.push(eq(tables.${ctx.tableName}.owner, userId))
   }
 
@@ -776,6 +772,22 @@ export async function delete${ctx.prefixedPascalCase}(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.${ctx.tableName}.id })
+        .from(tables.${ctx.tableName})
+        .where(and(
+          eq(tables.${ctx.tableName}.id, recordId),
+          eq(tables.${ctx.tableName}.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: '${ctx.prefixedPascalCase} can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: '${ctx.prefixedPascalCase} not found or unauthorized'
@@ -831,9 +843,8 @@ export function generateQueries(
   const hasHierarchy = data.hierarchy && data.hierarchy.enabled
   const hasSortable = data.sortable && data.sortable.enabled
   const ascImport = hasSortable ? ', asc' : ''
-  const orderField = hasSortable ? (data.sortable.orderField || 'order') : 'order'
   const orderByClause = hasSortable
-    ? `asc(tables.${tableName}.${orderField}), desc(tables.${tableName}.createdAt)`
+    ? `asc(tables.${tableName}.order), desc(tables.${tableName}.createdAt)`
     : `desc(tables.${tableName}.createdAt)`
 
   // Generate tree queries if hierarchy is enabled

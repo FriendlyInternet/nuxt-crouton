@@ -103,7 +103,7 @@
         </div>
       </UFormField>
 
-      <div class="text-sm text-gray-500 space-y-1">
+      <div class="text-sm text-muted space-y-1">
         <p><strong>{{ t('assets.uploader.filename') }}</strong> {{ selectedFile.name }}</p>
         <p><strong>{{ t('assets.uploader.size') }}</strong> {{ formatFileSize(selectedFile.size) }}</p>
         <p><strong>{{ t('assets.uploader.type') }}</strong> {{ selectedFile.type }}</p>
@@ -113,6 +113,7 @@
         :loading="uploading"
         :disabled="!selectedFile || uploading"
         block
+        size="lg"
         @click="handleUpload"
       >
         {{ uploading ? t('assets.uploader.uploading') : t('assets.uploader.upload') }}
@@ -172,7 +173,8 @@ const cropEnabled = computed(() => {
 
 const cropAspectRatio = computed(() => {
   if (typeof props.crop === 'object' && props.crop.aspectRatio) {
-    return props.crop.aspectRatio
+    // A numeric ratio that equals a preset opens the cropper labelled with that preset
+    return cropPresetFor(props.crop.aspectRatio)
   }
   return undefined
 })

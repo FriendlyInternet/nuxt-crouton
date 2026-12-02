@@ -4,7 +4,8 @@
   "productionUrl": "https://velo.friendlyinter.net",
   "layerPackages": "@fyit/crouton-core @fyit/crouton-auth @fyit/crouton-i18n @fyit/crouton-assets @fyit/crouton-bookings @fyit/crouton-email @fyit/crouton-pages @fyit/crouton-collab @fyit/crouton-mcp-toolkit",
   "smoke": {
-    "crud": {
+    "crud": [
+    {
       "create": {
         "path": "/api/teams/{teamId}/pages-pages",
         "method": "POST",
@@ -57,8 +58,42 @@
         "method": "DELETE"
       }
     },
+    {
+      "name": "booking",
+      "refuseIf": {
+        "path": "/api/teams/{teamId}/bookings-emailtemplates",
+        "find": { "triggerType": "booking_created", "isActive": true }
+      },
+      "create": {
+        "path": "/api/crouton-bookings/teams/{teamId}/customer-bookings-batch",
+        "method": "POST",
+        "body": {
+          "bookings": [
+            {
+              "id": "smoke-{rand}",
+              "locationId": "seed:bookings-location:test1:kayak-rental",
+              "locationTitle": "smoke-{rand}",
+              "date": "2099-01-01",
+              "day": "2099-01-01",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      "idFrom": "bookings.0.id",
+      "read": {
+        "path": "/api/teams/{teamId}/bookings-bookings?ids={id}",
+        "expectIncludes": "{id}"
+      },
+      "delete": {
+        "path": "/api/teams/{teamId}/bookings-bookings/{id}",
+        "method": "DELETE"
+      }
+    }
+    ],
     "required": true,
     "reads": [
+      { "path": "/api/teams/{teamId}/bookings-settings" },
       {
         "path": "/api/teams/{teamId}/crouton-layouts/default",
         "expectStatus": [200, 204]
@@ -72,10 +107,17 @@
         "expectStatus": [404]
       },
       {
+        "path": "/api/teams/{teamId}/pages/smoke-none/access-code",
+        "expectStatus": [404]
+      },
+      {
         "path": "/api/crouton-bookings/teams/{teamId}/calendar-bookings"
       },
       {
         "path": "/api/crouton-bookings/teams/{teamId}/admin-bookings"
+      },
+      {
+        "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-status"
       },
       {
         "path": "/api/crouton-bookings/teams/{teamId}/customer-bookings"
@@ -109,14 +151,56 @@
       },
       {
         "path": "/mcp/pages",
-        "expectStatus": 401
-      },
-      {
-        "path": "/mcp",
         "expectStatus": 404
       },
       {
+        "path": "/mcp",
+        "expectStatus": 401
+      },
+      {
+        "path": "/.well-known/oauth-authorization-server"
+      },
+      {
+        "path": "/.well-known/oauth-protected-resource"
+      },
+      {
+        "path": "/api/auth/oauth2/get-consents"
+      },
+      {
         "path": "/api/teams/{teamId}/mcp-tokens"
+      },
+      {
+        "path": "/api/teams/{teamId}/domains"
+      },
+      {
+        "path": "/api/teams/{teamId}/crouton-events"
+      },
+      {
+        "path": "/api/teams/{teamId}/crouton-events/export"
+      },
+      {
+        "path": "/api/teams/{teamId}/crouton-operations"
+      },
+      {
+        "path": "/api/teams/{teamId}/bookings-bookings"
+      },
+      {
+        "path": "/api/teams/{teamId}/email-logs"
+      },
+      {
+        "path": "/api/teams/{teamId}/email-logs/stats"
+      },
+      {
+        "path": "/api/teams/{teamId}/settings/email"
+      },
+      {
+        "path": "/api/auth/organization/list-roles?organizationId={teamId}",
+        "expectStatus": 200
+      },
+      {
+        "path": "/api/teams/{teamId}/can?actions=team:manage",
+        "expectStatus": 200,
+        "expectIncludes": "\"team:manage\":true"
       }
     ]
   }

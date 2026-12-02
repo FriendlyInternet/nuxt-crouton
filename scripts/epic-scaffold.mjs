@@ -143,6 +143,17 @@ export function unknownPlanLabels(plan, knownLabels) {
   return [...new Set(used)].filter(l => !knownLabels.includes(l))
 }
 
+/** The three lines printed when scaffolding fails after the epic exists — names every child already made (#4625). */
+export function scaffoldFailureLines({ epic, url, branch, made, summary, total, message }) {
+  const created = summary?.created || []
+  const n = created.length
+  return [
+    `epic-scaffold: FAILED after creating epic #${epic} (${url}): ${message}`,
+    `  branch ${branch}: ${made ? 'created' : 'NOT created (or already existed)'}`,
+    `  children created: ${n}/${total}${n ? ` (${created.map(c => '#' + c.number).join(', ')})` : ''} — finish the rest by hand, or close #${epic} and re-run`,
+  ]
+}
+
 function main(argv) {
   const dry = argv.includes('--dry-run')
   const ri = argv.indexOf('--repo')
@@ -189,9 +200,8 @@ function main(argv) {
     made = ensureBranch(branch, sha)
     summary = runActions(scaffoldActions(plan, { epic, knownLabels }), { repo })
   } catch (e) {
-    console.error(`epic-scaffold: FAILED after creating epic #${epic} (${url}): ${e.message}`)
-    console.error(`  branch ${branch}: ${made ? 'created' : 'NOT created (or already existed)'}`)
-    console.error(`  children created: ${summary.created.length}/${plan.children.length} — finish the rest by hand, or close #${epic} and re-run`)
+    // runActions puts its progress on the error (#4625) — `summary` is only set when it returns.
+    for (const line of scaffoldFailureLines({ epic, url, branch, made, summary: e.summary ?? summary, total: plan.children.length, message: e.message })) console.error(line)
     process.exit(1)
   }
   console.log(JSON.stringify({ epic, url, branch, branchCreated: made, ...summary }, null, 2))

@@ -4,10 +4,16 @@ name: Deploy App (reusable, Cloudflare Workers)
 #
 # Per-app callers stay tiny — they just say which app + environment and pass
 # secrets (see deploy-three-demo.yml for the reference caller). All the real work
-# lives in the app's own `cf:deploy` / `cf:staging` scripts (build → deploy →
-# auto-provision id-less D1/KV → sync ids back into wrangler.jsonc → remote D1
-# migrate), so the pipeline has ONE source of truth: package.json. CI only adds
-# the environment, the workspace layer builds, and the PR staging-URL comment.
+# lives in the app's own `cf:deploy` / `cf:staging` scripts (for the current
+# apps: build → scripts/deploy-order.mjs, which runs remote D1 migrate THEN
+# deploy when the D1 database already has an id, so new code never goes live on
+# an old schema; only a very first deploy runs deploy → auto-provision id-less
+# D1/KV → sync ids back into wrangler.jsonc → migrate. A freshly scaffolded app
+# still deploys first until its scripts adopt deploy-order.mjs), so the pipeline
+# has ONE source of truth: package.json. PR previews are the exception: CI
+# builds, deploys a PR-scoped Worker, then migrates its own database (see the
+# Deploy step). CI only adds the environment, the workspace layer builds, and
+# the PR staging-URL comment.
 #
 # Domain convention (#133): production → friendlyinter.net, staging → pmcp.dev.
 #
@@ -100,6 +106,12 @@ on:
       # Repo-level token the status app uses to read issues (#2553); pushed to the status Worker only.
       STATUS_GITHUB_TOKEN:
         required: false
+      # Repo-level secret the status app checks GitHub webhook signatures with (#4309); status Worker only.
+      STATUS_WEBHOOK_SECRET:
+        required: false
+      # Cloudflare token the status app reads preview Workers' browser logs with (#4682); status Worker, shared staging only.
+      STATUS_CF_LOGS_TOKEN:
+        required: false
       # Read by steps below but never declared (actionlint, #2970): declare every secret a
       # reusable workflow reads rather than relying on it arriving undeclared.
       RESEND_API_KEY:
@@ -145,6 +157,10 @@ jobs:
       NODE_OPTIONS: '--max-old-space-size=8192'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
       # Hosted runners ship jq; a self-hosted mac starts bare (runbook §2a installs
       # node/pnpm/gh/wrangler but jq wasn't on the list). Self-heals via Homebrew —
       # already on the runner PATH through its `.path` file. No-op when jq exists.
@@ -319,7 +335,7 @@ jobs:
           LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
           echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-key-check.mjs" before deploy.config.json
 
-      - name: Deploy (build → provision → sync ids → migrate)
+      - name: Deploy (build → migrate/deploy in the app's order; PR previews deploy then migrate)
         id: deploy
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
@@ -361,15 +377,15 @@ jobs:
             PREVIEW_OUT="$(node "$GITHUB_WORKSPACE/scripts/pr-preview-wrangler.mjs" \
               .output/server/wrangler.json "${{ inputs.app }}" "$PR_NUM")"
             PREVIEW_DB="$(printf '%s\n' "$PREVIEW_OUT" | sed -n 's/^db=//p')"
-            # Reuse storage this preview already has (#2608). A deploy that died after creating
-            # its D1/KV but before the Worker existed leaves them bound to nothing; wrangler then
-            # tries to create them again on every deploy and Cloudflare refuses ("already exists"),
-            # so the preview stays broken for good (#2571). Pin what exists; create only the rest.
-            node "$GITHUB_WORKSPACE/scripts/pr-preview-reuse.mjs" .output/server/wrangler.json
+            # Reuse storage this preview already has, before EVERY attempt (#2608): an attempt that created D1/KV and then failed must not make the next one create them again.
+            # Otherwise wrangler re-creates them, Cloudflare refuses ("already exists") and the preview stays broken (#2571).
             # Cloudflare's assets-upload-session sometimes answers "unknown error [code: 10013]"
             # on a fresh PR Worker; the same deploy passes on retry. Retry, and say why on failure.
+            # A new preview Worker gets BETTER_AUTH_SECRET WITH its first deploy, so no secret-less version serves (#4755).
+            SECRETS_FILE="$(node "$GITHUB_WORKSPACE/scripts/pr-preview-secrets.mjs" .output/server/wrangler.json "$RUNNER_TEMP/pr-preview-secrets.json")"
             for attempt in 1 2 3; do
-              if npx wrangler deploy --config .output/server/wrangler.json 2>&1 | tee deploy.log; then
+              node "$GITHUB_WORKSPACE/scripts/pr-preview-reuse.mjs" .output/server/wrangler.json
+              if npx wrangler deploy --config .output/server/wrangler.json ${SECRETS_FILE:+--secrets-file "$SECRETS_FILE"} 2>&1 | tee deploy.log; then
                 break
               fi
               if [ "$attempt" -eq 3 ]; then
@@ -378,7 +394,7 @@ jobs:
               fi
               echo "::warning::wrangler deploy attempt $attempt failed; retrying in 15s"
               sleep 15
-            done
+            done; rm -f "$RUNNER_TEMP/pr-preview-secrets.json"
             # The preview DB is kept between deploys (#2608); pr-preview-migrate.mjs empties it only when its recorded migrations no longer match the files (#4004).
             # --config is REQUIRED here (#2078). The PR-scoped database name exists ONLY in the
             # rewritten built config; the committed wrangler.jsonc carries <app>-db /
@@ -530,6 +546,7 @@ jobs:
         env:
           REVIEW_SEED_SECRET: ${{ secrets.REVIEW_SEED_SECRET }}
           STATUS_GITHUB_TOKEN: ${{ secrets.STATUS_GITHUB_TOKEN }}
+          STATUS_WEBHOOK_SECRET: ${{ secrets.STATUS_WEBHOOK_SECRET }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ vars.RESEND_FROM }}
           OWNER_EMAIL: ${{ vars.REVIEW_LOGIN_EMAIL || vars.DIGEST_REPORT_EMAIL }}
@@ -538,6 +555,8 @@ jobs:
           CLOCK_INSTALLATION_ID: ${{ steps.clock-app-token.outputs.installation-id }}
           HARNESS_APP_ID: ${{ secrets.HARNESS_APP_ID }}
           HARNESS_APP_PRIVATE_KEY: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STATUS_CF_LOGS_TOKEN: ${{ secrets.STATUS_CF_LOGS_TOKEN }}
         run: |
           if [ "$DEPLOY_ENV" = "production" ]; then
             TARGET=""
@@ -564,13 +583,16 @@ jobs:
           push NUXT_EMAIL_RESEND_API_KEY "$RESEND_API_KEY" RESEND_API_KEY
           push NUXT_EMAIL_FROM "$RESEND_FROM" RESEND_FROM
           push NUXT_STATUS_OWNER_EMAIL "$OWNER_EMAIL" REVIEW_LOGIN_EMAIL
-          # The clock (#4133): shared staging only, never a PR preview or production.
+          push GITHUB_WEBHOOK_SECRET "$STATUS_WEBHOOK_SECRET" STATUS_WEBHOOK_SECRET
+          # The clock (#4133) and the Cloudflare logs read (#4682): shared staging only, never a PR preview or production.
           if [ "$DEPLOY_ENV" = "staging" ] && [ -z "$PR_NUM" ]; then
             [ -n "$CLOCK_INSTALLATION_ID" ] || { echo "::error::Harness App installation id is empty — the status clock cannot start jobs."; exit 1; }
             push HARNESS_APP_ID "$HARNESS_APP_ID" HARNESS_APP_ID
             push HARNESS_APP_PRIVATE_KEY "$HARNESS_APP_PRIVATE_KEY" HARNESS_APP_PRIVATE_KEY
             push HARNESS_APP_INSTALLATION_ID "$CLOCK_INSTALLATION_ID" CLOCK_INSTALLATION_ID
             push CLOCK_ENABLED 1 CLOCK_ENABLED
+            push NUXT_CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID" CLOUDFLARE_ACCOUNT_ID
+            push NUXT_CLOUDFLARE_LOGS_TOKEN "$STATUS_CF_LOGS_TOKEN" STATUS_CF_LOGS_TOKEN
           fi
 
       # Send the owner a sign-in link when status updates on staging, so they never have to type
@@ -752,6 +774,10 @@ jobs:
       # secret list can't be read (e.g. an app whose wrangler.jsonc has no `name`),
       # we skip generation rather than risk clobbering. BETTER_AUTH_URL isn't needed:
       # better-auth infers it from the request for email/password login.
+      # A per-PR preview no longer reaches this branch: its first `wrangler deploy` already carries
+      # the secret (`--secrets-file` from scripts/pr-preview-secrets.mjs, #4755), because a secret
+      # put AFTER the first deploy left a secret-less version serving for a while (a 403 from a
+      # swallowed `can()` error, a 500 from get-session). This stays as the fallback.
       - name: Ensure BETTER_AUTH_SECRET (auto-generate if missing)
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
@@ -823,7 +849,12 @@ jobs:
               echo "::notice::No email key on the Worker — pushing NUXT_EMAIL_RESEND_API_KEY from the RESEND_API_KEY repo secret."
               printf '%s' "$RESEND_API_KEY" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY $TARGET
             fi
-            LIST=$(npx wrangler secret list --format json $TARGET 2>/dev/null || true)
+            # The secret list can lag the put by a few seconds on a fresh PR Worker — retry, don't fail on the first read.
+            for _ in 1 2 3 4 5; do
+              LIST=$(npx wrangler secret list --format json $TARGET 2>/dev/null || true)
+              echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" has-key && break
+              sleep 5
+            done
           fi
           if ! echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" has-key; then
             echo "::error::email key missing — ${{ inputs.app }} uses @fyit/crouton-email but its Worker has no NUXT_EMAIL_RESEND_API_KEY (set the RESEND_API_KEY repo secret, or add it to WORKER_SECRETS_JSON)"

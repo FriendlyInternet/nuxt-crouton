@@ -301,5 +301,13 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       handler: resolver.resolve('./runtime/server/api/feedback.post'),
       method: 'post'
     })
+    // Browser console receiver (#4620): the Console tool's sender posts redacted
+    // entries here and they are written to Workers Logs. After the enable gate, so a
+    // build without the flag has no route.
+    addServerHandler({
+      route: '/api/_feedback/logs',
+      handler: resolver.resolve('./runtime/server/api/feedback-logs.post'),
+      method: 'post'
+    })
   }
 })
