@@ -62,6 +62,7 @@ File: `app/components/Calendar.vue`
 | `ui` | `Record<string, unknown>` | - | no |  |
 | `picker` | `boolean` | `false` | no |  |
 | `placeholder` | `string` | `undefined` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | `1` | no |  |
 
 | Event | Payload |
 | --- | --- |
