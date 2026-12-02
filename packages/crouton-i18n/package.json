@@ -11,6 +11,7 @@
     "app",
     "server",
     "locales",
+    "i18n",
     "cli",
     "config-utils.ts",
     "nuxt.config.ts",
