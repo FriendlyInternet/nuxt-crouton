@@ -398,12 +398,16 @@ crouton db-pull --config ./custom-wrangler.jsonc
 Re-running the generator over an existing collection **preserves files that already exist**
 by default — it never silently clobbers hand-edits — and reports what it skipped
 (`⏭ preserved N existing file(s) — use --force to overwrite`). Files that don't exist yet are
-always written, so a schema change still scaffolds new artifacts. Pass **`--force`** to overwrite
+always written, so a schema change still scaffolds new artifacts. Missing files are still written,
+except when a new file needs something a kept file doesn't have (e.g. turning a collection sortable
+adds `reorder.patch.ts`, which needs `reorderSiblings…` the kept `queries.ts` lacks) — then the run
+stops before writing anything and asks for `--force` (#4439, `lib/utils/regenerate-guard.ts`). Pass **`--force`** to overwrite
 existing scaffold files (this is what the generated files' *"regeneration requires --force flag"*
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract test: `tests/integration/regenerate-preserve.test.ts`.
+(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`.
 
 ## Key Files
 
@@ -939,8 +943,8 @@ features: {
 |--------|------|-------------|
 | `name` | string | Collection name (required) |
 | `fieldsFile` | string | Path to JSON schema file (required) |
-| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships |
-| `sortable` | boolean \| object | Enable drag-drop reordering |
+| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439) |
+| `sortable` | boolean \| object | Enable drag-drop reordering; the order field is always `order` — `orderField` accepts only `'order'`, any other value stops the generator (#4439) |
 | `seed` | boolean \| object | Generate seed data file with Faker |
 | `collab` | boolean | Enable real-time presence indicators |
 | `translatable` | boolean | Mark all string fields as translatable |
