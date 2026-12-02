@@ -151,6 +151,7 @@
     "createCard": {
       "editBookingFor": "Edit booking for",
       "newBookingFor": "New booking for",
+      "savedFor": "Booking saved for {date}",
       "product": "Product",
       "time": "Time",
       "amount": "Amount",

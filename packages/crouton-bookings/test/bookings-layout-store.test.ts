@@ -7,8 +7,10 @@
  * real `createBookingsStore` runs.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { computed, effectScope, ref } from 'vue'
+import { computed, effectScope, nextTick, ref } from 'vue'
 import { bookingsLayoutStore, createPopupFor, resolveDateTap, tapDay, type BookingsLayoutStore } from '../app/utils/bookings-layout-store'
+
+const flushPromises = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
 
 const listCalls: Array<{ scope?: string }> = []
 let refresh = vi.fn(async () => {})
@@ -34,11 +36,13 @@ vi.mock('../app/composables/useBookingsList', () => ({
 const lastBookingCreatedAt = ref(0)
 const opened: unknown[][] = []
 const warnings: string[] = []
+const successes: string[] = []
 
 beforeEach(() => {
   listCalls.length = 0
   opened.length = 0
   warnings.length = 0
+  successes.length = 0
   refresh = vi.fn(async () => {})
   bookingsData.value = [
     { id: 'b1', date: '2026-11-20', status: 'confirmed', location: 'a' },
@@ -46,8 +50,11 @@ beforeEach(() => {
   ]
   locationsData.value = [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }]
   const g = globalThis as any
-  g.useNotify = () => ({ warning: (m: string) => warnings.push(m) })
-  g.useT = () => ({ t: (k: string) => k })
+  g.useNotify = () => ({ warning: (m: string) => warnings.push(m), success: (m: string) => successes.push(m) })
+  g.useT = () => ({
+    t: (k: string, o?: { params?: Record<string, unknown> }) => o?.params ? `${k} ${JSON.stringify(o.params)}` : k,
+    locale: ref('en'),
+  })
   g.useTeam = () => ({ isAdmin: ref(true) })
   g.useCan = () => ref(true) // #4105 — `bookings:manage` permission
   g.useCrouton = () => ({ open: (...args: unknown[]) => opened.push(args) })
@@ -404,6 +411,58 @@ describe('bookings layout store: the New booking block and the `create` date tap
     expect(props('bookings-list', s).bookings.map((b: any) => b.id)).toContain('new')
     expect(props('bookings-calendar-only', s).bookings.map((b: any) => b.id)).toContain('new')
     expect(s.creatingAt.value).toBeNull()
+  })
+
+  // PR #4840 review (2 Dec): a booking saved months ahead from the New booking card was
+  // saved but out of sight — the list stayed at the top, the calendar stayed on this month.
+  it('after a save from the New booking card the list goes to that day, the calendar to its period, and a message names the date', async () => {
+    const march = new Date(2027, 2, 3)
+    const s = copy('bookings')
+    fire('bookings-create', 'attach', s)
+    fire('bookings-create', 'newBooking', s, march)
+    // the real path: the cart signals the save (the card's `created` can be lost on unmount)
+    lastBookingCreatedAt.value = Date.now()
+    await nextTick()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(s.creatingAt.value).toBeNull()
+    const list = props('bookings-list', s)
+    expect(list.selectedDate).toEqual(march)
+    expect(list.scrollTarget).toEqual(march)
+    expect(props('bookings-calendar-only', s).date).toEqual(march)
+    expect(successes).toHaveLength(1)
+    expect(successes[0]).toContain('bookings.createCard.savedFor')
+    expect(successes[0]).toContain('2027')
+    expect(successes[0]).toContain('March')
+  })
+
+  it('the card\'s own `created` event does the same when it arrives first', async () => {
+    const march = new Date(2027, 2, 3)
+    const s = copy('bookings')
+    fire('bookings-create', 'attach', s)
+    fire('bookings-create', 'newBooking', s, march)
+    fire('bookings-create', 'created', s)
+    // the cart signal that follows finds nothing open and does nothing twice
+    lastBookingCreatedAt.value = Date.now()
+    await nextTick()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(props('bookings-calendar-only', s).date).toEqual(march)
+    expect(props('bookings-list', s).selectedDate).toEqual(march)
+    expect(successes).toHaveLength(1)
+  })
+
+  it('a save from the list\'s own form (no New booking card) keeps the old behaviour: scroll only', async () => {
+    const march = new Date(2027, 2, 3)
+    const s = copy('bookings')
+    const shown = s.shownDate.value
+    fire('bookings-list', 'newBooking', s, march)
+    fire('bookings-list', 'created', s)
+    await flushPromises()
+    expect(props('bookings-list', s).scrollTarget).toEqual(march)
+    expect(props('bookings-list', s).selectedDate).toBeNull()
+    expect(props('bookings-calendar-only', s).date).toBe(shown)
+    expect(successes).toHaveLength(0)
   })
 
   // covers: T1

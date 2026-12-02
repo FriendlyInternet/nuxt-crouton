@@ -36,6 +36,8 @@ export interface BookingsLayoutStore extends BookingsStore {
   readOnly: Ref<boolean>
   /** How many New booking blocks on this copy are mounted. */
   createReaders: Ref<number>
+  /** A new booking was saved: close the form and reload (from a New booking card: also show it). */
+  saved: () => Promise<void>
   /** Id of the calendar whose tap started the current new booking. */
   createOrigin: Ref<string | null>
   loading: ComputedRef<boolean> | Ref<boolean>
@@ -103,7 +105,7 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
     })
 
     const notify = useNotify()
-    const { t } = useT()
+    const { t, locale } = useT()
     // Managing locations is the `bookings:manage` site permission (#4105)
     const isAdmin = useCan('bookings:manage')
     const { open: openCroutonForm } = useCrouton()
@@ -131,9 +133,26 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       return t('bookings.calendar.closed')
     }
 
+    const createReaders = ref(0)
+
+    /**
+     * A new booking was saved. From a New booking card the form sits apart from the list
+     * and calendar, so a booking months ahead was saved out of sight (PR #4840 review):
+     * then select its day — the list scrolls there and highlights it, the calendar shows
+     * its week/month — and say so. A form inside the list keeps its scroll-only finish.
+     */
+    async function saved() {
+      const fromCard = createReaders.value > 0
+      const date = await store.finishCreate(list.refresh)
+      if (!date || !fromCard) return
+      store.selectDate(date)
+      const day = new Intl.DateTimeFormat(locale?.value || 'en', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }).format(date)
+      notify.success(t('bookings.createCard.savedFor', { params: { date: day } }))
+    }
+
     const { lastBookingCreatedAt } = useBookingCart()
     watch(lastBookingCreatedAt, (ts) => {
-      if (ts && store.creatingAt.value) store.finishCreate(list.refresh)
+      if (ts && store.creatingAt.value) saved()
     })
 
     return {
@@ -146,7 +165,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       blockedReason,
       listReaders: ref(0),
       readOnly,
-      createReaders: ref(0),
+      createReaders,
+      saved,
       createOrigin: ref<string | null>(null),
       loading: list.loading,
       error: list.error,
@@ -227,7 +247,7 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       }),
       events: {
         newBooking: (s, d: Date) => s.newBooking(d),
-        created: s => { s.finishCreate(s.reload) },
+        created: s => { s.saved() },
         cancel: s => s.cancelCreate(),
         // a card mounted / unmounted on this copy: the list hides its own form while one is up
         attach: s => { s.createReaders.value++ },
