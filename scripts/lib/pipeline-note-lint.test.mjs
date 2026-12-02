@@ -20,7 +20,6 @@ const ALLOW = [
   { file: 'ticket-review', has: 'comment.md', reason: 'the review verdict itself' },
   { file: 'on-comment', has: 'const say = (brief, more)', reason: "the interpreter's own comment (posted by interpret-act) is agent output" },
   { file: 'work-issue-pidev', has: '--body-file "$REC"', reason: 'run-record file; its first line is the marker (asserted below)', fileHas: 'echo "<!-- pipeline-note -->"' },
-  { file: 'build-review', has: '--body "$NOTE"', reason: 'held-draft "Ready for your ok" note (#4164); held-draft-ready.mjs builds it with the marker as its first line (asserted in held-draft-ready.test.mjs)', fileHas: 'node scripts/lib/held-draft-ready.mjs' },
   { file: 'fix-bot-guard', has: 'handback.md', reason: 'hand-back file; its first line is the marker (asserted below)', fileHas: 'echo "<!-- pipeline-note -->"' },
 ]
 

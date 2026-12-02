@@ -109,7 +109,7 @@ jobs:
           if ! echo "$J" | node scripts/build-review-pick.mjs; then
             echo "not a ready pipeline PR — skip"
             case "$REF" in work-*) echo "::notice::build review skipped #$PR (base $BASE): not a ready pipeline PR (draft, closed, non-bot author or unexpected base)"; echo "build review skipped #$PR (base \`$BASE\`): not a ready pipeline PR" >> "$GITHUB_STEP_SUMMARY";; esac
-            # #4164: a green full-watch draft with its screenshot gets one "Ready for your ok" note (held-draft-ready.mjs). Never fails the step.
+            # #4164: a green full-watch draft with its screenshot gets one "Ready for your ok" note (held-draft-ready.mjs puts the pipeline-note marker first). Never fails the step.
             if [ "${REF#work-}" != "$REF" ] && [ "$(echo "$J" | jq -r .isDraft)" = true ]; then { T="$RUNNER_TEMP"; CI=missing; [ "$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" --jq '[.check_runs[] | select(.name=="CI Gate" and .conclusion=="success")] | length')" -gt 0 ] && CI=success
               gh pr view "$PR" --json isDraft,body,headRefOid,headRefName > "$T/held-pr.json"; gh api --paginate --slurp "repos/${{ github.repository }}/issues/$PR/comments?per_page=100" > "$T/held-comments.json"
               NOTE="$(node scripts/lib/held-draft-ready.mjs "$T/held-pr.json" "$T/held-comments.json" "$CI")"; if [ -n "$NOTE" ]; then gh pr comment "$PR" --body "$NOTE" || echo "::warning::held-draft-ready note on #$PR failed"; fi; } || echo "::warning::held-draft-ready check on #$PR failed"; fi
@@ -268,8 +268,9 @@ jobs:
           # The parser and the hand-off helper (#3306) are trusted code from the default branch: the checkout is
           # the PR head, which must not run with the write token. Copy the whole scripts/ tree (#4206) so every
           # import resolves — a hand-kept file list broke silently each time a script gained an import.
+          # harness.config.mjs too: pr-merge-gate.mjs (needsOwnerOk, #4164) imports it from the repo root.
           DEF="origin/${{ github.event.repository.default_branch }}"
-          mkdir -p "$RUNNER_TEMP/trusted" && git archive "$DEF" scripts | tar -x -C "$RUNNER_TEMP/trusted"
+          mkdir -p "$RUNNER_TEMP/trusted" && git archive "$DEF" scripts harness.config.mjs | tar -x -C "$RUNNER_TEMP/trusted"
           PRIOR="$(cat "$D/prior" 2>/dev/null || echo 0)"; ROUND=$((PRIOR + 1))
           fail() {
             echo "::error::$1"
