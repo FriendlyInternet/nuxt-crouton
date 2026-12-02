@@ -83,6 +83,16 @@ test('a clean PR is go', () => {
   assert.match(renderComment(d), /Build checked/)
 })
 
+// #4164 T4: a `go` on a PR that still needs the owner's ok says so, not "Next: none".
+test('a go that still needs the owner ok says reply ok to merge', () => {
+  const d = decide(cleanDiff, TICKET, verdict('go', {}))
+  const yes = renderComment(d, { needsOk: true })
+  assert.ok(yes.includes('**Next:** reply `ok` to merge.'))
+  assert.ok(!yes.includes('Next:** none'))
+  assert.ok(renderComment(d, { needsOk: false }).includes('**Next:** none.'))
+  assert.ok(renderComment(d).includes('**Next:** none.'))
+})
+
 test('a gate edit is fine when the ticket names the file', () => {
   assert.deepEqual(precheck(copiedDiff, `${TICKET} Raise .fallow-health-baseline.json`)['3'], undefined)
 })

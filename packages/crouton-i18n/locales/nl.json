@@ -423,7 +423,6 @@
   "admin": {
     "translations": {
       "title": "UI-vertalingen",
-      "searchPlaceholder": "Vertalingen zoeken...",
       "allCategories": "Alle categorieën",
       "loadFailed": "Vertalingen laden mislukt",
       "noTranslationsFound": "Geen vertalingen gevonden",
@@ -436,12 +435,10 @@
       "removeOverride": "Aanpassing verwijderen",
       "replaceConfirmTitle": "Bestaande vertaling vervangen?",
       "replace": "Vervangen",
-      "subtitle": "Systeemvertalingen met aanpassingen van je team",
       "addTranslation": "Vertaling toevoegen",
       "newTranslation": "Nieuwe vertaling",
       "overridden": "Aangepast",
       "system": "Systeem",
-      "paginationSummary": "{from}–{to} van {total} vertalingen",
       "searchKeysPlaceholder": "Vertaalsleutels zoeken...",
       "currentValue": "Huidige waarde",
       "values": "Waarden",

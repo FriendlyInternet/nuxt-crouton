@@ -23,8 +23,9 @@ test('dirty + no marker → marker comment + dispatch', async () => {
   assert.deepEqual(f.calls.dispatch, [{ issue: '12', feedback: '99', branch: 'epic/12-x' }])
 })
 test('dirty + marker for this head → no second dispatch', async () => {
-  const f = fake({ comments: [{ body: '<!-- epic-conflict-resolve:abc -->', created_at: '2020-01-01T00:00:00Z' }] })
-  assert.equal((await go(f)).status, 'already'); assert.equal(f.calls.dispatch.length, 0)
+  const now = Date.parse('2026-01-01T01:00:00Z')
+  const f = fake({ comments: [{ body: '<!-- epic-conflict-resolve:abc -->', created_at: new Date(now - 50 * 60e3).toISOString() }] })
+  assert.equal((await go(f, 'dirty', now)).status, 'already'); assert.equal(f.calls.dispatch.length, 0)
 })
 test('dirty + resolver note under 30 min old → no dispatch', async () => {
   const now = Date.parse('2026-01-01T01:00:00Z')
@@ -103,12 +104,53 @@ test('work-<N> PR: only into main, only an exact work-<digits> name, only from t
 })
 test('work-<N> PR: same once-per-head and 30-minute guards as an epic PR', async () => {
   const now = Date.now()
-  const same = fake({ comments: [{ body: '<!-- epic-conflict-resolve:abc -->', created_at: new Date(now - 3 * 3600e3).toISOString() }] }); same.pr = leaf
+  const same = fake({ comments: [{ body: '<!-- epic-conflict-resolve:abc -->', created_at: new Date(now - 50 * 60e3).toISOString() }] }); same.pr = leaf
   assert.equal((await go(same, 'dirty', now)).status, 'already')
   const recent = fake({ comments: [{ body: '<!-- epic-conflict-resolve:old -->', created_at: new Date(now - 60e3).toISOString() }] }); recent.pr = leaf
   assert.equal((await go(recent, 'dirty', now)).status, 'recent')
   const clean = fake(); clean.pr = leaf
   assert.equal((await go(clean, 'clean')).status, 'not-dirty')
+})
+// #4825: a refused or long-dead resolver run must not be reported as "already merging".
+const BOT = { login: 'nuxt-harness[bot]' }
+const SHA = '29a8014f934825bd2748545a7e8d8966999a12ec'
+const real = { ...pr, head: { sha: SHA, ref: 'epic/12-x' } }
+const note = (sha, at) => ({ body: `<!-- epic-conflict-resolve:${sha} -->`, created_at: at, user: BOT, html_url: 'https://x/note' })
+const refusal = (sha, at, user = BOT, url = 'https://x/refusal') => ({ body: `<!-- revise-merge-refused:${sha} -->\nrefused`, created_at: at, user, html_url: url })
+const run = async (comments, now) => { const f = fake({ comments }); f.pr = real; const r = await go(f, 'dirty', Date.parse(now)); return { r, f } }
+
+test('T1 replay #4753: bot refusal after the resolver note → refused, honest reply', async () => {
+  const url = 'https://github.com/FriendlyInternet/nuxt-crouton/pull/4753#issuecomment-7339287926'
+  const { r, f } = await run([note(SHA, '2026-12-02T07:55:00Z'), refusal(SHA, '2026-12-02T08:19:00Z', BOT, url)], '2026-12-02T11:47:00Z')
+  assert.equal(r.status, 'refused'); assert.equal(r.at, '2026-12-02T08:19:00Z'); assert.equal(r.url, url)
+  assert.equal(f.calls.dispatch.length, 0)
+  const reply = resolverReply(r, real.head.ref)
+  assert.match(reply, /2 Dec 09:19/); assert.match(reply, /Nothing is running/); assert.doesNotMatch(reply, /already merging/)
+  assert.ok(reply.includes(url))
+})
+test('T2 note 10 min old → recent; 50 min old → already, reply says "started <time>" not "is recent"', async () => {
+  const now = '2026-12-02T11:00:00Z'
+  const recent = await run([note(SHA, '2026-12-02T10:50:00Z')], now)
+  assert.equal(recent.r.status, 'recent'); assert.equal(recent.r.at, '2026-12-02T10:50:00Z'); assert.equal(recent.f.calls.dispatch.length, 0)
+  const { r, f } = await run([note(SHA, '2026-12-02T10:10:00Z')], now)
+  assert.equal(r.status, 'already'); assert.equal(r.at, '2026-12-02T10:10:00Z'); assert.equal(f.calls.dispatch.length, 0)
+  const reply = resolverReply(r, real.head.ref)
+  assert.match(reply, /already merging/); assert.match(reply, /started 2 Dec 11:10/); assert.doesNotMatch(reply, /is recent/)
+  assert.match(resolverReply(recent.r, real.head.ref), /started 2 Dec 11:50/)
+})
+test('T3 note 3 hours old, no refusal → stale, nothing dispatched', async () => {
+  const { r, f } = await run([note(SHA, '2026-12-02T08:00:00Z')], '2026-12-02T11:00:00Z')
+  assert.equal(r.status, 'stale'); assert.equal(r.at, '2026-12-02T08:00:00Z'); assert.equal(f.calls.dispatch.length, 0)
+  const reply = resolverReply(r, real.head.ref)
+  assert.match(reply, /did not bring the branch up to date/); assert.match(reply, /Nothing is running/)
+})
+test('T4 refusals that do not count: older head, non-bot author, posted before the note', async () => {
+  const now = '2026-12-02T11:00:00Z'
+  const old = '1111111111111111111111111111111111111111'
+  assert.equal((await run([note(SHA, '2026-12-02T08:00:00Z'), refusal(old, '2026-12-02T08:30:00Z')], now)).r.status, 'stale')
+  assert.equal((await run([note(SHA, '2026-12-02T10:10:00Z'), refusal(old, '2026-12-02T10:20:00Z')], now)).r.status, 'already')
+  assert.equal((await run([note(SHA, '2026-12-02T10:10:00Z'), refusal(SHA, '2026-12-02T10:20:00Z', { login: 'rando' })], now)).r.status, 'already')
+  assert.equal((await run([refusal(SHA, '2026-12-02T10:00:00Z'), note(SHA, '2026-12-02T10:10:00Z')], now)).r.status, 'already')
 })
 test('the sweep starts the fixer for a work-<N> → main PR too (real YAML)', () => {
   const y = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
