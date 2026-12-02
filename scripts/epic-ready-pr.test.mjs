@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { runEpicReadyPr } from './epic-ready-pr.mjs'
+import { runEpicReadyPr, nextStepComment } from './epic-ready-pr.mjs'
 
 const BLOCK = (epic, branch) => `<!-- pipeline: epic=${epic} epic_branch=${branch} -->`
 
 // Fake github-script world. `o.subIssues`, `o.merged`, `o.files[n]` (value or Error), etc.
 function world(o = {}) {
-  const calls = { create: [], review: [] }
+  const calls = { create: [], review: [], comment: [] }
   const log = [], warns = [], failed = []
   const o2 = { subIssues: [{ number: 1, state: 'closed', title: 'a' }, { number: 2, state: 'closed', title: 'b' }], merged: [], files: {}, comments: {}, existing: [], changed: 3, refs: [], ...o }
   const fn = name => { const f = () => {}; f.n = name; return f }
@@ -14,7 +14,9 @@ function world(o = {}) {
     pulls: { list: fn('list'), listFiles: fn('listFiles'), listReviews: fn('listReviews'),
       create: async a => { if (o2.createThrows) throw new Error('boom'); calls.create.push(a); return { data: { number: 99 } } },
       requestReviewers: async a => { if (o2.reviewThrows) throw new Error('nope'); calls.review.push(a) } },
-    issues: { listComments: fn('listComments'), get: async () => ({ data: { title: 'Epic: T', body: '' } }) },
+    issues: { listComments: fn('listComments'),
+      createComment: async a => { if (o2.commentThrows) throw new Error('no comment'); calls.comment.push(a); return { data: {} } },
+      get: async () => ({ data: { title: 'Epic: T', body: '' } }) },
     repos: { compareCommitsWithBasehead: async () => { if (o2.compareThrows) throw new Error('cmp'); return { data: { ahead_by: 3, files: Array.from({ length: o2.changed }, (_, i) => ({ filename: `f${i}` })) } } } },
   }
   const github = {
@@ -50,6 +52,48 @@ test('10. a rolling epic whose every step has a closed ticket opens it as today'
   rollingEpic(w)
   await run(w)
   assert.equal(w.calls.create.length, 1)
+})
+
+// #4163: when a step becomes ready (blockers closed, no ticket yet) the epic gets one note.
+const CHAIN = { body: '<!-- epic-steps:v1 -->\n```json\n' + JSON.stringify([0, 1, 2].map(i => ({ title: `s${i}`, goal: 'g', proves: 'p', blockedBy: i ? [i - 1] : [] }))) + '\n```', user: { login: 'nuxt-harness[bot]', type: 'Bot' } }
+const step0Closed = [{ number: 11, state: 'closed', title: 'a', body: '<!-- pipeline: epic=7 step=0 -->' }]
+// covers: T4
+test('4163. a rolling epic whose next step is ready gets exactly one next-step note; a second run posts none', async () => {
+  const w = world({ issue: child, subIssues: step0Closed, comments: { 7: [CHAIN] } })
+  rollingEpic(w)
+  await run(w)
+  assert.equal(w.calls.comment.length, 1)
+  assert.equal(w.calls.comment[0].issue_number, 7)
+  assert.ok(w.calls.comment[0].body.includes('<!-- next-step-needed:7:1 -->'))
+  assert.equal(w.calls.create.length, 0)
+  const posted = { body: w.calls.comment[0].body, user: { login: 'nuxt-harness[bot]', type: 'Bot' } }
+  const w2 = world({ issue: child, subIssues: step0Closed, comments: { 7: [CHAIN, posted] } })
+  rollingEpic(w2)
+  await run(w2)
+  assert.equal(w2.calls.comment.length, 0)
+})
+// covers: T5
+test('4163. a failing note is a warning, never a failure; a non-rolling epic gets no note', async () => {
+  const w = world({ issue: child, subIssues: step0Closed, comments: { 7: [CHAIN] }, commentThrows: true })
+  rollingEpic(w)
+  await run(w)
+  assert.ok(w.warns.some(m => /next-step note for step 1 failed/.test(m)))
+  assert.deepEqual(w.failed, [])
+  assert.ok(w.log.some(m => /step\(s\) of the step list not finished/.test(m)))
+  const w2 = world({ issue: child, subIssues: step0Closed, comments: { 7: [CHAIN] } })
+  await run(w2)
+  assert.equal(w2.calls.comment.length, 0)
+})
+// covers: T6
+test('4163. nextStepComment names the step, the ticket marker and the review command, with no mention', () => {
+  const b = nextStepComment(7, { step: 1, title: 'Build X', goal: 'G' })
+  assert.ok(b.startsWith('<!-- pipeline-note -->'))
+  assert.ok(b.split('\n').includes("🛠 **Step 1 is next: Build X** — its ticket isn't written yet."))
+  assert.ok(b.includes('epic=7 step=1'))
+  assert.ok(b.includes('ticket-review.yml -f epic=7 -f subject=<ticket>'))
+  assert.match(b, /<details>[\s\S]*\nG\n[\s\S]*<\/details>/)
+  assert.ok(b.endsWith('<!-- next-step-needed:7:1 -->'))
+  assert.ok(!b.includes('@'))
 })
 
 test('dispatch with no epic number → skip', async () => {
