@@ -182,6 +182,22 @@ export async function deleteMainAdmindoc(
     .returning()
 
   if (!deleted) {
+    if (!seesAll) {
+      const [existing] = await (db as any)
+        .select({ id: tables.mainAdmindocs.id })
+        .from(tables.mainAdmindocs)
+        .where(and(
+          eq(tables.mainAdmindocs.id, recordId),
+          eq(tables.mainAdmindocs.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'MainAdmindoc can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'MainAdmindoc not found or unauthorized'

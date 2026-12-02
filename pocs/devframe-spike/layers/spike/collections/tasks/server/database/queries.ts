@@ -182,6 +182,22 @@ export async function deleteSpikeTask(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.spikeTasks.id })
+        .from(tables.spikeTasks)
+        .where(and(
+          eq(tables.spikeTasks.id, recordId),
+          eq(tables.spikeTasks.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'SpikeTask can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'SpikeTask not found or unauthorized'
