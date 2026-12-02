@@ -19,8 +19,8 @@ catalogs:
       specifier: ^0.31.11
       version: 0.31.11
     happy-dom:
-      specifier: ^20.8.9
-      version: 20.14.6
+      specifier: ^21.0.4
+      version: 21.0.4
     typescript:
       specifier: ^5.7.0
       version: 5.9.3
@@ -71,7 +71,7 @@ overrides:
   qs@6: ^6.16.1
   path-to-regexp@8: ^8.4.0
   fflate@<0.8.3: ^0.8.3
-  tar@7: ^7.5.21
+  tar@7: ^7.5.24
   undici@7: ^7.30.1
   undici@8: ^8.12.2
   brace-expansion@1: ^1.1.21
@@ -94,7 +94,7 @@ overrides:
   js-cookie@3: ^3.0.7
   esbuild@0.27: ^0.28.1
   form-data@4: ^4.0.6
-  ws@8: ^8.21.0
+  ws@8: ^8.23.0
   socket.io-parser@4: ^4.2.7
   '@nuxtjs/mdc': ^0.22.1
   vue>typescript: ^5.7.0
@@ -121,7 +121,7 @@ importers:
         version: 1.12.1(@typescript-eslint/utils@8.53.0(eslint@9.39.2(jiti@2.7.0))(typescript@5.9.3))(@vue/compiler-sfc@3.5.44)(eslint@9.39.2(jiti@2.7.0))(typescript@5.9.3)
       '@nuxt/test-utils':
         specifier: ^3.23.0
-        version: 3.23.0(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@20.14.6)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)
+        version: 3.23.0(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@21.0.4)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)
       '@playwright/test':
         specifier: ^1.64.0
         version: 1.64.0
@@ -154,7 +154,7 @@ importers:
         version: 3.34.1
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       nuxt:
         specifier: ^4.7.0
         version: 4.7.1(f92812130f7a408838e84a170dedc7a5)
@@ -169,7 +169,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       vue-component-meta:
         specifier: ^3.3.14
         version: 3.3.14(typescript@5.9.3)
@@ -807,7 +807,7 @@ importers:
         version: 4.1.12(vitest@4.1.12)
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-assets:
     dependencies:
@@ -914,7 +914,7 @@ importers:
         version: 2.0.0(typescript@5.9.3)(vue-tsc@3.2.2(typescript@5.9.3))
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@25.0.1)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@25.0.1)(vite@8.4.1)
       vue:
         specifier: ^3.5.46
         version: 3.5.46(typescript@5.9.3)
@@ -982,10 +982,10 @@ importers:
         version: 2.4.6
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-catalog:
     dependencies:
@@ -1007,7 +1007,7 @@ importers:
         version: 0.45.4(@cloudflare/workers-types@4.20260702.1)(@libsql/client@0.17.4)(@opentelemetry/api@1.9.0)(@prisma/client@5.22.0)(@types/better-sqlite3@7.6.13)(@types/pg@8.16.0)(better-sqlite3@12.6.2)(kysely@0.29.6)(pg@8.17.1)
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-charts:
     dependencies:
@@ -1029,10 +1029,10 @@ importers:
         version: 4.1.12(vitest@4.1.12)
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-cli:
     dependencies:
@@ -1087,7 +1087,7 @@ importers:
         version: 0.0.33
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.7)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.7)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-collab:
     dependencies:
@@ -1124,10 +1124,10 @@ importers:
         version: 2.4.6
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-core:
     dependencies:
@@ -1206,7 +1206,7 @@ importers:
         version: 4.1.12(vitest@4.1.12)
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       tsx:
         specifier: ^4.19.2
         version: 4.21.0
@@ -1215,7 +1215,7 @@ importers:
         version: 3.6.1(typescript@5.9.3)(vue-tsc@3.2.2(typescript@5.9.3))(vue@3.5.46(typescript@5.9.3))
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-devtools:
     dependencies:
@@ -1299,10 +1299,10 @@ importers:
         version: 6.0.10(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-email:
     dependencies:
@@ -1336,7 +1336,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       vue:
         specifier: ^3.5.46
         version: 3.5.46(typescript@5.9.3)
@@ -1432,10 +1432,10 @@ importers:
         version: 4.1.12(vitest@4.1.12)
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-i18n:
     dependencies:
@@ -1490,10 +1490,10 @@ importers:
         version: 0.45.4(@cloudflare/workers-types@4.20260702.1)(@libsql/client@0.17.4)(@opentelemetry/api@1.9.0)(@prisma/client@5.22.0)(@types/better-sqlite3@7.6.13)(@types/pg@8.16.0)(better-sqlite3@12.6.2)(kysely@0.29.6)(pg@8.17.1)
       happy-dom:
         specifier: 'catalog:'
-        version: 20.14.6
+        version: 21.0.4
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-maps:
     dependencies:
@@ -1536,7 +1536,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.7)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.7)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-mcp-toolkit:
     dependencies:
@@ -1647,7 +1647,7 @@ importers:
         version: 3.6.1(typescript@5.9.3)(vue-tsc@3.2.2(typescript@5.9.3))(vue@3.5.46(typescript@5.9.3))
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-sales:
     dependencies:
@@ -1702,7 +1702,7 @@ importers:
         version: 3.6.1(typescript@5.9.3)(vue-tsc@3.2.2(typescript@5.9.3))(vue@3.5.46(typescript@5.9.3))
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   packages/crouton-themes:
     dependencies:
@@ -1914,7 +1914,7 @@ importers:
         version: 0.31.11
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -1966,7 +1966,7 @@ importers:
         version: 0.31.11
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -2024,7 +2024,7 @@ importers:
         version: 7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -2112,7 +2112,7 @@ importers:
         version: 0.31.11
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -2201,7 +2201,7 @@ importers:
     devDependencies:
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: 'catalog:'
         version: 4.151.0(@types/node@26.6.5)
@@ -2244,7 +2244,7 @@ importers:
         version: 0.31.11
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -2379,7 +2379,7 @@ importers:
         version: 0.31.11
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -2425,7 +2425,7 @@ importers:
         version: 0.31.11
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       wrangler:
         specifier: ^4.64.0
         version: 4.151.0(@types/node@26.6.5)
@@ -10847,8 +10847,8 @@ packages:
       ocache:
         optional: true
 
-  happy-dom@20.14.6:
-    resolution: {integrity: sha512-5DDsf4QmEIlRL6NkCv/fxSjYHHkZceL/IaYQdJc2h3G7DRTEai++VTjbfL0LB9geW2VrA3+vrjF3Efx+OTtX0Q==}
+  happy-dom@21.0.4:
+    resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
     engines: {node: '>=20.0.0'}
 
   has-flag@4.0.0:
@@ -13938,8 +13938,8 @@ packages:
   tar-stream@3.1.7:
     resolution: {integrity: sha512-qJj60CXt7IU1Ffyc3NJMjh6EkuCFej46zUqJ4J7pqYlThyd9bO0XBTmcOIhSzZJVWfsLks0+nle/j538YAW9RQ==}
 
-  tar@7.5.22:
-    resolution: {integrity: sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA==}
+  tar@7.5.24:
+    resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
     engines: {node: '>=18'}
 
   term-size@2.2.1:
@@ -15230,20 +15230,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -17349,7 +17337,7 @@ snapshots:
       eslint: 9.39.2(jiti@2.7.0)
       h3: 1.15.11
       tinyglobby: 0.2.17
-      ws: 8.22.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -17805,7 +17793,7 @@ snapshots:
   '@libsql/isomorphic-ws@0.1.5':
     dependencies:
       '@types/ws': 8.18.1
-      ws: 8.22.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -17862,7 +17850,7 @@ snapshots:
       node-fetch: 2.7.0
       nopt: 8.1.0
       semver: 7.8.6
-      tar: 7.5.22
+      tar: 7.5.24
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -19450,7 +19438,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.2.4)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(mlly@1.8.2)(oxc-parser@0.141.0)(rolldown@1.3.4))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19523,7 +19511,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.1)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(magic-string@1.4.5)(mlly@1.8.2)(oxc-parser@0.153.0)(rolldown@1.3.4)(unplugin@3.7.0(esbuild@0.28.2)(rolldown@1.3.4)(rollup@3.30.0)(vite@8.4.1)(webpack@5.107.2(esbuild@0.28.2)(lightningcss@1.33.0))))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19596,7 +19584,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(magic-string@1.4.5)(mlly@1.8.2)(oxc-parser@0.153.0)(rolldown@1.3.4)(unplugin@3.7.0(esbuild@0.28.2)(rolldown@1.3.4)(rollup@4.69.2)(vite@8.4.1)(webpack@5.107.2(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34))))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19669,7 +19657,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(magic-string@1.4.3)(mlly@1.8.2)(oxc-parser@0.153.0)(rolldown@1.3.4)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.3.4)(rollup@3.30.0)(vite@8.4.1)(webpack@5.107.2(esbuild@0.28.2)(lightningcss@1.33.0))))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19742,7 +19730,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(magic-string@1.4.5)(mlly@1.8.2)(oxc-parser@0.139.0)(rolldown@1.3.4)(unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.3.4)(rollup@3.30.0)(vite@8.4.1)(webpack@5.107.2(esbuild@0.28.2)(lightningcss@1.33.0))))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19815,7 +19803,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(magic-string@1.4.5)(mlly@1.8.2)(oxc-parser@0.153.0)(rolldown@1.3.4)(unplugin@3.7.0(esbuild@0.28.2)(rolldown@1.3.4)(rollup@3.30.0)(vite@8.4.1)(webpack@5.107.2(esbuild@0.28.2)(lightningcss@1.33.0))))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19887,7 +19875,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(magic-string@1.4.5)(mlly@1.8.2)(oxc-parser@0.153.0)(rolldown@1.3.4))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -19959,7 +19947,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(mlly@1.8.2)(oxc-parser@0.134.0)(rolldown@1.3.4))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -20032,7 +20020,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.1(@nuxt/schema@4.7.1)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.0)(jiti@2.7.0)(mlly@1.8.2)(oxc-parser@0.153.0)(rolldown@1.3.4))(vite@8.4.1)
       vite-plugin-vue-tracer: 1.6.0(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.22.0
+      ws: 8.23.1
     optionalDependencies:
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)(vite@8.4.1)
     transitivePeerDependencies:
@@ -26662,7 +26650,7 @@ snapshots:
       rc9: 3.1.0
       std-env: 4.3.0
 
-  '@nuxt/test-utils@3.23.0(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@20.14.6)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)':
+  '@nuxt/test-utils@3.23.0(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@21.0.4)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)':
     dependencies:
       '@clack/prompts': 1.0.0-alpha.9
       '@nuxt/kit': 3.20.2(magicast@0.5.5)
@@ -26690,16 +26678,16 @@ snapshots:
       tinyexec: 1.3.1
       ufo: 1.6.4
       unplugin: 2.3.11
-      vitest-environment-nuxt: 1.0.1(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@20.14.6)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)
+      vitest-environment-nuxt: 1.0.1(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@21.0.4)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)
       vue: 3.5.46(typescript@5.9.3)
     optionalDependencies:
       '@playwright/test': 1.64.0
       '@vitest/ui': 4.1.12(vitest@4.1.12)
       '@vue/test-utils': 2.4.6
-      happy-dom: 20.14.6
+      happy-dom: 21.0.4
       jsdom: 27.4.0
       playwright-core: 1.64.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
     transitivePeerDependencies:
       - crossws
       - magicast
@@ -34228,7 +34216,7 @@ snapshots:
       obug: 2.1.1
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -34282,7 +34270,7 @@ snapshots:
       sirv: 3.0.2
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
 
   '@vitest/utils@4.1.12':
     dependencies:
@@ -35058,7 +35046,7 @@ snapshots:
       pg: 8.17.1
       react: 19.2.3
       react-dom: 19.2.3(react@19.2.3)
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@25.0.1)(vite@8.4.1)
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@25.0.1)(vite@8.4.1)
       vue: 3.5.46(typescript@5.9.3)
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -35090,7 +35078,7 @@ snapshots:
       pg: 8.17.1
       react: 19.2.3
       react-dom: 19.2.3(react@19.2.3)
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1)
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1)
       vue: 3.5.46(typescript@5.9.3)
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -36026,7 +36014,7 @@ snapshots:
       '@socket.io/component-emitter': 3.1.2
       debug: 4.4.3
       engine.io-parser: 5.2.3
-      ws: 8.22.0
+      ws: 8.23.1
       xmlhttprequest-ssl: 2.1.2
     transitivePeerDependencies:
       - bufferutil
@@ -36997,7 +36985,7 @@ snapshots:
     optionalDependencies:
       crossws: 0.4.17(srvx@1.0.8)
 
-  happy-dom@20.14.6:
+  happy-dom@21.0.4:
     dependencies:
       '@types/node': 22.19.7
       '@types/whatwg-mimetype': 3.0.2
@@ -37005,7 +36993,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.22.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -37705,7 +37693,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.22.0
+      ws: 8.23.1
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -37732,7 +37720,7 @@ snapshots:
       webidl-conversions: 8.0.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 15.1.0
-      ws: 8.22.0
+      ws: 8.23.1
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@exodus/crypto'
@@ -38494,7 +38482,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.5)
       undici: 7.30.1
       workerd: 1.20261012.1
-      ws: 8.21.0
+      ws: 8.23.1
       youch: 4.1.0-beta.13
     transitivePeerDependencies:
       - '@types/node'
@@ -44698,7 +44686,7 @@ snapshots:
       - bare-abort-controller
       - react-native-b4a
 
-  tar@7.5.22:
+  tar@7.5.24:
     dependencies:
       '@isaacs/fs-minipass': 4.0.1
       chownr: 3.0.0
@@ -46795,9 +46783,9 @@ snapshots:
       tsx: 4.21.0
       yaml: 2.9.1
 
-  vitest-environment-nuxt@1.0.1(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@20.14.6)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12):
+  vitest-environment-nuxt@1.0.1(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@21.0.4)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12):
     dependencies:
-      '@nuxt/test-utils': 3.23.0(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@20.14.6)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)
+      '@nuxt/test-utils': 3.23.0(@playwright/test@1.64.0)(@vitest/ui@4.1.12)(@vue/test-utils@2.4.6)(crossws@0.4.17(srvx@1.0.8))(happy-dom@21.0.4)(jsdom@27.4.0)(magicast@0.5.5)(playwright-core@1.64.0)(typescript@5.9.3)(vitest@4.1.12)
     transitivePeerDependencies:
       - '@cucumber/cucumber'
       - '@jest/globals'
@@ -46814,7 +46802,7 @@ snapshots:
       - typescript
       - vitest
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.7)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.7)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(vite@8.4.1)
@@ -46841,12 +46829,12 @@ snapshots:
       '@types/node': 22.19.7
       '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
       '@vitest/ui': 4.1.12(vitest@4.1.12)
-      happy-dom: 20.14.6
+      happy-dom: 21.0.4
       jsdom: 27.4.0
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@25.0.1)(vite@8.4.1):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@25.0.1)(vite@8.4.1):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(vite@8.4.1)
@@ -46873,12 +46861,12 @@ snapshots:
       '@types/node': 26.6.5
       '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
       '@vitest/ui': 4.1.12(vitest@4.1.12)
-      happy-dom: 20.14.6
+      happy-dom: 21.0.4
       jsdom: 25.0.1
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
@@ -46905,12 +46893,12 @@ snapshots:
       '@types/node': 26.6.5
       '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
       '@vitest/ui': 4.1.12(vitest@4.1.12)
-      happy-dom: 20.14.6
+      happy-dom: 21.0.4
       jsdom: 27.4.0
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.14.6)(jsdom@27.4.0)(vite@8.4.1):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(vite@8.4.1):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(vite@8.4.1)
@@ -46937,7 +46925,7 @@ snapshots:
       '@types/node': 26.6.5
       '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
       '@vitest/ui': 4.1.12(vitest@4.1.12)
-      happy-dom: 20.14.6
+      happy-dom: 21.0.4
       jsdom: 27.4.0
     transitivePeerDependencies:
       - msw
@@ -47713,9 +47701,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.21.0: {}
-
-  ws@8.22.0: {}
+  ws@8.23.1: {}
 
   wsl-utils@0.3.1:
     dependencies:
