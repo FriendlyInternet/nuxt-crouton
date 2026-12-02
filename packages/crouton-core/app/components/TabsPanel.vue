@@ -11,6 +11,10 @@
  * - The body adds NO padding. Pages own their gutter and use `p-4 sm:p-6`
  *   (CroutonCollectionViewer already does) so content lines up with the top
  *   bar's own 16/24px inset.
+ * - A child page with `definePageMeta({ pageHeader: true })` draws its own
+ *   `CroutonPageHeader` (#4749): this bar is then not drawn and the page sits
+ *   straight in the body, without the `maxWidth` wrapper, so its bar spans the
+ *   full panel width.
  *
  * Usage (in a section's parent route):
  *   <CroutonTabsPanel :title="t('bookings.admin.sectionTitle')" :tabs="tabs">
@@ -18,10 +22,10 @@
  *   </CroutonTabsPanel>
  */
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { CROUTON_TABS_PANEL_KEY } from '../types/table'
+import { provideTabsPanel } from '../composables/useTabsPanel'
 
 // Pages inside already have the sidebar toggle and the page name in this bar — TableHeader drops its own (#4636, #4677)
-provide(CROUTON_TABS_PANEL_KEY, true)
+provideTabsPanel()
 
 const route = useRoute()
 
@@ -42,6 +46,9 @@ const props = withDefaults(defineProps<{
 // The bar's title: the page you're on (#4677)
 const pageName = computed(() => activeTabLabel(props.tabs, route.path))
 
+// The child page draws its own CroutonPageHeader (#4749)
+const ownBar = computed(() => !!route.meta?.pageHeader)
+
 const panelUi = computed(() => ({
   body: props.fill ? 'p-0 sm:p-0 gap-0 sm:gap-0 overflow-hidden' : 'p-0 sm:p-0 gap-0 sm:gap-0'
 }))
@@ -53,7 +60,10 @@ const panelUi = computed(() => ({
     :ui="panelUi"
     :data-crouton-fill="fill || undefined"
   >
-    <template #header>
+    <template
+      v-if="!ownBar"
+      #header
+    >
       <UDashboardNavbar
         :ui="{ title: 'min-w-0' }"
       >
@@ -75,7 +85,9 @@ const panelUi = computed(() => ({
     </template>
 
     <template #body>
+      <slot v-if="ownBar" />
       <div
+        v-else
         class="w-full"
         :class="[maxWidth, fill && 'flex-1 min-h-0 flex flex-col']"
       >

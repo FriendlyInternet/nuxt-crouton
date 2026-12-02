@@ -443,6 +443,28 @@ useTableData(options: UseTableDataOptions)
 
 _Source: `packages/crouton-core/app/composables/useTableData.ts`_
 
+## provideTabsPanel
+
+Called by CroutonTabsPanel: its top bar already holds the sidebar toggle and
+names the page, so TableHeader and CroutonPageHeader below it drop their own
+☰ (one ☰, not two — #4636, #4749).
+
+```ts
+provideTabsPanel(): void
+```
+
+_Source: `packages/crouton-core/app/composables/useTabsPanel.ts`_
+
+## useInTabsPanel
+
+`true` inside a CroutonTabsPanel.
+
+```ts
+useInTabsPanel(): boolean
+```
+
+_Source: `packages/crouton-core/app/composables/useTabsPanel.ts`_
+
 ## useTeamContext
 
 Get the team identifier for building API paths
