@@ -73,4 +73,10 @@ export type CroutonAuthEmailPayload = {
   | { type: 'magic-link', to: string, url: string }
 )
 
+/** Once-per-process log flags set by the auth/team init plugins (#4728). */
+declare global {
+  var __croutonAuthPluginLogged: boolean | undefined
+  var __croutonTeamPluginLogged: boolean | undefined
+}
+
 export {}

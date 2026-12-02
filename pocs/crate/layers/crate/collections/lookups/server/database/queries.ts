@@ -220,6 +220,22 @@ export async function deleteCrateLookup(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.crateLookups.id })
+        .from(tables.crateLookups)
+        .where(and(
+          eq(tables.crateLookups.id, recordId),
+          eq(tables.crateLookups.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'CrateLookup can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'CrateLookup not found or unauthorized'

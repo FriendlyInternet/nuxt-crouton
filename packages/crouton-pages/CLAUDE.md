@@ -19,6 +19,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/useNavigation.ts` | Build navigation from published pages (nested slug paths) |
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
+| `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
@@ -123,7 +124,7 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 
 1. Extend the package in `nuxt.config.ts`: `extends: ['@fyit/crouton-core', '@fyit/crouton-pages']`
 2. `pnpm db:generate` → the `pages_pages` table lands in the app's migrations
-3. Navigate to `/admin/[team]/pages`
+3. Navigate to `/admin/[team]/workspace`
 
 ## Page Type Registration
 
@@ -432,7 +433,7 @@ Components auto-import with `CroutonPages` prefix:
 - **Collection binder items**: `/[team]/[locale]/{binder-slug}/{itemId}` — when the
   last segment isn't a page slug, it's treated as a binder item id (binder ids are
   nanoids, so they never collide with human slugs).
-- **Admin**: `/admin/[team]/pages` (uses CroutonCollection with tree layout)
+- **Admin**: `/admin/[team]/workspace` (the Finder-style pages workspace)
 - **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`; Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0; `move_page` (`movePageForMcp`) at the top level with order 0 does the same; `update_page_settings` writes settings via `updatePageSettingsForMcp`)
 
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
@@ -842,7 +843,7 @@ The pages package replaces the dashboard with a pages-based system:
 
 1. Install `nuxt-crouton-pages` layer
 2. Generate the migration: `pnpm db:generate` (the `pages` collection ships with the package)
-3. Create pages in admin: `/admin/[team]/pages`
+3. Create pages in admin: `/admin/[team]/workspace`
 4. Enable redirect (optional):
 
 ```typescript

@@ -175,6 +175,7 @@ test('#3474 isMissingSecretError', () => {
   assert.ok(isMissingSecretError(MISSING.message))
   assert.ok(!isMissingSecretError('USER_ALREADY_EXISTS'))
   assert.ok(!isMissingSecretError('HTTP 500'))
+  assert.ok(isMissingSecretError('HTTP 404'))
 })
 test('#3474 signUpDecision', () => {
   const base = { ok: false, attempt: 1, maxAttempts: 7 }
