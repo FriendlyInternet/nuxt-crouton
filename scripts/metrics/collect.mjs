@@ -16,6 +16,7 @@ import { join, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fetchAllPages } from '../lib/gh-paginate.mjs'
 import { readRateLimit } from '../lib/rate-limit.mjs'
+import { recordCall } from '../lib/gh-wait.mjs'
 
 const DAY = 86400000
 export const WINDOW_CAP = 1000
@@ -231,7 +232,10 @@ function makeCtx(o, m, nowMs, log) {
  * @param {{ data:string, workflowsDir?:string, repo:string,
  *   fetchImpl:(url:string, init?:{signal?:AbortSignal})=>Promise<{status:number,headers:Record<string,string>,json:any}>,
  *   nowMs?:number, maxCalls?:number, reserve?:number, remaining?:number|null, days?:number,
- *   maxMs?:number, callTimeoutMs?:number, clock?:()=>number, log?:(s:string)=>void }} o
+ *   maxMs?:number, callTimeoutMs?:number, clock?:()=>number, log?:(s:string)=>void,
+ *   token?:string, env?:Record<string,string|undefined> }} o
+ * At the end, its own `calls used` go to the job's GitHub call count (#4776): collect stays out
+ * of the wait helper, so it records them itself.
  */
 export async function collect(o) {
   const nowMs = o.nowMs ?? Date.now()
@@ -254,6 +258,7 @@ export async function collect(o) {
   const pending = work.length - done
   const oldest = pending ? work[done].day : 'none'
   log(`::notice::collect: runs days written ${st.runsDays}, jobs lines added ${st.jobsAdded}, jobs pending ${pending} (oldest pending day ${oldest}), calls used ${st.used}, stopped: ${st.stopReason || 'done'}`)
+  recordCall(o.env ?? process.env, { counter: 'core', token: o.token, n: st.used })
   return { ...st, pending, oldestPending: oldest }
 }
 
@@ -279,7 +284,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   }
   const rl = await readRateLimit(token)
   const out = await collect({
-    data: arg('data'), workflowsDir: arg('workflows'), repo, fetchImpl,
+    data: arg('data'), workflowsDir: arg('workflows'), repo, fetchImpl, token,
     maxCalls: Number(arg('max-calls', 1500)), remaining: 'remaining' in rl ? rl.remaining : null,
     days: Number(arg('days', 1)), maxMs: Number(arg('max-minutes', 20)) * 60000,
     callTimeoutMs: Number(arg('call-timeout-seconds', 30)) * 1000,
