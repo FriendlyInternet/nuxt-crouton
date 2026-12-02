@@ -4,6 +4,12 @@ name: Report failed post-merge deploy
 # breaks once the PR is already closed and the task ticket is done, so it can vanish
 # silently. This watchdog makes sure the breakage isn't lost.
 #
+# (#4784) It also watches `CI` and `E2E` on main: a red run there opens (or adds to) one
+# `post-merge-red` "main is red" ticket that pings the owner, and the `recover` job closes it
+# once a later run on main passes EVERY job that failed (a path-filtered CI run that skips the
+# failed job does not count). Only push/dispatch runs count — CI/E2E also run on PRs, and a
+# fork PR can have a head branch called `main`. Deploy tickets still never auto-close.
+#
 # Trigger: workflow_run[completed] of the deploy workflows. We act only on
 # conclusion==failure for a deploy that ran off `main` (post-merge; these deploys fire on
 # push to main now that trunk = staging, #347 — they don't run on PRs).
@@ -25,7 +31,10 @@ on:
       - "Deploy Apps (Cloudflare Workers)"
       - "Deploy Docs"
       - "Deploy POCs (preview)"
+      - "CI"
+      - "E2E"
     types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -42,7 +51,10 @@ jobs:
   report:
     if: >
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.head_branch == 'main'
+      github.event.workflow_run.head_branch == 'main' &&
+      (!contains(fromJSON('["CI","E2E"]'), github.event.workflow_run.name) ||
+       github.event.workflow_run.event == 'push' ||
+       github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -52,7 +64,7 @@ jobs:
           script: |
             const { owner, repo } = context.repo
             const wr = context.payload.workflow_run
-            const { classifyLogs, slugFromPath, decideReport, keyMarker } =
+            const { classifyLogs, slugFromPath, decideReport, keyMarker, lastErrorLine } =
               await import(`${process.env.GITHUB_WORKSPACE}/scripts/deploy-failure-report.mjs`)
 
             const run = {
@@ -63,16 +75,16 @@ jobs:
             const slug = slugFromPath(run.path)
 
             // ── fetch the failed jobs' logs (best-effort) → classify transient vs real ──
-            let logsText = ''
+            let logsText = ''; const failedJobs = []   // failedJobs: [{ name, lastErrorLine }] for CI/E2E tickets (#4784)
             try {
               const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
                 { owner, repo, run_id: run.id, per_page: 100 })
-              const failed = jobs.filter(j => j.conclusion === 'failure')
-              for (const j of failed) {
-                try {
-                  const res = await github.rest.actions.downloadJobLogsForWorkflowRun({ owner, repo, job_id: j.id })
-                  logsText += '\n' + String(res.data || '')
-                } catch (e) { core.info(`log fetch failed for job ${j.id}: ${e.message}`) }
+              for (const j of jobs.filter(j => j.conclusion === 'failure')) {
+                let log = ''
+                try { log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ owner, repo, job_id: j.id })).data || '') }
+                catch (e) { core.info(`log fetch failed for job ${j.id}: ${e.message}`) }
+                logsText += '\n' + log
+                failedJobs.push({ name: j.name, lastErrorLine: lastErrorLine(log) })
               }
             } catch (e) { core.info(`could not list jobs for run ${run.id}: ${e.message}`) }
             // Bound the text we classify (tail — the error is at the end).
@@ -102,13 +114,53 @@ jobs:
             }
 
             // ── decide + act ──
-            const d = decideReport({ run, classification, existing, appLabel })
+            const d = decideReport({ run, classification, existing, appLabel, failedJobs })
             if (d.action === 'skip') { core.info(d.reason); return }
             if (d.action === 'comment') {
-              const body = d.ping ? `@pmcp — new failure on this deploy:\n\n${d.body}` : d.body
+              const body = d.ping ? `@pmcp — ${d.commentPrefix}:\n\n${d.body}` : d.body
               await github.rest.issues.createComment({ owner, repo, issue_number: d.issueNumber, body })
               core.info(`Appended failed run ${run.id} to rolling ticket #${d.issueNumber}.`)
               return
             }
             const issue = await github.rest.issues.create({ owner, repo, title: d.title, body: d.body, labels: d.labels })
-            core.info(`Opened #${issue.data.number} for failed deploy run ${run.id} (${classification.transient ? 'transient' : 'real'}).`)
+            core.info(`Opened #${issue.data.number} for failed run ${run.id} (${classification.transient ? 'transient' : 'real'}).`)
+
+  # (#4784) A green CI/E2E run on main closes its "main is red" ticket — but only when every
+  # job the ticket recorded as failed ran AND passed here (decideRecovery). Finds the ticket by
+  # label, not the failure path's 30-day window, so an untouched ticket still closes.
+  recover:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      contains(fromJSON('["CI","E2E"]'), github.event.workflow_run.name) &&
+      (github.event.workflow_run.event == 'push' ||
+       github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 — needed to import scripts/deploy-failure-report.mjs
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const wr = context.payload.workflow_run
+            const { decideRecovery, keyMarker, MAIN_RED_LABEL } =
+              await import(`${process.env.GITHUB_WORKSPACE}/scripts/deploy-failure-report.mjs`)
+            const run = { id: wr.id, name: wr.name, conclusion: wr.conclusion, head_sha: wr.head_sha,
+              html_url: wr.html_url, repoFullName: `${owner}/${repo}` }
+
+            const open = await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, labels: MAIN_RED_LABEL, state: 'open', per_page: 100 })
+            const found = open.find(i => !i.pull_request && (i.body || '').includes(keyMarker(run.name, null)))
+            if (!found) { core.info(`No open ${MAIN_RED_LABEL} ticket for ${run.name} — nothing to close.`); return }
+
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number: found.number, per_page: 100 })
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
+              { owner, repo, run_id: run.id, per_page: 100 })
+            const ticket = { number: found.number, text: [found.body || '', ...comments.map(c => c.body || '')].join('\n') }
+            const d = decideRecovery({ run, jobs, ticket })
+            if (d.action !== 'close') { core.info(`#${found.number} stays open: ${d.reason}`); return }
+            await github.rest.issues.createComment({ owner, repo, issue_number: d.issueNumber, body: d.comment })
+            await github.rest.issues.update({ owner, repo, issue_number: d.issueNumber, state: 'closed', state_reason: 'completed' })
+            core.info(`Closed #${d.issueNumber}: main is green again at ${run.head_sha}.`)
