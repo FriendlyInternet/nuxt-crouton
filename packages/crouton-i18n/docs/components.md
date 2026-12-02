@@ -75,6 +75,22 @@ File: `app/components/ListCards.vue`
 | `item` | `any` | - | yes |  |
 | `fields` | `string[]` | - | yes |  |
 
+## TranslationsUiCard
+
+One UI translation as a compact phone row (key, text, overridden badge, edit)
+
+File: `app/collection-components/UiCard.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `item` | `TranslationRow` | - | yes |  |
+| `locale` | `string` | - | no | Language to show the text in (falls back to English) |
+
+| Event | Payload |
+| --- | --- |
+| `update` | `[]` |
+| `delete` | `[]` |
+
 ## TranslationsUiList
 
 Searchable list of UI translations
