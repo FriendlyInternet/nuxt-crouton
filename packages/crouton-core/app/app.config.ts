@@ -19,5 +19,9 @@ export default defineAppConfig({
     button: {
       compoundVariants: disabledButtonCompoundVariants,
     },
+    // Every dashboard top bar is 48px on phones, 64px from sm up (#4677).
+    dashboardNavbar: {
+      slots: { root: 'max-sm:h-12' },
+    },
   },
 })
