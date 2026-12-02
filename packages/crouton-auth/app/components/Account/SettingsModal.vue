@@ -1,32 +1,47 @@
 <script setup lang="ts">
 /**
- * Account Settings Modal
+ * Account Settings overlay
  *
- * Wraps AccountSettings in a UModal for use in public pages nav.
- * Opens via useAccountSettingsModal() composable.
+ * The single account-settings overlay: a bottom sheet below `lg`, a centred
+ * modal at `lg`+. Opened only through `useAccountSettingsModal().open(tab)`
+ * (Nuxt UI `useOverlay()`), never mounted by hand. One root element, so the
+ * `open` / `update:open` / `after:leave` bindings from OverlayProvider fall
+ * through to the UDrawer / UModal.
  */
-const { isOpen, defaultTab } = useAccountSettingsModal()
+withDefaults(defineProps<{
+  /** Section to show first */
+  defaultTab?: string
+  /** Changes on every open so the content restarts on `defaultTab` */
+  openCount?: number
+}>(), {
+  defaultTab: 'profile',
+  openCount: 0
+})
+
+const { t } = useT()
+const isDesktop = useMediaQuery('(min-width: 1024px)')
 </script>
 
 <template>
   <UModal
-    v-model:open="isOpen"
+    v-if="isDesktop"
+    :title="t('navigation.accountSettings')"
     :ui="{ content: 'sm:max-w-2xl' }"
   >
-    <template #content="{ close }">
-      <div class="p-6 max-h-[80vh] overflow-y-auto">
-        <div class="flex items-center justify-between mb-4">
-          <div />
-          <UButton
-            icon="i-lucide-x"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            @click="close"
-          />
-        </div>
-        <AccountSettings :default-tab="defaultTab" />
-      </div>
+    <template #body>
+      <!-- runtime-cost-ok: openCount changes once per open so the sheet restarts on the chosen tab -->
+      <AccountSettings :key="openCount" :default-tab="defaultTab" />
     </template>
   </UModal>
+  <UDrawer
+    v-else
+    direction="bottom"
+    :title="t('navigation.accountSettings')"
+    :ui="{ body: 'max-h-[80vh] overflow-y-auto' }"
+  >
+    <template #body>
+      <!-- runtime-cost-ok: openCount changes once per open so the sheet restarts on the chosen tab -->
+      <AccountSettings :key="openCount" :default-tab="defaultTab" />
+    </template>
+  </UDrawer>
 </template>
