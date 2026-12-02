@@ -138,8 +138,7 @@ export const hierarchyData = {
     enabled: true,
     parentField: 'parentId',
     pathField: 'path',
-    depthField: 'depth',
-    orderField: 'order'
+    depthField: 'depth'
   }
 }
 
@@ -153,8 +152,7 @@ export const sortableData = {
   pascalCase: 'Tag',
   pascalCasePlural: 'Tags',
   sortable: {
-    enabled: true,
-    orderField: 'order'
+    enabled: true
   }
 }
 
@@ -247,8 +245,7 @@ export const formWithHierarchyData = {
     enabled: true,
     parentField: 'parentId',
     pathField: 'path',
-    depthField: 'depth',
-    orderField: 'order'
+    depthField: 'depth'
   }
 }
 
@@ -311,8 +308,7 @@ export const apiWithHierarchyData = {
     enabled: true,
     parentField: 'parentId',
     pathField: 'path',
-    depthField: 'depth',
-    orderField: 'order'
+    depthField: 'depth'
   }
 }
 
@@ -327,8 +323,7 @@ export const apiWithSortableData = {
   pascalCase: 'Tag',
   pascalCasePlural: 'Tags',
   sortable: {
-    enabled: true,
-    orderField: 'order'
+    enabled: true
   }
 }
 
@@ -370,8 +365,7 @@ export const schemaWithHierarchyData = {
     enabled: true,
     parentField: 'parentId',
     pathField: 'path',
-    depthField: 'depth',
-    orderField: 'order'
+    depthField: 'depth'
   }
 }
 
@@ -423,8 +417,7 @@ export const seedWithHierarchyData = {
     enabled: true,
     parentField: 'parentId',
     pathField: 'path',
-    depthField: 'depth',
-    orderField: 'order'
+    depthField: 'depth'
   }
 }
 

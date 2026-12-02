@@ -77,9 +77,13 @@ function resolveFeatures(featureNames: string[], modules: Record<string, any>): 
 function buildDependencies(features: string[], modules: Record<string, any>, depVersion: string): Record<string, string> {
   const deps: Record<string, string> = {
     '@fyit/crouton-core': depVersion,
+    // server/db/schema.ts re-exports the auth tables from here (#4751) — declared, not hoisted.
+    '@fyit/crouton-auth': depVersion,
     '@fyit/crouton-i18n': depVersion,
     '@libsql/client': '^0.17.0',
     'drizzle-orm': '^0.45.1',
+    // server/db/translations-ui.ts imports it (#4751); same range as crouton-sales/printing.
+    'nanoid': '^5.0.0',
     'nuxt': '^4.2.2',
     'vue': '^3.5.26',
     'vue-router': '^4.6.4'
@@ -182,6 +186,11 @@ function tmplPackageJson(vars: ScaffoldVars): string {
     // Load every collection's seed.json (`pnpm preview` runs `db:seed`, #4377).
     scripts['db:seed'] = `crouton-seed --db ${vars.name}-db`
     scripts['db:seed:staging'] = `crouton-seed --db ${vars.name}-staging-db --remote`
+  } else {
+    // Every app gets it — `init` prints `pnpm db:generate`, and NuxtHub applies the
+    // generated migrations when `nuxt dev` starts (#4751). The CF branch keeps it in
+    // its original position so a Cloudflare package.json is unchanged.
+    scripts['db:generate'] = 'drizzle-kit generate'
   }
 
   return JSON.stringify({
@@ -720,7 +729,8 @@ export async function buildScaffoldFiles(ctx: ScaffoldContext, outDir: string | 
     { path: 'vitest.config.ts', content: tmplVitestConfig() },
     { path: 'schemas/.gitkeep', content: '' }
   ]
-  if (!cf) return files
+  // drizzle.config.ts backs `db:generate` for every app (#4751); a CF app keeps it in its list below.
+  if (!cf) return [...files, { path: 'drizzle.config.ts', content: tmplDrizzleConfig() }]
   const [injectScript, syncScript] = await Promise.all([
     readTemplate('inject-wrangler-env.mjs'),
     readTemplate('sync-wrangler-ids.mjs')

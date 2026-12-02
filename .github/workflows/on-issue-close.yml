@@ -80,8 +80,9 @@ jobs:
             }
 
   refresh-blocked:
-    # (#2112) Nudge every other open `status:blocked` issue that cites this one by number. Never
-    # removes the hold — that stays a human / on-comment.yml call.
+    # (#2112) Nudge every other open `status:blocked` issue that cites this one by number — traffic
+    # control's own wait/released notes do not count as a citation (#4782). Never removes the hold —
+    # that stays a human / on-comment.yml call.
     if: github.event_name == 'issues' && github.event.action == 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -112,7 +113,11 @@ jobs:
                   issue_number: issue.number,
                   per_page: 100,
                 })
-                cites = comments.some(c => tokenRe.test(c.body || ''))
+                // (#4782) traffic control's own wait/released notes are not a citation.
+                cites = comments.some(c => {
+                  const b = c.body || ''
+                  return !b.includes('<!-- traffic-wait -->') && !b.includes('<!-- traffic-released -->') && tokenRe.test(b)
+                })
               }
               if (!cites) continue
 
@@ -157,6 +162,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runEpicReadyPr } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-ready-pr.mjs`)
             await runEpicReadyPr({ github, context, core }, { ownerLogin: process.env.OWNER_LOGIN || 'pmcp', dispatchBranch: process.env.DISPATCH_BRANCH })
 
@@ -232,6 +238,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const ws = process.env.GITHUB_WORKSPACE
             const { releaseReady } = await import(`${ws}/scripts/wave-release.mjs`)
             core.info(`Completed workstream: #${context.payload.issue.number}`)

@@ -8,8 +8,9 @@
  * THE RULE. Before a worker starts, look at the ticket's scope labels (`pkg:*`, `app:*`,
  * `poc:*`). If another open pipeline ticket with a shared scope label is already being worked
  * (`status:in-progress`, or an open `work-<n>` PR), the new ticket waits — except a held PR
- * (draft, or its ticket `status:blocked`), which waits on the owner and does not block unless this
- * ticket says `Blocked-by: #n` on it (#3583). The decision
+ * (draft, its ticket `status:blocked`, or `build:approved` with a build-review `go` on its current
+ * head, #4730), which waits on the owner and does not block unless this ticket says `Blocked-by: #n`
+ * on it (#3583). The decision
  * is `decideTraffic` — pure, no I/O — so the shipped guard IS the tested function. The
  * workflow steps only gather facts (`gatherTrafficFacts`) and apply the verdict.
  *
@@ -23,16 +24,20 @@
  * comment (the ownership/dedup check, #3311).
  * `release-waiting.yml` runs `releaseWaiting`, one walk at a time (#3086). It runs when a `work-*` PR
  * closes, when an issue closes or loses a label in `RELEASE_ON_UNLABEL`, when a parked ticket is
- * edited, when a PR becomes held (build-review / work-issue-pidev, #3583), and when any pipeline
+ * edited, when a PR becomes held or is reviewed `go` (build-review / work-issue-pidev, #3583, #4730),
+ * and when any pipeline
  * run ends while a ticket is waiting (#3403). A walk releases at most `MAX_WORKERS − running`
  * tickets, `urgent` first, then the oldest wait. The walk re-checks each waiting ticket and, if clear,
  * removes `status:blocked` and does REMOVE-then-ADD of `work-this` — adding a label the issue
- * already carries fires no event (#1750).
+ * already carries fires no event (#1750). A ticket it leaves parked gets its wait note rewritten in
+ * place when the reason changed, and the walk logs one line per parked ticket saying why (#4782).
  */
 
 import { routeIssue } from './lib/plan-route.mjs'
 import { handoffGuard } from './handoff-exec.mjs'
 import { parseBlockers } from './wave-gate.mjs'
+import { reviewState } from './lib/build-review-state.mjs'
+import { PIPELINE_BOTS } from './lib/epic-conflict-resolver.mjs'
 
 export const WAIT_MARKER = '<!-- traffic-wait -->'
 export const WAITING_LABEL = 'traffic:waiting'
@@ -68,7 +73,8 @@ export function releasesOnUnlabel(name) {
 function isBlocker(o, mineBlockedBy = []) {
   const n = names(o.labels)
   if (n.includes('epic')) return false
-  // #3583: a held PR (draft, or ticket status:blocked) waits on the owner, not on a build —
+  // #3583: a held PR (draft, ticket status:blocked, or approved + reviewed go on its head, #4730)
+  // waits on the owner, not on a build —
   // it does not block, unless this ticket declares `Blocked-by: #n` on it.
   if (o.openPr && o.held && !mineBlockedBy.includes(o.number)) return false
   if (o.openPr) return true
@@ -127,6 +133,8 @@ export async function countInFlight({ github, context, core }) {
  * @param {string}   [o.body]          the ticket body (`Unblocks: #n` lines let it pass #n)
  * @param {Array<{number:number,labels:any[],openPr?:boolean,held?:boolean,planning?:boolean}>} o.others
  *        open pipeline tickets (issues, not PRs). `openPr` = an open `work-<number>` PR exists.
+ *        `held` = that PR is a draft, its ticket is `status:blocked`, or it carries `build:approved`
+ *        and a build-review `go` on its current head (#3583, #4730).
  * @param {number|null} [o.inFlight]   running pipeline runs (#3403); null = unknown, no cap
  * @param {number|null} [o.max]        the run cap (MAX_WORKERS); null = no cap
  * @param {boolean}  [o.urgent]        skips the cap and the same-scope wait (default: `urgent` label)
@@ -169,6 +177,26 @@ export function decideTraffic({ issue, labels, body, others, inFlight = null, ma
   }
 }
 
+/**
+ * (#4730) A `build:approved` PR whose CURRENT head got a build-review `go` waits only on the owner's
+ * `ok`. The label alone is not proof (it can be stale after a push), so the head is checked against
+ * the reviewer bot's comments — the same rule the merge gate uses. No label = no extra read.
+ */
+async function reviewedGo({ github, owner, repo, pr }) {
+  if (!(pr.labels || []).some((l) => (l?.name ?? l) === 'build:approved')) return false
+  const comments = await github.paginate(github.rest.issues.listComments,
+    { owner, repo, issue_number: pr.number, per_page: 100 })
+  return reviewState({ comments, headSha: pr.head?.sha, bots: PIPELINE_BOTS }).kind === 'other'
+}
+
+/** Held = an open work PR that is a draft, whose ticket is `status:blocked`, or reviewed `go` (#3583, #4730). */
+async function isHeld({ github, owner, repo, prs, lbls }) {
+  if (!prs.length) return false
+  if (prs.some((p) => p.draft) || lbls.includes('status:blocked')) return true
+  for (const p of prs) if (await reviewedGo({ github, owner, repo, pr: p })) return true
+  return false
+}
+
 /** Open issues sharing a scope label with `labels`, with whether each has an open work PR. */
 export async function gatherTrafficFacts({ github, context, issueNumber, labels }) {
   const { owner, repo } = context.repo
@@ -184,7 +212,7 @@ export async function gatherTrafficFacts({ github, context, issueNumber, labels 
       { owner, repo, state: 'open', head: `${owner}:work-${it.number}`, per_page: 5 })
     const lbls = names(it.labels)
     const openPr = prs.length > 0
-    const held = openPr && (prs.some((p) => p.draft) || lbls.includes('status:blocked'))
+    const held = await isHeld({ github, owner, repo, prs, lbls })
     let planning = false
     try {
       planning = !openPr && !lbls.includes('plan:approved')
@@ -195,6 +223,14 @@ export async function gatherTrafficFacts({ github, context, issueNumber, labels 
   return others
 }
 
+/** The wait note text for a wait verdict — what `applyWait` posts and the walk rewrites to (#4782). */
+export function waitNoteBody(verdict) {
+  return `<!-- pipeline-note -->\n⏸️ **${verdict.reason}.**\n\n${verdict.cap
+    ? 'Too many pipeline runs are going at once. This one starts by itself when one of them finishes.'
+    : 'Another ticket on the same package is still being built. This one starts by itself when that work lands.'}\n\n`
+    + `> 🤖 **pi.dev harness** · agent pipeline (CI) · _traffic control (#2786)_\n\n${WAIT_MARKER}`
+}
+
 /** Park the ticket: `status:blocked`, `work-this` off (so it can be re-added), one comment. */
 export async function applyWait({ github, context, issueNumber, verdict }) {
   const { owner, repo } = context.repo
@@ -202,11 +238,8 @@ export async function applyWait({ github, context, issueNumber, verdict }) {
   try {
     await github.rest.issues.removeLabel({ owner, repo, issue_number: issueNumber, name: 'work-this' })
   } catch { /* already gone (workflow_dispatch) */ }
-  await github.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body:
-    `<!-- pipeline-note -->\n⏸️ **${verdict.reason}.**\n\n${verdict.cap
-      ? 'Too many pipeline runs are going at once. This one starts by itself when one of them finishes.'
-      : 'Another ticket on the same package is still being built. This one starts by itself when that work lands.'}\n\n`
-    + `> 🤖 **pi.dev harness** · agent pipeline (CI) · _traffic control (#2786)_\n\n${WAIT_MARKER}` })
+  // waitNoteBody opens with the `<!-- pipeline-note -->` marker (#3251).
+  await github.rest.issues.createComment({ owner, repo, issue_number: issueNumber, body: waitNoteBody(verdict) })
 }
 
 /**
@@ -247,7 +280,11 @@ async function removeLabelIfPresent(github, params) {
   }
 }
 
-/** Release one waiting ticket if its wait comment is ours and traffic is clear. Returns the scope labels it took, or null. */
+/**
+ * Release one waiting ticket if its wait comment is ours and traffic is clear. Returns
+ * `{ released: true, scopes }`, `{ released: false, peer: true, scopes }` (a peer run took it) or
+ * `{ released: false, verdict }` (still waits; the verdict says why, #4782).
+ */
 async function releaseOne({ github, context, it, waitC }) {
   const { owner, repo } = context.repo
   const labels = names(it.labels)
@@ -258,11 +295,12 @@ async function releaseOne({ github, context, it, waitC }) {
       && routeIssue({ labels, text: `${it.title || ''}\n${it.body || ''}` }).mode === 'plan') mode = 'plan'
   } catch { /* unreadable routing config: treat as a build (safe side) */ }
   const others = mode === 'plan' ? [] : await gatherTrafficFacts({ github, context, issueNumber: it.number, labels })
-  if (decideTraffic({ issue: it.number, labels, body: it.body, others, mode }).action !== 'proceed') return null
+  const verdict = decideTraffic({ issue: it.number, labels, body: it.body, others, mode })
+  if (verdict.action !== 'proceed') return { released: false, verdict }
   const ref = { owner, repo, issue_number: it.number }
   // 404 = a peer release run already took this ticket (#3323): skip it, don't release twice.
   // status:blocked remover (#3086): queue (traffic wait)
-  if (!(await removeLabelIfPresent(github, { ...ref, name: 'status:blocked' }))) return scopeLabels(labels)
+  if (!(await removeLabelIfPresent(github, { ...ref, name: 'status:blocked' }))) return { released: false, peer: true, scopes: scopeLabels(labels) }
   await removeLabelIfPresent(github, { ...ref, name: WAITING_LABEL })
   await removeLabelIfPresent(github, { ...ref, name: 'work-this' })
   // A limit / 5xx on the start label is saved and replayed hourly (#3306), not lost.
@@ -275,9 +313,27 @@ async function releaseOne({ github, context, it, waitC }) {
 /** How many tickets one walk may start: `MAX_WORKERS − running`, Infinity when there is no cap (#3403). */
 async function releaseBudget({ github, context, core, env }) {
   const max = parseMax(env?.MAX_WORKERS)
-  if (max == null) return Infinity
+  if (max == null) return { budget: Infinity, inFlight: null, max }
   const inFlight = await countInFlight({ github, context, core })
-  return inFlight == null ? Infinity : Math.max(0, max - inFlight)
+  return { budget: inFlight == null ? Infinity : Math.max(0, max - inFlight), inFlight, max }
+}
+
+/**
+ * (#4782) Log why a parked ticket still waits and rewrite its wait note in place when the reason
+ * changed (an edit keeps `created_at`, so `ownedWaitComment` still works). Never throws.
+ */
+async function rewriteWaitNote({ github, context, core, n, it, waitC, verdict }) {
+  const { owner, repo } = context.repo
+  core?.info(verdict.waitingFor?.length
+    ? `#${n} waits for ${verdict.waitingFor.map((x) => `#${x}`).join(', ')} (same ${scopeLabels(it.labels).join(', ')})`
+    : `#${n} waits: ${verdict.reason}`)
+  const body = waitNoteBody(verdict)
+  if (body === waitC.body) return
+  try {
+    await github.rest.issues.updateComment({ owner, repo, comment_id: waitC.id, body })
+  } catch (e) {
+    core?.warning(`#${n}: could not update wait note (${e?.status ?? e?.message})`)
+  }
 }
 
 const waitTime = (x) => (Number.isNaN(x.at) ? Infinity : x.at)
@@ -303,19 +359,36 @@ async function waitQueue({ github, context }) {
  * (#3403) At most `MAX_WORKERS − running` per walk; `urgent` first, then the oldest wait comment.
  */
 export async function releaseWaiting({ github, context, core, env = process.env }) {
-  const budget = await releaseBudget({ github, context, core, env })
-  if (budget === 0) return []
+  const { budget, inFlight, max } = await releaseBudget({ github, context, core, env })
+  if (budget === 0) {
+    core?.info(`run cap: ${inFlight} of ${max} running — parked tickets not checked`)
+    return []
+  }
   const queue = await waitQueue({ github, context })
   const released = []
   const claimed = new Set() // scopes already released this pass: one ticket per scope
-  for (const { it, waitC } of queue) {
-    if (released.length >= budget) break
-    if (scopeLabels(it.labels).some((l) => claimed.has(l))) continue
-    const res = await releaseOne({ github, context, it, waitC })
-    if (!res) continue
-    const scopes = Array.isArray(res) ? res : res.scopes
-    if (!Array.isArray(res)) released.push(it.number)
-    for (const l of scopes) claimed.add(l)
+  for (let i = 0; i < queue.length; i++) {
+    if (released.length >= budget) {
+      core?.info(`run cap reached — ${queue.length - i} parked tickets not checked`)
+      break
+    }
+    await walkOne({ github, context, core, ...queue[i], released, claimed })
   }
   return released
+}
+
+/** (#4782) One parked ticket in the walk: skip (scope taken), release, or leave parked with its note up to date. */
+async function walkOne({ github, context, core, it, waitC, released, claimed }) {
+  const n = it.number
+  if (scopeLabels(it.labels).some((l) => claimed.has(l))) {
+    core?.info(`#${n}: skipped, same scope released this walk`)
+    return
+  }
+  const res = await releaseOne({ github, context, it, waitC })
+  if (res.verdict) {
+    await rewriteWaitNote({ github, context, core, n, it, waitC, verdict: res.verdict })
+    return
+  }
+  if (res.released) released.push(n)
+  for (const l of res.scopes) claimed.add(l)
 }

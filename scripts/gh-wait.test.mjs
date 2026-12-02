@@ -4,12 +4,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, chmodSync, existsSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, chmodSync, existsSync, mkdirSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   isLimitRefusal, parseLimitHeaders, pickCounter, decideWait, limitLine, runGhWait, readStdinIfNeeded,
+  waitOnLimit, giveUpLine, counterFromHeaders,
 } from './lib/gh-wait.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -447,4 +448,212 @@ test('W9f no App-token job runs gh or scripts before its first checkout, bar the
       assert.ok(s.lines.some((l) => /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/.test(l)), `${file} ${job}: the pre-checkout gh step must use the workflow token`)
     }
   }
+})
+
+// ── G: waitOnLimit, the github-script Octokit hook (#4718) ────────────────────────────────────────────
+// A fake Octokit-shaped client: `hook.wrap('request', fn)` keeps fn; the test calls it with a fake
+// request, as Octokit would for every REST and github.graphql call.
+const THE_LINE = "const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')"
+
+function fakeClient() {
+  const wraps = []
+  return { wraps, hook: { wrap(name, fn) { wraps.push({ name, fn }) } } }
+}
+
+function octo(responses, { env = {} } = {}) {
+  let t = NOW0
+  const sleeps = []; const err = []; const summary = []; const calls = []
+  const client = fakeClient()
+  const deps = {
+    sleep: async (ms) => { sleeps.push(ms); t += ms },
+    now: () => t,
+    env,
+    writeErr: (s) => err.push(s),
+    appendSummary: (s) => summary.push(s),
+  }
+  const request = async (options) => {
+    const r = responses[calls.length] ?? responses[responses.length - 1]
+    calls.push({ options, at: t })
+    if (r instanceof Error) throw r
+    return r
+  }
+  // Octokit nests wraps: each later wrap wraps the earlier chain.
+  const send = (options) => client.wraps.reduce((inner, w) => (o) => w.fn(inner, o), request)(options)
+  return { client, deps, send, sleeps, err, summary, calls, sec: () => Math.floor(t / 1000) }
+}
+
+function httpError(status, message, headers = {}) {
+  const e = new Error(message)
+  e.status = status
+  e.response = { status, headers, data: { message } }
+  return e
+}
+
+const BASE = Math.floor(NOW0 / 1000)
+const OK = { status: 200, headers: {}, data: { id: 1 } }
+
+test('G1 a successful request: one call, result returned, no sleep', async () => {
+  const h = octo([OK])
+  assert.equal(waitOnLimit(h.client, h.deps), true)
+  const opts = { method: 'GET', url: '/repos/{owner}/{repo}' }
+  assert.equal(await h.send(opts), OK)
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.sleeps.length, 0)
+})
+
+test('G2 a 404 and a non-limit 403 are rethrown unchanged after one call', async () => {
+  for (const e of [httpError(404, 'Not Found'), httpError(403, 'Resource not accessible by integration')]) {
+    const h = octo([e, OK])
+    waitOnLimit(h.client, h.deps)
+    await assert.rejects(h.send({ url: '/x' }), (got) => got === e)
+    assert.equal(h.calls.length, 1)
+    assert.equal(h.sleeps.length, 0)
+  }
+})
+
+test('G3 the rule: a limit 403 sleeps once until the reset, then retries the same options', async () => {
+  const e = httpError(403, 'API rate limit exceeded for installation ID 1', {
+    'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '0', 'x-ratelimit-used': '5000',
+    'x-ratelimit-reset': String(BASE + 300), 'x-ratelimit-resource': 'core',
+  })
+  const h = octo([e, OK])
+  waitOnLimit(h.client, h.deps)
+  const opts = { method: 'POST', url: '/repos/o/r/pulls/1/merge', data: { merge_method: 'merge' } }
+  assert.equal(await h.send(opts), OK)
+  assert.equal(h.sleeps.length, 1)
+  assert.ok(h.sleeps[0] >= 300000 && h.sleeps[0] <= 305000, `slept ${h.sleeps[0]}`)
+  assert.equal(h.calls.length, 2)
+  assert.equal(h.calls[1].options, opts)
+  assert.ok(h.calls[1].at >= NOW0 + 300000, 'no second call before the sleep')
+  assert.match(h.err.join(''), /::warning::GitHub limit \(core, 5000\/h, 0 left, 5000 used\) — waiting until/)
+  assert.match(h.summary.join(''), /waiting until/)
+})
+
+test('G4 a secondary limit with retry-after 30 sleeps 30 s', async () => {
+  const e = httpError(403, 'You have exceeded a secondary rate limit', { 'retry-after': '30' })
+  const h = octo([e, OK])
+  waitOnLimit(h.client, h.deps)
+  assert.equal(await h.send({ url: '/x' }), OK)
+  assert.deepEqual(h.sleeps, [30000])
+})
+
+test('G5 a reset past the budget: no sleep, ::error:: giveUpLine, the original error rethrown', async () => {
+  const e = httpError(403, 'API rate limit exceeded', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(BASE + 3600) })
+  const h = octo([e, OK])
+  waitOnLimit(h.client, h.deps)
+  await assert.rejects(h.send({ url: '/x' }), (got) => got === e)
+  assert.equal(h.sleeps.length, 0)
+  assert.equal(h.calls.length, 1)
+  assert.ok(h.err.join('').includes(`::error::${giveUpLine(new Date((BASE + 3600) * 1000).toISOString())}`))
+})
+
+test('G6 waitOnLimit twice on one client still waits once per refusal', async () => {
+  const e = httpError(429, 'API rate limit exceeded', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(BASE + 60) })
+  const h = octo([e, OK])
+  assert.equal(waitOnLimit(h.client, h.deps), true)
+  assert.equal(waitOnLimit(h.client, h.deps), true)
+  assert.equal(h.client.wraps.length, 1)
+  assert.equal(await h.send({ url: '/x' }), OK)
+  assert.equal(h.sleeps.length, 1)
+})
+
+test('G9 GraphQL: a 200 RATE_LIMITED answer waits and retries; another error type returns at once', async () => {
+  const limited = {
+    status: 200,
+    headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(BASE + 120), 'x-ratelimit-resource': 'graphql' },
+    data: { errors: [{ type: 'RATE_LIMITED', message: 'API rate limit already exceeded for installation ID 1' }] },
+  }
+  const good = { status: 200, headers: {}, data: { data: { viewer: { login: 'x' } } } }
+  const h = octo([limited, good])
+  waitOnLimit(h.client, h.deps)
+  const opts = { method: 'POST', url: '/graphql', query: 'q' }
+  assert.equal(await h.send(opts), good)
+  assert.equal(h.sleeps.length, 1)
+  assert.ok(h.sleeps[0] >= 120000 && h.sleeps[0] <= 125000, `slept ${h.sleeps[0]}`)
+  assert.equal(h.calls[1].options, opts)
+
+  const other = { status: 200, headers: {}, data: { errors: [{ type: 'NOT_FOUND', message: 'Could not resolve' }] } }
+  const h2 = octo([other, good])
+  waitOnLimit(h2.client, h2.deps)
+  assert.equal(await h2.send({ method: 'POST', url: '/graphql' }), other)
+  assert.equal(h2.sleeps.length, 0)
+  assert.equal(h2.calls.length, 1)
+})
+
+test('G10 switching on writes the gh-wait line exactly once, with the budget', () => {
+  const h = octo([OK], { env: { GH_WAIT_MAX_MIN: '15' } })
+  waitOnLimit(h.client, h.deps)
+  waitOnLimit(h.client, h.deps)
+  const lines = h.err.join('').split('\n').filter((l) => l.startsWith('gh-wait: this step waits'))
+  assert.deepEqual(lines, ["gh-wait: this step waits for GitHub's limit (budget 15 min)"])
+})
+
+test('counterFromHeaders: missing or blank headers become null', () => {
+  assert.deepEqual(counterFromHeaders(403, undefined), { status: 403, limit: null, remaining: null, used: null, reset: null, resource: null, retryAfter: null })
+  assert.equal(counterFromHeaders(403, { 'x-ratelimit-remaining': ' ' }).remaining, null)
+  assert.equal(counterFromHeaders(403, { 'x-ratelimit-remaining': '0' }).remaining, 0)
+})
+
+test('G11 the real line: helper present, file missing, module without waitOnLimit', async () => {
+  const AsyncFunction = (async () => {}).constructor
+  const run = async (runnerTemp) => {
+    const logs = []
+    const client = fakeClient()
+    const fn = new AsyncFunction('github', 'console', 'process', THE_LINE)
+    await fn(client, { log: (s) => logs.push(String(s)) }, { env: { RUNNER_TEMP: runnerTemp } })
+    return { logs, client }
+  }
+  // present: the real module, copied the way .github/actions/gh-wait does
+  const present = mkdtempSync(join(tmpdir(), 'ghw-g11-'))
+  mkdirSync(join(present, 'gh-wait/lib'), { recursive: true })
+  for (const f of ['gh-wait.mjs', 'rate-limit.mjs']) copyFileSync(join(ROOT, 'scripts/lib', f), join(present, 'gh-wait/lib', f))
+  const p = await run(present)
+  assert.deepEqual(p.logs.filter((l) => l.includes('::notice::')), [])
+  assert.equal(p.client.wraps.length, 1)
+  assert.equal(p.client.wraps[0].name, 'request')
+
+  const missing = await run(mkdtempSync(join(tmpdir(), 'ghw-g11-none-')))
+  assert.equal(missing.logs.length, 1)
+  assert.match(missing.logs[0], /^::notice::gh-wait helper not loaded: /)
+
+  const old = mkdtempSync(join(tmpdir(), 'ghw-g11-old-'))
+  mkdirSync(join(old, 'gh-wait/lib'), { recursive: true })
+  writeFileSync(join(old, 'gh-wait/lib/gh-wait.mjs'), 'export const makeNote = () => {}\n')
+  const o = await run(old)
+  assert.deepEqual(o.logs, ['::notice::gh-wait helper too old: no waitOnLimit'])
+  assert.equal(o.client.wraps.length, 0)
+})
+
+const GH_EXEMPT = [['status.yml', 'board']]
+const APP_SCRIPT_TOKEN = /github-token:\s*\$\{\{\s*steps\.app-token[\w-]*\.outputs\.token\s*\}\}/
+
+// Every github-script step in the workflows as { file, job, L, text, kind: wired | exempt | other }.
+function scriptSteps() {
+  return ALL_JOBS.flatMap(({ file, job, L }) => steps(L).map((s) => {
+    const text = s.lines.join('\n')
+    const appToken = /uses: actions\/github-script@/.test(text) && APP_SCRIPT_TOKEN.test(text)
+    const kind = !appToken ? 'other' : has(GH_EXEMPT, file, job) ? 'exempt' : 'wired'
+    return { file, job, L, s, text, kind }
+  }))
+}
+
+function firstScriptLine(s) {
+  const si = s.lines.findIndex((l) => /^\s+script:\s*\|\s*$/.test(l))
+  return si >= 0 ? (s.lines[si + 1] ?? '').trim() : ''
+}
+
+test('G7 corpus: every App-token github-script step (bar status.yml board) opens its script with the line; no other step has it', () => {
+  const all = scriptSteps()
+  const wired = all.filter((x) => x.kind === 'wired')
+  for (const { file, job, s, text } of wired) {
+    assert.equal(firstScriptLine(s), THE_LINE, `${file} ${job}: first script line must be the gh-wait line`)
+    assert.equal(text.split(THE_LINE).length - 1, 1, `${file} ${job}: the line appears once`)
+  }
+  for (const { file, job, text } of all.filter((x) => x.kind !== 'wired')) {
+    assert.ok(!text.includes(THE_LINE), `${file} ${job}: only non-exempt App-token github-script steps carry the line`)
+  }
+  for (const { file, job, L } of all.filter((x) => x.kind === 'exempt')) {
+    assert.ok(!L.some((l) => code(l) && /uses: actions\/checkout@/.test(l)), `${file} ${job}: exempt job has a checkout — wire gh-wait instead`)
+  }
+  assert.equal(wired.length, 25)
 })

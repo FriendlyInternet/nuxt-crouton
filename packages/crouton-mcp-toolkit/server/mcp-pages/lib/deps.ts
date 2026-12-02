@@ -8,7 +8,7 @@
  * are declared optional peers, and this folder only loads with `pages: true`
  * (which the module refuses unless crouton-pages + crouton-collab are extended).
  */
-import { readCollabRoomDoc, updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
+import { readCollabRoomDoc, signalCollectionChange, updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
 import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, movePageForMcp, setHomePageForMcp, updatePageSettingsForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
 import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-placement-check'
 import type { PagesToolDeps } from './tools'
@@ -29,6 +29,7 @@ export function pagesToolDeps(): PagesToolDeps {
       readCollabRoomDoc: ref => readCollabRoomDoc(ref),
       updateCollabRoomDoc: (ref, mutate, options) => updateCollabRoomDoc(ref, mutate, { presence: options?.presence })
     },
+    sync: { signalCollectionChange: (teamId, collection) => signalCollectionChange(teamId, collection) },
     registry,
     checkLayout: checkLayoutForPlacement,
     defaultLocale: runtime.croutonI18n?.defaultLocale || 'en',

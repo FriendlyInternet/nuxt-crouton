@@ -232,8 +232,8 @@ const productName = tContent(product, 'name')
 The `useT()` composable:
 1. First checks team-specific overrides in the database
 2. Falls back to system translations in the database
-3. Falls back to JSON locale files
-4. Returns `[key]` if no translation found
+3. Falls back to JSON locale files (current language, then the app's default language)
+4. Returns `[key]` only if the default language lacks it too
 
 ### useEntityTranslations()
 
@@ -267,6 +267,7 @@ const { schema, columns, config } = useTranslationsUi()
 │                                                 │
 │  3. JSON Locale Files (fallback)                │
 │     └─ layers/*/i18n/locales/*.json            │
+│     └─ current language, then defaultLocale     │
 │                                                 │
 │  4. Key as fallback                             │
 │     └─ Returns [keyPath] if nothing found       │

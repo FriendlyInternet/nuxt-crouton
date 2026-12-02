@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyWait, WAIT_MARKER, decideTraffic, releaseWaiting, scopeLabels, releasesOnUnlabel } from './traffic-control.mjs'
+import { applyWait, WAIT_MARKER, decideTraffic, releaseWaiting, scopeLabels, releasesOnUnlabel, waitNoteBody } from './traffic-control.mjs'
 
 test('no other work → proceed', () => {
   const v = decideTraffic({ issue: 2, labels: ['pkg:crouton-bookings'], others: [] })
@@ -327,6 +327,103 @@ test('releaseWaiting releases a parked ticket behind a held draft (#3583)', asyn
   assert.deepEqual(released, [5])
 })
 
+// ── (#4730) an approved PR reviewed `go` on its current head is held ──────────────────────────────────────────
+// One fake GitHub: `issues` are open tickets, `prs[n]` the open work-<n> PR, `reviews[prNumber]`
+// the reviewer bot's verdict comments on that PR. Parked tickets get the traffic-wait comment.
+const reviewComment = (sha, verdict = 'go', at = '2026-12-01T02:00:00Z') => ({
+  user: { type: 'Bot', login: 'nuxt-harness[bot]' }, created_at: at,
+  body: `<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:${verdict} -->\n✅ **Build review: go**` })
+function goHarness({ issues, prs = {}, reviews = {} }) {
+  const commentReads = []
+  const lbl = (it) => it.labels.map((l) => l.name ?? l)
+  const github = {
+    paginate: async (fn, o) => {
+      if (fn === 'list') {
+        if (o.labels === 'status:blocked,traffic:waiting') {
+          return issues.filter((it) => lbl(it).includes('status:blocked') && lbl(it).includes('traffic:waiting'))
+        }
+        return issues.filter((it) => lbl(it).includes(o.labels))
+      }
+      if (fn === 'events') return []
+      if (fn === 'comments') {
+        commentReads.push(o.issue_number)
+        if (reviews[o.issue_number]) return reviews[o.issue_number]
+        return [{ id: 1, body: WAIT_MARKER, created_at: '2026-12-01T01:00:00Z' }]
+      }
+      return []
+    },
+    rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
+      removeLabel: async () => {}, addLabels: async () => {}, updateComment: async () => {} },
+    pulls: { list: async ({ head }) => {
+      const n = Number(head.split('work-')[1])
+      return { data: prs[n] ? [prs[n]] : [] }
+    } } },
+  }
+  return { github, commentReads, context: { repo: { owner: 'o', repo: 'r' } } }
+}
+const ticket = (number, labels) => ({ number, title: 't', body: '', labels: labels.map((name) => ({ name })) })
+const workPr = (number, sha, { approved = true, draft = false } = {}) =>
+  ({ number, draft, head: { sha }, labels: approved ? [{ name: 'build:approved' }] : [] })
+
+// covers: T1
+test('gatherTrafficFacts: approved + go on the current head is held; stale/no-go/plain are not (#4730)', async () => {
+  const { gatherTrafficFacts } = await import('./traffic-control.mjs')
+  const issues = [1, 2, 3, 4, 5, 6].map((n) => ticket(n, n === 6 ? ['pkg:b', 'status:blocked'] : ['pkg:b']))
+  const prs = {
+    1: workPr(101, 'aaa'), // approved, go on head → held
+    2: workPr(102, 'bbb'), // approved, go only on an older commit → not held
+    3: workPr(103, 'ccc'), // approved, but head reviewed no-go → not held
+    4: workPr(104, 'ddd', { approved: false }), // plain open PR → not held, no comment read
+    5: workPr(105, 'eee', { approved: false, draft: true }), // draft → held
+    6: workPr(106, 'fff', { approved: false }), // ticket status:blocked → held
+  }
+  const reviews = { 101: [reviewComment('aaa')], 102: [reviewComment('old')], 103: [reviewComment('ccc', 'no-go')], 104: [reviewComment('ddd')] }
+  const h = goHarness({ issues, prs, reviews })
+  const others = await gatherTrafficFacts({ github: h.github, context: h.context, issueNumber: 9, labels: ['pkg:b'] })
+  assert.deepEqual(others.map((o) => [o.number, o.held]), [[1, true], [2, false], [3, false], [4, false], [5, true], [6, true]])
+  assert.ok(!h.commentReads.includes(104), 'no comment read for a PR without build:approved')
+  assert.ok(!h.commentReads.includes(105) && !h.commentReads.includes(106), 'cheap held cases skip the read')
+})
+
+// covers: T2
+test('an approved + go PR on the same scope does not block; Blocked-by on it still waits (#4730)', async () => {
+  const { gatherTrafficFacts } = await import('./traffic-control.mjs')
+  const h = goHarness({ issues: [ticket(1, ['pkg:b'])], prs: { 1: workPr(101, 'aaa') }, reviews: { 101: [reviewComment('aaa')] } })
+  const others = await gatherTrafficFacts({ github: h.github, context: h.context, issueNumber: 9, labels: ['pkg:b'] })
+  assert.equal(decideTraffic({ issue: 9, labels: ['pkg:b'], body: '', others }).action, 'proceed')
+  const v = decideTraffic({ issue: 9, labels: ['pkg:b'], body: 'Blocked-by: #1', others })
+  assert.equal(v.action, 'wait')
+  assert.deepEqual(v.waitingFor, [1])
+})
+
+// covers: T3
+test('replay 1 Dec 02:23: #4375 stays parked while #4643 head is unreviewed, released after a go on it (#4730)', async () => {
+  const scopes = ['pkg:crouton-admin', 'pkg:crouton-auth', 'pkg:crouton-core', 'pkg:crouton-i18n', 'pkg:crouton-pages', 'pkg:crouton-sales']
+  const issues = [
+    ticket(4375, ['status:blocked', 'traffic:waiting', ...scopes]),
+    ticket(4614, ['pkg:crouton-pages']),
+    ticket(4623, ['pkg:crouton-auth']),
+    ticket(4643, ['pkg:crouton-core']),
+  ]
+  const prs = { 4614: workPr(4635, 'aaa'), 4623: workPr(4636, 'bbb'), 4643: workPr(4650, 'b2bcf27') }
+  const reviews = { 4635: [reviewComment('aaa')], 4636: [reviewComment('bbb')], 4650: [reviewComment('3133d68')] }
+  const h = goHarness({ issues, prs, reviews })
+  assert.deepEqual(await releaseWaiting({ github: h.github, context: h.context, env: {} }), [])
+  reviews[4650].push(reviewComment('b2bcf27', 'go', '2026-12-01T02:30:00Z'))
+  assert.deepEqual(await releaseWaiting({ github: h.github, context: h.context, env: {} }), [4375])
+})
+
+// covers: T4
+test('build-review.yml go) case writes held=1 so release-traffic walks (#4730)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = readFileSync(new URL('../.github/workflows/build-review.yml', import.meta.url), 'utf8')
+  const start = wf.indexOf('            go) ')
+  const end = wf.indexOf('needs-owner)', start)
+  assert.ok(start > 0 && end > start, 'go) case found before needs-owner)')
+  assert.ok(wf.slice(start, end).includes('echo "held=1" >> "$GITHUB_OUTPUT"'))
+  assert.match(wf, /if: \$\{\{ always\(\) && needs\.review\.outputs\.held == '1' \}\}/)
+})
+
 test('held=1 is set in its own step right after finish, and release-traffic reads that step (#3583)', async () => {
   const { readFileSync } = await import('node:fs')
   const wf = readFileSync(new URL('../.github/workflows/work-issue-pidev.yml', import.meta.url), 'utf8')
@@ -489,3 +586,135 @@ for (const name of ['status:blocked', 'traffic:waiting', 'status:in-progress', '
 for (const name of ['type:fix', 'status:ready-to-close', 'status:verified']) {
   test(`releasesOnUnlabel: removing ${name} does not walk (#3086)`, () => assert.equal(releasesOnUnlabel(name), false))
 }
+
+// ── (#4782) the walk rewrites a stale wait note and logs why each ticket waits ─────────────
+// One walk over the real releaseWaiting: parked tickets (each with one wait note), same-scope
+// blockers with an open work-<n> PR, recorded updateComment/createComment, and a core that collects logs.
+function walkHarness({ parked, blockers = [], updateFails, running } = {}) {
+  const notes = new Map(parked.map((p) => [p.number, [{ id: p.number * 100, body: p.note ?? WAIT_MARKER, created_at: p.at || '2026-12-01T10:00:00Z' }]]))
+  const issues = parked.map((p) => ({ number: p.number, title: 't', body: '',
+    labels: ['status:blocked', 'traffic:waiting', ...p.scopes].map((name) => ({ name })) }))
+  const blockerIssues = blockers.map((b) => ({ number: b.number, title: 't', body: '', labels: [{ name: b.scope }] }))
+  const reads = [], updates = [], created = [], added = [], info = [], warning = []
+  const github = {
+    request: async () => ({ data: { total_count: running, workflow_runs: Array.from({ length: running || 0 }, (_, i) => ({ id: 1000 + i, status: 'in_progress' })) } }),
+    paginate: async (fn, o) => {
+      reads.push(fn)
+      if (fn === 'list') return o.labels === 'status:blocked,traffic:waiting' ? issues : blockerIssues.filter((b) => b.labels[0].name === o.labels)
+      if (fn === 'events') return []
+      return notes.get(o.issue_number) || []
+    },
+    rest: { issues: { listForRepo: 'list', listComments: 'comments', listEvents: 'events',
+      removeLabel: async () => {}, addLabels: async (o) => added.push(o.issue_number),
+      createComment: async (o) => created.push(o),
+      updateComment: async (o) => {
+        updates.push(o)
+        if (updateFails) { const e = new Error('boom'); e.status = 500; throw e }
+        for (const list of notes.values()) for (const c of list) if (c.id === o.comment_id) c.body = o.body
+      } },
+    pulls: { list: async (o) => ({ data: blockers.some((b) => o.head.endsWith(`work-${b.number}`)) ? [{ number: 1, draft: false, head: { sha: 'x' } }] : [] }) } } }
+  const core = { info: (m) => info.push(m), warning: (m) => warning.push(m) }
+  const run = (env = {}) => releaseWaiting({ github, context: { repo: { owner: 'o', repo: 'r' }, runId: 1 }, core, env })
+  return { run, notes, reads, updates, created, added, info, warning }
+}
+const staleNote = `<!-- pipeline-note -->\n⏸️ **waiting for #4607, #4612 (same pkg:crouton-pages).**\n\nAnother ticket on the same package is still being built. This one starts by itself when that work lands.\n\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _traffic control (#2786)_\n\n${WAIT_MARKER}`
+
+// covers: T1
+test('(#4782) T1 a stale wait note is rewritten in place to name the live blocker; a second walk edits nothing', async () => {
+  const h = walkHarness({ parked: [{ number: 4375, scopes: ['pkg:crouton-pages'], note: staleNote }],
+    blockers: [{ number: 4614, scope: 'pkg:crouton-pages' }] })
+  assert.deepEqual(await h.run(), [])
+  assert.equal(h.updates.length, 1)
+  assert.equal(h.updates[0].comment_id, 437500)
+  const want = waitNoteBody({ reason: 'waiting for #4614 (same pkg:crouton-pages)' })
+  assert.equal(h.updates[0].body, want)
+  assert.ok(h.updates[0].body.includes(WAIT_MARKER))
+  assert.doesNotMatch(h.updates[0].body, /#4607|#4612/)
+  assert.equal(h.created.length, 0)
+  assert.deepEqual(await h.run(), [])
+  assert.equal(h.updates.length, 1, 'same facts on the second walk → no edit')
+})
+
+// covers: T2
+test('(#4782) T2 a note first written for the run cap is rewritten to the same-package reason', async () => {
+  const capNote = waitNoteBody({ reason: '6 pipeline runs already going (cap 6)', cap: true })
+  const h = walkHarness({ parked: [{ number: 50, scopes: ['pkg:x'], note: capNote }], blockers: [{ number: 40, scope: 'pkg:x' }] })
+  assert.deepEqual(await h.run(), [])
+  assert.equal(h.updates.length, 1)
+  const body = h.updates[0].body
+  assert.match(body, /⏸️ \*\*waiting for #40 \(same pkg:x\)\.\*\*/)
+  assert.doesNotMatch(body, /Too many pipeline runs/)
+  assert.match(body, /Another ticket on the same package is still being built/)
+  assert.ok(body.includes(WAIT_MARKER))
+})
+
+// covers: T3
+test('(#4782) T3 one log line per parked ticket; budget 0 reads nothing; budget used up mid-walk is logged', async () => {
+  const h = walkHarness({ parked: [
+    { number: 60, scopes: ['pkg:x'], at: '2026-12-01T01:00:00Z' },
+    { number: 61, scopes: ['pkg:y'], at: '2026-12-01T02:00:00Z' },
+    { number: 62, scopes: ['pkg:y'], at: '2026-12-01T03:00:00Z' },
+  ], blockers: [{ number: 40, scope: 'pkg:x' }] })
+  assert.deepEqual(await h.run(), [61])
+  assert.deepEqual(h.info, ['#60 waits for #40 (same pkg:x)', '#62: skipped, same scope released this walk'])
+
+  const full = walkHarness({ parked: [{ number: 60, scopes: ['pkg:x'] }], running: 1 })
+  assert.deepEqual(await full.run({ MAX_WORKERS: '1' }), [])
+  assert.deepEqual(full.info, ['run cap: 1 of 1 running — parked tickets not checked'])
+  assert.ok(!full.reads.includes('list') && !full.reads.includes('comments'), 'no queue read at budget 0')
+
+  const mid = walkHarness({ parked: [
+    { number: 70, scopes: ['pkg:a'], at: '2026-12-01T01:00:00Z' },
+    { number: 71, scopes: ['pkg:b'], at: '2026-12-01T02:00:00Z' },
+    { number: 72, scopes: ['pkg:c'], at: '2026-12-01T03:00:00Z' },
+  ], running: 1 })
+  assert.deepEqual(await mid.run({ MAX_WORKERS: '2' }), [70])
+  assert.deepEqual(mid.info, ['run cap reached — 2 parked tickets not checked'])
+})
+
+// covers: T4
+test('(#4782) T4 refresh-blocked: a traffic note alone is not a citation; a Blocked-by: body still is', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = readFileSync(new URL('../.github/workflows/on-issue-close.yml', import.meta.url), 'utf8')
+  const i = wf.indexOf('            const closedNumber = context.payload.issue.number')
+  assert.ok(i > -1, 'refresh-blocked script not found')
+  const body = []
+  for (const l of wf.slice(i).split('\n')) { if (l === '' || l.startsWith('            ')) body.push(l.slice(12)); else break }
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+  const fn = new AsyncFunction('github', 'context', 'core', body.join('\n'))
+  const nudged = async ({ issueBody = '', comments }) => {
+    const posted = []
+    const github = {
+      paginate: async (f, o) => (f === 'list' ? [{ number: 4375, body: issueBody }] : comments),
+      rest: { issues: { listForRepo: 'list', listComments: 'comments', createComment: async (o) => posted.push(o.issue_number) } } }
+    await fn(github, { repo: { owner: 'o', repo: 'r' }, payload: { issue: { number: 4607 } } }, { info() {} })
+    return posted
+  }
+  assert.deepEqual(await nudged({ comments: [{ body: `⏸️ **waiting for #4607 (same pkg:x).**\n${WAIT_MARKER}` }] }), [])
+  assert.deepEqual(await nudged({ comments: [{ body: '⏸️ **waiting for #4607 (same pkg:x).**\n<!-- traffic-released -->' }] }), [])
+  assert.deepEqual(await nudged({ issueBody: 'Blocked-by: #4607', comments: [{ body: `waiting for #4607 ${WAIT_MARKER}` }] }), [4375])
+  assert.deepEqual(await nudged({ comments: [{ body: 'still waiting on #4607' }] }), [4375])
+})
+
+// covers: T5
+test('(#4782) T5 a waiting ticket gets its note edited, is not returned and claims no scope', async () => {
+  const h = walkHarness({ parked: [
+    { number: 80, scopes: ['pkg:x', 'pkg:y'], note: staleNote, at: '2026-12-01T01:00:00Z' },
+    { number: 81, scopes: ['pkg:y'], at: '2026-12-01T02:00:00Z' },
+  ], blockers: [{ number: 40, scope: 'pkg:x' }] })
+  assert.deepEqual(await h.run(), [81])
+  assert.deepEqual(h.updates.map((u) => u.comment_id), [8000, 8100]) // 80's note rewritten; 81's marker retired on release
+  assert.match(h.updates[0].body, /waiting for #40 \(same pkg:x, pkg:y\)/)
+  assert.deepEqual(h.added, [81])
+})
+
+// covers: T6
+test('(#4782) T6 updateComment fails with 500 → one warning, no throw, the next clear ticket is still released', async () => {
+  const h = walkHarness({ parked: [
+    { number: 90, scopes: ['pkg:x'], note: staleNote, at: '2026-12-01T01:00:00Z' },
+    { number: 91, scopes: ['pkg:z'], at: '2026-12-01T02:00:00Z' },
+  ], blockers: [{ number: 40, scope: 'pkg:x' }], updateFails: true })
+  assert.deepEqual(await h.run(), [91])
+  assert.deepEqual(h.warning, ['#90: could not update wait note (500)'])
+  assert.deepEqual(h.added, [91])
+})
