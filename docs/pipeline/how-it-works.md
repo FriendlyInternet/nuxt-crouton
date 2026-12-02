@@ -30,7 +30,10 @@ exact word they reply.
      step list plus only the first ticket; `ticket-review.yml -f subject=plan` reviews the step list
      once, and the orchestrator writes each later ticket by hand (with `step=<k>` in its pipeline
      block) and runs `gh workflow run ticket-review.yml -f epic=<E> -f subject=<n>`, which reviews
-     that ticket alone against the epic branch (`scripts/epic-checkout.mjs`); a no-go holds only that
+     that ticket alone against the epic branch (`scripts/epic-checkout.mjs`); when a step's ticket
+     closes and the next step becomes ready (its blockers closed, no ticket yet), the issue-close job
+     posts one note on the epic naming that step and these two commands (`scripts/epic-ready-pr.mjs`,
+     once per step); a no-go holds only that
      ticket and the steps after it (`scripts/ticket-review-actions.mjs`, `scripts/lib/epic-steps.mjs`).
      If a step list turns out wrong, the epic is held: fix the step-list comment by hand and run
      `gh workflow run ticket-review.yml -f epic=<E> -f subject=plan`. If that edit leaves the list

@@ -32,6 +32,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { buildLoginUrl } from './seed-review-login.mjs'
 import { teamForAppDir, DEFAULT_REVIEW_TEAM } from './review-team.mjs'
@@ -42,9 +43,12 @@ const APP_DIRS = ['apps', 'pocs']
 export const DEFAULT_EMAIL = 'review+local@example.com'
 export const DEFAULT_PASSWORD = 'ReviewLocal2026' // gitleaks:allow — local throwaway login, never deployed (#2376)
 const BOOT_TIMEOUT_MS = 180_000
-// Nuxt prints its URL before the first route is compiled, so the port can refuse
-// a moment longer — the seed + login steps need it answering.
-const READY_TIMEOUT_MS = 20_000
+// Nuxt prints its URL, then answers 503 while modules set up (a minute+ on a cold
+// checkout); only a non-503 answer counts as ready, so a hot start still ends at once.
+const READY_TIMEOUT_MS = 120_000
+// NuxtHub creates + migrates `.data/db/sqlite.db` a moment after the URL answers on a
+// brand-new app (#4538); the seed + login need that database.
+const DB_TIMEOUT_MS = 60_000
 
 function parseArgs(argv) {
   const out = { app: null, seed: true, login: true }
@@ -103,8 +107,8 @@ function readScripts(dir) {
 /**
  * Poll `check` until it returns something truthy or the timeout elapses; resolves
  * to the last value either way, so the caller decides what a timeout means.
- * (One helper for both waits here — waiting for the printed URL, then for the
- * port to actually answer.)
+ * (One helper for the three waits here — the printed URL, then a non-503 answer,
+ * then the migrated local database.)
  */
 export async function waitFor(check, { timeoutMs, intervalMs, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
   const deadline = now() + timeoutMs
@@ -135,12 +139,69 @@ export function devSpawnEnv(env, dir, read = p => readFileSync(p, 'utf8'), makeS
   return { ...env, BETTER_AUTH_SECRET: makeSecret() }
 }
 
+/**
+ * A readiness check for `url` (#4538, #4734): ready means it answered with any status
+ * but 503 (Nuxt's "Setting up modules" answer). A redirect counts (not followed), and
+ * so does another 5xx — the app is up and its error shows in the dev log. A 503 or a
+ * network error means not ready yet.
+ */
+export function makeReadyProbe(url, fetchImpl = fetch) {
+  return () => fetchImpl(url, { redirect: 'manual' }).then(res => res.status !== 503).catch(() => false)
+}
+
+function openSqliteReadOnly(path) {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
+  return new DatabaseSync(path, { readOnly: true })
+}
+
+/**
+ * True once the local db at `path` exists and holds a `user` table — the sign NuxtHub
+ * ran its migrations (it applies them in one pass at startup). Checks the file exists
+ * first and opens it read-only, so the probe never creates or writes it. Never throws.
+ */
+export function isDbReady(path, { exists = existsSync, open = openSqliteReadOnly } = {}) {
+  if (!exists(path)) return false
+  let db
+  try {
+    db = open(path)
+    return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='user'`).get()
+  }
+  catch {
+    return false
+  }
+  finally {
+    try { db?.close() } catch { /* already closed */ }
+  }
+}
+
+/**
+ * Which of the post-boot steps run. `dbReady` undefined means "not probed yet": the
+ * caller asks once to learn `waitDb`, then again with the probe result.
+ */
+export function planSteps({ ready, dbReady, seed, login }) {
+  if (ready === false || (!seed && !login)) return { waitDb: false, seed: false, login: false }
+  if (dbReady === false) return { waitDb: true, seed: false, login: false }
+  return { waitDb: true, seed: !!seed, login: !!login }
+}
+
+/** The closing message: the one-click block only when the login was made (#4538). */
+export function loginSummary({ ok, dir, devUrl, loginUrl, landing, rerun }) {
+  if (!ok) return `\n  \x1b[33mno review login was made\x1b[0m — re-run it with: ${rerun}\n`
+  return `
+  \x1b[32m\x1b[1m  ${dir} is up:\x1b[0m ${devUrl}
+
+    \x1b[1mOne-click login\x1b[0m (prefilled, one click on Sign in):
+    \x1b[36m${loginUrl}\x1b[0m
+  ${landing ? `\n  Lands on: ${landing}` : ''}
+    Ctrl-C to stop.
+  `
+}
+
 function listApps() {
   return APP_DIRS.flatMap(ws => (existsSync(ws) ? readdirSync(ws) : []).filter(a => existsSync(`${ws}/${a}/package.json`)))
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2))
+function resolveTarget(args) {
   if (!args.app) {
     console.error('Usage: pnpm preview <app> [--no-seed] [--no-login]\n')
     console.error(`Apps: ${listApps().join(', ')}`)
@@ -151,21 +212,25 @@ async function main() {
     console.error(`No such app "${args.app}" — looked in ${APP_DIRS.map(w => `${w}/`).join(', ')}`)
     process.exit(2)
   }
+  return target
+}
 
-  // The seeded team the seed creates and the login joins (#4141). A local tool never
-  // refuses to boot: a resolve error warns and keeps the default team.
-  const resolved = teamForAppDir(target.dir)
+// The seeded team the seed creates and the login joins (#4141). A local tool never
+// refuses to boot: a resolve error warns and keeps the default team.
+function resolveTeam(dir) {
+  const resolved = teamForAppDir(dir)
   if (resolved.error) warn(`${resolved.error} — using ${DEFAULT_REVIEW_TEAM}.`)
   else if (resolved.warning) warn(resolved.warning)
-  const team = resolved.error ? DEFAULT_REVIEW_TEAM : resolved.team
+  return resolved.error ? DEFAULT_REVIEW_TEAM : resolved.team
+}
 
-  // ── 1. Boot dev, wait for the URL it prints ──────────────────────────────────
+/** Spawn `pnpm dev` with full log passthrough; resolves to the URL it prints, or null. */
+async function bootDev(args, target) {
   log(`booting ${target.dir}`)
   const devEnv = devSpawnEnv(process.env, target.dir)
   if (devEnv !== process.env) log('no BETTER_AUTH_SECRET set — using a throwaway one for this run')
   const dev = spawn('pnpm', ['--filter', args.app, 'dev'], { stdio: ['inherit', 'pipe', 'inherit'], env: devEnv })
   let devUrl = null
-  let booted = false
 
   const onExit = () => { if (!dev.killed) dev.kill('SIGTERM') }
   process.on('SIGINT', () => { onExit(); process.exit(0) })
@@ -179,61 +244,85 @@ async function main() {
   dev.on('exit', code => process.exit(code ?? 0))
 
   await waitFor(() => devUrl, { timeoutMs: BOOT_TIMEOUT_MS, intervalMs: 250 })
+  return devUrl
+}
+
+/** Wait for a non-503 answer, then (when a step needs it) the migrated db; returns the plan. */
+async function planAfterBoot(args, devUrl, dbPath) {
+  // The app answers 503 while modules set up; only a non-503 answer is ready.
+  const ready = !!(await waitFor(makeReadyProbe(devUrl), { timeoutMs: READY_TIMEOUT_MS, intervalMs: 500 }))
+  const plan = planSteps({ ready, seed: args.seed, login: args.login })
+  if (!ready && (args.seed || args.login)) {
+    warn(`dev server still not ready after ${READY_TIMEOUT_MS / 1000}s — skipping seed + login.`)
+  }
+  if (!plan.waitDb) return plan
+
+  // The seed + login need the DB dev creates + migrates on its first run.
+  const dbReady = !!(await waitFor(() => isDbReady(dbPath), { timeoutMs: DB_TIMEOUT_MS, intervalMs: 500 }))
+  if (!dbReady) {
+    const missing = existsSync(dbPath) ? 'it has no `user` table (migrations have not run)' : 'the file does not exist'
+    warn(`local database not ready after ${DB_TIMEOUT_MS / 1000}s — ${dbPath}: ${missing}. Skipping seed + login.`)
+  }
+  return planSteps({ ready, dbReady, seed: args.seed, login: args.login })
+}
+
+// ── 2. Seed the demo content (crouton-seed → .data/db/sqlite.db) ─────────────
+// AFTER boot on purpose: the local seed needs the DB dev creates + migrates on
+// its first run (crouton-cli asserts this and errors otherwise).
+function runSeed(app, team, dir) {
+  const seedArgv = seedCommand(app, team, readScripts(dir))
+  log(`seeding demo content (team ${team}): pnpm ${seedArgv.join(' ')}`)
+  try {
+    execFileSync('pnpm', seedArgv, { stdio: 'inherit' })
+  } catch {
+    warn('db:seed failed (or the app has no db:seed) — continuing; the login below still works.')
+  }
+}
+
+// ── 3. Mint the disposable review login ───────────────────────────────────────
+function runLogin({ args, team, dir, devUrl, dbPath }) {
+  const email = args.email || DEFAULT_EMAIL
+  const password = args.password || DEFAULT_PASSWORD
+  const loginArgv = [
+    'scripts/seed-review-login.mjs',
+    '--url', devUrl,
+    '--email', email,
+    '--password', password,
+    '--seed-team', team,
+    '--sqlite', dbPath
+  ]
+  log(`minting review login ${email}`)
+  let loginOk = false
+  try {
+    // NODE_NO_WARNINGS: the local attach uses node:sqlite, which prints an
+    // ExperimentalWarning that would be the loudest line in this output.
+    execFileSync('node', loginArgv, { stdio: 'inherit', env: { ...process.env, NODE_NO_WARNINGS: '1' } })
+    loginOk = true
+  } catch {
+    warn('review-login seed failed — see the output above.')
+  }
+
+  const landing = args.landing ?? readLanding(dir)
+  const loginUrl = buildLoginUrl({ url: devUrl, email, password, landing })
+  console.log(loginSummary({ ok: loginOk, dir, devUrl, loginUrl, landing, rerun: `node ${loginArgv.join(' ')}` }))
+}
+
+// One small function per step (#4538) — main only wires them in order.
+async function main() {
+  const args = parseArgs(process.argv.slice(2))
+  const target = resolveTarget(args)
+  const team = resolveTeam(target.dir)
+
+  // ── 1. Boot dev, wait for the URL it prints, then for the app + db ──────────
+  const devUrl = await bootDev(args, target)
   if (!devUrl) {
     warn(`no dev URL after ${BOOT_TIMEOUT_MS / 1000}s — leaving the server running, skipping seed + login.`)
+    return
   }
-  else {
-    // The route handler isn't necessarily ready the instant the URL is printed.
-    booted = await waitFor(
-      () => fetch(devUrl, { redirect: 'manual' }).then(() => true).catch(() => false),
-      { timeoutMs: READY_TIMEOUT_MS, intervalMs: 500 }
-    )
-
-    // ── 2. Seed the demo content (crouton-seed → .data/db/sqlite.db) ───────────
-    // AFTER boot on purpose: the local seed needs the DB dev creates + migrates on
-    // its first run (crouton-cli asserts this and errors otherwise).
-    if (args.seed) {
-      const seedArgv = seedCommand(args.app, team, readScripts(target.dir))
-      log(`seeding demo content (team ${team}): pnpm ${seedArgv.join(' ')}`)
-      try {
-        execFileSync('pnpm', seedArgv, { stdio: 'inherit' })
-      } catch {
-        warn('db:seed failed (or the app has no db:seed) — continuing; the login below still works.')
-      }
-    }
-
-    // ── 3. Mint the disposable review login ───────────────────────────────────
-    if (args.login) {
-      const email = args.email || DEFAULT_EMAIL
-      const password = args.password || DEFAULT_PASSWORD
-      log(`minting review login ${email}`)
-      try {
-        execFileSync('node', [
-          'scripts/seed-review-login.mjs',
-          '--url', devUrl,
-          '--email', email,
-          '--password', password,
-          '--seed-team', team,
-          '--sqlite', `${target.dir}/.data/db/sqlite.db`
-        // NODE_NO_WARNINGS: the local attach uses node:sqlite, which prints an
-        // ExperimentalWarning that would be the loudest line in this output.
-        ], { stdio: 'inherit', env: { ...process.env, NODE_NO_WARNINGS: '1' } })
-      } catch {
-        warn('review-login seed failed — see the output above.')
-      }
-
-      const landing = args.landing ?? readLanding(target.dir)
-      const loginUrl = buildLoginUrl({ url: devUrl, email, password, landing })
-      console.log(`
-  \x1b[32m\x1b[1m  ${target.dir} is up:\x1b[0m ${devUrl}
-
-    \x1b[1mOne-click login\x1b[0m (prefilled, one click on Sign in):
-    \x1b[36m${loginUrl}\x1b[0m
-  ${landing ? `\n  Lands on: ${landing}` : ''}
-    Ctrl-C to stop.
-  `)
-    }
-  }
+  const dbPath = `${target.dir}/.data/db/sqlite.db`
+  const plan = await planAfterBoot(args, devUrl, dbPath)
+  if (plan.seed) runSeed(args.app, team, target.dir)
+  if (plan.login) runLogin({ args, team, dir: target.dir, devUrl, dbPath })
 }
 
 // Import-safe: the helpers above are unit-tested, so booting only happens as a CLI.
