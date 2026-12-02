@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { useMapConfig } from '../../app/composables/useMapConfig'
+import { useMapConfig } from '../useMapConfig'
 
 function stub(maps: unknown) {
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { maps } }))
 }
 
+// covers: T3
 describe('useMapConfig style (#3398)', () => {
   beforeEach(() => vi.unstubAllGlobals())
 
