@@ -1,3 +1,4 @@
+/// <reference path="../crouton-hooks.d.ts" />
 /**
  * @crouton-package crouton-sales
  * @description Subscribe sales to the generic printing lifecycle hooks (#329).

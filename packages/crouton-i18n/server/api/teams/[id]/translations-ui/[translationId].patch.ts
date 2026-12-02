@@ -36,18 +36,17 @@ export default defineEventHandler(async (event) => {
 
   const result = await updateTranslation(translationId, updateData)
 
-  // Emit hook for event tracking (non-blocking)
+  // Emit the server-side operation event (non-blocking, #4728)
   try {
-    await useNuxtApp().hooks.callHook('crouton:mutation', {
-      operation: 'update',
-      collection: 'translationsUi',
-      itemId: translationId,
-      updates: updateData as Record<string, unknown>,
-      result,
-      beforeData: beforeData as Record<string, unknown>
+    await useNitroApp().hooks.callHook('crouton:operation', {
+      type: 'i18n:translation-ui:updated',
+      source: 'crouton-i18n',
+      teamId: team.id,
+      userId: user.id,
+      metadata: { translationId, keyPath: beforeData?.keyPath }
     })
   } catch {
-    // Non-critical: hook may not be available in all server contexts
+    // Non-critical: a failing listener must not fail the request
   }
 
   return result
