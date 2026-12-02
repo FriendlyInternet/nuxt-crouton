@@ -1,0 +1,40 @@
+{
+  "ts": "2026-12-02T16:01:49.260Z",
+  "flow": "work-issue-pidev.yml",
+  "skill": null,
+  "harness": "pi",
+  "model": "claude-opus-5-5",
+  "cost_usd": null,
+  "turns": null,
+  "wall_s": null,
+  "artifact_gate": "na",
+  "ci": "na",
+  "outcome": "pending",
+  "human": null,
+  "fix_rounds": null,
+  "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46914799373",
+  "notes": null,
+  "issue": 4818,
+  "pr": 4834,
+  "stage": "work",
+  "run_id": "46914799373",
+  "attempt": "1",
+  "workflow": "work-issue-pidev.yml",
+  "started_at": "2026-12-02T15:27:27Z",
+  "ended_at": "2026-12-02T16:01:49.260Z",
+  "conclusion": "success",
+  "attribution": "exact",
+  "source": "live",
+  "rule": "marker",
+  "token": "app",
+  "produced": [
+    "comment",
+    "commit"
+  ],
+  "produced_ids": [
+    7350790804,
+    "ad02bcf"
+  ],
+  "overlap": [],
+  "api_calls": 145
+}
