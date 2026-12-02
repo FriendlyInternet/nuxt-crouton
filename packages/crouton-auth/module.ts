@@ -22,6 +22,8 @@ export const version = '0.1.0'
 
 // Default configuration
 const defaults: CroutonAuthConfig = {
+  // Kept here so `signup` survives the module's replace of runtimeConfig (#4728)
+  signup: 'open',
   methods: {
     password: true,
     oauth: undefined,

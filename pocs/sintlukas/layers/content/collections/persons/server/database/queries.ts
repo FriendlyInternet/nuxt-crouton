@@ -159,6 +159,22 @@ export async function deleteContentPerson(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentPersons.id })
+        .from(tables.contentPersons)
+        .where(and(
+          eq(tables.contentPersons.id, recordId),
+          eq(tables.contentPersons.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentPerson can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentPerson not found or unauthorized'

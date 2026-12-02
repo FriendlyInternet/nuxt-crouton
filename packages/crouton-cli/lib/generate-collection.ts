@@ -17,6 +17,7 @@ import { addToNuxtConfigExtends, addRuntimeConfig } from './utils/update-nuxt-co
 import { resolveExtendedPackages } from './utils/extended-packages.ts'
 import { addNamedSchemaExport, getSchemaPath } from './utils/update-schema-index.ts'
 import { validateRefTargets } from './utils/validate-ref-targets.ts'
+import { schemaDefaultLiteral } from './utils/field-default.ts'
 import { assertNoOwnedCollections, ownedRefTargets, ownedRefTargetNames, type OwnedRefTarget } from './utils/owned-collections.ts'
 import { resolveRefCollectionKey } from './utils/ref-collection.ts'
 import { generateMigrations, DuplicateTableError } from './utils/generate-migrations.ts'
@@ -458,7 +459,7 @@ ${translationsFieldSchema}
 }
 
 // Build the default-values object body for the generated form state.
-function buildFieldsDefault(params: {
+export function buildFieldsDefault(params: {
   fields: Field[]
   config: Record<string, any> | null
   hierarchy: HierarchyConfig
@@ -471,7 +472,7 @@ function buildFieldsDefault(params: {
     if (dependent) {
       return `${f.name}: null`
     }
-    return `${f.name}: ${f.default}`
+    return `${f.name}: ${schemaDefaultLiteral(f) ?? f.default}`
   }).join(',\n    ')
   if (hierarchy?.enabled) {
     fieldDefaults = fieldDefaults ? `${fieldDefaults},\n    parentId: null` : 'parentId: null'
