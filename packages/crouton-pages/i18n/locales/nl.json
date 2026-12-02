@@ -117,7 +117,7 @@
     },
     "editor": {
       "notSaved": "Niet opgeslagen",
-      "unsavedTitle": "Wijzigingen niet opgeslagen · Bezoekers zien nog de opgeslagen versie",
+      "throwAwayChanges": "Wijzigingen weggooien",
       "throwAway": "Weggooien",
       "throwAwayConfirmTitle": "Wijzigingen weggooien?",
       "throwAwayConfirmBody": "De pagina gaat terug naar de laatst opgeslagen versie, voor iedereen die hem open heeft. Dit kan niet ongedaan worden.",

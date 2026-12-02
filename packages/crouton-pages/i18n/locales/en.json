@@ -117,7 +117,7 @@
     },
     "editor": {
       "notSaved": "Not saved",
-      "unsavedTitle": "Changes not saved · Visitors still see the saved version",
+      "throwAwayChanges": "Throw away changes",
       "throwAway": "Throw away",
       "throwAwayConfirmTitle": "Throw away changes?",
       "throwAwayConfirmBody": "The page goes back to the last saved version, for everyone who has it open. This can't be undone.",

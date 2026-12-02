@@ -524,6 +524,7 @@ defineExpose({ state })
         @show-preview="showPreview = true"
         @cancel="emit('cancel')"
         @delete="handleDelete"
+        @throw-away="showThrowAwayConfirm = true"
         @close="emit('close')"
         @back="emit('back')"
       >
@@ -599,15 +600,6 @@ defineExpose({ state })
           />
         </div>
       </div>
-
-      <!-- Unsaved live edits (#4743): a bottom bar on the editor screen itself, so
-           Throw away + Save are visible on a phone too (the user pill is not). -->
-      <CroutonPagesEditorUnsavedBar
-        v-if="isUnsaved"
-        :is-saving="isSaving"
-        @throw-away="showThrowAwayConfirm = true"
-        @save="handleSubmit()"
-      />
     </UForm>
 
     <!-- Throw away confirm (#4743) -->

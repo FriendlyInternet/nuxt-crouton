@@ -98,6 +98,7 @@ const emit = defineEmits<{
   'delete': []
   'close': []
   'back': []
+  'throw-away': []
 }>()
 
 const { t } = useT()
@@ -284,18 +285,25 @@ const overflowItems = computed(() => {
       </template>
     </UDropdownMenu>
 
-    <!-- Not saved (#4743) — the live copy differs from the saved page -->
-    <UBadge
+    <!-- Not saved (#4743) — the live copy differs from the saved page. The chip
+         opens a menu with "Throw away changes"; the parent confirms and resets. -->
+    <UDropdownMenu
       v-if="unsaved"
-      color="warning"
-      variant="subtle"
-      size="sm"
-      class="shrink-0 gap-1.5"
-      data-review="editor-not-saved"
+      :items="[[{ label: t('pages.editor.throwAwayChanges'), icon: 'i-lucide-undo-2', color: 'error', onSelect: () => emit('throw-away') }]]"
     >
-      <span class="block size-1.5 rounded-full bg-warning" aria-hidden="true" />
-      {{ t('pages.editor.notSaved') }}
-    </UBadge>
+      <UButton
+        type="button"
+        color="warning"
+        variant="subtle"
+        size="xs"
+        class="shrink-0 gap-1.5"
+        trailing-icon="i-lucide-chevron-down"
+        data-review="editor-not-saved"
+      >
+        <span class="block size-1.5 rounded-full bg-warning" aria-hidden="true" />
+        {{ t('pages.editor.notSaved') }}
+      </UButton>
+    </UDropdownMenu>
 
     <!-- Tabs (#2114) — share the row with the controls from @2xl up; on a phone
          the slot drops to its own full-width row below (order-last + basis-full). -->
