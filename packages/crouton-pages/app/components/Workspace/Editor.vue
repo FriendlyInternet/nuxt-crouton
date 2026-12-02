@@ -389,10 +389,6 @@ async function confirmThrowAway() {
     isThrowingAway.value = false
   }
 }
-const unsavedActions = computed(() => [
-  { label: t('pages.editor.throwAway'), color: 'neutral' as const, variant: 'outline' as const, loading: false, onClick: () => { showThrowAwayConfirm.value = true } },
-  { label: t('common.save'), color: 'neutral' as const, variant: 'solid' as const, loading: isSaving.value, onClick: () => { handleSubmit() } }
-])
 
 // Title of the currently-edited locale — used as the SEO-title placeholder (empty SEO title ⇒ falls back to the title).
 const currentTitle = computed(() => {
@@ -606,29 +602,12 @@ defineExpose({ state })
 
       <!-- Unsaved live edits (#4743): a bottom bar on the editor screen itself, so
            Throw away + Save are visible on a phone too (the user pill is not). -->
-      <div
+      <CroutonPagesEditorUnsavedBar
         v-if="isUnsaved"
-        class="shrink-0 flex flex-wrap items-center gap-2 border-t border-warning/40 bg-warning/10 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-        role="status"
-        data-review="editor-unsaved-bar"
-      >
-        <UIcon name="i-lucide-circle-alert" class="size-4 shrink-0 text-warning" aria-hidden="true" />
-        <span class="min-w-0 flex-1 text-sm font-medium">{{ t('pages.editor.unsavedTitle') }}</span>
-        <div class="flex shrink-0 items-center gap-2 ms-auto">
-          <UButton
-            v-for="(a, i) in unsavedActions"
-            :key="i"
-            type="button"
-            size="sm"
-            :label="a.label"
-            :color="a.color"
-            :variant="a.variant"
-            :loading="a.loading"
-            :data-review="i === 0 ? 'editor-throw-away' : 'editor-unsaved-save'"
-            @click="a.onClick"
-          />
-        </div>
-      </div>
+        :is-saving="isSaving"
+        @throw-away="showThrowAwayConfirm = true"
+        @save="handleSubmit()"
+      />
     </UForm>
 
     <!-- Throw away confirm (#4743) -->
