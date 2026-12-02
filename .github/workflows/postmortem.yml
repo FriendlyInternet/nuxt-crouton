@@ -200,8 +200,14 @@ jobs:
           owner: FriendlyInternet
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true # no artifact = the model wrote nothing; post records it as skipped
         with:
@@ -218,6 +224,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { post } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/postmortem-run.mjs`)
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
             await post({ github, context, core }, { epic: process.env.EPIC, modelFile: `${process.env.RUNNER_TEMP}/postmortem/postmortem.md`, runUrl, writeResult: process.env.WRITE_RESULT, dryRun: process.env.DRY_RUN === 'true', dataToken: process.env.DATA_TOKEN })
@@ -244,8 +251,14 @@ jobs:
           owner: FriendlyInternet
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            .github/actions/gh-wait
           persist-credentials: false
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 2
       - name: Close the epic if main + test card + postmortem all hold
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -254,5 +267,6 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runAutoClose } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-auto-close.mjs`)
             await runAutoClose({ github, context, core }, { epic: process.env.EPIC, via: process.env.VIA })

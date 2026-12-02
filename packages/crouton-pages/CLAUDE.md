@@ -19,6 +19,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/useNavigation.ts` | Build navigation from published pages (nested slug paths) |
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
+| `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
@@ -123,7 +124,7 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 
 1. Extend the package in `nuxt.config.ts`: `extends: ['@fyit/crouton-core', '@fyit/crouton-pages']`
 2. `pnpm db:generate` → the `pages_pages` table lands in the app's migrations
-3. Navigate to `/admin/[team]/pages`
+3. Navigate to `/admin/[team]/workspace`
 
 ## Page Type Registration
 
@@ -361,9 +362,12 @@ Auth is read defensively: crouton-auth is not a dependency of this package, so
 means **show** the block — a missing auth package can never blank a page. Same
 for corrupt stored values: every unusable input fails *open*.
 
-Editor previews (`BlockPropertyPanel`, `BlockEditorWithPreview`) pass
+The block property panel's preview (`BlockPropertyPanel`) passes
 `ignore-visibility` so an author always sees the block being configured, even
-one they just hid from themselves.
+one they just hid from themselves. The page previews (the Content tab's Preview
+and the « Preview » drawer, both `CroutonPagesEditorPreviewFrame`) render through
+`CroutonPagesRenderer` without it: viewport rules follow the picked width, and
+blocks for signed-out visitors are hidden from the signed-in editor (#4688).
 
 ### Adding Custom Blocks
 
@@ -429,8 +433,8 @@ Components auto-import with `CroutonPages` prefix:
 - **Collection binder items**: `/[team]/[locale]/{binder-slug}/{itemId}` — when the
   last segment isn't a page slug, it's treated as a binder item id (binder ids are
   nanoids, so they never collide with human slugs).
-- **Admin**: `/admin/[team]/pages` (uses CroutonCollection with tree layout)
-- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`; Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
+- **Admin**: `/admin/[team]/workspace` (the Finder-style pages workspace)
+- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`, ties broken by page id (same rule as the Workspace list, `comparePageOrder`); Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
 
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
@@ -787,6 +791,8 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 | `/api/public/[team]/[collection]` | GET | Public collection list (no auth, SWR cached) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
 
+The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member.
+
 ### Public Collection Endpoints
 
 Collection-binder pages with `visibility: 'public'` and `status: 'published'` automatically expose their bound collection via unauthenticated endpoints. These endpoints:
@@ -837,7 +843,7 @@ The pages package replaces the dashboard with a pages-based system:
 
 1. Install `nuxt-crouton-pages` layer
 2. Generate the migration: `pnpm db:generate` (the `pages` collection ships with the package)
-3. Create pages in admin: `/admin/[team]/pages`
+3. Create pages in admin: `/admin/[team]/workspace`
 4. Enable redirect (optional):
 
 ```typescript

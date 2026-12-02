@@ -20,7 +20,7 @@ vi.stubGlobal('createTranslation', writes)
 vi.stubGlobal('updateTranslation', writes)
 vi.stubGlobal('deleteTranslation', writes)
 vi.stubGlobal('verifyTeamTranslation', async () => ({}))
-vi.stubGlobal('useNuxtApp', () => ({ hooks: { callHook: async () => {} } }))
+vi.stubGlobal('useNitroApp', () => ({ hooks: { callHook: async () => {} } }))
 vi.stubGlobal('getRouterParam', (e: any, n: string) => e.context.params[n])
 
 const routes = {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { NavigationMenuItem, DropdownMenuItem } from '@nuxt/ui'
+import { buildAdminMenuGroups } from '../utils/admin-menu'
 
 /**
  * Pages Navigation Component
@@ -74,79 +75,21 @@ const showPageNav = computed(() => menuItems.value.length > 1 && !pageChrome.val
 // controls. See useCroutonNavPill.
 const { visibleActions: navPillActions } = useCroutonNavPill()
 
-// Admin menu items — mirrors AdminSidebar logic dynamically. Surfaced inside the
-// user pill's menu as a "Manage site" submenu (admins only).
+// Admin menu items (built by buildAdminMenuGroups in app/utils/admin-menu.ts).
+// Surfaced inside the user pill's menu as a "Manage site" submenu (admins only).
 const adminPrefix = computed(() => {
   const teamParam = teamSlugRef.value || teamIdRef.value || currentTeam.value?.slug || ''
   return teamParam ? `/admin/${teamParam}` : '/admin'
 })
 
-const adminDropdownItems = computed<DropdownMenuItem[][]>(() => {
-  const prefix = adminPrefix.value
-  const groups: DropdownMenuItem[][] = []
-
-  // Dashboard
-  groups.push([
-    {
-      label: t('admin.dashboard'),
-      icon: 'i-lucide-layout-dashboard',
-      to: prefix
-    }
-  ])
-
-  // Team section — same keys as AdminSidebar
-  const teamPath = `${prefix}/team`
-  groups.push([
-    {
-      label: t('teams.members'),
-      icon: 'i-lucide-users',
-      to: teamPath
-    },
-    {
-      label: t('pages.admin.pages'),
-      icon: 'i-lucide-file-text',
-      to: `${prefix}/pages`
-    },
-    {
-      label: t('teams.teamSettings'),
-      icon: 'i-lucide-settings',
-      to: `${teamPath}/settings`
-    },
-    {
-      label: t('navigation.translations'),
-      icon: 'i-lucide-languages',
-      to: `${prefix}/translations`
-    }
-  ])
-
-  // Collections — dynamic from useCroutonCollectionsNav()
-  if (adminCollections.value.length > 0) {
-    const basePath = `${prefix}/crouton`
-    groups.push(
-      adminCollections.value.map(col => ({
-        label: col.label,
-        icon: col.icon || 'i-lucide-database',
-        to: `${basePath}/${col.name}`
-      }))
-    )
-  }
-
-  // App routes — dynamic from useCroutonApps()
-  for (const app of appsList.value) {
-    const allRoutes = getAppAllRoutes(app.id)
-    if (allRoutes.length === 0) continue
-
-    groups.push(
-      allRoutes.map(appRoute => ({
-        label: t(appRoute.label),
-        icon: appRoute.icon,
-        to: `${prefix}${appRoute.path}`
-      }))
-    )
-  }
-
-  return groups
-})
+const adminDropdownItems = computed<DropdownMenuItem[][]>(() =>
+  buildAdminMenuGroups({
+    prefix: adminPrefix.value,
+    t,
+    collections: adminCollections.value,
+    appRoutes: appsList.value.map(app => getAppAllRoutes(app.id))
+  })
+)
 
 const manageSiteItems = computed<DropdownMenuItem[]>(() =>
   canEdit.value && currentTeam.value?.slug
@@ -169,6 +112,19 @@ const pillClass = 'pointer-events-auto flex items-center gap-1 bg-muted/80 backd
 // strip. Same 'pageLayout' state the route publishes and the layout reads.
 const pageLayout = useState<'default' | 'full-height' | 'full-screen'>('pageLayout', () => 'default')
 const dockBottom = computed(() => pageLayout.value === 'full-screen')
+
+// The page editor's preview frame (/pages-preview) sets this: no account button
+// inside the frame (#4701). Real pages keep the pill.
+const pagesPreview = useState<boolean>('pagesPreview', () => false)
+
+// User pill: bottom-left (fixed), or the left end of the dock on full-screen pages.
+// The pill's single root takes the class, so no wrapper div is needed.
+const userPill = computed(() => {
+  if (pagesPreview.value) return null
+  return dockBottom.value
+    ? { placement: 'inline' as const, class: 'pointer-events-auto order-first' }
+    : { placement: 'fixed' as const, class: 'pointer-events-auto' }
+})
 </script>
 
 <template>
@@ -253,10 +209,7 @@ const dockBottom = computed(() => pageLayout.value === 'full-screen')
 
       <!-- User pill: bottom-left (fixed), or the left end of the dock on full-screen pages -->
       <ClientOnly>
-        <div v-if="dockBottom" class="pointer-events-auto order-first">
-          <CroutonUserPill placement="inline" use-modal :extra-items="manageSiteItems" />
-        </div>
-        <CroutonUserPill v-else class="pointer-events-auto" placement="fixed" use-modal :extra-items="manageSiteItems" />
+        <CroutonUserPill v-if="userPill" :class="userPill.class" :placement="userPill.placement" use-modal :extra-items="manageSiteItems" />
       </ClientOnly>
 
       <!-- Package-contributed pill actions (e.g. the edit-page pencil).

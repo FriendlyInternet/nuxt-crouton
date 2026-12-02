@@ -179,6 +179,22 @@ export async function deleteBuilderArtist(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.builderArtists.id })
+        .from(tables.builderArtists)
+        .where(and(
+          eq(tables.builderArtists.id, recordId),
+          eq(tables.builderArtists.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'BuilderArtist can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'BuilderArtist not found or unauthorized'

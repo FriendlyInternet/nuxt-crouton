@@ -211,6 +211,22 @@ export async function deleteBuilderPage(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.builderPages.id })
+        .from(tables.builderPages)
+        .where(and(
+          eq(tables.builderPages.id, recordId),
+          eq(tables.builderPages.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'BuilderPage can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'BuilderPage not found or unauthorized'
