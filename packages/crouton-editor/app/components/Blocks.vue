@@ -21,8 +21,9 @@
  *   content-type="json"
  * />
  */
-import { ref, computed, onMounted, onUnmounted, watch, markRaw } from 'vue'
+import { ref, shallowRef, computed, onMounted, onUnmounted, watch, markRaw } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
+import type { Schema } from '@tiptap/pm/model'
 import type { EditorSuggestionMenuItem, EditorToolbarItem } from '@nuxt/ui'
 import type * as Y from 'yjs'
 import {
@@ -40,6 +41,8 @@ import {
   shouldShowInsertButton
 } from '../utils/block-inserter'
 import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
+import { checkEditorContent } from '../utils/content-check'
+import type { ContentCheck } from '../utils/content-check'
 
 /** A block offered by the « / » menu and the « + » insert buttons (see utils/block-inserter). */
 export type BlockSuggestionItem = InserterItem
@@ -99,11 +102,46 @@ const collabReady = ref(false)
 const collabLoading = ref(false)
 const lastFragmentId = ref<string | null>(null)
 
+// ── Pre-open content check (#4799) ───────────────────────────────────────────
+// TipTap empties a doc holding a node it doesn't know, and y-tiptap deletes such
+// nodes straight out of the shared live copy — read-only or not. So the content
+// (stored JSON or live copy) is checked against the editor's own schema first:
+// live editing attaches only once it passes, and on a failure UEditor is not
+// rendered at all, so nothing can be written back.
+//
+// The schema is kept apart from the editor so content can be re-checked after
+// the editor is unmounted (one instance serves every language tab).
+const editorSchema = shallowRef<Schema | null>(null)
+// The last string this component emitted: the editor's own output always fits
+// its schema, so typing doesn't re-parse the page on every keystroke.
+let lastEmitted: unknown
+
+// A computed (not a watcher): when the language switches to a bad one, the same
+// render that delivers the new content removes UEditor, so UEditor's own
+// modelValue watcher — whose setContent would emit an emptied doc — never runs.
+const contentCheck = computed<'pending' | 'ok' | ContentCheck>(() => {
+  if (props.contentType !== 'json') return 'ok'
+  const schema = editorSchema.value
+  if (!schema) return 'pending'
+  const input = props.yxmlFragment ?? props.modelValue
+  if (!props.yxmlFragment && input === lastEmitted) return 'ok'
+  const result = checkEditorContent(schema, input)
+  return result.attachCollab ? 'ok' : result
+})
+const contentFits = computed(() => contentCheck.value === 'ok')
+const showEditor = computed(() => contentCheck.value === 'ok' || contentCheck.value === 'pending')
+
+// In collab mode, live editing (and the remount that attaches it) waits for both the
+// extension load and a passing check. Requiring collabReady too means the previous
+// language's stale extensions are never re-attached during a language switch.
+const collabAttach = computed(() => collabReady.value && contentFits.value)
+
 // Key to force editor recreation when collab mode changes
 // This ensures the Collaboration extension is properly initialized
 const editorKey = computed(() => {
   const fragmentId = props.yxmlFragment ? 'collab' : 'local'
-  const readyState = collabReady.value ? 'ready' : 'loading'
+  const ready = props.yxmlFragment ? collabAttach.value : collabReady.value
+  const readyState = ready ? 'ready' : 'loading'
   return `${fragmentId}-${readyState}`
 })
 
@@ -173,7 +211,7 @@ watch(() => props.yxmlFragment, async (fragment) => {
 // Combine base extensions with collab extensions
 const allExtensions = computed(() => {
   const base = props.extensions || []
-  return [...base, ...collabExtensions.value]
+  return collabAttach.value ? [...base, ...collabExtensions.value] : [...base]
 })
 
 // In collab mode, we don't use v-model - content syncs via Yjs
@@ -195,6 +233,12 @@ const emit = defineEmits<{
   'update': [{ editor: Editor }]
   'block:select': [{ node: any, pos: number } | null]
   'block:edit': [{ node: any, pos: number }]
+  /**
+   * The content (stored JSON, live copy, or the language just switched to) doesn't
+   * fit the editor's schema: no editor and no live editing are attached. `null` =
+   * it fits again (#4799).
+   */
+  'content-error': [{ problems: string[], content: Record<string, any> | null } | null]
 }>()
 
 // Empty TipTap document - must have at least one paragraph node
@@ -231,7 +275,9 @@ const content = computed({
   },
   set: (value) => {
     const isJsonObject = props.contentType === 'json' && typeof value === 'object'
-    emit('update:modelValue', isJsonObject ? JSON.stringify(value) : value)
+    const out = isJsonObject ? JSON.stringify(value) : value
+    lastEmitted = out
+    emit('update:modelValue', out)
   }
 })
 
@@ -288,6 +334,9 @@ watch(() => ueditorRef.value?.editor, (ed) => {
   // vue-tsc treats as structurally different from our @tiptap/vue-3 Editor —
   // it's the same runtime object, so cast across the duplicate type identity.
   const editor = ed as Editor | undefined
+  // Keep the schema for the pre-open check (#4799). Taken from the editor UEditor
+  // builds (StarterKit included), never from getSchema(allExtensions).
+  if (editor?.schema) editorSchema.value = editor.schema as unknown as Schema
   if (editor && editor !== editorInstance.value) {
     handleEditorCreate({ editor })
     editor.on('update', () => handleEditorUpdate({ editor }))
@@ -302,6 +351,22 @@ watch(() => ueditorRef.value?.editor, (ed) => {
     editor.on('focus', share)
   }
 })
+
+// Tell the parent both ways (#4799): a failure, then `null` once content fits again.
+// On a failure the editor is unmounted, so drop the stale instance (toolbar, « + »).
+watch(
+  () => (contentCheck.value === 'ok' || contentCheck.value === 'pending') ? null : contentCheck.value,
+  (result, prev) => {
+    if (result) {
+      editorInstance.value = null
+      selectedNode.value = null
+      isPropertyPanelOpen.value = false
+      emit('content-error', { problems: result.problems, content: result.doc })
+    } else if (prev) {
+      emit('content-error', null)
+    }
+  }
+)
 
 // Track selection changes to find selected block
 function handleEditorUpdate(event: { editor: Editor }) {
@@ -650,7 +715,7 @@ defineExpose({
   >
     <!-- Toolbar using captured editor instance -->
     <UEditorToolbar
-      v-if="editorInstance && showToolbar"
+      v-if="editorInstance && showToolbar && showEditor"
       :editor="(editorInstance as any)"
       :items="toolbarItems"
       class="border-b border-default px-2 py-1.5 flex-shrink-0 flex-nowrap overflow-x-auto overscroll-x-contain touch-pan-x"
@@ -667,7 +732,7 @@ defineExpose({
       <!-- Empty-line « + » (#4614): no breakpoint class — it must show on phones.
          pointerdown.prevent keeps the editor focused so the tap reaches click. -->
       <UButton
-        v-if="insertBtn"
+        v-if="insertBtn && showEditor"
         icon="i-lucide-plus"
         color="primary"
         variant="outline"
@@ -680,14 +745,17 @@ defineExpose({
         @mousedown.prevent
         @click="openInserter"
       />
+      <!-- Not rendered when the content doesn't fit the schema (#4799): an unmounted
+         editor can never write an emptied doc back. -->
       <UEditor
+        v-if="showEditor"
         ref="ueditorRef"
         v-slot="{ editor, handlers }"
         :key="editorKey"
         v-model="(content as any)"
         :content-type="contentType"
         :placeholder="placeholder"
-        :editable="editable"
+        :editable="editable && contentFits"
         :autofocus="autofocus"
         :starter-kit="(starterKitOptions as any)"
         :extensions="allExtensions"
