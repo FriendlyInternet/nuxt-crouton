@@ -111,6 +111,11 @@ interface CollectionConfig {
     order?: number
   }
   /**
+   * i18n key for the singular name used in form titles and the save button;
+   * falls back to the English name from the key (#4768).
+   */
+  labelSingular?: string
+  /**
    * Display config: maps display roles (title, image, badge, etc.) to field names.
    * Used by useDisplayConfig() and display components (Card, Detail, CardMini).
    */

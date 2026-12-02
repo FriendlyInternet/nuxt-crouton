@@ -485,16 +485,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Locations"
+        "title": "Locations",
+        "singular": "Location"
       },
       "bookings": {
-        "title": "Bookings"
+        "title": "Bookings",
+        "singular": "Booking"
       },
       "settings": {
-        "title": "Settings"
+        "title": "Settings",
+        "singular": "Settings"
       },
       "emailtemplates": {
-        "title": "Email Templates"
+        "title": "Email Templates",
+        "singular": "Email template"
       },
       "emaillogs": {
         "title": "Email Logs"

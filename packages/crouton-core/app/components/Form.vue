@@ -156,7 +156,7 @@ import type { CroutonState } from '../composables/useCrouton'
 
 // Use the composables - destructure only needed properties
 const { croutonStates, close, closeAll, removeState } = useCrouton()
-const { collectionWithCapitalSingular } = useFormatCollections()
+const { formName, formTitle } = useCollectionFormLabel()
 const { t } = useT()
 
 // Filter states by container type
@@ -174,13 +174,12 @@ const slideoverStates = computed(() =>
 
 // Get formatted collection name
 const getCollectionName = (collection: string | null): string => {
-  return collection ? collectionWithCapitalSingular(collection) : ''
+  return collection ? formName(collection) : ''
 }
 
-// Translated title, e.g. "Create Booking"
+// Translated title, e.g. "Create Booking" / "Modifier emplacement" (#4768)
 const getFormTitle = (state: CroutonState): string => {
-  const collection = getCollectionName(state.collection)
-  return state.action ? t(`form.titles.${state.action}`, { collection }) : collection
+  return state.action ? formTitle(state.action, state.collection ?? '') : getCollectionName(state.collection)
 }
 
 // Translated (screen-reader) description of the open form

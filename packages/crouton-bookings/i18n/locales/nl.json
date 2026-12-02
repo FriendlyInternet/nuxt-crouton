@@ -485,16 +485,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Locaties"
+        "title": "Locaties",
+        "singular": "locatie"
       },
       "bookings": {
-        "title": "Boekingen"
+        "title": "Boekingen",
+        "singular": "boeking"
       },
       "settings": {
-        "title": "Instellingen"
+        "title": "Instellingen",
+        "singular": "instellingen"
       },
       "emailtemplates": {
-        "title": "E-mailsjablonen"
+        "title": "E-mailsjablonen",
+        "singular": "e-mailsjabloon"
       },
       "emaillogs": {
         "title": "E-maillogs"

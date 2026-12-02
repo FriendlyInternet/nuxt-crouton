@@ -176,9 +176,11 @@ const bookingBlockDefinition: CroutonBlockDefinition = {
 }
 
 // Sidebar label = the title key this package already ships for the collection
-const withNavLabel = <T extends object>(config: T, labelKey: string) => ({
+const withNavLabel = <T extends object>(config: T, labelKey: string, singularKey?: string) => ({
   ...config,
-  adminNav: { label: labelKey }
+  adminNav: { label: labelKey },
+  // #4768: translated singular name for form titles + the save button
+  ...(singularKey ? { labelSingular: singularKey } : {})
 })
 
 export default defineAppConfig({
@@ -189,10 +191,10 @@ export default defineAppConfig({
   },
 
   croutonCollections: {
-    bookingsBookings: withNavLabel(bookingsBookingsConfig, 'bookings.collections.bookings.title'),
-    bookingsLocations: withNavLabel(bookingsLocationsConfig, 'bookings.collections.locations.title'),
-    bookingsSettings: withNavLabel(bookingsSettingsConfig, 'bookings.collections.settings.title'),
-    bookingsEmailtemplates: withNavLabel(bookingsEmailtemplatesConfig, 'bookings.collections.emailtemplates.title'),
+    bookingsBookings: withNavLabel(bookingsBookingsConfig, 'bookings.collections.bookings.title', 'bookings.collections.bookings.singular'),
+    bookingsLocations: withNavLabel(bookingsLocationsConfig, 'bookings.collections.locations.title', 'bookings.collections.locations.singular'),
+    bookingsSettings: withNavLabel(bookingsSettingsConfig, 'bookings.collections.settings.title', 'bookings.collections.settings.singular'),
+    bookingsEmailtemplates: withNavLabel(bookingsEmailtemplatesConfig, 'bookings.collections.emailtemplates.title', 'bookings.collections.emailtemplates.singular'),
     bookingsEmaillogs: withNavLabel(bookingsEmaillogsConfig, 'bookings.collections.emaillogs.title')
   },
   // App auto-discovery registration for crouton-bookings

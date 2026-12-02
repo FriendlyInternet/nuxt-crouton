@@ -485,16 +485,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Emplacements"
+        "title": "Emplacements",
+        "singular": "emplacement"
       },
       "bookings": {
-        "title": "Réservations"
+        "title": "Réservations",
+        "singular": "réservation"
       },
       "settings": {
-        "title": "Paramètres"
+        "title": "Paramètres",
+        "singular": "paramètres"
       },
       "emailtemplates": {
-        "title": "Modèles d'e-mail"
+        "title": "Modèles d'e-mail",
+        "singular": "modèle d'e-mail"
       },
       "emaillogs": {
         "title": "Journaux d'e-mails"
