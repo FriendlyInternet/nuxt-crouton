@@ -42,6 +42,9 @@ exact word they reply.
      the field that is wrong. To move an existing epic to
      per-ticket verdicts, add the `tickets:rolling` label; write any missing ticket by hand. A rolling
      epic counts as finished (epic→main PR, postmortem) only when every step has a closed ticket.
+     The issue-close job finds the epic from the closed ticket's pipeline line, else from GitHub's
+     parent link (nearest open parent with an `epic/<n>-*` branch, same rule as the worker), else
+     the ticket's own number (`scripts/epic-ready-pr.mjs`).
      A step whose tickets were all closed as not planned counts as dropped: it does not hold the
      epic, but it is never counted as built, and the epic's status comment, its PR into main and its
      postmortem name it (built N, dropped M).

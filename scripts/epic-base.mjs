@@ -45,9 +45,9 @@ function gh(path) {
 const errLine = (e) => `${e.stderr || e.message || e}`.trim().split('\n')[0]
 
 /** One hop up: { parent } | { top: true } (no parent) | { readError }. */
-function readParent(api, repo, cur) {
+async function readParent(api, repo, cur) {
   try {
-    return { parent: api(`repos/${repo}/issues/${cur}/parent`) }
+    return { parent: await api(`repos/${repo}/issues/${cur}/parent`) }
   } catch (e) {
     const msg = `${e.stderr || e.message || e}`
     if (/HTTP 404|No parent issue found/i.test(msg)) return { top: true } // top of the tree
@@ -56,9 +56,9 @@ function readParent(api, repo, cur) {
 }
 
 /** The `epic/<n>-*` branch of an open parent: { branch } | { readError }. */
-function readEpicBranch(api, repo, number) {
+async function readEpicBranch(api, repo, number) {
   try {
-    const refs = api(`repos/${repo}/git/matching-refs/heads/epic/${number}-`)
+    const refs = await api(`repos/${repo}/git/matching-refs/heads/epic/${number}-`)
     return { branch: refs?.[0]?.ref?.replace(/^refs\/heads\//, '') || '' }
   } catch (e) {
     return { readError: errLine(e) }
@@ -66,25 +66,28 @@ function readEpicBranch(api, repo, number) {
 }
 
 /** One step up from `cur`: { done } (top of tree) | { readError } | { ancestor: { number, state, branch } }. */
-function stepUp(api, repo, cur) {
-  const hop = readParent(api, repo, cur)
+async function stepUp(api, repo, cur) {
+  const hop = await readParent(api, repo, cur)
   if (hop.readError) return { readError: hop.readError }
   const parent = hop.parent
   if (hop.top || !parent || !parent.number) return { done: true }
   const state = `${parent.state || ''}`.toLowerCase()
   if (state !== 'open') return { ancestor: { number: parent.number, state, branch: '' } }
-  const r = readEpicBranch(api, repo, parent.number)
+  const r = await readEpicBranch(api, repo, parent.number)
   if (r.readError) return { readError: r.readError }
   return { ancestor: { number: parent.number, state, branch: r.branch } }
 }
 
-/** Walk up GitHub's parent links; stop at the first open ancestor with a branch. */
-export function walkAncestors(issue, repo, api = gh) {
+/**
+ * Walk up GitHub's parent links; stop at the first open ancestor with a branch.
+ * `api(path)` may return the parsed JSON or a promise of it (#4828: github-script's octokit is async).
+ */
+export async function walkAncestors(issue, repo, api = gh) {
   const ancestors = []
   if (!repo) return { ancestors, readError: 'repo not set (GITHUB_REPOSITORY empty)' }
   let cur = issue
   for (let i = 0; i < MAX_DEPTH; i++) {
-    const step = stepUp(api, repo, cur)
+    const step = await stepUp(api, repo, cur)
     if (step.readError) return { ancestors, readError: step.readError }
     if (step.done) break
     ancestors.push(step.ancestor)
@@ -94,7 +97,7 @@ export function walkAncestors(issue, repo, api = gh) {
   return { ancestors, readError: '' }
 }
 
-function main(argv) {
+async function main(argv) {
   const issue = argv[0]
   if (!issue) {
     console.error('usage: node scripts/epic-base.mjs <issue> < body.txt')
@@ -106,7 +109,7 @@ function main(argv) {
   let ancestors = []
   let readError = ''
   if (!block.base && !block.epic_branch) {
-    ;({ ancestors, readError } = walkAncestors(issue, process.env.GITHUB_REPOSITORY || ''))
+    ;({ ancestors, readError } = await walkAncestors(issue, process.env.GITHUB_REPOSITORY || ''))
   }
   const r = chooseEpicBase({ block, ancestors, readError })
   console.error(`epic-base: #${issue} → '${r.epic_branch || 'main'}' (${r.source}: ${r.log})`)
@@ -114,5 +117,5 @@ function main(argv) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  main(process.argv.slice(2))
+  main(process.argv.slice(2)).catch((e) => { console.error(e); process.exit(1) })
 }

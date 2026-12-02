@@ -30,6 +30,7 @@ File: `app/components/Blocks.vue`
 | `update` | `[{ editor: Editor; }]` |
 | `block:select` | `[{ node: any; pos: number; } \| null]` |
 | `block:edit` | `[{ node: any; pos: number; }]` |
+| `content-error` | `[{ problems: string[]; content: Record<string, any> \| null; } \| null]` |
 
 | Slot | Props |
 | --- | --- |
