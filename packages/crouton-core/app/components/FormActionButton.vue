@@ -15,13 +15,13 @@
         name="i-lucide-triangle-alert"
         class="size-5"
       />
-      <span class="capitalize">{{ action }}</span><span class="lowercase">{{ collectionWithCapitalSingular(collection) }}</span>
+      <span>{{ formTitle(action, collection) }}</span>
     </div>
   </UButton>
 </template>
 
 <script setup lang="ts">
-const { collectionWithCapitalSingular } = useFormatCollections()
+const { formTitle } = useCollectionFormLabel()
 
 defineProps<{
   action: string
