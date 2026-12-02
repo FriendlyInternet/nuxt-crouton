@@ -73,6 +73,7 @@ export default defineCroutonManifest({
       { name: 'CroutonKanbanColumn', description: 'One kanban column of draggable item cards' },
       { name: 'CroutonItemButtonsMini', description: 'Compact view, edit and delete buttons for an item' },
       { name: 'CroutonItemCardMini', description: 'Compact card that fetches and shows a referenced item' },
+      { name: 'CroutonPageHeader', description: 'The one page bar for admin pages: sidebar button, page name, and the page\'s buttons (icons on a phone, a menu past three)' },
       { name: 'CroutonOptionsFieldCardMini', description: 'Shows options field values resolved from a settings collection' },
       { name: 'CroutonQrCode', description: 'Renders any string (typically a URL) as a scannable QR code' },
       { name: 'CroutonRedirectsCard', description: 'One team URL redirect as a compact row (from → to, status, active) for the list layout' },

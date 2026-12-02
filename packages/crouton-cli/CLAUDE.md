@@ -399,12 +399,16 @@ crouton db-pull --config ./custom-wrangler.jsonc
 Re-running the generator over an existing collection **preserves files that already exist**
 by default — it never silently clobbers hand-edits — and reports what it skipped
 (`⏭ preserved N existing file(s) — use --force to overwrite`). Files that don't exist yet are
-always written, so a schema change still scaffolds new artifacts. Pass **`--force`** to overwrite
+always written, so a schema change still scaffolds new artifacts. Missing files are still written,
+except when a new file needs something a kept file doesn't have (e.g. turning a collection sortable
+adds `reorder.patch.ts`, which needs `reorderSiblings…` the kept `queries.ts` lacks) — then the run
+stops before writing anything and asks for `--force` (#4439, `lib/utils/regenerate-guard.ts`). Pass **`--force`** to overwrite
 existing scaffold files (this is what the generated files' *"regeneration requires --force flag"*
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract test: `tests/integration/regenerate-preserve.test.ts`.
+(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`.
 
 ## Key Files
 
@@ -470,13 +474,16 @@ lib/generators/
 }
 ```
 
-**`refTarget` must name a collection that exists (#1957).** It is validated in `writeScaffold`
+**`refTarget` must name a collection that exists (#1957).** A collection exists when it is in
+the config's `targets`, owned by an extended package (#2311), or already generated in the app —
+the last by its folder name only (`locations`, not `location`), because the import uses the raw
+`refTarget` as the folder (#4447). It is validated in `writeScaffold`
 *before* anything is written: an unknown target throws `RefTargetError` naming the collection,
 the field, the bad target and the collections that do exist. Previously `database-queries.ts`
 fell through its `// or unknown — fall back to existing behavior` branch and emitted an import
 to a nonexistent path, so the failure surfaced minutes later as an unresolvable module in the
-*build* (the #1825 chores case). The check no-ops when no collection map is available (no
-config/targets), since nothing can be verified there.
+*build* (the #1825 chores case). The check no-ops only when no collection is known at all — no
+config targets, no package-owned collection and nothing generated yet.
 
 ### Referencing a person (`refScope: "external"`)
 
@@ -940,8 +947,8 @@ features: {
 |--------|------|-------------|
 | `name` | string | Collection name (required) |
 | `fieldsFile` | string | Path to JSON schema file (required) |
-| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships |
-| `sortable` | boolean \| object | Enable drag-drop reordering |
+| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439) |
+| `sortable` | boolean \| object | Enable drag-drop reordering; the order field is always `order` — `orderField` accepts only `'order'`, any other value stops the generator (#4439) |
 | `seed` | boolean \| object | Generate seed data file with Faker |
 | `collab` | boolean | Enable real-time presence indicators |
 | `translatable` | boolean | Mark all string fields as translatable |

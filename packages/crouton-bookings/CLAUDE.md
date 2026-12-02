@@ -178,9 +178,11 @@ Navigate to `/dashboard/[team]/settings/email-templates` to manage email templat
 | Trigger | When Sent |
 |---------|-----------|
 | `booking_created` | When a new booking is made |
-| `reminder_before` | Before the booking date (use `daysOffset`) |
+| `reminder_before` | `daysOffset` days before the booking date (local day in `croutonBookings.timezone`), sent once by the daily `bookings:scheduled-emails` job (07:00 UTC) in apps that schedule it |
 | `booking_cancelled` | When a booking is cancelled |
-| `follow_up_after` | After the booking date (use `daysOffset`) |
+| `follow_up_after` | `daysOffset` days after the booking date, sent once by the same daily job |
+
+**Scheduled emails (#3930):** the package ships the task (`server/tasks/bookings/scheduled-emails.ts` → `runScheduledBookingEmails` in `server/utils/scheduled-emails.ts`) but never schedules it. An app opts in from its own `nuxt.config.ts` under `$production` plus a Cloudflare preset check (never in `nuxt dev`) — `nitro.experimental.tasks`, an explicit `nitro.tasks` handler path and `nitro.scheduledTasks` — with a matching top-level `triggers.crons` in `wrangler.jsonc` and `"triggers": { "crons": [] }` in `env.staging` (Wrangler otherwise inherits it). See `apps/velo`. Per-PR previews strip `triggers`. The job skips cancelled bookings, sends only the due template (`templateIds` option on `sendBookingEmails`), and never re-sends a booking + template already logged to that customer. Admins can run it now for one team: `POST /api/crouton-bookings/teams/[id]/scheduled-emails/run` → `{ sent, skipped, failed }`.
 
 **Using the Editor:**
 
@@ -188,7 +190,7 @@ The email template editor supports:
 - Rich text editing via TipTap
 - Variable insertion by typing `{{` to trigger autocomplete
 - Live preview with realistic demo data
-- Translation tabs (EN, NL, FR) for multilingual templates
+- Translation tabs (one per language in the app's `crouton.config.js`) for multilingual templates
 - Location selector (specific location or "All Locations")
 - Responsive layout (side-by-side on desktop, tabs on mobile)
 
@@ -225,7 +227,7 @@ Package expects tables prefixed with `bookings`:
 
 ## i18n Keys
 
-Translations in `i18n/locales/{en,nl}.json`:
+Translations in `i18n/locales/{en,nl,fr}.json`; which of them load is decided by the app's `crouton.config.js` `locales` (via `getLayerLocales`):
 
 ```
 bookings.

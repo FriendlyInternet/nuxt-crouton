@@ -573,6 +573,21 @@ type CroutonItemAction = (action: 'create' | 'update' | 'delete' | 'view', ids?:
 
 _Source: `packages/crouton-core/app/types/table.ts`_
 
+## PageHeaderAction
+
+One button in CroutonPageHeader's `actions` (#4749).
+
+| Member | Type | Required | Description |
+| --- | --- | --- | --- |
+| `label` | `string` | yes |  |
+| `icon` | `string` | yes |  |
+| `color` | `ButtonProps['color']` | no |  |
+| `onClick` | `() => void` | yes |  |
+| `disabled` | `boolean` | no |  |
+| `loading` | `boolean` | no |  |
+
+_Source: `packages/crouton-core/app/types/table.ts`_
+
 ## LayoutType
 
 ```ts

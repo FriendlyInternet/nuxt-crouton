@@ -17,6 +17,7 @@ import { addToNuxtConfigExtends, addRuntimeConfig } from './utils/update-nuxt-co
 import { resolveExtendedPackages } from './utils/extended-packages.ts'
 import { addNamedSchemaExport, getSchemaPath } from './utils/update-schema-index.ts'
 import { validateRefTargets } from './utils/validate-ref-targets.ts'
+import { findHalfNewConflicts } from './utils/regenerate-guard.ts'
 import { schemaDefaultLiteral } from './utils/field-default.ts'
 import { assertNoOwnedCollections, ownedRefTargets, ownedRefTargetNames, type OwnedRefTarget } from './utils/owned-collections.ts'
 import { resolveRefCollectionKey } from './utils/ref-collection.ts'
@@ -534,7 +535,7 @@ export function buildFieldsTypes(params: {
       `${hierarchy.parentField || 'parentId'}?: string | null`,
       `${hierarchy.pathField || 'path'}?: string`,
       `${hierarchy.depthField || 'depth'}?: number`,
-      `${hierarchy.orderField || 'order'}?: number`
+      `order?: number`
     )
   }
   return typeLines.join('\n  ')
@@ -544,8 +545,8 @@ function buildGeneratorData(params: {
   layer: string
   collection: string
   fields: Field[]
-  hierarchy: { enabled: boolean; parentField?: string; orderField?: string; pathField?: string; depthField?: string }
-  sortable: { enabled: boolean; orderField?: string }
+  hierarchy: { enabled: boolean; parentField?: string; pathField?: string; depthField?: string }
+  sortable: { enabled: boolean }
   collab: { enabled: boolean }
   config: Record<string, any> | null
   collectionConfig: Record<string, any> | null
@@ -615,25 +616,59 @@ interface GeneratedFile {
 interface HierarchyConfig {
   enabled: boolean
   parentField?: string
-  orderField?: string
   pathField?: string
   depthField?: string
 }
 
 interface SortableConfig {
   enabled: boolean
-  orderField?: string
+}
+
+// Sortable and tree collections always store their position in a column named
+// `order` (#4439). `orderField: 'order'` is still accepted silently; any other
+// value used to rename only SOME generated files (schema vs queries vs reorder
+// endpoint disagreed), so it now stops the generator before anything is written.
+function nestedOrderField(option: unknown): unknown {
+  return option && typeof option === 'object' ? (option as Record<string, unknown>).orderField : undefined
+}
+
+function assertOrderFieldIsOrder(collectionConfig: Record<string, any> | null): void {
+  const c = collectionConfig ?? {}
+  const candidates = [
+    nestedOrderField(c.hierarchy),
+    nestedOrderField(c.sortable),
+    c.sortable === true ? c.orderField : undefined
+  ]
+  const bad = candidates.find(value => value !== undefined && value !== 'order')
+  if (bad === undefined) return
+  throw new Error(`orderField "${String(bad)}" is not supported — sortable and tree collections always use "order" (#4439)`)
+}
+
+// Refuse a regeneration (without --force) that would write a new file importing
+// something a kept file on disk doesn't export — a half-new set won't build (#4439).
+function assertNoHalfNewSet(files: GeneratedFile[], ctx: { base: string; layer: string; collection: string; force: boolean }): void {
+  if (ctx.force) return
+  const conflicts = findHalfNewConflicts(files, existsSync, p => readFileSync(p, 'utf8'))
+  if (conflicts.length === 0) return
+  const lines = conflicts.map(c =>
+    `  - ${path.relative(ctx.base, c.newFile)} needs ${c.missing.join(', ')} from ${path.relative(ctx.base, c.keptFile)}`
+  )
+  throw new Error(
+    `Regenerating ${ctx.layer}/${ctx.collection} without --force would leave a half-new set of files:\n`
+    + `${lines.join('\n')}\n`
+    + 'The kept file was generated before this change. Re-run with --force to regenerate the whole collection (#4439).'
+  )
 }
 
 // Resolve the structural options (hierarchy / sortable / collab) from the
 // collection config or CLI flag.
 function resolveStructureConfig(collectionConfig: Record<string, any> | null, hierarchyFlag: boolean): { hierarchy: HierarchyConfig; sortable: SortableConfig; collab: { enabled: boolean } } {
+  assertOrderFieldIsOrder(collectionConfig)
   // Detect hierarchy configuration from collection config or CLI flag
   const hierarchy: HierarchyConfig = collectionConfig?.hierarchy === true || hierarchyFlag === true
     ? {
         enabled: true,
         parentField: 'parentId',
-        orderField: 'order',
         pathField: 'path',
         depthField: 'depth'
       }
@@ -641,24 +676,15 @@ function resolveStructureConfig(collectionConfig: Record<string, any> | null, hi
         ? {
             enabled: true,
             parentField: collectionConfig.hierarchy.parentField || 'parentId',
-            orderField: collectionConfig.hierarchy.orderField || 'order',
             pathField: collectionConfig.hierarchy.pathField || 'path',
             depthField: collectionConfig.hierarchy.depthField || 'depth'
           }
         : { enabled: false })
 
-  // Detect sortable configuration (simpler than hierarchy, just needs order field for drag-and-drop)
-  const sortable: SortableConfig = collectionConfig?.sortable === true
-    ? {
-        enabled: true,
-        orderField: collectionConfig.orderField || 'order'
-      }
-    : (typeof collectionConfig?.sortable === 'object'
-        ? {
-            enabled: true,
-            orderField: collectionConfig.sortable.orderField || 'order'
-          }
-        : { enabled: false })
+  // Detect sortable configuration (simpler than hierarchy, just needs the `order` field for drag-and-drop)
+  const sortable: SortableConfig = collectionConfig?.sortable === true || typeof collectionConfig?.sortable === 'object'
+    ? { enabled: true }
+    : { enabled: false }
 
   // Detect collab configuration (enables presence indicators in List.vue)
   const collab = collectionConfig?.collab === true
@@ -921,23 +947,47 @@ async function createCollectionDirs(base: string, apiPath: string, hierarchy: Hi
   console.log('✓ Directory structure created')
 }
 
+// Every collection folder already generated under layers/<layer>/collections/ (#4447),
+// lowercased folder name → layer. First layer wins on a duplicate name.
+async function discoverGeneratedCollections(): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  for (const layer of await getAllLayers()) {
+    for (const name of await getAllCollectionsInLayer(layer)) {
+      const key = name.toLowerCase()
+      if (!map.has(key)) map.set(key, layer)
+    }
+  }
+  return map
+}
+
 // Map every configured collection name to its layer (used by the queries
 // generator to resolve cross-collection references).
 // Package-owned collections (#2311) are added by plural directory name; the app's own
 // entries win on a clash (an app `shop/assets` next to the assets package stays the app's).
-function buildCollectionLayerMap(config: Record<string, any> | null, owned?: Map<string, OwnedRefTarget>): Map<string, string> {
+// Collections already generated in the app (`disk`, folder name → layer, #4447) sit between:
+// order is config targets > disk > package-owned.
+// Exported only so the unit test can call it.
+export function buildCollectionLayerMap(config: Record<string, any> | null, owned: Map<string, OwnedRefTarget> = new Map(), disk: Map<string, string> = new Map()): Map<string, string> {
+  const map = configCollectionLayers(config?.targets)
+  addMissing(map, disk)
+  addMissing(map, new Map([...owned].map(([dir, t]) => [dir, t.layer])))
+  return map
+}
+
+// Config targets → lowercased collection name → layer.
+function configCollectionLayers(targets: Array<{ layer: string, collections: string[] }> = []): Map<string, string> {
   const map = new Map<string, string>()
-  if (config?.targets) {
-    for (const t of config.targets) {
-      for (const c of t.collections) {
-        map.set(c.toLowerCase(), t.layer)
-      }
-    }
-  }
-  for (const [dir, target] of owned ?? []) {
-    if (!map.has(dir)) map.set(dir, target.layer)
+  for (const t of targets) {
+    for (const c of t.collections) map.set(c.toLowerCase(), t.layer)
   }
   return map
+}
+
+// Copy entries from `source` into `map` only where `map` has no entry yet (earlier source wins).
+function addMissing(map: Map<string, string>, source: Map<string, string>): void {
+  for (const [dir, layer] of source) {
+    if (!map.has(dir)) map.set(dir, layer)
+  }
 }
 
 // Every name a `refTarget` may legitimately use (#1957). BOTH forms are accepted because
@@ -945,15 +995,14 @@ function buildCollectionLayerMap(config: Record<string, any> | null, owned?: Map
 // `buildCollectionLayerMap`) is keyed by the collection name as written. apps/velo configures
 // `location` and its schema correctly says `refTarget: "locations"`; checking only the config
 // key would reject that valid, shipping schema. Verified by scanning every schema in the repo.
+// Plus every collection already generated in the app (#4447) — by FOLDER name only, no
+// singular/plural variant, because the import uses the raw `refTarget` as the folder.
 // Plus every collection an extended package owns (#2311), in both spellings.
-function buildKnownRefTargets(config: Record<string, any> | null, owned?: Map<string, OwnedRefTarget>): Set<string> {
-  const names = new Set<string>()
-  for (const key of buildCollectionLayerMap(config).keys()) {
-    names.add(key)
-    names.add(toCase(key).plural.toLowerCase())
-  }
-  for (const name of ownedRefTargetNames(owned ?? new Map())) names.add(name)
-  return names
+// Exported only so the unit test can call it.
+export function buildKnownRefTargets(config: Record<string, any> | null, owned: Map<string, OwnedRefTarget> = new Map(), disk: Map<string, string> = new Map()): Set<string> {
+  const configNames = [...buildCollectionLayerMap(config).keys()]
+    .flatMap(key => [key, toCase(key).plural.toLowerCase()])
+  return new Set([...configNames, ...disk.keys(), ...ownedRefTargetNames(owned)])
 }
 
 // Build the core file set every collection gets: components, composable, CRUD
@@ -1243,7 +1292,10 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // A collection an EXTENDED package owns (`refTarget: "assets"`) is a valid target too (#2311):
   // the queries file imports its table from the package, the UI uses its registered key.
   const owned = ownedRefTargets(await discoverManifests(), resolveExtendedPackages(process.cwd()))
-  validateRefTargets(fields, buildKnownRefTargets(config, owned), collection)
+  // Collections the app already generated (#4447) — `crouton generate` passes no config, so
+  // without these a sibling under layers/ would be unknown.
+  const disk = await discoverGeneratedCollections()
+  validateRefTargets(fields, buildKnownRefTargets(config, owned, disk), collection)
 
   // REFUSE a collection a package ships end to end (#2278) — a second copy would fork it.
   assertNoOwnedCollections({ targets: [{ layer, collections: [collection] }] }, await discoverManifests())
@@ -1262,7 +1314,7 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   const data: Record<string, any> = buildGeneratorData({ layer, collection, fields, hierarchy, sortable, collab, config, collectionConfig })
   const { layerPascalCase, layerCamelCase } = data
   // refTarget → owning layer, for every generator that turns a reference into a collection key
-  data.collectionLayerMap = buildCollectionLayerMap(config, owned)
+  data.collectionLayerMap = buildCollectionLayerMap(config, owned, disk)
 
   // Manifest-driven detection + contributions (may auto-detect the form component)
   collectionConfig = await applyManifestEnhancements({ data, fields, config, collectionConfig, dialect, collection })
@@ -1293,6 +1345,11 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // Files that don't exist yet are always written, so a schema change still scaffolds new
   // artifacts. Derived machine-owned files (schema index, registries, app.config.ts) are
   // written by later steps and keep always-rewriting — only these scaffold files are guarded.
+  // One exception (#4439): if a NEW file imports something a KEPT file on disk doesn't
+  // export (e.g. the collection just became sortable), stop before writing anything —
+  // a half-new set would not build. A plainly deleted file still comes back as before.
+  assertNoHalfNewSet(files, { base, layer, collection, force })
+
   const preserved: string[] = []
   for (const file of files) {
     if (!force && existsSync(file.path)) {

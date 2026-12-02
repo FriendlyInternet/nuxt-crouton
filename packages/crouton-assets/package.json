@@ -54,6 +54,9 @@
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.0"
   },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
+  },
   "peerDependencies": {
     "nuxt": "^4.0.0",
     "@fyit/crouton-auth": "workspace:0.x",

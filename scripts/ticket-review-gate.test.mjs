@@ -371,5 +371,5 @@ test('T3 label-router runs the gate before Dispatch; ticket-review posts ticket 
   assert.match(r.slice(disp), /^- name: Dispatch\n\s+if: steps\.gate\.outputs\.held != 'true'\n/)
   const t = wf('ticket-review.yml')
   assert.ok(!t.includes('--remove-label "tickets:approved"'), 'the tickets:approved removal moved into legacyActions')
-  assert.match(t, /comment\) gh issue comment "\$N" --body "\$\(jq -r \.text <<<"\$A"\)" ;;/)
+  assert.match(t, /comment\) gh issue comment "\$N" --body "\$\(printf '<!-- pipeline-note -->\\n%s' "\$\(jq -r \.text <<<"\$A"\)"\)" ;;/)
 })

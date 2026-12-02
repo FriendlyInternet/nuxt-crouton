@@ -22,8 +22,8 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 useT() lookup:
 1. Team Override (DB) → translations_ui WHERE teamId = :team
 2. System Translation (DB) → translations_ui WHERE teamId IS NULL
-3. JSON Locale Files → layers/*/i18n/locales/*.json
-4. Key as fallback → Returns [keyPath]
+3. JSON Locale Files → current language, then the app's default language (`i18n/i18n.config.ts` fallbackLocale)
+4. Key as fallback → Returns [keyPath] only when the default language lacks it too
 ```
 
 ## Composables
@@ -163,7 +163,9 @@ export default defineNuxtConfig({
 The active locale set comes from the app's `crouton.config.js` `locales` field —
 **not** from per-package hardcoded arrays. All crouton layers that contribute
 i18n locales (`crouton-i18n`, `crouton-core`, `crouton-auth`, `crouton-admin`,
-`crouton-pages`, `crouton-sales`) call `getLayerLocales(<their locales folder>)`
+`crouton-pages`, `crouton-sales`, `crouton-assets`, `crouton-bookings`,
+`crouton-calendar`, `crouton-catalog`, `crouton-events`, `crouton-flow`,
+`crouton-three`) call `getLayerLocales(<their locales folder>)`
 (built on `getCroutonLocales()`) from `@fyit/crouton-i18n/config-utils`, so they
 stay in sync.
 

@@ -1,5 +1,10 @@
 // Nuxt Crouton Events Configuration
 // https://nuxt.com/docs/api/nuxt-config
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { getLayerLocales } from '@fyit/crouton-i18n/config-utils'
+
+const currentDir = fileURLToPath(new URL('.', import.meta.url))
 
 // Development startup log (deduplicated across layer resolution)
 const _dependencies = (globalThis as unknown as Record<string, Set<string>>).__croutonLayers ??= new Set()
@@ -32,11 +37,9 @@ export default defineNuxtConfig({
 
   // i18n translations
   i18n: {
-    locales: [
-      { code: 'en', name: 'English', file: 'en.json' },
-      { code: 'nl', name: 'Nederlands', file: 'nl.json' },
-      { code: 'fr', name: 'Français', file: 'fr.json' }
-    ],
+    // The app's locales from crouton.config.js, so this layer never adds a
+    // language the app didn't configure (a language with no file here falls back).
+    locales: getLayerLocales(join(currentDir, 'i18n/locales')),
     langDir: '../i18n/locales'
   }
 })
