@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideLeafMerge, skipBeforeReads, applySharedCodeHold, decideReview, decideV1, mergeDecisionCheck, withoutMergeDecision, shouldEnableAuto, canMergeNow, isIncubatorOnly, changedPaths, gateMergeDecision, checksHeldNote } from './pr-merge-gate.mjs'
+import { decideLeafMerge, skipBeforeReads, applySharedCodeHold, decideReview, decideV1, mergeDecisionCheck, withoutMergeDecision, shouldEnableAuto, canMergeNow, isIncubatorOnly, changedPaths, gateMergeDecision, checksHeldNote, needsOwnerOk } from './pr-merge-gate.mjs'
 import { readFileSync } from 'node:fs'
 import { ownerMergeGo } from './owner-merge-go.mjs'
 
@@ -552,4 +552,33 @@ test('#4038 T1: checksHeldNote keeps the ok, lists the checks, never @mentions',
   assert.match(b, /- #3942 — CI Gate is still running/)
   assert.match(b, /reply `ok` again once the checks are green/)
   assert.doesNotMatch(b, /@\w/)
+})
+
+// #4164 T3: does a reviewed-go PR still wait for the owner's ok? (drives the build review's "Next" line)
+const nok = (o = {}) => needsOwnerOk({ baseRef: 'main', headRef: 'work-4164', labels: ['build:approved'], headReview: { kind: 'other' }, go: { go: false }, ...o })
+
+test('#4164 T3: work-* to main with a scripts/ file needs the owner ok', () => {
+  assert.equal(nok({ files: ['scripts/x.mjs'] }), true)
+})
+
+test('#4164 T3: an incubator-only work-* to main PR merges on the review go alone', () => {
+  assert.equal(nok({ files: ['pocs/gallery/app/pages/index.vue'] }), false)
+})
+
+test('#4164 T3: an epic PR with apps/** + build:approved merges by itself', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['apps/velo/app/pages/index.vue'] }), false)
+})
+
+test('#4164 T3: an epic PR touching .github/workflows/ needs the owner ok', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['.github/workflows/x.yml'] }), true)
+})
+
+test('#4164 T3: a packages/-only epic PR with build:approved merges by itself', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['packages/crouton-core/app/utils/x.ts'] }), false)
+})
+
+test('#4164 T3: a standing owner ok (no later commit) means nothing more is needed', () => {
+  const go = goFor([c('ok', '2026-12-02T10:00:00Z')], [k('2026-12-02T09:00:00Z')])
+  assert.equal(go.go, true)
+  assert.equal(nok({ files: ['scripts/x.mjs'], go }), false)
 })
