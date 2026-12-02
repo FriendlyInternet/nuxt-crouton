@@ -182,6 +182,22 @@ export async function deletePipelineItem(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.pipelineItems.id })
+        .from(tables.pipelineItems)
+        .where(and(
+          eq(tables.pipelineItems.id, recordId),
+          eq(tables.pipelineItems.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'PipelineItem can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'PipelineItem not found or unauthorized'

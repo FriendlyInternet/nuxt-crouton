@@ -198,6 +198,22 @@ export async function deleteInboxCard(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.inboxCards.id })
+        .from(tables.inboxCards)
+        .where(and(
+          eq(tables.inboxCards.id, recordId),
+          eq(tables.inboxCards.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'InboxCard can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'InboxCard not found or unauthorized'

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
-import { slug, outName, parseSurfaces, parseAction, isFlatFrame, parsePrSurfaces, resolveSurfaces, resultLine, deriveSurfaces, readPrBody, pickSurfaces, settlePage, waitForHydration, changesScreen, appPackages, landingRejection, isAuthPath, authTryDecision, noneReason, sessionFromResponse } from './capture-review-surfaces.mjs'
+import { slug, outName, parseSurfaces, parseAction, isFlatFrame, parsePrSurfaces, resolveSurfaces, resultLine, deriveSurfaces, readPrBody, pickSurfaces, settlePage, waitForHydration, isLoading, changesScreen, appPackages, landingRejection, isAuthPath, authTryDecision, noneReason, sessionFromResponse } from './capture-review-surfaces.mjs'
 import * as captureModule from './capture-review-surfaces.mjs'
 import { LOADING_MARKERS } from './lib/capture-validate.mjs'
 
@@ -391,7 +391,8 @@ function fakeSettle({ states, drawAfterMs = Infinity, drawText = 'x'.repeat(400)
   const sleeps = []
   const page = {
     content: async () => cur().html,
-    evaluate: async () => (drawn ? drawText : cur().text).trim().length,
+    // The real isLoading reads Nuxt's hydration state through page.evaluate (#4750).
+    evaluate: async () => Boolean(cur().hydrating),
     reload: async () => {
       load++
       loadedAt = clock.t
@@ -498,6 +499,98 @@ test('waitForHydration: real predicate exits early on a loader, waits on a short
 
   const drawn = await runHydrationPredicate({ outerHTML: '<div id="__nuxt">x</div>', rootText: 'x'.repeat(60), nuxtApp: { isHydrating: false } })
   assert.equal(drawn.result, true, 'a 60-char hydrated #__nuxt is done')
+})
+
+// ── #4750: isLoading decides on loader markers + hydration, never on text length ─────────
+// The REAL isLoading against a stubbed globalThis.window (its evaluate predicate is self-contained).
+async function runIsLoading({ html, nuxtApp }) {
+  const saved = globalThis.window
+  globalThis.window = nuxtApp ? { useNuxtApp: () => nuxtApp } : {}
+  try {
+    return await isLoading({ content: async () => html, evaluate: async fn => fn() })
+  } finally {
+    globalThis.window = saved
+  }
+}
+
+// The REAL settlePage + REAL waitForHydration + REAL isLoading on a fake clock. The stubbed
+// document shows `shellText` until `drawAt` ms after the last load, then 400 chars.
+async function realSettle({ html = '<div id="__nuxt">…</div>', shellText, drawAt = Infinity, hydrating = false }) {
+  const saved = { document: globalThis.document, window: globalThis.window }
+  const clock = { t: 0 }
+  let loadedAt = 0
+  let reloads = 0
+  const text = () => (clock.t - loadedAt >= drawAt ? 'x'.repeat(400) : shellText)
+  globalThis.document = {
+    documentElement: { get outerHTML() { return html } },
+    body: { get innerText() { return text() } },
+    querySelector: sel => (sel === '#__nuxt' ? { get innerText() { return text() } } : null)
+  }
+  globalThis.window = { useNuxtApp: () => ({ isHydrating: hydrating }) }
+  try {
+    const page = {
+      content: async () => html,
+      evaluate: async fn => fn(),
+      waitForFunction: async (fn, arg, { timeout }) => {
+        const start = clock.t
+        for (;;) {
+          if (fn(arg)) return true
+          if (clock.t - start >= timeout) throw new Error('Timeout')
+          clock.t += 100
+        }
+      },
+      reload: async () => {
+        reloads++
+        loadedAt = clock.t
+        return { status: () => 200 }
+      }
+    }
+    const r = await settlePage(page, { deadline: 300_000, now: () => clock.t, sleep: async (ms) => { clock.t += ms }, status: 200 })
+    return { loading: r.loading, reloads: r.reloads, t: clock.t, textAtSettle: text().length }
+  } finally {
+    globalThis.document = saved.document
+    globalThis.window = saved.window
+  }
+}
+
+// covers: T6
+test('isLoading: a hydrated page whose visible text is "Login" is not loading (#4750 issue T1)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt"><h1>Login</h1><form></form></div>', nuxtApp: { isHydrating: false } }), false)
+})
+
+// covers: T7
+test('settlePage (real draw-wait + real isLoading): a finished short page settles; a client-drawn shell still waits for its content (#4750, #4134)', async () => {
+  const login = await realSettle({ shellText: 'Login' })
+  assert.equal(login.loading, false)
+  assert.equal(login.reloads, 0)
+  assert.equal(login.t, 30000, 'only the best-effort 30s draw-wait, no reload loop')
+
+  const shell = await realSettle({ shellText: 'RT\nPages Workspace\nDrafts', drawAt: 5000 })
+  assert.equal(shell.loading, false)
+  assert.equal(shell.reloads, 0)
+  assert.equal(shell.t, 5000)
+  assert.equal(shell.textAtSettle, 400, 'the client-drawn content is on the page when settlePage returns')
+})
+
+// covers: T8
+test('isLoading: Nuxt\'s dev loading template is still loading (#4750 issue T2)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="nuxt-loading">Nuxt is generating types</div>', nuxtApp: { isHydrating: false } }), true)
+})
+
+// covers: T9
+test('isLoading: a short page that is still hydrating is loading, and settlePage reloads it to the deadline (#4750 issue T3)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt">Login</div>', nuxtApp: { isHydrating: true } }), true)
+  const r = await realSettle({ shellText: 'Login', hydrating: true })
+  assert.equal(r.loading, true)
+  assert.ok(r.reloads > 0)
+})
+
+// covers: T10
+test('isLoading: a blank page is not loading; the flat-frame check still rejects its capture (#4750 issue T4)', async () => {
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt"></div>', nuxtApp: { isHydrating: false } }), false)
+  assert.equal(await runIsLoading({ html: '<div id="__nuxt"></div>' }), false, 'no useNuxtApp fails open to the flat-frame check')
+  const frame = decodePng(readFileSync(new URL('./lib/__fixtures__/blank-white-390.png', import.meta.url)))
+  assert.equal(isFlatFrame(frame), true)
 })
 
 // ── #4201: shoot the changed screen, or go red ────────────────────────────────

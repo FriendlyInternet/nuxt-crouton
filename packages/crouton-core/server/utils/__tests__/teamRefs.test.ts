@@ -50,7 +50,9 @@ describe('assertRefsInTeam (#3378)', () => {
   it('scopes the lookup by team', async () => {
     const { db, where } = fakeDb([{ id: 'a' }])
     await assertRefsInTeam(db, 'team_42', ref('a'))
-    const q = new SQLiteSyncDialect().sqlToQuery(where.mock.calls[0][0])
+    const [firstCall] = where.mock.calls
+    if (!firstCall) throw new Error('where() was not called')
+    const q = new SQLiteSyncDialect().sqlToQuery(firstCall[0])
     expect(q.sql).toContain('"teamId"')
     expect(q.params).toContain('team_42')
   })

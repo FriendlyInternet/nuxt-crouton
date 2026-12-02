@@ -650,6 +650,28 @@ describe('useCollectionMutation', () => {
       expect(mockToastAdd).not.toHaveBeenCalled()
     })
 
+    it('a 403 (not the owner) shows an error toast and is not counted as deleted; a 404 is (#4312)', async () => {
+      const forbidden = { statusCode: 403, data: { statusText: 'ShopProduct can only be deleted by its owner' } }
+      mockFetch
+        .mockRejectedValueOnce(forbidden) // a → 403
+        .mockRejectedValueOnce({ statusCode: 404 }) // b → already gone
+
+      const { deleteItems } = useCollectionMutation('products')
+
+      // covers: T2
+      await expect(deleteItems(['a', 'b'])).rejects.toEqual(forbidden)
+
+      expect(mockToastAdd).toHaveBeenCalledTimes(1)
+      expect(mockToastAdd).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Delete failed',
+        description: expect.stringContaining('ShopProduct can only be deleted by its owner')
+      }))
+      expect(mockCallHook).toHaveBeenCalledWith('crouton:mutation', expect.objectContaining({
+        operation: 'delete',
+        itemIds: ['b']
+      }))
+    })
+
     it('works with single item', async () => {
       const { deleteItems } = useCollectionMutation('products')
 

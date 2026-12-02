@@ -253,6 +253,22 @@ export async function deleteContentAtelier(
     .returning()
 
   if (!deleted) {
+    if (!isAdmin) {
+      const [existing] = await (db as any)
+        .select({ id: tables.contentAteliers.id })
+        .from(tables.contentAteliers)
+        .where(and(
+          eq(tables.contentAteliers.id, recordId),
+          eq(tables.contentAteliers.teamId, teamId),
+        ))
+        .limit(1)
+      if (existing) {
+        throw createError({
+          status: 403,
+          statusText: 'ContentAtelier can only be deleted by its owner'
+        })
+      }
+    }
     throw createError({
       status: 404,
       statusText: 'ContentAtelier not found or unauthorized'
