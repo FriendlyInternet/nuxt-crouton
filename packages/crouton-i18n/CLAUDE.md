@@ -25,8 +25,8 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 useT() lookup:
 1. Team Override (DB) → translations_ui WHERE teamId = :team
 2. System Translation (DB) → translations_ui WHERE teamId IS NULL
-3. JSON Locale Files → layers/*/i18n/locales/*.json
-4. Key as fallback → Returns [keyPath]
+3. JSON Locale Files → current language, then the app's default language (`i18n/i18n.config.ts` fallbackLocale)
+4. Key as fallback → Returns [keyPath] only when the default language lacks it too
 ```
 
 ## Composables
