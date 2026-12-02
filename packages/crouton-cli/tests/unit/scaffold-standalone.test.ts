@@ -87,9 +87,13 @@ describe('scaffoldApp standalone mode (#3392)', () => {
       },
       dependencies: {
         '@fyit/crouton-core': 'workspace:*',
+        // #4751 — server/db/schema.ts imports it
+        '@fyit/crouton-auth': 'workspace:*',
         '@fyit/crouton-i18n': 'workspace:*',
         '@libsql/client': '^0.17.0',
         'drizzle-orm': '^0.45.1',
+        // #4751 — server/db/translations-ui.ts imports it
+        'nanoid': '^5.0.0',
         'nuxt': '^4.2.2',
         'vue': '^3.5.26',
         'vue-router': '^4.6.4'
