@@ -10,7 +10,9 @@ Rich text editor addon for Nuxt Crouton. Wraps Nuxt UI's `UEditor` (TipTap-based
 |------|---------|
 | `app/components/Simple.vue` | `CroutonEditorSimple` - Full-featured UEditor wrapper |
 | `app/components/Blocks.vue` | `CroutonEditorBlocks` - Block editor with property panel support |
+| `app/components/InserterList.vue` | `CroutonEditorInserterList` - internal: the grouped block list in `CroutonEditorBlocks`' phone sheet (props `groups`, `emptyLabel`; emits `choose`) |
 | `app/utils/remote-change-highlight.ts` | Collab-only TipTap extension: a block added by someone else gets a thin primary line on its left for ~2 s that then fades; removed blocks just go (local edits/undo/first load never mark anything) |
+| `app/utils/content-check.ts` | `checkEditorContent(schema, content \| Y.XmlFragment)`: the pre-open check `Blocks.vue` runs against the editor's own schema before attaching content or live editing; any unknown node/mark or wrong nesting → `attachCollab: false` + the unknown names in `problems`; empty content passes (#4799) |
 | `app/components/Variables.vue` | `CroutonEditorVariables` - Variable insertion menu ({{ trigger) |
 | `app/components/Preview.vue` | `CroutonEditorPreview` - Live preview with variable interpolation |
 | `app/components/WithPreview.vue` | `CroutonEditorWithPreview` - Editor + preview side-by-side |
@@ -147,6 +149,7 @@ Built on CroutonEditorSimple, designed for structured page content.
 | `update` | `{ editor: Editor }` | Content updated |
 | `block:select` | `{ node, pos } \| null` | Block selected/deselected |
 | `block:edit` | `{ node, pos }` | Block edit requested |
+| `content-error` | `{ problems: string[], content } \| null` | The content shown (stored content, live copy, or the language just switched to) doesn't fit the editor's schema; no editor or live editing is attached, so nothing is written back. `null` = it fits again (#4799) |
 
 **Slot Props (property-panel):**
 
