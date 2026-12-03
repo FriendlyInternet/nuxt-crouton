@@ -150,7 +150,7 @@ never shows; nothing else changes).
 `{ data: { worker, entries: [{ t, level, msg, path, session, repeat }] }, error }`, newest first, at most 200 — what that
 PR preview's browser console sent (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
 Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). Only PR previews keep browser
-logs (`key=main` → 400). Pure logic: `server/utils/cf-logs-core.ts`; the Cloudflare call itself: `server/utils/cf-logs-read.ts` (also used by `read_console_logs`). The account id + token are pushed to shared staging
+logs (`key=main` → 400). Pure logic: `scripts/lib/cf-logs-core.mjs` (shared with `scripts/preview-console.mjs`, which the fix bot runs before a diagnosis, #4855); the Cloudflare call itself: `server/utils/cf-logs-read.ts` (also used by `read_console_logs`). The account id + token are pushed to shared staging
 only, so a PR preview of status answers `Cloudflare logs token is not set on this Worker`.
 Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Read**, scoped to the
 one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`. Proven 1 Dec 2026: a Read-only token returned 15 entries from `velo-pr4650`.

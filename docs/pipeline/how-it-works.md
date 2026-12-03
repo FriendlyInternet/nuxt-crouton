@@ -78,6 +78,8 @@ exact word they reply.
    `ok` to merge; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
    `status:blocked` for the owner; `needs-owner` → one yes/no question on the PR and `status:blocked`
    on the issue: **owner decides here (`ok` / `not ok: …`)**. A red build → `fix-ci-on-failure.yml`.
+   Its diagnosis also reads the PR previews' browser console (`scripts/preview-console.mjs`, run in a step
+   before the agent; the Cloudflare token never reaches the agent).
    A draft held for visual sign-off gets one 👀 Ready for your ok note once its CI Gate is green and its
    screenshot is posted (`scripts/lib/held-draft-ready.mjs`).
    The reviewer is given the PR's `plan-checks` table (`scripts/lib/build-review-prompt.mjs`) as the

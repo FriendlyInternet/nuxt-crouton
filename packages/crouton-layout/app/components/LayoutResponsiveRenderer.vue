@@ -15,12 +15,15 @@
  * lives in `CroutonLayoutRenderer`'s CSS and needs nothing here — the two
  * compose: this picks the arrangement; the renderer reflows within each pane.
  */
-import { computed, provide, ref, toRef, watch } from 'vue'
+import { computed, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane } from '../utils/layout-responsive'
-import type { LayoutCollapseEdge, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { normalizeCollapseStyle } from '../utils/layout-responsive'
+import { findPlanPath, foldedLeaves, normalizeCollapseStyle } from '../utils/layout-responsive'
+import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
+import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
 import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY } from '../composables/useCroutonLayoutResponsive'
 
@@ -77,45 +80,101 @@ const inPlace = computed(() => isInPlaceCollapse(collapseStyle.value))
 // in-place handle) peeks it as an overlay sliding over the content — the collapsed zone
 // stays put, and a clear close affordance slides it back. Makes "what happened on click"
 // obvious, instead of the old silent reflow.
-const openOverlay = ref<string | null>(null)
-
-// The drawer slides out from — and back to — the EDGE the pane tucks to (its collapse
-// recipe, #852): a left-tucked pane → from the left, a top-tucked pane → from the top, so
-// the motion reads as "this pane opened up". We LATCH the edge when the drawer opens
-// (`overlayEdge`) and keep it through the close (deriving it from `openOverlay` would flip
-// to the default the moment it's nulled, so the exit would go the wrong way).
-function recipeEdgeOf(blockId: string): LayoutCollapseEdge {
-  return collapsedPanes.value.find(p => p.blockId === blockId)?.recipe.edge ?? 'right'
-}
+//
+// The drawer opens the folded LEAF (#4772), not just its block id — so two panes of the
+// same block open with their own config, variant and store binding. `foldedLeafList[i]`
+// is the leaf behind `collapsedPanes[i]` (same walk, same order).
+const foldedLeafList = computed(() => foldedLeaves(resolved.value.root, resolved.value.collapsed))
+const openLeaf = shallowRef<LayoutLeaf | null>(null)
+// Latched for the exit motion + title: kept through `close()` so the drawer slides back
+// to the edge it came from (#852) instead of flipping to the default as it closes.
+const openPane = shallowRef<CollapsedPane | null>(null)
+// The open leaf's path in the root it came from — used to re-find it when a width change
+// swaps every leaf object (a checkpoint's saved `root` copy, `resolveLayoutAtWidth`).
+let openKey: string | null = null
 const overlayEdge = ref<LayoutCollapseEdge>('right')
-function peek(blockId: string) { overlayEdge.value = recipeEdgeOf(blockId); openOverlay.value = blockId; emit('expand', blockId) }
+
+function pathKey(leaf: LayoutLeaf): string | null {
+  const p = findPlanPath(resolved.value.root, leaf)
+  return p ? p.join('.') : null
+}
+function openAt(i: number) {
+  const pane = collapsedPanes.value[i]
+  const leaf = foldedLeafList.value[i]
+  if (!pane || !leaf) return
+  overlayEdge.value = pane.recipe.edge ?? 'right'
+  openPane.value = pane
+  openLeaf.value = leaf
+  openKey = pathKey(leaf)
+  emit('expand', leaf.blockId)
+}
+/** A rail tab was clicked: `i` indexes `collapsedPanes` (and `foldedLeafList`). */
+function peek(i: number) { openAt(i) }
+function close() { openLeaf.value = null; openKey = null }
+// In-place handles (`CroutonLayoutCollapseHandle`) still hand over a block id: open the
+// first folded leaf whose pane id or block id matches. Two panes of the SAME block folded
+// in place stay ambiguous here (the handle passes `node.blockId`) — out of scope for #4772.
+function expandById(blockId: string) {
+  const i = foldedLeafList.value.findIndex(l => l.id === blockId || l.blockId === blockId)
+  if (i >= 0) openAt(i)
+  else emit('expand', blockId)
+}
 
 // Collapsed panes grouped by the edge their recipe tucks them to → the four edge rails.
 // `gutter-tabs` is no longer a single right rail: each pane leaves to its own edge with its
 // own affordance (tab / button / dot). The four rails reserve space, so the visible content
-// reflows inside them (never overlapped).
-function panesOnEdge(edge: LayoutCollapseEdge) { return collapsedPanes.value.filter(p => p.recipe.edge === edge) }
+// reflows inside them (never overlapped). Each entry carries its index into `collapsedPanes`.
+function panesOnEdge(edge: LayoutCollapseEdge) {
+  return collapsedPanes.value.map((pane, i) => ({ pane, i })).filter(e => e.pane.recipe.edge === edge)
+}
 function edgeHasPanes(edge: LayoutCollapseEdge) { return collapsedPanes.value.some(p => p.recipe.edge === edge) }
 
 // One tuck-affordance chip (tab / button / dot), reused in all four edge rails.
-const [DefineTuck, ReuseTuck] = createReusableTemplate<{ pane: CollapsedPane }>()
-const overlayPane = computed(() => collapsedPanes.value.find(p => p.blockId === openOverlay.value) ?? null)
-const overlayNode = computed<LayoutNode | null>(() => (openOverlay.value ? { type: 'leaf', blockId: openOverlay.value } : null))
+const [DefineTuck, ReuseTuck] = createReusableTemplate<{ pane: CollapsedPane, i: number }>()
+
+// Store scope (#3650): reuse one above, else provide our own from the whole tree (so the
+// tree's `sources` options apply) — the `CroutonLayoutRenderer` below then finds it, and
+// the drawer's leaf binds to the same store copy as the panes.
+const storeScope = injectLayoutStoreScope() ?? provideLayoutStoreScope(collectLayoutStores(props.tree))
+const EMPTY_LEAF: LayoutLeaf = { type: 'leaf', blockId: '' }
+const binding = useLayoutLeafBinding(computed<LayoutNode>(() => openLeaf.value ?? EMPTY_LEAF), storeScope)
 
 // Render the peeked block DIRECTLY (not via CroutonLayoutRenderer) so it shows its real
 // content: the in-place collapse context provided above would otherwise leak in and draw
 // the collapsed *handle* again inside the drawer.
 const { resolveComponentName: resolveOverlayComponent, sanitizeConfig: sanitizeOverlayConfig } = useCroutonLayoutBlocks()
-const overlayComponent = computed(() => (openOverlay.value ? resolveOverlayComponent(openOverlay.value) : null))
-const overlayConfig = computed<Record<string, unknown>>(() => (openOverlay.value ? sanitizeOverlayConfig(openOverlay.value, undefined) : {}))
-// If the width changes so the pane is no longer collapsed, close the overlay.
-watch(collapsedPanes, panes => { if (openOverlay.value && !panes.some(p => p.blockId === openOverlay.value)) openOverlay.value = null })
+const overlayComponent = computed(() => (openLeaf.value ? resolveOverlayComponent(openLeaf.value.blockId) : null))
+const overlayConfig = computed<Record<string, unknown>>(() => {
+  const leaf = openLeaf.value
+  if (!leaf) return {}
+  const config = sanitizeOverlayConfig(leaf.blockId, leaf.config)
+  const variant = variants.value[leaf.blockId]
+  // Same merge as `CroutonLayoutRenderer`'s `safeConfig`: the active variant wins.
+  return variant ? { ...config, variant } : config
+})
+const overlayProps = computed(() => ({ ...overlayConfig.value, ...binding.value.props, ...binding.value.on }))
+
+// Width changed: keep the drawer on the same pane while it is still folded, re-pointing
+// to the new leaf object when a checkpoint copy swapped it; close once it unfolds.
+watch([foldedLeafList, () => resolved.value.root], ([list]) => {
+  const cur = openLeaf.value
+  if (!cur) return
+  if (list.includes(cur)) return
+  let i = list.findIndex(l => pathKey(l) === openKey && l.blockId === cur.blockId && (l.id ?? null) === (cur.id ?? null))
+  if (i < 0 && cur.id) {
+    i = list.findIndex(l => l.id === cur.id)
+    if (i >= 0) openKey = pathKey(list[i]!)
+  }
+  if (i < 0) return close()
+  openLeaf.value = list[i]!
+  openPane.value = collapsedPanes.value[i] ?? openPane.value
+})
 
 // Provide the in-place collapse context to the recursive renderer — only when an
 // in-place style is active, so the gutter-tabs path is untouched. `expand` opens the drawer.
 provide(LAYOUT_COLLAPSE_KEY, computed(() =>
   inPlace.value
-    ? { collapsedSet: new Set(resolved.value.collapsed), style: collapseStyle.value, expand: peek }
+    ? { collapsedSet: new Set(resolved.value.collapsed), style: collapseStyle.value, expand: expandById }
     : null,
 ))
 
@@ -128,7 +187,7 @@ const overlayPlacement = computed(() => ({
 }[overlayEdge.value]))
 const overlayTransition = computed(() => `mq-drawer-${overlayEdge.value}`)
 
-defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
+defineExpose({ activeBreakpoint, collapseStyle, openLeaf })
 </script>
 
 <template>
@@ -153,7 +212,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
          reserve space so the visible content reflows inside them. -->
     <template v-else>
       <!-- one tuck affordance, reused in every rail -->
-      <DefineTuck v-slot="{ pane }">
+      <DefineTuck v-slot="{ pane, i }">
         <button
           type="button"
           :title="`Expand ${pane.label ? pane.label + ' · ' : ''}${pane.blockId}`"
@@ -163,7 +222,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
             'rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-primary': pane.recipe.affordance === 'button',
             'size-8 justify-center rounded-full border border-default bg-default p-0': pane.recipe.affordance === 'dot',
           }"
-          @click="peek(pane.blockId)"
+          @click="peek(i)"
         >
           <UIcon name="i-lucide-layout-panel-left" class="size-3.5 shrink-0" />
           <span v-if="pane.recipe.affordance !== 'dot'" class="max-w-28 truncate">{{ pane.label || pane.blockId }}</span>
@@ -173,13 +232,13 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
       <div class="flex h-full w-full flex-col">
         <!-- top rail -->
         <div v-if="edgeHasPanes('top')" class="flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-b border-default bg-elevated/50 p-1.5">
-          <ReuseTuck v-for="(pane, i) in panesOnEdge('top')" :key="`${pane.blockId}-${i}`" :pane="pane" />
+          <ReuseTuck v-for="entry in panesOnEdge('top')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
         </div>
 
         <div class="flex min-h-0 flex-1">
           <!-- left rail -->
           <div v-if="edgeHasPanes('left')" class="flex shrink-0 flex-col items-center justify-center gap-1.5 border-r border-default bg-elevated/50 p-1.5">
-            <ReuseTuck v-for="(pane, i) in panesOnEdge('left')" :key="`${pane.blockId}-${i}`" :pane="pane" />
+            <ReuseTuck v-for="entry in panesOnEdge('left')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
           </div>
 
           <!-- content: the survivors, reflowed -->
@@ -200,13 +259,13 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
 
           <!-- right rail -->
           <div v-if="edgeHasPanes('right')" class="flex shrink-0 flex-col items-center justify-center gap-1.5 border-l border-default bg-elevated/50 p-1.5">
-            <ReuseTuck v-for="(pane, i) in panesOnEdge('right')" :key="`${pane.blockId}-${i}`" :pane="pane" />
+            <ReuseTuck v-for="entry in panesOnEdge('right')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
           </div>
         </div>
 
         <!-- bottom rail -->
         <div v-if="edgeHasPanes('bottom')" class="flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-t border-default bg-elevated/50 p-1.5">
-          <ReuseTuck v-for="(pane, i) in panesOnEdge('bottom')" :key="`${pane.blockId}-${i}`" :pane="pane" />
+          <ReuseTuck v-for="entry in panesOnEdge('bottom')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
         </div>
       </div>
     </template>
@@ -214,14 +273,14 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
     <!-- Expand drawer: the peeked pane slides over the content; scrim/✕ slides it back. -->
     <Transition name="mq-scrim">
       <div
-        v-if="openOverlay"
+        v-if="openLeaf"
         class="absolute inset-0 z-40 bg-black/40"
-        @click="openOverlay = null"
+        @click="close()"
       />
     </Transition>
     <Transition :name="overlayTransition">
       <div
-        v-if="openOverlay && overlayNode"
+        v-if="openLeaf"
         class="absolute z-50 flex flex-col bg-default shadow-2xl"
         :class="overlayPlacement"
       >
@@ -230,7 +289,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
             name="i-lucide-panel-right-open"
             class="size-4 text-muted"
           />
-          <span class="text-sm font-medium">{{ overlayPane?.label || openOverlay }}</span>
+          <span class="text-sm font-medium">{{ openPane?.label || openLeaf.blockId }}</span>
           <span class="rounded-full border border-default px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">overlay</span>
           <UButton
             icon="i-lucide-x"
@@ -239,21 +298,21 @@ defineExpose({ activeBreakpoint, collapseStyle, openOverlay })
             variant="ghost"
             class="ml-auto"
             aria-label="Close"
-            @click="openOverlay = null"
+            @click="close()"
           />
         </div>
         <div class="min-h-0 flex-1 overflow-auto">
           <component
             :is="overlayComponent"
             v-if="overlayComponent"
-            v-bind="overlayConfig"
+            v-bind="overlayProps"
             class="h-full w-full overflow-auto"
           />
           <div
             v-else
             class="grid h-full w-full place-items-center p-6 text-center text-sm text-error"
           >
-            Unknown block:&nbsp;<code>{{ openOverlay }}</code>
+            Unknown block:&nbsp;<code>{{ openLeaf.blockId }}</code>
           </div>
         </div>
       </div>

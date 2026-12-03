@@ -342,6 +342,26 @@ test('every gate line that stops the run (proceed false) also names its skip_rea
   for (const l of stops) assert.match(l, /core\.setOutput\('skip_reason', /, l.trim())
 })
 
+test('#4855 case 5: the Cloudflare logs token + account id live in ONE pre-agent fixbot step, never an agent step', () => {
+  const all = Object.entries(jobs).flatMap(([job, text]) => stepsOf(text).map(s => ({ job, ...s })))
+  for (const secret of ['secrets.STATUS_CF_LOGS_TOKEN', 'secrets.CLOUDFLARE_ACCOUNT_ID']) {
+    const holders = all.filter(s => s.text.includes(secret))
+    assert.equal(holders.length, 1, `${secret}: ${holders.map(s => `${s.job}/${s.name}`).join(', ')}`)
+    const [h] = holders
+    assert.equal(h.job, 'fixbot')
+    assert.equal(h.name, 'Read the preview browser consoles')
+    assert.ok(!/claude-code-action/.test(h.uses), 'not an agent step')
+    assert.ok(indexOf('fixbot', h.name) < indexOf('fixbot', 'Diagnose the repeat red'), 'before the diagnose agent')
+  }
+  const agents = all.filter(s => /claude-code-action|pi-coding-agent/.test(s.text) || s.name === 'Review')
+  assert.ok(agents.length >= 2)
+  for (const a of agents) assert.ok(!/STATUS_CF_LOGS_TOKEN|CLOUDFLARE_ACCOUNT_ID/.test(a.text), `${a.job}/${a.name} names a Cloudflare secret`)
+  assert.match(step('fixbot', 'Upload the fix-bot inputs').text, /preview-console\.txt/)
+  for (const [job, name] of [['fixbot', 'Diagnose the repeat red'], ['round-2', 'Diagnose round 2']]) {
+    assert.match(step(job, name).text, /preview-console\.txt/, `${job}/${name} lists the preview-console file`)
+  }
+})
+
 test('job fix declares go/moved/refused/committed/pushed; fixbot declares skip_reason and precheck', () => {
   for (const x of ['go', 'moved', 'refused', 'committed', 'pushed']) assert.ok(jobOutputs(jobs.fix).includes(x), `fix: ${x}`)
   for (const x of ['skip_reason', 'precheck']) assert.ok(jobOutputs(jobs.fixbot).includes(x), `fixbot: ${x}`)
