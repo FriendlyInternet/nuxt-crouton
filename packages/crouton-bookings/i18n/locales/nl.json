@@ -187,7 +187,10 @@
       "all": "Alle",
       "map": "Kaart",
       "cancelled": "Geannuleerde tonen",
-      "addLocation": "Locatie Toevoegen"
+      "addLocation": "Locatie Toevoegen",
+      "editLocation": "{name} bewerken",
+      "manageLocations": "Locaties beheren",
+      "locationMenu": "Locatie-opties"
     },
     "locationForm": {
       "locationDetails": "Locatiegegevens",

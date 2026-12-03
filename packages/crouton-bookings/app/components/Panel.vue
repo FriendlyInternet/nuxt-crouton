@@ -298,6 +298,7 @@ defineExpose({
             :can-add="effectiveIsAdmin"
             @update:model-value="filterState.locations = locationsFor($event)"
             @add="onAddLocation"
+            @edit="loc => openCroutonForm('update', 'bookingsLocations', [loc.id], 'slideover')"
           />
         </div>
 

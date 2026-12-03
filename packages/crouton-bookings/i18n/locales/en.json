@@ -187,7 +187,10 @@
       "all": "All",
       "map": "Map",
       "cancelled": "Show cancelled",
-      "addLocation": "Add Location"
+      "addLocation": "Add Location",
+      "editLocation": "Edit {name}",
+      "manageLocations": "Manage locations",
+      "locationMenu": "Location options"
     },
     "locationForm": {
       "locationDetails": "Location Details",
