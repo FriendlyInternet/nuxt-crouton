@@ -43,7 +43,7 @@ describe('pages handler boundary (#3982)', () => {
   // covers: T6
   it('the handler index and the seven tools exist under server/mcp-pages/, handlers/ is gone', () => {
     const dir = join(pkgDir, 'server/mcp-pages')
-    for (const f of ['index.ts', 'tools/list-teams.ts', 'tools/list-pages.ts', 'tools/read-page.ts', 'tools/edit-page.ts', 'tools/list-layout-blocks.ts', 'tools/add-layout.ts', 'tools/create-page.ts', 'tools/list-page-options.ts', 'tools/set-home-page.ts']) {
+    for (const f of ['index.ts', 'tools/list-teams.ts', 'tools/list-pages.ts', 'tools/read-page.ts', 'tools/edit-page.ts', 'tools/list-layout-blocks.ts', 'tools/add-layout.ts', 'tools/create-page.ts', 'tools/list-page-options.ts', 'tools/set-home-page.ts', 'tools/update-page-settings.ts', 'tools/move-page.ts']) {
       expect(existsSync(join(dir, f)), f).toBe(true)
     }
     expect(existsSync(join(dir, 'handlers'))).toBe(false)

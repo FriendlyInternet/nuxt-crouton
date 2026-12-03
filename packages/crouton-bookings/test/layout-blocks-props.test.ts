@@ -13,6 +13,8 @@ import { resolve } from 'node:path'
 import LayoutList from '../app/components/Layout/List.vue'
 import LayoutFilters from '../app/components/Layout/Filters.vue'
 import LayoutLocations from '../app/components/Layout/Locations.vue'
+import LayoutCalendarOnly from '../app/components/Layout/CalendarOnly.vue'
+import LayoutCreate from '../app/components/Layout/Create.vue'
 
 beforeAll(() => {
   ;(globalThis as any).useT = () => ({ t: (k: string) => k })
@@ -29,8 +31,48 @@ const FiltersStub = defineComponent({
   props: ['locations', 'selectedLocations', 'showCancelled', 'canManageLocations', 'viewToggles'],
   setup: () => () => h('div', { 'data-stub': 'filters' }),
 })
+const CalendarStub = defineComponent({
+  name: 'CroutonBookingsCalendar',
+  props: ['bookings', 'locations', 'settings', 'filters', 'selectedDate', 'creatingAtDate', 'isDateUnavailable', 'getBlockedReason', 'view', 'date'],
+  emits: ['select', 'day-click', 'update:filters', 'hover-booking', 'today', 'update:date'],
+  setup: (_, { slots }) => () => h('div', { 'data-stub': 'calendar' }, slots['header-start']?.()),
+})
+const FoldHandleStub = defineComponent({
+  name: 'CroutonBookingsCalendarFoldHandle',
+  props: ['modelValue'],
+  emits: ['update:modelValue'],
+  setup: () => () => h('button', { 'data-stub': 'fold' }),
+})
+const CreateCardStub = defineComponent({
+  name: 'CroutonBookingsBookingCreateCard',
+  props: ['date', 'activeLocationFilter'],
+  emits: ['created', 'cancel'],
+  setup: () => () => h('div', { 'data-stub': 'create-card' }),
+})
+const PickerStub = defineComponent({
+  name: 'CroutonCalendar',
+  props: { picker: Boolean, date: null, isDateDisabled: null, placeholder: null },
+  emits: ['update:date'],
+  setup: () => () => h('div', { 'data-stub': 'picker' }),
+})
+// UModal: renders its #content slot only while open, like the real one.
+const ModalStub = defineComponent({
+  name: 'UModal',
+  props: ['open', 'title'],
+  emits: ['update:open'],
+  setup: (props, { slots }) => () => h('div', { 'data-stub': 'modal', 'data-open': String(!!props.open) }, props.open ? slots.content?.() : []),
+})
 // Stubs declare their props, so a test reads exactly what the block passed down.
-const stubs = { CroutonBookingsList: ListStub, CroutonBookingsPanelFilters: FiltersStub, UIcon: true }
+const stubs = {
+  CroutonBookingsList: ListStub,
+  CroutonBookingsPanelFilters: FiltersStub,
+  CroutonBookingsCalendar: CalendarStub,
+  CroutonBookingsCalendarFoldHandle: FoldHandleStub,
+  CroutonBookingsBookingCreateCard: CreateCardStub,
+  CroutonCalendar: PickerStub,
+  UModal: ModalStub,
+  UIcon: true,
+}
 
 const day = new Date(2026, 10, 20)
 const bookings = [{ id: 'b1', date: '2026-11-20', status: 'confirmed', location: 'a' }] as any
@@ -129,10 +171,226 @@ describe('layout blocks are fed by props (#3651)', () => {
     await buttons[0]!.trigger('click')
     expect(w.emitted('toggle-location')).toEqual([['a']])
   })
+})
 
-  // covers: T1
-  it('none of the three blocks loads data or uses the old shared filter composable', () => {
-    for (const file of ['List.vue', 'Filters.vue', 'Locations.vue']) {
+describe('the calendar-only block is fed by props (#3652)', () => {
+  const filters = { statuses: [], locations: ['a'], showCancelled: true }
+  const unavailable = () => false
+  const reason = () => null
+
+  // covers: T2
+  it('passes the feed props down and starts in its `view` setting', () => {
+    const w = mount(LayoutCalendarOnly, {
+      props: {
+        bookings,
+        locations: [{ id: 'a' }] as any,
+        settings: { id: 's' } as any,
+        filters,
+        selectedDate: day,
+        creatingAtDate: day,
+        date: day,
+        isDateUnavailable: unavailable,
+        getBlockedReason: reason,
+        view: 'week',
+      },
+      global: { stubs },
+    })
+    const passed = w.findComponent(CalendarStub).props() as Record<string, unknown>
+    expect(passed.bookings).toEqual(bookings)
+    expect(passed.locations).toEqual([{ id: 'a' }])
+    expect(passed.settings).toEqual({ id: 's' })
+    expect(passed.filters).toEqual(filters)
+    expect(passed.selectedDate).toBe(day)
+    expect(passed.creatingAtDate).toBe(day)
+    expect(passed.date).toBe(day)
+    expect(passed.isDateUnavailable).toBe(unavailable)
+    expect(passed.getBlockedReason).toBe(reason)
+    expect(passed.view).toBe('week')
+  })
+
+  // covers: T2
+  it('without props draws an empty month calendar with the fold handle', () => {
+    const w = mount(LayoutCalendarOnly, { global: { stubs } })
+    const passed = w.findComponent(CalendarStub).props() as Record<string, unknown>
+    expect(passed.bookings).toEqual([])
+    expect(passed.locations).toEqual([])
+    expect(passed.view).toBe('month')
+    expect(passed.date).toBeUndefined()
+    expect(w.findComponent(FoldHandleStub).exists()).toBe(true)
+  })
+
+  // covers: T2
+  it('a bad saved `view` falls back to month; a Builder change to `view` applies', async () => {
+    const w = mount(LayoutCalendarOnly, { props: { view: 'sideways' }, global: { stubs } })
+    expect(w.findComponent(CalendarStub).props('view')).toBe('month')
+    await w.setProps({ view: 'week' })
+    expect(w.findComponent(CalendarStub).props('view')).toBe('week')
+  })
+
+  // covers: T2
+  it('switches view through the fold handle without emitting anything', async () => {
+    const w = mount(LayoutCalendarOnly, { props: { view: 'month' }, global: { stubs } })
+    const fold = w.findComponent(FoldHandleStub)
+    expect(fold.props('modelValue')).toBe('month')
+    fold.vm.$emit('update:modelValue', 'week')
+    await w.vm.$nextTick()
+    expect(w.findComponent(CalendarStub).props('view')).toBe('week')
+    expect(w.findComponent(FoldHandleStub).props('modelValue')).toBe('week')
+    expect(Object.keys(w.emitted())).not.toContain('update:view')
+    expect(Object.keys(w.emitted()).filter(e => !['click'].includes(e))).toEqual([])
+  })
+
+  // covers: T2
+  it('hides the fold handle when allowViewSwitch is false', () => {
+    const w = mount(LayoutCalendarOnly, { props: { allowViewSwitch: false }, global: { stubs } })
+    expect(w.findComponent(FoldHandleStub).exists()).toBe(false)
+  })
+
+  // covers: T2
+  it('re-emits select / dayClick with its dateTap (dropping select(null)) and the other events', () => {
+    const w = mount(LayoutCalendarOnly, { props: { dateTap: 'list' }, global: { stubs } })
+    const cal = w.findComponent(CalendarStub)
+    const later = new Date(2027, 0, 5)
+    cal.vm.$emit('select', day)
+    cal.vm.$emit('select', null)
+    cal.vm.$emit('day-click', day)
+    cal.vm.$emit('hover-booking', 'b1')
+    cal.vm.$emit('today')
+    cal.vm.$emit('update:filters', filters)
+    cal.vm.$emit('update:date', later)
+    expect(w.emitted('select')).toEqual([[day, 'list', expect.any(String)]])
+    expect(w.emitted('dayClick')).toEqual([[day, 'list', expect.any(String)]])
+    // the same calendar id on both, so the store can aim a pop-up at it (#2562)
+    const id = w.emitted('select')![0]![2] as string
+    expect(id).not.toBe('')
+    expect(w.emitted('dayClick')![0]![2]).toBe(id)
+    expect(w.emitted('hoverBooking')).toEqual([['b1']])
+    expect(w.emitted('today')).toHaveLength(1)
+    expect(w.emitted('update:filters')).toEqual([[filters]])
+    expect(w.emitted('update:date')).toEqual([[later]])
+  })
+
+  // covers: T2
+  it('defaults dateTap to auto', () => {
+    const w = mount(LayoutCalendarOnly, { global: { stubs } })
+    w.findComponent(CalendarStub).vm.$emit('day-click', day)
+    expect(w.emitted('dayClick')).toEqual([[day, 'auto', expect.any(String)]])
+  })
+
+  // covers: T2 (#2562)
+  it('two calendars on one page send different ids, and each keeps its own', () => {
+    // `useId` is unique within one app, so both calendars mount in the same one.
+    const Two = defineComponent({ setup: () => () => h('div', [h(LayoutCalendarOnly), h(LayoutCalendarOnly)]) })
+    const w = mount(Two, { global: { stubs } })
+    const [a, b] = w.findAllComponents(LayoutCalendarOnly)
+    a!.findComponent(CalendarStub).vm.$emit('select', day)
+    a!.findComponent(CalendarStub).vm.$emit('day-click', day)
+    b!.findComponent(CalendarStub).vm.$emit('select', day)
+    const idA = a!.emitted('select')![0]![2]
+    expect(a!.emitted('dayClick')![0]![2]).toBe(idA)
+    expect(b!.emitted('select')![0]![2]).not.toBe(idA)
+  })
+
+  // covers: T2 (#2562)
+  it('opens the new-booking pop-up only when createPopupFor is its own id and a day is being booked', async () => {
+    const w = mount(LayoutCalendarOnly, { props: { activeLocationFilter: ['a'] }, global: { stubs } })
+    w.findComponent(CalendarStub).vm.$emit('select', day)
+    const id = w.emitted('select')![0]![2] as string
+    const modal = () => w.findComponent(ModalStub)
+
+    expect(modal().props('open')).toBe(false)
+    await w.setProps({ createPopupFor: id })
+    // no day being booked yet
+    expect(modal().props('open')).toBe(false)
+    await w.setProps({ creatingAtDate: day })
+    expect(modal().props('open')).toBe(true)
+    const card = w.findComponent(CreateCardStub)
+    expect(card.props('date')).toBe(day)
+    expect(card.props('activeLocationFilter')).toEqual(['a'])
+    card.vm.$emit('created')
+    card.vm.$emit('cancel')
+    expect(w.emitted('created')).toHaveLength(1)
+    expect(w.emitted('cancel')).toHaveLength(1)
+
+    // closing the pop-up cancels the new booking
+    modal().vm.$emit('update:open', false)
+    expect(w.emitted('cancel')).toHaveLength(2)
+
+    // another calendar's id: closed
+    await w.setProps({ createPopupFor: 'someone-else' })
+    expect(modal().props('open')).toBe(false)
+    expect(w.findComponent(CreateCardStub).exists()).toBe(false)
+  })
+
+})
+
+describe('the New booking block is fed by props (#2562)', () => {
+  // covers: T2
+  it('without props shows the day picker; picking a day emits newBooking', () => {
+    const unavailable = () => true
+    const w = mount(LayoutCreate, { props: { isDateUnavailable: unavailable }, global: { stubs } })
+    expect(w.findComponent(CreateCardStub).exists()).toBe(false)
+    const picker = w.findComponent(PickerStub)
+    expect(picker.exists()).toBe(true)
+    expect(picker.props('picker')).toBe(true)
+    expect(picker.props('isDateDisabled')).toBe(unavailable)
+    expect(picker.props('placeholder')).toBe('bookings.createCard.pickDay')
+    expect(w.text()).toContain('bookings.calendar.newBooking')
+    picker.vm.$emit('update:date', null)
+    picker.vm.$emit('update:date', day)
+    expect(w.emitted('newBooking')).toEqual([[day]])
+  })
+
+  // covers: T2
+  it('with creatingAt shows the create card for that day and re-emits created / cancel', () => {
+    const w = mount(LayoutCreate, { props: { creatingAt: day, activeLocationFilter: ['a'] }, global: { stubs } })
+    expect(w.findComponent(PickerStub).exists()).toBe(false)
+    const card = w.findComponent(CreateCardStub)
+    expect(card.props('date')).toBe(day)
+    expect(card.props('activeLocationFilter')).toEqual(['a'])
+    card.vm.$emit('created')
+    card.vm.$emit('cancel')
+    expect(w.emitted('created')).toHaveLength(1)
+    expect(w.emitted('cancel')).toHaveLength(1)
+  })
+
+  // covers: T2
+  it('in preview mode shows only the read-only note', () => {
+    const w = mount(LayoutCreate, { props: { readOnly: true, creatingAt: day }, global: { stubs } })
+    expect(w.findComponent(PickerStub).exists()).toBe(false)
+    expect(w.findComponent(CreateCardStub).exists()).toBe(false)
+    expect(w.text()).toBe('bookings.createCard.readOnly')
+  })
+
+  // covers: T2
+  it('emits attach on mount and detach on unmount', () => {
+    const calls: string[] = []
+    const w = mount(LayoutCreate, {
+      props: { onAttach: () => calls.push('attach'), onDetach: () => calls.push('detach') } as any,
+      global: { stubs },
+    })
+    expect(calls).toEqual(['attach'])
+    w.unmount()
+    expect(calls).toEqual(['attach', 'detach'])
+  })
+})
+
+describe('List tells the store it is there; no block loads data (#3652)', () => {
+  // covers: T2
+  it('List emits attach on mount and detach on unmount', () => {
+    const calls: string[] = []
+    const w = mount(LayoutList, {
+      props: { onAttach: () => calls.push('attach'), onDetach: () => calls.push('detach') } as any,
+      global: { stubs },
+    })
+    expect(calls).toEqual(['attach'])
+    w.unmount()
+    expect(calls).toEqual(['attach', 'detach'])
+  })
+
+  // covers: T1, T2 (#3652)
+  it('none of the four blocks loads data or uses the old shared filter composable', () => {
+    for (const file of ['List.vue', 'Filters.vue', 'Locations.vue', 'CalendarOnly.vue', 'Create.vue']) {
       const src = readFileSync(resolve(__dirname, '../app/components/Layout', file), 'utf8')
       expect(src, file).not.toMatch(/useBookingsList\(|useBookingsLayoutFilters\(|useCrouton\(|useTeam\(/)
     }
