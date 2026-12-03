@@ -6,8 +6,10 @@
     :rows="redirects || []"
     :loading="pending"
   >
+    <!-- hideHeader: the page draws its own CroutonPageHeader (#4836) -->
     <template #header>
       <CroutonTableHeader
+        v-if="!hideHeader"
         :title="$t('redirects.title')"
         :collection="'croutonRedirects'"
         createButton
@@ -39,9 +41,12 @@ import useCroutonRedirects from '../composables/useCroutonRedirects'
 
 withDefaults(defineProps<{
   layout?: any
+  /** Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) */
+  hideHeader?: boolean
 }>(), {
   // Cards (CroutonRedirectsCard) below lg, the table from lg up (#4636)
-  layout: 'mobile-friendly'
+  layout: 'mobile-friendly',
+  hideHeader: false
 })
 
 const { t } = useT()
