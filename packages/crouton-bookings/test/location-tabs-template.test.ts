@@ -71,11 +71,23 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
   })
 
   // covers: T4
-  it('(c) the "+" sits outside the tabs and emits add', () => {
+  it('(c) the "⋯" menu replaces the "+": outside the tabs, only when canAdd, no link away (#4832)', () => {
     const plus = find(tabs.ast, 'UButton').filter(h => propsOf(h.node).some(isPlusIcon))
-    expect(plus).toHaveLength(1)
-    expect(plus[0]!.anc.some((a: Node) => a.tag === 'UTabs')).toBe(false)
-    expect(directive(plus[0]!.node, 'on', 'click')).toMatch(/emit\('add'\)/)
+    expect(plus).toHaveLength(0)
+    const menu = find(tabs.ast, 'UDropdownMenu')
+    expect(menu).toHaveLength(1)
+    expect(menu[0]!.anc.some((a: Node) => a.tag === 'UTabs')).toBe(false)
+    // the rule: canAdd false → no menu button at all
+    expect(directive(menu[0]!.node, 'if')).toContain('canAdd')
+    expect(tabs.source).not.toContain('/bookings/locations')
+    expect(tabs.source).not.toContain('/crouton/bookingsLocations')
+  })
+
+  it('(c2) Panel opens the edit form and PanelFilters forwards edit-location (#4832)', () => {
+    const row = find(panel.ast, 'CroutonBookingsLocationTabs')[0]!
+    expect(directive(row.node, 'on', 'edit')).toContain(`openCroutonForm('update'`)
+    const fRow = find(filters.ast, 'CroutonBookingsLocationTabs')[0]!
+    expect(directive(fRow.node, 'on', 'edit')).toContain(`emit('edit-location'`)
   })
 
   // covers: T4
@@ -134,6 +146,18 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
       const json = JSON.parse(readFileSync(resolve(__dirname, `../i18n/locales/${lang}.json`), 'utf8'))
       expect(typeof json.bookings.filters.all).toBe('string')
       expect(json.bookings.filters.all.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('(i) every locale has the "⋯" menu strings (#4832)', () => {
+    for (const lang of ['en', 'nl', 'fr']) {
+      const json = JSON.parse(readFileSync(resolve(__dirname, `../i18n/locales/${lang}.json`), 'utf8'))
+      for (const key of ['addLocation', 'locationMenu']) {
+        expect(typeof json.bookings.filters[key]).toBe('string')
+        expect(json.bookings.filters[key].length).toBeGreaterThan(0)
+      }
+      expect(json.bookings.filters.editLocation).toBeUndefined()
+      expect(json.bookings.filters.manageLocations).toBeUndefined()
     }
   })
 })
