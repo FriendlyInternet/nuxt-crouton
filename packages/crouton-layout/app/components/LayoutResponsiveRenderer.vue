@@ -300,16 +300,20 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
   >
     <!-- one tuck affordance, reused in every rail (measured + CSS paths) -->
     <DefineTuck v-slot="{ pane, pick, extraClass }">
-      <button
+      <UButton
         type="button"
+        variant="ghost"
+        color="neutral"
+        size="xs"
         :title="tuckTitle(pane)"
+        :aria-label="pane.label || pane.blockId"
         class="flex items-center gap-1.5 text-xs font-medium shadow-sm transition-transform hover:text-primary active:scale-95"
         :class="[TUCK_CLASS[pane.recipe.affordance], extraClass]"
         @click="pick()"
       >
         <UIcon name="i-lucide-layout-panel-left" class="size-3.5 shrink-0" />
         <span v-if="pane.recipe.affordance !== 'dot'" class="max-w-28 truncate">{{ pane.label || pane.blockId }}</span>
-      </button>
+      </UButton>
     </DefineTuck>
 
     <!-- one edge rail, shared by both paths (`railEntries` picks the tabs) -->
