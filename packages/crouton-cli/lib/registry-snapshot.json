@@ -162,8 +162,7 @@
         }
       ],
       "composables": [
-        "useAuth",
-        "useTeamContext"
+        "useAuth"
       ],
       "components": [
         "AccountSettingsModal",
@@ -665,7 +664,8 @@
         "useCollections",
         "useCollectionImport",
         "useCroutonApps",
-        "useDisplayConfig"
+        "useDisplayConfig",
+        "useTeamContext"
       ],
       "components": [
         "CroutonCollection",
