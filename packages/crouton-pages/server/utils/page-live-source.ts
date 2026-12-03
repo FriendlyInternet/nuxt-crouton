@@ -227,7 +227,7 @@ function timeOf(value: unknown): number {
 export async function setHomePageForMcp(
   teamId: string,
   pageId: string
-): Promise<{ data: { pageId: string, status: string } | null, error: McpSetHomePageError | null }> {
+): Promise<{ data: { pageId: string, status: string, previousOrder: number, wasHome: boolean } | null, error: McpSetHomePageError | null }> {
   const rows = await (useDB() as any)
     .select({ id: pagesPages.id, depth: pagesPages.depth, order: pagesPages.order, status: pagesPages.status, createdAt: pagesPages.createdAt })
     .from(pagesPages)
@@ -237,12 +237,23 @@ export async function setHomePageForMcp(
   if (!page) return { data: null, error: 'page_not_found' }
   if ((page.depth || 0) !== 0) return { data: null, error: 'not_root' }
 
-  const others = rows
-    .filter(r => (r.depth || 0) === 0 && r.id !== pageId)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || timeOf(a.createdAt) - timeOf(b.createdAt))
+  const others = otherTopLevel(rows, pageId)
   const updates = [{ id: pageId, order: 0 }, ...others.map((r, i) => ({ id: r.id, order: i + 1 }))]
   await reorderSiblingsPagesPages(teamId, updates, undefined, { seesAll: true })
-  return { data: { pageId, status: page.status }, error: null }
+  return { data: { pageId, status: page.status, ...homeState(page, others) }, error: null }
+}
+
+/** The other top-level pages in their (order, createdAt) order. */
+function otherTopLevel(rows: OrderRow[], pageId: string): OrderRow[] {
+  return rows
+    .filter(r => (r.depth || 0) === 0 && r.id !== pageId)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || timeOf(a.createdAt) - timeOf(b.createdAt))
+}
+
+/** Already home = alone at order 0 (a tie at 0 is not home yet) — Activité records nothing then (#4843). */
+function homeState(page: OrderRow, others: OrderRow[]): { previousOrder: number, wasHome: boolean } {
+  const previousOrder = page.order ?? 0
+  return { previousOrder, wasHome: previousOrder === 0 && others.every(r => (r.order ?? 0) > 0) }
 }
 
 /** Per-locale fields `updatePageSettingsForMcp` may change (never `content`). */
@@ -264,8 +275,17 @@ interface SettingsRow {
   status: string
   parentId: string | null
   slug: string
+  title?: string | null
   config: Record<string, unknown> | null
   translations: Translations | null
+  pageType?: unknown
+  visibility?: unknown
+  showInNavigation?: unknown
+  layout?: unknown
+  seoTitle?: unknown
+  seoDescription?: unknown
+  ogImage?: unknown
+  robots?: unknown
 }
 
 /** Only these columns may be written as settings — never status, publishedAt, content or placement. */
@@ -292,7 +312,11 @@ export async function updatePageSettingsForMcp(
   userId: string,
   pageId: string,
   input: McpUpdatePageSettingsInput
-): Promise<{ data: { pageId: string, status: string } | null, error: McpUpdatePageSettingsError | null, slug?: { locale: string, slug: string } }> {
+): Promise<{
+  data: { pageId: string, status: string, before: Record<string, unknown>, after: Record<string, unknown> } | null
+  error: McpUpdatePageSettingsError | null
+  slug?: { locale: string, slug: string }
+}> {
   const rows = await teamSettingsRows(teamId)
   const page = rows.find(r => r.id === pageId)
   if (!page) return { data: null, error: 'page_not_found' }
@@ -307,10 +331,28 @@ export async function updatePageSettingsForMcp(
 
   const updates = { ...settingColumns(page, input), ...translationUpdates(stored, patches, primary) }
   await updatePagesPage(pageId, teamId, userId, updates as any, { seesAll: true })
-  return { data: { pageId, status: page.status }, error: null }
+  return { data: { pageId, status: page.status, ...settingsChange(page, updates, patches) }, error: null }
 }
 
 type Patches = Record<string, Partial<Record<string, unknown>>>
+
+/**
+ * What the write changed, for Activité (#4843): each written column's old → new
+ * value, and per locale only the given fields (`translations.<locale>`), so the
+ * stored `content` never goes in.
+ */
+function settingsChange(page: SettingsRow, updates: Record<string, unknown>, patches: Patches): { before: Record<string, unknown>, after: Record<string, unknown> } {
+  const columns = Object.keys(updates).filter(key => key !== 'translations')
+  const row = page as unknown as Record<string, unknown>
+  const before: Record<string, unknown> = Object.fromEntries(columns.map(key => [key, row[key] ?? null]))
+  const after: Record<string, unknown> = Object.fromEntries(columns.map(key => [key, updates[key]]))
+  const stored = page.translations ?? {}
+  for (const [locale, patch] of Object.entries(patches)) {
+    before[`translations.${locale}`] = pick(stored[locale] as Record<string, unknown> | undefined, Object.keys(patch))
+    after[`translations.${locale}`] = patch
+  }
+  return { before, after }
+}
 
 async function teamSettingsRows(teamId: string): Promise<SettingsRow[]> {
   return await (useDB() as any)
@@ -319,8 +361,17 @@ async function teamSettingsRows(teamId: string): Promise<SettingsRow[]> {
       status: pagesPages.status,
       parentId: pagesPages.parentId,
       slug: pagesPages.slug,
+      title: pagesPages.title,
       config: pagesPages.config,
-      translations: pagesPages.translations
+      translations: pagesPages.translations,
+      pageType: pagesPages.pageType,
+      visibility: pagesPages.visibility,
+      showInNavigation: pagesPages.showInNavigation,
+      layout: pagesPages.layout,
+      seoTitle: pagesPages.seoTitle,
+      seoDescription: pagesPages.seoDescription,
+      ogImage: pagesPages.ogImage,
+      robots: pagesPages.robots
     })
     .from(pagesPages)
     .where(eq(pagesPages.teamId, teamId))
@@ -403,7 +454,10 @@ export async function movePageForMcp(
   pageId: string,
   parentId: string | null,
   order: number
-): Promise<{ data: { pageId: string, parentId: string | null, order: number } | null, error: McpMovePageError | null }> {
+): Promise<{
+  data: { pageId: string, parentId: string | null, order: number, previousParentId: string | null, previousOrder: number } | null
+  error: McpMovePageError | null
+}> {
   const rows = await teamTreeRows(teamId)
   const error = moveRefusal(rows, pageId, parentId)
   if (error) return { data: null, error }
@@ -412,7 +466,13 @@ export async function movePageForMcp(
   const at = ordered.indexOf(pageId)
   await updatePositionPagesPage(teamId, pageId, parentId, at, userId, { seesAll: true })
   await reorderSiblingsPagesPages(teamId, ordered.map((id, i) => ({ id, order: i })), undefined, { seesAll: true })
-  return { data: { pageId, parentId, order: at }, error: null }
+  return { data: { pageId, parentId, order: at, ...previousPlace(rows, pageId) }, error: null }
+}
+
+/** Where the page was before the move (#4843); `moveRefusal` already found it. */
+function previousPlace(rows: TreeRow[], pageId: string): { previousParentId: string | null, previousOrder: number } {
+  const page = rows.find(r => r.id === pageId) as TreeRow
+  return { previousParentId: page.parentId ?? null, previousOrder: page.order ?? 0 }
 }
 
 async function teamTreeRows(teamId: string): Promise<TreeRow[]> {
