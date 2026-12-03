@@ -13,23 +13,10 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 // `minWidth` so the viability gate keeps it in a roomy pane.
 //
 // Plus the ATOMIC blocks (#924 gap test): the Panel's sub-surfaces broken out so a
-// user can reassemble the native layout from blocks. List, Filters and Locations take
-// props and emit events, fed by the `bookings` layout store (#3651): a leaf names
-// `source: 'bookings'` and the scope is that source's option (`bookings#mine` with
-// `{ scope: 'personal' }`), not a block setting. Only `bookings-calendar-only` still
-// self-fetches, uses `useBookingsLayoutFilters` and takes a `scope` config (#3652).
-const layoutScopeConfig = [
-  {
-    name: 'scope',
-    type: 'select' as const,
-    label: 'Scope',
-    default: 'team',
-    options: [
-      { label: 'All team bookings', value: 'team' },
-      { label: 'My bookings', value: 'personal' },
-    ],
-  },
-]
+// user can reassemble the native layout from blocks. All four atomic blocks (List,
+// Filters, Locations, Calendar only) take props and emit events, fed by the `bookings`
+// layout store (#3651, #3652): a leaf names `source: 'bookings'` and the scope is that
+// source's option (`bookings#mine` with `{ scope: 'personal' }`), not a block setting.
 
 // Sizing (#3815): every block writes `sizing.height` out (Filters `hug`, the rest
 // `fill`) plus a `minHeight` floor picked from what the block draws.
@@ -48,7 +35,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     sizing: { width: 'fill', height: 'fill' },
     defaultSize: 65,
   },
-  // Atomic: JUST the calendar grid (no list/filters), self-fetching + shared-filter aware.
+  // Atomic: JUST the calendar grid (no list/filters), fed by the bookings store (#3652).
   'bookings-calendar-only': {
     id: 'bookings-calendar-only',
     name: 'Calendar (only)',
@@ -62,7 +49,31 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     minHeight: 360,
     sizing: { width: 'fill', height: 'fill' },
     defaultSize: 60,
-    configSchema: layoutScopeConfig,
+    defaultConfig: { dateTap: 'auto', view: 'month', allowViewSwitch: true },
+    configSchema: [
+      {
+        name: 'dateTap',
+        type: 'select',
+        label: 'When a date is tapped',
+        default: 'auto',
+        options: [
+          { label: 'Automatic', value: 'auto' },
+          { label: 'Scroll the list to it', value: 'list' },
+          { label: 'Nothing (view only)', value: 'none' },
+        ],
+      },
+      {
+        name: 'view',
+        type: 'select',
+        label: 'Start in',
+        default: 'month',
+        options: [
+          { label: 'Month', value: 'month' },
+          { label: 'Week', value: 'week' },
+        ],
+      },
+      { name: 'allowViewSwitch', type: 'boolean', label: 'Let viewers switch', default: true },
+    ],
   },
   // Atomic: the bookings list.
   'bookings-list': {
