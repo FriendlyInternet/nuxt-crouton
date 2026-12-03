@@ -5,8 +5,9 @@
  *
  * Props in, events out: a day picker (core `CroutonCalendar` picker) until a day
  * is chosen, then `BookingCreateCard` for that day. In preview mode it shows only
- * a note. `attach`/`detach` let the store count it, so a list on the same copy
- * hides its own form while this card is up — one form per copy.
+ * a note. `attach`/`detach` let the store count it. One form per copy: it shows
+ * where it was opened (list or card); a calendar `create` tap: card, else list,
+ * else pop-up (#4879).
  */
 import { onBeforeUnmount, onMounted } from 'vue'
 
