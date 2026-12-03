@@ -7,13 +7,14 @@
  * Wired: the kassa order punch, cancel and delete endpoints (#4767); POST/PATCH/DELETE
  * of the seven admin lists — events, products, categories, locations, printers,
  * eventsettings, clients — plus receipt-settings PUT, the till's clients POST and
- * end-receipt POST (#4813). `helperPin` is stripped from `salesEvents` rows.
+ * end-receipt POST (#4813); products import (one entry per import, #4831) and Delete all
+ * orders (one entry per bulk delete, only when orders were deleted, #4831). `helperPin` is
+ * stripped from `salesEvents` rows.
  *
  * Not wired, on purpose:
  * - `kdsbumps`, `printqueues` and `orderitems` are log/state tables, not admin edits.
  * - The generic `orders` collection endpoints: orders are recorded by the kassa order endpoints.
- * - `duplicate.post.ts`, `products/import.post.ts` and `sales-products/reorder.patch.ts`
- *   are bulk writes — one entry per row would flood Activité (epic #4679 Decisions log, 2 Dec).
+ * - `duplicate.post.ts` and `sales-products/reorder.patch.ts` are bulk writes — one entry per row would flood Activité (epic #4679 Decisions log, 2 Dec).
  */
 import type { H3Event } from 'h3'
 import { and, eq } from 'drizzle-orm'

@@ -50,7 +50,7 @@ Collection Registry → $fetch → Existing API endpoints
 crouton-auth (team auth)
 ```
 
-The generic collection tools accept `collection` (string) and `teamId` (string) params. They call existing API endpoints via `$fetch`, which respects all auth, validation, and business logic.
+The generic collection tools accept `collection` (string) and `teamId` (string) params. They call existing API endpoints via `$fetch`, which respects all auth, validation, and business logic. Those endpoints record the Activité entry themselves; the tools have no tracker of their own (#4831).
 
 ## Configuration
 
