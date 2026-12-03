@@ -104,7 +104,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 ### Team Components
 - `CreateForm`, `Switcher`, `Settings`
 - `Members` (props `showInviteButton`, `hideHeader`; `v-model:layout` grid|table; emits `invite`, `update:count`), `MemberRow`, `MemberInviteForm`
-- `Invitations`, `DeleteConfirm`
+- `Invitations` (props `showTeamInvitations`, `showUserInvitations`, `hideHeader` — hides the heading + refresh row, keeps the description, #4836; emits `update:count`; exposes `refresh()`, `isLoading`), `DeleteConfirm`
 
 ### Admin Components
 - `EmailLogs` — Auth email log viewer with stats, filtering, and error details
