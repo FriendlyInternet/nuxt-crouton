@@ -3,13 +3,13 @@
  *
  * Rule: opening /account (a bookmark, an email link) lands on the after-login
  * page with the account-settings overlay open on the section `?tab=` names
- * (profile when absent). The URL is replaced, not pushed, and the page renders
+ * (no tab when absent — the overlay's default view, #3240). The URL is replaced, not pushed, and the page renders
  * nothing of its own. Mounts the real pages/account/index.vue and drives the
  * real useAccountSettingsModal; only Nuxt's router/overlay primitives are stubbed
  * (they need a running Nuxt app).
  *
  * Covers the ticket's "How to test" steps:
- *  1. /account                 → after-login page, overlay on Profile
+ *  1. /account                 → after-login page, overlay with no tab (default view)
  *  2. /account?tab=sessions    → after-login page, overlay on Sessions
  *  3. the old full page (its own body / back link to /admin) is gone
  */
@@ -23,7 +23,7 @@ vi.mock('../../app/components/Account/SettingsModal.vue', () => ({
 
 const calls: string[] = []
 const overlayHandle = {
-  open: vi.fn((props: { defaultTab: string }) => { calls.push(`open:${props.defaultTab}`) }),
+  open: vi.fn((props: { defaultTab?: string }) => { calls.push(`open:${props.defaultTab}`) }),
   close: vi.fn()
 }
 const route = { query: {} as Record<string, string> }
@@ -60,13 +60,13 @@ describe('/account page redirect (#3241)', () => {
     expect(definePageMeta).toHaveBeenCalledWith({ middleware: ['auth'] })
   })
 
-  it('/account → replaces the URL with the after-login page, then opens the overlay on Profile', async () => {
+  it('/account → replaces the URL with the after-login page, then opens the overlay with no tab (default view, #3240)', async () => {
     await visit()
     expect(navigateTo).toHaveBeenCalledWith('/dashboard', { replace: true })
     expect(overlayHandle.open).toHaveBeenCalledTimes(1)
-    expect(overlayHandle.open.mock.calls[0][0]).toMatchObject({ defaultTab: 'profile' })
+    expect(overlayHandle.open.mock.calls[0][0].defaultTab).toBeUndefined()
     // Order matters: opening before navigating would show the overlay over /account.
-    expect(calls).toEqual(['navigate:/dashboard', 'open:profile'])
+    expect(calls).toEqual(['navigate:/dashboard', 'open:undefined'])
   })
 
   it('/account?tab=sessions → after-login page with the overlay on Sessions', async () => {
