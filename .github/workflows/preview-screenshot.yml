@@ -311,3 +311,7 @@ jobs:
         # Block scalar on purpose: in a plain scalar ` #` starts a YAML comment and cuts the line short.
         run: |
           node scripts/handoff-exec.mjs dispatch "$(jq -nc --argjson i "$PR" '{issue:$i,workflow:"automerge-epic-subpr.yml",inputs:{pr:($i|tostring)}}')" || echo "::warning::could not ask the merge step for PR #${PR} (#4407)"
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createApp, eventHandler, toWebHandler } from 'h3'
-import gate, { isBlockedGenericMcpPath } from '../server/handlers/mcp-generic-gate'
+import gate, { isBlockedGenericMcpPath, servesAtRoot } from '../server/handlers/mcp-generic-gate'
 
 let runtime: Record<string, unknown> = {}
 beforeEach(() => {
@@ -41,6 +41,17 @@ describe('isBlockedGenericMcpPath', () => {
   })
 })
 
+describe('servesAtRoot (#4698)', () => {
+  // covers: T9
+  it('true when either the page tools or the app\'s tools are served at /mcp', () => {
+    expect(servesAtRoot()).toBe(false)
+    expect(servesAtRoot({})).toBe(false)
+    expect(servesAtRoot({ pagesAtRoot: true })).toBe(true)
+    expect(servesAtRoot({ appToolsAtRoot: true })).toBe(true)
+    expect(servesAtRoot({ pagesAtRoot: false, appToolsAtRoot: false })).toBe(false)
+  })
+})
+
 describe('mcp-generic-gate middleware', () => {
   const app = createApp()
   app.use(gate)
@@ -64,6 +75,19 @@ describe('mcp-generic-gate middleware', () => {
     expect((await handle(new Request('https://velo.test/mcp'))).status).toBe(404)
     expect((await handle(new Request('https://velo.test/mcp/pages?token=x'))).status).toBe(404)
     runtime = {}
+    expect((await handle(new Request('https://velo.test/mcp'))).status).toBe(404)
+  })
+
+  // covers: T9 (#4698 ticket case 9)
+  it('appToolsAtRoot on: /mcp passes, /mcp/x and /mcp/ answer 404; with no flags /mcp answers 404', async () => {
+    runtime = { croutonMcpToolkit: { appToolsAtRoot: true } }
+    const res = await handle(new Request('https://velo.test/mcp', { method: 'POST' }))
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('passed')
+    for (const p of ['/mcp/x', '/mcp/']) {
+      expect((await handle(new Request(`https://velo.test${p}`))).status, p).toBe(404)
+    }
+    runtime = { croutonMcpToolkit: {} }
     expect((await handle(new Request('https://velo.test/mcp'))).status).toBe(404)
   })
 

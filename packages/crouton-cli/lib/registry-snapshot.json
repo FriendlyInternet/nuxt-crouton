@@ -696,6 +696,7 @@
         "CroutonKanbanColumn",
         "CroutonItemButtonsMini",
         "CroutonItemCardMini",
+        "CroutonPageHeader",
         "CroutonOptionsFieldCardMini",
         "CroutonQrCode",
         "CroutonRedirectsCard",
@@ -814,7 +815,8 @@
         "CroutonI18nInput",
         "CroutonI18nLanguageSwitcher",
         "CroutonI18nListCards",
-        "TranslationsUiList"
+        "TranslationsUiList",
+        "TranslationsUiCard"
       ]
     }
   },

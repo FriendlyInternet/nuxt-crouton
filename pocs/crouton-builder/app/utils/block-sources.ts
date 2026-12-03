@@ -1,7 +1,7 @@
 /**
  * Which layout store source a placed block reads from (#3651).
  *
- * The bookings Locations / Filters / list blocks take props only and are fed by
+ * The bookings Locations / Filters / list / calendar blocks take props only and are fed by
  * the `bookings` layout store, so a leaf of theirs needs `source: 'bookings'`.
  * The builder has no source picker yet (left for a later step of #2561), so it
  * seeds the source from this app-local map when a block is placed, and the
@@ -15,6 +15,7 @@ export const BLOCK_SOURCES: Record<string, string> = {
   'bookings-locations': 'bookings',
   'bookings-filters': 'bookings',
   'bookings-package-list': 'bookings',
+  'bookings-calendar-only': 'bookings',
 }
 
 /**

@@ -124,6 +124,7 @@ watch(visibility, (v) => {
     <div class="mb-4 flex flex-wrap items-center gap-2">
       <h1 class="flex-1 text-xl font-semibold">Waiting for you</h1>
       <UButton to="/apps" variant="outline" icon="i-lucide-layout-grid" label="All apps" />
+      <UButton to="/connections" variant="outline" icon="i-lucide-plug" label="Connections" />
     </div>
 
     <div class="space-y-4">

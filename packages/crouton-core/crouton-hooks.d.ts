@@ -25,6 +25,10 @@ declare module '#app' {
   interface RuntimeNuxtHooks {
     'crouton:mutation': (payload: CroutonMutationEvent) => void | Promise<void>
   }
+  interface PageMeta {
+    /** The page draws its own `CroutonPageHeader`; a parent `CroutonTabsPanel` then draws no bar (#4749). */
+    pageHeader?: boolean
+  }
 }
 
 /**

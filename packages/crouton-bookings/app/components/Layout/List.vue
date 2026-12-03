@@ -7,8 +7,11 @@
  * bookings plus the shared interaction state (selected day, hovered booking,
  * scroll target, the new-booking date) and handles its events. Without props it
  * renders an empty list.
+ *
+ * It emits `attach` on mount and `detach` on unmount (#3652), so a calendar's
+ * Automatic date tap knows a list reads the same store copy.
  */
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Booking } from '../../types/booking'
 
 withDefaults(defineProps<{
@@ -43,9 +46,15 @@ const emit = defineEmits<{
   // a booking was edited or cancelled: the list can't refresh data it was
   // handed, so the store refreshes the shared fetch (#4562)
   updated: []
+  // mounted / unmounted: lets the store count lists on this copy (#3652)
+  attach: []
+  detach: []
 }>()
 
 const scrollEl = ref<HTMLElement | null>(null)
+
+onMounted(() => emit('attach'))
+onBeforeUnmount(() => emit('detach'))
 </script>
 
 <template>

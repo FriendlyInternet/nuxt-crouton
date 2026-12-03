@@ -25,6 +25,9 @@
     "happy-dom": "catalog:",
     "vitest": "catalog:"
   },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
+  },
   "peerDependencies": {
     "@fyit/crouton-core": "workspace:0.x",
     "nuxt": "^3.0.0 || ^4.0.0",

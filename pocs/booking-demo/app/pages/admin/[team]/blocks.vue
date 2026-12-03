@@ -20,11 +20,9 @@
  *      └─ bookings-list              ~40%
  *
  * Cross-pane coordination (filters/locations → list) runs through the `bookings`
- * layout store (#3651): the filters, locations and list leaves name
- * `source: 'bookings'`, and one copy — created by the `CroutonLayoutStoreScope`
- * below — loads the data once and feeds all three. The calendar-only pane still
- * self-fetches and no longer follows the filters until it moves onto the store
- * (#3652, accepted on the epic branch). The renderer's intrinsic `@container` reflow + min-width auto-stacking handle the
+ * layout store (#3651, #3652): all four leaves name `source: 'bookings'`, and
+ * one copy — created by the `CroutonLayoutStoreScope` below — loads the data once
+ * and feeds them all. The renderer's intrinsic `@container` reflow + min-width auto-stacking handle the
  * responsive collapse to a single column on a phone-width pane (no authored
  * breakpoint needed) — that's what Phase 3 screenshots verify.
  */
@@ -32,8 +30,6 @@ import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 
 definePageMeta({ layout: 'admin', middleware: ['auth'] })
-
-const SCOPE = { scope: 'team' } as const
 
 useBookingCart()
 
@@ -49,7 +45,7 @@ const tree: LayoutTree = {
       {
         type: 'leaf',
         blockId: 'bookings-calendar-only',
-        config: SCOPE,
+        source: 'bookings',
         defaultSize: 62,
       },
       {
@@ -68,8 +64,6 @@ const tree: LayoutTree = {
 }
 // The store copy belongs to the scope wrapper, which never remounts when the split
 // stacks on a phone — so its fetches are never left ownerless and aborted (#3789).
-// The calendar-only leaf's own fetch uses the same per-team useFetch key
-// (`dedupe: 'defer'`), so it joins the store's request instead of starting another.
 const stores = collectLayoutStores(tree)
 // `?render=page` draws the same tree the way a served page does (content height,
 // one scroll) instead of the admin fill — to check both modes side by side (#2560).

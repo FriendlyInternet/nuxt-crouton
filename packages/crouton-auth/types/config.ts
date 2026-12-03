@@ -417,6 +417,15 @@ export interface CroutonAuthConfig {
   mcpOAuth?: boolean
 
   /**
+   * Tool scopes Claude may ask for, read only when `mcpOAuth` is on (#4698).
+   * Default `['pages']`. An app that brings its own tools names its scope here
+   * and ships `auth.consent.scopes.<scope>` in its own locale files.
+   *
+   * @default ['pages']
+   */
+  mcpScopes?: string[]
+
+  /**
    * Application name
    *
    * Used for auto-created team names and display purposes.
