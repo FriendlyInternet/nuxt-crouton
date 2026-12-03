@@ -188,8 +188,6 @@
       "map": "Map",
       "cancelled": "Show cancelled",
       "addLocation": "Add Location",
-      "editLocation": "Edit {name}",
-      "manageLocations": "Manage locations",
       "locationMenu": "Location options"
     },
     "locationForm": {

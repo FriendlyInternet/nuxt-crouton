@@ -35,52 +35,38 @@ describe('location tabs (#4471)', () => {
 // #4832 — the location bar's "⋯" menu, with the real French strings
 describe('location bar menu (#4832)', () => {
   const filters = (fr as any).bookings.filters as Record<string, string>
-  const t = (key: string, params?: Record<string, unknown>) => {
-    const raw = filters[key.replace('bookings.filters.', '')] ?? key
-    return raw.replace(/\{(\w+)\}/g, (_, k) => String(params?.[k] ?? ''))
-  }
-  const centrum: LocationData = { id: 'c1', title: 'Centrumplein' }
-  const build = (over: Partial<Parameters<typeof locationMenuItems>[0]> = {}) => {
+  const t = (key: string) => filters[key.replace('bookings.filters.', '')] ?? key
+  const centrum: LocationData = { id: 'c1', title: 'Centrumplein', color: '#ff0000' }
+  const haven: LocationData = { id: 'h1', title: 'Haven' }
+  const build = (locations: LocationData[] = [centrum, haven]) => {
     const calls = { edit: [] as LocationData[], add: 0 }
     const groups = locationMenuItems({
-      selected: null,
-      title: l => l.title,
+      locations,
+      title: l => l.title!,
       t,
-      manageTo: '/admin/velo/bookings/locations',
       onEdit: l => calls.edit.push(l),
       onAdd: () => { calls.add++ },
-      ...over,
     })
     return { groups, items: groups.flat(), calls }
   }
 
-  it('on "All" (selected null) only Add and Manage show', () => {
-    expect(build().items.map(i => i.label)).toEqual(['Ajouter un Lieu', 'Gérer les lieux'])
-  })
-
-  it('with a selected location the first item names it and edits that object', () => {
-    const { items, calls } = build({ selected: centrum })
-    expect(items[0]!.label).toBe('Modifier Centrumplein')
-    expect(items[0]!.icon).toBe('i-lucide-pencil')
-    items[0]!.onSelect!()
-    expect(calls.edit).toEqual([centrum])
-    expect(calls.edit[0]).toBe(centrum)
-  })
-
-  it('the Add item calls onAdd', () => {
-    const { items, calls } = build({ selected: centrum })
-    const add = items.find(i => i.label === 'Ajouter un Lieu')!
-    add.onSelect!()
-    expect(calls.add).toBe(1)
-    expect(calls.edit).toEqual([])
-  })
-
-  it('Manage links to manageTo in its own group, and is left out when manageTo is null', () => {
-    const { groups } = build({ selected: centrum })
+  it('one line per location in tab order with its colour dot, then Ajouter un Lieu in its own group', () => {
+    const { groups } = build()
     expect(groups).toHaveLength(2)
-    expect(groups[1]).toEqual([{ label: 'Gérer les lieux', icon: 'i-lucide-list', to: '/admin/velo/bookings/locations' }])
-    const none = build({ selected: centrum, manageTo: null })
-    expect(none.groups).toHaveLength(1)
-    expect(none.items.map(i => i.label)).toEqual(['Modifier Centrumplein', 'Ajouter un Lieu'])
+    expect(groups[0]!.map(i => [i.label, i.dot])).toEqual([['Centrumplein', '#ff0000'], ['Haven', '#3b82f6']])
+    expect(groups[1]!.map(i => i.label)).toEqual(['Ajouter un Lieu'])
+  })
+
+  it('a location line edits that location; the Add line calls onAdd', () => {
+    const { items, calls } = build()
+    items[1]!.onSelect()
+    expect(calls.edit).toEqual([haven])
+    items[2]!.onSelect()
+    expect(calls.add).toBe(1)
+  })
+
+  it('no edit or manage strings remain — with no locations only Add shows', () => {
+    expect(build([]).items.map(i => i.label)).toEqual(['Ajouter un Lieu'])
+    expect(build().items.some(i => /Modifier|Gérer/.test(i.label))).toBe(false)
   })
 })

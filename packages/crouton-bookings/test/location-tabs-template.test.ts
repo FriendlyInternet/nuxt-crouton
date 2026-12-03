@@ -71,7 +71,7 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
   })
 
   // covers: T4
-  it('(c) the "⋯" menu replaces the "+": outside the tabs, only when canAdd, linking to the package\'s locations page (#4832)', () => {
+  it('(c) the "⋯" menu replaces the "+": outside the tabs, only when canAdd, no link away (#4832)', () => {
     const plus = find(tabs.ast, 'UButton').filter(h => propsOf(h.node).some(isPlusIcon))
     expect(plus).toHaveLength(0)
     const menu = find(tabs.ast, 'UDropdownMenu')
@@ -79,7 +79,7 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
     expect(menu[0]!.anc.some((a: Node) => a.tag === 'UTabs')).toBe(false)
     // the rule: canAdd false → no menu button at all
     expect(directive(menu[0]!.node, 'if')).toContain('canAdd')
-    expect(tabs.source).toContain('`/admin/${teamSlug.value}/bookings/locations`')
+    expect(tabs.source).not.toContain('/bookings/locations')
     expect(tabs.source).not.toContain('/crouton/bookingsLocations')
   })
 
@@ -152,11 +152,12 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
   it('(i) every locale has the "⋯" menu strings (#4832)', () => {
     for (const lang of ['en', 'nl', 'fr']) {
       const json = JSON.parse(readFileSync(resolve(__dirname, `../i18n/locales/${lang}.json`), 'utf8'))
-      for (const key of ['editLocation', 'manageLocations', 'locationMenu']) {
+      for (const key of ['addLocation', 'locationMenu']) {
         expect(typeof json.bookings.filters[key]).toBe('string')
         expect(json.bookings.filters[key].length).toBeGreaterThan(0)
       }
-      expect(json.bookings.filters.editLocation).toContain('{name}')
+      expect(json.bookings.filters.editLocation).toBeUndefined()
+      expect(json.bookings.filters.manageLocations).toBeUndefined()
     }
   })
 })

@@ -29,38 +29,34 @@ export function pickOne(current: string[], id: string): string[] {
 /** One entry of the location bar's "⋯" menu — the subset of Nuxt UI's `DropdownMenuItem` it uses. */
 export interface LocationMenuItem {
   label: string
-  icon: string
-  onSelect?: () => void
-  to?: string
+  /** Leading icon (the "Add" line) */
+  icon?: string
+  /** A location's colour dot, drawn by the `item-leading` slot */
+  dot?: string
+  onSelect: () => void
 }
 
 export interface LocationMenuOptions {
-  /** The selected location; `null` on "All" (no "Edit" line) */
-  selected: LocationData | null
+  /** Every location, in tab order */
+  locations: LocationData[]
   /** Localized location title */
   title: (location: LocationData) => string
-  t: (key: string, params?: Record<string, unknown>) => string
-  /** Link to the locations page; `null` (no team known) leaves "Manage" out */
-  manageTo: string | null
+  t: (key: string) => string
   onEdit: (location: LocationData) => void
   onAdd: () => void
 }
 
 /**
  * The location bar's "⋯" menu (#4832), as `UDropdownMenu` item groups:
- * [Edit <selected>?, Add location], then [Manage locations?] (the group split draws the separator).
+ * one line per location (opens its edit form), then Add location (the group
+ * split draws the separator). The same list whatever tab is selected.
  */
 export function locationMenuItems(o: LocationMenuOptions): LocationMenuItem[][] {
-  const { selected } = o
-  const actions: LocationMenuItem[] = []
-  if (selected) {
-    actions.push({
-      label: o.t('bookings.filters.editLocation', { name: o.title(selected) }),
-      icon: 'i-lucide-pencil',
-      onSelect: () => o.onEdit(selected),
-    })
-  }
-  actions.push({ label: o.t('bookings.filters.addLocation'), icon: 'i-lucide-plus', onSelect: o.onAdd })
-  if (o.manageTo === null) return [actions]
-  return [actions, [{ label: o.t('bookings.filters.manageLocations'), icon: 'i-lucide-list', to: o.manageTo }]]
+  const edits = o.locations.map((location): LocationMenuItem => ({
+    label: o.title(location),
+    dot: location.color || '#3b82f6',
+    onSelect: () => o.onEdit(location),
+  }))
+  const add: LocationMenuItem = { label: o.t('bookings.filters.addLocation'), icon: 'i-lucide-plus', onSelect: o.onAdd }
+  return edits.length ? [edits, [add]] : [[add]]
 }

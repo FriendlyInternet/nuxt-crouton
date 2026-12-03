@@ -155,7 +155,7 @@ File: `app/components/LocationTabs.vue`
 | `locations` | `LocationData[]` | - | yes |  |
 | `modelValue` | `string \| null` | - | yes | Selected location id; `null` = All |
 | `showAll` | `boolean` | `false` | no | Put an "All" tab first (value `null`) |
-| `canAdd` | `boolean` | `false` | no | May manage locations: show the "⋯" menu after the row (emits `edit` / `add`, links to the locations page) |
+| `canAdd` | `boolean` | `false` | no | May manage locations: show the "⋯" menu after the row (emits `edit` / `add`) |
 | `isDisabled` | `((id: string) => boolean)` | `undefined` | no | Locations that can't be picked (dimmed, disabled) |
 
 | Event | Payload |

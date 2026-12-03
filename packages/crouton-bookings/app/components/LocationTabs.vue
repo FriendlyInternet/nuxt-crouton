@@ -6,9 +6,9 @@ import { ALL_LOCATIONS, locationMenuItems } from '../utils/location-tabs'
 /**
  * One sideways-scrolling row of location tabs (#4471), shared by the bookings
  * panel and the booking form. Optional "All" first, an admin "⋯" menu after the
- * row (never a tab, so never the active one): Edit <selected>, Add location,
- * Manage locations (#4832). With one location no tabs show — only the "⋯" when
- * `canAdd`.
+ * row (never a tab, so never the active one): one line per location (opens its
+ * edit form), then Add location (#4832). With one location no tabs show — only
+ * the "⋯" when `canAdd`.
  */
 interface Props {
   locations: LocationData[]
@@ -16,7 +16,7 @@ interface Props {
   modelValue: string | null
   /** Put an "All" tab first (value `null`) */
   showAll?: boolean
-  /** May manage locations: show the "⋯" menu after the row (emits `edit` / `add`, links to the locations page) */
+  /** May manage locations: show the "⋯" menu after the row (emits `edit` / `add`) */
   canAdd?: boolean
   /** Locations that can't be picked (dimmed, disabled) */
   isDisabled?: (id: string) => boolean
@@ -36,8 +36,6 @@ const emit = defineEmits<{
 
 const { t } = useT()
 const { locale } = useI18n()
-// The resolved useTeamContext (crouton-core's) has no buildAdminUrl, so the link is built from the slug, as UserPill does
-const { teamSlug } = useTeamContext()
 
 // Localized location title with fallbacks
 function getLocationTitle(location: LocationData): string {
@@ -73,12 +71,11 @@ const items = computed<LocationTab[]>(() => {
     : tabs
 })
 
-// The "⋯" menu (#4832): Edit the selected location (not on "All"), Add, Manage
+// The "⋯" menu (#4832): every location (same list on "All" or a location), then Add
 const menuItems = computed(() => locationMenuItems({
-  selected: props.locations.find(l => l.id === props.modelValue) ?? null,
+  locations: props.locations,
   title: getLocationTitle,
-  t: (key, params) => t(key, { params }),
-  manageTo: teamSlug.value ? `/admin/${teamSlug.value}/bookings/locations` : null,
+  t: key => t(key),
   onEdit: location => emit('edit', location),
   onAdd: () => emit('add'),
 }))
@@ -130,6 +127,14 @@ watch(() => props.modelValue, revealActiveTab, { flush: 'post' })
         class="shrink-0 ms-auto"
         :aria-label="t('bookings.filters.locationMenu')"
       />
+      <template #item-leading="{ item }">
+        <span
+          v-if="item.dot"
+          class="w-2 h-2 rounded-full shrink-0 mx-1"
+          :style="{ backgroundColor: item.dot }"
+        />
+        <UIcon v-else-if="item.icon" :name="item.icon" class="size-5 shrink-0" />
+      </template>
     </UDropdownMenu>
   </div>
 </template>
