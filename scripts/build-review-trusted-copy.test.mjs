@@ -15,7 +15,7 @@ const wf = readFileSync(resolve(root, '.github/workflows/build-review.yml'), 'ut
 test('build-review copies the whole scripts/ tree, never a hand-kept file list (#4206)', () => {
   assert.doesNotMatch(wf, /git show "[^"]*:scripts\/[^"]+"\s*>\s*"\$RUNNER_TEMP\/trusted/)
   assert.doesNotMatch(wf, /for [fF] in [^;\n]*\.mjs/)
-  const archives = wf.match(/git archive "[^"]+" scripts \| tar -x -C "\$RUNNER_TEMP\/trusted"/g) || []
+  const archives = wf.match(/git archive "[^"]+" scripts(?: harness\.config\.mjs)? \| tar -x -C "\$RUNNER_TEMP\/trusted"/g) || []
   assert.ok(archives.length >= 2, `expected a whole-tree copy in both steps, found ${archives.length}`)
 })
 

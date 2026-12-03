@@ -106,6 +106,8 @@ File: `app/components/Layout/List.vue`
 | `created` | `[]` |
 | `cancel` | `[]` |
 | `updated` | `[]` |
+| `attach` | `[]` |
+| `detach` | `[]` |
 
 ## CroutonBookingsList
 

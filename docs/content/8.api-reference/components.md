@@ -57,6 +57,7 @@ Shared chrome for editor-block NodeViews (#2414): selected border, label row, ed
 | `ui` | `Record<string, unknown>` | no |  |
 | `picker` | `boolean` | no |  |
 | `placeholder` | `string` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | no |  |
 
 ## CroutonCardHelpModal
 
