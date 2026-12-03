@@ -1,7 +1,6 @@
 /**
- * Field diff + value rule for activity rows written on the server (recordActivity).
- * Mirrors the browser tracker (app/composables/useCroutonEventTracker.ts) so a
- * server-written row reads the same in the Activité log.
+ * The diff rule every Activité row uses (create: all fields, update: changed,
+ * delete: all) — shared by `record-activity.ts`.
  */
 
 export type ActivityOperation = 'create' | 'update' | 'delete'

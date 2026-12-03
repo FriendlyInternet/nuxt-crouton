@@ -2,7 +2,7 @@
 
 ## Package Purpose
 
-Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks into `crouton:mutation` events to log all CREATE, UPDATE, DELETE operations with smart diff and user attribution; server code can also record directly with `recordActivity` or the `crouton:activity` Nitro hook.
+Audit trail for Nuxt Crouton collections. Server endpoints record every create/update/delete with `recordActivity` or the `crouton:activity` Nitro hook; the browser sends no entries (#4831).
 
 ## Key Files
 
@@ -19,7 +19,6 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 | `app/components/CroutonEventChangesTable.vue` | Before/after diff table |
 | `server/database/schema.ts` | Internal Drizzle schema for crouton_events table |
 | `server/database/migrations/` | SQL migrations bundled with the package |
-| `server/api/teams/[id]/crouton-collection-events/index.post.ts` | Write endpoint (called by tracker) |
 | `server/utils/record-activity.ts` | Server-side write: `recordActivity(event, input)`, never throws |
 | `server/utils/activity-changes.ts` | Field diff + value rule for server writes (`buildActivityChanges`, `toEventValue`) |
 | `server/plugins/activity-listener.ts` | `crouton:activity` hook → recordActivity; with a request the write finishes after the reply (`event.waitUntil`), without one it is awaited |
@@ -30,16 +29,10 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 ## How It Works
 
 ```
-User Action → nuxt-crouton mutation → crouton:mutation hook
-                                            ↓
-                                    Event Listener Plugin
-                                            ↓
-                                    Smart Diff (old → new)
-                                            ↓
-                                    Async Tracking (non-blocking)
-                                            ↓
-                                    crouton_events table
+save endpoint → crouton:activity hook → activity-listener plugin → recordActivity → crouton_events
 ```
+
+Guard: `scripts/lib/activity-guard.test.mjs` fails when a package list endpoint saves without recording (5 log/state tables allowlisted).
 
 ## Server-side recording
 
@@ -80,10 +73,6 @@ export default defineNuxtConfig({
       croutonEvents: {
         enabled: true,
         snapshotUserName: true,
-        errorHandling: {
-          mode: 'toast',        // 'silent' | 'toast' | 'throw'
-          logToConsole: true
-        },
         retention: {
           enabled: true,
           days: 90,
@@ -166,7 +155,7 @@ await exportToJSON({ filters })
 ## Common Tasks
 
 ### Disable tracking for specific collection
-Modify the event listener plugin to filter by collection name.
+Don't call `crouton:activity` from that collection's endpoints (and add it to the guard's allowlist with a reason).
 
 ### Add custom metadata
 Extend the event schema to include additional fields.
