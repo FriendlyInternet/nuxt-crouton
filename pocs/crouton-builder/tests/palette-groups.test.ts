@@ -37,7 +37,8 @@ describe('groupPaletteBlocks — Builder block row (#3748)', () => {
     // Same input the editor's row gets: groupPaletteBlocks(paletteBlocksOf(blocksList)).
     expect(shape(paletteBlocksOf(blocksList))).toEqual([
       ['Artists', ['List', 'Form', 'Stats']],
-      ['Bookings', ['Calendar', 'Locations', 'Bookings list']],
+      // New booking: the create card block (#2562)
+      ['Bookings', ['Calendar', 'Locations', 'New booking', 'Bookings list']],
       ['Gigs', ['List']],
       ['Layout', ['Top bar', 'Bottom nav', 'Spacer']],
     ])

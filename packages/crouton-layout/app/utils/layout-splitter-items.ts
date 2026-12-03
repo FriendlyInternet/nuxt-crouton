@@ -98,6 +98,21 @@ export function rendererHandleClass(direction: 'horizontal' | 'vertical', intera
 }
 
 /**
+ * Inline style for one pane of the renderer's HUG split (#986, #2562). A hug pane sizes
+ * to its content; a fill pane shares the rest — and in a VERTICAL split it keeps its
+ * block's minimum height, so an open hug form can't squash its neighbours to a sliver.
+ */
+export function hugPaneStyle(
+  hug: boolean,
+  direction: 'horizontal' | 'vertical',
+  minHeight: number,
+): Record<string, string> {
+  if (hug) return { flex: '0 0 auto' }
+  if (direction !== 'vertical') return { flex: '1 1 0' }
+  return { flex: '1 1 0', minHeight: `${Math.round(minHeight)}px` }
+}
+
+/**
  * What to do with a panel given the WANTED collapsed state vs its live state.
  * `want === undefined` means "no collapse context" → never touch the panel.
  */
