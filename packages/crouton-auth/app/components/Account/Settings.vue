@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { resolveComponent } from 'vue'
+
 /**
  * Account Settings Component
  *
