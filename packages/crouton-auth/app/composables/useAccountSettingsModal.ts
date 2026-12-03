@@ -17,12 +17,14 @@ import AccountSettingsModal from '../components/Account/SettingsModal.vue'
 type OverlayHandle = ReturnType<ReturnType<typeof useOverlay>['create']>
 
 let handle: OverlayHandle | null = null
-// Bumped on every open so the settings content remounts on the chosen tab
+// Bumped on every open so the settings content restarts on the chosen
+// section, or on the section list when none is given
 // (UDrawer never emits after:leave, so a closed sheet stays mounted).
 let openCount = 0
 
 export function useAccountSettingsModal() {
-  function open(tab = 'profile') {
+  /** No tab: a phone opens on the section list, desktop on Profiel */
+  function open(tab?: string) {
     openCount++
     if (!handle) {
       handle = useOverlay().create(AccountSettingsModal)

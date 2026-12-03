@@ -9,7 +9,7 @@ File: `app/components/Account/SettingsModal.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `defaultTab` | `string` | `"profile"` | no | Section to show first |
+| `defaultTab` | `string` | - | no | Section to open first; absent = the list on a phone, Profiel on desktop |
 | `openCount` | `number` | `0` | no | Changes on every open so the content restarts on `defaultTab` |
 
 ## AdminEmailLogs

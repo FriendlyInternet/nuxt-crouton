@@ -117,7 +117,7 @@ export function useUserMenuItems() {
         {
           label: t('navigation.accountSettings'),
           icon: 'i-lucide-user',
-          onSelect: () => accountModal.open('profile')
+          onSelect: () => accountModal.open()
         }
       ],
       preferenceItems.value,
