@@ -28,7 +28,7 @@ const deps = vi.hoisted(() => {
     calls,
     pagesToolDeps: () => ({
       teams: { findTeam: spy('findTeam'), canEditPages: spy('canEditPages'), listUserTeams: spy('listUserTeams') },
-      pages: { listTeamPagesForMcp: spy('listTeamPagesForMcp'), getStoredPageContentForMcp: spy('getStoredPageContentForMcp'), createPageForMcp: spy('createPageForMcp'), setHomePageForMcp: spy('setHomePageForMcp') },
+      pages: { listTeamPagesForMcp: spy('listTeamPagesForMcp'), getStoredPageContentForMcp: spy('getStoredPageContentForMcp'), createPageForMcp: spy('createPageForMcp'), setHomePageForMcp: spy('setHomePageForMcp'), updatePageSettingsForMcp: spy('updatePageSettingsForMcp'), movePageForMcp: spy('movePageForMcp') },
       room: { readCollabRoomDoc: spy('readCollabRoomDoc'), updateCollabRoomDoc: spy('updateCollabRoomDoc') },
       registry: {},
       checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [] }),
@@ -67,16 +67,18 @@ import listLayoutBlocks from '../server/mcp-pages/tools/list-layout-blocks'
 import createPage from '../server/mcp-pages/tools/create-page'
 import listPageOptions from '../server/mcp-pages/tools/list-page-options'
 import setHomePage from '../server/mcp-pages/tools/set-home-page'
+import updatePageSettings from '../server/mcp-pages/tools/update-page-settings'
+import movePage from '../server/mcp-pages/tools/move-page'
 
 type Tool = { name: string, inputSchema: Record<string, unknown>, handler: (args: any) => Promise<{ isError?: boolean, content: { text: string }[] }> }
-const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage] as unknown as Tool[]
+const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage] as unknown as Tool[]
 
 describe('/mcp page-tools handler definitions', () => {
   // covers: T6
-  it('is the unnamed default handler with exactly the nine page tools', () => {
+  it('is the unnamed default handler with exactly the eleven page tools', () => {
     const def = pagesHandler as unknown as { name?: string, tools: Tool[] }
     expect(def.name).toBeUndefined()
-    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'read_page', 'set_home_page'])
+    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'move_page', 'read_page', 'set_home_page', 'update_page_settings'])
     expect(def.tools).toEqual(ALL)
   })
 
@@ -119,7 +121,7 @@ describe('/mcp page-tools handler definitions', () => {
 
   // covers: T6
   it('every tool without access is refused and touches no team, page or room', async () => {
-    const args = { team: 'team-a', pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [], layout: {}, title: 'T', slug: 't' }
+    const args = { team: 'team-a', pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [], layout: {}, title: 'T', slug: 't', visibility: 'members', parentId: null, order: 0 }
     for (const tool of ALL) {
       const res = await tool.handler(args)
       expect(res.isError, tool.name).toBe(true)

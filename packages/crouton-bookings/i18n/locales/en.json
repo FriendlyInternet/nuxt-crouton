@@ -151,6 +151,7 @@
     "createCard": {
       "editBookingFor": "Edit booking for",
       "newBookingFor": "New booking for",
+      "savedFor": "Booking saved for {date}",
       "product": "Product",
       "time": "Time",
       "amount": "Amount",
@@ -159,7 +160,20 @@
       "sure": "sure?",
       "cancel": "Delete",
       "save": "Save",
-      "create": "Create"
+      "create": "Create",
+      "readOnly": "New bookings can't be made in preview.",
+      "pickDay": "Pick a day",
+      "missing": {
+        "location": "Select a location",
+        "date": "Pick a day",
+        "closed": "This day is closed",
+        "product": "Pick a product",
+        "group": "Pick {groups}",
+        "time": "Pick a time",
+        "slot": "A chosen time isn't available",
+        "amount": "Pick an amount that fits",
+        "limit": "Monthly booking limit reached"
+      }
     },
     "activity": {
       "someone": "Someone",

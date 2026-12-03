@@ -45,6 +45,7 @@ const LISTED = {
   'bookings-list': 'fill',
   'bookings-locations': 'fill',
   'bookings-filters': 'hug',
+  'bookings-create': 'hug',
   'artists-list': 'fill',
   'artists-form': 'fill',
   'bookings-package-list': 'fill',
@@ -54,7 +55,7 @@ const LISTED = {
 } as const
 
 const LAYOUT_IDS = ['collection-list', 'entity-form', 'stats'] as const
-const BOOKINGS_IDS = ['bookings-calendar', 'bookings-calendar-only', 'bookings-list', 'bookings-locations', 'bookings-filters'] as const
+const BOOKINGS_IDS = ['bookings-calendar', 'bookings-calendar-only', 'bookings-list', 'bookings-locations', 'bookings-filters', 'bookings-create'] as const
 
 const leaf = (blockId: string): LayoutNode => ({ type: 'leaf', blockId } as LayoutNode)
 
