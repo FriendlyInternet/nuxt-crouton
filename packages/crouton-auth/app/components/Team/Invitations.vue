@@ -34,12 +34,20 @@ interface Props {
   showTeamInvitations?: boolean
   /** Show invitations received by current user */
   showUserInvitations?: boolean
+  /** Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4836) */
+  hideHeader?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   showTeamInvitations: true,
-  showUserInvitations: false
+  showUserInvitations: false,
+  hideHeader: false
 })
+
+const emit = defineEmits<{
+  /** Number of invitations in the list — for a page header that shows its own refresh button (#4836) */
+  'update:count': [count: number]
+}>()
 
 const { t } = useT()
 const {
@@ -59,7 +67,7 @@ const invitations = ref<InvitationData[]>([])
 const loadingInvitationId = ref<string | null>(null)
 const isLoading = ref(false)
 
-// Load invitations
+// Load invitations (also exposed as refresh())
 async function loadInvitations() {
   if (!props.showTeamInvitations || !currentTeam.value) return
 
@@ -83,6 +91,12 @@ async function loadInvitations() {
 // /organization/* call triggers — watching the object loops (#4720).
 onMounted(loadInvitations)
 watch(() => currentTeam.value?.id, loadInvitations)
+
+// Tell the page how many invitations there are, so its own header can show the refresh button (#4836)
+watch(() => invitations.value.length, n => emit('update:count', n), { immediate: true })
+
+// The page's CroutonPageHeader drives refresh without a second fetch (#4836)
+defineExpose({ refresh: loadInvitations, isLoading })
 
 // Handle resend invitation
 async function handleResend(invitationId: string) {
@@ -252,7 +266,20 @@ const columns = computed<TableColumn<InvitationData>[]>(() => {
 
 <template>
   <div class="space-y-4">
-    <div class="flex items-center justify-between">
+    <p
+      v-if="hideHeader"
+      class="text-sm text-muted"
+    >
+      {{
+        showUserInvitations
+          ? t('teams.yourInvitationsDescription')
+          : t('teams.pendingInvitationsDescription')
+      }}
+    </p>
+    <div
+      v-else
+      class="flex items-center justify-between"
+    >
       <div>
         <h3 class="text-lg font-semibold">
           {{ showUserInvitations ? t('teams.yourInvitations') : t('teams.pendingInvitations') }}
