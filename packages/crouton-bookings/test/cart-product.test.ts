@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { ref, computed, reactive, watch, nextTick } from 'vue'
+import { ref, computed, reactive, watch, nextTick, type Ref } from 'vue'
 
 // #4110 (5a.2): the booking cart counts per product (the same rule as the server) and every
 // cart item carries a product and an amount. Runs the REAL useBookingCart + useBookingAvailability
@@ -45,6 +45,16 @@ const settle = async () => {
   }
 }
 
+// Which stubbed `useFetch` data a URL gets — first matching fragment wins.
+const fetchData: Array<[string, () => Ref<unknown>]> = [
+  ['customer-locations', () => locations],
+  ['bookings-settings', () => settings],
+]
+function fetchDataFor(url: string): Ref<unknown> {
+  const hit = fetchData.find(([fragment]) => url.includes(fragment))
+  return hit ? hit[1]() : ref(null)
+}
+
 beforeEach(() => {
   states.clear()
   locations = ref(baseLocations())
@@ -63,10 +73,8 @@ beforeEach(() => {
   g.useNuxtApp = () => ({ $i18n: { locale: ref('en') } })
   g.useRemoteCollectionRefresh = () => {}
   g.useState = (k: string, init: () => any) => { if (!states.has(k)) states.set(k, ref(init())); return states.get(k) }
-  g.useFetch = (url: any) => ({
-    data: String(url?.() ?? '').includes('customer-locations')
-      ? locations
-      : String(url?.() ?? '').includes('bookings-settings') ? settings : ref(null),
+  g.useFetch = (url: () => string | null) => ({
+    data: fetchDataFor(String(url())),
     status: ref('success'),
     refresh: async () => {},
   })
