@@ -25,7 +25,7 @@ export default defineCroutonManifest({
     { name: 'teamSettings', tableName: 'teamSettings', description: 'Per-team settings' },
   ],
   provides: {
-    composables: ['useAuth', 'useTeamContext'],
+    composables: ['useAuth'],
     components: [
       { name: 'AccountSettingsModal', description: 'Account settings wrapped in a modal, for public page navigation' },
       { name: 'AdminEmailLogs', description: 'Auth email log history with stats, filtering and error details' },

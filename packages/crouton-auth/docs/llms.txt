@@ -22,4 +22,3 @@ Props, events and slots: [components.md](components.md)
 ## Composables
 
 - `useAuth`
-- `useTeamContext`

@@ -55,3 +55,4 @@ Props, events and slots: [components.md](components.md)
 - `useCollections`
 - `useCroutonApps`
 - `useDisplayConfig`
+- `useTeamContext`

@@ -490,48 +490,21 @@ const { teams, currentTeam, switchTeam, showTeamSwitcher } = useTeam()
 
 ### useTeamContext()
 
-Mode-aware team context resolution for URL building and navigation.
+`useTeamContext()` is provided by `@fyit/crouton-core`, not by this package. crouton-auth's team-aware components need `@fyit/crouton-core` in the same app; apps get both by extending `@fyit/crouton-core`.
 
 ```typescript
 const {
-  // Core values
-  teamId,                  // ComputedRef<string | null>
-  teamSlug,                // ComputedRef<string | null>
-  team,                    // Full team object
-
-  // State
-  hasTeamContext,          // ComputedRef<boolean>
-  useTeamInUrl,            // ComputedRef<boolean> - true if multi-tenant
-  isTeamRoute,             // ComputedRef<boolean>
-  routeTeamParam,          // ComputedRef<string | undefined>
-  isTeamSynced,            // URL team matches session
-  isResolved,              // Ref<boolean>
-  hasError,                // Ref<boolean>
-  error,                   // Ref<string | null>
-
-  // URL builders
-  buildDashboardUrl,       // (path: string, teamSlug?: string) => string
-  buildApiUrl,             // (path: string, teamId?: string) => string
-
-  // Actions
-  resolveTeamFromRoute,    // () => Promise<TeamContextResolution>
-  navigateToTeamRoute,     // (path: string, teamSlug?: string) => Promise<void>
+  getTeamId,          // () => string | undefined
+  getTeamSlug,        // () => string | undefined
+  getTeamName,        // () => string | undefined (falls back to the slug)
+  teamId,             // ComputedRef<string | null>
+  teamSlug,           // ComputedRef<string | null>
+  teamName,           // ComputedRef<string | null>
+  hasTeamContext,     // ComputedRef<boolean>
+  useTeamInUrl,       // ComputedRef<boolean> (always true)
+  buildDashboardUrl,  // (path, teamSlug?) => '/dashboard/<slug><path>'
+  buildApiUrl,        // (path, teamId?) => '/api/teams/<id><path>'
 } = useTeamContext()
-```
-
-**Example: Mode-aware URL building**
-
-```vue
-<script setup lang="ts">
-const { buildAdminUrl, buildApiUrl, teamId } = useTeamContext()
-
-// Multi-tenant: /admin/acme/settings
-// Single-tenant: /admin/settings
-const settingsUrl = buildAdminUrl('/settings')
-
-// Fetch team-scoped data
-const { data } = await useFetch(buildApiUrl('/bookings'))
-</script>
 ```
 
 ---
