@@ -14,18 +14,24 @@
  * The *intrinsic* layer (each pane reflowing to its own width via `@container`)
  * lives in `CroutonLayoutRenderer`'s CSS and needs nothing here — the two
  * compose: this picks the arrangement; the renderer reflows within each pane.
+ *
+ * PUBLISHED path (#4866): with `interactive=false` and no `width`, nothing is measured
+ * before drawing. The tier plan (`planLayoutTiers`) is rendered ONCE — the server sends
+ * every tier at once as Tailwind container-query classes on the named container
+ * `layout` (this host), so the right arrangement shows before any script runs. The
+ * host's one `useElementSize` only unmounts panes the CSS already hides, after mount.
  */
-import { computed, provide, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, onMounted, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
-import type { CollapsedPane } from '../utils/layout-responsive'
+import type { CollapsedPane, LayoutTier, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { findPlanPath, foldedLeaves, normalizeCollapseStyle } from '../utils/layout-responsive'
+import { ALL_TIERS, findPlanPath, foldedLeaves, hideClasses, isSubtreeCollapsed, normalizeCollapseStyle, planLayoutTiers, snapTier } from '../utils/layout-responsive'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
-import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY } from '../composables/useCroutonLayoutResponsive'
+import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY } from '../composables/useCroutonLayoutResponsive'
 
 const props = withDefaults(
   defineProps<{
@@ -68,13 +74,30 @@ const { resolved, visibleRoot, collapsedPanes, variants, activeBreakpoint } = us
   effectiveWidth,
 )
 
-provide(LAYOUT_VARIANTS_KEY, variants)
+// The CSS (published) path — a setup-time constant on purpose: a host never flips a mounted
+// renderer between editor and published mode, and a constant keeps the server and the
+// browser on the same branch (no hydration mismatch).
+const cssPath = !props.interactive && props.width === undefined
+const plan = computed(() => planLayoutTiers(props.tree))
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+// The measured tier, only after mount (width 0 = unknown → every pane stays mounted).
+// It never decides what is drawn — the CSS does; this only unmounts what CSS hides.
+const currentTier = computed<LayoutTier | null>(() =>
+  cssPath && mounted.value && measured.value > 0 ? snapTier(measured.value) : null,
+)
+
+// No per-size widget variants on the CSS path yet (1a): saved `variants` stay in the data.
+const activeVariants = computed<Record<string, string>>(() => (cssPath ? {} : variants.value))
+provide(LAYOUT_VARIANTS_KEY, activeVariants)
+provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier: currentTier.value } : null)))
 // The known container width → the recursive renderer falls back to it when its own
 // ResizeObserver reads 0 (transform-scaled device frame), so min-width + auto-stack hold.
 provide(LAYOUT_CONTAINER_WIDTH_KEY, effectiveWidth)
 
 const collapseStyle = computed(() => normalizeCollapseStyle(resolved.value.collapseStyle))
-const inPlace = computed(() => isInPlaceCollapse(collapseStyle.value))
+// On the CSS path in-place styles are drawn as gutter tabs (#4772 Do 3).
+const inPlace = computed(() => !cssPath && isInPlaceCollapse(collapseStyle.value))
 
 // Expand = OVERLAY DRAWER (#873/#875 follow-up). Clicking a collapsed pane (gutter tab or
 // in-place handle) peeks it as an overlay sliding over the content — the collapsed zone
@@ -127,10 +150,70 @@ function expandById(blockId: string) {
 function panesOnEdge(edge: LayoutCollapseEdge) {
   return collapsedPanes.value.map((pane, i) => ({ pane, i })).filter(e => e.pane.recipe.edge === edge)
 }
-function edgeHasPanes(edge: LayoutCollapseEdge) { return collapsedPanes.value.some(p => p.recipe.edge === edge) }
 
 // One tuck-affordance chip (tab / button / dot), reused in all four edge rails.
-const [DefineTuck, ReuseTuck] = createReusableTemplate<{ pane: CollapsedPane, i: number }>()
+const [DefineTuck, ReuseTuck] = createReusableTemplate<{ pane: CollapsedPane, pick: () => void, extraClass?: string }>()
+
+// --- CSS-path rails (#4866) ---------------------------------------------------
+// Every leaf that folds at SOME tier gets a tab, always in the DOM; each tab hides at the
+// tiers it isn't folded at. A rail hides only where ALL its tabs hide (intersection).
+function foldPane(fold: PlanFold): CollapsedPane {
+  return { blockId: fold.leaf.blockId, ...(fold.label ? { label: fold.label } : {}), recipe: fold.recipe }
+}
+function tabHideTiers(fold: PlanFold): LayoutTier[] {
+  return ALL_TIERS.filter(t => !fold.tiers.includes(t))
+}
+function foldsOnEdge(edge: LayoutCollapseEdge) {
+  return plan.value.folds.map((fold, fi) => ({ fold, fi })).filter(e => e.fold.recipe.edge === edge)
+}
+function railHideClass(edge: LayoutCollapseEdge): string {
+  const list = foldsOnEdge(edge)
+  return hideClasses(ALL_TIERS.filter(t => list.every(e => tabHideTiers(e.fold).includes(t))))
+}
+// Tiers at which the WHOLE layout is folded (no parent pane wrapper to hide).
+const wholeFoldedTiers = computed<LayoutTier[]>(() =>
+  ALL_TIERS.filter(t => isSubtreeCollapsed(plan.value.root, new Set(plan.value.collapsed[t]))),
+)
+const contentHidden = computed(() => currentTier.value != null && wholeFoldedTiers.value.includes(currentTier.value))
+
+// --- One rail skeleton for both paths ------------------------------------------
+/** One tab in a rail: its pane, what a click does, and (CSS path) its per-tier hide classes. */
+interface RailEntry { key: string, pane: CollapsedPane, pick: () => void, extraClass: string }
+function railEntries(edge: LayoutCollapseEdge): RailEntry[] {
+  if (cssPath) {
+    return foldsOnEdge(edge).map(({ fold, fi }) => ({
+      key: fold.key,
+      pane: foldPane(fold),
+      pick: () => openFold(fi),
+      extraClass: hideClasses(tabHideTiers(fold)),
+    }))
+  }
+  return panesOnEdge(edge).map(({ pane, i }) => ({ key: `${pane.blockId}-${i}`, pane, pick: () => peek(i), extraClass: '' }))
+}
+const RAIL_CLASS: Record<LayoutCollapseEdge, string> = {
+  top: 'flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-b border-default bg-elevated/50 p-1.5',
+  bottom: 'flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-t border-default bg-elevated/50 p-1.5',
+  left: 'flex shrink-0 flex-col items-center justify-center gap-1.5 border-r border-default bg-elevated/50 p-1.5',
+  right: 'flex shrink-0 flex-col items-center justify-center gap-1.5 border-l border-default bg-elevated/50 p-1.5',
+}
+function railClass(edge: LayoutCollapseEdge): string {
+  return cssPath ? `${RAIL_CLASS[edge]} ${railHideClass(edge)}` : RAIL_CLASS[edge]
+}
+const [DefineRail, ReuseRail] = createReusableTemplate<{ edge: LayoutCollapseEdge }>()
+
+const TUCK_CLASS: Record<string, string> = {
+  tab: 'rounded-md border border-default bg-default px-2 py-1.5',
+  button: 'rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-primary',
+  dot: 'size-8 justify-center rounded-full border border-default bg-default p-0',
+}
+function tuckTitle(pane: CollapsedPane): string {
+  return `Expand ${pane.label ? pane.label + ' · ' : ''}${pane.blockId}`
+}
+
+// The "Every pane is tucked" message: CSS path → present when the layout is wholly folded at
+// some tier, hidden at every other tier; measured path → when nothing is visible.
+const showMessage = computed(() => (cssPath ? wholeFoldedTiers.value.length > 0 : !visibleRoot.value))
+const messageClass = computed(() => (cssPath ? hideClasses(ALL_TIERS.filter(t => !wholeFoldedTiers.value.includes(t))) : ''))
 
 // Store scope (#3650): reuse one above, else provide our own from the whole tree (so the
 // tree's `sources` options apply) — the `CroutonLayoutRenderer` below then finds it, and
@@ -148,7 +231,7 @@ const overlayConfig = computed<Record<string, unknown>>(() => {
   const leaf = openLeaf.value
   if (!leaf) return {}
   const config = sanitizeOverlayConfig(leaf.blockId, leaf.config)
-  const variant = variants.value[leaf.blockId]
+  const variant = activeVariants.value[leaf.blockId]
   // Same merge as `CroutonLayoutRenderer`'s `safeConfig`: the active variant wins.
   return variant ? { ...config, variant } : config
 })
@@ -157,6 +240,8 @@ const overlayProps = computed(() => ({ ...overlayConfig.value, ...binding.value.
 // Width changed: keep the drawer on the same pane while it is still folded, re-pointing
 // to the new leaf object when a checkpoint copy swapped it; close once it unfolds.
 watch([foldedLeafList, () => resolved.value.root], ([list]) => {
+  // CSS path: the drawer holds a `plan.root` leaf — never compare it to the measured list.
+  if (cssPath) return
   const cur = openLeaf.value
   if (!cur) return
   if (list.includes(cur)) return
@@ -168,6 +253,23 @@ watch([foldedLeafList, () => resolved.value.root], ([list]) => {
   if (i < 0) return close()
   openLeaf.value = list[i]!
   openPane.value = collapsedPanes.value[i] ?? openPane.value
+})
+
+// CSS path (#4772 Do 4): a tab opens its `PlanFold.leaf` (by reference — `plan.root` is the
+// tree's own root); the drawer closes once the measured tier no longer folds it.
+function openFold(fi: number) {
+  const f = plan.value.folds[fi]
+  if (!f) return
+  overlayEdge.value = f.recipe.edge ?? 'right'
+  openPane.value = foldPane(f)
+  openLeaf.value = f.leaf
+  openKey = f.key
+  emit('expand', f.leaf.blockId)
+}
+watch([currentTier, plan], ([t, p]) => {
+  if (!cssPath || !openLeaf.value || t == null) return
+  const f = p.folds.find(x => x.leaf === openLeaf.value)
+  if (!f || !f.tiers.includes(t)) close()
 })
 
 // Provide the in-place collapse context to the recursive renderer — only when an
@@ -187,17 +289,39 @@ const overlayPlacement = computed(() => ({
 }[overlayEdge.value]))
 const overlayTransition = computed(() => `mq-drawer-${overlayEdge.value}`)
 
-defineExpose({ activeBreakpoint, collapseStyle, openLeaf })
+defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
 </script>
 
 <template>
   <div
     ref="hostRef"
     class="relative flex h-full w-full"
+    :class="cssPath ? '@container/layout' : ''"
   >
+    <!-- one tuck affordance, reused in every rail (measured + CSS paths) -->
+    <DefineTuck v-slot="{ pane, pick, extraClass }">
+      <button
+        type="button"
+        :title="tuckTitle(pane)"
+        class="flex items-center gap-1.5 text-xs font-medium shadow-sm transition-transform hover:text-primary active:scale-95"
+        :class="[TUCK_CLASS[pane.recipe.affordance], extraClass]"
+        @click="pick()"
+      >
+        <UIcon name="i-lucide-layout-panel-left" class="size-3.5 shrink-0" />
+        <span v-if="pane.recipe.affordance !== 'dot'" class="max-w-28 truncate">{{ pane.label || pane.blockId }}</span>
+      </button>
+    </DefineTuck>
+
+    <!-- one edge rail, shared by both paths (`railEntries` picks the tabs) -->
+    <DefineRail v-slot="{ edge }">
+      <div v-if="railEntries(edge).length" :class="railClass(edge)">
+        <ReuseTuck v-for="entry in railEntries(edge)" :key="entry.key" :pane="entry.pane" :pick="entry.pick" :extra-class="entry.extraClass" />
+      </div>
+    </DefineRail>
+
     <!-- In-place collapse (WS6 #875): render the FULL resolved tree — collapsed panes
          stay in their slots as motion handles (provided via LAYOUT_COLLAPSE_KEY) and the
-         splitter hands their space back to siblings. No gutter rail. -->
+         splitter hands their space back to siblings. No gutter rail. Never on the CSS path. -->
     <template v-if="inPlace">
       <CroutonLayoutRenderer
         :node="resolved.root"
@@ -209,64 +333,49 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf })
 
     <!-- gutter-tabs (default), generalised to PER-EDGE rails (#852): each collapsed pane leaves
          to the edge its recipe names, as its chosen affordance (tab / button / dot). The rails
-         reserve space so the visible content reflows inside them. -->
+         reserve space so the visible content reflows inside them.
+         PUBLISHED / CSS path (#4866): the same skeleton, but every tier is drawn at once,
+         switched by container-query classes on the `layout` container (this host). Rails come
+         from the plan's folds — each tab hides at the tiers it isn't folded; a rail hides only
+         where all its tabs do. -->
     <template v-else>
-      <!-- one tuck affordance, reused in every rail -->
-      <DefineTuck v-slot="{ pane, i }">
-        <button
-          type="button"
-          :title="`Expand ${pane.label ? pane.label + ' · ' : ''}${pane.blockId}`"
-          class="flex items-center gap-1.5 text-xs font-medium shadow-sm transition-transform hover:text-primary active:scale-95"
-          :class="{
-            'rounded-md border border-default bg-default px-2 py-1.5': pane.recipe.affordance === 'tab',
-            'rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-primary': pane.recipe.affordance === 'button',
-            'size-8 justify-center rounded-full border border-default bg-default p-0': pane.recipe.affordance === 'dot',
-          }"
-          @click="peek(i)"
-        >
-          <UIcon name="i-lucide-layout-panel-left" class="size-3.5 shrink-0" />
-          <span v-if="pane.recipe.affordance !== 'dot'" class="max-w-28 truncate">{{ pane.label || pane.blockId }}</span>
-        </button>
-      </DefineTuck>
-
       <div class="flex h-full w-full flex-col">
-        <!-- top rail -->
-        <div v-if="edgeHasPanes('top')" class="flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-b border-default bg-elevated/50 p-1.5">
-          <ReuseTuck v-for="entry in panesOnEdge('top')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
-        </div>
+        <ReuseRail edge="top" />
 
         <div class="flex min-h-0 flex-1">
-          <!-- left rail -->
-          <div v-if="edgeHasPanes('left')" class="flex shrink-0 flex-col items-center justify-center gap-1.5 border-r border-default bg-elevated/50 p-1.5">
-            <ReuseTuck v-for="entry in panesOnEdge('left')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
-          </div>
+          <ReuseRail edge="left" />
 
-          <!-- content: the survivors, reflowed -->
           <div class="min-w-0 flex-1">
+            <!-- CSS path: the whole plan root; folded panes hide per tier inside it. When the
+                 WHOLE layout is folded at a tier, this wrapper hides there (the renderer's grid
+                 root has an inline `display`, which would beat a hide class on it). -->
+            <div v-if="cssPath" class="h-full w-full" :class="hideClasses(wholeFoldedTiers)">
+              <CroutonLayoutRenderer
+                v-if="!contentHidden"
+                :node="plan.root"
+                :interactive="false"
+              />
+            </div>
+            <!-- measured path: the survivors, reflowed -->
             <CroutonLayoutRenderer
-              v-if="visibleRoot"
+              v-else-if="visibleRoot"
               :node="visibleRoot"
               :interactive="interactive"
               @layout-change="onInnerLayout"
             />
             <div
-              v-else
+              v-if="showMessage"
               class="grid h-full w-full place-items-center p-6 text-center text-sm text-muted"
+              :class="messageClass"
             >
               Every pane is tucked — tap one on an edge to bring it back.
             </div>
           </div>
 
-          <!-- right rail -->
-          <div v-if="edgeHasPanes('right')" class="flex shrink-0 flex-col items-center justify-center gap-1.5 border-l border-default bg-elevated/50 p-1.5">
-            <ReuseTuck v-for="entry in panesOnEdge('right')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
-          </div>
+          <ReuseRail edge="right" />
         </div>
 
-        <!-- bottom rail -->
-        <div v-if="edgeHasPanes('bottom')" class="flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-t border-default bg-elevated/50 p-1.5">
-          <ReuseTuck v-for="entry in panesOnEdge('bottom')" :key="`${entry.pane.blockId}-${entry.i}`" :pane="entry.pane" :i="entry.i" />
-        </div>
+        <ReuseRail edge="bottom" />
       </div>
     </template>
 
