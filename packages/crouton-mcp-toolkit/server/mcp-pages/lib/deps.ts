@@ -9,7 +9,7 @@
  * (which the module refuses unless crouton-pages + crouton-collab are extended).
  */
 import { readCollabRoomDoc, signalCollectionChange, updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
-import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, setHomePageForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
+import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, movePageForMcp, setHomePageForMcp, updatePageSettingsForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
 import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-placement-check'
 import type { PagesToolDeps } from './tools'
 import type { PagesAccess } from './auth'
@@ -24,7 +24,7 @@ export function pagesToolDeps(): PagesToolDeps {
   const runtime = useRuntimeConfig() as { croutonI18n?: { defaultLocale?: string } }
   return {
     teams: pagesTeamDeps(),
-    pages: { listTeamPagesForMcp, getStoredPageContentForMcp, createPageForMcp, setHomePageForMcp },
+    pages: { listTeamPagesForMcp, getStoredPageContentForMcp, createPageForMcp, setHomePageForMcp, updatePageSettingsForMcp, movePageForMcp },
     room: {
       readCollabRoomDoc: ref => readCollabRoomDoc(ref),
       updateCollabRoomDoc: (ref, mutate, options) => updateCollabRoomDoc(ref, mutate, { presence: options?.presence })
