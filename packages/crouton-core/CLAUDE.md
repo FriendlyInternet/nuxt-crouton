@@ -118,7 +118,8 @@ export default defineNuxtConfig({
 | `server/utils/redirectCache.ts` | In-memory redirect cache with thundering herd protection |
 | `server/database/schema/redirects.ts` | Drizzle schema for `crouton_redirects` table |
 | `server/database/queries/redirects.ts` | CRUD queries + `getActiveCroutonRedirects()` for cache |
-| `server/api/teams/[id]/crouton-redirects/` | Team-scoped CRUD API — `requireCan(event, 'site:manage')` (#4108; queries take `{ seesAll }`, not a role); input validated by `server/utils/redirectValidation.ts` (status 301/302/307/308, same-site `toPath`) |
+| `server/api/teams/[id]/crouton-redirects/` | Team-scoped CRUD API — `requireCan(event, 'site:manage')` (#4108; queries take `{ seesAll }`, not a role); input validated by `server/utils/redirectValidation.ts` (status 301/302/307/308, same-site `toPath`). Each create/update/delete records one Activité entry (`croutonRedirects`, with before/after) through `server/utils/redirectActivity.ts`; a 404 records nothing (#4831) |
+| `server/utils/redirectActivity.ts` | `readRedirectBefore(teamId, id)` (team-scoped before-read, null on miss or error) + `recordRedirectActivity(...)` (calls the `crouton:activity` hook with `source: 'crouton-core'`; a hook failure is only logged, never fails the save) (#4831) |
 | `types/redirects.ts` | `CroutonRedirect`, `CroutonRedirectFormData`, `NewCroutonRedirect` types |
 
 ## Architecture
