@@ -36,17 +36,22 @@ const stubs = {
     emits: ['click'],
     template: '<button class="section-item" :aria-label="ariaLabel" @click="$emit(\'click\')"><slot />{{ label }}</button>'
   },
-  // The section forms, stubbed by their component name
-  ProfileForm: { template: '<div class="form-profile" />' },
-  PasswordForm: { template: '<div class="form-password" />' },
-  SecuritySettings: true,
-  Sessions: { template: '<div class="form-sessions" />' },
-  LinkedAccounts: true,
-  DeleteAccount: { template: '<div class="form-danger" />' }
+  USeparator: true
+}
+
+// The section forms, registered under their auto-import names
+const components = {
+  AccountProfileForm: { template: '<div class="form-profile" />' },
+  AccountPasswordForm: { template: '<div class="form-password" />' },
+  AccountTwoFactorSetup: { template: '<div />' },
+  AccountPasskeyManager: { template: '<div />' },
+  AccountSessions: { template: '<div class="form-sessions" />' },
+  AccountLinkedAccounts: { template: '<div />' },
+  AccountDeleteAccount: { template: '<div class="form-danger" />' }
 }
 
 function mountSettings(props: Record<string, unknown> = {}) {
-  return mount(Settings as any, { props, global: { stubs } })
+  return mount(Settings as any, { props, global: { stubs, components } })
 }
 
 describe('Account/Settings.vue (#3240)', () => {

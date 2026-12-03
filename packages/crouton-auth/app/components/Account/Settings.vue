@@ -13,14 +13,6 @@
  * <AccountSettings v-model:section="section" stacked />
  * ```
  */
-import type { Component } from 'vue'
-import ProfileForm from './ProfileForm.vue'
-import PasswordForm from './PasswordForm.vue'
-import SecuritySettings from './SecuritySettings.vue'
-import Sessions from './Sessions.vue'
-import LinkedAccounts from './LinkedAccounts.vue'
-import DeleteAccount from './DeleteAccount.vue'
-
 const props = defineProps<{
   /** Section to open first. Absent: stacked starts on the list, otherwise on `profile` */
   defaultTab?: string
@@ -32,18 +24,9 @@ const props = defineProps<{
 const section = defineModel<string | null>('section')
 
 const { t } = useT()
+const { hasPasskeys, has2FA } = useAuth()
 
 const sections = useAccountSettingsSections()
-
-/** What each section renders */
-const SECTION_CONTENT: Record<string, Component> = {
-  profile: ProfileForm,
-  password: PasswordForm,
-  security: SecuritySettings,
-  sessions: Sessions,
-  linked: LinkedAccounts,
-  danger: DeleteAccount
-}
 
 // `undefined` = not chosen yet (use defaultTab); `null` = show the list.
 const picked = computed(() => section.value === undefined ? props.defaultTab : section.value)
@@ -51,7 +34,6 @@ const fallback = computed(() => props.stacked ? null : 'profile')
 const current = computed<string | null>(() => picked.value ?? fallback.value)
 
 const showList = computed(() => !props.stacked || current.value === null)
-const openContent = computed(() => current.value === null ? undefined : SECTION_CONTENT[current.value])
 
 const layout = computed(() => props.stacked
   ? { root: 'space-y-4', nav: 'flex flex-col gap-1' }
@@ -95,10 +77,33 @@ const navItems = computed(() => sections.value.map((item) => {
 
     <!-- Open section -->
     <div
-      v-if="openContent"
+      v-if="current !== null"
       class="min-w-0 flex-1"
     >
-      <component :is="openContent" />
+      <!-- Profile -->
+      <AccountProfileForm v-if="current === 'profile'" />
+
+      <!-- Password -->
+      <AccountPasswordForm v-else-if="current === 'password'" />
+
+      <!-- Security -->
+      <div
+        v-else-if="current === 'security'"
+        class="space-y-8"
+      >
+        <AccountTwoFactorSetup v-if="has2FA" />
+        <USeparator v-if="has2FA && hasPasskeys" />
+        <AccountPasskeyManager v-if="hasPasskeys" />
+      </div>
+
+      <!-- Sessions -->
+      <AccountSessions v-else-if="current === 'sessions'" />
+
+      <!-- Linked accounts -->
+      <AccountLinkedAccounts v-else-if="current === 'linked'" />
+
+      <!-- Danger zone -->
+      <AccountDeleteAccount v-else-if="current === 'danger'" />
     </div>
   </div>
 </template>
