@@ -24,7 +24,6 @@ const props = defineProps<{
 const section = defineModel<string | null>('section')
 
 const { t } = useT()
-const { hasPasskeys, has2FA } = useAuth()
 
 const sections = useAccountSettingsSections()
 
@@ -38,6 +37,18 @@ const showList = computed(() => !props.stacked || current.value === null)
 const layout = computed(() => props.stacked
   ? { root: 'space-y-4', nav: 'flex flex-col gap-1' }
   : { root: 'flex gap-6', nav: 'flex flex-col gap-1 w-48 shrink-0' })
+
+// One component per section; `security` (2FA + passkeys) lives in AccountSecurity.
+const SECTION_COMPONENTS: Record<string, ReturnType<typeof resolveComponent>> = {
+  profile: resolveComponent('AccountProfileForm'),
+  password: resolveComponent('AccountPasswordForm'),
+  security: resolveComponent('AccountSecurity'),
+  sessions: resolveComponent('AccountSessions'),
+  linked: resolveComponent('AccountLinkedAccounts'),
+  danger: resolveComponent('AccountDeleteAccount')
+}
+
+const sectionComponent = computed(() => current.value ? SECTION_COMPONENTS[current.value] : undefined)
 
 const ITEM_UI = { base: 'justify-start', label: 'whitespace-normal text-start', trailingIcon: 'ms-auto' }
 
@@ -80,30 +91,11 @@ const navItems = computed(() => sections.value.map((item) => {
       v-if="current !== null"
       class="min-w-0 flex-1"
     >
-      <!-- Profile -->
-      <AccountProfileForm v-if="current === 'profile'" />
-
-      <!-- Password -->
-      <AccountPasswordForm v-else-if="current === 'password'" />
-
-      <!-- Security -->
-      <div
-        v-else-if="current === 'security'"
-        class="space-y-8"
-      >
-        <AccountTwoFactorSetup v-if="has2FA" />
-        <USeparator v-if="has2FA && hasPasskeys" />
-        <AccountPasskeyManager v-if="hasPasskeys" />
-      </div>
-
-      <!-- Sessions -->
-      <AccountSessions v-else-if="current === 'sessions'" />
-
-      <!-- Linked accounts -->
-      <AccountLinkedAccounts v-else-if="current === 'linked'" />
-
-      <!-- Danger zone -->
-      <AccountDeleteAccount v-else-if="current === 'danger'" />
+      <!-- Profile · Password · Security · Sessions · Linked accounts · Danger zone -->
+      <component
+        :is="sectionComponent"
+        v-if="sectionComponent"
+      />
     </div>
   </div>
 </template>

@@ -98,7 +98,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 
 ### Account Components
 - `ProfileForm`, `PasswordForm`, `Settings`
-- `TwoFactorSetup`, `PasskeyManager`
+- `TwoFactorSetup`, `PasskeyManager`, `Security` (2FA + passkeys section)
 - `LinkedAccounts`, `DeleteAccount`
 
 ### Team Components
