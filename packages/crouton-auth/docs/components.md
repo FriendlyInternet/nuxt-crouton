@@ -85,6 +85,11 @@ File: `app/components/Team/Invitations.vue`
 | --- | --- | --- | --- | --- |
 | `showTeamInvitations` | `boolean` | `true` | no | Show pending invitations for current team (admin view) |
 | `showUserInvitations` | `boolean` | `false` | no | Show invitations received by current user |
+| `hideHeader` | `boolean` | `false` | no | Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4836) |
+
+| Event | Payload |
+| --- | --- |
+| `update:count` | `[count: number]` |
 
 ## TeamMemberInviteForm
 
@@ -117,9 +122,9 @@ File: `app/components/Team/Members.vue`
 
 | Event | Payload |
 | --- | --- |
+| `update:count` | `[count: number]` |
 | `update:layout` | `[value: "grid" \| "table"]` |
 | `invite` | `[]` |
-| `update:count` | `[count: number]` |
 
 ## TeamSettings
 

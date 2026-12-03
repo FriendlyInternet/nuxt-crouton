@@ -3,16 +3,19 @@
  *
  * Every query is scoped by `teamId` — a page id from another team reads as
  * not found. The reads only SELECT: the edit tools change the live collab room
- * and the owner saves. Two writes: `createPageForMcp` inserts a NEW page as a
- * draft, and `setHomePageForMcp` (#4613) renumbers the team's top-level page
- * `order` only. Neither publishes, deletes or changes a page's content.
+ * and the owner saves. Four writes: `createPageForMcp` inserts a NEW page as a
+ * draft, `setHomePageForMcp` (#4613) renumbers the team's top-level page
+ * `order` only, `updatePageSettingsForMcp` (#4194) changes settings and
+ * per-locale title / slug / SEO, and `movePageForMcp` (#4194) changes parent /
+ * order (with the subtree's path / depth). None publishes, deletes or changes a
+ * page's content.
  */
 import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesPages } from '../../collections/pages/server/database/schema'
-import { createPagesPage, reorderSiblingsPagesPages } from '../../collections/pages/server/database/queries'
+import { createPagesPage, reorderSiblingsPagesPages, updatePagesPage, updatePositionPagesPage } from '../../collections/pages/server/database/queries'
 
-type Translations = Record<string, { title?: string, slug?: string, content?: unknown } | undefined>
+type Translations = Record<string, { title?: string, slug?: string, content?: unknown, [key: string]: unknown } | undefined>
 
 export interface McpPageSummary {
   id: string
@@ -240,6 +243,211 @@ export async function setHomePageForMcp(
   const updates = [{ id: pageId, order: 0 }, ...others.map((r, i) => ({ id: r.id, order: i + 1 }))]
   await reorderSiblingsPagesPages(teamId, updates, undefined, { seesAll: true })
   return { data: { pageId, status: page.status }, error: null }
+}
+
+/** Per-locale fields `updatePageSettingsForMcp` may change (never `content`). */
+export interface McpTranslationPatch {
+  title?: string
+  slug?: string
+  seoTitle?: string
+  seoDescription?: string
+}
+
+export interface McpUpdatePageSettingsInput extends McpCreatePageSettings {
+  translations?: Record<string, McpTranslationPatch>
+}
+
+export type McpUpdatePageSettingsError = 'page_not_found' | 'slug_taken'
+
+interface SettingsRow {
+  id: string
+  status: string
+  parentId: string | null
+  slug: string
+  config: Record<string, unknown> | null
+  translations: Translations | null
+}
+
+/** Only these columns may be written as settings — never status, publishedAt, content or placement. */
+const SETTING_COLUMNS = ['pageType', 'visibility', 'showInNavigation', 'layout', 'seoTitle', 'seoDescription', 'ogImage', 'robots'] as const
+const TRANSLATION_FIELDS = ['title', 'slug', 'seoTitle', 'seoDescription'] as const
+
+function pick<K extends string>(obj: Record<string, unknown> | undefined, keys: readonly K[]): Partial<Record<K, unknown>> {
+  return defined(Object.fromEntries(keys.map(k => [k, obj?.[k]])) as Record<K, unknown>)
+}
+
+/**
+ * Change one of the team's pages' settings and per-locale title / slug / SEO
+ * (#4194). `config` is shallow-merged into the stored config; each locale patch is
+ * merged into its stored translation (keeping `content`), like the PATCH endpoint.
+ * Top-level `seoTitle` / `seoDescription` also go into the primary locale (the
+ * first stored translation — the editor's rule), whose title / slug also feed the
+ * flat columns. Refuses, writing nothing, a page not in this team
+ * (`page_not_found`) or a slug a sibling already uses in that locale, or another
+ * page's flat slug (`slug_taken`). Never writes status, publishedAt, content,
+ * parentId, path, depth or order, whatever the input carries.
+ */
+export async function updatePageSettingsForMcp(
+  teamId: string,
+  userId: string,
+  pageId: string,
+  input: McpUpdatePageSettingsInput
+): Promise<{ data: { pageId: string, status: string } | null, error: McpUpdatePageSettingsError | null, slug?: { locale: string, slug: string } }> {
+  const rows = await teamSettingsRows(teamId)
+  const page = rows.find(r => r.id === pageId)
+  if (!page) return { data: null, error: 'page_not_found' }
+
+  const stored = page.translations ?? {}
+  const own = translationPatches(input)
+  const primary = primaryLocale(stored, own)
+  const patches = withTopLevelSeo(own, primary, input)
+  // Slug clashes, all checked before any write
+  const clash = findSlugClash(page, rows, primary, patches)
+  if (clash) return { data: null, error: 'slug_taken', slug: clash }
+
+  const updates = { ...settingColumns(page, input), ...translationUpdates(stored, patches, primary) }
+  await updatePagesPage(pageId, teamId, userId, updates as any, { seesAll: true })
+  return { data: { pageId, status: page.status }, error: null }
+}
+
+type Patches = Record<string, Partial<Record<string, unknown>>>
+
+async function teamSettingsRows(teamId: string): Promise<SettingsRow[]> {
+  return await (useDB() as any)
+    .select({
+      id: pagesPages.id,
+      status: pagesPages.status,
+      parentId: pagesPages.parentId,
+      slug: pagesPages.slug,
+      config: pagesPages.config,
+      translations: pagesPages.translations
+    })
+    .from(pagesPages)
+    .where(eq(pagesPages.teamId, teamId))
+}
+
+/** The setting columns given, with `config` shallow-merged into the stored one. */
+function settingColumns(page: SettingsRow, input: McpUpdatePageSettingsInput): Record<string, unknown> {
+  const updates: Record<string, unknown> = pick(input as Record<string, unknown>, SETTING_COLUMNS)
+  if (input.config) updates.config = { ...page.config, ...input.config }
+  return updates
+}
+
+/** Each locale's given title / slug / SEO; locales with nothing given are dropped. */
+function translationPatches(input: McpUpdatePageSettingsInput): Patches {
+  const entries = Object.entries(input.translations ?? {})
+    .map(([locale, patch]) => [locale, pick(patch as Record<string, unknown>, TRANSLATION_FIELDS)] as const)
+    .filter(([, fields]) => Object.keys(fields).length > 0)
+  return Object.fromEntries(entries)
+}
+
+/** The first stored translation (the editor's rule for the flat columns). */
+function primaryLocale(stored: Translations, patches: Patches): string | undefined {
+  return Object.keys(stored)[0] ?? Object.keys(patches)[0]
+}
+
+/** Top-level seoTitle / seoDescription also go into the primary locale (an explicit locale patch wins). */
+function withTopLevelSeo(patches: Patches, primary: string | undefined, input: McpUpdatePageSettingsInput): Patches {
+  const seo = pick(input as Record<string, unknown>, ['seoTitle', 'seoDescription'])
+  if (!primary || !Object.keys(seo).length) return patches
+  return { ...patches, [primary]: { ...seo, ...patches[primary] } }
+}
+
+function sameParent(a: SettingsRow, b: SettingsRow): boolean {
+  return (a.parentId ?? null) === (b.parentId ?? null)
+}
+
+function localeSlug(row: SettingsRow, locale: string): unknown {
+  return row.translations?.[locale]?.slug
+}
+
+/** A sibling uses the slug in that locale, or (primary locale) another page uses it as its flat slug. */
+function slugClash(page: SettingsRow, others: SettingsRow[], primary: string | undefined, locale: string, slug: string): boolean {
+  if (others.some(r => sameParent(r, page) && localeSlug(r, locale) === slug)) return true
+  return locale === primary && slug !== page.slug && others.some(r => r.slug === slug)
+}
+
+function findSlugClash(page: SettingsRow, rows: SettingsRow[], primary: string | undefined, patches: Patches): { locale: string, slug: string } | undefined {
+  const others = rows.filter(r => r.id !== page.id)
+  for (const [locale, patch] of Object.entries(patches)) {
+    const slug = patch.slug as string | undefined
+    if (slug && slugClash(page, others, primary, locale, slug)) return { locale, slug }
+  }
+  return undefined
+}
+
+/** Each patch merged into its stored translation (keeping `content`), plus the primary's flat title / slug. */
+function translationUpdates(stored: Translations, patches: Patches, primary: string | undefined): Record<string, unknown> {
+  if (!Object.keys(patches).length) return {}
+  const merged: Translations = { ...stored }
+  for (const [locale, patch] of Object.entries(patches)) merged[locale] = { ...stored[locale], ...patch }
+  return { translations: merged, ...pick(patches[primary ?? ''], ['title', 'slug']) }
+}
+
+export type McpMovePageError = 'page_not_found' | 'parent_not_found' | 'into_own_subpage'
+
+interface TreeRow { id: string, parentId: string | null, path: string, depth: number, order: number | null, createdAt: unknown }
+
+/**
+ * Move one of the team's pages (with its subpages) under another page of the team
+ * or to the top level (`parentId` null), at `order` among its new siblings
+ * (#4194). The collection's own move rewrites the page's and its subtree's path /
+ * depth; then the new siblings are renumbered 0..n with the page at
+ * `min(order, siblings)`. Refuses, writing nothing, a page or parent not in this
+ * team, or a parent that is the page itself or one of its subpages. Never writes
+ * status, so a draft stays a draft.
+ */
+export async function movePageForMcp(
+  teamId: string,
+  userId: string,
+  pageId: string,
+  parentId: string | null,
+  order: number
+): Promise<{ data: { pageId: string, parentId: string | null, order: number } | null, error: McpMovePageError | null }> {
+  const rows = await teamTreeRows(teamId)
+  const error = moveRefusal(rows, pageId, parentId)
+  if (error) return { data: null, error }
+
+  const ordered = newSiblingOrder(rows, pageId, parentId, order)
+  const at = ordered.indexOf(pageId)
+  await updatePositionPagesPage(teamId, pageId, parentId, at, userId, { seesAll: true })
+  await reorderSiblingsPagesPages(teamId, ordered.map((id, i) => ({ id, order: i })), undefined, { seesAll: true })
+  return { data: { pageId, parentId, order: at }, error: null }
+}
+
+async function teamTreeRows(teamId: string): Promise<TreeRow[]> {
+  return await (useDB() as any)
+    .select({ id: pagesPages.id, parentId: pagesPages.parentId, path: pagesPages.path, depth: pagesPages.depth, order: pagesPages.order, createdAt: pagesPages.createdAt })
+    .from(pagesPages)
+    .where(eq(pagesPages.teamId, teamId))
+}
+
+/** All move refusals, checked before any write; null = the move is fine. */
+function moveRefusal(rows: TreeRow[], pageId: string, parentId: string | null): McpMovePageError | null {
+  const page = rows.find(r => r.id === pageId)
+  if (!page) return 'page_not_found'
+  return parentRefusal(page, rows.find(r => r.id === parentId), parentId)
+}
+
+/** The parent must be in this team and not the page itself or one of its subpages (their paths start with the page's). */
+function parentRefusal(page: TreeRow, parent: TreeRow | undefined, parentId: string | null): McpMovePageError | null {
+  if (!parentId) return null
+  if (!parent) return 'parent_not_found'
+  return parent.path.startsWith(page.path) ? 'into_own_subpage' : null
+}
+
+function byOrderThenCreated(a: TreeRow, b: TreeRow): number {
+  return (a.order ?? 0) - (b.order ?? 0) || timeOf(a.createdAt) - timeOf(b.createdAt)
+}
+
+/** The new siblings' ids in their (order, createdAt) order with the page inserted at `min(order, count)`. */
+function newSiblingOrder(rows: TreeRow[], pageId: string, parentId: string | null, order: number): string[] {
+  const siblings = rows
+    .filter(r => r.id !== pageId && (r.parentId ?? null) === parentId)
+    .sort(byOrderThenCreated)
+    .map(r => r.id)
+  const at = Math.min(Math.max(0, order), siblings.length)
+  return [...siblings.slice(0, at), pageId, ...siblings.slice(at)]
 }
 
 /** undefined = top level (no parentId) · null = parentId is not a page of this team. */

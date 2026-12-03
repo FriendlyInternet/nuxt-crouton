@@ -1,5 +1,5 @@
 /**
- * The nine page tools (#3982, #4097, #4193, #4606, #4613), as plain functions with injected deps so
+ * The eleven page tools (#3982, #4097, #4193, #4606, #4613, #4194), as plain functions with injected deps so
  * the rules are testable without Nitro:
  *
  * - **Rule A — team isolation.** The team comes from the tool's `team` argument
@@ -9,8 +9,12 @@
  *   `page not found`, before any room is read or written.
  * - **Rule B — never save for the owner.** The tools only touch the page's live
  *   collab room (what the open editor shows). They never write the page record —
- *   the owner reviews and clicks Save. Exceptions: `create_page` (Rule C) and
- *   `set_home_page`, which writes only the team's top-level page `order` (#4613).
+ *   the owner reviews and clicks Save. Exceptions: `create_page` (Rule C),
+ *   `set_home_page`, which writes only the team's top-level page `order` (#4613),
+ *   `update_page_settings`, which writes settings and per-locale title / slug /
+ *   SEO (never status, publishedAt or content), and `move_page`, which writes
+ *   parent / order with the subtree's paths (#4194). Those two tell the owner to
+ *   reload an open editor, whose Save would otherwise write the old settings back.
  * - **Rule C — create only drafts (#4193).** `create_page` inserts a NEW page,
  *   always `status: 'draft'` with no `publishedAt`; it refuses any status /
  *   publishedAt input. No tool publishes or deletes a page.
@@ -75,6 +79,30 @@ export interface PagesToolPageSource {
     data: { pageId: string, status: string } | null
     error: 'page_not_found' | 'not_root' | null
   }>
+  /** crouton-pages' settings write (#4194): never status, publishedAt, content or placement. */
+  updatePageSettingsForMcp?: (teamId: string, userId: string, pageId: string, input: PagesToolSettingsInput) => Promise<{
+    data: { pageId: string, status: string } | null
+    error: 'page_not_found' | 'slug_taken' | null
+    /** The locale and slug that clashed, when `slug_taken`. */
+    slug?: { locale: string, slug: string }
+  }>
+  /** crouton-pages' move (#4194): parent + order, subtree paths, new siblings renumbered. */
+  movePageForMcp?: (teamId: string, userId: string, pageId: string, parentId: string | null, order: number) => Promise<{
+    data: { pageId: string, parentId: string | null, order: number } | null
+    error: 'page_not_found' | 'parent_not_found' | 'into_own_subpage' | null
+  }>
+}
+
+/** Per-locale fields `update_page_settings` may change (never `content`). */
+export interface PagesToolTranslationPatch {
+  title?: string
+  slug?: string
+  seoTitle?: string
+  seoDescription?: string
+}
+
+export interface PagesToolSettingsInput extends PagesToolCreateSettings {
+  translations?: Record<string, PagesToolTranslationPatch>
 }
 
 export interface PagesToolRoomRef {
@@ -516,6 +544,99 @@ export async function setHomePageTool(
       note: 'This page is now first among the top-level pages, so it is the team\'s home page ("/").'
         + (draft ? ' It is still a draft: it becomes "/" once the owner publishes it.' : '')
     })
+  })
+}
+
+/** What `update_page_settings` / `move_page` tell the owner (#4194): an older editor's Save overwrites. */
+export const RELOAD_NOTE = 'Saved. If this page is open in the Pages editor, reload it before clicking Save there — a Save from an editor opened earlier writes the old settings back.'
+
+const SETTINGS_NEVER_PUBLISH_ERROR = 'update_page_settings never publishes or unpublishes: leave status/publishedAt out, publish in the Pages admin'
+const SETTING_KEYS = ['pageType', 'visibility', 'showInNavigation', 'layout', 'seoTitle', 'seoDescription', 'ogImage', 'robots', 'config'] as const
+
+/**
+ * Change an existing page's settings and per-locale title / slug / SEO (#4194).
+ * Refusals write nothing: status/publishedAt given (before the team check, like
+ * create_page), no access (Rule A), an unknown pageType, nothing to change, a page
+ * not in this team, a slug another page already uses.
+ */
+export async function updatePageSettingsTool(
+  ctx: PagesAccess | undefined,
+  args: PagesToolSettingsInput & { team: string, pageId: string },
+  deps: PagesToolDeps
+): Promise<PagesToolResult> {
+  if (asksToPublish(args)) return fail(SETTINGS_NEVER_PUBLISH_ERROR)
+  return withTeam(ctx, args.team, deps, (access, teamId) => saveSettings(access, teamId, args, deps))
+}
+
+type SettingsArgs = PagesToolSettingsInput & { pageId: string }
+type SettingsOutcome = Awaited<ReturnType<NonNullable<PagesToolPageSource['updatePageSettingsForMcp']>>>
+
+function asksToPublish(args: object): boolean {
+  const raw = args as { status?: unknown, publishedAt?: unknown }
+  return raw.status !== undefined || raw.publishedAt !== undefined
+}
+
+async function saveSettings(access: PagesAccess, teamId: string, args: SettingsArgs, deps: PagesToolDeps): Promise<PagesToolResult> {
+  const input = settingsInput(args)
+  const changed = changedKeys(input)
+  const refused = settingsRefusal(args, changed, deps)
+  if (refused) return fail(refused)
+  if (!deps.pages.updatePageSettingsForMcp) return fail('update_page_settings is not available on this site')
+  const out = await deps.pages.updatePageSettingsForMcp(teamId, access.userId, args.pageId, input)
+  if (!out.data) return fail(settingsErrorMessage(out))
+  return ok({ pageId: out.data.pageId, status: out.data.status, changed, note: RELOAD_NOTE })
+}
+
+function hasValue(patch: PagesToolTranslationPatch | undefined): boolean {
+  return Object.values(patch ?? {}).some(v => v !== undefined)
+}
+
+/** Only the given settings and the locales with something given. */
+function settingsInput(args: SettingsArgs): PagesToolSettingsInput {
+  const input = Object.fromEntries(SETTING_KEYS.filter(k => args[k] !== undefined).map(k => [k, args[k]])) as PagesToolSettingsInput
+  const locales = Object.entries(args.translations ?? {}).filter(([, patch]) => hasValue(patch))
+  if (locales.length) input.translations = Object.fromEntries(locales)
+  return input
+}
+
+function changedKeys(input: PagesToolSettingsInput): string[] {
+  const settings = Object.keys(input).filter(k => k !== 'translations')
+  return [...settings, ...Object.keys(input.translations ?? {}).map(locale => `translations.${locale}`)]
+}
+
+function settingsRefusal(args: SettingsArgs, changed: string[], deps: PagesToolDeps): string | null {
+  if (!changed.length) return 'nothing to change: give at least one setting or translation'
+  if (args.pageType === undefined || deps.pageTypes.includes(args.pageType)) return null
+  return `unknown pageType "${args.pageType}"; known: ${deps.pageTypes.join(', ')}`
+}
+
+function settingsErrorMessage(out: SettingsOutcome): string {
+  if (out.error !== 'slug_taken') return PAGE_NOT_FOUND_ERROR
+  const clash = out.slug ?? { locale: '?', slug: '?' }
+  return `slug "${clash.slug}" is already used by another page here (${clash.locale})`
+}
+
+const MOVE_ERRORS: Record<string, string> = {
+  parent_not_found: 'parent page not found',
+  into_own_subpage: 'a page can\'t be moved under itself or one of its own subpages'
+}
+
+/**
+ * Move a page (with its subpages) under another page or to the top level, at a
+ * position among its new siblings (#4194). Refusals write nothing: no access
+ * (Rule A), a page or parent not in this team, a parent that is the page itself
+ * or one of its subpages.
+ */
+export async function movePageTool(
+  ctx: PagesAccess | undefined,
+  args: { team: string, pageId: string, parentId: string | null, order: number },
+  deps: PagesToolDeps
+): Promise<PagesToolResult> {
+  return withTeam(ctx, args.team, deps, async (access, teamId) => {
+    if (!deps.pages.movePageForMcp) return fail('move_page is not available on this site')
+    const out = await deps.pages.movePageForMcp(teamId, access.userId, args.pageId, args.parentId, args.order)
+    if (!out.data) return fail(MOVE_ERRORS[String(out.error)] ?? PAGE_NOT_FOUND_ERROR)
+    return ok({ pageId: out.data.pageId, parentId: out.data.parentId, order: out.data.order, note: RELOAD_NOTE })
   })
 }
 

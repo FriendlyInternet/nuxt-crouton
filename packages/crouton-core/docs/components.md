@@ -62,6 +62,7 @@ File: `app/components/Calendar.vue`
 | `ui` | `Record<string, unknown>` | - | no |  |
 | `picker` | `boolean` | `false` | no |  |
 | `placeholder` | `string` | `undefined` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | `1` | no |  |
 
 | Event | Payload |
 | --- | --- |
@@ -614,6 +615,7 @@ File: `app/components/RedirectsList.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `layout` | `any` | `"mobile-friendly"` | no |  |
+| `hideHeader` | `boolean` | `false` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonSubBar
 

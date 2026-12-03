@@ -31,6 +31,8 @@
  * removes `status:blocked` and does REMOVE-then-ADD of `work-this` — adding a label the issue
  * already carries fires no event (#1750). A ticket it leaves parked gets its wait note rewritten in
  * place when the reason changed, and the walk logs one line per parked ticket saying why (#4782).
+ * One walk lists the open PRs once and reads each scope label's open tickets once, shared by every
+ * parked ticket it checks (`makeFactsLoader`, #4856).
  */
 
 import { routeIssue } from './lib/plan-route.mjs'
@@ -197,22 +199,54 @@ async function isHeld({ github, owner, repo, prs, lbls }) {
   return false
 }
 
-/** Open issues sharing a scope label with `labels`, with whether each has an open work PR. */
-export async function gatherTrafficFacts({ github, context, issueNumber, labels }) {
+/**
+ * (#4856) Shared, memoised GitHub lookups for one walk (or one `gatherTrafficFacts` call). Each
+ * lookup calls GitHub only on first use and is stored as a Promise, so two lookups running at once
+ * share one call.
+ *
+ * Why sharing within one walk is safe: a released ticket only changes its own labels and comment,
+ * and `claimed` skips every later ticket that shares any of its scope labels before its facts are
+ * read — so no later decision in the same walk reads stale facts about a ticket this walk changed.
+ * Changes made by other runs during the walk (a work PR opening) could already land between reading
+ * and acting before this change; the window is now at most one (shorter) walk, and an event that
+ * frees a ticket starts another walk anyway (`release-waiting` keeps one pending run). A new walk
+ * always starts with a new loader.
+ */
+export function makeFactsLoader({ github, context }) {
   const { owner, repo } = context.repo
+  let openPrs = null
+  const scopes = new Map()
+  const helds = new Map()
+  const memo = (map, key, fn) => {
+    if (!map.has(key)) map.set(key, fn())
+    return map.get(key)
+  }
+  return {
+    /** Open PRs on `<owner>:work-<n>` — the same set the old `pulls.list({ head })` filter returned. */
+    async prsFor(n) {
+      openPrs ??= github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 })
+      // head.label, never head.repo: head.repo is null for a PR from a deleted fork.
+      return (await openPrs).filter((pr) => pr?.head?.label === `${owner}:work-${n}`)
+    },
+    scopeItems: (label) => memo(scopes, label, () => github.paginate(github.rest.issues.listForRepo,
+      { owner, repo, state: 'open', labels: label, per_page: 100 })),
+    held: (n, prs, lbls) => memo(helds, n, () => isHeld({ github, owner, repo, prs, lbls })),
+  }
+}
+
+/** Open issues sharing a scope label with `labels`, with whether each has an open work PR. */
+export async function gatherTrafficFacts({ github, context, issueNumber, labels, loader = makeFactsLoader({ github, context }) }) {
   const seen = new Map()
   for (const label of scopeLabels(labels)) {
-    const items = await github.paginate(github.rest.issues.listForRepo,
-      { owner, repo, state: 'open', labels: label, per_page: 100 })
+    const items = await loader.scopeItems(label)
     for (const it of items) if (!it.pull_request && it.number !== issueNumber) seen.set(it.number, it)
   }
   const others = []
   for (const it of seen.values()) {
-    const { data: prs } = await github.rest.pulls.list(
-      { owner, repo, state: 'open', head: `${owner}:work-${it.number}`, per_page: 5 })
+    const prs = await loader.prsFor(it.number)
     const lbls = names(it.labels)
     const openPr = prs.length > 0
-    const held = await isHeld({ github, owner, repo, prs, lbls })
+    const held = await loader.held(it.number, prs, lbls)
     let planning = false
     try {
       planning = !openPr && !lbls.includes('plan:approved')
@@ -247,7 +281,7 @@ export async function applyWait({ github, context, issueNumber, verdict }) {
  * ticket after the wait comment (applyWait labels first, then comments), and no open work PR
  * (that is a revision, not a fresh run).
  */
-async function ownedWaitComment({ github, context, issue, comments }) {
+async function ownedWaitComment({ github, context, issue, comments, loader }) {
   const { owner, repo } = context.repo
   const waitC = comments.filter((c) => String(c.body || '').includes(WAIT_MARKER)).at(-1)
   if (!waitC) return null
@@ -256,9 +290,7 @@ async function ownedWaitComment({ github, context, issue, comments }) {
   const lastBlock = events.filter((e) => e.event === 'labeled' && e.label?.name === 'status:blocked')
     .map((e) => Date.parse(e.created_at)).filter((t) => !Number.isNaN(t)).sort((a, b) => b - a)[0]
   if (lastBlock !== undefined && lastBlock > Date.parse(waitC.created_at)) return null
-  const { data: ownPrs } = await github.rest.pulls.list(
-    { owner, repo, state: 'open', head: `${owner}:work-${issue}`, per_page: 5 })
-  return ownPrs.length ? null : waitC
+  return (await loader.prsFor(issue)).length ? null : waitC
 }
 
 async function markReleased({ github, context, waitC }) {
@@ -285,7 +317,7 @@ async function removeLabelIfPresent(github, params) {
  * `{ released: true, scopes }`, `{ released: false, peer: true, scopes }` (a peer run took it) or
  * `{ released: false, verdict }` (still waits; the verdict says why, #4782).
  */
-async function releaseOne({ github, context, it, waitC }) {
+async function releaseOne({ github, context, it, waitC, loader }) {
   const { owner, repo } = context.repo
   const labels = names(it.labels)
   // #3214: a ticket that will restart as a plan is not held by the same-package rule.
@@ -294,7 +326,7 @@ async function releaseOne({ github, context, it, waitC }) {
     if (!labels.includes('plan:approved')
       && routeIssue({ labels, text: `${it.title || ''}\n${it.body || ''}` }).mode === 'plan') mode = 'plan'
   } catch { /* unreadable routing config: treat as a build (safe side) */ }
-  const others = mode === 'plan' ? [] : await gatherTrafficFacts({ github, context, issueNumber: it.number, labels })
+  const others = mode === 'plan' ? [] : await gatherTrafficFacts({ github, context, issueNumber: it.number, labels, loader })
   const verdict = decideTraffic({ issue: it.number, labels, body: it.body, others, mode })
   if (verdict.action !== 'proceed') return { released: false, verdict }
   const ref = { owner, repo, issue_number: it.number }
@@ -340,7 +372,7 @@ const waitTime = (x) => (Number.isNaN(x.at) ? Infinity : x.at)
 const byTurn = (a, b) => (b.urgent - a.urgent) || (waitTime(a) - waitTime(b)) || (a.it.number - b.it.number)
 
 /** Parked tickets whose wait comment traffic control still owns, in release order: urgent, then oldest wait. */
-async function waitQueue({ github, context }) {
+async function waitQueue({ github, context, loader }) {
   const { owner, repo } = context.repo
   const waiting = await github.paginate(github.rest.issues.listForRepo,
     { owner, repo, state: 'open', labels: `status:blocked,${WAITING_LABEL}`, per_page: 100 })
@@ -348,7 +380,7 @@ async function waitQueue({ github, context }) {
   for (const it of waiting.filter((w) => !w.pull_request)) {
     const comments = await github.paginate(github.rest.issues.listComments,
       { owner, repo, issue_number: it.number, per_page: 100 })
-    const waitC = await ownedWaitComment({ github, context, issue: it.number, comments })
+    const waitC = await ownedWaitComment({ github, context, issue: it.number, comments, loader })
     if (waitC) queue.push({ it, waitC, urgent: names(it.labels).includes('urgent'), at: Date.parse(waitC.created_at) })
   }
   return queue.sort(byTurn)
@@ -364,7 +396,8 @@ export async function releaseWaiting({ github, context, core, env = process.env 
     core?.info(`run cap: ${inFlight} of ${max} running — parked tickets not checked`)
     return []
   }
-  const queue = await waitQueue({ github, context })
+  const loader = makeFactsLoader({ github, context }) // one per walk, never reused (#4856)
+  const queue = await waitQueue({ github, context, loader })
   const released = []
   const claimed = new Set() // scopes already released this pass: one ticket per scope
   for (let i = 0; i < queue.length; i++) {
@@ -372,19 +405,19 @@ export async function releaseWaiting({ github, context, core, env = process.env 
       core?.info(`run cap reached — ${queue.length - i} parked tickets not checked`)
       break
     }
-    await walkOne({ github, context, core, ...queue[i], released, claimed })
+    await walkOne({ github, context, core, ...queue[i], released, claimed, loader })
   }
   return released
 }
 
 /** (#4782) One parked ticket in the walk: skip (scope taken), release, or leave parked with its note up to date. */
-async function walkOne({ github, context, core, it, waitC, released, claimed }) {
+async function walkOne({ github, context, core, it, waitC, released, claimed, loader }) {
   const n = it.number
   if (scopeLabels(it.labels).some((l) => claimed.has(l))) {
     core?.info(`#${n}: skipped, same scope released this walk`)
     return
   }
-  const res = await releaseOne({ github, context, it, waitC })
+  const res = await releaseOne({ github, context, it, waitC, loader })
   if (res.verdict) {
     await rewriteWaitNote({ github, context, core, n, it, waitC, verdict: res.verdict })
     return
