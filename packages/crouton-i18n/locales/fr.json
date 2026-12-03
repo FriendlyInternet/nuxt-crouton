@@ -361,7 +361,7 @@
     "tableLayout": "Vue en tableau",
     "addMember": "Ajouter un membre",
     "removeMember": "Supprimer un membre",
-    "memberCount": "{count} membre(s)",
+    "memberCount": "{count} membre | {count} membres",
     "loadingMembers": "Chargement des membres...",
     "noMembersFound": "Aucun membre trouvé",
     "noActions": "Aucune action disponible",
