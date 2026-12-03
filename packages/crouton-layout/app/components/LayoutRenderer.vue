@@ -40,7 +40,7 @@ import {
   type Ref,
 } from 'vue'
 import { useElementSize, unrefElement } from '@vueuse/core'
-import { rendererSplitterItems, rendererHandleClass, collapseAction } from '../utils/layout-splitter-items'
+import { rendererSplitterItems, rendererHandleClass, collapseAction, hugPaneStyle } from '../utils/layout-splitter-items'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks } from '../utils/layout-viability'
@@ -453,7 +453,7 @@ const PaneCollapseSync = defineComponent({
         :key="i"
         data-crouton-pane
         class="croutonpane min-h-0 min-w-0"
-        :style="hugAlongAxis[i] ? 'flex:0 0 auto' : 'flex:1 1 0'"
+        :style="hugPaneStyle(hugAlongAxis[i]!, node.direction, childSizings[i]!.minHeight)"
       >
         <CroutonLayoutRenderer
           :node="child"
