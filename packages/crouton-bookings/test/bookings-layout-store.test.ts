@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { computed, effectScope, nextTick, ref } from 'vue'
-import { bookingsLayoutStore, createPopupFor, resolveDateTap, tapDay, type BookingsLayoutStore } from '../app/utils/bookings-layout-store'
+import { bookingsLayoutStore, createPopupFor, formPlace, resolveDateTap, tapDay, type BookingsLayoutStore } from '../app/utils/bookings-layout-store'
 
 const flushPromises = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
 
@@ -374,9 +374,13 @@ describe('bookings layout store: the New booking block and the `create` date tap
     expect(unavailable(new Date(2026, 10, 19))).toBe(true)
     // Friday 20 Nov: open and free
     expect(unavailable(day)).toBe(false)
+    // the card only gets the date once it is mounted (#4879)
+    fire('bookings-create', 'attach', s)
     fire('bookings-create', 'newBooking', s, day)
     p = props('bookings-create', s)
     expect(p.creatingAt).toBe(day)
+    // close it: the cart signal is shared, a later test's save would finish this copy's form
+    s.cancelCreate()
   })
 
   // covers: T1
@@ -491,16 +495,119 @@ describe('bookings layout store: the New booking block and the `create` date tap
   })
 
   // covers: T1
-  it('one form per copy: the list hides its form while a New booking block reads the same copy', () => {
+  it('one form per copy (#4879): the list\'s "+ New booking" opens the form in the list, not the card', () => {
     const s = copy('bookings')
+    fire('bookings-list', 'attach', s)
+    fire('bookings-create', 'attach', s)
     fire('bookings-list', 'newBooking', s, day)
     expect(props('bookings-list', s).creatingAt).toBe(day)
-    expect(props('bookings-create', s).creatingAt).toBe(day)
+    expect(props('bookings-create', s).creatingAt).toBeNull()
+    expect(s.createOrigin.value).toBe('list')
+  })
+
+  // covers: T2
+  it('switching (#4879): the form moves to where it was last opened, never in two places', () => {
+    const fri = new Date(2026, 10, 20)
+    const thu = new Date(2026, 10, 19)
+    const s = copy('bookings')
+    fire('bookings-list', 'attach', s)
     fire('bookings-create', 'attach', s)
+    fire('bookings-list', 'newBooking', s, fri)
+    expect(props('bookings-list', s).creatingAt).toBe(fri)
+    expect(props('bookings-create', s).creatingAt).toBeNull()
+    fire('bookings-create', 'newBooking', s, thu)
+    expect(props('bookings-create', s).creatingAt).toBe(thu)
     expect(props('bookings-list', s).creatingAt).toBeNull()
-    expect(props('bookings-create', s).creatingAt).toBe(day)
-    fire('bookings-create', 'detach', s)
+    fire('bookings-list', 'newBooking', s, fri)
+    expect(props('bookings-list', s).creatingAt).toBe(fri)
+    expect(props('bookings-create', s).creatingAt).toBeNull()
+    // a card pick with a list attached: card only
+    s.cancelCreate()
+    fire('bookings-create', 'newBooking', s, thu)
+    expect(props('bookings-create', s).creatingAt).toBe(thu)
+    expect(props('bookings-list', s).creatingAt).toBeNull()
+    s.cancelCreate() // the cart signal is shared across tests
+  })
+
+  // covers: T3
+  it('calendar `create` tap (#4879): card if mounted, else list, else pop-up; `list` tap opens nothing', () => {
+    const s = copy('bookings')
+    fire('bookings-list', 'attach', s)
+    fire('bookings-create', 'attach', s)
+    fire('bookings-list', 'newBooking', s, day)
     expect(props('bookings-list', s).creatingAt).toBe(day)
+    tapDay(s, day, 'create', 'A')
+    expect(props('bookings-create', s).creatingAt).toBe(day)
+    expect(props('bookings-list', s).creatingAt).toBeNull()
+    expect(props('bookings-calendar-only', s).createPopupFor).toBeNull()
+    // a list and no card: the list shows it, no pop-up
+    const t = copy('bookings')
+    fire('bookings-list', 'attach', t)
+    tapDay(t, day, 'create', 'A')
+    expect(props('bookings-list', t).creatingAt).toBe(day)
+    expect(props('bookings-calendar-only', t).createPopupFor).toBeNull()
+    // `list` opens no form anywhere
+    const u = copy('bookings')
+    fire('bookings-list', 'attach', u)
+    fire('bookings-create', 'attach', u)
+    tapDay(u, day, 'list', 'A')
+    expect(props('bookings-list', u).creatingAt).toBeNull()
+    expect(props('bookings-create', u).creatingAt).toBeNull()
+    expect(props('bookings-calendar-only', u).createPopupFor).toBeNull()
+    s.cancelCreate() // the cart signal is shared across tests
+    t.cancelCreate()
+  })
+
+  // covers: T4
+  it('save with card + list (#4879): a list save only scrolls, a card save selects the day and says so', async () => {
+    const s = copy('bookings')
+    fire('bookings-list', 'attach', s)
+    fire('bookings-create', 'attach', s)
+    fire('bookings-list', 'newBooking', s, day)
+    lastBookingCreatedAt.value = Date.now()
+    await nextTick()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(props('bookings-list', s).selectedDate).toBeNull()
+    expect(successes).toHaveLength(0)
+    fire('bookings-create', 'newBooking', s, day)
+    lastBookingCreatedAt.value = Date.now() + 1
+    await nextTick()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(props('bookings-list', s).selectedDate).toEqual(day)
+    expect(successes).toHaveLength(1)
+    expect(successes[0]).toContain('bookings.createCard.savedFor')
+  })
+
+  // covers: T5
+  it('a refused calendar tap moves nothing (#4879): the list keeps its form', () => {
+    const full = new Date(2026, 10, 19, 12)
+    locationsData.value = [{ id: 'a', title: 'A', slots: [{ id: 'am' }, { id: 'pm' }], products: [{ product: 'loc-a', stock: 1 }] }]
+    bookingsData.value = [
+      { id: 'x', teamId: 't', location: 'a', date: '2026-11-19', slot: '["am"]', product: 'loc-a', status: 'confirmed', createdAt: '2026-11-19' },
+      { id: 'y', teamId: 't', location: 'a', date: '2026-11-19', slot: '["pm"]', product: 'loc-a', status: 'confirmed', createdAt: '2026-11-19' },
+    ]
+    const s = copy('bookings')
+    expect(s.isFullyBooked(full)).toBe(true)
+    fire('bookings-list', 'attach', s)
+    fire('bookings-create', 'attach', s)
+    fire('bookings-list', 'newBooking', s, day)
+    tapDay(s, full, 'create', 'A')
+    expect(props('bookings-list', s).creatingAt).toBe(day)
+    expect(props('bookings-create', s).creatingAt).toBeNull()
+    expect(s.createOrigin.value).toBe('list')
+  })
+
+  // covers: T6
+  it('formPlace: where the form shows (#4879)', () => {
+    const base = { creatingAt: day, createReaders: 0, listReaders: 0, createOrigin: null as string | null }
+    expect(formPlace({ ...base, creatingAt: null, createReaders: 1 })).toBeNull()
+    expect(formPlace({ ...base, createReaders: 1, createOrigin: 'A' })).toBe('card')
+    expect(formPlace({ ...base, createReaders: 1, listReaders: 1, createOrigin: 'list' })).toBe('list')
+    expect(formPlace({ ...base, createReaders: 1, createOrigin: 'list' })).toBe('card')
+    expect(formPlace({ ...base, listReaders: 1, createOrigin: 'card' })).toBe('list')
+    expect(formPlace(base)).toBe('list')
   })
 
   // covers: T1
