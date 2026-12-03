@@ -41,11 +41,14 @@ function makeDeps() {
         if (!page) return { data: null, error: 'page_not_found' as const }
         if (page.depth !== 0) return { data: null, error: 'not_root' as const }
         const others = pages.filter(p => p.teamId === teamId && p.depth === 0 && p !== page).sort((a, b) => a.order - b.order)
+        // the real helper's rule: already home = alone at order 0
+        const previousOrder = page.order
+        const wasHome = previousOrder === 0 && others.every(p => p.order > 0)
         page.order = 0
         others.forEach((p, i) => {
           p.order = i + 1
         })
-        return { data: { pageId, status: page.status }, error: null }
+        return { data: { pageId, status: page.status, previousOrder, wasHome }, error: null }
       })
     },
     room: {
@@ -111,5 +114,66 @@ describe('set_home_page (#4613)', () => {
       expect(res).toMatchObject({ isError: true, content: [{ text: 'pas accès aux pages de cette équipe' }] })
     }
     expect(deps.pages.setHomePageForMcp).not.toHaveBeenCalled()
+  })
+})
+
+describe('set_home_page records one Activité entry (#4843)', () => {
+  function withActivity(record: (input: unknown) => Promise<void> = async () => {}) {
+    const made = makeDeps()
+    const activity = { record: vi.fn(record) }
+    made.deps.activity = activity
+    return { ...made, activity }
+  }
+
+  // covers: T2
+  it('one update for the page that became home — none for the renumbered pages', async () => {
+    const { deps, activity, pages } = withActivity()
+    await setHomePageTool(ctxA, { team: 'team-a', pageId: 'draft' }, deps)
+    expect(pages.find(p => p.id === 'home')!.order).toBeGreaterThan(0)
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    expect(activity.record).toHaveBeenCalledWith({
+      teamId: 'team_A',
+      operation: 'update',
+      itemId: 'draft',
+      userId: 'user_1',
+      before: { order: 2 },
+      after: { order: 0 }
+    })
+  })
+
+  // covers: T2
+  it('a page that already was home records nothing', async () => {
+    const { deps, activity } = withActivity()
+    await setHomePageTool(ctxA, { team: 'team-a', pageId: 'draft' }, deps)
+    activity.record.mockClear()
+    const again = await setHomePageTool(ctxA, { team: 'team-a', pageId: 'draft' }, deps)
+    expect(again.isError).toBeUndefined()
+    expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: T2
+  it('the tie (two pages at order 0) records one entry from order 0', async () => {
+    const { deps, activity } = withActivity()
+    await setHomePageTool(ctxA, { team: 'team-a', pageId: 'about' }, deps)
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'about', before: { order: 0 }, after: { order: 0 } }))
+  })
+
+  // covers: T2
+  it('refusals record nothing: not_root, page_not_found, no access', async () => {
+    const { deps, activity } = withActivity()
+    await setHomePageTool(ctxA, { team: 'team-a', pageId: 'child' }, deps)
+    await setHomePageTool(ctxA, { team: 'team-a', pageId: 'zpage' }, deps)
+    await setHomePageTool(undefined, { team: 'team-a', pageId: 'about' }, deps)
+    await setHomePageTool(ctxA, { team: 'team-z', pageId: 'zpage' }, deps)
+    expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: T2
+  it('a throwing record still returns ok', async () => {
+    const { deps, activity } = withActivity(async () => { throw new Error('db down') })
+    const res = await setHomePageTool(ctxA, { team: 'team-a', pageId: 'draft' }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(activity.record).toHaveBeenCalledTimes(1)
   })
 })
