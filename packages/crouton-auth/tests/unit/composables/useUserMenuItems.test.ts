@@ -2,8 +2,8 @@
  * useUserMenuItems — "Account settings" opens the overlay, never navigates (#3239, T2)
  *
  * Rule: opening account settings never changes the URL. So the menu item has no
- * `to` and its onSelect opens the single overlay on the profile tab — for every
- * caller, with no opt-in.
+ * `to` and its onSelect opens the single overlay with no tab — a phone starts on
+ * the section list, desktop on Profiel (#3240) — for every caller, with no opt-in.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { ref, computed } from 'vue'
@@ -25,13 +25,14 @@ vi.stubGlobal('useColorMode', () => ({ value: 'light', preference: 'light' }))
 vi.stubGlobal('useAccountSettingsModal', () => ({ open, close: vi.fn() }))
 
 describe('useUserMenuItems (T2)', () => {
-  it('the Account settings item has no link and opens the overlay on the profile tab', () => {
+  // covers: T6
+  it('the Account settings item has no link and opens the overlay with no tab', () => {
     const { dropdownItems } = useUserMenuItems()
     const item = dropdownItems.value.flat().find(i => i.label === 'navigation.accountSettings')
     expect(item).toBeDefined()
     expect(item).not.toHaveProperty('to')
     expect(open).not.toHaveBeenCalled()
     ;(item!.onSelect as (e?: Event) => void)()
-    expect(open).toHaveBeenCalledWith('profile')
+    expect(open).toHaveBeenCalledWith()
   })
 })

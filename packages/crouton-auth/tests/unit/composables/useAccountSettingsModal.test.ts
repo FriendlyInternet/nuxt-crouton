@@ -49,12 +49,14 @@ describe('useAccountSettingsModal (T1)', () => {
     expect(handle.open).toHaveBeenCalledWith({ defaultTab: 'sessions', openCount: 1 })
   })
 
-  it('later opens — from any caller — reuse the same overlay with a new openCount', async () => {
+  // covers: T5
+  it('later opens — from any caller — reuse the same overlay with a new openCount; open() with no tab leaves defaultTab undefined (#3240)', async () => {
     const { useAccountSettingsModal } = await load()
     useAccountSettingsModal().open('sessions')
+    expect(handle.open).toHaveBeenLastCalledWith({ defaultTab: 'sessions', openCount: 1 })
     useAccountSettingsModal().open()
     expect(create).toHaveBeenCalledTimes(1)
-    expect(handle.open).toHaveBeenLastCalledWith({ defaultTab: 'profile', openCount: 2 })
+    expect(handle.open).toHaveBeenLastCalledWith({ defaultTab: undefined, openCount: 2 })
   })
 
   it('close() closes that overlay, and is a no-op before any open', async () => {
