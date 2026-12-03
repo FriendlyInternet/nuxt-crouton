@@ -57,6 +57,7 @@ Shared chrome for editor-block NodeViews (#2414): selected border, label row, ed
 | `ui` | `Record<string, unknown>` | no |  |
 | `picker` | `boolean` | no |  |
 | `placeholder` | `string` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | no |  |
 
 ## CroutonCardHelpModal
 
@@ -485,6 +486,7 @@ CroutonRedirectsCard — one redirect as a compact row: `from → to`, the statu
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `layout` | `any` | no |  |
+| `hideHeader` | `boolean` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonShortcutHint
 

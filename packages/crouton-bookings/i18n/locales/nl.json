@@ -151,6 +151,7 @@
     "createCard": {
       "editBookingFor": "Boeking bewerken voor",
       "newBookingFor": "Nieuwe boeking voor",
+      "savedFor": "Boeking opgeslagen voor {date}",
       "product": "Product",
       "time": "Tijd",
       "amount": "Aantal",
@@ -159,7 +160,20 @@
       "sure": "zeker?",
       "cancel": "Verwijderen",
       "save": "Opslaan",
-      "create": "Aanmaken"
+      "create": "Aanmaken",
+      "readOnly": "In voorbeeldmodus kun je geen boekingen maken.",
+      "pickDay": "Kies een dag",
+      "missing": {
+        "location": "Kies een locatie",
+        "date": "Kies een dag",
+        "closed": "Deze dag is gesloten",
+        "product": "Kies een product",
+        "group": "Kies {groups}",
+        "time": "Kies een tijd",
+        "slot": "Een gekozen tijd is niet beschikbaar",
+        "amount": "Kies een aantal dat past",
+        "limit": "Maandelijkse boekingslimiet bereikt"
+      }
     },
     "activity": {
       "someone": "Iemand",

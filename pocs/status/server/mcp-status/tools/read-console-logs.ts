@@ -2,7 +2,7 @@
 // read as GET /api/status/logs (server/utils/cf-logs-read.ts). Owner-only; reads only.
 import { z } from 'zod'
 import { requireMcpOwner } from '../../utils/mcp-owner'
-import { parseLogsParams, workerNameFor } from '../../utils/cf-logs-core'
+import { parseLogsParams, workerNameFor } from '../../../../../scripts/lib/cf-logs-core.mjs'
 import { readCfLogs, readLogsConfig } from '../../utils/cf-logs-read'
 
 const DEFAULT_LIMIT = 50

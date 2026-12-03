@@ -1,7 +1,7 @@
 // The one home of the Cloudflare browser-logs read (#4764): used by GET /api/status/logs and by the
-// `read_console_logs` Claude tool. Uses the `$fetch` global, so it stays out of the pure cf-logs-core.ts.
+// `read_console_logs` Claude tool. Uses the `$fetch` global, so it stays out of the pure scripts/lib/cf-logs-core.mjs.
 // The token never leaves the server; Cloudflare's error text is passed on with the token scrubbed out.
-import { buildLogsQuery, cfErrorText, mapLogsResponse, scrub, workerNameFor, type LogEntry, type LogsParams } from './cf-logs-core'
+import { buildLogsQuery, cfErrorText, mapLogsResponse, scrub, workerNameFor, type LogEntry, type LogsParams } from '../../../../scripts/lib/cf-logs-core.mjs'
 
 export const LOGS_TOKEN_NOT_SET = 'Cloudflare logs token is not set on this Worker'
 

@@ -42,6 +42,7 @@ const PACKAGE_BLOCKS = {
   'bookings-calendar-only': { name: 'Bookings · Calendar', component: 'CroutonBookingsLayoutCalendarOnly' },
   'bookings-locations': { name: 'Bookings · Locations', component: 'CroutonBookingsLayoutLocations' },
   'bookings-package-list': { name: 'Bookings · Bookings list', component: 'CroutonBookingsLayoutList' },
+  'bookings-create': { name: 'Bookings · New booking', component: 'CroutonBookingsLayoutCreate' },
 } as const
 
 // `CroutonBookings` + path under app/components (the package's component prefix).
@@ -49,7 +50,7 @@ const componentFile = (component: string) =>
   resolve(pkg('crouton-bookings'), 'app/components', component.replace(/^CroutonBookings/, '').replace(/^Layout(?=[A-Z])/, 'Layout/') + '.vue')
 
 describe('bookings blocks in the Builder block row (#2559)', () => {
-  it('offers the three atomic package blocks, labelled "Bookings · …", on the package components', () => {
+  it('offers the four atomic package blocks, labelled "Bookings · …", on the package components', () => {
     const offered = paletteBlocksOf(Object.values(registry))
     for (const [id, want] of Object.entries(PACKAGE_BLOCKS)) {
       const block = offered.find(b => b.id === id)
@@ -69,6 +70,10 @@ describe('bookings blocks in the Builder block row (#2559)', () => {
     expect(registry['bookings-calendar-only']!.defaultConfig).toEqual({ dateTap: 'auto', view: 'month', allowViewSwitch: true })
     expect(registry['bookings-locations']!.configSchema).toBeUndefined()
     expect(registry['bookings-package-list']!.configSchema).toBeUndefined()
+    // covers: T4 (#2562) — the New booking card has no options
+    expect(registry['bookings-create']!.configSchema).toBeUndefined()
+    // the calendar can open the form on a tap
+    expect((fields[0] as { options?: { value: string }[] }).options!.map(o => o.value)).toEqual(['auto', 'list', 'none', 'create'])
   })
 
   it('hides the all-in-one compound calendar from the block row but keeps it renderable', () => {

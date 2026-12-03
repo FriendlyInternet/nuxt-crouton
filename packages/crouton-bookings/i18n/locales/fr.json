@@ -151,6 +151,7 @@
     "createCard": {
       "editBookingFor": "Modifier la réservation pour",
       "newBookingFor": "Nouvelle réservation pour",
+      "savedFor": "Réservation enregistrée pour le {date}",
       "product": "Produit",
       "time": "Heure",
       "amount": "Quantité",
@@ -159,7 +160,20 @@
       "sure": "sûr ?",
       "cancel": "Supprimer",
       "save": "Enregistrer",
-      "create": "Créer"
+      "create": "Créer",
+      "readOnly": "Impossible de créer une réservation en mode aperçu.",
+      "pickDay": "Choisir un jour",
+      "missing": {
+        "location": "Choisissez un lieu",
+        "date": "Choisissez un jour",
+        "closed": "Ce jour est fermé",
+        "product": "Choisissez un produit",
+        "group": "Choisissez {groups}",
+        "time": "Choisissez un horaire",
+        "slot": "Un horaire choisi n'est pas disponible",
+        "amount": "Choisissez une quantité disponible",
+        "limit": "Limite mensuelle de réservations atteinte"
+      }
     },
     "activity": {
       "someone": "Quelqu'un",
