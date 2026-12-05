@@ -1,0 +1,133 @@
+/**
+ * #4743 T1 — "Not saved" is derived from the live doc vs the saved content.
+ *
+ * The live side is produced the real way: saved content → `tiptapToYFragment`
+ * into a real Y.Doc → `yFragmentToTiptap` (what the editor's
+ * `getContentJson(locale)` returns). Then `usePageRecord.save()` with that live
+ * content must move the baseline so it reads as saved again.
+ */
+import { describe, it, expect, vi } from 'vitest'
+import { ref } from 'vue'
+import * as Y from 'yjs'
+import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
+import { canonicalTiptap, isLiveContentUnsaved } from '../app/utils/page-unsaved'
+import { usePageRecord } from '../app/composables/usePageRecord'
+import { slugify } from '../../crouton-core/shared/utils/slugify'
+
+const para = (...content: unknown[]) => ({ type: 'paragraph', content })
+const text = (t: string, marks?: unknown[]) => (marks ? { type: 'text', text: t, marks } : { type: 'text', text: t })
+const doc = (...content: unknown[]) => ({ type: 'doc', content })
+
+/** Through a real live room: what the editor reads back after the page was filled. */
+function liveOf(saved: unknown): unknown {
+  const ydoc = new Y.Doc()
+  const fragment = ydoc.getXmlFragment('content-en')
+  tiptapToYFragment(typeof saved === 'string' ? JSON.parse(saved) : saved, fragment)
+  return yFragmentToTiptap(fragment)
+}
+
+describe('isLiveContentUnsaved — same content is not unsaved (#4743 T1)', () => {
+  it('a live copy filled from the saved doc', () => {
+    const saved = doc(para(text('Hello')), { type: 'heading', attrs: { level: 2 }, content: [text('Title')] })
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('a saved value stored as a JSON string', () => {
+    const saved = JSON.stringify(doc(para(text('Saved'))))
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('null attrs in the saved doc (the live doc drops them)', () => {
+    const saved = doc({ type: 'heading', attrs: { level: 1, id: null, textAlign: undefined }, content: [text('H')] })
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('split text runs with the same marks (the live doc merges them)', () => {
+    const bold = [{ type: 'bold', attrs: {} }]
+    const saved = doc(para(text('Hel', bold), text('lo', bold), text(''), text(' world')))
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('an empty doc vs one empty paragraph, and null saved content', () => {
+    expect(isLiveContentUnsaved(doc(), doc({ type: 'paragraph' }))).toBe(false)
+    expect(isLiveContentUnsaved(doc({ type: 'paragraph', content: [] }), null)).toBe(false)
+    expect(isLiveContentUnsaved(doc(), '')).toBe(false)
+  })
+
+  it('key order does not matter', () => {
+    expect(isLiveContentUnsaved(
+      { content: [{ content: [{ text: 'a', type: 'text' }], type: 'paragraph' }], type: 'doc' },
+      doc(para(text('a')))
+    )).toBe(false)
+  })
+})
+
+describe('isLiveContentUnsaved — an edit is unsaved (#4743 T1)', () => {
+  it('one edited paragraph', () => {
+    const saved = doc(para(text('Hello')))
+    expect(isLiveContentUnsaved(doc(para(text('Hello there'))), saved)).toBe(true)
+  })
+
+  it('an added paragraph (e.g. Claude\'s edit_page)', () => {
+    const saved = doc(para(text('Hello')))
+    expect(isLiveContentUnsaved(doc(para(text('Hello')), para(text('From Claude'))), saved)).toBe(true)
+  })
+
+  it('a changed mark or attribute', () => {
+    expect(isLiveContentUnsaved(doc(para(text('a', [{ type: 'bold' }]))), doc(para(text('a'))))).toBe(true)
+    expect(isLiveContentUnsaved(doc({ type: 'heading', attrs: { level: 3 } }), doc({ type: 'heading', attrs: { level: 2 } }))).toBe(true)
+  })
+
+  it('typing into an empty page', () => {
+    expect(isLiveContentUnsaved(doc(para(text('x'))), null)).toBe(true)
+  })
+})
+
+describe('canonicalTiptap', () => {
+  it('turns anything that is not a doc into the empty doc', () => {
+    expect(canonicalTiptap('not json')).toEqual({ type: 'doc' })
+    expect(canonicalTiptap(undefined)).toEqual({ type: 'doc' })
+    expect(canonicalTiptap({ type: 'paragraph' })).toEqual({ type: 'doc' })
+  })
+})
+
+describe('usePageRecord — the saved baseline follows load and save (#4743 T1)', () => {
+  it('after Save with the live content, it is no longer unsaved', async () => {
+    const savedDoc = doc(para(text('Saved')))
+    const deps = {
+      fetchPage: vi.fn(async (id: string) => ({
+        id, pageType: 'pages:regular', status: 'draft',
+        translations: { en: { title: 'T', slug: 't', content: JSON.stringify(savedDoc) } }
+      })),
+      create: vi.fn(async (data: any) => data),
+      update: vi.fn(async (id: string, data: any) => ({ id, ...data })),
+      deleteItems: vi.fn(async () => true),
+      slugify,
+      currentUserName: () => 'Ada'
+    }
+    const id = ref<string | null>('p1')
+    const record = usePageRecord({ pageId: () => id.value, fallbackLocale: () => 'en' }, deps)
+    await record.load('p1')
+
+    // Filled from the saved page → not unsaved
+    expect(isLiveContentUnsaved(liveOf(savedDoc), record.savedContent('en'))).toBe(false)
+
+    // One edit in the live copy → unsaved
+    const live = doc(para(text('Saved and edited')))
+    expect(isLiveContentUnsaved(live, record.savedContent('en'))).toBe(true)
+
+    // Save with that live content (what the editor's handleSubmit passes) → saved again
+    const result = await record.save({ showBlockEditor: true, isRegularPage: true, collabContent: { en: live } })
+    expect(result.ok).toBe(true)
+    expect(isLiveContentUnsaved(live, record.savedContent('en'))).toBe(false)
+  })
+
+  it('a locale with no saved content reads as null', async () => {
+    const id = ref<string | null>(null)
+    const record = usePageRecord({ pageId: () => id.value, fallbackLocale: () => 'en' }, {
+      fetchPage: async () => null, create: async (d: any) => d, update: async () => ({}),
+      deleteItems: async () => true, slugify, currentUserName: () => 'Ada'
+    })
+    expect(record.savedContent('nl')).toBeNull()
+  })
+})

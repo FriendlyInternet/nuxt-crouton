@@ -62,6 +62,8 @@ interface Props {
   hasAi?: boolean
   /** Whether the save action is in progress */
   isSaving: boolean
+  /** The live copy differs from the saved page: a dot on Save + a loud Save (#4743) */
+  unsaved?: boolean
   /** Whether to show the X close button (used by InlineEditor) */
   showClose?: boolean
   /** Whether to show the leading back arrow (mobile workspace slideover) */
@@ -80,6 +82,7 @@ const props = withDefaults(defineProps<Props>(), {
   pageId: null,
   publicUrl: null,
   hasAi: false,
+  unsaved: false,
   localeOptions: () => []
 })
 
@@ -95,6 +98,8 @@ const emit = defineEmits<{
   'delete': []
   'close': []
   'back': []
+  'save': []
+  'reset-to-save': []
 }>()
 
 const { t } = useT()
@@ -343,6 +348,7 @@ const overflowItems = computed(() => {
 
     <!-- Save — the bar's primary action (solid) -->
     <UButton
+      v-if="action === 'create'"
       type="submit"
       class="shrink-0"
       variant="solid"
@@ -351,8 +357,17 @@ const overflowItems = computed(() => {
       icon="i-lucide-save"
       :loading="isSaving"
     >
-      <span class="hidden @md:inline">{{ action === 'create' ? t('common.create') : t('common.save') }}</span>
+      <span class="hidden @md:inline">{{ t('common.create') }}</span>
     </UButton>
+
+    <!-- Save split button (#4743): dot + menu ("Not saved yet" · Save · Reset to last save) -->
+    <CroutonPagesEditorSaveSplitButton
+      v-else
+      :unsaved="unsaved"
+      :is-saving="isSaving"
+      @save="emit('save')"
+      @reset-to-save="emit('reset-to-save')"
+    />
 
     <!-- Close (inline editor context) -->
     <UButton
