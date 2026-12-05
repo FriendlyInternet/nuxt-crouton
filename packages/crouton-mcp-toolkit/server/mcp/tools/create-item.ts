@@ -25,15 +25,6 @@ export default defineMcpTool({
         body: data
       })
 
-      trackMcpMutation({
-        event,
-        teamId,
-        operation: 'create',
-        collection,
-        itemId: String((result as any)?.id ?? ''),
-        data: result as Record<string, any>
-      }).catch(() => {})
-
       return jsonResult(result)
     }
     catch (error: any) {

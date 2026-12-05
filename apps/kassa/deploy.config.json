@@ -97,6 +97,9 @@
         "path": "/api/teams/{teamId}/pages/_home",
         "expectStatus": [200, 404]
       },
+      { "path": "/api/teams/{teamId}/crouton-events" },
+      { "path": "/api/teams/{teamId}/crouton-events/export" },
+      { "path": "/api/teams/{teamId}/crouton-operations" },
       {
         "path": "/api/webhooks/resend",
         "expectStatus": 405

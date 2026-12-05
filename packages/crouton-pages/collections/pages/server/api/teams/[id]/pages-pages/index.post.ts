@@ -1,5 +1,6 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
+import { useNitroApp } from 'nitropack/runtime'
 import { createPagesPage, getPagesPagesByIds } from '../../../../database/queries'
 import { nanoid } from 'nanoid'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
@@ -86,5 +87,14 @@ export default defineEventHandler(async (event) => {
     updatedBy: user.id
   })
   dbTimer.end()
+
+  // One Activité `create` for the id generated above; awaited and guarded: a hook failure never fails the save (#4785)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'create', collection: 'pagesPages',
+      itemId: recordId, after: result as Record<string, unknown>, source: 'crouton-pages',
+    })
+  }
+  catch (err) { console.error('[pages-pages] Activity hook failed:', err) }
   return result
 })

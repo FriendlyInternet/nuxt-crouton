@@ -36,6 +36,12 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', () => {
   }
 })
 
+// The save handlers ask for an Activité entry through the Nitro hook (#4831);
+// recording is proven in redirects-activity.test.ts, so here it is a no-op.
+vi.mock('nitropack/runtime', () => ({
+  useNitroApp: () => ({ hooks: { callHook: async () => {} } })
+}))
+
 import { invalidateRedirectCache } from '../server/utils/redirectCache'
 
 const g = globalThis as any

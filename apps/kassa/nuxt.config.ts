@@ -35,6 +35,8 @@ export default defineNuxtConfig({
     '@fyit/crouton-pages',
     '@fyit/crouton-printing',
     '@fyit/crouton-sales',
+    // Activity log (Activité admin page + crouton:operation sink) — same as velo (#4769).
+    '@fyit/crouton-events',
     // Base themes layer: ships the runtime switcher (useThemeSwitcher +
     // themeProvider plugin), which populates the pill's theme quick-select and
     // the CV-menu Theme submenu. The preset layers below are CSS/variants only.
