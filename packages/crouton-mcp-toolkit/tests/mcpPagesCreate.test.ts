@@ -287,6 +287,53 @@ describe('create_page — markdown instead of blocks (#4613)', () => {
   })
 })
 
+describe('create_page records one Activité entry (#4843)', () => {
+  function withActivity(record: (input: unknown) => Promise<void> = async () => {}) {
+    const made = makeDeps()
+    const activity = { record: vi.fn(record) }
+    made.deps.activity = activity
+    return { ...made, activity }
+  }
+
+  // covers: T1
+  it('a created page records one create under the connection\'s person', async () => {
+    const { deps, activity } = withActivity()
+    const res = await createPageTool(ctxA, { team: A, locale: 'en', title: 'About', slug: 'about' }, deps)
+    const { pageId } = JSON.parse(res.content[0]!.text)
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    expect(activity.record).toHaveBeenCalledWith({
+      teamId: 'team_A',
+      operation: 'create',
+      itemId: pageId,
+      userId: 'user_1',
+      after: { id: pageId, title: 'About', slug: 'about', status: 'draft' }
+    })
+  })
+
+  // covers: T1
+  it('refusals record nothing: no access, bad blocks, wrong locale, slug taken', async () => {
+    const { deps, activity } = withActivity()
+    await createPageTool(undefined, { team: A, locale: 'en', title: 'X', slug: 'x' }, deps)
+    await createPageTool(ctxA, { team: A, locale: 'en', title: 'X', slug: 'x', blocks: [{ nope: true }] }, deps)
+    await createPageTool(ctxA, { team: A, locale: 'nl', title: 'X', slug: 'x' }, deps)
+    const taken = await createPageTool(ctxA, { team: A, locale: 'en', title: 'X', slug: 'home' }, deps)
+    expect(taken.isError).toBe(true)
+    expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: T1
+  it('a throwing record still returns ok; no activity dep still creates', async () => {
+    const { deps, activity } = withActivity(async () => { throw new Error('db down') })
+    const res = await createPageTool(ctxA, { team: A, locale: 'en', title: 'A', slug: 'a' }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    const plain = makeDeps()
+    const res2 = await createPageTool(ctxA, { team: A, locale: 'en', title: 'B', slug: 'b' }, plain.deps)
+    expect(res2.isError).toBeUndefined()
+    expect(plain.pages).toHaveLength(3)
+  })
+})
+
 describe('registeredPageTypes — the page types create_page accepts', () => {
   // covers: T11
   it('builds appId:typeId for every app and layer:collection-detail for publishable collections', () => {
