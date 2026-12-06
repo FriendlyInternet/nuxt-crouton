@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
- * Account Settings Page
+ * Account Page — Redirect to the after-login page and open the settings overlay.
  *
- * User account settings including profile, password, security, and danger zone.
- * Accessible from user menu dropdown.
+ * Account settings live in an overlay (useAccountSettingsModal) over a real
+ * page. A direct link to /account (e.g. /account?tab=sessions from an email or
+ * a bookmark) lands on the after-login page with the overlay open on the
+ * section `?tab=` names — or, with no `?tab=`, on the default view (the
+ * section list on a phone) — same pattern as /auth/login.
  *
  * @route /account
  */
@@ -11,35 +14,19 @@ definePageMeta({
   middleware: ['auth']
 })
 
+// Composables first, before any await: they need the Nuxt setup context.
 const route = useRoute()
-const { t } = useT()
+const { afterLogin } = useAuthRedirects()
+const accountSettings = useAccountSettingsModal()
 
-// Get initial tab from query param
-const initialTab = computed(() => {
-  const tab = route.query.tab as string | undefined
-  return tab ?? 'profile'
+onMounted(async () => {
+  const tab = (route.query.tab as string | undefined) || undefined
+  await navigateTo(afterLogin, { replace: true })
+  if (tab) accountSettings.open(tab)
+  else accountSettings.open()
 })
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
-    <div class="max-w-3xl mx-auto py-8 px-4 sm:px-6">
-      <!-- Back link -->
-      <NuxtLink
-        to="/admin"
-        class="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground mb-6"
-      >
-        <UIcon
-          name="i-lucide-arrow-left"
-          class="size-4"
-        />
-        {{ t('common.back') }}
-      </NuxtLink>
-
-      <!-- Settings -->
-      <UCard>
-        <AccountSettings :default-tab="initialTab" />
-      </UCard>
-    </div>
-  </div>
+  <div />
 </template>
