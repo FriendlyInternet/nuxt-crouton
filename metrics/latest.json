@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-06T00:20:15Z",
-  "data_commit": "ee0758367337df9d7452601953e8b85a25a3757f",
+  "data_commit": "b8b908362d7950be52011251383d09632784bc15",
   "gh_calls": {
     "by_hour": {
       "2026-12-02T12": {
@@ -1221,26 +1221,39 @@
       },
       "2026-12-06T05": {
         "by_workflow": {
-          "automerge-epic-subpr": 119
+          "automerge-epic-subpr": 119,
+          "pipeline-metrics": 2
         },
-        "core": 119,
+        "core": 121,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 119
+        "total": 121
+      },
+      "2026-12-06T06": {
+        "by_workflow": {
+          "automerge-epic-subpr": 138,
+          "on-pr-close": 0,
+          "sync-changelogs": 6
+        },
+        "core": 138,
+        "graphql": 0,
+        "other": 6,
+        "search": 0,
+        "total": 144
       }
     },
     "by_week": {
       "2026-W49": {
         "automerge-epic-subpr": {
-          "core": 13563,
+          "core": 13701,
           "graphql": 11,
-          "jobs": 521,
+          "jobs": 525,
           "other": 0,
           "paged": 10,
           "refused": 0,
           "search": 0,
-          "total": 13574,
+          "total": 13712,
           "w": 0
         },
         "build-review": {
@@ -1356,7 +1369,7 @@
         "on-pr-close": {
           "core": 347,
           "graphql": 0,
-          "jobs": 56,
+          "jobs": 57,
           "other": 0,
           "paged": 7,
           "refused": 0,
@@ -1365,14 +1378,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 6037,
+          "core": 6039,
           "graphql": 0,
-          "jobs": 86,
+          "jobs": 87,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 6037,
+          "total": 6039,
           "w": 0
         },
         "postmortem": {
@@ -1411,12 +1424,12 @@
         "sync-changelogs": {
           "core": 0,
           "graphql": 0,
-          "jobs": 3,
-          "other": 18,
+          "jobs": 4,
+          "other": 24,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 18,
+          "total": 24,
           "w": 0
         },
         "teardown-on-removal": {
