@@ -41,9 +41,11 @@
   "env": {
     "staging": {
       "routes": [{ "pattern": "velo.pmcp.dev", "custom_domain": true }],
-      // Explicit empty list — Wrangler inherits top-level triggers into envs; staging
-      // stays timer-free until the per-team email switch (#3929) exists.
-      "triggers": { "crons": [] },
+      // Staging runs the same daily timer as production (#4343), kept explicit so a
+      // change to production's cron can't silently change staging. Safe because
+      // sendBookingEmails honours each team's "Send emails" switch (#3929). On a
+      // staging copy of real data, switch the team off first (the switch defaults on).
+      "triggers": { "crons": ["0 7 * * *"] },
       // Public runtime vars (not secrets). Booking emails link back to staging, not
       // production (#2405). Wrangler does NOT inherit top-level vars into an env.
       "vars": {
