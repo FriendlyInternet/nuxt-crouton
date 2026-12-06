@@ -91,6 +91,9 @@ export default defineNuxtConfig({
   },
 
   modules: [
+    // Throw away unsaved live edits (#4743): registers its route only when
+    // crouton-collab is a layer, so apps without collab (kassa) never get it.
+    join(currentDir, 'server-collab/module'),
     // In locale/custom mode, remove crouton-pages public page routes so the app
     // can provide its own routes without conflicts. In team mode with
     // hideLocaleInUrl, pin the locale route to the app's one locale.
