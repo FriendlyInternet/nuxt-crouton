@@ -11,14 +11,14 @@
  * The five atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
  * `Layout/Locations.vue`, `Layout/CalendarOnly.vue`, `Layout/Create.vue`) take
  * props and emit events; the feeds below map this store to them (#3651, #3652,
- * #2562). One new-booking form shows per copy: in a New booking block if one is
- * mounted, else in the list, else in a pop-up from the calendar that was tapped. The calendar's week/month
- * view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
+ * #2562). One new-booking form shows per copy, where it was opened (list or card);
+ * a calendar `create` tap: card, else list, else pop-up (#4879). The calendar's
+ * week/month view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
  */
 import { inject, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { CroutonLayoutStoreDefinition } from '@fyit/crouton-core/app/types/layout'
 import type { Booking, LocationData, SettingsData } from '../types/booking'
-import { createBookingsStore, type BookingsFilterState, type BookingsStore } from '../composables/useBookingsStore'
+import { createBookingsStore, type BookingsFilterState, type BookingsStore, type StartCreateResult } from '../composables/useBookingsStore'
 import { useBookingsList } from '../composables/useBookingsList'
 
 export interface BookingsLayoutStore extends BookingsStore {
@@ -38,13 +38,16 @@ export interface BookingsLayoutStore extends BookingsStore {
   createReaders: Ref<number>
   /** A new booking was saved: close the form and reload (from a New booking card: also show it). */
   saved: () => Promise<void>
-  /** Id of the calendar whose tap started the current new booking. */
+  /** Where the current new booking was opened: `'list'`, `'card'`, or the tapping calendar's id. */
   createOrigin: Ref<string | null>
   loading: ComputedRef<boolean> | Ref<boolean>
   error: ComputedRef<unknown> | Ref<unknown>
   reload: () => Promise<unknown>
-  /** The list's "+ New booking" row was tapped: start the create card (or say why not). */
-  newBooking: (date: Date) => void
+  /**
+   * Start a new booking on `date` (or say why not). `origin` — `'list'`, `'card'` or a
+   * calendar's id — is recorded as `createOrigin` only when it started (#4879).
+   */
+  newBooking: (date: Date, origin?: string) => StartCreateResult
   canManageLocations: Ref<boolean> | ComputedRef<boolean>
   addLocation: () => void
   editLocation: (loc: { id: string }) => void
@@ -75,14 +78,38 @@ export function createPopupFor(x: { creatingAt: Date | null, createReaders: numb
   return x.creatingAt !== null && x.createReaders === 0 && x.listReaders === 0 ? x.createOrigin : null
 }
 
+/** Where the new-booking form shows on this copy (#4879): the card or the list. The pop-up is `createPopupFor`. */
+export function formPlace(x: FormPlaceInput): 'card' | 'list' | null {
+  if (x.creatingAt === null) return null
+  return cardShowsForm(x) ? 'card' : 'list'
+}
+
+type FormPlaceInput = { creatingAt: Date | null, createReaders: number, listReaders: number, createOrigin: string | null }
+
+/** A form opened from a mounted list stays in it. */
+const listOwnsForm = (x: FormPlaceInput) => x.createOrigin === 'list' && x.listReaders > 0
+/** A mounted card shows every other form (opened from it or a calendar). */
+const cardShowsForm = (x: FormPlaceInput) => x.createReaders > 0 && !listOwnsForm(x)
+
+/** Why a new booking could not start, said as a warning (the other refusals stay silent, as in Panel). */
+const START_WARNINGS: Partial<Record<StartCreateResult, { title: string, description: string }>> = {
+  'no-locations': { title: 'bookings.notifications.noLocations', description: 'bookings.notifications.noLocationsDescription' },
+  'full': { title: 'bookings.notifications.allSlotsTaken', description: 'bookings.notifications.allSlotsTakenDescription' },
+}
+
+const placeOf = (s: BookingsLayoutStore) => formPlace({
+  creatingAt: s.creatingAt.value,
+  createReaders: s.createReaders.value,
+  listReaders: s.listReaders.value,
+  createOrigin: s.createOrigin.value,
+})
+
 /** A calendar day was tapped; `origin` is the tapping calendar's id. */
 const TAP_ACTIONS: Record<DateTapAction, (s: BookingsLayoutStore, date: Date, origin?: string) => void> = {
   list: (s, date) => s.selectDay(date),
   none: () => {},
-  create: (s, date, origin) => {
-    s.createOrigin.value = origin || s.createOrigin.value
-    s.newBooking(date)
-  },
+  // a refused tap (closed / full / read-only / no locations) changes nothing (#4879)
+  create: (s, date, origin) => { s.newBooking(date, origin) },
 }
 
 export function tapDay(s: BookingsLayoutStore, date: Date | null | undefined, mode: unknown, origin?: string) {
@@ -110,18 +137,20 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
     const isAdmin = useCan('bookings:manage')
     const { open: openCroutonForm } = useCrouton()
 
-    function newBooking(date: Date) {
+    const listReaders = ref(0)
+    const createReaders = ref(0)
+    const createOrigin = ref<string | null>(null)
+
+    function newBooking(date: Date, origin?: string): StartCreateResult {
       const result = store.startCreate(date)
-      if (result === 'no-locations') {
-        notify.warning(t('bookings.notifications.noLocations'), {
-          description: t('bookings.notifications.noLocationsDescription'),
-        })
-      }
-      else if (result === 'full') {
-        notify.warning(t('bookings.notifications.allSlotsTaken'), {
-          description: t('bookings.notifications.allSlotsTakenDescription'),
-        })
-      }
+      if (result === 'started') createOrigin.value = origin ?? createOrigin.value
+      warnRefused(result)
+      return result
+    }
+
+    function warnRefused(result: StartCreateResult) {
+      const warning = START_WARNINGS[result]
+      if (warning) notify.warning(t(warning.title), { description: t(warning.description) })
     }
 
     // Same safety net as Panel: the `created` event can be lost when the refresh
@@ -133,18 +162,25 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       return t('bookings.calendar.closed')
     }
 
-    const createReaders = ref(0)
-
     /**
      * A new booking was saved. From a New booking card the form sits apart from the list
      * and calendar, so a booking months ahead was saved out of sight (PR #4840 review):
      * then select its day — the list scrolls there and highlights it, the calendar shows
      * its week/month — and say so. A form inside the list keeps its scroll-only finish.
+     * Where the form was is read before `finishCreate` clears the date (#4879).
      */
     async function saved() {
-      const fromCard = createReaders.value > 0
+      const fromCard = formPlace({
+        creatingAt: store.creatingAt.value,
+        createReaders: createReaders.value,
+        listReaders: listReaders.value,
+        createOrigin: createOrigin.value,
+      }) === 'card'
       const date = await store.finishCreate(list.refresh)
-      if (!date || !fromCard) return
+      if (date && fromCard) showSavedDay(date)
+    }
+
+    function showSavedDay(date: Date) {
       store.selectDate(date)
       const day = new Intl.DateTimeFormat(locale?.value || 'en', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }).format(date)
       notify.success(t('bookings.createCard.savedFor', { params: { date: day } }))
@@ -163,11 +199,11 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       locations: list.locations,
       settings: list.settings,
       blockedReason,
-      listReaders: ref(0),
+      listReaders,
       readOnly,
       createReaders,
       saved,
-      createOrigin: ref<string | null>(null),
+      createOrigin,
       loading: list.loading,
       error: list.error,
       reload: list.refresh,
@@ -188,13 +224,13 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         scrollTarget: s.scrollTarget.value,
         hasActiveFilters: s.hasActiveFilters.value,
         activeLocationFilter: s.filters.value.locations,
-        // a New booking block on this copy shows the form instead (#2562)
-        creatingAt: s.createReaders.value > 0 ? null : s.creatingAt.value,
+        // the form shows where it was opened (list or card); a calendar `create` tap: card, else list, else pop-up (#4879)
+        creatingAt: placeOf(s) === 'list' ? s.creatingAt.value : null,
         isDayFullyBooked: s.isFullyBooked,
       }),
       events: {
         dateClick: (s, d: Date) => s.selectDay(d),
-        newBooking: (s, d: Date) => s.newBooking(d),
+        newBooking: (s, d: Date) => { s.newBooking(d, 'list') },
         created: s => { s.finishCreate(s.reload) },
         cancel: s => s.cancelCreate(),
         // a booking was edited or cancelled in the list (#4562)
@@ -240,16 +276,17 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
     // The New booking card (#2562): a day picker, or the form once a day is chosen.
     'bookings-create': {
       props: s => ({
-        creatingAt: s.creatingAt.value,
+        // only when the form was opened here or by a calendar tap (#4879)
+        creatingAt: placeOf(s) === 'card' ? s.creatingAt.value : null,
         activeLocationFilter: s.filters.value.locations,
         isDateUnavailable: (d: Date) => s.closedReason(d) !== null || s.isFullyBooked(d),
         readOnly: s.readOnly.value,
       }),
       events: {
-        newBooking: (s, d: Date) => s.newBooking(d),
+        newBooking: (s, d: Date) => { s.newBooking(d, 'card') },
         created: s => { s.saved() },
         cancel: s => s.cancelCreate(),
-        // a card mounted / unmounted on this copy: the list hides its own form while one is up
+        // a card mounted / unmounted on this copy: it shows a form opened from it or a calendar; a list-opened one stays in the list (#4879)
         attach: s => { s.createReaders.value++ },
         detach: s => { s.createReaders.value = Math.max(0, s.createReaders.value - 1) },
       },
