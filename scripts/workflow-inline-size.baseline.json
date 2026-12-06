@@ -3,7 +3,7 @@
   "limit": 40,
   "blocks": {
     ".github/actions/gate-outage-check/action.yml › runs › classify › run": 45,
-    ".github/workflows/automerge-epic-subpr.yml › automerge › merge › script": 314,
+    ".github/workflows/automerge-epic-subpr.yml › automerge › merge › script": 308,
     ".github/workflows/automerge-epic-subpr.yml › automerge › sweep › script": 59,
     ".github/workflows/build-review.yml › review › post › run": 61,
     ".github/workflows/ci.yml › node-checks › Extract each `run:` block and lint it › run": 78,
