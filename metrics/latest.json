@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-06T00:20:15Z",
-  "data_commit": "a7631d4fd34ef568b54a6227c4f00f2369f2d514",
+  "data_commit": "ee0758367337df9d7452601953e8b85a25a3757f",
   "gh_calls": {
     "by_hour": {
       "2026-12-02T12": {
@@ -1209,26 +1209,38 @@
       },
       "2026-12-06T04": {
         "by_workflow": {
-          "automerge-epic-subpr": 34
+          "automerge-epic-subpr": 40,
+          "handoff-sweep": 8,
+          "pipeline-metrics": 2
         },
-        "core": 34,
+        "core": 49,
+        "graphql": 0,
+        "other": 1,
+        "search": 0,
+        "total": 50
+      },
+      "2026-12-06T05": {
+        "by_workflow": {
+          "automerge-epic-subpr": 119
+        },
+        "core": 119,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 34
+        "total": 119
       }
     },
     "by_week": {
       "2026-W49": {
         "automerge-epic-subpr": {
-          "core": 13438,
+          "core": 13563,
           "graphql": 11,
-          "jobs": 519,
+          "jobs": 521,
           "other": 0,
           "paged": 10,
           "refused": 0,
           "search": 0,
-          "total": 13449,
+          "total": 13574,
           "w": 0
         },
         "build-review": {
@@ -1286,6 +1298,17 @@
           "total": 438,
           "w": 46
         },
+        "handoff-sweep": {
+          "core": 7,
+          "graphql": 0,
+          "jobs": 1,
+          "other": 1,
+          "paged": 4,
+          "refused": 0,
+          "search": 0,
+          "total": 8,
+          "w": 0
+        },
         "label-router": {
           "core": 220,
           "graphql": 0,
@@ -1342,14 +1365,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 6035,
+          "core": 6037,
           "graphql": 0,
-          "jobs": 85,
+          "jobs": 86,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 6035,
+          "total": 6037,
           "w": 0
         },
         "postmortem": {
