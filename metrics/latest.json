@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-12-06T07:20:15Z",
-  "data_commit": "19f2b1615edb368df202ec2792b4e7570da5054c",
+  "as_of": "2026-12-06T14:20:15Z",
+  "data_commit": "967314be1dc6b0dafa8c41242c7a80be4b7395a4",
   "gh_calls": {
     "by_hour": {
       "2026-12-02T12": {
@@ -1311,6 +1311,17 @@
       },
       "2026-12-06T13": {
         "by_workflow": {
+          "automerge-epic-subpr": 119,
+          "pipeline-metrics": 2
+        },
+        "core": 121,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 121
+      },
+      "2026-12-06T14": {
+        "by_workflow": {
           "automerge-epic-subpr": 119
         },
         "core": 119,
@@ -1323,14 +1334,14 @@
     "by_week": {
       "2026-W49": {
         "automerge-epic-subpr": {
-          "core": 14534,
+          "core": 14653,
           "graphql": 11,
-          "jobs": 532,
+          "jobs": 533,
           "other": 0,
           "paged": 10,
           "refused": 0,
           "search": 0,
-          "total": 14545,
+          "total": 14664,
           "w": 0
         },
         "build-review": {
@@ -1455,14 +1466,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 6116,
+          "core": 6118,
           "graphql": 0,
-          "jobs": 94,
+          "jobs": 95,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 6116,
+          "total": 6118,
           "w": 0
         },
         "postmortem": {
@@ -8000,7 +8011,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 1734
+          "runs": 1741
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -8743,8 +8754,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0049,
-          "runs": 615
+          "rate": 0.0048,
+          "runs": 622
         },
         "housekeeping.yml/digest": {
           "failed": 0,
@@ -9307,8 +9318,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 0,
-          "rate": 0.0132,
-          "runs": 151
+          "rate": 0.0127,
+          "runs": 158
         },
         "pipeline-review.yml/count": {
           "failed": 0,
@@ -9756,8 +9767,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 14403,
-        "runs_with_jobs": 14403
+        "eligible_runs": 14424,
+        "runs_with_jobs": 14424
       },
       "lines": {
         "building": {
@@ -9780,7 +9791,7 @@
         },
         "merging": {
           "failed": 5,
-          "runs": 5282,
+          "runs": 5296,
           "schedule_total": 0,
           "workflow_rate": 0.0009
         },
@@ -9792,9 +9803,9 @@
         },
         "scheduled": {
           "failed": 2,
-          "runs": 219,
+          "runs": 226,
           "schedule_total": 0,
-          "workflow_rate": 0.0091
+          "workflow_rate": 0.0088
         },
         "tickets": {
           "failed": 8,
@@ -9808,7 +9819,7 @@
         "automerge-epic-subpr.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 1734
+          "runs": 1741
         },
         "build-review.yml": {
           "failed": 2,
@@ -9867,8 +9878,8 @@
         },
         "handoff-sweep.yml": {
           "failed": 3,
-          "rate": 0.0049,
-          "runs": 615
+          "rate": 0.0048,
+          "runs": 622
         },
         "housekeeping.yml": {
           "failed": 0,
@@ -9932,8 +9943,8 @@
         },
         "pipeline-metrics.yml": {
           "failed": 2,
-          "rate": 0.0132,
-          "runs": 151
+          "rate": 0.0127,
+          "runs": 158
         },
         "pipeline-review.yml": {
           "failed": 0,
