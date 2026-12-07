@@ -66,7 +66,7 @@ async function handleDelete() {
       throw new Error(result.error.message ?? t('account.failedToDeleteAccount'))
     }
 
-    notify.success(t('account.accountDeleted'), { description: t('account.accountDeletedDescription') })
+    notify.success(t('account.accountDeleted'), { description: t('account.accountDeletedDescription'), target: 'toast' })
 
     // Sign out and redirect
     await logout()
@@ -74,7 +74,7 @@ async function handleDelete() {
     await navigateTo('/')
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.failedToDeleteAccount')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     deleteLoading.value = false
   }

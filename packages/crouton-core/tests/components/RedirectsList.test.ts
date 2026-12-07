@@ -17,13 +17,15 @@ const stubs = {
     props: ['layout'],
     setup(props, { slots }) {
       seenLayout = props.layout
+      // The list draws its header only through this #header slot, so render it (#4836)
       return () => h('div', [
+        slots.header?.(),
         h('div', { class: 'from' }, slots['fromPath-cell']?.({ row })),
         h('div', { class: 'to' }, slots['toPath-cell']?.({ row }))
       ])
     }
   }),
-  CroutonTableHeader: true,
+  CroutonTableHeader: { template: '<div data-table-header />' },
   UBadge: true,
   CroutonBoolean: true
 }
@@ -42,5 +44,28 @@ describe('RedirectsList', () => {
     expect(from).not.toContain('→')
     expect(from).not.toContain('/new')
     expect(w.find('.to').text()).toBe('/new')
+  })
+
+  async function mountList(props: Record<string, unknown> = {}) {
+    const RedirectsList = (await import('../../app/components/RedirectsList.vue')).default
+    const w = mount(defineComponent({ render: () => h(Suspense, null, { default: () => h(RedirectsList, props) }) }), {
+      global: { stubs, mocks: { $t: (k: string) => k } }
+    })
+    await flushPromises()
+    return w
+  }
+
+  // covers: T1
+  it('draws exactly one CroutonTableHeader without hideHeader', async () => {
+    const w = await mountList()
+    expect(w.findAll('[data-table-header]')).toHaveLength(1)
+  })
+
+  // covers: T1
+  it('draws no CroutonTableHeader with hideHeader (the page draws its own bar, #4836)', async () => {
+    const w = await mountList({ hideHeader: true })
+    expect(w.findAll('[data-table-header]')).toHaveLength(0)
+    // the list itself still renders
+    expect(w.find('.from').text()).toContain('/old')
   })
 })

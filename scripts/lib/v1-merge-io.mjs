@@ -19,7 +19,7 @@ export const setAutoMerge = (github, pr, kind) => github.graphql(AUTO(kind), { i
 export async function publishMergeDecision({ github, owner, repo, pr, rawRuns, appSlug, answer }) {
   const payload = mergeDecisionCheck(answer)
   const mine = rawRuns.filter(r => r.name === MERGE_DECISION && r.app?.slug === appSlug).sort((a, b) => b.id - a.id)[0]
-  if (mine && mine.status === payload.status && mine.conclusion === payload.conclusion && mine.output?.title === payload.output.title) return 'same'
+  if (mine && mine.status === payload.status && (mine.conclusion ?? null) === (payload.conclusion ?? null) && mine.output?.title === payload.output.title) return 'same'
   if (mine && mine.status !== 'completed') {
     await github.rest.checks.update({ owner, repo, check_run_id: mine.id, status: payload.status, conclusion: payload.conclusion, output: payload.output })
     return 'updated'

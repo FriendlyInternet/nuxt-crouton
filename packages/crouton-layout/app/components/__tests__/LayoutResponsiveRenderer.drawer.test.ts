@@ -2,14 +2,30 @@
  * The fold drawer opens the folded LEAF (#4772), measured path (editor `width` given):
  * two panes of the same block open with their own config, a sourced pane gets its
  * store feed, and the drawer follows the same pane across a checkpoint copy.
+ *
+ * Also the PUBLISHED path (#4866, T13): no `width`, `interactive=false`. Every fold's
+ * tab is in the DOM at every width (CSS hides it per tier); clicking one opens that
+ * pane's own leaf, and the drawer closes once the measured tier no longer folds it.
+ * `useElementSize` is swapped for a controllable width; the measured-path tests pass
+ * `width`, so they never read it. The SSR suite next door runs the real module.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, ref, toRaw } from 'vue'
-import type { LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import { defineComponent, h, nextTick, ref, toRaw, type Ref } from 'vue'
+import * as vueuse from '@vueuse/core'
+import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-store-registry'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
+import { hideClasses } from '../../utils/layout-responsive'
+
+vi.mock('@vueuse/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  const { ref: vref } = await import('vue')
+  const width = vref(0)
+  return { ...actual, useElementSize: () => ({ width, height: vref(0), stop: () => {} }), __width: width }
+})
+const width = (vueuse as unknown as { __width: Ref<number> }).__width
 
 const blocks: CroutonLayoutBlockRegistry = {
   cfg: { id: 'cfg', name: 'Cfg', description: '', icon: '', component: 'TestCfg' },
@@ -23,6 +39,7 @@ const Cfg = defineComponent({
 })
 
 beforeEach(() => {
+  width.value = 0
   const registry = createLayoutStoreRegistry()
   registry.register({
     id: 'test',
@@ -108,5 +125,39 @@ describe('LayoutResponsiveRenderer drawer (measured path)', () => {
     await w.setProps({ width: 1000 })
     await nextTick()
     expect((w.vm as unknown as { openLeaf: LayoutLeaf | null }).openLeaf).toBeNull()
+  })
+})
+
+type Vm = { openLeaf: LayoutLeaf | null, currentTier: number | null }
+
+describe('LayoutResponsiveRenderer drawer (published path)', () => {
+  it('(T13) the tab is always in the DOM; it opens its own leaf and closes when the tier unfolds it', async () => {
+    const tree: LayoutTree = {
+      renderer: 'panes',
+      root: { type: 'split', direction: 'horizontal', children: [p('p1', 'one'), p('p2', 'two', { source: 'test' })] },
+      breakpoints: [{ minWidth: 0, collapsed: ['p2'] }, { minWidth: 720, collapsed: [] }],
+    }
+    width.value = 800
+    const w = mount(LayoutResponsiveRenderer, { props: { tree, interactive: false }, global })
+    await nextTick()
+    // Folded at 0 and 480 (480 inherits the 0 checkpoint) → hidden at 720 and 960.
+    expect(tabs(w)).toHaveLength(1)
+    const tab = tabs(w)[0]!
+    for (const c of hideClasses([720, 960]).split(' ')) expect(tab.classes()).toContain(c)
+    expect((w.vm as unknown as Vm).currentTier).toBe(720)
+
+    width.value = 300
+    await nextTick()
+    expect((w.vm as unknown as Vm).currentTier).toBe(0)
+    await tabs(w)[0]!.trigger('click')
+    await nextTick()
+    expect(w.find('.cfg-block').text()).toBe('two:7')
+    expect(w.emitted('expand')).toEqual([['cfg']])
+    expect(toRaw((w.vm as unknown as Vm).openLeaf)).toBe((tree.root as LayoutSplit).children[1])
+
+    width.value = 800
+    await nextTick()
+    await nextTick()
+    expect((w.vm as unknown as Vm).openLeaf).toBeNull()
   })
 })
