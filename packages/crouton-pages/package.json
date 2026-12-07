@@ -54,7 +54,8 @@
     "access": "public"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.0"
+    "@vitejs/plugin-vue": "^6.0.0",
+    "unimport-7": "npm:unimport@^7.0.3"
   },
   "peerDependencies": {
     "@fyit/crouton-auth": "workspace:0.x",
