@@ -108,6 +108,63 @@ test('A. a go hand-written step-1 ticket is parked while step 0\'s ticket is ope
   assert.deepEqual(kinds(run('closed')), [{ kind: 'label', issue: 12, label: 'work-this' }])
 })
 
+// ── #4882: a go starts the ticket when its Blocked-by is closed, and a leftover `delegate` is not "running" ──
+const blocked11 = (over = {}) => sub(11, 0, { body: `Rule: x. Test: y.\nBlocked-by: #20\n${block(0)}`, ...over })
+const goFor = (t, subject = '11') => decide([t], verdictFile(ticketSection(t.number)), { subject })
+const startLine = (n) => ({ kind: 'label', issue: n, label: 'work-this' })
+
+// covers: T1
+// covers: T2
+test('(#4882) T1/T2 step-by-step epic: a go with Blocked-by starts when the blocker is closed, waits while open or unknown', () => {
+  const t = blocked11()
+  const run = (blockerStates) => reviewActions({ epic: 9, subject: '11', labels: ROLLING, decision: goFor(t), comments: [],
+    tickets: [t], subIssues: [t], steps: null, blockerStates })
+  assert.deepEqual(run({ 20: 'closed' }).filter((l) => l.issue === 11), [startLine(11)])
+  assert.ok(!run({ 20: 'open' }).some((l) => l.issue === 11), 'an open blocker keeps it waiting')
+  assert.ok(!run({}).some((l) => l.issue === 11), 'a blocker with no known state counts as open')
+})
+
+// covers: T3
+test('(#4882) T3 a step-list review (no blockerStates) keeps a Blocked-by go waiting, but starts a go with only a leftover delegate', () => {
+  const steps = normalizeSteps([STEP(0)])
+  const t11 = blocked11()
+  const t12 = sub(12, 0, { labels: ['delegate'] })
+  const d = decide([t11, t12], verdictFile(planSection(), ticketSection(11), ticketSection(12)), { subject: 'plan' })
+  assert.equal(d.ok, true, String(d.errors))
+  const lines = reviewActions({ epic: 9, subject: 'plan', labels: ROLLING, decision: d, comments: [bot(renderSteps(steps))],
+    tickets: [t11, t12], subIssues: [t11, t12], steps })
+  assert.ok(!lines.some((l) => l.kind === 'label' && l.issue === 11), JSON.stringify(lines))
+  assert.deepEqual(lines.filter((l) => l.kind === 'label' && l.issue === 12), [startLine(12)])
+})
+
+// covers: T4
+test('(#4882) T4 the step-list park still wins: a go with a closed Blocked-by on step 1 is parked until step 0 closes, then starts', () => {
+  const steps = normalizeSteps([STEP(0, { ticket: 10 }), STEP(1)])
+  const t11 = sub(11, 1, { body: `Rule: x. Test: y.\nBlocked-by: #20\n${block(1)}` })
+  const comments = [bot(renderSteps(steps)), bot(PLAN_GO_MARKER)]
+  const run = (state10) => reviewActions({ epic: 9, subject: '11', labels: [...ROLLING, 'steps:approved'], decision: goFor(t11), comments,
+    tickets: [t11], subIssues: [sub(10, 0, { state: state10, labels: ['type:feat', 'work-this'] }), t11], steps, blockerStates: { 20: 'closed' } })
+  const open = run('open')
+  assert.ok(!open.some((l) => l.kind === 'label' && l.issue === 11), 'parked while step 0 is open')
+  assert.match(open.find((l) => l.kind === 'note' && /#11/.test(l.text)).text, /parked until #10/)
+  assert.deepEqual(kinds(run('closed')), [startLine(11)])
+})
+
+// covers: T6
+// covers: T7
+test('(#4882) T6/T7 step-by-step epic: a go with a leftover delegate starts; work-this means running; an ungraded sibling is untouched', () => {
+  const run = (labels11) => {
+    const t11 = sub(11, 0, { labels: labels11 })
+    const t12 = sub(12, 0, { labels: ['delegate'] })
+    return reviewActions({ epic: 9, subject: '11', labels: ROLLING, decision: goFor(t11), comments: [],
+      tickets: [t11], subIssues: [t11, t12], steps: null, blockerStates: {} })
+  }
+  const lines = run(['type:feat', 'delegate'])
+  assert.deepEqual(lines.filter((l) => l.issue === 11), [startLine(11)])
+  assert.ok(!lines.some((l) => l.issue === 12 || (l.text && /#12/.test(l.text)) || l.inputs?.subject === '12'), JSON.stringify(lines))
+  assert.ok(!run(['work-this']).some((l) => l.issue === 11), 'a ticket with work-this is really running')
+})
+
 test('C. a step-list comment that is there but invalid ("ticket": "#11") holds the epic with the reason; no ticket starts', () => {
   const steps = normalizeSteps([STEP(0, { ticket: 11 }), STEP(1)])
   const rendered = renderSteps(steps)

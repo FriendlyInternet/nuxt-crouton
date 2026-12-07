@@ -61,9 +61,31 @@ export interface CroutonOperationEvent {
   timestamp?: number
 }
 
+/**
+ * Payload for the crouton:activity Nitro hook — records one Activité row.
+ * The listener lives in crouton-events (server/plugins/activity-listener.ts);
+ * emitters include crouton-bookings. Call via
+ * useNitroApp().hooks.callHook('crouton:activity', payload).
+ *
+ * crouton-bookings and crouton-events re-declare this hook for their standalone
+ * server typecheck; those declarations must stay identical to this one.
+ */
+export interface CroutonActivityEvent {
+  event?: import('h3').H3Event
+  teamId: string
+  operation: 'create' | 'update' | 'delete'
+  collection: string
+  itemId: string
+  before?: Record<string, unknown> | null
+  after?: Record<string, unknown> | null
+  actor?: { userId?: string, name?: string }
+  source?: string
+}
+
 declare module 'nitropack' {
   interface NitroRuntimeHooks {
     'crouton:operation': (payload: CroutonOperationEvent) => void | Promise<void>
+    'crouton:activity': (payload: CroutonActivityEvent) => void | Promise<void>
   }
 }
 

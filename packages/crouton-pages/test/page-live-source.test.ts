@@ -215,7 +215,7 @@ describe('setHomePageForMcp (#4613)', () => {
 
   // covers: T6
   it('gives the page order 0 and the other top-level pages 1..n in their old order, via the collection reorder with seesAll', async () => {
-    expect(await setHomePageForMcp('team_A', 'h3')).toEqual({ data: { pageId: 'h3', status: 'draft' }, error: null })
+    expect(await setHomePageForMcp('team_A', 'h3')).toEqual({ data: { pageId: 'h3', status: 'draft', previousOrder: 3, wasHome: false }, error: null })
     expect(h.reorders).toEqual([['team_A', [{ id: 'h3', order: 0 }, { id: 'h1', order: 1 }, { id: 'h2', order: 2 }], undefined, { seesAll: true }]])
     expect(contains(h.wheres[0], { op: 'eq', a: 'teamId', b: 'team_A' })).toBe(true)
     // Only `order` is written: no raw update/insert, and no update carries a status
@@ -231,6 +231,17 @@ describe('setHomePageForMcp (#4613)', () => {
     expect(h.reorders).toEqual([])
     expect(h.writes).not.toHaveBeenCalled()
   })
+
+  // covers: T5 (#4843)
+  it('a page alone at order 0 already was home: wasHome true', async () => {
+    h.rows = h.rows.map(r => (r.id === 'h2' ? { ...r, order: 1 } : r))
+    expect(await setHomePageForMcp('team_A', 'h1')).toEqual({ data: { pageId: 'h1', status: 'published', previousOrder: 0, wasHome: true }, error: null })
+  })
+
+  // covers: T5 (#4843)
+  it('a tie at order 0 is not home yet: wasHome false', async () => {
+    expect(await setHomePageForMcp('team_A', 'h1')).toEqual({ data: { pageId: 'h1', status: 'published', previousOrder: 0, wasHome: false }, error: null })
+  })
 })
 
 // #4194 T2 — settings and per-locale title / slug / SEO, through the collection's update
@@ -241,7 +252,7 @@ describe('updatePageSettingsForMcp (#4194)', () => {
     h.updates = []
     h.writes.mockClear()
     h.rows = [
-      { id: 'p1', teamId: 'team_A', status: 'published', parentId: null, title: 'About', slug: 'about', config: { requiredScope: 'crew' },
+      { id: 'p1', teamId: 'team_A', status: 'published', parentId: null, title: 'About', slug: 'about', visibility: 'public', config: { requiredScope: 'crew' },
         translations: { en: { title: 'About', slug: 'about', content }, nl: { title: 'Over', slug: 'over', content } } },
       { id: 'p2', teamId: 'team_A', status: 'draft', parentId: null, title: 'Contact', slug: 'contact', config: {},
         translations: { en: { title: 'Contact', slug: 'contact' }, nl: { title: 'Contact', slug: 'contact-nl' } } },
@@ -258,7 +269,15 @@ describe('updatePageSettingsForMcp (#4194)', () => {
       visibility: 'members', seoTitle: 'SEO', robots: 'noindex', config: { hideNav: true },
       ...({ status: 'draft', publishedAt: null, content: 'x', parentId: 'p2', path: '/x/', depth: 3, order: 9 } as any)
     })
-    expect(out).toEqual({ data: { pageId: 'p1', status: 'published' }, error: null })
+    expect(out).toEqual({
+      data: {
+        pageId: 'p1',
+        status: 'published',
+        before: { visibility: 'public', seoTitle: null, robots: null, config: { requiredScope: 'crew' }, 'translations.en': {} },
+        after: { visibility: 'members', seoTitle: 'SEO', robots: 'noindex', config: { requiredScope: 'crew', hideNav: true }, 'translations.en': { seoTitle: 'SEO' } }
+      },
+      error: null
+    })
     expect(h.updates).toHaveLength(1)
     const [id, team, user, updates, options] = h.updates[0]
     expect([id, team, user, options]).toEqual(['p1', 'team_A', 'user_1', { seesAll: true }])
@@ -285,6 +304,17 @@ describe('updatePageSettingsForMcp (#4194)', () => {
     updates = h.updates[1][3]
     expect(updates).toMatchObject({ title: 'About us', slug: 'about-us' })
     expect(updates.translations.en).toEqual({ title: 'About us', slug: 'about-us', content })
+  })
+
+  // covers: T5 (#4843)
+  it('returns the old → new value of each written setting and only the given locale fields (never content)', async () => {
+    const out = await updatePageSettingsForMcp('team_A', 'user_1', 'p1', { visibility: 'members', translations: { nl: { title: 'Over ons' } } })
+    expect(out.data).toMatchObject({
+      before: { visibility: 'public', 'translations.nl': { title: 'Over' } },
+      after: { visibility: 'members', 'translations.nl': { title: 'Over ons' } }
+    })
+    expect(Object.keys(out.data!.before).sort()).toEqual(['translations.nl', 'visibility'])
+    expect(JSON.stringify([out.data!.before, out.data!.after])).not.toContain('content')
   })
 
   // covers: T2 (U4)
@@ -326,7 +356,7 @@ describe('movePageForMcp (#4194)', () => {
 
   // covers: T2 (U5)
   it('moves under another page via the collection move with seesAll, then renumbers the new siblings with the page at order', async () => {
-    expect(await movePageForMcp('team_A', 'user_1', 'a', 'b', 1)).toEqual({ data: { pageId: 'a', parentId: 'b', order: 1 }, error: null })
+    expect(await movePageForMcp('team_A', 'user_1', 'a', 'b', 1)).toEqual({ data: { pageId: 'a', parentId: 'b', order: 1, previousParentId: null, previousOrder: 0 }, error: null })
     expect(h.moves).toEqual([['team_A', 'a', 'b', 1, 'user_1', { seesAll: true }]])
     expect(h.reorders).toEqual([['team_A', [{ id: 'b1', order: 0 }, { id: 'a', order: 1 }, { id: 'b2', order: 2 }], undefined, { seesAll: true }]])
     expect(contains(h.wheres[0], { op: 'eq', a: 'teamId', b: 'team_A' })).toBe(true)
@@ -335,7 +365,7 @@ describe('movePageForMcp (#4194)', () => {
 
   // covers: T2 (U5)
   it('to the top level (parentId null) with a too-large order lands last', async () => {
-    expect(await movePageForMcp('team_A', 'user_1', 'b1', null, 99)).toEqual({ data: { pageId: 'b1', parentId: null, order: 2 }, error: null })
+    expect(await movePageForMcp('team_A', 'user_1', 'b1', null, 99)).toEqual({ data: { pageId: 'b1', parentId: null, order: 2, previousParentId: 'b', previousOrder: 0 }, error: null })
     expect(h.moves).toEqual([['team_A', 'b1', null, 2, 'user_1', { seesAll: true }]])
     expect(h.reorders[0][1]).toEqual([{ id: 'a', order: 0 }, { id: 'b', order: 1 }, { id: 'b1', order: 2 }])
   })

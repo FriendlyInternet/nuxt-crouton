@@ -21,10 +21,6 @@ export default defineNuxtConfig({
       croutonEvents: {
         enabled: true,
         snapshotUserName: true,
-        errorHandling: {
-          mode: 'toast', // 'silent' | 'toast' | 'throw'
-          logToConsole: true
-        },
         retention: {
           enabled: true,
           days: 90,

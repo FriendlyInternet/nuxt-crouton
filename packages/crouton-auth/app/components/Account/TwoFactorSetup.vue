@@ -112,7 +112,7 @@ async function handlePasswordSubmit() {
     setupStep.value = 'qr'
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.twoFactor.failedToEnable')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     setupLoading.value = false
   }
@@ -121,7 +121,7 @@ async function handlePasswordSubmit() {
 // Handle TOTP verification
 async function handleVerifySubmit() {
   if (!verifyCode.value || verifyCode.value.length !== 6) {
-    notify.error(t('account.twoFactor.invalidCode'), { description: t('auth.twoFactor.enter6DigitCode') })
+    notify.error(t('account.twoFactor.invalidCode'), { description: t('auth.twoFactor.enter6DigitCode'), target: 'toast' })
     return
   }
 
@@ -136,7 +136,7 @@ async function handleVerifySubmit() {
     setupStep.value = 'backup'
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.twoFactor.invalidCode')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     setupLoading.value = false
   }
@@ -146,7 +146,7 @@ async function handleVerifySubmit() {
 async function completeSetup() {
   showSetupModal.value = false
   await loadStatus()
-  notify.success(t('account.twoFactor.enabled'), { description: t('account.twoFactor.enabledDescription') })
+  notify.success(t('account.twoFactor.enabled'), { description: t('account.twoFactor.enabledDescription'), target: 'toast' })
 }
 
 // Disable 2FA
@@ -164,10 +164,10 @@ async function handleDisable() {
     disablePassword.value = ''
     await loadStatus()
 
-    notify.success(t('account.twoFactor.disabled'), { description: t('account.twoFactor.disabledDescription') })
+    notify.success(t('account.twoFactor.disabled'), { description: t('account.twoFactor.disabledDescription'), target: 'toast' })
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.twoFactor.failedToDisable')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     disableLoading.value = false
   }
@@ -188,7 +188,7 @@ async function handleViewBackupCodes() {
     viewedBackupCodes.value = await generateBackupCodes(backupPassword.value)
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.twoFactor.failedToGenerateCodes')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     viewCodesLoading.value = false
   }
@@ -198,7 +198,7 @@ async function handleViewBackupCodes() {
 async function copyBackupCodes(codes: string[]) {
   const text = codes.join('\n')
   await navigator.clipboard.writeText(text)
-  notify.success(t('account.twoFactor.copied'), { description: t('account.twoFactor.codesCopied') })
+  notify.success(t('account.twoFactor.copied'), { description: t('account.twoFactor.codesCopied'), target: 'toast' })
 }
 </script>
 

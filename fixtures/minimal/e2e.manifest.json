@@ -17,5 +17,9 @@
     "switchTo": "NL",
     "before": "Your teams",
     "after": "Jouw teams"
+  },
+  "accountOverlay": {
+    "path": "/admin/{team}/crouton/mainItems",
+    "afterLogin": "/"
   }
 }

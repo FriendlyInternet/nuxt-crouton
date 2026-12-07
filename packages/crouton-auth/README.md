@@ -634,6 +634,7 @@ async function handleUpgrade(planId: string) {
 | `AccountSettings` | Combined account settings page |
 | `AccountTwoFactorSetup` | 2FA setup wizard with QR code |
 | `AccountPasskeyManager` | Manage registered passkeys |
+| `AccountSecurity` | Security section of the settings: 2FA setup + passkeys (each when enabled) |
 | `AccountLinkedAccounts` | View/manage OAuth connections |
 | `AccountDeleteAccount` | Account deletion with confirmation |
 
