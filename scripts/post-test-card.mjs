@@ -6,8 +6,8 @@
  *   GITHUB_TOKEN=... DEPLOYED_SHA=<sha> node scripts/post-test-card.mjs            # dry-run
  *   GITHUB_TOKEN=... DEPLOYED_SHA=<sha> APPLY=true node scripts/post-test-card.mjs # write
  *
- * For each open `epic`: all sub-issues closed AND the epic's merged epic/N-* → main PR is
- * contained in DEPLOYED_SHA (compare API) → one card per epic (marker-guarded), plus one fresh card
+ * For each open `epic`: all sub-issues closed AND the epic's merged epic/N-* → main PR — or, with
+ * no epic PR, every ticket's merged work-<n> → main PR (#4912) — is contained in DEPLOYED_SHA (compare API) → one card per epic (marker-guarded), plus one fresh card
  * after a `not ok` fix's merge commit is in DEPLOYED_SHA (#4039) + `status:to-test`. The decision
  * itself is the pure decideTestCard() in test-card.mjs.
  * The card also lists each completed child's merged sub-PR + its last ✅ closing note (#3882).
@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { decideTestCard, buildCard, buildTestMail, extractChecks, extractSummary, deriveApps, buildEvidence } from './test-card.mjs'
 import { loadApps } from './deploy-detect.mjs'
+import { epicOnMain, findEpicPrs, findTicketPrs, allPages } from './lib/epic-on-main.mjs'
 
 const REPO = process.env.DIGEST_REPO || 'FriendlyInternet/nuxt-crouton'
 const [OWNER, NAME] = REPO.split('/')
@@ -41,20 +42,19 @@ async function gh(path, init) {
   return res.status === 204 ? null : res.json()
 }
 // Every page of a list endpoint (path must already carry `per_page=100`).
-async function ghAll(path) {
-  const all = []
-  for (let page = 1; ; page++) {
-    const items = await gh(`${path}${path.includes('?') ? '&' : '?'}page=${page}`)
-    all.push(...(items || []))
-    if (!items || items.length < 100) return all
-  }
-}
+const ghAll = path => allPages(page => gh(`${path}${path.includes('?') ? '&' : '?'}page=${page}`))
 const labelNames = it => (it.labels || []).map(l => (typeof l === 'string' ? l : l.name))
 
-// Is the epic's merged epic→main PR contained in the deployed commit?
-async function mergedEpicPr(epicNumber) {
-  const prs = await gh(`/repos/${OWNER}/${NAME}/pulls?state=closed&base=main&per_page=100`)
-  return prs.find(p => p.merged_at && new RegExp(`^epic/${epicNumber}-`).test(p.head.ref))
+/**
+ * Is the epic's work on main, and through which PRs? (#4912) Injected I/O:
+ *   timeline(n) → EVERY event of the epic's timeline (all pages) · pull(n) → PR
+ *   listByHead(n) → PRs whose head is work-<n> (only asked when no epic PR merged)
+ * Returns epicOnMain()'s { onMain, via, prs, open }.
+ */
+export async function epicMainState({ epicNumber, subIssues = [], timeline, pull, listByHead }) {
+  const mainPrs = await findEpicPrs({ epicNumber, timeline, pull })
+  const ticketPrs = mainPrs.some(p => p.merged_at) ? {} : await findTicketPrs({ subIssues, listByHead })
+  return epicOnMain({ epicNumber, mainPrs, subIssues, ticketPrs })
 }
 
 // Is this commit contained in the deployed commit?
@@ -64,11 +64,13 @@ async function isContained(sha) {
 }
 
 // What the pipeline already checked (#3882): each completed child's merged sub-PR + closing note.
-async function gatherEvidence(e, subIssues) {
-  const epicPr = await mergedEpicPr(e.number)
-  if (!epicPr) return []
-  const mergedPrs = (await ghAll(`/repos/${OWNER}/${NAME}/pulls?state=closed&base=${encodeURIComponent(epicPr.head.ref)}&per_page=100`))
-    .filter(p => p.merged_at)
+async function gatherEvidence(e, subIssues, main) {
+  if (!main?.onMain) return []
+  let mergedPrs = main.prs
+  if (main.via === 'epic-pr') {
+    mergedPrs = (await ghAll(`/repos/${OWNER}/${NAME}/pulls?state=closed&base=${encodeURIComponent(main.prs[0].head.ref)}&per_page=100`))
+      .filter(p => p.merged_at)
+  }
   const commentsByIssue = {}
   for (const s of subIssues.filter(s => s.state === 'closed' && s.state_reason === 'completed')) {
     commentsByIssue[s.number] = (await ghAll(`/repos/${OWNER}/${NAME}/issues/${s.number}/comments?per_page=100`))
@@ -77,9 +79,13 @@ async function gatherEvidence(e, subIssues) {
   return buildEvidence({ subIssues, mergedPrs, commentsByIssue })
 }
 
-async function isDeployed(epicNumber) {
-  const pr = await mergedEpicPr(epicNumber)
-  return pr?.merge_commit_sha ? isContained(pr.merge_commit_sha) : false
+/** Every PR that put the epic on main is contained in the deployed commit. isContained(sha) → boolean. */
+export async function isDeployed(main, isContained) {
+  if (!main?.onMain || !main.prs?.length) return false
+  for (const p of main.prs) {
+    if (!p.merge_commit_sha || !(await isContained(p.merge_commit_sha))) return false
+  }
+  return true
 }
 
 /**
@@ -111,11 +117,13 @@ export async function findFixDeployed({ epicNumber, subIssues = [], timeline, pu
   return { fixDeployed: false, reason: 'fix closed without a merge to main', fixIssue, fixClosedAt }
 }
 
-// No `app:`/`poc:` label → derive the app from what the merged epic PR deployed (#2748).
-async function derivedAppLabel(epic) {
-  const pr = await mergedEpicPr(epic.number)
-  if (!pr) return []
-  const files = (await gh(`/repos/${OWNER}/${NAME}/pulls/${pr.number}/files?per_page=100`)).map(f => f.filename)
+// No `app:`/`poc:` label → derive the app from what the PRs that put it on main deployed (#2748).
+async function derivedAppLabel(epic, main) {
+  if (!main?.onMain || !main.prs.length) return []
+  const files = []
+  for (const pr of main.prs) {
+    files.push(...(await gh(`/repos/${OWNER}/${NAME}/pulls/${pr.number}/files?per_page=100`)).map(f => f.filename))
+  }
   const ids = deriveApps({ changedFiles: files, apps: loadApps(), text: epic.body || '' })
   return ids.length === 1 ? [`app:${ids[0]}`] : []
 }
@@ -177,6 +185,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     if (!cheap.post) { console.log(`  #${e.number} skip — ${cheap.reason}`); continue }
     let d
     let fixIssue
+    // Once per epic (#4912): reads every timeline page — an epic PR can sit on page 2.
+    const main = await epicMainState({
+      epicNumber: e.number,
+      subIssues,
+      timeline: n => ghAll(`/repos/${OWNER}/${NAME}/issues/${n}/timeline?per_page=100`),
+      pull: n => gh(`/repos/${OWNER}/${NAME}/pulls/${n}`),
+      listByHead: n => ghAll(`/repos/${OWNER}/${NAME}/pulls?head=${OWNER}:work-${n}&state=closed&per_page=100`)
+    })
     if (labels.includes('status:failed')) {
       const fix = await findFixDeployed({
         epicNumber: e.number,
@@ -189,14 +205,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       fixIssue = fix.fixIssue
       d = decideTestCard({ subIssues, labels, comments, deployed: false, fixDeployed: fix.fixDeployed, fixClosedAt: fix.fixClosedAt })
     } else {
-      const deployed = await isDeployed(e.number)
+      const deployed = await isDeployed(main, isContained)
       d = decideTestCard({ subIssues, labels, comments, deployed })
     }
     if (!d.post) { console.log(`  #${e.number} skip — ${d.reason}`); continue }
     const hasApp = labels.some(n => n.startsWith('app:') || n.startsWith('poc:'))
-    const info = appInfo(hasApp ? labels : [...labels, ...await derivedAppLabel(e).catch(() => [])])
+    const info = appInfo(hasApp ? labels : [...labels, ...await derivedAppLabel(e, main).catch(() => [])])
     const checks = extractChecks(e.body || '')
-    const evidence = await gatherEvidence(e, subIssues).catch(err => { console.warn(`::warning::evidence skipped: ${err.message}`); return [] })
+    const evidence = await gatherEvidence(e, subIssues, main).catch(err => { console.warn(`::warning::evidence skipped: ${err.message}`); return [] })
     const body = buildCard({ epicNumber: e.number, title: e.title, ...info, checks, evidence, ...(d.retest ? { fixIssue } : {}) })
     console.log(`  #${e.number} ${APPLY ? 'POST' : 'would post'} test card — ${d.reason} · evidence: ${evidence.length} entries`)
     if (APPLY) {
