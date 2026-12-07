@@ -32,7 +32,7 @@ import { appendFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { botActorAllowed } from './pipeline-loop-guard.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
-import { parseBlockers, isDispatched } from './wave-gate.mjs'
+import { parseBlockers } from './wave-gate.mjs'
 import { isHarnessBot, verdictCommentsFor } from './lib/epic-steps.mjs'
 
 export const TRIGGER = 'work-this'
@@ -69,6 +69,15 @@ export function gateDecision({ ticket, parent = null, epicComments = [], runs = 
   return { action: 'review', reason: 'no-review-go' }
 }
 
+/**
+ * PURE. Is this ticket really running? Only `work-this` or `status:in-progress` count; a leftover
+ * `delegate` / `delegate-pi` left by the wave release is not a run (#4882).
+ */
+export function reallyRunning(labels) {
+  const ns = names(labels)
+  return ns.includes(TRIGGER) || ns.includes('status:in-progress')
+}
+
 const note = (text) => `<!-- pipeline-note -->\n${PROVENANCE}\n\n${text}`
 
 /**
@@ -79,7 +88,7 @@ const note = (text) => `<!-- pipeline-note -->\n${PROVENANCE}\n\n${text}`
 export function gateRelease({ ticket, verdict, blockerStates = {} }) {
   if (!ticket || verdict !== 'go') return []
   const n = ticket.number
-  if (isDispatched(names(ticket.labels))) return [{ kind: 'comment', issue: n, text: note('✅ Ticket review approved — already started.') }]
+  if (reallyRunning(ticket.labels)) return [{ kind: 'comment', issue: n, text: note('✅ Ticket review approved — already started.') }]
   const waiting = parseBlockers(ticket.body).filter((b) => blockerStates[b] !== 'closed')
   if (!waiting.length) return [{ kind: 'unlabel', issue: n, label: TRIGGER }, { kind: 'label', issue: n, label: TRIGGER }]
   const list = waiting.map((b) => `#${b}`).join(', ')

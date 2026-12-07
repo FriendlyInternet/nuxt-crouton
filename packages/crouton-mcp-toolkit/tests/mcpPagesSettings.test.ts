@@ -27,7 +27,7 @@ const teams = [
 ]
 const roles: Record<string, string> = { team_A: 'admin', team_Z: 'member' }
 
-interface FakePage { id: string, teamId: string, status: string, parentId: string | null, path: string, settings: Record<string, unknown>, slugs: Record<string, string> }
+interface FakePage { id: string, teamId: string, status: string, parentId: string | null, order: number, path: string, settings: Record<string, unknown>, slugs: Record<string, string> }
 
 function isSibling(p: FakePage, page: FakePage): boolean {
   return p !== page && p.teamId === page.teamId && p.parentId === page.parentId
@@ -39,6 +39,26 @@ function fakeSlugClash(pages: FakePage[], page: FakePage, input: any): { locale:
     if (pages.some(p => patch.slug && isSibling(p, page) && p.slugs[locale] === patch.slug)) return { locale, slug: patch.slug }
   }
   return undefined
+}
+
+/** The real contract (#4843): each written setting's old → new value, per locale only the given fields. */
+function fakeChange(page: FakePage, input: any): { before: Record<string, unknown>, after: Record<string, unknown> } {
+  const { translations = {}, ...settings } = input
+  const locales = Object.entries<any>(translations)
+  return {
+    before: {
+      ...Object.fromEntries(Object.keys(settings).map(key => [key, page.settings[key] ?? null])),
+      ...Object.fromEntries(locales.map(([locale, patch]) => [`translations.${locale}`, fakeOldFields(page, locale, patch)]))
+    },
+    after: {
+      ...settings,
+      ...Object.fromEntries(locales.map(([locale, patch]) => [`translations.${locale}`, patch]))
+    }
+  }
+}
+
+function fakeOldFields(page: FakePage, locale: string, patch: any): Record<string, unknown> {
+  return patch.slug ? { slug: page.slugs[locale] } : {}
 }
 
 function fakeApply(page: FakePage, input: any): void {
@@ -56,10 +76,10 @@ function fakeParentError(page: FakePage, parent: FakePage | undefined, parentId:
 
 function makeDeps() {
   const pages: FakePage[] = [
-    { id: 'about', teamId: 'team_A', status: 'published', parentId: null, path: '/about/', settings: {}, slugs: { en: 'about' } },
-    { id: 'contact', teamId: 'team_A', status: 'draft', parentId: null, path: '/contact/', settings: {}, slugs: { en: 'contact' } },
-    { id: 'child', teamId: 'team_A', status: 'draft', parentId: 'about', path: '/about/child/', settings: {}, slugs: { en: 'child' } },
-    { id: 'zpage', teamId: 'team_Z', status: 'draft', parentId: null, path: '/zpage/', settings: {}, slugs: { en: 'z' } }
+    { id: 'about', teamId: 'team_A', status: 'published', parentId: null, order: 0, path: '/about/', settings: { visibility: 'public' }, slugs: { en: 'about' } },
+    { id: 'contact', teamId: 'team_A', status: 'draft', parentId: null, order: 1, path: '/contact/', settings: {}, slugs: { en: 'contact' } },
+    { id: 'child', teamId: 'team_A', status: 'draft', parentId: 'about', order: 0, path: '/about/child/', settings: {}, slugs: { en: 'child' } },
+    { id: 'zpage', teamId: 'team_Z', status: 'draft', parentId: null, order: 0, path: '/zpage/', settings: {}, slugs: { en: 'z' } }
   ]
   const inTeam = (teamId: string, id: string) => pages.find(p => p.id === id && p.teamId === teamId)
   const deps: PagesToolDeps = {
@@ -77,16 +97,19 @@ function makeDeps() {
         if (!page) return { data: null, error: 'page_not_found' as const }
         const clash = fakeSlugClash(pages, page, input)
         if (clash) return { data: null, error: 'slug_taken' as const, slug: clash }
+        const change = fakeChange(page, input)
         fakeApply(page, input)
-        return { data: { pageId, status: page.status }, error: null }
+        return { data: { pageId, status: page.status, ...change }, error: null }
       }),
       movePageForMcp: vi.fn(async (teamId: string, _userId: string, pageId: string, parentId: string | null, order: number) => {
         const page = inTeam(teamId, pageId)
         if (!page) return { data: null, error: 'page_not_found' as const }
         const error = fakeParentError(page, inTeam(teamId, String(parentId)), parentId)
         if (error) return { data: null, error }
+        const previous = { previousParentId: page.parentId, previousOrder: page.order }
         page.parentId = parentId
-        return { data: { pageId, parentId, order }, error: null }
+        page.order = order
+        return { data: { pageId, parentId, order, ...previous }, error: null }
       })
     },
     room: {
@@ -220,5 +243,95 @@ describe('move_page (#4194)', () => {
       expect(res).toMatchObject({ isError: true, content: [{ text: 'pas accès aux pages de cette équipe' }] })
     }
     expect(deps.pages.movePageForMcp).not.toHaveBeenCalled()
+  })
+})
+
+function withActivity(record: (input: unknown) => Promise<void> = async () => {}) {
+  const made = makeDeps()
+  const activity = { record: vi.fn(record) }
+  made.deps.activity = activity
+  return { ...made, activity }
+}
+
+describe('update_page_settings records one Activité entry (#4843)', () => {
+  // covers: T3
+  it('a saved change records one update with the old → new values; the reply has no before/after', async () => {
+    const { deps, activity } = withActivity()
+    const out = json(await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about', visibility: 'members' }, deps))
+    expect(out).not.toHaveProperty('before')
+    expect(out).not.toHaveProperty('after')
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    expect(activity.record).toHaveBeenCalledWith({
+      teamId: 'team_A',
+      operation: 'update',
+      itemId: 'about',
+      userId: 'user_1',
+      before: { visibility: 'public' },
+      after: { visibility: 'members' }
+    })
+  })
+
+  // covers: T3
+  it('refusals record nothing: status/publishedAt, nothing to change, unknown pageType, slug_taken, not found, no access', async () => {
+    const { deps, activity } = withActivity()
+    await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about', visibility: 'members', status: 'published' } as any, deps)
+    await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about', visibility: 'members', publishedAt: '2026-01-01' } as any, deps)
+    await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about' }, deps)
+    await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about', pageType: 'nope' }, deps)
+    await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about', translations: { en: { slug: 'contact' } } }, deps)
+    await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'zpage', visibility: 'members' }, deps)
+    await updatePageSettingsTool(undefined, { team: 'team-a', pageId: 'about', visibility: 'members' }, deps)
+    expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: T3
+  it('a throwing record still returns ok', async () => {
+    const { deps, activity } = withActivity(async () => { throw new Error('db down') })
+    const res = await updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'about', visibility: 'members' }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(activity.record).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('move_page records one Activité entry (#4843)', () => {
+  // covers: T3
+  it('a moved page records one update with its old → new parent and order', async () => {
+    const { deps, activity } = withActivity()
+    const res = await movePageTool(ctxA, { team: 'team-a', pageId: 'child', parentId: null, order: 1 }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    expect(activity.record).toHaveBeenCalledWith({
+      teamId: 'team_A',
+      operation: 'update',
+      itemId: 'child',
+      userId: 'user_1',
+      before: { parentId: 'about', order: 0 },
+      after: { parentId: null, order: 1 }
+    })
+  })
+
+  // covers: T3
+  it('a page that stayed where it was records nothing', async () => {
+    const { deps, activity } = withActivity()
+    const res = await movePageTool(ctxA, { team: 'team-a', pageId: 'child', parentId: 'about', order: 0 }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: T3
+  it('refusals record nothing: into own subpage, not found, no access', async () => {
+    const { deps, activity } = withActivity()
+    await movePageTool(ctxA, { team: 'team-a', pageId: 'about', parentId: 'child', order: 0 }, deps)
+    await movePageTool(ctxA, { team: 'team-a', pageId: 'zpage', parentId: null, order: 0 }, deps)
+    await movePageTool(undefined, { team: 'team-a', pageId: 'about', parentId: null, order: 0 }, deps)
+    expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: T3
+  it('a throwing record still returns ok', async () => {
+    const { deps, activity } = withActivity(async () => { throw new Error('db down') })
+    const res = await movePageTool(ctxA, { team: 'team-a', pageId: 'child', parentId: null, order: 1 }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(activity.record).toHaveBeenCalledTimes(1)
   })
 })

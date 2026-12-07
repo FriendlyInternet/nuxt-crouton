@@ -1,6 +1,9 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The requireCan utility handles team resolution and auth
 import { z } from 'zod'
+import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
+import { bookingsLocations } from '../../../../database/schema'
 import { assertBookingsLocationReferences, updateBookingsLocation, getBookingsLocationsByIds } from '../../../../database/queries'
 import { requireCan, can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { ensureLocationProducts } from '../../../../../../../server/utils/location-products'
@@ -64,6 +67,14 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The plain row before the save, for the Activité entry (#4689). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(bookingsLocations)
+      .where(and(eq(bookingsLocations.id, locationId), eq(bookingsLocations.teamId, team.id)))
+  }
+  catch { before = null }
+
   const location = await updateBookingsLocation(locationId, team.id, user.id, {
     title: body.title,
     color: body.color,
@@ -83,5 +94,15 @@ export default defineEventHandler(async (event) => {
   } as Parameters<typeof updateBookingsLocation>[3], { seesAll: await can(team.id, user.id, 'bookings:manage', event) })
 
   // A PATCH that leaves products NULL (e.g. sends `products: null`) gets the own product back (#4044)
-  return (await ensureLocationProducts(useDB(), team.id, location.id)) ?? location
+  const result = (await ensureLocationProducts(useDB(), team.id, location.id)) ?? location
+
+  // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4689)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'update', collection: 'bookingsLocations',
+      itemId: locationId, before, after: result as Record<string, unknown>, source: 'crouton-bookings',
+    })
+  }
+  catch (err) { console.error('[bookings-locations] Activity hook failed:', err) }
+  return result
 })

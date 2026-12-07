@@ -32,7 +32,8 @@ async function reviewerGuard(event: any, config: FeedbackServerConfig): Promise<
   if (!reviewers.length) return 'no reviewerEmails configured'
   let user: { email?: string, emailVerified?: boolean } | undefined
   try {
-    const mod: any = await import('@fyit/crouton-auth/server/utils/useServerAuth')
+    // Alias set by the module (#4895): crouton-auth when installed, else a throwing stub.
+    const mod: any = await import('#crouton-feedback/server-auth')
     const session = await mod.getServerSession(event)
     user = session?.user
   }

@@ -25,7 +25,7 @@
  *
  * Pure (no Vue, no DOM) so the precedence is unit-testable without a browser.
  */
-import type { LayoutBreakpoint, LayoutCollapseRecipe, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutBreakpoint, LayoutCollapseRecipe, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE, isLayoutCollapseStyle, normalizeCollapseRecipe } from '@fyit/crouton-core/app/types/layout'
 
 /** The effective layout view at one container width — what the renderer draws. */
@@ -469,6 +469,46 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
     .filter(f => f.tiers.length > 0)
 
   return { tiers: ALL_TIERS, root, collapsed, collapseStyle, sizes, folds, ignoredShapeTiers }
+}
+
+// --- Tier classes (#4866) -----------------------------------------------------
+//
+// The published path draws every tier at once and lets CSS pick: Tailwind container
+// queries on the named container `layout` (the responsive renderer's host). Tailwind
+// only generates classes it finds written out IN FULL in the source — so every class
+// below is a literal. Never build one with a template string.
+
+/** Hide an element in exactly one tier's width range (only ever hides — never pair with `hidden`). */
+export const TIER_HIDE_CLASS: Record<LayoutTier, string> = {
+  0: '@max-[480px]/layout:hidden',
+  480: '@min-[480px]/layout:@max-[720px]/layout:hidden',
+  720: '@min-[720px]/layout:@max-[960px]/layout:hidden',
+  960: '@min-[960px]/layout:hidden',
+}
+
+/** A view-mode pane's flex-grow per tier, read from its inline `--g-<t>` vars. */
+export const TIER_GROW_CLASS = 'grow-(--g-0) @min-[480px]/layout:grow-(--g-480) @min-[720px]/layout:grow-(--g-720) @min-[960px]/layout:grow-(--g-960)'
+
+/** A horizontal view split's stack threshold per tier, read from its inline `--s-<t>` vars. */
+export const TIER_STACK_CLASS = '[--stack-at:var(--s-0)] @min-[480px]/layout:[--stack-at:var(--s-480)] @min-[720px]/layout:[--stack-at:var(--s-720)] @min-[960px]/layout:[--stack-at:var(--s-960)]'
+
+/** A vertical view split's row tracks per tier, read from its inline `--r-<t>` vars. */
+export const TIER_ROWS_CLASS = '[grid-template-rows:var(--r-0)] @min-[480px]/layout:[grid-template-rows:var(--r-480)] @min-[720px]/layout:[grid-template-rows:var(--r-720)] @min-[960px]/layout:[grid-template-rows:var(--r-960)]'
+
+/** The hide classes for `tiers`, in `ALL_TIERS` order, space-joined (`''` for none). */
+export function hideClasses(tiers: readonly LayoutTier[]): string {
+  return ALL_TIERS.filter(t => tiers.includes(t)).map(t => TIER_HIDE_CLASS[t]).join(' ')
+}
+
+/**
+ * A split's children as they are visible at one tier: each child with that tier's
+ * collapsed panes pulled out (`partitionCollapsed`), wholly-folded children dropped.
+ * Per-tier stack thresholds and row tracks are computed from this list.
+ */
+export function tierVisibleChildren(split: LayoutSplit, collapsedIds: string[]): LayoutNode[] {
+  return split.children
+    .map(c => partitionCollapsed(c, collapsedIds).visible)
+    .filter((c): c is LayoutNode => c !== null)
 }
 
 /** List the blocks placed in a layout root (for the authoring controls). */
