@@ -5,7 +5,7 @@
 
 ## Components
 
-- `AccountSettingsModal`: Account settings wrapped in a modal, for public page navigation
+- `AccountSettingsModal`: The single account-settings overlay (bottom sheet on phone, centred modal on desktop); opened with useAccountSettingsModal().open(tab), never mounted by hand
 - `AdminEmailLogs`: Auth email log history with stats, filtering and error details
 - `AuthRouteModal`: Login, register and forgot-password forms in a modal overlay
 - `CroutonUserPill`: One pill for account and status: member, PIN visitor or signed out
