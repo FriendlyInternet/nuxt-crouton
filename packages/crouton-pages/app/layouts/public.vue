@@ -214,6 +214,7 @@ const mainClasses = computed(() => {
           <div class="flex-1 min-w-0 overflow-y-auto">
             <CroutonPagesInlineEditor
               v-if="editingPageId || isCreating"
+              :key="editingPageId ?? 'create'"
               :page-id="editingPageId"
               :default-parent-id="isCreating ? createParentId : null"
               @save="handleEditorSave"
