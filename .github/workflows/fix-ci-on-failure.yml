@@ -204,9 +204,9 @@ jobs:
               if (hasDiagnosis(cs, { sha: full.head.sha, check: run.name })) { core.info(`Diagnosis already posted for ${run.name} on ${full.head.sha.slice(0, 7)}.`); core.setOutput('skip_reason', 'already-diagnosed'); core.setOutput('proceed', 'false'); return }
             }
 
-            // #2163: a `pkg:*` linked issue (never an epic head) unlocks packages/ for exactly those packages
-            // (the PR still holds for a human merge behind the packages guard, #339). Logic: fix-bot-precheck.mjs.
-            const pkg = await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/fix-bot-precheck.mjs`)).packagesAllowedFor({ github, owner, repo, issueNumber, head: full.head.ref, warn: core.warning })
+            // #2163/#4908: pkg:* labels, else a Packages-approved: line scoped to the packages the PR changes (same rule as
+            // the builder, #4908); never an epic head. The PR still holds for a human merge (#339). Logic: fix-bot-precheck.mjs.
+            const pkg = await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/fix-bot-precheck.mjs`)).packagesAllowedFor({ github, owner, repo, issueNumber, prNumber: pr.number, head: full.head.ref, warn: core.warning })
 
             core.setOutput('proceed', 'true')
             core.setOutput('head_branch', full.head.ref)
@@ -1158,8 +1158,8 @@ jobs:
                  correct fix would require one, STOP: do not commit and do NOT write the message file. Instead comment on issue
                  #${{ needs.fixbot.outputs.issue_number }} explaining why, @mention @pmcp, apply the
                  `status:blocked` label to that issue, and end your run.
-               - If packages_allowed is `true`: this is a `pkg:*` issue — the owner already approved
-                 shared-code work by dispatching it, so you MAY edit ONLY the listed package(s). Before
+               - If packages_allowed is `true`: the ticket approves these packages (its `pkg:*` labels or
+                 its `Packages-approved:` line) — the owner already approved shared-code work, so you MAY edit ONLY the listed package(s). Before
                  your first edit under `packages/`, unlock the gate for exactly those packages, one per
                  line: `for p in ${{ needs.fixbot.outputs.packages_names }}; do echo "$p" >> .claude/.package-edit-approved; done`.
                  Keep the change minimal and scoped to the failure; do NOT touch any other package. The
