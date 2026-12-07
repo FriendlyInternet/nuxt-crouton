@@ -3,11 +3,14 @@
 
 ## AccountSettingsModal
 
-Account settings wrapped in a modal, for public page navigation
+The single account-settings overlay (bottom sheet on phone, centred modal on desktop); opened with useAccountSettingsModal().open(tab), never mounted by hand
 
 File: `app/components/Account/SettingsModal.vue`
 
-No props, events or slots.
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `defaultTab` | `string` | - | no | Section to open first; absent = the list on a phone, Profiel on desktop |
+| `openCount` | `number` | `0` | no | Changes on every open so the content restarts on `defaultTab` |
 
 ## AdminEmailLogs
 
@@ -37,7 +40,6 @@ File: `app/components/Crouton/UserPill.vue`
 | `compact` | `"auto" \| "always" \| "never"` | `"auto"` | no | auto = avatar-only under `sm` |
 | `placement` | `"fixed" \| "inline"` | `"fixed"` | no | fixed = bottom-left overlay; inline = sits in the parent's flex row |
 | `extraItems` | `DropdownMenuItem[]` | `[]` | no | Extra menu items (e.g. "Manage site"), rendered above sign out |
-| `useModal` | `boolean` | `false` | no | Use the account-settings modal instead of navigating to /account |
 
 ## TeamCreateForm
 
