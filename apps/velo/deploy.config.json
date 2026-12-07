@@ -201,7 +201,10 @@
         "path": "/api/teams/{teamId}/can?actions=team:manage",
         "expectStatus": 200,
         "expectIncludes": "\"team:manage\":true"
-      }
+      },
+      { "path": "/test1/fr", "expectIncludes": " lang=\"fr\"" },
+      { "path": "/test1/nl", "expectIncludes": " lang=\"nl\"" },
+      { "path": "/test1/en", "expectIncludes": " lang=\"en\"" }
     ]
   }
 }

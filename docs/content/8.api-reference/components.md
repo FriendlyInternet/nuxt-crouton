@@ -486,6 +486,7 @@ CroutonRedirectsCard — one redirect as a compact row: `from → to`, the statu
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `layout` | `any` | no |  |
+| `hideHeader` | `boolean` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonShortcutHint
 
@@ -748,7 +749,6 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 | `compact` | `"auto" \| "always" \| "never"` | no |  |
 | `placement` | `"fixed" \| "inline"` | no |  |
 | `extraItems` | `unknown[]` | no |  |
-| `useModal` | `boolean` | no |  |
 
 ## Components without props
 

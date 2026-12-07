@@ -17,6 +17,7 @@ e2e/                         # the harness (Playwright) — NOT a workspace pack
   card.smoke.spec.ts         # generic, manifest-driven: a name-resolved collection card renders in the List layout (with-bookings, #2824)
   i18n.smoke.spec.ts         # generic, manifest-driven locale-switch check (optional)
   maps.smoke.spec.ts         # generic, manifest-driven maps mount + live geocode check (optional)
+  account-overlay.smoke.spec.ts # manifest-driven (minimal): pill → account settings keeps the URL, one overlay, labels unclipped at 380px + desktop; /account?tab= lands on afterLogin with the overlay on that section (#3242)
   a11y.smoke.spec.ts         # generic, manifest-driven axe-core accessibility scan (per surface)
   assets.smoke.spec.ts       # with-assets only: upload a file via Media → it shows in the grid without a reload (#2315)
   bookings-fullscreen.smoke.spec.ts # with-bookings only: phone: no inline calendar; full screen keeps week/filter/day/view across close+reopen (#3079), one toolbar row + one labelled close, month leaves ≥200px for the list (#3046); desktop keeps the inline calendar
@@ -235,6 +236,12 @@ When you add a fixture, set its `packages` (step 3) **and** add it to `ALL` in t
       "near": [2.2945, 48.8584],              // expected [lng, lat]
       "tolerance": 2                           // allowed deviation in degrees (generous)
     }
+  },
+  // Optional: account-settings overlay check (crouton-auth); omit and
+  // account-overlay.smoke.spec.ts registers no tests
+  "accountOverlay": {
+    "path": "/admin/{team}/crouton/mainItems", // admin page the pill is opened from
+    "afterLogin": "/"                          // where /account?tab= lands (the app's afterLogin)
   }
 }
 ```

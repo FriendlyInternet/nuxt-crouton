@@ -13,6 +13,7 @@ import { salesOrders } from '../../../../../../../../collections/orders/server/d
 import { salesOrderitems } from '../../../../../../../../collections/orderitems/server/database/schema'
 import { printJobs } from '@fyit/crouton-printing/server/database/schema'
 import { deleteOrderCascade, findOwnedOrder } from '../../../../../../../utils/delete-order'
+import { readOrderRow, recordOrderActivity } from '../../../../../../../utils/order-activity'
 
 export default defineEventHandler(async (event) => {
   const { team } = await requireCan(event, 'sales:manage')
@@ -33,7 +34,13 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 404, statusText: 'Order not found' })
   }
 
+  // Full row for the Activité entry (#4767), read before the cascade —
+  // `findOwnedOrder` only returns the three ids. A failed read never fails the delete.
+  const before = await readOrderRow(db, salesOrders, orderId, team.id)
+
   const { deletedItems, deletedJobs } = await deleteOrderCascade(orderId, { db, tables })
+
+  await recordOrderActivity({ event, teamId: team.id, operation: 'delete', itemId: orderId, before })
 
   return { success: true, orderId, deletedItems, deletedJobs }
 })
