@@ -63,12 +63,14 @@ CroutonBooking
 |------|--------|---------|
 | `/api/crouton-bookings/teams/[id]/availability` | GET | Booked slots for a date range, plus each date's `bookings` (`product`, `quantity`, `slotIds`; full day = `['all-day']`) |
 | `/api/crouton-bookings/teams/[id]/customer-bookings` | GET | Get user's bookings with email stats |
-| `/api/crouton-bookings/teams/[id]/customer-bookings-batch` | POST | Submit cart (batch checkout). Refuses with 400 (bad/over-limit quantity), 404 (unknown or other team's location), 409 (no room left; earlier rows of the request are removed). Capacity is checked inside the INSERT so racing requests can't overbook |
+| `/api/crouton-bookings/teams/[id]/customer-bookings-batch` | POST | Submit cart (batch checkout). Refuses with 400 (bad/over-limit quantity), 404 (unknown or other team's location), 409 (no room left; earlier rows of the request are removed). Capacity is checked inside the INSERT so racing requests can't overbook. Each stored booking records one Activité entry (`crouton:activity`, collection `bookingsBookings`, awaited; a hook failure is logged, never fails the save; nothing on a refusal, #4690) |
 | `/api/crouton-bookings/teams/[id]/customer-locations` | GET | Get accessible locations |
 | `/api/crouton-bookings/teams/[id]/monthly-booking-count` | GET | Get user's monthly booking count for a location |
 | `/api/crouton-bookings/teams/[id]/calendar-bookings` | GET | Calendar view of bookings (no emails; every team member sees all the team's bookings, limited to id/location/date/slot/quantity/status/product) |
-| `/api/crouton-bookings/teams/[id]/bookings/[bookingId]` | PATCH | Update a booking (owner or team admin; others get 403); accepts `quantity` (whole number ≥ 1, re-checked against stock, 409 when it doesn't fit, #4112) |
+| `/api/crouton-bookings/teams/[id]/bookings/[bookingId]` | PATCH | Update a booking (owner or team admin; others get 403); accepts `quantity` (whole number ≥ 1, re-checked against stock, 409 when it doesn't fit, #4112); a saved change (incl. cancel) records one Activité `update` with before/after (#4690) |
 | `/api/crouton-bookings/teams/[id]/bookings/[bookingId]/resend-email` | POST | Resend email (if enabled; 409 when the team switched booking emails off) |
+
+Collection endpoints `bookings-{bookings,locations,settings,emailtemplates}` POST / PATCH / DELETE record one Activité entry each after a successful save (`crouton:activity`, `collection` = registry key e.g. `bookingsLocations`, before = plain table row, awaited; a hook failure is logged, never fails the save; nothing on a refusal; `emaillogs` not recorded, #4689). Tests: `test/collection-activity.test.ts`
 
 ### Counting (#4061)
 
