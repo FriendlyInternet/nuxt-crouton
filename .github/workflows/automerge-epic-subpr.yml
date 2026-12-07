@@ -81,6 +81,7 @@ run-name: "${{ github.event_name == 'workflow_dispatch' && inputs.pr && format('
 # So: ask again, on a clock. The sweep only supplies CANDIDATES — every gate below (draft,
 # green, presence, shared-code, App-token merge) applies identically, so a PR that should be
 # held is re-asked and held again, not waved through.
+# Since #4880 a clock sweep fully re-asks only PRs changed since the last complete sweep; a hand run, or one with the last full sweep over 6 h old, re-asks all (scripts/lib/automerge-sweep.mjs).
 on:
   # timer: the status app's clock (pocs/status/server/utils/clock-jobs.ts)
   pull_request:
@@ -151,6 +152,13 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+      - name: Restore last auto-merge sweep time
+        continue-on-error: true # no saved time just means a full sweep (#4880)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .automerge-sweep
+          key: automerge-sweep-${{ github.run_id }}
+          restore-keys: automerge-sweep-
       - id: merge
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -183,6 +191,7 @@ jobs:
             }
             const { PIPELINE_BOTS: BOTS } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)
             const OWNER = process.env.OWNER_LOGIN || 'pmcp'
+            let failures = 0, sw = null; const pcore = { ...core, warning: (m) => (failures++, core.warning(m)) }   // #4880: a per-PR failure keeps the sweep stamp unsaved
 
             // The check that must have REPORTED before we merge (#1698). ci.yml's `gate`
             // job — its display name, which is what the checks API returns.
@@ -196,7 +205,7 @@ jobs:
               try {
                 const combined = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data
                 if ((combined.statuses || []).some(s => ['failure', 'error'].includes(s.state))) statusRed = true
-              } catch (e) { core.warning(`combined status for ${ref}: ${e.message}`) }
+              } catch (e) { pcore.warning(`combined status for ${ref}: ${e.message}`) }
               return { statusRed, redRuns }
             }
 
@@ -210,23 +219,13 @@ jobs:
             // Resolve candidate PR numbers from whatever event fired.
             const candidates = new Set()
             if (context.eventName === 'schedule' || (context.eventName === 'workflow_dispatch' && !context.payload.inputs?.pr)) {
-              // The level-triggered sweep (#2091): there is no event payload to read from, so
-              // enumerate the population directly — every open, non-draft PR targeting an epic
-              // branch. Drafts are the sign-off gates and are merged by resume-on-comment on
-              // approval, never here.
-              //
-              // The cap is stated out loud rather than silently truncating: a sweep that
-              // quietly stops halfway would strand exactly the PRs it exists to rescue, which
-              // is the bug in a new costume.
-              const SWEEP_MAX = 100
-              const open = await github.paginate(github.rest.pulls.list,
-                { owner, repo, state: 'open', per_page: 100 })
-              const subPrs = open.filter(p => !p.draft && (p.base.ref.startsWith('epic/') || (p.base.ref === 'main' && (p.head.ref.startsWith('epic/') || p.head.ref.startsWith('work-')))))
-              for (const p of subPrs.slice(0, SWEEP_MAX)) candidates.add(p.number)
-              core.info(`Sweep: ${open.length} open PRs, ${subPrs.length} open non-draft sub-PRs on epic branches.`)
-              if (subPrs.length > SWEEP_MAX) {
-                core.warning(`Sweep cap ${SWEEP_MAX} reached — ${subPrs.length - SWEEP_MAX} sub-PR(s) NOT evaluated this tick. They will be picked up next hour, but if this recurs the cap needs raising.`)
-              }
+              // The level-triggered sweep (#2091), skipping PRs unchanged since the last complete sweep (#4880). Drafts are never here.
+              const sweepLib = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/automerge-sweep.mjs`)
+              const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 })
+              const handDispatch = context.eventName === 'workflow_dispatch' && String(context.payload.inputs?.clock) !== 'true'
+              const dir = `${process.env.GITHUB_WORKSPACE}/.automerge-sweep`, stamp = sweepLib.readSweepStamp(dir)
+              sw = { lib: sweepLib, dir, stamp, ...(await sweepLib.pickSweepPrs({ github, owner, repo, open, now: Date.now(), core, stamp, handDispatch })) }
+              for (const n of sw.prs) candidates.add(n)
             } else if (context.eventName === 'workflow_dispatch') {
               candidates.add(Number(context.payload.inputs.pr))
             } else if (context.eventName === 'pull_request') {
@@ -248,7 +247,9 @@ jobs:
               }
             }
             core.setOutput('candidates', JSON.stringify([...candidates]))   // #3385: the sweep below reads only these
-            if (!candidates.size) { core.info('No candidate PRs — nothing to do.'); return }
+            const saveSweep = () => { if (!sw) return; const next = sw.lib.nextSweepStamp({ previous: sw.stamp, startedAt: sw.startedAt, full: sw.full, bases: sw.bases, failures, capped: sw.capped })
+              if (next) { sw.lib.writeSweepStamp(sw.dir, next); core.setOutput('sweep_complete', 'true') } else core.info(`Sweep stamp not saved: ${failures} PR failure(s)${sw.capped ? ', cap reached' : ''} — the next sweep re-checks them`) }
+            if (!candidates.size) { saveSweep(); core.info('No candidate PRs — nothing to do.'); return }
 
             for (const pull_number of candidates) {
               currentPr = pull_number
@@ -269,7 +270,7 @@ jobs:
               // #3501: a PR into a v1 epic branch takes the v1 path (GitHub merges; this only writes the `Merge decision` check).
               const v1Base = isV1Base(pr.base.ref)
               const v1 = v1Base && v1Enabled(process.env)
-              if (v1Base && !v1 && pr.auto_merge) await v1OffSwitch({ github, core, pr, pull_number })
+              if (v1Base && !v1 && pr.auto_merge) await v1OffSwitch({ github, core: pcore, pr, pull_number })
               // An epic → main PR (#2832) is evaluated too, but ONLY merges on an owner `ok` (below).
               const epicToMain = pr.base.ref === 'main' && pr.head.ref.startsWith('epic/')
               // A pipeline leaf PR straight into main (head `work-<N>`): an owner `ok` merges it, or incubator-only + head review go (#3757).
@@ -285,7 +286,7 @@ jobs:
                 const { startConflictResolver } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)
                 const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
                 const r = await startConflictResolver({ github, owner, repo, pull_number, pr, state, handoffGuard })
-                if (r.status === 'error') core.warning(`#${pull_number}: could not start the conflict resolver: ${r.error}`)
+                if (r.status === 'error') pcore.warning(`#${pull_number}: could not start the conflict resolver: ${r.error}`)
                 else core.info(`#${pull_number} conflicts with main — resolver ${r.status} (#2875).`)
               }
               // Facts for the ONE merge decision below (#3103): red, CI Gate, mergeable, owner go.
@@ -300,7 +301,7 @@ jobs:
               if (readWf) {
                 try {
                   wfRuns = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, { owner, repo, head_sha: pr.head.sha, per_page: 100 })
-                } catch (e) { core.warning(`#${pull_number}: workflow runs for ${pr.head.sha.slice(0, 8)}: ${e.message}`) }
+                } catch (e) { pcore.warning(`#${pull_number}: workflow runs for ${pr.head.sha.slice(0, 8)}: ${e.message}`) }
               }
               core.info(`#${pull_number} workflow-runs read: ${readWf ? 'yes (red/cancelled check present, #2950)' : 'no (no red check)'}`)
               const checkRuns = liveCheckRuns(rawRuns, wfRuns)
@@ -309,7 +310,7 @@ jobs:
               const rawRed = await isRed(pr.head.sha, withoutMergeDecision(checkRuns))
               const { red, firstRun, noteIgnored } = v1
                 ? { red: rawRed.statusRed || rawRed.redRuns.length > 0, firstRun: [], noteIgnored: async () => {} }
-                : await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/first-run-check.mjs`)).firstRunSplit({ github, core, owner, repo, pull_number, pr, isRed: async () => rawRed, defaultBranch: process.env.DEFAULT_BRANCH })
+                : await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/first-run-check.mjs`)).firstRunSplit({ github, core: pcore, owner, repo, pull_number, pr, isRed: async () => rawRed, defaultBranch: process.env.DEFAULT_BRANCH })
               // Presence gate (#1698): require that CI Gate actually REPORTED success.
               // 'pending' → the check_suite trigger re-fires this when it completes.
               // 'missing' → the workflow never started (a dropped event); say so loudly
@@ -344,7 +345,7 @@ jobs:
               // Loaded from the default-branch checkout above — never the PR head, so a PR cannot edit the
               // rule that judges it.
               if (v1) {
-                await runV1({ github, core, owner, repo, env: process.env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState })
+                await runV1({ github, core: pcore, owner, repo, env: process.env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState })
                 continue
               }
 
@@ -402,7 +403,7 @@ jobs:
                 // PRs whose sign-off had been granted hours earlier still read as unanswered
                 // (#2039/#2041/#2044), and this guard's own "held for a human" comment landed
                 // under a label implying an open question.
-                try { await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: ['status:needs-merge'] }) } catch (e) { core.warning(`addLabel #${pull_number}: ${e.message}`) }
+                try { await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: ['status:needs-merge'] }) } catch (e) { pcore.warning(`addLabel #${pull_number}: ${e.message}`) }
                 // #2520: no review request or @mention here — sub-PRs never notify the owner;
                 // only the epic→main PR and real blocking questions do.
                 const { hasPkgs, hasWf } = hold
@@ -447,11 +448,12 @@ jobs:
                   }
                   // Out of API allowance is not a per-PR failure: let the outer handler defer it.
                   if (e.status === 429 || String(e.response?.headers?.['x-ratelimit-remaining']) === '0' || /rate limit/i.test(e.message || '')) throw e
-                  core.warning(`merge #${pull_number} failed: ${e.message}`)
+                  pcore.warning(`merge #${pull_number} failed: ${e.message}`)
                   break
                 }
               }
             }
+            saveSweep()
            } catch (e) {
             // GitHub API allowance exhausted (#3287): not a failure of the PR. End green with a warning;
             // the hourly clock sweep re-evaluates every open PR. Any other error still goes red.
@@ -477,6 +479,13 @@ jobs:
               }
             } catch (noteErr) { core.warning(`rate-limit note not posted: ${noteErr.message}`) }
            }
+      - name: Save last auto-merge sweep time
+        if: ${{ !cancelled() && steps.merge.outputs.sweep_complete == 'true' }}
+        continue-on-error: true # an unsaved time only makes the next sweep check more (#4880)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .automerge-sweep
+          key: automerge-sweep-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Build-review safety net (#3218): a green pipeline PR with no review gets ONE dispatch per head SHA.
       # Dispatches with the App token minted above — no `actions: write` here, because on-comment.yml
