@@ -111,7 +111,7 @@ async function handleAvatarUpload(file: File | null) {
     }
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.failedToUploadAvatar')
-    notify.error(t('account.uploadFailed'), { description: message })
+    notify.error(t('account.uploadFailed'), { description: message, target: 'toast' })
   }
 }
 
@@ -146,18 +146,18 @@ async function onSubmit(event: FormSubmitEvent<typeof state>) {
 
       notify.success(
         t('account.emailChangeRequested'),
-        { description: t('account.emailChangeDescription') }
+        { description: t('account.emailChangeDescription'), target: 'toast' }
       )
     }
 
     await refreshSession()
 
-    notify.success(t('account.profileUpdated'), { description: t('account.profileSavedDescription') })
+    notify.success(t('account.profileUpdated'), { description: t('account.profileSavedDescription'), target: 'toast' })
 
     emit('saved')
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.failedToUpdateProfile')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     internalLoading.value = false
   }

@@ -1,26 +1,42 @@
 /**
  * useAccountSettingsModal
  *
- * Shared state for the account settings modal.
- * Used by public pages nav to open settings in a modal
- * instead of navigating to /account.
+ * Opens THE account-settings overlay (bottom sheet on phone, centred modal on
+ * desktop) over the current page, via Nuxt UI's `useOverlay()` — the URL and
+ * the page underneath never change. There is only ever one settings overlay:
+ * it is created lazily on the first `open()` (always from a click, in the
+ * browser) and reused for every later open. Never mount `<AccountSettingsModal />`
+ * by hand.
+ *
+ * Calling the composable does nothing by itself, so it is safe in setup during
+ * the server render (every user pill calls it). The overlay handle holds a
+ * component and functions, so it lives in a module variable, never in useState.
  */
-export function useAccountSettingsModal() {
-  const isOpen = useState('account-settings-open', () => false)
-  const defaultTab = useState('account-settings-tab', () => 'profile')
+import AccountSettingsModal from '../components/Account/SettingsModal.vue'
 
-  function open(tab = 'profile') {
-    defaultTab.value = tab
-    isOpen.value = true
+type OverlayHandle = ReturnType<ReturnType<typeof useOverlay>['create']>
+
+let handle: OverlayHandle | null = null
+// Bumped on every open so the settings content restarts on the chosen
+// section, or on the section list when none is given
+// (UDrawer never emits after:leave, so a closed sheet stays mounted).
+let openCount = 0
+
+export function useAccountSettingsModal() {
+  /** No tab: a phone opens on the section list, desktop on Profiel */
+  function open(tab?: string) {
+    openCount++
+    if (!handle) {
+      handle = useOverlay().create(AccountSettingsModal)
+    }
+    handle.open({ defaultTab: tab, openCount })
   }
 
   function close() {
-    isOpen.value = false
+    handle?.close()
   }
 
   return {
-    isOpen,
-    defaultTab: readonly(defaultTab),
     open,
     close
   }

@@ -3,7 +3,7 @@
   <div class="crouton-viewer flex flex-col h-full min-h-0">
     <!-- The one page bar (#4749): title, layout switch, import, create. The list's TableHeader draws nothing here. -->
     <CroutonPageHeader
-      :title="camelToTitleCase(collectionName)"
+      :title="collectionLabel(collectionName)"
       :actions="headerActions"
       class="shrink-0"
     >
@@ -147,7 +147,8 @@ const { t } = useT()
 const currentLayout = ref(props.defaultLayout)
 
 // Use composable for formatting
-const { camelToTitleCase, toPascalCase } = useFormatCollections()
+const { toPascalCase } = useFormatCollections()
+const { collectionLabel } = useCollectionLabel()
 
 // Get collection config to check hierarchy support and container type
 const { getConfig } = useCollections()

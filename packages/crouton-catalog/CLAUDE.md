@@ -37,6 +37,9 @@ DELETE first calls the Nitro hook `crouton:catalog:before-delete-product` (`{ te
 typed in `server/crouton-hooks.d.ts`, #4278); any blocker → 409 with `message` = the blockers joined, a
 listener that throws → 409 'Could not check whether this product is still in use. Nothing was deleted.';
 nothing is deleted in either case.
+POST / PATCH / DELETE record one Activité entry each after a successful save (`crouton:activity`, `collection: 'catalogProducts'`,
+before = plain table row read after the before-delete check, awaited; a hook failure is logged, never fails the save; nothing on a
+refusal; bare global `useNitroApp()`, no nitropack import, #4785). Tests: `test/product-activity.test.ts`.
 No public query registry and no plugin: products are not offered to public pages.
 
 ## How a consuming package uses it

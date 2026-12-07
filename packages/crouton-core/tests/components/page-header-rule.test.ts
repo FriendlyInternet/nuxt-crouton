@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { computed, defineComponent, h, inject, provide, ref, watchEffect } from 'vue'
+import { computed, defineComponent, h, inject, provide, ref, Suspense, watchEffect } from 'vue'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import { activeTabLabel } from '../../app/utils/active-tab-label'
 import { CROUTON_ITEM_ACTION_KEY } from '../../app/types/table'
 import PageHeader from '../../app/components/PageHeader.vue'
 import TableHeader from '../../app/components/TableHeader.vue'
 import ImportButton from '../../app/components/ImportButton.vue'
+import RedirectsList from '../../app/components/RedirectsList.vue'
 
 /*
  * Rule (#4749): every page has exactly one ☰ and one bar per level — the section
@@ -29,8 +30,11 @@ Object.assign(globalThis, {
     toPascalCase: (s: string) => s.charAt(0).toUpperCase() + s.slice(1),
     collectionWithCapitalSingular: (s: string) => s
   }),
+  useCollectionLabel: () => ({ collectionLabel: (s: string) => s.charAt(0).toUpperCase() + s.slice(1) }),
   useCollections: () => ({ getConfig: () => undefined }),
   useCrouton: () => ({ open: vi.fn() }),
+  // RedirectsList awaits this on load (#4836)
+  useCollectionQuery: async () => ({ items: ref([]), pending: ref(false) }),
   provideCollectionSelections: () => ({
     get: () => ({
       attachEditor: () => () => {},
@@ -88,12 +92,12 @@ function counts(w: ReturnType<typeof mount>) {
   }
 }
 
-async function mountInPanel(child: any) {
+async function mountInPanel(child: any, extra: { stubs?: Record<string, any>, mocks?: Record<string, any> } = {}) {
   const TabsPanel = await TabsPanelP
   const w = mount(TabsPanel, {
     props: { title: 'Section', tabs: [{ label: 'Page', to: route.path }] },
     slots: { default: child },
-    global: { stubs, components }
+    global: { stubs: { ...stubs, ...extra.stubs }, components, mocks: extra.mocks }
   })
   await flushPromises()
   return w
@@ -118,6 +122,46 @@ describe('one ☰, one bar per level', () => {
     expect(nav.element.contains(collapses[0]!.element)).toBe(true)
     expect(nav.attributes('data-toggle')).toBe('true')
     expect(nav.element.closest('.max-w-5xl')).toBeNull()
+  })
+
+  // Team › Omleidingen (#4836): the page's own bar + the real RedirectsList (whose
+  // #header draws the real CroutonTableHeader through this CroutonCollection stand-in)
+  async function mountOmleidingen(hideHeader: boolean) {
+    route.meta = { pageHeader: true }
+    const Omleidingen = defineComponent({
+      setup: () => () => h('div', [
+        h(PageHeader, { title: 'Omleidingen', section: 'Team' }),
+        h(Suspense, null, { default: () => h(RedirectsList, { hideHeader }) })
+      ])
+    })
+    return mountInPanel(Omleidingen, {
+      stubs: {
+        CroutonCollection: defineComponent({ setup: (_p, { slots }) => () => h('div', [slots.header?.()]) }),
+        UBadge: true,
+        CroutonBoolean: true
+      },
+      // TableHeader's template calls useFormatCollections() itself (an auto-import in Nuxt)
+      mocks: { $t: (k: string) => k, useFormatCollections: (globalThis as any).useFormatCollections }
+    })
+  }
+
+  // covers: T2
+  it('(d) Team › Omleidingen with hideHeader: one bar, one ☰ pair inside it', async () => {
+    const w = await mountOmleidingen(true)
+    const { navs, collapses, toggles } = counts(w)
+    expect(navs).toHaveLength(1)
+    expect(collapses).toHaveLength(1)
+    expect(toggles).toHaveLength(1)
+    const nav = navs[0]!
+    expect(nav.element.contains(collapses[0]!.element)).toBe(true)
+    expect(nav.attributes('data-toggle')).toBe('true')
+    expect(nav.text()).toContain('Omleidingen')
+  })
+
+  // covers: T2
+  it('(e) Team › Omleidingen without hideHeader: the list\'s own bar is visible (2 bars)', async () => {
+    const w = await mountOmleidingen(false)
+    expect(counts(w).navs).toHaveLength(2)
   })
 
   // covers: T4

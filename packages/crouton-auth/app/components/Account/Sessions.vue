@@ -50,7 +50,7 @@ async function loadSessions() {
       }))
     }
   } catch {
-    notify.error(t('errors.generic'), { description: t('account.sessions.failedToLoad') })
+    notify.error(t('errors.generic'), { description: t('account.sessions.failedToLoad'), target: 'toast' })
   } finally {
     loading.value = false
   }
@@ -62,9 +62,9 @@ async function revokeSession(token: string) {
   try {
     await authClient.revokeSession({ token })
     sessions.value = sessions.value.filter(s => s.token !== token)
-    notify.success(t('account.sessions.sessionRevoked'))
+    notify.success(t('account.sessions.sessionRevoked'), { target: 'toast' })
   } catch {
-    notify.error(t('errors.generic'), { description: t('account.sessions.failedToRevoke') })
+    notify.error(t('errors.generic'), { description: t('account.sessions.failedToRevoke'), target: 'toast' })
   } finally {
     revoking.value = null
   }
@@ -76,9 +76,9 @@ async function revokeOtherSessions() {
   try {
     await authClient.revokeOtherSessions()
     sessions.value = sessions.value.filter(s => s.isCurrent)
-    notify.success(t('account.sessions.otherSessionsRevoked'))
+    notify.success(t('account.sessions.otherSessionsRevoked'), { target: 'toast' })
   } catch {
-    notify.error(t('errors.generic'), { description: t('account.sessions.failedToRevokeOthers') })
+    notify.error(t('errors.generic'), { description: t('account.sessions.failedToRevokeOthers'), target: 'toast' })
   } finally {
     revokingAll.value = false
   }

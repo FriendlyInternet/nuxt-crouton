@@ -14,6 +14,7 @@ import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-p
 import type { PagesToolDeps } from './tools'
 import type { PagesAccess } from './auth'
 import { pagesTeamDeps } from './team-lookup'
+import { pagesActivityDeps } from './activity'
 import { registeredPageTypes } from './page-types'
 import { buildPageCatalog, type PageCatalogAppConfig } from './page-catalog'
 import { coreBlocks, pageTypeMessages } from '#crouton-mcp-toolkit/page-catalog'
@@ -30,6 +31,7 @@ export function pagesToolDeps(): PagesToolDeps {
       updateCollabRoomDoc: (ref, mutate, options) => updateCollabRoomDoc(ref, mutate, { presence: options?.presence })
     },
     sync: { signalCollectionChange: (teamId, collection) => signalCollectionChange(teamId, collection) },
+    activity: pagesActivityDeps(),
     registry,
     checkLayout: checkLayoutForPlacement,
     defaultLocale: runtime.croutonI18n?.defaultLocale || 'en',

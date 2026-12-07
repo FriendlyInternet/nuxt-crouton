@@ -3,13 +3,13 @@
   "collections": [
     {
       "key": "mainCategories",
-      "heading": "Main Categories",
+      "heading": "Categories",
       "create": { "title": "e2e category" },
       "requiredField": "title"
     },
     {
       "key": "mainProducts",
-      "heading": "Main Products",
+      "heading": "Products",
       "create": { "title": "e2e product" },
       "requiredField": "title"
     }

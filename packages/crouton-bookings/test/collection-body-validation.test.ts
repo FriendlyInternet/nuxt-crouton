@@ -11,6 +11,8 @@ const hoisted = vi.hoisted(() => ({
   guarded: vi.fn(async (..._a: any[]) => ({}))
 }))
 
+// The handlers record Activité via the Nitro hook (#4689); the real runtime needs a Nitro build
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({ resolveTeamAndCheckMembership: async () => hoisted.member }))
 // requireCan / can (#4108): the caller is an admin, which may every action with no site config
 vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => (await import('./stubs/team-auth')).teamAuthStub(() => hoisted.member).module)

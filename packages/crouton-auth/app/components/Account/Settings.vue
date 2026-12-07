@@ -1,130 +1,103 @@
 <script setup lang="ts">
+import { resolveComponent } from 'vue'
+
 /**
  * Account Settings Component
  *
- * Main container component for user account settings.
- * Organizes settings into sections with tabs navigation.
+ * Main container component for user account settings. Shows the sections as
+ * a list: `stacked` = the list, or only the one open section; otherwise the
+ * list sits beside the open section (one section is always open).
+ * The title lives on the surrounding overlay/page, not here.
  *
  * @example
  * ```vue
  * <AccountSettings />
+ * <AccountSettings v-model:section="section" stacked />
  * ```
  */
-interface Props {
-  /** Default active tab */
+const props = defineProps<{
+  /** Section to open first. Absent: stacked starts on the list, otherwise on `profile` */
   defaultTab?: string
-}
+  /** Phone layout: the list OR one open section, never both */
+  stacked?: boolean
+}>()
 
-const props = withDefaults(defineProps<Props>(), {
-  defaultTab: 'profile'
-})
+/** The open section; `null` = the list (only when stacked) */
+const section = defineModel<string | null>('section')
 
 const { t } = useT()
-const { hasPassword, hasOAuth, hasPasskeys, has2FA } = useAuth()
 
-// Tab state
-const activeTab = ref(props.defaultTab)
+const sections = useAccountSettingsSections()
 
-// Define available tabs
-const tabs = computed(() => {
-  const items = [
-    {
-      value: 'profile',
-      label: t('account.profile'),
-      icon: 'i-lucide-user'
+// `undefined` = not chosen yet (use defaultTab); `null` = show the list.
+const picked = computed(() => section.value === undefined ? props.defaultTab : section.value)
+const fallback = computed(() => props.stacked ? null : 'profile')
+const current = computed<string | null>(() => picked.value ?? fallback.value)
+
+const showList = computed(() => !props.stacked || current.value === null)
+
+const layout = computed(() => props.stacked
+  ? { root: 'space-y-4', nav: 'flex flex-col gap-1' }
+  : { root: 'flex gap-6', nav: 'flex flex-col gap-1 w-48 shrink-0' })
+
+// One component per section; `security` (2FA + passkeys) lives in AccountSecurity.
+const SECTION_COMPONENTS: Record<string, ReturnType<typeof resolveComponent>> = {
+  profile: resolveComponent('AccountProfileForm'),
+  password: resolveComponent('AccountPasswordForm'),
+  security: resolveComponent('AccountSecurity'),
+  sessions: resolveComponent('AccountSessions'),
+  linked: resolveComponent('AccountLinkedAccounts'),
+  danger: resolveComponent('AccountDeleteAccount')
+}
+
+const sectionComponent = computed(() => current.value ? SECTION_COMPONENTS[current.value] : undefined)
+
+const ITEM_UI = { base: 'justify-start', label: 'whitespace-normal text-start', trailingIcon: 'ms-auto' }
+
+const navItems = computed(() => sections.value.map((item) => {
+  const active = current.value === item.value
+  return {
+    value: item.value,
+    attrs: {
+      label: item.label,
+      icon: item.icon,
+      color: active && !props.stacked ? 'primary' as const : 'neutral' as const,
+      trailingIcon: props.stacked ? 'i-lucide-chevron-right' : undefined,
+      'aria-current': active ? 'page' as const : undefined
     }
-  ]
-
-  // Only show password tab if password auth is enabled
-  if (hasPassword.value) {
-    items.push({
-      value: 'password',
-      label: t('auth.password'),
-      icon: 'i-lucide-lock'
-    })
   }
-
-  // Security tab for passkeys and 2FA
-  if (hasPasskeys.value || has2FA.value) {
-    items.push({
-      value: 'security',
-      label: t('account.security'),
-      icon: 'i-lucide-shield'
-    })
-  }
-
-  // Sessions tab (always available)
-  items.push({
-    value: 'sessions',
-    label: t('account.sessions.title'),
-    icon: 'i-lucide-monitor-smartphone'
-  })
-
-  // Only show linked accounts if OAuth is enabled
-  if (hasOAuth.value) {
-    items.push({
-      value: 'linked',
-      label: t('account.linkedAccounts'),
-      icon: 'i-lucide-link'
-    })
-  }
-
-  // Danger zone is always available
-  items.push({
-    value: 'danger',
-    label: t('account.dangerZone'),
-    icon: 'i-lucide-alert-triangle'
-  })
-
-  return items
-})
+}))
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div>
-      <h2 class="text-2xl font-bold">
-        {{ t('account.settings') }}
-      </h2>
-      <p class="text-muted mt-1">
-        {{ t('account.settingsDescription') }}
-      </p>
-    </div>
-
-    <!-- Tabs Navigation -->
-    <UTabs
-      v-model="activeTab"
-      :items="tabs"
-      class="w-full"
+  <div :class="layout.root">
+    <!-- Sections list -->
+    <nav
+      v-if="showList"
+      :aria-label="t('navigation.accountSettings')"
+      :class="layout.nav"
     >
-      <template #content="{ item }">
-        <div class="pt-6">
-          <!-- Profile Tab -->
-          <AccountProfileForm v-if="item.value === 'profile'" />
+      <UButton
+        v-for="item in navItems"
+        :key="item.value"
+        v-bind="item.attrs"
+        block
+        variant="ghost"
+        :ui="ITEM_UI"
+        @click="section = item.value"
+      />
+    </nav>
 
-          <!-- Password Tab -->
-          <AccountPasswordForm v-else-if="item.value === 'password'" />
-
-          <!-- Security Tab -->
-          <div
-            v-else-if="item.value === 'security'"
-            class="space-y-8"
-          >
-            <AccountTwoFactorSetup v-if="has2FA" />
-            <USeparator v-if="has2FA && hasPasskeys" />
-            <AccountPasskeyManager v-if="hasPasskeys" />
-          </div>
-
-          <!-- Sessions Tab -->
-          <AccountSessions v-else-if="item.value === 'sessions'" />
-
-          <!-- Linked Accounts Tab -->
-          <AccountLinkedAccounts v-else-if="item.value === 'linked'" />
-
-          <!-- Danger Zone Tab -->
-          <AccountDeleteAccount v-else-if="item.value === 'danger'" />
-        </div>
-      </template>
-    </UTabs>
+    <!-- Open section -->
+    <div
+      v-if="current !== null"
+      class="min-w-0 flex-1"
+    >
+      <!-- Profile · Password · Security · Sessions · Linked accounts · Danger zone -->
+      <component
+        :is="sectionComponent"
+        v-if="sectionComponent"
+      />
+    </div>
   </div>
 </template>

@@ -92,7 +92,7 @@ async function loadAccounts() {
     }))
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.linked.failedToLoad')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     listLoading.value = false
   }
@@ -113,7 +113,7 @@ async function handleLink(provider: string) {
     // This will redirect, so no need to handle success
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.linked.failedToLink')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
     linkLoading.value = null
   }
 }
@@ -135,13 +135,13 @@ async function handleUnlink(provider: string) {
       throw new Error(result.error.message ?? t('account.linked.failedToUnlink'))
     }
 
-    notify.success(t('account.linked.unlinked'), { description: t('account.linked.unlinkedDescription', { provider: getProviderInfo(provider).name }) })
+    notify.success(t('account.linked.unlinked'), { description: t('account.linked.unlinkedDescription', { provider: getProviderInfo(provider).name }), target: 'toast' })
 
     // Remove from local list
     accounts.value = accounts.value.filter(a => a.provider !== provider)
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.linked.failedToUnlink')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     unlinkLoading.value = null
   }

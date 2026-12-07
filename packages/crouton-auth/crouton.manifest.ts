@@ -27,7 +27,7 @@ export default defineCroutonManifest({
   provides: {
     composables: ['useAuth'],
     components: [
-      { name: 'AccountSettingsModal', description: 'Account settings wrapped in a modal, for public page navigation' },
+      { name: 'AccountSettingsModal', description: 'The single account-settings overlay (bottom sheet on phone, centred modal on desktop); opened with useAccountSettingsModal().open(tab), never mounted by hand' },
       { name: 'AdminEmailLogs', description: 'Auth email log history with stats, filtering and error details' },
       { name: 'AuthRouteModal', description: 'Login, register and forgot-password forms in a modal overlay' },
       { name: 'CroutonUserPill', description: 'One pill for account and status: member, PIN visitor or signed out' },
