@@ -132,7 +132,10 @@ export default defineNuxtConfig({
     scanDirs: ['./server'],
     // Mark app-specific aliases as external (they're defined by consuming apps)
     externals: {
-      inline: ['#crouton/schema/pages']
+      // server/lib/ holds plain .js (#4845). Nitro's dev build would otherwise
+      // treat it as a ready-to-run Node file, leave it out of the bundle and
+      // import it by a broken path, so every request 500s. Bundle it instead.
+      inline: ['#crouton/schema/pages', join(currentDir, 'server/lib')]
     },
     rollupConfig: {
       external: ['#crouton/schema/pages']

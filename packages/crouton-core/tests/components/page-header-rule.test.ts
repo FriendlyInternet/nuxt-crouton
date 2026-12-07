@@ -30,6 +30,7 @@ Object.assign(globalThis, {
     toPascalCase: (s: string) => s.charAt(0).toUpperCase() + s.slice(1),
     collectionWithCapitalSingular: (s: string) => s
   }),
+  useCollectionLabel: () => ({ collectionLabel: (s: string) => s.charAt(0).toUpperCase() + s.slice(1) }),
   useCollections: () => ({ getConfig: () => undefined }),
   useCrouton: () => ({ open: vi.fn() }),
   // RedirectsList awaits this on load (#4836)

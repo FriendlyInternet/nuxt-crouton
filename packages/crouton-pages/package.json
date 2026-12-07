@@ -57,6 +57,7 @@
   "devDependencies": {
     "@fyit/crouton-collab": "workspace:*",
     "@vitejs/plugin-vue": "^6.0.0",
+    "unimport-7": "npm:unimport@^7.0.3",
     "yjs": "^13.6.0"
   },
   "peerDependencies": {
