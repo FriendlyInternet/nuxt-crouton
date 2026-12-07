@@ -10,7 +10,9 @@ let db: any
 const hoisted = vi.hoisted(() => ({ member: { team: { id: 't1', name: 'T', metadata: {} }, user: { id: 'u1', name: 'U', email: 'u@x' } } }))
 
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({ resolveTeamAndCheckMembership: async () => hoisted.member }))
-vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
+// Inspectable hook calls (#4690): filter to 'crouton:activity'
+const nitro = vi.hoisted(() => ({ callHook: null as any }))
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: (...a: any[]) => nitro.callHook(...a) } }) }))
 vi.mock('../server/utils/booking-emails', () => ({ isBookingEmailEnabled: () => false, resolveTranslatedField: () => '', resolveSlotLabels: () => '' }))
 vi.mock('../server/utils/email-service', () => ({ triggerBookingCreatedEmail: async () => ({ success: true }) }))
 
@@ -21,10 +23,12 @@ CREATE TABLE bookings_bookings (id text primary key, teamId text not null, owner
 const DATE = '2026-11-10T00:00:00.000Z'
 let dir: string
 let handler: any
+const ev = { tag: 'ev' }
+const activity = () => nitro.callHook.mock.calls.filter((c: any[]) => c[0] === 'crouton:activity').map((c: any[]) => c[1])
 
 function call(bookings: any[]) {
   vi.stubGlobal('readBody', async () => ({ bookings }))
-  return handler({})
+  return handler(ev)
 }
 const rows = () => db.$client.prepare('select * from bookings_bookings').all()
 const loc = (id: string, over: Record<string, unknown> = {}, stock = 1) => {
@@ -36,6 +40,7 @@ const PQ = JSON.stringify([{ product: 'P', stock: 1 }, { product: 'Q', stock: 1 
 const item = (locationId: string, over: Record<string, unknown> = {}) => ({ id: 'c', locationId, locationTitle: locationId, date: DATE, ...over })
 
 beforeEach(async () => {
+  nitro.callHook = vi.fn(async () => undefined)
   dir = mkdtempSync(join(tmpdir(), 'batch-'))
   const client = new Database(join(dir, 'db.sqlite'))
   client.pragma('journal_mode = WAL')
@@ -48,6 +53,44 @@ beforeEach(async () => {
   handler = (await import('../server/api/crouton-bookings/teams/[id]/customer-bookings-batch.post')).default
 })
 afterEach(() => { db.$client.close(); rmSync(dir, { recursive: true, force: true }); vi.unstubAllGlobals() })
+
+describe('customer-bookings-batch records Activité (#4690)', () => {
+  // covers: T1
+  it('a batch of 2 bookings records 2 creates, one per stored row, with the request event and no actor', async () => {
+    loc('inv', {}, 5)
+    loc('s', { slots: JSON.stringify([{ id: 'am' }]) })
+    await call([item('inv', { quantity: 2 }), item('s', { slotIds: ['am'] })])
+    const calls = activity()
+    expect(calls).toHaveLength(2)
+    for (const p of calls) {
+      expect(p).toMatchObject({ operation: 'create', collection: 'bookingsBookings', teamId: 't1', source: 'crouton-bookings' })
+      expect(p.event).toBe(ev)
+      expect(p).not.toHaveProperty('actor')
+      expect(p.after.id).toBe(p.itemId)
+    }
+    expect(calls.map((p: any) => p.itemId).sort()).toEqual(rows().map((r: any) => r.id).sort())
+    expect(new Set(calls.map((p: any) => p.itemId)).size).toBe(2)
+  })
+
+  // covers: T1
+  it('a batch refused for capacity records nothing', async () => {
+    loc('inv', {}, 1)
+    await call([item('inv')])
+    nitro.callHook.mockClear()
+    await expect(call([item('inv')])).rejects.toMatchObject({ status: 409 })
+    expect(activity()).toHaveLength(0)
+  })
+
+  // covers: T1
+  it('a throwing Activité listener does not fail the request; the booking is stored', async () => {
+    nitro.callHook = vi.fn(async (name: string) => { if (name === 'crouton:activity') throw new Error('boom') })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    loc('inv', {}, 5)
+    await expect(call([item('inv')])).resolves.toMatchObject({ count: 1 })
+    expect(rows()).toHaveLength(1)
+    err.mockRestore()
+  })
+})
 
 describe('customer-bookings-batch (#3139)', () => {
   it('refuses negative and fractional quantity', async () => {

@@ -1,5 +1,7 @@
 // Only a team admin may change a product; the query only matches this team's rows.
 import { z } from 'zod'
+import { eq, and } from 'drizzle-orm'
+import { catalogProducts } from '../../../../database/schema'
 import { updateCatalogProduct, getCatalogProductsByIds } from '../../../../database/queries'
 import { requireTeamAdmin } from '@fyit/crouton-auth/server/utils/team'
 
@@ -37,10 +39,28 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  return await updateCatalogProduct(productId, team.id, user.id, {
+  // The plain row before the save, for the Activité entry (#4785). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(catalogProducts)
+      .where(and(eq(catalogProducts.id, productId), eq(catalogProducts.teamId, team.id)))
+  }
+  catch { before = null }
+
+  const result = await updateCatalogProduct(productId, team.id, user.id, {
     title: body.title,
     description: body.description,
     active: body.active,
     translations: body.translations
   } as Parameters<typeof updateCatalogProduct>[3], { role: membership.role })
+
+  // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'update', collection: 'catalogProducts',
+      itemId: productId, before, after: result as Record<string, unknown>, source: 'crouton-catalog',
+    })
+  }
+  catch (err) { console.error('[catalog-products] Activity hook failed:', err) }
+  return result
 })

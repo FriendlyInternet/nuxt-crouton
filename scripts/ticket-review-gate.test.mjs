@@ -276,7 +276,19 @@ const goFixtures = [
   { name: '(b) blocker state unknown', ticket: heldTicket('Blocked-by: #12, #13'), blockerStates: { 12: 'closed' } },
   { name: '(c) no Blocked-by', ticket: ticket({ labels: ['type:feat'] }), blockerStates: {} },
   { name: '(e) already started', ticket: ticket({ labels: ['status:in-progress'] }), blockerStates: {} },
+  { name: '(f) leftover delegate', ticket: ticket({ labels: ['delegate'] }), blockerStates: {} },
 ]
+// covers: T5
+test('(#4882) T5 a go on a ticket with only a leftover delegate starts it; status:in-progress still counts as started', () => {
+  const pair = [{ kind: 'unlabel', issue: 21, label: 'work-this' }, { kind: 'label', issue: 21, label: 'work-this' }]
+  assert.deepEqual(gateRelease({ ...goFixtures[5], verdict: 'go' }), pair)
+  assert.match(gateRelease({ ...goFixtures[4], verdict: 'go' })[0].text, /already started/)
+  const t = { number: 11, title: 'T11', state: 'open', labels: ['delegate'], body: 'Rule: x. Test: y.' }
+  const d = decide([t], verdict(11), { subject: '11' })
+  const lines = reviewActions({ epic: 10, subject: '11', labels: ['epic'], decision: d, comments: [], tickets: [t], subIssues: [t], blockerStates: {} })
+  assert.ok(lines.some((l) => l.kind === 'label' && l.issue === 11 && l.label === 'work-this'), JSON.stringify(lines))
+  assert.ok(!lines.some((l) => l.kind === 'comment' && /already started/.test(l.text)))
+})
 // covers: T8
 test('T8 (a)/(c) go, unblocked → remove-then-add work-this on the ticket', () => {
   const pair = [{ kind: 'unlabel', issue: 21, label: 'work-this' }, { kind: 'label', issue: 21, label: 'work-this' }]

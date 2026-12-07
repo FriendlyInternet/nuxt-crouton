@@ -1,5 +1,8 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
+import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
+import { pagesPages } from '../../../../database/schema'
 import { updatePagesPage, getPagesPagesByIds } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { z } from 'zod'
@@ -82,8 +85,26 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The plain row before the save, for the Activité entry (#4785) — separate from the locale-merge read
+  // above, which joins in people. A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(pagesPages)
+      .where(and(eq(pagesPages.id, pageId), eq(pagesPages.teamId, team.id)))
+  }
+  catch { before = null }
+
   const dbTimer = timing.start('db')
   const result = await updatePagesPage(pageId, team.id, user.id, updates, { seesAll: true })
   dbTimer.end()
+
+  // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'update', collection: 'pagesPages',
+      itemId: pageId, before, after: result as Record<string, unknown>, source: 'crouton-pages',
+    })
+  }
+  catch (err) { console.error('[pages-pages] Activity hook failed:', err) }
   return result
 })

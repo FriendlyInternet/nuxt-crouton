@@ -20,6 +20,8 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
 
 // Reference checks (#3378) are covered in team-references.test.ts; the DB here has no auth/team tables
 vi.mock('../collections/bookings/server/database/queries', () => ({ assertBookingsBookingReferences: async () => undefined }))
+// The patch route records Activité through the Nitro hook (#4690)
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 
 let db: any
 const rows = () => db.$client.prepare('select * from bookings_bookings order by id').all()
