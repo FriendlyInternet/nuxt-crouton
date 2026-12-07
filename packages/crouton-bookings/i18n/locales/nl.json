@@ -187,7 +187,8 @@
       "all": "Alle",
       "map": "Kaart",
       "cancelled": "Geannuleerde tonen",
-      "addLocation": "Locatie Toevoegen"
+      "addLocation": "Locatie Toevoegen",
+      "locationMenu": "Locatie-opties"
     },
     "locationForm": {
       "locationDetails": "Locatiegegevens",

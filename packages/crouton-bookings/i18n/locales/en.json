@@ -187,7 +187,8 @@
       "all": "All",
       "map": "Map",
       "cancelled": "Show cancelled",
-      "addLocation": "Add Location"
+      "addLocation": "Add Location",
+      "locationMenu": "Location options"
     },
     "locationForm": {
       "locationDetails": "Location Details",

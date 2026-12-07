@@ -187,7 +187,8 @@
       "all": "Tous",
       "map": "Carte",
       "cancelled": "Afficher les annulés",
-      "addLocation": "Ajouter un Lieu"
+      "addLocation": "Ajouter un Lieu",
+      "locationMenu": "Options des lieux"
     },
     "locationForm": {
       "locationDetails": "Détails du lieu",

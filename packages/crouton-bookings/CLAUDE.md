@@ -51,7 +51,7 @@ CroutonBooking
 ├── ListToggles.vue     - the Show cancelled / Map text toggles List.vue renders, and PanelFilters renders (Show cancelled only) on composed pages (internal)
 ├── BookingCard.vue     - Individual booking card
 ├── BookingCreateCard.vue - Booking creation form
-├── LocationTabs.vue   - CroutonBookingsLocationTabs: one sideways-scrolling location tab row (optional "All", admin "+"; hidden with one location), shared by the panel and the booking form (#4471)
+├── LocationTabs.vue   - CroutonBookingsLocationTabs: one sideways-scrolling location tab row (optional "All"; admin "⋯" menu — one line per location (colour dot + title; emits `edit` with that `LocationData`), then Add location (emits `add`); the same list on "All" or a location, built by `locationMenuItems` in `utils/location-tabs.ts` (#4832); tabs hidden with one location), shared by the panel and the booking form (#4471)
 ├── DateBadge.vue       - Date display badge
 ├── PanelFilters.vue    - Filter controls; `viewToggles` (default on) = Panel mode: only the admin no-locations prompt renders; with `viewToggles` off it renders the Show cancelled text toggle (`ListToggles`, #4562) and the location tab row (composed pages); in the Panel, Show cancelled and Map live on the list (#4492)
 └── PanelMap.vue        - Map display
