@@ -19,7 +19,7 @@ export default defineCroutonManifest({
       { name: 'CroutonChartsBlocksChartBlockView', description: 'Editor node view for a chart block' },
     ],
     composables: [
-      { name: 'useCollectionChart', description: 'Fetch and transform collection data for charting' },
+      'useCollectionChart',
     ],
     editorBlocks: [
       { type: 'chartBlock', name: 'Chart', description: 'Embed a collection as a chart (bar, line, area, donut)', icon: 'i-lucide-chart-bar', category: 'data' }

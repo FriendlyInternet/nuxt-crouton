@@ -10,12 +10,6 @@ export default defineCroutonManifest({
   aiHint: 'use when app needs graph/DAG visualization, decision trees, or flow diagrams',
   dependencies: ['crouton-collab'],
 
-  // Registers as 'flow' app — detectable via useCroutonApps().hasApp('flow')
-  croutonApp: {
-    id: 'flow',
-    adminRoutes: [{ path: '/flows', label: 'Flows', icon: 'i-lucide-share-2' }],
-  },
-
   // NuxtHub auto-discovers the flow_configs table via server/db/schema.ts
   // which re-exports flowConfigs from server/database/schema.ts
   // Migration: server/database/migrations/0002_flow_configs.sql
@@ -41,10 +35,6 @@ export default defineCroutonManifest({
     apiRoutes: [
       '/api/crouton-flow/teams/[id]/flows',
       '/api/crouton-flow/teams/[id]/flows/[flowId]',
-    ],
-    pages: [
-      '/admin/[team]/flows',
-      '/admin/[team]/flows/[flowId]',
     ],
   },
 })

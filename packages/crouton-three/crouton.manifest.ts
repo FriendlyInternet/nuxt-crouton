@@ -9,11 +9,6 @@ export default defineCroutonManifest({
   category: 'addon',
   aiHint: 'use when app needs 3D rendering, WebGL scenes, glTF/glb model display, or interactive 3D/game experiences',
 
-  // Registers as 'three' app — detectable via useCroutonApps().hasApp('three')
-  croutonApp: {
-    id: 'three',
-  },
-
   dependencies: [],
 
   // No collections — this is a UI/composable-only package
