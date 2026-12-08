@@ -34,6 +34,7 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 | `app/middleware/team-admin.ts` | Deprecated shim → `checkRouteCan(to, ['team:manage'])`; package pages use crouton-auth's `can` middleware + `meta.can` (#4105) |
 | `server/utils/admin.ts` | Server-side admin utilities |
 | `app/utils/theme-picker.ts` | Pure helpers for the Look & Feel page (preset list visibility, colour/corner names); tested in `test/theme-picker.test.ts` |
+| `app/utils/email-templates.ts` | Pure helpers for the E-mailsjablonen page: `cleanEmailSettings` (trim, drop empties) and `emailTemplatesChanged` (greys Opslaan until a real change, #4982); tested in `test/email-templates.test.ts` |
 
 ### Composables
 | File | Purpose |
@@ -77,6 +78,7 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 - `TeamDomainSettings.vue` - Domeinen tab (`/admin/[team]/team/domains`): public-site toggle, custom domains, add form. Prop `hideHeader` (default `false`) hides the title and keeps the description; the page draws its own `CroutonPageHeader` (#4929).
 - `TeamSiteInfoSettings.vue` - Site-info tab (`/admin/[team]/team/site-info`): contact e-mail, links, social media. Prop `hideHeader` hides the title + bottom save row; exposes `save()`, `saving`, `canSave` (greyed until a field changes, #4961; compare in `utils/site-info.ts`).
 - `TeamFaviconSettings.vue` - favicon upload (saves straight away). Prop `sectionHeading` draws the title as a small `h4` (#4961).
+- `TeamThemeSettings.vue` - Uiterlijk tab (`/admin/[team]/team/look-and-feel`): presets, colours, corners, own-theme switch (now saved, #4982). Prop `hideHeader` hides the title and the unsaved pill notice (the page bar carries Undo + Save); exposes `save()`, `undo()`, `hasChanges`, `saving`, `canSave`.
 
 ### Global Components
 - `ImpersonationBanner.vue` - Top banner when impersonating a user
