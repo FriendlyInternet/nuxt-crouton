@@ -176,32 +176,31 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
 
     await scrollPageToEnd(page)
     expect((await metrics(page)).scrollY, 'window scrolled').toBeGreaterThan(0)
-    const navbar = page.locator('[data-slot=root]:has(> [data-slot=body] [data-testid=team-theme-controls]) > [data-slot=root]:first-child').first()
+    const navbar = page.locator('[data-crouton-sticky-top]').first()
     const navTop = await navbar.evaluate(el => el.getBoundingClientRect().top)
     expect(Math.abs(navTop)).toBeLessThanOrEqual(1)
   })
 
   // covers: T7
-  test('Uiterlijk: Save sits in the user pill, fully on screen, and saving clears it', async ({ page }) => {
+  test('Uiterlijk: Save sits in the page bar, fully on screen, and saving disables it', async ({ page }) => {
     test.setTimeout(240000)
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/team/look-and-feel`)
     await expect(page.getByTestId('team-theme-controls')).toBeVisible({ timeout: 60000 })
 
-    // Make a change so the notice appears (retry: the saved theme can reset the first click).
+    // Make a change so Save enables (retry: the saved theme can reset the first click).
     await page.waitForLoadState('networkidle').catch(() => {})
-    const notice = page.getByTestId('pill-notice')
-    const save = notice.getByRole('button', { name: 'Save' })
+    const bar = page.locator('[data-crouton-sticky-top]').first()
+    const save = bar.getByRole('button', { name: 'Save' })
     await expect(async () => {
       const current = await page.getByText(/Main color · /).first().textContent().catch(() => '')
       const color = /red/i.test(current || '') ? 'blue' : 'red'
       await page.locator(`button[title="${color}"]`).first().click()
-      await expect(save).toBeVisible({ timeout: 3000 })
+      await expect(save).toBeEnabled({ timeout: 3000 })
     }).toPass({ timeout: 60000 })
 
-    // The old floating bar is gone, and the whole Save button is inside the viewport.
+    // No floating bar, and the whole Save button is inside the viewport.
     await expect(page.locator('.sticky.bottom-4')).toHaveCount(0)
-    await page.waitForTimeout(400) // slide-out transition (300ms)
     const box = await save.boundingBox()
     expect(box, 'Save has a box').not.toBeNull()
     expect(box!.x).toBeGreaterThanOrEqual(0)
@@ -210,7 +209,6 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     expect(box!.y + box!.height).toBeLessThanOrEqual(PHONE.height)
 
     await save.click()
-    await expect(notice.getByText('Theme settings saved')).toBeVisible({ timeout: 30000 })
-    await expect(save).toHaveCount(0)
+    await expect(save).toBeDisabled({ timeout: 30000 })
   })
 })

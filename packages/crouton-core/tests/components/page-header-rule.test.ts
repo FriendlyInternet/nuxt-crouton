@@ -13,6 +13,20 @@ import TeamDomainSettings from '../../../crouton-admin/app/components/TeamDomain
 import TeamSettings from '../../../crouton-auth/app/components/Team/Settings.vue'
 import TeamFaviconSettings from '../../../crouton-admin/app/components/TeamFaviconSettings.vue'
 import TeamSiteInfoSettings from '../../../crouton-admin/app/components/TeamSiteInfoSettings.vue'
+import TeamThemeSettings from '../../../crouton-admin/app/components/TeamThemeSettings.vue'
+
+// TeamThemeSettings' composable imports `#imports`, which crouton-core's vitest
+// can't resolve (the import check runs before a `#imports` mock applies), so
+// stand in for the whole module with the runtime values the component uses (#4982)
+vi.mock('../../../crouton-admin/app/composables/useTeamTheme', async () => {
+  const { computed } = await import('vue')
+  return {
+    PRIMARY_COLORS: ['red', 'green'],
+    NEUTRAL_COLORS: ['slate'],
+    DEFAULT_THEME: { preset: 'custom', primary: 'emerald', neutral: 'slate', radius: 0.25, allowUserThemes: true },
+    useAvailableThemePresets: () => computed(() => ({ custom: { label: 'Custom', description: '' } }))
+  }
+})
 
 /*
  * Rule (#4749): every page has exactly one ☰ and one bar per level — the section
@@ -24,6 +38,25 @@ import TeamSiteInfoSettings from '../../../crouton-admin/app/components/TeamSite
 const route = { path: '/admin/t/x', meta: {} as Record<string, unknown> }
 const act = vi.fn()
 
+// The last useTeamTheme() the components built — (r) checks what save sent (#4982)
+let lastTheme: any
+function useTeamThemeStandIn() {
+  const theme = ref<Record<string, unknown>>({ preset: undefined, primary: 'green', neutral: 'slate', radius: 0.25, allowUserThemes: true })
+  lastTheme = {
+    theme,
+    isLoading: ref(false),
+    error: ref(null),
+    refresh: vi.fn(),
+    applyTheme: vi.fn(),
+    // stands in for the real refresh after save
+    updateTheme: vi.fn(async (body: Record<string, unknown>) => {
+      theme.value = { ...theme.value, ...body }
+      return theme.value
+    })
+  }
+  return lastTheme
+}
+
 // Nuxt auto-imports used by the real components
 Object.assign(globalThis, {
   ref, computed, provide, inject, watch, watchEffect, reactive, onMounted,
@@ -34,7 +67,7 @@ Object.assign(globalThis, {
     isOwner: ref(true),
     updateTeam: vi.fn()
   }),
-  useTeamTheme: () => ({ theme: ref({}) }),
+  useTeamTheme: useTeamThemeStandIn,
   useTeamFavicon: () => ({ faviconHref: ref('/favicon.ico') }),
   // AdminEmailLogs + TeamDomainSettings (#4929)
   useTeamContext: () => ({ teamSlug: ref('t'), teamId: ref('t') }),
@@ -311,6 +344,83 @@ describe('one ☰, one bar per level', () => {
     await vm.save()
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/settings/site'), expect.objectContaining({ method: 'PATCH' }))
+    expect(vm.canSave).toBe(false)
+  })
+
+  // Team › Uiterlijk (#4982)
+  const themeStubs = {
+    TeamColorSwatchPicker: {
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      template: '<button data-swatch @click="$emit(\'update:modelValue\', \'red\')" />'
+    },
+    TeamRadiusPicker: true,
+    USwitch: {
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      template: '<input type="checkbox" data-switch :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)">'
+    },
+    UBadge: true,
+    UAlert: true,
+    USeparator: true,
+    UInput: true,
+    CroutonPillNotice: { template: '<div data-pill-notice />' }
+  }
+
+  function mountTheme() {
+    return mount(TeamThemeSettings as any, {
+      props: { hideHeader: true },
+      global: { stubs: { ...stubs, ...themeStubs }, mocks: tMocks }
+    })
+  }
+
+  // covers: T1
+  it('(o) Team › Uiterlijk with hideHeader: one bar, one ☰ pair, no second heading', async () => {
+    const w = await mountTeamPage('Uiterlijk', TeamThemeSettings, true, themeStubs, tMocks)
+    expectOneBar(w, 'Uiterlijk')
+    expect(w.findAll('h3')).toHaveLength(0)
+  })
+
+  // covers: T1
+  it('(p) Team › Uiterlijk without hideHeader: the component\'s own heading is back', async () => {
+    const w = await mountTeamPage('Uiterlijk', TeamThemeSettings, false, themeStubs, tMocks)
+    expectOneBar(w, 'Uiterlijk')
+    expect(w.findAll('h3')).toHaveLength(1)
+  })
+
+  // covers: T1
+  it('(q) Uiterlijk: a colour change lights hasChanges/canSave with no pill notice; undo greys them again', async () => {
+    const w = mountTheme()
+    await flushPromises()
+    const vm = w.vm as any
+    expect(vm.hasChanges).toBe(false)
+    expect(vm.canSave).toBe(false)
+
+    await w.findAll('[data-swatch]')[0]!.trigger('click')
+    expect(vm.hasChanges).toBe(true)
+    expect(vm.canSave).toBe(true)
+    expect(w.find('[data-pill-notice]').exists()).toBe(false)
+
+    vm.undo()
+    await flushPromises()
+    expect(vm.hasChanges).toBe(false)
+    expect(vm.canSave).toBe(false)
+  })
+
+  // covers: T1
+  it('(r) Uiterlijk: the own-theme switch is saved, and the bar greys again after save', async () => {
+    const w = mountTheme()
+    await flushPromises()
+    const vm = w.vm as any
+
+    await w.find('[data-switch]').setValue(false)
+    expect(vm.hasChanges).toBe(true)
+
+    await vm.save()
+    await flushPromises()
+    expect(lastTheme.updateTheme).toHaveBeenCalledTimes(1)
+    expect(lastTheme.updateTheme).toHaveBeenCalledWith(expect.objectContaining({ allowUserThemes: false }))
+    expect(vm.hasChanges).toBe(false)
     expect(vm.canSave).toBe(false)
   })
 
