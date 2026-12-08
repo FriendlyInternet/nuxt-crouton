@@ -149,7 +149,7 @@
       }
     },
     "map": {
-      "needsMaps": "Voeg @fyit/crouton-maps toe om de kaart te tonen",
+      "needsMaps": "Voeg {'@'}fyit/crouton-maps toe om de kaart te tonen",
       "noCoordinates": "Nog geen locatie heeft coördinaten"
     },
     "createCard": {

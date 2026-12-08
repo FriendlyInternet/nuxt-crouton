@@ -149,7 +149,7 @@
       }
     },
     "map": {
-      "needsMaps": "Add @fyit/crouton-maps to show the map",
+      "needsMaps": "Add {'@'}fyit/crouton-maps to show the map",
       "noCoordinates": "No location has coordinates yet"
     },
     "createCard": {
