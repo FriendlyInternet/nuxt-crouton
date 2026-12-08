@@ -217,3 +217,61 @@ describe('asset picker: one overlay, upload as a step (#4621)', () => {
     expect(wrapper.find('[data-uploader]').exists()).toBe(false)
   })
 })
+
+/**
+ * #4986 — the picker must keep the registry key (what useCollectionMutation, crouton.open and
+ * crouton:mutation look up) apart from the web path (what the list fetch hits). Passing the web
+ * path to the Uploader made every upload fail with `Collection "crouton-assets" not registered`.
+ */
+describe('asset picker: registry key vs api path (#4986)', () => {
+  let fetchedUrls: string[]
+  let configs: Record<string, { apiPath?: string }>
+  let openSpy: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    fetchedUrls = []
+    configs = {}
+    openSpy = vi.fn()
+    vi.stubGlobal('useFetch', async (url: string | (() => string)) => {
+      fetchedUrls.push(typeof url === 'function' ? url() : url)
+      return { data: library, pending: ref(false), refresh }
+    })
+    vi.stubGlobal('useCollections', () => ({ getConfig: (key: string) => configs[key] }))
+    vi.stubGlobal('useCrouton', () => ({ open: openSpy }))
+  })
+
+  it('T1 — with croutonAssets registered, fetches its apiPath and gives the Uploader the registry key', async () => {
+    configs.croutonAssets = { apiPath: 'crouton-assets' }
+    const { wrapper } = await mountPicker(1024, { open: true, initialStep: 'upload' })
+
+    expect(fetchedUrls).toEqual(['/api/teams/t1/crouton-assets'])
+    expect(wrapper.findComponent(Uploader).props('collection')).toBe('croutonAssets')
+  })
+
+  it('T2 — a registry key passed as the prop is resolved to its apiPath for the fetch', async () => {
+    configs.assetsAssets = { apiPath: 'assets-assets' }
+    const { wrapper } = await mountPicker(1024, { open: true, initialStep: 'upload', collection: 'assetsAssets' })
+
+    expect(fetchedUrls).toEqual(['/api/teams/t1/assets-assets'])
+    expect(wrapper.findComponent(Uploader).props('collection')).toBe('assetsAssets')
+  })
+
+  it('T3 — with nothing registered, falls back to the crouton-assets path and the croutonAssets key', async () => {
+    const { wrapper } = await mountPicker(1024, { open: true, initialStep: 'upload' })
+
+    expect(fetchedUrls).toEqual(['/api/teams/t1/crouton-assets'])
+    expect(wrapper.findComponent(Uploader).props('collection')).toBe('croutonAssets')
+  })
+
+  it('T4 — edit / delete open the crouton window with the registry key', async () => {
+    configs.croutonAssets = { apiPath: 'crouton-assets' }
+    const { wrapper } = await mountPicker(1024, { open: true })
+    const asset = library.value[0]!
+
+    wrapper.findComponent(PickerLibrary).vm.$emit('edit', asset)
+    wrapper.findComponent(PickerLibrary).vm.$emit('delete', asset)
+
+    expect(openSpy).toHaveBeenCalledWith('update', 'croutonAssets', ['a1'], 'modal')
+    expect(openSpy).toHaveBeenCalledWith('delete', 'croutonAssets', ['a1'])
+  })
+})
