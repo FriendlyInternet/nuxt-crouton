@@ -20,7 +20,7 @@ function routes(w, args, j) {
     [/rate_limit/, () => '5000'],
     [/issues\/(\d+)\/comments/, (m) => {
       if (!post) return j(w.comments[m[1]] || [])
-      ;(w.comments[m[1]] ||= []).push({ id: w.nextId++, body: body().slice(5), updated_at: new Date(w.t).toISOString() }); return ''
+      ;(w.comments[m[1]] ||= []).push({ id: w.nextId++, body: body().slice(5), updated_at: new Date(w.t).toISOString(), user: { login: j.token === 'fb' ? 'github-actions[bot]' : BOT } }); return ''
     }],
     [/issues\/comments\/(\d+)/, (m) => {
       for (const l of Object.values(w.comments)) for (const c of l) if (c.id == m[1]) { c.body = body().slice(5); c.updated_at = new Date(w.t).toISOString() }
@@ -48,6 +48,7 @@ function world({ failOn = () => null, runs = [], events = [], comments = {} } = 
       const s = args.join(' ')
       w.calls.push(s)
       const f = w.failOn(s, token); if (f) throw f
+      j.token = token
       for (const [re, fn] of routes(w, args, j)) { const m = re.exec(s); if (m) return fn(m) }
       throw new Error('unexpected gh ' + s)
     },
@@ -136,10 +137,34 @@ test('5: judged from the failing call itself — an earlier successful call ment
   const w2 = world({ failOn: (s) => (s.startsWith('workflow run') ? S500() : null) })
   assert.equal((await handoffExec(dispatchStep, w2.deps)).status, 'deferred')
 })
+test('#4987: the sweep replays a saved step only when our bot wrote it; another author is ignored', async () => {
+  const step = handoffMarker({ ...dispatchStep, since: new Date(T0).toISOString() })
+  for (const login of [BOT, 'github-actions[bot]']) {
+    const w = world(); w.comments[5] = [{ id: 1, body: step, user: { login } }]; w.labels.add('5:handoff:pending')
+    assert.equal((await sweep(w.deps)).replayed, 1); assert.equal(w.dispatched, 1)
+  }
+  for (const login of ['pmcp', 'someone[bot]']) {
+    const w = world({ events: [{ event: 'labeled', created_at: new Date(T0 - 3600e3).toISOString(), label: { name: 'handoff:pending' } }] })
+    w.comments[5] = [{ id: 1, body: step, user: { login } }]; w.labels.add('5:handoff:pending')
+    const r = await sweep(w.deps)
+    assert.equal(r.replayed, 0); assert.equal(w.dispatched, undefined)
+    assert.deepEqual(r.failures, ['#5 handoff:pending without a saved step'])
+  }
+})
+test('#4987: recordPending reuses our own saved step, never a copy someone else posted', async () => {
+  const since = new Date(T0 - 60e3).toISOString()
+  const mk = (login) => ({ id: 1, body: handoffMarker({ ...dispatchStep, since }), user: { login } })
+  const ours = world({ failOn: (s) => (s.startsWith('workflow run') ? S500() : null) }); ours.comments[5] = [mk(BOT)]
+  await handoffExec(dispatchStep, ours.deps)
+  assert.equal(ours.comments[5].length, 1); assert.equal(parseHandoff(ours.comments[5][0].body).attempts, 1)
+  const theirs = world({ failOn: (s) => (s.startsWith('workflow run') ? S500() : null) }); theirs.comments[5] = [mk('pmcp')]
+  await handoffExec(dispatchStep, theirs.deps)
+  assert.equal(theirs.comments[5].length, 2); assert.equal(parseHandoff(theirs.comments[5][0].body).attempts, undefined)
+})
 test('6: a marker 300 comments deep is found; unlabelled tickets are not scanned', async () => {
   const w = world(); w.comments[5] = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, body: 'x' }))
-  w.comments[5].push({ id: 999, body: handoffMarker({ ...dispatchStep, since: new Date(T0).toISOString() }) })
-  w.comments[6] = [{ id: 998, body: handoffMarker({ ...dispatchStep, issue: 6, since: new Date(T0).toISOString() }) }]
+  w.comments[5].push({ id: 999, body: handoffMarker({ ...dispatchStep, since: new Date(T0).toISOString() }), user: { login: BOT } })
+  w.comments[6] = [{ id: 998, body: handoffMarker({ ...dispatchStep, issue: 6, since: new Date(T0).toISOString() }), user: { login: BOT } }]
   w.labels.add('5:handoff:pending')
   const r = await sweep(w.deps); assert.equal(r.replayed, 1); assert.equal(w.dispatched, 1)
 })
@@ -275,7 +300,7 @@ test('H3a/H3c: a 1 h-old label with no saved step is reported and kept; a newer 
   assert.ok(!w.calls.some((c) => c.includes(DROP))); assert.ok(w.labels.has('5:handoff:pending'))
   // H3c: only a done note, updated after the label went on → a leftover; drop it quietly
   const w2 = world({ events: [pendingEvent(T0 - 3600e3)] })
-  w2.comments[5] = [{ id: 1, body: '<!-- handoff-done:v1 -->\n✅ replayed at 09:30 UTC', updated_at: new Date(T0 - 1800e3).toISOString() }]
+  w2.comments[5] = [{ id: 1, body: '<!-- handoff-done:v1 -->\n✅ replayed at 09:30 UTC', updated_at: new Date(T0 - 1800e3).toISOString(), user: { login: BOT } }]
   w2.labels.add('5:handoff:pending')
   const r2 = await sweep(w2.deps)
   assert.deepEqual(r2.failures, []); assert.ok(w2.calls.some((c) => c.includes(DROP))); assert.ok(!w2.labels.has('5:handoff:pending'))
