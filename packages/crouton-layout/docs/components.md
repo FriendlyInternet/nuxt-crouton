@@ -86,8 +86,8 @@ File: `app/components/LayoutResponsiveRenderer.vue`
 
 | Event | Payload |
 | --- | --- |
-| `expand` | `[blockId: string]` |
 | `layoutChange` | `[path: NodePath, sizes: number[]]` |
+| `expand` | `[blockId: string]` |
 
 ## CroutonLayoutSpikeStats
 
