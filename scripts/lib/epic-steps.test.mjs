@@ -11,7 +11,7 @@ import {
   normalizeSteps, renderSteps, parseSteps, stepsPending, narrowToSubject, splitVerdict, nextAction,
   countRounds, planWrongOnRecord, stepOf, subjectMarker, PlanError, isHarnessBot, HARNESS_BOT,
   PLAN_WRONG_MARKER, PLAN_GO_MARKER, ROLLING_LABEL, stepClosed,
-  ticketOutcome, stepStates, stepSummary, stepsToWrite,
+  ticketOutcome, stepStates, stepSummary, stepsToWrite, bodySteps, pendingDetail,
 } from './epic-steps.mjs'
 import { isHarnessBot as reExported } from '../ticket-revise.mjs'
 
@@ -284,4 +284,85 @@ test('stepOf reads step=<k> from the pipeline block only', () => {
   assert.equal(stepOf('<!-- pipeline: epic=9 depth=1 step=2 dispatch=work-this -->'), 2)
   assert.equal(stepOf('step=2 in prose'), null)
   assert.equal(stepOf(''), null)
+})
+
+// ── #4936: steps listed in the epic's own text (rule C) ──────────────────────────────────────────────────
+// A trimmed copy of #4910's steps section (4 steps, 1 ticket written) — the epic auto-close shut.
+const BODY_4910 = [
+  '## Hypothesis',
+  '- **We think that** an epic PR can merge with a red check.',
+  '',
+  '## Steps (in this order; each ticket is written just before it starts)',
+  '1. **Preview screenshot on an epic PR stops guessing.** Ticket: #4911.',
+  '2. **A check that is red on main does not count against an epic PR.**',
+  '3. **A check that went red never stays stuck.**',
+  '4. **`epic-merge-decision.mjs` requires every check to pass.**',
+  '',
+  '## Decisions log',
+  '- 2026-12-07 — one epic with 4 tickets instead of one ticket.',
+  '- 2026-12-07 — the main ruleset stays as it is.',
+].join('\n')
+
+test('#4936 T1: #4910 body, 1 closed sub-issue, labels [epic] → 3 pending, reason names the epic text', () => {
+  const args = { labels: ['epic'], comments: [], subIssues: [sub(4911, 'closed')], body: BODY_4910 }
+  assert.equal(stepsPending(args), 3)
+  assert.match(pendingDetail(args).reason, /3 of 4 step\(s\) in the epic text have no ticket yet/)
+})
+
+test('#4936 T2: #4910 body with 4 closed sub-issues → 0', () => {
+  const subIssues = [1, 2, 3, 4].map((i) => sub(4910 + i, 'closed'))
+  assert.equal(stepsPending({ labels: ['epic'], subIssues, body: BODY_4910 }), 0)
+})
+
+test('#4936 T3: 2 listed steps, 3 sub-issues → 0 (never below 0)', () => {
+  const body = '## Steps\n1. a\n2. b\n'
+  assert.equal(stepsPending({ labels: ['epic'], subIssues: [sub(1, 'closed'), sub(2, 'closed'), sub(3, 'closed')], body }), 0)
+})
+
+test('#4936 T4: no steps heading (only a numbered list under Hypothesis) → 0, reason unchanged', () => {
+  const body = '## Hypothesis\n1. one\n2. two\n3. three\n'
+  const args = { labels: ['epic'], subIssues: [sub(1, 'closed')], body }
+  assert.equal(stepsPending(args), 0)
+  assert.equal(pendingDetail(args).reason, 'not a rolling epic')
+})
+
+test('#4936 T5: a rolling epic with a readable bot list ignores the epic text', () => {
+  const s = normalizeSteps([STEP(0, { ticket: 11 }), STEP(1)])
+  const body = '## Steps\n1. a\n2. b\n3. c\n4. d\n5. e\n6. f\n'
+  assert.equal(stepsPending({ labels: ['epic', ROLLING_LABEL], comments: [listComment(s)], subIssues: [sub(11, 'closed')], body }), 1)
+})
+
+test('#4936 T6: items 0. to 5. (one written as 2)) → bodySteps 6', () => {
+  assert.equal(bodySteps('## Steps\n0. a\n1. b\n2) c\n3. d\n4. e\n5. f\n'), 6)
+})
+
+test('#4936 T7: decoys are not counted', () => {
+  const body = [
+    '## Hypothesis',
+    '1. not a step',
+    '2. not a step',
+    '## Order (only the next step is ticketed)',
+    '1. not a step either',
+    '## Steps',
+    '1. real one',
+    '   1. indented sub-item',
+    '```',
+    '3. inside a fence',
+    '```',
+    '### Notes',
+    '4. under a deeper heading, still the steps section',
+    '2. real two',
+    '## Decisions log',
+    '1. after the section',
+  ].join('\n')
+  // "4." under the deeper ### heading is still inside the steps section (deeper headings are skipped).
+  assert.equal(bodySteps(body), 3)
+  assert.equal(bodySteps('## Order (… only the next step …)\n1. a\n2. b\n'), 0)
+  assert.equal(bodySteps('## 🧪 How to test (after the last step)\n1. a\n'), 0)
+  assert.equal(bodySteps('## 🤖 For agents — steps (in order)\n1. a\n2. b\n'), 2)
+  assert.equal(bodySteps('## Rough steps (each written later)\n1. a\n## Steps\n1. b\n2. c\n'), 1)
+})
+
+test('#4936 T8: a struck-through item is not counted', () => {
+  assert.equal(bodySteps('## Steps\n1. Auth\n2. Profile\n3. ~~Bookings~~\n4. Billing\n'), 3)
 })
