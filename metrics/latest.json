@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-08T12:23:04Z",
-  "data_commit": "c7e5d2052c9aeb04c451f7b3fd511e43c24e2059",
+  "data_commit": "6d2dda722c525012f544983ac201ff4bbdcb6204",
   "gh_calls": {
     "by_hour": {
       "2026-12-02T12": {
@@ -2065,13 +2065,25 @@
         "by_workflow": {
           "automerge-epic-subpr": 64,
           "build-review": 12,
-          "fix-ci-on-failure": 10
+          "fix-ci-on-failure": 10,
+          "pipeline-metrics": 7
         },
-        "core": 86,
+        "core": 93,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 86
+        "total": 93
+      },
+      "2026-12-08T16": {
+        "by_workflow": {
+          "automerge-epic-subpr": 33,
+          "build-review": 14
+        },
+        "core": 44,
+        "graphql": 0,
+        "other": 3,
+        "search": 0,
+        "total": 47
       }
     },
     "by_week": {
@@ -2321,25 +2333,25 @@
       },
       "2026-W50": {
         "automerge-epic-subpr": {
-          "core": 6336,
+          "core": 6369,
           "graphql": 8,
-          "jobs": 499,
+          "jobs": 500,
           "other": 0,
           "paged": 9,
           "refused": 0,
           "search": 0,
-          "total": 6344,
+          "total": 6377,
           "w": 0
         },
         "build-review": {
-          "core": 1609,
+          "core": 1620,
           "graphql": 5,
-          "jobs": 168,
-          "other": 417,
-          "paged": 467,
+          "jobs": 170,
+          "other": 420,
+          "paged": 468,
           "refused": 4,
           "search": 0,
-          "total": 2031,
+          "total": 2045,
           "w": 0
         },
         "decompose-on-issue-pidev": {
@@ -2442,14 +2454,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 4025,
+          "core": 4032,
           "graphql": 0,
-          "jobs": 38,
+          "jobs": 39,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 4025,
+          "total": 4032,
           "w": 0
         },
         "postmortem": {
