@@ -2,20 +2,60 @@
 /**
  * Team Settings Page
  *
- * Team configuration settings including name, slug, logo, and theme.
+ * Team configuration settings including name, slug and logo.
  * Only accessible by team admins/owners.
+ * Draws its own CroutonPageHeader (`pageHeader: true`) with Resetten and
+ * Opslaan; the component's own title and buttons are hidden, so the page has
+ * one bar (#4961).
  *
  * @route /admin/[team]/team/settings
  */
 definePageMeta({
   middleware: ['auth', 'can'],
-  can: 'team:manage'
+  can: 'team:manage',
+  pageHeader: true
 })
 
 const { t } = useT()
 const { currentTeam, isOwner, deleteTeam } = useTeam()
 const canManage = useCan('team:manage')
 const notify = useNotify()
+
+// Same label the side menu shows for this page ("Teaminstellingen")
+const settingsPage = TEAM_ADMIN_PAGES.find(p => p.key === 'settings') ?? { label: 'teams.teamSettings', fallback: 'Settings' }
+const title = computed(() => t(settingsPage.label) || settingsPage.fallback)
+
+const settings = ref<{
+  save: () => Promise<void>
+  reset: () => void
+  hasChanges: boolean
+  saving: boolean
+  canSave: boolean
+} | null>(null)
+
+const saving = computed(() => settings.value?.saving === true)
+const resetDisabled = computed(() => settings.value?.hasChanges !== true || saving.value)
+const saveDisabled = computed(() => settings.value?.canSave !== true)
+
+const barActions = computed(() => [
+  {
+    label: t('common.reset'),
+    icon: 'i-lucide-rotate-ccw',
+    color: 'neutral' as const,
+    disabled: resetDisabled.value,
+    onClick: () => { settings.value?.reset() }
+  },
+  {
+    label: t('common.save'),
+    icon: 'i-lucide-check',
+    color: 'primary' as const,
+    loading: saving.value,
+    disabled: saveDisabled.value,
+    onClick: () => { settings.value?.save() }
+  }
+])
+
+const actions = computed(() => canManage.value ? barActions.value : [])
 
 // Show delete confirmation modal
 const showDeleteModal = ref(false)
@@ -32,32 +72,34 @@ async function handleDelete() {
     notify.error(t('common.error'), { description: message })
   }
 }
-
-// Handle saved event from TeamSettings component
-function handleSaved() {
-  notify.success(t('common.saved'), { description: t('teams.settingsSaved') })
-}
-
 </script>
 
 <template>
-  <div class="p-4 sm:p-6">
-    <TeamAccessRestricted v-if="!canManage" />
+  <div>
+    <CroutonPageHeader
+      :title="title"
+      :actions="actions"
+    />
 
-    <!-- Team General Settings -->
-    <template v-else>
-      <TeamSettings
-        @saved="handleSaved"
-        @delete="showDeleteModal = true"
-      />
+    <div class="p-4 sm:p-6 max-w-5xl">
+      <TeamAccessRestricted v-if="!canManage" />
 
-      <!-- Delete Confirmation Modal -->
-      <TeamDeleteConfirm
-        v-if="currentTeam && isOwner"
-        v-model:open="showDeleteModal"
-        :team-name="currentTeam.name"
-        @confirm="handleDelete"
-      />
-    </template>
+      <!-- Team General Settings -->
+      <template v-else>
+        <TeamSettings
+          ref="settings"
+          hide-header
+          @delete="showDeleteModal = true"
+        />
+
+        <!-- Delete Confirmation Modal -->
+        <TeamDeleteConfirm
+          v-if="currentTeam && isOwner"
+          v-model:open="showDeleteModal"
+          :team-name="currentTeam.name"
+          @confirm="handleDelete"
+        />
+      </template>
+    </div>
   </div>
 </template>
