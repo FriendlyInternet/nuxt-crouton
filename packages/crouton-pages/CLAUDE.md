@@ -793,7 +793,7 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
 
 The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member.
-POST / PATCH `[pageId]` / DELETE `[pageId]` record one Activité entry each after a successful save (`crouton:activity`, `collection: 'pagesPages'`, before = plain table row, awaited; a hook failure is logged, never fails the save; nothing on a refusal; reorder/move not recorded, #4785). Tests: `test/page-activity.test.ts`.
+POST / PATCH `[pageId]` / DELETE `[pageId]` record one Activité entry each after a successful save (`crouton:activity`, `collection: 'pagesPages'`, before = plain table row, awaited; a hook failure is logged, never fails the save; nothing on a refusal; reorder/move not recorded, #4785). POST and PATCH also pass `metadata.locales`: on create the languages with a title; on PATCH only the languages whose title/slug/content/SEO title/SEO description really changed, or that were added or deleted (undefined, null and '' count as the same; key omitted when none changed, #4934). Tests: `test/page-activity.test.ts`.
 
 ### Public Collection Endpoints
 
