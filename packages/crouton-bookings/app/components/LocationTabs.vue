@@ -2,6 +2,7 @@
 import { computed, watch, useTemplateRef } from 'vue'
 import type { LocationData } from '../types/booking'
 import { ALL_LOCATIONS, locationMenuItems } from '../utils/location-tabs'
+import type { LocationMenuItem } from '../utils/location-tabs'
 
 /**
  * One sideways-scrolling row of location tabs (#4471), shared by the bookings
@@ -80,6 +81,11 @@ const menuItems = computed(() => locationMenuItems({
   onAdd: () => emit('add'),
 }))
 
+// Nuxt UI types a named item slot's `item` as `never` (our `slot` isn't in its generic), so read the dot through the known item shape
+function dotOf(item: unknown): string | undefined {
+  return (item as LocationMenuItem).dot
+}
+
 const boundValue = computed(() => props.modelValue ?? (props.showAll ? ALL_LOCATIONS : undefined))
 
 function onUpdate(v: string | number) {
@@ -131,7 +137,7 @@ watch(() => props.modelValue, revealActiveTab, { flush: 'post' })
         <span class="size-5 shrink-0 flex items-center justify-center">
           <span
             class="w-2 h-2 rounded-full"
-            :style="{ backgroundColor: item.dot }"
+            :style="{ backgroundColor: dotOf(item) }"
           />
         </span>
       </template>

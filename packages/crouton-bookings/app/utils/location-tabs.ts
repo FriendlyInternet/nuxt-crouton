@@ -57,7 +57,7 @@ export function locationMenuItems(o: LocationMenuOptions): LocationMenuItem[][] 
   const edits = o.locations.map((location): LocationMenuItem => ({
     label: o.title(location),
     dot: location.color || '#3b82f6',
-    slot: 'location',
+    slot: 'location' as const,
     onSelect: () => o.onEdit(location),
   }))
   const add: LocationMenuItem = { label: o.t('bookings.filters.addLocation'), icon: 'i-lucide-plus', onSelect: o.onAdd }
