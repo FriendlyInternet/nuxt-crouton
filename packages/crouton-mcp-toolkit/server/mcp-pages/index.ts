@@ -9,7 +9,9 @@
  * by `resolveSignInAccess`. No page key, no session fallback.
  *
  * The token names a user, never a team: each tool takes a `team` argument
- * (from `list_teams`), checked with `canEditPages` on every call.
+ * (from `list_teams`), checked on every call: the page tools with `canEditPages`,
+ * `update_team` (#4609, a core-settings tool) with `team:manage` — the Team
+ * settings screen's rule.
  */
 import { createError, getHeader, getRequestURL, setResponseHeader, type H3Event } from 'h3'
 import { resolveSignInAccess, signInDeps } from './lib/auth'
@@ -24,6 +26,7 @@ import listPageOptions from './tools/list-page-options'
 import setHomePage from './tools/set-home-page'
 import updatePageSettings from './tools/update-page-settings'
 import movePage from './tools/move-page'
+import updateTeam from './tools/update-team'
 
 /**
  * The request as the sign-in check reads it (URL + `Authorization`). Built by hand
@@ -48,9 +51,10 @@ export default defineMcpHandler({
     'create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).',
     'The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.',
     'To make a page the team\'s home page ("/") use set_home_page.',
-    'To change a page\'s settings or per-locale title/slug/SEO use update_page_settings; to move or reorder a page use move_page. Both save at once and never publish; tell the owner to reload an open editor before saving.'
+    'To change a page\'s settings or per-locale title/slug/SEO use update_page_settings; to move or reorder a page use move_page. Both save at once and never publish; tell the owner to reload an open editor before saving.',
+    'To rename a team use update_team (team, name): only a team admin/owner may, the name must be 2–50 characters; it changes nothing else.'
   ].join(' '),
-  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage],
+  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam],
   // Explicitly empty: a missing field makes the toolkit fall back to the shared
   // pool (`defaultHandlerStrategy: 'orphans'`), which would hand every signed-in
   // user the generic collection resources and the data-entry prompt.

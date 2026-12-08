@@ -25,5 +25,6 @@ Rules:
    `needs-owner: <one yes/no question, plain language>`
    The pipeline then asks the owner instead of guessing.
 7. Plain language for the 👤 section; exact paths/symbols for the 🤖 section; every 🧪 step exercises only this ticket.
+8. If {{findings_file}} ends with an `Owner's answer (<date>): …` line, that is the owner's decision on your earlier question. Apply it to the ticket (record it in the ticket's Decisions log if it has one). Do not ask the same question again.
 
 Write the complete new ticket body (Markdown, the whole thing, not a diff) to {{out_file}} and stop.

@@ -14,6 +14,7 @@ import {
 import { deferOrThrow } from './lib/rate-limit.mjs'
 import { parsePlan } from './lib/plan-shape.mjs'
 import { SPLIT_MARKER, NOTE_MARKER, splitBody, splitLabels } from './lib/plan-split.mjs'
+import { planToBuild, byBot, VERDICT } from './lib/reviewed-plan.mjs'
 
 const run = promisify(execFile)
 
@@ -47,7 +48,11 @@ const lines = (out) => String(out).split('\n').map((l) => l.trim()).filter(Boole
 const pageJson = async (d, endpoint, jq) => lines(await d.gh(['api', '--paginate', endpoint, '--jq', jq]))
 const floorSec = (ms) => new Date(Math.floor(ms / 1000) * 1000).toISOString()
 
-// Latest issue comment whose body contains `marker` (empty string when none).
+// Every comment on the issue, oldest first, with its author (#4953: plans/verdicts count only from the bot).
+const issueComments = (d, n) => pageJson(d, `repos/${d.repo}/issues/${n}/comments?per_page=100`,
+  '.[] | {id, body, created_at, html_url, user: {login: .user.login}}')
+
+// Latest issue comment whose body contains `marker` (empty string when none). Only the split note uses it.
 async function lastCommentWith(d, issue, marker) {
   const out = await d.gh(['api', '--paginate', `repos/${d.repo}/issues/${issue}/comments?per_page=100`,
     '--jq', `[.[] | select(.body | test("\\\\A(?:[ \\\\t]*<!--[^\\\\n]*-->[ \\\\t]*\\\\r?\\\\n)*[ \\\\t]*${marker}[ \\\\t]*(\\\\r?\\\\n|\\\\z)"))] | last | .id // empty`])
@@ -112,17 +117,29 @@ async function fileSplit(step, d, planId) {
   }
 }
 
+// #4953: the build gets the plan the bot wrote and a bot `go` (or the owner's override) followed.
+// `orPlain` (work-this on a plan:approved ticket): no such plan, or the ticket was reopened after
+// it → a plain build with no plan, as before. `from_label` is carried into the build's inputs.
 async function resolvePlanBuild(step, d) {
-  const id = await lastCommentWith(d, step.issue, '<!-- pipeline-plan:v1 -->')
-  if (!id) throw new Error(`plan:approved on #${step.issue} but no plan comment found — nothing to build from`)
-  await fileSplit(step, d, id)
-  return { workflow: 'work-issue-pidev.yml', inputs: { issue: step.issue, mode: 'build', plan: id } }
+  const plan = planToBuild(await issueComments(d, step.issue))
+  const fromLabel = step.from_label ? { from_label: step.from_label } : {}
+  if (step.orPlain) {
+    const reopened = (await pageJson(d, `repos/${d.repo}/issues/${step.issue}/events?per_page=100`,
+      '.[] | select(.event == "reopened") | {created_at}')).at(-1)
+    if (!plan || (reopened && Date.parse(plan.created_at) < Date.parse(reopened.created_at))) {
+      return { workflow: 'work-issue-pidev.yml', inputs: { issue: step.issue, ...fromLabel } }
+    }
+  }
+  if (!plan) throw new Error(`plan:approved on #${step.issue} but no plan comment found — nothing to build from`)
+  await fileSplit(step, d, plan.id)
+  return { workflow: 'work-issue-pidev.yml', inputs: { issue: step.issue, mode: 'build', plan: String(plan.id), ...fromLabel } }
 }
 
 async function resolveReplan(step, d) {
-  const id = await lastCommentWith(d, step.issue, '<!-- plan-review-verdict:no-go -->')
-  if (!id) throw new Error(`no no-go review comment found on #${step.issue}`)
-  return { workflow: 'work-issue-pidev.yml', inputs: { issue: step.issue, mode: 'plan', feedback: id } }
+  const v = (await issueComments(d, step.issue)).filter(byBot)
+    .filter((c) => c.body?.match(VERDICT)?.[1] === 'no-go').at(-1)
+  if (!v) throw new Error(`no no-go review comment found on #${step.issue}`)
+  return { workflow: 'work-issue-pidev.yml', inputs: { issue: step.issue, mode: 'plan', feedback: String(v.id) } }
 }
 
 const RESOLVERS = { dispatch: resolvePlain, 'revise-pr': resolveRevisePr, 'plan-build': resolvePlanBuild, replan: resolveReplan }

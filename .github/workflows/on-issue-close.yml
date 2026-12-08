@@ -20,6 +20,7 @@ name: On issue close
 #   on-pr-close.yml `clear-blocked`            review hold (held PR closed unmerged)
 #   on-comment.yml (owner `ok` un-drafts)       review hold
 #   on-comment.yml (pi design-hold resume)      worker question / design hold
+#   on-comment.yml (ticket rewrite answer)      ticket rewrite question (#4957)
 #   scripts/traffic-control.mjs releaseOne      queue (traffic wait)
 #   scripts/lib/pr-merge-gate-io.mjs finish     review hold (owner-ok gate merge)
 #   scripts/plan-held.mjs (owner override)      owner park / plan-review hold
