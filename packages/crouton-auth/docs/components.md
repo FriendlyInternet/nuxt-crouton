@@ -138,6 +138,7 @@ File: `app/components/Team/Settings.vue`
 | --- | --- | --- | --- | --- |
 | `loading` | `boolean` | `false` | no | External loading state |
 | `error` | `string \| null` | `null` | no | External error message |
+| `hideHeader` | `boolean` | `false` | no | Hide the title + Resetten/opslaan (the page bar draws them, #4961) |
 
 | Event | Payload |
 | --- | --- |

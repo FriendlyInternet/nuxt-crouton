@@ -5,12 +5,14 @@ import { pagesAccess } from '../lib/deps'
 
 export default defineMcpTool({
   name: 'update_team',
-  description: 'Rename a team (same rule as Admin → Team → Settings: 2–50 characters; needs team admin/owner). Does not change the web address (slug) or logo.',
+  description: 'Change a team\'s name, web address (slug) and/or logo, with the same checks as Admin → Team → Settings (needs team admin/owner). An empty logo leaves it unchanged; the app\'s default team\'s address is refused.',
   inputSchema: {
     team: z.string().describe('team slug or id from list_teams'),
-    name: z.string().describe('the new team name, 2–50 characters')
+    name: z.string().optional().describe('the new team name, 2–50 characters'),
+    slug: z.string().optional().describe('the new web address (a–z, 0–9, hyphens); changing it breaks old links'),
+    logo: z.string().optional().describe('an /images/… path or http(s) URL; empty = leave unchanged')
   },
-  async handler({ team, name }) {
-    return updateTeamTool(pagesAccess(), { team, name }, coreSettingsDeps())
+  async handler({ team, name, slug, logo }) {
+    return updateTeamTool(pagesAccess(), { team, name, slug, logo }, coreSettingsDeps())
   }
 })
