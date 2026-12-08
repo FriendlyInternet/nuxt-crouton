@@ -75,7 +75,7 @@ jobs:
             test ! -e "$d/pnpm-workspace.yaml" || { echo "::error::$d/pnpm-workspace.yaml sits above the clean room"; exit 1; }
             d=$(dirname "$d"); done
           node scripts/clean-room.mjs script scripts/clean-room/commands.txt "$RUNNER_TEMP/clean-room.sh"
-          mkdir -p "$RUNNER_TEMP/room" && cd "$(mktemp -d -p "$RUNNER_TEMP/room")"
+          mkdir -p "$RUNNER_TEMP/room" && cd "$(mktemp -d -p "$RUNNER_TEMP/room")" || exit 1
           bash "$RUNNER_TEMP/clean-room.sh"
 
       - name: Verify registry, store and every @fyit tarball
