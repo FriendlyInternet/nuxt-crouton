@@ -207,15 +207,15 @@ export interface PagesToolResult {
   isError?: boolean
 }
 
-function ok(data: unknown): PagesToolResult {
+export function ok(data: unknown): PagesToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] }
 }
 
-function fail(message: string): PagesToolResult {
+export function fail(message: string): PagesToolResult {
   return { content: [{ type: 'text', text: message }], isError: true }
 }
 
-const NO_ACCESS_ERROR = 'Pas accès : connectez-vous via <origin>/mcp'
+export const NO_ACCESS_ERROR = 'Pas accès : connectez-vous via <origin>/mcp'
 const TEAM_NO_ACCESS_ERROR = 'pas accès aux pages de cette équipe'
 const PAGE_NOT_FOUND_ERROR = 'page not found'
 

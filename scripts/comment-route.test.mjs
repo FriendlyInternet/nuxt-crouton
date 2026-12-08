@@ -5,6 +5,8 @@ import { sourceIssueFor } from './lib/owner-screens.mjs'
 import { isRejectedTwice } from './plan-hold.mjs'
 import { QUESTION_RECORD, REJECTED_RECORD } from './lib/plan-verdict.mjs'
 import { isClaimComment, claimMarker, releaseMarker } from './lib/chat-claim.mjs' // #4645
+import { openRecord } from './lib/reply-record.mjs' // #4957
+import { questionRecord, ownerAnswer } from './ticket-revise.mjs' // #4957
 
 // The owner is a login (#4168): an OWNER/MEMBER fixture is the owner's account `pmcp`, any other role is someone else.
 const c = (body, authorAssociation = 'OWNER', userType = 'User', userLogin = ['OWNER', 'MEMBER'].includes(authorAssociation) ? 'pmcp' : 'someone-else') => ({ body, authorAssociation, userType, userLogin })
@@ -426,4 +428,42 @@ test('#4645 T2 isClaimComment: true only for a real claim or release marker', ()
   assert.equal(isClaimComment(undefined), false)
   // no lastIndex state between calls
   assert.equal(isClaimComment(CLAIM_BODY), true)
+})
+
+// ── #4957: the owner's answer to a ticket rewrite's needs-owner question ────────────────────────────────────────────────────────────
+// The epic is NOT pipeline-owned: no `work-this`, no `<!-- pipeline:` marker (the #3871 shape).
+const TR_EPIC = { number: 3871, isPr: false, labels: ['epic', 'status:blocked', 'tickets:rolling'], body: '## Hypothesis\nepic' }
+const TR_REC = { kind: 'ticket-revise-question', tickets: [4732], subject: '4732', question: 'q', accepts: ['ok', 'other'], starts: { ok: 'answer-ticket-revise', other: 'answer-ticket-revise' } }
+const trRoute = (comment, record = TR_REC) => routeComment({ comment, issue: TR_EPIC, record, owner: 'pmcp' })
+
+// covers: T3
+test('#4957 T3 the owner\'s reply on an open ticket rewrite question resumes with answer-ticket-revise, even on an epic the pipeline does not own', () => {
+  assert.deepEqual(pick(trRoute(c('yes — bookings first'))), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.deepEqual(pick(trRoute(c('ok'))), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.equal(kind({ comment: c('yes', 'COLLABORATOR', 'User', 'someone-else'), issue: TR_EPIC, record: TR_REC, owner: 'pmcp' }), 'none', 'a non-owner starts nothing')
+  assert.deepEqual(pick(trRoute(chat('owner answer in chat 2026-12-02', 'yes — bookings first'))), { kind: 'resume', starts: 'answer-ticket-revise' }, "a chat's relay is the owner's answer")
+  const note = trRoute(chat('claim', '🪪 claimed by chat 1be68d'))
+  assert.notEqual(note.starts, 'answer-ticket-revise', "a chat's status note does not start the rewrite")
+  assert.equal(pick(trRoute(c('yes'), null)).starts, undefined, 'no record → today\'s routes')
+})
+
+// The real 2 Dec 2026 hold on #3871 (comment 7337900031), with the record ticket-revise.yml now writes as line 2.
+const HOLD_3871 = '<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n## 🔀 Blocked — a sent-back ticket needs your decision\n**Needs:** answer\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n- #4732: The plan says bookings waits until the shared base packages (core, maps, i18n and others) are fixed first; should bookings jump ahead of them now, and be written into the plan that way?\n\n\n[run log](https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46830278440)\n\n</details>'
+// The owner's answer (comment 7340079509): typed by pmcp as a User, not via an app.
+const ANSWER_3871 = 'yes — bookings first (my call 1 Dec 19:40). #4732 has been rewritten from your review; review it again.'
+
+// covers: T7
+test('#4957 T7 replay: #3871\'s 2 Dec hold plus the owner\'s answer → resume with answer-ticket-revise, and ownerAnswer is the reply', () => {
+  const rec = questionRecord({ tickets: [4732], subject: '4732', question: '- #4732: The plan says bookings waits until the shared base packages are fixed first; should bookings jump ahead?' })
+  const [first, ...rest] = HOLD_3871.split('\n')
+  const hold = { body: [first, rec, ...rest].join('\n'), user: { login: 'nuxt-harness[bot]', type: 'Bot' } }
+  const reply = { body: ANSWER_3871, user: { login: 'pmcp', type: 'User' } }
+  const record = openRecord({ comments: [hold, reply], labels: TR_EPIC.labels, owner: 'pmcp' })
+  assert.equal(record?.kind, 'ticket-revise-question')
+  const d = routeComment({ comment: { body: ANSWER_3871, authorAssociation: 'OWNER', userType: 'User', userLogin: 'pmcp' }, issue: TR_EPIC, record, owner: 'pmcp' })
+  assert.deepEqual(pick(d), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.equal(ownerAnswer({ body: ANSWER_3871, userLogin: 'pmcp', userType: 'User', owner: 'pmcp' }), ANSWER_3871)
+  // Today's hold (no record) went to interpret — the bug this fixes.
+  assert.equal(openRecord({ comments: [{ ...hold, body: HOLD_3871 }, reply], labels: TR_EPIC.labels, owner: 'pmcp' }), null)
+  assert.equal(routeComment({ comment: { body: ANSWER_3871, authorAssociation: 'OWNER', userType: 'User', userLogin: 'pmcp' }, issue: TR_EPIC, record: null, owner: 'pmcp' }).kind, 'interpret')
 })
