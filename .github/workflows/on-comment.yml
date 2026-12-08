@@ -775,9 +775,60 @@ jobs:
           app-id: ${{ secrets.HARNESS_APP_ID }}
           private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
           owner: FriendlyInternet
+      # ── The owner's answer to a ticket rewrite's question (#4957) ─────────────────────────────────
+      # ticket-revise.yml's needs-owner hold carries a `ticket-revise-question` reply record; the route
+      # job read the owner's reply against it (starts=answer-ticket-revise). Re-run the rewrite with the
+      # owner's words as `answer` (one dispatch per record, scoped by the record's subject), clear the
+      # block and skip the generic resume below. The reply body is read from the event payload, never from an expression.
+      - name: Re-run the ticket rewrite with the owner's answer
+        id: ticketanswer
+        if: steps.state.outputs.open == 'true' && needs.route.outputs.starts == 'answer-ticket-revise'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
+          OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url')
+            const mod = (p) => import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/${p}`).href)
+            const { openRecordAt } = await mod('scripts/lib/reply-record.mjs')
+            const { ownerAnswer } = await mod('scripts/ticket-revise.mjs')
+            const issue_number = context.payload.issue.number
+            const c = context.payload.comment
+            const owner = process.env.OWNER_LOGIN
+            const comments = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number, per_page: 100 }))
+              .filter(x => x.id !== c.id).map(x => ({ body: x.body, userType: x.user && x.user.type, userLogin: x.user && x.user.login }))
+            const labels = (context.payload.issue.labels || []).map(l => typeof l === 'string' ? l : l.name)
+            // The reply itself is the newest comment openRecordAt skips; append it so the record is read as open.
+            const open = openRecordAt({ comments: [...comments, { body: c.body, userType: c.user.type, userLogin: c.user.login }], labels, owner })
+            if (!open || open.record.kind !== 'ticket-revise-question') { core.setOutput('answered', 'false'); core.info('no open ticket rewrite question — the generic resume handles it'); return }
+            const tickets = Array.isArray(open.record.tickets) ? open.record.tickets : []
+            const subject = String(open.record.subject || '') || (tickets.length === 1 ? String(tickets[0]) : '')
+            const answer = ownerAnswer({ body: c.body, userLogin: c.user.login, userType: c.user.type, owner })
+            const inputs = { epic: String(issue_number), subject, answer }
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            try {
+              const { handoffGuard } = await mod('scripts/handoff-exec.mjs')
+              await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: 'ticket-revise.yml', inputs },
+                () => github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'ticket-revise.yml', ref: context.payload.repository.default_branch, inputs }))
+            } catch (e) {
+              const { claimNotice } = await mod('scripts/pipeline-loop-guard.mjs')
+              const n = claimNotice({ reason: `I could not re-run the ticket rewrite with your answer (${e.message}) — dispatch ticket-revise.yml by hand with epic=${issue_number}, subject=${subject} and your answer`, issue: issue_number, kind: 'ticket-revise-answer-failed', runUrl })
+              await github.rest.issues.createComment({ ...context.repo, issue_number: n.number, body: '<!-- pipeline-note -->\n' + n.body })
+              core.setFailed(`ticket-revise dispatch failed: ${e.message}`)
+              return
+            }
+            // status:blocked remover (#3086): the owner answered the ticket rewrite's question (#4957)
+            try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'status:blocked' }) } catch (e) {}
+            const which = tickets.length ? tickets.map(n => `#${n}`).join(', ') : 'the sent-back tickets'
+            await github.rest.issues.createComment({ ...context.repo, issue_number,
+              body: '<!-- pipeline-note -->\n' + '> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite resumed from your answer (#4957)_\n\n'
+                + `🔁 Rewriting ${which} with your answer; the ticket review runs again after. 🔗 [Run log](${runUrl})` })
+            core.setOutput('answered', 'true')
       - name: Re-dispatch a pi design-hold to the pi decomposer
         id: piredispatch
-        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true'
+        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true' && steps.ticketanswer.outputs.answered != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_TOKEN: ${{ steps.app-token-early.outputs.token }}
@@ -823,7 +874,7 @@ jobs:
       # next verdict. If the dispatch fails, say so.
       - name: Re-plan a held plan from the reply
         id: replan
-        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true' && steps.piredispatch.outputs.redispatch != 'true'
+        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true' && steps.piredispatch.outputs.redispatch != 'true' && steps.ticketanswer.outputs.answered != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_TOKEN: ${{ github.token }}
@@ -907,7 +958,7 @@ jobs:
       - id: agent
         # Skip when we re-dispatched a pi design-hold above (#1828) — the pi decomposer builds it,
         # not this generic claude resume (which would just re-block and double-decompose).
-        if: steps.state.outputs.open == 'true' && steps.piredispatch.outputs.redispatch != 'true' && steps.revise.outputs.revise != 'true' && steps.replan.outputs.replan != 'true'
+        if: steps.state.outputs.open == 'true' && steps.piredispatch.outputs.redispatch != 'true' && steps.revise.outputs.revise != 'true' && steps.replan.outputs.replan != 'true' && steps.ticketanswer.outputs.answered != 'true'
         uses: anthropics/claude-code-action@5a856893345e332afa621934082d8c660c26d689 # v1.0.282
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -1787,7 +1838,7 @@ jobs:
           echo "mockup: $(cat "$D/mockup")"
           # Prior review rounds: each sent-back verdict carries a hidden verdict line.
           PRIOR="$(gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?per_page=100" \
-            --jq '[.[] | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- plan-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)"))] | length' | awk '{ s += $1 } END { print s + 0 }')"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- plan-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)")))] | length' | awk '{ s += $1 } END { print s + 0 }')"
           echo "$PRIOR" > "$D/prior"
           echo "prior sent-back rounds: $PRIOR"
 

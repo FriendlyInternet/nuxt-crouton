@@ -1,10 +1,12 @@
 // #4164 T2 (real entry point) — the verdict step's needs-ok check, run the way the workflow runs it:
-// build the trusted copy with the step's own `git archive` paths, then run the step's inline script against
+// build the trusted copy at the step's own `git archive` paths, then run the step's inline script against
 // that copy. A text grep of the YAML could not catch the copy missing an import (the root harness.config.mjs).
+// The copy is taken from the working tree (not HEAD), so it also holds mid-merge, when the conflict fixer
+// runs this suite before the merge is committed (#4967).
 // node --test scripts/build-review-needs-ok-trusted.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,11 +33,16 @@ const needsOkScript = () => {
   return step.slice(open, close)
 }
 
+// copy `paths` from root's working tree (what is on disk, committed or not) into dir
+function copyTrusted(root, dir, paths = archivePaths()) {
+  const tar = execFileSync('tar', ['-c', ...paths], { cwd: root, maxBuffer: 256 * 1024 * 1024 })
+  execFileSync('tar', ['-x', '-C', dir], { input: tar })
+}
+
 function runInTrustedCopy(fixtures) {
   const dir = mkdtempSync(join(tmpdir(), 'trusted-'))
   try {
-    const tar = execFileSync('git', ['archive', 'HEAD', ...archivePaths()], { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 })
-    execFileSync('tar', ['-x', '-C', dir], { input: tar })
+    copyTrusted(ROOT, dir)
     const D = join(dir, 'data')
     execFileSync('mkdir', ['-p', D])
     for (const [k, v] of Object.entries(fixtures)) writeFileSync(join(D, `nok-${k}.json`), JSON.stringify(v))
@@ -66,4 +73,24 @@ test('T2: a work-* → epic go (build:approved merges it) prints nothing from th
   assert.equal(r.stderr, '')
   assert.equal(r.status, 0)
   assert.equal(r.stdout, '')
+})
+
+// covers: T1
+test('T3: the trusted copy holds the on-disk version of a file changed but not committed (mid-merge, #4967)', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'trusted-repo-'))
+  const out = mkdtempSync(join(tmpdir(), 'trusted-out-'))
+  try {
+    const git = (...a) => execFileSync('git', a, { cwd: repo, stdio: 'pipe' })
+    git('init', '-q')
+    mkdirSync(join(repo, 'scripts'))
+    writeFileSync(join(repo, 'scripts/x.mjs'), 'old')
+    git('add', '.')
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init')
+    writeFileSync(join(repo, 'scripts/x.mjs'), 'new')
+    copyTrusted(repo, out, ['scripts'])
+    assert.equal(readFileSync(join(out, 'scripts/x.mjs'), 'utf8'), 'new')
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(out, { recursive: true, force: true })
+  }
 })

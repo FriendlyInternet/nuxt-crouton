@@ -106,7 +106,6 @@
       "@simplewebauthn/server": "^13.3.2",
       "flatted": "^3.4.2",
       "proxy-addr": "^2.0.8",
-      "@hono/node-server": "^1.19.18",
       "hono@4": "^4.13.16",
       "ajv@6": "^6.14.0",
       "fast-uri@3": "^3.1.9",
@@ -143,7 +142,7 @@
       "socket.io-parser@4": "^4.2.7",
       "@nuxtjs/mdc": "^0.22.1",
       "vue>typescript": "catalog:",
-      "node-forge@1": "^1.4.3",
+      "node-forge@1": "^1.4.4",
       "dompurify@3": "^3.4.17"
     },
     "onlyBuiltDependencies": [
