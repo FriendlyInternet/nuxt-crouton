@@ -158,6 +158,7 @@ The table below is generated from the workflow files and the grouping in
 | --- | --- | --- |
 | [build-review.yml](../../.github/workflows/build-review.yml) | Build review (independent reviewer — pi.dev) | `workflow_run`, `workflow_dispatch` |
 | [ci.yml](../../.github/workflows/ci.yml) | CI | `push`, `pull_request` |
+| [clean-room.yml](../../.github/workflows/clean-room.yml) | Clean room | `workflow_call`, `workflow_dispatch` |
 | [e2e.yml](../../.github/workflows/e2e.yml) | E2E | `push`, `pull_request`, `workflow_dispatch` |
 | [guard-package-approval.yml](../../.github/workflows/guard-package-approval.yml) | Guard package-edit approval | `pull_request` |
 | [migration-guard.yml](../../.github/workflows/migration-guard.yml) | Migration guard | `pull_request`, `workflow_dispatch` |
