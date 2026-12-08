@@ -30,13 +30,12 @@ export function initFeatures(features: string[] = [], layout = true): string[] {
 }
 
 /**
- * What init's step 2 (generate) and step 3 (migrations) report (#4377). "No collections"
- * is said only when the config really has none; a thrown error is reported as a failure.
+ * What init's step 2 (generate) and step 3 (migrations) report (#4377). A thrown error is
+ * always reported as a failure — checked first, so an error on an empty config is never
+ * hidden as "no collections" (#4950). "No collections" is said only when the config really
+ * has none and generate did not throw.
  */
 export function describeGenerateStep({ collectionCount, error }: { collectionCount: number, error?: unknown }): { generated: boolean, step2: string, step3: string } {
-  if (collectionCount === 0) {
-    return { generated: false, step2: 'Step 2/4 — Generate skipped (no collections in config yet)', step3: 'Step 3/4 — No collections generated, skipping migrations' }
-  }
   if (error) {
     const message = error instanceof Error ? error.message : String(error)
     return {
@@ -44,6 +43,9 @@ export function describeGenerateStep({ collectionCount, error }: { collectionCou
       step2: `Step 2/4 — Generate failed (${collectionCount} collections): ${message}`,
       step3: 'Step 3/4 — Generate failed — skipping migrations (fix the error above, then run `crouton config` and `pnpm db:generate`)'
     }
+  }
+  if (collectionCount === 0) {
+    return { generated: false, step2: 'Step 2/4 — Generate skipped (no collections in config yet)', step3: 'Step 3/4 — No collections generated, skipping migrations' }
   }
   return { generated: true, step2: 'Step 2/4 — Collections generated', step3: '' }
 }

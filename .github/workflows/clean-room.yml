@@ -3,8 +3,9 @@
 # Packs every public @fyit/* package (the same list pack-check uses), publishes the tarballs to a
 # throwaway local verdaccio, then runs scripts/clean-room/commands.txt in an empty folder outside
 # the checkout with a fresh, empty pnpm store. It then proves every @fyit/* in the app's lockfile
-# is OUR tarball (integrity match) and that `/` and `/auth/login` answer. Catches what pack-check
-# can't: a file missing from a layer folder (pack-check only sees that the folder exists).
+# is OUR tarball (integrity match) and that `/` and `/auth/login` answer, that init's printed Next
+# steps match commands.txt (minus `pnpm dev`), and that one user can sign up (#4950). Catches what
+# pack-check can't: a file missing from a layer folder (pack-check only sees that the folder exists).
 #
 # Reusable only for now (no release wiring). Logic lives in scripts/clean-room.mjs.
 name: Clean room
@@ -70,13 +71,17 @@ jobs:
           npm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: |
+          set -o pipefail
           test ! -e "$RUNNER_TEMP/clean-store" || { echo "::error::clean store already exists"; exit 1; }
           d=$(dirname "$RUNNER_TEMP"); while [ "$d" != / ]; do
             test ! -e "$d/pnpm-workspace.yaml" || { echo "::error::$d/pnpm-workspace.yaml sits above the clean room"; exit 1; }
             d=$(dirname "$d"); done
           node scripts/clean-room.mjs script scripts/clean-room/commands.txt "$RUNNER_TEMP/clean-room.sh"
           mkdir -p "$RUNNER_TEMP/room" && cd "$(mktemp -d -p "$RUNNER_TEMP/room")" || exit 1
-          bash "$RUNNER_TEMP/clean-room.sh"
+          bash "$RUNNER_TEMP/clean-room.sh" 2>&1 | tee "$RUNNER_TEMP/init.log"
+
+      - name: Init's printed steps match commands.txt
+        run: node scripts/clean-room.mjs steps "$RUNNER_TEMP/init.log" scripts/clean-room/commands.txt
 
       - name: Verify registry, store and every @fyit tarball
         env:
@@ -99,6 +104,7 @@ jobs:
           (cd "$app" && nohup pnpm dev --port 3000 > "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
           node scripts/clean-room.mjs page http://localhost:3000/ 200 'friendlyintern.net' 300
           node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
+          node scripts/clean-room.mjs signup http://localhost:3000
 
       - name: Upload the dev log
         if: failure()
@@ -107,6 +113,7 @@ jobs:
           name: clean-room-dev-log
           path: |
             ${{ runner.temp }}/dev.log
+            ${{ runner.temp }}/init.log
             ${{ runner.temp }}/verdaccio/verdaccio.log
           if-no-files-found: ignore
 
