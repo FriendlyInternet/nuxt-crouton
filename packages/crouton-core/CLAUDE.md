@@ -62,6 +62,7 @@ export default defineNuxtConfig({
 | `app/composables/useCollectionExport.ts` | CSV/JSON export for collection data |
 | `app/composables/useCollectionImport.ts` | CSV/JSON import with column mapping, validation, and batched POST; columns match a field's name or label (#4511) |
 | `app/composables/useDisplayConfig.ts` | Resolves display config (title/subtitle/image/badge/description) with auto-inference |
+| `app/app.vue` | Root app; `titleTemplate` = "<page> \| <site.name>" from `useSiteConfig()` (bare page title when no `site.name`; never the team slug, #4421) |
 | `app/components/Collection.vue` | Multi-layout display (table, list, grid, tree, kanban) |
 | `app/components/Kanban.vue` | `CroutonKanban` — kanban layout (one `CroutonKanbanColumn` per group, SortableJS drag). `readonly` (default off, #4348): no dragging, no `move`, no Edit/Delete on default cards; clicks still emit `select` |
 | `app/components/FormRepeater.vue` | `CroutonFormRepeater` — repeatable rows (SortableJS drag). Each row has a ⋮ menu with Move up / Move down / Remove; drag and menu share one `moveItem`, focus returns to the moved row's menu, and a hidden `aria-live` line announces the new position (#4470) |
@@ -70,7 +71,7 @@ export default defineNuxtConfig({
 | `app/utils/init-form-state.ts` | `initFormState(defaultValue, activeItem)` — builds an edit form's initial state, coercing a nullable column's loaded `null` back to the form default so it never reaches the narrow client schema and silently blocks submit (#1498; the hand-written form analog of the generator's #1415 coercion). Used by `RedirectsForm` + `crouton-sales`'s `useSalesCollectionForm`. |
 | `app/utils/scroll-row.ts` | `SCROLL_ROW_X` (auto-imported) — the classes for a row that scrolls sideways only (tab bars, chip strips). Use it instead of a bare `overflow-x-auto`, which also scrolls vertically; `scripts/check-runtime-cost.mjs` kind F flags a new bare tab row (#4330). Used by crouton-bookings `BookingCreateCard`, crouton-sales `CategoryTabs`. |
 | `app/utils/active-tab-label.ts` | `activeTabLabel(tabs, path)` (auto-imported) — label of the tab matching the route (exact / prefix, longest wins); TabsPanel's bar title (#4677). Related: crouton-core's `app.config.ts` sets `ui.dashboardNavbar.slots.root: 'max-sm:h-12'`, so every dashboard navbar is 48px below `sm` (64px from `sm`). |
-| `app/components/Detail.vue` | `CroutonDetail` — Generic detail view using display config and runtime field metadata |
+| `app/components/Detail.vue` | `CroutonDetail` — Generic detail view using display config and runtime field metadata; the header title/subtitle read the item's translation in the current language first (`useT().tContent`, #4421) |
 | `app/components/DefaultCard.vue` | `CroutonDefaultCard` — Display-aware card (title/image/badge from display config) |
 | `app/components/ItemCardMini.vue` | `CroutonItemCardMini` — Display-aware mini card for references and lists |
 | `app/components/ShortcutHint.vue` | Visual keyboard shortcut badges (`<kbd>` elements) |

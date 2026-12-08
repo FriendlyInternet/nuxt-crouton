@@ -270,20 +270,26 @@ const homePath = computed(() => hideTeamInLinks.value
     }))
 
 // SEO meta (server-only — crawlers read SSR HTML). useServerSeoMeta left unhead 3.
+// On a binder item route CollectionBinderRenderer sets title/description/og/
+// twitter from the item, so this page's values are skipped there (#4421).
+const isBinderItem = computed(() => !!page.value?.config?.binderItemId)
 if (import.meta.server) {
+  const itemRoute = isBinderItem.value
+  const pageSeoTitle = page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType')
+  const pageSeoDescription = page.value?.seoDescription || undefined
   useSeoMeta({
-    title: page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType'),
-    description: page.value?.seoDescription || undefined,
+    title: itemRoute ? undefined : pageSeoTitle,
+    description: itemRoute ? undefined : pageSeoDescription,
     // Open Graph
-    ogTitle: page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType'),
-    ogDescription: page.value?.seoDescription || undefined,
+    ogTitle: itemRoute ? undefined : pageSeoTitle,
+    ogDescription: itemRoute ? undefined : pageSeoDescription,
     ogImage: toAbsoluteUrl(page.value?.ogImage, siteUrl),
     ogUrl: buildSeoUrl(urlLocale.value, canonicalPath.value),
     ogType: 'website',
     // Twitter Card
     twitterCard: page.value?.ogImage ? 'summary_large_image' : 'summary',
-    twitterTitle: page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType'),
-    twitterDescription: page.value?.seoDescription || undefined,
+    twitterTitle: itemRoute ? undefined : pageSeoTitle,
+    twitterDescription: itemRoute ? undefined : pageSeoDescription,
     twitterImage: toAbsoluteUrl(page.value?.ogImage, siteUrl),
     // Robots
     robots: page.value?.robots === 'noindex' ? 'noindex, nofollow' : undefined
@@ -322,7 +328,7 @@ const alternateLinks = computed(() => {
 
 // Page title and hreflang links for head
 useHead({
-  title: () => page.value?.title || t('pages.editor.defaultPageType'),
+  title: () => isBinderItem.value ? undefined : (page.value?.title || t('pages.editor.defaultPageType')),
   link: computed(() => [
     // Canonical URL (absolute)
     {
