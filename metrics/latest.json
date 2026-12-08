@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-12-07T20:21:28Z",
-  "data_commit": "d5658d5a0ce8b3d31ddab37e64d6d962f0eb359b",
+  "as_of": "2026-12-08T00:20:15Z",
+  "data_commit": "30ec4d932460d54b61a5f8a02048ea500a66d1ed",
   "gh_calls": {
     "by_hour": {
       "2026-12-02T12": {
@@ -1737,13 +1737,24 @@
       },
       "2026-12-07T23": {
         "by_workflow": {
-          "automerge-epic-subpr": 66
+          "automerge-epic-subpr": 66,
+          "pipeline-metrics": 5
         },
-        "core": 66,
+        "core": 71,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 66
+        "total": 71
+      },
+      "2026-12-08T00": {
+        "by_workflow": {
+          "automerge-epic-subpr": 63
+        },
+        "core": 63,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 63
       }
     },
     "by_week": {
@@ -1993,14 +2004,14 @@
       },
       "2026-W50": {
         "automerge-epic-subpr": {
-          "core": 3137,
+          "core": 3200,
           "graphql": 3,
-          "jobs": 117,
+          "jobs": 118,
           "other": 0,
           "paged": 2,
           "refused": 0,
           "search": 0,
-          "total": 3140,
+          "total": 3203,
           "w": 0
         },
         "build-review": {
@@ -2114,14 +2125,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 504,
+          "core": 509,
           "graphql": 0,
-          "jobs": 22,
+          "jobs": 23,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 504,
+          "total": 509,
           "w": 0
         },
         "preview-screenshot": {
@@ -10707,7 +10718,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 52
+          "runs": 53
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -12091,8 +12102,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 405,
-        "runs_with_jobs": 405
+        "eligible_runs": 406,
+        "runs_with_jobs": 406
       },
       "lines": {
         "building": {
@@ -12115,7 +12126,7 @@
         },
         "merging": {
           "failed": 0,
-          "runs": 167,
+          "runs": 168,
           "schedule_total": 0,
           "workflow_rate": 0
         },
@@ -12143,7 +12154,7 @@
         "automerge-epic-subpr.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 52
+          "runs": 53
         },
         "build-review.yml": {
           "failed": 0,
