@@ -5,8 +5,7 @@
  * of the page you're on, with that page below it (#2380).
  *
  * - The bar shows no tabs at any width — the side menu already lists every page (#4677).
- *   Its title is the active page's name (falls back to the section title); the section
- *   title sits small and muted on the right.
+ *   Its title is the active page's name (falls back to the section title).
  * - 48px below sm, 64px from sm (app.config `dashboardNavbar`).
  * - The body adds NO padding. Pages own their gutter and use `p-4 sm:p-6`
  *   (CroutonCollectionViewer already does) so content lines up with the top
@@ -30,7 +29,7 @@ provideTabsPanel()
 const route = useRoute()
 
 const props = withDefaults(defineProps<{
-  /** Section name — shown small on the right of the bar, and as its title when no page matches. */
+  /** Section name — the bar's title when no page matches. */
   title: string
   /** The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. */
   tabs: NavigationMenuItem[] | NavigationMenuItem[][]
@@ -73,13 +72,6 @@ const panelUi = computed(() => ({
 
         <template #leading>
           <UDashboardSidebarCollapse class="hidden lg:flex" />
-        </template>
-
-        <template #right>
-          <span
-            v-if="pageName"
-            class="text-xs text-muted truncate"
-          >{{ title }}</span>
         </template>
       </UDashboardNavbar>
     </template>
