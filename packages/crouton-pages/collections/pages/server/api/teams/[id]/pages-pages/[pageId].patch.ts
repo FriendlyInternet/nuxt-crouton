@@ -37,6 +37,20 @@ const bodySchema = z.object({
   locale: z.string().optional()
 }).partial().strip()
 
+const LOCALE_FIELDS = ['title', 'slug', 'content', 'seoTitle', 'seoDescription'] as const
+// undefined, null and '' are the same "no value"
+const norm = (v: unknown) => (v === undefined || v === null || v === '') ? null : v
+/** Languages whose saved text really differs, plus added/deleted languages (#4934). */
+function changedLocales(before: Record<string, any>, after: Record<string, any>): string[] {
+  const out: string[] = []
+  for (const loc of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const a = before[loc], b = after[loc]
+    if (!a !== !b) out.push(loc) // added or deleted
+    else if (a && b && LOCALE_FIELDS.some(f => norm(a[f]) !== norm(b[f]))) out.push(loc)
+  }
+  return out
+}
+
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
@@ -55,6 +69,7 @@ export default defineEventHandler(async (event) => {
   // each sent locale patches per-field; a null locale entry deletes that
   // locale; omitted locales and fields stay untouched. The default-locale
   // invariant is enforced on the merged result, not the wire payload.
+  let locales: string[] | undefined
   if (body.translations) {
     const [existing] = await getPagesPagesByIds(team.id, [pageId]) as any[]
     const merged: Record<string, any> = { ...(existing?.translations ?? {}) }
@@ -73,6 +88,8 @@ export default defineEventHandler(async (event) => {
         statusText: `Translations for title, slug (${defaultLocale}) are required`
       })
     }
+    const changed = changedLocales(existing?.translations ?? {}, merged)
+    if (changed.length) locales = changed
     body.translations = merged
   }
 
@@ -103,6 +120,7 @@ export default defineEventHandler(async (event) => {
     await useNitroApp().hooks.callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'pagesPages',
       itemId: pageId, before, after: result as Record<string, unknown>, source: 'crouton-pages',
+      ...(locales ? { metadata: { locales } } : {}),
     })
   }
   catch (err) { console.error('[pages-pages] Activity hook failed:', err) }

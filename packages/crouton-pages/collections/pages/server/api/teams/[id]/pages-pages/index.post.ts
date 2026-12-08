@@ -88,11 +88,15 @@ export default defineEventHandler(async (event) => {
   })
   dbTimer.end()
 
+  // The languages created with a title (#4934)
+  const locales = Object.keys(body.translations).filter(l => !!body.translations[l]?.title?.trim())
+
   // One Activité `create` for the id generated above; awaited and guarded: a hook failure never fails the save (#4785)
   try {
     await useNitroApp().hooks.callHook('crouton:activity', {
       event, teamId: team.id, operation: 'create', collection: 'pagesPages',
       itemId: recordId, after: result as Record<string, unknown>, source: 'crouton-pages',
+      ...(locales.length ? { metadata: { locales } } : {}),
     })
   }
   catch (err) { console.error('[pages-pages] Activity hook failed:', err) }
