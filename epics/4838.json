@@ -1,0 +1,81 @@
+{
+  "epic": 4838,
+  "runs": 29,
+  "epicRuns": 7,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/47995661444",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/47997177475",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/47997880945",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48005803554",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48018542642",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 4935
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48040178179",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4935
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 4933,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 4934,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 4935,
+      "runs": 14,
+      "planRounds": 2,
+      "buildRounds": 2,
+      "revises": 2,
+      "silent": 2
+    }
+  ],
+  "timeToMainHours": null,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 2,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4838#issuecomment-7351495799",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4964#issuecomment-7515169302"
+    ]
+  },
+  "stepLine": "3 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48057421536",
+  "stored_at": "2026-12-08T12:22:03.433Z"
+}
