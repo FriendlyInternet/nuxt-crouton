@@ -36,7 +36,7 @@ const deps = vi.hoisted(() => {
       pageTypes: ['pages:regular']
     }),
     pagesAccess: () => undefined,
-    coreSettingsDeps: () => ({ findTeam: spy('findTeam'), can: spy('can'), updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined } })
+    coreSettingsDeps: () => ({ findTeam: spy('findTeam'), can: spy('can'), updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined }, readThemeSettings: spy('readThemeSettings'), writeThemeSettings: spy('writeThemeSettings'), availablePresets: () => { calls.push('availablePresets'); return ['custom'] } })
   }
 })
 
@@ -73,17 +73,19 @@ import setHomePage from '../server/mcp-pages/tools/set-home-page'
 import updatePageSettings from '../server/mcp-pages/tools/update-page-settings'
 import movePage from '../server/mcp-pages/tools/move-page'
 import updateTeam from '../server/mcp-pages/tools/update-team'
+import readTheme from '../server/mcp-pages/tools/read-theme'
+import updateTheme from '../server/mcp-pages/tools/update-theme'
 
 type Tool = { name: string, inputSchema: Record<string, unknown>, handler: (args: any) => Promise<{ isError?: boolean, content: { text: string }[] }> }
-const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam] as unknown as Tool[]
+const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme] as unknown as Tool[]
 
 describe('/mcp page-tools handler definitions', () => {
   // covers: T6
   // covers: T2
-  it('is the unnamed default handler with exactly the twelve tools (eleven page tools + update_team)', () => {
+  it('is the unnamed default handler with exactly the fourteen tools (eleven page tools + update_team, read_theme, update_theme)', () => {
     const def = pagesHandler as unknown as { name?: string, tools: Tool[] }
     expect(def.name).toBeUndefined()
-    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'move_page', 'read_page', 'set_home_page', 'update_page_settings', 'update_team'])
+    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'move_page', 'read_page', 'read_theme', 'set_home_page', 'update_page_settings', 'update_team', 'update_theme'])
     expect(def.tools).toEqual(ALL)
   })
 

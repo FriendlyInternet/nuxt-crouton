@@ -1577,6 +1577,9 @@ importers:
       '@fyit/crouton-pages':
         specifier: workspace:0.x
         version: link:../crouton-pages
+      '@fyit/crouton-themes':
+        specifier: workspace:*
+        version: link:../crouton-themes
       defu:
         specifier: ^6.1.4
         version: 6.1.7

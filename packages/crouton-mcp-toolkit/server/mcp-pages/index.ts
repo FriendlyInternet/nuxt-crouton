@@ -11,7 +11,8 @@
  * The token names a user, never a team: each tool takes a `team` argument
  * (from `list_teams`), checked on every call: the page tools with `canEditPages`,
  * `update_team` (#4609/#4932, a core-settings tool: name, slug, logo) with
- * `team:manage` — the Team settings screen's rule.
+ * `team:manage` — the Team settings screen's rule; `read_theme` / `update_theme`
+ * (#4983) with `site:manage` — the Look and feel screen's rule.
  */
 import { createError, getHeader, getRequestURL, setResponseHeader, type H3Event } from 'h3'
 import { resolveSignInAccess, signInDeps } from './lib/auth'
@@ -27,6 +28,8 @@ import setHomePage from './tools/set-home-page'
 import updatePageSettings from './tools/update-page-settings'
 import movePage from './tools/move-page'
 import updateTeam from './tools/update-team'
+import readTheme from './tools/read-theme'
+import updateTheme from './tools/update-theme'
 
 /**
  * The request as the sign-in check reads it (URL + `Authorization`). Built by hand
@@ -52,9 +55,10 @@ export default defineMcpHandler({
     'The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.',
     'To make a page the team\'s home page ("/") use set_home_page.',
     'To change a page\'s settings or per-locale title/slug/SEO use update_page_settings; to move or reorder a page use move_page. Both save at once and never publish; tell the owner to reload an open editor before saving.',
-    'To change a team\'s name, web address (slug) or logo use update_team (team, name?, slug?, logo?): only a team admin/owner may, with the Team settings screen\'s checks; an empty logo leaves it unchanged; if the slug changes, tell the owner old links stop working.'
+    'To change a team\'s name, web address (slug) or logo use update_team (team, name?, slug?, logo?): only a team admin/owner may, with the Team settings screen\'s checks; an empty logo leaves it unchanged; if the slug changes, tell the owner old links stop working.',
+    'To see or change a site\'s look (theme, main/neutral colour, corner radius, whether members may pick their own theme) use read_theme then update_theme: only a site admin/owner may; only the themes read_theme lists; colours and corners only with preset \'custom\' (pass preset: \'custom\' to switch); if you change allowUserThemes tell the owner that saving the Look and feel screen later turns it back on.'
   ].join(' '),
-  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam],
+  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme],
   // Explicitly empty: a missing field makes the toolkit fall back to the shared
   // pool (`defaultHandlerStrategy: 'orphans'`), which would hand every signed-in
   // user the generic collection resources and the data-entry prompt.
