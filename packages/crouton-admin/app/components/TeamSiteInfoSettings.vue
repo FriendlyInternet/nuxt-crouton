@@ -4,7 +4,18 @@
  *
  * Manages team site settings: contact email, newsletter URL,
  * calendar URL, registration URL, and social media links.
+ *
+ * With `hideHeader` the page draws its own CroutonPageHeader with Opslaan and
+ * drives the form through `save()`, `saving` and `canSave`; the title and the
+ * bottom save row are hidden, the description stays (#4961).
  */
+import { snapshotSiteInfo, siteInfoChanged } from '../utils/site-info'
+
+withDefaults(defineProps<{
+  /** Hide the title + bottom save row (the page bar draws them, #4961) */
+  hideHeader?: boolean
+}>(), { hideHeader: false })
+
 const { teamId } = useTeamContext()
 // Editing site info is the `site:manage` action (#4105)
 const isAdmin = useCan('site:manage')
@@ -30,6 +41,12 @@ const form = reactive({
   }
 })
 
+// What the form looked like after the last load/save — Opslaan stays grey
+// until the form differs from it (#4961)
+const snapshot = ref(snapshotSiteInfo(form))
+const hasChanges = computed(() => siteInfoChanged(form, snapshot.value))
+const canSave = computed(() => hasChanges.value && isAdmin.value && !isLoading.value)
+
 // Load current settings
 async function loadSettings() {
   if (!teamId.value) return
@@ -49,6 +66,7 @@ async function loadSettings() {
   } catch {
     // Settings may not exist yet
   } finally {
+    snapshot.value = snapshotSiteInfo(form)
     isLoading.value = false
   }
 }
@@ -74,6 +92,7 @@ async function save() {
       }
     })
     siteSettings.value = { ...siteSettings.value, ...updated }
+    snapshot.value = snapshotSiteInfo(form)
     notify.success(t('common.saved') || 'Saved')
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('teams.siteInfo.saveFailed')
@@ -84,15 +103,23 @@ async function save() {
 }
 
 onMounted(loadSettings)
+
+defineExpose({ save, saving: isSaving, canSave })
 </script>
 
 <template>
   <div class="space-y-4">
     <div>
-      <h3 class="text-lg font-semibold">
+      <h3
+        v-if="!hideHeader"
+        class="text-lg font-semibold"
+      >
         {{ t('teams.siteInfo.title') || 'Site Information' }}
       </h3>
-      <p class="text-sm text-muted mt-1">
+      <p
+        class="text-sm text-muted"
+        :class="{ 'mt-1': !hideHeader }"
+      >
         {{ t('teams.siteInfo.description') || 'Contact details, links, and social media for your public site.' }}
       </p>
     </div>
@@ -205,11 +232,14 @@ onMounted(loadSettings)
       </div>
 
       <!-- Save button -->
-      <div class="flex justify-end">
+      <div
+        v-if="!hideHeader"
+        class="flex justify-end"
+      >
         <UButton
           :label="t('common.save') || 'Save'"
           :loading="isSaving"
-          :disabled="!isAdmin"
+          :disabled="!canSave"
           @click="save"
         />
       </div>
