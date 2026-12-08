@@ -9,7 +9,8 @@
 //   node scripts/clean-room.mjs script <commands> <out>    → bash script built from the command file
 //   node scripts/clean-room.mjs verify <appDir> <manifest> → registry + store + per-package integrity
 //   node scripts/clean-room.mjs page <url> <code> <text> [timeoutSec]
-// Pure functions are exported for scripts/clean-room.test.mjs; main() only runs from the CLI.
+// Pure functions are exported for scripts/clean-room.test.mjs; main() only runs from the CLI
+// (the test also drives `verify` and `page` through the CLI, the way the job runs them).
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -23,7 +24,11 @@ export function tarballIntegrity(buf) {
   return `sha512-${createHash('sha512').update(buf).digest('base64')}`
 }
 
-/** Every @fyit/* entry in a pnpm-lock v9 `packages:` section → Map<'@fyit/x@ver', integrity>. */
+/**
+ * Every @fyit/* entry in a pnpm-lock v9 `packages:` section → Map<'@fyit/x@ver', integrity|null>.
+ * An entry with no sha512 integrity (e.g. `resolution: {tarball: …}`) maps to null, so the caller
+ * names it as a problem instead of it vanishing from the report.
+ */
 export function lockIntegrities(text) {
   const out = new Map()
   const src = String(text || '')
@@ -33,8 +38,11 @@ export function lockIntegrities(text) {
   const body = rest.indexOf('\n') + 1
   const end = body > 0 ? rest.slice(body).search(/^\S/m) : -1
   const section = end < 0 ? rest : rest.slice(0, body + end)
-  const re = /^ {2}'?(@fyit\/[^@'\s]+)@([^':\s]+)'?:\n {4}resolution: \{integrity: (sha512-[^,}\s]+)/gm
-  for (const m of section.matchAll(re)) out.set(`${m[1]}@${m[2]}`, m[3])
+  const re = /^ {2}'?(@fyit\/[^@'\s]+)@([^':\s]+)'?:[ \t]*\n((?: {4}.*\n?)*)/gm
+  for (const m of section.matchAll(re)) {
+    const integrity = m[3].match(/^ {4}resolution: \{[^}\n]*\bintegrity: (sha512-[^,}\s]+)/m)
+    out.set(`${m[1]}@${m[2]}`, integrity ? integrity[1] : null)
+  }
   return out
 }
 
@@ -52,7 +60,8 @@ export function compareIntegrities(lock, manifest) {
     const name = key.slice(0, at)
     const ver = key.slice(at + 1)
     const want = byKey.get(key)
-    if (!want) problems.push(`${name} ${ver} — not in the packed manifest (came from somewhere else)`)
+    if (!integrity) problems.push(`${name} ${ver} — no sha512 integrity in pnpm-lock.yaml (can't prove it is our tarball)`)
+    else if (!want) problems.push(`${name} ${ver} — not in the packed manifest (came from somewhere else)`)
     else if (want !== integrity) problems.push(`${name} ${ver} — integrity ${integrity} differs from our tarball ${want}`)
     else ok.push(`${name} ${ver} — local ✓`)
   }
@@ -154,7 +163,7 @@ async function cmdPage(url, code, text, timeoutSec = '300') {
       }
     }
     catch {}
-    await new Promise(r => setTimeout(r, 5000))
+    await new Promise(r => setTimeout(r, Math.max(0, Math.min(5000, deadline - Date.now()))))
   }
   console.error(`::error::page check failed: ${url} expected ${code}+"${text}", got ${got}`)
   process.exit(1)
