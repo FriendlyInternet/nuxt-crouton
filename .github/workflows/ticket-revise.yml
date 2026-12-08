@@ -11,6 +11,10 @@ run-name: "ticket-revise #${{ inputs.epic }}"
 # holds the epic `status:blocked`. The round cap lives in ticket-review.yml (ticket-revise.mjs route).
 # `subject=<n>` (#3846, rolling epics): rewrite only ticket n from its own latest verdict, and pass
 # the subject on to the re-review, so the round is counted for that ticket alone.
+# `answer` (#4957): the owner's reply to this workflow's own needs-owner hold. on-comment.yml re-runs
+# this workflow with it; it is appended to each sent-back ticket's findings as an `Owner's answer` line
+# (scripts/ticket-revise.mjs with-answer) and the reviser follows it. The needs-owner hold carries a
+# `ticket-revise-question` reply record so the router can read that reply.
 #
 # SAFETY: the pi step is READ-ONLY and holds NO GitHub token (checkout persist-credentials:false;
 # the App token is only used by the trusted steps). No hard-coded model and NO silent fallback.
@@ -25,6 +29,10 @@ on:
         required: true
       subject:
         description: "Rolling epics (#3846): the ticket number to rewrite (blank = every sent-back ticket)"
+        required: false
+        default: ''
+      answer:
+        description: "#4957: the owner's answer to this workflow's needs-owner hold (blank = none)"
         required: false
         default: ''
 
@@ -42,6 +50,7 @@ jobs:
     env:
       EPIC: ${{ inputs.epic }}
       SUBJECT: ${{ inputs.subject }}
+      ANSWER: ${{ inputs.answer }}
     outputs:
       rl_start: ${{ steps.rl-start.outputs.rl_start }}
     steps:
@@ -132,6 +141,8 @@ jobs:
           for N in $(jq -r '.[]' "$D/sent-back.json"); do
             jq -r --argjson n "$N" '.[] | select(.number == $n) | .body' "$D/tickets.json" > "$D/ticket-$N.md"
             node scripts/ticket-revise.mjs findings "$D/comments.json" "$N" --subject "$SUBJECT" > "$D/findings-$N.md"
+            # The owner's answer to the earlier needs-owner hold (#4957), as one `Owner's answer (<date>):` line.
+            if [ -n "$ANSWER" ]; then ANSWER_DATE="$(date -u +%F)" node scripts/ticket-revise.mjs with-answer "$D/findings-$N.md" > "$D/f.tmp" && mv "$D/f.tmp" "$D/findings-$N.md"; fi
           done
 
       # ── The reviser: READ-ONLY, no GitHub token in its env ───────────────────────
@@ -163,23 +174,31 @@ jobs:
         run: |
           set -uo pipefail
           D="$RUNNER_TEMP/ticket-revise"
-          HEAD='<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n'
-          hold() { # $1 headline · $2 needs · $3 detail — edits nothing, holds the epic
+          PROV='> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n'
+          HEAD="<!-- pipeline-note -->\n${PROV}"
+          hold() { # $1 headline · $2 needs · $3 detail · $4 optional reply-record line (#4957) — edits nothing, holds the epic
+            REST="$(printf "${PROV}"'## 🔀 Blocked — %s\n**Needs:** %s\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n%s\n\n[run log](%s)\n\n</details>' "$1" "$2" "$3" "$RUN_URL")"
+            # The record goes through %s, never the format string, and sits in the leading marker block.
+            BODY="$(printf '%s\n' '<!-- pipeline-note -->'; if [ -n "${4:-}" ]; then printf '%s\n' "$4"; fi; printf '%s' "$REST")"
             # allowed to fail: a failed comment must not skip the status:blocked label added after it
-            gh issue comment "$EPIC" --body "$(printf "${HEAD}"'## 🔀 Blocked — %s\n**Needs:** %s\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n%s\n\n[run log](%s)\n\n</details>' "$1" "$2" "$3" "$RUN_URL")" || true
+            gh issue comment "$EPIC" --body "$BODY" || true
             gh issue edit "$EPIC" --add-label "status:blocked"; exit 0
           }
           [ -s "$D/sent-back.json" ] || hold "the rewrite found no ticket to fix" action "Gather failed — see the run log."
-          ASK=""; BAD=""; DONE=()
+          ASK=""; ASKN=(); BAD=""; DONE=()
           for N in $(jq -r '.[]' "$D/sent-back.json"); do
             if [ ! -s "$D/out-$N.md" ]; then BAD+="- #$N: the reviser wrote no new body"$'\n'; continue; fi
             if grep -qiE '^\s*needs-owner:' "$D/out-$N.md"; then
-              ASK+="- #$N: $(sed -E 's/^\s*needs-owner:\s*//I' "$D/out-$N.md" | head -n 1)"$'\n'; continue
+              ASK+="- #$N: $(sed -E 's/^\s*needs-owner:\s*//I' "$D/out-$N.md" | head -n 1)"$'\n'; ASKN+=("$N"); continue
             fi
             if ERR="$(node scripts/ticket-revise.mjs validate "$D/ticket-$N.md" "$D/out-$N.md")"; then DONE+=("$N")
             else BAD+="- #$N: ${ERR//$'\n'/; }"$'\n'; fi
           done
-          [ -z "$ASK" ] || hold "a sent-back ticket needs your decision" answer "$ASK"
+          if [ -n "$ASK" ]; then
+            # Only this hold carries a reply record (#4957): the owner's answer re-runs the rewrite with it.
+            REC="$(QUESTION="$ASK" node scripts/ticket-revise.mjs record "$(IFS=,; echo "${ASKN[*]}")" "$SUBJECT")"
+            hold "a sent-back ticket needs your decision" answer "$ASK" "$REC"
+          fi
           [ -z "$BAD" ] || hold "a rewritten ticket was refused, so none was applied" action "Fix these tickets by hand, then re-run the ticket review:"$'\n'"$BAD"
           for N in "${DONE[@]}"; do gh issue edit "$N" --body-file "$D/out-$N.md"; echo "rewrote #$N"; done
           LIST="$(printf '#%s, ' "${DONE[@]}")"; LIST="${LIST%, }"

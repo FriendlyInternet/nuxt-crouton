@@ -9,6 +9,7 @@
  * Which plan: the newest comment on the issue that carries `<!-- pipeline-plan:v1 -->`, was posted
  * by the pipeline bot, and is followed (before the next plan) by a bot `plan-review-verdict:go`.
  * A plan from anyone else is ignored — a human must not be able to make CI run a pasted command.
+ * (rule lives in `scripts/lib/reviewed-plan.mjs`)
  *
  * Three steps, so the plan's commands never run with a write token in their environment:
  *   node plan-checks.mjs fetch  --out <plan.json>                (needs GH_TOKEN, read)
@@ -23,38 +24,16 @@ import { spawn, execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parsePlan } from './lib/plan-shape.mjs'
+import { BOT, byBot, findApprovedPlan } from './lib/reviewed-plan.mjs'
 
-export const BOT = 'nuxt-harness[bot]'
+export { BOT, findApprovedPlan }
 export const STICKY = '<!-- plan-checks -->'
 export const TIMEOUT_MS = 10 * 60 * 1000
-const lead = (m) => new RegExp(`^(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*${m}[ \\t]*(\\r?\\n|$)`)
-const PLAN = lead('<!-- pipeline-plan:v1 -->')
-const VERDICT = lead('<!-- plan-review-verdict:([a-z-]+) -->')
 
 /** `work-123` → 123; anything else → null. */
 export function issueFromRef(ref) {
   const m = String(ref || '').match(/^work-(\d+)$/)
   return m ? Number(m[1]) : null
-}
-
-const byBot = (c) => (c.user?.login || c.author?.login) === BOT
-
-/** PURE. Comments in posting order → the approved plan comment, or null. */
-const kindOf = (body = '') => (PLAN.test(body) ? 'plan' : body.match(VERDICT)?.[1] ?? null)
-
-/** Walk forward: a plan waits for the next verdict; a newer plan replaces one still waiting. */
-export function findApprovedPlan(comments) {
-  let pending = null
-  let approved = null
-  for (const c of (comments || []).filter(byBot)) {
-    const kind = kindOf(c.body || '')
-    if (kind === 'plan') pending = c
-    else if (kind) {
-      if (kind === 'go' && pending) approved = pending
-      pending = null
-    }
-  }
-  return approved
 }
 
 /** PURE. Decide what this PR is checked against. */
