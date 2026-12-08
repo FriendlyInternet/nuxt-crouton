@@ -332,14 +332,14 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const pull_number = context.payload.issue.number
-            const { decideEpicMerge } = await import(
+            const { decideEpicMerge, readEpicChecks, reportLine } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
             const { ownerMergeGo } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`)
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number })
-            const checkRuns = await github.paginate(github.rest.checks.listForRef,
-              { owner, repo, ref: pr.head.sha, per_page: 100 })
+            // #4946: check runs minus superseded ones (#2950), the PR's statuses, and main's results for the report.
+            const { checkRuns, statuses, mainRuns } = await readEpicChecks({ github, owner, repo, sha: pr.head.sha, warn: m => core.warning(m) })
             // One decision (#3105): the owner's standing `ok` (ownerMergeGo — survives a CI-Fix
             // commit, voided by a worker revision) AND both gates green. The sweep in
             // automerge-epic-subpr.yml runs the very same call whenever a check finishes.
@@ -351,8 +351,8 @@ jobs:
               k.files = (full.data.files || []).map(f => f.filename)
             }
             const go = ownerMergeGo({ comments, commits, owner: process.env.OWNER_LOGIN || 'pmcp' })
-            const d = decideEpicMerge({ comment: context.payload.comment, pr, checkRuns, go })
-            core.info(`#${pull_number}: ${d.action} — ${d.reason}`)
+            const d = decideEpicMerge({ comment: context.payload.comment, pr, checkRuns, go, mainRuns, statuses })
+            core.info(`#${pull_number}: ${d.action} — ${d.reason} · ${reportLine(d)}`)
             const say = body => github.rest.issues.createComment({ owner, repo, issue_number: pull_number,
               body: '<!-- pipeline-note -->\n' + `${body}\n\n<sub>🤖 agent pipeline (CI) · approve-epic-pr #2819</sub>` })
 
@@ -378,7 +378,7 @@ jobs:
               return
             }
             await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'merge', sha: pr.head.sha })
-            await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, both gates green.`)
+            await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, both gates green.\n\n${reportLine(d)}`)
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
