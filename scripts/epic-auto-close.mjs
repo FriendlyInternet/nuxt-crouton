@@ -1,5 +1,6 @@
 // epic-auto-close.mjs — close a finished epic by itself (#3012). An epic closes only when ALL hold:
-//   1. its epic/<N>-… → main PR has merged;
+//   1. it is on main: its epic/<N>-… → main PR merged, or (no epic PR) every completed ticket's
+//      work-<n> PR merged into main (#4912);
 //   2. its staging test card got the owner's `ok` (status:verified) — or it never gets a card
 //      (the merged PR touched nothing Deploy Apps deploys, e.g. a pipeline-only epic);
 //   3. its postmortem is posted (<!-- postmortem:done -->; a `skipped` one waits — re-run or /close-epic).
@@ -13,6 +14,7 @@ import { postmortemState, isPipelineAuthor } from './postmortem.mjs'
 import { CARD_MARKER } from './test-card.mjs'
 import { fileMatchesAny } from './deploy-detect.mjs'
 import { stepsPending } from './lib/epic-steps.mjs'
+import { epicOnMain, findEpicPrs, findTicketPrs } from './lib/epic-on-main.mjs'
 
 /** Copy of `on.push.paths` in .github/workflows/deploy-apps.yml (drift-guarded by the test). */
 export const DEPLOY_PATHS = [
@@ -24,24 +26,24 @@ export const DEPLOY_PATHS = [
 ]
 
 const labelNames = ls => (ls || []).map(l => (typeof l === 'string' ? l : l.name))
-const epicPrs = (pulls, n) => (pulls || []).filter(p => String(p?.head?.ref || '').startsWith(`epic/${n}-`))
 
 /**
- * @param {{ state?: string, labels?: string[], subIssues?: object[], prs?: object[], comments?: object[], prFiles?: string[], pendingSteps?: number }} input
- *   prs: the epic's epic/<N>- → main PRs · prFiles: the files the merged ones changed
+ * @param {{ state?: string, labels?: string[], subIssues?: object[], prs?: object[], main?: object, comments?: object[], prFiles?: string[], pendingSteps?: number }} input
+ *   prs: the epic's epic/<N>- → main PRs · main: epicOnMain()'s result (#4912; derived from prs
+ *   when missing) · prFiles: the files of the PRs that put it on main
  *   pendingSteps: steps of a `tickets:rolling` epic not finished yet (#3846; a second safety net —
  *   the epic→main PR already waits for them)
  * @returns {{ action: 'none'|'wait'|'close', reason: string, waiting: string[] }}
  */
-export function decideAutoClose({ state = 'open', labels = [], subIssues = [], prs = [], comments = [], prFiles = [], pendingSteps = 0 } = {}) {
+export function decideAutoClose({ state = 'open', labels = [], subIssues = [], prs = [], main, comments = [], prFiles = [], pendingSteps = 0 } = {}) {
   if (state === 'closed') return { action: 'none', reason: 'epic already closed', waiting: [] }
   if (!labels.includes('epic')) return { action: 'none', reason: 'not an epic', waiting: [] }
-  const merged = (prs || []).some(p => p.merged_at)
+  const m = main || mainFromPrs(prs)
   const waiting = [
     ...waitOnSubIssues(subIssues),
     ...(pendingSteps > 0 ? [`${pendingSteps} step(s) not finished (rolling epic)`] : []),
-    ...waitOnMain(prs, merged),
-    ...waitOnTestCard({ labels, comments, prFiles, merged }),
+    ...waitOnMain(m),
+    ...waitOnTestCard({ labels, comments, prFiles, merged: m.onMain }),
     ...waitOnPostmortem(comments)
   ]
   if (waiting.length) return { action: 'wait', reason: waiting.join(', '), waiting }
@@ -55,12 +57,17 @@ function waitOnSubIssues(subIssues) {
   return waiting
 }
 
-/** Rule 1: the epic/<N>- → main PR has merged (an open one is named). */
-function waitOnMain(prs, merged) {
+/** Without an epicOnMain() result: the epic/<N>- → main PRs alone decide, exactly as before #4912. */
+function mainFromPrs(prs) {
+  const merged = (prs || []).filter(p => p.merged_at)
+  return { onMain: merged.length > 0, via: merged.length ? 'epic-pr' : null, prs: merged, open: (prs || []).filter(p => p.state === 'open') }
+}
+
+/** Rule 1: the work is on main (an open epic→main PR is named). */
+function waitOnMain(main) {
   const waiting = []
-  const openPrs = (prs || []).filter(p => p.state === 'open')
-  for (const p of openPrs) waiting.push(`#${p.number} (epic→main PR still open)`)
-  if (!merged && !openPrs.length) waiting.push('not on main yet')
+  for (const p of main.open || []) waiting.push(`#${p.number} (epic→main PR still open)`)
+  if (!main.onMain && !(main.open || []).length) waiting.push('not on main yet')
   return waiting
 }
 
@@ -97,14 +104,24 @@ export async function readAutoCloseInputs({ github, context }, n) {
   const issue = (await github.rest.issues.get({ ...repo, issue_number: n })).data
   const subIssues = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { ...repo, issue_number: n, per_page: 100 })
   const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: n, per_page: 100 })
-  const prs = epicPrs((await github.rest.pulls.list({ ...repo, state: 'all', base: 'main', per_page: 100 })).data, n)
+  // The epic PR comes from the epic's timeline (every page), not the newest 100 PRs into main (#4912).
+  const prs = await findEpicPrs({
+    epicNumber: n,
+    timeline: num => github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/timeline', { ...repo, issue_number: num, per_page: 100 }),
+    pull: async num => (await github.rest.pulls.get({ ...repo, pull_number: num })).data
+  })
+  // No merged epic PR → the tickets' own work-<n> PRs may have gone straight to main.
+  const ticketPrs = prs.some(p => p.merged_at)
+    ? {}
+    : await findTicketPrs({ subIssues, listByHead: t => github.paginate(github.rest.pulls.list, { ...repo, head: `${repo.owner}:work-${t}`, state: 'closed', per_page: 100 }) })
+  const main = epicOnMain({ epicNumber: n, mainPrs: prs, subIssues, ticketPrs })
   const prFiles = []
-  for (const p of prs.filter(x => x.merged_at)) {
+  for (const p of main.prs) {
     const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: p.number, per_page: 100 })
     prFiles.push(...files.map(f => f.filename))
   }
   const labels = labelNames(issue.labels)
-  return { issue, input: { state: issue.state, labels, subIssues, prs, comments, prFiles, pendingSteps: stepsPending({ labels, comments, subIssues }) } }
+  return { issue, input: { state: issue.state, labels, subIssues, prs, main, comments, prFiles, pendingSteps: stepsPending({ labels, comments, subIssues }) } }
 }
 
 /** Decide, and on `close` close the epic as completed + strip its status:* labels + say so once. */
