@@ -149,3 +149,15 @@ test('pipeline map edit runs node-checks', () => {
   assert.equal(r.workflows, true)
   assert.equal(run(['docs/x.md']).workflows, false)
 })
+
+// covers: T4 (#4975) — pipeline docs, hooks, pi config and labels run the scripts suites
+test('pipeline rules, .claude, .pi and labels.yml changes run the scripts suites', () => {
+  for (const f of ['docs/pipeline/rules/1-start.md', '.claude/hooks/gate-package-edits.sh', '.pi/settings.json', '.github/labels.yml']) {
+    const r = run([f])
+    assert.equal(r.workflows, true, f)
+    assert.equal(r.scripts, true, f)
+  }
+  const d = run(['docs/x.md'])
+  assert.equal(d.workflows, false)
+  assert.equal(d.scripts, false)
+})
