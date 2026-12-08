@@ -417,6 +417,7 @@ jobs:
           # pi-commit-plan.mjs imports ./pi-edited-files.mjs relatively, so stash it alongside (#1849).
           cp scripts/pi-commit-plan.mjs "$RUNNER_TEMP/pi-commit-plan.mjs"
           cp scripts/revise-base.mjs "$RUNNER_TEMP/revise-base.mjs"
+          cp scripts/finish-base.mjs "$RUNNER_TEMP/finish-base.mjs"  # new-build base merge (#4962)
           cp scripts/revise-merge-guard.mjs "$RUNNER_TEMP/revise-merge-guard.mjs"
           # Push-failure classifier + "does GitHub hold the base merge" check (#3347).
           cp scripts/revise-push.mjs "$RUNNER_TEMP/revise-push.mjs"
@@ -901,9 +902,8 @@ jobs:
               BASE_SHA="$REV_START"
             fi
           else
-            git checkout -f -B "$BR" "origin/${BASE}" 2>&1 | tail -1
-            # The branch point, captured BEFORE the two commits below, so "what did this run change"
-            # is a real diff rather than a guess at HEAD~n (the run may make one commit or two).
+            WORK_START="$(node "$RUNNER_TEMP/finish-base.mjs" start "origin/${BASE}")"  # #4962: commit on the commit the worker started from
+            git checkout -f -B "$BR" "$WORK_START" 2>&1 | tail -1
             BASE_SHA="$(git rev-parse HEAD)"
           fi
           RUN_START="$(git rev-parse HEAD)"
@@ -932,6 +932,7 @@ jobs:
             git commit -q -m "$GEN_SUBJECT" -m "🤖 pi worker — generator/CLI output (e.g. crouton generate), committed separately from the inputs (#1849). Refs #${ISSUE}"
             echo "commit 2: $NGEN generated file(s)"
           fi
+          [ -z "${REV_START:-}" ] && BASE_SHA="$(node "$RUNNER_TEMP/finish-base.mjs" merge "origin/${BASE}" "$WORK_START")"
           N=$((NIN + NGEN))
           [ "$N" -eq 0 ] && echo "nothing to commit (no real changes vs ${BASE})"
 
