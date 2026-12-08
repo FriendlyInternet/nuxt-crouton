@@ -72,6 +72,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -220,6 +221,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         # allowed to fail: the run record is observability only — losing it must never fail a ticket rewrite that already ran
         continue-on-error: true
