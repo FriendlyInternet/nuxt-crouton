@@ -2,6 +2,7 @@
 import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecord'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
+import { isLiveContentUnsaved } from '../../utils/page-unsaved'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -49,7 +50,7 @@ const { locale, locales } = useI18n()
 const availableLocales = computed(() =>
   (locales.value as Array<{ code: string, name: string }>).map(l => ({ code: l.code, name: l.name })),
 )
-const { teamSlug: teamSlugRef } = useTeamContext()
+const { teamSlug: teamSlugRef, getTeamId } = useTeamContext()
 
 // AI page generator
 const showAiGenerator = ref(false)
@@ -58,7 +59,7 @@ const showAiGenerator = ref(false)
 // component keeps the screen: when to load, what to do with the result, what to tell the user.
 const {
   state, action, isLoading, isSaving, loadError,
-  reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord,
+  reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord, savedContent,
 } = usePageRecord(
   { pageId: () => props.pageId, defaultParentId: () => props.defaultParentId, fallbackLocale: () => locale.value },
   usePageRecordDeps(() => getCurrentUser().name),
@@ -343,6 +344,54 @@ const localeOptions = computed(() =>
 // Multi-locale apps only: a single-locale app needs no selector.
 const showLanguageBar = computed(() => localeOptions.value.length > 1)
 
+// Unsaved (#4743) — the dot on Save: the live copy of the editing locale differs from the saved
+// content. `liveTick` follows the live fragment's own change events (observeDeep),
+// so a typed edit, Claude's edit_page and a Reset to last save all re-run the compare.
+// Apps without collab have no live copy, so they never show it.
+const liveTick = ref(0)
+watch(
+  [collabForI18n, editingLocale],
+  ([collab, loc], _old, onCleanup) => {
+    if (!collab) return
+    const fragment = collab.getXmlFragment(loc)
+    if (!fragment?.observeDeep) return
+    const bump = () => { liveTick.value++ }
+    fragment.observeDeep(bump)
+    liveTick.value++
+    onCleanup(() => fragment.unobserveDeep(bump))
+  },
+  { immediate: true }
+)
+const isUnsaved = computed(() => {
+  void liveTick.value
+  if (!collabForI18n.value || !contentReady.value || !showBlockEditor.value) return false
+  return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedContent(editingLocale.value))
+})
+
+// Reset to last save (#4743): the server resets this locale's live room to the
+// saved content. That update reaches this editor too, observeDeep fires, and the
+// dot on Save goes away on its own.
+// The Save split-button menu's "Save" item submits the same form as the button.
+const formRef = ref<{ submit: () => Promise<void> } | null>(null)
+const showThrowAwayConfirm = ref(false)
+const isThrowingAway = ref(false)
+async function confirmThrowAway() {
+  isThrowingAway.value = true
+  try {
+    // A plain string: the typed route map would match it to the GET-only `[...slug]` route
+    const url: string = `/api/teams/${getTeamId()}/pages/${props.pageId}/discard-live`
+    await $fetch(url, {
+      method: 'POST',
+      body: { locale: editingLocale.value }
+    })
+    showThrowAwayConfirm.value = false
+  } catch {
+    useNotify().error(t('pages.editor.resetToLastSaveFailed'))
+  } finally {
+    isThrowingAway.value = false
+  }
+}
+
 // Title of the currently-edited locale — used as the SEO-title placeholder (empty SEO title ⇒ falls back to the title).
 const currentTitle = computed(() => {
   const tr = state.value.translations as Record<string, { title?: string }> | undefined
@@ -454,6 +503,7 @@ defineExpose({ state })
     <!-- Form -->
     <UForm
       v-else
+      ref="formRef"
       :state="state"
       class="flex flex-col h-full"
       @submit="handleSubmit"
@@ -466,6 +516,7 @@ defineExpose({ state })
         :is-regular-page="isRegularPage"
         :has-ai="hasAI"
         :is-saving="isSaving"
+        :unsaved="isUnsaved"
         :show-close="showClose"
         :show-back="showBack"
         :page-id="state.id"
@@ -476,6 +527,8 @@ defineExpose({ state })
         @show-preview="showPreview = true"
         @cancel="emit('cancel')"
         @delete="handleDelete"
+        @save="formRef?.submit()"
+        @reset-to-save="showThrowAwayConfirm = true"
         @close="emit('close')"
         @back="emit('back')"
       >
@@ -552,6 +605,24 @@ defineExpose({ state })
         </div>
       </div>
     </UForm>
+
+    <!-- Reset to last save confirm (#4743) -->
+    <UModal
+      v-model:open="showThrowAwayConfirm"
+      :title="t('pages.editor.resetToLastSaveConfirmTitle')"
+      :description="t('pages.editor.resetToLastSaveConfirmBody')"
+    >
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" @click="showThrowAwayConfirm = false">
+            {{ t('common.cancel') }}
+          </UButton>
+          <UButton color="error" :loading="isThrowingAway" data-review="editor-throw-away-confirm" @click="confirmThrowAway">
+            {{ t('pages.editor.resetToLastSaveAction') }}
+          </UButton>
+        </div>
+      </template>
+    </UModal>
 
     <!-- Preview Slideover (#2325) -->
     <CroutonPagesEditorPreviewSlideover
