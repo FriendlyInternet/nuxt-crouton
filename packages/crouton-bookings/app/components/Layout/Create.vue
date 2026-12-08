@@ -8,19 +8,32 @@
  * a note. `attach`/`detach` let the store count it. One form per copy: it shows
  * where it was opened (list or card); a calendar `create` tap: card, else list,
  * else pop-up (#4879).
+ *
+ * The picker shows the same per-day slot grid as the big calendar — one
+ * `SlotIndicator` row per location, via the shared `SlotDayRows` — from the same
+ * rule and filters (`utils/day-indicators.ts`, #4948).
  */
-import { onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
+import type { Booking, LocationData } from '../../types/booking'
+import type { BookingsFilterState } from '../../composables/useBookingsStore'
+import { createDayIndicators, type DayIndicator } from '../../utils/day-indicators'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   creatingAt?: Date | null
   activeLocationFilter?: string[]
   isDateUnavailable?: ((date: Date) => boolean) | null
   readOnly?: boolean
+  bookings?: Booking[]
+  locations?: LocationData[]
+  filters?: BookingsFilterState
 }>(), {
   creatingAt: null,
   activeLocationFilter: () => [],
   isDateUnavailable: null,
   readOnly: false,
+  bookings: () => [],
+  locations: () => [],
+  filters: () => ({ statuses: [], locations: [], showCancelled: false }),
 })
 
 const emit = defineEmits<{
@@ -32,6 +45,20 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useT()
+
+const days = computed(() => createDayIndicators({
+  bookings: props.bookings,
+  locations: props.locations,
+  filters: props.filters,
+  allDayLabel: t('bookings.allDay'),
+  titleOf: l => l.title || '',
+}))
+
+/** The day's slot rows, one per visible location — the big calendar's grid. */
+function indicatorsFor(date: Date | null | undefined): DayIndicator[] {
+  if (!date) return []
+  return days.value.forDate(date)
+}
 
 function onPick(d: Date | null | undefined) {
   if (d) emit('newBooking', d)
@@ -63,7 +90,19 @@ onBeforeUnmount(() => emit('detach'))
         :is-date-disabled="isDateUnavailable ?? undefined"
         :placeholder="t('bookings.createCard.pickDay')"
         @update:date="onPick"
-      />
+      >
+        <template #day="{ day, date }">
+          <span class="flex flex-col items-center leading-none">
+            <span>{{ day.day }}</span>
+            <CroutonBookingsSlotDayRows
+              class="mt-0.5 scale-75 origin-top"
+              data-day-rows
+              :indicators="indicatorsFor(date)"
+              size="2xs"
+            />
+          </span>
+        </template>
+      </CroutonCalendar>
     </div>
   </div>
 </template>

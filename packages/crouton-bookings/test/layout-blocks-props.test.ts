@@ -15,6 +15,8 @@ import LayoutFilters from '../app/components/Layout/Filters.vue'
 import LayoutLocations from '../app/components/Layout/Locations.vue'
 import LayoutCalendarOnly from '../app/components/Layout/CalendarOnly.vue'
 import LayoutCreate from '../app/components/Layout/Create.vue'
+import LayoutMap from '../app/components/Layout/Map.vue'
+import SlotDayRows from '../app/components/Slot/DayRows.vue'
 
 beforeAll(() => {
   ;(globalThis as any).useT = () => ({ t: (k: string) => k })
@@ -53,7 +55,21 @@ const PickerStub = defineComponent({
   name: 'CroutonCalendar',
   props: { picker: Boolean, date: null, isDateDisabled: null, placeholder: null },
   emits: ['update:date'],
-  setup: () => () => h('div', { 'data-stub': 'picker' }),
+  // renders the block's #day slot for 20 and 21 Nov 2026, like the real picker's cells (#4948)
+  setup: (_, { slots }) => () => h('div', { 'data-stub': 'picker' }, [20, 21].map(d =>
+    h('div', { 'data-cell': String(d) }, slots.day?.({ day: { day: d }, date: new Date(2026, 10, d) })))),
+})
+const PanelMapStub = defineComponent({
+  name: 'CroutonBookingsPanelMap',
+  props: { locations: null, selectedLocations: null, fill: Boolean, fitAll: Boolean },
+  emits: ['toggle-location'],
+  setup: () => () => h('div', { 'data-stub': 'panel-map' }),
+})
+// SlotIndicator: one element per location row, carrying what the shared SlotDayRows passed down (#4948)
+const SlotIndicatorStub = defineComponent({
+  name: 'CroutonBookingsSlotIndicator',
+  props: ['slots', 'bookedSlotIds', 'partialSlotIds', 'cancelledSlotIds', 'bookings', 'color', 'size', 'variant'],
+  setup: props => () => h('div', { 'data-row': '', 'data-color': props.color, 'data-booked': (props.bookedSlotIds ?? []).join(','), 'data-variant': props.variant }),
 })
 // UModal: renders its #content slot only while open, like the real one.
 const ModalStub = defineComponent({
@@ -70,6 +86,9 @@ const stubs = {
   CroutonBookingsCalendarFoldHandle: FoldHandleStub,
   CroutonBookingsBookingCreateCard: CreateCardStub,
   CroutonCalendar: PickerStub,
+  CroutonBookingsPanelMap: PanelMapStub,
+  CroutonBookingsSlotDayRows: SlotDayRows,
+  CroutonBookingsSlotIndicator: SlotIndicatorStub,
   UModal: ModalStub,
   UIcon: true,
 }
@@ -375,6 +394,79 @@ describe('the New booking block is fed by props (#2562)', () => {
   })
 })
 
+describe('the New booking picker shows the big calendar\'s slot grid (#4948)', () => {
+  const locations = [
+    { id: 'a', title: 'A', color: '#ff0000', slots: [{ id: 's1', label: '09:00' }, { id: 's2', label: '10:00' }], products: [{ product: 'P', stock: 1 }] },
+    { id: 'b', title: 'B', color: '#00ff00', slots: [], products: [{ product: 'Q', stock: 1 }] },
+  ] as any
+  const dayBookings = [{ id: 'b1', date: '2026-11-20', status: 'confirmed', location: 'a', slot: '["s1"]', product: 'P', quantity: 1 }] as any
+  const cell = (w: ReturnType<typeof mount>, d: number) => w.find(`[data-cell="${d}"]`)
+
+  // covers: T2
+  it('every day shows one slot row per location in its colour; the booked slot is marked on the busy day only', () => {
+    const w = mount(LayoutCreate, { props: { bookings: dayBookings, locations }, global: { stubs } })
+    const rows = cell(w, 20).findAll('[data-row]')
+    expect(rows.map(r => r.attributes('data-color'))).toEqual(['#ff0000', '#00ff00'])
+    expect(rows[0]!.attributes('data-booked')).toBe('s1')
+    // the location with the most slots is the dots row; the others stretch as bars, like the big calendar
+    expect(rows.map(r => r.attributes('data-variant'))).toEqual(['dots', 'bars'])
+    expect(cell(w, 20).text()).toContain('20')
+    const empty = cell(w, 21).findAll('[data-row]')
+    expect(empty).toHaveLength(2)
+    expect(empty.every(r => r.attributes('data-booked') === '')).toBe(true)
+    expect(cell(w, 21).text()).toContain('21')
+  })
+
+  // covers: T2
+  it('the rows follow the location filter: filtered to the other location, only its row shows', () => {
+    const w = mount(LayoutCreate, {
+      props: { bookings: dayBookings, locations, filters: { statuses: [], locations: ['b'], showCancelled: false } },
+      global: { stubs },
+    })
+    const rows = cell(w, 20).findAll('[data-row]')
+    expect(rows.map(r => r.attributes('data-color'))).toEqual(['#00ff00'])
+    expect(rows[0]!.attributes('data-booked')).toBe('')
+  })
+})
+
+describe('the Map block wraps PanelMap (#4948)', () => {
+  const withCoords = [
+    { id: 'a', title: 'A', location: JSON.stringify({ type: 'Point', coordinates: [4.7, 50.88] }) },
+    { id: 'b', title: 'B', location: null },
+  ] as any
+  const setMaps = (on: boolean) => { ;(globalThis as any).useAppConfig = () => (on ? { croutonApps: { maps: {} } } : {}) }
+
+  // covers: T2
+  it('without the crouton-maps layer it shows the needs-maps hint', () => {
+    setMaps(false)
+    const w = mount(LayoutMap, { props: { locations: withCoords }, global: { stubs } })
+    expect(w.findComponent(PanelMapStub).exists()).toBe(false)
+    expect(w.text()).toBe('bookings.map.needsMaps')
+  })
+
+  // covers: T2
+  it('with maps but no coordinates it shows the no-coordinates hint', () => {
+    setMaps(true)
+    const w = mount(LayoutMap, { props: { locations: [{ id: 'b', title: 'B', location: null }] as any }, global: { stubs } })
+    expect(w.findComponent(PanelMapStub).exists()).toBe(false)
+    expect(w.text()).toBe('bookings.map.noCoordinates')
+  })
+
+  // covers: T2
+  it('otherwise renders PanelMap with fill + fitAll + the locations, and re-emits toggle-location', () => {
+    setMaps(true)
+    const w = mount(LayoutMap, { props: { locations: withCoords, selectedLocations: ['a'] }, global: { stubs } })
+    const map = w.findComponent(PanelMapStub)
+    expect(map.exists()).toBe(true)
+    expect(map.props('fill')).toBe(true)
+    expect(map.props('fitAll')).toBe(true)
+    expect(map.props('locations')).toEqual(withCoords)
+    expect(map.props('selectedLocations')).toEqual(['a'])
+    map.vm.$emit('toggle-location', 'a')
+    expect(w.emitted('toggle-location')).toEqual([['a']])
+  })
+})
+
 describe('List tells the store it is there; no block loads data (#3652)', () => {
   // covers: T2
   it('List emits attach on mount and detach on unmount', () => {
@@ -390,7 +482,7 @@ describe('List tells the store it is there; no block loads data (#3652)', () => 
 
   // covers: T1, T2 (#3652)
   it('none of the four blocks loads data or uses the old shared filter composable', () => {
-    for (const file of ['List.vue', 'Filters.vue', 'Locations.vue', 'CalendarOnly.vue', 'Create.vue']) {
+    for (const file of ['List.vue', 'Filters.vue', 'Locations.vue', 'Map.vue', 'CalendarOnly.vue', 'Create.vue']) {
       const src = readFileSync(resolve(__dirname, '../app/components/Layout', file), 'utf8')
       expect(src, file).not.toMatch(/useBookingsList\(|useBookingsLayoutFilters\(|useCrouton\(|useTeam\(/)
     }
