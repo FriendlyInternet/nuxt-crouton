@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { toDateKey, isSameDay } from '@fyit/crouton-core/shared/utils/date'
+import { isSameDay } from '@fyit/crouton-core/shared/utils/date'
 import { isDayFullyBooked as isDayFull } from '../utils/day-availability'
 import { createHoverCard } from '../utils/hover-card'
-import { slotMarks } from '../utils/slot-marks'
-import type { Booking, LocationData, SettingsData, SlotItem } from '../types/booking'
+import { createDayIndicators, type DayIndicator } from '../utils/day-indicators'
+import type { Booking, LocationData, SettingsData } from '../types/booking'
 
 interface FilterState {
   statuses: string[]
@@ -57,7 +57,7 @@ const date = defineModel<Date>('date', { default: () => new Date() })
 const { t } = useT()
 const { locale } = useI18n()
 
-const { parseSlotIds, parseLocationSlots } = useBookingSlots()
+const { parseLocationSlots } = useBookingSlots()
 
 // Get localized location title with fallbacks
 function getLocationTitle(location: LocationData): string {
@@ -118,135 +118,26 @@ function isStatusSelected(statusValue: string): boolean {
   return props.filters.statuses.includes(statusValue)
 }
 
-// Filter bookings based on current filters
-const filteredBookings = computed(() => {
-  let result = props.bookings
+// Filtered bookings, per-day indicators and visible locations: one shared rule
+// with the New booking card's picker dots (`utils/day-indicators.ts`, #4948)
+const days = computed(() => createDayIndicators({
+  bookings: props.bookings,
+  locations: props.locations,
+  filters: props.filters,
+  allDayLabel: t('bookings.allDay'),
+  titleOf: getLocationTitle,
+}))
 
-  // Filter cancelled bookings based on toggle
-  // By default (showCancelled = false), hide cancelled bookings
-  if (!props.filters.showCancelled) {
-    result = result.filter(booking => booking.status !== 'cancelled')
-  }
+type IndicatorData = DayIndicator
 
-  // Legacy: Filter by specific statuses if provided (for backward compatibility)
-  if (props.filters.statuses.length > 0) {
-    result = result.filter(booking =>
-      props.filters.statuses.includes(booking.status),
-    )
-  }
-
-  // Filter by location
-  if (props.filters.locations.length > 0) {
-    result = result.filter(booking =>
-      props.filters.locations.includes(booking.location),
-    )
-  }
-
-  return result
-})
-
-// Group bookings by date string (YYYY-MM-DD) - uses filtered bookings
-const bookingsByDate = computed(() => {
-  const map = new Map<string, Booking[]>()
-  for (const booking of filteredBookings.value) {
-    const date = new Date(booking.date)
-    const key = toDateKey(date)
-    if (!map.has(key)) {
-      map.set(key, [])
-    }
-    map.get(key)!.push(booking)
-  }
-  return map
-})
-
-// Get bookings for a specific date
-function getBookingsForDate(date: Date): Booking[] {
-  const key = toDateKey(date)
-  return bookingsByDate.value.get(key) || []
-}
-
-// Per-slot status for capacity-aware indicators
-interface SlotStatus {
-  id: string
-  label: string
-  bookedCount: number
-  cancelledCount: number
-  capacity: number
-  isFull: boolean
-}
-
-interface IndicatorData {
-  locationId: string
-  locationTitle: string
-  color: string
-  slots: SlotItem[]
-  bookedSlotIds: string[]
-  partialSlotIds: string[]
-  cancelledSlotIds: string[]
-  bookings: Booking[]
-  slotStatuses: SlotStatus[]
-}
+const filteredBookings = computed(() => days.value.filtered)
 
 // Locations to show (respect location filter)
-const visibleLocations = computed(() => props.filters.locations.length > 0
-  ? props.locations.filter(l => props.filters.locations.includes(l.id))
-  : props.locations)
+const visibleLocations = computed(() => days.value.visibleLocations)
 
 // Get indicators data for a specific date (all locations, capacity-aware)
 function getIndicatorsForDate(date: Date): IndicatorData[] {
-  const dayBookings = getBookingsForDate(date)
-
-  // Group bookings by location
-  const byLocation = new Map<string, Booking[]>()
-  for (const booking of dayBookings) {
-    const locId = booking.location
-    if (!byLocation.has(locId)) {
-      byLocation.set(locId, [])
-    }
-    byLocation.get(locId)!.push(booking)
-  }
-
-  const indicators: IndicatorData[] = []
-
-  for (const location of visibleLocations.value) {
-    // No named slots = slotless, like the server (#4111, #4172)
-    const locationSlots = parseLocationSlots(location)
-    const effectiveSlots = locationSlots.length > 0
-      ? locationSlots
-      : [{ id: 'all-day', label: t('bookings.allDay') }]
-
-    const locationBookings = byLocation.get(location.id) || []
-
-    // Per-slot marks by the product rule: booked / summed stock, full only when
-    // every listed product is at 0 in that slot (#4111)
-    const marks = slotMarks(
-      { slots: locationSlots, products: location.products },
-      locationBookings.map(b => ({
-        product: b.product,
-        quantity: b.quantity,
-        slotIds: parseSlotIds(b.slot),
-        cancelled: b.status === 'cancelled',
-      })),
-    )
-    const slotStatuses: SlotStatus[] = marks.statuses.map((s, i) => ({
-      ...s,
-      label: effectiveSlots[i]?.label || s.id,
-    }))
-
-    indicators.push({
-      locationId: location.id,
-      locationTitle: getLocationTitle(location),
-      color: location.color || '#3b82f6',
-      slots: effectiveSlots,
-      bookedSlotIds: marks.bookedSlotIds,
-      partialSlotIds: marks.partialSlotIds,
-      cancelledSlotIds: marks.cancelledSlotIds,
-      bookings: locationBookings,
-      slotStatuses,
-    })
-  }
-
-  return indicators
+  return days.value.forDate(date)
 }
 
 // Handle week strip select (day click) - any available day
@@ -263,8 +154,7 @@ function onWeekDayClick(date: Date) {
 
 // Check if a date has bookings
 function hasBookings(date: Date): boolean {
-  const key = toDateKey(date)
-  return bookingsByDate.value.has(key)
+  return days.value.hasBookings(date)
 }
 
 // Check if a date is highlighted (selected) for month view

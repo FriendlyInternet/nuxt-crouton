@@ -1,13 +1,21 @@
 <script setup lang="ts">
 import type { LocationData } from '../types/booking'
+import { coordinatesBounds, locationCoordinates } from '../utils/location-coordinates'
 
 interface Props {
   locations: LocationData[]
   /** Selected location IDs for filtering */
   selectedLocations: string[]
+  /** Fill the parent's height instead of the fixed Panel height (the `bookings-map` block, #4948) */
+  fill?: boolean
+  /** On load, zoom to fit every pin (#4948) */
+  fitAll?: boolean
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  fill: false,
+  fitAll: false,
+})
 
 const emit = defineEmits<{
   'toggle-location': [locationId: string]
@@ -27,36 +35,12 @@ function getLocationTitle(location: LocationData): string {
     || t('bookings.untitled')
 }
 
-// Parse GeoJSON coordinates from location data
-function parseLocationCoordinates(location: LocationData): [number, number] | null {
-  if (!location.location) return null
-
-  try {
-    const geo = typeof location.location === 'string'
-      ? JSON.parse(location.location)
-      : location.location
-
-    if (geo?.type === 'Point' && Array.isArray(geo.coordinates) && geo.coordinates.length >= 2) {
-      return [geo.coordinates[0], geo.coordinates[1]]
-    }
-
-    if (Array.isArray(geo) && geo.length >= 2) {
-      return [geo[0], geo[1]]
-    }
-
-    return null
-  }
-  catch {
-    return null
-  }
-}
-
 // Get locations with valid coordinates for the map
 const locationsWithCoordinates = computed(() => {
   return props.locations
     .map(location => ({
       ...location,
-      coordinates: parseLocationCoordinates(location),
+      coordinates: locationCoordinates(location),
     }))
     .filter(loc => loc.coordinates !== null) as Array<LocationData & { coordinates: [number, number] }>
 })
@@ -82,13 +66,17 @@ function onMarkerClick(locationId: string) {
   emit('toggle-location', locationId)
 }
 
-function onMapLoad() {
+function onMapLoad(map?: { fitBounds?: (bounds: [[number, number], [number, number]], options?: Record<string, unknown>) => void }) {
+  if (props.fitAll && locationsWithCoordinates.value.length >= 2) {
+    const bounds = coordinatesBounds(locationsWithCoordinates.value.map(l => l.coordinates))
+    if (bounds) map?.fitBounds?.(bounds, { padding: 40, maxZoom: 14 })
+  }
   emit('ready')
 }
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg h-[180px] md:h-[250px]">
+  <div class="overflow-hidden rounded-lg" :class="fill ? 'h-full' : 'h-[180px] md:h-[250px]'">
     <CroutonMapsMap
       :center="mapCenter"
       :zoom="12"

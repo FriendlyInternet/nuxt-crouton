@@ -40,11 +40,12 @@ const GROUPS = [
 // `stock` = how many of the location's own product can be booked per slot (#4172);
 // a location without slots has an empty `slots` list and books the full day.
 const LOCATIONS = [
-  { key: 'center-court', title: 'Center Court', color: '#3b82f6', city: 'Antwerpen', stock: 1,
+// `coordinates` = GeoJSON `[lng, lat]` of the city, so the map block shows a pin (#4948).
+  { key: 'center-court', title: 'Center Court', color: '#3b82f6', city: 'Antwerpen', coordinates: [4.4025, 51.2194], stock: 1,
     slots: [{ id: 'slot-0900', label: '09:00 – 10:00' }, { id: 'slot-1000', label: '10:00 – 11:00' }, { id: 'slot-1100', label: '11:00 – 12:00' }] },
-  { key: 'park-court', title: 'Park Court', color: '#22c55e', city: 'Gent', stock: 1,
+  { key: 'park-court', title: 'Park Court', color: '#22c55e', city: 'Gent', coordinates: [3.7174, 51.0543], stock: 1,
     slots: [{ id: 'slot-1400', label: '14:00 – 15:00' }, { id: 'slot-1500', label: '15:00 – 16:00' }] },
-  { key: 'kayak-rental', title: 'Kayak Rental', color: '#f59e0b', city: 'Brugge', stock: 8, slots: [] as { id: string, label: string }[] },
+  { key: 'kayak-rental', title: 'Kayak Rental', color: '#f59e0b', city: 'Brugge', coordinates: [3.2247, 51.2093], stock: 8, slots: [] as { id: string, label: string }[] },
 ]
 
 const BOOKINGS = [
@@ -82,6 +83,7 @@ export default defineNitroPlugin((nitroApp) => {
 
       await db.insert(bookingsLocations).values(LOCATIONS.map(l => ({
         id: locId(l.key), title: l.title, color: l.color, city: l.city,
+        location: JSON.stringify({ type: 'Point', coordinates: l.coordinates }),
         slots: l.slots,
         translations: { en: { title: l.title, city: l.city }, nl: { title: l.title, city: l.city } },
         ...base,

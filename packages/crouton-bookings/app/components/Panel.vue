@@ -2,6 +2,7 @@
 import type { Booking, LocationData, SettingsData } from '../types/booking'
 import type { BookingsStore } from '../composables/useBookingsStore'
 import { locationsFor, tabValueFor } from '../utils/location-tabs'
+import { canShowLocationMap } from '../utils/location-coordinates'
 
 interface FilterState {
   statuses: string[]
@@ -175,34 +176,10 @@ const calendarView = store.calendarView
 // Tapping the calendar's month/week label goes to today and selects it (#4516)
 const onGoToToday = store.goToToday
 
-// Parse GeoJSON coordinates from location data
-function parseLocationCoordinates(location: LocationData): [number, number] | null {
-  if (!location.location) return null
-
-  try {
-    const geo = typeof location.location === 'string'
-      ? JSON.parse(location.location)
-      : location.location
-
-    if (geo?.type === 'Point' && Array.isArray(geo.coordinates) && geo.coordinates.length >= 2) {
-      return [geo.coordinates[0], geo.coordinates[1]]
-    }
-
-    if (Array.isArray(geo) && geo.length >= 2) {
-      return [geo[0], geo[1]]
-    }
-
-    return null
-  }
-  catch {
-    return null
-  }
-}
-
-// Check if we have any locations with coordinates to show map toggle
-const hasLocationsWithCoordinates = computed(() => {
-  return resolvedLocations.value.some(location => parseLocationCoordinates(location) !== null)
-})
+// Show the map toggle only with coordinates AND the crouton-maps layer — an app
+// extending bookings without maps would otherwise get an empty map (#4948)
+const mapsInstalled = !!(useAppConfig() as { croutonApps?: Record<string, unknown> }).croutonApps?.maps
+const hasLocationsWithCoordinates = computed(() => canShowLocationMap(resolvedLocations.value, mapsInstalled))
 
 // Toggle location filter (used by map marker clicks)
 const toggleLocation = store.toggleLocation

@@ -148,6 +148,10 @@
         "cancel": "Annuler"
       }
     },
+    "map": {
+      "needsMaps": "Ajoutez @fyit/crouton-maps pour afficher la carte",
+      "noCoordinates": "Aucun lieu n'a encore de coordonnées"
+    },
     "createCard": {
       "editBookingFor": "Modifier la réservation pour",
       "newBookingFor": "Nouvelle réservation pour",

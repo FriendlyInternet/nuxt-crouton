@@ -64,7 +64,7 @@ A block is registered by adding a `CroutonLayoutBlockDefinition` under `croutonL
 | `entity-form` | `CroutonLayoutForm` | 320 | 50 | `collection`, `heading` |
 | `stats` | `CroutonLayoutSpikeStats` | 200 | 40 | — |
 
-**Bookings additions** — `packages/crouton-bookings/app/app.config.ts`: `bookings-calendar` (`CroutonBookingsLayoutCalendar`, 520/65), `bookings-calendar-only` (460/60), `bookings-list` (300/40), `bookings-locations` (220/25), `bookings-filters` (240/25), `bookings-create` (300/30).
+**Bookings additions** — `packages/crouton-bookings/app/app.config.ts`: `bookings-calendar` (`CroutonBookingsLayoutCalendar`, 520/65), `bookings-calendar-only` (460/60), `bookings-list` (300/40), `bookings-locations` (220/25), `bookings-filters` (240/25), `bookings-create` (300/30), `bookings-map` (260/30; needs `@fyit/crouton-maps`).
 
 **The sizing contract** (fields on the definition, `crouton-core/app/types/layout-block.ts`; all optional, undeclared ⇒ fully fluid, `minWidth` treated as 0):
 

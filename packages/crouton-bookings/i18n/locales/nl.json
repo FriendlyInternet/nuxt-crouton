@@ -148,6 +148,10 @@
         "cancel": "Annuleren"
       }
     },
+    "map": {
+      "needsMaps": "Voeg @fyit/crouton-maps toe om de kaart te tonen",
+      "noCoordinates": "Nog geen locatie heeft coördinaten"
+    },
     "createCard": {
       "editBookingFor": "Boeking bewerken voor",
       "newBookingFor": "Nieuwe boeking voor",

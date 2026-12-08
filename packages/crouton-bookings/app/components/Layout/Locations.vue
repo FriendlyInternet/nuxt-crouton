@@ -11,8 +11,9 @@
  * `CroutonBookingsPanelMap` (#924 gap-report note): the map needs per-location
  * geo coordinates + a live maplibre instance, and the native map's value comes
  * from being wired to Panel's flyTo / focus-on-map orchestration — none of which
- * survives as a standalone pane. The list is the robust atomic equivalent; a
- * map-backed variant is a follow-up once cross-pane focus is expressible.
+ * survives as a standalone pane. The list is the robust atomic equivalent. The
+ * map version is `bookings-map` (`Layout/Map.vue`, #4948): it shares this
+ * block's `toggle-location` wiring.
  */
 import type { LocationData } from '../../types/booking'
 
