@@ -18,7 +18,9 @@ Auth email log history with stats, filtering and error details
 
 File: `app/components/Admin/EmailLogs.vue`
 
-No props, events or slots.
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `hideHeader` | `boolean` | `false` | no | Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4929) |
 
 ## AuthRouteModal
 
