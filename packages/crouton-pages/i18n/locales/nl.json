@@ -117,6 +117,8 @@
     },
     "editor": {
       "notSavedYet": "Nog niet opgeslagen",
+      "history": "Geschiedenis",
+      "historyTitle": "Paginageschiedenis",
       "resetToLastSave": "Terug naar laatste opslag",
       "resetToLastSaveAction": "Terugzetten",
       "resetToLastSaveConfirmTitle": "Terug naar laatste opslag?",

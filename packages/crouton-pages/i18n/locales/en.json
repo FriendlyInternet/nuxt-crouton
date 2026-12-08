@@ -117,6 +117,8 @@
     },
     "editor": {
       "notSavedYet": "Not saved yet",
+      "history": "History",
+      "historyTitle": "Page history",
       "resetToLastSave": "Reset to last save",
       "resetToLastSaveAction": "Reset",
       "resetToLastSaveConfirmTitle": "Reset to last save?",

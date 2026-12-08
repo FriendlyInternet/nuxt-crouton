@@ -117,6 +117,8 @@
     },
     "editor": {
       "notSavedYet": "Pas encore enregistré",
+      "history": "Historique",
+      "historyTitle": "Historique de la page",
       "resetToLastSave": "Revenir au dernier enregistrement",
       "resetToLastSaveAction": "Revenir",
       "resetToLastSaveConfirmTitle": "Revenir au dernier enregistrement ?",

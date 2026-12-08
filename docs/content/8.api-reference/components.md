@@ -754,3 +754,4 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 - `CroutonForm`
 - `CroutonLoading`
 - `CroutonAuthRouteModal`
+- `CroutonActivityItemHistory`
