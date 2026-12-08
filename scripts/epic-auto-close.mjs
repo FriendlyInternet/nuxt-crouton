@@ -4,7 +4,7 @@
 //   2. its staging test card got the owner's `ok` (status:verified) — or it never gets a card
 //      (the merged PR touched nothing Deploy Apps deploys, e.g. a pipeline-only epic);
 //   3. its postmortem is posted (<!-- postmortem:done -->; a `skipped` one waits — re-run or /close-epic).
-// Plus a guard: every sub-issue is closed. `/close-epic` stays as the owner's fallback.
+// Plus guards: every sub-issue is closed, and no step is pending (bot step list or epic text, #4936). `/close-epic` stays as the owner's fallback.
 //
 // decideAutoClose() is pure; runAutoClose() does the I/O with the github-script context. It runs
 // from the `auto-close` job in postmortem.yml (Harness App token, so the close cascades into
@@ -13,7 +13,7 @@
 import { postmortemState, isPipelineAuthor } from './postmortem.mjs'
 import { CARD_MARKER } from './test-card.mjs'
 import { fileMatchesAny } from './deploy-detect.mjs'
-import { stepsPending } from './lib/epic-steps.mjs'
+import { pendingDetail } from './lib/epic-steps.mjs'
 import { epicOnMain, findEpicPrs, findTicketPrs } from './lib/epic-on-main.mjs'
 
 /** Copy of `on.push.paths` in .github/workflows/deploy-apps.yml (drift-guarded by the test). */
@@ -28,20 +28,21 @@ export const DEPLOY_PATHS = [
 const labelNames = ls => (ls || []).map(l => (typeof l === 'string' ? l : l.name))
 
 /**
- * @param {{ state?: string, labels?: string[], subIssues?: object[], prs?: object[], main?: object, comments?: object[], prFiles?: string[], pendingSteps?: number }} input
+ * @param {{ state?: string, labels?: string[], subIssues?: object[], prs?: object[], main?: object, comments?: object[], prFiles?: string[], pendingSteps?: number, pendingReason?: string }} input
  *   prs: the epic's epic/<N>- → main PRs · main: epicOnMain()'s result (#4912; derived from prs
  *   when missing) · prFiles: the files of the PRs that put it on main
  *   pendingSteps: steps of a `tickets:rolling` epic not finished yet (#3846; a second safety net —
- *   the epic→main PR already waits for them)
+ *   the epic→main PR already waits for them; since #4936 also steps listed in the epic text)
+ *   pendingReason: pendingDetail()'s reason, shown instead of the default text when given
  * @returns {{ action: 'none'|'wait'|'close', reason: string, waiting: string[] }}
  */
-export function decideAutoClose({ state = 'open', labels = [], subIssues = [], prs = [], main, comments = [], prFiles = [], pendingSteps = 0 } = {}) {
+export function decideAutoClose({ state = 'open', labels = [], subIssues = [], prs = [], main, comments = [], prFiles = [], pendingSteps = 0, pendingReason = '' } = {}) {
   if (state === 'closed') return { action: 'none', reason: 'epic already closed', waiting: [] }
   if (!labels.includes('epic')) return { action: 'none', reason: 'not an epic', waiting: [] }
   const m = main || mainFromPrs(prs)
   const waiting = [
     ...waitOnSubIssues(subIssues),
-    ...(pendingSteps > 0 ? [`${pendingSteps} step(s) not finished (rolling epic)`] : []),
+    ...(pendingSteps > 0 ? [pendingReason || `${pendingSteps} step(s) not finished (rolling epic)`] : []),
     ...waitOnMain(m),
     ...waitOnTestCard({ labels, comments, prFiles, merged: m.onMain }),
     ...waitOnPostmortem(comments)
@@ -121,7 +122,8 @@ export async function readAutoCloseInputs({ github, context }, n) {
     prFiles.push(...files.map(f => f.filename))
   }
   const labels = labelNames(issue.labels)
-  return { issue, input: { state: issue.state, labels, subIssues, prs, main, comments, prFiles, pendingSteps: stepsPending({ labels, comments, subIssues }) } }
+  const pending = pendingDetail({ labels, comments, subIssues, body: issue.body || '' })
+  return { issue, input: { state: issue.state, labels, subIssues, prs, main, comments, prFiles, pendingSteps: pending.pending, pendingReason: pending.reason } }
 }
 
 /** Decide, and on `close` close the epic as completed + strip its status:* labels + say so once. */
