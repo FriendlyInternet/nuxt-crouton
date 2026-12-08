@@ -15,11 +15,16 @@
  *
  * The composer is wrapped in a non-editable shell (`contenteditable=false`) so
  * TipTap doesn't fight CroutonLayout's own drag/resize handling.
+ *
+ * The header's **Edit layout** button (#4762) opens the full-screen four-size
+ * editor (`PaneLayoutFullscreen`); its Done writes the whole tree back to
+ * `attrs.layout`. Disabled until the block holds a valid layout.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { PaneBlockAttrs } from '../../../types/blocks'
+import { seedPaneLayout } from '../../../utils/pane-layout-edit'
 
 const props = defineProps<{
   node: { attrs: PaneBlockAttrs }
@@ -41,6 +46,14 @@ const layout = computed<LayoutTree | null>({
   get: () => props.node.attrs.layout ?? null,
   set: (value) => props.updateAttributes({ layout: value })
 })
+
+// The validated layout the full-screen editor starts from (null → nothing to edit yet).
+const seed = computed(() => seedPaneLayout(props.node.attrs.layout))
+const editOpen = ref(false)
+
+function saveLayout(tree: LayoutTree) {
+  props.updateAttributes({ layout: tree })
+}
 </script>
 
 <template>
@@ -60,6 +73,30 @@ const layout = computed<LayoutTree | null>({
           {{ t('pages.blockLibrary.pane.name', 'Pane Layout') }}
         </span>
         <div class="flex-1" />
+        <!-- Button area swallows taps so a press on the (disabled) button never
+             focuses the editor text or moves the selection (phone keyboard + scroll). -->
+        <div
+          class="flex items-center gap-2"
+          @mousedown.prevent
+          @pointerdown.stop
+          @click.stop
+        >
+          <!-- Visible hint: the tooltip below is hover-only and never shows on touch -->
+          <span v-if="!seed" class="text-xs text-muted">
+            {{ t('pages.paneBlock.placeBlockFirst') }}
+          </span>
+          <UTooltip :text="t('pages.paneBlock.placeBlockFirst')" :disabled="!!seed">
+            <UButton
+              size="xs"
+              variant="soft"
+              icon="i-lucide-maximize-2"
+              :disabled="!seed"
+              @click="editOpen = true"
+            >
+              {{ t('pages.paneBlock.editLayout') }}
+            </UButton>
+          </UTooltip>
+        </div>
         <UButton
           size="xs"
           variant="ghost"
@@ -75,5 +112,13 @@ const layout = computed<LayoutTree | null>({
         <CroutonLayout v-model="layout" />
       </div>
     </div>
+
+    <!-- Full-screen four-size editor (#4762) -->
+    <CroutonPagesBlocksViewsPaneLayoutFullscreen
+      v-if="seed"
+      v-model:open="editOpen"
+      :layout="seed"
+      @save="saveLayout"
+    />
   </NodeViewWrapper>
 </template>

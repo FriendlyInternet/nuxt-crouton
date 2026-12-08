@@ -1651,6 +1651,9 @@ importers:
       '@fyit/crouton-collab':
         specifier: workspace:*
         version: link:../crouton-collab
+      '@fyit/crouton-layout':
+        specifier: workspace:0.x
+        version: link:../crouton-layout
       '@vitejs/plugin-vue':
         specifier: ^6.0.0
         version: 6.0.10(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))

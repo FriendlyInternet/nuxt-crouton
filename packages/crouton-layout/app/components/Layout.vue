@@ -56,17 +56,20 @@ const { blocksList, getBlock, checkViability } = useCroutonLayoutBlocks()
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
 // The tree's store options (#3650) ride along untouched, so an edit never drops them.
 const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
+// …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints.
+const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
 watch(
   () => props.modelValue,
   (v) => {
     root.value = v?.root ?? null
     sources.value = v?.sources
+    breakpoints.value = v?.breakpoints
   },
 )
 
 function apply(next: LayoutNode | null) {
   root.value = next
-  emit('update:modelValue', next ? withTreeExtras(next, sources.value) : null)
+  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value) : null)
 }
 
 // ---- Edit API (provided to every editor pane) -----------------------------

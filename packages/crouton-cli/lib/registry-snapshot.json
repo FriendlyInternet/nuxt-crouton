@@ -836,6 +836,7 @@
         "CroutonLayoutCollection",
         "CroutonLayoutForm",
         "CroutonLayoutRenderer",
+        "CroutonLayoutResponsiveRenderer",
         "CroutonLayoutSpikeStats",
         "CroutonLayoutStoreScope"
       ]
