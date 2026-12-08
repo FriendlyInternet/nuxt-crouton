@@ -4,6 +4,7 @@ import { needsReview, sweepScope, sweepAll, FULL_SWEEP_MS } from './build-review
 import { isRateLimitError } from './lib/rate-limit.mjs'
 
 const now = Date.parse('2026-11-02T12:00:00Z')
+const user = { login: 'nuxt-harness[bot]' }
 const pr = (o = {}) => ({ headRefName: 'work-1', baseRefName: 'main', headRefOid: 'X', state: 'OPEN', isDraft: false, author: { login: 'app/nuxt-harness' }, ...o })
 const gate = (o = {}) => [{ name: 'CI Gate', status: 'completed', conclusion: 'success', started_at: '2026-11-02T11:00:00Z', completed_at: '2026-11-02T11:30:00Z', ...o }]
 const run = (o = {}) => needsReview({ pr: pr(), checks: gate(), comments: [], headCommitDate: '2026-11-02T10:00:00Z', now, ...o })
@@ -13,7 +14,15 @@ test('(a) green, old, no markers → needs review (main and epic)', () => {
   assert.equal(run({ pr: pr({ baseRefName: 'epic/1-x' }) }), true)
 })
 test('(b) review marker present → no', () => {
-  assert.equal(run({ comments: [{ body: '<!-- build-review-sha:X -->', created_at: '2026-11-02T11:40:00Z' }] }), false)
+  assert.equal(run({ comments: [{ body: '<!-- build-review-sha:X -->', created_at: '2026-11-02T11:40:00Z', user }] }), false)
+})
+test('(#4987) a marker written by anyone but our bots is ignored', () => {
+  for (const login of ['pmcp', 'someone[bot]']) {
+    for (const body of ['<!-- build-review-sha:X -->', '<!-- build-review-sweep:X -->', '<!-- build-review-failed-sha:X -->']) {
+      assert.equal(run({ comments: [{ body, created_at: '2026-11-02T11:40:00Z', user: { login } }] }), true)
+    }
+  }
+  assert.equal(run({ comments: [{ body: '<!-- build-review-sweep:X -->', created_at: '2026-11-02T11:40:00Z', user: { login: 'github-actions[bot]' } }] }), false)
 })
 test('(c) younger than 15 min → no', () => {
   assert.equal(run({ checks: gate({ completed_at: '2026-11-02T11:50:00Z' }) }), false)
@@ -23,11 +32,11 @@ test('(d) CI Gate not success → no', () => {
   assert.equal(run({ checks: [] }), false)
 })
 test('(e) sweep already dispatched for this SHA → no', () => {
-  assert.equal(run({ comments: [{ body: '<!-- build-review-sweep:X -->', created_at: '2026-11-02T11:45:00Z' }] }), false)
+  assert.equal(run({ comments: [{ body: '<!-- build-review-sweep:X -->', created_at: '2026-11-02T11:45:00Z', user }] }), false)
 })
 test('(f) failed review on this SHA is not re-dispatched', () => {
-  assert.equal(run({ comments: [{ body: '<!-- build-review-failed -->', created_at: '2026-11-02T11:00:00Z' }] }), false)
-  assert.equal(run({ comments: [{ body: '<!-- build-review-failed -->\n<!-- build-review-failed-sha:X -->', created_at: '2026-11-02T09:00:00Z' }] }), false)
+  assert.equal(run({ comments: [{ body: '<!-- build-review-failed -->', created_at: '2026-11-02T11:00:00Z', user }] }), false)
+  assert.equal(run({ comments: [{ body: '<!-- build-review-failed -->\n<!-- build-review-failed-sha:X -->', created_at: '2026-11-02T09:00:00Z', user }] }), false)
 })
 test('(g) push after a failure re-arms', () => {
   assert.equal(run({ pr: pr({ headRefOid: 'Y' }), comments: [{ body: '<!-- build-review-failed -->\n<!-- build-review-failed-sha:X -->', created_at: '2026-11-02T09:00:00Z' }] }), true)
@@ -99,7 +108,7 @@ test('(rule) after >60 min with no full sweep, one unrelated event sweeps all PR
   assert.deepEqual(sweepScope({ eventName: 'workflow_run', candidates: '[3384]', lastFullSweepAt: last, now: T + 20 * MIN }), { all: false, prs: [3384] })
   assert.equal(sweepScope({ eventName: 'workflow_run', candidates: '[3384]', lastFullSweepAt: last, now: T + 70 * MIN }).all, true)
   assert.equal(due(T + 70 * MIN), true)
-  const marker = [{ body: '<!-- build-review-sweep:abc -->', created_at: at(70) }]
+  const marker = [{ body: '<!-- build-review-sweep:abc -->', created_at: at(70), user }]
   assert.deepEqual(sweepScope({ eventName: 'workflow_run', candidates: '[3384]', lastFullSweepAt: at(70), now: T + 80 * MIN }), { all: false, prs: [3384] })
   assert.equal(due(T + 80 * MIN, marker), false)
 })

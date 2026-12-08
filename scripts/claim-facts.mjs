@@ -21,6 +21,8 @@
 //                   refused #1791 permanently, and would refuse every epic-topology issue the
 //                   moment its first sub-PR merged.
 
+import { sameRepoPr } from './lib/pipeline-author.mjs'
+
 /** Does this PR body reference the issue with a closing keyword? */
 export function referencesIssue(body, issueNumber) {
   const re = new RegExp(`(clos(e|es|ed)|fix(es|ed)?|resolv(e|es|ed))\\s+#${issueNumber}\\b`, 'i')
@@ -29,6 +31,7 @@ export function referencesIssue(body, issueNumber) {
 
 /** Head/base refs and merge state of one search hit (the search API returns neither ref). */
 async function fetchPrFacts({ github, owner, repo, it, warn }) {
+  let foreign = false
   let headRef = null
   let baseRef = null
   let merged = Boolean(it.pull_request?.merged_at)
@@ -39,12 +42,13 @@ async function fetchPrFacts({ github, owner, repo, it, warn }) {
     baseRef = pr.base?.ref ?? null
     merged = Boolean(pr.merged_at)
     mergedAt = pr.merged_at ?? null
+    foreign = !sameRepoPr(pr, `${owner}/${repo}`) // #4987: a branch outside this repo never claims
   } catch (e) {
     // Leave baseRef null. `decideClaim` then treats a merge as landed — the safer
     // pre-#2027 default, so an unreachable API cannot silently UNLOCK an issue.
     warn(`claim facts: could not fetch PR #${it.number} (${e.message})`)
   }
-  return { headRef, baseRef, merged, mergedAt }
+  return { foreign, headRef, baseRef, merged, mergedAt }
 }
 
 /** When `status:in-progress` was applied (the weakest signal) and when the issue was last reopened. */
@@ -94,7 +98,8 @@ async function fetchLinkedPrs({ github, owner, repo, issueNumber, warn }) {
   const selfPrs = []
   for (const it of found.items || []) {
     if (!referencesIssue(it.body, issueNumber)) continue
-    const { headRef, baseRef, merged, mergedAt } = await fetchPrFacts({ github, owner, repo, it, warn })
+    const { foreign, headRef, baseRef, merged, mergedAt } = await fetchPrFacts({ github, owner, repo, it, warn })
+    if (foreign) continue // an unreadable PR still counts, as before
     if (headRef === `work-${issueNumber}`) {
       selfPr = it.number
       selfPrs.push(it.number)

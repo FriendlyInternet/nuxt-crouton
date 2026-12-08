@@ -15,6 +15,7 @@ import { deferOrThrow } from './lib/rate-limit.mjs'
 import { parsePlan } from './lib/plan-shape.mjs'
 import { SPLIT_MARKER, NOTE_MARKER, splitBody, splitLabels } from './lib/plan-split.mjs'
 import { planToBuild, byBot, VERDICT } from './lib/reviewed-plan.mjs'
+import { byPipelineBot } from './lib/pipeline-author.mjs'
 
 const run = promisify(execFile)
 
@@ -197,8 +198,10 @@ function pendingLine(c) {
   return c.resetAt ? `🔁 GitHub limit reached, retrying after ${hhmm(c.resetAt)} UTC` : '🔁 GitHub limit reached, retrying at the next hourly sweep'
 }
 
+// Saved steps on the issue — only our bots' comments count (#4987).
 export const listMarkers = async (d, issue, token) =>
-  (await lines(await d.gh(['api', '--paginate', `repos/${d.repo}/issues/${issue}/comments?per_page=100`, '--jq', '.[] | {id, body}'], { token })))
+  (await lines(await d.gh(['api', '--paginate', `repos/${d.repo}/issues/${issue}/comments?per_page=100`, '--jq', '.[] | {id, body, user: {login: .user.login}}'], { token })))
+    .filter(byPipelineBot)
     .map((c) => ({ id: c.id, step: parseHandoff(c.body) }))
     .filter((c) => c.step)
 
