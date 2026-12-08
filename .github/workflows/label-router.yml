@@ -6,6 +6,8 @@ name: Label router (work-this · delegate · plan:approved)
 # right pipeline workflow (all three are now `workflow_dispatch`-only):
 #   • `work-this`            (human or Harness App) → epic ⇒ decompose-on-issue-pidev.yml;
 #                            plan-first route ⇒ work-issue-pidev.yml mode=plan; else ⇒ build.
+#                            Already `plan:approved` ⇒ handoff plan-build with orPlain: the same
+#                            approved plan, or a plain build if none / reopened after it (#4953).
 #   • `delegate`/`delegate-pi` (Harness App ONLY)   → decompose-on-issue-pidev.yml.
 #   • `plan:approved`        (Harness App ONLY)     → build from the approved plan (handoff plan-build).
 # Routing rules are unchanged: scripts/epic-route.mjs, scripts/lib/plan-route.mjs, .claude/plan-routing.json.
@@ -90,8 +92,8 @@ jobs:
               gh issue view "$ISSUE" --repo "$REPO" --json title,body --jq '.title + "\n" + .body' > "$RUNNER_TEMP/route-issue.txt"
               LABELS="$(gh issue view "$ISSUE" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')"
               if echo ",$LABELS," | grep -q ',plan:approved,'; then
-                echo "issue #$ISSUE already carries plan:approved → build"
-                dispatch work-issue-pidev.yml "$(jq -nc --arg i "$ISSUE" '{issue:$i}')"
+                echo "issue #$ISSUE already carries plan:approved → build from the approved plan (#4953)"
+                node scripts/handoff-exec.mjs plan-build "$(jq -nc --argjson i "$ISSUE" '{issue:$i,orPlain:true,from_label:"true"}')"
                 exit 0
               fi
               # #3208: a big (epic) issue is split, not built; #3238: so is one asking for a design sign-off (mockup hold first).
