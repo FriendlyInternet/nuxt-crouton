@@ -30,6 +30,7 @@ declare module 'nitropack' {
       after?: Record<string, unknown> | null
       actor?: { userId?: string, name?: string }
       source?: string
+      metadata?: Record<string, unknown>
     }) => void | Promise<void>
   }
 }

@@ -14,6 +14,8 @@ export interface RecordActivityInput {
   actor?: { userId?: string, name?: string }
   /** What wrote it (e.g. 'nightly-task', 'mcp'). Stored as metadata.mutationSource and used as the name when nobody is known. */
   source?: string
+  /** Extra details stored with the row; never overrides mutationSource. */
+  metadata?: Record<string, unknown>
 }
 
 interface SessionUser { id: string, name?: string | null, email?: string | null }
@@ -61,7 +63,7 @@ async function writeActivity(event: H3Event | null, input: RecordActivityInput):
     userId,
     userName,
     changes: buildActivityChanges(input.operation, input.before, input.after),
-    metadata: { mutationSource: input.source ?? 'server' }
+    metadata: { ...input.metadata, mutationSource: input.source ?? 'server' }
   })
 }
 
