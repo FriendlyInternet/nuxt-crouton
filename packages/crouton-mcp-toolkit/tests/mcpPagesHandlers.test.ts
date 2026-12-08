@@ -36,7 +36,7 @@ const deps = vi.hoisted(() => {
       pageTypes: ['pages:regular']
     }),
     pagesAccess: () => undefined,
-    coreSettingsDeps: () => ({ findTeam: spy('findTeam'), can: spy('can'), renameTeam: spy('renameTeam') })
+    coreSettingsDeps: () => ({ findTeam: spy('findTeam'), can: spy('can'), updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined } })
   }
 })
 

@@ -10,8 +10,8 @@
  *
  * The token names a user, never a team: each tool takes a `team` argument
  * (from `list_teams`), checked on every call: the page tools with `canEditPages`,
- * `update_team` (#4609, a core-settings tool) with `team:manage` — the Team
- * settings screen's rule.
+ * `update_team` (#4609/#4932, a core-settings tool: name, slug, logo) with
+ * `team:manage` — the Team settings screen's rule.
  */
 import { createError, getHeader, getRequestURL, setResponseHeader, type H3Event } from 'h3'
 import { resolveSignInAccess, signInDeps } from './lib/auth'
@@ -52,7 +52,7 @@ export default defineMcpHandler({
     'The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.',
     'To make a page the team\'s home page ("/") use set_home_page.',
     'To change a page\'s settings or per-locale title/slug/SEO use update_page_settings; to move or reorder a page use move_page. Both save at once and never publish; tell the owner to reload an open editor before saving.',
-    'To rename a team use update_team (team, name): only a team admin/owner may, the name must be 2–50 characters; it changes nothing else.'
+    'To change a team\'s name, web address (slug) or logo use update_team (team, name?, slug?, logo?): only a team admin/owner may, with the Team settings screen\'s checks; an empty logo leaves it unchanged; if the slug changes, tell the owner old links stop working.'
   ].join(' '),
   tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam],
   // Explicitly empty: a missing field makes the toolkit fall back to the shared

@@ -1,7 +1,7 @@
 // css-setup.ts - Setup Tailwind CSS @source directive for Nuxt Crouton layers
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { fileExists } from '@fyit/crouton-core/shared/utils/fs'
+import { fileExists } from './fs.ts'
 import { addToConfigArray } from './update-nuxt-config.ts'
 
 interface CssFile {
