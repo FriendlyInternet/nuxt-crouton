@@ -77,6 +77,7 @@ function done(close: () => void) {
           />
         </div>
         <div class="min-h-0 flex-1">
+          <!-- runtime-cost-ok: the key changes only when the set of store sources changes, and the scope reads its stores once at setup so it must rebuild -->
           <CroutonLayoutStoreScope v-if="localTree" :key="storesKey" :stores="stores">
             <CroutonLayoutBreakpointAuthor v-model="localTree" />
           </CroutonLayoutStoreScope>

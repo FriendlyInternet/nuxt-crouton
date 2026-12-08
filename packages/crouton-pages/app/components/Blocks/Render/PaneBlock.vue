@@ -58,6 +58,7 @@ const height = computed<number>(() => {
   >
     <!-- View mode: a published page is served, not authored — render at the
          breakpoint-resolved sizes with no draggable dividers (#937, #4762). -->
+    <!-- runtime-cost-ok: the key changes only when the set of store sources changes, and the scope reads its stores once at setup so it must rebuild -->
     <CroutonLayoutStoreScope :key="storesKey" :stores="stores">
       <CroutonLayoutResponsiveRenderer :tree="tree" :interactive="false" />
     </CroutonLayoutStoreScope>
