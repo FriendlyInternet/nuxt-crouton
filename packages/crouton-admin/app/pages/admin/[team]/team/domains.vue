@@ -28,7 +28,6 @@ const canManage = useCan('team:domains')
   <div>
     <CroutonPageHeader
       :title="title"
-      :section="t('navigation.team') || 'Team'"
     />
 
     <div class="p-4 sm:p-6 max-w-5xl">

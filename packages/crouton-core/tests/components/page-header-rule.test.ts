@@ -120,7 +120,7 @@ describe('one ☰, one bar per level', () => {
   // covers: T4
   it('(a) Team › Leden: TabsPanel + pageHeader meta + a CroutonPageHeader child → one bar, one ☰ pair, full width', async () => {
     route.meta = { pageHeader: true }
-    const Leden = defineComponent({ setup: () => () => h('div', [h(PageHeader, { title: 'Leden', meta: '1 lid', section: 'Team' })]) })
+    const Leden = defineComponent({ setup: () => () => h('div', [h(PageHeader, { title: 'Leden', meta: '1 lid' })]) })
     const w = await mountInPanel(Leden)
     const { navs, collapses, toggles } = counts(w)
     expect(navs).toHaveLength(1)
@@ -138,7 +138,7 @@ describe('one ☰, one bar per level', () => {
     route.meta = { pageHeader: true }
     const Omleidingen = defineComponent({
       setup: () => () => h('div', [
-        h(PageHeader, { title: 'Omleidingen', section: 'Team' }),
+        h(PageHeader, { title: 'Omleidingen' }),
         h(Suspense, null, { default: () => h(RedirectsList, { hideHeader }) })
       ])
     })
@@ -176,7 +176,7 @@ describe('one ☰, one bar per level', () => {
   async function mountTeamPage(title: string, Comp: any, hideHeader: boolean, extraStubs: Record<string, any>) {
     route.meta = { pageHeader: true }
     const Page = defineComponent({
-      setup: () => () => h('div', [h(PageHeader, { title, section: 'Team' }), h(Comp, { hideHeader })])
+      setup: () => () => h('div', [h(PageHeader, { title }), h(Comp, { hideHeader })])
     })
     return mountInPanel(Page, { stubs: extraStubs })
   }
