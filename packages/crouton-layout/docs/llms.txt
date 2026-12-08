@@ -10,6 +10,7 @@
 - `CroutonLayoutCollection`: Data-bound list block for a layout
 - `CroutonLayoutForm`: Data-bound form block: the detail half of a master/detail layout
 - `CroutonLayoutRenderer`: Renders a layout data tree into resizable, nestable panes
+- `CroutonLayoutResponsiveRenderer`: Renders a layout tree at the current width, picking the matching breakpoint widths
 - `CroutonLayoutSpikeStats`: Throwaway stats block from the layout spike (#713); goes when the spike does.
 - `CroutonLayoutStoreScope`: Owns the layout store copies that the layouts rendered inside it read; wrap a page's layouts in it.
 

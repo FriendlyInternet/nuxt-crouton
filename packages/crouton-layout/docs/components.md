@@ -72,6 +72,23 @@ File: `app/components/LayoutRenderer.vue`
 | --- | --- |
 | `layoutChange` | `[node: LayoutSplit, sizes: number[]]` |
 
+## CroutonLayoutResponsiveRenderer
+
+Renders a layout tree at the current width, picking the matching breakpoint widths
+
+File: `app/components/LayoutResponsiveRenderer.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `tree` | `LayoutTree` | - | yes |  |
+| `width` | `number` | - | no | Simulate a container width (px) instead of measuring — for the device frame. |
+| `interactive` | `boolean` | `true` | no | Forwarded to `CroutonLayoutRenderer`: `false` = VIEW mode (no draggable splitter — a served layout, not an authoring surface). Default `true` keeps the breakpoint-author / editor behaviour. (#937) |
+
+| Event | Payload |
+| --- | --- |
+| `expand` | `[blockId: string]` |
+| `layoutChange` | `[path: NodePath, sizes: number[]]` |
+
 ## CroutonLayoutSpikeStats
 
 Throwaway stats block from the layout spike (#713); goes when the spike does.
