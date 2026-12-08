@@ -212,8 +212,10 @@ const mainClasses = computed(() => {
 
           <!-- Editor -->
           <div class="flex-1 min-w-0 overflow-y-auto">
+            <!-- runtime-cost-ok: the key changes when the selected page changes; the editor must rebuild so it never shows or saves the previous page's text (#4906) -->
             <CroutonPagesInlineEditor
               v-if="editingPageId || isCreating"
+              :key="editingPageId ?? 'create'"
               :page-id="editingPageId"
               :default-parent-id="isCreating ? createParentId : null"
               @save="handleEditorSave"
