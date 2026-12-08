@@ -14,7 +14,7 @@
  * the tree's sources, re-keyed when that list changes (the scope reads `stores`
  * once), so it shows the same data as the published page.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { isSameLayout, seedPaneLayout } from '../../../utils/pane-layout-edit'
@@ -30,14 +30,16 @@ const open = defineModel<boolean>('open', { default: false })
 
 const { t } = useT()
 
-const seed = ref<LayoutTree | null>(seedPaneLayout(props.layout))
-const localTree = ref<LayoutTree | null>(seed.value ? structuredClone(seed.value) : null)
+// shallowRef keeps the seed out of deep reactivity; toRaw guards structuredClone,
+// which throws on a reactive Proxy (DataCloneError).
+const seed = shallowRef<LayoutTree | null>(seedPaneLayout(props.layout))
+const localTree = ref<LayoutTree | null>(seed.value ? structuredClone(toRaw(seed.value)) : null)
 
 // Re-seed every time the editor opens, so a discarded edit never lingers.
 watch(open, (isOpen) => {
   if (!isOpen) return
   seed.value = seedPaneLayout(props.layout)
-  localTree.value = seed.value ? structuredClone(seed.value) : null
+  localTree.value = seed.value ? structuredClone(toRaw(seed.value)) : null
 })
 
 const stores = computed(() => (localTree.value ? collectLayoutStores(localTree.value) : []))

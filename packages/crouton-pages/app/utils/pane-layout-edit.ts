@@ -10,13 +10,17 @@
  * not turn "changed"). It is a key-order-insensitive deep-equal: the sanitizer
  * rebuilds leaves with its own key order, so a string compare would lie.
  */
+import { toRaw } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { sanitizeLayoutTree } from '@fyit/crouton-core/app/utils/layout-tree'
 
 /** A validated deep copy of a pane block's layout, or `null` when there is none to edit. */
 export function seedPaneLayout(input: unknown): LayoutTree | null {
-  const tree = sanitizeLayoutTree(input)
-  return tree ? structuredClone(tree) : null
+  // `toRaw`: a reactive input (Vue props) is a Proxy, which structuredClone refuses.
+  // Unwrap before sanitizing too — the sanitizer rebuilds the tree, so its nested
+  // values would otherwise still be the input's Proxies.
+  const tree = sanitizeLayoutTree(toRaw(input))
+  return tree ? structuredClone(toRaw(tree)) : null
 }
 
 type Obj = Record<string, unknown>

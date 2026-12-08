@@ -10,6 +10,7 @@
  * Imports by relative path, like the other pages tests, so no Nuxt auto-imports.
  */
 import { describe, it, expect } from 'vitest'
+import { reactive } from 'vue'
 import type { LayoutNode, LayoutTree } from '../../crouton-core/app/types/layout'
 import { seedPaneLayout, isSameLayout } from '../app/utils/pane-layout-edit'
 import { patchBreakpoint } from '../../crouton-layout/app/utils/layout-responsive'
@@ -62,6 +63,17 @@ describe('seedPaneLayout', () => {
     expect(seedPaneLayout({})).toBeNull()
     expect(seedPaneLayout({ renderer: 'grid', root: { type: 'leaf', blockId: 'a' } })).toBeNull()
     expect(seedPaneLayout({ renderer: 'panes', root: { type: 'bogus' } })).toBeNull()
+  })
+
+  it('E4 — a reactive tree (TipTap attrs through Vue props) gives a deep copy and does not throw', () => {
+    const input = reactive(original())
+    let seed: LayoutTree | null = null
+    expect(() => { seed = seedPaneLayout(input) }).not.toThrow()
+    expect(seed).toEqual(original())
+    expect(seed).not.toBe(input)
+
+    seed!.sources!.bookings!.options!.scope = 'team'
+    expect(input.sources!.bookings!.options!.scope).toBe('personal')
   })
 })
 
