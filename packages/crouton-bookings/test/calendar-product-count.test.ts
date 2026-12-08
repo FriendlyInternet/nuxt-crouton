@@ -16,9 +16,13 @@ const template = descriptor.template!.content
 describe('Calendar.vue — product-rule counting (#4111)', () => {
   // covers: T3
   it('imports slotMarks and drops the old counting names', () => {
-    expect(script).toMatch(/import\s*\{\s*slotMarks\s*\}\s*from\s*'\.\.\/utils\/slot-marks'/)
+    // the per-day marks moved to the shared helper Calendar.vue uses (#4948)
+    expect(script).toMatch(/import\s*\{\s*createDayIndicators\b[^}]*\}\s*from\s*'\.\.\/utils\/day-indicators'/)
+    const helper = readFileSync(resolve(__dirname, '../app/utils/day-indicators.ts'), 'utf8')
+    expect(helper).toMatch(/import\s*\{\s*slotMarks\s*\}\s*from\s*'\.\/slot-marks'/)
     for (const name of ['slot.capacity', 'inventoryQuantity', 'inventoryBookedCount', 'isInventoryMode']) {
       expect(script, name).not.toContain(name)
+      expect(helper, name).not.toContain(name)
     }
   })
 
