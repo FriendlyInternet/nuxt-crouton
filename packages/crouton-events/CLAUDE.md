@@ -2,7 +2,7 @@
 
 ## Package Purpose
 
-Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks into `crouton:mutation` events to log all CREATE, UPDATE, DELETE operations with smart diff and user attribution.
+Audit trail for Nuxt Crouton collections. Server endpoints record every create/update/delete with `recordActivity` or the `crouton:activity` Nitro hook; the browser sends no entries (#4831).
 
 ## Key Files
 
@@ -19,7 +19,9 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 | `app/components/CroutonEventChangesTable.vue` | Before/after diff table |
 | `server/database/schema.ts` | Internal Drizzle schema for crouton_events table |
 | `server/database/migrations/` | SQL migrations bundled with the package |
-| `server/api/teams/[id]/crouton-collection-events/index.post.ts` | Write endpoint (called by tracker) |
+| `server/utils/record-activity.ts` | Server-side write: `recordActivity(event, input)`, never throws |
+| `server/utils/activity-changes.ts` | Field diff + value rule for server writes (`buildActivityChanges`, `toEventValue`) |
+| `server/plugins/activity-listener.ts` | `crouton:activity` hook → recordActivity; with a request the write finishes after the reply (`event.waitUntil`), without one it is awaited |
 | `server/api/teams/[id]/crouton-events/index.get.ts` | Query endpoint (called by useCroutonEvents) |
 | `server/api/teams/[id]/crouton-events/export.get.ts` | Export API endpoint |
 | `events-schema.json` | Event collection schema |
@@ -27,18 +29,37 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 ## How It Works
 
 ```
-User Action → nuxt-crouton mutation → crouton:mutation hook
-                                            ↓
-                                    Event Listener Plugin
-                                            ↓
-                                    Smart Diff (old → new)
-                                            ↓
-                                    Async Tracking (non-blocking)
-                                            ↓
-                                    crouton_events table
+save endpoint → crouton:activity hook → activity-listener plugin → recordActivity → crouton_events
 ```
 
 Every logged value goes through `toEventValue`: empty (`undefined`) becomes `null`, and a value whose JSON is over 1,000 characters is stored as a short marker, shown on the Activité page as « contenu long modifié ». Change detection still compares the full values.
+
+Guard: `scripts/lib/activity-guard.test.mjs` fails when a package list endpoint saves without recording (5 log/state tables allowlisted).
+
+## Server-side recording
+
+Saves that never pass through the browser (guest bookings, kassa orders, MCP tools, nightly tasks) write their Activité row on the server:
+
+```typescript
+import { recordActivity } from '@fyit/crouton-events/server/utils/record-activity'
+
+await recordActivity(event /* or null */, {
+  teamId, operation: 'create' | 'update' | 'delete', collection, itemId,
+  before, after,          // records; the diff is built for you
+  actor: { userId, name }, // optional: who did it when nobody is signed in
+  source: 'kassa'          // optional: stored as metadata.mutationSource (default 'server')
+})
+
+// or, without importing the package:
+await useNitroApp().hooks.callHook('crouton:activity', { event, teamId, operation, collection, itemId, before, after, source })
+```
+
+- **Who did it**, in order: the signed-in user of `event` (then `actor` is ignored) → `actor` (`userId ?? ''`, `name ?? source ?? ''`) → `source` (`userId ''`, name `source ?? ''`). `userId ''` means "no account".
+- `userName` for a session user follows `snapshotUserName` (name, email, `'Unknown User'`, or `''` when off).
+- Diff: create logs every field (oldValue null), update only changed fields, delete every field (newValue null); `id`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`, `teamId`, `owner` are skipped. Values over 1000 JSON characters are stored as the long-content marker.
+- `croutonEvents.enabled === false` writes nothing. Failures are logged with `console.error('[CroutonEvents] recordActivity failed', err)` and never thrown.
+- Called with `event`, the hook returns before the row is written: the write is handed to `event.waitUntil`, so a save never waits for Activité (#4766). Generated create/update/delete endpoints call this hook (crouton-cli).
+- The `crouton:activity` hook is declared in `server/crouton-hooks.d.ts`; a calling package adds its own local declaration (as for `crouton:operation`).
 
 ## Configuration
 
@@ -54,10 +75,6 @@ export default defineNuxtConfig({
       croutonEvents: {
         enabled: true,
         snapshotUserName: true,
-        errorHandling: {
-          mode: 'toast',        // 'silent' | 'toast' | 'throw'
-          logToConsole: true
-        },
         retention: {
           enabled: true,
           days: 90,
@@ -140,7 +157,7 @@ await exportToJSON({ filters })
 ## Common Tasks
 
 ### Disable tracking for specific collection
-Modify the event listener plugin to filter by collection name.
+Don't call `crouton:activity` from that collection's endpoints (and add it to the guard's allowlist with a reason).
 
 ### Add custom metadata
 Extend the event schema to include additional fields.

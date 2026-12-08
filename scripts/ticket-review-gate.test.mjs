@@ -256,15 +256,65 @@ test('fail open through the real CLI: a 502 on the issue read → exit 0, no hel
   assert.ok(!w2.calls().some((a) => a.join(' ').includes('labels[]=work-this')))
 })
 // covers: T2
-test('a pipeline-made ticket proceeds without reading the epic\'s comments', async () => {
+test('(#4958) a pipeline-made ticket with no verdict on the epic: the epic\'s comments are read and it still proceeds', async () => {
   const w = injected({ ticket: { ...REST_TICKET, body: `Rule: x.\n${BLOCK}`, user: BOT } })
   const r = await runGate('21', w.deps)
   assert.equal(r.action, 'proceed'); assert.equal(r.reason, 'pipeline-made')
-  assert.ok(!w.calls.some((a) => a.join(' ').includes('/comments')), 'no comments request')
+  assert.equal(w.calls.filter((a) => a.join(' ').includes('/comments')).length, 1, 'one comments request')
+  assert.deepEqual(w.handoffs, [])
   // and through the real CLI
   const fw = fakeWorld({ ticket: { ...REST_TICKET, body: `Rule: x.\n${BLOCK}`, user: BOT }, parent: EPIC })
   assert.match(fw.run(), /proceed \(pipeline-made\)/)
-  assert.ok(!fw.calls().some((a) => a.join(' ').includes('/comments')))
+  assert.equal(fw.calls().filter((a) => a.join(' ').includes('/comments')).length, 1)
+  assert.ok(!fw.calls().some((a) => a[0] === 'workflow' || a.includes('DELETE')))
+  assert.equal(fw.output(), '')
+})
+
+// ── #4958: a pipeline-made ticket a review sent back is reviewed again ──
+const split = (over = {}) => ticket({ body: `Rule: x.\n${BLOCK}`, author: BOT, ...over })
+const needsOwnerComment = (n) => {
+  const t = [{ number: n, title: `T${n}`, labels: ['type:feat'], body: 'Rule: x. Test: y.' }]
+  const d = decide(t, verdict(n, 'needs-owner', '7') + '### Question\nShip it?\n', { subject: String(n) })
+  assert.equal(d.ok, true, String(d.errors))
+  const body = renderComment(d, { subject: String(n) })
+  assert.match(body, new RegExp(`^####\\s+❌\\s+#${n}\\b.*needs-owner`, 'mu'))
+  return { body, user: BOT }
+}
+// covers: T1
+test('(#4958) T1 pipeline-made, newest verdict ❌ no-go, work-this → review', () => {
+  assert.equal(pipelineMade(split()), true)
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC, epicComments: [verdictComment(21, 'no-go', '3')] }), { action: 'review', reason: 'no-review-go' })
+  // a go followed by a newer no-go → review
+  assert.equal(gateDecision({ ticket: split(), parent: EPIC, epicComments: [verdictComment(21), verdictComment(21, 'no-go', '3')] }).action, 'review')
+})
+// covers: T2
+test('(#4958) T2 pipeline-made, newest verdict ❌ needs-owner → review; review running → skip; no work-this → skip', () => {
+  const comments = [needsOwnerComment(21)]
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC, epicComments: comments }), { action: 'review', reason: 'no-review-go' })
+  const running = [{ display_title: 'ticket-review #20 · 21', status: 'in_progress' }]
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC, epicComments: comments, runs: running }), { action: 'skip', reason: 'review-running' })
+  assert.deepEqual(gateDecision({ ticket: split({ labels: ['type:feat'] }), parent: EPIC, epicComments: comments }), { action: 'skip', reason: 'no-trigger-label' })
+})
+// covers: T3
+test('(#4958) T3 pipeline-made: no verdict → proceed; newest ✅ → proceed; ✅ after an older ❌ → proceed', () => {
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC }), { action: 'proceed', reason: 'pipeline-made' })
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC, epicComments: [verdictComment(22, 'no-go', '3')] }), { action: 'proceed', reason: 'pipeline-made' })
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC, epicComments: [verdictComment(21)] }), { action: 'proceed', reason: 'review-go' })
+  assert.deepEqual(gateDecision({ ticket: split(), parent: EPIC, epicComments: [verdictComment(21, 'no-go', '3'), verdictComment(21)] }), { action: 'proceed', reason: 'review-go' })
+})
+// covers: T3
+test('(#4958) T3 through runGate: a pipeline-made ticket with a no-go verdict is claimed and its review dispatched', async () => {
+  const w = injected({ ticket: { ...REST_TICKET, body: `Rule: x.\n${BLOCK}`, user: BOT }, comments: [verdictComment(21, 'no-go', '3')] })
+  const r = await runGate('21', w.deps)
+  assert.equal(r.action, 'review'); assert.equal(r.reason, 'no-review-go'); assert.equal(r.exitCode, 0)
+  assert.equal(w.calls.filter((a) => a.join(' ').includes('/comments')).length, 1)
+  assert.ok(w.calls.some((a) => a.includes('DELETE')), 'work-this taken off')
+  assert.deepEqual(w.handoffs, [{ kind: 'dispatch', issue: 21, workflow: 'ticket-review.yml', inputs: { epic: '20', subject: '21' } }])
+  assert.deepEqual(w.outputs, ['held=true'])
+  // and through the real CLI
+  const fw = fakeWorld({ ticket: { ...REST_TICKET, body: `Rule: x.\n${BLOCK}`, user: BOT }, parent: EPIC, comments: [verdictComment(21, 'no-go', '3')] })
+  assert.match(fw.run(), /review \(no-review-go\)/)
+  assert.deepEqual(fw.calls().filter((a) => a[0] === 'workflow' && a[1] === 'run'), [['workflow', 'run', 'ticket-review.yml', '--repo', 'o/r', '-f', 'epic=20', '-f', 'subject=21']])
 })
 
 // ── T8: the gate's own release ──
@@ -276,7 +326,19 @@ const goFixtures = [
   { name: '(b) blocker state unknown', ticket: heldTicket('Blocked-by: #12, #13'), blockerStates: { 12: 'closed' } },
   { name: '(c) no Blocked-by', ticket: ticket({ labels: ['type:feat'] }), blockerStates: {} },
   { name: '(e) already started', ticket: ticket({ labels: ['status:in-progress'] }), blockerStates: {} },
+  { name: '(f) leftover delegate', ticket: ticket({ labels: ['delegate'] }), blockerStates: {} },
 ]
+// covers: T5
+test('(#4882) T5 a go on a ticket with only a leftover delegate starts it; status:in-progress still counts as started', () => {
+  const pair = [{ kind: 'unlabel', issue: 21, label: 'work-this' }, { kind: 'label', issue: 21, label: 'work-this' }]
+  assert.deepEqual(gateRelease({ ...goFixtures[5], verdict: 'go' }), pair)
+  assert.match(gateRelease({ ...goFixtures[4], verdict: 'go' })[0].text, /already started/)
+  const t = { number: 11, title: 'T11', state: 'open', labels: ['delegate'], body: 'Rule: x. Test: y.' }
+  const d = decide([t], verdict(11), { subject: '11' })
+  const lines = reviewActions({ epic: 10, subject: '11', labels: ['epic'], decision: d, comments: [], tickets: [t], subIssues: [t], blockerStates: {} })
+  assert.ok(lines.some((l) => l.kind === 'label' && l.issue === 11 && l.label === 'work-this'), JSON.stringify(lines))
+  assert.ok(!lines.some((l) => l.kind === 'comment' && /already started/.test(l.text)))
+})
 // covers: T8
 test('T8 (a)/(c) go, unblocked → remove-then-add work-this on the ticket', () => {
   const pair = [{ kind: 'unlabel', issue: 21, label: 'work-this' }, { kind: 'label', issue: 21, label: 'work-this' }]

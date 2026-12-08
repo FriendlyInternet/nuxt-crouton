@@ -18,6 +18,7 @@
     "building": [
       "build-review.yml",
       "ci.yml",
+      "clean-room.yml",
       "e2e.yml",
       "guard-package-approval.yml",
       "migration-guard.yml",

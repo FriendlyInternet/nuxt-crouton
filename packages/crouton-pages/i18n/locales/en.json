@@ -116,6 +116,12 @@
       "backToList": "Back to list"
     },
     "editor": {
+      "notSavedYet": "Not saved yet",
+      "resetToLastSave": "Reset to last save",
+      "resetToLastSaveAction": "Reset",
+      "resetToLastSaveConfirmTitle": "Reset to last save?",
+      "resetToLastSaveConfirmBody": "The page goes back to the last saved version, for everyone who has it open. This can't be undone.",
+      "resetToLastSaveFailed": "Couldn't reset to the last save",
       "settings": "Settings",
       "pageSettings": "Page Settings",
       "sectionGeneral": "General",
@@ -133,6 +139,8 @@
       "editBlock": "Edit Block",
       "livePreview": "Live Preview",
       "unknownBlockType": "Unknown block type",
+      "unknownBlocksLocked": "This page has a block this editor doesn't know: {types}. Editing is off so nothing gets lost. Settings and SEO still work.",
+      "contentLocked": "This page has content this editor can't read. Editing is off so nothing gets lost. Settings and SEO still work.",
       "deleteBlock": "Delete Block",
       "done": "Done",
       "pagePreview": "Page Preview",

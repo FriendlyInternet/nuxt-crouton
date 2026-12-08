@@ -51,7 +51,27 @@ signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.
 
 Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`);
 `/apps` is the six-tab page (Apps, To test, Decisions, Changelog, Clock, Pipeline).
+`/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
+
+## Connector for Claude
+
+Claude connects at `<origin>/mcp` (#4715): `@fyit/crouton-mcp-toolkit` with `appTools: { dir: 'mcp-status', scope: 'logs' }`
+and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['logs']` (no generic tools). The handler is `server/mcp-status/index.ts`
+(`defineSignedInMcpHandler('logs', …)`); two tools: `check_connection` (`tools/check-connection.ts`, reads nothing) and `read_console_logs`
+(`tools/read-console-logs.ts`, #4764: a PR preview's browser-console entries, newest first, `limit` default 50 / max 200
+plus `more`; same read as `GET /api/status/logs`, shared in `server/utils/cf-logs-read.ts`).
+Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
+`isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.
+the review login, can exist). Signed-out connect: the provider sends Claude to `/auth/login?…&sig=…`; the app's own
+`app/pages/auth/login.vue` rebuilds the authorize address with `connectReturnPath` (`shared/connect-return.ts`: drops
+`sig/exp/ba_iat/ba_pl/ba_param` and `prompt=login`) and redirects to `/signin?redirect=<it>`; the emailed link lands back
+on it signed in and the provider continues to `/auth/consent`. The consent line for `logs` is the only string in
+`i18n/locales/{en,fr,nl}.json` (merged with the layers'). `/connections` lists the owner's consents and revokes one
+(`app/utils/claudeConnections.ts`, a copy of velo's helper with a copy of its tests in `tests/claudeConnections.test.ts`). The status tests
+run real better-auth on SQLite, so `pnpm test` first runs `scripts/ensure-sqlite-binding.mjs` (rebuilds
+better-sqlite3's native binding only when an `--ignore-scripts` install left it out). A real connect only works on status.pmcp.dev: the
+token audience is `<BETTER_AUTH_URL>/mcp`, not a PR preview host.
 
 ## Pipeline board
 
@@ -124,16 +144,26 @@ Owner step: set the repo secret `STATUS_WEBHOOK_SECRET`, redeploy, then add a re
 Issue comments, Pull requests, Pull request reviews, Workflow runs (until Workflow runs is ticked the red-check badge
 never shows; nothing else changes).
 
+## GitHub limit banner
+
+`POST /api/gh-wait` (#4909, rules in `server/utils/gh-wait-core.ts`) takes a CI job's report that it is waiting for
+GitHub's limit. Signed `x-hub-signature-256` with `deriveWaitKey(GITHUB_WEBHOOK_SECRET)` = HMAC-SHA256(secret,
+"gh-wait-report"), bad/missing → 401, bad fields → 400, nothing stored; stored as KV
+`gh-wait:<run_id>:<attempt>:<job>:<leg>` until its own `until` + 2 min → 204; never calls GitHub.
+`GET /api/status/gh-wait` (owner only) lists the waits whose `until` is still ahead (`activeWaits`). The inbox page
+shows a 'Waiting for GitHub until HH:MM · N jobs' banner from it on load and on its 30 s re-read; a new wait can take
+~90 s to show (KV up to 60 s stale). CI jobs report here through `.github/actions/gh-wait` (`report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}`) and `reportWait` in `scripts/lib/gh-wait.mjs` (#4920): one signed POST per wait, 3 s cap, never fails the job.
+
 ## Browser console logs
 
 `GET /api/status/logs?app=<app>&key=pr<N>&level=<log|info|warn|error>&minutes=<1–10080, default 60>` (#4682) returns
 `{ data: { worker, entries: [{ t, level, msg, path, session, repeat }] }, error }`, newest first, at most 200 — what that
 PR preview's browser console sent (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
 Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). Only PR previews keep browser
-logs (`key=main` → 400). Pure logic: `server/utils/cf-logs-core.ts`. The account id + token are pushed to shared staging
+logs (`key=main` → 400). Pure logic: `scripts/lib/cf-logs-core.mjs` (shared with `scripts/preview-console.mjs`, which the fix bot runs before a diagnosis, #4855); the Cloudflare call itself: `server/utils/cf-logs-read.ts` (also used by `read_console_logs`). The account id + token are pushed to shared staging
 only, so a PR preview of status answers `Cloudflare logs token is not set on this Worker`.
-Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Edit** (the query
-endpoint accepts no read-only permission), scoped to the one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`.
+Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Read**, scoped to the
+one account; save it as the repo secret `STATUS_CF_LOGS_TOKEN`. Proven 1 Dec 2026: a Read-only token returned 15 entries from `velo-pr4650`.
 
 ## Owner email
 

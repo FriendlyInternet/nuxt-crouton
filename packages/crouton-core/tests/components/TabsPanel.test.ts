@@ -57,4 +57,10 @@ describe('TabsPanel', () => {
     expect(nav.findAll('[data-collapse]')).toHaveLength(1)
     expect(w.find('.max-w-5xl [data-child]').exists()).toBe(true)
   })
+
+  // covers: #4929 owner review — the bar shows only the page name, no section label
+  it('the bar shows the page name without the section title', async () => {
+    const w = await mountPanel()
+    expect(w.find('nav').text()).toBe('Leden')
+  })
 })

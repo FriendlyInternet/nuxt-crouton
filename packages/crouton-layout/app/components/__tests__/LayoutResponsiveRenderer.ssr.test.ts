@@ -1,0 +1,320 @@
+/**
+ * A PUBLISHED layout (`interactive=false`, no `width`) is drawn once, by the server,
+ * for every size at once (#4866, part 2 of #4772): sizes / stacking / rows as inline
+ * `--g/--s/--r-<t>` vars switched by container-query classes on the named container
+ * `layout`, folded panes and their tabs hidden per tier. Nothing is measured first.
+ *
+ * Read the server HTML with `shownAt(el, t)`: an element is shown at tier `t` when
+ * neither it nor any ancestor carries `t`'s hide class.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createSSRApp, defineComponent, h, ref } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import LayoutRenderer from '../LayoutRenderer.vue'
+import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
+import { ALL_TIERS, TIER_HIDE_CLASS, partitionCollapsed, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../../utils/layout-responsive'
+import { pageRowTracks } from '../../utils/layout-viability'
+
+const registry: CroutonLayoutBlockRegistry = {
+  a: { id: 'a', name: 'A', description: '', icon: '', component: 'TestA', minWidth: 300, minHeight: 100 },
+  b: { id: 'b', name: 'B', description: '', icon: '', component: 'TestB', minWidth: 200, minHeight: 120 },
+  c: { id: 'c', name: 'C', description: '', icon: '', component: 'TestC', minWidth: 250, minHeight: 80 },
+  d: { id: 'd', name: 'D', description: '', icon: '', component: 'TestD', minWidth: 100 },
+}
+
+beforeEach(() => {
+  vi.stubGlobal('useCroutonLayoutBlocks', () => ({
+    blocks: ref(registry),
+    resolveComponentName: (id: string) => registry[id]?.component ?? null,
+    sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
+  }))
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const block = (tag: string) => defineComponent({
+  props: { v: { type: String, default: '' } },
+  setup: p => () => h('div', { 'data-tag': tag, 'data-v': p.v }, tag),
+})
+
+function app(tree: LayoutTree) {
+  const a = createSSRApp(defineComponent({ render: () => h(LayoutResponsiveRenderer, { tree, interactive: false }) }))
+  a.component('CroutonLayoutRenderer', LayoutRenderer)
+  a.component('CroutonLayoutCollapseHandle', defineComponent({ render: () => null }))
+  a.component('UIcon', defineComponent({ render: () => null }))
+  a.component('UButton', defineComponent({ render: () => h('button', { class: 'u-button' }) }))
+  for (const t of ['a', 'b', 'c', 'd']) a.component(`Test${t.toUpperCase()}`, block(t))
+  return a
+}
+
+async function ssr(tree: LayoutTree): Promise<{ html: string, el: HTMLElement }> {
+  const html = await renderToString(app(tree))
+  const el = document.createElement('div')
+  el.innerHTML = html
+  return { html, el }
+}
+
+/** Shown at tier `t`: neither it nor an ancestor carries `t`'s hide class. */
+function shownAt(el: Element, t: LayoutTier): boolean {
+  for (let e: Element | null = el; e; e = e.parentElement) {
+    if (e.classList.contains(TIER_HIDE_CLASS[t])) return false
+  }
+  return true
+}
+/** An inline custom property from the raw `style` attribute. */
+function cssVar(el: Element, name: string): string | null {
+  const m = (el.getAttribute('style') ?? '').match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))
+  return m ? m[1]!.trim() : null
+}
+const leaf = (blockId: string, extra: Partial<LayoutLeaf> = {}): LayoutLeaf => ({ type: 'leaf', blockId, config: { v: 'main' }, ...extra })
+const tabs = (el: Element) => Array.from(el.querySelectorAll('button')).filter(b => (b.getAttribute('title') ?? '').startsWith('Expand'))
+const tabBlock = (b: Element) => (b.getAttribute('title') ?? '').replace(/^Expand (.* · )?/, '')
+const message = (el: Element) => Array.from(el.querySelectorAll('div')).find(d => d.children.length === 0 && (d.textContent ?? '').includes('Every pane is tucked')) ?? null
+
+// --- expected (the editor's view) --------------------------------------------
+
+function leafIds(n: LayoutNode): string[] {
+  if (n.type === 'leaf') return [n.blockId]
+  if (n.type === 'nested') return leafIds(n.layout.root)
+  return n.children.flatMap(leafIds)
+}
+function splitsOf(n: LayoutNode | null): LayoutSplit[] {
+  if (!n || n.type === 'leaf') return []
+  if (n.type === 'nested') return splitsOf(n.layout.root)
+  return [n, ...n.children.flatMap(splitsOf)]
+}
+function expectedAt(tree: LayoutTree, t: LayoutTier) {
+  const r = resolveLayoutAtWidth(prepareTiers(tree), t)
+  return partitionCollapsed(r.root, r.collapsed)
+}
+
+// --- actual (the server HTML at tier t) ---------------------------------------
+
+const shownPanes = (el: Element, t: LayoutTier) => Array.from(el.querySelectorAll('[data-tag]')).filter(e => shownAt(e, t))
+const leafSet = (e: Element, t: LayoutTier) => Array.from(e.querySelectorAll('[data-tag]')).filter(x => shownAt(x, t)).map(x => x.getAttribute('data-tag')!).sort().join(',')
+const isVertical = (g: Element) => /display:\s*grid/.test(g.getAttribute('style') ?? '')
+const shownChildren = (g: Element, t: LayoutTier) => Array.from(g.children).filter(c => c.hasAttribute('data-crouton-pane') && shownAt(c, t))
+const trackCount = (tracks: string) => (tracks.match(/minmax\([^)]*\)|\bauto\b/g) ?? []).length
+
+const sortedIds = (n: LayoutNode) => leafIds(n).sort().join(',')
+
+/** Shown panes = the expected visible leaves, each with the expected leaf's config. */
+function checkPanes(el: Element, t: LayoutTier, expLeaves: LayoutLeaf[]) {
+  const panes = shownPanes(el, t)
+  expect(panes.map(p => p.getAttribute('data-tag')).sort(), `panes @${t}`).toEqual(expLeaves.map(l => l.blockId).sort())
+  for (const l of expLeaves) {
+    const p = panes.find(x => x.getAttribute('data-tag') === l.blockId)!
+    expect(p.getAttribute('data-v'), `config of ${l.blockId} @${t}`).toBe(String(l.config?.v ?? ''))
+  }
+}
+
+/** The HTML split showing the same leaf set (and direction) as expected split `s`. */
+function matchGrid(grids: Element[], s: LayoutSplit, t: LayoutTier): Element {
+  const want = sortedIds(s)
+  const matches = grids.filter(g => leafSet(g, t) === want && isVertical(g) === (s.direction === 'vertical'))
+  expect(matches.length, `split {${want}} @${t}`).toBeGreaterThan(0)
+  return matches[matches.length - 1]!
+}
+
+/** Horizontal: each shown child's `--g-<t>` = the expected child's size (matched by leaves). */
+function checkGrow(g: Element, s: LayoutSplit, t: LayoutTier) {
+  for (const child of shownChildren(g, t)) {
+    const expChild = s.children.find(c => sortedIds(c) === leafSet(child, t))
+    expect(expChild, `child {${leafSet(child, t)}} @${t}`).toBeTruthy()
+    expect(cssVar(child, `--g-${t}`), `--g-${t} of {${leafSet(child, t)}}`).toBe(String(expChild!.defaultSize ?? 100 / s.children.length))
+  }
+}
+
+/** Every expected split's sizes / rows, and one row track per shown child everywhere. */
+function checkSplits(el: Element, t: LayoutTier, visible: LayoutNode | null) {
+  const grids = Array.from(el.querySelectorAll('.croutonviewgrid')).filter(g => shownAt(g, t))
+  splitsOf(visible).forEach(s => checkSplit(matchGrid(grids, s, t), s, t))
+  grids.filter(isVertical).forEach(g => checkTracks(g, t))
+}
+
+/** One expected split: horizontal → per-child `--g-<t>`; vertical → `--r-<t>` = its row tracks. */
+function checkSplit(g: Element, s: LayoutSplit, t: LayoutTier) {
+  if (s.direction === 'horizontal') return checkGrow(g, s, t)
+  expect(cssVar(g, `--r-${t}`), `--r-${t} of {${sortedIds(s)}}`).toBe(pageRowTracks(s.children, registry))
+}
+
+/** A vertical grid has exactly one row track per shown child. */
+function checkTracks(g: Element, t: LayoutTier) {
+  expect(trackCount(cssVar(g, `--r-${t}`) ?? ''), `tracks @${t}`).toBe(shownChildren(g, t).length)
+}
+
+/** T10's check at one tier: panes, configs, tabs, horizontal sizes and vertical row tracks. */
+function checkTier(tree: LayoutTree, el: Element, t: LayoutTier) {
+  const exp = expectedAt(tree, t)
+  checkPanes(el, t, exp.visible ? leafNodes(exp.visible) : [])
+  expect(tabs(el).filter(b => shownAt(b, t)).map(tabBlock).sort(), `tabs @${t}`).toEqual(exp.collapsed.map(c => c.blockId).sort())
+  checkSplits(el, t, exp.visible)
+}
+function leafNodes(n: LayoutNode): LayoutLeaf[] {
+  if (n.type === 'leaf') return [n]
+  if (n.type === 'nested') return leafNodes(n.layout.root)
+  return n.children.flatMap(leafNodes)
+}
+
+// --- trees --------------------------------------------------------------------
+
+const T2_TREE: LayoutTree = {
+  renderer: 'panes',
+  root: { type: 'split', direction: 'horizontal', children: [leaf('a', { defaultSize: 60 }), leaf('b', { defaultSize: 40 })] },
+  breakpoints: [{
+    minWidth: 960,
+    root: { type: 'split', direction: 'horizontal', children: [leaf('a', { defaultSize: 30 }), leaf('b', { defaultSize: 70 })] },
+  }],
+}
+
+const RAILS_TREE: LayoutTree = {
+  renderer: 'panes',
+  root: {
+    type: 'split',
+    direction: 'horizontal',
+    children: [
+      leaf('a', { collapse: { edge: 'right', affordance: 'tab' } }),
+      leaf('b', { collapse: { edge: 'right', affordance: 'tab' } }),
+      leaf('c'),
+    ],
+  },
+  breakpoints: [
+    { minWidth: 0, collapsed: ['a'] },
+    { minWidth: 480, collapsed: [] },
+    { minWidth: 720, collapsed: ['b'] },
+    { minWidth: 960, collapsed: [] },
+  ],
+}
+
+const nestedMain = (): LayoutSplit => ({
+  type: 'split',
+  direction: 'horizontal',
+  children: [
+    leaf('a', { defaultSize: 40 }),
+    { type: 'split', direction: 'vertical', defaultSize: 60, children: [leaf('b'), leaf('c')] },
+  ],
+})
+const T10_TREE: LayoutTree = {
+  renderer: 'panes',
+  root: nestedMain(),
+  breakpoints: [
+    { minWidth: 0, collapsed: ['a'] },
+    // a different shape (an extra leaf) → ignored for sizes
+    {
+      minWidth: 480,
+      collapsed: [],
+      root: { type: 'split', direction: 'horizontal', children: [leaf('a', { defaultSize: 10 }), leaf('d', { defaultSize: 10 }), { type: 'split', direction: 'vertical', defaultSize: 80, children: [leaf('b'), leaf('c')] }] },
+    },
+    { minWidth: 720, collapsed: ['b'] },
+    // same shape, new horizontal sizes, an OLDER config on c
+    {
+      minWidth: 960,
+      collapsed: [],
+      root: {
+        type: 'split',
+        direction: 'horizontal',
+        children: [
+          leaf('a', { defaultSize: 25 }),
+          { type: 'split', direction: 'vertical', defaultSize: 75, children: [leaf('b'), leaf('c', { config: { v: 'old' } })] },
+        ],
+      },
+    },
+  ],
+}
+const SINGLE_TREE: LayoutTree = {
+  renderer: 'panes',
+  root: leaf('a'),
+  breakpoints: [{ minWidth: 0, collapsed: ['a'] }, { minWidth: 480, collapsed: [] }],
+}
+const BOTH_TREE: LayoutTree = {
+  renderer: 'panes',
+  root: { type: 'split', direction: 'horizontal', children: [leaf('a'), leaf('b')] },
+  breakpoints: [{ minWidth: 720, collapsed: ['a', 'b'] }, { minWidth: 960, collapsed: [] }],
+}
+
+describe('published layout is drawn by the server at every size (#4866)', () => {
+  it('(T5) draws each block once, sizes as per-tier vars + container classes, no measuring', async () => {
+    const { html, el } = await ssr(T2_TREE)
+    expect(html.match(/data-tag="a"/g)).toHaveLength(1)
+    expect(html.match(/data-tag="b"/g)).toHaveLength(1)
+    const pane = el.querySelector('[data-tag="a"]')!.closest('[data-crouton-pane]')!
+    expect(cssVar(pane, '--g-0')).toBe('60')
+    expect(cssVar(pane, '--g-960')).toBe('30')
+    expect(pane.getAttribute('class')).toContain('@min-[960px]/layout:grow-(--g-960)')
+    expect((el.firstElementChild!.getAttribute('class') ?? '').split(/\s+/)).toContain('@container/layout')
+    expect(html).not.toMatch(/flex-grow:/)
+    expect(html).not.toContain('<style')
+  })
+
+  it('(T6) rails: each tab hides opposite its pane; a rail hides only where all its tabs hide', async () => {
+    const { el } = await ssr(RAILS_TREE)
+    const paneA = el.querySelector('[data-tag="a"]')!.closest('[data-crouton-pane]')!
+    const paneB = el.querySelector('[data-tag="b"]')!.closest('[data-crouton-pane]')!
+    const tabA = tabs(el).find(b => tabBlock(b) === 'a')!
+    const tabB = tabs(el).find(b => tabBlock(b) === 'b')!
+    expect(tabA && tabB).toBeTruthy()
+    for (const t of ALL_TIERS) {
+      expect(shownAt(paneA, t), `pane a @${t}`).toBe(t !== 0)
+      expect(shownAt(tabA, t), `tab a @${t}`).toBe(t === 0)
+      expect(shownAt(paneB, t), `pane b @${t}`).toBe(t !== 720)
+      expect(shownAt(tabB, t), `tab b @${t}`).toBe(t === 720)
+    }
+    const rail = tabA.parentElement!
+    expect(tabB.parentElement).toBe(rail)
+    expect(ALL_TIERS.filter(t => shownAt(rail, t))).toEqual([0, 720])
+  })
+
+  it('(T8) hydrates without a mismatch', async () => {
+    const { html } = await ssr(RAILS_TREE)
+    const el = document.createElement('div')
+    el.innerHTML = html
+    document.body.appendChild(el)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const client = app(RAILS_TREE)
+    const warnings: string[] = []
+    client.config.warnHandler = msg => { warnings.push(msg) }
+    client.mount(el)
+    const all = [...warnings, ...warn.mock.calls.flat(), ...error.mock.calls.flat()].map(String)
+    expect(all.filter(m => /hydrat|mismatch/i.test(m))).toEqual([])
+    client.unmount(); el.remove()
+  })
+
+  describe('(T10) matches the editor at every size', () => {
+    it('nested split with folds, a same-shape 960 root (older config) and a different-shape 480 root', async () => {
+      const { el } = await ssr(T10_TREE)
+      for (const t of ALL_TIERS) checkTier(T10_TREE, el, t)
+      expect(message(el)).toBeNull()
+    })
+
+    it('single leaf folded at 0: message + tab at 0, the pane elsewhere', async () => {
+      const { el } = await ssr(SINGLE_TREE)
+      for (const t of ALL_TIERS) checkTier(SINGLE_TREE, el, t)
+      const msg = message(el)!
+      const tabA = tabs(el)[0]!
+      const pane = el.querySelector('[data-tag="a"]')!
+      for (const t of ALL_TIERS) {
+        expect(shownAt(msg, t), `message @${t}`).toBe(t === 0)
+        expect(shownAt(tabA, t), `tab @${t}`).toBe(t === 0)
+        expect(shownAt(pane, t), `pane @${t}`).toBe(t !== 0)
+      }
+    })
+
+    it('[a, b] both folded at 720: the content wrapper hides there, message + both tabs show', async () => {
+      const { el } = await ssr(BOTH_TREE)
+      for (const t of ALL_TIERS) checkTier(BOTH_TREE, el, t)
+      const msg = message(el)!
+      const wrapper = msg.previousElementSibling!
+      expect(wrapper.querySelector('.croutonviewgrid')).not.toBeNull()
+      for (const t of ALL_TIERS) {
+        expect(shownAt(wrapper, t), `content @${t}`).toBe(t !== 720)
+        expect(shownAt(msg, t), `message @${t}`).toBe(t === 720)
+        expect(tabs(el).filter(b => shownAt(b, t))).toHaveLength(t === 720 ? 2 : 0)
+      }
+    })
+  })
+})

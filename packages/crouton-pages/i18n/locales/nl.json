@@ -116,6 +116,12 @@
       "backToList": "Terug naar overzicht"
     },
     "editor": {
+      "notSavedYet": "Nog niet opgeslagen",
+      "resetToLastSave": "Terug naar laatste opslag",
+      "resetToLastSaveAction": "Terugzetten",
+      "resetToLastSaveConfirmTitle": "Terug naar laatste opslag?",
+      "resetToLastSaveConfirmBody": "De pagina gaat terug naar de laatst opgeslagen versie, voor iedereen die hem open heeft. Dit kan niet ongedaan worden.",
+      "resetToLastSaveFailed": "Terugzetten naar laatste opslag mislukt",
       "settings": "Instellingen",
       "pageSettings": "Pagina-instellingen",
       "sectionGeneral": "Algemeen",
@@ -133,6 +139,8 @@
       "editBlock": "Blok bewerken",
       "livePreview": "Live voorbeeld",
       "unknownBlockType": "Onbekend bloktype",
+      "unknownBlocksLocked": "Deze pagina heeft een blok dat deze editor niet kent: {types}. Bewerken staat uit, zodat er niets verloren gaat. Instellingen en SEO werken nog.",
+      "contentLocked": "Deze pagina heeft inhoud die deze editor niet kan lezen. Bewerken staat uit, zodat er niets verloren gaat. Instellingen en SEO werken nog.",
       "deleteBlock": "Blok verwijderen",
       "done": "Klaar",
       "pagePreview": "Paginavoorbeeld",

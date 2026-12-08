@@ -116,6 +116,12 @@
       "backToList": "Retour à la liste"
     },
     "editor": {
+      "notSavedYet": "Pas encore enregistré",
+      "resetToLastSave": "Revenir au dernier enregistrement",
+      "resetToLastSaveAction": "Revenir",
+      "resetToLastSaveConfirmTitle": "Revenir au dernier enregistrement ?",
+      "resetToLastSaveConfirmBody": "La page revient à la dernière version enregistrée, pour tous ceux qui l'ont ouverte. Impossible d'annuler.",
+      "resetToLastSaveFailed": "Impossible de revenir au dernier enregistrement",
       "settings": "Paramètres",
       "pageSettings": "Paramètres de la page",
       "sectionGeneral": "Général",
@@ -133,6 +139,8 @@
       "editBlock": "Modifier le bloc",
       "livePreview": "Aperçu en direct",
       "unknownBlockType": "Type de bloc inconnu",
+      "unknownBlocksLocked": "Cette page contient un bloc que cet éditeur ne connaît pas : {types}. La modification est désactivée pour ne rien perdre. Les réglages et le SEO fonctionnent toujours.",
+      "contentLocked": "Cette page contient du contenu que cet éditeur ne sait pas lire. La modification est désactivée pour ne rien perdre. Les réglages et le SEO fonctionnent toujours.",
       "deleteBlock": "Supprimer le bloc",
       "done": "Terminé",
       "pagePreview": "Aperçu de la page",

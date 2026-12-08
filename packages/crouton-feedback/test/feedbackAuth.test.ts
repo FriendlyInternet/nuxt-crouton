@@ -18,7 +18,7 @@ vi.mock('../src/runtime/server/sinks', () => ({
   resolveSink: () => state.sink,
   registeredSinks: () => ['test']
 }))
-vi.mock('@fyit/crouton-auth/server/utils/useServerAuth', () => ({
+vi.mock('#crouton-feedback/server-auth', () => ({
   getServerSession: async () => {
     if (state.authThrows) throw new Error('boom')
     return state.session

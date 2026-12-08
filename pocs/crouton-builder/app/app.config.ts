@@ -114,6 +114,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   // offered in the row (see palette-blocks.ts), so it keeps its own name.
   'bookings-calendar-only': { name: 'Bookings · Calendar' } as CroutonLayoutBlockRegistry[string],
   'bookings-locations': { name: 'Bookings · Locations' } as CroutonLayoutBlockRegistry[string],
+  'bookings-create': { name: 'Bookings · New booking' } as CroutonLayoutBlockRegistry[string],
   'bookings-package-list': {
     id: 'bookings-package-list',
     name: 'Bookings · Bookings list',

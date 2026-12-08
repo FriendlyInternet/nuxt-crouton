@@ -6,10 +6,122 @@
 // waitOnLimit (#4718) hooks the same decisions into an actions/github-script Octokit client.
 // #4776: every call also counts itself (recordCall → $RUNNER_TEMP/gh-wait/calls.log); the job's last
 // step sums the log (saveCalls) into a tiny artifact whose name holds the numbers.
+// #4920: every wait is also reported to the status app (reportWait) just before the sleep.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { createHash, randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { dirname, join } from 'node:path'
 import { fromGhStderr } from './rate-limit.mjs'
+
+// ── wait reports to the status app (#4920) ──────────────────────────────────────────────────
+// A waiting job sends one signed POST to the status app (pocs/status /api/gh-wait, #4909) before it
+// sleeps. Signed with a key derived from STATUS_WEBHOOK_SECRET — the secret itself is never stored;
+// the setup action writes only the derived key (report.key, mode 0600). Reporting never fails a job,
+// never adds more than timeoutMs (3 s) to a wait, never calls GitHub and is not counted (recordCall).
+export const WAIT_KEY_LABEL = 'gh-wait-report'
+const DEFAULT_STATUS_URL = 'https://status.pmcp.dev/api/gh-wait'
+
+/** The report key: HMAC-SHA256(secret, 'gh-wait-report') as hex — the status app derives the same. */
+export function deriveWaitKey(secret) {
+  return createHmac('sha256', String(secret)).update(WAIT_KEY_LABEL).digest('hex')
+}
+
+/** Write deriveWaitKey(secret) to path, readable by the owner only. The setup action calls it. */
+export function writeReportKey(path, secret) {
+  writeFileSync(path, deriveWaitKey(secret), { mode: 0o600 })
+}
+
+// The derived key from $GH_WAIT_REPORT_FILE, or null when reporting is off here.
+function reportKey(env, readFile) {
+  if (env.NODE_TEST_CONTEXT || env.VITEST) return null
+  if (env.GITHUB_ACTIONS !== 'true' || !env.GITHUB_RUN_ID || !env.GH_WAIT_LEG || !env.GH_WAIT_REPORT_FILE) return null
+  try { return String(readFile(env.GH_WAIT_REPORT_FILE) ?? '').trim() || null } catch { return null }
+}
+
+// The marker file's stored { job: untilMs } map; {} when missing or unreadable.
+function readMarker(path, readFile) {
+  try {
+    const v = JSON.parse(readFile(path))
+    return v && typeof v === 'object' ? v : {}
+  } catch { return {} }
+}
+
+// True when the marker already holds this job's wait (end time within 60 s).
+function sameWait(stored, untilMs) {
+  if (stored == null) return false
+  const prev = Number(stored)
+  return Number.isFinite(prev) && Math.abs(prev - untilMs) <= 60000
+}
+
+// The receiver's body (#4909 gh-wait-core.ts): string ids, names cut to 100, exactly this key order.
+export function waitBody(env, { counter, untilMs, secondary }) {
+  return JSON.stringify({
+    run_id: String(env.GITHUB_RUN_ID),
+    run_attempt: String(env.GITHUB_RUN_ATTEMPT || '1'),
+    workflow: String(env.GITHUB_WORKFLOW || '').slice(0, 100),
+    job: String(env.GITHUB_JOB || '').slice(0, 100),
+    leg: env.GH_WAIT_LEG,
+    counter: counter?.resource ?? null,
+    secondary: !!secondary,
+    until: new Date(untilMs).toISOString(),
+  })
+}
+
+// POST body signed with key; throws 'timeout' after timeoutMs even if fetch ignores the signal,
+// and `HTTP <n>` on a non-2xx answer.
+async function postSigned(url, key, body, { fetchImpl, timeoutMs }) {
+  const sig = createHmac('sha256', key).update(body).digest('hex')
+  const ctrl = new AbortController()
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => { ctrl.abort(); reject(new Error('timeout')) }, timeoutMs)
+  })
+  try {
+    const res = await Promise.race([
+      Promise.resolve().then(() => fetchImpl(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${sig}` },
+        body,
+        signal: ctrl.signal,
+      })),
+      timeout,
+    ])
+    if (!res?.ok) throw new Error(`HTTP ${res?.status ?? '?'}`)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const failReason = (err) => (err?.name === 'AbortError' ? 'timeout' : String(err?.message || err))
+
+/**
+ * Tell the status app this job waits for GitHub's limit until untilMs.
+ * Returns 'skipped' (not set up here) | 'already-reported' (same wait, ±60 s) | 'sent' | 'failed'.
+ * Never throws; a failure writes one note line (never the key).
+ */
+export async function reportWait(env, wait = {}, deps = {}) {
+  const {
+    fetchImpl = fetch,
+    readFile = (p) => readFileSync(p, 'utf8'),
+    writeFile = writeFileSync,
+    note = () => {},
+    timeoutMs = 3000,
+  } = deps
+  try {
+    const e = env || {}
+    const key = reportKey(e, readFile)
+    if (!key) return 'skipped'
+    const job = String(e.GITHUB_JOB || '')
+    const markerPath = join(dirname(e.GH_WAIT_REPORT_FILE), 'reported.json')
+    const marker = readMarker(markerPath, readFile)
+    if (sameWait(marker[job], wait.untilMs)) return 'already-reported'
+    await postSigned(e.GH_WAIT_STATUS_URL || DEFAULT_STATUS_URL, key, waitBody(e, wait), { fetchImpl, timeoutMs })
+    quietly(() => writeFile(markerPath, JSON.stringify({ ...marker, [job]: wait.untilMs })))
+    return 'sent'
+  } catch (err) {
+    quietly(() => note(`gh-wait: could not tell the status app about this wait (${failReason(err)})`))
+    return 'failed'
+  }
+}
 
 // ── call counting (#4776) ───────────────────────────────────────────────────────────────────
 const COUNTERS = ['core', 'graphql', 'search', 'other']
@@ -207,7 +319,7 @@ export async function readStdinIfNeeded(args, readAll) {
  * exec(cmd, args, stdinBytes|null) → Promise<{ code, stdout, stderr }> (Buffers or strings).
  * Returns the exit code to use.
  */
-export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep, now, writeOut, writeErr, appendSummary = () => {} }) {
+export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep, now, writeOut, writeErr, appendSummary = () => {}, report = reportWait }) {
   if (!env.GH_WAIT_REAL) {
     writeErr('gh-wait: GH_WAIT_REAL not set\n')
     return 2
@@ -224,6 +336,7 @@ export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep
     const step = await nextStep({ r, env, exec, now, budgetEnd, attempt, onTry })
     if (step.kind !== 'wait') return finishTry(step, r, { writeOut, writeErr, note })
     note(step.line)
+    await report(env, { counter: step.counter, untilMs: step.untilMs, secondary: step.secondary }, { note })
     await sleep(step.ms)
     if (step.secondary) attempt++
   }
@@ -314,6 +427,7 @@ export function waitOnLimit(github, deps = {}) {
     env = process.env,
     writeErr = (s) => process.stderr.write(s),
     appendSummary = (s) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, s) },
+    report = reportWait,
   } = deps
   if (github[MARK]) return true
   github[MARK] = true
@@ -326,12 +440,12 @@ export function waitOnLimit(github, deps = {}) {
   const record = async (headers, refused) => {
     try { recordCall(env, { counter: headers?.['x-ratelimit-resource'], token: await token(), refused }) } catch { /* never fail a call */ }
   }
-  github.hook.wrap('request', (request, options) => retryOnLimit(request, options, { sleep, now, note, minutes, record }))
+  github.hook.wrap('request', (request, options) => retryOnLimit(request, options, { sleep, now, note, minutes, record, report, env }))
   return true
 }
 
 // The wait loop behind waitOnLimit: same options every try, decided by decideWait.
-async function retryOnLimit(request, options, { sleep, now, note, minutes, record = async () => {} }) {
+async function retryOnLimit(request, options, { sleep, now, note, minutes, record = async () => {}, report = reportWait, env = {} }) {
   const budgetEnd = now() + minutes * 60000
   let attempt = 0
   for (;;) {
@@ -344,6 +458,7 @@ async function retryOnLimit(request, options, { sleep, now, note, minutes, recor
     if (d.kind !== 'wait') return settle()
     const secondary = isSecondaryLimit(refusal.reason)
     note(`::warning::${secondary ? secondaryLine(d.untilMs - t) : limitLine(refusal.counter, d.untilMs)}`)
+    await report(env, { counter: refusal.counter, untilMs: d.untilMs, secondary }, { note })
     await sleep(Math.max(0, d.untilMs - t))
     if (secondary) attempt++
   }
@@ -365,7 +480,7 @@ async function findCounter(exec, env) {
   return pickCounter(rest, graphql)
 }
 
-// What to do after one try: pass | give-up | wait({ ms, line, secondary }).
+// What to do after one try: pass | give-up | wait({ ms, line, secondary, counter, untilMs }).
 // onTry(refused) counts the try (#4776) — called before the probes, so the log keeps call order.
 async function nextStep({ r, env, exec, now, budgetEnd, attempt, onTry = () => {} }) {
   const stderr = String(r.stderr || '')
@@ -378,7 +493,7 @@ async function nextStep({ r, env, exec, now, budgetEnd, attempt, onTry = () => {
   if (d.kind !== 'wait') return d
   const secondary = isSecondaryLimit(stderr)
   const line = `::warning::${secondary ? secondaryLine(d.untilMs - t) : limitLine(counter, d.untilMs)}`
-  return { kind: 'wait', ms: Math.max(0, d.untilMs - t), line, secondary }
+  return { kind: 'wait', ms: Math.max(0, d.untilMs - t), line, secondary, counter, untilMs: d.untilMs }
 }
 
 // Pass: the try's own output and code. Give-up: the try's stderr (never its stdout) + the ::error:: line.

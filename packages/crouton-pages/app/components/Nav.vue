@@ -209,7 +209,7 @@ const userPill = computed(() => {
 
       <!-- User pill: bottom-left (fixed), or the left end of the dock on full-screen pages -->
       <ClientOnly>
-        <CroutonUserPill v-if="userPill" :class="userPill.class" :placement="userPill.placement" use-modal :extra-items="manageSiteItems" />
+        <CroutonUserPill v-if="userPill" :class="userPill.class" :placement="userPill.placement" :extra-items="manageSiteItems" />
       </ClientOnly>
 
       <!-- Package-contributed pill actions (e.g. the edit-page pencil).
@@ -229,8 +229,5 @@ const userPill = computed(() => {
         </div>
       </ClientOnly>
     </div>
-
-    <!-- Account Settings Modal -->
-    <AccountSettingsModal />
   </div>
 </template>

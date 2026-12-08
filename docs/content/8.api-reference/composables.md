@@ -80,6 +80,16 @@ useCollectionItem(collection: string, id: string | Ref<string> | (() => string))
 
 _Source: `packages/crouton-core/app/composables/useCollectionItem.ts`_
 
+## useCollectionLabel
+
+The label a collection is shown with everywhere in the admin (menu, page header, workspace): adminNav.label || displayName, translated; else the name without its layer prefix.
+
+```ts
+useCollectionLabel()
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionLabel.ts`_
+
 ## useCollectionMutation
 
 Collection mutation composable for Create, Update, Delete operations

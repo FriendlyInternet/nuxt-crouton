@@ -6,6 +6,32 @@
 import { parsePipelineBlock } from './pipeline-context.mjs'
 import { parseEpicNumber, decideOpen, resolveEpicTarget, packagesApprovalCarry, closesNumbers, collectApprovalLines, buildEpicMainPr } from './epic-ready.mjs'
 import { stepsPending, stepSummary, stepsToWrite, nextStepMarker, isHarnessBot } from './lib/epic-steps.mjs'
+import { walkAncestors, chooseEpicBase } from './epic-base.mjs'
+
+/**
+ * #4828: a hand-attached or plan-split ticket carries no epic in its pipeline line. Ask GitHub's
+ * parent link (same rule as the worker, #3504). Returns { epic, epic_branch } or null; never throws.
+ */
+async function epicFromParentLink({ github, core }, owner, repo, closed, block) {
+  if (block.epic || block.epic_branch || block.base) return null
+  const labels = (closed.labels || []).map(l => (typeof l === 'string' ? l : l?.name))
+  if (labels.includes('epic')) return null
+  const api = async (path) => {
+    try { return (await github.request('GET /' + path)).data } catch (e) {
+      throw new Error(e.status ? `HTTP ${e.status} ${e.message}` : e.message)
+    }
+  }
+  try {
+    const { ancestors, readError } = await walkAncestors(closed.number, `${owner}/${repo}`, api)
+    const r = chooseEpicBase({ block, ancestors, readError })
+    if (r.source === 'parent') {
+      core.info(`epic from parent link: #${r.epic} (${r.epic_branch})`)
+      return { epic: r.epic, epic_branch: r.epic_branch }
+    }
+    if (readError) core.info(`parent link not used: ${r.log}`)
+  } catch (e) { core.warning(`parent link lookup for #${closed.number}: ${e.message}`) }
+  return null
+}
 
 /**
  * Resolve (epicNumber, epicBranch) from either the closed child's pipeline block
@@ -31,6 +57,8 @@ export async function resolveEpicAndBranch({ github, context, core }, { dispatch
     blockEpicNumber = block.epic
     epicNumber = block.epic ?? closed.number
     epicBranch = block.epic_branch
+    const parent = await epicFromParentLink({ github, core }, owner, repo, closed, block)
+    if (parent) { epicNumber = parent.epic; epicBranch = parent.epic_branch }
   }
 
   // Fall back to matching-refs if the block carried no branch (older children, or a
@@ -184,7 +212,8 @@ export async function runEpicReadyPr({ github, context, core }, { ownerLogin, di
     changedFiles = (cmp.files || []).length
   } catch (e) { core.warning(`compare main...${epicBranch}: ${e.message}`); return }
 
-  const pendingSteps = stepsPending({ labels: epicLabels, comments: epicComments, subIssues })
+  // #4936: steps listed in the epic's own text count too (the bot step list wins on a rolling epic).
+  const pendingSteps = stepsPending({ labels: epicLabels, comments: epicComments, subIssues, body: epic.body || '' })
   const { open, reason } = decideOpen({ subIssues, existingEpicMainPrs: existing, changedFiles, pendingSteps })
   core.info(`epic #${epicNumber} (${epicBranch}): ${open ? 'OPEN' : 'skip'} — ${reason}`)
   if (!open) return

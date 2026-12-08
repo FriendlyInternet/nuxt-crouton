@@ -567,3 +567,48 @@ test('runActions puts its progress on a thrown error: e.summary.created has the 
   assert.equal(err.summary.created.length, 1)
   assert.equal(err.summary.created[0].number, 777)
 })
+
+// ── #4877: ensureEpicBranch — the only place the splitter creates an epic branch ──
+import { ensureEpicBranch, titleSlug } from './apply-decompose-plan.mjs'
+
+const branchExec = ({ failPost = false, version = '' } = {}) => {
+  const calls = []
+  const exec = (file, args) => {
+    calls.push([file, ...args])
+    if (file === 'node') return version
+    if (args.includes('repos/o/r/git/ref/heads/main')) return 'abc123'
+    if (args.includes('POST')) { if (failPost) throw new Error('HTTP 403 Resource not accessible'); return '{}' }
+    throw new Error('unexpected ' + args.join(' '))
+  }
+  return { exec, calls }
+}
+
+test('T10 ensureEpicBranch: createBranch false makes no git/refs call', () => {
+  const { exec, calls } = branchExec()
+  const r = ensureEpicBranch({ repo: 'o/r', target: 20, title: 'X', ctx: { createBranch: false, epic_branch: 'epic/12-x' }, exec })
+  assert.equal(r.epic_branch, 'epic/12-x')
+  assert.equal(calls.length, 0)
+})
+
+test('T10 ensureEpicBranch: createBranch true POSTs refs/heads/epic/<n>-<slug> at main', () => {
+  const { exec, calls } = branchExec()
+  const r = ensureEpicBranch({ repo: 'o/r', target: 9, title: 'Make The Thing!', ctx: { createBranch: true, epic_branch: '' }, exec })
+  assert.equal(r.epic_branch, 'epic/9-make-the-thing')
+  assert.equal(r.created, true)
+  const post = calls.find((c) => c.includes('POST'))
+  assert.ok(post.includes('ref=refs/heads/epic/9-make-the-thing'))
+  assert.ok(post.includes('sha=abc123'))
+  const v1 = ensureEpicBranch({ repo: 'o/r', target: 9, title: 'x', ctx: { createBranch: true }, exec: branchExec({ version: 'v1' }).exec })
+  assert.equal(v1.epic_branch, 'epic/9--v1-x')
+})
+
+test('T10 ensureEpicBranch: a failed POST falls back to main without throwing', () => {
+  const r = ensureEpicBranch({ repo: 'o/r', target: 9, title: 'x', ctx: { createBranch: true }, exec: branchExec({ failPost: true }).exec })
+  assert.equal(r.epic_branch, '')
+  assert.match(r.warning, /403/)
+})
+
+test('titleSlug matches the old bash sed (cut to 40, no trailing dash)', () => {
+  assert.equal(titleSlug('V1: the layout editor works in the four layouts'), 'v1-the-layout-editor-works-in-the-four-l')
+  assert.equal(titleSlug('--Hello, World--'), 'hello-world')
+})

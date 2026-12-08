@@ -100,12 +100,13 @@ export default defineNuxtConfig({
     mcpOAuth: true
   },
 
-  // Velo's own strings (the Assistants IA page, #4098) — merged with the layers'
+  // Velo's own strings (the Assistants IA page, #4098) — merged with the layers';
+  // `language` is required (#4857): this list wins over the layers' and `<html lang>` reads it
   i18n: {
     locales: [
-      { code: 'fr', name: 'Français', file: 'fr.json' },
-      { code: 'nl', name: 'Nederlands', file: 'nl.json' },
-      { code: 'en', name: 'English', file: 'en.json' }
+      { code: 'fr', name: 'Français', file: 'fr.json', language: 'fr' },
+      { code: 'nl', name: 'Nederlands', file: 'nl.json', language: 'nl' },
+      { code: 'en', name: 'English', file: 'en.json', language: 'en' }
     ],
     langDir: '../i18n/locales'
   },

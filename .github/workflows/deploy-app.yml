@@ -116,6 +116,9 @@ on:
       # reusable workflow reads rather than relying on it arriving undeclared.
       RESEND_API_KEY:
         required: false
+      # Repository-level, keyed by app name: Resend gives each webhook endpoint its own secret (#3554).
+      RESEND_WEBHOOK_SECRETS_JSON:
+        required: false
       HARNESS_APP_ID:
         required: false
       HARNESS_APP_PRIVATE_KEY:
@@ -161,6 +164,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       # Hosted runners ship jq; a self-hosted mac starts bare (runbook §2a installs
       # node/pnpm/gh/wrangler but jq wasn't on the list). Self-heals via Homebrew —
       # already on the runner PATH through its `.path` file. No-op when jq exists.
@@ -514,6 +518,26 @@ jobs:
             npx wrangler secret bulk "$RUNNER_TEMP/worker-secrets.json" --env staging
           fi
           rm -f "$RUNNER_TEMP/worker-secrets.json"
+
+      # Delivery callbacks (#3439/#3554): Resend signs each webhook endpoint with its OWN whsec_…, so the
+      # shared WORKER_SECRETS_JSON can't carry it. Repo-level RESEND_WEBHOOK_SECRETS_JSON = { "<app>": "whsec_…" };
+      # an app's Worker only ever gets its own entry. Shared staging only: PR previews have other URLs
+      # Resend never calls, and production is out of scope for now. Never prints the value.
+      - name: Push this app's Resend webhook secret (staging)
+        if: ${{ inputs.environment == 'staging' && !github.event.pull_request.number }}
+        working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
+        env:
+          RESEND_WEBHOOK_SECRETS_JSON: ${{ secrets.RESEND_WEBHOOK_SECRETS_JSON }}
+          APP: ${{ inputs.app }}
+        run: |
+          VALUE=$(node "$GITHUB_WORKSPACE/scripts/lib/webhook-secret.mjs" "$APP")
+          if [ -z "$VALUE" ]; then
+            echo "No Resend webhook secret for $APP in RESEND_WEBHOOK_SECRETS_JSON — skipping (delivery callbacks stay off)."
+            exit 0
+          fi
+          echo "::add-mask::$VALUE"
+          printf '%s' "$VALUE" | npx wrangler secret put NUXT_EMAIL_RESEND_WEBHOOK_SECRET --env staging
+          echo "✓ Resend webhook secret set on $APP (staging)"
 
       - name: Confirm email key on the production Worker
         if: ${{ inputs.environment == 'production' }}

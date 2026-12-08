@@ -8,6 +8,7 @@ import { stages, unstaged } from '../../harness.config.mjs'
 //   decideV1()             the v1 answer for a PR into a v1 epic branch: review only, GitHub does the CI wait (#3501).
 //   mergeDecisionCheck()   the check-run payload for an answer (pass = success, wait = in_progress, never neutral).
 //   skipBeforeReads() / applySharedCodeHold()  the pre-read skips and the packages/ + workflows hold.
+//   needsOwnerOk()         would the owner's `ok` be what merges this reviewed-go PR? (the build-review "Next" line, #4164)
 //
 //   (#3467) A merge commit after the owner's `ok` keeps the ok but may have resolved conflicts, so the PR
 //   also waits for a build-review `go` on the CURRENT head (`headReview.kind === 'other'`); on an epic base
@@ -120,6 +121,14 @@ export function applySharedCodeHold(gate, { baseRef, labels = [], files = [], go
   const s = decideSharedCodeHold({ baseRef, labels, files })
   if (s.action === 'hold' && !go?.go) return { ...hold('shared-code', s.reason), held: s.held, hasPkgs: s.hasPkgs, hasWf: s.hasWf }
   return gate
+}
+
+// #4164: true when the PR would merge WITH an owner `ok` but not with the current `go` — i.e. it waits for
+// the owner. Review + shared-code hold only (no CI facts, never decideLeafMerge): callers pass the labels
+// the PR will carry after the review (incl. `build:approved`) and headReview {kind:'other'} for a reviewed go.
+export function needsOwnerOk({ baseRef, headRef, labels = [], files = [], headReview = { kind: 'other' }, go }) {
+  const merges = (g) => applySharedCodeHold(decideReview({ baseRef, headRef, labels, go: g, headReview, files }), { baseRef, labels, files, go: g })?.merge === true
+  return merges({ go: true }) && !merges(go)
 }
 
 // #3461: the payload for the required `Merge decision` check-run. A wait is in_progress, never neutral/skipped.

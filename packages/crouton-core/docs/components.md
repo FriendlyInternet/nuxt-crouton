@@ -62,6 +62,7 @@ File: `app/components/Calendar.vue`
 | `ui` | `Record<string, unknown>` | - | no |  |
 | `picker` | `boolean` | `false` | no |  |
 | `placeholder` | `string` | `undefined` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | `1` | no |  |
 
 | Event | Payload |
 | --- | --- |
@@ -553,7 +554,6 @@ File: `app/components/PageHeader.vue`
 | --- | --- | --- | --- | --- |
 | `title` | `string` | - | yes | Page name, shown on the left. |
 | `meta` | `string` | `""` | no | Optional short muted text after the title (e.g. "1 lid"). |
-| `section` | `string` | `""` | no | Optional section name, shown small and muted on the right. |
 | `actions` | `PageHeaderAction[]` | `[]` | no | The page's buttons, shown on the right. |
 
 | Slot | Props |
@@ -614,6 +614,7 @@ File: `app/components/RedirectsList.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `layout` | `any` | `"mobile-friendly"` | no |  |
+| `hideHeader` | `boolean` | `false` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonSubBar
 
@@ -661,7 +662,7 @@ File: `app/components/TabsPanel.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `title` | `string` | - | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `title` | `string` | - | yes | Section name — the bar's title when no page matches. |
 | `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | - | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | `"max-w-5xl"` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | `false` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |

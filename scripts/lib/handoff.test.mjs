@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { classifyHandoffError, RUN_NAME, handoffRunTitle, labelHandoffDone, handoffMarker, parseHandoff } from './handoff.mjs'
+import { classifyHandoffError, RUN_NAME, handoffRunTitle, labelHandoffDone, handoffMarker, parseHandoff, handoffKey } from './handoff.mjs'
 import { handoffExec, handoffGuard, deferMergeCheck, recordFailed } from '../handoff-exec.mjs'
 import { sweep } from '../handoff-sweep.mjs'
 
@@ -9,6 +9,7 @@ const ghErr = (stderr) => Object.assign(new Error('Command failed: gh'), { stder
 const LIMIT = () => ghErr('gh: API rate limit exceeded for installation ID 1 (HTTP 403)')
 const S500 = () => ghErr('could not create workflow dispatch event: HTTP 500 (…/dispatches)')
 const T0 = Date.parse('2026-11-04T10:00:00Z')
+const BOT = 'nuxt-harness[bot]'
 
 // Route table for the fake `gh`: first matching pattern answers.
 function routes(w, args, j) {
@@ -34,8 +35,6 @@ function routes(w, args, j) {
     [/issues\/\d+\/events/, () => j(w.events)],
     [/actions\/workflows/, () => j(w.runs)],
     [/issues\?labels=/, () => [...w.labels].filter((l) => l.endsWith(':handoff:pending')).map((l) => l.split(':')[0]).join('\n')],
-    [/pipeline-plan/, () => '777'],
-    [/no-go/, () => '888'],
   ]
 }
 
@@ -68,7 +67,7 @@ test('classify: limit and 5xx defer, everything else throws', () => {
 })
 
 test('1: limit on the READ before the dispatch → one marker + label, exit clean, nothing dispatched', async () => {
-  const w = world({ failOn: (s) => (/pipeline-plan/.test(s) ? LIMIT() : null) })
+  const w = world({ failOn: (s) => (/issues\/5\/comments.*created_at, html_url/.test(s) ? LIMIT() : null) })
   const r = await handoffExec({ kind: 'plan-build', issue: 5 }, w.deps)
   assert.equal(r.status, 'deferred'); assert.equal(r.reason, 'limit')
   assert.equal(w.comments[5].length, 1); assert.ok(w.labels.has('5:handoff:pending')); assert.equal(w.dispatched, undefined)
@@ -350,9 +349,11 @@ const SPLIT_PLAN = '<!-- pipeline-plan:v1 -->\n### Fix\nbuild part 1\n### Split\
 const NO_SPLIT_PLAN = '<!-- pipeline-plan:v1 -->\n### Fix\nbuild it all\n'
 const ORIG = { body: '## 🤖 For agents\n- "7 e2e tests"\n<!-- pipeline: epic=4095 step=1 epic_branch=epic/4095-x dispatch=work-this -->', labels: ['pkg:crouton-auth', 'plan:approved', 'work-this', 'status:in-progress'] }
 
-// Comment listings on #5: the plan lookup, the split-note lookup, or the hand-off pending-marker listing (none yet).
+// Comment listings on #5: the plan lookup (real bot plan 777 + bot go), the split-note lookup, or the
+// hand-off pending-marker listing (none yet).
 function splitCommentList(w, s) {
-  if (s.includes('pipeline-plan:v1')) return '777\n'
+  if (s.includes('user: {login')) return [{ id: 777, body: '<!-- pipeline-plan:v1 -->\nplan', created_at: '2026-11-04T09:00:00Z', user: { login: BOT } },
+    { id: 778, body: '<!-- plan-review-verdict:go -->\nok', created_at: '2026-11-04T09:10:00Z', user: { login: BOT } }].map((c) => JSON.stringify(c)).join('\n')
   const m = s.match(/plan-split-note:v1 #(\d+)/)
   if (!m) return ''
   return w.notes.some((b) => b.startsWith(`<!-- plan-split-note:v1 #${m[1]} -->`)) ? '4242\n' : ''
@@ -475,4 +476,62 @@ test('#4184 T3d: a plan without Split → only the dispatch, nothing filed, link
   const solo = splitWorld({ parents: {} })
   await handoffExec({ kind: 'plan-build', issue: 5 }, solo.deps)
   assert.equal(solo.created.length, 1); assert.equal(solo.links.length, 0); assert.equal(solo.dispatched, 1)
+})
+
+// #4953 — plan-build / replan read real comments and only count the harness bot's.
+const c = (id, body, at, login = BOT) => ({ id, body, created_at: at, user: { login } })
+const PLAN_C = (id, at, login) => c(id, '<!-- pipeline-plan:v1 -->\n### Fix\nx\n', at, login)
+const GO = (id, at, login) => c(id, '<!-- plan-review-verdict:go -->\nok', at, login)
+const NOGO = (id, at, login) => c(id, '<!-- plan-review-verdict:no-go -->\nno', at, login)
+// The dispatched `-f k=v` pairs of the last `workflow run`.
+const dispatched = (w) => Object.fromEntries(w.calls.filter((s) => s.startsWith('workflow run')).at(-1)
+  .split(' -f ').slice(1).map((kv) => kv.split('=')))
+// The plan comment read for fileSplit (no Split section → nothing filed).
+function planWorld(comments, events = []) {
+  const w = world({ comments: { 5: comments }, events })
+  const gh = w.deps.gh
+  w.deps.gh = async (args, o) => (/issues\/comments\/\d+ --jq/.test(args.join(' ')) ? JSON.stringify({ body: comments.find((x) => args.join(' ').includes(`comments/${x.id} `))?.body || '' }) : gh(args, o))
+  return w
+}
+
+// covers: T5
+test('T5: plan-build with no approved bot plan throws; with orPlain it starts a plain build and keeps from_label', async () => {
+  const pasted = [PLAN_C(1, '2026-12-01T10:00:00Z', 'eve'), GO(2, '2026-12-01T10:05:00Z')]
+  const w = planWorld(pasted)
+  await assert.rejects(handoffExec({ kind: 'plan-build', issue: 5 }, w.deps), /no plan comment found/)
+  assert.equal(w.dispatched, undefined)
+  const w2 = planWorld(pasted)
+  assert.equal((await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, w2.deps)).status, 'done')
+  assert.deepEqual(dispatched(w2), { issue: '5', from_label: 'true' })
+  // an approved bot plan → the build gets that plan, and from_label rides along
+  const w3 = planWorld([PLAN_C(10, '2026-12-01T10:00:00Z'), GO(11, '2026-12-01T10:05:00Z'), PLAN_C(12, '2026-12-01T11:00:00Z')])
+  await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, w3.deps)
+  assert.deepEqual(dispatched(w3), { issue: '5', mode: 'build', plan: '10', from_label: 'true' })
+})
+
+// covers: T6
+test('T6: orPlain + a reopened event after the plan → plain build; reopened before the plan → build with it', async () => {
+  const cs = [PLAN_C(10, '2026-12-02T17:08:13Z'), GO(11, '2026-12-02T17:20:00Z')]
+  const after = planWorld(cs, [{ event: 'reopened', created_at: '2026-12-03T09:00:00Z' }])
+  await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, after.deps)
+  assert.deepEqual(dispatched(after), { issue: '5', from_label: 'true' })
+  const before = planWorld(cs, [{ event: 'reopened', created_at: '2026-12-01T09:00:00Z' }])
+  await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, before.deps)
+  assert.deepEqual(dispatched(before), { issue: '5', mode: 'build', plan: '10', from_label: 'true' })
+  // without orPlain the reopened cut-off does not apply (a fresh approval builds its plan)
+  const fresh = planWorld(cs, [{ event: 'reopened', created_at: '2026-12-03T09:00:00Z' }])
+  await handoffExec({ kind: 'plan-build', issue: 5 }, fresh.deps)
+  assert.equal(dispatched(fresh).plan, '10')
+  // a restart never shares a saved note with the first approval
+  assert.notEqual(handoffKey({ kind: 'plan-build', issue: 5 }), handoffKey({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }))
+  assert.equal(handoffKey({ kind: 'plan-build', issue: 5 }), handoffKey({ kind: 'plan-build', issue: 5 }))
+})
+
+// covers: T7
+test('T7: replan only takes a harness-bot no-go', async () => {
+  const w = planWorld([NOGO(20, '2026-12-01T10:00:00Z'), NOGO(21, '2026-12-01T11:00:00Z', 'eve')])
+  await handoffExec({ kind: 'replan', issue: 5 }, w.deps)
+  assert.deepEqual(dispatched(w), { issue: '5', mode: 'plan', feedback: '20' })
+  const none = planWorld([NOGO(21, '2026-12-01T11:00:00Z', 'eve')])
+  await assert.rejects(handoffExec({ kind: 'replan', issue: 5 }, none.deps), /no no-go review comment/)
 })

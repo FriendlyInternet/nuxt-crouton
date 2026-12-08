@@ -20,6 +20,7 @@ name: On issue close
 #   on-pr-close.yml `clear-blocked`            review hold (held PR closed unmerged)
 #   on-comment.yml (owner `ok` un-drafts)       review hold
 #   on-comment.yml (pi design-hold resume)      worker question / design hold
+#   on-comment.yml (ticket rewrite answer)      ticket rewrite question (#4957)
 #   scripts/traffic-control.mjs releaseOne      queue (traffic wait)
 #   scripts/lib/pr-merge-gate-io.mjs finish     review hold (owner-ok gate merge)
 #   scripts/plan-held.mjs (owner override)      owner park / plan-review hold
@@ -149,6 +150,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
         with:
@@ -238,6 +240,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}

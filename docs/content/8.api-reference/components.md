@@ -57,6 +57,7 @@ Shared chrome for editor-block NodeViews (#2414): selected border, label row, ed
 | `ui` | `Record<string, unknown>` | no |  |
 | `picker` | `boolean` | no |  |
 | `placeholder` | `string` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | no |  |
 
 ## CroutonCardHelpModal
 
@@ -433,7 +434,6 @@ CroutonPageHeader — the one page bar for admin pages (#4749): sidebar button, 
 | --- | --- | --- | --- |
 | `title` | `string` | yes | Page name, shown on the left. |
 | `meta` | `string` | no | Optional short muted text after the title (e.g. "1 lid"). |
-| `section` | `string` | no | Optional section name, shown small and muted on the right. |
 | `actions` | `PageHeaderAction[]` | no | The page's buttons, shown on the right. |
 
 ## CroutonPillNotice
@@ -485,6 +485,7 @@ CroutonRedirectsCard — one redirect as a compact row: `from → to`, the statu
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `layout` | `any` | no |  |
+| `hideHeader` | `boolean` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonShortcutHint
 
@@ -573,11 +574,11 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 
 ## CroutonTabsPanel
 
-CroutonTabsPanel — the shared shell for an admin section with several pages (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle and the name of the page you're on, with that page below it (#2380). - The bar shows no tabs at any width — the side menu already lists every page (#4677). Its title is the active page's name (falls back to the section title); the section title sits small and
+CroutonTabsPanel — the shared shell for an admin section with several pages (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle and the name of the page you're on, with that page below it (#2380). - The bar shows no tabs at any width — the side menu already lists every page (#4677). Its title is the active page's name (falls back to the section title). - 48px below sm, 64px from sm (a
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | `string` | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `title` | `string` | yes | Section name — the bar's title when no page matches. |
 | `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |
@@ -747,7 +748,6 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 | `compact` | `"auto" \| "always" \| "never"` | no |  |
 | `placement` | `"fixed" \| "inline"` | no |  |
 | `extraItems` | `unknown[]` | no |  |
-| `useModal` | `boolean` | no |  |
 
 ## Components without props
 

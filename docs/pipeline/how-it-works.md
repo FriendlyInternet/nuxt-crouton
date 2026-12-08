@@ -11,22 +11,27 @@ exact word they reply.
 1. **Start.** The owner adds the `work-this` label — the only label a human applies.
    `label-router.yml` (its `work-this` branch) sends the issue down one of five roads, checked in
    this order:
-   - 0. A ticket a chat wrote (not made by the pipeline's split) under an epic, with no ticket-review
-     go for itself → `scripts/ticket-review-gate.mjs` takes `work-this` off and starts
+   - 0. A ticket under an epic with no ticket-review go for itself — written by a chat, or made by
+     the pipeline's split after a review sent it back (newest verdict not a go, #4958) → `scripts/ticket-review-gate.mjs` takes `work-this` off and starts
      `ticket-review.yml -f subject=<n>` for that ticket alone (#4456); on go it puts `work-this`
-     back, or, if a `Blocked-by:` ticket is still open, notes "waits for #N" and the blocker's close
+     back (also when it carries a leftover `delegate`; only `work-this` or `status:in-progress`
+     count as already started, #4882), or, if a `Blocked-by:` ticket is still open, notes "waits for #N" and the blocker's close
      starts it.
-   - a. The issue already has `plan:approved` → straight to the build (step 4).
+   - a. The issue already has `plan:approved` → straight to the build (step 4) **with the same
+     approved plan** (`handoff-exec.mjs plan-build` with `orPlain`, #4953); only if no approved plan
+     exists, or the ticket was reopened after it, does it build without one. To build from a
+     changed ticket text, take `plan:approved` off first.
    - b. The issue is an epic (`scripts/epic-route.mjs` says `splitter`) **or** its text asks for a
      mockup first ("Hold for design sign-off", "Mockup first", "Hold for the mockup", … —
      `SIGNOFF_PATTERN` in `scripts/lib/signoff-route.mjs`, #3238/#4524) → the
      splitter, `decompose-on-issue-pidev.yml`. For an epic it writes sub-issues to
-     `decompose-plan.json`, applies them with `scripts/apply-decompose-plan.mjs`, and
+     `decompose-plan.json`, applies them with `scripts/apply-decompose-plan.mjs` (which takes the epic branch from the ticket's hidden line, else from its GitHub parent — `splitterContext` in `scripts/epic-base.mjs` — and makes a new `epic/<n>-` branch only for a ticket with no open parent epic that it splits or holds for sign-off, #4877), and
      `ticket-review.yml` reviews each ticket (`scripts/lib/ticket-verdict.mjs`). A no-go sends the
      failed tickets to `ticket-revise.yml`, which rewrites them from the review's findings
      (`scripts/ticket-revise.mjs`) and runs the review again, up to 3 rounds per ticket (per epic
      for epics without `tickets:rolling`), and 3 for the step list; a needs-owner verdict or round 3
-     holds for the owner. For a new epic (label `tickets:rolling`, #3846) the splitter writes the
+     holds for the owner; when the rewrite itself needs a decision, the owner's reply on that hold
+     re-runs `ticket-revise.yml` with the answer and the review runs again (#4957). For a new epic (label `tickets:rolling`, #3846) the splitter writes the
      step list plus only the first ticket; `ticket-review.yml -f subject=plan` reviews the step list
      once, and the orchestrator writes each later ticket by hand (with `step=<k>` in its pipeline
      block) and runs `gh workflow run ticket-review.yml -f epic=<E> -f subject=<n>`, which reviews
@@ -42,6 +47,12 @@ exact word they reply.
      the field that is wrong. To move an existing epic to
      per-ticket verdicts, add the `tickets:rolling` label; write any missing ticket by hand. A rolling
      epic counts as finished (epic→main PR, postmortem) only when every step has a closed ticket.
+     An epic whose own text has a steps heading (`## Steps …`) with a numbered list also waits until
+     it has at least as many sub-issues as listed steps (strike a dropped step through, or close it
+     with `/close-epic`) (#4936).
+     The issue-close job finds the epic from the closed ticket's pipeline line, else from GitHub's
+     parent link (nearest open parent with an `epic/<n>-*` branch, same rule as the worker), else
+     the ticket's own number (`scripts/epic-ready-pr.mjs`).
      A step whose tickets were all closed as not planned counts as dropped: it does not hold the
      epic, but it is never counted as built, and the epic's status comment, its PR into main and its
      postmortem name it (built N, dropped M).
@@ -61,6 +72,9 @@ exact word they reply.
    `status:blocked` plus one yes/no question: **owner answers here — any owner reply re-plans (a chat's comment re-plans only with a `**Worker:**` line); the owner's bare `ok` (typed, or relayed by a chat whose header says `owner answer`) is recorded in the ticket's `## Decisions` as "yes" and re-plans from it; a chat's status note re-plans nothing (#4531)**. `no-go` →
    a re-plan, or a hold.
 4. **Build.** `label-router.yml` sees `plan:approved` → `scripts/handoff-exec.mjs` →
+   (the build only gets a plan the harness bot wrote that a harness-bot `go`, or the owner's
+   recorded override, followed — `planToBuild` in `scripts/lib/reviewed-plan.mjs`; plans or
+   verdicts by anyone else never count, #4953) →
    `work-issue-pidev.yml` builds and opens a PR (`Closes #N`) on the epic branch
    (`scripts/epic-base.mjs`). If the worker has to ask something, it writes the question to a
    file; the step after the build posts it with `status:blocked` and, when the PR is open, a reply
@@ -70,9 +84,15 @@ exact word they reply.
    issue; it starts once this one closes.
 5. **Checks and build review.** `ci.yml` (the `CI Gate` check) plus `build-review.yml`
    (`scripts/build-review-pick.mjs`). The build review has three answers: `go` → the reviewer adds
-   `build:approved`; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
+   `build:approved`; when the PR still needs the owner's `ok` to merge (any `work-*` → `main` PR that is
+   not incubator-only, or an epic PR touching `.github/workflows/`), the `go` comment says **Next:** reply
+   `ok` to merge; `no-go` → a `**Worker:**` revision, and after two sent-back rounds it holds with
    `status:blocked` for the owner; `needs-owner` → one yes/no question on the PR and `status:blocked`
    on the issue: **owner decides here (`ok` / `not ok: …`)**. A red build → `fix-ci-on-failure.yml`.
+   Its diagnosis also reads the PR previews' browser console (`scripts/preview-console.mjs`, run in a step
+   before the agent; the Cloudflare token never reaches the agent).
+   A draft held for visual sign-off gets one 👀 Ready for your ok note once its CI Gate is green and its
+   screenshot is posted (`scripts/lib/held-draft-ready.mjs`).
    The reviewer is given the PR's `plan-checks` table (`scripts/lib/build-review-prompt.mjs`) as the
    record of which plan tests ran and passed on that commit, and judges only whether each test aims
    at the ticket's rule.
@@ -105,7 +125,7 @@ exact word they reply.
    sets `status:to-test`. Above the checks left for the owner, the card lists what the pipeline
    already checked: each finished child's merged PR and the first line of its last ✅ closing note.
 
-A blocked run is resumed by any reply on the issue (the `resume` job in `on-comment.yml`). Each reply to an open question also gets one plain line at the end of that question saying how it was read (for example "read as **yes** → re-planning with your yes"); a newer reply replaces it (the `receipt` job, `scripts/lib/reply-receipt.mjs`, #4207).
+A blocked run is resumed by any reply on the issue (the `resume` job in `on-comment.yml`). Each reply to an open question also gets one plain line at the end of that question saying how it was read (for example "read as **yes** → re-planning with your yes", or "read as **your answer** → rewriting the ticket with it" on a ticket rewrite's question); a newer reply replaces it (the `receipt` job, `scripts/lib/reply-receipt.mjs`, #4207).
 
 **Stale epic branch.** The owner comments `/fresh-branch` on the epic; the `fresh-branch` job in `on-comment.yml` (`scripts/fresh-epic-branch.mjs`) renames the branch to `archive/<name>` and lists what was left on it, and the next worker run recreates it from main (`scripts/sync-epic-branch.sh`). It refuses a branch whose name does not start with `epic/<N>-` (a child epic is pointed to its parent) and refuses when it cannot list what the branch holds.
 
@@ -145,6 +165,7 @@ The table below is generated from the workflow files and the grouping in
 | --- | --- | --- |
 | [build-review.yml](../../.github/workflows/build-review.yml) | Build review (independent reviewer — pi.dev) | `workflow_run`, `workflow_dispatch` |
 | [ci.yml](../../.github/workflows/ci.yml) | CI | `push`, `pull_request` |
+| [clean-room.yml](../../.github/workflows/clean-room.yml) | Clean room | `workflow_call`, `workflow_dispatch` |
 | [e2e.yml](../../.github/workflows/e2e.yml) | E2E | `push`, `pull_request`, `workflow_dispatch` |
 | [guard-package-approval.yml](../../.github/workflows/guard-package-approval.yml) | Guard package-edit approval | `pull_request` |
 | [migration-guard.yml](../../.github/workflows/migration-guard.yml) | Migration guard | `pull_request`, `workflow_dispatch` |
