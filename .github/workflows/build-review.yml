@@ -87,6 +87,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - name: Pick the PR to review
         id: pr
@@ -377,6 +378,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:

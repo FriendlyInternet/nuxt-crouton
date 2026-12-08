@@ -101,12 +101,35 @@ const cardProps = (c: InboxCard) => {
   return { card: c }
 }
 
-onMounted(refresh)
+// The GitHub limit banner (#4909): CI jobs waiting for GitHub's rate limit. Extra, never a page error —
+// a failed read keeps the last value. Read on load and on the 30 s re-read below (no second timer).
+interface GhWaitJob { workflow: string, job: string, counter: string | null, until: string, runUrl: string }
+const waits = ref<{ until: string | null, jobs: GhWaitJob[] }>({ until: null, jobs: [] })
+const showWaitJobs = ref(false)
+async function loadWaits() {
+  try {
+    const res = await $fetch<{ data: { until: string | null, jobs: GhWaitJob[] } | null }>('/api/status/gh-wait')
+    if (res?.data) waits.value = res.data
+  } catch {
+    // keep the old value
+  }
+}
+const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
+const waitTitle = computed(() => {
+  const n = waits.value.jobs.length
+  return `Waiting for GitHub until ${hhmm(waits.value.until)}${n > 1 ? ` · ${n} jobs` : ''}`
+})
+
+onMounted(() => {
+  refresh()
+  loadWaits()
+})
 
 // Pick up cards the clock synced after a GitHub change, without a reload (stored list only).
 const visibility = useDocumentVisibility()
 function reread() {
   if (!rereadDue({ visible: visibility.value === 'visible', busy: refreshing.value || loading.value })) return
+  loadWaits()
   relistInbox({
     list: () => $fetch<InboxCard[]>(listUrl),
     sync: () => Promise.resolve(null),
@@ -128,6 +151,22 @@ watch(visibility, (v) => {
     </div>
 
     <div class="space-y-4">
+      <UAlert
+        v-if="waits.jobs.length > 0"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-hourglass"
+        :title="waitTitle"
+        :actions="[{ label: showWaitJobs ? 'Hide jobs' : 'Show jobs', color: 'warning', variant: 'ghost', onClick: () => { showWaitJobs = !showWaitJobs } }]"
+      >
+        <template v-if="showWaitJobs" #description>
+          <ul class="mt-1 space-y-1">
+            <li v-for="j in waits.jobs" :key="`${j.runUrl}:${j.job}:${j.until}`">
+              <ULink :to="j.runUrl" target="_blank" class="underline">{{ j.workflow }} · {{ j.job }} · {{ hhmm(j.until) }}</ULink>
+            </li>
+          </ul>
+        </template>
+      </UAlert>
       <UAlert v-if="syncError" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="syncError" />
       <UAlert v-if="loadError" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="loadError" />
 

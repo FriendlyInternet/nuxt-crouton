@@ -196,6 +196,7 @@ function runStandin(args, { env = {}, stdin = null, keepStdinOpen = false, ignor
   return new Promise((resolve, reject) => {
     const e = { ...process.env, ...env }
     if (env.GH_WAIT_REAL === undefined) delete e.GH_WAIT_REAL
+    delete e.GH_WAIT_REPORT_FILE // #4920: a test never reports a wait to the status app
     const child = spawn(process.execPath, [STANDIN, ...args], { env: e, stdio: ['pipe', 'pipe', ignoreStderr ? 'ignore' : 'pipe'] })
     const out = []; const err = []
     child.stdout.on('data', (c) => out.push(c))
