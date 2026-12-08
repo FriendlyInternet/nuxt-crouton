@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// ticket-review-gate.mjs — review a chat-made ticket before it is built (#4456). PURE core + a CLI.
+// ticket-review-gate.mjs — review a chat-made ticket before it is built (#4456), and a pipeline-made
+// ticket whose newest verdict is not a go (#4958). PURE core + a CLI.
 //
 // label-router.yml runs this on every `work-this` BEFORE its Dispatch step. A ticket a chat wrote
-// (not made by the pipeline's split) under an epic, with no ticket-review go for itself, is not built
+// (not made by the pipeline's split) under an epic, with no ticket-review go for itself — or a ticket
+// the split made whose newest verdict is not a go (a review sent it back, #4958) — is not built
 // yet: the gate takes `work-this` off (the claim), starts `ticket-review.yml -f subject=<n>` for that
 // ticket alone and notes it on the ticket. The review's go puts `work-this` back (gateRelease, called
 // from ticket-review-actions.mjs); the router then sees the go verdict and routes as today.
@@ -12,7 +14,7 @@
 //   2. the ticket is an epic → proceed (the splitter road; no child review)
 //   3. the ticket carries plan:approved → proceed
 //   4. no parent, or a parent without `epic` → proceed
-//   5. pipeline-made (a pipeline block AND authored by the harness bot) → proceed
+//   5. pipeline-made (a pipeline block AND authored by the harness bot) with no verdict row for itself yet → proceed
 //   6. the latest bot verdict for this ticket is a go → proceed
 //   7. `work-this` is gone (a second event after the first run took it) → skip
 //   8. a ticket-review run for this ticket is not finished → skip
@@ -54,6 +56,11 @@ export function hasGoVerdict(epicComments, n) {
   return !!last && new RegExp(`^####\\s+✅\\s+#${n}\\b`, 'mu').test(last)
 }
 
+/** PURE. Has any bot verdict graded ticket n (go or not)? */
+export function hasVerdict(epicComments, n) {
+  return verdictCommentsFor(epicComments || [], String(n)).length > 0
+}
+
 /** PURE. → { action: 'proceed'|'review'|'skip', reason } (rules in the header). */
 export function gateDecision({ ticket, parent = null, epicComments = [], runs = [], actorAllowed = true }) {
   const labels = names(ticket?.labels)
@@ -61,7 +68,7 @@ export function gateDecision({ ticket, parent = null, epicComments = [], runs = 
   if (labels.includes('epic')) return { action: 'proceed', reason: 'is-epic' }
   if (labels.includes('plan:approved')) return { action: 'proceed', reason: 'plan-approved' }
   if (!parent || !names(parent.labels).includes('epic')) return { action: 'proceed', reason: 'no-parent-epic' }
-  if (pipelineMade(ticket)) return { action: 'proceed', reason: 'pipeline-made' }
+  if (pipelineMade(ticket) && !hasVerdict(epicComments, ticket.number)) return { action: 'proceed', reason: 'pipeline-made' }
   if (hasGoVerdict(epicComments, ticket.number)) return { action: 'proceed', reason: 'review-go' }
   if (!labels.includes(TRIGGER)) return { action: 'skip', reason: 'no-trigger-label' }
   const title = reviewRunTitle(parent.number, ticket.number)
@@ -106,10 +113,11 @@ function decide(n, repo, deps) {
   let parent = null
   try { parent = JSON.parse(gh(['api', `repos/${repo}/issues/${n}/parent`, '--jq', '{number, labels: [.labels[].name]}'])) } catch (e) { if (!is404(e)) throw e }
   const facts = { ticket, parent, epicComments: [], actorAllowed: botActorAllowed(env.ACTOR) }
-  // Rules 1–5 need only the ticket and its parent; with no comments a 'proceed' can only come from
-  // them, so the epic's comments are read only when the decision reaches rule 6.
+  // Rules 1–4 need only the ticket and its parent; rule 5 (pipeline-made) holds only while the ticket
+  // has no verdict, so the epic's comments are read when the decision reaches rule 5 or 6 — a
+  // non-proceed, or a 'pipeline-made' proceed (which always has a parent epic, by rule 4).
   let d = gateDecision({ ...facts, runs: [] })
-  if (d.action !== 'proceed') {
+  if (d.action !== 'proceed' || d.reason === 'pipeline-made') {
     facts.epicComments = lines(gh(['api', '--paginate', `repos/${repo}/issues/${parent.number}/comments?per_page=100`, '--jq', '.[] | {body, user: {login: .user.login, type: .user.type}}']))
     d = gateDecision({ ...facts, runs: [] })
   }

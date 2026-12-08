@@ -11,8 +11,8 @@ exact word they reply.
 1. **Start.** The owner adds the `work-this` label — the only label a human applies.
    `label-router.yml` (its `work-this` branch) sends the issue down one of five roads, checked in
    this order:
-   - 0. A ticket a chat wrote (not made by the pipeline's split) under an epic, with no ticket-review
-     go for itself → `scripts/ticket-review-gate.mjs` takes `work-this` off and starts
+   - 0. A ticket under an epic with no ticket-review go for itself — written by a chat, or made by
+     the pipeline's split after a review sent it back (newest verdict not a go, #4958) → `scripts/ticket-review-gate.mjs` takes `work-this` off and starts
      `ticket-review.yml -f subject=<n>` for that ticket alone (#4456); on go it puts `work-this`
      back (also when it carries a leftover `delegate`; only `work-this` or `status:in-progress`
      count as already started, #4882), or, if a `Blocked-by:` ticket is still open, notes "waits for #N" and the blocker's close
