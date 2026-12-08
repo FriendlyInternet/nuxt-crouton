@@ -1,0 +1,5 @@
+# Newcomer commands — the job runs this file as ONE bash script (set -euo pipefail) in an empty folder.
+# #3396 will replace this list with the getting-started page's marked block.
+npx -y @fyit/crouton-cli init my-site --site
+cd my-site
+pnpm install
