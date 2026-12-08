@@ -1,0 +1,21 @@
+{
+  "layout": {
+    "editor": {
+      "responsive": "Responsief",
+      "sizes": {
+        "narrow": "Smal",
+        "medium": "Middel",
+        "wide": "Breed",
+        "extraWide": "Extra breed"
+      },
+      "overridesAt": "Wijzigingen bij {size}",
+      "editingAt": "Wijzigingen gelden vanaf {size}",
+      "removeCheckpoint": "Checkpoint verwijderen",
+      "collapse": "Inklappen",
+      "collapsed": "Ingeklapt",
+      "jumpTo": "Naar {px}px (klik nogmaals om te verwijderen)",
+      "confirmDelete": "Klik nogmaals om {px}px te verwijderen",
+      "containerWidth": "Breedte van de container"
+    }
+  }
+}

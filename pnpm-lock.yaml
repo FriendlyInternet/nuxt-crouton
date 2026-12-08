@@ -1494,6 +1494,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@nuxt/ui':
         specifier: ^4.11.3
         version: 4.11.3(619b4b968c511005fe9f48904d28397e)
