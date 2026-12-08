@@ -136,6 +136,20 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 30,
   },
+  // Atomic: the locations on a map (#4948) — a pin tap filters; needs @fyit/crouton-maps.
+  'bookings-map': {
+    id: 'bookings-map',
+    name: 'Map',
+    description: 'Locations on a map; tap a pin to filter',
+    icon: 'i-lucide-map',
+    component: 'CroutonBookingsLayoutMap',
+    kind: 'atomic',
+    category: 'bookings',
+    minWidth: 260,
+    minHeight: 200,
+    sizing: { width: 'fill', height: 'fill' },
+    defaultSize: 30,
+  },
 }
 
 const bookingBlockDefinition: CroutonBlockDefinition = {

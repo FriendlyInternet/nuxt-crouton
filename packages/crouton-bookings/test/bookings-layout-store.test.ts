@@ -689,3 +689,50 @@ describe('bookings layout store: the New booking block and the `create` date tap
     expect(popup()).toBeNull()
   })
 })
+
+describe('bookings layout store: the map block and the picker dots (#4948)', () => {
+  // covers: T3
+  it('bookings-create feed passes bookings, locations and filters; its filters follow a map pin tap', () => {
+    const s = copy('bookings')
+    let p = props('bookings-create', s)
+    expect(p.bookings).toEqual(s.calendarBookings.value)
+    expect((p.bookings as any[]).map(b => b.id)).toEqual(['b1', 'b2'])
+    expect(p.locations).toEqual(s.locations.value)
+    expect(p.filters).toEqual({ statuses: [], locations: [], showCancelled: false })
+    fire('bookings-map', 'toggle-location', s, 'b')
+    p = props('bookings-create', s)
+    expect((p.filters as { locations: string[] }).locations).toEqual(['b'])
+  })
+
+  // covers: T3
+  it('bookings-map feed passes locations + selectedLocations; a pin tap sets the one-location filter the list follows', () => {
+    const s = copy('bookings')
+    expect(props('bookings-map', s)).toEqual({ locations: s.locations.value, selectedLocations: [] })
+    fire('bookings-map', 'toggle-location', s, 'a')
+    expect(props('bookings-map', s).selectedLocations).toEqual(['a'])
+    expect(props('bookings-list', s).activeLocationFilter).toEqual(['a'])
+    expect(props('bookings-locations', s).selectedLocations).toEqual(['a'])
+    // one location at a time (#4471): tapping another pin switches
+    fire('bookings-map', 'toggle-location', s, 'b')
+    expect(props('bookings-map', s).selectedLocations).toEqual(['b'])
+    fire('bookings-map', 'toggle-location', s, 'b')
+    expect(props('bookings-map', s).selectedLocations).toEqual([])
+  })
+
+  // covers: T3
+  it('app.config registers bookings-map as an atomic CroutonBookingsLayoutMap with fill sizing and no settings', async () => {
+    ;(globalThis as any).defineAppConfig = (c: unknown) => c
+    const block = ((await import('../app/app.config')).default.croutonLayoutBlocks as any)['bookings-map']
+    expect(block).toMatchObject({
+      id: 'bookings-map',
+      component: 'CroutonBookingsLayoutMap',
+      kind: 'atomic',
+      category: 'bookings',
+      minWidth: 260,
+      minHeight: 200,
+      sizing: { width: 'fill', height: 'fill' },
+      defaultSize: 30,
+    })
+    expect(block.configSchema).toBeUndefined()
+  })
+})
