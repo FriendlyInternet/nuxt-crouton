@@ -1100,7 +1100,11 @@
       "guestName": "Guest"
     },
     "paneBlock": {
-      "invalid": "This pane layout could not be rendered."
+      "invalid": "This pane layout could not be rendered.",
+      "editLayout": "Edit layout",
+      "editingLayout": "Editing layout",
+      "discard": "Discard and close",
+      "placeBlockFirst": "Place a block first"
     },
     "blockViews": {
       "moreCount": "+{count} more",

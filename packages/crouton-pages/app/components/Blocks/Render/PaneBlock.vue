@@ -5,8 +5,14 @@
  * A `paneBlock` is an ordinary TipTap content block that sits in the page
  * document flow, but instead of rendering prose it hosts a *pane layout*: its
  * `attrs.layout` is a `LayoutTree` (the same "layout is data" shape the standalone
- * layout engine persists), and we delegate rendering to `CroutonLayoutRenderer`
- * (crouton-core), which composes `croutonLayoutBlocks` surfaces.
+ * layout engine persists), and we delegate rendering to crouton-layout's
+ * `CroutonLayoutResponsiveRenderer`, which composes `croutonLayoutBlocks` surfaces
+ * and applies the tree's authored `breakpoints` (#4762). With no `width` prop it
+ * takes the server-drawn container-query path (#4772): each breakpoint follows
+ * the block's own width, straight from the server, with no jump on load. It sits
+ * in a `CroutonLayoutStoreScope` built from the tree's `sources` (store options),
+ * re-keyed when the source list changes so the editor's live preview never keeps
+ * stale stores.
  *
  * This is what makes "a pane can live inside a page" true without a new page type
  * or a new persistence path — the pane tree serializes into the page's existing
@@ -19,6 +25,7 @@
  * safe fallback, never an arbitrary component.
  */
 import { computed } from 'vue'
+import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 
 interface Props {
   /** Block attrs from the TipTap doc — carries `layout` (LayoutTree) + optional `height`. */
@@ -30,6 +37,10 @@ const props = defineProps<Props>()
 // Validated tree (or null → fallback). `sanitizeLayoutTree` is the crouton-core
 // shape guard; its return type (LayoutTree | null) is inferred via auto-import.
 const tree = computed(() => sanitizeLayoutTree(props.attrs?.layout))
+
+// One store copy per source the tree names, with its `sources` options (#3650).
+const stores = computed(() => (tree.value ? collectLayoutStores(tree.value) : []))
+const storesKey = computed(() => stores.value.map(s => s.source).join('|'))
 
 // Pane layouts need an explicit height in document flow (Splitter panes are
 // height-driven). Clamp the authored value to a sane range; default to 480px.
@@ -46,8 +57,10 @@ const height = computed<number>(() => {
     :style="{ height: `${height}px` }"
   >
     <!-- View mode: a published page is served, not authored — render at the
-         breakpoint-resolved sizes with no draggable dividers (#937). -->
-    <CroutonLayoutRenderer :node="tree.root" :interactive="false" />
+         breakpoint-resolved sizes with no draggable dividers (#937, #4762). -->
+    <CroutonLayoutStoreScope :key="storesKey" :stores="stores">
+      <CroutonLayoutResponsiveRenderer :tree="tree" :interactive="false" />
+    </CroutonLayoutStoreScope>
   </div>
 
   <!-- Invalid / missing layout tree — safe, legible fallback (never a raw error) -->
