@@ -1100,7 +1100,11 @@
       "guestName": "Gast"
     },
     "paneBlock": {
-      "invalid": "Deze paneelindeling kon niet worden weergegeven."
+      "invalid": "Deze paneelindeling kon niet worden weergegeven.",
+      "editLayout": "Indeling bewerken",
+      "editingLayout": "Indeling bewerken",
+      "discard": "Weggooien en sluiten",
+      "placeBlockFirst": "Plaats eerst een blok"
     },
     "blockViews": {
       "moreCount": "+{count} meer",

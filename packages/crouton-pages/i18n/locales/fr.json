@@ -1100,7 +1100,11 @@
       "guestName": "Invité"
     },
     "paneBlock": {
-      "invalid": "Cette mise en page en panneaux n’a pas pu être affichée."
+      "invalid": "Cette mise en page en panneaux n’a pas pu être affichée.",
+      "editLayout": "Modifier la mise en page",
+      "editingLayout": "Modification de la mise en page",
+      "discard": "Annuler et fermer",
+      "placeBlockFirst": "Placez d'abord un bloc"
     },
     "blockViews": {
       "moreCount": "+{count} de plus",
