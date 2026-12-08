@@ -127,24 +127,16 @@ watch(() => props.modelValue, revealActiveTab, { flush: 'post' })
         class="shrink-0 ms-auto"
         :aria-label="t('bookings.filters.locationMenu')"
       />
-      <template #item-leading="{ item }">
-        <span
-          v-if="item.dot"
-          class="size-5 shrink-0 flex items-center justify-center"
-        >
+      <template #location-leading="{ item }">
+        <span class="size-5 shrink-0 flex items-center justify-center">
           <span
             class="w-2 h-2 rounded-full"
             :style="{ backgroundColor: item.dot }"
           />
         </span>
-        <UIcon v-else-if="item.icon" :name="item.icon" class="size-5 shrink-0" />
       </template>
-      <template #item-trailing="{ item }">
-        <UIcon
-          v-if="item.dot"
-          name="i-lucide-pencil"
-          class="size-4 shrink-0 text-muted ms-auto"
-        />
+      <template #location-trailing>
+        <UIcon name="i-lucide-pencil" class="size-4 shrink-0 text-muted" />
       </template>
     </UDropdownMenu>
   </div>

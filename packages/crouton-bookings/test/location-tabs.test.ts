@@ -53,8 +53,8 @@ describe('location bar menu (#4832)', () => {
   it('one line per location in tab order with its colour dot, then Ajouter un Lieu in its own group', () => {
     const { groups } = build()
     expect(groups).toHaveLength(2)
-    expect(groups[0]!.map(i => [i.label, i.dot])).toEqual([['Centrumplein', '#ff0000'], ['Haven', '#3b82f6']])
-    expect(groups[1]!.map(i => i.label)).toEqual(['Ajouter un Lieu'])
+    expect(groups[0]!.map(i => [i.label, i.dot, i.slot])).toEqual([['Centrumplein', '#ff0000', 'location'], ['Haven', '#3b82f6', 'location']])
+    expect(groups[1]!.map(i => [i.label, i.icon, i.slot])).toEqual([['Ajouter un Lieu', 'i-lucide-plus', undefined]])
   })
 
   it('a location line edits that location; the Add line calls onAdd', () => {

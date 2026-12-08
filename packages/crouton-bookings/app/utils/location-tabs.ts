@@ -31,8 +31,10 @@ export interface LocationMenuItem {
   label: string
   /** Leading icon (the "Add" line) */
   icon?: string
-  /** A location's colour dot, drawn by the `item-leading` slot */
+  /** A location's colour dot, drawn by the `location-leading` slot */
   dot?: string
+  /** Nuxt UI named item slot — location lines render via `#location-leading` / `#location-trailing` */
+  slot?: 'location'
   onSelect: () => void
 }
 
@@ -55,6 +57,7 @@ export function locationMenuItems(o: LocationMenuOptions): LocationMenuItem[][] 
   const edits = o.locations.map((location): LocationMenuItem => ({
     label: o.title(location),
     dot: location.color || '#3b82f6',
+    slot: 'location',
     onSelect: () => o.onEdit(location),
   }))
   const add: LocationMenuItem = { label: o.t('bookings.filters.addLocation'), icon: 'i-lucide-plus', onSelect: o.onAdd }

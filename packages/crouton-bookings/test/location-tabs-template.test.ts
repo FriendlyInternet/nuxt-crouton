@@ -85,13 +85,13 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
 
   it('(c3) each location row in the "⋯" menu ends with a pencil; « Ajouter un Lieu » does not', () => {
     const menu = find(tabs.ast, 'UDropdownMenu')[0]!.node
-    const slot = elements(menu).find((c: Node) => c.tag === 'template' && propsOf(c).some(p => isDirective(p, 'slot') && argOf(p) === 'item-trailing'))
+    const slot = elements(menu).find((c: Node) => c.tag === 'template' && propsOf(c).some(p => isDirective(p, 'slot') && argOf(p) === 'location-trailing'))
     expect(slot).toBeDefined()
     const icon = elements(slot).find((c: Node) => c.tag === 'UIcon')
     expect(icon).toBeDefined()
     expect(propsOf(icon).find(p => isAttr(p, 'name'))?.value?.content).toBe('i-lucide-pencil')
-    // only location rows carry a dot; the Add item has none
-    expect(directive(icon, 'if')).toBe('item.dot')
+    // only location rows use the `location` slot (see location-tabs.test.ts); the Add item has none, so no branch here
+    expect(directive(icon, 'if')).toBeFalsy()
     const cls = String(propsOf(icon).find(p => isAttr(p, 'class'))?.value?.content).split(/\s+/)
     expect(cls).toEqual(expect.arrayContaining(['size-4', 'shrink-0', 'text-muted']))
   })
