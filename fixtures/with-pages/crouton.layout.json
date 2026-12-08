@@ -7,25 +7,40 @@
     "renderer": "panes",
     "root": {
       "type": "split",
-      "direction": "horizontal",
+      "direction": "vertical",
       "children": [
+        {
+          "type": "split",
+          "direction": "horizontal",
+          "children": [
+            {
+              "type": "leaf",
+              "blockId": "collection-list",
+              "config": {
+                "collection": "mainItems",
+                "heading": "Items"
+              },
+              "defaultSize": 40
+            },
+            {
+              "type": "leaf",
+              "blockId": "entity-form",
+              "config": {
+                "collection": "mainItems",
+                "heading": "Items"
+              },
+              "defaultSize": 60
+            }
+          ]
+        },
         {
           "type": "leaf",
           "blockId": "collection-list",
           "config": {
-            "collection": "mainItems",
-            "heading": "Items"
+            "collection": "mainArticles",
+            "heading": "Articles"
           },
-          "defaultSize": 40
-        },
-        {
-          "type": "leaf",
-          "blockId": "entity-form",
-          "config": {
-            "collection": "mainItems",
-            "heading": "Items"
-          },
-          "defaultSize": 60
+          "defaultSize": 34
         }
       ]
     }

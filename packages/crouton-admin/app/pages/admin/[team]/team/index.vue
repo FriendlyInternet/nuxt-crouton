@@ -47,7 +47,6 @@ function handleInvited() {
     <CroutonPageHeader
       :title="title"
       :meta="memberCount"
-      :section="t('navigation.team') || 'Team'"
       :actions="actions"
     >
       <template #controls>
