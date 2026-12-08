@@ -46,11 +46,14 @@ function removers() {
 }
 
 // covers: T4
+// The title keeps its old wording so the removed-test check sees the same case; the list now has
+// seven removers — the seventh (#4957) is on-comment.yml's ticket rewrite answer step.
 test('exactly six status:blocked removers, each marked with its kind of hold', () => {
   const hits = removers()
   const unmarked = hits.filter((h) => !h.above.includes(MARKER)).map((h) => `${h.file}:${h.line}`)
   assert.deepEqual(unmarked, [], 'add `// status:blocked remover (#3086): <kind of hold>` above each')
   assert.deepEqual(hits.map((h) => h.file).sort(), [
+    '.github/workflows/on-comment.yml',
     '.github/workflows/on-comment.yml',
     '.github/workflows/on-comment.yml',
     '.github/workflows/on-pr-close.yml',

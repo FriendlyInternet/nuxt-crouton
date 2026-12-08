@@ -8,10 +8,10 @@
  * copy inside the layout store scope's own setup, so the data loads once and is
  * owned by a component that does not remount when panes stack.
  *
- * The five atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
- * `Layout/Locations.vue`, `Layout/CalendarOnly.vue`, `Layout/Create.vue`) take
- * props and emit events; the feeds below map this store to them (#3651, #3652,
- * #2562). One new-booking form shows per copy, where it was opened (list or card);
+ * The six atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
+ * `Layout/Locations.vue`, `Layout/Map.vue`, `Layout/CalendarOnly.vue`,
+ * `Layout/Create.vue`) take props and emit events; the feeds below map this store
+ * to them (#3651, #3652, #2562, #4948). One new-booking form shows per copy, where it was opened (list or card);
  * a calendar `create` tap: card, else list, else pop-up (#4879). The calendar's
  * week/month view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
  */
@@ -281,6 +281,10 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         activeLocationFilter: s.filters.value.locations,
         isDateUnavailable: (d: Date) => s.closedReason(d) !== null || s.isFullyBooked(d),
         readOnly: s.readOnly.value,
+        // the picker's dots: same sources as the calendar feed (#4948)
+        bookings: s.calendarBookings.value,
+        locations: s.locations.value,
+        filters: s.filters.value,
       }),
       events: {
         newBooking: (s, d: Date) => { s.newBooking(d, 'card') },
@@ -304,6 +308,16 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       },
     },
     'bookings-locations': {
+      props: s => ({
+        locations: s.locations.value,
+        selectedLocations: s.filters.value.locations,
+      }),
+      events: {
+        'toggle-location': (s, id: string) => s.toggleLocation(id),
+      },
+    },
+    // The map (#4948): same wiring as the locations list — a pin tap sets the one-location filter.
+    'bookings-map': {
       props: s => ({
         locations: s.locations.value,
         selectedLocations: s.filters.value.locations,

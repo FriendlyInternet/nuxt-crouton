@@ -102,7 +102,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 - `LinkedAccounts`, `DeleteAccount`
 
 ### Team Components
-- `CreateForm`, `Switcher`, `Settings`
+- `CreateForm`, `Switcher`, `Settings` (prop `hideHeader` — hides the title + Resetten/opslaan, keeps the description and delete, #4961; exposes `save()`, `reset()`, `hasChanges`, `saving`, `canSave`; greyed again after save from a local baseline)
 - `Members` (props `showInviteButton`, `hideHeader`; `v-model:layout` grid|table; emits `invite`, `update:count`), `MemberRow`, `MemberInviteForm`
 - `Invitations` (props `showTeamInvitations`, `showUserInvitations`, `hideHeader` — hides the heading + refresh row, keeps the description, #4836; emits `update:count`; exposes `refresh()`, `isLoading`), `DeleteConfirm`
 

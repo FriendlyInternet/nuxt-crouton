@@ -14,6 +14,7 @@ vi.hoisted(() => {
   g.defineMcpHandler = (def: unknown) => def
 })
 vi.mock('../server/mcp-pages/lib/deps', () => ({ pagesToolDeps: () => ({}), pagesAccess: () => undefined }))
+vi.mock('../server/mcp-pages/lib/core-settings-deps', () => ({ coreSettingsDeps: () => ({}) }))
 vi.mock('../server/mcp-pages/lib/auth', () => ({ resolveSignInAccess: async () => ({}), signInDeps: async () => ({}) }))
 
 import createPage from '../server/mcp-pages/tools/create-page'

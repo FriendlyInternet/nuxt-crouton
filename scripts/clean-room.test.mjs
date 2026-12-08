@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { buildScript, compareIntegrities, lockIntegrities, parseCommands, tarballIntegrity } from './clean-room.mjs'
+import { buildScript, compareIntegrities, compareSteps, lockIntegrities, parseCommands, printedSteps, tarballIntegrity } from './clean-room.mjs'
 
 const LOCK = `lockfileVersion: '9.0'
 
@@ -85,11 +85,11 @@ test('compareIntegrities: ok per match, names mismatch and unknown packages, zer
   assert.match(empty.problems[0], /no @fyit/)
 })
 
-// covers: T4
-test('parseCommands drops comments and blanks, keeps order; the shipped command file is init/cd/install', () => {
+// covers: T9
+test('parseCommands drops comments and blanks, keeps order; the shipped command file is init/cd/install/db:generate', () => {
   assert.deepEqual(parseCommands('# c\n\n  a b \n#x\nc\n'), ['a b', 'c'])
   const shipped = parseCommands(readFileSync(new URL('./clean-room/commands.txt', import.meta.url), 'utf8'))
-  assert.deepEqual(shipped, ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install'])
+  assert.deepEqual(shipped, ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install', 'pnpm db:generate'])
   assert.ok(!shipped.some(c => /pnpm dev/.test(c)))
 })
 
@@ -267,7 +267,160 @@ test('the job runs verify and both page checks through this CLI, with nothing sw
   assert.match(wf, /run: node scripts\/clean-room\.mjs verify "\$\(cat "\$RUNNER_TEMP\/clean-room-appdir"\)" "\$RUNNER_TEMP\/tgz\/manifest\.json"/)
   assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/ 200 'friendlyintern\.net' \d+/)
   assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/auth\/login 200 '<title>Login<\/title>' \d+/)
+  // covers: T9 — init's output is captured (pipefail so tee can't hide a failure), its printed
+  // steps are compared with commands.txt, and one user signs up after the page checks.
+  assert.match(wf, /run: \|\n\s+set -o pipefail\n\s+test ! -e "\$RUNNER_TEMP\/clean-store"/)
+  assert.ok(wf.includes('clean-room.sh" 2>&1 | tee "$RUNNER_TEMP/init.log"'))
+  assert.ok(wf.includes('clean-room.mjs steps "$RUNNER_TEMP/init.log" scripts/clean-room/commands.txt'))
+  const signupAt = wf.indexOf('node scripts/clean-room.mjs signup http://localhost:3000')
+  assert.ok(signupAt > wf.indexOf('page http://localhost:3000/auth/login'), 'signup runs after the page checks')
   assert.ok(!/continue-on-error/.test(wf), 'no step may continue on error')
-  for (const line of wf.split('\n').filter(l => /clean-room\.mjs (?:verify|page)/.test(l)))
+  for (const line of wf.split('\n').filter(l => /clean-room\.mjs (?:verify|page|signup|steps)/.test(l)))
     assert.ok(!/\|\|\s*true/.test(line), `failure swallowed: ${line.trim()}`)
+})
+
+// ---- init's printed steps vs commands.txt (#4950) ----
+
+// Verbatim from `crouton init my-site --site` (source run, plan comment on #4950), with colour codes.
+const INIT_LOG = `[start] Step 2/4 — Generating collections from config...
+  Step 3/4 — Migrations deferred
+
+  \x1B[1mNext steps:\x1B[22m
+
+  1.  cd my-site
+  2.  pnpm install
+  3.  Generate migrations (needed before first deploy):
+        pnpm db:generate   # drizzle-kit writes server/db/migrations/** (resolves the schema — no Nuxt process)
+  4.  pnpm dev
+
+  Deploy:
+  1.  pnpm cf:deploy
+`
+
+// main before the fix: generate threw, init said "no collections" and dropped the migration step.
+const BROKEN_LOG = `  Next steps:
+
+  1.  cd my-site
+  2.  pnpm install
+  3.  pnpm dev
+
+  Deploy:
+`
+
+const SHIPPED = () => parseCommands(readFileSync(new URL('./clean-room/commands.txt', import.meta.url), 'utf8'))
+
+// covers: T12
+test('printedSteps reads the Next steps block: heading skipped, # comment dropped, colour stripped', () => {
+  assert.deepEqual(printedSteps(INIT_LOG), ['cd my-site', 'pnpm install', 'pnpm db:generate', 'pnpm dev'])
+  assert.deepEqual(printedSteps(BROKEN_LOG), ['cd my-site', 'pnpm install', 'pnpm dev'])
+  assert.equal(printedSteps('[warn] something\nno block here\n'), null)
+})
+
+// covers: T12
+test('compareSteps: the fixed init matches the shipped file; drift either way names the step', () => {
+  assert.deepEqual(compareSteps(printedSteps(INIT_LOG), SHIPPED()), { ok: true, problems: [] })
+
+  const broken = compareSteps(printedSteps(BROKEN_LOG), SHIPPED())
+  assert.equal(broken.ok, false)
+  assert.deepEqual(broken.problems, ['step 3: commands.txt has "pnpm db:generate", init prints (nothing)'])
+
+  const stale = compareSteps(printedSteps(INIT_LOG), ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install'])
+  assert.equal(stale.ok, false)
+  assert.deepEqual(stale.problems, ['step 3: init prints "pnpm db:generate", commands.txt has (nothing)'])
+
+  assert.equal(compareSteps(printedSteps(BROKEN_LOG), ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install']).ok, true)
+})
+
+// covers: T12
+test('CLI steps: exits 0 on a match, 1 with ::error:: on a mismatch and on a missing block', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clean-room-steps-'))
+  const commands = fileURLToPath(new URL('./clean-room/commands.txt', import.meta.url))
+  const write = (name, text) => {
+    const p = join(dir, name)
+    writeFileSync(p, text)
+    return p
+  }
+
+  const ok = await runCli(['steps', write('ok.log', INIT_LOG), commands])
+  assert.equal(ok.code, 0, ok.err)
+  assert.match(ok.out, /printed steps match commands\.txt \(3 commands, pnpm dev left to Page checks\) ✓/)
+
+  const bad = await runCli(['steps', write('bad.log', BROKEN_LOG), commands])
+  assert.equal(bad.code, 1)
+  assert.match(bad.err, /::error::step 3: commands\.txt has "pnpm db:generate", init prints \(nothing\)/)
+
+  const none = await runCli(['steps', write('none.log', 'nothing printed\n'), commands])
+  assert.equal(none.code, 1)
+  assert.match(none.err, /::error::no "Next steps:" block in /)
+})
+
+// ---- signup (#4950) ----
+
+/** A stand-in app: sign-up answers `signup`, team settings answers `site`; records the sign-up request. */
+async function withAuthServer({ signup, site }, fn) {
+  const seen = {}
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (d) => {
+      body += d
+    })
+    req.on('end', () => {
+      if (req.method === 'POST' && req.url === '/api/auth/sign-up/email') {
+        seen.signup = { headers: req.headers, body }
+        res.writeHead(signup[0], { 'content-type': 'application/json', 'set-cookie': 'better-auth.session_token=abc; Path=/; HttpOnly' })
+        res.end(signup[1])
+      }
+      else if (req.url === '/api/teams/test1/settings/site') {
+        seen.site = { headers: req.headers }
+        res.writeHead(site[0])
+        res.end(site[1])
+      }
+      else {
+        res.writeHead(404)
+        res.end()
+      }
+    })
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`, seen)
+  }
+  finally {
+    server.close()
+  }
+}
+
+// covers: T8
+test('CLI signup: exits 0 when sign-up gives a user and team settings answers 404; sends Origin + JSON', async () => {
+  await withAuthServer({ signup: [200, '{"user":{"id":"u1"},"token":"t"}'], site: [404, 'not found'] }, async (base, seen) => {
+    const r = await runCli(['signup', base, '5'])
+    assert.equal(r.code, 0, r.err)
+    assert.match(r.out, /sign-up ✓ \(clean-room-\d+@example\.com\)/)
+    assert.match(r.out, /team settings → 404 ✓/)
+    assert.equal(seen.signup.headers.origin, base)
+    assert.match(seen.signup.headers['content-type'], /application\/json/)
+    const sent = JSON.parse(seen.signup.body)
+    assert.match(sent.email, /^clean-room-\d+@example\.com$/)
+    assert.equal(typeof sent.password, 'string')
+    assert.ok(sent.password.length >= 8)
+    assert.match(seen.site.headers.cookie, /better-auth\.session_token=abc/)
+  })
+})
+
+// covers: T8
+test('CLI signup: a missing auth table (sign-up 500) fails the job with the body', async () => {
+  await withAuthServer({ signup: [500, '{"message":"no such table: organization"}'], site: [200, '{}'] }, async (base) => {
+    const r = await runCli(['signup', base, '5'])
+    assert.equal(r.code, 1)
+    assert.match(r.err, /::error::sign-up failed: 500 .*no such table: organization/)
+  })
+})
+
+// covers: T8
+test('CLI signup: team settings answering 500 fails the job', async () => {
+  await withAuthServer({ signup: [200, '{"user":{"id":"u1"}}'], site: [500, 'no such table: organization'] }, async (base) => {
+    const r = await runCli(['signup', base, '5'])
+    assert.equal(r.code, 1)
+    assert.match(r.err, /::error::team settings answered 500: no such table: organization/)
+  })
 })

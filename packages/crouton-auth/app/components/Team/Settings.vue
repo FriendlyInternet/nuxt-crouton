@@ -10,6 +10,11 @@ import { localizeError } from '../../utils/errors'
  * ```vue
  * <TeamSettings @saved="onSaved" />
  * ```
+ *
+ * With `hideHeader` the page draws its own CroutonPageHeader and drives the
+ * form through what this component exposes (`save()`, `reset()`, `hasChanges`,
+ * `saving`, `canSave`), so the title and Resetten/opslaan buttons are hidden;
+ * the description and the delete button stay (#4961).
  */
 import type { FormSubmitEvent, FormError } from '@nuxt/ui'
 import type { Team } from '../../../types'
@@ -19,11 +24,14 @@ interface Props {
   loading?: boolean
   /** External error message */
   error?: string | null
+  /** Hide the title + Resetten/opslaan (the page bar draws them, #4961) */
+  hideHeader?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
-  error: null
+  error: null,
+  hideHeader: false
 })
 
 const emit = defineEmits<{
@@ -74,6 +82,15 @@ const state = reactive({
   logo: ''
 })
 
+// The last saved values. Set from the team on load and from what updateTeam
+// returns after a save, so the buttons go grey again whether or not the auth
+// store reloads the active team (#4961).
+const baseline = ref({ name: '', slug: '', logo: '' })
+
+function setBaseline(team: { name: string, slug: string, logo?: string | null }) {
+  baseline.value = { name: team.name, slug: team.slug, logo: team.logo ?? '' }
+}
+
 // Populate form when team changes
 watch(
   currentTeam,
@@ -82,6 +99,7 @@ watch(
       state.name = team.name
       state.slug = team.slug
       state.logo = team.logo ?? ''
+      setBaseline(team)
     }
   },
   { immediate: true }
@@ -91,11 +109,14 @@ watch(
 const hasChanges = computed(() => {
   if (!currentTeam.value) return false
   return (
-    state.name !== currentTeam.value.name
-    || state.slug !== currentTeam.value.slug
-    || state.logo !== (currentTeam.value.logo ?? '')
+    state.name !== baseline.value.name
+    || state.slug !== baseline.value.slug
+    || state.logo !== baseline.value.logo
   )
 })
+
+// Same rule as the submit button's :disabled
+const canSave = computed(() => hasChanges.value && isAdmin.value)
 
 // Validation
 function validate(formState: Partial<typeof state>): FormError[] {
@@ -142,6 +163,8 @@ async function onSubmit(event: FormSubmitEvent<typeof state>) {
       logo: event.data.logo || undefined
     })
 
+    setBaseline(team)
+
     notify.success(t('teams.settingsSaved'), { description: t('teams.settingsSavedDescription') })
 
     emit('saved', team)
@@ -153,24 +176,44 @@ async function onSubmit(event: FormSubmitEvent<typeof state>) {
   }
 }
 
-// Reset form to current team values
+// Reset form to the last saved values
 function resetForm() {
-  if (currentTeam.value) {
-    state.name = currentTeam.value.name
-    state.slug = currentTeam.value.slug
-    state.logo = currentTeam.value.logo ?? ''
-  }
+  state.name = baseline.value.name
+  state.slug = baseline.value.slug
+  state.logo = baseline.value.logo
 }
+
+// Submit through the form so validate + onSubmit run as the submit button does
+const formRef = ref<{ submit: () => Promise<void> } | null>(null)
+async function save() {
+  await formRef.value?.submit()
+}
+
+// Template conditions, kept here so the template stays a plain layout
+const inputDisabled = computed(() => isLoading.value || !isAdmin.value)
+const logoDisabled = computed(() => inputDisabled.value || isUploadingLogo.value)
+const resetDisabled = computed(() => isLoading.value || !hasChanges.value)
+const showActionsRow = computed(() => !props.hideHeader || isOwner.value)
+const previewName = computed(() => state.name || t('teams.teamName'))
+const previewSlug = computed(() => state.slug || 'your-slug')
+
+defineExpose({ save, reset: resetForm, hasChanges, saving: isLoading, canSave })
 </script>
 
 <template>
   <div class="space-y-8">
     <!-- Header -->
     <div>
-      <h3 class="text-lg font-semibold">
+      <h3
+        v-if="!hideHeader"
+        class="text-lg font-semibold"
+      >
         {{ t('teams.teamSettings') }}
       </h3>
-      <p class="text-sm text-muted mt-1">
+      <p
+        class="text-sm text-muted"
+        :class="hideHeader ? '' : 'mt-1'"
+      >
         {{ t('teams.teamSettingsDescription') }}
       </p>
     </div>
@@ -196,15 +239,16 @@ function resetForm() {
       </div>
       <div>
         <p class="font-semibold">
-          {{ state.name || t('teams.teamName') }}
+          {{ previewName }}
         </p>
         <p class="text-sm text-muted">
-          /{{ state.slug || 'your-slug' }}
+          /{{ previewSlug }}
         </p>
       </div>
     </div>
 
     <UForm
+      ref="formRef"
       :validate="validate"
       :state="state"
       class="space-y-0 divide-y divide-default"
@@ -225,7 +269,7 @@ function resetForm() {
             v-model="state.name"
             :placeholder="t('teams.teamNamePlaceholder')"
             icon="i-lucide-building-2"
-            :disabled="isLoading || !isAdmin"
+            :disabled="inputDisabled"
             class="w-full"
           />
         </UFormField>
@@ -246,7 +290,7 @@ function resetForm() {
             v-model="state.slug"
             :placeholder="$t('teams.yourSlug')"
             icon="i-lucide-link"
-            :disabled="isLoading || !isAdmin"
+            :disabled="inputDisabled"
             class="w-full"
           />
         </UFormField>
@@ -266,7 +310,7 @@ function resetForm() {
           <CroutonImageUpload
             v-model="logoPreview"
             fit="contain"
-            :disabled="isLoading || isUploadingLogo || !isAdmin"
+            :disabled="logoDisabled"
             class="w-full max-w-xs"
             @file-selected="handleLogoSelected"
           />
@@ -286,7 +330,10 @@ function resetForm() {
       />
 
       <!-- Actions -->
-      <div class="flex justify-between items-center pt-6">
+      <div
+        v-if="showActionsRow"
+        class="flex justify-between items-center pt-6"
+      >
         <UButton
           v-if="isOwner"
           variant="ghost"
@@ -299,10 +346,13 @@ function resetForm() {
         </UButton>
         <div v-else />
 
-        <div class="flex gap-3">
+        <div
+          v-if="!hideHeader"
+          class="flex gap-3"
+        >
           <UButton
             variant="ghost"
-            :disabled="isLoading || !hasChanges"
+            :disabled="resetDisabled"
             @click="resetForm"
           >
             {{ t('common.reset') }}
@@ -310,7 +360,7 @@ function resetForm() {
           <UButton
             type="submit"
             :loading="isLoading"
-            :disabled="!hasChanges || !isAdmin"
+            :disabled="!canSave"
           >
             {{ t('common.saveChanges') }}
           </UButton>
