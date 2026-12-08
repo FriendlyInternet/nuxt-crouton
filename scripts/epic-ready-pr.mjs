@@ -212,7 +212,8 @@ export async function runEpicReadyPr({ github, context, core }, { ownerLogin, di
     changedFiles = (cmp.files || []).length
   } catch (e) { core.warning(`compare main...${epicBranch}: ${e.message}`); return }
 
-  const pendingSteps = stepsPending({ labels: epicLabels, comments: epicComments, subIssues })
+  // #4936: steps listed in the epic's own text count too (the bot step list wins on a rolling epic).
+  const pendingSteps = stepsPending({ labels: epicLabels, comments: epicComments, subIssues, body: epic.body || '' })
   const { open, reason } = decideOpen({ subIssues, existingEpicMainPrs: existing, changedFiles, pendingSteps })
   core.info(`epic #${epicNumber} (${epicBranch}): ${open ? 'OPEN' : 'skip'} — ${reason}`)
   if (!open) return

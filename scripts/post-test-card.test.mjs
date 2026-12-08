@@ -3,7 +3,7 @@
 //   node --test scripts/post-test-card.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { findFixDeployed } from './post-test-card.mjs'
+import { findFixDeployed, isDeployed, epicMainState } from './post-test-card.mjs'
 
 const SHA = '56cab5998f4bd02e0969489841943ceafedfc5b2'
 const fixIssue = { number: 3046, state: 'closed', title: 'Fix: test of #2804 failed — tested on velo staging', closed_at: '2026-11-12T12:18:13Z' }
@@ -55,4 +55,15 @@ test('T8: a non-fix child that closed later is ignored; the Fix: test of #N fail
   const none = await findFixDeployed({ epicNumber: 2804, subIssues: [later], timeline: async () => [], pull: async () => null, isContained: async () => true })
   assert.equal(none.fixDeployed, false)
   assert.match(none.reason, /no "Fix: test of #2804 failed" sub-issue/)
+})
+
+// #4912: an epic with no epic PR is deployed once every ticket's work-<n> → main merge is live.
+const done = n => ({ number: n, state: 'closed', state_reason: 'completed' })
+const work = n => ({ number: 100 + n, state: 'closed', merged_at: 'x', head: { ref: `work-${n}` }, base: { ref: 'main' }, merge_commit_sha: `sha${n}` })
+test('T12: isDeployed is true only when every ticket PR merge sha is contained', async () => {
+  const main = await epicMainState({ epicNumber: 4748, subIssues: [done(4749), done(4836)], timeline: async () => [], pull: async () => null, listByHead: async n => [work(n)] })
+  assert.equal(main.via, 'ticket-prs')
+  assert.equal(await isDeployed(main, async () => true), true)
+  assert.equal(await isDeployed(main, async s => s === 'sha4749'), false)
+  assert.equal(await isDeployed({ onMain: false, prs: [], open: [] }, async () => true), false)
 })
