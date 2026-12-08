@@ -17,7 +17,10 @@ exact word they reply.
      back (also when it carries a leftover `delegate`; only `work-this` or `status:in-progress`
      count as already started, #4882), or, if a `Blocked-by:` ticket is still open, notes "waits for #N" and the blocker's close
      starts it.
-   - a. The issue already has `plan:approved` → straight to the build (step 4).
+   - a. The issue already has `plan:approved` → straight to the build (step 4) **with the same
+     approved plan** (`handoff-exec.mjs plan-build` with `orPlain`, #4953); only if no approved plan
+     exists, or the ticket was reopened after it, does it build without one. To build from a
+     changed ticket text, take `plan:approved` off first.
    - b. The issue is an epic (`scripts/epic-route.mjs` says `splitter`) **or** its text asks for a
      mockup first ("Hold for design sign-off", "Mockup first", "Hold for the mockup", … —
      `SIGNOFF_PATTERN` in `scripts/lib/signoff-route.mjs`, #3238/#4524) → the
@@ -68,6 +71,9 @@ exact word they reply.
    `status:blocked` plus one yes/no question: **owner answers here — any owner reply re-plans (a chat's comment re-plans only with a `**Worker:**` line); the owner's bare `ok` (typed, or relayed by a chat whose header says `owner answer`) is recorded in the ticket's `## Decisions` as "yes" and re-plans from it; a chat's status note re-plans nothing (#4531)**. `no-go` →
    a re-plan, or a hold.
 4. **Build.** `label-router.yml` sees `plan:approved` → `scripts/handoff-exec.mjs` →
+   (the build only gets a plan the harness bot wrote that a harness-bot `go`, or the owner's
+   recorded override, followed — `planToBuild` in `scripts/lib/reviewed-plan.mjs`; plans or
+   verdicts by anyone else never count, #4953) →
    `work-issue-pidev.yml` builds and opens a PR (`Closes #N`) on the epic branch
    (`scripts/epic-base.mjs`). If the worker has to ask something, it writes the question to a
    file; the step after the build posts it with `status:blocked` and, when the PR is open, a reply

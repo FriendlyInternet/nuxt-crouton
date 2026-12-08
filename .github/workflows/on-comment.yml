@@ -177,7 +177,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 1
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the receipt on the question
         continue-on-error: true # the receipt is advisory (#4207): a failed edit must never block the reply's real work
         env:
@@ -232,7 +231,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -319,7 +317,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -417,7 +414,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # Logic in scripts/close-epic.mjs (#3425): push-access check, the two gating labels, and the
       # postmortem start (through handoffGuard) when only `status:ready-to-close` is missing.
@@ -463,7 +459,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # Logic in scripts/fresh-epic-branch.mjs (#3881): push-access check, one branch across the
       # tree, no open PRs on it, rename to archive/<branch>, confirm, reply. Creates nothing.
@@ -508,7 +503,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -602,7 +596,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
@@ -657,7 +650,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # ── Superseded-close re-check (#1253) ────────────────────────────────────────
       # The job guard reads labels from the EVENT PAYLOAD snapshot — a close seconds
@@ -1576,7 +1568,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: interpret-*
@@ -1732,8 +1723,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/gh-wait
-        with:
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -1787,7 +1776,7 @@ jobs:
           echo "mockup: $(cat "$D/mockup")"
           # Prior review rounds: each sent-back verdict carries a hidden verdict line.
           PRIOR="$(gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?per_page=100" \
-            --jq '[.[] | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- plan-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)"))] | length' | awk '{ s += $1 } END { print s + 0 }')"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- plan-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)")))] | length' | awk '{ s += $1 } END { print s + 0 }')"
           echo "$PRIOR" > "$D/prior"
           echo "prior sent-back rounds: $PRIOR"
 
@@ -1907,7 +1896,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
@@ -1961,7 +1949,6 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
-          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
