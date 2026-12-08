@@ -83,6 +83,19 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
     expect(tabs.source).not.toContain('/crouton/bookingsLocations')
   })
 
+  it('(c3) each location row in the "⋯" menu ends with a pencil; « Ajouter un Lieu » does not', () => {
+    const menu = find(tabs.ast, 'UDropdownMenu')[0]!.node
+    const slot = elements(menu).find((c: Node) => c.tag === 'template' && propsOf(c).some(p => isDirective(p, 'slot') && argOf(p) === 'item-trailing'))
+    expect(slot).toBeDefined()
+    const icon = elements(slot).find((c: Node) => c.tag === 'UIcon')
+    expect(icon).toBeDefined()
+    expect(propsOf(icon).find(p => isAttr(p, 'name'))?.value?.content).toBe('i-lucide-pencil')
+    // only location rows carry a dot; the Add item has none
+    expect(directive(icon, 'if')).toBe('item.dot')
+    const cls = String(propsOf(icon).find(p => isAttr(p, 'class'))?.value?.content).split(/\s+/)
+    expect(cls).toEqual(expect.arrayContaining(['size-4', 'shrink-0', 'text-muted']))
+  })
+
   it('(c2) Panel opens the edit form and PanelFilters forwards edit-location (#4832)', () => {
     const row = find(panel.ast, 'CroutonBookingsLocationTabs')[0]!
     expect(directive(row.node, 'on', 'edit')).toContain(`openCroutonForm('update'`)

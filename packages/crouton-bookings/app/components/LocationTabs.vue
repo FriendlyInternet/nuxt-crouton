@@ -139,6 +139,13 @@ watch(() => props.modelValue, revealActiveTab, { flush: 'post' })
         </span>
         <UIcon v-else-if="item.icon" :name="item.icon" class="size-5 shrink-0" />
       </template>
+      <template #item-trailing="{ item }">
+        <UIcon
+          v-if="item.dot"
+          name="i-lucide-pencil"
+          class="size-4 shrink-0 text-muted ms-auto"
+        />
+      </template>
     </UDropdownMenu>
   </div>
 </template>
