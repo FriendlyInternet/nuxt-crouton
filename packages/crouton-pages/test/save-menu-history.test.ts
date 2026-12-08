@@ -2,15 +2,38 @@
 /**
  * #4935 — the Save menu offers History only when Activité (crouton-events) is installed;
  * a new page has no Save menu at all (the toolbar shows a plain Create button).
- * Mounts the real SaveSplitButton.vue and Toolbar.vue (vitest.config.ts compiles them);
- * their Nuxt UI children are stubbed. The dropdown stub renders every item of every group
+ * Mounts the real SaveSplitButton.vue and Toolbar.vue: vitest.config.ts stubs every .vue it
+ * does not list, so this file compiles the two SFCs itself with vue/compiler-sfc (no edit to
+ * the shared test config). Their Nuxt UI children are stubbed. The dropdown stub renders every item of every group
  * as a button, with a `data-group` index, so the test can see which group History sits in.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
+import * as Vue from 'vue'
 import { computed, defineComponent, h, ref } from 'vue'
-import SaveSplitButton from '../app/components/Editor/SaveSplitButton.vue'
-import Toolbar from '../app/components/Editor/Toolbar.vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parse, compileScript } from 'vue/compiler-sfc'
+import { transformWithEsbuild } from 'vite'
+
+// Compile a real SFC (script setup + inlined template) into a component, resolving its
+// `vue` imports to the runtime this test uses. Auto-imports (useT, …) come from globals.
+async function loadSfc(rel: string) {
+  const filename = resolve(__dirname, rel)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
+  const script = compileScript(descriptor, { id: rel, inlineTemplate: true })
+  const { code } = await transformWithEsbuild(script.content, filename, { loader: 'ts', format: 'cjs' })
+  const module = { exports: {} as any }
+  const load = new Function('require', 'module', 'exports', code)
+  load((id: string) => {
+    if (id === 'vue') return Vue
+    throw new Error(`unexpected import ${id} in ${rel}`)
+  }, module, module.exports)
+  return module.exports.default
+}
+
+const SaveSplitButton = await loadSfc('../app/components/Editor/SaveSplitButton.vue')
+const Toolbar = await loadSfc('../app/components/Editor/Toolbar.vue')
 
 const UButton = defineComponent({
   name: 'UButton',
