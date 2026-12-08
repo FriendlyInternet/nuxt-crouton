@@ -75,6 +75,8 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 - `Admin/TeamMembers.vue` - View team members
 - `TeamRolesSettings.vue` - Rôles tab (`/admin/[team]/team/roles`, #4106): owner and member read-only; admin editable by the owner only (read-only for everyone else, never deletable, #4130); the team's own roles (name + ticked actions grouped per package, labels from `croutonActions`), create / edit actions / delete via crouton-auth `useTeamRoles()`. Actions you don't hold are disabled; a role holding one opens read-only. i18n `teams.rolesScreen.*`. Prop `hideHeader` (default `false`) keeps only the description; exposes `openCreate()` for the page's `CroutonPageHeader` button (#4836).
 - `TeamDomainSettings.vue` - Domeinen tab (`/admin/[team]/team/domains`): public-site toggle, custom domains, add form. Prop `hideHeader` (default `false`) hides the title and keeps the description; the page draws its own `CroutonPageHeader` (#4929).
+- `TeamSiteInfoSettings.vue` - Site-info tab (`/admin/[team]/team/site-info`): contact e-mail, links, social media. Prop `hideHeader` hides the title + bottom save row; exposes `save()`, `saving`, `canSave` (greyed until a field changes, #4961; compare in `utils/site-info.ts`).
+- `TeamFaviconSettings.vue` - favicon upload (saves straight away). Prop `sectionHeading` draws the title as a small `h4` (#4961).
 
 ### Global Components
 - `ImpersonationBanner.vue` - Top banner when impersonating a user
@@ -88,7 +90,7 @@ Requires `@crouton/auth` as a peer dependency (uses its user/session/team tables
 | `/admin/[team]` | Team admin dashboard |
 | `/admin/[team]/members` | Team member management |
 | `/admin/[team]/invitations` | Pending invitations management |
-| `/admin/[team]/settings` | Team settings (name, slug, logo, delete) |
+| `/admin/[team]/team/settings` | Team settings (name, slug, logo, delete) — save in the page bar (#4961) |
 
 ### Super Admin Pages
 
