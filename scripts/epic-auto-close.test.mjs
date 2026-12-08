@@ -94,7 +94,7 @@ test('DEPLOY_PATHS matches on.push.paths in deploy-apps.yml (drift guard)', () =
 
 // runAutoClose — the function the auto-close job runs — with a recording fake of the github-script octokit.
 // The epic's PRs are found from its timeline (every page) + pulls.get (#4912); ticket PRs by head.
-function world({ labels = ['epic', 'status:verified', 'status:ready-to-close'], comments = [PM, CARD], pulls = merged, files = ['apps/velo/x.vue'], state = 'open', reread = state, subs = kids, ticketPulls = {} } = {}) {
+function world({ labels = ['epic', 'status:verified', 'status:ready-to-close'], comments = [PM, CARD], pulls = merged, files = ['apps/velo/x.vue'], state = 'open', reread = state, subs = kids, ticketPulls = {}, body = '' } = {}) {
   const calls = []
   let gets = 0
   const listComments = Symbol('listComments')
@@ -113,7 +113,7 @@ function world({ labels = ['epic', 'status:verified', 'status:ready-to-close'], 
     },
     rest: {
       issues: {
-        get: async () => ({ data: { state: gets++ ? reread : state, labels: labels.map(name => ({ name })) } }),
+        get: async () => ({ data: { state: gets++ ? reread : state, body, labels: labels.map(name => ({ name })) } }),
         listComments,
         update: async p => { calls.push(['update', p.state, p.state_reason]) },
         removeLabel: async p => { calls.push(['removeLabel', p.name]) },
@@ -193,4 +193,32 @@ test('wiring: postmortem.yml has the auto-close job on the App token; the card h
   const h = readFileSync(new URL('./handle-test-reply.mjs', import.meta.url), 'utf8')
   assert.doesNotMatch(h, /state: 'closed'/)
   assert.match(h, /workflow: 'postmortem\.yml'/)
+})
+
+// #4936: #4910 was closed by itself after its first of four steps — the steps were listed in the
+// epic's own text, which only the bot step list of a rolling epic used to be read from.
+const BODY_4910 = [
+  '## Steps (in this order; each ticket is written just before it starts)',
+  '1. **Preview screenshot on an epic PR stops guessing.** Ticket: #4911.',
+  '2. **A check that is red on main does not count against an epic PR.**',
+  '3. **A check that went red never stays stuck.**',
+  '4. **`epic-merge-decision.mjs` requires every check to pass.**',
+  '',
+  '## Decisions log',
+  '- 2026-12-07 — one epic with 4 tickets instead of one ticket.',
+].join('\n')
+test('#4936 T9: runAutoClose on #4910 (1 of 4 epic-text steps ticketed, on main, postmortem posted) → not closed', async () => {
+  const shape = { labels: ['epic', 'status:verified'], comments: [PM], pulls: [], files: ['scripts/x.mjs'], subs: [done(4911)],
+    ticketPulls: { 'o:work-4911': [work(4911)] } }
+  const w = world({ ...shape, body: BODY_4910 })
+  await runAutoClose(w.ctx, { epic: '4910', via: 'sub-issue' })
+  assert.deepEqual(w.calls, [])
+  // control: the same epic without a steps list in its text closes (what happened on 8 Dec)
+  const plain = world(shape)
+  await runAutoClose(plain.ctx, { epic: '4910', via: 'sub-issue' })
+  assert.deepEqual(plain.calls.find(c => c[0] === 'update'), ['update', 'closed', 'completed'])
+  const reason = '3 of 4 step(s) in the epic text have no ticket yet'
+  const d = decideAutoClose({ ...base, labels: ['epic', 'status:verified'], pendingSteps: 3, pendingReason: reason })
+  assert.equal(d.action, 'wait')
+  assert.deepEqual(d.waiting, [reason])
 })

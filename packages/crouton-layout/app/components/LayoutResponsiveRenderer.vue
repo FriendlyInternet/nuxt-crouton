@@ -9,7 +9,9 @@
  *  - renders the resolved arrangement minus collapsed panes,
  *  - shows the collapsed panes as a gutter rail of tabs (→ "collapse a pane to a
  *    gutter tab"), and
- *  - provides the active breakpoint's per-block widget variants to the renderer.
+ *  - provides the active breakpoint's per-block widget variants to the renderer
+ *    (only when measuring itself in interactive mode — empty in the editor frame and
+ *    on the published path in 1a).
  *
  * The *intrinsic* layer (each pane reflowing to its own width via `@container`)
  * lives in `CroutonLayoutRenderer`'s CSS and needs nothing here — the two
@@ -21,7 +23,7 @@
  * `layout` (this host), so the right arrangement shows before any script runs. The
  * host's one `useElementSize` only unmounts panes the CSS already hides, after mount.
  */
-import { computed, onMounted, provide, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane, LayoutTier, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
@@ -87,8 +89,10 @@ const currentTier = computed<LayoutTier | null>(() =>
   cssPath && mounted.value && measured.value > 0 ? snapTier(measured.value) : null,
 )
 
-// No per-size widget variants on the CSS path yet (1a): saved `variants` stay in the data.
-const activeVariants = computed<Record<string, string>>(() => (cssPath ? {} : variants.value))
+// No per-size widget variants yet (1a): empty on the CSS path AND with a simulated `width`
+// (the editor's frame, #4853) — saved `variants` stay in the data. Only a self-measuring
+// interactive renderer still provides them.
+const activeVariants = computed<Record<string, string>>(() => (cssPath || props.width !== undefined ? {} : variants.value))
 provide(LAYOUT_VARIANTS_KEY, activeVariants)
 provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier: currentTier.value } : null)))
 // The known container width → the recursive renderer falls back to it when its own
@@ -134,6 +138,13 @@ function openAt(i: number) {
 /** A rail tab was clicked: `i` indexes `collapsedPanes` (and `foldedLeafList`). */
 function peek(i: number) { openAt(i) }
 function close() { openLeaf.value = null; openKey = null }
+// The drawer takes focus when it opens so Esc reaches it (#4853). Esc is handled on the
+// drawer itself and STOPPED there — both editor hosts close/discard on a window-level Esc,
+// so a window listener here would throw away the user's edits along with the drawer.
+const drawerRef = ref<HTMLElement | null>(null)
+watch(openLeaf, (l) => {
+  if (l) nextTick(() => drawerRef.value?.focus())
+})
 // In-place handles (`CroutonLayoutCollapseHandle`) still hand over a block id: open the
 // first folded leaf whose pane id or block id matches. Two panes of the SAME block folded
 // in place stay ambiguous here (the handle passes `node.blockId`) — out of scope for #4772.
@@ -388,14 +399,21 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
       <div
         v-if="openLeaf"
         class="absolute inset-0 z-40 bg-black/40"
+        role="presentation"
         @click="close()"
+        @keydown.esc.stop.prevent="close()"
       />
     </Transition>
     <Transition :name="overlayTransition">
       <div
         v-if="openLeaf"
-        class="absolute z-50 flex flex-col bg-default shadow-2xl"
+        ref="drawerRef"
+        role="dialog"
+        :aria-label="openPane?.label || openLeaf.blockId"
+        tabindex="-1"
+        class="absolute z-50 flex flex-col bg-default shadow-2xl outline-none"
         :class="overlayPlacement"
+        @keydown.esc.stop.prevent="close()"
       >
         <div class="flex items-center gap-2 border-b border-default px-3 py-2">
           <UIcon

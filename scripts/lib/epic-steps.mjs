@@ -178,23 +178,84 @@ export function stepClosed(k, steps = [], issues = []) {
 }
 
 /**
- * PURE. How many steps of a rolling epic are not finished (no ticket yet, or its ticket is open)?
- * 0 for an epic without `tickets:rolling` (nothing changes there), and 0 for a rolling epic with no
- * bot step list (fail open: an existing epic opted in by label has all its tickets already, so
- * "every sub-issue closed" is the right finish line there).
+ * PURE (#4936). How many step items does the epic's own text list? The steps heading is the FIRST
+ * `##`/`###` heading whose text, with parenthesised parts removed, contains the word "step"/"steps"
+ * (so "## Order (… only the next step …)" is not one). Counted: unindented `1.` / `1)` lines up to
+ * the next heading of the same or higher level; deeper headings are skipped. Lines inside ``` / ~~~
+ * fences are ignored, and an item whose text is entirely `~~…~~` (struck through) is not counted.
+ * 0 when there is no steps heading. Only the first steps heading counts.
  */
-export function stepsPending({ labels = [], comments = [], subIssues = [] } = {}) {
-  return pendingDetail({ labels, comments, subIssues }).pending
+export function bodySteps(body = '') {
+  const lines = unfencedLines(body)
+  const start = lines.findIndex((l) => stepsHeadingLevel(l) > 0)
+  if (start < 0) return 0
+  const level = stepsHeadingLevel(lines[start])
+  let n = 0
+  for (const line of lines.slice(start + 1)) {
+    const lv = headingLevel(line)
+    if (lv && lv <= level) break
+    if (isCountedItem(line)) n++
+  }
+  return n
 }
 
-export function pendingDetail({ labels = [], comments = [], subIssues = [] } = {}) {
-  if (!isRolling(labels)) return { pending: 0, reason: 'not a rolling epic' }
-  const { steps, error } = readSteps(comments)
-  // An unreadable step list never counts as finished: no epic → main PR, no postmortem.
-  if (error) return { pending: 1, reason: `the step-list comment cannot be read: ${error}` }
-  if (!steps) return { pending: 0, reason: 'rolling epic with no bot step list — every sub-issue closed is the finish line' }
-  const pending = stepStates(steps, subIssues).filter(isPendingState).length
-  return { pending, reason: `${pending} of ${steps.length} step(s) not finished` }
+/** The lines of a markdown text outside ``` / ~~~ fences (fence lines dropped too). */
+function unfencedLines(body) {
+  let fenced = false
+  return String(body || '').split(/\r?\n/).filter((line) => {
+    if (/^(```|~~~)/.test(line)) { fenced = !fenced; return false }
+    return !fenced
+  })
+}
+
+/** `#`-count of a heading line, 0 when the line is not a heading. */
+const headingLevel = (line) => line.match(/^(#{1,6})\s+/)?.[1].length || 0
+
+/** 2 or 3 when the line is a `##`/`###` heading naming "step(s)" outside brackets, else 0. */
+function stepsHeadingLevel(line) {
+  const lv = headingLevel(line)
+  if (lv !== 2 && lv !== 3) return 0
+  const text = line.replace(/^#+\s+/, '').replace(/\([^)]*\)?/g, '')
+  return /\bsteps?\b/i.test(text) ? lv : 0
+}
+
+/** An unindented `1.` / `1)` item whose text is not entirely struck through. */
+function isCountedItem(line) {
+  const item = line.match(/^\d+[.)]\s+(.*)$/)
+  return !!item && !/^~~.*~~$/.test(item[1].trim())
+}
+
+/**
+ * PURE. How many steps of an epic are not finished?
+ *  - a `tickets:rolling` epic with an unreadable step-list comment → 1 (never counts as finished);
+ *  - a `tickets:rolling` epic with a readable bot step list → steps with no ticket or an open one
+ *    (the bot list wins; the epic text is ignored);
+ *  - otherwise, when the epic's own text has a steps heading (bodySteps, #4936) → listed steps minus
+ *    sub-issues (open or closed), never below 0 — a step split into several tickets never holds it;
+ *  - else 0 (fail open: "every sub-issue closed" is the finish line).
+ */
+export function stepsPending({ labels = [], comments = [], subIssues = [], body = '' } = {}) {
+  return pendingDetail({ labels, comments, subIssues, body }).pending
+}
+
+export function pendingDetail({ labels = [], comments = [], subIssues = [], body = '' } = {}) {
+  const rolling = isRolling(labels)
+  if (rolling) {
+    const { steps, error } = readSteps(comments)
+    // An unreadable step list never counts as finished: no epic → main PR, no postmortem.
+    if (error) return { pending: 1, reason: `the step-list comment cannot be read: ${error}` }
+    if (steps) {
+      const pending = stepStates(steps, subIssues).filter(isPendingState).length
+      return { pending, reason: `${pending} of ${steps.length} step(s) not finished` }
+    }
+  }
+  const n = bodySteps(body)
+  if (n > 0) {
+    const pending = Math.max(0, n - (subIssues || []).length)
+    return { pending, reason: `${pending} of ${n} step(s) in the epic text have no ticket yet` }
+  }
+  if (!rolling) return { pending: 0, reason: 'not a rolling epic' }
+  return { pending: 0, reason: 'rolling epic with no bot step list — every sub-issue closed is the finish line' }
 }
 
 /** PURE (#4163). The hidden marker of the one next-step note per (epic, step). */
