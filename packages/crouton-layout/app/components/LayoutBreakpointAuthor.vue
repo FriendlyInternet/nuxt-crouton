@@ -191,18 +191,20 @@ const frameScale = computed(() => {
 
     <!-- The four layout sizes: static marks; a click jumps the slider there -->
     <div class="relative h-5 select-none">
-      <button
+      <UButton
         v-for="m in TIER_MARKS"
         :key="m.tier"
-        type="button"
-        class="absolute top-0 whitespace-nowrap text-[10px]"
-        :class="[m.tier === 0 ? '' : '-translate-x-1/2', m.tier === tierHere ? 'font-semibold text-primary' : 'text-muted']"
+        size="xs"
+        variant="link"
+        :color="m.tier === tierHere ? 'primary' : 'neutral'"
+        class="absolute top-0 whitespace-nowrap p-0"
+        :class="[m.tier === 0 ? '' : '-translate-x-1/2', m.tier === tierHere ? 'font-semibold' : 'text-muted']"
         :style="{ left: pct(Math.max(m.tier, MIN)) + '%' }"
         :title="m.tier === 0 ? m.label : `${m.label} (≥${m.tier}px)`"
         @click="simWidth = Math.max(m.tier, MIN)"
       >
         {{ m.label }}<span v-if="m.tier" class="font-mono"> {{ m.tier }}</span>
-      </button>
+      </UButton>
     </div>
 
     <!-- The ruler: a min-width track with authored checkpoints (each locks upward) -->
