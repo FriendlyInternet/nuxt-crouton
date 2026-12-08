@@ -45,11 +45,12 @@ await recordActivity(event /* or null */, {
   teamId, operation: 'create' | 'update' | 'delete', collection, itemId,
   before, after,          // records; the diff is built for you
   actor: { userId, name }, // optional: who did it when nobody is signed in
-  source: 'kassa'          // optional: stored as metadata.mutationSource (default 'server')
+  source: 'kassa',         // optional: stored as metadata.mutationSource (default 'server')
+  metadata: { locales: ['nl'] } // optional: extra details stored next to mutationSource (never overrides it)
 })
 
 // or, without importing the package:
-await useNitroApp().hooks.callHook('crouton:activity', { event, teamId, operation, collection, itemId, before, after, source })
+await useNitroApp().hooks.callHook('crouton:activity', { event, teamId, operation, collection, itemId, before, after, source, metadata })
 ```
 
 - **Who did it**, in order: the signed-in user of `event` (then `actor` is ignored) → `actor` (`userId ?? ''`, `name ?? source ?? ''`) → `source` (`userId ''`, name `source ?? ''`). `userId ''` means "no account".
@@ -117,6 +118,7 @@ const { data: enriched } = useCroutonEvents({
   filters: { collectionName: 'users', operation: 'update' },
   pagination: { page: 1, pageSize: 50 }
 })
+// filters.itemId narrows to one item's changes (e.g. one page's history)
 
 ```
 
@@ -158,7 +160,7 @@ await exportToJSON({ filters })
 Don't call `crouton:activity` from that collection's endpoints (and add it to the guard's allowlist with a reason).
 
 ### Add custom metadata
-Extend the event schema to include additional fields.
+Pass `metadata` to `recordActivity` / the `crouton:activity` hook; it is stored next to `mutationSource`, which always wins.
 
 ### Export audit trail
 Query events with filters and export as JSON/CSV.
