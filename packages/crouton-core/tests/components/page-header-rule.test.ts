@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { computed, defineComponent, h, inject, provide, ref, Suspense, watchEffect } from 'vue'
+import { computed, defineComponent, h, inject, provide, ref, Suspense, watch, watchEffect } from 'vue'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import { activeTabLabel } from '../../app/utils/active-tab-label'
 import { CROUTON_ITEM_ACTION_KEY } from '../../app/types/table'
@@ -8,6 +8,8 @@ import PageHeader from '../../app/components/PageHeader.vue'
 import TableHeader from '../../app/components/TableHeader.vue'
 import ImportButton from '../../app/components/ImportButton.vue'
 import RedirectsList from '../../app/components/RedirectsList.vue'
+import AdminEmailLogs from '../../../crouton-auth/app/components/Admin/EmailLogs.vue'
+import TeamDomainSettings from '../../../crouton-admin/app/components/TeamDomainSettings.vue'
 
 /*
  * Rule (#4749): every page has exactly one ☰ and one bar per level — the section
@@ -21,7 +23,13 @@ const act = vi.fn()
 
 // Nuxt auto-imports used by the real components
 Object.assign(globalThis, {
-  ref, computed, provide, inject, watchEffect,
+  ref, computed, provide, inject, watch, watchEffect,
+  // AdminEmailLogs + TeamDomainSettings (#4929)
+  useTeamContext: () => ({ teamSlug: ref('t'), teamId: ref('t') }),
+  useFetch: () => ({ data: ref(null), pending: ref(false), refresh: vi.fn() }),
+  useCan: () => ref(true),
+  useNotify: () => ({ success: vi.fn(), error: vi.fn() }),
+  $fetch: vi.fn().mockResolvedValue([]),
   useRoute: () => route,
   activeTabLabel,
   useT: () => ({ t: (k: string) => k, tString: (k: string) => k }),
@@ -112,7 +120,7 @@ describe('one ☰, one bar per level', () => {
   // covers: T4
   it('(a) Team › Leden: TabsPanel + pageHeader meta + a CroutonPageHeader child → one bar, one ☰ pair, full width', async () => {
     route.meta = { pageHeader: true }
-    const Leden = defineComponent({ setup: () => () => h('div', [h(PageHeader, { title: 'Leden', meta: '1 lid', section: 'Team' })]) })
+    const Leden = defineComponent({ setup: () => () => h('div', [h(PageHeader, { title: 'Leden', meta: '1 lid' })]) })
     const w = await mountInPanel(Leden)
     const { navs, collapses, toggles } = counts(w)
     expect(navs).toHaveLength(1)
@@ -130,7 +138,7 @@ describe('one ☰, one bar per level', () => {
     route.meta = { pageHeader: true }
     const Omleidingen = defineComponent({
       setup: () => () => h('div', [
-        h(PageHeader, { title: 'Omleidingen', section: 'Team' }),
+        h(PageHeader, { title: 'Omleidingen' }),
         h(Suspense, null, { default: () => h(RedirectsList, { hideHeader }) })
       ])
     })
@@ -162,6 +170,56 @@ describe('one ☰, one bar per level', () => {
   it('(e) Team › Omleidingen without hideHeader: the list\'s own bar is visible (2 bars)', async () => {
     const w = await mountOmleidingen(false)
     expect(counts(w).navs).toHaveLength(2)
+  })
+
+  // Team › E-mail logs and Team › Domeinen (#4929): the page's own bar + the real component
+  async function mountTeamPage(title: string, Comp: any, hideHeader: boolean, extraStubs: Record<string, any>) {
+    route.meta = { pageHeader: true }
+    const Page = defineComponent({
+      setup: () => () => h('div', [h(PageHeader, { title }), h(Comp, { hideHeader })])
+    })
+    return mountInPanel(Page, { stubs: extraStubs })
+  }
+
+  function expectOneBar(w: ReturnType<typeof mount>, title: string) {
+    const { navs, collapses, toggles } = counts(w)
+    expect(navs).toHaveLength(1)
+    expect(collapses).toHaveLength(1)
+    expect(toggles).toHaveLength(1)
+    expect(navs[0]!.element.contains(collapses[0]!.element)).toBe(true)
+    expect(w.findAll('h1')).toHaveLength(1)
+    expect(navs[0]!.text()).toContain(title)
+  }
+
+  const emailLogsStubs = { UCard: true, USelectMenu: true, UTable: true, UModal: true, UBadge: true }
+  const domainsStubs = { USwitch: true, USeparator: true, UBadge: true, UInput: true, UAlert: true }
+
+  // covers: T2
+  it('(f) Team › E-mail logs with hideHeader: one bar, one ☰ pair, no second heading', async () => {
+    const w = await mountTeamPage('E-mail logs', AdminEmailLogs, true, emailLogsStubs)
+    expectOneBar(w, 'E-mail logs')
+    expect(w.findAll('h3')).toHaveLength(0)
+  })
+
+  // covers: T2
+  it('(g) Team › E-mail logs without hideHeader: the component\'s own heading is back', async () => {
+    const w = await mountTeamPage('E-mail logs', AdminEmailLogs, false, emailLogsStubs)
+    expectOneBar(w, 'E-mail logs')
+    expect(w.findAll('h3')).toHaveLength(1)
+  })
+
+  // covers: T2
+  it('(h) Team › Domeinen with hideHeader: one bar, one ☰ pair, no second heading', async () => {
+    const w = await mountTeamPage('Domeinen', TeamDomainSettings, true, domainsStubs)
+    expectOneBar(w, 'Domeinen')
+    expect(w.findAll('h3')).toHaveLength(0)
+  })
+
+  // covers: T2
+  it('(i) Team › Domeinen without hideHeader: the component\'s own heading is back', async () => {
+    const w = await mountTeamPage('Domeinen', TeamDomainSettings, false, domainsStubs)
+    expectOneBar(w, 'Domeinen')
+    expect(w.findAll('h3')).toHaveLength(1)
   })
 
   // covers: T4

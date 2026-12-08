@@ -76,16 +76,28 @@ function hasTranslations(row: Record<string, any>): boolean {
   return !!row.translations && Object.keys(row.translations).length > 0
 }
 
+/** locale → saved content, from a record's translations (#4743). */
+function contentByLocale(translations: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [loc, data] of Object.entries((translations ?? {}) as Record<string, { content?: unknown } | undefined>)) {
+    out[loc] = data?.content ?? null
+  }
+  return out
+}
+
 export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) {
   const state = ref<PageState>({ ...PAGE_DEFAULTS })
   const isLoading = ref(false)
   const isSaving = ref(false)
   const loadError = ref<string | null>(null)
+  /** The last saved content per locale — the baseline "Not saved" compares the live copy to (#4743). */
+  const savedByLocale = ref<Record<string, unknown>>({})
   const action = computed<'create' | 'update'>(() => (options.pageId() ? 'update' : 'create'))
 
   /** Create mode: back to the defaults, with the pre-filled parent if any. */
   function reset(): void {
     state.value = { ...PAGE_DEFAULTS, parentId: options.defaultParentId?.() ?? null }
+    savedByLocale.value = {}
     loadError.value = null
   }
 
@@ -100,6 +112,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
       if (!hasTranslations(pageData)) {
         state.value.translations = translationsFromFlatRow(pageData, options.fallbackLocale() || 'en')
       }
+      savedByLocale.value = contentByLocale(state.value.translations)
       return pageData
     } catch (error: any) {
       loadError.value = error?.message || deps.loadFailedMessage?.() || 'Failed to load page'
@@ -123,6 +136,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
       } else if (state.value.id) {
         saved = await deps.update(state.value.id, built.data)
         // Reflect the save locally without a re-fetch.
+        savedByLocale.value = contentByLocale(built.data.translations)
         state.value.updatedAt = Date.now()
         state.value.updatedByUser = { name: deps.currentUserName() }
       }
@@ -135,6 +149,11 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     }
   }
 
+  /** The last saved content of one locale (null when it has none). */
+  function savedContent(locale: string): unknown {
+    return savedByLocale.value[locale] ?? null
+  }
+
   /** Delete the loaded page; returns its id, or null when there is nothing to delete. */
   async function remove(): Promise<string | null> {
     const id = state.value.id
@@ -143,7 +162,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     return id
   }
 
-  return { state, action, isLoading, isSaving, loadError, reset, load, save, remove }
+  return { state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent }
 }
 
 /** The list/ids endpoint answers `{ items }`, a bare array, or one row — take the first row. */

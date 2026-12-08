@@ -14,6 +14,7 @@ vi.hoisted(() => {
   g.defineMcpHandler = (def: unknown) => def
 })
 vi.mock('../server/mcp-pages/lib/deps', () => ({ pagesToolDeps: () => ({}), pagesAccess: () => undefined }))
+vi.mock('../server/mcp-pages/lib/core-settings-deps', () => ({ coreSettingsDeps: () => ({}) }))
 vi.mock('../server/mcp-pages/lib/auth', () => ({ resolveSignInAccess: async () => ({}), signInDeps: async () => ({}) }))
 
 import createPage from '../server/mcp-pages/tools/create-page'
@@ -86,6 +87,12 @@ describe('page tool descriptions (#4613)', () => {
     expect(instructions).toContain('create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).')
     expect(instructions).toContain('set_home_page')
     expect(instructions).toMatch(/markdown/)
+  })
+
+  // covers: #4743 T4
+  it('the connection instructions say the owner can throw away unsaved edits, so Claude re-reads the page', () => {
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    expect(instructions).toContain('The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.')
   })
 
   // covers: T4
