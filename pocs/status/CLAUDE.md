@@ -152,7 +152,7 @@ GitHub's limit. Signed `x-hub-signature-256` with `deriveWaitKey(GITHUB_WEBHOOK_
 `gh-wait:<run_id>:<attempt>:<job>:<leg>` until its own `until` + 2 min → 204; never calls GitHub.
 `GET /api/status/gh-wait` (owner only) lists the waits whose `until` is still ahead (`activeWaits`). The inbox page
 shows a 'Waiting for GitHub until HH:MM · N jobs' banner from it on load and on its 30 s re-read; a new wait can take
-~90 s to show (KV up to 60 s stale). The CI sender (the `gh-wait` action reporting here) is a follow-up ticket.
+~90 s to show (KV up to 60 s stale). CI jobs report here through `.github/actions/gh-wait` (`report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}`) and `reportWait` in `scripts/lib/gh-wait.mjs` (#4920): one signed POST per wait, 3 s cap, never fails the job.
 
 ## Browser console logs
 
