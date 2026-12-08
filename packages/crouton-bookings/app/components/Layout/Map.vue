@@ -31,7 +31,7 @@ const canShow = computed(() => canShowLocationMap(props.locations, mapsInstalled
 </script>
 
 <template>
-  <div class="@container h-full p-2">
+  <div class="@container h-full min-h-52 p-2">
     <p v-if="!mapsInstalled" class="text-sm text-muted text-center p-4">
       {{ t('bookings.map.needsMaps') }}
     </p>

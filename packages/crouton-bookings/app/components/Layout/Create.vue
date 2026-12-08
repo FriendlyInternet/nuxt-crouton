@@ -9,9 +9,9 @@
  * where it was opened (list or card); a calendar `create` tap: card, else list,
  * else pop-up (#4879).
  *
- * The picker shows one dot per location that has bookings that day, in the
- * location's colour, from the same rule and filters as the big calendar
- * (`utils/day-indicators.ts`, #4948).
+ * The picker shows the same per-day slot grid as the big calendar — one
+ * `SlotIndicator` row per location, via the shared `SlotDayRows` — from the same
+ * rule and filters (`utils/day-indicators.ts`, #4948).
  */
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import type { Booking, LocationData } from '../../types/booking'
@@ -54,10 +54,10 @@ const days = computed(() => createDayIndicators({
   titleOf: l => l.title || '',
 }))
 
-/** One dot per location with bookings that day (full slot bars don't fit a picker cell). */
-function dotsFor(date: Date | null | undefined): DayIndicator[] {
+/** The day's slot rows, one per visible location — the big calendar's grid. */
+function indicatorsFor(date: Date | null | undefined): DayIndicator[] {
   if (!date) return []
-  return days.value.forDate(date).filter(i => i.bookings.length > 0)
+  return days.value.forDate(date)
 }
 
 function onPick(d: Date | null | undefined) {
@@ -94,15 +94,12 @@ onBeforeUnmount(() => emit('detach'))
         <template #day="{ day, date }">
           <span class="flex flex-col items-center leading-none">
             <span>{{ day.day }}</span>
-            <span class="mt-0.5 flex h-1 gap-0.5">
-              <span
-                v-for="i in dotsFor(date)"
-                :key="i.locationId"
-                data-dot
-                class="size-1 rounded-full"
-                :style="{ backgroundColor: i.color }"
-              />
-            </span>
+            <CroutonBookingsSlotDayRows
+              class="mt-0.5 scale-75 origin-top"
+              data-day-rows
+              :indicators="indicatorsFor(date)"
+              size="2xs"
+            />
           </span>
         </template>
       </CroutonCalendar>

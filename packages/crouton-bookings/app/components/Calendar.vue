@@ -333,20 +333,7 @@ onBeforeUnmount(card.close)
             <span class="text-xs font-medium" :class="hasBookings(jsDate) ? 'text-default' : 'text-muted'">
               {{ day.day }}
             </span>
-            <div class="flex flex-col gap-0.5 mt-0.5 w-fit mx-auto">
-              <CroutonBookingsSlotIndicator
-                v-for="indicator in getIndicatorsForDate(jsDate)"
-                :key="indicator.locationId"
-                :slots="indicator.slots"
-                :booked-slot-ids="indicator.bookedSlotIds"
-                :partial-slot-ids="indicator.partialSlotIds"
-                :cancelled-slot-ids="indicator.cancelledSlotIds"
-                :bookings="indicator.bookings"
-                :color="indicator.color"
-                size="2xs"
-                :variant="indicator.slots.length >= maxSlotCount ? 'dots' : 'bars'"
-              />
-            </div>
+            <CroutonBookingsSlotDayRows class="mt-0.5" :indicators="getIndicatorsForDate(jsDate)" size="2xs" />
           </div>
           <!-- Presentation only — day activation (mouse + keyboard) arrives via
                CroutonCalendarMonth's cellTrigger button → onMonthSelect.

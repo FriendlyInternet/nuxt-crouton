@@ -16,6 +16,7 @@ import LayoutLocations from '../app/components/Layout/Locations.vue'
 import LayoutCalendarOnly from '../app/components/Layout/CalendarOnly.vue'
 import LayoutCreate from '../app/components/Layout/Create.vue'
 import LayoutMap from '../app/components/Layout/Map.vue'
+import SlotDayRows from '../app/components/Slot/DayRows.vue'
 
 beforeAll(() => {
   ;(globalThis as any).useT = () => ({ t: (k: string) => k })
@@ -64,6 +65,12 @@ const PanelMapStub = defineComponent({
   emits: ['toggle-location'],
   setup: () => () => h('div', { 'data-stub': 'panel-map' }),
 })
+// SlotIndicator: one element per location row, carrying what the shared SlotDayRows passed down (#4948)
+const SlotIndicatorStub = defineComponent({
+  name: 'CroutonBookingsSlotIndicator',
+  props: ['slots', 'bookedSlotIds', 'partialSlotIds', 'cancelledSlotIds', 'bookings', 'color', 'size', 'variant'],
+  setup: props => () => h('div', { 'data-row': '', 'data-color': props.color, 'data-booked': (props.bookedSlotIds ?? []).join(','), 'data-variant': props.variant }),
+})
 // UModal: renders its #content slot only while open, like the real one.
 const ModalStub = defineComponent({
   name: 'UModal',
@@ -80,6 +87,8 @@ const stubs = {
   CroutonBookingsBookingCreateCard: CreateCardStub,
   CroutonCalendar: PickerStub,
   CroutonBookingsPanelMap: PanelMapStub,
+  CroutonBookingsSlotDayRows: SlotDayRows,
+  CroutonBookingsSlotIndicator: SlotIndicatorStub,
   UModal: ModalStub,
   UIcon: true,
 }
@@ -385,32 +394,38 @@ describe('the New booking block is fed by props (#2562)', () => {
   })
 })
 
-describe('the New booking picker shows booking dots (#4948)', () => {
+describe('the New booking picker shows the big calendar\'s slot grid (#4948)', () => {
   const locations = [
-    { id: 'a', title: 'A', color: '#ff0000', slots: [{ id: 's1', label: '09:00' }], products: [{ product: 'P', stock: 1 }] },
+    { id: 'a', title: 'A', color: '#ff0000', slots: [{ id: 's1', label: '09:00' }, { id: 's2', label: '10:00' }], products: [{ product: 'P', stock: 1 }] },
     { id: 'b', title: 'B', color: '#00ff00', slots: [], products: [{ product: 'Q', stock: 1 }] },
   ] as any
   const dayBookings = [{ id: 'b1', date: '2026-11-20', status: 'confirmed', location: 'a', slot: '["s1"]', product: 'P', quantity: 1 }] as any
   const cell = (w: ReturnType<typeof mount>, d: number) => w.find(`[data-cell="${d}"]`)
 
   // covers: T2
-  it('a day with bookings gets a dot in the location colour; an empty day gets none', () => {
+  it('every day shows one slot row per location in its colour; the booked slot is marked on the busy day only', () => {
     const w = mount(LayoutCreate, { props: { bookings: dayBookings, locations }, global: { stubs } })
-    const dots = cell(w, 20).findAll('[data-dot]')
-    expect(dots).toHaveLength(1)
-    expect(dots[0]!.attributes('style')).toMatch(/background-color:\s*(#ff0000|rgb\(255, 0, 0\))/)
+    const rows = cell(w, 20).findAll('[data-row]')
+    expect(rows.map(r => r.attributes('data-color'))).toEqual(['#ff0000', '#00ff00'])
+    expect(rows[0]!.attributes('data-booked')).toBe('s1')
+    // the location with the most slots is the dots row; the others stretch as bars, like the big calendar
+    expect(rows.map(r => r.attributes('data-variant'))).toEqual(['dots', 'bars'])
     expect(cell(w, 20).text()).toContain('20')
-    expect(cell(w, 21).findAll('[data-dot]')).toHaveLength(0)
+    const empty = cell(w, 21).findAll('[data-row]')
+    expect(empty).toHaveLength(2)
+    expect(empty.every(r => r.attributes('data-booked') === '')).toBe(true)
     expect(cell(w, 21).text()).toContain('21')
   })
 
   // covers: T2
-  it('the dots follow the location filter: filtered to the other location, the busy day shows none', () => {
+  it('the rows follow the location filter: filtered to the other location, only its row shows', () => {
     const w = mount(LayoutCreate, {
       props: { bookings: dayBookings, locations, filters: { statuses: [], locations: ['b'], showCancelled: false } },
       global: { stubs },
     })
-    expect(cell(w, 20).findAll('[data-dot]')).toHaveLength(0)
+    const rows = cell(w, 20).findAll('[data-row]')
+    expect(rows.map(r => r.attributes('data-color'))).toEqual(['#00ff00'])
+    expect(rows[0]!.attributes('data-booked')).toBe('')
   })
 })
 

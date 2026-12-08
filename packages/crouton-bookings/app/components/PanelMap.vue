@@ -79,8 +79,10 @@ function onMapLoad(rawMap: unknown) {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg" :class="fill ? 'h-full' : 'h-[180px] md:h-[250px]'">
+  <div class="overflow-hidden rounded-lg" :class="fill ? 'h-full min-h-48' : 'h-[180px] md:h-[250px]'">
+    <!-- h-full: the map's own wrapper has no height, so its height="100%" resolved to 0 px (blank map, #4948) -->
     <CroutonMapsMap
+      class="h-full"
       :center="mapCenter"
       :zoom="12"
       height="100%"
