@@ -27,7 +27,8 @@ exact word they reply.
      failed tickets to `ticket-revise.yml`, which rewrites them from the review's findings
      (`scripts/ticket-revise.mjs`) and runs the review again, up to 3 rounds per ticket (per epic
      for epics without `tickets:rolling`), and 3 for the step list; a needs-owner verdict or round 3
-     holds for the owner. For a new epic (label `tickets:rolling`, #3846) the splitter writes the
+     holds for the owner; when the rewrite itself needs a decision, the owner's reply on that hold
+     re-runs `ticket-revise.yml` with the answer and the review runs again (#4957). For a new epic (label `tickets:rolling`, #3846) the splitter writes the
      step list plus only the first ticket; `ticket-review.yml -f subject=plan` reviews the step list
      once, and the orchestrator writes each later ticket by hand (with `step=<k>` in its pipeline
      block) and runs `gh workflow run ticket-review.yml -f epic=<E> -f subject=<n>`, which reviews
@@ -118,7 +119,7 @@ exact word they reply.
    sets `status:to-test`. Above the checks left for the owner, the card lists what the pipeline
    already checked: each finished child's merged PR and the first line of its last ✅ closing note.
 
-A blocked run is resumed by any reply on the issue (the `resume` job in `on-comment.yml`). Each reply to an open question also gets one plain line at the end of that question saying how it was read (for example "read as **yes** → re-planning with your yes"); a newer reply replaces it (the `receipt` job, `scripts/lib/reply-receipt.mjs`, #4207).
+A blocked run is resumed by any reply on the issue (the `resume` job in `on-comment.yml`). Each reply to an open question also gets one plain line at the end of that question saying how it was read (for example "read as **yes** → re-planning with your yes", or "read as **your answer** → rewriting the ticket with it" on a ticket rewrite's question); a newer reply replaces it (the `receipt` job, `scripts/lib/reply-receipt.mjs`, #4207).
 
 **Stale epic branch.** The owner comments `/fresh-branch` on the epic; the `fresh-branch` job in `on-comment.yml` (`scripts/fresh-epic-branch.mjs`) renames the branch to `archive/<name>` and lists what was left on it, and the next worker run recreates it from main (`scripts/sync-epic-branch.sh`). It refuses a branch whose name does not start with `epic/<N>-` (a child epic is pointed to its parent) and refuses when it cannot list what the branch holds.
 
