@@ -49,15 +49,17 @@ const overlayProps = computed(() => isPhone.value
 const { t } = useI18n()
 const crouton = useCrouton()
 const { getConfig } = useCollections()
-// Resolve API path: prefer generated collection configs that have apiPath set
-const collectionName = props.collection
-  || getConfig('croutonAssets')?.apiPath
-  || getConfig('assetsAssets')?.apiPath
-  || getConfig('assets')?.apiPath
-  || 'crouton-assets'
+// The `collection` prop is a registry key (e.g. 'croutonAssets'), never a web path.
+// Registry key: what useCollectionMutation / crouton.open / crouton:mutation use — same rule as
+// Library.vue (only a key with an apiPath counts, so a partial config is skipped).
+const collectionKey = props.collection
+  || (['croutonAssets', 'assetsAssets', 'assets'] as const).find(k => getConfig(k)?.apiPath)
+  || 'croutonAssets'
+// Web path for the list fetch
+const apiPath = getConfig(collectionKey)?.apiPath || 'crouton-assets'
 
 const { data: assets, pending, refresh } = await useFetch(
-  () => `/api/teams/${useRoute().params.team}/${collectionName}`
+  () => `/api/teams/${useRoute().params.team}/${apiPath}`
 )
 
 const assetList = computed(() => (assets.value as Record<string, any>[] | null) ?? null)
@@ -96,16 +98,16 @@ const handleUploaded = async (assetId: string) => {
 }
 
 const handleEdit = (asset: Record<string, any>) => {
-  crouton?.open('update', collectionName, [asset.id], 'modal')
+  crouton?.open('update', collectionKey, [asset.id], 'modal')
 }
 
 const handleDelete = (asset: Record<string, any>) => {
-  crouton?.open('delete', collectionName, [asset.id])
+  crouton?.open('delete', collectionKey, [asset.id])
 }
 
 // Auto-refresh asset list after any mutation on this collection
 useNuxtApp().hooks.hook('crouton:mutation', async (event: any) => {
-  if (event.collection !== collectionName) return
+  if (event.collection !== collectionKey) return
   await refresh()
   // Clear selection if deleted asset was selected
   if (event.operation === 'delete' && event.itemIds?.includes(pendingSelection.value)) {
@@ -168,7 +170,7 @@ useNuxtApp().hooks.hook('crouton:mutation', async (event: any) => {
             class="flex-1 min-h-0 overflow-auto px-4 sm:px-6 py-4"
           >
             <CroutonAssetsUploader
-              :collection="collectionName"
+              :collection="collectionKey"
               :crop="crop"
               @uploaded="handleUploaded"
             />
