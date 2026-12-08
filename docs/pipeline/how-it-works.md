@@ -22,7 +22,7 @@ exact word they reply.
      mockup first ("Hold for design sign-off", "Mockup first", "Hold for the mockup", … —
      `SIGNOFF_PATTERN` in `scripts/lib/signoff-route.mjs`, #3238/#4524) → the
      splitter, `decompose-on-issue-pidev.yml`. For an epic it writes sub-issues to
-     `decompose-plan.json`, applies them with `scripts/apply-decompose-plan.mjs`, and
+     `decompose-plan.json`, applies them with `scripts/apply-decompose-plan.mjs` (which takes the epic branch from the ticket's hidden line, else from its GitHub parent — `splitterContext` in `scripts/epic-base.mjs` — and makes a new `epic/<n>-` branch only for a ticket with no open parent epic that it splits or holds for sign-off, #4877), and
      `ticket-review.yml` reviews each ticket (`scripts/lib/ticket-verdict.mjs`). A no-go sends the
      failed tickets to `ticket-revise.yml`, which rewrites them from the review's findings
      (`scripts/ticket-revise.mjs`) and runs the review again, up to 3 rounds per ticket (per epic
