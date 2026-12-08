@@ -144,6 +144,16 @@ Owner step: set the repo secret `STATUS_WEBHOOK_SECRET`, redeploy, then add a re
 Issue comments, Pull requests, Pull request reviews, Workflow runs (until Workflow runs is ticked the red-check badge
 never shows; nothing else changes).
 
+## GitHub limit banner
+
+`POST /api/gh-wait` (#4909, rules in `server/utils/gh-wait-core.ts`) takes a CI job's report that it is waiting for
+GitHub's limit. Signed `x-hub-signature-256` with `deriveWaitKey(GITHUB_WEBHOOK_SECRET)` = HMAC-SHA256(secret,
+"gh-wait-report"), bad/missing → 401, bad fields → 400, nothing stored; stored as KV
+`gh-wait:<run_id>:<attempt>:<job>:<leg>` until its own `until` + 2 min → 204; never calls GitHub.
+`GET /api/status/gh-wait` (owner only) lists the waits whose `until` is still ahead (`activeWaits`). The inbox page
+shows a 'Waiting for GitHub until HH:MM · N jobs' banner from it on load and on its 30 s re-read; a new wait can take
+~90 s to show (KV up to 60 s stale). CI jobs report here through `.github/actions/gh-wait` (`report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}`) and `reportWait` in `scripts/lib/gh-wait.mjs` (#4920): one signed POST per wait, 3 s cap, never fails the job.
+
 ## Browser console logs
 
 `GET /api/status/logs?app=<app>&key=pr<N>&level=<log|info|warn|error>&minutes=<1–10080, default 60>` (#4682) returns
