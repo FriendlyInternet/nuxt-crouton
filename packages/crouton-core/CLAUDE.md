@@ -121,6 +121,7 @@ export default defineNuxtConfig({
 | `server/database/queries/redirects.ts` | CRUD queries + `getActiveCroutonRedirects()` for cache |
 | `server/api/teams/[id]/crouton-redirects/` | Team-scoped CRUD API — `requireCan(event, 'site:manage')` (#4108; queries take `{ seesAll }`, not a role); input validated by `server/utils/redirectValidation.ts` (status 301/302/307/308, same-site `toPath`). Each create/update/delete records one Activité entry (`croutonRedirects`, with before/after) through `server/utils/redirectActivity.ts`; a 404 records nothing (#4831) |
 | `server/utils/redirectActivity.ts` | `readRedirectBefore(teamId, id)` (team-scoped before-read, null on miss or error) + `recordRedirectActivity(...)` (calls the `crouton:activity` hook with `source: 'crouton-core'`; a hook failure is only logged, never fails the save) (#4831) |
+| `server/crouton-hooks.d.ts` | Brings the root `crouton-hooks.d.ts` into consumers' Nitro type check (the root file is outside their `server/**/*` include) (#4916) |
 | `types/redirects.ts` | `CroutonRedirect`, `CroutonRedirectFormData`, `NewCroutonRedirect` types |
 
 ## Architecture
