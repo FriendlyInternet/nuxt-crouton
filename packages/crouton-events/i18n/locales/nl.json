@@ -59,6 +59,10 @@
       "after": "Na",
       "value": "Waarde",
       "empty": "Geen wijzigingen vastgelegd"
+    },
+    "history": {
+      "empty": "Nog geen wijzigingen",
+      "forbidden": "Je kunt de geschiedenis van deze pagina niet zien"
     }
   }
 }

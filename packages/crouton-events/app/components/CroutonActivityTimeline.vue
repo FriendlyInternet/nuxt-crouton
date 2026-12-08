@@ -6,10 +6,13 @@ const props = withDefaults(defineProps<{
   events: CroutonEvent[]
   loading?: boolean
   emptyMessage?: string
+  /** Show a badge per `metadata.locales` entry on each line (e.g. "FR") */
+  showLocales?: boolean
 }>(), {
   events: () => [],
   loading: false,
-  emptyMessage: undefined
+  emptyMessage: undefined,
+  showLocales: false
 })
 
 const emit = defineEmits<{
@@ -37,9 +40,12 @@ const items = computed(() => [...(props.events || [])]
     const action = t(`events.operation.${event.operation}`)
     const who = t('events.log.byUser', { action, name: event.userName || t('events.log.unknownUser') })
     const fieldCount = event.operation === 'update' ? (event.changes?.length || 0) : 0
+    const rawLocales = event.metadata?.locales
+    const locales = Array.isArray(rawLocales) ? rawLocales.map(l => String(l).toUpperCase()) : []
     return {
       value: event.id,
       event,
+      locales,
       icon: style.icon,
       title: itemTitle ? `${label} · ${itemTitle}` : label,
       description: fieldCount ? `${who} · ${t('events.log.fieldsChanged', fieldCount)}` : who,
@@ -87,6 +93,22 @@ function onSelect(_e: Event, item: { event?: CroutonEvent }) {
       size="sm"
       @select="onSelect"
     >
+      <template #title="{ item }">
+        <span class="inline-flex flex-wrap items-center gap-1">
+          <span>{{ item.title }}</span>
+          <template v-if="showLocales">
+            <UBadge
+              v-for="code in item.locales"
+              :key="code"
+              :label="code"
+              size="xs"
+              variant="subtle"
+              color="neutral"
+              data-locale-badge
+            />
+          </template>
+        </span>
+      </template>
       <template #date="{ item }">
         <UTooltip :text="item.full">
           <span>{{ item.relative }}</span>

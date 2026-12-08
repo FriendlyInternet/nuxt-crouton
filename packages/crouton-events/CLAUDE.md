@@ -11,7 +11,8 @@ Audit trail for Nuxt Crouton collections. Server endpoints record every create/u
 | `app/composables/useCroutonEvents.ts` | Query enriched events with user data |
 | `app/composables/useCroutonEventsExport.ts` | Export events as CSV/JSON |
 | `app/components/CroutonActivityLog.vue` | Activity log (filters, UTimeline, pagination, export via the page navbar) |
-| `app/components/CroutonActivityTimeline.vue` | UTimeline list, one item per event (label · title, who, relative time) |
+| `app/components/CroutonActivityTimeline.vue` | UTimeline list, one item per event (label · title, who, relative time); `show-locales` adds a badge per `metadata.locales` entry (e.g. FR) |
+| `app/components/CroutonActivityItemHistory.vue` | One item's changes (`collectionName`, `itemId`): timeline + detail on tap; 403 → "can't see" empty state, not an error (no-op stub in crouton-core) |
 | `app/components/CroutonActivityFilters.vue` | Filter controls (collection, operation, person: USelectMenu; period: UTabs). Below `sm` the selects live in a bottom drawer (exposed `openDrawer()`, `activeFilterCount`) |
 | `app/components/CroutonActivityHeaderActions.vue` | Phone header button group for the Activité page: Actualiser · Filtres (count badge) · Exporter |
 | `app/utils/event-display.ts` | Display helpers: record title, collection label, relative time, event query |
@@ -137,7 +138,10 @@ Ready-to-use components for building an activity/audit interface:
 <CroutonActivityFilters v-model="filters" :collections="collections" />
 
 <!-- Event detail modal -->
-<CroutonEventDetail v-model:open="isOpen" :event="selectedEvent" />
+<CroutonEventDetail v-model="isOpen" :event="selectedEvent" />
+
+<!-- One record's history (e.g. the page editor's History panel) -->
+<CroutonActivityItemHistory collection-name="pagesPages" :item-id="page.id" />
 
 <!-- Before/after changes table -->
 <CroutonEventChangesTable :changes="event.changes" :before-data="event.beforeData" />
