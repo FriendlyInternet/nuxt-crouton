@@ -150,6 +150,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # ── CLAIM GUARD (#1890) — is someone already on this issue? ──────────────────────
       # Five workflows stamped `status:in-progress` and NOTHING read it, so two runners could
@@ -616,6 +617,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
