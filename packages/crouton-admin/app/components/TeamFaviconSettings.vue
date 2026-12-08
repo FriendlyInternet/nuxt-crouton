@@ -4,7 +4,15 @@
  *
  * Manages the team's custom favicon. Shows current favicon preview
  * (auto-generated or custom) with upload/remove controls.
+ *
+ * With `sectionHeading` the title is a small section heading (h4) instead of
+ * a big page title, for pages that draw their own bar (#4961).
  */
+withDefaults(defineProps<{
+  /** Draw the title as a small h4 section heading (#4961) */
+  sectionHeading?: boolean
+}>(), { sectionHeading: false })
+
 const { teamId } = useTeamContext()
 const { currentTeam } = useTeam()
 // Changing the favicon is the `site:manage` action (#4105)
@@ -77,7 +85,16 @@ async function removeFavicon() {
 <template>
   <div class="space-y-4">
     <div>
-      <h3 class="text-lg font-semibold">
+      <h4
+        v-if="sectionHeading"
+        class="text-sm font-medium"
+      >
+        {{ t('teams.favicon.title') }}
+      </h4>
+      <h3
+        v-else
+        class="text-lg font-semibold"
+      >
         {{ t('teams.favicon.title') }}
       </h3>
       <p class="text-sm text-muted mt-1">
