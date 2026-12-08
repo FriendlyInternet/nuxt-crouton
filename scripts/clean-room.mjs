@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 // clean-room (#3394) — prove a newcomer can install crouton from a registry, with no monorepo help.
 // The job (.github/workflows/clean-room.yml) packs every public @fyit/* package, publishes the
-// tarballs to a local verdaccio, runs scripts/clean-room/commands.txt in an empty folder, then
-// checks the app really installed OUR tarballs and that its pages answer.
+// tarballs to a local verdaccio, runs the getting-started Quick start block
+// (docs/content/1.getting-started/2.quick-start.md) in an empty folder, then checks the app really
+// installed OUR tarballs and that its pages answer.
+//
+// The page marks the block it wants run with a line `<!-- clean-room -->` directly above a fenced
+// code block (blank lines between are allowed). Exactly one mark per page; every non-blank,
+// non-comment line in the fence is one command. `pnpm dev` is dropped before running and comparing
+// (the Page checks step starts the dev server).
 //
 // Usage:
 //   node scripts/clean-room.mjs pack <outDir>              → <outDir>/*.tgz + manifest.json
-//   node scripts/clean-room.mjs script <commands> <out>    → bash script built from the command file
+//   node scripts/clean-room.mjs script <page.md> <out>     → bash script built from the page's marked block
 //   node scripts/clean-room.mjs verify <appDir> <manifest> → registry + store + per-package integrity
 //   node scripts/clean-room.mjs page <url> <code> <text> [timeoutSec]
-//   node scripts/clean-room.mjs steps <initLog> <commands> → init's printed Next steps match the command file
+//   node scripts/clean-room.mjs steps <initLog> <page.md>  → init's printed Next steps match the page's marked block
 //   node scripts/clean-room.mjs signup <baseUrl> [timeoutSec] → one user signs up; team settings not 500
 // Pure functions are exported for scripts/clean-room.test.mjs; main() only runs from the CLI
 // (the test also drives `verify` and `page` through the CLI, the way the job runs them).
@@ -71,10 +77,35 @@ export function compareIntegrities(lock, manifest) {
   return { ok, problems }
 }
 
-/** Command file → the non-empty, non-comment lines, in order. */
+/** Command text → the non-empty, non-comment lines, in order. */
 export function parseCommands(text) {
   return String(text || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
 }
+
+/** The line that marks the docs block the clean-room job runs word for word (#3396). */
+export const CLEAN_ROOM_MARK = '<!-- clean-room -->'
+
+/**
+ * The commands in the page's one `<!-- clean-room -->` block, `pnpm dev` included (#3396).
+ * Throws when the page has no mark, more than one, or a mark not followed by a code fence.
+ */
+export function pageCommands(markdown) {
+  const lines = String(markdown || '').split('\n')
+  const marks = lines.reduce((acc, l, i) => (l.trim() === CLEAN_ROOM_MARK ? [...acc, i] : acc), [])
+  if (marks.length === 0) throw new Error(`no ${CLEAN_ROOM_MARK} block on the page`)
+  if (marks.length > 1) throw new Error(`${marks.length} ${CLEAN_ROOM_MARK} blocks on the page, expected 1`)
+  let i = marks[0] + 1
+  while (i < lines.length && !lines[i].trim()) i++
+  const open = (lines[i] || '').trim().match(/^(`{3,})[\w-]*$/)
+  if (!open) throw new Error(`${CLEAN_ROOM_MARK} is not followed by a code block`)
+  const body = []
+  for (i++; i < lines.length && lines[i].trim() !== open[1]; i++) body.push(lines[i])
+  if (i >= lines.length) throw new Error(`${CLEAN_ROOM_MARK} code block is never closed`)
+  return parseCommands(body.join('\n'))
+}
+
+/** The commands the job runs: everything but `pnpm dev` (the Page checks step starts that). */
+export const runCommands = cmds => cmds.filter(c => !/^pnpm dev\b/.test(c))
 
 /**
  * The commands under init's printed "Next steps:" block (up to "Deploy:"), in order (#4950).
@@ -101,8 +132,8 @@ export function printedSteps(log) {
 }
 
 /**
- * Compare init's printed steps with the command file (#4950). Expected = printed minus `pnpm dev`
- * (the Page checks step starts that); actual = the command-file lines after the init line.
+ * Compare init's printed steps with the page's commands (#4950). Expected = printed minus `pnpm dev`
+ * (the Page checks step starts that); actual = the page's commands after the init line.
  * → { ok, problems: [lines] } naming the first differing position.
  */
 export function compareSteps(printed, commands) {
@@ -115,8 +146,8 @@ export function compareSteps(printed, commands) {
     if (expected[i] !== actual[i]) {
       const show = v => (v === undefined ? '(nothing)' : `"${v}"`)
       const problem = expected[i] === undefined
-        ? `step ${i + 1}: commands.txt has ${show(actual[i])}, init prints (nothing)`
-        : `step ${i + 1}: init prints ${show(expected[i])}, commands.txt has ${show(actual[i])}`
+        ? `step ${i + 1}: the page has ${show(actual[i])}, init prints (nothing)`
+        : `step ${i + 1}: init prints ${show(expected[i])}, the page has ${show(actual[i])}`
       return { ok: false, problems: [problem] }
     }
   }
@@ -169,11 +200,22 @@ function cmdPack(outDir) {
   console.log(`${manifest.length} packages packed`)
 }
 
-function cmdScript(commandsFile, outFile) {
+/** The page's run commands, or exit 1 with `::error::<page>: <why>`. */
+function readPage(pageFile) {
+  try {
+    return runCommands(pageCommands(readFileSync(pageFile, 'utf8')))
+  }
+  catch (e) {
+    console.error(`::error::${pageFile}: ${e.message}`)
+    process.exit(1)
+  }
+}
+
+function cmdScript(pageFile, outFile) {
   const appdirFile = join(process.env.RUNNER_TEMP || '/tmp', 'clean-room-appdir')
-  const commands = parseCommands(readFileSync(commandsFile, 'utf8'))
+  const commands = readPage(pageFile)
   if (!commands.length) {
-    console.error(`::error::${commandsFile} has no commands`)
+    console.error(`::error::${pageFile}: the ${CLEAN_ROOM_MARK} block has no commands`)
     process.exit(1)
   }
   writeFileSync(outFile, buildScript(commands, appdirFile))
@@ -219,17 +261,17 @@ async function cmdPage(url, code, text, timeoutSec = '300') {
   process.exit(1)
 }
 
-function cmdSteps(initLog, commandsFile) {
+function cmdSteps(initLog, pageFile) {
   const printed = printedSteps(readFileSync(initLog, 'utf8'))
   if (!printed) {
     console.error(`::error::no "Next steps:" block in ${initLog}`)
     process.exit(1)
   }
-  const res = compareSteps(printed, parseCommands(readFileSync(commandsFile, 'utf8')))
+  const res = compareSteps(printed, readPage(pageFile))
   for (const p of res.problems) console.error(`::error::${p}`)
   if (!res.ok) process.exit(1)
   const n = printed.filter(c => !/^pnpm dev\b/.test(c)).length
-  console.log(`printed steps match commands.txt (${n} commands, pnpm dev left to Page checks) ✓`)
+  console.log(`printed steps match the getting-started page (${n} commands, pnpm dev left to Page checks) ✓`)
 }
 
 /** `set-cookie` headers → one `Cookie` header value (name=value pairs only). */
@@ -287,7 +329,7 @@ async function main() {
   if (cmd === 'page' && args[2]) return cmdPage(...args)
   if (cmd === 'steps' && args[1]) return cmdSteps(args[0], args[1])
   if (cmd === 'signup' && args[0]) return cmdSignup(...args)
-  console.error('usage: clean-room.mjs pack <outDir> | script <commands> <out> | verify <appDir> <manifest> | page <url> <code> <text> [timeoutSec] | steps <initLog> <commands> | signup <baseUrl> [timeoutSec]')
+  console.error('usage: clean-room.mjs pack <outDir> | script <page.md> <out> | verify <appDir> <manifest> | page <url> <code> <text> [timeoutSec] | steps <initLog> <page.md> | signup <baseUrl> [timeoutSec]')
   process.exit(2)
 }
 
