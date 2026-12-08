@@ -66,7 +66,10 @@ function onMarkerClick(locationId: string) {
   emit('toggle-location', locationId)
 }
 
-function onMapLoad(map?: { fitBounds?: (bounds: [[number, number], [number, number]], options?: Record<string, unknown>) => void }) {
+type FitBoundsMap = { fitBounds?: (bounds: [[number, number], [number, number]], options?: Record<string, unknown>) => void }
+
+function onMapLoad(rawMap: unknown) {
+  const map = rawMap as FitBoundsMap | undefined
   if (props.fitAll && locationsWithCoordinates.value.length >= 2) {
     const bounds = coordinatesBounds(locationsWithCoordinates.value.map(l => l.coordinates))
     if (bounds) map?.fitBounds?.(bounds, { padding: 40, maxZoom: 14 })

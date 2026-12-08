@@ -55,7 +55,8 @@ const days = computed(() => createDayIndicators({
 }))
 
 /** One dot per location with bookings that day (full slot bars don't fit a picker cell). */
-function dotsFor(date: Date): DayIndicator[] {
+function dotsFor(date: Date | null | undefined): DayIndicator[] {
+  if (!date) return []
   return days.value.forDate(date).filter(i => i.bookings.length > 0)
 }
 
