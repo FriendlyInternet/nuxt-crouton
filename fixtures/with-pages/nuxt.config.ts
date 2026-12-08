@@ -15,6 +15,9 @@ export default defineNuxtConfig({
     kv: true
   },
 
+  // Site name for the tab title suffix (#4421 public-seo e2e)
+  site: { name: 'Crouton Fixture' },
+
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
   ogImage: { enabled: false },
 
