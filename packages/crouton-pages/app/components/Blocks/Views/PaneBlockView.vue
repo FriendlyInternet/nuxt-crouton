@@ -73,17 +73,30 @@ function saveLayout(tree: LayoutTree) {
           {{ t('pages.blockLibrary.pane.name', 'Pane Layout') }}
         </span>
         <div class="flex-1" />
-        <UTooltip :text="t('pages.paneBlock.placeBlockFirst')" :disabled="!!seed">
-          <UButton
-            size="xs"
-            variant="soft"
-            icon="i-lucide-maximize-2"
-            :disabled="!seed"
-            @click="editOpen = true"
-          >
-            {{ t('pages.paneBlock.editLayout') }}
-          </UButton>
-        </UTooltip>
+        <!-- Button area swallows taps so a press on the (disabled) button never
+             focuses the editor text or moves the selection (phone keyboard + scroll). -->
+        <div
+          class="flex items-center gap-2"
+          @mousedown.prevent
+          @pointerdown.stop
+          @click.stop
+        >
+          <!-- Visible hint: the tooltip below is hover-only and never shows on touch -->
+          <span v-if="!seed" class="text-xs text-muted">
+            {{ t('pages.paneBlock.placeBlockFirst') }}
+          </span>
+          <UTooltip :text="t('pages.paneBlock.placeBlockFirst')" :disabled="!!seed">
+            <UButton
+              size="xs"
+              variant="soft"
+              icon="i-lucide-maximize-2"
+              :disabled="!seed"
+              @click="editOpen = true"
+            >
+              {{ t('pages.paneBlock.editLayout') }}
+            </UButton>
+          </UTooltip>
+        </div>
         <UButton
           size="xs"
           variant="ghost"
