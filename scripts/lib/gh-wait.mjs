@@ -6,6 +6,7 @@
 // waitOnLimit (#4718) hooks the same decisions into an actions/github-script Octokit client.
 // #4776: every call also counts itself (recordCall → $RUNNER_TEMP/gh-wait/calls.log); the job's last
 // step sums the log (saveCalls) into a tiny artifact whose name holds the numbers.
+// #4966: each limit refusal that waited or gave up also leaves one line (recordRefusal) that saveCalls prints.
 // #4920: every wait is also reported to the status app (reportWait) just before the sleep.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
@@ -153,6 +154,73 @@ export function recordCall(env, { counter, token, n = 1, paged = false, refused 
   } catch { /* a count is a record, never a reason to fail */ }
 }
 
+// ── refusal lines (#4966) ───────────────────────────────────────────────────────────────────
+// One line per try that waited or gave up for a limit: { x: 1, cmd, why, k, res, probes, d, s }.
+// It never carries the count keys n/c/t/p/r, so totals (even an older sumCalls) ignore it.
+
+/** The stand-in's command words: the first two args that are bare lower-case words (`issue view`, `api`). */
+export function cmdFromArgs(args) {
+  return (args || []).map(String).filter((a) => /^[a-z][a-z-]*$/.test(a)).slice(0, 2).join(' ')
+}
+
+/** `METHOD /path` with the query dropped and digits replaced by N. */
+export function cmdFromRequest(method, url) {
+  return `${String(method || 'GET').toUpperCase()} ${String(url ?? '').split('?')[0].replace(/\d+/g, 'N')}`
+}
+
+/** Which of GitHub's own limit wordings the text carries; secondary first so it is never read as hourly. */
+export function limitWording(text) {
+  const s = String(text || '')
+  if (/secondary rate limit/i.test(s)) return 'secondary'
+  if (/RATE_LIMITED/.test(s)) return 'RATE_LIMITED'
+  if (/rate limit already exceeded/i.test(s)) return 'already exceeded'
+  if (/rate limit exceeded/i.test(s)) return 'rate limit exceeded'
+  if (/HTTP 429/.test(s)) return 'HTTP 429'
+  return null
+}
+
+/** A counter (parseLimitHeaders shape) as the refusal line keeps it; null stays null. */
+export function probeView(p) {
+  return p ? { status: p.status ?? null, left: p.remaining ?? null, limit: p.limit ?? null, reset: p.reset ?? null } : null
+}
+
+/** Append one refusal line to calls.log. Same guards as recordCall: never throws, never creates the folder. */
+export function recordRefusal(env, { cmd = null, why = null, k = 'hourly', res = null, probes = {}, d = null, s = null } = {}) {
+  try {
+    const dir = logDir(env)
+    if (!dir || !existsSync(dir)) return
+    const line = { x: 1, cmd, why, k, res, probes, d, s }
+    appendFileSync(join(dir, 'calls.log'), `${JSON.stringify(line)}\n`)
+  } catch { /* a record, never a reason to fail */ }
+}
+
+/** The refusal line for one decision (wait | give-up); probes/res already chosen by the caller. */
+export function refusalInfo({ cmd, raw, reason, res, probes, d, t }) {
+  return {
+    cmd, why: limitWording(raw), k: isSecondaryLimit(reason) ? 'secondary' : 'hourly', res, probes,
+    d: d.kind, s: d.kind === 'wait' ? Math.round((d.untilMs - t) / 1000) : null,
+  }
+}
+
+const hhmmss = (sec) => new Date(sec * 1000).toISOString().slice(11, 19)
+
+// `core 4600/5000 left reset 20:50:00 UTC (HTTP 403)` for one probe.
+function probePart(name, p) {
+  let s = `${name} ${p?.left ?? '?'}/${p?.limit ?? '?'} left`
+  if (p?.reset != null) s += ` reset ${hhmmss(p.reset)} UTC`
+  if (p?.status != null && p.status !== 200) s += ` (HTTP ${p.status})`
+  return s
+}
+
+/** One printed refusal line: `gh-wait refused: <who> — <k> limit (<why>), <probes> → waited N s | gave up`. */
+export function refusalLine(l) {
+  const cmd = String(l?.cmd ?? '?')
+  const who = /^[A-Z]+ /.test(cmd) ? cmd : `gh ${cmd}`
+  const parts = Object.entries(l?.probes || {}).map(([n, p]) => probePart(n, p))
+  const then = l?.d === 'wait' ? `waited ${l?.s ?? '?'} s` : 'gave up'
+  return `gh-wait refused: ${who} — ${l?.k ?? '?'} limit (${l?.why ?? '?'}), ${parts.length ? parts.join(', ') : 'no counter'} → ${then}`
+}
+
 /** The counter a gh invocation hits, from its args: graphql | search | core for `gh api`, other otherwise. */
 export function ghArgsCounter(args) {
   const a = (args || []).map(String)
@@ -193,6 +261,7 @@ function readCallLines(dir) {
 function sumCalls(lines, jobFp) {
   const t = { core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0 }
   for (const l of lines) {
+    if (l?.x) continue // a refusal line (#4966), not a call
     const n = Number(l?.n) || 0
     if (jobFp && l?.t === jobFp) { t.w += n; continue }
     t[counterName(l?.c)] += n
@@ -219,6 +288,9 @@ export function saveCalls(env, deps = {}) {
   quietly(() => dir && writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(t)}\n`))
   quietly(() => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, `name=${name}\n`))
   writeOut(`::notice::GitHub calls this job (App): core ${t.core}, graphql ${t.graphql}, search ${t.search}, other ${t.other} (paged ${t.paged}, refused ${t.refused}); with the job's own token: ${t.w}\n`)
+  const refusals = readCallLines(dir).filter((l) => l?.x)
+  for (const l of refusals.slice(0, 20)) writeOut(`${refusalLine(l)}\n`)
+  if (refusals.length > 20) writeOut(`… and ${refusals.length - 20} more\n`)
   return { totals: t, name }
 }
 
@@ -333,7 +405,7 @@ export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep
   const onTry = (refused) => recordCall(env, { counter, token, paged, refused })
   for (;;) {
     const r = await exec(env.GH_WAIT_REAL, args, stdinBytes)
-    const step = await nextStep({ r, env, exec, now, budgetEnd, attempt, onTry })
+    const step = await nextStep({ r, env, exec, now, budgetEnd, attempt, onTry, args })
     if (step.kind !== 'wait') return finishTry(step, r, { writeOut, writeErr, note })
     note(step.line)
     await report(env, { counter: step.counter, untilMs: step.untilMs, secondary: step.secondary }, { note })
@@ -387,20 +459,22 @@ function graphqlLimitError(options, res) {
   return errors.find((e) => e?.type === 'RATE_LIMITED' || /rate limit/i.test(e?.message || '')) || null
 }
 
-// A REST error refused for a rate limit as { counter, reason }; null for any other error.
+// A REST error refused for a rate limit as { counter, reason, raw }; null for any other error.
+// raw = GitHub's own text, before our marker words are added (#4966).
 function restRefusal(e) {
   if (e?.status !== 403 && e?.status !== 429) return null
   const counter = counterFromHeaders(e.status, e.response?.headers)
-  let reason = `${e.message} (HTTP ${e.status})`
+  const raw = `${e.message} (HTTP ${e.status})`
+  let reason = raw
   if (counter.remaining === 0) reason += ' API rate limit exceeded'
   if (counter.retryAfter != null && counter.remaining !== 0) reason += ' secondary rate limit'
-  return { counter, reason }
+  return { counter, reason, raw }
 }
 
-// A GraphQL 200 answer refused for a rate limit as { counter, reason }; null otherwise.
+// A GraphQL 200 answer refused for a rate limit as { counter, reason, raw }; null otherwise.
 function graphqlRefusal(options, res) {
   const ge = graphqlLimitError(options, res)
-  return ge ? { counter: counterFromHeaders(res.status, res.headers), reason: `${ge.message || ''} RATE_LIMITED` } : null
+  return ge ? { counter: counterFromHeaders(res.status, res.headers), reason: `${ge.message || ''} RATE_LIMITED`, raw: `${ge.type || ''} ${ge.message || ''}` } : null
 }
 
 // One try: { refusal|null, headers, settle } — settle() returns the answer or throws the error, unchanged.
@@ -454,6 +528,13 @@ async function retryOnLimit(request, options, { sleep, now, note, minutes, recor
     if (!refusal) return settle()
     const t = now()
     const d = decideWait({ stderr: refusal.reason, counter: refusal.counter, now: t, budgetEnd, attempt })
+    if (d.kind !== 'pass') {
+      const res = refusal.counter?.resource ?? null
+      recordRefusal(env, refusalInfo({
+        cmd: cmdFromRequest(options?.method, options?.url), raw: refusal.raw, reason: refusal.reason,
+        res, probes: { [res ?? 'unknown']: probeView(refusal.counter) }, d, t,
+      }))
+    }
     if (d.kind === 'give-up') note(`::error::${giveUpLine(d.resetIso)}`)
     if (d.kind !== 'wait') return settle()
     const secondary = isSecondaryLimit(refusal.reason)
@@ -477,19 +558,26 @@ async function findCounter(exec, env) {
   }
   const rest = await probe(['api', '-i', repo ? `repos/${repo}` : 'rate_limit'], 'core')
   const graphql = await probe(['api', '-i', 'graphql', '-f', 'query={rateLimit{remaining}}'], 'graphql')
-  return pickCounter(rest, graphql)
+  // #4966: both raw probe results travel along — pickCounter drops them when both show room left.
+  return { counter: pickCounter(rest, graphql), probes: { core: rest, graphql } }
 }
 
 // What to do after one try: pass | give-up | wait({ ms, line, secondary, counter, untilMs }).
 // onTry(refused) counts the try (#4776) — called before the probes, so the log keeps call order.
-async function nextStep({ r, env, exec, now, budgetEnd, attempt, onTry = () => {} }) {
+async function nextStep({ r, env, exec, now, budgetEnd, attempt, onTry = () => {}, args = [] }) {
   const stderr = String(r.stderr || '')
   const pass = r.code === 0 || !isLimitRefusal(stderr)
   onTry(!pass)
   if (pass) return { kind: 'pass' }
-  const counter = await findCounter(exec, env)
+  const { counter, probes } = await findCounter(exec, env)
   const t = now()
   const d = decideWait({ stderr, counter, now: t, budgetEnd, attempt })
+  if (d.kind !== 'pass') {
+    recordRefusal(env, refusalInfo({
+      cmd: cmdFromArgs(args), raw: stderr, reason: stderr, res: counter?.resource ?? null,
+      probes: { core: probeView(probes.core), graphql: probeView(probes.graphql) }, d, t,
+    }))
+  }
   if (d.kind !== 'wait') return d
   const secondary = isSecondaryLimit(stderr)
   const line = `::warning::${secondary ? secondaryLine(d.untilMs - t) : limitLine(counter, d.untilMs)}`
