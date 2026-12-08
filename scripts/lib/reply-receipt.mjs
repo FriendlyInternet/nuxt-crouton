@@ -20,6 +20,7 @@ const STARTS = {
   'replan-with-yes': 'read as **yes** → re-planning with your yes',
   'replan-with-feedback': 'read as **a comment** → passed to the planner',
   'answer-worker': 'read as **your answer** → passed to the worker',
+  'answer-ticket-revise': 'read as **your answer** → rewriting the ticket with it',
 }
 
 const KINDS = {
