@@ -46,6 +46,7 @@ export default defineMcpHandler({
     'To start a new page use create_page (default locale, title, slug, optional parentId / blocks or markdown / settings): it is saved as a DRAFT and never published — the owner publishes it in the Pages admin.',
     'create_page and edit_page take the content as TipTap blocks or as markdown (converted for you: lists, links, images become imageBlock); an image may be an external https URL (stored as a link).',
     'create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).',
+    'The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.',
     'To make a page the team\'s home page ("/") use set_home_page.',
     'To change a page\'s settings or per-locale title/slug/SEO use update_page_settings; to move or reorder a page use move_page. Both save at once and never publish; tell the owner to reload an open editor before saving.'
   ].join(' '),

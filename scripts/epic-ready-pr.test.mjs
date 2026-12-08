@@ -72,6 +72,20 @@ test('10. a rolling epic whose every step has a closed ticket opens it as today'
   await run(w)
   assert.equal(w.calls.create.length, 1)
 })
+// #4936: a NON-rolling epic whose own text lists 4 steps, with 1 closed sub-issue, waits too.
+const BODY_STEPS = '## Steps (in this order; each ticket is written just before it starts)\n1. a\n2. b\n3. c\n4. d\n\n## Decisions log\n- 2026-12-07 — x\n'
+const textEpic = (w, body) => { w.github.rest.issues.get = async () => ({ data: { title: 'Epic: T', body, labels: [{ name: 'epic' }] } }) }
+test('#4936 T12: a non-rolling epic whose text lists 4 steps with 1 closed sub-issue never opens the epic→main PR', async () => {
+  const w = world({ issue: child, subIssues: [{ number: 1, state: 'closed', title: 'a' }] })
+  textEpic(w, BODY_STEPS)
+  await run(w)
+  assert.equal(w.calls.create.length, 0)
+  // control: the same epic without a steps heading opens it
+  const c = world({ issue: child, subIssues: [{ number: 1, state: 'closed', title: 'a' }] })
+  textEpic(c, '## Hypothesis\n1. x\n')
+  await run(c)
+  assert.equal(c.calls.create.length, 1)
+})
 
 // #4163: when a step becomes ready (blockers closed, no ticket yet) the epic gets one note.
 const CHAIN = { body: '<!-- epic-steps:v1 -->\n```json\n' + JSON.stringify([0, 1, 2].map(i => ({ title: `s${i}`, goal: 'g', proves: 'p', blockedBy: i ? [i - 1] : [] }))) + '\n```', user: { login: 'nuxt-harness[bot]', type: 'Bot' } }

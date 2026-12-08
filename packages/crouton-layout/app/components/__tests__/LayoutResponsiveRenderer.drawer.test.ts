@@ -126,6 +126,29 @@ describe('LayoutResponsiveRenderer drawer (measured path)', () => {
     await nextTick()
     expect((w.vm as unknown as { openLeaf: LayoutLeaf | null }).openLeaf).toBeNull()
   })
+
+  it('(#4853 T17) Esc on the open drawer closes it and does not reach the window (the host editor stays)', async () => {
+    const tree: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 0, collapsed: ['p2'] }] }
+    const w = mount(LayoutResponsiveRenderer, { props: { tree, width: 500 }, global, attachTo: document.body })
+    await tabs(w)[0]!.trigger('click')
+    await nextTick()
+    expect((w.vm as unknown as { openLeaf: LayoutLeaf | null }).openLeaf).not.toBeNull()
+
+    const onWindowKey = vi.fn()
+    window.addEventListener('keydown', onWindowKey)
+    try {
+      const panel = w.find('[tabindex="-1"]')
+      expect(panel.exists()).toBe(true)
+      await panel.trigger('keydown', { key: 'Escape' })
+      await nextTick()
+      expect((w.vm as unknown as { openLeaf: LayoutLeaf | null }).openLeaf).toBeNull()
+      expect(onWindowKey).not.toHaveBeenCalled()
+    }
+    finally {
+      window.removeEventListener('keydown', onWindowKey)
+      w.unmount()
+    }
+  })
 })
 
 type Vm = { openLeaf: LayoutLeaf | null, currentTier: number | null }
