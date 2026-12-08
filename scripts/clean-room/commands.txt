@@ -1,5 +1,7 @@
 # Newcomer commands — the job runs this file as ONE bash script (set -euo pipefail) in an empty folder.
+# The job fails if this list (after the init line) stops matching init's printed Next steps minus `pnpm dev` (#4950).
 # #3396 will replace this list with the getting-started page's marked block.
 npx -y @fyit/crouton-cli init my-site --site
 cd my-site
 pnpm install
+pnpm db:generate

@@ -9,7 +9,7 @@
 
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { fileExists } from '@fyit/crouton-core/shared/utils/fs'
+import { fileExists } from '../utils/fs.ts'
 import { pascal, toLayerCamelCase } from '../utils/helpers.ts'
 import pluralize from 'pluralize'
 import { getAllLayers, getAllCollectionsInLayer } from '../utils/layer-discovery.ts'
