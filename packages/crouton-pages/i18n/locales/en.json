@@ -116,6 +116,12 @@
       "backToList": "Back to list"
     },
     "editor": {
+      "notSavedYet": "Not saved yet",
+      "resetToLastSave": "Reset to last save",
+      "resetToLastSaveAction": "Reset",
+      "resetToLastSaveConfirmTitle": "Reset to last save?",
+      "resetToLastSaveConfirmBody": "The page goes back to the last saved version, for everyone who has it open. This can't be undone.",
+      "resetToLastSaveFailed": "Couldn't reset to the last save",
       "settings": "Settings",
       "pageSettings": "Page Settings",
       "sectionGeneral": "General",

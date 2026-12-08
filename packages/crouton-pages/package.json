@@ -18,6 +18,7 @@
   "files": [
     "app",
     "server",
+    "server-collab",
     "collections",
     "schemas",
     "seed",
@@ -54,18 +55,27 @@
     "access": "public"
   },
   "devDependencies": {
+    "@fyit/crouton-collab": "workspace:*",
     "@vitejs/plugin-vue": "^6.0.0",
-    "unimport-7": "npm:unimport@^7.0.3"
+    "unimport-7": "npm:unimport@^7.0.3",
+    "yjs": "^13.6.0"
   },
   "peerDependencies": {
     "@fyit/crouton-auth": "workspace:0.x",
+    "@fyit/crouton-collab": "workspace:0.x",
     "@fyit/crouton-core": "workspace:0.x",
     "@fyit/crouton-editor": "workspace:0.x",
     "@nuxt/ui": "^4.3.0",
     "nuxt": "^4.0.0"
   },
+  "peerDependenciesMeta": {
+    "@fyit/crouton-collab": {
+      "optional": true
+    }
+  },
   "dependencies": {
     "@fyit/crouton-i18n": "workspace:*",
+    "@nuxt/kit": "^4.0.0",
     "@tiptap/extension-highlight": "^3.20.0",
     "@vueuse/core": "^13.3.0"
   }
