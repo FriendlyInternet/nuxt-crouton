@@ -1,0 +1,118 @@
+# Clean room (#3394) — can a newcomer install crouton from a registry with no monorepo help?
+#
+# Packs every public @fyit/* package (the same list pack-check uses), publishes the tarballs to a
+# throwaway local verdaccio, then runs scripts/clean-room/commands.txt in an empty folder outside
+# the checkout with a fresh, empty pnpm store. It then proves every @fyit/* in the app's lockfile
+# is OUR tarball (integrity match) and that `/` and `/auth/login` answer. Catches what pack-check
+# can't: a file missing from a layer folder (pack-check only sees that the folder exists).
+#
+# Reusable only for now (no release wiring). Logic lives in scripts/clean-room.mjs.
+name: Clean room
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: http://localhost:4873/
+
+jobs:
+  clean-room:
+    name: Clean-room install
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      # The pnpm cache fills the default store for the REPO install only; the clean-room steps
+      # below get their own empty store (npm_config_store_dir) and never read this one.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Pack every public package
+        run: node scripts/clean-room.mjs pack "$RUNNER_TEMP/tgz"
+
+      - name: Start the local registry
+        run: |
+          mkdir -p "$RUNNER_TEMP/verdaccio"
+          cp scripts/clean-room/verdaccio.yaml "$RUNNER_TEMP/verdaccio/config.yaml"
+          (cd "$RUNNER_TEMP/verdaccio" && nohup npx -y verdaccio@6.11.4 -c config.yaml -l 4873 > verdaccio.log 2>&1 & echo $! > pid)
+          for _ in $(seq 30); do curl -sf http://localhost:4873/-/ping > /dev/null && break; sleep 1; done
+          curl -sf http://localhost:4873/-/ping > /dev/null || { echo "::error::verdaccio did not start"; cat "$RUNNER_TEMP/verdaccio/verdaccio.log"; exit 1; }
+          TOKEN=$(curl -sf -XPUT -H 'content-type: application/json' \
+            -d "{\"name\":\"ci\",\"password\":\"$(openssl rand -hex 16)\"}" \
+            http://localhost:4873/-/user/org.couchdb.user:ci | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+          printf '//localhost:4873/:_authToken=%s\nregistry=%s\n' "$TOKEN" "$REGISTRY" > "$RUNNER_TEMP/npmrc"
+
+      # Publishing a tarball runs no lifecycle scripts.
+      - name: Publish the tarballs
+        run: |
+          for t in "$RUNNER_TEMP"/tgz/*.tgz; do
+            npm publish "$t" --registry "$REGISTRY" --userconfig "$RUNNER_TEMP/npmrc" > /dev/null \
+              || { echo "::error::npm publish failed for $(basename "$t")"; exit 1; }
+            echo "published $(basename "$t")"
+          done
+
+      - name: Run the newcomer commands in an empty folder
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+          npm_config_registry: http://localhost:4873/
+          npm_config_store_dir: ${{ runner.temp }}/clean-store
+          npm_config_cache: ${{ runner.temp }}/clean-npm-cache
+        run: |
+          test ! -e "$RUNNER_TEMP/clean-store" || { echo "::error::clean store already exists"; exit 1; }
+          d=$(dirname "$RUNNER_TEMP"); while [ "$d" != / ]; do
+            test ! -e "$d/pnpm-workspace.yaml" || { echo "::error::$d/pnpm-workspace.yaml sits above the clean room"; exit 1; }
+            d=$(dirname "$d"); done
+          node scripts/clean-room.mjs script scripts/clean-room/commands.txt "$RUNNER_TEMP/clean-room.sh"
+          mkdir -p "$RUNNER_TEMP/room" && cd "$(mktemp -d -p "$RUNNER_TEMP/room")" || exit 1
+          bash "$RUNNER_TEMP/clean-room.sh"
+
+      - name: Verify registry, store and every @fyit tarball
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+          npm_config_registry: http://localhost:4873/
+          npm_config_store_dir: ${{ runner.temp }}/clean-store
+          npm_config_cache: ${{ runner.temp }}/clean-npm-cache
+          CLEAN_ROOM_REGISTRY: http://localhost:4873/
+          CLEAN_ROOM_STORE: ${{ runner.temp }}/clean-store
+        run: node scripts/clean-room.mjs verify "$(cat "$RUNNER_TEMP/clean-room-appdir")" "$RUNNER_TEMP/tgz/manifest.json"
+
+      - name: Page checks
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+          npm_config_registry: http://localhost:4873/
+          npm_config_store_dir: ${{ runner.temp }}/clean-store
+          npm_config_cache: ${{ runner.temp }}/clean-npm-cache
+        run: |
+          app=$(cat "$RUNNER_TEMP/clean-room-appdir")
+          (cd "$app" && nohup pnpm dev --port 3000 > "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
+          node scripts/clean-room.mjs page http://localhost:3000/ 200 'friendlyintern.net' 300
+          node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
+
+      - name: Upload the dev log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clean-room-dev-log
+          path: |
+            ${{ runner.temp }}/dev.log
+            ${{ runner.temp }}/verdaccio/verdaccio.log
+          if-no-files-found: ignore
+
+      - name: Stop the dev server and registry
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP/dev.pid" "$RUNNER_TEMP/verdaccio/pid"; do
+            test -f "$f" && pkill -P "$(cat "$f")" 2>/dev/null; test -f "$f" && kill "$(cat "$f")" 2>/dev/null; done
+          true

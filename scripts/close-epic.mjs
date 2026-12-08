@@ -3,19 +3,24 @@
 // New (#3425): when the only thing missing is `status:ready-to-close` and the epic is done but has no
 // postmortem yet, the pipeline postmortem is started and the close is left pending; postmortem.yml
 // closes the epic once the postmortem posts (or once it fails — it never blocks).
+// #4936: when the postmortem is already posted and every sub-issue is closed, but the epic is held
+// only by steps listed in its own text (so ready-to-close was never stamped), `/close-epic` closes it.
+// A bot step list on a rolling epic still blocks.
 // Decisions are pure (decideCloseEpic); runCloseEpic does the I/O with the github-script context
 // (on-comment.yml `close-epic`, Harness App token, so the close cascades into on-issue-close.yml).
-import { decidePostmortemRun, pendingClose, renderPending } from './postmortem.mjs'
+import { decidePostmortemRun, pendingClose, renderPending, postmortemState } from './postmortem.mjs'
+import { stepsPending } from './lib/epic-steps.mjs'
 
 export const COMMAND_RE = /(^|\s)\/close-epic(\s|$)/i
 const REQUIRED = ['epic', 'status:ready-to-close']
 
 /**
+ * done (#4936): postmortem posted, every sub-issue closed, no bot-list step pending (epic-text steps ignored).
  * @returns {{ action: 'ignore', reason: string }
  *   | { action: 'refuse', missing: string[] }
  *   | { action: 'pending' } | { action: 'already-pending' } | { action: 'close' }}
  */
-export function decideCloseEpic({ labels = [], perm = 'none', state = 'open', postmortemGo = false, pending = null } = {}) {
+export function decideCloseEpic({ labels = [], perm = 'none', state = 'open', postmortemGo = false, pending = null, done = false } = {}) {
   if (state === 'closed') return { action: 'ignore', reason: 'epic already closed' }
   if (!['admin', 'write'].includes(perm)) return { action: 'ignore', reason: `no push access (perm=${perm})` }
   const missing = REQUIRED.filter(l => !labels.includes(l))
@@ -23,6 +28,7 @@ export function decideCloseEpic({ labels = [], perm = 'none', state = 'open', po
   if (missing.length === 1 && missing[0] === 'status:ready-to-close') {
     if (pending) return { action: 'already-pending' }
     if (postmortemGo) return { action: 'pending' }
+    if (done) return { action: 'close' }
   }
   return { action: 'refuse', missing }
 }
@@ -35,6 +41,16 @@ export function refuseBody({ missing, runUrl }) {
     + `🔴 **Not closed — this issue is missing ${missing.map(l => `\`${l}\``).join(' and ')}.**\n\n`
     + `**You:** ${fixes.join('; then ')}, and comment \`/close-epic\` again.\n`
     + `**Depth:** ${runUrl}`
+}
+
+/** For an epic missing only ready-to-close: may the postmortem start, is a close pending, is it done? */
+async function readEpicState({ github, repo, issue_number, labels }) {
+  const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number, per_page: 100 })
+  const subIssues = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { ...repo, issue_number, per_page: 100 })
+  // Deliberately WITHOUT the body: steps listed in the epic text are what /close-epic overrides.
+  const done = postmortemState(comments) === 'done' && subIssues.length > 0
+    && subIssues.every(k => k.state === 'closed') && stepsPending({ labels, comments, subIssues }) === 0
+  return { postmortemGo: decidePostmortemRun({ isEpic: true, subIssues, comments }).go, pending: pendingClose(comments), done }
 }
 
 export async function runCloseEpic({ github, context, core }) {
@@ -55,15 +71,10 @@ export async function runCloseEpic({ github, context, core }) {
     } catch (e) { return core.info(`Permission check failed for @${actor}: ${e.message}`) }
   }
   const labels = (issue.labels || []).map(l => (typeof l === 'string' ? l : l.name))
-  let postmortemGo = false
-  let pending = null
-  if (['admin', 'write'].includes(perm) && labels.includes('epic') && !labels.includes('status:ready-to-close')) {
-    const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number, per_page: 100 })
-    const subIssues = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { ...repo, issue_number, per_page: 100 })
-    postmortemGo = decidePostmortemRun({ isEpic: true, subIssues, comments }).go
-    pending = pendingClose(comments)
-  }
-  const d = decideCloseEpic({ labels, perm, state: issue.state, postmortemGo, pending })
+  const extra = ['admin', 'write'].includes(perm) && labels.includes('epic') && !labels.includes('status:ready-to-close')
+    ? await readEpicState({ github, repo, issue_number, labels })
+    : {}
+  const d = decideCloseEpic({ labels, perm, state: issue.state, ...extra })
 
   if (d.action === 'ignore') return core.info(`Not closing #${issue_number}: ${d.reason}.`)
   if (d.action === 'refuse') {

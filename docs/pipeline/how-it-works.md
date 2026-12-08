@@ -22,7 +22,7 @@ exact word they reply.
      mockup first ("Hold for design sign-off", "Mockup first", "Hold for the mockup", … —
      `SIGNOFF_PATTERN` in `scripts/lib/signoff-route.mjs`, #3238/#4524) → the
      splitter, `decompose-on-issue-pidev.yml`. For an epic it writes sub-issues to
-     `decompose-plan.json`, applies them with `scripts/apply-decompose-plan.mjs`, and
+     `decompose-plan.json`, applies them with `scripts/apply-decompose-plan.mjs` (which takes the epic branch from the ticket's hidden line, else from its GitHub parent — `splitterContext` in `scripts/epic-base.mjs` — and makes a new `epic/<n>-` branch only for a ticket with no open parent epic that it splits or holds for sign-off, #4877), and
      `ticket-review.yml` reviews each ticket (`scripts/lib/ticket-verdict.mjs`). A no-go sends the
      failed tickets to `ticket-revise.yml`, which rewrites them from the review's findings
      (`scripts/ticket-revise.mjs`) and runs the review again, up to 3 rounds per ticket (per epic
@@ -43,6 +43,9 @@ exact word they reply.
      the field that is wrong. To move an existing epic to
      per-ticket verdicts, add the `tickets:rolling` label; write any missing ticket by hand. A rolling
      epic counts as finished (epic→main PR, postmortem) only when every step has a closed ticket.
+     An epic whose own text has a steps heading (`## Steps …`) with a numbered list also waits until
+     it has at least as many sub-issues as listed steps (strike a dropped step through, or close it
+     with `/close-epic`) (#4936).
      The issue-close job finds the epic from the closed ticket's pipeline line, else from GitHub's
      parent link (nearest open parent with an `epic/<n>-*` branch, same rule as the worker), else
      the ticket's own number (`scripts/epic-ready-pr.mjs`).
@@ -155,6 +158,7 @@ The table below is generated from the workflow files and the grouping in
 | --- | --- | --- |
 | [build-review.yml](../../.github/workflows/build-review.yml) | Build review (independent reviewer — pi.dev) | `workflow_run`, `workflow_dispatch` |
 | [ci.yml](../../.github/workflows/ci.yml) | CI | `push`, `pull_request` |
+| [clean-room.yml](../../.github/workflows/clean-room.yml) | Clean room | `workflow_call`, `workflow_dispatch` |
 | [e2e.yml](../../.github/workflows/e2e.yml) | E2E | `push`, `pull_request`, `workflow_dispatch` |
 | [guard-package-approval.yml](../../.github/workflows/guard-package-approval.yml) | Guard package-edit approval | `pull_request` |
 | [migration-guard.yml](../../.github/workflows/migration-guard.yml) | Migration guard | `pull_request`, `workflow_dispatch` |
