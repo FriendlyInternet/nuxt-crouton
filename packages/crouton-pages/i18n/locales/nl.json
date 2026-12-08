@@ -101,7 +101,8 @@
     "nav": {
       "menu": "Menu",
       "openMenu": "Navigatiemenu openen",
-      "manageSite": "Site beheren"
+      "manageSite": "Site beheren",
+      "skipToContent": "Direct naar de inhoud"
     },
     "collection": {
       "itemUnavailable": "Item niet beschikbaar",

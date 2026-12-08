@@ -16,6 +16,9 @@
  * Fixture-scoped: only runs on `with-pages` (en/nl/fr, default en). It seeds
  * three published pages with a distinct title per language so a menu in the
  * wrong language is visible in the HTML.
+ *
+ * Also (#4422): on each language the first Tab stop is the layout's
+ * skip-to-content link, and Enter moves focus to `<main id="main-content">`.
  */
 import { expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
@@ -35,6 +38,13 @@ const OPEN_MENU: Record<Loc, string> = {
   en: 'Open navigation menu',
   nl: 'Navigatiemenu openen',
   fr: 'Ouvrir le menu de navigation'
+}
+
+/** The layout's skip-link label (`pages.nav.skipToContent`, #4422). */
+const SKIP: Record<Loc, string> = {
+  en: 'Skip to content',
+  nl: 'Direct naar de inhoud',
+  fr: 'Aller au contenu'
 }
 
 type Translations = Record<Loc, { title: string, slug: string }>
@@ -169,5 +179,48 @@ if (isPagesFixture) test.describe('public pages render in the address\'s languag
     }
 
     expect(await page.evaluate(() => (window as any).__noReload), 'no full reload').toBe(1)
+  })
+
+  // covers: T2
+  test('first Tab is a visible skip link in the page\'s language; Enter moves focus to main (#4422)', async ({ page, baseURL }) => {
+    test.setTimeout(FIRST_HIT + 120000)
+    const base = baseURL || 'http://localhost:3000'
+    const slug = await ensureProbePages(page, base)
+
+    for (const loc of LOCALES) {
+      await page.goto(`${base}/${slug}/${loc}`, { waitUntil: 'networkidle', timeout: FIRST_HIT })
+      await page.keyboard.press('Tab')
+
+      const first = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null
+        const box = el?.getBoundingClientRect()
+        return {
+          tag: el?.tagName,
+          href: el?.getAttribute('href'),
+          text: el?.textContent?.trim(),
+          w: box?.width ?? 0,
+          h: box?.height ?? 0
+        }
+      })
+      expect(first.tag, `${loc}: first Tab stop`).toBe('A')
+      expect(first.href, `${loc}: first Tab stop href`).toBe('#main-content')
+      expect(first.text, `${loc}: skip-link label`).toBe(SKIP[loc])
+      expect(first.w > 0 && first.h > 0, `${loc}: skip link visible when focused`).toBe(true)
+
+      await page.keyboard.press('Enter')
+      await expect.poll(() => page.evaluate(() => {
+        const el = document.activeElement
+        return el ? `${el.tagName.toLowerCase()}#${el.id}` : ''
+      }), { timeout: 5_000 }).toBe('main#main-content')
+
+      await page.keyboard.press('Tab')
+      const afterMain = await page.evaluate(() => {
+        const main = document.getElementById('main-content')
+        const active = document.activeElement
+        if (!main || !active) return false
+        return main.contains(active) || Boolean(main.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING)
+      })
+      expect(afterMain, `${loc}: next Tab stays at or after main, not back in the menu`).toBe(true)
+    }
   })
 })

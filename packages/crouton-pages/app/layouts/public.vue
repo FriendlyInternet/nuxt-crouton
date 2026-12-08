@@ -105,6 +105,12 @@ const drawerOpen = computed({
 const containerRef = ref<HTMLElement>()
 const mainRef = ref<HTMLElement>()
 
+// Skip link (WCAG 2.4.1): move focus straight to <main> instead of relying on
+// the hash jump, so the router's scroll behaviour stays out of it (#4422).
+function focusMain() {
+  mainRef.value?.focus()
+}
+
 // Top padding: when there's no center nav pill (single page, or hidden via
 // page chrome), content starts at same height as the utility pill
 // Nav pill is at top-4 sm:top-6, so content aligns with it instead of clearing below it
@@ -174,11 +180,18 @@ const mainClasses = computed(() => {
 
 <template>
   <div ref="containerRef" class="bg-background" :class="containerClasses">
+    <!-- Skip link: first Tab stop, visible only when focused (#4422) -->
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-md focus:bg-default focus:text-highlighted focus:ring-2 focus:ring-primary"
+      @click.prevent="focusMain"
+    >{{ t('pages.nav.skipToContent') }}</a>
+
     <!-- Floating navigation -->
     <CroutonPagesNav />
 
-    <!-- Page content -->
-    <main ref="mainRef" :class="mainClasses">
+    <!-- Page content (attributes only: applyLayoutClasses overwrites className) -->
+    <main id="main-content" ref="mainRef" tabindex="-1" :class="mainClasses">
       <slot />
     </main>
 
