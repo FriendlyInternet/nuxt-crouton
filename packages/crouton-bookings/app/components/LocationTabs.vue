@@ -130,9 +130,13 @@ watch(() => props.modelValue, revealActiveTab, { flush: 'post' })
       <template #item-leading="{ item }">
         <span
           v-if="item.dot"
-          class="w-2 h-2 rounded-full shrink-0 mx-1"
-          :style="{ backgroundColor: item.dot }"
-        />
+          class="size-5 shrink-0 flex items-center justify-center"
+        >
+          <span
+            class="w-2 h-2 rounded-full"
+            :style="{ backgroundColor: item.dot }"
+          />
+        </span>
         <UIcon v-else-if="item.icon" :name="item.icon" class="size-5 shrink-0" />
       </template>
     </UDropdownMenu>
