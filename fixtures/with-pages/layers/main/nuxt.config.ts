@@ -12,7 +12,15 @@ export default defineNuxtConfig({
       }
     ]
   },
-  extends: [
-    './collections/items'
-  ]
+
+  extends: ['./collections/items', './collections/articles'],
+
+  i18n: {
+    locales: [{
+      code: 'en',
+      file: 'en.json'
+    }],
+
+    langDir: './locales'
+  }
 })

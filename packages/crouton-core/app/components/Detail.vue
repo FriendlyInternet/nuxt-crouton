@@ -24,7 +24,7 @@ const props = withDefaults(defineProps<Props>(), {
   exclude: () => []
 })
 
-const { t } = useT()
+const { t, tContent } = useT()
 const { getConfig } = useCollections()
 const display = useDisplayConfig(props.collection)
 const config = getConfig(props.collection)
@@ -67,12 +67,13 @@ const sidebarFields = computed(() =>
 // Title from display config
 const title = computed(() => {
   if (!display.title) return props.item.name || props.item.title || props.item.label || t('detail.details')
-  return props.item[display.title] || t('detail.details')
+  // Current language first, then the base column (#4421)
+  return tContent(props.item, display.title) || t('detail.details')
 })
 
 const subtitle = computed(() => {
   if (!display.subtitle) return undefined
-  return props.item[display.subtitle]
+  return tContent(props.item, display.subtitle) || undefined
 })
 
 // Image from display config
