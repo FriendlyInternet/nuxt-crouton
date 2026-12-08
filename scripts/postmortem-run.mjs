@@ -50,7 +50,7 @@ export async function target({ github, context, core }, { epic, headRef, closedI
     comments,
     manual: !!manual,
     dryRun: !!dryRun,
-    pendingSteps: stepsPending({ labels, comments, subIssues }) // #3846: a rolling epic waits for its last step
+    pendingSteps: stepsPending({ labels, comments, subIssues, body: issue.body || '' }) // #3846/#4936: a rolling epic, or steps in the epic text, wait for the last step
   })
   return out(d.go, n, d.reason)
 }
