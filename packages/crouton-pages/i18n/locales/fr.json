@@ -101,7 +101,8 @@
     "nav": {
       "menu": "Menu",
       "openMenu": "Ouvrir le menu de navigation",
-      "manageSite": "Gérer le site"
+      "manageSite": "Gérer le site",
+      "skipToContent": "Aller au contenu"
     },
     "collection": {
       "itemUnavailable": "Élément indisponible",

@@ -6,7 +6,7 @@ import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
 import { addSchemaExport } from './update-schema-index.ts'
 import { registerTranslationsUiCollection } from './update-app-config.ts'
-import { fileExists } from '@fyit/crouton-core/shared/utils/fs'
+import { fileExists } from './fs.ts'
 
 const execAsync = promisify(exec)
 
