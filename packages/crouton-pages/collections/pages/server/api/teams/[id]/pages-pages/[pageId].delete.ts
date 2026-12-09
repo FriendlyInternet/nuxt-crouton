@@ -2,7 +2,7 @@
 // requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
 import { eq, and } from 'drizzle-orm'
 import { useNitroApp } from 'nitropack/runtime'
-import { pagesPages } from '../../../../database/schema'
+import { pagesPages, pagesVersions } from '../../../../database/schema'
 import { deletePagesPage } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 
@@ -29,6 +29,14 @@ export default defineEventHandler(async (event) => {
   const dbTimer = timing.start('db')
   const result = await deletePagesPage(pageId, team.id, user.id, { seesAll: true })
   dbTimer.end()
+
+  // The page is gone (a 404 throws above, touching nothing), so drop its kept copies (#5053).
+  // Guarded: a failure here never fails a delete that already happened.
+  try {
+    await (useDB() as any).delete(pagesVersions)
+      .where(and(eq(pagesVersions.teamId, team.id), eq(pagesVersions.pageId, pageId)))
+  }
+  catch (err) { console.error('[pages-pages] Version cleanup failed:', err) }
 
   // One Activité `delete` with the row as it was; awaited and guarded: a hook failure never fails the delete (#4785)
   try {
