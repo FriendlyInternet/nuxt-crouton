@@ -42,7 +42,10 @@ const { hideTeamInUrl, hideTeamInLinks, hideLocaleInUrl } = useDomainContext()
 const { locales } = useI18n()
 
 // Get team, locale, and slug
-const team = computed(() => teamId.value || null)
+// The team to fetch is the one in the address: a signed-in visitor whose active
+// team is another one must still see this team's page, not a 404 for the other
+// team's homepage. The context team is only the fallback when the route has none.
+const team = computed(() => (typeof route.params.team === 'string' && route.params.team) || teamId.value || null)
 // The team segment for public addresses (SEO links, home link): the slug the
 // visitor is on, never the signed-in team's id (#4293). `team` (the id) stays
 // for the API fetch.

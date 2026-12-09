@@ -155,6 +155,7 @@ export interface EventQueryOptions {
     collectionName?: string
     operation?: EventOperation | ''
     userId?: string
+    itemId?: string
     dateFrom?: Date
     dateTo?: Date
   }
@@ -172,6 +173,7 @@ export function buildEventQuery(options: EventQueryOptions = {}): Record<string,
     collectionName: f.collectionName,
     operation: f.operation,
     userId: f.userId,
+    itemId: f.itemId,
     dateFrom: f.dateFrom?.toISOString(),
     dateTo: f.dateTo?.toISOString(),
     ...paginationQuery(options.pagination),

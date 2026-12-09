@@ -7,6 +7,7 @@ interface EventFilterParams {
   collectionName?: string
   operation?: 'create' | 'update' | 'delete'
   userId?: string
+  itemId?: string
   dateFrom?: Date
   dateTo?: Date
 }
@@ -24,6 +25,9 @@ export function buildEventConditions(params: EventFilterParams): SQL[] {
   if (params.userId) {
     conditions.push(eq(croutonEvents.userId, params.userId))
   }
+  if (params.itemId) {
+    conditions.push(eq(croutonEvents.itemId, params.itemId))
+  }
   if (params.dateFrom && !isNaN(params.dateFrom.getTime())) {
     conditions.push(gte(croutonEvents.timestamp, params.dateFrom))
   }
@@ -40,6 +44,7 @@ export function parseEventFilterQuery(query: Record<string, any>) {
     collectionName: query.collectionName as string | undefined,
     operation: query.operation as 'create' | 'update' | 'delete' | undefined,
     userId: query.userId as string | undefined,
+    itemId: query.itemId as string | undefined,
     dateFrom: query.dateFrom ? new Date(String(query.dateFrom)) : undefined,
     dateTo: query.dateTo ? new Date(String(query.dateTo)) : undefined,
   }

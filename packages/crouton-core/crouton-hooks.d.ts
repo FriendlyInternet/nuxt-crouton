@@ -80,6 +80,7 @@ export interface CroutonActivityEvent {
   after?: Record<string, unknown> | null
   actor?: { userId?: string, name?: string }
   source?: string
+  metadata?: Record<string, unknown>
 }
 
 declare module 'nitropack' {
