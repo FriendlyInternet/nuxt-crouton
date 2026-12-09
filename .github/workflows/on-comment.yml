@@ -274,7 +274,7 @@ jobs:
 
             const kind = approvalKind(body) === 'check' ? '✅' : '`ok`'
             await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body:
-              '<!-- pipeline-note -->\n' + `✅ **Released — marked ready for review** (${kind} from @${context.payload.comment.user.login}).\n\n`
+              `<!-- ok-released:${pr.head.sha} -->\n<!-- pipeline-note -->\n` + `✅ **Released — marked ready for review** (${kind} from @${context.payload.comment.user.login}).\n\n`
               + `This does **not** merge it: the green-gated auto-merge takes over from here, so a red check still holds it.\n\n`
               + `<sub>🤖 agent pipeline (CI) · approve-draft-pr #2051</sub>` })
             core.info(`Released #${pull_number} (${approvalKind(body)}).`)

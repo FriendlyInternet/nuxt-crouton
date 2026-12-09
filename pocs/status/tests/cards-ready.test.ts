@@ -99,6 +99,17 @@ describe('ready card — finished ticket (T1)', () => {
     expect(asks.map(a => a.sourceCommentId)).toEqual(['ready:bbb'])
   })
 
+  // guards: #5002 status inbox (already true on main)
+  it('an early ok, then a no-go → no card; then a go on a new worker commit → card', () => {
+    const early = [comment(OWNER, 'ok', T(1.5)), noGo('aaa', T(2))]
+    expect(asksFor(ticket({ comments: early })).filter(a => a.sourceCommentId.startsWith('ready:'))).toEqual([])
+    const asks = asksFor(ticket({
+      commits: [commit('aaa', T(1)), commit('bbb', T(3))], headSha: 'bbb',
+      comments: [...early, go('bbb', T(3.2))]
+    }))
+    expect(asks.map(a => a.sourceCommentId)).toEqual(['ready:bbb'])
+  })
+
   // covers: T1
   it('a move packages/x.ts → pocs/x.ts counts the old name → card', () => {
     expect(asksFor(ticket({ files: [{ filename: 'pocs/x.ts', previous_filename: 'packages/x.ts' }] }))).toHaveLength(1)
