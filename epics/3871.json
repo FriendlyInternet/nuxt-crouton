@@ -1,0 +1,210 @@
+{
+  "epic": 3871,
+  "runs": 90,
+  "epicRuns": 33,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/44633593949",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46828758894",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 4732
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46830278440",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46897518432",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46899419520",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46932438901",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 4818
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46937526442",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46939514655",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46958816191",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 4841
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/47911907979",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "plan",
+      "child": 4907
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/47995685458",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/47997088144",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48011010887",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48021690412",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4927
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48205490156",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 4927
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48222360392",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48223088637",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48234903534",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5022
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48236837475",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5022
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48276562665",
+      "workflow": "ticket-revise.yml",
+      "stage": "ticket-revise",
+      "child": null
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 4321,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 4732,
+      "runs": 7,
+      "planRounds": 2,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 1
+    },
+    {
+      "issue": 4818,
+      "runs": 9,
+      "planRounds": 2,
+      "buildRounds": 3,
+      "revises": 1,
+      "silent": 1
+    },
+    {
+      "issue": 4841,
+      "runs": 7,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 1,
+      "silent": 1
+    },
+    {
+      "issue": 4907,
+      "runs": 8,
+      "planRounds": 2,
+      "buildRounds": 2,
+      "revises": 1,
+      "silent": 1
+    },
+    {
+      "issue": 4927,
+      "runs": 10,
+      "planRounds": 1,
+      "buildRounds": 2,
+      "revises": 3,
+      "silent": 2
+    },
+    {
+      "issue": 5022,
+      "runs": 8,
+      "planRounds": 1,
+      "buildRounds": 4,
+      "revises": 1,
+      "silent": 2
+    },
+    {
+      "issue": 5043,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": 638.8,
+  "ownerTouches": {
+    "typed": 2,
+    "viaAgent": 5,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/3871#issuecomment-7324147553",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/3871#issuecomment-7340079509",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/3871#issuecomment-7494987520",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/3871#issuecomment-7508866181",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/4841#issuecomment-7371288550",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4955#issuecomment-7536687292",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/4955#issuecomment-7537294061"
+    ]
+  },
+  "stepLine": "8 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48311818206",
+  "stored_at": "2026-12-09T13:31:33.534Z"
+}
