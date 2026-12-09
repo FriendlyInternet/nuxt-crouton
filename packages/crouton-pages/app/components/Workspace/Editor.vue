@@ -60,6 +60,7 @@ const showAiGenerator = ref(false)
 const {
   state, action, isLoading, isSaving, loadError,
   reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord, savedContent,
+  isSettingsUnsaved, restoreSettings,
 } = usePageRecord(
   { pageId: () => props.pageId, defaultParentId: () => props.defaultParentId, fallbackLocale: () => locale.value },
   usePageRecordDeps(() => getCurrentUser().name),
@@ -344,10 +345,11 @@ const localeOptions = computed(() =>
 // Multi-locale apps only: a single-locale app needs no selector.
 const showLanguageBar = computed(() => localeOptions.value.length > 1)
 
-// Unsaved (#4743) — the dot on Save: the live copy of the editing locale differs from the saved
-// content. `liveTick` follows the live fragment's own change events (observeDeep),
+// Unsaved (#4743, #5009) — the dot on Save: the live copy of the editing locale differs from the
+// saved content, OR a Settings/SEO/toolbar field differs from the last save (usePageRecord's
+// snapshot; works without collab too). `liveTick` follows the live fragment's own change events (observeDeep),
 // so a typed edit, Claude's edit_page and a Reset to last save all re-run the compare.
-// Apps without collab have no live copy, so they never show it.
+// Apps without collab have no live copy, so only the settings part applies there.
 const liveTick = ref(0)
 watch(
   [collabForI18n, editingLocale],
@@ -362,13 +364,15 @@ watch(
   },
   { immediate: true }
 )
-const isUnsaved = computed(() => {
+const isContentUnsaved = computed(() => {
   void liveTick.value
   if (!collabForI18n.value || !contentReady.value || !showBlockEditor.value) return false
   return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedContent(editingLocale.value))
 })
+const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
 
-// Reset to last save (#4743): the server resets this locale's live room to the
+// Reset to last save (#4743, #5009): settings go back from the snapshot (this form, all
+// locales); when the content was unsaved, the server resets this locale's live room to the
 // saved content. That update reaches this editor too, observeDeep fires, and the
 // dot on Save goes away on its own.
 // The Save split-button menu's "Save" item submits the same form as the button.
@@ -376,6 +380,12 @@ const formRef = ref<{ submit: () => Promise<void> } | null>(null)
 const showThrowAwayConfirm = ref(false)
 const isThrowingAway = ref(false)
 async function confirmThrowAway() {
+  const contentWasUnsaved = isContentUnsaved.value
+  restoreSettings()
+  if (!contentWasUnsaved || !collabForI18n.value) {
+    showThrowAwayConfirm.value = false
+    return
+  }
   isThrowingAway.value = true
   try {
     // A plain string: the typed route map would match it to the GET-only `[...slug]` route
