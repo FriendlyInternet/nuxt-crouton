@@ -365,7 +365,8 @@ jobs:
                   reviewSt = reviewState({ comments: prComments, headSha: pr.head.sha, bots: [`${process.env.APP_SLUG}[bot]`] })
                 }
                 if (leafToMain && (go.go || reviewSt.kind === 'other')) fileNames = changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number }))
-                gate = decideLeafMerge({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, countedReview: leafToMain ? countedReviewState({ comments: prComments, commits: prCommits, bots: [`${process.env.APP_SLUG}[bot]`] }) : undefined, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, red, firstRun, ciGate: checkState, mergeableState: state })
+                // countedReviewState: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
+                gate = decideLeafMerge({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, countedReview: leafToMain && typeof countedReviewState === 'function' ? countedReviewState({ comments: prComments, commits: prCommits, bots: [`${process.env.APP_SLUG}[bot]`] }) : undefined, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, red, firstRun, ciGate: checkState, mergeableState: state })
                 // The owner said ok but it cannot count yet: say why, once per reason and commit — never silent.
                 if (!gate.merge && ['no-review', 'ok-waiting'].includes(gate.code) && go.go) {   // ok-waiting: work PR into main (#5002)
                   const okBeforeFinal = ['final', 'needs-owner'].includes(reviewSt.kind) && !(new Date(go.approvedAt) > new Date(reviewSt.at))
@@ -488,7 +489,8 @@ jobs:
               const checks = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 })
               const pr = { headRefName: p.head.ref, baseRefName: p.base.ref, headRefOid: sha, state: 'OPEN', isDraft: p.draft, author: { login: p.user.login } }
               // Cheap early exit: no comment read unless the gate is green (#5002: an ok-released PR skips the 15-minute wait).
-              if (!mayNeedReview({ pr, checks })) return
+              // mayNeedReview: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
+              if (typeof mayNeedReview === 'function' ? !mayNeedReview({ pr, checks }) : !needsReview({ pr, checks, comments: [] })) return
               const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: p.number, per_page: 100 })
               const commit = (await github.rest.repos.getCommit({ owner, repo, ref: sha })).data
               if (!needsReview({ pr, checks, comments, headCommitDate: commit.commit.committer.date })) return

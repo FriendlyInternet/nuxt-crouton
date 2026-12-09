@@ -690,3 +690,11 @@ test('#4164 T3: a standing owner ok (no later commit) means nothing more is need
   assert.equal(go.go, true)
   assert.equal(nok({ files: ['scripts/x.mjs'], go }), false)
 })
+
+// #5002: the automerge job imports main's scripts, so the workflow must run on the old ones too.
+test('#5002: automerge guards the new exports while main lacks them', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
+  assert.match(yml, /countedReview: leafToMain && typeof countedReviewState === 'function' \? countedReviewState\(/)
+  assert.match(yml, /typeof mayNeedReview === 'function' \? !mayNeedReview\(\{ pr, checks \}\) : !needsReview\(\{ pr, checks, comments: \[\] \}\)\) return/)
+  assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 2)
+})
