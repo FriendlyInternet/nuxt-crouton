@@ -561,6 +561,33 @@ File: `app/components/PageHeader.vue`
 | `leading` | `{}` |
 | `controls` | `{}` |
 
+## CroutonPanel
+
+Shared side panel: slides in from any side, stacks by open order, expands to full width
+
+File: `app/components/Panel.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | - | yes | Panel title in the header. |
+| `description` | `string` | `undefined` | no | Optional description under the title (screen-reader only on phones). |
+| `side` | `"right" \| "top" \| "bottom" \| "left"` | `"right"` | no | Side the panel slides in from (default right). |
+| `level` | `number` | `0` | no | Position in the panel stack; sets the `crouton-slideover-level-N` class. |
+| `portal` | `string \| boolean \| HTMLElement` | `true` | no | Where the panel teleports to (default true = page body). |
+| `open` | `boolean` | - | no |  |
+| `expanded` | `boolean` | `false` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `update:open` | `[value: boolean \| undefined]` |
+| `update:expanded` | `[value: boolean]` |
+| `after:leave` | `[]` |
+
+| Slot | Props |
+| --- | --- |
+| `actions` | `{}` |
+| `body` | `{}` |
+
 ## CroutonPillNotice
 
 Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
