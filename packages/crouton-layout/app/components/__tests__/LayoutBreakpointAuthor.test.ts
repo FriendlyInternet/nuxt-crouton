@@ -230,7 +230,7 @@ describe('LayoutBreakpointAuthor (#4972) — phone layout, translations, block n
   it('(#4972 P2b) with no checkpoint at Narrow, the heading reads the editingAt text without ≥0px', () => {
     stubT(fr)
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 400 }, global: globalWith(FrameStub) })
-    expect(w.text()).toContain('Les modifications s\'appliquent à partir de Étroit')
+    expect(w.text()).toContain('Les modifications s\'appliquent à partir de la taille Étroit')
     expect(w.text()).not.toContain('≥0px')
   })
 

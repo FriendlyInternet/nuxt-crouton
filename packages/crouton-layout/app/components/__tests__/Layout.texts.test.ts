@@ -1,0 +1,178 @@
+/**
+ * #5014 — rule: every text the layout block shows (toolbar, palette, panes, drop
+ * areas, screen-reader labels) comes from the locale files, in all three languages.
+ *
+ * Mounts the real `Layout.vue` in edit mode with a `useT` stub that reads the real
+ * locale file (same `stubT` as LayoutBreakpointAuthor.test.ts). T1/T2 stub the pane
+ * (as Layout.tree-extras.test.ts does); T5 mounts the real `LayoutEditorPane.vue`.
+ * Nuxt UI stubs render their default slot, so the button/badge texts reach the HTML.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, inject, nextTick, ref } from 'vue'
+import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry, CroutonLayoutBlockDefinition } from '@fyit/crouton-core/app/types/layout-block'
+import Layout from '../Layout.vue'
+import LayoutEditorPane from '../LayoutEditorPane.vue'
+import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
+import en from '../../../i18n/locales/en.json'
+import nl from '../../../i18n/locales/nl.json'
+import fr from '../../../i18n/locales/fr.json'
+
+type Messages = Record<string, unknown>
+const lookup = (messages: Messages, key: string): string | undefined => {
+  const v = key.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Messages)[k] : undefined), messages)
+  return typeof v === 'string' ? v : undefined
+}
+/** Stub the auto-imported `useT` with a real locale file, filling in `{params}`. */
+function stubT(messages: Messages) {
+  vi.stubGlobal('useT', () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      lookup(messages, key)?.replace(/\{(\w+)\}/g, (_, k: string) => String(params?.[k] ?? '')) ?? `[${key}]`,
+  }))
+}
+/** Every leaf key path under an object, e.g. `sizes.narrow`. */
+const leafKeys = (o: Messages, prefix = ''): string[] =>
+  Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? leafKeys(v as Messages, `${prefix}${k}.`) : [`${prefix}${k}`]))
+
+const blocks: CroutonLayoutBlockRegistry = {
+  a: { id: 'a', name: 'A', description: '', icon: '', component: 'TestBlock' },
+}
+
+function stubBlocks(opts: { list?: CroutonLayoutBlockDefinition[], viable?: boolean } = {}) {
+  const viable = opts.viable ?? true
+  vi.stubGlobal('useCroutonLayoutBlocks', () => ({
+    blocks: ref(blocks),
+    blocksList: ref(opts.list ?? Object.values(blocks)),
+    getBlock: (id: string) => blocks[id],
+    checkViability: () => (viable ? { viable: true, violations: [] } : { viable: false, violations: [{}] }),
+    resolveComponentName: (id: string) => blocks[id]?.component ?? null,
+    sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
+  }))
+}
+
+beforeEach(() => {
+  stubBlocks()
+  stubT(fr)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const slotStub = (tag: string) => defineComponent({
+  inheritAttrs: false,
+  setup: (_, { slots, attrs }) => () => h(tag, { 'aria-label': attrs['aria-label'] }, slots.default?.()),
+})
+const uiStubs = {
+  UBadge: slotStub('span'),
+  UButton: slotStub('button'),
+  UIcon: true,
+  UFormField: true,
+  USwitch: true,
+  UInputNumber: true,
+  USelect: true,
+  UInput: true,
+}
+const leaf = (blockId: string): LayoutNode => ({ type: 'leaf', blockId })
+const tree = (root: LayoutNode): LayoutTree => ({ renderer: 'panes', root })
+
+function mountStubbedPane(modelValue: LayoutTree | null) {
+  let api: LayoutEditApi | undefined
+  const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })
+  const wrapper = mount(Layout, {
+    props: { modelValue },
+    global: { stubs: { CroutonLayoutEditorPane: EditorPane, ...uiStubs } },
+  })
+  return { wrapper, api: () => api! }
+}
+
+const TestBlock = defineComponent({ setup: () => () => h('div', { class: 'test-block' }, 'block') })
+function mountRealPane(modelValue: LayoutTree) {
+  return mount(Layout, {
+    props: { modelValue },
+    global: {
+      components: { CroutonLayoutEditorPane: LayoutEditorPane, TestBlock },
+      stubs: uiStubs,
+    },
+  })
+}
+
+const stripComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '')
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The rule's checks (a) + (b) over one rendered HTML. */
+function expectNoEnglish(html: string) {
+  const enBlock = (en as { layout: { block: Record<string, string> } }).layout.block
+  const frBlock = (fr as { layout: { block: Record<string, string> } }).layout.block
+  for (const [key, value] of Object.entries(enBlock)) {
+    if (value === frBlock[key]) continue
+    const fixed = value.split('{')[0]!.trim()
+    if (!fixed) continue
+    expect(html, `en layout.block.${key} ("${fixed}") leaked`).not.toMatch(new RegExp(`\\b${escapeRe(fixed)}\\b`))
+  }
+  expect(html).not.toMatch(/\b(replace|unknown block|configure|remove)\b/i)
+}
+
+describe('CroutonLayout texts come from the locale files (#5014)', () => {
+  it('T1 — toolbar, palette heading, empty palette and empty tree are French', async () => {
+    const { wrapper } = mountStubbedPane(tree(leaf('a')))
+    const text = wrapper.text()
+    expect(text).toContain('Aperçu')
+    expect(text).toContain('Effacer')
+    expect(text).toContain('Blocs')
+    wrapper.unmount()
+
+    stubBlocks({ list: [] })
+    const empty = mountStubbedPane(null).wrapper
+    expect(empty.text()).toContain('Aucun bloc disponible.')
+    expect(empty.text()).toContain('Glissez un bloc ici pour commencer')
+    empty.unmount()
+  })
+
+  it('T2 — viability badge and the no-settings panel are French', async () => {
+    stubBlocks({ viable: false })
+    const narrow = mountStubbedPane(tree(leaf('a'))).wrapper
+    expect(narrow.text()).toContain('Trop étroit : 1')
+    narrow.unmount()
+
+    stubBlocks({ viable: true })
+    const { wrapper, api } = mountStubbedPane(tree(leaf('a')))
+    expect(wrapper.text()).toContain('Valide')
+    api().select([])
+    await nextTick()
+    expect(wrapper.find('[data-testid="config-panel"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Ce bloc n\'a pas de réglages.')
+    expect(wrapper.html()).toContain('aria-label="Fermer les réglages"')
+    wrapper.unmount()
+  })
+
+  it('T3 — en, nl and fr carry the same layout.block keys; fr editingAt names the size', () => {
+    const expected = [
+      'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
+      'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'configure', 'remove',
+    ].sort()
+    for (const messages of [en, nl, fr] as Messages[]) {
+      const block = (messages.layout as Messages).block as Messages
+      expect(leafKeys(block).sort()).toEqual(expected)
+    }
+    expect(lookup(fr as Messages, 'layout.editor.editingAt')).toContain('à partir de la taille')
+  })
+
+  it('T5 — with the real pane, during a drag and for an unknown block, no English shows', async () => {
+    const wrapper = mountRealPane(tree(leaf('a')))
+    await wrapper.find('[data-testid="palette-item"]').trigger('dragstart')
+    await nextTick()
+    const html = stripComments(wrapper.html())
+    expectNoEnglish(html)
+    expect(html).toContain('Remplacer')
+    expect(html).toContain('aria-label="Configurer A"')
+    expect(html).toContain('aria-label="Retirer A"')
+    wrapper.unmount()
+
+    const unknown = mountRealPane(tree(leaf('zzz')))
+    const html2 = stripComments(unknown.html())
+    expectNoEnglish(html2)
+    expect(html2).toContain('Bloc inconnu')
+    unknown.unmount()
+  })
+})
