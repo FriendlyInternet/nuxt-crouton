@@ -26,10 +26,11 @@ const UTabs = defineComponent({
 
 const CroutonSubBar = defineComponent({
   name: 'CroutonSubBar',
-  props: { sticky: Boolean, autoHide: Boolean },
+  props: { sticky: Boolean, autoHide: Boolean, flush: Boolean },
   setup(props, { slots }) {
     return () => h('div', {
       'data-subbar': '',
+      'data-flush': String(props.flush),
       'data-sticky': String(props.sticky),
       'data-auto-hide': String(props.autoHide),
       'class': 'border-b'
@@ -67,9 +68,16 @@ describe('CroutonTabs', () => {
     expect(w.findComponent(UTabs).props('variant')).toBe('pill')
   })
 
-  it('4 items with icons → labels icon-only on phones', async () => {
+  it('T9: 4 items that all have icons → labels visible at every width, list still scrolls sideways', async () => {
     const w = await mountTabs()
-    expect(w.findComponent(UTabs).props('ui').label).toBe('sr-only sm:not-sr-only')
+    const ui = w.findComponent(UTabs).props('ui')
+    expect(ui.label).toBeUndefined()
+    expect(ui.list).toContain(SCROLL_ROW_X)
+  })
+
+  it('flush is passed to its CroutonSubBar (default false)', async () => {
+    expect((await mountTabs()).find('[data-subbar]').attributes('data-flush')).toBe('false')
+    expect((await mountTabs({ flush: true })).find('[data-subbar]').attributes('data-flush')).toBe('true')
   })
 
   it('3 items, or 4 with one missing an icon → labels visible', async () => {

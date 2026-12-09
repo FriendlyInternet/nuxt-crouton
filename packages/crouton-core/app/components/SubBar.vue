@@ -35,11 +35,10 @@ interface Props {
    */
   autoHide?: boolean
   /**
-   * Bleed out of a host that pads its scroll container (the standard `p-4`
-   * pane) so the bar spans the FULL width edge-to-edge — content stays inset
-   * to line up with the padded siblings. Use when the bar sits inside a padded
-   * scroll area; omit when the host has no horizontal padding (the bar is
-   * already full-width then).
+   * Bleed out of a padded host so the bar spans the FULL width edge-to-edge —
+   * content stays inset to line up with the padded siblings. The amount is
+   * `--crouton-panel-pad`, set by `CroutonPanel` and the record-form modal body;
+   * with no variable set it does nothing.
    */
   flush?: boolean
 }
@@ -125,11 +124,8 @@ onBeforeUnmount(() => cleanup())
       // bar lives in flow. A plain `sticky` bar (no auto-hide) always pins.
       autoHide ? (pinned ? 'sticky top-0 z-10' : '') : (sticky ? 'sticky top-0 z-10' : ''),
       (autoHide && pinned && !shown) ? '-translate-y-full' : 'translate-y-0',
-      // // Full-bleed inside a `p-4` pane: cancel the host's horizontal padding,
-      // // re-inset the content by the same amount so it lines up with the padded
-      // // siblings below. Plain `px-2` otherwise.
-      // flush ? '-mx-4 px-4' : 'px-2',
     ]"
+    :style="flush ? { marginInline: 'calc(var(--crouton-panel-pad, 0px) * -1)', paddingInline: 'var(--crouton-panel-pad, 0px)' } : undefined"
     @transitionend="onSlideEnd"
   >
     <slot name="leading" />

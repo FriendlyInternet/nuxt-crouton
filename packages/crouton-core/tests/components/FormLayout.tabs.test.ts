@@ -25,7 +25,7 @@ const UTabs = defineComponent({
 
 const CroutonSubBar = defineComponent({
   name: 'CroutonSubBar',
-  props: { sticky: Boolean, autoHide: Boolean },
+  props: { sticky: Boolean, autoHide: Boolean, flush: Boolean },
   setup: (_p, { slots }) => () => h('div', { 'data-subbar': '', 'class': 'border-b' }, slots.default?.())
 })
 
@@ -36,11 +36,12 @@ const items = [
   { label: 'Extra', value: 'extra', icon: 'i-lucide-d' }
 ]
 
-async function mountLayout() {
+async function mountLayout(slots: Record<string, string> = {}) {
   const FormLayout = (await import('../../app/components/FormLayout.vue')).default
   const Tabs = (await import('../../app/components/Tabs.vue')).default
   return mount(FormLayout, {
     props: { tabs: true, navigationItems: items, tabErrors: { general: 2 }, modelValue: 'general' },
+    slots,
     global: {
       components: { UTabs, CroutonSubBar, CroutonTabs: Tabs },
       stubs: { UAccordion: true }
@@ -63,6 +64,13 @@ describe('FormLayout tabs', () => {
     const passed = w.findComponent(UTabs).props('items') as any[]
     expect(passed.find(i => i.value === 'general').badge).toMatchObject({ color: 'red', label: '●' })
     expect(passed.find(i => i.value === 'hours').badge).toBeUndefined()
+  })
+
+  it('T6: no sidebar → the tab bar is flush; with a sidebar → not flush', async () => {
+    const plain = await mountLayout()
+    expect(plain.findComponent(CroutonSubBar).props('flush')).toBe(true)
+    const withSidebar = await mountLayout({ sidebar: '<p>meta</p>' })
+    expect(withSidebar.findComponent(CroutonSubBar).props('flush')).toBe(false)
   })
 
   it('changing tabs emits update:modelValue', async () => {
