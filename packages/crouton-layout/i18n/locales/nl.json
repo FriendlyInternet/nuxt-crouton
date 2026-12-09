@@ -16,6 +16,23 @@
       "jumpTo": "Naar {px}px (klik nogmaals om te verwijderen)",
       "confirmDelete": "Klik nogmaals om {px}px te verwijderen",
       "containerWidth": "Breedte van de container"
+    },
+    "block": {
+      "viable": "In orde",
+      "tooNarrow": "Te smal: {count}",
+      "edit": "Bewerken",
+      "preview": "Voorbeeld",
+      "clear": "Wissen",
+      "blocks": "Blokken",
+      "noBlocks": "Geen blokken beschikbaar.",
+      "dropHere": "Sleep hier een blok om te beginnen",
+      "closeConfig": "Instellingen sluiten",
+      "noOptions": "Dit blok heeft geen instellingen.",
+      "empty": "Lege layout",
+      "replace": "Vervangen",
+      "unknownBlock": "Onbekend blok:",
+      "configure": "{name} instellen",
+      "remove": "{name} verwijderen"
     }
   }
 }
