@@ -16,6 +16,9 @@ AI hint: use when app needs point of sale, product catalog, or order management
 - `SalesClientProductList`: Product grid with inline options
 - `SalesClientProductOptionsSelect`: Product variant/option selection
 - `SalesClientSelector`: Client selector with create-on-type
+- `SalesLayoutOffline`: Till layout block: offline banner
+- `SalesLayoutOrder`: Till layout block: name/client row + cart with the order button, fed by the `sales` layout store
+- `SalesLayoutProducts`: Till layout block: category tabs + products, fed by the `sales` layout store
 - `SalesPosOrdersList`: Orders table with status filtering
 - `SalesSettingsPrintPreviewModal`: Receipt preview with test print
 - `SalesSettingsReceiptSettingsModal`: Receipt text customization modal

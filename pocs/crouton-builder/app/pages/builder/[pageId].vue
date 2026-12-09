@@ -27,7 +27,7 @@ import { BOARD_HIDDEN_KEY, isPaneHidden, type HiddenItem } from '~/utils/board-h
 import { useBoardDrag, type BoardDragPayload } from '~/utils/board-drag'
 import { placeBlock, movePaneToTarget, type BoardTarget } from '~/utils/board-target'
 import { paletteBlocksOf } from '~/utils/palette-blocks'
-import { withBlockSources } from '~/utils/block-sources'
+import { withBlockSources, boardLayoutStores } from '~/utils/block-sources'
 import { usePaletteMenu } from '~/utils/palette-menu'
 import type { BuilderPage } from '~~/layers/builder/collections/pages/types'
 
@@ -99,6 +99,12 @@ const widthMenu = makeWidthMenu({ list: breakpointList, active: activeBp, remove
 // The splitters remount when the arrangement being edited changes, so they register
 // their panels with the stored sizes instead of carrying the previous view's proportions.
 const boardKey = computed(() => `${currentId.value}:${activeBp.value ?? 'base'}`)
+
+// ── Layout stores ─────────────────────────────────────────────────────────────
+// Every store copy the whole tree needs, held above all panes (#2599), so blocks on
+// one page (Products + Order) read the same copy — one cart. BoardStoreScope updates
+// in place as blocks are added or removed, so the copies that stay keep their cart.
+const stores = computed(() => boardLayoutStores(tree.value))
 
 // ── Hidden blocks → triggers ──────────────────────────────────────────────────
 const { hiddenSet, hiddenItems, navItems, allHidden, toggleHidden, setRecipe }
@@ -286,6 +292,11 @@ async function viewPage() {
       </UPopover>
     </nav>
 
+    <!-- One store scope for every pane and the hidden-blocks layer (#2599): each pane
+         renders through its own renderer, which would otherwise make a private store
+         copy — so Products and Order would each get their own cart. No :key: it
+         updates in place, so adding a block keeps the items already in the cart. -->
+    <BoardStoreScope :stores="stores">
     <!-- Board: the page at the chosen width, scaled to fit when wider than the screen. -->
     <main ref="boardEl" class="relative min-h-0 flex-1 overflow-hidden" data-handoff="board">
       <div v-if="root && allHidden" class="flex h-full items-center justify-center p-6 text-center text-sm text-muted">
@@ -312,6 +323,7 @@ async function viewPage() {
     </div>
 
     <BoardHiddenBlocks ref="hiddenLayer" :items="hiddenItems" />
+    </BoardStoreScope>
 
     <BoardSheet
       v-model:open="sheetOpen"
