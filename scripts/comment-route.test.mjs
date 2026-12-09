@@ -100,6 +100,11 @@ test('race: lgtm on an epic PR merges once', () => {
 test('race: ok on an issue with both status:blocked and status:to-test answers the card only', () => {
   assert.equal(kind({ comment: c('ok'), issue: issue(['status:blocked', 'status:to-test']) }), 'test-card')
 })
+test('a failed epic (#5067): owner ok / not ok answers the card, so resume never runs', () => {
+  const failed = issue(['epic', 'status:failed', 'status:blocked'])
+  assert.equal(kind({ comment: c('ok'), issue: failed }), 'test-card')
+  assert.equal(kind({ comment: c('not ok: broken'), issue: failed }), 'test-card')
+})
 
 test('interpret: only an owner\'s unmatched plain comment (#2980)', () => {
   assert.equal(kind({ comment: c('can we get a second opinion on this plan?'), issue: issue() }), 'interpret')
