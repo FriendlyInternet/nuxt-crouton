@@ -59,7 +59,9 @@ jobs:
             }
 
             fs.writeFileSync('guard-input.json',
-              JSON.stringify({ changedFiles, prLabels, body, linkedIssueLabels }))
+              JSON.stringify({ changedFiles, prLabels, body, linkedIssueLabels,
+                // #3395: the release PR head counts only from this repo — a fork branch of the same name gets no pass.
+                headRef: pr.head.repo?.full_name === `${context.repo.owner}/${context.repo.repo}` ? pr.head.ref : '' }))
             core.info(`Changed files: ${changedFiles.length}; PR labels: ${prLabels.join(', ') || '(none)'}`)
 
       - name: Evaluate packages guard

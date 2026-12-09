@@ -46,8 +46,8 @@ export function writeSweepStamp(dir, stamp) {
   writeFileSync(join(dir, 'stamp.json'), JSON.stringify(stamp, null, 2))
 }
 
-/** The sweep population — moved unchanged from the workflow: non-draft PRs into epic/*, or into main from epic/* or work-*. */
-export const isSweepSubPr = (p) => !p.draft && (p.base.ref.startsWith('epic/') || (p.base.ref === 'main' && (p.head.ref.startsWith('epic/') || p.head.ref.startsWith('work-'))))
+/** The sweep population: non-draft PRs into epic/*, or into main from epic/*, work-* or the release head changeset-release/main (#3395). */
+export const isSweepSubPr = (p) => !p.draft && (p.base.ref.startsWith('epic/') || (p.base.ref === 'main' && (p.head.ref.startsWith('epic/') || p.head.ref.startsWith('work-') || p.head.ref === 'changeset-release/main')))
 
 const after = (t, T) => Boolean(t) && Date.parse(t) > T
 const baseMoved = (now, before) => !now || !before || now !== before

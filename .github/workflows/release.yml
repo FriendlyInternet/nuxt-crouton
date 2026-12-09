@@ -1,0 +1,178 @@
+# Release (#3395) — the owner's `ok` on the "Version Packages" PR is the only human step to npm.
+#
+#   push to main  → `version` opens/updates the Version Packages PR (changeset-release/main → main)
+#                   while changesets are pending. Merging it (owner ok + green CI, scripts/lib/pr-merge-gate.mjs)
+#                   lands a commit with no changesets left and versions that are not on npm yet →
+#                   `should-publish` says true → `clean-room` must pass → `publish` ships every public
+#                   package with npm trusted publishing (OIDC, provenance; no token stored) and tags each one.
+#   dispatch      → `dry_run=true` practises the publish on any branch (no tag, nothing on npm);
+#                   `dry_run=false` off main fails at the first step.
+#
+# One-time npm setup before the first release: RELEASING.md (scripts/npm-trust-setup.mjs).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Practise the publish (pnpm publish --dry-run, no tags)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Main-only guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Fail loudly, never skip: a skipped job looks like a green run that did nothing.
+      - name: A real publish only runs from main
+        run: |
+          if [ "${{ inputs.dry_run }}" != "true" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::A real publish only runs from main"
+            exit 1
+          fi
+
+  version:
+    name: Version Packages PR
+    needs: guard
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The App token, not GITHUB_TOKEN: a PR (and every force-push to it) made with the default
+      # token starts no workflows, so CI Gate would never report and the owner's ok could never merge.
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.HARNESS_APP_ID }}
+          private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          owner: FriendlyInternet
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # No publish-script: this job only opens/updates the PR. `release:version` runs
+      # `changeset version` then `pnpm install --lockfile-only` (the workspace ranges it rewrites).
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version-script: pnpm release:version
+          github-token: ${{ steps.app-token.outputs.token }}
+          create-github-releases: false
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
+
+  should-publish:
+    name: Anything to publish?
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      missing: ${{ steps.check.outputs.missing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      # Every public package, not one name: a publish that stopped halfway is retried for the rest.
+      - name: Check every public package against npm
+        id: check
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          node --input-type=module -e "
+            import { appendFileSync } from 'node:fs'
+            import { publicPackages } from './scripts/pack-check.mjs'
+            import { pendingChangesets, missingOnNpm } from './scripts/npm-trust-setup.mjs'
+            const pending = pendingChangesets('.')
+            const missing = pending.length ? [] : missingOnNpm(publicPackages('.'), { withVersion: true })
+            const publish = process.env.DRY_RUN === 'true' || (!pending.length && missing.length > 0)
+            console.log('pending changesets:', pending.length, '· missing on npm:', missing.join(', ') || '(none)', '· publish:', publish)
+            appendFileSync(process.env.GITHUB_OUTPUT, 'publish=' + publish + '\nmissing=' + JSON.stringify(missing) + '\n')
+          "
+
+  clean-room:
+    name: Clean room
+    needs: should-publish
+    if: needs.should-publish.outputs.publish == 'true'
+    uses: ./.github/workflows/clean-room.yml
+
+  publish:
+    name: Publish to npm
+    # No always(): a red or skipped clean room means no publish.
+    needs: [should-publish, clean-room]
+    if: needs.should-publish.outputs.publish == 'true' && (inputs.dry_run || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.HARNESS_APP_ID }}
+          private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          owner: FriendlyInternet
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0 # changeset tag must see the tags that already exist
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
+      - run: npm i -g npm@^11.5.1
+      # Scripts ON: each package's prepack build runs when it is packed.
+      - run: pnpm install --frozen-lockfile
+      # No NPM_TOKEN / NODE_AUTH_TOKEN / .npmrc auth: npm trusted publishing (OIDC) authenticates.
+      # pnpm publish -r skips versions already on the registry, so a re-run finishes a partial publish.
+      - name: Publish every public package
+        id: publish
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'
+        run: pnpm publish -r --access public --no-git-checks ${{ inputs.dry_run && '--dry-run' || '' }}
+      - name: Explain a failed publish
+        if: failure() && steps.publish.outcome == 'failure'
+        run: echo "::error::npm publish failed — if this is an auth error, see RELEASING.md (one-time trusted-publishing setup)"
+      # One tag per public package (@fyit/crouton-core@0.2.0, …); an existing tag is skipped, private packages get none.
+      - name: Tag the release
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "nuxt-harness[bot]"
+          git config user.email "nuxt-harness[bot]@users.noreply.github.com"
+          pnpm changeset tag && git push origin --tags
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
