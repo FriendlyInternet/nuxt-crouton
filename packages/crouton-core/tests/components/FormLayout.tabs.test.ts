@@ -62,7 +62,7 @@ describe('FormLayout tabs', () => {
   it('the tab with errors carries the red ● badge, others none', async () => {
     const w = await mountLayout()
     const passed = w.findComponent(UTabs).props('items') as any[]
-    expect(passed.find(i => i.value === 'general').badge).toMatchObject({ color: 'red', label: '●' })
+    expect(passed.find(i => i.value === 'general').badge).toMatchObject({ color: 'error', label: '●' })
     expect(passed.find(i => i.value === 'hours').badge).toBeUndefined()
   })
 

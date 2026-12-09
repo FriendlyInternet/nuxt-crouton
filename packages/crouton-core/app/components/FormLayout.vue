@@ -37,9 +37,9 @@ const enhancedNavigationItems = computed(() => {
     if (errorCount > 0) {
       return {
         ...item,
-        // Add red error badge
+        // Add red error badge ('error' is the Nuxt UI 4 semantic red; 'red' renders grey)
         badge: {
-          color: 'red' as const,
+          color: 'error' as const,
           variant: 'solid' as const,
           // Use a dot or the error count
           label: '●'
