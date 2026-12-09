@@ -8,6 +8,7 @@
     "charts": {
       "byDate": { "title": "Reserveringen per maand" },
       "byLocation": { "title": "Reserveringen per locatie" },
+      "filters": { "location": "Locatie", "status": "Status" },
       "byStatus": { "title": "Reserveringsstatus" },
       "bySlot": { "title": "Reserveringen per tijdslot" },
       "byGroup": { "title": "Reserveringen per groep" },

@@ -8,6 +8,7 @@
     "charts": {
       "byDate": { "title": "Bookings per month" },
       "byLocation": { "title": "Bookings per location" },
+      "filters": { "location": "Location", "status": "Status" },
       "byStatus": { "title": "Booking status" },
       "bySlot": { "title": "Bookings per time slot" },
       "byGroup": { "title": "Bookings per group" },

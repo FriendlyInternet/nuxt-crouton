@@ -8,6 +8,7 @@
     "charts": {
       "byDate": { "title": "Réservations par mois" },
       "byLocation": { "title": "Réservations par lieu" },
+      "filters": { "location": "Lieu", "status": "Statut" },
       "byStatus": { "title": "Statut des réservations" },
       "bySlot": { "title": "Réservations par créneau" },
       "byGroup": { "title": "Réservations par groupe" },

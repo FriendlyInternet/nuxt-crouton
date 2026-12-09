@@ -136,6 +136,24 @@
         "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-slot"
       },
       {
+        "path": "/api/crouton-bookings/teams/{teamId}/charts/filter-options?key=location",
+        "expectStatus": 200,
+        "expectIncludes": "seed:bookings-location:test1"
+      },
+      {
+        "path": "/api/crouton-bookings/teams/{teamId}/charts/filter-options?key=status",
+        "expectStatus": 200,
+        "expectIncludes": "\"items\""
+      },
+      {
+        "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-date?from=2026-01-01&to=2026-12-31",
+        "expectStatus": 200
+      },
+      {
+        "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-status?from=garbage",
+        "expectStatus": 200
+      },
+      {
         "path": "/api/crouton-bookings/teams/{teamId}/customer-bookings"
       },
       {

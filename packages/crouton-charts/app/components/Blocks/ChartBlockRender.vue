@@ -14,6 +14,7 @@
 
 import type { ChartBlockAttrs } from '../../utils/chart-constants'
 import type { ChartPreset } from '../../composables/useCroutonChartRegistry'
+import { buildChartQuery } from '../../utils/chart-filters'
 
 interface Props {
   attrs: ChartBlockAttrs
@@ -30,6 +31,17 @@ const resolvedPreset = computed(() => {
   return chartPresets.value.find(p => p.id === props.attrs.preset) || null
 })
 
+// Page filters (#3949): a preset chart registers its preset so the page's
+// filter bar shows its filters, and sends only the filters it declares.
+const { state: filterState, registerPreset, unregisterPreset } = useChartFilters()
+watch(() => resolvedPreset.value?.id, (id, oldId) => {
+  if (oldId) unregisterPreset(oldId)
+  if (id) registerPreset(id)
+}, { immediate: true })
+onBeforeUnmount(() => {
+  if (resolvedPreset.value?.id) unregisterPreset(resolvedPreset.value.id)
+})
+
 // Effective props to pass to CroutonChartsWidget
 const effectiveProps = computed(() => {
   if (resolvedPreset.value) {
@@ -42,7 +54,8 @@ const effectiveProps = computed(() => {
       yFields: pc.yFields,
       title: props.attrs.title || pc.title,
       height: height.value,
-      stacked: pc.stacked ?? false
+      stacked: pc.stacked ?? false,
+      query: buildChartQuery(resolvedPreset.value.filters, filterState.value)
     }
   }
   return {

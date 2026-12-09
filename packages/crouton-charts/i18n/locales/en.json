@@ -1,0 +1,26 @@
+{
+  "charts": {
+    "filters": {
+      "period": "Period",
+      "from": "From",
+      "to": "To",
+      "all": "All",
+      "clear": "Clear filters",
+      "periods": {
+        "all": "All dates",
+        "thisMonth": "This month",
+        "last3Months": "Last 3 months",
+        "thisYear": "This year",
+        "lastYear": "Last year",
+        "custom": "Custom dates"
+      }
+    },
+    "blocks": {
+      "filters": {
+        "name": "Chart filters",
+        "description": "One filter bar (period and choices) that every chart on the page follows",
+        "editorHint": "Filter bar: shows the filters of the charts on this page (period, location, status…)."
+      }
+    }
+  }
+}
