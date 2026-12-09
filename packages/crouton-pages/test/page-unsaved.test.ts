@@ -356,6 +356,7 @@ describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)'
     },
   ]
 
+  // covers: T1
   for (const c of cases) {
     it(c.name, () => {
       const { state, saved } = c.build()
@@ -363,6 +364,7 @@ describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)'
     })
   }
 
+  // covers: T1
   it('consistency: the list is empty exactly when settings and content are both saved', () => {
     for (const c of cases) {
       const { state, saved } = c.build()
@@ -371,6 +373,7 @@ describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)'
     }
   })
 
+  // covers: T1
   it('no snapshot (create mode): only the content entry can appear', () => {
     const state = loaded()
     state.translations.fr.title = 'Changed'
@@ -378,6 +381,7 @@ describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)'
     expect(listPageUnsavedChanges(state, null, true, 'fr')).toEqual([{ field: 'content', locale: 'fr' }])
   })
 
+  // covers: T1
   it('a locale added since the save lists its new title with an empty from', () => {
     const state = loaded()
     const saved = pickPageSettings(state)
