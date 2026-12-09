@@ -586,6 +586,7 @@ File: `app/components/Panel.vue`
 | Slot | Props |
 | --- | --- |
 | `actions` | `{}` |
+| `primary` | `{}` |
 | `body` | `{}` |
 
 ## CroutonPillNotice
@@ -654,7 +655,7 @@ File: `app/components/SubBar.vue`
 | `sticky` | `boolean` | `false` | no | Pin to the top of the nearest scroll container while content scrolls under it. |
 | `bordered` | `boolean` | `true` | no | Draw the bottom divider (default true). |
 | `autoHide` | `boolean` | `false` | no | Hide the bar while scrolling DOWN and reveal it immediately on scroll UP (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has nothing to hide. No-op on the server. |
-| `flush` | `boolean` | `false` | no | Bleed out of a host that pads its scroll container (the standard `p-4` pane) so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. Use when the bar sits inside a padded scroll area; omit when the host has no horizontal padding (the bar is already full-width then). |
+| `flush` | `boolean` | `false` | no | Bleed out of a padded host so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. The amount is `--crouton-panel-pad`, set by `CroutonPanel` and the record-form modal body; with no variable set it does nothing. |
 
 | Slot | Props |
 | --- | --- |
@@ -692,6 +693,7 @@ File: `app/components/Tabs.vue`
 | `items` | `TabsItem[]` | - | yes |  |
 | `modelValue` | `string \| number` | `undefined` | no |  |
 | `bar` | `boolean` | `true` | no | Wrap in `<CroutonSubBar sticky auto-hide>` (default). `false`: bare tabs. |
+| `flush` | `boolean` | `false` | no | Passed to its `CroutonSubBar`: bleed to the panel edges (`--crouton-panel-pad`). |
 
 | Event | Payload |
 | --- | --- |
