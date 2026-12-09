@@ -14,23 +14,26 @@
  * the team's `teamSettings.themeSettings` (inserting the row when missing, like
  * the theme endpoint); `availablePresets` filters crouton-themes'
  * `THEME_PRESET_REGISTRY` by the app config's registered button variants.
+ *
+ * Site-info tools (#5005): `readSiteSettings` / `writeSiteSettings` do the same
+ * on `teamSettings.siteSettings` (the site endpoint's column).
  */
 import { getTeamById, getTeamBySlug } from '@fyit/crouton-auth/server/utils/team'
 import { THEME_PRESET_REGISTRY } from '@fyit/crouton-themes/presets'
-import { shippedThemePresets, type CoreSettingsDeps, type ThemeSettings, type ThemeSettingsDeps } from './core-settings'
+import { shippedThemePresets, type CoreSettingsDeps, type SiteSettings, type SiteSettingsDeps, type ThemeSettings, type ThemeSettingsDeps } from './core-settings'
 import { pagesTeamDeps } from './team-lookup'
 
 /** The slice of the app config the preset filter reads. */
 type ButtonVariantsAppConfig = { ui?: { button?: { variants?: { variant?: Record<string, unknown> } } } }
 
-async function themeDb() {
+async function settingsDb() {
   const { useDB } = await import('@fyit/crouton-auth/server/utils/database')
   const { teamSettings } = await import('@fyit/crouton-auth/server/database/schema/auth')
   const { eq } = await import('drizzle-orm')
   return { db: useDB(), teamSettings, eq }
 }
 
-export function coreSettingsDeps(): CoreSettingsDeps & ThemeSettingsDeps {
+export function coreSettingsDeps(): CoreSettingsDeps & ThemeSettingsDeps & SiteSettingsDeps {
   const { findTeam } = pagesTeamDeps()
   return {
     findTeam,
@@ -54,18 +57,33 @@ export function coreSettingsDeps(): CoreSettingsDeps & ThemeSettingsDeps {
     defaultTeamSlug: () =>
       (useRuntimeConfig().public?.crouton?.auth as { teams?: { defaultTeamSlug?: string } } | undefined)?.teams?.defaultTeamSlug,
     readThemeSettings: async (teamId) => {
-      const { db, teamSettings, eq } = await themeDb()
+      const { db, teamSettings, eq } = await settingsDb()
       const [row] = await db.select().from(teamSettings).where(eq(teamSettings.teamId, teamId)).limit(1)
       return (row?.themeSettings as ThemeSettings | null | undefined) ?? null
     },
     writeThemeSettings: async (teamId, settings) => {
-      const { db, teamSettings, eq } = await themeDb()
+      const { db, teamSettings, eq } = await settingsDb()
       const existing = await db.select().from(teamSettings).where(eq(teamSettings.teamId, teamId)).limit(1)
       if (existing.length > 0) {
         await db.update(teamSettings).set({ themeSettings: settings, updatedAt: new Date() }).where(eq(teamSettings.teamId, teamId))
       }
       else {
         await db.insert(teamSettings).values({ teamId, themeSettings: settings })
+      }
+    },
+    readSiteSettings: async (teamId) => {
+      const { db, teamSettings, eq } = await settingsDb()
+      const [row] = await db.select().from(teamSettings).where(eq(teamSettings.teamId, teamId)).limit(1)
+      return (row?.siteSettings as SiteSettings | null | undefined) ?? null
+    },
+    writeSiteSettings: async (teamId, settings) => {
+      const { db, teamSettings, eq } = await settingsDb()
+      const existing = await db.select().from(teamSettings).where(eq(teamSettings.teamId, teamId)).limit(1)
+      if (existing.length > 0) {
+        await db.update(teamSettings).set({ siteSettings: settings, updatedAt: new Date() }).where(eq(teamSettings.teamId, teamId))
+      }
+      else {
+        await db.insert(teamSettings).values({ teamId, siteSettings: settings })
       }
     },
     availablePresets: () =>
