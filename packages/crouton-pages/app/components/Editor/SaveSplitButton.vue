@@ -4,7 +4,9 @@
  *
  * A dot + solid while the live copy is unsaved; quiet (neutral outline) but
  * still clickable when nothing is unsaved. The arrow opens:
- * "Not saved yet" · Save · Reset to last save.
+ * "Not saved yet" · Save · Reset to last save — and, when Activité (crouton-events)
+ * is installed, a last group with History (#4935). The split button only shows
+ * for a saved page (update mode), so History never appears for a new page.
  *
  * @example
  * <CroutonPagesEditorSaveSplitButton
@@ -12,6 +14,7 @@
  *   :is-saving="isSaving"
  *   @save="save"
  *   @reset-to-save="resetToSave"
+ *   @show-history="showHistory = true"
  * />
  */
 interface Props {
@@ -28,9 +31,13 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   'save': []
   'reset-to-save': []
+  'show-history': []
 }>()
 
 const { t } = useT()
+
+// History reads the Activité log, so it is only offered when that app is installed
+const showHistory = useCroutonApps().hasApp('events')
 
 // "Not saved yet" heading (only while unsaved), Save, and "Reset to last save"
 // (disabled when there is nothing to reset).
@@ -41,7 +48,9 @@ const saveMenuItems = computed(() => {
     { label: t('common.save'), icon: 'i-lucide-save', onSelect: () => emit('save') },
     { label: t('pages.editor.resetToLastSave'), icon: 'i-lucide-undo-2', color: 'error', disabled: !props.unsaved, onSelect: () => emit('reset-to-save') }
   )
-  return [items]
+  if (!showHistory) return [items]
+  // A second group: the dropdown draws the separator above History
+  return [items, [{ label: t('pages.editor.history'), icon: 'i-lucide-history', onSelect: () => emit('show-history') }]]
 })
 </script>
 

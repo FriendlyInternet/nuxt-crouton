@@ -4,8 +4,9 @@
  * Builder (WS5, #874). Author responsiveness *by demonstration*, in the four layout
  * sizes (#4853):
  *
- *  1. Drag the width slider (320–1600) — or click one of the four marks, Narrow ·
- *     Medium 480 · Wide 720 · Extra wide 960 — and the scaled frame previews the
+ *  1. Drag the width slider (320–1600) — or click one of the four size buttons in the
+ *     even row above it (Narrow <480 · Medium ≥480 · Wide ≥720 · Extra wide ≥960) —
+ *     and the scaled frame previews the
  *     layout at exactly that container width, drawn the way the published page draws
  *     it (`prepareTiers(tree)`, folds as side tabs).
  *  2. Collapse a pane or drag a splitter: the change lands on the checkpoint at the
@@ -18,7 +19,8 @@
  * in the data and are copied through on every edit.
  *
  * All edits are pure `layout-responsive` transforms over a `v-model`'d `LayoutTree`;
- * this component is just the surface.
+ * this component is just the surface. Its own texts come from `i18n/locales` under
+ * `layout.editor`; block rows show the registry `name` (not translated), not the id.
  */
 import { computed, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
@@ -47,6 +49,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [tree: LayoutTree] }>()
 
+const { t } = useT()
+const { getBlock } = useCroutonLayoutBlocks()
+
 const tree = computed(() => props.modelValue)
 function update(next: LayoutTree) {
   emit('update:modelValue', next)
@@ -65,10 +70,19 @@ const simWidth = ref(
     : (import.meta.client ? clampW(window.innerWidth < 560 ? 390 : 1280) : 1280),
 )
 
-// The four layout sizes (#4853): static marks on the slider. Narrow sits at the slider's
-// left edge (its checkpoint is `minWidth: 0`, below the slider's MIN).
-const TIER_NAMES: Record<number, string> = { 0: 'Narrow', 480: 'Medium', 720: 'Wide', 960: 'Extra wide' }
-const TIER_MARKS = [0, ...LAYOUT_TIERS].map(t => ({ tier: t, label: TIER_NAMES[t]! }))
+// The four layout sizes (#4853): an even row of buttons above the slider. Narrow's
+// checkpoint is `minWidth: 0`, below the slider's MIN, so clicking it jumps to MIN.
+const TIER_NAMES = computed<Record<number, string>>(() => ({
+  0: t('layout.editor.sizes.narrow'),
+  480: t('layout.editor.sizes.medium'),
+  720: t('layout.editor.sizes.wide'),
+  960: t('layout.editor.sizes.extraWide'),
+}))
+const TIER_MARKS = computed(() => [0, ...LAYOUT_TIERS].map(tier => ({
+  tier,
+  label: TIER_NAMES.value[tier]!,
+  hint: tier === 0 ? '<480' : `≥${tier}`,
+})))
 
 const pct = (w: number) => ((w - MIN) / (MAX - MIN)) * 100
 
@@ -92,7 +106,9 @@ const resolved = computed(() => resolveLayoutAtWidth(prepared.value, simWidth.va
 /** The checkpoint we're editing = the largest one active at the current width. */
 const activeMin = computed(() => resolved.value.activeBreakpoint)
 const hasCheckpointHere = computed(() => breakpoints.value.some(b => b.minWidth === tierHere.value))
-const tierLabel = computed(() => TIER_NAMES[tierHere.value]!)
+const tierLabel = computed(() => TIER_NAMES.value[tierHere.value]!)
+/** The `{size}` in the overrides heading: "Wide ≥720px" (Narrow has no lower bound). */
+const sizeText = computed(() => tierHere.value === 0 ? tierLabel.value : `${tierLabel.value} ≥${tierHere.value}px`)
 
 const blocks = computed(() => listBlocks(resolved.value.root))
 
@@ -182,28 +198,28 @@ const frameScale = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col gap-3 p-4 pt-16">
+  <div class="flex h-full w-full flex-col gap-3 p-4">
     <!-- Width readout -->
     <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs uppercase tracking-widest text-muted">responsive</span>
+      <span class="text-xs uppercase tracking-widest text-muted">{{ t('layout.editor.responsive') }}</span>
       <span class="ml-auto font-mono text-xs text-muted">{{ simWidth }}px</span>
     </div>
 
     <!-- The four layout sizes: static marks; a click jumps the slider there -->
-    <div class="relative h-5 select-none">
+    <div class="grid grid-cols-4 gap-1 select-none">
       <UButton
         v-for="m in TIER_MARKS"
         :key="m.tier"
         size="xs"
-        variant="link"
+        :variant="m.tier === tierHere ? 'soft' : 'ghost'"
         :color="m.tier === tierHere ? 'primary' : 'neutral'"
-        class="absolute top-0 whitespace-nowrap p-0"
-        :class="[m.tier === 0 ? '' : '-translate-x-1/2', m.tier === tierHere ? 'font-semibold' : 'text-muted']"
-        :style="{ left: pct(Math.max(m.tier, MIN)) + '%' }"
-        :title="m.tier === 0 ? m.label : `${m.label} (≥${m.tier}px)`"
+        block
+        class="min-w-0 flex-col gap-0 leading-tight"
+        :title="m.label"
         @click="simWidth = Math.max(m.tier, MIN)"
       >
-        {{ m.label }}<span v-if="m.tier" class="font-mono"> {{ m.tier }}</span>
+        <span class="max-w-full truncate">{{ m.label }}</span>
+        <span class="font-mono text-[10px] text-muted">{{ m.hint }}</span>
       </UButton>
     </div>
 
@@ -214,7 +230,7 @@ const frameScale = computed(() => {
         :min="MIN"
         :max="MAX"
         :step="1"
-        aria-label="Container width"
+        :aria-label="t('layout.editor.containerWidth')"
         class="absolute inset-x-0 top-1/2 z-10 w-full -translate-y-1/2"
       />
       <!-- "locks upward" fill from the active checkpoint to the handle -->
@@ -229,7 +245,7 @@ const frameScale = computed(() => {
         type="button"
         class="absolute top-0 z-20 flex -translate-x-1/2 flex-col items-center"
         :style="{ left: pct(Math.max(bp.minWidth, MIN)) + '%' }"
-        :title="armedDelete === bp.minWidth ? `Click again to delete ${bp.minWidth}px` : `Jump to ${bp.minWidth}px (click again to delete)`"
+        :title="armedDelete === bp.minWidth ? t('layout.editor.confirmDelete', { px: bp.minWidth }) : t('layout.editor.jumpTo', { px: bp.minWidth })"
         @click="onMarkerClick(bp.minWidth)"
       >
         <UIcon
@@ -272,13 +288,13 @@ const frameScale = computed(() => {
       <div class="flex flex-col gap-2">
         <div class="flex items-center gap-2">
           <span class="text-xs uppercase tracking-widest text-muted">
-            <template v-if="hasCheckpointHere">overrides @ {{ tierLabel }} ≥{{ tierHere }}px</template>
-            <template v-else>author @ {{ tierLabel }} ≥{{ tierHere }}px <span class="normal-case text-muted/70">— a change adds a checkpoint at this size</span></template>
+            <template v-if="hasCheckpointHere">{{ t('layout.editor.overridesAt', { size: sizeText }) }}</template>
+            <template v-else>{{ t('layout.editor.editingAt', { size: sizeText }) }}</template>
           </span>
           <UButton
             v-if="hasCheckpointHere"
             icon="i-lucide-trash-2"
-            label="Remove checkpoint"
+            :label="t('layout.editor.removeCheckpoint')"
             size="xs"
             color="error"
             variant="ghost"
@@ -296,15 +312,15 @@ const frameScale = computed(() => {
             name="i-lucide-box"
             class="size-3.5 text-muted"
           />
-          <span class="text-sm font-medium">{{ b.label || b.blockId }}</span>
+          <span class="text-sm font-medium">{{ getBlock(b.blockId)?.name ?? b.blockId }}</span>
           <span
             v-if="b.label"
-            class="font-mono text-[10px] text-muted"
-          >{{ b.blockId }}</span>
+            class="text-[10px] text-muted"
+          >{{ b.label }}</span>
           <div class="ml-auto flex items-center gap-2">
             <UButton
               :icon="isCollapsed(b.blockId) ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left'"
-              :label="isCollapsed(b.blockId) ? 'Collapsed' : 'Collapse'"
+              :label="isCollapsed(b.blockId) ? t('layout.editor.collapsed') : t('layout.editor.collapse')"
               size="xs"
               :color="isCollapsed(b.blockId) ? 'primary' : 'neutral'"
               :variant="isCollapsed(b.blockId) ? 'soft' : 'ghost'"

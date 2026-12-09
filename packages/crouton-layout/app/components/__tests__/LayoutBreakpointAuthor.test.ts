@@ -21,6 +21,25 @@ import LayoutBreakpointAuthor from '../LayoutBreakpointAuthor.vue'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
 import { prepareTiers, resolveLayoutAtWidth } from '../../utils/layout-responsive'
 import { LAYOUT_VARIANTS_KEY } from '../../composables/useCroutonLayoutResponsive'
+import en from '../../../i18n/locales/en.json'
+import nl from '../../../i18n/locales/nl.json'
+import fr from '../../../i18n/locales/fr.json'
+
+type Messages = Record<string, unknown>
+const lookup = (messages: Messages, key: string): string | undefined => {
+  const v = key.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Messages)[k] : undefined), messages)
+  return typeof v === 'string' ? v : undefined
+}
+/** Stub the auto-imported `useT` with a real locale file, filling in `{params}`. */
+function stubT(messages: Messages) {
+  vi.stubGlobal('useT', () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      lookup(messages, key)?.replace(/\{(\w+)\}/g, (_, k: string) => String(params?.[k] ?? '')) ?? `[${key}]`,
+  }))
+}
+/** Every leaf key path under an object, e.g. `sizes.narrow`. */
+const leafKeys = (o: Messages, prefix = ''): string[] =>
+  Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? leafKeys(v as Messages, `${prefix}${k}.`) : [`${prefix}${k}`]))
 
 const blocks: CroutonLayoutBlockRegistry = {
   a: { id: 'a', name: 'A', description: '', icon: '', component: 'TestBlock' },
@@ -38,6 +57,7 @@ beforeEach(() => {
     resolveComponentName: (id: string) => blocks[id]?.component ?? null,
     sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
   }))
+  stubT(en)
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -45,7 +65,7 @@ afterEach(() => {
 })
 
 const UButton = defineComponent({
-  props: { label: { type: String, default: '' } },
+  props: { label: { type: String, default: '' }, block: { type: Boolean, default: false } },
   emits: ['click'],
   setup(p, { emit, slots }) {
     return () => h('button', { class: 'u-button', onClick: () => emit('click') }, [p.label, slots.default?.()])
@@ -151,6 +171,80 @@ describe('LayoutBreakpointAuthor (#4853) — frame tree and controls', () => {
     w = mount(LayoutBreakpointAuthor, { props: { modelValue: at0, initialWidth: 800 }, global: globalWith(FrameStub) })
     expect(buttonByText(w, 'Remove checkpoint')).toHaveLength(0)
     w.unmount()
+  })
+})
+
+/** Today's hard-coded English (before #4972) that must not show in French. */
+const OLD_ENGLISH = ['author @', 'overrides @', 'a change adds a checkpoint', 'Narrow', 'Extra wide', 'Container width', 'Remove checkpoint', 'Collapse', 'Jump to', 'Click again to delete']
+const editorOf = (m: unknown) => (m as { layout: { editor: Messages } }).layout.editor
+/** The en values under layout.editor that differ from fr, cut at their first {placeholder}. */
+function enOnlyFixedTexts(): string[] {
+  const enEditor = editorOf(en)
+  const frEditor = editorOf(fr)
+  return leafKeys(enEditor)
+    .filter(key => lookup(enEditor, key) !== lookup(frEditor, key))
+    .map(key => lookup(enEditor, key)!.split('{')[0]!.trim())
+}
+/** Every title / aria-label value in the mounted author. */
+const attrTextsOf = (w: W): string[] =>
+  w.findAll('[title],[aria-label]').flatMap(e => [e.attributes('title'), e.attributes('aria-label')]).filter((s): s is string => !!s)
+
+describe('LayoutBreakpointAuthor (#4972) — phone layout, translations, block names', () => {
+  const simpleTree: LayoutTree = { renderer: 'panes', root: pair([50, 50]) }
+  const sizeMarks = (w: W) => w.findAll('.grid-cols-4 > button')
+
+  it('(#4972 P1) the four size marks are an even row with no inline left; clicking Wide shows 720px', async () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 400 }, global: globalWith(FrameStub) })
+    expect(w.findAll('.grid-cols-4')).toHaveLength(1)
+    const marks = sizeMarks(w)
+    expect(marks).toHaveLength(4)
+    for (const m of marks) expect(m.attributes('style') ?? '').not.toContain('left')
+    expect(marks.map(m => m.text())).toEqual(['Narrow<480', 'Medium≥480', 'Wide≥720', 'Extra wide≥960'])
+    expect(w.text()).not.toContain('720px')
+    await marks[2]!.trigger('click')
+    expect(w.text()).toContain('720px')
+  })
+
+  it('(#4972 P2) in French no English editor text remains; blocks show their registry name', () => {
+    stubT(fr)
+    const tree: LayoutTree = {
+      renderer: 'panes',
+      root: { type: 'split', direction: 'horizontal', children: [leaf('a'), leaf('zz')] },
+      breakpoints: [{ minWidth: 720, collapsed: [] }, { minWidth: 960, collapsed: [] }],
+    }
+    // At 800 there is a checkpoint here, so the overridesAt heading and Remove show.
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 800 }, global: globalWith(FrameStub) })
+    const attrTexts = attrTextsOf(w)
+    const all = [w.text(), ...attrTexts].join('\n')
+    const forbidden = [...enOnlyFixedTexts(), ...OLD_ENGLISH]
+    expect(forbidden.filter(s => all.includes(s))).toEqual([])
+    // The French texts are actually there.
+    expect(w.text()).toContain('Modifications à Large ≥720px')
+    expect(w.text()).toContain('Supprimer le point d\'arrêt')
+    expect(attrTexts).toContain('Largeur du conteneur')
+    expect(attrTexts).toContain('Aller à 720px (cliquez à nouveau pour supprimer)')
+    // Block rows: the registry name for a known id, the id for an unknown one.
+    expect(w.findAll('span.text-sm.font-medium').map(s => s.text())).toEqual(['A', 'zz'])
+  })
+
+  it('(#4972 P2b) with no checkpoint at Narrow, the heading reads the editingAt text without ≥0px', () => {
+    stubT(fr)
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 400 }, global: globalWith(FrameStub) })
+    expect(w.text()).toContain('Les modifications s\'appliquent à partir de Étroit')
+    expect(w.text()).not.toContain('≥0px')
+  })
+
+  it('(#4972 P3a) the author root has no pt-16 top space', () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 400 }, global: globalWith(FrameStub) })
+    expect(w.classes()).not.toContain('pt-16')
+    expect(w.classes()).toContain('p-4')
+  })
+
+  it('(#4972 P4) en, nl and fr have the same keys under layout.editor', () => {
+    const keysOf = (m: unknown) => leafKeys((m as { layout: { editor: Messages } }).layout.editor).sort()
+    expect(keysOf(en).length).toBeGreaterThan(0)
+    expect(keysOf(nl)).toEqual(keysOf(en))
+    expect(keysOf(fr)).toEqual(keysOf(en))
   })
 })
 

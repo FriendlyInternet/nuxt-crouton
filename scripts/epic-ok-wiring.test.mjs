@@ -25,6 +25,18 @@ test('fix-ci-on-failure can be started by hand and hands back with the branch', 
   assert.doesNotMatch(y, /github\.event\.workflow_run\.(id|name|html_url)/)
 })
 
+// covers: T14
 test('the sweep decides epic → main with decideEpicMerge', () => {
-  assert.match(read('automerge-epic-subpr.yml'), /decideEpicMerge\(\{ pr, checkRuns, go \}\)/)
+  assert.match(read('automerge-epic-subpr.yml'), /decideEpicMerge\(\{ pr, checkRuns, go, mainRuns, statuses \}\)/)
+})
+
+// covers: T14
+test('approve-epic drops superseded runs, reads main + statuses, and prints the #4946 report', () => {
+  const j = job(read('on-comment.yml'), 'approve-epic', 'close-epic')
+  // readEpicChecks does liveCheckRuns + getCombinedStatusForRef + mainCheckRuns (behaviour tested in
+  // epic-merge-decision.test.mjs); reportLine prints "Would hold under the every-check rule".
+  assert.match(j, /readEpicChecks\(\{ github, owner, repo, sha: pr\.head\.sha/)
+  assert.match(j, /✅ \*\*Merged\*\*[^\n]*\$\{reportLine\(d\)\}/)
+  assert.match(read('automerge-epic-subpr.yml'), /readMainRuns\(\{ github, owner, repo, checkRuns, wfRuns/)
+  assert.match(j, /decideEpicMerge\(\{ comment: context\.payload\.comment, pr, checkRuns, go, mainRuns, statuses \}\)/)
 })

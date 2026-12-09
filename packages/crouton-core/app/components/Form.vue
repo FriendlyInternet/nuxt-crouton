@@ -74,17 +74,17 @@
 
   <!-- Expandable Slideovers -->
   <USlideover
-    v-for="(state, index) in slideoverStates"
+    v-for="state in slideoverStates"
     :key="state.id"
     v-model:open="state.isOpen"
     :title="getFormTitle(state)"
     :description="getFormDescription(state)"
     side="right"
     :close="false"
-    :ui="getSlideoverUi(state, index)"
-    :style="getSlideoverStyle(state, index)"
+    :ui="getSlideoverUi(state, levelOf(state))"
+    :style="getSlideoverStyle(state, levelOf(state))"
     :class="[
-      `crouton-slideover-level-${index}`,
+      `crouton-slideover-level-${levelOf(state)}`,
       state.isExpanded ? 'crouton-slideover-expanded' : ''
     ]"
     @update:open="(val: boolean) => handleSlideoverClose(state.id, val)"
@@ -171,6 +171,16 @@ const dialogStates = computed(() =>
 const slideoverStates = computed(() =>
   croutonStates.value.filter(state => state.containerType === 'slideover' || !state.containerType)
 )
+
+// A slideover's level = the slideover and 'block' entries before it in the stack,
+// so a form opened over a block panel sits one level above it (#4988)
+const levelOf = (state: CroutonState): number => {
+  const i = croutonStates.value.indexOf(state)
+  return croutonStates.value
+    .slice(0, i)
+    .filter(s => s.containerType === 'slideover' || s.containerType === 'block' || !s.containerType)
+    .length
+}
 
 // Get formatted collection name
 const getCollectionName = (collection: string | null): string => {

@@ -76,6 +76,15 @@ describe('buildActivityChanges', () => {
 })
 
 describe('recordActivity', () => {
+  // covers: T4
+  it('metadata is stored next to mutationSource, which always wins (#4933)', async () => {
+    await recordActivity(null, { ...base, operation: 'update', before: { t: 'a' }, after: { t: 'b' }, metadata: { locales: ['nl'] } })
+    expect(inserted[0].metadata).toEqual({ mutationSource: 'server', locales: ['nl'] })
+
+    await recordActivity(null, { ...base, operation: 'update', before: { t: 'a' }, after: { t: 'b' }, source: 'kassa', metadata: { mutationSource: 'evil' } })
+    expect(inserted[1].metadata).toEqual({ mutationSource: 'kassa' })
+  })
+
   // covers: T1
   it('no session + actor name → userId empty, userName from actor', async () => {
     await recordActivity(null, { ...base, operation: 'create', after: { title: 'x' }, actor: { name: 'Ann' } })

@@ -118,6 +118,8 @@
     },
     "editor": {
       "notSavedYet": "Nog niet opgeslagen",
+      "history": "Geschiedenis",
+      "historyTitle": "Paginageschiedenis",
       "resetToLastSave": "Terug naar laatste opslag",
       "resetToLastSaveAction": "Terugzetten",
       "resetToLastSaveConfirmTitle": "Terug naar laatste opslag?",
@@ -1101,7 +1103,11 @@
       "guestName": "Gast"
     },
     "paneBlock": {
-      "invalid": "Deze paneelindeling kon niet worden weergegeven."
+      "invalid": "Deze paneelindeling kon niet worden weergegeven.",
+      "editLayout": "Indeling bewerken",
+      "editingLayout": "Indeling bewerken",
+      "discard": "Weggooien en sluiten",
+      "placeBlockFirst": "Plaats eerst een blok"
     },
     "blockViews": {
       "moreCount": "+{count} meer",

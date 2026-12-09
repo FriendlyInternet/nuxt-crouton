@@ -1,0 +1,76 @@
+/**
+ * E6 (#4762) — rule: an edit in the page's inline composer (`CroutonLayout`) never
+ * drops the breakpoints set in Edit layout, nor the tree's `sources` map.
+ *
+ * Mounts the real `Layout.vue` and drives one edit through the real edit API it
+ * provides (the same pattern as LayoutStoreScope.test.ts case (h)); only the
+ * editor pane (which would render the drag surface) and the Nuxt UI chrome are
+ * stubbed, and the block registry auto-import is stubbed with one test block.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, inject, ref } from 'vue'
+import type { LayoutBreakpoint, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import Layout from '../Layout.vue'
+import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
+
+const blocks: CroutonLayoutBlockRegistry = {
+  counter: { id: 'counter', name: 'Counter', description: '', icon: '', component: 'TestCounter' },
+}
+
+beforeEach(() => {
+  vi.stubGlobal('useCroutonLayoutBlocks', () => ({
+    blocks: ref(blocks),
+    blocksList: ref(Object.values(blocks)),
+    getBlock: (id: string) => blocks[id],
+    checkViability: () => ({ viable: true, violations: [] }),
+    resolveComponentName: (id: string) => blocks[id]?.component ?? null,
+    sanitizeConfig: () => ({}),
+  }))
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const leaf = (blockId: string, source?: string): LayoutNode => ({ type: 'leaf', blockId, ...(source ? { source } : {}) })
+const split = (...children: LayoutNode[]): LayoutNode => ({ type: 'split', direction: 'horizontal', children })
+
+describe('CroutonLayout inline edit (#4762)', () => {
+  it('a resize emits a tree with the same breakpoints and sources', () => {
+    let api: LayoutEditApi | undefined
+    const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })
+    const breakpoints: LayoutBreakpoint[] = [
+      { minWidth: 480, label: 'Medium', collapsed: ['counter'] },
+      { minWidth: 720, collapsed: [], root: leaf('counter', 'test') },
+    ]
+    const sources = { test: { options: { start: 3 } } }
+    const model: LayoutTree = { renderer: 'panes', root: split(leaf('counter', 'test'), leaf('counter', 'test')), breakpoints, sources }
+    const w = mount(Layout, {
+      props: { modelValue: model },
+      global: {
+        stubs: { CroutonLayoutEditorPane: EditorPane, UBadge: true, UButton: true, UIcon: true, UFormField: true, USwitch: true, UInputNumber: true, USelect: true, UInput: true },
+      },
+    })
+    api!.resize([], [30, 70])
+    const emitted = w.emitted('update:modelValue')!.at(-1)![0] as LayoutTree
+    expect(emitted.breakpoints).toEqual([
+      { minWidth: 480, label: 'Medium', collapsed: ['counter'] },
+      { minWidth: 720, collapsed: [], root: leaf('counter', 'test') },
+    ])
+    expect(emitted.sources).toEqual({ test: { options: { start: 3 } } })
+    expect((emitted.root as { children: LayoutNode[] }).children[0]!.defaultSize).toBe(30)
+  })
+
+  it('a tree without breakpoints still emits none', () => {
+    let api: LayoutEditApi | undefined
+    const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })
+    const w = mount(Layout, {
+      props: { modelValue: { renderer: 'panes', root: split(leaf('counter'), leaf('counter')) } },
+      global: { stubs: { CroutonLayoutEditorPane: EditorPane, UBadge: true, UButton: true, UIcon: true, UFormField: true, USwitch: true, UInputNumber: true, USelect: true, UInput: true } },
+    })
+    api!.resize([], [40, 60])
+    const emitted = w.emitted('update:modelValue')!.at(-1)![0] as LayoutTree
+    expect('breakpoints' in emitted).toBe(false)
+  })
+})
