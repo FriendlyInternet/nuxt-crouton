@@ -7,6 +7,7 @@ import { QUESTION_RECORD, REJECTED_RECORD } from './lib/plan-verdict.mjs'
 import { isClaimComment, claimMarker, releaseMarker } from './lib/chat-claim.mjs' // #4645
 import { openRecord } from './lib/reply-record.mjs' // #4957
 import { questionRecord, ownerAnswer } from './ticket-revise.mjs' // #4957
+import { questionComment } from './lib/worker-question.mjs' // #5038
 
 // The owner is a login (#4168): an OWNER/MEMBER fixture is the owner's account `pmcp`, any other role is someone else.
 const c = (body, authorAssociation = 'OWNER', userType = 'User', userLogin = ['OWNER', 'MEMBER'].includes(authorAssociation) ? 'pmcp' : 'someone-else') => ({ body, authorAssociation, userType, userLogin })
@@ -466,4 +467,32 @@ test('#4957 T7 replay: #3871\'s 2 Dec hold plus the owner\'s answer → resume w
   // Today's hold (no record) went to interpret — the bug this fixes.
   assert.equal(openRecord({ comments: [{ ...hold, body: HOLD_3871 }, reply], labels: TR_EPIC.labels, owner: 'pmcp' }), null)
   assert.equal(routeComment({ comment: { body: ANSWER_3871, authorAssociation: 'OWNER', userType: 'User', userLogin: 'pmcp' }, issue: TR_EPIC, record: null, owner: 'pmcp' }).kind, 'interpret')
+})
+
+// ── #5038: a builder question with no PR yet still routes the owner's first answer to answer-worker ──────────
+// The #2604 replay: the worker's question (comment 7520592764, `Needs: action`, no work-2604 PR) and the
+// owner's plain `ok` (7540444374). Before #5038 the question carried no record, so `starts` was undefined.
+const Q2604 = '## 🔀 Blocked — Waiting for the velo booking charts (PR #4945) to reach main before building the bookings chart block — recommendation: merge #4945 first (or tell me to stop waiting), then reply `ok` here and the build starts.\n'
+  + '**Needs:** action\n\n@pmcp The approved plan says to build this on top of the velo booking charts.\n\n<details>state</details>\n'
+const LABELS_2604 = ['pkg:crouton-bookings', 'type:feat', 'work-this', 'plan:approved', 'claimed', 'status:blocked']
+
+// covers: T2
+test('#5038 T2 #2604 replay: no-PR action question + owner ok → resume with answer-worker, once', () => {
+  const q = questionComment({ text: Q2604, prOpen: false, owner: 'pmcp' })
+  const question = { body: q.body, userType: 'Bot', userLogin: 'nuxt-harness[bot]' }
+  const ok = { body: 'ok', userType: 'User', userLogin: 'pmcp' }
+  const record = openRecord({ comments: [question, ok], labels: LABELS_2604, owner: 'pmcp' })
+  assert.equal(record?.kind, 'worker-question')
+  assert.equal(record.needs, 'action')
+  const held = { number: 2604, isPr: false, labels: LABELS_2604, planHeld: false }
+  assert.deepEqual(pick(routeComment({ comment: c('ok', 'COLLABORATOR', 'User', 'pmcp'), issue: held, record, owner: 'pmcp' })), { kind: 'resume', starts: 'answer-worker' })
+
+  // A second owner reply: the first answer closed the record, so it starts nothing.
+  const again = openRecord({ comments: [question, ok, { body: 'ok again', userType: 'User', userLogin: 'pmcp' }], labels: LABELS_2604, owner: 'pmcp' })
+  assert.equal(again, null)
+  assert.equal(routeComment({ comment: c('ok again', 'COLLABORATOR', 'User', 'pmcp'), issue: held, record: again, owner: 'pmcp' }).starts, undefined)
+
+  // A chat's status note from the owner's account (not the owner's answer) starts nothing.
+  const note = chat('claim', '🪪 claimed by chat 1be68d')
+  assert.equal(routeComment({ comment: note, issue: held, record, owner: 'pmcp' }).starts, undefined)
 })

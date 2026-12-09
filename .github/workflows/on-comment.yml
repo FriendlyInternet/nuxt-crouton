@@ -712,60 +712,8 @@ jobs:
         if: steps.state.outputs.open == 'true'
         run: echo "ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      # ── Feedback on a pi-built PR → revise that PR (#2446) ──────────────────────
-      # When this issue already has an open PR on `work-<issue>` (the pi worker's branch), a
-      # change request means "change that PR". The Claude responder below cannot do that — on
-      # #2414 it answered "✅ resumed" and changed nothing. So re-run the pi worker on that branch
-      # with this comment as its instruction (revise mode, the `feedback` input), and skip the
-      # responder. Approvals are untouched: they fall through to the merge step as before.
-      # Same decision as the PR-side route (scripts/revise-route.mjs), so the two can't drift.
-      - name: Route feedback on a pi-built PR to its worker
-        id: revise
-        if: steps.state.outputs.open == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STARTS: ${{ needs.route.outputs.starts }}
-        with:
-          script: |
-            const { shouldRevise } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/revise-route.mjs`)
-            const issue_number = context.payload.issue.number
-            const c = context.payload.comment
-            const d = shouldRevise({ body: c.body, authorAssociation: c.author_association, userType: c.user.type, appSlug: c.performed_via_github_app?.slug ?? null, userLogin: c.user.login, labels: (context.payload.issue.labels||[]).map(l => l.name), starts: process.env.STARTS })
-            if (!d.revise) { core.setOutput('revise', 'false'); core.info(`not a revision: ${d.reason}`); return }
-            const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
-            // The PR lookup and the dispatch are one protected step: a limit / 5xx on either saves it for the sweep.
-            const g = await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: 'work-issue-pidev.yml', inputs: { issue: String(issue_number), feedback: String(c.id) } },
-              async () => {
-                const prs = await github.rest.pulls.list({ ...context.repo, state: 'open', head: `${context.repo.owner}:work-${issue_number}`, per_page: 5 })
-                const pr = prs.data[0]
-                if (!pr) return null
-                await github.rest.actions.createWorkflowDispatch({
-                  ...context.repo, workflow_id: 'work-issue-pidev.yml', ref: context.payload.repository.default_branch,
-                  inputs: { issue: String(issue_number), feedback: String(c.id) },
-                })
-                return pr
-              })
-            if (g.deferred) { core.setOutput('revise', 'true'); core.info('revision saved for the hourly sweep'); return }
-            const pr = g.value
-            if (!pr) { core.setOutput('revise', 'false'); core.info('no open work-<issue> PR — the responder handles it'); return }
-            const runs = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/workflows/work-issue-pidev.yml`
-            await github.rest.issues.createComment({ ...context.repo, issue_number,
-              body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _revision from your reply (#2446)_\n\n'
-                + `🔧 **Revising PR #${pr.number} from your reply.** The pi worker is re-running on its branch with your comment as the instruction. `
-                + `Its commit lands on the PR, or it says plainly that it changed nothing. 🔗 [Follow the run](${runs})` })
-            core.setOutput('revise', 'true')
-
-      # ── pi DESIGN-HOLD re-dispatch (#1828) ───────────────────────────────────────
-      # A pi decompose sign-off hold (Option C, #1821) is NOT a gate PR — it holds the EPIC
-      # with a "🎨 Design sign-off" comment and no children. The generic claude `/task-decompose`
-      # resume below does not build from it (it just re-blocks and says "still iterating"). So for
-      # that shape we instead re-run the PI decomposer: on any owner reply, remove status:blocked
-      # and re-apply `delegate-pi` (remove-then-add → a fresh `labeled` event) so decompose-on-issue-
-      # pidev re-runs — and with #1828's prompt change it now SPLITS into build children (it reads the
-      # approval/answers in the thread). The label MUST be applied with the App token, or the
-      # `labeled` event won't cascade to the decompose workflow (GITHUB_TOKEN events are suppressed,
-      # #572). When we take this path we set `redispatch=true` and the claude agent step below skips.
+      # The Harness App token, minted first: the revise step re-adds `work-this` with it (#5038), and the
+      # design-hold re-dispatch below re-applies `delegate-pi` with it — a GITHUB_TOKEN label starts nothing (#572).
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token-early
         if: steps.state.outputs.open == 'true'
@@ -773,6 +721,81 @@ jobs:
           app-id: ${{ secrets.HARNESS_APP_ID }}
           private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
           owner: FriendlyInternet
+
+      # ── Feedback on a pi-built PR → revise that PR (#2446) ──────────────────────
+      # When this issue already has an open PR on `work-<issue>` (the pi worker's branch), a
+      # change request means "change that PR". The Claude responder below cannot do that — on
+      # #2414 it answered "✅ resumed" and changed nothing. So re-run the pi worker on that branch
+      # with this comment as its instruction (revise mode, the `feedback` input), and skip the
+      # responder. Approvals are untouched: they fall through to the merge step as before.
+      # Same decision as the PR-side route (scripts/revise-route.mjs), so the two can't drift.
+      # The owner's first answer to a builder's question (starts=answer-worker, #5038) follows
+      # answerAction (scripts/lib/answer-action.mjs): `none` leaves an approval-hold `ok` to the merge
+      # step, `revise` re-runs the worker on its PR, and with no PR yet an `ok` restarts the build
+      # (`work-this` re-added with the App token) while any other answer re-plans with the owner's words.
+      - name: Route feedback on a pi-built PR to its worker
+        id: revise
+        if: steps.state.outputs.open == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token-early.outputs.token }}
+          OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
+          STARTS: ${{ needs.route.outputs.starts }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url'), mod = (p) => import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/${p}`).href)
+            const { shouldRevise } = await mod('scripts/revise-route.mjs'), { answerAction } = await mod('scripts/lib/answer-action.mjs'), { handoffGuard } = await mod('scripts/handoff-exec.mjs')
+            const issue_number = context.payload.issue.number, c = context.payload.comment, starts = process.env.STARTS, owner = process.env.OWNER_LOGIN, repoUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`, runUrl = `${repoUrl}/actions/runs/${context.runId}`
+            const note = (tag, text) => github.rest.issues.createComment({ ...context.repo, issue_number, body: '<!-- pipeline-note -->\n' + `> 🤖 **pi.dev harness** · agent pipeline (CI) · _${tag}_\n\n` + text })
+            const done = (action, g) => { core.setOutput('revise', 'true'); core.setOutput('action', action); if (g.deferred) { core.setOutput('deferred', 'true'); core.info(`${action} saved for the hourly sweep`) } }
+            let act = null
+            if (starts === 'answer-worker') {
+              const { openRecordAt, ownerText } = await mod('scripts/lib/reply-record.mjs'), { isApproval } = await mod('scripts/approval.mjs')
+              const who = (x) => ({ body: x.body, userType: x.user && x.user.type, userLogin: x.user && x.user.login }), comments = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number, per_page: 100 })).filter(x => x.id !== c.id).map(who)
+              const open = openRecordAt({ comments: [...comments, who(c)], labels: (context.payload.issue.labels || []).map(l => typeof l === 'string' ? l : l.name), owner })
+              const prs = await github.rest.pulls.list({ ...context.repo, state: 'open', head: `${context.repo.owner}:work-${issue_number}`, per_page: 5 })
+              act = answerAction({ starts, needs: open?.record?.needs || 'answer', prOpen: !!prs.data[0], isApproval: isApproval(ownerText({ ...who(c), owner })) }); core.info(`answer to a builder's question: ${act}`)
+            }
+            if (act === 'none') { core.setOutput('revise', 'false'); core.info('approval on an approval hold — the merge step takes it'); return }
+            if (act === 'restart') {
+              // status:blocked remover (#3086): worker question (owner ok, no PR — restart the build)
+              try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'status:blocked' }) } catch (e) {}
+              try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'work-this' }) } catch (e) {}; const appGh = getOctokit(process.env.APP_TOKEN)
+              const g = await handoffGuard({ kind: 'label', issue: issue_number, label: 'work-this' }, () => appGh.rest.issues.addLabels({ ...context.repo, issue_number, labels: ['work-this'] }))
+              if (!g.deferred) await note('restart from your answer (#5038)', `🔁 **Starting the build again from your answer.** 🔗 [Run log](${runUrl})`)
+              return done('restart', g)
+            }
+            if (act === 'replan') {
+              const { replanDispatch } = await mod('scripts/plan-hold.mjs'), rd = replanDispatch({ issue: issue_number, commentId: c.id })
+              const g = await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: rd.workflow_id, inputs: rd.inputs }, () => github.rest.actions.createWorkflowDispatch({ ...context.repo, ref: context.payload.repository.default_branch, ...rd }))
+              if (!g.deferred) await note('re-plan from your answer (#5038)', `🔁 **Re-planning with your answer.** 🔗 [Run log](${runUrl})`)
+              return done('replan', g)
+            }
+            if (act === null) {
+              const d = shouldRevise({ body: c.body, authorAssociation: c.author_association, userType: c.user.type, appSlug: c.performed_via_github_app?.slug ?? null, userLogin: c.user.login, labels: (context.payload.issue.labels||[]).map(l => l.name), starts: process.env.STARTS })
+              if (!d.revise) { core.setOutput('revise', 'false'); core.info(`not a revision: ${d.reason}`); return } }
+            // The PR lookup and the dispatch are one protected step: a limit / 5xx on either saves it for the sweep.
+            const g = await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: 'work-issue-pidev.yml', inputs: { issue: String(issue_number), feedback: String(c.id) } }, async () => {
+              const pr = (await github.rest.pulls.list({ ...context.repo, state: 'open', head: `${context.repo.owner}:work-${issue_number}`, per_page: 5 })).data[0]
+              if (pr) await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'work-issue-pidev.yml', ref: context.payload.repository.default_branch, inputs: { issue: String(issue_number), feedback: String(c.id) } })
+              return pr || null }); if (g.deferred) return done('revise', g)
+            if (!g.value) { core.setOutput('revise', 'false'); core.info('no open work-<issue> PR — the responder handles it'); return }
+            await github.rest.issues.createComment({ ...context.repo, issue_number, body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _revision from your reply (#2446)_\n\n'
+              + `🔧 **Revising PR #${g.value.number} from your reply.** The pi worker is re-running on its branch with your comment as the instruction. Its commit lands on the PR, or it says plainly that it changed nothing. 🔗 [Follow the run](${repoUrl}/actions/workflows/work-issue-pidev.yml)` })
+            done('revise', g)
+
+      # ── pi DESIGN-HOLD re-dispatch (#1828) ───────────────────────────────────────
+      # A pi decompose sign-off hold (Option C, #1821) is NOT a gate PR — it holds the EPIC
+      # with a "🎨 Design sign-off" comment and no children. The generic claude `/task-decompose`
+      # resume below does not build from it (it just re-blocks and posts a "resumed" note). So for
+      # that shape we instead re-run the PI decomposer: on any owner reply, remove status:blocked
+      # and re-apply `delegate-pi` (remove-then-add → a fresh `labeled` event) so decompose-on-issue-
+      # pidev re-runs — and with #1828's prompt change it now SPLITS into build children (it reads the
+      # approval/answers in the thread). The label MUST be applied with the App token, or the
+      # `labeled` event won't cascade to the decompose workflow (GITHUB_TOKEN events are suppressed,
+      # #572). When we take this path we set `redispatch=true` and the claude agent step below skips.
       # ── The owner's answer to a ticket rewrite's question (#4957) ─────────────────────────────────
       # ticket-revise.yml's needs-owner hold carries a `ticket-revise-question` reply record; the route
       # job read the owner's reply against it (starts=answer-ticket-revise). Re-run the rewrite with the
@@ -863,7 +886,7 @@ jobs:
 
       # ── Re-plan a held plan from the owner's reply (#3116) ───────────────────────
       # An issue held after the plan reviewer rejected twice, or on a plan-review question (needs-owner),
-      # is not a gate PR or a design-hold, so the claude resume below only posted "still iterating".
+      # is not a gate PR or a design-hold, so the claude resume below only posted a "resumed" note.
       # Detect the hold the way the plan-review job makes it and re-run the planner with the reply as
       # feedback. On a needs-owner question the owner's bare `ok` is first written into the ticket's
       # `## Decisions` as the answer "yes" (#4082). When the route job read the reply against the
@@ -1058,9 +1081,14 @@ jobs:
           # it into JS source would break the script.
           MERGE_SKIPPED: ${{ steps.mergegate.outputs.skipped }}
           RUN_START: ${{ steps.t0.outputs.ts }}
+          # What this run started from the reply (#5038): passed via env, never interpolated into the script.
+          REVISE_STARTED: ${{ steps.revise.outputs.revise }}
+          REDISPATCHED: ${{ steps.piredispatch.outputs.redispatch }}
+          TICKET_ANSWERED: ${{ steps.ticketanswer.outputs.answered }}
+          REPLAN_DISPATCHED: ${{ steps.replan.outputs.dispatched }}
         with:
           script: |
-            const issue_number = context.payload.issue.number
+            const issue_number = context.payload.issue.number, { pathToFileURL } = require('node:url')
             const rs = (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/run-start.mjs`)).parseRunStart(process.env.RUN_START)
             if (!rs.ok) { core.setFailed('Artifact-gate cannot run: run-start time (t0) is empty or invalid — refusing to compare against it (#3324)'); return }
             const since = rs.since
@@ -1095,17 +1123,14 @@ jobs:
               }
             } catch (e) { core.warning(`merged-PR check skipped: ${e.message}`) }
 
-            core.setOutput('subIssues', String(createdSubIssues))
-            core.setOutput('mergedPR', String(mergedPR))
-            core.setOutput('closed', String(closed))
-            core.setOutput('stillBlocked', String(stillBlocked))
-            core.setOutput('newComment', String(newComment))
+            // (e) something this run started from the reply (a revision, restart, re-plan, re-dispatch — #5038)
+            const started = [process.env.REVISE_STARTED, process.env.REDISPATCHED, process.env.TICKET_ANSWERED, process.env.REPLAN_DISPATCHED].includes('true')
+            for (const [k, v] of Object.entries({ subIssues: createdSubIssues, mergedPR, closed, stillBlocked, newComment, started })) core.setOutput(k, String(v))
 
-            // A held plan (#3116): the block staying on is NOT "still iterating" — only a dispatched
+            // A held plan (#3116): the block staying on is NOT progress — only a dispatched
             // re-plan or a posted comment counts, otherwise say plainly that this run produced nothing.
             const planHold = '${{ steps.replan.outputs.replan }}' === 'true'
             if (planHold) {
-              const { pathToFileURL } = require('node:url')
               const { resumeOutcome } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/plan-hold.mjs`).href)
               const outcome = resumeOutcome({ planHold, dispatched: '${{ steps.replan.outputs.dispatched }}' === 'true', newComment })
               if (outcome !== 'nothing') { core.info(`Held-plan resume outcome: ${outcome}`); return }
@@ -1116,12 +1141,15 @@ jobs:
               return
             }
 
-            // PASS if the resume did anything observable, OR it's still holding (legit "still
-            // iterating" — not a no-op). FAIL only when the block was cleared yet nothing came
-            // of it — the silent no-op.
-            if (createdSubIssues || mergedPR || closed || newComment || stillBlocked) {
-              core.info(`Resume artifact OK: subIssues=${createdSubIssues} mergedPR=${mergedPR} closed=${closed} newComment=${newComment} stillBlocked=${stillBlocked}`)
-              return
+            // PASS only if the resume did something observable (#5038): a block that merely stays on is not
+            // progress — say plainly the reply started nothing. Block cleared + nothing = the silent no-op.
+            const { resumeNote } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/lib/answer-action.mjs`).href)
+            if (resumeNote({ subIssues: createdSubIssues, mergedPR, closed, newComment, started }) === 'ok') { core.info(`Resume artifact OK: subIssues=${createdSubIssues} mergedPR=${mergedPR} closed=${closed} newComment=${newComment} started=${started}`); return }
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            if (stillBlocked) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number, body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _resume artifact-gate (#5038)_\n\n'
+                + `🔴 **Your reply didn't start anything.** The block stays on; tell me what you want, or a chat can restart it. 🔗 [Run log](${runUrl})` })
+              return core.setFailed(`Resume on #${issue_number}: the reply started nothing (the block is still on).`)
             }
             // A blanket "re-dispatch to retry" is the RIGHT remedy for a genuine no-op, but
             // the WRONG one when the merge step found a gate PR and passed over it — a retry
@@ -1202,7 +1230,7 @@ jobs:
             if ('${{ steps.gate.outputs.subIssues }}' === 'true') facts.push('created sub-issues')
             if ('${{ steps.gate.outputs.mergedPR }}' === 'true') facts.push('merged the gate PR')
             if ('${{ steps.gate.outputs.closed }}' === 'true') facts.push('closed this issue')
-            if ('${{ steps.gate.outputs.stillBlocked }}' === 'true' && '${{ steps.replan.outputs.replan }}' !== 'true') facts.push('still iterating — the block stays on for your next reply')
+            if ('${{ steps.gate.outputs.started }}' === 'true') facts.push('started the work from your reply')
             const did = facts.length ? facts.join(' · ') : 'continued the pipeline'
             await github.rest.issues.createComment({ ...context.repo, issue_number,
               body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _resumed from your reply (#1253)_\n\n'
