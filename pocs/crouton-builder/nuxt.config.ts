@@ -18,7 +18,8 @@ export default defineNuxtConfig({
   // crouton-flow pulls in crouton-collab; live sync stays off because this app doesn't opt in (no "collab": true, #3810).
   // crouton-bookings (#2559): its atomic layout blocks (calendar / filters / locations /
   // list) join the block row, the same package booking-demo extends.
-  extends: ['@fyit/crouton-core', '@fyit/crouton-layout', '@fyit/crouton-flow', '@fyit/crouton-i18n', '@fyit/crouton-bookings', './layers/builder'],
+  // crouton-sales (#2599): Products / Order / Offline till blocks, fed by the `sales` layout store.
+  extends: ['@fyit/crouton-core', '@fyit/crouton-layout', '@fyit/crouton-flow', '@fyit/crouton-i18n', '@fyit/crouton-bookings', '@fyit/crouton-sales', './layers/builder'],
 
   // View Transitions API — the graduated Page⇄Site morph (Replace: page-site-transition).
   // Matching `view-transition-name` on the flow card + the board makes the card grow

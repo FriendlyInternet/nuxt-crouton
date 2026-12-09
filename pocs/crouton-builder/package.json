@@ -26,6 +26,7 @@
     "@fyit/crouton-flow": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-layout": "workspace:*",
+    "@fyit/crouton-sales": "workspace:*",
     "@libsql/client": "^0.17.0",
     "drizzle-orm": "^0.45.1",
     "nuxt": "^4.2.2",
