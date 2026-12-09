@@ -17,6 +17,11 @@ const props = defineProps<{
   itemId: string
 }>()
 
+defineSlots<{
+  /** Passed to the timeline: rendered under each line (#5070) */
+  'item-actions'?: (props: { event: CroutonEvent }) => any
+}>()
+
 const { t } = useI18n()
 
 const { data, pending, error, refresh } = useCroutonEvents(() => ({
@@ -63,7 +68,11 @@ defineExpose({ refresh })
       :empty-message="t('events.history.empty')"
       show-locales
       @event-click="open"
-    />
+    >
+      <template v-if="$slots['item-actions']" #item-actions="{ event }">
+        <slot name="item-actions" :event="event" />
+      </template>
+    </CroutonActivityTimeline>
 
     <CroutonEventDetail
       v-if="selected"

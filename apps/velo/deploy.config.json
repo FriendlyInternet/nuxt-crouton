@@ -115,6 +115,10 @@
         "expectStatus": [404]
       },
       {
+        "path": "/api/teams/{teamId}/pages-pages/smoke-none/versions/smoke-none",
+        "expectStatus": [404]
+      },
+      {
         "path": "/api/crouton-bookings/teams/{teamId}/calendar-bookings"
       },
       {

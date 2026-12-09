@@ -32,7 +32,11 @@ const UTimeline = defineComponent({
     return () => h('ol', { 'data-timeline': '' }, p.items.map(item => h('li', {
       'data-line': item.value,
       'onClick': (e: Event) => emit('select', e, item)
-    }, [slots.title?.({ item }), slots.date?.({ item })])))
+    }, [
+      slots.title?.({ item }),
+      h('div', { 'data-description': '' }, slots.description ? slots.description({ item }) : item.description),
+      slots.date?.({ item })
+    ])))
   }
 })
 const UEmpty = defineComponent({
@@ -107,12 +111,75 @@ beforeEach(() => {
   })
 })
 
-function mountHistory() {
+function mountHistory(slots?: Record<string, any>) {
   return mount(CroutonActivityItemHistory, {
     props: { collectionName: 'pagesPages', itemId: 'p1' },
+    slots,
     global: { components }
   })
 }
+
+const actionSlot = (p: { event: CroutonEvent }) => h('button', { 'data-action': p.event.id }, `restore ${p.event.id}`)
+
+describe('a caller can add actions under each line (#5070)', () => {
+  const twoChanges = () => [
+    event('e1', { changes: [{ field: 'translations', oldValue: 'a', newValue: 'b' }] as any }),
+    event('e2', { timestamp: '2026-11-30T10:00:00Z' })
+  ]
+
+  // covers: T2
+  it('the timeline renders item-actions once per line with that line\'s event, and the who-text still shows', () => {
+    const wrapper = mount(CroutonActivityTimeline, {
+      props: { events: twoChanges() },
+      slots: { 'item-actions': actionSlot },
+      global: { components }
+    })
+    const lines = wrapper.findAll('[data-line]')
+    expect(lines.map(l => l.findAll('[data-action]').map(a => a.attributes('data-action')))).toEqual([['e1'], ['e2']])
+    expect(lines[0]!.find('[data-description]').text()).toContain('Anna')
+    // The local `translate` stub doesn't fill a plural's {n}, so check the "· … field" part only
+    expect(lines[0]!.find('[data-description]').text()).toMatch(/Edited by Anna · .*field/)
+  })
+
+  // covers: T2
+  it('without the slot there is no actions box and the description is as today', () => {
+    const wrapper = mount(CroutonActivityTimeline, { props: { events: twoChanges() }, global: { components } })
+    expect(wrapper.find('[data-item-actions]').exists()).toBe(false)
+    const first = wrapper.findAll('[data-description]')[0]!
+    expect(first.element.children).toHaveLength(0)
+    expect(first.text()).toContain('Anna')
+  })
+
+  // covers: T2
+  it('a click inside the slot emits no eventClick; a click on the line still does', async () => {
+    const wrapper = mount(CroutonActivityTimeline, {
+      props: { events: twoChanges() },
+      slots: { 'item-actions': actionSlot },
+      global: { components }
+    })
+    await wrapper.find('[data-action="e1"]').trigger('click')
+    expect(wrapper.emitted('eventClick')).toBeUndefined()
+    await wrapper.find('[data-line="e1"]').trigger('click')
+    expect(wrapper.emitted('eventClick')).toHaveLength(1)
+  })
+
+  // covers: T2
+  it('CroutonActivityItemHistory passes the slot through; a click in it opens no detail', async () => {
+    result.data.value = twoChanges()
+    const wrapper = mountHistory({ 'item-actions': actionSlot })
+    expect(wrapper.findAll('[data-action]').map(a => a.attributes('data-action'))).toEqual(['e1', 'e2'])
+    await wrapper.find('[data-action="e2"]').trigger('click')
+    await nextTick()
+    expect(wrapper.findComponent(CroutonEventDetail).exists()).toBe(false)
+  })
+
+  // covers: T2
+  it('CroutonActivityItemHistory without the slot renders no actions box', () => {
+    result.data.value = twoChanges()
+    const wrapper = mountHistory()
+    expect(wrapper.find('[data-item-actions]').exists()).toBe(false)
+  })
+})
 
 describe('one page\'s history (#4935)', () => {
   // covers: T2

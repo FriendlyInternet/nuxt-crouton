@@ -3,6 +3,7 @@ import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecor
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
+import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, versionPreviewText, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -292,6 +293,8 @@ async function handleSubmit() {
     }
     return
   }
+  // Whatever was saved, the restored copy is now part of the save (#5070)
+  restoredVersion.value = null
   // History lists the new save (#5025). The Activité row is written after the reply
   // (waitUntil), so refresh now and once more a second later — one retry, no polling.
   // Optional calls: without crouton-events the History component is a stub with no refresh.
@@ -376,9 +379,12 @@ const isContentUnsaved = computed(() => {
 })
 const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
 
+// The kept copy last restored from History (#5070) — the unsaved card names it until Save or Reset.
+const restoredVersion = ref<RestoredVersion | null>(null)
+
 // What is unsaved, field by field — the History panel's unsaved card (#5025). Same checks as isUnsaved.
 const unsavedChanges = computed(() => action.value === 'update'
-  ? listPageUnsavedChanges(state.value, savedSettings.value, isContentUnsaved.value, editingLocale.value)
+  ? listPageUnsavedChanges(state.value, savedSettings.value, isContentUnsaved.value, editingLocale.value, restoredVersion.value)
   : [])
 
 // Reset to last save (#4743, #5009): settings go back from the snapshot (this form, all
@@ -394,6 +400,7 @@ async function confirmThrowAway() {
   restoreSettings()
   if (!contentWasUnsaved || !collabForI18n.value) {
     showThrowAwayConfirm.value = false
+    restoredVersion.value = null
     return
   }
   isThrowingAway.value = true
@@ -405,6 +412,7 @@ async function confirmThrowAway() {
       body: { locale: editingLocale.value }
     })
     showThrowAwayConfirm.value = false
+    restoredVersion.value = null
   } catch {
     useNotify().error(t('pages.editor.resetToLastSaveFailed'))
   } finally {
@@ -431,6 +439,64 @@ const showPreview = ref(false)
 const showHistory = ref(false)
 // The History list, refreshed after a save (#5025); the core stub exposes nothing
 const historyRef = ref<{ refresh?: () => unknown } | null>(null)
+
+// « Restaurer cette version » (#5070): History entries with kept text copies
+// (`metadata.versions`, #5053) get a button per language. Only where restoring shows:
+// update mode, live collab (the unsaved check needs it) and the block editor, for an editor.
+let canEdit: Readonly<{ value: boolean }> = ref(false)
+try {
+  canEdit = useCan('pages:edit', { server: false })
+} catch {
+  // Auth package not installed or useCan unavailable
+}
+const canRestore = computed(() => action.value === 'update' && !!collabForI18n.value && showBlockEditor.value && canEdit.value)
+
+/** The `[locale, versionId]` pairs of an entry's `metadata.versions` (ignores anything malformed). */
+function eventVersions(event: { metadata?: Record<string, unknown> | null }): Array<[string, string]> {
+  const versions = event?.metadata?.versions
+  if (!versions || typeof versions !== 'object' || Array.isArray(versions)) return []
+  return Object.entries(versions as Record<string, unknown>)
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
+}
+
+const showRestoreConfirm = ref(false)
+const restoreState = ref<RestoreConfirmState>('loading')
+const restoreTarget = ref<KeptVersion | null>(null)
+const restorePreview = ref('')
+
+async function openRestoreConfirm(versionId: string) {
+  restoreTarget.value = null
+  restorePreview.value = ''
+  restoreState.value = 'loading'
+  showRestoreConfirm.value = true
+  try {
+    // A plain string: the typed route map has no entry for this nested route
+    const url: string = `/api/teams/${getTeamId()}/pages-pages/${props.pageId}/versions/${versionId}`
+    const version = await $fetch<KeptVersion>(url)
+    const parsed = parseVersionContent(version.content)
+    if (parsed.error) {
+      restoreState.value = 'gone'
+      return
+    }
+    restoreTarget.value = version
+    restorePreview.value = versionPreviewText(parsed.data)
+    restoreState.value = isVersionAlreadySaved(parsed.data, savedContent(version.locale)) ? 'already-saved' : 'ready'
+  } catch {
+    restoreState.value = 'gone'
+  }
+}
+
+// Restore never saves: it only puts the copy into the live editor of its language.
+function confirmRestore() {
+  const version = restoreTarget.value
+  const collab = collabForI18n.value
+  showRestoreConfirm.value = false
+  if (!version || !collab) return
+  showHistory.value = false
+  activeTab.value = 'content'
+  const { error } = restorePageVersion({ version, collab, savedContent, editingLocale, restoredVersion })
+  if (error) useNotify().error(t('pages.editor.restoreVersionGone'))
+}
 
 // Detect optional packages via croutonApps registration
 const { hasApp } = useCroutonApps()
@@ -649,6 +715,15 @@ defineExpose({ state })
       </template>
     </UModal>
 
+    <!-- Restore a kept text copy confirm (#5070) -->
+    <CroutonPagesEditorRestoreVersionModal
+      v-model:open="showRestoreConfirm"
+      :state="restoreState"
+      :version="restoreTarget"
+      :preview="restorePreview"
+      @confirm="confirmRestore"
+    />
+
     <!-- Preview Slideover (#2325) -->
     <CroutonPagesEditorPreviewSlideover
       v-model:open="showPreview"
@@ -689,7 +764,15 @@ defineExpose({ state })
               ref="historyRef"
               collection-name="pagesPages"
               :item-id="state.id"
-            />
+            >
+              <template #item-actions="{ event }">
+                <CroutonPagesEditorRestoreVersionButtons
+                  v-if="canRestore"
+                  :versions="eventVersions(event)"
+                  @restore="openRestoreConfirm"
+                />
+              </template>
+            </CroutonActivityItemHistory>
           </div>
         </div>
       </template>

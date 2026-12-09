@@ -19,6 +19,11 @@ const emit = defineEmits<{
   eventClick: [event: CroutonEvent]
 }>()
 
+defineSlots<{
+  /** Rendered under each line's who-text (#5070); clicks inside it don't open the detail */
+  'item-actions'?: (props: { event: CroutonEvent }) => any
+}>()
+
 const { t, locale } = useI18n()
 const appConfig = useAppConfig()
 
@@ -108,6 +113,13 @@ function onSelect(_e: Event, item: { event?: CroutonEvent }) {
             />
           </template>
         </span>
+      </template>
+      <template v-if="$slots['item-actions']" #description="{ item }">
+        <span>{{ item.description }}</span>
+        <!-- UTimeline selects on a plain click per line: stop it so an action doesn't also open the detail -->
+        <div data-item-actions class="mt-1" @click.stop>
+          <slot name="item-actions" :event="item.event" />
+        </div>
       </template>
       <template #date="{ item }">
         <UTooltip :text="item.full">
