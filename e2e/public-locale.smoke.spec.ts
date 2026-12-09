@@ -23,7 +23,7 @@
 import { expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { test, FIXTURE, ensureAuthed, TEAM_FILE } from './helpers'
+import { test, FIXTURE, ensureAuthed, TEAM_FILE, createTeam, setActiveTeam, activeTeamId } from './helpers'
 
 const isPagesFixture = FIXTURE === 'with-pages'
 
@@ -221,6 +221,42 @@ if (isPagesFixture) test.describe('public pages render in the address\'s languag
         return main.contains(active) || Boolean(main.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING)
       })
       expect(afterMain, `${loc}: next Tab stays at or after main, not back in the menu`).toBe(true)
+    }
+  })
+
+  // covers: T1
+  test('signed in with another team active, /<team>/en is 200 and shows the team\'s page (#5004)', async ({ page, baseURL }) => {
+    test.setTimeout(FIRST_HIT + 120000)
+    const base = baseURL || 'http://localhost:3000'
+    const slug = await ensureProbePages(page, base)
+
+    const headers = { Origin: base, Referer: `${base}/` }
+    const listOrgs = async (): Promise<any[]> => {
+      const res = await page.request.get(`${base}/api/auth/organization/list`, { headers })
+      const orgs = res.ok() ? await res.json().catch(() => []) : []
+      return Array.isArray(orgs) ? orgs : []
+    }
+    const orgs = await listOrgs()
+    const fixtureTeamId = orgs.find((o: any) => o.slug === slug)?.id as string | undefined
+    expect(fixtureTeamId, `team id for slug ${slug}`).toBeTruthy()
+
+    // A second team for the same user, reused across retries (unique slug).
+    const otherSlug = 'e2e-other-team'
+    const other = orgs.find((o: any) => o.slug === otherSlug)
+      ?? await createTeam(page, base, 'E2E Other Team', otherSlug)
+    await setActiveTeam(page, base, other.id)
+    // setActiveTeam does not check its response: this proves the switch happened.
+    expect(await activeTeamId(page, base), 'other team is active').toBe(other.id)
+
+    try {
+      const res = await page.goto(`${base}/${slug}/en`, { waitUntil: 'networkidle', timeout: FIRST_HIT })
+      expect(res?.status(), `/${slug}/en status with another team active`).toBe(200)
+      await expect(page.getByRole('heading', { name: A.en.title }).or(page.getByText(A.en.title).first()).first()).toBeVisible()
+      await expect(page.getByText(/page not found/i)).toHaveCount(0)
+    }
+    finally {
+      // Later specs expect the fixture team to be the active one.
+      await setActiveTeam(page, base, fixtureTeamId!)
     }
   })
 })

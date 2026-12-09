@@ -16,6 +16,11 @@ Object.assign(globalThis, {
     removeState: () => {}
   }),
   useFormatCollections: () => ({ collectionWithCapitalSingular: (c: string) => c }),
+  // Form.vue's title helper (#4768) — stubbed with the shape Form.vue reads.
+  useCollectionFormLabel: () => ({
+    formName: (c: string | null | undefined) => c ?? '',
+    formTitle: (action: string, c: string | null | undefined) => `${action} ${c ?? ''}`
+  }),
   useT: () => ({ t: (key: string) => key })
 })
 
