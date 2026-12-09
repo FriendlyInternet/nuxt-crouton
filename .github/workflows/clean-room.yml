@@ -1,10 +1,11 @@
 # Clean room (#3394) — can a newcomer install crouton from a registry with no monorepo help?
 #
 # Packs every public @fyit/* package (the same list pack-check uses), publishes the tarballs to a
-# throwaway local verdaccio, then runs scripts/clean-room/commands.txt in an empty folder outside
-# the checkout with a fresh, empty pnpm store. It then proves every @fyit/* in the app's lockfile
-# is OUR tarball (integrity match) and that `/` and `/auth/login` answer, that init's printed Next
-# steps match commands.txt (minus `pnpm dev`), and that one user can sign up (#4950). Catches what
+# throwaway local verdaccio, then runs the getting-started Quick start block (the fenced block under
+# `<!-- clean-room -->` in docs/content/1.getting-started/2.quick-start.md, minus `pnpm dev`) in an
+# empty folder outside the checkout with a fresh, empty pnpm store. It then proves every @fyit/* in
+# the app's lockfile is OUR tarball (integrity match) and that `/` and `/auth/login` answer, that
+# init's printed Next steps match that block (minus `pnpm dev`), and that one user can sign up (#4950). Catches what
 # pack-check can't: a file missing from a layer folder (pack-check only sees that the folder exists).
 #
 # Reusable only for now (no release wiring). Logic lives in scripts/clean-room.mjs.
@@ -76,12 +77,12 @@ jobs:
           d=$(dirname "$RUNNER_TEMP"); while [ "$d" != / ]; do
             test ! -e "$d/pnpm-workspace.yaml" || { echo "::error::$d/pnpm-workspace.yaml sits above the clean room"; exit 1; }
             d=$(dirname "$d"); done
-          node scripts/clean-room.mjs script scripts/clean-room/commands.txt "$RUNNER_TEMP/clean-room.sh"
+          node scripts/clean-room.mjs script docs/content/1.getting-started/2.quick-start.md "$RUNNER_TEMP/clean-room.sh"
           mkdir -p "$RUNNER_TEMP/room" && cd "$(mktemp -d -p "$RUNNER_TEMP/room")" || exit 1
           bash "$RUNNER_TEMP/clean-room.sh" 2>&1 | tee "$RUNNER_TEMP/init.log"
 
-      - name: Init's printed steps match commands.txt
-        run: node scripts/clean-room.mjs steps "$RUNNER_TEMP/init.log" scripts/clean-room/commands.txt
+      - name: Init's printed steps match the getting-started page
+        run: node scripts/clean-room.mjs steps "$RUNNER_TEMP/init.log" docs/content/1.getting-started/2.quick-start.md
 
       - name: Verify registry, store and every @fyit tarball
         env:

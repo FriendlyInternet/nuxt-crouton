@@ -23,8 +23,8 @@
  *   2. schemas   — every ```json block that looks like a collection schema uses known field types
  *   3. code      — ```ts / ```js blocks parse (syntax only; blocks containing `...` or `// ...`
  *                  are fragments and skipped, or mark a block `<!-- doc-check: skip -->` above it)
- *   4. tutorials — NOT automated here: following getting-started in an empty folder needs a
- *                  network install. Listed in the report as "not run".
+ *   4. tutorials — not run here; the getting-started Quick start block (marked <!-- clean-room -->)
+ *                  is run word for word by .github/workflows/clean-room.yml
  *
  * Usage: node scripts/check-doc-claims.mjs [--strict] [--json] [docsDir]
  */
@@ -353,7 +353,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`\n## ${k}: ${per[k].length} finding(s)`)
       for (const h of per[k]) console.log(`  ${h.file}:${h.line}  ${h.msg}`)
     }
-    console.log('\n## tutorials: not run (needs a network install in an empty folder)')
+    console.log('\n## tutorials: run by .github/workflows/clean-room.yml (Quick start block), not here')
   }
   const total = per.names.length + per.schemas.length + per.code.length
   console.log(`\nTotal: ${total}`)
