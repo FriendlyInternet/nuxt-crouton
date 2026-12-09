@@ -715,15 +715,6 @@ defineExpose({ state })
       </template>
     </UModal>
 
-    <!-- Restore a kept text copy confirm (#5070) -->
-    <CroutonPagesEditorRestoreVersionModal
-      v-model:open="showRestoreConfirm"
-      :state="restoreState"
-      :version="restoreTarget"
-      :preview="restorePreview"
-      @confirm="confirmRestore"
-    />
-
     <!-- Preview Slideover (#2325) -->
     <CroutonPagesEditorPreviewSlideover
       v-model:open="showPreview"
@@ -777,5 +768,16 @@ defineExpose({ state })
         </div>
       </template>
     </USlideover>
+
+    <!-- Restore a kept text copy confirm (#5070). Declared AFTER the History slideover: both
+         teleport to <body> in template order with the same z-index, so one declared earlier
+         opens behind History — on a phone, where History is full width, fully hidden. -->
+    <CroutonPagesEditorRestoreVersionModal
+      v-model:open="showRestoreConfirm"
+      :state="restoreState"
+      :version="restoreTarget"
+      :preview="restorePreview"
+      @confirm="confirmRestore"
+    />
   </div>
 </template>

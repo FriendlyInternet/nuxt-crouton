@@ -219,4 +219,17 @@ describe('Editor.vue wiring (#5070)', () => {
   it('the unsaved list gets restoredVersion.value', () => {
     expect(script).toMatch(/listPageUnsavedChanges\([^)]*restoredVersion\.value\)/)
   })
+
+  // Phone fix round: the confirm opened BEHIND the full-width History slideover, so the tap
+  // "did nothing". Both teleport to <body> in template order with the same z-index, so the
+  // confirm must be declared after the History slideover to open on top of it.
+  it('the restore confirm is declared after the History slideover, so it opens on top', () => {
+    const template = src.slice(src.indexOf('</script>'))
+    const historyOpen = template.indexOf('<USlideover v-model:open="showHistory"')
+    const historyClose = template.indexOf('</USlideover>', historyOpen)
+    const confirm = template.indexOf('<CroutonPagesEditorRestoreVersionModal')
+    expect(historyOpen, 'History slideover in Editor.vue').toBeGreaterThan(-1)
+    expect(confirm, 'restore confirm in Editor.vue').toBeGreaterThan(-1)
+    expect(confirm).toBeGreaterThan(historyClose)
+  })
 })
