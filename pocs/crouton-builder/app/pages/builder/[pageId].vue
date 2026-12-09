@@ -296,6 +296,7 @@ async function viewPage() {
          renders through its own renderer, which would otherwise make a private store
          copy — so Products and Order would each get their own cart. Re-keyed only
          when the list of sources changes, like the served page. -->
+    <!-- runtime-cost-ok: the key changes only when the list of store sources changes; the stores must be rebuilt then -->
     <CroutonLayoutStoreScope :key="storesKey" :stores="stores">
     <!-- Board: the page at the chosen width, scaled to fit when wider than the screen. -->
     <main ref="boardEl" class="relative min-h-0 flex-1 overflow-hidden" data-handoff="board">
