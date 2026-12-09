@@ -30,8 +30,7 @@ provide(LAYOUT_STORE_SCOPE_KEY, scope)
 
 // Copies added after setup still need the Nuxt app (keyed useFetch etc.).
 // `typeof` keeps this safe where there is no Nuxt app (unit tests).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const nuxtApp: any = typeof tryUseNuxtApp === 'function' ? tryUseNuxtApp() : null
+const nuxtApp: ReturnType<typeof tryUseNuxtApp> = typeof tryUseNuxtApp === 'function' ? tryUseNuxtApp() : null
 const registry = useCroutonLayoutStoreRegistry()
 
 function add(entry: LayoutStoreEntry) {
