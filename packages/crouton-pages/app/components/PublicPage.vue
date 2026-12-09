@@ -47,8 +47,8 @@ const { locales } = useI18n()
 // team's homepage. The context team is only the fallback when the route has none.
 const team = computed(() => (typeof route.params.team === 'string' && route.params.team) || teamId.value || null)
 // The team segment for public addresses (SEO links, home link): the slug the
-// visitor is on, never the signed-in team's id (#4293). `team` (the id) stays
-// for the API fetch.
+// visitor is on, never the signed-in team's id (#4293). `team` (the URL's team,
+// else the context team id) is what the API fetch uses.
 const publicTeam = computed(() => publicTeamSegment({
   routeTeam: typeof route.params.team === 'string' ? route.params.team : null,
   teamSlug: teamSlug.value,
