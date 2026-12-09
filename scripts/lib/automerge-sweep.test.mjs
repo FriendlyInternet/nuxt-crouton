@@ -304,11 +304,12 @@ test('S11 pickSweepPrs only in the sweep branch; the stamp is saved before the e
   assert.doesNotMatch(catchPart, /saveSweep|nextSweepStamp|writeSweepStamp/)
 })
 
-test('S11 the five counted warnings and the three helper calls go through pcore; no plain core passed in the loop', () => {
+// #5000: the fifth counted warning (`addLabel #`) went with the removed shared-code hold note.
+test('S11 the four counted warnings and the three helper calls go through pcore; no plain core passed in the loop', () => {
   assert.match(tryPart, /const pcore = \{ \.\.\.core, warning: \(m\) => \(failures\+\+, core\.warning\(m\)\) \}/)
   assert.ok(tryPart.indexOf('const pcore') < tryPart.indexOf('async function isRed'))
   for (const re of [/pcore\.warning\(`combined status for/, /pcore\.warning\(`#\$\{pull_number\}: could not start the conflict resolver/,
-    /pcore\.warning\(`#\$\{pull_number\}: workflow runs for/, /pcore\.warning\(`addLabel #/, /pcore\.warning\(`merge #\$\{pull_number\} failed/]) assert.match(tryPart, re)
+    /pcore\.warning\(`#\$\{pull_number\}: workflow runs for/, /pcore\.warning\(`merge #\$\{pull_number\} failed/]) assert.match(tryPart, re)
   assert.match(tryPart, /v1OffSwitch\(\{ github, core: pcore,/)
   assert.match(tryPart, /firstRunSplit\(\{ github, core: pcore,/)
   assert.match(tryPart, /runV1\(\{ github, core: pcore,/)

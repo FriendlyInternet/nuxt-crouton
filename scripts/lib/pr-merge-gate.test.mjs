@@ -238,10 +238,35 @@ test('D1 #339/#350: packages/ file, no build:approved, no owner ok → shared-co
 test('D1 #2777: packages/ with build:approved → gate unchanged', () => {
   assert.equal(sh({ labels: ['build:approved'] }), mergeGate)
 })
-test('D2 #2442: .github/workflows/ with build:approved, no owner ok → shared-code', () => {
-  const r = sh({ labels: ['build:approved'], files: ['.github/workflows/a.yml'] })
+test('D2 #5000: .github/workflows/ with build:approved, no owner ok → gate unchanged (was a hold under #2442)', () => {
+  assert.equal(sh({ labels: ['build:approved'], files: ['.github/workflows/a.yml'] }), mergeGate)
+  assert.equal(sh({ labels: ['build:approved'], files: ['packages/a.ts', '.github/workflows/a.yml'] }), mergeGate)
+})
+test('D2 #5000: .github/workflows/ without build:approved, no owner ok → shared-code', () => {
+  const r = sh({ files: ['.github/workflows/a.yml'] })
   assert.equal(r.code, 'shared-code')
   assert.equal(r.hasWf, true)
+})
+
+// #5000: the whole merge path on a normal (non-v1) epic branch, as automerge-epic-subpr.yml runs it.
+const wfLeaf = (o = {}) => decideLeafMerge({ baseRef: 'epic/12-slug', headRef: 'work-5', labels: ['build:approved'], go: { go: false },
+  headReview: { kind: 'other' }, headSha: SHA, files: ['.github/workflows/a.yml'], red: false, ciGate: 'success', mergeableState: 'clean', ...o })
+test('#5000: normal epic branch — workflow file + build:approved on the reviewed head merges', () => {
+  const r = wfLeaf()
+  assert.equal(r.merge, true)
+  assert.equal(applySharedCodeHold(r, { baseRef: 'epic/12-slug', labels: ['build:approved'], files: ['.github/workflows/a.yml'], go: { go: false } }).merge, true)
+})
+test('#5000: normal epic branch — workflow file without build:approved holds', () => {
+  assert.equal(wfLeaf({ labels: [] }).code, 'no-review')
+})
+test('#5000: normal epic branch — a later commit with no review holds, even with build:approved', () => {
+  assert.equal(wfLeaf({ headReview: { kind: 'pending' } }).code, 'head-unreviewed')
+})
+test('#5000: the workflow no longer carries the dead shared-code hold note', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(yml, /decideSharedCodeHold/)
+  assert.doesNotMatch(yml, /Held for a human — this build PR changes/)
+  assert.doesNotMatch(yml, /labels: \['status:needs-merge'\]/)
 })
 test('owner ok: any shared-code file with go.go → gate unchanged', () => {
   assert.equal(sh({ go: { go: true } }), mergeGate)
@@ -372,15 +397,17 @@ test('v1 owner hold on an older commit doesn\'t count (:128 fixture, real review
   assert.equal(stale.merge, false)
   assert.equal(stale.code, 'no-review')
 })
-test('v1 shared-code without ok → wait (workflow file)', () => {
+test('#5000: v1 workflow file + build:approved on the reviewed head → pass (was a shared-code wait)', () => {
   for (const files of [['.github/workflows/a.yml'], ['packages/a.ts', '.github/workflows/a.yml']]) {
     const r = v1({ files })
-    assert.equal(r.merge, false)
-    assert.equal(r.code, 'shared-code')
-    assert.equal(r.hasWf, true)
-    assert.match(r.reason, /never self-merge/)
+    assert.equal(r.merge, true)
+    assert.equal(r.code, 'merge')
   }
   assert.equal(v1({ files: ['.github/workflows/a.yml'], go: { go: true } }).merge, true)
+})
+test('#5000: v1 workflow file without build:approved → wait; a later unreviewed commit → wait', () => {
+  assert.equal(v1({ files: ['.github/workflows/a.yml'], labels: [] }).code, 'no-review')
+  assert.equal(v1({ files: ['.github/workflows/a.yml'], headReview: { kind: 'pending' } }).code, 'head-unreviewed')
 })
 test('v1 packages-only with build:approved → pass (#2777)', () => {
   const r = v1({ files: ['packages/a/x.ts'] })
@@ -569,8 +596,12 @@ test('#4164 T3: an epic PR with apps/** + build:approved merges by itself', () =
   assert.equal(nok({ baseRef: 'epic/1-x', files: ['apps/velo/app/pages/index.vue'] }), false)
 })
 
-test('#4164 T3: an epic PR touching .github/workflows/ needs the owner ok', () => {
-  assert.equal(nok({ baseRef: 'epic/1-x', files: ['.github/workflows/x.yml'] }), true)
+test('#5000: an epic PR touching .github/workflows/ with build:approved merges by itself (no "reply ok")', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['.github/workflows/x.yml'] }), false)
+  assert.equal(nok({ baseRef: 'epic/1--v1-x', files: ['.github/workflows/x.yml', 'packages/a.ts'] }), false)
+})
+test('#5000: a work-* to main PR touching .github/workflows/ still needs the owner ok', () => {
+  assert.equal(nok({ files: ['.github/workflows/x.yml'] }), true)
 })
 
 test('#4164 T3: a packages/-only epic PR with build:approved merges by itself', () => {

@@ -4,7 +4,7 @@
 // testable; #3452 keeps decisions out of workflow YAML). The pure decisions live in epic-ready.mjs.
 // Functions take the github-script `{ github, context, core }` (same shape as wave-release.mjs).
 import { parsePipelineBlock } from './pipeline-context.mjs'
-import { parseEpicNumber, decideOpen, resolveEpicTarget, packagesApprovalCarry, closesNumbers, collectApprovalLines, buildEpicMainPr } from './epic-ready.mjs'
+import { parseEpicNumber, decideOpen, resolveEpicTarget, packagesApprovalCarry, closesNumbers, collectApprovalLines, buildEpicMainPr, workflowFilesFromCompare } from './epic-ready.mjs'
 import { stepsPending, stepSummary, stepsToWrite, nextStepMarker, isHarnessBot } from './lib/epic-steps.mjs'
 import { walkAncestors, chooseEpicBase } from './epic-base.mjs'
 
@@ -205,11 +205,13 @@ export async function runEpicReadyPr({ github, context, core }, { ownerLogin, di
 
   // 3) files that differ between the epic branch and main (what a PR would show). Not `ahead_by`:
   //    the bot's "merge main into epic" commits are ahead with an empty diff.
-  let changedFiles = 0
+  //    #5000: the same compare gives the workflow files the epic changes, listed at the top of the PR body.
+  let changedFiles = 0, workflowFiles
   try {
     const cmp = (await github.rest.repos.compareCommitsWithBasehead(
       { owner, repo, basehead: `main...${epicBranch}` })).data
     changedFiles = (cmp.files || []).length
+    workflowFiles = workflowFilesFromCompare(cmp)
   } catch (e) { core.warning(`compare main...${epicBranch}: ${e.message}`); return }
 
   // #4936: steps listed in the epic's own text count too (the bot step list wins on a rolling epic).
@@ -239,7 +241,7 @@ export async function runEpicReadyPr({ github, context, core }, { ownerLogin, di
   // Reference the epic WITHOUT closing it (postmortem gate, #856).
   // #4316: the body names what was built and what was dropped (not planned), never "all merged".
   const summary = stepSummary({ labels: epicLabels, comments: epicComments, subIssues })
-  const { title, body } = buildEpicMainPr({ epicNumber, epicBranch, epicTitle: epic.title, subIssues, carry, declared, owner: OWNER, summary })
+  const { title, body } = buildEpicMainPr({ epicNumber, epicBranch, epicTitle: epic.title, subIssues, carry, declared, owner: OWNER, summary, workflowFiles })
 
   let pr
   try {
