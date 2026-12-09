@@ -62,7 +62,7 @@ interface Props {
   hasAi?: boolean
   /** Whether the save action is in progress */
   isSaving: boolean
-  /** The live copy differs from the saved page: a dot on Save + a loud Save (#4743) */
+  /** Something is unsaved: a loud Save, plus the dot on the History icon (or on Save without Activité) (#4743, #5025) */
   unsaved?: boolean
   /** Whether to show the X close button (used by InlineEditor) */
   showClose?: boolean
@@ -98,12 +98,14 @@ const emit = defineEmits<{
   'delete': []
   'close': []
   'back': []
-  'save': []
   'reset-to-save': []
   'show-history': []
 }>()
 
 const { t } = useT()
+
+// History reads the Activité log, so the History icon only shows when that app is installed (#5025)
+const hasHistory = useCroutonApps().hasApp('events')
 
 // The status / visibility menus (#2326): the toolbar owns their labels, icons and
 // items; picking one emits the new value, the editor writes it into the record.
@@ -361,14 +363,40 @@ const overflowItems = computed(() => {
       <span class="hidden @md:inline">{{ t('common.create') }}</span>
     </UButton>
 
-    <!-- Save split button (#4743): dot + menu ("Not saved yet" · Save · Reset to last save · History) -->
+    <!-- With Activité (#5025): a History icon — carrying the one "not saved yet" dot —
+         left of one plain Save. Reset to last save lives in History's unsaved card. -->
+    <template v-else-if="hasHistory">
+      <UChip :show="unsaved" color="warning" size="sm" inset class="shrink-0" data-review="editor-not-saved">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          icon="i-lucide-history"
+          :aria-label="t('pages.editor.history')"
+          data-review="editor-history"
+          @click="emit('show-history')"
+        />
+      </UChip>
+      <UButton
+        type="submit"
+        class="shrink-0"
+        :variant="unsaved ? 'solid' : 'outline'"
+        :color="unsaved ? 'primary' : 'neutral'"
+        size="xs"
+        icon="i-lucide-save"
+        :loading="isSaving"
+        :aria-label="t('common.save')"
+      >
+        <span class="hidden @md:inline">{{ t('common.save') }}</span>
+      </UButton>
+    </template>
+
+    <!-- Without Activité: Save split button (#4743) — dot on Save + an arrow with only Reset to last save -->
     <CroutonPagesEditorSaveSplitButton
       v-else
       :unsaved="unsaved"
       :is-saving="isSaving"
-      @save="emit('save')"
       @reset-to-save="emit('reset-to-save')"
-      @show-history="emit('show-history')"
     />
 
     <!-- Close (inline editor context) -->

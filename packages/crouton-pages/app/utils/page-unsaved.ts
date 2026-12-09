@@ -214,6 +214,76 @@ export function isPageSettingsUnsaved(state: Record<string, unknown>, saved: Pag
   return stableStringify(normalizedSettings(pickPageSettings(state))) !== stableStringify(normalizedSettings(saved))
 }
 
+/*
+ * What is unsaved, field by field (#5025) — the list the History panel's "unsaved changes"
+ * card shows. Same fields and empty rules as `isPageSettingsUnsaved`, so the list is empty
+ * exactly when that is false and the content is saved.
+ */
+
+/** One unsaved field; `locale` for per-locale fields, `from`/`to` for title, slug and SEO title. */
+export interface PageUnsavedChange {
+  field: string
+  locale?: string
+  from?: string
+  to?: string
+}
+
+/** Fields whose old → new value the card shows. */
+const PAGE_UNSAVED_DIFF_FIELDS: readonly string[] = ['title', 'slug', 'seoTitle']
+
+function isEmptyFlag(value: unknown): boolean {
+  return isEmptyValue(value) || value === false
+}
+
+/** Equal when both are empty (by `isEmpty`) or serialise the same. */
+function sameValue(a: unknown, b: unknown, isEmpty: (v: unknown) => boolean = isEmptyValue): boolean {
+  return (isEmpty(a) && isEmpty(b)) || stableStringify(a) === stableStringify(b)
+}
+
+/** `{ field }` for each key of `keys` whose value differs between the two records. */
+function changedKeys(keys: readonly string[], current: Record<string, unknown>, saved: Record<string, unknown>, isEmpty?: (v: unknown) => boolean): PageUnsavedChange[] {
+  return keys.filter(field => !sameValue(current[field], saved[field], isEmpty)).map(field => ({ field }))
+}
+
+function settingsChanges(current: PageSettingsSnapshot, saved: PageSettingsSnapshot): PageUnsavedChange[] {
+  const locales = [...new Set([...Object.keys(current.translations), ...Object.keys(saved.translations)])].sort()
+  return [
+    ...changedKeys(PAGE_SETTINGS_FIELDS, current.fields, saved.fields),
+    ...changedKeys(PAGE_SETTINGS_CONFIG_FLAGS, current.config, saved.config, isEmptyFlag),
+    ...locales.flatMap(loc => localeChanges(loc, current.translations[loc] ?? {}, saved.translations[loc] ?? {})),
+  ]
+}
+
+function asText(value: unknown): string {
+  return isEmptyValue(value) ? '' : String(value)
+}
+
+function localeChange(field: string, loc: string, current: Record<string, unknown>, saved: Record<string, unknown>): PageUnsavedChange {
+  if (!PAGE_UNSAVED_DIFF_FIELDS.includes(field)) return { field, locale: loc }
+  return { field, locale: loc, from: asText(saved[field]), to: asText(current[field]) }
+}
+
+function localeChanges(loc: string, current: Record<string, unknown>, saved: Record<string, unknown>): PageUnsavedChange[] {
+  return changedKeys(PAGE_SETTINGS_LOCALE_FIELDS, current, saved)
+    .map(({ field }) => localeChange(field, loc, current, saved))
+}
+
+/**
+ * The unsaved changes of a page: page-wide fields, then config flags, then per-locale fields
+ * (locales sorted), then `{ field: 'content', locale: editingLocale }` when the content is
+ * unsaved. With no snapshot (create mode) only the content entry can appear.
+ */
+export function listPageUnsavedChanges(
+  state: Record<string, unknown>,
+  saved: PageSettingsSnapshot | null | undefined,
+  contentUnsaved: boolean,
+  editingLocale: string,
+): PageUnsavedChange[] {
+  const out = saved ? settingsChanges(pickPageSettings(state), saved) : []
+  if (contentUnsaved) out.push({ field: 'content', locale: editingLocale })
+  return out
+}
+
 /**
  * Write every listed settings field back from the snapshot onto `state` (all locales).
  * A locale added since has its listed fields cleared; content and other config keys stay.

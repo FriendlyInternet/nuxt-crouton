@@ -9,7 +9,7 @@
  * `usePageRecordDeps()` builds the real ones from the app's auto-imports.
  * Contract: `test/use-page-record.test.ts`.
  */
-import { computed, ref } from 'vue'
+import { computed, readonly, ref } from 'vue'
 import { buildPageSubmitData, type PageSubmitData } from '../utils/page-submit-data'
 import { isPageSettingsUnsaved, pickPageSettings, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
 
@@ -182,6 +182,8 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
   return {
     state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent,
     isSettingsUnsaved, restoreSettings,
+    /** The last saved settings snapshot — the History card lists what differs from it (#5025). */
+    savedSettings: readonly(savedSettings),
   }
 }
 

@@ -117,7 +117,8 @@
       "backToList": "Back to list"
     },
     "editor": {
-      "notSavedYet": "Not saved yet",
+      "unsavedChangesTitle": "Unsaved changes",
+      "unsavedChangesNow": "now · not saved yet",
       "history": "History",
       "historyTitle": "Page history",
       "resetToLastSave": "Reset to last save",

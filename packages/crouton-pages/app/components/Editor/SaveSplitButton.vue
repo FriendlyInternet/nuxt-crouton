@@ -1,20 +1,18 @@
 <script setup lang="ts">
 /**
- * Save split button (#4743) — the edit-mode Save in the editor toolbar.
+ * Save split button (#4743, #5025) — the edit-mode Save in the editor toolbar on a site
+ * WITHOUT Activité (crouton-events). With Activité the toolbar shows a History icon
+ * (carrying the "not saved yet" dot) and a plain Save instead, so this is not used there.
  *
- * A dot + solid while the page has unsaved changes; quiet (neutral outline) but
- * still clickable when nothing is unsaved. The arrow opens:
- * "Not saved yet" · Save · Reset to last save — and, when Activité (crouton-events)
- * is installed, a last group with History (#4935). The split button only shows
- * for a saved page (update mode), so History never appears for a new page.
+ * A dot + solid while the page has unsaved changes — the only "not saved yet" place on
+ * such a site; quiet (neutral outline) but still clickable when nothing is unsaved. The
+ * arrow opens one item: Reset to last save (disabled when there is nothing to reset).
  *
  * @example
  * <CroutonPagesEditorSaveSplitButton
  *   :unsaved="unsaved"
  *   :is-saving="isSaving"
- *   @save="save"
  *   @reset-to-save="resetToSave"
- *   @show-history="showHistory = true"
  * />
  */
 interface Props {
@@ -29,29 +27,14 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  'save': []
   'reset-to-save': []
-  'show-history': []
 }>()
 
 const { t } = useT()
 
-// History reads the Activité log, so it is only offered when that app is installed
-const showHistory = useCroutonApps().hasApp('events')
-
-// "Not saved yet" heading (only while unsaved), Save, and "Reset to last save"
-// (disabled when there is nothing to reset).
-const saveMenuItems = computed(() => {
-  const items: any[] = []
-  if (props.unsaved) items.push({ type: 'label', label: t('pages.editor.notSavedYet') })
-  items.push(
-    { label: t('common.save'), icon: 'i-lucide-save', onSelect: () => emit('save') },
-    { label: t('pages.editor.resetToLastSave'), icon: 'i-lucide-undo-2', color: 'error', disabled: !props.unsaved, onSelect: () => emit('reset-to-save') }
-  )
-  if (!showHistory) return [items]
-  // A second group: the dropdown draws the separator above History
-  return [items, [{ label: t('pages.editor.history'), icon: 'i-lucide-history', onSelect: () => emit('show-history') }]]
-})
+const saveMenuItems = computed(() => [[
+  { label: t('pages.editor.resetToLastSave'), icon: 'i-lucide-undo-2', color: 'error' as const, disabled: !props.unsaved, onSelect: () => emit('reset-to-save') }
+]])
 </script>
 
 <template>
