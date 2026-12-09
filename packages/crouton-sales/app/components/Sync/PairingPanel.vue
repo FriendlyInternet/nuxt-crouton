@@ -2,8 +2,11 @@
 /**
  * Pairing (#806): the "link a till" button plus the one-time code dialog with its
  * countdown and install command. Auto-imported as <SalesSyncPairingPanel>.
+ * `hideButton` renders the dialog only, so a page bar can hold the button and
+ * call the exposed `pair()` (#5041).
  */
 // No eventId is sent with the pairing request on purpose: the code is team-wide, not scoped to an event (#3540).
+const props = withDefaults(defineProps<{ hideButton?: boolean }>(), { hideButton: false })
 const emit = defineEmits<{ closed: [] }>()
 
 const { t } = useT()
@@ -58,12 +61,12 @@ async function copy(text: string) {
   catch { /* clipboard blocked: the text stays selectable */ }
 }
 
-defineExpose({ pair })
+defineExpose({ pair, pairing })
 </script>
 
 <template>
   <div>
-    <UButton icon="i-lucide-monitor-smartphone" :loading="pairing" @click="pair">
+    <UButton v-if="!hideButton" icon="i-lucide-monitor-smartphone" :loading="pairing" @click="pair">
       {{ t('sales.devices.pair') }}
     </UButton>
 
