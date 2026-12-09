@@ -2,13 +2,19 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { computed, ref, onBeforeUnmount } from 'vue'
 import type { CroutonState } from '../../app/composables/useCrouton'
+import { showItemHistory } from '../../app/utils/item-history'
 
 // C2 (#4988): Form.vue never draws 'block' entries, but counts them for slideover levels.
 const croutonStates = ref<CroutonState[]>([])
 
 Object.assign(globalThis, {
   computed,
+  ref,
   onBeforeUnmount,
+  showItemHistory,
+  // History button (#5037) — off here; Form.history.test.ts covers it
+  useCroutonApps: () => ({ hasApp: () => false }),
+  useCollections: () => ({ getConfig: () => undefined }),
   useCrouton: () => ({
     croutonStates,
     close: () => {},
