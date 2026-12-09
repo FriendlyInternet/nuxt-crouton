@@ -608,13 +608,14 @@ test('#4038 T1: a closed or merged PR is passed over silently', () => {
   assert.deepEqual(gate({ pr: gatePr({ merged: true }) }), { merge: false })
 })
 
+// covers: T4 (#5073)
 test('#4038 T1: checksHeldNote keeps the ok, lists the checks, never @mentions', () => {
   const b = checksHeldNote(3195, ['#3942 — CI Gate is still running'])
   assert.match(b, /<!-- pipeline-note -->/)
   assert.match(b, /pi\.dev harness/)
   assert.match(b, /your `ok` is kept/)
   assert.match(b, /- #3942 — CI Gate is still running/)
-  assert.match(b, /reply `ok` again once the checks are green/)
+  assert.match(b, /Reply `ok` → merges once the checks are green/)
   assert.doesNotMatch(b, /@\w/)
 })
 

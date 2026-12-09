@@ -6,6 +6,7 @@
 // Pure; the workflow gathers the facts.
 
 import { effectiveAttempts } from './diagnosis-review.mjs'
+import { okAsk } from './ok-ask.mjs'
 
 /** @returns {{ run: boolean, reason: string }} */
 export function decideFixBotDispatch({ head, base, state, go }) {
@@ -122,7 +123,7 @@ export function redPingHeading({ who, reason, attempts = 0, count = 0, list = ''
     return {
       heading: `🔴 **CI failed on this epic PR** (${n}): ${list}.`,
       needed: `**What's needed:** this epic PR won't merge while CI is red. Push a fix to \`${head}\`, ` +
-        `or reply \`ok\` and the CI fix runs and it merges when green.`,
+        `or ${okAsk('starts the CI fix, then merges the epic into main once green')}.`,
     }
   }
   return {
