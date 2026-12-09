@@ -43,7 +43,11 @@ const headerActions = computed(() => [{
   <div>
     <CroutonPageHeader :title="t('sales.sidebar.events')" :actions="headerActions">
       <template #controls>
-        <CroutonImportButton collection="salesEvents" />
+        <CroutonImportButton collection="salesEvents" color="neutral" variant="ghost" size="sm">
+          <template #default>
+            <span class="sr-only sm:not-sr-only">{{ t('common.import') }}</span>
+          </template>
+        </CroutonImportButton>
       </template>
     </CroutonPageHeader>
 

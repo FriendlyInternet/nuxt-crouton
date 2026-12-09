@@ -558,4 +558,26 @@ describe('Kassa pages: one bar each', () => {
   it('(y) kassa uses the shared section page', () => {
     expect(existsSync(kassaFile('pages/admin/[team]/sales.vue'))).toBe(false)
   })
+
+  // covers: T1 (#5041)
+  it.each(['devices.vue', 'helpers.vue', 'events/[slug]/index.vue'])('(z1) %s draws one bar and no own heading', (f) => {
+    const src = salesPage(f)
+    expect(src).toContain('pageHeader: true')
+    expect(src).toContain('<CroutonPageHeader')
+    expect(src).not.toContain('<h1')
+    expect(src).not.toContain('<h2')
+  })
+
+  // covers: T2 (#5041)
+  it('(z2) devices hides the component heading; kassa\'s import button folds to its icon on a phone', () => {
+    expect(salesPage('devices.vue')).toContain('hide-header')
+    const src = readFileSync(kassaFile('pages/admin/[team]/sales/events/index.vue'), 'utf8')
+    const start = src.indexOf('<CroutonImportButton')
+    const end = src.indexOf('</CroutonImportButton>')
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const slice = src.slice(start, end)
+    expect(slice).toContain('sr-only sm:not-sr-only')
+    expect(slice).toContain('variant="ghost"')
+  })
 })

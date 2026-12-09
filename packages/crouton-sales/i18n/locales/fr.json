@@ -653,7 +653,6 @@
       "outstandingFilterClear": "Afficher toutes les commandes"
     },
     "helpers": {
-      "title": "Bénévoles actifs",
       "description": "Bénévoles actuellement connectés pour tous les événements de cette équipe.",
       "helper": "Bénévole",
       "event": "Événement",
