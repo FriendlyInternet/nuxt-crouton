@@ -332,16 +332,16 @@ jobs:
             const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const pull_number = context.payload.issue.number
-            const { decideEpicMerge, readEpicChecks, reportLine } = await import(
+            const { decideEpicMerge, readEpicChecks, reportLine, epicRedReply } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
             const { ownerMergeGo } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`)
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number })
-            // #4946: check runs minus superseded ones (#2950), the PR's statuses, and main's results for the report.
+            // #4946: check runs minus superseded ones (#2950), the PR's statuses, and main's results (#5008: they decide).
             const { checkRuns, statuses, mainRuns } = await readEpicChecks({ github, owner, repo, sha: pr.head.sha, warn: m => core.warning(m) })
             // One decision (#3105): the owner's standing `ok` (ownerMergeGo — survives a CI-Fix
-            // commit, voided by a worker revision) AND both gates green. The sweep in
+            // commit, voided by a worker revision) AND every check green (#5008). The sweep in
             // automerge-epic-subpr.yml runs the very same call whenever a check finishes.
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pull_number, per_page: 100 })
             const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number, per_page: 100 })
@@ -359,17 +359,15 @@ jobs:
             if (d.action === 'ignore') return
             if (!go.go || await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)).replyIfConflicting({ github, owner, repo, pull_number, say })) return // only while the ok stands; a conflicting PR gets the resolver, not a wait (#3227)
             if (d.action === 'red') {
-              const names = d.failing.map(f => `\`${f}\``).join(', ')
+              const r = epicRedReply(d.failing); if (!r.startFix) { await say(r.note); return } // #5008: the fix bot only finds failed CI/E2E runs
               try {
                 // A limit / 5xx on the dispatch is saved and replayed hourly (#3306), not lost.
                 const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
                 await handoffGuard({ kind: 'dispatch', issue: pull_number, workflow: 'fix-ci-on-failure.yml', inputs: { pr: String(pull_number) } },
                   () => github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'fix-ci-on-failure.yml', ref: 'main',
                     inputs: { pr: String(pull_number) } }))
-                await say(`🔴 **${names} red — the CI fix is running.** This merges when green while your \`ok\` stands.`)
-              } catch (e) {
-                await say(`🔴 **${names} red, and the CI fix could not be started** (${e.message}). Your \`ok\` stands; fix it and it merges when green.`)
-              }
+                await say(r.note)
+              } catch (e) { await say(r.failedNote(e.message)) }
               return
             }
             if (d.action === 'wait') {
@@ -378,7 +376,7 @@ jobs:
               return
             }
             await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'merge', sha: pr.head.sha })
-            await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, both gates green.\n\n${reportLine(d)}`)
+            await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, every check green.\n\n${reportLine(d)}`)
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)

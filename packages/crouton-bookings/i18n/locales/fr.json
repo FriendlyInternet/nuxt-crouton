@@ -246,7 +246,6 @@
       "unknownMember": "Inconnu"
     },
     "emailTemplates": {
-      "title": "Modèles d'e-mails",
       "description": "Configurer les notifications e-mail automatiques pour les réservations",
       "newTemplate": "Nouveau Modèle",
       "add": "Ajouter",
@@ -296,7 +295,6 @@
       }
     },
     "emailLogs": {
-      "title": "Journaux d'e-mails",
       "description": "Suivre les e-mails de notification de réservation envoyés",
       "refresh": "Actualiser",
       "totalEmails": "Total des e-mails",

@@ -120,10 +120,10 @@ exact word they reply.
    see [the pipeline v1 guide](./README.md). A `work-*` PR straight into `main` merges on the
    owner's `ok`, or by itself when every changed file is in the incubator stage and the build review
    said go on its current commit (#3757); the merge check logs the reason.
-7. **Epic → `main`.** The epic PR merges only on **the owner's `ok`**, and only when both `CI Gate`
-   and `E2E Gate` have passed (the `approve-epic` job in `on-comment.yml`, decided by
-   `scripts/epic-merge-decision.mjs`); its merge note also lists the other red checks, split into
-   "would hold" and "red on main too" (#4946).
+7. **Epic → `main`.** The epic PR merges only on **the owner's `ok`**, and only when every check has
+   passed (the `approve-epic` job in `on-comment.yml`, decided by
+   `scripts/epic-merge-decision.mjs`); a check also red on main is not counted, and the merge note
+   lists those (#4946, #5008).
 8. **Staging deploy.** `deploy-apps.yml` (`scripts/deploy-detect.mjs`) deploys the changed apps to staging
    (`scripts/await-staging.mjs` only makes a production deploy wait for staging of the same commit). Once every child of an epic is closed and its merge is on
    staging, `post-test-card.yml` (`scripts/post-test-card.mjs`) posts one test card on the epic and

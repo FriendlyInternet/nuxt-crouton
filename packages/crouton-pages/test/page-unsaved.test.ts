@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import * as Y from 'yjs'
 import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
-import { canonicalTiptap, isLiveContentUnsaved } from '../app/utils/page-unsaved'
+import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
 import { usePageRecord } from '../app/composables/usePageRecord'
 import { slugify } from '../../crouton-core/shared/utils/slugify'
 
@@ -129,5 +129,151 @@ describe('usePageRecord — the saved baseline follows load and save (#4743 T1)'
       deleteItems: async () => true, slugify, currentUserName: () => 'Ada'
     })
     expect(record.savedContent('nl')).toBeNull()
+  })
+})
+
+/**
+ * #5009 — the settings half of "Not saved": Settings/SEO/toolbar fields vs the snapshot
+ * taken from the page state on load and after a save.
+ */
+describe('isPageSettingsUnsaved (#5009)', () => {
+  // The shape a loaded staging row gives: nulls over the defaults, locales without title/slug.
+  const loaded = () => ({
+    id: 'p1',
+    pageType: 'pages:regular',
+    parentId: null,
+    showInNavigation: true,
+    layout: null,
+    ogImage: null,
+    robots: null,
+    status: 'published',
+    visibility: 'public',
+    config: null as Record<string, unknown> | null,
+    updatedAt: 1,
+    translations: {
+      en: { title: 'Home', slug: 'home', seoTitle: 'Home SEO', seoDescription: '', content: doc(para(text('Hi'))) },
+      fr: { title: 'Accueil', slug: 'accueil', content: doc(para(text('Salut'))) },
+      nl: { content: doc(para(text('Hoi'))) },
+    } as Record<string, Record<string, unknown>>,
+  } as Record<string, any>)
+
+  it('T1 — a freshly picked snapshot is not unsaved', () => {
+    const state = loaded()
+    expect(isPageSettingsUnsaved(state, pickPageSettings(state))).toBe(false)
+  })
+
+  it('no snapshot (create mode, loading) is never unsaved', () => {
+    const state = loaded()
+    state.translations.en.title = 'Changed'
+    expect(isPageSettingsUnsaved(state, null)).toBe(false)
+  })
+
+  it('T2 — a changed fr title is unsaved, and changing it back is not', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.fr.title = 'Bienvenue'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+    state.translations.fr.title = 'Accueil'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T3 — a changed nl seoDescription is unsaved', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.nl.seoDescription = 'Een pagina'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('T4 — a changed showInNavigation, or parentId, is unsaved', () => {
+    const a = loaded()
+    const savedA = pickPageSettings(a)
+    a.showInNavigation = false
+    expect(isPageSettingsUnsaved(a, savedA)).toBe(true)
+
+    const b = loaded()
+    const savedB = pickPageSettings(b)
+    b.parentId = 'parent-2'
+    expect(isPageSettingsUnsaved(b, savedB)).toBe(true)
+  })
+
+  it('T5 — a changed status is unsaved', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.status = 'draft'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('T6 — updatedAt, updatedByUser and content are not part of it', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.updatedAt = 999
+    state.updatedByUser = { name: 'Ada' }
+    state.translations.en.content = doc(para(text('Edited content')))
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T7 — undefined vs \'\' and null vs a missing key are the same empty value', () => {
+    const state = loaded()
+    state.translations.en.seoTitle = undefined
+    const saved = pickPageSettings(state)
+    state.translations.en.seoTitle = ''
+    delete state.layout
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T8 — a missing hideNav vs false, and config null vs {}, are not unsaved', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.config = {}
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    state.config = { hideNav: false }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    state.config = { hideNav: true }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('other config keys are out of the compare', () => {
+    const state = loaded()
+    state.config = { collection: 'a' }
+    const saved = pickPageSettings(state)
+    state.config.collection = 'b'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('the snapshot is a copy: later state edits do not move it', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.en.title = 'Changed'
+    expect(saved.translations.en!.title).toBe('Home')
+  })
+
+  it('T10 — restorePageSettings puts the listed fields back for all locales and leaves content alone', () => {
+    const state = loaded()
+    state.config = { hideNav: false, collection: 'keep' }
+    const saved = pickPageSettings(state)
+    const enContent = state.translations.en.content
+    const frContent = state.translations.fr.content
+
+    state.translations.en.title = 'Changed'
+    state.translations.nl.seoDescription = 'Nieuw'
+    state.robots = 'noindex'
+    state.config.hideNav = true
+    state.config.collection = 'edited'
+    state.translations.de = { title: 'Neu', slug: 'neu', content: doc(para(text('Hallo'))) }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+
+    restorePageSettings(state, saved)
+
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    expect(state.translations.en.title).toBe('Home')
+    expect(state.translations.nl.seoDescription).toBeUndefined()
+    expect(state.robots).toBeNull()
+    expect(state.config.hideNav).toBe(false)
+    expect(state.config.collection).toBe('edited')
+    expect(state.translations.de.title).toBeUndefined()
+    expect(state.translations.de.slug).toBeUndefined()
+    expect(state.translations.de.content).toEqual(doc(para(text('Hallo'))))
+    expect(state.translations.en.content).toBe(enContent)
+    expect(state.translations.fr.content).toBe(frContent)
   })
 })

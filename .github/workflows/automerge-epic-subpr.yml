@@ -204,7 +204,7 @@ jobs:
               const redRuns = runs.filter(r => isDone(r) && RED_CONCLUSIONS.includes(r.conclusion))
               let statusRed = false, statuses = []
               try {
-                statuses = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data.statuses || []   // #4946: kept for the epic → main report
+                statuses = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data.statuses || []   // #4946/#5008: used by the epic → main decision
                 if (statuses.some(s => ['failure', 'error'].includes(s.state))) statusRed = true
               } catch (e) { pcore.warning(`combined status for ${ref}: ${e.message}`) }
               return { statusRed, redRuns, statuses }
@@ -352,9 +352,9 @@ jobs:
 
               let gate, fileNames // fileNames: the PR's changed files, fetched lazily at most once (#3306 API budget)
               if (epicToMain) {
-                // epic → main (#3105): the SAME decision the owner's `ok` runs (decideEpicMerge) — both aggregate gates green AND a standing ok.
+                // epic → main (#3105): the SAME decision the owner's `ok` runs (decideEpicMerge) — every check green AND a standing ok.
                 // A green that lands after the ok merges here, with no GitHub auto-merge (which would never consult the ok).
-                const mainRuns = await readMainRuns({ github, owner, repo, checkRuns, wfRuns, warn: m => core.warning(`#${pull_number}: ${m}`) }), statuses = rawRed.statuses   // #4946: report only, logged — never decides
+                const mainRuns = await readMainRuns({ github, owner, repo, checkRuns, wfRuns, warn: m => core.warning(`#${pull_number}: ${m}`) }), statuses = rawRed.statuses   // #5008: decides with the gates
                 const d = decideEpicMerge({ pr, checkRuns, go, mainRuns, statuses }); core.info(`#${pull_number} ${reportLine(d)}`)
                 gate = { merge: d.action === 'merge', reason: d.reason }
               } else {

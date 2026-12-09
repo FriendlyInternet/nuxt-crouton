@@ -2,7 +2,7 @@
 /**
  * Save split button (#4743) — the edit-mode Save in the editor toolbar.
  *
- * A dot + solid while the live copy is unsaved; quiet (neutral outline) but
+ * A dot + solid while the page has unsaved changes; quiet (neutral outline) but
  * still clickable when nothing is unsaved. The arrow opens:
  * "Not saved yet" · Save · Reset to last save — and, when Activité (crouton-events)
  * is installed, a last group with History (#4935). The split button only shows

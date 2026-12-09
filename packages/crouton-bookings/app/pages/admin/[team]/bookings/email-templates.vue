@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Draws its own CroutonPageHeader, so the section bar steps aside (#5003)
+definePageMeta({ pageHeader: true })
+
 const { teamId } = useTeamContext()
 const { t } = useT()
 const { hasApp } = useCroutonApps()
@@ -308,13 +311,9 @@ function getLocationName(locationId: string | null) {
 </script>
 
 <template>
-  <div class="p-4 sm:p-6 space-y-8">
-    <!-- Page Header -->
-    <div class="flex items-center justify-between">
-      <div>
-        <h1 class="text-2xl font-bold">{{ t('bookings.emailTemplates.title') }}</h1>
-        <p class="text-muted mt-1">{{ t('bookings.emailTemplates.description') }}</p>
-      </div>
+  <div>
+    <CroutonPageHeader :title="t('bookings.settings.emailTemplates')">
+      <template #controls>
       <UDropdownMenu
         :items="[
           { label: t('bookings.emailTemplates.triggers.bookingCreated'), icon: 'i-lucide-calendar-plus', onSelect: () => openCreateForm('booking_created') },
@@ -324,10 +323,14 @@ function getLocationName(locationId: string | null) {
         ]"
       >
         <UButton icon="i-lucide-plus" color="primary">
-          {{ t('bookings.emailTemplates.newTemplate') }}
+          <span class="sr-only sm:not-sr-only">{{ t('bookings.emailTemplates.newTemplate') }}</span>
         </UButton>
       </UDropdownMenu>
-    </div>
+      </template>
+    </CroutonPageHeader>
+
+  <div class="p-4 sm:p-6 space-y-8 max-w-5xl">
+    <p class="text-sm text-muted">{{ t('bookings.emailTemplates.description') }}</p>
         <!-- Loading state -->
         <div v-if="status === 'pending'" class="flex justify-center py-12">
           <UIcon name="i-lucide-loader-2" class="size-8 animate-spin text-muted" />
@@ -645,4 +648,5 @@ function getLocationName(locationId: string | null) {
       </UForm>
     </template>
   </UModal>
+  </div>
 </template>

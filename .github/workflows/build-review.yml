@@ -193,12 +193,11 @@ jobs:
           # The newest approved plan comment, if the issue went through plan review.
           gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?per_page=100" \
             --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- pipeline-plan:v1 -->[ \\t]*(\\r?\\n|\\z)")))] | last | .body // ""' > "$D/plan.md"
-          # Prior sent-back rounds for THIS PR.
-          PRIOR="$(gh api --paginate "repos/${{ github.repository }}/issues/${PR}/comments?per_page=100" \
-            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- build-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)"))] | length' | awk '{ s += $1 } END { print s + 0 }')"
-          echo "$PRIOR" > "$D/prior"
           # All PR comments, so the prompt renderer can pick CI's plan-checks table for this head (#3196).
           gh api --paginate --slurp "repos/${{ github.repository }}/issues/${PR}/comments?per_page=100" > "$D/pr-comments.json"
+          # Sent-back rounds for THIS PR since its newest go (#5001); same helper as work-issue-pidev's ROUND_N.
+          PRIOR="$(node scripts/lib/build-review-rounds.mjs "$D/pr-comments.json")"
+          echo "$PRIOR" > "$D/prior"
           # The outside reviewer's state + High findings for this head (#4318); still the trusted checkout here.
           node scripts/lib/outside-review.mjs "$D/pr-comments.json" "$SHA" > "$D/outside.json"
           # The PR head as DATA + its diff; .pi/ is pinned to the default branch so pi starts with trusted settings (#3696).

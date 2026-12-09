@@ -7,6 +7,9 @@
  *
  * @route /admin/[team]/bookings/settings
  */
+// The viewer's own bar is the page's bar, so the section bar steps aside (#5003)
+definePageMeta({ pageHeader: true })
+
 const { t } = useI18n()
 </script>
 
