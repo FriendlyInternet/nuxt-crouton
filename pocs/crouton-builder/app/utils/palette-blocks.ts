@@ -4,9 +4,10 @@ import type { CroutonLayoutBlockDefinition } from '@fyit/crouton-core/app/types/
  * Registered blocks the row leaves out by id (#2559). `bookings-filters`: in a layout
  * it shows only its ⚙️ menu — its location cards need `viewToggles`, which the layout
  * block turns off — so it fills a pane with one icon, and Bookings · Locations already
- * filters. A useful Filters block belongs to #2561.
+ * filters. A useful Filters block belongs to #2561. `bookings-chart` (#2604): the
+ * Builder has no charts package and no bookings store source, so it would get no data.
  */
-const NOT_OFFERED = new Set(['bookings-filters'])
+const NOT_OFFERED = new Set(['bookings-filters', 'bookings-chart'])
 
 /**
  * The blocks the Builder's block row offers (#2559): atomic blocks only, minus

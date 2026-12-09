@@ -10,7 +10,9 @@
       "byLocation": { "title": "Bookings per location" },
       "byStatus": { "title": "Booking status" },
       "bySlot": { "title": "Bookings per time slot" },
-      "byGroup": { "title": "Bookings per group" }
+      "byGroup": { "title": "Bookings per group" },
+      "needsCharts": "Add the charts package to show this chart",
+      "unknownPreset": "This chart type is not available"
     },
     "booking": "Booking",
     "location": "Location",

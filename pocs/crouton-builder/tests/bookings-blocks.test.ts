@@ -93,6 +93,14 @@ describe('bookings blocks in the Builder block row (#2559)', () => {
     expect(existsSync(componentFile('CroutonBookingsLayoutFilters'))).toBe(true)
   })
 
+  // covers: T6 (#2604)
+  it('leaves the bookings chart out of the row but keeps it registered', () => {
+    // No charts package and no bookings store source in the Builder: it would get no data.
+    expect(paletteBlocksOf(Object.values(registry)).some(b => b.id === 'bookings-chart')).toBe(false)
+    expect(registry['bookings-chart']?.component).toBe('CroutonBookingsLayoutChart')
+    expect(existsSync(componentFile('CroutonBookingsLayoutChart'))).toBe(true)
+  })
+
   it('leaves the demo list block as it was, relabelled "Gigs · List" — its own two options, no package scope leaking in', () => {
     const demo = registry['bookings-list']!
     expect(demo.name).toBe('Gigs · List')
