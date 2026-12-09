@@ -11,7 +11,8 @@
  *
  * Pure — no Nuxt runtime.
  */
-import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutNode, LayoutStoreEntry, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 
 export const BLOCK_SOURCES: Record<string, string> = {
   'bookings-locations': 'bookings',
@@ -36,4 +37,22 @@ export function withBlockSources(node: LayoutNode): LayoutNode {
   }
   if (node.type === 'split') return { ...node, children: node.children.map(withBlockSources) }
   return { ...node, layout: { ...node.layout, root: withBlockSources(node.layout.root) } }
+}
+
+/**
+ * Every store copy the builder board needs (#2599): the sources of the whole tree
+ * (base + breakpoints), with defaults filled in. The board renders each pane through
+ * its own renderer, and a renderer with no scope above it makes a PRIVATE copy — so
+ * Products and Order each got their own cart. The board page wraps every pane in one
+ * `CroutonLayoutStoreScope` built from this list, so blocks on one page share a copy.
+ */
+export function boardLayoutStores(tree: LayoutTree | null): LayoutStoreEntry[] {
+  if (!tree) return []
+  return collectLayoutStores({
+    ...tree,
+    root: withBlockSources(tree.root),
+    ...(tree.breakpoints
+      ? { breakpoints: tree.breakpoints.map(bp => (bp.root ? { ...bp, root: withBlockSources(bp.root) } : bp)) }
+      : {}),
+  })
 }
