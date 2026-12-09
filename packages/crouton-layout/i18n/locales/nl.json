@@ -15,7 +15,12 @@
       "collapsed": "Ingeklapt",
       "jumpTo": "Naar {px}px (klik nogmaals om te verwijderen)",
       "confirmDelete": "Klik nogmaals om {px}px te verwijderen",
-      "containerWidth": "Breedte van de container"
+      "containerWidth": "Breedte van de container",
+      "foldedOpen": "Ingeklapte blokken openen",
+      "foldedOpenLayout": "In de layout",
+      "foldedOpenPage": "Over de pagina",
+      "foldedOpenHint": "Voor de hele layout, op elke breedte",
+      "expandBlock": "{name} openen"
     },
     "block": {
       "viable": "In orde",

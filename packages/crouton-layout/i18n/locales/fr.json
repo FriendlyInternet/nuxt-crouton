@@ -15,7 +15,12 @@
       "collapsed": "Replié",
       "jumpTo": "Aller à {px}px (cliquez à nouveau pour supprimer)",
       "confirmDelete": "Cliquez à nouveau pour supprimer {px}px",
-      "containerWidth": "Largeur du conteneur"
+      "containerWidth": "Largeur du conteneur",
+      "foldedOpen": "Les blocs repliés s'ouvrent",
+      "foldedOpenLayout": "Dans la mise en page",
+      "foldedOpenPage": "Par-dessus la page",
+      "foldedOpenHint": "Pour toute la mise en page, à toutes les tailles",
+      "expandBlock": "Ouvrir {name}"
     },
     "block": {
       "viable": "Valide",

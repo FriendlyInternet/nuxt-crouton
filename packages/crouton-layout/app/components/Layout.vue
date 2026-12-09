@@ -59,18 +59,21 @@ const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
 const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
 // …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints.
 const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
+// …and where its folded panes open (#5015).
+const foldedOpen = ref<LayoutTree['foldedOpen']>(props.modelValue?.foldedOpen)
 watch(
   () => props.modelValue,
   (v) => {
     root.value = v?.root ?? null
     sources.value = v?.sources
     breakpoints.value = v?.breakpoints
+    foldedOpen.value = v?.foldedOpen
   },
 )
 
 function apply(next: LayoutNode | null) {
   root.value = next
-  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value) : null)
+  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
 }
 
 // ---- Edit API (provided to every editor pane) -----------------------------

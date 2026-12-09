@@ -30,6 +30,9 @@ beforeEach(() => {
     resolveComponentName: (id: string) => registry[id]?.component ?? null,
     sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
   }))
+  // The renderer reads the panel stack and texts (#5015); this suite never opens a panel.
+  vi.stubGlobal('useCrouton', () => ({ croutonStates: ref([]), openBlockPanel: () => null, close: () => {}, removeState: () => {} }))
+  vi.stubGlobal('useT', () => ({ t: (k: string, p?: Record<string, unknown>) => (p?.name ? `${k}:${p.name}` : k) }))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -71,8 +74,9 @@ function cssVar(el: Element, name: string): string | null {
   return m ? m[1]!.trim() : null
 }
 const leaf = (blockId: string, extra: Partial<LayoutLeaf> = {}): LayoutLeaf => ({ type: 'leaf', blockId, config: { v: 'main' }, ...extra })
-const tabs = (el: Element) => Array.from(el.querySelectorAll('button')).filter(b => (b.getAttribute('title') ?? '').startsWith('Expand'))
-const tabBlock = (b: Element) => (b.getAttribute('title') ?? '').replace(/^Expand (.* · )?/, '')
+const tabs = (el: Element) => Array.from(el.querySelectorAll('button')).filter(b => (b.getAttribute('title') ?? '').startsWith('layout.editor.expandBlock:'))
+// The title names the pane label, else the block id (no leaf here has a label).
+const tabBlock = (b: Element) => (b.getAttribute('title') ?? '').replace(/^layout\.editor\.expandBlock:/, '')
 const message = (el: Element) => Array.from(el.querySelectorAll('div')).find(d => d.children.length === 0 && (d.textContent ?? '').includes('Every pane is tucked')) ?? null
 
 // --- expected (the editor's view) --------------------------------------------
