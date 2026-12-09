@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, watch, useTemplateRef } from 'vue'
 import type { LocationData } from '../types/booking'
-import { ALL_LOCATIONS } from '../utils/location-tabs'
+import { ALL_LOCATIONS, locationMenuItems } from '../utils/location-tabs'
+import type { LocationMenuItem } from '../utils/location-tabs'
 
 /**
  * One sideways-scrolling row of location tabs (#4471), shared by the bookings
- * panel and the booking form. Optional "All" first, an admin "+" after the row
- * (never a tab, so never the active one). With one location no tabs show —
- * only the "+" when `canAdd`.
+ * panel and the booking form. Optional "All" first, an admin "⋯" menu after the
+ * row (never a tab, so never the active one): one line per location (opens its
+ * edit form), then Add location (#4832). With one location no tabs show — only
+ * the "⋯" when `canAdd`.
  */
 interface Props {
   locations: LocationData[]
@@ -15,7 +17,7 @@ interface Props {
   modelValue: string | null
   /** Put an "All" tab first (value `null`) */
   showAll?: boolean
-  /** Show a "+" after the row that emits `add` */
+  /** May manage locations: show the "⋯" menu after the row (emits `edit` / `add`) */
   canAdd?: boolean
   /** Locations that can't be picked (dimmed, disabled) */
   isDisabled?: (id: string) => boolean
@@ -30,6 +32,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   'update:modelValue': [value: string | null]
   add: []
+  edit: [location: LocationData]
 }>()
 
 const { t } = useT()
@@ -69,6 +72,20 @@ const items = computed<LocationTab[]>(() => {
     : tabs
 })
 
+// The "⋯" menu (#4832): every location (same list on "All" or a location), then Add
+const menuItems = computed(() => locationMenuItems({
+  locations: props.locations,
+  title: getLocationTitle,
+  t: key => t(key),
+  onEdit: location => emit('edit', location),
+  onAdd: () => emit('add'),
+}))
+
+// Nuxt UI types a named item slot's `item` as `never` (our `slot` isn't in its generic), so read the dot through the known item shape
+function dotOf(item: unknown): string | undefined {
+  return (item as LocationMenuItem).dot
+}
+
 const boundValue = computed(() => props.modelValue ?? (props.showAll ? ALL_LOCATIONS : undefined))
 
 function onUpdate(v: string | number) {
@@ -107,15 +124,26 @@ watch(() => props.modelValue, revealActiveTab, { flush: 'post' })
         </template>
       </UTabs>
     </div>
-    <UButton
-      v-if="canAdd"
-      icon="i-lucide-plus"
-      size="xs"
-      variant="ghost"
-      color="neutral"
-      class="shrink-0 ms-auto"
-      :aria-label="t('bookings.filters.addLocation')"
-      @click="emit('add')"
-    />
+    <UDropdownMenu v-if="canAdd" :items="menuItems" class="shrink-0 ms-auto">
+      <UButton
+        icon="i-lucide-ellipsis"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        class="shrink-0 ms-auto"
+        :aria-label="t('bookings.filters.locationMenu')"
+      />
+      <template #location-leading="{ item }">
+        <span class="size-5 shrink-0 flex items-center justify-center">
+          <span
+            class="w-2 h-2 rounded-full"
+            :style="{ backgroundColor: dotOf(item) }"
+          />
+        </span>
+      </template>
+      <template #location-trailing>
+        <UIcon name="i-lucide-pencil" class="size-4 shrink-0 text-muted" />
+      </template>
+    </UDropdownMenu>
   </div>
 </template>

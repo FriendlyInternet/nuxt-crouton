@@ -114,7 +114,9 @@ function focusMain() {
 // Top padding: when there's no center nav pill (single page, or hidden via
 // page chrome), content starts at same height as the utility pill
 // Nav pill is at top-4 sm:top-6, so content aligns with it instead of clearing below it
-const topPadding = computed(() => navPillHidden.value ? 'pt-4 sm:pt-6' : 'pt-20 sm:pt-24')
+// The crouton-pt-* class publishes the same padding as --crouton-top-offset (see <style>),
+// so a photo header can pull itself up behind the nav in the server HTML — no page state, no jump.
+const topPadding = computed(() => navPillHidden.value ? 'pt-4 sm:pt-6 crouton-pt-bare' : 'pt-20 sm:pt-24 crouton-pt-nav')
 
 // Apply layout classes to DOM elements
 // Needed because: 1) SSR hydration mismatch, 2) navigation between pages
@@ -138,7 +140,9 @@ function applyLayoutClasses() {
       main.className = 'p-3 sm:p-4'
       break
     default:
-      container.className = 'bg-background min-h-screen'
+      // overflow-x-clip: a full-width photo header (100vw) adds no horizontal scroll;
+      // clip (not hidden) keeps position: sticky working inside the page.
+      container.className = 'bg-background min-h-screen overflow-x-clip'
       main.className = `max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 ${pt} pb-8`
   }
 }
@@ -161,7 +165,7 @@ const containerClasses = computed(() => {
     case 'full-screen':
       return 'min-h-screen'
     default:
-      return 'min-h-screen'
+      return 'min-h-screen overflow-x-clip'
   }
 })
 
@@ -221,8 +225,10 @@ const mainClasses = computed(() => {
 
           <!-- Editor -->
           <div class="flex-1 min-w-0 overflow-y-auto">
+            <!-- runtime-cost-ok: the key changes when the selected page changes; the editor must rebuild so it never shows or saves the previous page's text (#4906) -->
             <CroutonPagesInlineEditor
               v-if="editingPageId || isCreating"
+              :key="editingPageId ?? 'create'"
               :page-id="editingPageId"
               :default-parent-id="isCreating ? createParentId : null"
               @save="handleEditorSave"
@@ -242,3 +248,13 @@ const mainClasses = computed(() => {
     </UDrawer>
   </div>
 </template>
+
+<style>
+/* Top padding as a variable — keep in step with the pt-* classes in topPadding */
+.crouton-pt-nav { --crouton-top-offset: 5rem; }
+.crouton-pt-bare { --crouton-top-offset: 1rem; }
+@media (min-width: 640px) {
+  .crouton-pt-nav { --crouton-top-offset: 6rem; }
+  .crouton-pt-bare { --crouton-top-offset: 1.5rem; }
+}
+</style>
