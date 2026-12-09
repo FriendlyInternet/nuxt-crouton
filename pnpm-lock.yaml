@@ -1593,6 +1593,9 @@ importers:
       '@fyit/crouton-auth':
         specifier: workspace:*
         version: link:../crouton-auth
+      '@fyit/crouton-core':
+        specifier: workspace:*
+        version: link:../crouton-core
       '@nuxt/kit':
         specifier: ^3.14.0
         version: 3.20.2(magicast@0.5.5)
