@@ -48,6 +48,25 @@ describe('buildTranslationRows', () => {
     expect(rows[1]).toMatchObject({ id: 'common.save', hasOverride: true, overrideId: 'ov-1', teamValues: { en: 'Store' } })
   })
 
+  // covers: T5 (#5051)
+  it('fills an override row with empty systemValues from the language files', () => {
+    const item: TranslationDbItem = {
+      ...override,
+      keyPath: 'table.search',
+      category: 'table',
+      systemValues: {},
+      systemId: null,
+      teamValues: { nl: 'Vinden' }
+    }
+    const [row] = buildTranslationRows(['table.search'], [item], systemValuesFor)
+    expect(row).toMatchObject({
+      id: 'table.search',
+      systemValues: systemValuesFor('table.search'),
+      teamValues: { nl: 'Vinden' },
+      hasOverride: true
+    })
+  })
+
   it('appends database-only rows after the language-file keys', () => {
     const rows = buildTranslationRows(['bookings.title', 'common.save'], [dbOnly, override], systemValuesFor)
     expect(rows.map(r => r.keyPath)).toEqual(['bookings.title', 'common.save', 'custom.thing'])

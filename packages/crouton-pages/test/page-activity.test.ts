@@ -30,6 +30,18 @@ const h = vi.hoisted(() => {
     row: null as Record<string, any> | null,
     /** What the update's `.set(arg)` received (#5013). */
     setArg: {} as Record<string, any>,
+    /** The mocked `pagesVersions` table (#5053): column names that can't be confused with the page table's. */
+    PV: { id: 'pv.id', teamId: 'pv.teamId', pageId: 'pv.pageId', locale: 'pv.locale', createdAt: 'pv.createdAt' },
+    seq: 0,
+    /** Recorded `insert(t).values(v)` calls. */
+    inserts: [] as Array<{ t: any, v: any }>,
+    /** Recorded `delete(t).where(cond)` calls. */
+    deletes: [] as Array<{ t: any, cond: any }>,
+    /** Recorded `where(cond)` of each pagesVersions select. */
+    versionWheres: [] as any[],
+    /** Version ids the pagesVersions select serves, newest first. */
+    versionRows: ['v1'] as string[],
+    insertThrows: false,
     ctx: () => ({ team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: 'admin' } })
   }
 })
@@ -46,8 +58,10 @@ vi.mock('drizzle-orm/sqlite-core', () => ({ alias: (t: any) => t }))
 vi.mock('@fyit/crouton-auth/server/database/schema/auth', () => ({ user: {} }))
 vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: h.callHook } }) }))
 vi.mock('../collections/pages/server/database/schema', () => ({
-  pagesPages: { id: 'id', teamId: 'teamId', owner: 'owner', path: 'path', order: 'order' }
+  pagesPages: { id: 'id', teamId: 'teamId', owner: 'owner', path: 'path', order: 'order' },
+  pagesVersions: h.PV
 }))
+vi.mock('nanoid', () => ({ nanoid: () => 'v' + (++h.seq) }))
 vi.mock('../collections/pages/server/database/queries', async orig => ({
   ...(await orig() as object),
   createPagesPage: h.create
@@ -74,27 +88,36 @@ function installDb() {
     return h.stored ? { ...base, translations: structuredClone(h.stored) } : base
   }
   ;(globalThis as any).useDB = () => {
-    const writer = () => () => {
+    const writer = (kind: 'update' | 'delete') => (t: any) => {
       const chain: any = {
         set: (arg: any) => { h.setArg = arg ?? {}; return chain },
-        where: () => chain,
+        where: (cond: any) => { if (kind === 'delete') h.deletes.push({ t, cond }); return chain },
         returning: async () => (h.found ? [{ ...row(), status: 'published', ...h.setArg }] : []),
         then: (res: any) => Promise.resolve([]).then(res)
       }
       return chain
     }
     const select = () => {
+      let versions = false
+      const rows = () => (versions ? h.versionRows.map(id => ({ id })) : [row()])
       const chain: any = {
-        from: () => chain,
+        from: (t: any) => { versions = t === h.PV; return chain },
         leftJoin: () => chain,
-        where: () => chain,
+        where: (cond: any) => { if (versions) h.versionWheres.push(cond); return chain },
         orderBy: () => chain,
-        limit: async () => [row()],
-        then: (res: any) => Promise.resolve([row()]).then(res)
+        limit: async () => rows(),
+        then: (res: any) => Promise.resolve(rows()).then(res)
       }
       return chain
     }
-    return { update: writer(), delete: writer(), select }
+    const insert = (t: any) => ({
+      values: (v: any) => {
+        if (h.insertThrows) throw new Error('insert failed')
+        h.inserts.push({ t, v })
+        return Promise.resolve()
+      }
+    })
+    return { update: writer('update'), delete: writer('delete'), select, insert }
   }
 }
 
@@ -113,7 +136,139 @@ beforeEach(() => {
   h.stored = null
   h.row = null
   h.setArg = {}
+  h.seq = 0
+  h.inserts = []
+  h.deletes = []
+  h.versionWheres = []
+  h.versionRows = ['v1']
+  h.insertThrows = false
   installDb()
+})
+
+/** Flattens nested `and` nodes into the list of their leaf conditions. */
+const flat = (cond: any): any[] => (cond?.op === 'and' ? cond.a.flatMap(flat) : [cond])
+const versionInserts = () => h.inserts.filter(i => i.t === h.PV)
+const versionDeletes = () => h.deletes.filter(d => d.t === h.PV)
+
+describe('a text save keeps a copy of that language, newest 20 (#5053)', () => {
+  const patch = (body: any) => (patchHandler as any)({ __params: { pageId: 'p1' }, __body: body })
+  const stored = () => ({
+    en: { title: 'Home', slug: 'home', content: storedDoc('Hello') },
+    fr: { title: 'Accueil', slug: 'accueil', content: storedDoc('Bonjour') },
+    nl: { title: 'Thuis', slug: 'thuis', content: storedDoc('Hallo') }
+  })
+
+  // covers: T16
+  it('a French text change inserts one FR copy and names it in the metadata', async () => {
+    h.stored = stored()
+    await patch({ translations: { fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Salut') } } })
+    expect(versionInserts()).toHaveLength(1)
+    expect(versionInserts()[0].v).toMatchObject({ teamId: 'team_1', pageId: 'p1', locale: 'fr', content: liveDoc('Salut'), createdBy: 'u1' })
+    const id = versionInserts()[0].v.id
+    expect(id).toBeTruthy()
+    expect(activityCalls()[0].metadata.versions).toEqual({ fr: id })
+  })
+
+  // covers: T16
+  it('only the French title changed → no copy, no versions', async () => {
+    h.stored = stored()
+    await patch({ translations: { fr: { title: 'Accueil 2', slug: 'accueil' } } })
+    expect(versionInserts()).toHaveLength(0)
+    expect(activityCalls()[0].metadata).not.toHaveProperty('versions')
+  })
+
+  // covers: T16
+  it('a new language with only a title → no copy', async () => {
+    h.stored = stored()
+    await patch({ translations: { de: { title: 'Startseite', slug: 'start' } } })
+    expect(activityCalls()[0].metadata.locales).toEqual(['de'])
+    expect(versionInserts()).toHaveLength(0)
+    expect(activityCalls()[0].metadata).not.toHaveProperty('versions')
+  })
+
+  // covers: T16
+  it('a removed language → no copy', async () => {
+    h.stored = stored()
+    await patch({ translations: { fr: null } })
+    expect(activityCalls()[0].metadata.locales).toEqual(['fr'])
+    expect(versionInserts()).toHaveLength(0)
+    expect(activityCalls()[0].metadata).not.toHaveProperty('versions')
+  })
+
+  // covers: T16
+  it('FR and NL text both changed → two copies, both named', async () => {
+    h.stored = stored()
+    await patch({ translations: {
+      fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Salut') },
+      nl: { title: 'Thuis', slug: 'thuis', content: liveDoc('Hoi') }
+    } })
+    const ins = versionInserts()
+    expect(ins.map(i => i.v.locale)).toEqual(['fr', 'nl'])
+    expect(activityCalls()[0].metadata.versions).toEqual({ fr: ins[0]!.v.id, nl: ins[1]!.v.id })
+  })
+
+  // covers: T17
+  it('21 copies → one delete of only the oldest id', async () => {
+    h.stored = stored()
+    h.versionRows = Array.from({ length: 21 }, (_, i) => `id${i}`)
+    await patch({ translations: { fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Salut') } } })
+    expect(versionDeletes()).toHaveLength(1)
+    expect(versionDeletes()[0]!.cond).toEqual({ op: 'in', a: 'pv.id', b: ['id20'] })
+  })
+
+  // covers: T17
+  it('20 copies → no delete', async () => {
+    h.stored = stored()
+    h.versionRows = Array.from({ length: 20 }, (_, i) => `id${i}`)
+    await patch({ translations: { fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Salut') } } })
+    expect(versionDeletes()).toHaveLength(0)
+  })
+
+  // covers: T18
+  it('the trim reads only that team, page and language', async () => {
+    h.stored = stored()
+    await patch({ translations: { fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Salut') } } })
+    expect(h.versionWheres).toHaveLength(1)
+    const leaves = flat(h.versionWheres[0])
+    expect(leaves).toContainEqual({ op: 'eq', a: 'pv.teamId', b: 'team_1' })
+    expect(leaves).toContainEqual({ op: 'eq', a: 'pv.pageId', b: 'p1' })
+    expect(leaves).toContainEqual({ op: 'eq', a: 'pv.locale', b: 'fr' })
+  })
+
+  // covers: T19
+  it('a failing copy never fails the save; History gets no versions', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.stored = stored()
+    h.insertThrows = true
+    const insertSpy = vi.fn()
+    const db = (globalThis as any).useDB
+    ;(globalThis as any).useDB = () => {
+      const d = db()
+      return { ...d, insert: (t: any) => { insertSpy(t); return d.insert(t) } }
+    }
+    const result: any = await patch({ translations: { fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Salut') } } })
+    expect(insertSpy).toHaveBeenCalledWith(h.PV)
+    expect(result).toMatchObject({ id: 'p1', status: 'published' })
+    expect(activityCalls()).toHaveLength(1)
+    expect(activityCalls()[0].metadata).not.toHaveProperty('versions')
+    expect(activityCalls()[0].metadata.locales).toEqual(['fr'])
+  })
+
+  // covers: T20
+  it('page delete removes that page\'s copies', async () => {
+    await remove()
+    expect(versionDeletes()).toHaveLength(1)
+    const leaves = flat(versionDeletes()[0]!.cond)
+    expect(leaves).toContainEqual({ op: 'eq', a: 'pv.pageId', b: 'p1' })
+    expect(leaves).toContainEqual({ op: 'eq', a: 'pv.teamId', b: 'team_1' })
+  })
+
+  // covers: T20
+  it('a page delete that 404s touches no copies', async () => {
+    h.found = false
+    await expect(remove()).rejects.toMatchObject({ status: 404 })
+    expect(versionDeletes()).toHaveLength(0)
+  })
 })
 
 describe('page saves record the languages they changed (#4934)', () => {

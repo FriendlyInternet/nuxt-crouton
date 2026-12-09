@@ -1,8 +1,9 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
-import { eq, and } from 'drizzle-orm'
+import { eq, and, desc, inArray } from 'drizzle-orm'
+import { nanoid } from 'nanoid'
 import { useNitroApp } from 'nitropack/runtime'
-import { pagesPages } from '../../../../database/schema'
+import { pagesPages, pagesVersions } from '../../../../database/schema'
 import { updatePagesPage, getPagesPagesByIds } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { isLiveContentUnsaved } from '../../../../../../../app/utils/page-unsaved'
@@ -113,6 +114,8 @@ export default defineEventHandler(async (event) => {
   // locale; omitted locales and fields stay untouched. The default-locale
   // invariant is enforced on the merged result, not the wire payload.
   let locales: string[] | undefined
+  let prevTranslations: Record<string, any> = {}
+  let changedLocs: string[] = []
   if (body.translations) {
     const [existing] = await getPagesPagesByIds(team.id, [pageId]) as any[]
     const merged: Record<string, any> = { ...(existing?.translations ?? {}) }
@@ -129,7 +132,9 @@ export default defineEventHandler(async (event) => {
         statusText: `Translations for title, slug (${defaultLocale}) are required`
       })
     }
-    const changed = changedLocales(existing?.translations ?? {}, merged)
+    prevTranslations = existing?.translations ?? {}
+    const changed = changedLocales(prevTranslations, merged)
+    changedLocs = changed
     if (changed.length) locales = changed
     body.translations = merged
   }
@@ -156,6 +161,33 @@ export default defineEventHandler(async (event) => {
   const result = await updatePagesPage(pageId, team.id, user.id, updates, { seesAll: true })
   dbTimer.end()
 
+  // Keep a copy of each language whose text changed, newest 20 per page per language (#5053).
+  // Guarded: a failed copy never fails the save; it only leaves `versions` out of History.
+  let versions: Record<string, string> | undefined
+  try {
+    const db = useDB() as any
+    const out: Record<string, string> = {}
+    for (const loc of changedLocs) {
+      const next = (body.translations as any)?.[loc]?.content
+      if (next === undefined || next === null || next === '') continue // removed language, or title only
+      if (!contentChanged(prevTranslations[loc]?.content, next)) continue
+      const id = nanoid()
+      await db.insert(pagesVersions).values({ id, teamId: team.id, pageId, locale: loc, content: next, createdAt: new Date(), createdBy: user.id })
+      out[loc] = id
+      // Trim to the newest 20 in code: no `.limit()`/`.offset()` (SQLite needs LIMIT before OFFSET)
+      const rows = await db.select({ id: pagesVersions.id }).from(pagesVersions)
+        .where(and(eq(pagesVersions.teamId, team.id), eq(pagesVersions.pageId, pageId), eq(pagesVersions.locale, loc)))
+        .orderBy(desc(pagesVersions.createdAt), desc(pagesVersions.id)) as Array<{ id: string }>
+      const extra = rows.slice(20).map(r => r.id)
+      if (extra.length) await db.delete(pagesVersions).where(inArray(pagesVersions.id, extra))
+    }
+    if (Object.keys(out).length) versions = out
+  }
+  catch (err) {
+    console.error('[pages-pages] Version write failed:', err)
+    versions = undefined
+  }
+
   // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
   try {
     // The page name History shows (#5013): the changed language's title, else the default's, else any
@@ -169,7 +201,7 @@ export default defineEventHandler(async (event) => {
     await useNitroApp().hooks.callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'pagesPages',
       itemId: pageId, before: before && trimmed.before, after: trimmed.after, source: 'crouton-pages',
-      metadata: { ...(itemTitle ? { itemTitle } : {}), ...(locales ? { locales } : {}) },
+      metadata: { ...(itemTitle ? { itemTitle } : {}), ...(locales ? { locales } : {}), ...(versions ? { versions } : {}) },
     })
   }
   catch (err) { console.error('[pages-pages] Activity hook failed:', err) }

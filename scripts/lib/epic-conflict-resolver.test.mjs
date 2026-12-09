@@ -154,5 +154,6 @@ test('T4 refusals that do not count: older head, non-bot author, posted before t
 })
 test('the sweep starts the fixer for a work-<N> → main PR too (real YAML)', () => {
   const y = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
-  assert.match(y, /if \(\(epicToMain \|\| leafToMain\) && state === 'dirty'\)/)
+  // #3395: the release head is excluded — changesets/action rebuilds that branch itself
+  assert.match(y, /if \(\(epicToMain \|\| leafToMain\) && state === 'dirty' && pr\.head\.ref !== 'changeset-release\/main'\)/)
 })

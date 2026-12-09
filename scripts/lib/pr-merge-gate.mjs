@@ -16,6 +16,7 @@ import { stages, unstaged } from '../../harness.config.mjs'
 //   work-* → main  : owner `ok` + (review go on the head, or the ok came after the review result of the newest
 //                    commit that can void an ok — `countedReview`); else `ok-waiting` (#5002). An early ok on an
 //                    incubator-only PR still merges at once (#3757). `countedReview` defaults to `headReview`.
+//   changeset-release/main → main : owner ok + green CI, no build review (#3395)
 //   work-* → main, every file in the incubator stage + build review go on the current head → merges
 //                    without the owner's ok (#3757); `files` is changedPaths() of the PR's listFiles (a rename counts its old path too)
 //   epic/* → main  : not decided here — scripts/epic-merge-decision.mjs owns it (#3105)
@@ -29,11 +30,15 @@ import { stages, unstaged } from '../../harness.config.mjs'
 // `code` lets the caller react to a specific hold (e.g. warn once when the CI Gate never reported).
 const hold = (code, reason) => ({ merge: false, code, reason })
 
+// #3395: the changesets "Version Packages" PR — merged by the owner's ok alone (it carries versions + changelogs).
+export const RELEASE_HEAD = 'changeset-release/main'
+const releaseToMain = (base, head) => base === 'main' && head === RELEASE_HEAD
+
 const okAfter = (go, ownerHold) =>
   Boolean(ownerHold?.at && go?.go && go.approvedAt && new Date(go.approvedAt) > new Date(ownerHold.at))
 
 const preflight = ({ baseRef, head, red, ciGate, mergeableState }) => {
-  const leafToMain = baseRef === 'main' && head.startsWith('work-')
+  const leafToMain = (baseRef === 'main' && head.startsWith('work-')) || releaseToMain(baseRef, head)
   if (!leafToMain && !String(baseRef).startsWith('epic/')) return hold('ineligible', `base ${baseRef} / head ${head} is not an auto-merge shape`)
   if (['dirty', 'blocked'].includes(mergeableState)) return hold('unmergeable', `not auto-mergeable (state=${mergeableState})`)
   if (red) return hold('red', 'has a failing check')
@@ -84,6 +89,8 @@ const okDecision = (ctx) => {
 }
 
 const mainDecision = (ctx) => {
+  // #3395: the release PR needs only the owner's ok (no incubator shortcut, no build review); a new release commit voids the ok in ownerMergeGo.
+  if (ctx.headRef === RELEASE_HEAD) return ctx.go?.go ? ctx.ok('owner ok, release PR') : hold('no-ok', "waits for the owner's ok")
   if (!ctx.go?.go) return noOkDecision(ctx)
   return mergeSinceHold(ctx) || okDecision(ctx)
 }
@@ -101,7 +108,7 @@ const epicDecision = ({ labels, go, ownerHold, short, reviewedGo, ok }) => {
 
 export function decideReview({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, countedReview, files }) {
   const ok = (r) => ({ merge: true, code: 'merge', reason: r })
-  const ctx = { labels, go, ownerHold, headReview, countedReview, files, ok, reviewedGo: headReview?.kind === 'other', short: String(headSha || '').slice(0, 8) }
+  const ctx = { headRef: String(headRef ?? ''), labels, go, ownerHold, headReview, countedReview, files, ok, reviewedGo: headReview?.kind === 'other', short: String(headSha || '').slice(0, 8) }
   return baseRef === 'main' ? mainDecision(ctx) : epicDecision(ctx)
 }
 
@@ -135,7 +142,7 @@ export function skipBeforeReads({ draft, authorIsPipeline, baseRef, headRef }) {
   const base = String(baseRef), head = String(headRef)
   if (draft) return { skip: true, code: 'draft' }
   const epicToMain = base === 'main' && head.startsWith('epic/')
-  const leafToMain = base === 'main' && head.startsWith('work-')
+  const leafToMain = (base === 'main' && head.startsWith('work-')) || releaseToMain(base, head)
   if (!base.startsWith('epic/') && !epicToMain && !leafToMain) return { skip: true, code: 'not-epic-base' }
   if (authorIsPipeline !== true) return { skip: true, code: 'not-pipeline' }
   return { skip: false }

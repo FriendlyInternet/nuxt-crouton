@@ -64,6 +64,13 @@
       "when": 1796709999394,
       "tag": "0008_brown_baron_zemo",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796826445108,
+      "tag": "0009_uneven_firelord",
+      "breakpoints": true
     }
   ]
 }

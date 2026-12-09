@@ -35,6 +35,10 @@
     "required": true,
     "reads": [
       {
+        "path": "/api/teams/{teamId}/translations-ui/with-system?locale=nl",
+        "expectStatus": [200]
+      },
+      {
         "path": "/api/teams/{teamId}/email-logs",
         "expectStatus": [200]
       },

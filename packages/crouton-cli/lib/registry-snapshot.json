@@ -698,6 +698,7 @@
         "CroutonRedirectsList",
         "CroutonSubBar",
         "CroutonTableHeader",
+        "CroutonTabs",
         "CroutonTabsPanel",
         "CroutonTreeView",
         "CroutonUsersCardMini",

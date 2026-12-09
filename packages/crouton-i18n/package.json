@@ -57,5 +57,10 @@
     "@fyit/crouton-core": "workspace:0.x",
     "drizzle-orm": ">=0.30.0",
     "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "better-sqlite3": "^12.4.1",
+    "drizzle-kit": "catalog:",
+    "drizzle-orm": "catalog:"
   }
 }

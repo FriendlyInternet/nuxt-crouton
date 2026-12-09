@@ -13,7 +13,7 @@ export interface TranslationDbItem {
   category: string
   namespace: string
   systemValues: Record<string, string>
-  systemId: string
+  systemId: string | null
   isOverrideable: boolean
   teamValues: Record<string, string> | null
   hasOverride: boolean
@@ -38,7 +38,7 @@ export function buildTranslationRows(
   systemValuesFor: (key: string) => Record<string, string>
 ): TranslationRow[] {
   const dbMap = new Map((dbItems ?? []).map(i => [i.keyPath, i]))
-  const fileRows = keys.map(key => dbRow(dbMap.get(key)) ?? systemRow(key, systemValuesFor(key)))
+  const fileRows = keys.map(key => dbRow(dbMap.get(key), systemValuesFor) ?? systemRow(key, systemValuesFor(key)))
   const keySet = new Set(keys)
   const dbOnlyRows = [...dbMap.values()].filter(i => !keySet.has(i.keyPath)).map(toRow)
   return [...fileRows, ...dbOnlyRows]
@@ -48,8 +48,15 @@ function toRow(item: TranslationDbItem): TranslationRow {
   return { ...item, id: item.keyPath }
 }
 
-function dbRow(item: TranslationDbItem | undefined): TranslationRow | undefined {
-  return item && toRow(item)
+/** A database row for a language-file key; empty `systemValues` are filled from the files. */
+function dbRow(
+  item: TranslationDbItem | undefined,
+  systemValuesFor: (key: string) => Record<string, string>
+): TranslationRow | undefined {
+  if (!item) return undefined
+  const v = item.systemValues
+  if (!v || Object.keys(v).length === 0) return toRow({ ...item, systemValues: systemValuesFor(item.keyPath) })
+  return toRow(item)
 }
 
 function systemRow(key: string, systemValues: Record<string, string>): TranslationRow {

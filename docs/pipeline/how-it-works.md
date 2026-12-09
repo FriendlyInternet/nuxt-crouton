@@ -219,6 +219,7 @@ The table below is generated from the workflow files and the grouping in
 | [deploy-themes-playground.yml](../../.github/workflows/deploy-themes-playground.yml) | Deploy Themes Playground | `push`, `pull_request`, `workflow_dispatch` |
 | [deploy-ticket-editor.yml](../../.github/workflows/deploy-ticket-editor.yml) | Deploy ticket-editor Worker | `push`, `workflow_dispatch` |
 | [release-venue-bundle.yml](../../.github/workflows/release-venue-bundle.yml) | Release venue bundle | `workflow_dispatch`, `push` |
+| [release.yml](../../.github/workflows/release.yml) | Release | `push`, `workflow_dispatch` |
 | [teardown-app.yml](../../.github/workflows/teardown-app.yml) | teardown-app | `workflow_dispatch` |
 | [teardown-on-removal.yml](../../.github/workflows/teardown-on-removal.yml) | teardown-on-removal | `push` |
 

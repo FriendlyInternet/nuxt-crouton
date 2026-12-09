@@ -4,16 +4,18 @@
  * toolbar / header. It's a bordered, padded horizontal strip with leading /
  * default / trailing slots, optionally sticky over a scrolling container.
  *
- * It owns ONLY layout: spacing, the divider, background, horizontal-overflow
- * scrolling, (opt-in) sticky pinning, and (opt-in) auto-hide on scroll. It
+ * It owns ONLY layout: spacing, the divider, background, (opt-in) sticky
+ * pinning, and (opt-in) auto-hide on scroll. It
  * deliberately hosts NO tabs / filter / dropdown logic — that's slot content. If
  * you ever reach for a `mode="tabs|filters"` prop, stop: the content belongs in
  * a slot.
  *
+ * Tabs on a SubBar: use `CroutonTabs`, which scrolls sideways itself (#5058).
+ *
  * Consumers (epic #307): the pages editor language bar (leading = language
  * dropdown, trailing = Preview), sales settings tabs (default = tab strip,
  * sticky + auto-hide), the sales orders filter bar (default = filters, sticky +
- * auto-hide).
+ * auto-hide), and `CroutonTabs` (record-form tabs via `CroutonFormLayout`).
  *
  * @example
  * <CroutonSubBar sticky auto-hide>

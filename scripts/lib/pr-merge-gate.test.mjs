@@ -42,6 +42,32 @@ test('6. epic-based PR needs build:approved, even with go', () => {
   assert.equal(e([]).merge, false)
   assert.equal(e(['build:approved']).merge, true)
 })
+// #3395: the changesets "Version Packages" PR into main — owner ok + green CI, no build review.
+const release = (o = {}) => leaf({ headRef: 'changeset-release/main', files: ['packages/crouton-core/package.json', 'packages/crouton-core/CHANGELOG.md'], ...o })
+test('#3395 release PR: no owner ok → hold no-ok', () => {
+  const r = release({ go: { go: false } })
+  assert.equal(r.merge, false)
+  assert.equal(r.code, 'no-ok')
+})
+test('#3395 release PR: ok + CI Gate green + no build review on the head → merge', () => {
+  const r = release()
+  assert.equal(r.merge, true)
+  assert.equal(r.code, 'merge')
+})
+test('#3395 a work-* → main PR in the same state still waits for the review (ok-waiting, #5002)', () => {
+  assert.equal(leaf({ files: ['packages/crouton-core/package.json'] }).code, 'ok-waiting')
+})
+test('#3395 release PR: ok + a red check → hold red', () => {
+  const r = release({ red: true })
+  assert.equal(r.merge, false)
+  assert.equal(r.code, 'red')
+})
+test('#3395 release PR: skipBeforeReads no longer says not-epic-base; feature/x still ineligible', () => {
+  assert.deepEqual(skipBeforeReads({ baseRef: 'main', headRef: 'changeset-release/main', authorIsPipeline: true }), { skip: false })
+  assert.equal(skipBeforeReads({ baseRef: 'main', headRef: 'feature/x', authorIsPipeline: true }).code, 'not-epic-base')
+  assert.equal(leaf({ headRef: 'feature/x' }).code, 'ineligible')
+})
+
 test('7. non-work-* head into main is declined; epic → main is decided elsewhere (#3105)', () => {
   assert.equal(leaf({ headRef: 'feature/x' }).merge, false)
   for (const labels of [[], ['build:approved']]) for (const go of [true, false]) {
@@ -694,7 +720,7 @@ test('#4164 T3: a standing owner ok (no later commit) means nothing more is need
 // #5002: the automerge job imports main's scripts, so the workflow must run on the old ones too.
 test('#5002: automerge guards the new exports while main lacks them', () => {
   const yml = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
-  assert.match(yml, /countedReview: leafToMain && typeof countedReviewState === 'function' \? countedReviewState\(/)
+  assert.match(yml, /countedReview: leafToMain && pr\.head\.ref\.startsWith\('work-'\) && typeof countedReviewState === 'function' \? countedReviewState\(/)
   assert.match(yml, /typeof mayNeedReview === 'function' \? !mayNeedReview\(\{ pr, checks \}\) : !needsReview\(\{ pr, checks, comments: \[\] \}\)\) return/)
   assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 2)
 })
