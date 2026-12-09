@@ -24,6 +24,7 @@ const emit = defineEmits<{
   'update:selectedLocations': [value: string[]]
   'update:showCancelled': [value: boolean]
   'add-location': []
+  'edit-location': [location: LocationData]
 }>()
 
 const { t } = useT()
@@ -69,6 +70,7 @@ const { t } = useT()
       :can-add="canManageLocations"
       @update:model-value="emit('update:selectedLocations', locationsFor($event))"
       @add="emit('add-location')"
+      @edit="emit('edit-location', $event)"
     />
   </div>
 </template>
