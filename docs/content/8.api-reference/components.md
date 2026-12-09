@@ -510,7 +510,7 @@ ShortcutHint - Display keyboard shortcut badges Renders keyboard shortcuts as st
 
 ## CroutonSubBar
 
-CroutonSubBar — a thin, presentational secondary bar that sits under a primary toolbar / header. It's a bordered, padded horizontal strip with leading / default / trailing slots, optionally sticky over a scrolling container. It owns ONLY layout: spacing, the divider, background, horizontal-overflow scrolling, (opt-in) sticky pinning, and (opt-in) auto-hide on scroll. It deliberately hosts NO tabs 
+CroutonSubBar — a thin, presentational secondary bar that sits under a primary toolbar / header. It's a bordered, padded horizontal strip with leading / default / trailing slots, optionally sticky over a scrolling container. It owns ONLY layout: spacing, the divider, background, (opt-in) sticky pinning, and (opt-in) auto-hide on scroll. It deliberately hosts NO tabs / filter / dropdown logic — tha
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -583,6 +583,16 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 | `modelValue` | `string` | yes |  |
 | `placeholder` | `string` | no |  |
 | `debounceMs` | `number` | no |  |
+
+## CroutonTabs
+
+CroutonTabs — the one tab strip (#5058). Nuxt UI `UTabs` (no content panels) on a sticky, auto-hiding `CroutonSubBar`. The look comes from ONE app-config value, `croutonTabs.variant` ('link' default \| 'pill'); no screen passes its own variant. The list scrolls sideways (`SCROLL_ROW_X`). With more than 3 tabs that all have icons, a phone shows icons only (labels stay for screen readers).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `items` | `TabsItem[]` | yes |  |
+| `modelValue` | `string \| number` | no |  |
+| `bar` | `boolean` | no | Wrap in `<CroutonSubBar sticky auto-hide>` (default). `false`: bare tabs. |
 
 ## CroutonTabsPanel
 

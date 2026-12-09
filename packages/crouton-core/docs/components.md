@@ -681,6 +681,22 @@ File: `app/components/TableHeader.vue`
 | --- | --- |
 | `extraButtons` | `{}` |
 
+## CroutonTabs
+
+The one tab strip: underline or pill tabs (app config croutonTabs.variant) on a sticky bar that slides away on scroll
+
+File: `app/components/Tabs.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `items` | `TabsItem[]` | - | yes |  |
+| `modelValue` | `string \| number` | `undefined` | no |  |
+| `bar` | `boolean` | `true` | no | Wrap in `<CroutonSubBar sticky auto-hide>` (default). `false`: bare tabs. |
+
+| Event | Payload |
+| --- | --- |
+| `update:modelValue` | `[value: string \| number]` |
+
 ## CroutonTabsPanel
 
 Shared shell for a tabbed admin section: one top bar with title and tabs
