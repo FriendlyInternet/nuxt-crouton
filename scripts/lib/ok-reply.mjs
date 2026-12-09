@@ -9,13 +9,23 @@ const TEXT = {
   'ok-again': 'Your earlier `ok` came before this verdict — reply `ok` again to merge as is.',
 }
 
+// #5002: a work PR into main — the owner's early `ok` is kept and waits for the build review.
+const MAIN = {
+  pending: { reason: 'main-waiting', text: 'Your `ok` is kept. It merges by itself if the build review says go.' },
+  failed: { reason: 'main-failed', text: 'The build review could not run after your `ok`. Reply `ok` again to merge anyway.' },
+  round1: { reason: 'main-no-go', text: 'The build review said no-go after your `ok`. Reply `ok` again to merge anyway.' },
+  final: { reason: 'main-no-go', text: 'The build review said no-go after your `ok`. Reply `ok` again to merge anyway.' },
+  'needs-owner': { reason: 'main-needs-owner', text: 'The build review asked you a question after your `ok`. Reply `ok` again to merge anyway.' },
+}
+
 /**
- * @param {{ state?: {kind: string}, ownerOk: boolean, okBeforeFinal?: boolean }} input
+ * @param {{ state?: {kind: string}, ownerOk: boolean, okBeforeFinal?: boolean, main?: boolean }} input — `main`: a work PR into main (#5002)
  * @returns {{ reason: string, text: string } | null}
  */
-export function chooseOkReply({ state, ownerOk, okBeforeFinal = false }) {
+export function chooseOkReply({ state, ownerOk, okBeforeFinal = false, main = false }) {
   if (!ownerOk) return null
   const kind = state?.kind
+  if (main) return Object.hasOwn(MAIN, String(kind)) ? { ...MAIN[kind] } : null
   if (kind === 'final' || kind === 'needs-owner') return okBeforeFinal ? { reason: 'ok-again', text: TEXT['ok-again'] } : null
   if (kind === 'pending' || kind === 'round1' || kind === 'failed') return { reason: kind, text: TEXT[kind] }
   return null
