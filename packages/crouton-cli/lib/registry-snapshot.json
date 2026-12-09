@@ -54,10 +54,7 @@
     "category": "addon",
     "ai": {
       "composables": [
-        {
-          "name": "useCroutonAnalytics",
-          "description": "track()/pageview()/identify()/optOut() with a swappable provider resolved from runtime config"
-        }
+        "useCroutonAnalytics"
       ]
     }
   },
@@ -609,10 +606,7 @@
     "category": "addon",
     "ai": {
       "composables": [
-        {
-          "name": "useCollectionChart",
-          "description": "Fetch and transform collection data for charting"
-        }
+        "useCollectionChart"
       ],
       "components": [
         "CroutonChartsWidget",
