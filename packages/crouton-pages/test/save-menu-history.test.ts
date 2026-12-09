@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
 /**
- * #4935 — the Save menu offers History only when Activité (crouton-events) is installed;
- * a new page has no Save menu at all (the toolbar shows a plain Create button).
+ * #5025 (was #4935) — the editor toolbar's History icon and Save.
+ *
+ * Rule: "not saved yet" shows in exactly one place in the top bar. With Activité
+ * (crouton-events) that is a dot on the History icon, next to one plain Save (no chip, no
+ * arrow). Without Activité there is no History; Save keeps the dot and an arrow whose menu
+ * holds only "Reset to last save". A new page shows a plain Create button.
+ *
  * Mounts the real SaveSplitButton.vue and Toolbar.vue: vitest.config.ts stubs every .vue it
  * does not list, so this file compiles the two SFCs itself with vue/compiler-sfc (no edit to
- * the shared test config). Their Nuxt UI children are stubbed. The dropdown stub renders every item of every group
- * as a button, with a `data-group` index, so the test can see which group History sits in.
+ * the shared test config). Their Nuxt UI children are stubbed. The UChip stub renders
+ * `data-show` from its `show` prop, so the test can tell a visible dot from a hidden one.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -53,9 +58,17 @@ const UDropdownMenu = defineComponent({
         'data-menu-item': '',
         'data-group': String(gi),
         'data-icon': item.icon,
+        'data-disabled': item.disabled ? 'true' : 'false',
         'onClick': () => item.onSelect?.()
       }, item.label)))
     ])
+  }
+})
+const UChip = defineComponent({
+  name: 'UChip',
+  props: { show: { type: Boolean, default: true } },
+  setup(p, { slots, attrs }) {
+    return () => h('div', { ...attrs, 'data-chip': '', 'data-show': String(p.show) }, slots.default?.())
   }
 })
 const passthrough = (name: string, attr: string) => defineComponent({
@@ -68,7 +81,7 @@ const passthrough = (name: string, attr: string) => defineComponent({
 const components = {
   UButton,
   UDropdownMenu,
-  UChip: passthrough('UChip', 'data-chip'),
+  UChip,
   UFieldGroup: passthrough('UFieldGroup', 'data-split-button'),
   UIcon: passthrough('UIcon', 'data-uicon'),
   CroutonPagesEditorSaveSplitButton: SaveSplitButton
@@ -84,36 +97,79 @@ beforeEach(() => {
 })
 
 const toolbarProps = { status: 'draft', visibility: 'public', isRegularPage: true, isSaving: false }
+const mountToolbar = (extra: Record<string, unknown>) =>
+  mount(Toolbar, { props: { ...toolbarProps, action: 'update', pageId: 'p1', ...extra }, global: { components } })
 
-describe('Save menu History item (#4935)', () => {
-  // covers: T1
-  it('with Activité installed, the last menu group is exactly one History item, and clicking it emits show-history', async () => {
+describe('Toolbar History icon and Save (#5025 T2)', () => {
+  // covers: T2
+  it('with Activité and unsaved: the dot wraps the History icon, Save has no chip, and there is no Save menu', () => {
     eventsInstalled = true
-    const wrapper = mount(SaveSplitButton, { props: { isSaving: false }, global: { components } })
+    const wrapper = mountToolbar({ unsaved: true })
 
-    const items = wrapper.findAll('[data-menu-item]')
-    const lastGroup = items.at(-1)!.attributes('data-group')
-    const inLastGroup = items.filter(i => i.attributes('data-group') === lastGroup)
-    expect(lastGroup).not.toBe('0')
-    expect(inLastGroup).toHaveLength(1)
-    expect(inLastGroup[0]!.attributes('data-icon')).toBe('i-lucide-history')
-    expect(inLastGroup[0]!.text()).toBe('pages.editor.history')
+    const dots = wrapper.findAll('[data-review="editor-not-saved"]')
+    expect(dots).toHaveLength(1)
+    expect(dots[0]!.attributes('data-show')).toBe('true')
+    expect(dots[0]!.find('button[data-icon="i-lucide-history"]').exists()).toBe(true)
 
-    await inLastGroup[0]!.trigger('click')
+    const save = wrapper.findAll('button[type="submit"]')
+    expect(save).toHaveLength(1)
+    expect(save[0]!.attributes('data-icon')).toBe('i-lucide-save')
+    expect(save[0]!.element.closest('[data-chip]')).toBeNull()
+
+    expect(wrapper.find('[data-review="editor-save-menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-split-button]').exists()).toBe(false)
+  })
+
+  // covers: T2
+  it('with Activité and nothing unsaved: no visible dot anywhere in the toolbar', () => {
+    eventsInstalled = true
+    const wrapper = mountToolbar({ unsaved: false })
+
+    expect(wrapper.find('button[data-icon="i-lucide-history"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-chip]').filter(c => c.attributes('data-show') === 'true')).toHaveLength(0)
+  })
+
+  // covers: T2
+  it('with Activité: clicking the History icon makes the toolbar emit show-history', async () => {
+    eventsInstalled = true
+    const wrapper = mountToolbar({ unsaved: false })
+
+    await wrapper.find('button[data-icon="i-lucide-history"]').trigger('click')
     expect(wrapper.emitted('show-history')).toHaveLength(1)
   })
 
-  // covers: T1
-  it('without Activité, the menu has no History item', () => {
+  // covers: T2
+  it('without Activité: no History icon; Save keeps the dot and an arrow with only Reset to last save', async () => {
     eventsInstalled = false
-    const wrapper = mount(SaveSplitButton, { props: { isSaving: false }, global: { components } })
+    const wrapper = mountToolbar({ unsaved: true })
 
-    expect(wrapper.findAll('[data-menu-item]').length).toBeGreaterThan(0)
-    expect(wrapper.find('[data-menu-item][data-icon="i-lucide-history"]').exists()).toBe(false)
+    expect(wrapper.find('[data-icon="i-lucide-history"]').exists()).toBe(false)
+    const dot = wrapper.find('[data-review="editor-not-saved"]')
+    expect(dot.attributes('data-show')).toBe('true')
+    expect(dot.find('button[type="submit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-review="editor-save-menu"]').exists()).toBe(true)
+
+    const items = wrapper.findAll('[data-menu-item]').filter(i => i.element.closest('[data-split-button]'))
+    expect(items).toHaveLength(1)
+    expect(items[0]!.text()).toBe('pages.editor.resetToLastSave')
+    expect(items[0]!.attributes('data-disabled')).toBe('false')
+
+    await items[0]!.trigger('click')
+    expect(wrapper.emitted('reset-to-save')).toHaveLength(1)
   })
 
-  // covers: T1
-  it('a new page (create mode): the toolbar shows the Create button and no split button, so no History', () => {
+  // covers: T2
+  it('without Activité and nothing unsaved: Reset to last save is disabled', () => {
+    eventsInstalled = false
+    const wrapper = mount(SaveSplitButton, { props: { isSaving: false, unsaved: false }, global: { components } })
+
+    const items = wrapper.findAll('[data-menu-item]')
+    expect(items).toHaveLength(1)
+    expect(items[0]!.attributes('data-disabled')).toBe('true')
+  })
+
+  // covers: T2
+  it('a new page (create mode): one Create submit, no split button and no History', () => {
     eventsInstalled = true
     const wrapper = mount(Toolbar, { props: { ...toolbarProps, action: 'create' }, global: { components } })
 
@@ -122,16 +178,5 @@ describe('Save menu History item (#4935)', () => {
     expect(create[0]!.text()).toBe('common.create')
     expect(wrapper.find('[data-split-button]').exists()).toBe(false)
     expect(wrapper.find('[data-icon="i-lucide-history"]').exists()).toBe(false)
-  })
-
-  // covers: T1
-  it('a saved page (update mode): clicking History in the Save menu makes the toolbar emit show-history', async () => {
-    eventsInstalled = true
-    const wrapper = mount(Toolbar, { props: { ...toolbarProps, action: 'update', pageId: 'p1' }, global: { components } })
-
-    const split = wrapper.find('[data-split-button]')
-    expect(split.exists()).toBe(true)
-    await split.find('[data-menu-item][data-icon="i-lucide-history"]').trigger('click')
-    expect(wrapper.emitted('show-history')).toHaveLength(1)
   })
 })

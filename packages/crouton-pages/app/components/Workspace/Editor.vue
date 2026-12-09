@@ -2,7 +2,7 @@
 import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecord'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
-import { isLiveContentUnsaved } from '../../utils/page-unsaved'
+import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -60,7 +60,7 @@ const showAiGenerator = ref(false)
 const {
   state, action, isLoading, isSaving, loadError,
   reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord, savedContent,
-  isSettingsUnsaved, restoreSettings,
+  isSettingsUnsaved, restoreSettings, savedSettings,
 } = usePageRecord(
   { pageId: () => props.pageId, defaultParentId: () => props.defaultParentId, fallbackLocale: () => locale.value },
   usePageRecordDeps(() => getCurrentUser().name),
@@ -292,6 +292,11 @@ async function handleSubmit() {
     }
     return
   }
+  // History lists the new save (#5025). The Activité row is written after the reply
+  // (waitUntil), so refresh now and once more a second later — one retry, no polling.
+  // Optional calls: without crouton-events the History component is a stub with no refresh.
+  historyRef.value?.refresh?.()
+  setTimeout(() => historyRef.value?.refresh?.(), 1000)
   emit('save', result.page)
 }
 
@@ -345,7 +350,7 @@ const localeOptions = computed(() =>
 // Multi-locale apps only: a single-locale app needs no selector.
 const showLanguageBar = computed(() => localeOptions.value.length > 1)
 
-// Unsaved (#4743, #5009) — the dot on Save: the live copy of the editing locale differs from the
+// Unsaved (#4743, #5009) — the "not saved yet" dot (on the History icon, or on Save without Activité, #5025): the live copy of the editing locale differs from the
 // saved content, OR a Settings/SEO/toolbar field differs from the last save (usePageRecord's
 // snapshot; works without collab too). `liveTick` follows the live fragment's own change events (observeDeep),
 // so a typed edit, Claude's edit_page and a Reset to last save all re-run the compare.
@@ -371,11 +376,16 @@ const isContentUnsaved = computed(() => {
 })
 const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
 
+// What is unsaved, field by field — the History panel's unsaved card (#5025). Same checks as isUnsaved.
+const unsavedChanges = computed(() => action.value === 'update'
+  ? listPageUnsavedChanges(state.value, savedSettings.value, isContentUnsaved.value, editingLocale.value)
+  : [])
+
 // Reset to last save (#4743, #5009): settings go back from the snapshot (this form, all
 // locales); when the content was unsaved, the server resets this locale's live room to the
 // saved content. That update reaches this editor too, observeDeep fires, and the
-// dot on Save goes away on its own.
-// The Save split-button menu's "Save" item submits the same form as the button.
+// dot goes away on its own.
+// The History unsaved card's Save submits the same form as the toolbar Save (#5025).
 const formRef = ref<{ submit: () => Promise<void> } | null>(null)
 const showThrowAwayConfirm = ref(false)
 const isThrowingAway = ref(false)
@@ -419,6 +429,8 @@ const showPreview = ref(false)
 
 // History panel (#4935): this page's changes from the Activité log
 const showHistory = ref(false)
+// The History list, refreshed after a save (#5025); the core stub exposes nothing
+const historyRef = ref<{ refresh?: () => unknown } | null>(null)
 
 // Detect optional packages via croutonApps registration
 const { hasApp } = useCroutonApps()
@@ -540,7 +552,6 @@ defineExpose({ state })
         @show-preview="showPreview = true"
         @cancel="emit('cancel')"
         @delete="handleDelete"
-        @save="formRef?.submit()"
         @reset-to-save="showThrowAwayConfirm = true"
         @show-history="showHistory = true"
         @close="emit('close')"
@@ -645,7 +656,7 @@ defineExpose({ state })
       :initial-locale="editingLocale"
     />
 
-    <!-- History panel (#4935) — opened from the Save menu -->
+    <!-- History panel (#4935) — opened from the toolbar History icon (#5025) -->
     <USlideover v-model:open="showHistory" side="right" :ui="{ content: 'w-full sm:max-w-md' }">
       <template #content="{ close }">
         <div class="flex flex-col h-full">
@@ -664,8 +675,18 @@ defineExpose({ state })
             />
           </div>
           <div class="flex-1 overflow-auto p-4">
+            <!-- Unsaved card (#5025): what changed since the last save, with Save + Reset -->
+            <CroutonPagesEditorUnsavedCard
+              v-if="isUnsaved"
+              class="mb-4"
+              :changes="unsavedChanges"
+              :is-saving="isSaving"
+              @save="formRef?.submit()"
+              @reset-to-save="showThrowAwayConfirm = true"
+            />
             <CroutonActivityItemHistory
               v-if="state.id"
+              ref="historyRef"
               collection-name="pagesPages"
               :item-id="state.id"
             />
