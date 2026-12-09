@@ -31,7 +31,8 @@ A card whose ticket is claimed by a chat (#4019) — directly, or via its parent
 
 Ready cards (#5007): two `review` cards for work that only waits for the owner's ok, after the other PR rules. Both need
 an open, non-draft PR into `main` from a branch in this repo, no merge conflict (`mergeable_state` from `GET /pulls/{n}`;
-`dirty` stops the card, `blocked` is normal) and no comment the owner typed since the newest counted commit. Finished
+`dirty` stops the card, `blocked` is normal; null / `unknown` = not computed yet: no new card, a stored one stays, no
+error, read again next sync) and no comment the owner typed since the newest counted commit. Finished
 ticket: a `work-<n>` PR by a pipeline bot, build review go on the head, `CI Gate` + `E2E Gate` green and finished, no
 other finished check red (`Merge decision` ignored, superseded runs dropped), not only `pocs/` files (old name of a move
 counts); ask "The build review said go. Reply ok and it goes to main.". Finished epic: an `epic/<n>-…` PR by a pipeline

@@ -273,17 +273,43 @@ describe('runCardsSync — ready cards (#5007)', () => {
   })
 
   const stored = { id: 'r1', kind: 'review', sourceType: 'pr', sourceNumber: 60, sourceCommentId: 'ready:abc60', title: 'PR 60', ask: 'old', link: 'x', payload: {}, state: 'waiting', askedAt: READ_AT }
-  for (const fail of ['check-runs', 'pull', 'actions', 'status', 'unknown'] as const) {
+  for (const fail of ['check-runs', 'pull', 'actions', 'status'] as const) {
     // covers: T4
     it(`a failed ready read (${fail}) → the PR is skipped and its stored card is untouched`, async () => {
       gh.extraPulls = [ticketPr]
       gh.commitSha[60] = 'abc60'
       gh.comments[60] = [goComment]
-      if (fail === 'unknown') gh.mergeable[60] = 'unknown'
-      else gh.failReady = fail
+      gh.failReady = fail
       gh.existingCards = [stored]
       const out = await sync()
+      expect(out.error).toContain('GitHub 500')
       expect(out.skipped).toContain(60)
+      expect(readyCards()).toEqual([])
+      expect(updateInboxCard.mock.calls.some((c: any[]) => c[0] === 'r1')).toBe(false)
+    })
+  }
+
+  for (const state of [null, 'unknown'] as const) {
+    // covers: T4
+    it(`mergeable_state ${state} (not computed yet) → no ready card, no error`, async () => {
+      gh.extraPulls = [ticketPr]
+      gh.commitSha[60] = 'abc60'
+      gh.comments[60] = [goComment]
+      gh.mergeable[60] = state
+      const out = await sync()
+      expect(out.error).toBeUndefined()
+      expect(readyCards()).toEqual([])
+    })
+
+    // covers: T4
+    it(`mergeable_state ${state} (not computed yet) → a stored ready card is untouched, no error`, async () => {
+      gh.extraPulls = [ticketPr]
+      gh.commitSha[60] = 'abc60'
+      gh.comments[60] = [goComment]
+      gh.mergeable[60] = state
+      gh.existingCards = [stored]
+      const out = await sync()
+      expect(out.error).toBeUndefined()
       expect(readyCards()).toEqual([])
       expect(updateInboxCard.mock.calls.some((c: any[]) => c[0] === 'r1')).toBe(false)
     })

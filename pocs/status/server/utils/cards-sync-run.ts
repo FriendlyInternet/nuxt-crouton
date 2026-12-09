@@ -73,7 +73,8 @@ const epicNumber = (ref: string | undefined) => {
 /**
  * #5007: what a ready card needs that the open-PR list lacks — `mergeable_state`, and the head's check
  * runs, workflow runs and statuses (the merge check's reads). Objects, not arrays, so one page each:
- * more rows than one page, or a `mergeable_state` GitHub hasn't computed yet, counts as a failed read.
+ * more rows than one page counts as a failed read. A `mergeable_state` GitHub hasn't computed yet is
+ * not an error: the PR is "not known yet" — no new ready card, a stored one stays — and the next sync reads it again.
  */
 type Page<K extends string, T> = { total_count?: number } & { [k in K]?: T[] }
 
@@ -87,16 +88,16 @@ async function onePage<K extends string, T>(gh: GhSource, path: string, key: K):
   return { rows, error: null }
 }
 
-/** `mergeable_state` of PR `n`; one GitHub hasn't computed yet (null / `unknown`) is an error. */
-async function mergeState(gh: GhSource, n: number): Promise<{ state: string, error: string | null }> {
+/** `mergeable_state` of PR `n`; one GitHub hasn't computed yet (null / `unknown`) is `pending`, not an error. */
+async function mergeState(gh: GhSource, n: number): Promise<{ state: string, pending: boolean, error: string | null }> {
   const r = await ghFetch<{ mergeable_state?: string | null }>(gh, `/repos/${REPO}/pulls/${n}`, { fresh: true })
-  if (r.error) return { state: '', error: r.error }
+  if (r.error) return { state: '', pending: false, error: r.error }
   const state = r.data?.mergeable_state ?? ''
-  if (!state || state === 'unknown') return { state: '', error: `PR #${n}: mergeable_state not computed yet` }
-  return { state, error: null }
+  if (!state || state === 'unknown') return { state: '', pending: true, error: null }
+  return { state, pending: false, error: null }
 }
 
-async function readReady(gh: GhSource, n: number, sha: string): Promise<{ data: { mergeableState: string, checks: PrChecks } | null, error: string | null }> {
+async function readReady(gh: GhSource, n: number, sha: string): Promise<{ data: { mergeableState: string, checks: PrChecks } | null, pending?: boolean, error: string | null }> {
   const [pr, cr, wr, st] = await Promise.all([
     mergeState(gh, n),
     onePage<'check_runs', GhCheckRun>(gh, `/repos/${REPO}/commits/${sha}/check-runs?per_page=100`, 'check_runs'),
@@ -105,6 +106,7 @@ async function readReady(gh: GhSource, n: number, sha: string): Promise<{ data: 
   ])
   const error = [pr, cr, wr, st].map(x => x.error).find(Boolean)
   if (error) return { data: null, error }
+  if (pr.pending) return { data: null, pending: true, error: null }
   return { data: { mergeableState: pr.state, checks: { runs: cr.rows, workflowRuns: wr.rows, statuses: st.rows } }, error: null }
 }
 
@@ -151,6 +153,8 @@ async function readPr(gh: GhSource, p: GhPull, note: Note): Promise<SyncItem> {
   if (detailError) return failed(item, note, detailError)
   if (!readyKind(item) || !item.headSha) return item
   const r = await readReady(gh, p.number, item.headSha)
+  // Merge state not computed yet: skip the PR this sync like a failed read, but with no error line.
+  if (r.pending) { item.readError = true; return item }
   if (!r.data) return failed(item, note, r.error)
   item.mergeableState = r.data.mergeableState
   item.checks = r.data.checks
