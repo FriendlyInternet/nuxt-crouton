@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { decideTestCard, buildCard, buildTestMail, extractChecks, extractSummary, deriveApps, buildEvidence } from './test-card.mjs'
 import { loadApps } from './deploy-detect.mjs'
-import { epicOnMain, findEpicPrs, findTicketPrs, allPages } from './lib/epic-on-main.mjs'
+import { epicMainState, allPages } from './lib/epic-on-main.mjs'
 
 const REPO = process.env.DIGEST_REPO || 'FriendlyInternet/nuxt-crouton'
 const [OWNER, NAME] = REPO.split('/')
@@ -45,17 +45,8 @@ async function gh(path, init) {
 const ghAll = path => allPages(page => gh(`${path}${path.includes('?') ? '&' : '?'}page=${page}`))
 const labelNames = it => (it.labels || []).map(l => (typeof l === 'string' ? l : l.name))
 
-/**
- * Is the epic's work on main, and through which PRs? (#4912) Injected I/O:
- *   timeline(n) → EVERY event of the epic's timeline (all pages) · pull(n) → PR
- *   listByHead(n) → PRs whose head is work-<n> (only asked when no epic PR merged)
- * Returns epicOnMain()'s { onMain, via, prs, open }.
- */
-export async function epicMainState({ epicNumber, subIssues = [], timeline, pull, listByHead }) {
-  const mainPrs = await findEpicPrs({ epicNumber, timeline, pull })
-  const ticketPrs = mainPrs.some(p => p.merged_at) ? {} : await findTicketPrs({ subIssues, listByHead })
-  return epicOnMain({ epicNumber, mainPrs, subIssues, ticketPrs })
-}
+// epicMainState lives in lib/epic-on-main.mjs (#5052); re-exported for existing importers.
+export { epicMainState }
 
 // Is this commit contained in the deployed commit?
 async function isContained(sha) {

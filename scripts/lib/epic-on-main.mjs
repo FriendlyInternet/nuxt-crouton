@@ -70,6 +70,19 @@ export async function findTicketPrs({ subIssues = [], listByHead }) {
   return out
 }
 
+/**
+ * Is the epic's work on main, and through which PRs? (#4912) Injected I/O:
+ *   timeline(n) → EVERY event of the epic's timeline (all pages) · pull(n) → PR
+ *   listByHead(n) → PRs whose head is work-<n> (only asked when no epic PR merged)
+ * Returns epicOnMain()'s { onMain, via, prs, open }. Shared by post-test-card.mjs and
+ * handle-test-reply.mjs (#5052) — one copy of the reads.
+ */
+export async function epicMainState({ epicNumber, subIssues = [], timeline, pull, listByHead }) {
+  const mainPrs = await findEpicPrs({ epicNumber, timeline, pull })
+  const ticketPrs = mainPrs.some(p => p.merged_at) ? {} : await findTicketPrs({ subIssues, listByHead })
+  return epicOnMain({ epicNumber, mainPrs, subIssues, ticketPrs })
+}
+
 /** Every page of a 100-per-page list: getPage(1), getPage(2), … until a short (or empty) page. */
 export async function allPages(getPage) {
   const all = []
