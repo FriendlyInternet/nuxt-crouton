@@ -2,8 +2,9 @@
 /**
  * Handle the owner's reply to an epic test card (#2542, epic #2519).
  *
- *   `ok`              → status:to-test → status:verified
+ *   `ok`              → status:to-test or status:failed (and status:blocked) → status:verified (#5067)
  *   `not ok: <note>`  → status:to-test → status:failed + a new sub-issue of the epic carrying <note>
+ *                       (also on an already-failed epic: another fix task, status:failed stays)
  *
  * Parsing is parseTestReply() in approval.mjs; the decision here is the pure decideTestReply().
  * Labels are removed THEN added so the label events fire (adding one an issue already has is a no-op).
@@ -22,7 +23,7 @@ const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
  * @returns {{ act: false, reason: string } | { act: true, result: 'ok'|'not-ok', note: string }}
  */
 export function decideTestReply({ labels = [], body = '', association = '' } = {}) {
-  if (!labels.includes('status:to-test')) return { act: false, reason: 'not awaiting a test' }
+  if (!labels.includes('status:to-test') && !labels.includes('status:failed')) return { act: false, reason: 'not awaiting a test' }
   if (!TRUSTED.has(association)) return { act: false, reason: 'commenter is not the owner/a collaborator' }
   const { result, note } = parseTestReply(body)
   if (!result) return { act: false, reason: 'comment is not an ok / not ok reply' }
@@ -107,6 +108,43 @@ export async function handOffEpic({ gh, repo, number, issue, labels, dispatch, l
   log.log(`handle-test-reply: #${number} verified — ${reason}; postmortem.yml dispatched`)
 }
 
+const CLEARED_ON_OK = ['status:to-test', 'status:failed', 'status:blocked']
+
+/**
+ * Apply a decided test reply: labels, the follow-up fix task, the note, and (on `ok`) the hand-off.
+ *   gh(path, init?) → parsed JSON · repo 'owner/name' · labels: the epic's current labels
+ *   decision: an acting decideTestReply() result · handOff(labels) → the verified hand-off
+ * An `ok` clears status:to-test, status:failed and status:blocked — the `ok` is the owner's answer (#5067).
+ * A `not ok` leaves status:blocked alone. Removing a missing label is fine (`.catch`).
+ */
+export async function applyTestReply({ gh, repo, number, labels = [], decision, handOff }) {
+  const base = `/repos/${repo}/issues/${number}`
+  const del = label => Promise.resolve()
+    .then(() => gh(`${base}/labels/${encodeURIComponent(label)}`, { method: 'DELETE' }))
+    .catch(() => {})
+  let child = null
+  if (decision.result === 'not-ok') {
+    const { title, body } = buildFailureIssue({ epicNumber: number, note: decision.note })
+    child = await gh(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title, body, labels: ['type:fix'] }) })
+    await gh(`${base}/sub_issues`, { method: 'POST', body: JSON.stringify({ sub_issue_id: child.id }) })
+    await del('status:to-test')
+    await gh(`${base}/labels`, { method: 'POST', body: JSON.stringify({ labels: ['status:failed'] }) })
+    await gh(`${base}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body: `❌ Marked **failed**. Your note became a new task: #${child.number}\n\n${PROV}` })
+    })
+    return { child }
+  }
+  for (const label of CLEARED_ON_OK) await del(label)
+  await gh(`${base}/labels`, { method: 'POST', body: JSON.stringify({ labels: ['status:verified'] }) })
+  await gh(`${base}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ body: `✅ Marked **verified** — thanks for testing.\n\n${PROV}` })
+  })
+  await handOff([...labels.filter(l => !CLEARED_ON_OK.includes(l)), 'status:verified'])
+  return { child }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const token = process.env.GITHUB_TOKEN
   const number = Number(process.env.ISSUE_NUMBER)
@@ -155,20 +193,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   console.log(`handle-test-reply: #${number} ${d.result} → ${next}${APPLY ? '' : ' (dry-run)'}`)
   if (!APPLY) process.exit(0)
 
-  let child = null
-  if (d.result === 'not-ok') {
-    const { title, body } = buildFailureIssue({ epicNumber: number, note: d.note })
-    child = await gh(`/repos/${REPO}/issues`, { method: 'POST', body: JSON.stringify({ title, body, labels: ['type:fix'] }) })
-    await gh(`${base}/sub_issues`, { method: 'POST', body: JSON.stringify({ sub_issue_id: child.id }) })
-  }
-  await gh(`${base}/labels/${encodeURIComponent('status:to-test')}`, { method: 'DELETE' }).catch(() => {})
-  await gh(`${base}/labels`, { method: 'POST', body: JSON.stringify({ labels: [next] }) })
-  const msg = d.result === 'ok'
-    ? '✅ Marked **verified** — thanks for testing.'
-    : `❌ Marked **failed**. Your note became a new task: #${child.number}`
-  await gh(`${base}/comments`, {
-    method: 'POST',
-    body: JSON.stringify({ body: `${msg}\n\n${PROV}` })
-  })
-  if (d.result === 'ok') await handOff([...labels.filter(l => l !== 'status:to-test'), 'status:verified'])
+  const { child } = await applyTestReply({ gh, repo: REPO, number, labels, decision: d, handOff })
+  if (child) console.log(`handle-test-reply: #${number} fix task #${child.number} created`)
 }

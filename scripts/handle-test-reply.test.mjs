@@ -2,7 +2,7 @@
 //   node --test scripts/handle-test-reply.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideTestReply, buildFailureIssue, verifiedNote, handOffEpic } from './handle-test-reply.mjs'
+import { decideTestReply, buildFailureIssue, verifiedNote, handOffEpic, applyTestReply } from './handle-test-reply.mjs'
 
 const base = { labels: ['epic', 'status:to-test'], association: 'OWNER' }
 
@@ -19,6 +19,81 @@ test('ignored unless the card is awaiting a test', () => {
 })
 test('ignored from a non-collaborator', () => {
   assert.equal(decideTestReply({ ...base, association: 'NONE', body: 'ok' }).act, false)
+})
+// ── A failed epic (#5067): a later `ok` / `not ok` still answers it. ──
+test('T1 owner ok on a failed + blocked epic → verified', () => {
+  assert.deepEqual(
+    decideTestReply({ labels: ['status:failed', 'status:blocked', 'epic'], body: 'ok', association: 'OWNER' }),
+    { act: true, result: 'ok', note: '' }
+  )
+})
+test('T2 owner not ok on a failed epic → another fix task with the note', () => {
+  assert.deepEqual(
+    decideTestReply({ labels: ['status:failed'], body: 'not ok: x', association: 'OWNER' }),
+    { act: true, result: 'not-ok', note: 'x' }
+  )
+})
+test('T3 a non-collaborator ok on a failed epic is refused by the trust check', () => {
+  assert.deepEqual(
+    decideTestReply({ labels: ['status:failed'], body: 'ok', association: 'NONE' }),
+    { act: false, reason: 'commenter is not the owner/a collaborator' }
+  )
+})
+function recordingGh() {
+  const calls = []
+  const gh = async (path, init = {}) => {
+    const call = { method: init.method || 'GET', path, body: init.body ? JSON.parse(init.body) : undefined }
+    calls.push(call)
+    if (call.method === 'POST' && /\/issues$/.test(path)) return { id: 1, number: 99 }
+    return {}
+  }
+  return { gh, calls }
+}
+test('T4 applyTestReply ok on a failed + blocked epic clears both, verifies and hands off', async () => {
+  const { gh, calls } = recordingGh()
+  const handed = []
+  await applyTestReply({
+    gh, repo: 'o/r', number: 5,
+    labels: ['status:failed', 'status:blocked', 'status:ready-to-close'],
+    decision: { act: true, result: 'ok', note: '' },
+    handOff: async l => { handed.push(l) }
+  })
+  const dels = calls.filter(c => c.method === 'DELETE').map(c => c.path)
+  assert.ok(dels.some(p => p.endsWith('status%3Afailed')))
+  assert.ok(dels.some(p => p.endsWith('status%3Ablocked')))
+  assert.ok(calls.some(c => c.method === 'POST' && c.path.endsWith('/labels') && JSON.stringify(c.body) === JSON.stringify({ labels: ['status:verified'] })))
+  assert.ok(calls.some(c => c.method === 'POST' && c.path.endsWith('/comments') && /Marked \*\*verified\*\*/.test(c.body.body)))
+  assert.equal(handed.length, 1)
+  assert.ok(handed[0].includes('status:verified'))
+  assert.ok(handed[0].includes('status:ready-to-close'))
+  assert.ok(!handed[0].includes('status:failed'))
+  assert.ok(!handed[0].includes('status:blocked'))
+})
+test('T4 applyTestReply ok still succeeds when a label is missing (DELETE throws)', async () => {
+  const calls = []
+  const gh = async (path, init = {}) => {
+    calls.push({ method: init.method, path })
+    if (init.method === 'DELETE') throw new Error('GitHub 404')
+    return {}
+  }
+  let handed = 0
+  await applyTestReply({ gh, repo: 'o/r', number: 5, labels: ['status:failed'], decision: { act: true, result: 'ok', note: '' }, handOff: async () => { handed++ } })
+  assert.equal(handed, 1)
+  assert.ok(calls.some(c => c.method === 'POST' && c.path.endsWith('/labels')))
+})
+test('T4 applyTestReply not ok on a failed epic makes a fix task and leaves the hold', async () => {
+  const { gh, calls } = recordingGh()
+  let handed = 0
+  const { child } = await applyTestReply({
+    gh, repo: 'o/r', number: 5, labels: ['status:failed', 'status:blocked'],
+    decision: { act: true, result: 'not-ok', note: 'still broken' },
+    handOff: async () => { handed++ }
+  })
+  assert.equal(child.number, 99)
+  assert.ok(calls.some(c => c.method === 'POST' && c.path === '/repos/o/r/issues' && c.body.title.startsWith('Fix: test of #')))
+  assert.ok(!calls.some(c => c.method === 'DELETE' && c.path.endsWith('status%3Ablocked')))
+  assert.ok(calls.some(c => c.method === 'POST' && c.path.endsWith('/labels') && c.body.labels[0] === 'status:failed'))
+  assert.equal(handed, 0)
 })
 test('ordinary chatter is not a verdict', () => {
   assert.equal(decideTestReply({ ...base, body: "it's ok I guess" }).act, false)
