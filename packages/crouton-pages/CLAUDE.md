@@ -55,7 +55,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `server/api/teams/[id]/pages/[slug].get.ts` | Get single page by slug |
 | `app/stubs/AIPageGenerator.vue` | Stub for AI page generator (real impl in crouton-ai) |
 | `collections/pages/` | **The `pagesPages` collection, owned end to end (#2278)** — schema, queries, CRUD routes, types, list, composable. See *The `pages` collection ships with this package* |
-| `server/db/schema.ts` | Re-exports `pagesPages` so NuxtHub / `db:generate` in each consuming app picks up the table |
+| `server/db/schema.ts` | Re-exports `pagesPages` and `pagesVersions` so NuxtHub / `db:generate` in each consuming app picks up both tables |
 | `nuxt.config.ts` | Layer configuration (extends `collections/pages`) |
 | `seed/index.ts` | Seed provider + `createPageWithBlocks` helper (`@fyit/crouton-pages/seed`) — injected onto `SeedContext` for block packages |
 
@@ -100,12 +100,12 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 ├── app/composables/usePagesPages.ts          # columns, zod schema, pagesPagesConfig
 ├── app/components/List.vue                   # PagesPagesList
 ├── server/api/teams/[id]/pages-pages/        # CRUD + move/reorder routes
-└── server/database/{schema,queries}.ts       # pages_pages table + query functions
+└── server/database/{schema,queries}.ts       # pages_pages + pages_versions tables + query functions
 ```
 
 - `nuxt.config.ts` extends `collections/pages`; `app/app.config.ts` registers `pagesPages` under
-  `croutonCollections`; `server/db/schema.ts` re-exports the table so each app's `db:generate`
-  picks it up. Table name, API path and registry key are byte-identical to what apps used to
+  `croutonCollections`; `server/db/schema.ts` re-exports the tables (`pagesPages`, `pagesVersions`) so each app's
+  `db:generate` picks them up. Table name, API path and registry key are byte-identical to what apps used to
   generate, so a deployed database needs no migration.
 - **Moved from kassa's generated layer** (it carried the real hand edits: null-tolerant types
   #1403, partial-locale PATCH #1414, pagination, server timing). The one change on the way in:
@@ -121,10 +121,24 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
   change both together.
 - The admin editor is `Workspace/Editor.vue`; the generated `PagesPagesList` is the plain list.
 
+### Kept copies (pages_versions, #5053)
+
+- Table `pages_versions` (`pagesVersions`, next to `pagesPages` in `collections/pages/server/database/schema.ts`):
+  `id`, `teamId`, `pageId`, `locale`, `content` (the language's content exactly as saved), `createdAt`
+  (`timestamp_ms`, so quick saves don't tie), `createdBy`; index on (`teamId`, `pageId`, `locale`, `createdAt`).
+- Written by the PATCH (`[pageId].patch.ts`) after the save: one row per language whose **content**
+  really changed (`contentChanged`) and is not empty. Title/SEO-only changes, a removed language and a
+  new title-only language write nothing. Create keeps no copy (the first save is the first copy).
+- Keeps the newest **20 per page per language**: the same request reads that team+page+language's ids
+  newest first (`createdAt`, then `id`) and deletes the rest with `inArray` — no `.limit()`/`.offset()`.
+- The new ids go into the Activité entry as `metadata.versions: { <locale>: <versionId> }`.
+- Guarded: a failed copy is logged and **never blocks the save** (the entry then has no `versions`).
+- Page delete removes the page's copies after `deletePagesPage` succeeds (a 404 touches none).
+
 ### Using Pages in a New App
 
 1. Extend the package in `nuxt.config.ts`: `extends: ['@fyit/crouton-core', '@fyit/crouton-pages']`
-2. `pnpm db:generate` → the `pages_pages` table lands in the app's migrations
+2. `pnpm db:generate` → the `pages_pages` and `pages_versions` tables land in the app's migrations
 3. Navigate to `/admin/[team]/workspace`
 
 ## Page Type Registration
