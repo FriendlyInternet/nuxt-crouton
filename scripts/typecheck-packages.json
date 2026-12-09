@@ -4,6 +4,7 @@
     "@fyit/crouton-admin",
     "@fyit/crouton-analytics",
     "@fyit/crouton-audio",
+    "@fyit/crouton-auth",
     "@fyit/crouton-bookings",
     "@fyit/crouton-calendar",
     "@fyit/crouton-charts",
@@ -20,7 +21,6 @@
   "excluded": {
     "@fyit/crouton-ai": "#3871",
     "@fyit/crouton-assets": "#3871",
-    "@fyit/crouton-auth": "#3871",
     "@fyit/crouton-catalog": "#3871",
     "@fyit/crouton-collab": "#3871",
     "@fyit/crouton-core": "#3871",

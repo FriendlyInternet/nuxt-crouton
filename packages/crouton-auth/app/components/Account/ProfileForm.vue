@@ -10,7 +10,7 @@
  * ```
  */
 import type { FormSubmitEvent, FormError } from '@nuxt/ui'
-import { requireAuthClient } from '../../../types/auth-client'
+import { requireAuthClient } from '../../utils/authClient'
 
 const { t } = useT()
 

@@ -20,7 +20,7 @@
  */
 import type { Ref } from 'vue'
 import type { Session, User, Team } from '../../types'
-import { useAuthClientSafe } from '../../types/auth-client'
+import { useAuthClientSafe } from '../utils/authClient'
 import { AuthError, AUTH_ERROR_CODES } from '../utils/errors'
 
 export interface SessionData {

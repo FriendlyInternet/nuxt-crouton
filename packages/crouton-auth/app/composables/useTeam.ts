@@ -20,7 +20,7 @@
  * ```
  */
 import type { Team, MemberRole, Member, MemberWithUser } from '../../types'
-import { useAuthClient, requireAuthClient } from '../../types/auth-client'
+import { useAuthClient, requireAuthClient } from '../utils/authClient'
 import { mapOrganizationToTeam, isSuperAdminUser } from '../../shared/utils/auth'
 import { AuthError, AUTH_ERROR_CODES } from '../utils/errors'
 import { useCanAnswers } from './useCanAnswers'
