@@ -9,7 +9,8 @@
 // body, inside a `> ` quote or a code block, is ignored. Only bot comments are read.
 //
 // A `worker-question` record (#4192) sits on the worker's build question, posted by
-// scripts/lib/worker-question.mjs; the owner's first answer starts `answer-worker` (a revision).
+// scripts/lib/worker-question.mjs; the owner's first answer starts `answer-worker` (a revision,
+// a restart or a re-plan; see answer-action.mjs, #5038).
 // A `ticket-revise-question` record (#4957) sits on ticket-revise.yml's needs-owner hold; it
 // opens and closes the same way, and the owner's first answer starts `answer-ticket-revise`.
 //

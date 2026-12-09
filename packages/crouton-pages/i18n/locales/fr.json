@@ -117,7 +117,8 @@
       "backToList": "Retour à la liste"
     },
     "editor": {
-      "notSavedYet": "Pas encore enregistré",
+      "unsavedChangesTitle": "Modifications non enregistrées",
+      "unsavedChangesNow": "maintenant · pas encore enregistré",
       "history": "Historique",
       "historyTitle": "Historique de la page",
       "resetToLastSave": "Revenir au dernier enregistrement",

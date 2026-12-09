@@ -11,7 +11,8 @@
  * crouton-pages' page-live-source.test.ts and mcpPagesTeamLookup.test.ts, and
  * here they must never be called. `signInDeps` is replaced by fixed deps (its
  * real form needs crouton-auth's better-auth instance); `resolveSignInAccess`
- * runs for real.
+ * runs for real. The redirect tools (#5023) get their own mocked
+ * `redirectDeps`, so the no-access loop covers them too.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { existsSync } from 'node:fs'
@@ -41,7 +42,10 @@ const deps = vi.hoisted(() => {
     pagesAccess: () => (state.signedIn ? { userId: 'u1', tokenId: 'c1' } : undefined),
     coreSettingsDeps: () => ({
       findTeam: async () => { calls.push('findTeam'); return state.signedIn ? { id: 't1', slug: 'team-a', name: 'A' } : null },
-      can: async () => { calls.push('can'); return state.allowed }, updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined }, readThemeSettings: spy('readThemeSettings'), writeThemeSettings: spy('writeThemeSettings'), availablePresets: () => { calls.push('availablePresets'); return ['custom'] }, readSiteSettings: spy('readSiteSettings'), writeSiteSettings: spy('writeSiteSettings') })
+      can: async () => { calls.push('can'); return state.allowed }, updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined }, readThemeSettings: spy('readThemeSettings'), writeThemeSettings: spy('writeThemeSettings'), availablePresets: () => { calls.push('availablePresets'); return ['custom'] }, readSiteSettings: spy('readSiteSettings'), writeSiteSettings: spy('writeSiteSettings') }),
+    redirectDeps: () => ({
+      findTeam: async () => { calls.push('findTeam'); return state.signedIn ? { id: 't1', slug: 'team-a', name: 'A' } : null },
+      can: async () => { calls.push('can'); return state.allowed }, listRedirects: spy('listRedirects'), findRedirect: spy('findRedirect'), findRedirectByFrom: spy('findRedirectByFrom'), createRedirect: spy('createRedirect'), updateRedirect: spy('updateRedirect'), invalidateRedirects: spy('invalidateRedirects'), recordActivity: spy('recordActivity') })
   }
 })
 
@@ -50,7 +54,7 @@ vi.mock('../server/mcp-pages/lib/deps', () => ({
   pagesAccess: deps.pagesAccess
 }))
 
-vi.mock('../server/mcp-pages/lib/core-settings-deps', () => ({ coreSettingsDeps: deps.coreSettingsDeps }))
+vi.mock('../server/mcp-pages/lib/core-settings-deps', () => ({ coreSettingsDeps: deps.coreSettingsDeps, redirectDeps: deps.redirectDeps }))
 
 vi.mock('../server/mcp-pages/lib/auth', async (importOriginal) => {
   const real = await importOriginal<typeof import('../server/mcp-pages/lib/auth')>()
@@ -82,19 +86,33 @@ import readTheme from '../server/mcp-pages/tools/read-theme'
 import updateTheme from '../server/mcp-pages/tools/update-theme'
 import readSiteInfo from '../server/mcp-pages/tools/read-site-info'
 import updateSiteInfo from '../server/mcp-pages/tools/update-site-info'
+import listRedirects from '../server/mcp-pages/tools/list-redirects'
+import addRedirect from '../server/mcp-pages/tools/add-redirect'
+import updateRedirect from '../server/mcp-pages/tools/update-redirect'
 import { FAVICON_UPLOAD_ONLY, PUBLIC_SITE_ADMIN_ONLY } from '../server/mcp-pages/lib/core-settings'
 
 type Tool = { name: string, inputSchema: Record<string, unknown>, handler: (args: any) => Promise<{ isError?: boolean, content: { text: string }[] }> }
-const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo] as unknown as Tool[]
+const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect] as unknown as Tool[]
 
 describe('/mcp page-tools handler definitions', () => {
   // covers: T6
   // covers: T2
-  it('is the unnamed default handler with exactly the sixteen tools (eleven page tools + update_team, read_theme, update_theme, read_site_info, update_site_info)', () => {
+  it('is the unnamed default handler with exactly the nineteen tools (eleven page tools + update_team, read_theme, update_theme, read_site_info, update_site_info, list_redirects, add_redirect, update_redirect)', () => {
     const def = pagesHandler as unknown as { name?: string, tools: Tool[] }
     expect(def.name).toBeUndefined()
-    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'move_page', 'read_page', 'read_site_info', 'read_theme', 'set_home_page', 'update_page_settings', 'update_site_info', 'update_team', 'update_theme'])
+    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'add_redirect', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_redirects', 'list_teams', 'move_page', 'read_page', 'read_site_info', 'read_theme', 'set_home_page', 'update_page_settings', 'update_redirect', 'update_site_info', 'update_team', 'update_theme'])
     expect(def.tools).toEqual(ALL)
+  })
+
+  // covers: T2
+  it('no tool deletes a redirect: no tool name contains delete, and a redirect tool that mentions deleting says to switch it off instead', () => {
+    const def = pagesHandler as unknown as { tools: (Tool & { description: string })[] }
+    expect(def.tools.filter(t => /delete/i.test(t.name))).toEqual([])
+    const redirectTools = def.tools.filter(t => /redirect/.test(t.name))
+    expect(redirectTools).toHaveLength(3)
+    for (const tool of redirectTools) {
+      if (/delet/i.test(tool.description)) expect(tool.description, tool.name).toContain('instead of deleting')
+    }
   })
 
   // covers: T6

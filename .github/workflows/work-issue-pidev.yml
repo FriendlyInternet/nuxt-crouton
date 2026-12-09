@@ -1370,8 +1370,8 @@ jobs:
           fi
 
       # #4192: the worker writes its question to a file instead of posting it; this posts it with
-      # status:blocked and, when its work-<issue> PR is open, a reply record so the owner's first
-      # answer re-runs the worker on that PR. Before the artifact gate, which counts the hold.
+      # status:blocked and a reply record, so the owner's first answer re-runs the worker (its PR, or
+      # a restart or re-plan when none is open, #5038). Before the artifact gate, which counts the hold.
       - id: question
         if: ${{ !cancelled() && steps.claim.outcome != 'failure' && inputs.mode != 'plan' }}
         env:

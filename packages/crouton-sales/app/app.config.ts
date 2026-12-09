@@ -432,6 +432,12 @@ const printBridgeBlock: CroutonBlockDefinition = {
   }
 }
 
+// Collection name = the menu key this package already ships for the page (#5026)
+const withNavLabel = <T extends object>(config: T, labelKey: string) => ({
+  ...config,
+  adminNav: { label: labelKey }
+})
+
 export default defineAppConfig({
   // Actions this package guards (#4104) — see crouton-auth CLAUDE.md "Permissions (actions)".
   croutonActions: {
@@ -508,15 +514,15 @@ export default defineAppConfig({
     }
   },
   croutonCollections: {
-    salesEvents: salesEventsConfig,
-    salesProducts: salesProductsConfig,
-    salesCategories: salesCategoriesConfig,
-    salesOrders: salesOrdersConfig,
+    salesEvents: withNavLabel(salesEventsConfig, 'sales.sidebar.events'),
+    salesProducts: withNavLabel(salesProductsConfig, 'sales.sidebar.products'),
+    salesCategories: withNavLabel(salesCategoriesConfig, 'sales.sidebar.categories'),
+    salesOrders: withNavLabel(salesOrdersConfig, 'sales.orders.title'),
     salesOrderitems: salesOrderitemsConfig,
-    salesLocations: salesLocationsConfig,
-    salesClients: salesClientsConfig,
+    salesLocations: withNavLabel(salesLocationsConfig, 'sales.sidebar.locations'),
+    salesClients: withNavLabel(salesClientsConfig, 'sales.sidebar.clients'),
     salesEventsettings: salesEventsettingsConfig,
-    salesPrinters: salesPrintersConfig,
+    salesPrinters: withNavLabel(salesPrintersConfig, 'sales.sidebar.printers'),
     salesPrintqueues: salesPrintqueuesConfig,
     salesKdsbumps: salesKdsbumpsConfig
   },

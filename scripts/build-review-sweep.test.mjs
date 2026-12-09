@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { needsReview, sweepScope, sweepAll, FULL_SWEEP_MS } from './build-review-sweep.mjs'
+import { needsReview, mayNeedReview, sweepScope, sweepAll, FULL_SWEEP_MS } from './build-review-sweep.mjs'
 import { isRateLimitError } from './lib/rate-limit.mjs'
 
 const now = Date.parse('2026-11-02T12:00:00Z')
@@ -46,11 +46,27 @@ test('(h) draft or non-bot → no', () => {
   assert.equal(run({ pr: pr({ isDraft: true }) }), false)
   assert.equal(run({ pr: pr({ author: { login: 'pmcp' } }) }), false)
 })
+// covers: T4 (#5002) — a PR the owner's ok just released skips the 15-minute wait
+test('(i) our bot\'s ok-released note for the head sha skips the 15-minute wait', () => {
+  const young = gate({ completed_at: '2026-11-02T11:59:00Z' })
+  const note = (sha, u = user) => ({ body: `<!-- ok-released:${sha} -->\n<!-- pipeline-note -->\n✅ Released`, created_at: '2026-11-02T11:59:30Z', user: u })
+  assert.equal(run({ checks: young, comments: [note('X')] }), true)
+  assert.equal(run({ checks: young, comments: [note('Y')] }), false)
+  assert.equal(run({ checks: young, comments: [note('X', { login: 'pmcp' })] }), false)
+  assert.equal(run({ checks: gate({ completed_at: '2026-11-02T11:59:00Z', conclusion: 'failure' }), comments: [note('X')] }), false)
+  assert.equal(run({ checks: young, comments: [note('X'), { body: '<!-- build-review-sweep:X -->', created_at: '2026-11-02T11:59:40Z', user }] }), false)
+})
+test('(j) mayNeedReview: young green gate → true; pending gate, draft or non-bot → false', () => {
+  assert.equal(mayNeedReview({ pr: pr(), checks: gate({ completed_at: '2026-11-02T11:59:00Z' }) }), true)
+  assert.equal(mayNeedReview({ pr: pr(), checks: gate({ status: 'in_progress', conclusion: null }) }), false)
+  assert.equal(mayNeedReview({ pr: pr({ isDraft: true }), checks: gate() }), false)
+  assert.equal(mayNeedReview({ pr: pr({ author: { login: 'pmcp' } }), checks: gate() }), false)
+})
 
 test('(no-fallback) workflow sweep step fails when the helper import fails', async () => {
   const { readFileSync } = await import('node:fs')
   const wf = readFileSync(new URL('../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
-  const i = wf.indexOf('const { owner, repo } = context.repo\n            const { needsReview, sweepScope, sweepAll }')
+  const i = wf.indexOf('const { owner, repo } = context.repo\n            const { needsReview, sweepScope, sweepAll')
   assert.ok(i > -1, 'sweep step not found')
   const lines = wf.slice(i).split('\n')
   const body = [lines.shift()]

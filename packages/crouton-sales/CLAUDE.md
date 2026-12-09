@@ -188,15 +188,17 @@ call-out block with `Orders: N` instead of `Order #x`. Layout lives in crouton-p
 ### Admin Pages (shipped by this package)
 
 ```
-app/pages/admin/[team]/sales.vue                 # parent layout with 9-tab navbar
+app/pages/admin/[team]/sales.vue                 # section shell (CroutonTabsPanel): one bar with the page name, no tabs (#4677); pages with pageHeader draw their own
 app/pages/admin/[team]/sales/
   index.vue                                      # overview (orders list)
-  events.vue → events/index.vue                  # events list (<SalesEventsList/>)
+  events/index.vue                               # events list (CroutonCollectionViewer, pageHeader: true)
   events/[slug]/index.vue                        # thin wrapper → <SalesEventWorkspaceShell> (tab-param="tab")
-  products.vue / categories.vue / orders.vue
-  locations.vue / printers.vue / clients.vue
+  products.vue / categories.vue / orders.vue     # CroutonCollectionViewer + pageHeader: true (one bar, #5026)
+  locations.vue / printers.vue / clients.vue     # CroutonCollectionViewer + pageHeader: true (one bar, #5026)
   helpers.vue                                    # ACTIVE helpers (scoped tokens)
 ```
+
+The seven admin collections carry `adminNav.label` (the menu keys), so their name shows in Dutch in the bar and under Collecties.
 
 Event workspace tabs are extracted into reusable components under `app/components/EventWorkspace/`:
 `OrdersTab.vue`, `SettingsTab.vue` (+ `SettingsListCard.vue`), auto-imported as

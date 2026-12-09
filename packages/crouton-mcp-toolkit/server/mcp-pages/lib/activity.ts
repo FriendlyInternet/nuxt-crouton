@@ -1,5 +1,6 @@
 /**
- * The real Activité recorder for the page tools (#4843). A Claude call has no
+ * The real Activité recorder for the page tools (#4843) — and, with
+ * `collection: 'croutonRedirects'`, for the redirect tools (#5023). A Claude call has no
  * session, so the connection's person is looked up by `userId` and named on the
  * entry (else Activité would show "claude"). Calls crouton-events' `crouton:activity`
  * hook WITHOUT `event`, so the listener awaits the write and never looks up a
@@ -10,7 +11,7 @@
  */
 import type { PagesToolActivityInput, PagesToolDeps } from './tools'
 
-/** The collection the Pages admin and Activité know pages by. */
+/** The collection the Pages admin and Activité know pages by (the default). */
 const PAGES_COLLECTION = 'pagesPages'
 
 async function userName(userId: string): Promise<string | undefined> {
@@ -24,7 +25,8 @@ async function userName(userId: string): Promise<string | undefined> {
   return row ? (row.name || row.email || undefined) : undefined
 }
 
-export function pagesActivityDeps(): NonNullable<PagesToolDeps['activity']> {
+/** `collection` names what changed in Activité; the page tools call it with none and get `pagesPages`. */
+export function pagesActivityDeps(collection: string = PAGES_COLLECTION): NonNullable<PagesToolDeps['activity']> {
   return {
     record: async ({ teamId, operation, itemId, before, after, userId }: PagesToolActivityInput) => {
       try {
@@ -32,7 +34,7 @@ export function pagesActivityDeps(): NonNullable<PagesToolDeps['activity']> {
         await useNitroApp().hooks.callHook('crouton:activity', {
           teamId,
           operation,
-          collection: PAGES_COLLECTION,
+          collection,
           itemId,
           before,
           after,

@@ -5,6 +5,7 @@ import { useNitroApp } from 'nitropack/runtime'
 import { pagesPages } from '../../../../database/schema'
 import { updatePagesPage, getPagesPagesByIds } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
+import { isLiveContentUnsaved } from '../../../../../../../app/utils/page-unsaved'
 import { z } from 'zod'
 
 const bodySchema = z.object({
@@ -40,15 +41,55 @@ const bodySchema = z.object({
 const LOCALE_FIELDS = ['title', 'slug', 'content', 'seoTitle', 'seoDescription'] as const
 // undefined, null and '' are the same "no value"
 const norm = (v: unknown) => (v === undefined || v === null || v === '') ? null : v
+/** True for content that is not a TipTap doc (plain text, a non-doc JSON); false for no value or a doc (#5013). */
+export function isNonDocValue(v: unknown): boolean {
+  if (v === undefined || v === null || v === '') return false
+  let parsed: unknown = v
+  if (typeof v === 'string') {
+    try { parsed = JSON.parse(v) }
+    catch { return true }
+  }
+  return !(parsed && typeof parsed === 'object' && (parsed as any).type === 'doc')
+}
+
+/** Content compared by meaning, so the live doc's spelling doesn't count; non-doc text falls back to a plain compare (#5013). */
+function contentChanged(a: unknown, b: unknown): boolean {
+  if (isNonDocValue(a) || isNonDocValue(b)) return norm(a) !== norm(b)
+  return isLiveContentUnsaved(b, a)
+}
+
 /** Languages whose saved text really differs, plus added/deleted languages (#4934). */
-function changedLocales(before: Record<string, any>, after: Record<string, any>): string[] {
+export function changedLocales(before: Record<string, any>, after: Record<string, any>): string[] {
   const out: string[] = []
   for (const loc of new Set([...Object.keys(before), ...Object.keys(after)])) {
     const a = before[loc], b = after[loc]
     if (!a !== !b) out.push(loc) // added or deleted
-    else if (a && b && LOCALE_FIELDS.some(f => norm(a[f]) !== norm(b[f]))) out.push(loc)
+    else if (a && b && LOCALE_FIELDS.some(f => f === 'content'
+      ? contentChanged(a.content, b.content)
+      : norm(a[f]) !== norm(b[f]))) out.push(loc)
   }
   return out
+}
+
+/** Flat copies of the main language; `translations` carries them, so History skips them (#5013). */
+const FLAT_COPIES = ['title', 'slug', 'content', 'seoTitle', 'seoDescription']
+/** A new object without the flat copies. */
+function activityRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...row }
+  for (const k of FLAT_COPIES) delete out[k]
+  return out
+}
+const isEmptyValue = (v: unknown) => v === undefined || v === null || v === ''
+  || (typeof v === 'object' && (JSON.stringify(v) === '{}' || JSON.stringify(v) === '[]'))
+/** History copies of before/after: no flat copies, no columns empty on both sides (#5013). */
+function trimForActivity(before: Record<string, unknown> | null, after: Record<string, unknown>) {
+  const a = activityRow(after)
+  if (!before) return { before: null, after: a }
+  const b = activityRow(before)
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (isEmptyValue(a[k]) && isEmptyValue(b[k])) { delete a[k]; delete b[k] }
+  }
+  return { before: b, after: a }
 }
 
 export default defineEventHandler(async (event) => {
@@ -64,6 +105,8 @@ export default defineEventHandler(async (event) => {
   authTimer.end()
 
   const body = await readValidatedBody(event, bodySchema.parse)
+  // Read at runtime: this collection ships from the package (#2278)
+  const defaultLocale = useRuntimeConfig(event).croutonI18n?.defaultLocale || 'en'
 
   // Merge translations into the existing record (partial-locale PATCH, #1414):
   // each sent locale patches per-field; a null locale entry deletes that
@@ -80,8 +123,6 @@ export default defineEventHandler(async (event) => {
         merged[loc] = { ...merged[loc], ...patch }
       }
     }
-    // Read at runtime: this collection ships from the package (#2278)
-    const defaultLocale = useRuntimeConfig(event).croutonI18n?.defaultLocale || 'en'
     if (!(merged[defaultLocale]?.title && merged[defaultLocale]?.slug)) {
       throw createError({
         status: 400,
@@ -117,10 +158,18 @@ export default defineEventHandler(async (event) => {
 
   // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
   try {
+    // The page name History shows (#5013): the changed language's title, else the default's, else any
+    const src: Record<string, any> = (body.translations ?? (before as any)?.translations ?? {}) as Record<string, any>
+    const itemTitle = (locales?.length === 1 && src[locales[0]!]?.title)
+      || src[defaultLocale]?.title
+      || Object.values(src).find((t: any) => t?.title)?.title
+      || (result as any)?.title
+      || (before as any)?.title
+    const trimmed = trimForActivity(before, result as Record<string, unknown>)
     await useNitroApp().hooks.callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'pagesPages',
-      itemId: pageId, before, after: result as Record<string, unknown>, source: 'crouton-pages',
-      ...(locales ? { metadata: { locales } } : {}),
+      itemId: pageId, before: before && trimmed.before, after: trimmed.after, source: 'crouton-pages',
+      metadata: { ...(itemTitle ? { itemTitle } : {}), ...(locales ? { locales } : {}) },
     })
   }
   catch (err) { console.error('[pages-pages] Activity hook failed:', err) }

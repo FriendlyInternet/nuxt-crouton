@@ -6,7 +6,7 @@
  * composed from the `bookings-calendar` COMPOUND block), this page hand-assembles
  * the native calendar-primary arrangement out of the ATOMIC blocks extracted in
  * Phase 1 — `bookings-calendar-only` / `bookings-filters` / `bookings-locations` /
- * `bookings-map` / `bookings-create` / `bookings-list` — and renders it straight through the read-only
+ * `bookings-map` / `bookings-chart` / `bookings-create` / `bookings-list` — and renders it straight through the read-only
  * `CroutonLayoutRenderer`. It's the side-by-side reference for the gap report:
  * this is "can a bookings-package consumer reassemble the module from blocks?".
  *
@@ -18,6 +18,7 @@
  *      ├─ bookings-filters           ~30%
  *      ├─ bookings-locations         ~30%
  *      ├─ bookings-map               ~30%   (pins; a tap filters, #4948)
+ *      ├─ bookings-chart             ~30%   (follows the filters, #2604)
  *      ├─ bookings-create            ~25%   (New booking card, #2562)
  *      └─ bookings-list              ~40%
  *
@@ -26,10 +27,11 @@
  *   ?create=0    no New booking card
  *   ?list=0      no list
  *   ?map=0       no map
+ *   ?chart=0     no chart
  *   ?cal2=1      two calendars stacked; the second one's taps do nothing
  *
  * Cross-pane coordination (filters/locations → list) runs through the `bookings`
- * layout store (#3651, #3652): all five leaves name `source: 'bookings'`, and
+ * layout store (#3651, #3652): every leaf names `source: 'bookings'`, and
  * one copy — created by the `CroutonLayoutStoreScope` below — loads the data once
  * and feeds them all. The renderer's intrinsic `@container` reflow + min-width auto-stacking handle the
  * responsive collapse to a single column on a phone-width pane (no authored
@@ -71,6 +73,7 @@ const tree = computed<LayoutTree>(() => {
     { type: 'leaf', blockId: 'bookings-locations', source: 'bookings', defaultSize: 30 },
   ]
   if (q.map !== '0') rail.push({ type: 'leaf', blockId: 'bookings-map', source: 'bookings', defaultSize: 30 })
+  if (q.chart !== '0') rail.push({ type: 'leaf', blockId: 'bookings-chart', source: 'bookings', defaultSize: 30 })
   if (q.create !== '0') rail.push({ type: 'leaf', blockId: 'bookings-create', source: 'bookings', defaultSize: 25 })
   if (q.list !== '0') rail.push({ type: 'leaf', blockId: 'bookings-list', source: 'bookings', defaultSize: 40 })
   return {

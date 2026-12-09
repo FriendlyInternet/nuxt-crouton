@@ -736,3 +736,21 @@ describe('bookings layout store: the map block and the picker dots (#4948)', () 
     expect(block.configSchema).toBeUndefined()
   })
 })
+
+describe('bookings layout store: the chart block (#2604)', () => {
+  // covers: T4
+  it('bookings-chart feed passes the filters and the copy\'s scope; a filter change changes what it passes', () => {
+    const team = copy('bookings')
+    expect(props('bookings-chart', team)).toEqual({
+      filters: { statuses: [], locations: [], showCancelled: false },
+      scope: 'team',
+    })
+    team.filters.value.locations = ['a']
+    expect(props('bookings-chart', team).filters.locations).toEqual(['a'])
+    fire('bookings-locations', 'toggle-location', team, 'b')
+    expect(props('bookings-chart', team).filters.locations).toEqual(['b'])
+
+    const mine = copy('bookings#mine', { scope: 'personal' })
+    expect(props('bookings-chart', mine).scope).toBe('personal')
+  })
+})
