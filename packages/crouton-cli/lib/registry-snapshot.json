@@ -1581,7 +1581,10 @@
         "SalesPosOrdersList",
         "SalesAdminPosSidebar",
         "SalesSettingsReceiptSettingsModal",
-        "SalesSettingsPrintPreviewModal"
+        "SalesSettingsPrintPreviewModal",
+        "SalesLayoutProducts",
+        "SalesLayoutOrder",
+        "SalesLayoutOffline"
       ]
     }
   },
