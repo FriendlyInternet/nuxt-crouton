@@ -60,6 +60,10 @@
       "value": "Valeur",
       "empty": "Aucune modification enregistrée",
       "longContent": "contenu long modifié"
+    },
+    "history": {
+      "empty": "Aucune modification pour l'instant",
+      "forbidden": "Vous ne pouvez pas voir l'historique de cette page"
     }
   }
 }

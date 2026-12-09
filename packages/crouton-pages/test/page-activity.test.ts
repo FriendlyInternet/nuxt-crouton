@@ -24,6 +24,8 @@ const h = vi.hoisted(() => {
     callHook: vi.fn(async (..._a: any[]) => {}),
     create: vi.fn(async (d: any) => d),
     found: true,
+    /** Stored translations served by the select read (null = the plain ROW, no translations). */
+    stored: null as Record<string, any> | null,
     ctx: () => ({ team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: 'admin' } })
   }
 })
@@ -59,7 +61,7 @@ import deleteHandler from '../collections/pages/server/api/teams/[id]/pages-page
 /** The plain row the recorder's `select()` returns: only the table's own columns. */
 const ROW = { id: 'p1', teamId: 'team_1', owner: 'other', path: '/p1/', depth: 0, status: 'draft' }
 
-/** A db whose update/delete `returning()` finds p1 (or nothing when `h.found` is false). No `.leftJoin`. */
+/** A db whose update/delete `returning()` finds p1 (or nothing when `h.found` is false). `.leftJoin` is a pass-through. */
 function installDb() {
   ;(globalThis as any).useDB = () => {
     const writer = () => () => {
@@ -71,13 +73,15 @@ function installDb() {
       }
       return chain
     }
+    const row = () => (h.stored ? { ...ROW, translations: structuredClone(h.stored) } : { ...ROW })
     const select = () => {
       const chain: any = {
         from: () => chain,
+        leftJoin: () => chain,
         where: () => chain,
         orderBy: () => chain,
-        limit: async () => [{ ...ROW }],
-        then: (res: any) => Promise.resolve([{ ...ROW }]).then(res)
+        limit: async () => [row()],
+        then: (res: any) => Promise.resolve([row()]).then(res)
       }
       return chain
     }
@@ -97,7 +101,46 @@ beforeEach(() => {
   h.callHook.mockImplementation(async () => {})
   h.create.mockClear()
   h.found = true
+  h.stored = null
   installDb()
+})
+
+describe('page saves record the languages they changed (#4934)', () => {
+  const patch = (body: any) => (patchHandler as any)({ __params: { pageId: 'p1' }, __body: body })
+
+  // covers: T1
+  it('only the language whose title changed is listed, though all are sent', async () => {
+    h.stored = { en: { title: 'T', slug: 't' }, fr: { title: 'F', slug: 'f' }, nl: { title: 'N', slug: 'n' } }
+    await patch({ translations: { en: { title: 'T', slug: 't' }, fr: { title: 'F2', slug: 'f' }, nl: { title: 'N', slug: 'n' } } })
+    expect(activityCalls()[0].metadata.locales).toEqual(['fr'])
+  })
+
+  // covers: T2
+  it('a status-only save records no languages', async () => {
+    h.stored = { en: { title: 'T', slug: 't' } }
+    await patch({ status: 'published' })
+    expect(activityCalls()[0]).not.toHaveProperty('metadata')
+  })
+
+  // covers: T3
+  it('a deleted language is listed', async () => {
+    h.stored = { en: { title: 'T', slug: 't' }, fr: { title: 'F', slug: 'f' } }
+    await patch({ translations: { fr: null } })
+    expect(activityCalls()[0].metadata.locales).toEqual(['fr'])
+  })
+
+  // covers: T4
+  it('undefined, null and empty string count as the same value', async () => {
+    h.stored = { en: { title: 'T', slug: 't' }, nl: { title: 'N', slug: 'n' } }
+    await patch({ translations: { en: { title: 'T', slug: 't' }, nl: { title: 'N', slug: 'n', seoTitle: null, seoDescription: '' } } })
+    expect(activityCalls()[0]).not.toHaveProperty('metadata')
+  })
+
+  // covers: T5
+  it('create lists the languages created with a title', async () => {
+    await create()
+    expect(activityCalls()[0].metadata.locales).toEqual(['en'])
+  })
 })
 
 describe('page writes record one Activité entry (#4785)', () => {

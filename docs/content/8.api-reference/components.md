@@ -436,6 +436,18 @@ CroutonPageHeader — the one page bar for admin pages (#4749): sidebar button, 
 | `meta` | `string` | no | Optional short muted text after the title (e.g. "1 lid"). |
 | `actions` | `PageHeaderAction[]` | no | The page's buttons, shown on the right. |
 
+## CroutonPanel
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | Panel title in the header. |
+| `description` | `string` | no | Optional description under the title (screen-reader only on phones). |
+| `side` | `"right" \| "top" \| "bottom" \| "left"` | no | Side the panel slides in from (default right). |
+| `level` | `number` | no | Position in the panel stack; sets the `crouton-slideover-level-N` class. |
+| `portal` | `string \| boolean \| HTMLElement` | no | Where the panel teleports to (default true = page body). |
+| `open` | `boolean` | no |  |
+| `expanded` | `boolean` | no |  |
+
 ## CroutonPillNotice
 
 CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the pill shows it, with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the pill menu. With no pill showing (signed out, hideAuthControls, no crouton-auth) it renders a UAlert in place, so its actions never disappear
@@ -754,3 +766,4 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 - `CroutonForm`
 - `CroutonLoading`
 - `CroutonAuthRouteModal`
+- `CroutonActivityItemHistory`

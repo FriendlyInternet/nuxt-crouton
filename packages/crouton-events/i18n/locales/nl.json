@@ -60,6 +60,10 @@
       "value": "Waarde",
       "empty": "Geen wijzigingen vastgelegd",
       "longContent": "lange inhoud gewijzigd"
+    },
+    "history": {
+      "empty": "Nog geen wijzigingen",
+      "forbidden": "Je kunt de geschiedenis van deze pagina niet zien"
     }
   }
 }

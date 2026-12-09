@@ -1497,6 +1497,9 @@ importers:
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core
+      '@fyit/crouton-i18n':
+        specifier: workspace:*
+        version: link:../crouton-i18n
       '@nuxt/ui':
         specifier: ^4.11.3
         version: 4.11.3(619b4b968c511005fe9f48904d28397e)
@@ -1580,6 +1583,9 @@ importers:
       '@fyit/crouton-pages':
         specifier: workspace:0.x
         version: link:../crouton-pages
+      '@fyit/crouton-themes':
+        specifier: workspace:*
+        version: link:../crouton-themes
       defu:
         specifier: ^6.1.4
         version: 6.1.7

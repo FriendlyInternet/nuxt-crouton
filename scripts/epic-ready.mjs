@@ -119,13 +119,48 @@ export function packagesApprovalCarry({ subPrs = [], owner } = {}) {
 // and the run-time notice share one parser; re-exported here for epic-ready-pr.mjs + its tests.
 export { collectApprovalLines } from './packages-guard.mjs'
 
+// GitHub's compare API returns at most this many files; a list this long may be cut off.
+const COMPARE_FILE_CAP = 300
+
+/**
+ * #5000: which `.github/workflows/` files the epic branch changes against main, from the compare
+ * response (`main...<epic branch>`), read once when the epic PR is opened. PURE.
+ * Returns { files } or { files, error } when the list could not be read (fully).
+ */
+export function workflowFilesFromCompare(cmp) {
+  if (!cmp || !Array.isArray(cmp.files)) return { files: [], error: 'GitHub returned no file list' }
+  const files = [...new Set(cmp.files.flatMap(f => [f.filename, f.previous_filename]).filter(f => String(f || '').startsWith('.github/workflows/')))]
+  if (cmp.files.length >= COMPARE_FILE_CAP) return { files, error: `GitHub lists only the first ${COMPARE_FILE_CAP} changed files` }
+  return { files }
+}
+
+/**
+ * #5000: the "Workflow files changed" section that opens the epic PR body. PURE.
+ * No files and no error → '' (no section). An error is said in the section, never hidden.
+ */
+export function workflowFilesSection(wf) {
+  if (!wf) return ''
+  const files = wf.files || []
+  if (!files.length && !wf.error) return ''
+  const list = files.map(f => `- \`${f}\``).join('\n')
+  const head = '## ⚙️ Workflow files changed\n'
+  const lead = files.length
+    ? `This epic changes ${files.length} workflow file${files.length === 1 ? '' : 's'}. They merged into the epic branch on the build review's go — look at them here before you reply \`ok\`:\n${list}\n`
+    : ''
+  const err = wf.error
+    ? `${files.length ? '\n' : ''}⚠️ Could not read the full list of changed files (${wf.error}) — check the diff for \`.github/workflows/\` yourself.\n`
+    : ''
+  return `${head}${lead}${err}\n`
+}
+
 /**
  * Build the epic→main PR title + body. PURE (#3619 — moved verbatim from the workflow).
  *   subIssues: [{ number, title }]; carry: packagesApprovalCarry() result;
  *   declared:  collectApprovalLines() result (the carry line is de-duplicated here).
  *   summary:   optional epic-steps.mjs stepSummary() (#4316) — names what was built and dropped.
+ *   workflowFiles: optional workflowFilesFromCompare() result (#5000) — listed at the very top.
  */
-export function buildEpicMainPr({ epicNumber, epicBranch, epicTitle, subIssues = [], carry, declared = [], owner, summary }) {
+export function buildEpicMainPr({ epicNumber, epicBranch, epicTitle, subIssues = [], carry, declared = [], owner, summary, workflowFiles }) {
   const OWNER = owner
   declared = declared.filter(l => l !== carry.line)
   const declaredSection = declared.length ? `\n\n${declared.join('\n')}\n` : ''
@@ -147,6 +182,7 @@ export function buildEpicMainPr({ epicNumber, epicBranch, epicTitle, subIssues =
   const cleanTitle = epicTitle.replace(/^Epic:\s*/i, '')
   const title = `Epic #${epicNumber}: ${cleanTitle}`.slice(0, 250)
   const body =
+    workflowFilesSection(workflowFiles) +
     firstLine +
     `> Referenced, not \`Closes\` — the epic closes via the \`/close-epic\` postmortem flow (#856), ` +
     `not on this merge.\n\n` +

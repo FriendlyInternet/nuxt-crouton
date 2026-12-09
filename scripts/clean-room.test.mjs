@@ -7,7 +7,11 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { buildScript, compareIntegrities, compareSteps, lockIntegrities, parseCommands, printedSteps, tarballIntegrity } from './clean-room.mjs'
+import { buildScript, compareIntegrities, compareSteps, lockIntegrities, pageCommands, parseCommands, printedSteps, runCommands, tarballIntegrity } from './clean-room.mjs'
+
+const PAGE_URL = new URL('../docs/content/1.getting-started/2.quick-start.md', import.meta.url)
+const PAGE = fileURLToPath(PAGE_URL)
+const RUN = ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install', 'pnpm db:generate']
 
 const LOCK = `lockfileVersion: '9.0'
 
@@ -86,11 +90,54 @@ test('compareIntegrities: ok per match, names mismatch and unknown packages, zer
 })
 
 // covers: T9
-test('parseCommands drops comments and blanks, keeps order; the shipped command file is init/cd/install/db:generate', () => {
+test('parseCommands drops comments and blanks, keeps order; the getting-started page runs init/cd/install/db:generate', () => {
   assert.deepEqual(parseCommands('# c\n\n  a b \n#x\nc\n'), ['a b', 'c'])
-  const shipped = parseCommands(readFileSync(new URL('./clean-room/commands.txt', import.meta.url), 'utf8'))
-  assert.deepEqual(shipped, ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install', 'pnpm db:generate'])
+  const shipped = runCommands(pageCommands(readFileSync(PAGE_URL, 'utf8')))
+  assert.deepEqual(shipped, RUN)
   assert.ok(!shipped.some(c => /pnpm dev/.test(c)))
+})
+
+// covers: T1
+test('pageCommands: a page with no <!-- clean-room --> mark throws', () => {
+  assert.throws(() => pageCommands('# Title\n\n```bash\nls\n```\n'), /no <!-- clean-room --> block/)
+})
+
+// covers: T1
+test('pageCommands: two marked blocks throw', () => {
+  const md = '<!-- clean-room -->\n```bash\nls\n```\n\n<!-- clean-room -->\n```bash\npwd\n```\n'
+  assert.throws(() => pageCommands(md), /2 <!-- clean-room --> blocks/)
+})
+
+// covers: T1
+test('pageCommands: a mark not followed by a code fence throws', () => {
+  assert.throws(() => pageCommands('<!-- clean-room -->\n\nSome prose.\n\n```bash\nls\n```\n'), /not followed by a code block/)
+})
+
+// covers: T1
+test('pageCommands on the real page gives all 5 lines; runCommands drops pnpm dev', () => {
+  const all = pageCommands(readFileSync(PAGE_URL, 'utf8'))
+  assert.deepEqual(all, [...RUN, 'pnpm dev'])
+  assert.deepEqual(runCommands(all), RUN)
+})
+
+// covers: T1
+test('CLI script: the real page gives a script with the init line and no pnpm dev', async () => {
+  const out = join(mkdtempSync(join(tmpdir(), 'clean-room-script-')), 'clean-room.sh')
+  const r = await runCli(['script', PAGE, out])
+  assert.equal(r.code, 0, r.err)
+  const s = readFileSync(out, 'utf8')
+  assert.ok(s.includes('\nnpx -y @fyit/crouton-cli init my-site --site\n'))
+  assert.ok(!s.split('\n').some(l => /^pnpm dev\b/.test(l)), 'pnpm dev must not be run by the script')
+})
+
+// covers: T1
+test('CLI script: a page with no mark exits 1 with ::error::', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clean-room-script-'))
+  const page = join(dir, 'page.md')
+  writeFileSync(page, '# No block\n\n```bash\nls\n```\n')
+  const r = await runCli(['script', page, join(dir, 'out.sh')])
+  assert.equal(r.code, 1)
+  assert.match(r.err, /::error::.*no <!-- clean-room --> block/)
 })
 
 test('lockIntegrities keeps an @fyit entry with no sha512 integrity, and compareIntegrities names it as a problem', () => {
@@ -268,10 +315,11 @@ test('the job runs verify and both page checks through this CLI, with nothing sw
   assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/ 200 'friendlyintern\.net' \d+/)
   assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/auth\/login 200 '<title>Login<\/title>' \d+/)
   // covers: T9 — init's output is captured (pipefail so tee can't hide a failure), its printed
-  // steps are compared with commands.txt, and one user signs up after the page checks.
+  // steps are compared with the getting-started page, and one user signs up after the page checks.
   assert.match(wf, /run: \|\n\s+set -o pipefail\n\s+test ! -e "\$RUNNER_TEMP\/clean-store"/)
   assert.ok(wf.includes('clean-room.sh" 2>&1 | tee "$RUNNER_TEMP/init.log"'))
-  assert.ok(wf.includes('clean-room.mjs steps "$RUNNER_TEMP/init.log" scripts/clean-room/commands.txt'))
+  assert.ok(wf.includes('clean-room.mjs script docs/content/1.getting-started/2.quick-start.md "$RUNNER_TEMP/clean-room.sh"'))
+  assert.ok(wf.includes('clean-room.mjs steps "$RUNNER_TEMP/init.log" docs/content/1.getting-started/2.quick-start.md'))
   const signupAt = wf.indexOf('node scripts/clean-room.mjs signup http://localhost:3000')
   assert.ok(signupAt > wf.indexOf('page http://localhost:3000/auth/login'), 'signup runs after the page checks')
   assert.ok(!/continue-on-error/.test(wf), 'no step may continue on error')
@@ -279,7 +327,7 @@ test('the job runs verify and both page checks through this CLI, with nothing sw
     assert.ok(!/\|\|\s*true/.test(line), `failure swallowed: ${line.trim()}`)
 })
 
-// ---- init's printed steps vs commands.txt (#4950) ----
+// ---- init's printed steps vs the getting-started page (#4950) ----
 
 // Verbatim from `crouton init my-site --site` (source run, plan comment on #4950), with colour codes.
 const INIT_LOG = `[start] Step 2/4 — Generating collections from config...
@@ -307,7 +355,7 @@ const BROKEN_LOG = `  Next steps:
   Deploy:
 `
 
-const SHIPPED = () => parseCommands(readFileSync(new URL('./clean-room/commands.txt', import.meta.url), 'utf8'))
+const SHIPPED = () => runCommands(pageCommands(readFileSync(PAGE_URL, 'utf8')))
 
 // covers: T12
 test('printedSteps reads the Next steps block: heading skipped, # comment dropped, colour stripped', () => {
@@ -322,11 +370,11 @@ test('compareSteps: the fixed init matches the shipped file; drift either way na
 
   const broken = compareSteps(printedSteps(BROKEN_LOG), SHIPPED())
   assert.equal(broken.ok, false)
-  assert.deepEqual(broken.problems, ['step 3: commands.txt has "pnpm db:generate", init prints (nothing)'])
+  assert.deepEqual(broken.problems, ['step 3: the page has "pnpm db:generate", init prints (nothing)'])
 
   const stale = compareSteps(printedSteps(INIT_LOG), ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install'])
   assert.equal(stale.ok, false)
-  assert.deepEqual(stale.problems, ['step 3: init prints "pnpm db:generate", commands.txt has (nothing)'])
+  assert.deepEqual(stale.problems, ['step 3: init prints "pnpm db:generate", the page has (nothing)'])
 
   assert.equal(compareSteps(printedSteps(BROKEN_LOG), ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install']).ok, true)
 })
@@ -334,7 +382,7 @@ test('compareSteps: the fixed init matches the shipped file; drift either way na
 // covers: T12
 test('CLI steps: exits 0 on a match, 1 with ::error:: on a mismatch and on a missing block', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'clean-room-steps-'))
-  const commands = fileURLToPath(new URL('./clean-room/commands.txt', import.meta.url))
+  const commands = PAGE
   const write = (name, text) => {
     const p = join(dir, name)
     writeFileSync(p, text)
@@ -343,11 +391,11 @@ test('CLI steps: exits 0 on a match, 1 with ::error:: on a mismatch and on a mis
 
   const ok = await runCli(['steps', write('ok.log', INIT_LOG), commands])
   assert.equal(ok.code, 0, ok.err)
-  assert.match(ok.out, /printed steps match commands\.txt \(3 commands, pnpm dev left to Page checks\) ✓/)
+  assert.match(ok.out, /printed steps match the getting-started page \(3 commands, pnpm dev left to Page checks\) ✓/)
 
   const bad = await runCli(['steps', write('bad.log', BROKEN_LOG), commands])
   assert.equal(bad.code, 1)
-  assert.match(bad.err, /::error::step 3: commands\.txt has "pnpm db:generate", init prints \(nothing\)/)
+  assert.match(bad.err, /::error::step 3: the page has "pnpm db:generate", init prints \(nothing\)/)
 
   const none = await runCli(['steps', write('none.log', 'nothing printed\n'), commands])
   assert.equal(none.code, 1)
