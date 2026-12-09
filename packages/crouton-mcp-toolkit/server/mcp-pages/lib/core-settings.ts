@@ -122,7 +122,7 @@ const errorCause = (e: unknown): unknown => (e instanceof Error ? e.cause : unde
  * error as `DrizzleQueryError` ("Failed query: …"); the database text is only
  * on `cause.message`, so checking `e.message` alone would never match.
  */
-function isUniqueViolation(e: unknown, depth = 0): boolean {
+export function isUniqueViolation(e: unknown, depth = 0): boolean {
   if (depth >= 5 || e === undefined) return false
   return /UNIQUE constraint failed/i.test(errorMessage(e)) || isUniqueViolation(errorCause(e), depth + 1)
 }
