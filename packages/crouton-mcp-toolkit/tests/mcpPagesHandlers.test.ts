@@ -24,8 +24,11 @@ const deps = vi.hoisted(() => {
   g.defineMcpHandler = (def: unknown) => def
   const calls: string[] = []
   const spy = (name: string) => async () => { calls.push(name); return null }
+  // Off by default, so every tool answers no-access; the site-info test turns them on
+  const state = { signedIn: false, allowed: false }
   return {
     calls,
+    state,
     pagesToolDeps: () => ({
       teams: { findTeam: spy('findTeam'), canEditPages: spy('canEditPages'), listUserTeams: spy('listUserTeams') },
       pages: { listTeamPagesForMcp: spy('listTeamPagesForMcp'), getStoredPageContentForMcp: spy('getStoredPageContentForMcp'), createPageForMcp: spy('createPageForMcp'), setHomePageForMcp: spy('setHomePageForMcp'), updatePageSettingsForMcp: spy('updatePageSettingsForMcp'), movePageForMcp: spy('movePageForMcp') },
@@ -35,8 +38,10 @@ const deps = vi.hoisted(() => {
       defaultLocale: 'en',
       pageTypes: ['pages:regular']
     }),
-    pagesAccess: () => undefined,
-    coreSettingsDeps: () => ({ findTeam: spy('findTeam'), can: spy('can'), updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined }, readThemeSettings: spy('readThemeSettings'), writeThemeSettings: spy('writeThemeSettings'), availablePresets: () => { calls.push('availablePresets'); return ['custom'] } })
+    pagesAccess: () => (state.signedIn ? { userId: 'u1', tokenId: 'c1' } : undefined),
+    coreSettingsDeps: () => ({
+      findTeam: async () => { calls.push('findTeam'); return state.signedIn ? { id: 't1', slug: 'team-a', name: 'A' } : null },
+      can: async () => { calls.push('can'); return state.allowed }, updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined }, readThemeSettings: spy('readThemeSettings'), writeThemeSettings: spy('writeThemeSettings'), availablePresets: () => { calls.push('availablePresets'); return ['custom'] }, readSiteSettings: spy('readSiteSettings'), writeSiteSettings: spy('writeSiteSettings') })
   }
 })
 
@@ -75,17 +80,20 @@ import movePage from '../server/mcp-pages/tools/move-page'
 import updateTeam from '../server/mcp-pages/tools/update-team'
 import readTheme from '../server/mcp-pages/tools/read-theme'
 import updateTheme from '../server/mcp-pages/tools/update-theme'
+import readSiteInfo from '../server/mcp-pages/tools/read-site-info'
+import updateSiteInfo from '../server/mcp-pages/tools/update-site-info'
+import { FAVICON_UPLOAD_ONLY, PUBLIC_SITE_ADMIN_ONLY } from '../server/mcp-pages/lib/core-settings'
 
 type Tool = { name: string, inputSchema: Record<string, unknown>, handler: (args: any) => Promise<{ isError?: boolean, content: { text: string }[] }> }
-const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme] as unknown as Tool[]
+const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo] as unknown as Tool[]
 
 describe('/mcp page-tools handler definitions', () => {
   // covers: T6
   // covers: T2
-  it('is the unnamed default handler with exactly the fourteen tools (eleven page tools + update_team, read_theme, update_theme)', () => {
+  it('is the unnamed default handler with exactly the sixteen tools (eleven page tools + update_team, read_theme, update_theme, read_site_info, update_site_info)', () => {
     const def = pagesHandler as unknown as { name?: string, tools: Tool[] }
     expect(def.name).toBeUndefined()
-    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'move_page', 'read_page', 'read_theme', 'set_home_page', 'update_page_settings', 'update_team', 'update_theme'])
+    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_teams', 'move_page', 'read_page', 'read_site_info', 'read_theme', 'set_home_page', 'update_page_settings', 'update_site_info', 'update_team', 'update_theme'])
     expect(def.tools).toEqual(ALL)
   })
 
@@ -136,5 +144,29 @@ describe('/mcp page-tools handler definitions', () => {
       expect(res.content[0]!.text, tool.name).toMatch(/Pas accès/)
     }
     expect(deps.calls).toEqual([])
+  })
+
+  // covers: T3
+  it('update_site_info declares favicon and publicSiteEnabled and, through the handler, refuses both for a signed-in admin without writing', async () => {
+    const tool = updateSiteInfo as unknown as Tool
+    expect('favicon' in tool.inputSchema).toBe(true)
+    expect('publicSiteEnabled' in tool.inputSchema).toBe(true)
+    deps.state.signedIn = true
+    deps.state.allowed = true
+    try {
+      const pub = await tool.handler({ team: 'team-a', publicSiteEnabled: true })
+      expect(pub.isError).toBe(true)
+      expect(pub.content[0]!.text).toContain(PUBLIC_SITE_ADMIN_ONLY)
+      const fav = await tool.handler({ team: 'team-a', favicon: 'https://x/icon.png' })
+      expect(fav.isError).toBe(true)
+      expect(fav.content[0]!.text).toContain(FAVICON_UPLOAD_ONLY)
+      expect(deps.calls).toContain('can')
+      expect(deps.calls).not.toContain('writeSiteSettings')
+    }
+    finally {
+      deps.state.signedIn = false
+      deps.state.allowed = false
+      deps.calls.length = 0
+    }
   })
 })
