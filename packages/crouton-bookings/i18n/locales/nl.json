@@ -254,7 +254,6 @@
       "unknownMember": "Onbekend"
     },
     "emailTemplates": {
-      "title": "E-mail Sjablonen",
       "description": "Configureer automatische e-mailmeldingen voor boekingen",
       "newTemplate": "Nieuw Sjabloon",
       "add": "Toevoegen",
@@ -304,7 +303,6 @@
       }
     },
     "emailLogs": {
-      "title": "E-mail Logs",
       "description": "Volg verzonden boekingsnotificatie-e-mails",
       "refresh": "Vernieuwen",
       "totalEmails": "Totaal E-mails",

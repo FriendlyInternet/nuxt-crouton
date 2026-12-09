@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, defineComponent, h, inject, onMounted, provide, reactive, ref, Suspense, watch, watchEffect } from 'vue'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
@@ -425,21 +427,19 @@ describe('one ☰, one bar per level', () => {
   })
 
   // covers: T4
-  it('(b) Bookings › Locaties: section bar + the real CollectionViewer → ≤1 ☰ pair in the section bar, ≤2 bars', async () => {
+  it('(b) Bookings › Locaties with pageHeader meta: the viewer\'s bar is the only bar, full width', async () => {
+    route.meta = { pageHeader: true }
     const Viewer = await ViewerP
     const Locations = defineComponent({ setup: () => () => h(Viewer, { collectionName: 'locations' }) })
     const w = await mountInPanel(Locations)
-    const { navs, collapses, toggles } = counts(w)
-    expect(navs.length).toBeLessThanOrEqual(2)
-    expect(navs.length).toBe(2)
-    expect(collapses.length).toBeLessThanOrEqual(1)
-    expect(toggles.length).toBeLessThanOrEqual(1)
-    const [sectionBar, viewerBar] = navs
-    for (const b of [...collapses, ...w.findAll('[data-sidebar-toggle]')]) {
-      expect(sectionBar!.element.contains(b.element)).toBe(true)
-    }
-    expect(viewerBar!.attributes('data-toggle')).toBe('false')
-    expect(viewerBar!.text()).toContain('Locations')
+    const { navs, collapses } = counts(w)
+    expect(navs).toHaveLength(1)
+    expect(collapses).toHaveLength(1)
+    const nav = navs[0]!
+    expect(nav.element.contains(collapses[0]!.element)).toBe(true)
+    expect(nav.attributes('data-toggle')).toBe('true')
+    expect(nav.text()).toContain('Locations')
+    expect(nav.element.closest('.max-w-5xl')).toBeNull()
   })
 
   // covers: T4
@@ -475,5 +475,37 @@ describe('one ☰, one bar per level', () => {
     const label = importBtn.find('span')
     expect(label.classes()).toEqual(expect.arrayContaining(['sr-only', 'sm:not-sr-only']))
     expect(label.classes()).not.toContain('hidden')
+  })
+})
+
+// Bookings section (#5003): every page under bookings.vue's TabsPanel draws one
+// bar of its own — a CroutonPageHeader, or the CollectionViewer's on the two
+// collection pages — so the section bar steps aside and no second title remains.
+const bookingsPage = (f: string) => readFileSync(fileURLToPath(new URL('../../../crouton-bookings/app/pages/admin/[team]/bookings/' + f, import.meta.url)), 'utf8')
+const BOOKINGS_PAGES = ['locations.vue', 'settings.vue', 'email-logs.vue', 'email-templates.vue', 'index.vue']
+
+describe('Bookings pages: one bar each', () => {
+  // covers: T1
+  it.each(BOOKINGS_PAGES)('(s) %s declares pageHeader: true', (f) => {
+    expect(bookingsPage(f)).toContain('pageHeader: true')
+  })
+
+  // covers: T2
+  it.each(BOOKINGS_PAGES)('(t) %s has no second big title', (f) => {
+    const src = bookingsPage(f)
+    expect(src).not.toContain('<h1')
+    expect(src).not.toContain('text-2xl font-bold')
+  })
+
+  // covers: T3
+  it.each(['email-logs.vue', 'email-templates.vue', 'index.vue'])('(u) %s draws its own CroutonPageHeader', (f) => {
+    expect(bookingsPage(f)).toContain('<CroutonPageHeader')
+  })
+
+  // covers: T3
+  it.each(['locations.vue', 'settings.vue'])('(u) %s uses only the CollectionViewer\'s bar', (f) => {
+    const src = bookingsPage(f)
+    expect(src).toContain('<CroutonCollectionViewer')
+    expect(src).not.toContain('<CroutonPageHeader')
   })
 })

@@ -254,7 +254,6 @@
       "unknownMember": "Unknown"
     },
     "emailTemplates": {
-      "title": "Email Templates",
       "description": "Configure automated email notifications for bookings",
       "newTemplate": "New Template",
       "add": "Add",
@@ -304,7 +303,6 @@
       }
     },
     "emailLogs": {
-      "title": "Email Logs",
       "description": "Track sent booking notification emails",
       "refresh": "Refresh",
       "totalEmails": "Total Emails",

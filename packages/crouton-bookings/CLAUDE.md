@@ -16,7 +16,7 @@ Booking system layer for Nuxt applications: bookings for locations with or witho
 | `app/composables/useBookingsSettings.ts` | Team booking settings |
 | `app/composables/useBookingEmail.ts` | Email functionality (opt-in) |
 | `app/composables/useBookingEmailVariables.ts` | Email template variables + demo data for previews |
-| `app/pages/dashboard/[team]/settings/email-templates.vue` | Email template management page |
+| `app/pages/admin/[team]/bookings/*.vue` | Bookings admin section (Overzicht, Locaties, Instellingen, E-mailsjablonen, E-mail logs) under `bookings.vue`'s `CroutonTabsPanel`; each page sets `pageHeader: true` and has one bar (its own `CroutonPageHeader`, or the `CroutonCollectionViewer`'s on Locaties/Instellingen) (#5003) |
 | `app/types/booking.ts` | TypeScript type definitions |
 | `server/api/crouton-bookings/` | API endpoints |
 | `server/utils/booking-emails.ts` | Email utilities |
