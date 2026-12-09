@@ -145,3 +145,101 @@ export function stableStringify(value: unknown): string {
 export function isLiveContentUnsaved(live: unknown, saved: unknown): boolean {
   return stableStringify(canonicalTiptap(live)) !== stableStringify(canonicalTiptap(saved))
 }
+
+/*
+ * Settings half of "Not saved" (#5009): the Settings / SEO / toolbar fields write straight
+ * into the page state, so the editor keeps a snapshot of them (taken from state on load and
+ * after a save) and compares. Content is NOT part of it — that is the live-copy compare above.
+ */
+
+/** Per-locale fields the Settings and SEO tabs edit. */
+export const PAGE_SETTINGS_LOCALE_FIELDS = ['title', 'slug', 'seoTitle', 'seoDescription'] as const
+/** Page-wide fields the Settings / SEO tabs and the toolbar edit. */
+export const PAGE_SETTINGS_FIELDS = ['pageType', 'parentId', 'showInNavigation', 'layout', 'ogImage', 'robots', 'status', 'visibility'] as const
+/** The `config` flags the Settings tab edits; other config keys are out of the compare. */
+export const PAGE_SETTINGS_CONFIG_FLAGS = ['hideNav', 'hideAuthControls'] as const
+
+export interface PageSettingsSnapshot {
+  fields: Record<string, unknown>
+  config: Record<string, unknown>
+  translations: Record<string, Record<string, unknown>>
+}
+
+/** A plain deep copy (state is a Vue proxy, so no structuredClone). */
+function plainCopy(value: unknown): unknown {
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+}
+
+function pickKeys(source: unknown, keys: readonly string[]): Record<string, unknown> {
+  const src = isObject(source) ? source : {}
+  const out: Record<string, unknown> = {}
+  for (const key of keys) out[key] = plainCopy(src[key])
+  return out
+}
+
+/** The listed settings of a page state, as a plain deep-copied snapshot (no content). */
+export function pickPageSettings(state: Record<string, unknown>): PageSettingsSnapshot {
+  const translations: Record<string, Record<string, unknown>> = {}
+  const tr = isObject(state.translations) ? state.translations : {}
+  for (const [loc, data] of Object.entries(tr)) translations[loc] = pickKeys(data, PAGE_SETTINGS_LOCALE_FIELDS)
+  return {
+    fields: pickKeys(state, PAGE_SETTINGS_FIELDS),
+    config: pickKeys(state.config, PAGE_SETTINGS_CONFIG_FLAGS),
+    translations,
+  }
+}
+
+/** undefined / null / '' / missing are one empty value. */
+function isEmptyValue(value: unknown): boolean {
+  return value === undefined || value === null || value === ''
+}
+
+/** Only the non-empty entries, so empty and missing compare equal. */
+function compact(record: Record<string, unknown>, emptyFalse = false): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([, v]) => !isEmptyValue(v) && !(emptyFalse && v === false)))
+}
+
+function normalizedSettings(snapshot: PageSettingsSnapshot): unknown {
+  const translations: Record<string, Record<string, unknown>> = {}
+  for (const [loc, data] of Object.entries(snapshot.translations)) {
+    const kept = compact(data)
+    if (Object.keys(kept).length > 0) translations[loc] = kept
+  }
+  return { fields: compact(snapshot.fields), config: compact(snapshot.config, true), translations }
+}
+
+/** True when a listed settings field of `state` differs from the snapshot; false with no snapshot. */
+export function isPageSettingsUnsaved(state: Record<string, unknown>, saved: PageSettingsSnapshot | null | undefined): boolean {
+  if (!saved) return false
+  return stableStringify(normalizedSettings(pickPageSettings(state))) !== stableStringify(normalizedSettings(saved))
+}
+
+/**
+ * Write every listed settings field back from the snapshot onto `state` (all locales).
+ * A locale added since has its listed fields cleared; content and other config keys stay.
+ */
+export function restorePageSettings(state: Record<string, any>, saved: PageSettingsSnapshot): void {
+  for (const key of PAGE_SETTINGS_FIELDS) state[key] = plainCopy(saved.fields[key])
+  state.config = restoreKeys(objectOrEmpty(state.config), saved.config, PAGE_SETTINGS_CONFIG_FLAGS)
+
+  const translations = objectOrEmpty(state.translations)
+  const locales = new Set([...Object.keys(translations), ...Object.keys(saved.translations)])
+  for (const loc of locales) {
+    translations[loc] = restoreKeys(objectOrEmpty(translations[loc]), saved.translations[loc] ?? {}, PAGE_SETTINGS_LOCALE_FIELDS)
+  }
+  state.translations = translations
+}
+
+function objectOrEmpty(value: unknown): Json {
+  return isObject(value) ? value : {}
+}
+
+/** Copy `keys` from `source` onto `target` (a missing source key is removed); returns `target`. */
+function restoreKeys(target: Json, source: Json, keys: readonly string[]): Json {
+  for (const key of keys) {
+    const value = plainCopy(source[key])
+    if (value === undefined) delete target[key]
+    else target[key] = value
+  }
+  return target
+}

@@ -11,6 +11,7 @@
  */
 import { computed, ref } from 'vue'
 import { buildPageSubmitData, type PageSubmitData } from '../utils/page-submit-data'
+import { isPageSettingsUnsaved, pickPageSettings, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
 
 export interface PageRecordDeps {
   /** The page row for an id (list/ids endpoint unwrapped), or null when it does not exist. */
@@ -92,12 +93,15 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
   const loadError = ref<string | null>(null)
   /** The last saved content per locale — the baseline "Not saved" compares the live copy to (#4743). */
   const savedByLocale = ref<Record<string, unknown>>({})
+  /** The last saved Settings/SEO/toolbar fields, taken from `state` (#5009); null = no baseline (create mode). */
+  const savedSettings = ref<PageSettingsSnapshot | null>(null)
   const action = computed<'create' | 'update'>(() => (options.pageId() ? 'update' : 'create'))
 
   /** Create mode: back to the defaults, with the pre-filled parent if any. */
   function reset(): void {
     state.value = { ...PAGE_DEFAULTS, parentId: options.defaultParentId?.() ?? null }
     savedByLocale.value = {}
+    savedSettings.value = null
     loadError.value = null
   }
 
@@ -113,6 +117,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
         state.value.translations = translationsFromFlatRow(pageData, options.fallbackLocale() || 'en')
       }
       savedByLocale.value = contentByLocale(state.value.translations)
+      savedSettings.value = pickPageSettings(state.value)
       return pageData
     } catch (error: any) {
       loadError.value = error?.message || deps.loadFailedMessage?.() || 'Failed to load page'
@@ -134,9 +139,13 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
       if (action.value === 'create') {
         saved = await deps.create(built.data)
       } else if (state.value.id) {
+        // From state, not the sent data (that carries a made-up slug and drops false flags), and
+        // before the request, so an edit made while it is in flight still reads as unsaved (#5009).
+        const settingsSnapshot = pickPageSettings(state.value)
         saved = await deps.update(state.value.id, built.data)
         // Reflect the save locally without a re-fetch.
         savedByLocale.value = contentByLocale(built.data.translations)
+        savedSettings.value = settingsSnapshot
         state.value.updatedAt = Date.now()
         state.value.updatedByUser = { name: deps.currentUserName() }
       }
@@ -154,6 +163,14 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     return savedByLocale.value[locale] ?? null
   }
 
+  /** True when a Settings/SEO/toolbar field differs from the last save (#5009). */
+  const isSettingsUnsaved = computed(() => isPageSettingsUnsaved(state.value, savedSettings.value))
+
+  /** Put every Settings/SEO/toolbar field back to the last save (all locales); no-op without a baseline. */
+  function restoreSettings(): void {
+    if (savedSettings.value) restorePageSettings(state.value, savedSettings.value)
+  }
+
   /** Delete the loaded page; returns its id, or null when there is nothing to delete. */
   async function remove(): Promise<string | null> {
     const id = state.value.id
@@ -162,7 +179,10 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     return id
   }
 
-  return { state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent }
+  return {
+    state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent,
+    isSettingsUnsaved, restoreSettings,
+  }
 }
 
 /** The list/ids endpoint answers `{ items }`, a bare array, or one row — take the first row. */
