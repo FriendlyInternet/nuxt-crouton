@@ -12,7 +12,8 @@
  * here they must never be called. `signInDeps` is replaced by fixed deps (its
  * real form needs crouton-auth's better-auth instance); `resolveSignInAccess`
  * runs for real. The redirect tools (#5023) get their own mocked
- * `redirectDeps`, so the no-access loop covers them too.
+ * `redirectDeps`, so the no-access loop covers them too; so do the translation
+ * tools (#5042) with a mocked `translationDeps`.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { existsSync } from 'node:fs'
@@ -45,7 +46,10 @@ const deps = vi.hoisted(() => {
       can: async () => { calls.push('can'); return state.allowed }, updateTeam: spy('updateTeam'), slugTaken: spy('slugTaken'), defaultTeamSlug: () => { calls.push('defaultTeamSlug'); return undefined }, readThemeSettings: spy('readThemeSettings'), writeThemeSettings: spy('writeThemeSettings'), availablePresets: () => { calls.push('availablePresets'); return ['custom'] }, readSiteSettings: spy('readSiteSettings'), writeSiteSettings: spy('writeSiteSettings') }),
     redirectDeps: () => ({
       findTeam: async () => { calls.push('findTeam'); return state.signedIn ? { id: 't1', slug: 'team-a', name: 'A' } : null },
-      can: async () => { calls.push('can'); return state.allowed }, listRedirects: spy('listRedirects'), findRedirect: spy('findRedirect'), findRedirectByFrom: spy('findRedirectByFrom'), createRedirect: spy('createRedirect'), updateRedirect: spy('updateRedirect'), invalidateRedirects: spy('invalidateRedirects'), recordActivity: spy('recordActivity') })
+      can: async () => { calls.push('can'); return state.allowed }, listRedirects: spy('listRedirects'), findRedirect: spy('findRedirect'), findRedirectByFrom: spy('findRedirectByFrom'), createRedirect: spy('createRedirect'), updateRedirect: spy('updateRedirect'), invalidateRedirects: spy('invalidateRedirects'), recordActivity: spy('recordActivity') }),
+    translationDeps: () => ({
+      findTeam: async () => { calls.push('findTeam'); return state.signedIn ? { id: 't1', slug: 'team-a', name: 'A' } : null },
+      can: async () => { calls.push('can'); return state.allowed }, supportedLocales: () => { calls.push('supportedLocales'); return ['en'] }, listTranslations: spy('listTranslations'), findSystemTranslation: spy('findSystemTranslation'), findTeamOverride: spy('findTeamOverride'), createOverride: spy('createOverride'), updateOverrideValues: spy('updateOverrideValues'), emitOperation: spy('emitOperation') })
   }
 })
 
@@ -55,6 +59,7 @@ vi.mock('../server/mcp-pages/lib/deps', () => ({
 }))
 
 vi.mock('../server/mcp-pages/lib/core-settings-deps', () => ({ coreSettingsDeps: deps.coreSettingsDeps, redirectDeps: deps.redirectDeps }))
+vi.mock('../server/mcp-pages/lib/translations-deps', () => ({ translationDeps: deps.translationDeps }))
 
 vi.mock('../server/mcp-pages/lib/auth', async (importOriginal) => {
   const real = await importOriginal<typeof import('../server/mcp-pages/lib/auth')>()
@@ -89,18 +94,21 @@ import updateSiteInfo from '../server/mcp-pages/tools/update-site-info'
 import listRedirects from '../server/mcp-pages/tools/list-redirects'
 import addRedirect from '../server/mcp-pages/tools/add-redirect'
 import updateRedirect from '../server/mcp-pages/tools/update-redirect'
+import listTranslations from '../server/mcp-pages/tools/list-translations'
+import setTranslation from '../server/mcp-pages/tools/set-translation'
 import { FAVICON_UPLOAD_ONLY, PUBLIC_SITE_ADMIN_ONLY } from '../server/mcp-pages/lib/core-settings'
 
 type Tool = { name: string, inputSchema: Record<string, unknown>, handler: (args: any) => Promise<{ isError?: boolean, content: { text: string }[] }> }
-const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect] as unknown as Tool[]
+const ALL = [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect, listTranslations, setTranslation] as unknown as Tool[]
 
 describe('/mcp page-tools handler definitions', () => {
   // covers: T6
   // covers: T2
-  it('is the unnamed default handler with exactly the nineteen tools (eleven page tools + update_team, read_theme, update_theme, read_site_info, update_site_info, list_redirects, add_redirect, update_redirect)', () => {
+  it('is the unnamed default handler with exactly the twenty-one tools (eleven page tools + update_team, read_theme, update_theme, read_site_info, update_site_info, list_redirects, add_redirect, update_redirect, list_translations, set_translation)', () => {
     const def = pagesHandler as unknown as { name?: string, tools: Tool[] }
     expect(def.name).toBeUndefined()
-    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'add_redirect', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_redirects', 'list_teams', 'move_page', 'read_page', 'read_site_info', 'read_theme', 'set_home_page', 'update_page_settings', 'update_redirect', 'update_site_info', 'update_team', 'update_theme'])
+    expect(def.tools).toHaveLength(21)
+    expect(def.tools.map(t => t.name).sort()).toEqual(['add_layout', 'add_redirect', 'create_page', 'edit_page', 'list_layout_blocks', 'list_page_options', 'list_pages', 'list_redirects', 'list_teams', 'list_translations', 'move_page', 'read_page', 'read_site_info', 'read_theme', 'set_home_page', 'set_translation', 'update_page_settings', 'update_redirect', 'update_site_info', 'update_team', 'update_theme'])
     expect(def.tools).toEqual(ALL)
   })
 
@@ -113,6 +121,14 @@ describe('/mcp page-tools handler definitions', () => {
     for (const tool of redirectTools) {
       if (/delet/i.test(tool.description)) expect(tool.description, tool.name).toContain('instead of deleting')
     }
+  })
+
+  // covers: T2
+  it('no tool deletes a translation: both translation tools say to set the text back instead', () => {
+    const def = pagesHandler as unknown as { tools: (Tool & { description: string })[] }
+    const translationTools = def.tools.filter(t => /translation/.test(t.name))
+    expect(translationTools.map(t => t.name).sort()).toEqual(['list_translations', 'set_translation'])
+    for (const tool of translationTools) expect(tool.description, tool.name).toContain('set the text back to its default instead')
   })
 
   // covers: T6

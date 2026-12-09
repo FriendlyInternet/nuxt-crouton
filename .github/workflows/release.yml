@@ -7,6 +7,8 @@
 #                   package with npm trusted publishing (OIDC, provenance; no token stored) and tags each one.
 #   dispatch      → `dry_run=true` practises the publish on any branch (no tag, nothing on npm);
 #                   `dry_run=false` off main fails at the first step.
+# A real publish runs in the `npm-publish` environment (only `main` may use it) and npm trusts only
+# that environment, so a branch-edited release.yml cannot publish (#5066).
 #
 # One-time npm setup before the first release: RELEASING.md (scripts/npm-trust-setup.mjs).
 name: Release
@@ -126,6 +128,7 @@ jobs:
     needs: [should-publish, clean-room]
     if: needs.should-publish.outputs.publish == 'true' && (inputs.dry_run || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    environment: ${{ !inputs.dry_run && 'npm-publish' || '' }}
     timeout-minutes: 45
     permissions:
       contents: write
