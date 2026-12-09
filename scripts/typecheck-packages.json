@@ -2,35 +2,35 @@
   "gate": [
     "@fyit/canary-target",
     "@fyit/crouton-admin",
+    "@fyit/crouton-analytics",
     "@fyit/crouton-audio",
     "@fyit/crouton-bookings",
     "@fyit/crouton-calendar",
+    "@fyit/crouton-charts",
     "@fyit/crouton-cli",
     "@fyit/crouton-devtools",
     "@fyit/crouton-editor",
     "@fyit/crouton-email",
     "@fyit/crouton-feedback",
+    "@fyit/crouton-flow",
     "@fyit/crouton-mcp",
-    "@fyit/crouton-themes"
+    "@fyit/crouton-themes",
+    "@fyit/crouton-three"
   ],
   "excluded": {
     "@fyit/crouton-ai": "#3871",
-    "@fyit/crouton-analytics": "#3871",
     "@fyit/crouton-assets": "#3871",
     "@fyit/crouton-auth": "#3871",
     "@fyit/crouton-catalog": "#3871",
-    "@fyit/crouton-charts": "#3871",
     "@fyit/crouton-collab": "#3871",
     "@fyit/crouton-core": "#3871",
     "@fyit/crouton-events": "#3871",
-    "@fyit/crouton-flow": "#3871",
     "@fyit/crouton-i18n": "#3871",
     "@fyit/crouton-layout": "#3871",
     "@fyit/crouton-maps": "#3871",
     "@fyit/crouton-mcp-toolkit": "#3871",
     "@fyit/crouton-pages": "#3871",
     "@fyit/crouton-printing": "#3871",
-    "@fyit/crouton-sales": "#3871",
-    "@fyit/crouton-three": "#3871"
+    "@fyit/crouton-sales": "#3871"
   }
 }
