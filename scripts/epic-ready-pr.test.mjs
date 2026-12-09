@@ -17,7 +17,7 @@ function world(o = {}) {
     issues: { listComments: fn('listComments'),
       createComment: async a => { if (o2.commentThrows) throw new Error('no comment'); calls.comment.push(a); return { data: {} } },
       get: async () => ({ data: { title: 'Epic: T', body: '' } }) },
-    repos: { compareCommitsWithBasehead: async () => { if (o2.compareThrows) throw new Error('cmp'); return { data: { ahead_by: 3, files: Array.from({ length: o2.changed }, (_, i) => ({ filename: `f${i}` })) } } } },
+    repos: { compareCommitsWithBasehead: async () => { if (o2.compareThrows) throw new Error('cmp'); return { data: { ahead_by: 3, files: o2.cmpFiles || Array.from({ length: o2.changed }, (_, i) => ({ filename: `f${i}` })) } } } },
   }
   const github = {
     rest,
@@ -142,6 +142,31 @@ test('closed child with block → opens PR and requests owner review', async () 
   assert.equal(w.calls.create[0].head, 'epic/7-x')
   assert.equal(w.calls.create[0].base, 'main')
   assert.deepEqual(w.calls.review[0].reviewers, ['pmcp'])
+})
+// #5000: the epic PR body opens with the workflow files the epic branch changes against main.
+test('#5000: epic changes workflow files → body starts with the "Workflow files changed" list', async () => {
+  const w = world({ issue: child, cmpFiles: [{ filename: '.github/workflows/a.yml' }, { filename: 'scripts/x.mjs' }, { filename: '.github/workflows/b.yml' }] })
+  await run(w)
+  const body = w.calls.create[0].body
+  assert.ok(body.startsWith('## ⚙️ Workflow files changed\n'), body)
+  assert.ok(body.includes('- `.github/workflows/a.yml`\n- `.github/workflows/b.yml`'))
+  assert.ok(!body.includes('scripts/x.mjs'))
+  assert.ok(body.indexOf('Workflow files changed') < body.indexOf('Assembles epic #7'))
+})
+test('#5000: epic changes no workflow files → no section, body starts as before', async () => {
+  const w = world({ issue: child })
+  await run(w)
+  const body = w.calls.create[0].body
+  assert.ok(!body.includes('Workflow files changed'))
+  assert.ok(body.startsWith('Assembles epic #7'), body)
+})
+test('#5000: the file list cannot be read in full → the section says so', async () => {
+  const cmpFiles = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}` }))
+  const w = world({ issue: child, cmpFiles })
+  await run(w)
+  const body = w.calls.create[0].body
+  assert.ok(body.startsWith('## ⚙️ Workflow files changed\n'), body)
+  assert.match(body, /Could not read the full list of changed files \(GitHub lists only the first 300 changed files\)/)
 })
 test('no branch in block → matching-refs; none found → skip', async () => {
   const w = world({ issue: { number: 1, body: '<!-- pipeline: epic=7 -->' } })

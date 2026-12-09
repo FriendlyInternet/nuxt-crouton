@@ -20,9 +20,9 @@ created; adding it later does nothing.
 
 Holds still hold: a failing check, a draft sign-off PR, a missing review, or a PR the build review
 held for the owner keep `Merge decision` waiting, so GitHub does not merge. A PR touching `packages/`
-waits for the build review's go (`build:approved`), not the owner's `ok`; a PR touching workflow files
-needs both and never merges by itself (`decideV1` → `applySharedCodeHold` in
-`scripts/lib/pr-merge-gate.mjs`, `scripts/shared-code-hold.mjs`).
+or workflow files waits for the build review's go (`build:approved`), not the owner's `ok` (#5000:
+the epic PR into `main` lists the workflow files at the top, so the owner sees them there;
+`decideV1` → `applySharedCodeHold` in `scripts/lib/pr-merge-gate.mjs`, `scripts/shared-code-hold.mjs`).
 The owner's own PRs into a v1 branch get a passing `Merge decision` but are merged by hand.
 
 ## Branch name
