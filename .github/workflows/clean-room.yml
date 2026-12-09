@@ -8,7 +8,7 @@
 # init's printed Next steps match that block (minus `pnpm dev`), and that one user can sign up (#4950). Catches what
 # pack-check can't: a file missing from a layer folder (pack-check only sees that the folder exists).
 #
-# Reusable only for now (no release wiring). Logic lives in scripts/clean-room.mjs.
+# Called by release.yml before every publish (#3395). Logic lives in scripts/clean-room.mjs.
 name: Clean room
 
 on:

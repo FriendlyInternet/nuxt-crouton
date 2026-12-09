@@ -19,7 +19,7 @@ import {
   COMMENT_MARKER,
 } from './packages-guard.mjs'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -208,4 +208,36 @@ test('#3701 CLI --pr-note: prints the line for an approved ticket, nothing other
   const noLabelsFile = runPrNote(['--body', approved, '--labels', join(dir, 'absent.json')], stdin)
   assert.equal(noLabelsFile.status, 0)
   assert.equal(noLabelsFile.stdout, `\n\n${LINE}`)
+})
+
+// #3395: the changesets release PR passes on version + changelog files only, through the CLI the workflow runs.
+const RELEASE_FILES = ['packages/crouton-core/package.json', 'packages/crouton-core/CHANGELOG.md', 'packages/crouton-cli/package.json', 'pnpm-lock.yaml']
+const runGuard = (input) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pkg-guard-'))
+  const inPath = join(dir, 'in.json'); writeFileSync(inPath, JSON.stringify(input))
+  const r = spawnSync(process.execPath, [SCRIPT, inPath], { encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  return JSON.parse(r.stdout)
+}
+test('#3395 head changeset-release/main with only package.json + CHANGELOG.md → declared via release', () => {
+  const out = runGuard({ changedFiles: RELEASE_FILES, prLabels: [], body: '', linkedIssueLabels: [], headRef: 'changeset-release/main' })
+  assert.equal(out.declared, true)
+  assert.equal(out.signal, 'release')
+  assert.equal(out.commentBody, null)
+})
+test('#3395 same head plus a source file under packages/ → not declared', () => {
+  const out = runGuard({ changedFiles: [...RELEASE_FILES, 'packages/crouton-core/app/x.vue'], headRef: 'changeset-release/main' })
+  assert.equal(out.declared, false)
+  assert.equal(out.signal, null)
+})
+test('#3395 a work-* head with only package.json → not declared', () => {
+  assert.equal(runGuard({ changedFiles: ['packages/crouton-core/package.json'], headRef: 'work-123-x' }).declared, false)
+})
+test('#3395 no headRef given, only package.json files → not declared (today\'s behaviour)', () => {
+  assert.equal(evaluatePackagesGuard({ changedFiles: ['packages/crouton-core/package.json'] }).declared, false)
+  assert.equal(runGuard({ changedFiles: ['packages/crouton-core/package.json'] }).declared, false)
+})
+test('#3395 the workflow passes headRef only for a branch in this repo', () => {
+  const yml = readFileSync(new URL('../.github/workflows/packages-guard.yml', import.meta.url), 'utf8')
+  assert.match(yml, /headRef: pr\.head\.repo\?\.full_name === `\$\{context\.repo\.owner\}\/\$\{context\.repo\.repo\}` \? pr\.head\.ref : ''/)
 })

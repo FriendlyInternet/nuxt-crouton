@@ -41,8 +41,6 @@ pnpm dev
 
 Full walkthrough: https://docs.friendlyinter.net/getting-started/quick-start
 
-> Needs the next release (0.2.0): 0.1.0 has no `crouton-cli` bin, so `npx` can't find it.
-
 ## Quick Start
 
 ### 1. Create a Schema

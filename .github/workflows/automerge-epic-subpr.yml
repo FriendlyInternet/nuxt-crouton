@@ -275,7 +275,8 @@ jobs:
               // An epic → main PR (#2832) is evaluated too, but ONLY merges on an owner `ok` (below).
               const epicToMain = pr.base.ref === 'main' && pr.head.ref.startsWith('epic/')
               // A pipeline leaf PR straight into main (head `work-<N>`): an owner `ok` merges it, or incubator-only + head review go (#3757).
-              const leafToMain = pr.base.ref === 'main' && pr.head.ref.startsWith('work-')
+              // #3395: the changesets release PR (changeset-release/main) takes the same head checks; mainDecision merges it on the ok alone.
+              const leafToMain = pr.base.ref === 'main' && (pr.head.ref.startsWith('work-') || pr.head.ref === 'changeset-release/main')
               if (!pr.base.ref.startsWith('epic/') && !epicToMain && !leafToMain) { core.info(`#${pull_number} base ${pr.base.ref} not an epic branch — skip.`); continue }
               // A v1 base needs a `Merge decision` on owner PRs too, or the ruleset blocks even a hand merge (decideV1 answers not-pipeline).
               if (!BOTS.includes(pr.user.login) && !v1) { core.info(`#${pull_number} not pipeline-authored (${pr.user.login}) — skip.`); continue }
@@ -283,7 +284,8 @@ jobs:
               // 'dirty' = merge conflicts; 'blocked' = a required check/approval pending. Leave both.
               // An epic → main or work-<N> → main (#4260) PR that conflicts with main would otherwise sit forever with no checks
               // (#2875): start the conflict resolver once per head (marker carries the sha).
-              if ((epicToMain || leafToMain) && state === 'dirty') {
+              // #3395: never for changeset-release/main — changesets/action rebuilds that branch itself.
+              if ((epicToMain || leafToMain) && state === 'dirty' && pr.head.ref !== 'changeset-release/main') {
                 const { startConflictResolver } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)
                 const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
                 const r = await startConflictResolver({ github, owner, repo, pull_number, pr, state, handoffGuard })
@@ -366,7 +368,7 @@ jobs:
                 }
                 if (leafToMain && (go.go || reviewSt.kind === 'other')) fileNames = changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number }))
                 // countedReviewState: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
-                gate = decideLeafMerge({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, countedReview: leafToMain && typeof countedReviewState === 'function' ? countedReviewState({ comments: prComments, commits: prCommits, bots: [`${process.env.APP_SLUG}[bot]`] }) : undefined, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, red, firstRun, ciGate: checkState, mergeableState: state })
+                gate = decideLeafMerge({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, countedReview: leafToMain && pr.head.ref.startsWith('work-') && typeof countedReviewState === 'function' ? countedReviewState({ comments: prComments, commits: prCommits, bots: [`${process.env.APP_SLUG}[bot]`] }) : undefined, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, red, firstRun, ciGate: checkState, mergeableState: state })
                 // The owner said ok but it cannot count yet: say why, once per reason and commit — never silent.
                 if (!gate.merge && ['no-review', 'ok-waiting'].includes(gate.code) && go.go) {   // ok-waiting: work PR into main (#5002)
                   const okBeforeFinal = ['final', 'needs-owner'].includes(reviewSt.kind) && !(new Date(go.approvedAt) > new Date(reviewSt.at))

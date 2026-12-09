@@ -103,6 +103,13 @@ test('S1 stamp round-trips through write/read', () => {
   assert.deepEqual(readSweepStamp(dir), s)
 })
 
+test('#3395 the hourly sweep picks up a non-draft changeset-release/main → main PR (not a draft one)', async () => {
+  const open = [pr(11, { base: 'main', head: 'changeset-release/main' }), { ...pr(12, { base: 'main', head: 'changeset-release/main' }), draft: true }, pr(13, { base: 'main', head: 'changeset-release/other' })]
+  const r = await pick(fakeGithub({ branches: { main: 'm1' } }).github, open, null)
+  assert.equal(r.full, true)
+  assert.deepEqual(r.prs, [11])
+})
+
 test('S2 last full sweep 6 h 5 min ago → full even with a complete sweep 1 h ago', async () => {
   const { github } = fakeGithub({ branches: { 'epic/9-x': 'b1' } })
   const r = await pick(github, [pr(1)], stampOf({ 'epic/9-x': 'b1' }, { lastFullStart: iso(NOW - 6 * H - 5 * 60 * 1000) }))
