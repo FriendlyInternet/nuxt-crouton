@@ -63,6 +63,25 @@ describe('CroutonLayout inline edit (#4762)', () => {
     expect((emitted.root as { children: LayoutNode[] }).children[0]!.defaultSize).toBe(30)
   })
 
+  it('(#5015 S2) an inline edit keeps `foldedOpen: \'page\'`; a tree without it emits none', () => {
+    let api: LayoutEditApi | undefined
+    const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })
+    const stubs = { CroutonLayoutEditorPane: EditorPane, UBadge: true, UButton: true, UIcon: true, UFormField: true, USwitch: true, UInputNumber: true, USelect: true, UInput: true }
+    const w = mount(Layout, {
+      props: { modelValue: { renderer: 'panes', root: split(leaf('counter'), leaf('counter')), foldedOpen: 'page' } as LayoutTree },
+      global: { stubs },
+    })
+    api!.resize([], [40, 60])
+    expect((w.emitted('update:modelValue')!.at(-1)![0] as LayoutTree).foldedOpen).toBe('page')
+
+    // The watch re-syncs from a new modelValue: dropping the key drops it on the next edit.
+    w.setProps({ modelValue: { renderer: 'panes', root: split(leaf('counter'), leaf('counter')) } })
+    return w.vm.$nextTick().then(() => {
+      api!.resize([], [30, 70])
+      expect('foldedOpen' in (w.emitted('update:modelValue')!.at(-1)![0] as LayoutTree)).toBe(false)
+    })
+  })
+
   it('a tree without breakpoints still emits none', () => {
     let api: LayoutEditApi | undefined
     const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })

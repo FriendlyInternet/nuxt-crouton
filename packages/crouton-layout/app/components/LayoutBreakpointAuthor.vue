@@ -112,6 +112,20 @@ const sizeText = computed(() => tierHere.value === 0 ? tierLabel.value : `${tier
 
 const blocks = computed(() => listBlocks(resolved.value.root))
 
+// Where folded blocks open (#5015) — one setting for the whole layout, at every size.
+// "Inside" removes the key, so a round trip with no change emits the original tree.
+const foldedOpenItems = computed(() => [
+  { label: t('layout.editor.foldedOpenLayout'), value: 'layout' },
+  { label: t('layout.editor.foldedOpenPage'), value: 'page' },
+])
+const foldedOpenValue = computed(() => (tree.value.foldedOpen === 'page' ? 'page' : 'layout'))
+function setFoldedOpen(value: string | number) {
+  if (value === foldedOpenValue.value) return
+  if (value === 'page') return update({ ...tree.value, foldedOpen: 'page' })
+  const { foldedOpen: _f, ...rest } = tree.value
+  update(rest)
+}
+
 function dropCheckpoint(minWidth: number) {
   armedDelete.value = null
   update(removeBreakpoint(snapped.value, minWidth))
@@ -263,6 +277,19 @@ const frameScale = computed(() => {
           :class="armedDelete === bp.minWidth ? 'text-error' : 'text-muted'"
         >{{ bp.minWidth }}</span>
       </button>
+    </div>
+
+    <!-- Where folded blocks open (#5015): inside the layout, or over the whole page -->
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-xs uppercase tracking-widest text-muted">{{ t('layout.editor.foldedOpen') }}</span>
+      <UTabs
+        :items="foldedOpenItems"
+        :model-value="foldedOpenValue"
+        :content="false"
+        size="xs"
+        @update:model-value="setFoldedOpen"
+      />
+      <span class="text-xs text-muted">{{ t('layout.editor.foldedOpenHint') }}</span>
     </div>
 
     <!-- The scaled device preview -->

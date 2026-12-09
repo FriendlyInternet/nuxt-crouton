@@ -15,7 +15,12 @@
       "collapsed": "Collapsed",
       "jumpTo": "Jump to {px}px (click again to delete)",
       "confirmDelete": "Click again to delete {px}px",
-      "containerWidth": "Container width"
+      "containerWidth": "Container width",
+      "foldedOpen": "Folded blocks open",
+      "foldedOpenLayout": "Inside the layout",
+      "foldedOpenPage": "Over the page",
+      "foldedOpenHint": "For the whole layout, at every size",
+      "expandBlock": "Open {name}"
     },
     "block": {
       "viable": "Viable",

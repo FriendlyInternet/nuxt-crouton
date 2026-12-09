@@ -86,7 +86,7 @@ function canonicalBreakpoint(bp: LayoutBreakpoint): Record<string, unknown> {
   return out
 }
 
-/** Canonicalise a whole tree (renderer → root → breakpoints → sources). */
+/** Canonicalise a whole tree (renderer → root → breakpoints → sources → foldedOpen). */
 function canonicalTree(tree: LayoutTree): Record<string, unknown> {
   const out: Record<string, unknown> = { renderer: 'panes' }
   out.root = canonicalNode(tree.root)
@@ -94,6 +94,8 @@ function canonicalTree(tree: LayoutTree): Record<string, unknown> {
   // The store copies' options (#3650). A key with no options is still a copy, so it
   // serialises as `{}` (only the whole map folds away when empty).
   put(out, 'sources', sortedRecord(tree.sources))
+  // Where folded panes open (#5015); absent stays absent, so old trees keep their bytes.
+  put(out, 'foldedOpen', tree.foldedOpen)
   return out
 }
 
