@@ -10,7 +10,8 @@
  * It is rendered via dynamic <component :is> inside BlockContent.vue
  * which has no <Suspense> boundary.
  */
-import type { LogoBlockAttrs, LogoItem, LogoSize } from '../../../types/blocks'
+import type { LogoBlockAttrs, LogoSize } from '../../../types/blocks'
+import { toLogoItems } from '../../../utils/block-display'
 
 interface Props {
   attrs: LogoBlockAttrs
@@ -18,24 +19,7 @@ interface Props {
 
 const props = defineProps<Props>()
 
-interface ProcessedItem {
-  value: string
-  alt: string
-  link: string
-  isIcon: boolean
-}
-
-const processedItems = computed<ProcessedItem[]>(() => {
-  if (!props.attrs.items?.length) return []
-  return props.attrs.items
-    .filter((item: LogoItem) => item.value)
-    .map((item: LogoItem) => ({
-      value: item.value,
-      alt: item.alt || '',
-      link: item.link || '',
-      isIcon: item.type === 'icon' || (!item.type && item.value?.startsWith('i-'))
-    }))
-})
+const processedItems = computed(() => toLogoItems(props.attrs.items))
 
 // Use inline style for reliable sizing (avoids Tailwind/UPageLogos class conflicts)
 const sizeMap: Record<LogoSize, number> = {
@@ -58,7 +42,7 @@ const alignClass = computed(() => {
     :title="attrs.title"
     :marquee="attrs.marquee || false"
     class=""
-    :ui="{ logos: `${alignClass} gap-8`, logo: '' }"
+    :ui="{ logos: `${alignClass} flex-wrap gap-x-8 gap-y-6`, logo: '' }"
   >
     <template v-for="item in processedItems" :key="item.value">
       <NuxtLink
@@ -66,20 +50,20 @@ const alignClass = computed(() => {
         :to="safeUrl(item.link)"
         :target="item.link.startsWith('http') ? '_blank' : undefined"
         :rel="item.link.startsWith('http') ? 'noopener noreferrer' : undefined"
-        class="shrink-0"
+        class="min-w-0 max-w-full"
       >
         <UIcon
           v-if="item.isIcon"
           :name="item.value"
           :style="{ width: `${sizePx}px`, height: `${sizePx}px` }"
-          class="shrink-0"
+          class="min-w-0 max-w-full"
         />
         <img
           v-else
           :src="item.value"
           :alt="item.alt"
           :style="{ height: `${sizePx}px` }"
-          class="shrink-0 object-contain"
+          class="min-w-0 max-w-full object-contain"
         >
       </NuxtLink>
       <template v-else>
@@ -87,14 +71,14 @@ const alignClass = computed(() => {
           v-if="item.isIcon"
           :name="item.value"
           :style="{ width: `${sizePx}px`, height: `${sizePx}px` }"
-          class="shrink-0"
+          class="min-w-0 max-w-full"
         />
         <img
           v-else
           :src="item.value"
           :alt="item.alt"
           :style="{ height: `${sizePx}px` }"
-          class="shrink-0 object-contain"
+          class="min-w-0 max-w-full object-contain"
         >
       </template>
     </template>
