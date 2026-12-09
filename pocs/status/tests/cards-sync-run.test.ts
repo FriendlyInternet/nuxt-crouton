@@ -219,3 +219,73 @@ describe('runCardsSync writes the Pipeline board (#4349)', () => {
     expect(out.error).toContain('1 board write(s) failed: D1 down')
   })
 })
+
+// T4 (#5007): the ready cards read the PR's merge state and the head's checks; an epic PR into main
+// is read on its branch + author alone (it gets no build review).
+describe('runCardsSync — ready cards (#5007)', () => {
+  const BOT = { login: 'nuxt-harness[bot]', type: 'Bot' }
+  const OWNER = { login: 'pmcp', type: 'User' }
+  const REPO = { full_name: 'FriendlyInternet/nuxt-crouton' }
+  const READ_AT = '2026-11-01T12:00:00Z' // after the fake PR commit (09:00)
+  const ticketPr = { number: 60, title: 'PR 60', body: 'Closes #59', html_url: 'https://github.com/o/r/pull/60', user: BOT, labels: [], state: 'open', head: { sha: 'abc60', ref: 'work-59', repo: REPO }, base: { ref: 'main' }, updated_at: OLD }
+  const goComment = { id: 6001, user: BOT, created_at: READ_AT, body: '<!-- build-review-sha:abc60 -->\n<!-- build-review-verdict:go -->\n\n✅ go' }
+  const epicPr = {
+    number: 80, title: 'Epic #85: thing', html_url: 'https://github.com/o/r/pull/80', user: OWNER, labels: [], state: 'open',
+    body: 'Assembles epic #85.\n\n> Referenced, not `Closes`\n\n**Children (2):**\n- #86 First\n- #87 Second\n',
+    head: { sha: 'sha80', ref: 'epic/85-thing', repo: REPO }, base: { ref: 'main' }, updated_at: OLD
+  }
+  const paths = () => fetchSpy.mock.calls.map(([u]) => new URL(String(u)).pathname)
+  const readyCards = () => created.filter(c => String(c.sourceCommentId).startsWith('ready:'))
+
+  // covers: T4
+  it('a green ticket PR with a go → one ready card, after reading its merge state and checks', async () => {
+    gh.extraPulls = [ticketPr]
+    gh.commitSha[60] = 'abc60'
+    gh.comments[60] = [goComment]
+    gh.prFiles[60] = [{ filename: 'packages/x/a.ts', additions: 3, deletions: 1 }]
+    const out = await sync()
+    expect(out.error).toBeUndefined()
+    expect(readyCards()).toHaveLength(1)
+    expect(readyCards()[0]).toMatchObject({ sourceNumber: 60, sourceCommentId: 'ready:abc60', kind: 'review', ask: 'The build review said go. Reply ok and it goes to main.' })
+    expect(paths()).toEqual(expect.arrayContaining([
+      expect.stringMatching(/\/pulls\/60$/), expect.stringMatching(/\/commits\/abc60\/check-runs$/),
+      expect.stringMatching(/\/actions\/runs$/), expect.stringMatching(/\/commits\/abc60\/status$/)
+    ]))
+  })
+
+  // covers: T4
+  it('an epic PR into main by the owner → events, commits, files and the epic issue read; card with children; claim uses the epic number', async () => {
+    gh.extraPulls = [epicPr]
+    gh.issueBodies[85] = '## 👤 For humans\nThe epic says why.\n'
+    gh.prFiles[80] = [{ filename: 'packages/core/a.ts', additions: 1, deletions: 0 }]
+    gh.labelled.claimed = [{ number: 85, title: 'Epic 85', body: '', html_url: 'https://github.com/o/r/issues/85', state: 'open', labels: [{ name: 'claimed' }] }]
+    gh.comments[85] = [{ id: 8501, user: OWNER, created_at: new Date().toISOString(), body: '<!-- claim: chat=abc123 name="purple" -->\n> 🤖 chat abc123' }]
+    const out = await sync()
+    expect(out.error).toBeUndefined()
+    for (const re of [/\/issues\/80\/events$/, /\/pulls\/80\/commits$/, /\/pulls\/80\/files$/, /\/issues\/85$/]) {
+      expect(paths().some(p => re.test(p))).toBe(true)
+    }
+    const card = readyCards()[0]
+    expect(card).toMatchObject({ sourceNumber: 80, sourceCommentId: 'ready:sha80', ask: 'This epic is ready for main. Reply ok and all of it goes live on staging.' })
+    expect(card.payload.children).toEqual({ total: 2, items: [{ number: 86, title: 'First' }, { number: 87, title: 'Second' }] })
+    expect(card.payload.packages).toEqual([{ name: 'core', why: 'The epic says why.', approval: null }])
+    expect(card.payload.claim).toEqual({ chat: 'abc123', name: 'purple' })
+  })
+
+  const stored = { id: 'r1', kind: 'review', sourceType: 'pr', sourceNumber: 60, sourceCommentId: 'ready:abc60', title: 'PR 60', ask: 'old', link: 'x', payload: {}, state: 'waiting', askedAt: READ_AT }
+  for (const fail of ['check-runs', 'pull', 'actions', 'status', 'unknown'] as const) {
+    // covers: T4
+    it(`a failed ready read (${fail}) → the PR is skipped and its stored card is untouched`, async () => {
+      gh.extraPulls = [ticketPr]
+      gh.commitSha[60] = 'abc60'
+      gh.comments[60] = [goComment]
+      if (fail === 'unknown') gh.mergeable[60] = 'unknown'
+      else gh.failReady = fail
+      gh.existingCards = [stored]
+      const out = await sync()
+      expect(out.skipped).toContain(60)
+      expect(readyCards()).toEqual([])
+      expect(updateInboxCard.mock.calls.some((c: any[]) => c[0] === 'r1')).toBe(false)
+    })
+  }
+})

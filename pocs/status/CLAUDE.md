@@ -16,7 +16,7 @@ answers 200 with `error` (how many saves failed and the first message), and the 
 problems". Rules live in `server/utils/cards-sync-core.ts` (copies of `scripts/`
 logic — keep in step).
 A review card on a PR that changes `packages/<name>/` carries `payload.packages = [{ name, why, approval }]` (why = the
-closed issue's 👤 For humans section, approval = its `Packages-approved:` line); the card shows one ⚠️ line per package
+closed issue's 👤 For humans section — for an `epic/<n>-…` PR, the epic issue's —, approval = its `Packages-approved:` line); the card shows one ⚠️ line per package
 (`app/utils/package-lines.ts`, `app/components/cards/Packages.vue`).
 Every PR review card whose file list was read also carries `payload.changes = { files, added, removed, top }` (top = the
 3 largest files, ties by name); the card shows one muted "N files · +A −R · …" line with a "See the code changes" link
@@ -25,9 +25,21 @@ A delivery card for an epic whose merged `Epic #N:` PR into main was found carri
 and `prCount` (newest merged PR by `merged_at`; the line links that PR's Files tab and says "newest of N PRs into main"
 when N > 1, #4501). A failed search or file read leaves the card unchanged for that sync.
 A card whose ticket is claimed by a chat (#4019) — directly, or via its parent epic up to 3 hops; a PR card uses its
-`Closes #N` issue — carries `payload.claim = { chat, name }` and shows a `run by: <color>` badge (the claim's name when it is one of the 20 chat colors, a copy of `COLORS` in `scripts/lib/chat-color.mjs` — keep in step), else `run by: <chat>`; every other card shows `run by: nobody` (#4687)
+`Closes #N` issue, or for an `epic/<n>-…` PR the number in its branch name — carries `payload.claim = { chat, name }` and shows a `run by: <color>` badge (the claim's name when it is one of the 20 chat colors, a copy of `COLORS` in `scripts/lib/chat-color.mjs` — keep in step), else `run by: <chat>`; every other card shows `run by: nobody` (#4687)
 (`server/utils/claim-core.ts`, a copy of `activeClaim` from `scripts/lib/chat-claim.mjs` — keep in step;
 `app/utils/claim-badge.ts`). Only open `claimed`-labelled issues are read; a failed claim read keeps each card's stored claim.
+
+Ready cards (#5007): two `review` cards for work that only waits for the owner's ok, after the other PR rules. Both need
+an open, non-draft PR into `main` from a branch in this repo, no merge conflict (`mergeable_state` from `GET /pulls/{n}`;
+`dirty` stops the card, `blocked` is normal) and no comment the owner typed since the newest counted commit. Finished
+ticket: a `work-<n>` PR by a pipeline bot, build review go on the head, `CI Gate` + `E2E Gate` green and finished, no
+other finished check red (`Merge decision` ignored, superseded runs dropped), not only `pocs/` files (old name of a move
+counts); ask "The build review said go. Reply ok and it goes to main.". Finished epic: an `epic/<n>-…` PR by a pipeline
+bot or the owner with `CI Gate` + `E2E Gate` green; ask "This epic is ready for main. Reply ok and all of it goes live on
+staging."; the card lists up to 5 tickets from the PR body's `**Children (N):**` list, then "and N more"
+(`payload.children`, `app/utils/children-line.ts`, `app/components/cards/Children.vue`). Key `ready:<sha>`. A stale
+`ready:` card whose ask returns goes back to waiting; every other stale card stays stale. A failed checks/merge-state read
+skips the PR for that sync.
 
 Stuck cards (#3880): also `issue` link cards (a `Stuck` badge, no buttons), `payload.stuck` =
 `quiet` (an open `work-this`/`delegate`/`delegate-pi` ticket — not an epic, not `status:blocked`/`traffic:waiting`,
