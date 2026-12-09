@@ -29,8 +29,8 @@ interface Props {
   /** Draw the bottom divider (default true). */
   bordered?: boolean
   /**
-   * Hide the bar while scrolling DOWN and reveal it immediately on scroll UP
-   * (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has
+   * Hide the bar while scrolling DOWN and reveal it once the user has scrolled
+   * UP at least 48px in one go (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has
    * nothing to hide. No-op on the server.
    */
   autoHide?: boolean
@@ -61,7 +61,11 @@ const root = ref<HTMLElement | null>(null)
 // the hide-slide finishes, so neither transition jumps.
 const pinned = ref(false)
 const shown = ref(false)
+// How far the user must scroll UP in one go before a hidden bar comes back —
+// small jiggles while reading shouldn't pop it in (#5065).
+const REVEAL_UP_DISTANCE = 48
 let prevY = 0
+let upDistance = 0
 let raf = 0
 let cleanup: () => void = () => {}
 
@@ -80,15 +84,22 @@ onMounted(() => {
       // Parked at the top: release into flow, fully visible.
       pinned.value = false
       shown.value = false
+      upDistance = 0
     }
     else if (newY > prevY + 2) {
+      upDistance = 0
       // Scrolling down: let the bar ride away in flow. If it's currently a
       // pinned overlay, slide it up first — it drops back to flow on transitionend.
       if (pinned.value) shown.value = false
     }
     else if (newY < prevY - 2) {
-      // Scrolling up: reveal as a sticky overlay sliding in from the top.
-      if (!pinned.value) {
+      // Scrolling up: once the user has gone up far enough in one go, reveal
+      // as a sticky overlay sliding in from the top.
+      upDistance += prevY - newY
+      if (upDistance < REVEAL_UP_DISTANCE) {
+        // not yet — keep counting
+      }
+      else if (!pinned.value) {
         pinned.value = true // becomes sticky, rendered hidden (-100%)…
         cancelAnimationFrame(raf)
         raf = requestAnimationFrame(() => { shown.value = true }) // …then slides in
@@ -111,6 +122,24 @@ function onSlideEnd() {
   if (pinned.value && !shown.value) pinned.value = false
 }
 
+// Pinned (sticky) right now? A plain `sticky` bar always is; an auto-hide bar
+// only after a scroll-up reveal.
+const isPinned = computed(() => props.autoHide ? pinned.value : props.sticky)
+
+// `flush` also bleeds out of the host's TOP padding so there's no gap above the
+// bar, and while pinned it sticks at that same negative offset — right under the
+// panel header with nothing showing through above it. Unset variable → 0.
+const rootStyle = computed(() => {
+  if (!props.flush) return undefined
+  const pad = 'var(--crouton-panel-pad, 0px)'
+  return {
+    marginInline: `calc(${pad} * -1)`,
+    paddingInline: pad,
+    marginTop: `calc(${pad} * -1)`,
+    ...(isPinned.value ? { top: `calc(${pad} * -1)` } : {}),
+  }
+})
+
 onBeforeUnmount(() => cleanup())
 </script>
 
@@ -122,10 +151,10 @@ onBeforeUnmount(() => cleanup())
       bordered ? 'border-b border-default' : '',
       // auto-hide: sticky ONLY while pinned (a scroll-up reveal); otherwise the
       // bar lives in flow. A plain `sticky` bar (no auto-hide) always pins.
-      autoHide ? (pinned ? 'sticky top-0 z-10' : '') : (sticky ? 'sticky top-0 z-10' : ''),
+      isPinned ? (flush ? 'sticky z-10' : 'sticky top-0 z-10') : '',
       (autoHide && pinned && !shown) ? '-translate-y-full' : 'translate-y-0',
     ]"
-    :style="flush ? { marginInline: 'calc(var(--crouton-panel-pad, 0px) * -1)', paddingInline: 'var(--crouton-panel-pad, 0px)' } : undefined"
+    :style="rootStyle"
     @transitionend="onSlideEnd"
   >
     <slot name="leading" />
