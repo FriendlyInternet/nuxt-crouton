@@ -29,6 +29,8 @@ useT() lookup:
 4. Key as fallback → Returns [keyPath] only when the default language lacks it too
 ```
 
+Team overrides are read by `getSystemTranslationsWithTeamOverrides`; an override is returned even when no default (teamId IS NULL) row exists — defaults normally come from the locale JSON — with `systemValues: {}`, and the admin list fills those from the locale files. An override of a locked (`isOverrideable: false`) default row stays hidden (#5051).
+
 ## Composables
 
 ```typescript
