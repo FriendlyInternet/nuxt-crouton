@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { computed } from 'vue'
 
-// C3 (#4988): CroutonPanel copies what Form.vue's slideovers show on screen today.
+// C3 (#4988): CroutonPanel owns the record-form look (formerly Form.vue's getSlideoverUi); Form.vue uses it since #5047.
 Object.assign(globalThis, {
   computed,
   useT: () => ({ t: (key: string) => key })
@@ -40,7 +40,7 @@ async function mountPanel(props: Record<string, any> = {}) {
   return { w, slideover: () => recorded[recorded.length - 1]! }
 }
 
-// Copied character for character from Form.vue's getSlideoverUi
+// The record-form look (formerly Form.vue's getSlideoverUi), character for character
 const baseTransition = 'transition-[width,max-width,left,right] duration-[400ms] ease-in-out'
 const formRightUi = {
   content: `fixed right-0 inset-y-0 w-full max-w-2xl ${baseTransition}`,
@@ -86,7 +86,7 @@ describe('CroutonPanel', () => {
     expect(w.find('button[title="form.collapse"]').exists()).toBe(true)
   })
 
-  it('ui equals Form.vue\'s getSlideoverUi for right/collapsed and expanded', async () => {
+  it('ui equals the record-form look (formerly Form.vue\'s getSlideoverUi) for right/collapsed and expanded', async () => {
     let { slideover } = await mountPanel()
     expect(slideover().props.ui).toEqual(formRightUi)
     expect(slideover().props.side).toBe('right')

@@ -1,5 +1,5 @@
-<!-- CroutonPanel — the shared side panel (#4988). Copies what Form.vue's slideovers
-     show on screen today; stacks by open order (no inline z-index, no step-down). -->
+<!-- CroutonPanel — the shared side panel (#4988); record forms (Form.vue, #5047) and
+     folded blocks both use it. Stacks by open order (no inline z-index, no step-down). -->
 <template>
   <USlideover
     v-model:open="open"
@@ -79,7 +79,7 @@ const header = 'flex items-center gap-1.5 px-4 py-2 sm:p-4 sm:px-6 sm:min-h-16 b
 // Phones: the description repeats the title — keep it for screen readers only
 const descriptionUi = 'sr-only sm:not-sr-only'
 
-// Same classes as Form.vue's getSlideoverUi
+// Right/collapsed and expanded classes record forms have always used
 const panelUi = computed(() => {
   if (expanded.value) {
     return {

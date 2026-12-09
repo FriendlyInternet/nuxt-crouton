@@ -13,6 +13,8 @@
 import { pathToFileURL } from 'node:url'
 import { parseTestReply } from './approval.mjs'
 import { decideAutoClose } from './epic-auto-close.mjs'
+import { epicMainState, allPages } from './lib/epic-on-main.mjs'
+import { pendingDetail } from './lib/epic-steps.mjs'
 
 const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
@@ -51,6 +53,60 @@ export function buildFailureIssue({ epicNumber, note }) {
   }
 }
 
+export const PROV = '> 🤖 **pi.dev harness** · agent pipeline (CI) · _test-card reply handler (#2542)_'
+
+/**
+ * The note posted after a verified `ok`: what is still left before the epic closes (#5052).
+ * Reads main the way the auto-close does (epicMainState, #4912) and passes the pending steps.
+ *   gh(path, init?) → parsed JSON · repo 'owner/name' · issue: the epic · labels: its current labels
+ */
+export async function verifiedNote({ gh, repo, number, issue, labels }) {
+  const [owner] = repo.split('/')
+  const base = `/repos/${repo}/issues/${number}`
+  const all = path => allPages(page => gh(`${path}${path.includes('?') ? '&' : '?'}page=${page}`))
+  const subIssues = await all(`${base}/sub_issues?per_page=100`)
+  const comments = await all(`${base}/comments?per_page=100`)
+  const main = await epicMainState({
+    epicNumber: number,
+    subIssues,
+    timeline: n => all(`/repos/${repo}/issues/${n}/timeline?per_page=100`),
+    pull: n => gh(`/repos/${repo}/pulls/${n}`),
+    listByHead: n => all(`/repos/${repo}/pulls?head=${owner}:work-${n}&state=closed&per_page=100`)
+  })
+  const prFiles = []
+  for (const p of main.prs) {
+    prFiles.push(...(await all(`/repos/${repo}/pulls/${p.number}/files?per_page=100`)).map(f => f.filename))
+  }
+  const pending = pendingDetail({ labels, comments, subIssues, body: issue.body || '' })
+  const d = decideAutoClose({
+    state: issue.state, labels, subIssues, main, comments, prFiles,
+    pendingSteps: pending.pending, pendingReason: pending.reason
+  })
+  const left = d.waiting.filter(w => !/^postmortem /.test(w))
+  return { body: left.length ? `Verified — closing once: ${left.join(', ')}.` : 'Verified — closing now.', reason: d.reason }
+}
+
+/**
+ * A verified epic closes once it is on main and its postmortem is posted (#3012). The close itself
+ * happens in postmortem.yml's `auto-close` job (Harness App token, so the follow-up workflows run —
+ * a close made with this job's GITHUB_TOKEN would start none, #572). Here: say what is left, then
+ * dispatch postmortem.yml (the one event GITHUB_TOKEN may trigger); it writes a missing postmortem
+ * and its auto-close job decides. If the note's reads fail, no note is posted but the dispatch still
+ * runs, so the real close is never skipped (#5052).
+ */
+export async function handOffEpic({ gh, repo, number, issue, labels, dispatch, log = console }) {
+  let reason = 'note skipped'
+  try {
+    const note = await verifiedNote({ gh, repo, number, issue, labels })
+    reason = note.reason
+    await gh(`/repos/${repo}/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: `<!-- pipeline-note -->\n${note.body}\n\n${PROV}` }) })
+  } catch (err) {
+    log.warn(`::warning::handle-test-reply: no verified note for #${number} — ${err.message}`)
+  }
+  await dispatch({ kind: 'dispatch', issue: number, workflow: 'postmortem.yml', inputs: { epic: String(number) } })
+  log.log(`handle-test-reply: #${number} verified — ${reason}; postmortem.yml dispatched`)
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const token = process.env.GITHUB_TOKEN
   const number = Number(process.env.ISSUE_NUMBER)
@@ -77,28 +133,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const base = `/repos/${REPO}/issues/${number}`
   const issue = await gh(base)
   const labels = (issue.labels || []).map(l => (typeof l === 'string' ? l : l.name))
-  const PROV = '> 🤖 **pi.dev harness** · agent pipeline (CI) · _test-card reply handler (#2542)_'
-  // A verified epic closes once it is on main and its postmortem is posted (#3012). The close itself
-  // happens in postmortem.yml's `auto-close` job (Harness App token, so the follow-up workflows run —
-  // a close made with this job's GITHUB_TOKEN would start none, #572). Here: say what is left, then
-  // dispatch postmortem.yml (the one event GITHUB_TOKEN may trigger); it writes a missing postmortem
-  // and its auto-close job decides.
   const handOff = async (currentLabels) => {
-    const subIssues = await gh(`${base}/sub_issues?per_page=100`)
-    const pulls = await gh(`/repos/${REPO}/pulls?state=all&base=main&per_page=100`)
-    const prs = pulls.filter(p => p.head.ref.startsWith(`epic/${number}-`))
-    const comments = await gh(`${base}/comments?per_page=100`)
-    const prFiles = []
-    for (const p of prs.filter(x => x.merged_at)) {
-      prFiles.push(...(await gh(`/repos/${REPO}/pulls/${p.number}/files?per_page=100`)).map(f => f.filename))
-    }
-    const d = decideAutoClose({ state: issue.state, labels: currentLabels, subIssues, prs, comments, prFiles })
-    const left = d.waiting.filter(w => !/^postmortem /.test(w))
-    const body = left.length ? `Verified — closing once: ${left.join(', ')}.` : 'Verified — closing now.'
-    await gh(`${base}/comments`, { method: 'POST', body: JSON.stringify({ body: `<!-- pipeline-note -->\n${body}\n\n${PROV}` }) })
     const { handoffExec } = await import('./handoff-exec.mjs')
-    await handoffExec({ kind: 'dispatch', issue: number, workflow: 'postmortem.yml', inputs: { epic: String(number) } })
-    console.log(`handle-test-reply: #${number} verified — ${d.reason}; postmortem.yml dispatched`)
+    await handOffEpic({ gh, repo: REPO, number, issue, labels: currentLabels, dispatch: handoffExec })
   }
   // Backfill: re-check an already-verified epic (CLOSE_VERIFIED=true, APPLY=true).
   if (process.env.CLOSE_VERIFIED === 'true' && labels.includes('status:verified') && issue.state === 'open') {
