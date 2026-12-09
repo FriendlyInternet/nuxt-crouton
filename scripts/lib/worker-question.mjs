@@ -5,9 +5,9 @@
 // record and the owner's answer was read by its text alone — #3982's relayed "A" was dropped.
 // Now the worker writes the question to a file ($RUNNER_TEMP/worker-question.md) and the step
 // after `finish` (work-issue-pidev.yml `question`) runs this: it posts the comment, adds
-// status:blocked, and — when the worker's `work-<issue>` PR is open and the hold asks for an
-// answer — puts a `worker-question` reply record on it, so the owner's first answer starts
-// `answer-worker` (a revision of that PR, revise-route.mjs shouldRevise).
+// status:blocked, and always puts a `worker-question` reply record (with the hold's `needs`) on it,
+// so the owner's first answer starts `answer-worker`; on-comment.yml decides what that does
+// (lib/answer-action.mjs answerAction: revise the open PR, restart the build, or re-plan, #5038).
 //
 // Node core + ./reply-record.mjs only. Runs from the full scripts/ copy (`$RUNNER_TEMP/pi-run/scripts`):
 // reply-record.mjs imports ../approval.mjs.
@@ -43,22 +43,22 @@ export function parseQuestion(text) {
 }
 
 /**
- * PURE. The comment to post, or null for blank text. `record` is true only when the PR is open
- * and the hold asks for an answer: an `action`/`approval` hold is not a question whose reply
- * should re-run the worker.
+ * PURE. The comment to post, or null for blank text. `record` is always true (#5038): every
+ * builder question carries a `worker-question` record with its `needs`, whether or not a PR is
+ * open — on-comment.yml (answerAction) decides what the owner's first answer starts. `prOpen` is
+ * kept for the caller's log line.
  * @param {{text: string, prOpen: boolean, owner?: string}} input
  * @returns {{body: string, record: boolean}|null}
  */
 export function questionComment({ text, prOpen, owner = 'pmcp' }) {
   const q = parseQuestion(text)
   if (!q) return null
-  const record = Boolean(prOpen) && q.needs === 'answer'
+  void prOpen // kept in the signature for the caller's log line (#5038)
+  const record = true
   const o = String(owner || 'pmcp')
   const mention = q.rest.includes(`@${o}`) ? '' : `@${o} `
   const lines = []
-  if (record) {
-    lines.push(recordMarker({ kind: 'worker-question', question: q.lead.slice(0, 200), accepts: ['other'], starts: { other: 'answer-worker' } }))
-  }
+  lines.push(recordMarker({ kind: 'worker-question', question: q.lead.slice(0, 200), needs: q.needs, accepts: ['other'], starts: { other: 'answer-worker' } }))
   lines.push(HEADER, '', `## 🔀 Blocked — ${q.lead}`, `**Needs:** ${q.needs}`, '', `${mention}${q.rest}`.trim())
   return { body: `${lines.join('\n')}\n`, record }
 }
@@ -68,7 +68,7 @@ const defaultFs = { exists: existsSync, readFile: (p) => readFileSync(p, 'utf8')
 
 /**
  * Post the worker's question file on the issue + add status:blocked. No file / blank file →
- * nothing. A failed PR lookup counts as no PR (no record). A failed post or label → exit code 1:
+ * nothing. A failed PR lookup counts as no PR (logged only; the record is added anyway). A failed post or label → exit code 1:
  * losing the question silently is the bug this fixes.
  * @param {{file: string, issue: string|number, owner?: string, gh?: (args: string[]) => string, fs?: typeof defaultFs, log?: (m: string) => void}} input
  * @returns {{posted: boolean, record: boolean, code: number}}
@@ -100,7 +100,7 @@ export function postWorkerQuestion({ file, issue, owner, gh = defaultGh, fs = de
     log(`::error::posted the worker's question but could not add status:blocked on #${issue}: ${e?.message || e}`)
     return { posted: true, record: c.record, code: 1 }
   }
-  log(`posted the worker's question on #${issue}${c.record ? ' with a reply record' : ' (no reply record)'}`)
+  log(`posted the worker's question on #${issue} with a reply record (${prOpen ? 'PR open' : 'no PR yet'})`)
   return { posted: true, record: c.record, code: 0 }
 }
 
