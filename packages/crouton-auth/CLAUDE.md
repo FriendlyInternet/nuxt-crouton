@@ -41,6 +41,7 @@ URLs always include `[team]` param (industry standard: Linear, Notion, Vercel, G
 | `types/config.ts` | `CroutonAuthConfig` configuration type |
 | `types/connector.ts` | `BetterAuthConnector` interface |
 | `app/utils/security.ts` | Client-side security utilities (public API for consumer apps) |
+| `app/utils/authClient.ts` | `useAuthClient()` (`CroutonAuthClient \| null` — null during SSR, guard it), `requireAuthClient()` (client-only paths, throws), `useAuthClientSafe()` (deprecated alias); auto-imported. `types/` holds types only (#5022) |
 | `seed/index.ts` | Seed provider (`@fyit/crouton-auth/seed`) — upserts the team `organization`; creates no login (#2357, #2365) |
 
 ## Public Utilities
