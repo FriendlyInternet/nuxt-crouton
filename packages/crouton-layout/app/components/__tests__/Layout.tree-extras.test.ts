@@ -28,6 +28,7 @@ beforeEach(() => {
     resolveComponentName: (id: string) => blocks[id]?.component ?? null,
     sanitizeConfig: () => ({}),
   }))
+  vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
