@@ -9,13 +9,30 @@
         "extraWide": "Très large"
       },
       "overridesAt": "Modifications à {size}",
-      "editingAt": "Les modifications s'appliquent à partir de {size}",
+      "editingAt": "Les modifications s'appliquent à partir de la taille {size}",
       "removeCheckpoint": "Supprimer le point d'arrêt",
       "collapse": "Replier",
       "collapsed": "Replié",
       "jumpTo": "Aller à {px}px (cliquez à nouveau pour supprimer)",
       "confirmDelete": "Cliquez à nouveau pour supprimer {px}px",
       "containerWidth": "Largeur du conteneur"
+    },
+    "block": {
+      "viable": "Valide",
+      "tooNarrow": "Trop étroit : {count}",
+      "edit": "Modifier",
+      "preview": "Aperçu",
+      "clear": "Effacer",
+      "blocks": "Blocs",
+      "noBlocks": "Aucun bloc disponible.",
+      "dropHere": "Glissez un bloc ici pour commencer",
+      "closeConfig": "Fermer les réglages",
+      "noOptions": "Ce bloc n'a pas de réglages.",
+      "empty": "Mise en page vide",
+      "replace": "Remplacer",
+      "unknownBlock": "Bloc inconnu :",
+      "configure": "Configurer {name}",
+      "remove": "Retirer {name}"
     }
   }
 }

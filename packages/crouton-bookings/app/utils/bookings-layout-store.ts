@@ -8,9 +8,9 @@
  * copy inside the layout store scope's own setup, so the data loads once and is
  * owned by a component that does not remount when panes stack.
  *
- * The six atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
+ * The seven atomic blocks (`Layout/List.vue`, `Layout/Filters.vue`,
  * `Layout/Locations.vue`, `Layout/Map.vue`, `Layout/CalendarOnly.vue`,
- * `Layout/Create.vue`) take props and emit events; the feeds below map this store
+ * `Layout/Create.vue`, `Layout/Chart.vue`) take props and emit events; the feeds below map this store
  * to them (#3651, #3652, #2562, #4948). One new-booking form shows per copy, where it was opened (list or card);
  * a calendar `create` tap: card, else list, else pop-up (#4879). The calendar's
  * week/month view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
@@ -315,6 +315,14 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       events: {
         'toggle-location': (s, id: string) => s.toggleLocation(id),
       },
+    },
+    // The chart (#2604): the filters go to the chart endpoint as its query, and the
+    // scope adds `mine=true` on a personal copy — so it counts what the list shows.
+    'bookings-chart': {
+      props: s => ({
+        filters: s.filters.value,
+        scope: s.scope,
+      }),
     },
     // The map (#4948): same wiring as the locations list — a pin tap sets the one-location filter.
     'bookings-map': {

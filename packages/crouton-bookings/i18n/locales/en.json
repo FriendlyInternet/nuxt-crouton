@@ -5,6 +5,15 @@
   },
   "bookings": {
     "title": "Bookings",
+    "charts": {
+      "byDate": { "title": "Bookings per month" },
+      "byLocation": { "title": "Bookings per location" },
+      "byStatus": { "title": "Booking status" },
+      "bySlot": { "title": "Bookings per time slot" },
+      "byGroup": { "title": "Bookings per group" },
+      "needsCharts": "Add the charts package to show this chart",
+      "unknownPreset": "This chart type is not available"
+    },
     "booking": "Booking",
     "location": "Location",
     "date": "Date",
@@ -198,7 +207,8 @@
       "all": "All",
       "map": "Map",
       "cancelled": "Show cancelled",
-      "addLocation": "Add Location"
+      "addLocation": "Add Location",
+      "locationMenu": "Location options"
     },
     "locationForm": {
       "locationDetails": "Location Details",
@@ -246,7 +256,6 @@
       "unknownMember": "Unknown"
     },
     "emailTemplates": {
-      "title": "Email Templates",
       "description": "Configure automated email notifications for bookings",
       "newTemplate": "New Template",
       "add": "Add",
@@ -296,7 +305,6 @@
       }
     },
     "emailLogs": {
-      "title": "Email Logs",
       "description": "Track sent booking notification emails",
       "refresh": "Refresh",
       "totalEmails": "Total Emails",
@@ -496,16 +504,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Locations"
+        "title": "Locations",
+        "singular": "Location"
       },
       "bookings": {
-        "title": "Bookings"
+        "title": "Bookings",
+        "singular": "Booking"
       },
       "settings": {
-        "title": "Settings"
+        "title": "Settings",
+        "singular": "Settings"
       },
       "emailtemplates": {
-        "title": "Email Templates"
+        "title": "Email Templates",
+        "singular": "Email template"
       },
       "emaillogs": {
         "title": "Email Logs"

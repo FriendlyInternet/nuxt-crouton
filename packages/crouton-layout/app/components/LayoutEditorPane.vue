@@ -22,6 +22,7 @@ const props = defineProps<{ node: LayoutNode, path: number[] }>()
 
 const editor = inject<LayoutEditApi>(LAYOUT_EDIT_KEY)!
 const { blocks, resolveComponentName, sanitizeConfig, getBlock } = useCroutonLayoutBlocks()
+const { t } = useT()
 
 const componentName = computed<string | null>(() =>
   props.node.type === 'leaf' ? resolveComponentName(props.node.blockId) : null,
@@ -87,7 +88,7 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
         v-else
         class="h-full w-full flex items-center justify-center p-4 text-sm text-error text-center"
       >
-        Unknown block:&nbsp;<code>{{ node.blockId }}</code>
+        {{ t('layout.block.unknownBlock') }}&nbsp;<code>{{ node.blockId }}</code>
       </div>
     </div>
 
@@ -104,7 +105,7 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
         color="neutral"
         variant="solid"
         icon="i-lucide-settings-2"
-        :aria-label="`Configure ${def?.name || node.blockId}`"
+        :aria-label="t('layout.block.configure', { name: def?.name || node.blockId })"
         @click.stop="editor.select(path)"
       />
       <UButton
@@ -112,7 +113,7 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
         color="error"
         variant="solid"
         icon="i-lucide-trash-2"
-        :aria-label="`Remove ${def?.name || node.blockId}`"
+        :aria-label="t('layout.block.remove', { name: def?.name || node.blockId })"
         @click.stop="editor.remove(path)"
       />
     </div>
@@ -133,7 +134,7 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
         @dragover="allowDrop"
         @drop="onDrop($event, z.edge)"
       >
-        {{ z.label }}
+        {{ z.edge === 'center' ? t('layout.block.replace') : z.label }}
       </div>
     </div>
   </div>

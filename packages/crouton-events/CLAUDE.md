@@ -15,7 +15,7 @@ Audit trail for Nuxt Crouton collections. Server endpoints record every create/u
 | `app/components/CroutonActivityItemHistory.vue` | One item's changes (`collectionName`, `itemId`): timeline + detail on tap; 403 → "can't see" empty state, not an error (no-op stub in crouton-core) |
 | `app/components/CroutonActivityFilters.vue` | Filter controls (collection, operation, person: USelectMenu; period: UTabs). Below `sm` the selects live in a bottom drawer (exposed `openDrawer()`, `activeFilterCount`) |
 | `app/components/CroutonActivityHeaderActions.vue` | Phone header button group for the Activité page: Actualiser · Filtres (count badge) · Exporter |
-| `app/utils/event-display.ts` | Display helpers: record title, collection label, relative time, event query |
+| `app/utils/event-display.ts` | Display helpers: record title, collection label, relative time, event query, logged-value rule (`toEventValue`: `undefined` → `null`, JSON over 1,000 chars → `LONG_VALUE_MARKER`) |
 | `app/components/CroutonEventDetail.vue` | Event detail modal |
 | `app/components/CroutonEventChangesTable.vue` | Before/after diff table |
 | `server/database/schema.ts` | Internal Drizzle schema for crouton_events table |
@@ -32,6 +32,8 @@ Audit trail for Nuxt Crouton collections. Server endpoints record every create/u
 ```
 save endpoint → crouton:activity hook → activity-listener plugin → recordActivity → crouton_events
 ```
+
+Every logged value goes through `toEventValue`: empty (`undefined`) becomes `null`, and a value whose JSON is over 1,000 characters is stored as a short marker, shown on the Activité page as « contenu long modifié ». Change detection still compares the full values.
 
 Guard: `scripts/lib/activity-guard.test.mjs` fails when a package list endpoint saves without recording (5 log/state tables allowlisted).
 

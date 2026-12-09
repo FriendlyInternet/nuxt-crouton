@@ -1003,7 +1003,7 @@ jobs:
               BODY_CHANGED=false
               [ -n "${REV_BODY_KEY:-}" ] && [ -n "$BODY_NOW" ] && [ "$BODY_NOW" != "$REV_BODY_KEY" ] && BODY_CHANGED=true
               LAST_V="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" --jq '.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | .body' 2>/dev/null | grep -o 'build-review-verdict:[a-z-]*' | tail -1 | sed 's/.*://' || true)" # why: no verdict yet (grep finds none) is a valid empty answer
-              ROUND_N="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" --jq '.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | .body' 2>/dev/null | grep -c '<!-- build-review-verdict:no-go -->' || true)" # why: grep -c exits 1 on zero rounds; 0 is the answer
+              ROUND_N="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" 2>/dev/null | node "$RUNNER_TEMP/pi-run/scripts/lib/build-review-rounds.mjs" 2>/dev/null || true)" # #5001: no-gos since the newest go, same helper as build-review.yml PRIOR; the RUNNER_TEMP copy (baseline step) survives the branch switch; empty on failure → 0
               OUT="$(node "$RUNNER_TEMP/revise-outcome.mjs" decide "$(jq -nc --argjson b "$BODY_CHANGED" --argjson o "$BASE_ONLY" --argjson r "$([ "${REPLIED:-0}" -gt 0 ] && echo true || echo false)" --arg v "$LAST_V" --argjson n "${ROUND_N:-0}" --arg base "$BASE" --arg from "${FEEDBACK_FROM:-}" --arg rc "${REQUEST_RC:-}" '{bodyChanged:$b,baseOnly:$o,replied:$r,verdict:$v,round:$n,base:$base,from:$from,requestRc:$rc}')")"
               MSG="$(echo "$OUT" | jq -r .message)"
               NOTE="$(echo "$OUT" | jq -r .note)"; REREVIEW="$(echo "$OUT" | jq -r .rereview)"
@@ -1370,8 +1370,8 @@ jobs:
           fi
 
       # #4192: the worker writes its question to a file instead of posting it; this posts it with
-      # status:blocked and, when its work-<issue> PR is open, a reply record so the owner's first
-      # answer re-runs the worker on that PR. Before the artifact gate, which counts the hold.
+      # status:blocked and a reply record, so the owner's first answer re-runs the worker (its PR, or
+      # a restart or re-plan when none is open, #5038). Before the artifact gate, which counts the hold.
       - id: question
         if: ${{ !cancelled() && steps.claim.outcome != 'failure' && inputs.mode != 'plan' }}
         env:

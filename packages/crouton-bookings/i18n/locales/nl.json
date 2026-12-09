@@ -5,6 +5,15 @@
   },
   "bookings": {
     "title": "Boekingen",
+    "charts": {
+      "byDate": { "title": "Reserveringen per maand" },
+      "byLocation": { "title": "Reserveringen per locatie" },
+      "byStatus": { "title": "Reserveringsstatus" },
+      "bySlot": { "title": "Reserveringen per tijdslot" },
+      "byGroup": { "title": "Reserveringen per groep" },
+      "needsCharts": "Voeg het grafiekenpakket toe om deze grafiek te tonen",
+      "unknownPreset": "Dit grafiektype is niet beschikbaar"
+    },
     "booking": "Boeking",
     "location": "Locatie",
     "date": "Datum",
@@ -198,7 +207,8 @@
       "all": "Alle",
       "map": "Kaart",
       "cancelled": "Geannuleerde tonen",
-      "addLocation": "Locatie Toevoegen"
+      "addLocation": "Locatie Toevoegen",
+      "locationMenu": "Locatie-opties"
     },
     "locationForm": {
       "locationDetails": "Locatiegegevens",
@@ -246,7 +256,6 @@
       "unknownMember": "Onbekend"
     },
     "emailTemplates": {
-      "title": "E-mail Sjablonen",
       "description": "Configureer automatische e-mailmeldingen voor boekingen",
       "newTemplate": "Nieuw Sjabloon",
       "add": "Toevoegen",
@@ -296,7 +305,6 @@
       }
     },
     "emailLogs": {
-      "title": "E-mail Logs",
       "description": "Volg verzonden boekingsnotificatie-e-mails",
       "refresh": "Vernieuwen",
       "totalEmails": "Totaal E-mails",
@@ -496,16 +504,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Locaties"
+        "title": "Locaties",
+        "singular": "locatie"
       },
       "bookings": {
-        "title": "Boekingen"
+        "title": "Boekingen",
+        "singular": "boeking"
       },
       "settings": {
-        "title": "Instellingen"
+        "title": "Instellingen",
+        "singular": "instellingen"
       },
       "emailtemplates": {
-        "title": "E-mailsjablonen"
+        "title": "E-mailsjablonen",
+        "singular": "e-mailsjabloon"
       },
       "emaillogs": {
         "title": "E-maillogs"

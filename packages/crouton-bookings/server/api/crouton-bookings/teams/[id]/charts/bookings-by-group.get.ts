@@ -3,14 +3,16 @@
  *
  * Returns booking counts grouped by age group / category for the requesting team.
  * Only includes rows where group is set (excludes null/empty).
+ * Team-wide needs `bookings:manage` (#4565); `mine=true` counts only your own
+ * bookings for any member. Takes the bookings list's filters (#2604, `chart-filters`).
  * Used by the 'bookings:by-group' chart preset.
  */
-import { count, eq, isNotNull, and, ne } from 'drizzle-orm'
-import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { count, isNotNull, and, ne } from 'drizzle-orm'
 import { bookingsBookings } from '../../../../../../collections/bookings/server/database/schema'
+import { chartAccess } from '../../../../../utils/chart-filters'
 
 export default defineEventHandler(async (event) => {
-  const { team } = await resolveTeamAndCheckMembership(event)
+  const { where } = await chartAccess(event)
   const db = useDB()
 
   const rows = await db
@@ -20,7 +22,7 @@ export default defineEventHandler(async (event) => {
     })
     .from(bookingsBookings)
     .where(and(
-      eq(bookingsBookings.teamId as any, team.id),
+      where,
       isNotNull(bookingsBookings.group as any),
       ne(bookingsBookings.group as any, '')
     ))

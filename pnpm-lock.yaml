@@ -256,6 +256,9 @@ importers:
       '@fyit/crouton-catalog':
         specifier: workspace:*
         version: link:../../packages/crouton-catalog
+      '@fyit/crouton-charts':
+        specifier: workspace:*
+        version: link:../../packages/crouton-charts
       '@fyit/crouton-collab':
         specifier: workspace:*
         version: link:../../packages/crouton-collab
@@ -1590,6 +1593,9 @@ importers:
       '@fyit/crouton-auth':
         specifier: workspace:*
         version: link:../crouton-auth
+      '@fyit/crouton-core':
+        specifier: workspace:*
+        version: link:../crouton-core
       '@nuxt/kit':
         specifier: ^3.14.0
         version: 3.20.2(magicast@0.5.5)
@@ -1881,6 +1887,9 @@ importers:
       '@fyit/crouton-bookings':
         specifier: workspace:*
         version: link:../../packages/crouton-bookings
+      '@fyit/crouton-charts':
+        specifier: workspace:*
+        version: link:../../packages/crouton-charts
       '@fyit/crouton-core':
         specifier: workspace:*
         version: link:../../packages/crouton-core

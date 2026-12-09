@@ -32,10 +32,10 @@ const note = (login, body) => ({ user: { login }, body })
 
 const SITES = [
   ['build-review.yml', 'grep -qF "$DEDUP"', '<!-- build-review-sha:abc -->'],
-  ['build-review.yml', 'build-review-verdict:no-go', '<!-- build-review-verdict:no-go -->\nreasons'],
   ['work-issue-pidev.yml', 'LAST_V="$(gh api', '<!-- build-review-verdict:no-go -->'],
-  ['work-issue-pidev.yml', 'ROUND_N="$(gh api', '<!-- build-review-verdict:no-go -->'],
 ]
+// build-review.yml PRIOR and work-issue-pidev.yml ROUND_N no longer filter in jq: both call
+// build-review-rounds.mjs, which uses byPipelineBot (tested in build-review-rounds.test.mjs, #5001).
 
 for (const [file, anchor, body] of SITES) {
   test(`${file} (${anchor}): the filter names exactly our bots`, () => {
