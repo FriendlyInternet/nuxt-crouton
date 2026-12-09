@@ -11,7 +11,7 @@ import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { ImageBlockAttrs } from '../../types/blocks'
 import { imageBlockDefinition } from '../../utils/block-registry'
-import { generateBlockId, blockIdAttribute } from './block-utils'
+import { generateBlockId, blockIdAttribute, booleanAttr } from './block-utils'
 import ImageBlockView from '../../components/Blocks/Views/ImageBlockView.vue'
 
 export interface ImageBlockOptions {
@@ -84,7 +84,8 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
       },
       width: {
         default: imageBlockDefinition.defaultAttrs.width
-      }
+      },
+      frame: booleanAttr('frame', true)
     }
   },
 

@@ -340,6 +340,8 @@ export interface UIConfig {
   showSocialLogin?: boolean
   /**
    * Show the "Go home" escape button in the auth modal (default: true).
+   * Over a crouton-pages public site page it goes to that site's home
+   * (`/<team>/<locale>` or `/<team>`); anywhere else to '/'.
    * Set to false for apps with no public landing page, where '/' just
    * bounces signed-out users back to login (the button would otherwise
    * strand them on a redirect loop).
