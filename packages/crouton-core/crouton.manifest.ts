@@ -81,6 +81,7 @@ export default defineCroutonManifest({
       { name: 'CroutonRedirectsList', description: 'List of team URL redirects' },
       { name: 'CroutonSubBar', description: 'Thin secondary bar under a primary toolbar or header' },
       { name: 'CroutonTableHeader', description: 'Header bar for a collection table' },
+      { name: 'CroutonTabs', description: 'The one tab strip: underline or pill tabs (app config croutonTabs.variant) on a sticky bar that slides away on scroll' },
       { name: 'CroutonTabsPanel', description: 'Shared shell for a tabbed admin section: one top bar with title and tabs' },
       { name: 'CroutonTreeView', description: 'Hierarchical drag-and-drop tree of collection items' },
       { name: 'CroutonUsersCardMini', description: 'Compact user avatar with optional name' },
