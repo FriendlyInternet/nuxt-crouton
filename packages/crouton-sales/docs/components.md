@@ -170,6 +170,70 @@ File: `app/components/Client/Selector.vue`
 | `update:clientName` | `[clientName: string]` |
 | `client-created` | `[client: SalesClient]` |
 
+## SalesLayoutOffline
+
+Till layout block: offline banner
+
+File: `app/components/Layout/Offline.vue`
+
+No props, events or slots.
+
+## SalesLayoutOrder
+
+Till layout block: name/client row + cart with the order button, fed by the `sales` layout store
+
+File: `app/components/Layout/Order.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `items` | `readonly CartItem[]` | `[]` | no |  |
+| `total` | `number` | `0` | no |  |
+| `currency` | `string` | `undefined` | no |  |
+| `requiresClient` | `boolean` | `false` | no |  |
+| `clients` | `SalesClient[]` | `[]` | no |  |
+| `eventId` | `string \| null` | `null` | no |  |
+| `clientId` | `string \| null` | `null` | no |  |
+| `clientName` | `string \| null` | `null` | no |  |
+| `hasClient` | `boolean` | `false` | no |  |
+| `disabled` | `boolean` | `false` | no |  |
+| `locations` | `SalesLocation[]` | `[]` | no |  |
+| `categories` | `SalesCategory[]` | `[]` | no |  |
+| `locationRemarks` | `Record<string, string>` | `{}` | no |  |
+| `isPersonnel` | `boolean` | `false` | no |  |
+| `submitting` | `boolean` | `false` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `checkout` | `[]` |
+| `update-quantity` | `[index: number, quantity: number]` |
+| `update-location-remark` | `[locationId: string, value: string]` |
+| `update-personnel` | `[value: boolean]` |
+| `update-client-id` | `[id: string \| null]` |
+| `update-client-name` | `[name: string]` |
+
+## SalesLayoutProducts
+
+Till layout block: category tabs + products, fed by the `sales` layout store
+
+File: `app/components/Layout/Products.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `categories` | `SalesCategory[]` | `[]` | no |  |
+| `products` | `SalesProduct[]` | `[]` | no |  |
+| `selectedCategory` | `string \| null` | `null` | no |  |
+| `currency` | `string` | `undefined` | no |  |
+| `quantities` | `Record<string, number>` | `{}` | no |  |
+| `cartLines` | `Record<string, CartLine[]>` | `{}` | no |  |
+| `counts` | `Record<string, number>` | `{}` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `select-category` | `[id: string \| null]` |
+| `add-product` | `[product: SalesProduct, options?: string \| string[] \| undefined, remark?: string \| undefined]` |
+| `decrement-product` | `[product: SalesProduct]` |
+| `variant-quantity` | `[index: number, quantity: number]` |
+
 ## SalesPosOrdersList
 
 Orders table with status filtering

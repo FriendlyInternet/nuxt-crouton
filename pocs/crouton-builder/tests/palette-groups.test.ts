@@ -9,7 +9,7 @@ import { parseLayoutTree } from '../../../packages/crouton-layout/app/utils/layo
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
 
 // Builder's REAL block list, as the running app sees it (useCroutonLayoutBlocks →
-// blocksList): the same `defuFn(app, core, layout, bookings)` merge Nuxt writes into
+// blocksList): the same `defuFn(app, core, layout, bookings, sales)` merge Nuxt writes into
 // `.nuxt/app.config.mjs` (see bookings-blocks.test.ts). A plain spread isn't enough —
 // Builder's config overrides some package blocks by name only and uses the function
 // form for one `configSchema`, which only the real merge resolves (#2559).
@@ -22,6 +22,8 @@ beforeAll(async () => {
     import('../../../packages/crouton-core/app/app.config'),
     import('../../../packages/crouton-layout/app/app.config'),
     import('../../../packages/crouton-bookings/app/app.config'),
+    // The Builder extends crouton-sales since #2599 (its till blocks join the row).
+    import('../../../packages/crouton-sales/app/app.config'),
   ])
   const merged = defuFn(...(layers.map(m => m.default) as [object, ...object[]])) as { croutonLayoutBlocks: CroutonLayoutBlockRegistry }
   blocksList = Object.values(merged.croutonLayoutBlocks)
@@ -31,7 +33,7 @@ const shape = (list: CroutonLayoutBlockDefinition[]) =>
   groupPaletteBlocks(list).map(g => [g.label, g.items.map(i => i.label)])
 
 describe('groupPaletteBlocks — Builder block row (#3748)', () => {
-  it('groups Builder\'s real blocks into Artists, Bookings, Gigs, Layout (in that order)', () => {
+  it('groups Builder\'s real blocks into Artists, Bookings, Gigs, Sales, Layout (in that order)', () => {
     // Bookings = @fyit/crouton-bookings' atomic blocks (#2559); its compound all-in-one
     // Calendar and its Filters block are not offered. Gigs = the demo builderBookings.
     // Same input the editor's row gets: groupPaletteBlocks(paletteBlocksOf(blocksList)).
@@ -40,6 +42,8 @@ describe('groupPaletteBlocks — Builder block row (#3748)', () => {
       // New booking: the create card block (#2562)
       ['Bookings', ['Calendar', 'Locations', 'New booking', 'Bookings list']],
       ['Gigs', ['List']],
+      // Sales = @fyit/crouton-sales' till blocks, fed by the `sales` layout store (#2599)
+      ['Sales', ['Products', 'Order', 'Offline banner']],
       ['Layout', ['Top bar', 'Bottom nav', 'Spacer']],
     ])
     const ids = groupPaletteBlocks(paletteBlocksOf(blocksList)).flatMap(g => g.items.map(i => i.blockId))
@@ -72,7 +76,8 @@ describe('groupPaletteBlocks — Builder block row (#3748)', () => {
     const byId = new Map(blocksList.map(b => [b.id, b]))
     for (const g of groupPaletteBlocks(blocksList)) {
       if (g.label === 'Layout') continue
-      if (g.label === 'Bookings') {
+      // Same for the sales till blocks (#2599): fed by the `sales` layout store, no collection.
+      if (g.label === 'Bookings' || g.label === 'Sales') {
         for (const i of g.items) expect(byId.get(i.blockId)!.configSchema?.some(f => f.name === 'collection') ?? false, i.blockId).toBe(false)
         continue
       }

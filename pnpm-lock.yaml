@@ -2004,6 +2004,9 @@ importers:
       '@fyit/crouton-layout':
         specifier: workspace:*
         version: link:../../packages/crouton-layout
+      '@fyit/crouton-sales':
+        specifier: workspace:*
+        version: link:../../packages/crouton-sales
       '@libsql/client':
         specifier: ^0.17.0
         version: 0.17.4

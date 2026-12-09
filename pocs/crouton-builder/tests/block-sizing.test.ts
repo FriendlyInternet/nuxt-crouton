@@ -27,6 +27,8 @@ beforeAll(async () => {
     import('../../../packages/crouton-core/app/app.config'),
     import('../../../packages/crouton-layout/app/app.config'),
     import('../../../packages/crouton-bookings/app/app.config'),
+    // The Builder extends crouton-sales since #2599 (its till blocks join the row).
+    import('../../../packages/crouton-sales/app/app.config'),
   ])
   const configs = layers.map(m => m.default) as Array<{ croutonLayoutBlocks: Registry }>
   // Raw package layers, read before the merge (defu doesn't mutate, but be explicit).
@@ -52,6 +54,10 @@ const LISTED = {
   'artists-stats': 'hug',
   'app-toolbar': 'hug',
   'app-nav': 'hug',
+  // crouton-sales till blocks (#2599)
+  'sales-products': 'fill',
+  'sales-order': 'fill',
+  'sales-offline': 'hug',
 } as const
 
 const LAYOUT_IDS = ['collection-list', 'entity-form', 'stats'] as const
