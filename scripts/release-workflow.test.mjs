@@ -31,6 +31,11 @@ test('a real publish is locked to main: the guard step fails loudly, the publish
   for (const j of ['version', 'should-publish']) assert.match(job(j), /needs: guard/)
 })
 
+// covers: T1
+test('a real publish runs in the npm-publish environment; a dry run uses none (#5066)', () => {
+  assert.ok(job('publish').includes("\n    environment: ${{ !inputs.dry_run && 'npm-publish' || '' }}\n"), 'publish job carries the exact environment line')
+})
+
 test('publish needs the clean room and never overrides it with always()', () => {
   const p = job('publish')
   assert.match(p, /needs: \[should-publish, clean-room\]/)

@@ -154,6 +154,7 @@ An optional way of merging for one epic. The label `pipeline:v1`, or a repo sett
 - **No npm password is stored.** npm trusted publishing signs in for the run. A one-time setup on npm is needed first (RELEASING.md). Why: a stored token can leak. ([#3395](https://github.com/FriendlyInternet/nuxt-crouton/issues/3395), release.yml, npm-trust-setup.mjs)
 - **A publish that stopped halfway finishes on a re-run.** Versions already on npm are skipped. Why: one failed package must not leave the rest unpublished. ([#3395](https://github.com/FriendlyInternet/nuxt-crouton/issues/3395), release.yml)
 - **A practice run works on any branch; a real publish only from main.** A real publish started elsewhere goes red at once. Why: a skipped run would look green while doing nothing. ([#3395](https://github.com/FriendlyInternet/nuxt-crouton/issues/3395), release.yml)
+- **A real publish runs in the `npm-publish` environment, which only `main` may use, and npm trusts only that environment.** Why: an edited `release.yml` on another branch cannot publish. ([#5066](https://github.com/FriendlyInternet/nuxt-crouton/issues/5066), release.yml, npm-trust-setup.mjs)
 
 ## Production
 
