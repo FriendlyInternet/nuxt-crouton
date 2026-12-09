@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.7",
+    "@fyit/crouton-themes": "workspace:*",
     "defu": "^6.1.4"
   },
   "devDependencies": {
