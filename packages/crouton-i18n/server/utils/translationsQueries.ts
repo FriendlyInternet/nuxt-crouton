@@ -34,6 +34,62 @@ export async function getTeamBySlugForTranslations(slugOrId: string) {
   return team
 }
 
+function hasLocale(values: unknown, locale: string): boolean {
+  return !!values && typeof values === 'object' && locale in (values as Record<string, unknown>)
+}
+
+const rowKey = (r: { keyPath: string, namespace: string }) => `${r.keyPath}:${r.namespace}`
+
+const NO_OVERRIDE = { teamValues: null, hasOverride: false, overrideId: null, overrideDescription: null, overrideUpdatedAt: null }
+
+/** The override half of a merged row (all null when the team has no override). */
+function overrideFields(override: any) {
+  if (!override) return NO_OVERRIDE
+  const { teamValues, overrideId, overrideDescription, overrideUpdatedAt } = override
+  return { teamValues, hasOverride: true, overrideId, overrideDescription: overrideDescription || null, overrideUpdatedAt: overrideUpdatedAt || null }
+}
+
+/** Missing `translations_ui` table → no overrides; defaults resolve from the locale files. */
+function isMissingTableError(error: any): boolean {
+  return /no such table|translations_ui/i.test(String(error?.message ?? error))
+}
+
+/**
+ * Default rows with the team's override attached, then every override whose key has
+ * no default row at all (returned with empty systemValues — the defaults live in the
+ * locale JSON). Overrides of a locked default row are in `systemKeySet` and stay hidden.
+ */
+function mergeTeamOverrides(systemTranslations: any[], teamOverrides: any[], systemKeySet: Set<string>): any[] {
+  const overrideMap = new Map(teamOverrides.map(o => [rowKey(o), o]))
+  const withDefaults = systemTranslations.map(s => ({
+    keyPath: s.keyPath,
+    category: s.category,
+    namespace: s.namespace,
+    systemValues: s.systemValues,
+    systemId: s.systemId,
+    isOverrideable: s.isOverrideable,
+    ...overrideFields(overrideMap.get(rowKey(s)))
+  }))
+  const orphans = teamOverrides
+    .filter(o => !systemKeySet.has(rowKey(o)))
+    .map(o => ({
+      keyPath: o.keyPath,
+      category: o.category,
+      namespace: o.namespace,
+      systemValues: {},
+      systemId: null,
+      isOverrideable: true,
+      ...overrideFields(o)
+    }))
+  return [...withDefaults, ...orphans]
+}
+
+/** Keep a row when either its default or its team values have `locale`. */
+function filterByLocale(rows: any[], locale?: string): any[] {
+  if (!locale) return rows
+  return rows.filter(t => hasLocale(t.systemValues, locale) || hasLocale(t.teamValues, locale))
+}
+
 /**
  * Get system translations with team overrides
  * This is the critical function that merges system translations with team-specific overrides
@@ -41,16 +97,16 @@ export async function getTeamBySlugForTranslations(slugOrId: string) {
  * @param teamId - The team ID to get overrides for
  * @param locale - Optional locale filter (e.g., 'en', 'nl', 'fr')
  * @returns Array of translations with system values and team overrides
+ *
+ * Graceful degradation (#680): `translations_ui` is owned by crouton-i18n and only
+ * holds team OVERRIDES — the UI defaults come from the bundled locale JSON via useT().
+ * A fresh app that never created the table (e.g. one that gets i18n transitively via
+ * crouton-core but has no override storage yet) must NOT hard-500 here; return empty
+ * so the caller falls back to the file-based defaults. The whole body is wrapped so
+ * the queries stay `const` (preserving their drizzle-inferred row types for callers).
  */
 export async function getSystemTranslationsWithTeamOverrides(teamId: string, locale?: string) {
   const db = useDB()
-
-  // Graceful degradation (#680): `translations_ui` is owned by crouton-i18n and only
-  // holds team OVERRIDES — the UI defaults come from the bundled locale JSON via useT().
-  // A fresh app that never created the table (e.g. one that gets i18n transitively via
-  // crouton-core but has no override storage yet) must NOT hard-500 here; return empty
-  // so the caller falls back to the file-based defaults. The whole body is wrapped so
-  // the queries stay `const` (preserving their drizzle-inferred row types for callers).
   try {
     // First, get all overrideable system translations
     const systemTranslations = await db
@@ -75,6 +131,7 @@ export async function getSystemTranslationsWithTeamOverrides(teamId: string, loc
     const teamOverrides = await db
       .select({
         keyPath: translationsUi.keyPath,
+        category: translationsUi.category,
         namespace: translationsUi.namespace,
         teamValues: translationsUi.values,
         overrideId: translationsUi.id,
@@ -84,46 +141,22 @@ export async function getSystemTranslationsWithTeamOverrides(teamId: string, loc
       .from(translationsUi)
       .where(eq(translationsUi.teamId, teamId))
 
-    // Create a lookup map for team overrides
-    const overrideMap = new Map()
-    for (const override of teamOverrides) {
-      const key = `${override.keyPath}:${override.namespace}`
-      overrideMap.set(key, override)
-    }
+    // Every default (teamId IS NULL) row, overrideable or not. An override whose key
+    // has no default row is still returned below (defaults normally live in the
+    // locale JSON, not the table); one whose default row is locked stays hidden.
+    const allSystemKeys = await db
+      .select({
+        keyPath: translationsUi.keyPath,
+        namespace: translationsUi.namespace
+      })
+      .from(translationsUi)
+      .where(isNull(translationsUi.teamId))
+    const systemKeySet = new Set<string>(allSystemKeys.map(rowKey))
 
-    // Combine system translations with team overrides
-    const enhancedTranslations = systemTranslations.map((systemTranslation: any) => {
-      const key = `${systemTranslation.keyPath}:${systemTranslation.namespace}`
-      const override = overrideMap.get(key)
-
-      return {
-        keyPath: systemTranslation.keyPath,
-        category: systemTranslation.category,
-        namespace: systemTranslation.namespace,
-        systemValues: systemTranslation.systemValues,
-        systemId: systemTranslation.systemId,
-        isOverrideable: systemTranslation.isOverrideable,
-        teamValues: override?.teamValues || null,
-        hasOverride: override !== undefined,
-        overrideId: override?.overrideId || null,
-        overrideDescription: override?.overrideDescription || null,
-        overrideUpdatedAt: override?.overrideUpdatedAt || null
-      }
-    })
-
-    // Filter by locale if provided
-    if (locale) {
-      return enhancedTranslations.filter((t: any) =>
-        t.systemValues && typeof t.systemValues === 'object' && t.systemValues !== null && locale in t.systemValues
-      )
-    }
-
-    return enhancedTranslations
+    const merged = mergeTeamOverrides(systemTranslations, teamOverrides, systemKeySet)
+    return filterByLocale(merged, locale)
   } catch (error: any) {
-    // Missing table → no overrides; defaults resolve from the bundled locale files.
-    if (/no such table|translations_ui/i.test(String(error?.message ?? error))) {
-      return []
-    }
+    if (isMissingTableError(error)) return []
     throw error
   }
 }
