@@ -22,7 +22,7 @@ A second AI compares the finished work PR with its ticket and approved plan. It 
 
 ## What happens after the verdict
 
-- **Go puts the label `build:approved` on the PR.** If your `ok` is still needed, the comment says "reply ok to merge". Why: PRs sat waiting because nothing said so. ([#4164](https://github.com/FriendlyInternet/nuxt-crouton/issues/4164), build-review.yml)
+- **Go puts the label `build:approved` on the PR.** If your `ok` is still needed, the comment says "Reply `ok` → merges into main" or "→ merges into the epic branch", by the PR's base. Why: PRs sat waiting because nothing said so; the old text did not say where the merge went. ([#4164](https://github.com/FriendlyInternet/nuxt-crouton/issues/4164), [#5073](https://github.com/FriendlyInternet/nuxt-crouton/issues/5073), build-review.yml, build-verdict.mjs)
 - **The first no-go goes back to the worker. The second one holds for you.** The ticket gets `status:blocked`. Every no-go since the newest go on that PR counts, also for old commits, but only from our bots. A go sets the count back to zero; a "needs your call" or a failed review leaves it as it is. Why: the ticket sets a limit of two rounds; no reason found for counting old commits; a build you had already approved landed on you after one new problem. ([#2777](https://github.com/FriendlyInternet/nuxt-crouton/issues/2777), [#4987](https://github.com/FriendlyInternet/nuxt-crouton/issues/4987), [#5001](https://github.com/FriendlyInternet/nuxt-crouton/issues/5001), build-review-rounds.mjs, build-review.yml, work-issue-pidev.yml)
 - **"Needs your call" asks one yes/no question.** The ticket gets `status:blocked`. Why: for a product, data or cost choice. ([#2777](https://github.com/FriendlyInternet/nuxt-crouton/issues/2777), build-reviewer.md)
 - **A PR that waits for you frees other tickets on the same package.** Why: one held PR kept another ticket parked for 3.5 hours. ([#3583](https://github.com/FriendlyInternet/nuxt-crouton/issues/3583), build-review.yml)
@@ -57,6 +57,7 @@ One job decides whether a work PR may merge. It looks again whenever something c
 
 ## When your ok counts
 
+- **Every request for your `ok` says what it will do.** It is one line, "Reply `ok` → <what happens>", for example "→ merges into main". A test scans the scripts and workflows and fails on an `ok` request written by hand. Why: you could not tell from a hold whether `ok` merged, built or only released a draft. ([#5073](https://github.com/FriendlyInternet/nuxt-crouton/issues/5073), ok-ask.mjs, ok-ask.test.mjs)
 - **Only your own account can merge with `ok`.** Comments that open with the robot header do not count. Why (code comment): agents post from your account. ([#2832](https://github.com/FriendlyInternet/nuxt-crouton/issues/2832), owner-merge-go.mjs)
 - **`ok` must be the whole reply.** Punctuation or an emoji after it is fine. `ok, but change X` is a change request. Why (code comment): a casual "ok, change X first" must never merge. ([#2832](https://github.com/FriendlyInternet/nuxt-crouton/issues/2832), approval.mjs)
 - **The older words are looser.** `lgtm, but rename X` counts as yes. So does a longer comment with one line of only check marks. Why: no reason found for the looseness; the words are kept because old texts use them (code comment). (approval.mjs)
