@@ -115,7 +115,9 @@ export function skipBeforeReads({ draft, authorIsPipeline, baseRef, headRef }) {
   return { skip: false }
 }
 
-// #3491: the shared-code hold of L359-369. It only ever turns a `merge` into a hold.
+// #3491: the shared-code hold. It only ever turns a `merge` into a hold. Since #5000 packages/ and
+// .github/workflows/ both release on `build:approved`, and an epic-base merge needs that label or the owner's
+// `ok`, so this no longer fires in practice — kept as the v1 path's backstop (it announces nothing).
 export function applySharedCodeHold(gate, { baseRef, labels = [], files = [], go }) {
   if (!gate?.merge) return gate
   const s = decideSharedCodeHold({ baseRef, labels, files })

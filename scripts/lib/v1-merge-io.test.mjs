@@ -40,12 +40,13 @@ test('clean status refusal + canMergeNow: merges once', async () => {
     assert.equal(a.merge, true)
     assert.equal(m.calls.merge.length, 1)
   })
-test('shared-code: announces the hold', async () => {
+test('#5000: workflow file + build:approved → merge answer, no hold label, no hold note', async () => {
     const m = mk({ files: [{ filename: '.github/workflows/x.yml' }] })
     const a = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
-    assert.equal(a.code, 'shared-code')
-    assert.deepEqual(m.calls.labels[0].labels, ['status:needs-merge'])
-    assert.match(m.calls.comments[0].body, /Held for a human/)
+    assert.equal(a.code, 'merge')
+    assert.equal(m.calls.create[0].conclusion, 'success')
+    assert.equal(m.calls.labels.length, 0)
+    assert.equal(m.calls.comments.length, 0)
 })
 
 // #3845: the real REST `auto_merge` shape (enabled_by + merge_method, no timestamp)

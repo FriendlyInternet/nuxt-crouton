@@ -88,8 +88,8 @@ exact word they reply.
 5. **Checks and build review.** `ci.yml` (the `CI Gate` check) plus `build-review.yml`
    (`scripts/build-review-pick.mjs`). The build review has three answers: `go` → the reviewer adds
    `build:approved`; when the PR still needs the owner's `ok` to merge (any `work-*` → `main` PR that is
-   not incubator-only, or an epic PR touching `.github/workflows/`), the `go` comment says **Next:** reply
-   `ok` to merge; `no-go` → a `**Worker:**` revision once; the second no-go holds with
+   not incubator-only), the `go` comment says **Next:** reply `ok` to merge — an epic PR touching
+   `.github/workflows/` no longer needs it (#5000); `no-go` → a `**Worker:**` revision once; the second no-go holds with
    `status:blocked` for the owner; `needs-owner` → one yes/no question on the PR and `status:blocked`
    on the issue: **owner decides here (`ok` / `not ok: …`)**. A red build → `fix-ci-on-failure.yml`.
    Its diagnosis also reads the PR previews' browser console (`scripts/preview-console.mjs`, run in a step
@@ -111,10 +111,11 @@ exact word they reply.
    `scripts/lib/pr-merge-gate.mjs` (`decideLeafMerge`, or `decideV1` on a v1 epic branch
    `epic/<n>--v1-*`) and `scripts/shared-code-hold.mjs`. The PR merges by itself once `CI Gate` is
    green and `build:approved` is on the current commit — including a PR that touches `packages/`:
-   the build review stands in for the owner there. Three cases wait for **the owner's `ok` on the
-   PR**: a PR that changes `.github/workflows/` (it needs both `build:approved` and the `ok`, and
-   never merges by itself), a PR the build review held after two rejected rounds, and a PR where the
-   build review asked a `needs-owner` question (step 5). On a v1 epic branch the workflow only
+   the build review stands in for the owner there. Since #5000 that includes a PR that changes
+   `.github/workflows/`; the owner sees those files listed at the top of the epic PR into `main`
+   (`workflowFilesFromCompare` in `scripts/epic-ready.mjs`, read once when that PR opens). Two cases
+   wait for **the owner's `ok` on the PR**: a PR the build review held after two rejected rounds, and
+   a PR where the build review asked a `needs-owner` question (step 5). On a v1 epic branch the workflow only
    writes the `Merge decision` check, and GitHub merges once `CI Gate` + `Merge decision` are green —
    see [the pipeline v1 guide](./README.md). A `work-*` PR straight into `main` merges on the
    owner's `ok`, or by itself when every changed file is in the incubator stage and the build review
