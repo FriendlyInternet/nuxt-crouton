@@ -9,6 +9,8 @@ Event-based Point of Sale (POS) system for Nuxt Crouton. Provides products, cate
 | File | Purpose |
 |------|---------|
 | `app/composables/usePosOrder.ts` | Cart management, checkout, price calculations |
+| `app/utils/sales-layout-store.ts` | The `sales` layout store (#2599) — feeds the till layout blocks (`Layout/`). Wraps `usePosOrder()`; see "Layout blocks" below. Contract: `test/sales-layout-store.test.ts` |
+| `app/plugins/layout-stores.ts` | Registers the `sales` layout store with `defineCroutonLayoutStore` (same as crouton-bookings) |
 | `app/composables/usePrintWatcher.ts` | Post-checkout print feedback — polls per-order print-status, derives the order button's state |
 | `server/utils/generate-print-queues.ts` | Builds order print jobs via `generatePrintJobsForOrder` (crouton-printing global) and `enqueuePrintJob` onto the generic `print_jobs` queue (`source: 'sales'`, `refType: 'order'`) |
 | `server/utils/printing-reactions.ts` | **Pure** sales reactions to the crouton-printing lifecycle (#329): `onJobCreated`/`onJobCompleted`/`onJobFailed` (deps injected, unit-tested). Order auto-complete + cloud-sync outbox — replaced the deleted `print-job-complete.ts` |
@@ -758,6 +760,36 @@ dropped in favour of the persistent trailing pencil; reorder persists via
 |-----------|------------------|---------|
 | `ReceiptSettingsModal.vue` | `SalesSettingsReceiptSettingsModal` | Receipt text customization |
 | `PrintPreviewModal.vue` | `SalesSettingsPrintPreviewModal` | **Live receipt preview (#1504)** — fetches the `printers/[printerId]/preview` endpoint and drops the server-rendered `renderTicketHtml` output into a **sandboxed iframe** (unthemed paper, #1394), so the preview is byte-faithful to what prints and reflects the printer's `showPrices`/`type` + the event's saved receipt-settings/currency. `v-model:open` + `printer-id`/`event-id`/`team-param` props. Opened by the **Voorbeeld** button in `PrinterForm.vue` (roomy actions row beside Testprint, under the toggles block; saved printers only). Replaced the old hand-drawn "PRINTER TEST" mock. |
+
+### Layout blocks (`Layout/`) — for `@fyit/crouton-layout`
+
+Registered in `app/app.config.ts` under `croutonLayoutBlocks` (category `sales`,
+`kind: 'atomic'`, plain names — an app adds its own group label, the Builder uses
+"Sales · …"). A till built from them behaves like kassa's: same helper session,
+same order endpoint, same "a name or client is required" check, order button off
+while offline. Kassa places none of them (owner 2026-10-26: no layout on the sales
+page; `Client/OrderInterface.vue` stays as it is). Proven in `pocs/crouton-builder` (#2599).
+
+| Block id | Component | Props in | Events out |
+|----------|-----------|----------|------------|
+| `sales-products` | `SalesLayoutProducts` | `categories`, `products`, `selectedCategory`, `currency`, `quantities`, `cartLines`, `counts` | `select-category`, `add-product`, `decrement-product`, `variant-quantity` |
+| `sales-order` | `SalesLayoutOrder` | `items`, `total`, `currency`, `requiresClient`, `clients`, `eventId`, `clientId`, `clientName`, `hasClient`, `disabled`, `locations`, `categories`, `locationRemarks`, `isPersonnel`, `submitting` | `update-quantity`, `checkout`, `update-location-remark`, `update-personnel`, `update-client-id`, `update-client-name` |
+| `sales-offline` | `SalesLayoutOffline` | — (reads `useOnline()` through `SalesClientOfflineBanner`) | — |
+
+The blocks render the existing `SalesClient*` pieces and call
+`provideSalesCurrency(() => props.currency)`; none reads the store or holds the order.
+
+**The `sales` layout store** (`app/utils/sales-layout-store.ts`): a leaf names it
+with `source: 'sales'`. One copy per source, so **one source is one cart** —
+`sales` and `sales#2` never share a cart. The event id comes from the source's
+`options.eventId`, else the team's newest sales event (keyed `useFetch` of
+`/api/teams/:id/sales-events`). On the client it signs in like the till: load the
+helper session → adopt the page gate's event session → `loginAsAdmin` for a
+signed-in team member; then loads `order-data` with the helper headers (refetched
+on catalog `crouton:mutation`s). It wraps `usePosOrder()` (not a copy), so the order
+is placed only by its `checkout()`. The store's `checkout` does nothing while offline
+(no offline queue — owner 2026-12-09), without a name or client, or with an empty
+cart; a failed order shows the same error toast as kassa. Print feedback is not wired.
 
 ### CMS Page Blocks (`Blocks/`) — for `@fyit/crouton-pages`
 
