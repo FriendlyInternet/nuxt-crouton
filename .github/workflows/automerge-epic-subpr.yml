@@ -478,8 +478,7 @@ jobs:
             const { owner, repo } = context.repo
             const { needsReview, sweepScope, sweepAll, mayNeedReview } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/build-review-sweep.mjs`)
             const fs = require('fs')
-            const stampDir = `${process.env.GITHUB_WORKSPACE}/.build-review-sweep`
-            const stampFile = `${stampDir}/last-full`
+            const stampDir = `${process.env.GITHUB_WORKSPACE}/.build-review-sweep`, stampFile = `${stampDir}/last-full`
             let lastFullSweepAt
             try { lastFullSweepAt = fs.readFileSync(stampFile, 'utf8').trim() || undefined } catch { lastFullSweepAt = undefined }
             const scope = sweepScope({ eventName: context.eventName, inputsPr: context.payload.inputs?.pr, candidates: process.env.CANDIDATES, lastFullSweepAt })
