@@ -1884,6 +1884,9 @@ importers:
       '@fyit/crouton-bookings':
         specifier: workspace:*
         version: link:../../packages/crouton-bookings
+      '@fyit/crouton-charts':
+        specifier: workspace:*
+        version: link:../../packages/crouton-charts
       '@fyit/crouton-core':
         specifier: workspace:*
         version: link:../../packages/crouton-core

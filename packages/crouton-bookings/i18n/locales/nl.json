@@ -10,7 +10,9 @@
       "byLocation": { "title": "Reserveringen per locatie" },
       "byStatus": { "title": "Reserveringsstatus" },
       "bySlot": { "title": "Reserveringen per tijdslot" },
-      "byGroup": { "title": "Reserveringen per groep" }
+      "byGroup": { "title": "Reserveringen per groep" },
+      "needsCharts": "Voeg het grafiekenpakket toe om deze grafiek te tonen",
+      "unknownPreset": "Dit grafiektype is niet beschikbaar"
     },
     "booking": "Boeking",
     "location": "Locatie",

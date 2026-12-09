@@ -18,6 +18,7 @@ export default defineNuxtConfig({
     '@fyit/crouton-i18n',
     '@fyit/crouton-bookings',
     '@fyit/crouton-maps',
+    '@fyit/crouton-charts',
   ],
   hub: {
     db: 'sqlite',
