@@ -44,7 +44,7 @@ export function withBlockSources(node: LayoutNode): LayoutNode {
  * (base + breakpoints), with defaults filled in. The board renders each pane through
  * its own renderer, and a renderer with no scope above it makes a PRIVATE copy — so
  * Products and Order each got their own cart. The board page wraps every pane in one
- * `CroutonLayoutStoreScope` built from this list, so blocks on one page share a copy.
+ * `BoardStoreScope` built from this list, so blocks on one page share a copy.
  */
 export function boardLayoutStores(tree: LayoutTree | null): LayoutStoreEntry[] {
   if (!tree) return []

@@ -8,8 +8,10 @@
  * store copy, so Products and Order each had their own `sales` cart — a tap on Koffie
  * showed in Products and Order still said "Your cart is empty".
  *
- * The fix: the builder page wraps the board in one `CroutonLayoutStoreScope` built
- * from `boardLayoutStores(tree)`. This test mounts that exact stack with the REAL
+ * The fix: the builder page wraps the board in one `BoardStoreScope` built from
+ * `boardLayoutStores(tree)`. It updates in place (no `:key`), so adding a block keeps
+ * the copies that stay — and their cart (owner option B on PR #5046). This test mounts
+ * that exact stack with the REAL
  * components — the scope, `BoardTree`, `BoardPane`, the package's `LayoutRenderer` and
  * its leaf binding — on a tree placed the way the builder places blocks (`makeLeaf`
  * + `withBlockSources`, then `applyPaneDrop` like a chip tap on a phone).
@@ -28,18 +30,27 @@ import { mount } from '@vue/test-utils'
 import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { makeLeaf, applyPaneDrop } from '@fyit/crouton-layout/app/utils/layout-edit'
 import LayoutRenderer from '../../../packages/crouton-layout/app/components/LayoutRenderer.vue'
-import LayoutStoreScope from '../../../packages/crouton-layout/app/components/LayoutStoreScope.vue'
+import { LAYOUT_STORE_SCOPE_KEY, layoutStoreId } from '../../../packages/crouton-layout/app/composables/useLayoutStoreScope'
+import BoardStoreScope from '../app/components/board/BoardStoreScope.vue'
 import BoardTree from '../app/components/board/BoardTree.vue'
 import { withBlockSources, boardLayoutStores } from '../app/utils/block-sources'
 
 const registry = {
   'sales-products': { id: 'sales-products', name: 'Products', description: '', icon: '', component: 'ProductsBlock', minWidth: 200 },
   'sales-order': { id: 'sales-order', name: 'Order', description: '', icon: '', component: 'OrderBlock', minWidth: 200 },
+  'bookings-locations': { id: 'bookings-locations', name: 'Locations', description: '', icon: '', component: 'LocationsBlock', minWidth: 200 },
 } as any
 
 // Stand-in `sales` store: one cart + a name per copy; counts how many copies exist.
 interface Cart { items: Ref<Record<string, number>>, name: Ref<string> }
 let copies: number
+let bookingsCopies: number
+// Stand-in `bookings` store: a second source, so adding its block changes the list of copies.
+const bookingsStore = {
+  id: 'bookings',
+  setup: () => { bookingsCopies++; return { label: 'Locations' } },
+  feeds: { 'bookings-locations': { props: (s: { label: string }) => ({ label: s.label }) } },
+}
 const salesStore = {
   id: 'sales',
   setup: (): Cart => { copies++; return { items: ref({}), name: ref('') } },
@@ -76,6 +87,11 @@ const OrderBlock = defineComponent({
   },
 })
 
+const LocationsBlock = defineComponent({
+  props: { label: { type: String, default: '' } },
+  setup: props => () => h('div', { 'data-locations': '' }, props.label),
+})
+
 let RealBoardPane: Component
 let RealBoardGroupHandle: Component
 beforeAll(async () => {
@@ -88,6 +104,10 @@ beforeAll(async () => {
 
 beforeEach(() => {
   copies = 0
+  bookingsCopies = 0
+  // Nuxt auto-imports these into BoardStoreScope; the real ones, so the renderer finds its scope.
+  vi.stubGlobal('LAYOUT_STORE_SCOPE_KEY', LAYOUT_STORE_SCOPE_KEY)
+  vi.stubGlobal('layoutStoreId', layoutStoreId)
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
@@ -96,8 +116,8 @@ beforeEach(() => {
     sanitizeConfig: () => ({}),
   }))
   vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({
-    get: (id: string) => (id === 'sales' ? salesStore : undefined),
-    list: () => [salesStore],
+    get: (id: string) => (id === 'sales' ? salesStore : id === 'bookings' ? bookingsStore : undefined),
+    list: () => [salesStore, bookingsStore],
   }))
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -116,12 +136,15 @@ const components = {
   UIcon: defineComponent({ render: () => h('i') }),
   ProductsBlock,
   OrderBlock,
+  LocationsBlock,
 }
 
-function mountBuilderBoard(tree: LayoutTree, withScope = true) {
-  const board = () => h(BoardTree, { node: tree.root })
+/** The builder page's stack; `tree` is a ref so a test can edit the page like the builder does. */
+function mountBuilderBoard(tree: LayoutTree | Ref<LayoutTree>, withScope = true) {
+  const page = ref(tree) as Ref<LayoutTree>
+  const board = () => h(BoardTree, { node: page.value.root })
   const Page = defineComponent({
-    render: () => (withScope ? h(LayoutStoreScope, { stores: boardLayoutStores(tree) }, { default: board }) : board()),
+    render: () => (withScope ? h(BoardStoreScope, { stores: boardLayoutStores(page.value) }, { default: board }) : board()),
   })
   return mount(Page, {
     attachTo: document.body,
@@ -163,11 +186,35 @@ describe('builder board: blocks on one page share one store copy (#2599)', () =>
     w.unmount()
   })
 
+  it('adding a block to the page keeps the items already in the cart', async () => {
+    const tree = ref(placedTree())
+    const w = mountBuilderBoard(tree)
+    await nextTick()
+    for (let i = 0; i < 2; i++) await w.find('[data-product]').trigger('click')
+    expect(w.find('[data-lines]').text()).toBe('koffie×2')
+
+    // Place a block with another source, the way the builder places blocks — the
+    // list of store copies changes, which used to re-mount the scope and empty the cart.
+    const added = withBlockSources(makeLeaf('bookings-locations', registry['bookings-locations'])) as LayoutNode
+    tree.value = { ...tree.value, root: applyPaneDrop(tree.value.root, { path: [], edge: 'right' }, added) }
+    await nextTick()
+    await nextTick()
+
+    expect(boardLayoutStores(tree.value).map(s => s.source)).toEqual(['bookings', 'sales'])
+    expect(w.find('[data-locations]').text()).toBe('Locations')
+    expect(bookingsCopies).toBe(1)
+    expect(copies).toBe(1)
+    expect(w.find('[data-product]').text()).toBe('Koffie 2')
+    expect(w.find('[data-lines]').text()).toBe('koffie×2')
+    w.unmount()
+  })
+
   it('the builder page wraps the board and the hidden-blocks layer in one scope from boardLayoutStores', () => {
     const page = readFileSync(resolve(__dirname, '../app/pages/builder/[pageId].vue'), 'utf8')
     expect(page).toMatch(/const stores = computed\(\(\) => boardLayoutStores\(tree\.value\)\)/)
-    const open = page.indexOf('<CroutonLayoutStoreScope :key="storesKey" :stores="stores">')
-    const close = page.indexOf('</CroutonLayoutStoreScope>')
+    // No `:key`: a re-mount would throw every copy away, and the cart with it.
+    const open = page.indexOf('<BoardStoreScope :stores="stores">')
+    const close = page.indexOf('</BoardStoreScope>')
     expect(open).toBeGreaterThan(-1)
     for (const inner of ['<BoardTree ', '<BoardHiddenBlocks ']) {
       const at = page.indexOf(inner)
