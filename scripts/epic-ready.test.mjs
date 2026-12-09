@@ -203,6 +203,30 @@ test('buildEpicMainPr: declared line equal to carry.line appears once', () => {
   assert.equal(body.split(line).length - 1, 1)
   assert.ok(body.includes('Packages-approved: x'))
 })
+// ── #5000: workflow files listed at the top of the epic PR ──
+import { workflowFilesFromCompare, workflowFilesSection } from './epic-ready.mjs'
+test('#5000: workflowFilesFromCompare picks .github/workflows/ files (renames count the old path)', () => {
+  const r = workflowFilesFromCompare({ files: [{ filename: '.github/workflows/a.yml' }, { filename: 'scripts/a.mjs' }, { filename: 'x.yml', previous_filename: '.github/workflows/old.yml' }] })
+  assert.deepEqual(r, { files: ['.github/workflows/a.yml', '.github/workflows/old.yml'] })
+  assert.deepEqual(workflowFilesFromCompare({ files: [{ filename: 'apps/a.vue' }] }), { files: [] })
+})
+test('#5000: workflowFilesFromCompare with no file list → an error, never an empty "none"', () => {
+  assert.equal(workflowFilesFromCompare({}).error, 'GitHub returned no file list')
+  assert.equal(workflowFilesFromCompare(undefined).error, 'GitHub returned no file list')
+})
+test('#5000: buildEpicMainPr with workflow files → body starts with the section', () => {
+  const { body } = mk({ workflowFiles: { files: ['.github/workflows/a.yml'] } })
+  assert.ok(body.startsWith('## ⚙️ Workflow files changed\nThis epic changes 1 workflow file.'), body)
+  assert.ok(body.includes('- `.github/workflows/a.yml`\n'))
+})
+test('#5000: buildEpicMainPr without workflow files → no section', () => {
+  assert.ok(mk({ workflowFiles: { files: [] } }).body.startsWith('Assembles epic #7'))
+  assert.equal(workflowFilesSection(undefined), '')
+})
+test('#5000: buildEpicMainPr when the files could not be read → the section says so', () => {
+  const { body } = mk({ workflowFiles: workflowFilesFromCompare({}) })
+  assert.ok(body.startsWith('## ⚙️ Workflow files changed\n⚠️ Could not read the full list of changed files (GitHub returned no file list)'), body)
+})
 test('buildEpicMainPr: title strips Epic: and is cut to 250', () => {
   const { title } = mk({ epicTitle: 'EPIC: ' + 'z'.repeat(400) })
   assert.equal(title.length, 250)
