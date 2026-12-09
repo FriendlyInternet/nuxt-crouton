@@ -17,6 +17,12 @@ interface Props {
   /** Raw JSON content string or parsed PageBlockContent */
   content: string | PageBlockContent | null | undefined
   /**
+   * Page setting "photo header" (`config.headerMedia`): when the first block is an
+   * image, it runs full width at the top, pulled up behind the nav by the layout's
+   * `--crouton-top-offset` (published by `layouts/public.vue`).
+   */
+  headerMedia?: boolean
+  /**
    * Render every block regardless of its `blockVisibility`.
    * Used by the editor previews, where an author must always see the block
    * they are configuring — even one they have just hidden from themselves.
@@ -51,6 +57,7 @@ const blockComponents: Record<string, string> = {
   collectionBlock: 'CroutonPagesBlocksRenderCollectionBlock',
   faqBlock: 'CroutonPagesBlocksRenderFaqBlock',
   twoColumnBlock: 'CroutonPagesBlocksRenderTwoColumnBlock',
+  mediaTextBlock: 'CroutonPagesBlocksRenderMediaTextBlock',
   embedBlock: 'CroutonPagesBlocksRenderEmbedBlock',
   imageBlock: 'CroutonPagesBlocksRenderImageBlock',
   logoBlock: 'CroutonPagesBlocksRenderLogoBlock',
@@ -253,6 +260,22 @@ function getBlockWrapperClasses(block: PageBlock): (string | undefined)[] {
   return [size, ...viewportClasses(getBlockVisibility(block))]
 }
 
+// ── Photo header: a leading image runs full width at the top, behind the nav ──
+const headerMediaActive = computed(() =>
+  !!props.headerMedia && renderableBlocks.value[0]?.type === 'imageBlock'
+)
+function headerMediaClass(index: number): string | undefined {
+  return headerMediaActive.value && index === 0 ? 'crouton-header-media' : undefined
+}
+
+/** Extra props for renderers that hold child blocks (mediaTextBlock) — others get none,
+ *  so no stray attribute lands on their root element. */
+function childProps(block: PageBlock): Record<string, unknown> {
+  return block.type === 'mediaTextBlock'
+    ? { blocks: (block as { content?: unknown[] }).content || [] }
+    : {}
+}
+
 /** Tailwind classes per heading level */
 const headingClasses: Record<number, string> = {
   1: 'text-4xl font-bold tracking-tight text-[var(--ui-text-highlighted)] mt-8 mb-4',
@@ -269,7 +292,7 @@ const headingClasses: Record<number, string> = {
 
     <template v-if="renderableBlocks.length > 0">
       <template v-for="(block, index) in renderableBlocks" :key="(block as any).attrs?.blockId || `${block.type}-${index}`">
-        <div v-if="shouldRenderBlock(block)" :class="getBlockWrapperClasses(block)">
+        <div v-if="shouldRenderBlock(block)" :class="[...getBlockWrapperClasses(block), headerMediaClass(index)]">
           <!-- Dynamic blocks: fetch runtime data, must render client-side only -->
           <ClientOnly
             v-if="isClientOnlyBlock(block.type)"
@@ -291,6 +314,7 @@ const headingClasses: Record<number, string> = {
             :is="getLazyBlockComponent(block.type)"
             :attrs="block.attrs"
             :is-first="index === 0"
+            v-bind="childProps(block)"
           />
 
           <!-- Native TipTap image node fallback (legacy content) -->
@@ -370,6 +394,31 @@ const headingClasses: Record<number, string> = {
 
 .block-content > .block-size-full {
   max-width: none;
+}
+
+/* Photo header (config.headerMedia): break out of the centred column to the full
+   viewport width (the layout clips horizontal overflow) and pull up by the layout's
+   top padding so it starts behind the nav. No frame, no radius. */
+.block-content > .crouton-header-media {
+  width: 100vw;
+  max-width: none;
+  margin-left: calc(50% - 50vw);
+  margin-right: 0;
+  margin-top: calc(-1 * var(--crouton-top-offset, 0px));
+}
+
+.crouton-header-media :deep(figure) {
+  width: 100%;
+  max-width: none;
+}
+
+.crouton-header-media :deep(img) {
+  width: 100%;
+  max-height: 60vh;
+  object-fit: cover;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* List rendering — ensure bullets/numbers and proper spacing */
