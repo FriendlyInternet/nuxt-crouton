@@ -17,7 +17,7 @@
     "docs/components.md"
   ],
   "scripts": {
-    "typecheck": "npx nuxt typecheck",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run"
   },
   "keywords": [

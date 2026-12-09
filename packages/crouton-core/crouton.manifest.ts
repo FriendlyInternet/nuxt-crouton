@@ -43,7 +43,7 @@ export default defineCroutonManifest({
   ],
 
   provides: {
-    composables: ['useCollections', 'useCollectionImport', 'useCroutonApps', 'useDisplayConfig'],
+    composables: ['useCollections', 'useCollectionImport', 'useCroutonApps', 'useDisplayConfig', 'useTeamContext'],
     components: [
       { name: 'CroutonCollection', description: 'Full CRUD table with multi-layout support' },
       { name: 'CroutonDetail', description: 'Generic detail view using display config' },

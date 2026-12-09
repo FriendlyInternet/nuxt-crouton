@@ -43,6 +43,7 @@ vi.mock('drizzle-orm', () => ({
   sql: (() => ({})) as any
 }))
 vi.mock('drizzle-orm/sqlite-core', () => ({ alias: (t: any) => t }))
+vi.mock('@fyit/crouton-auth/server/database/schema/auth', () => ({ user: {} }))
 vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: h.callHook } }) }))
 vi.mock('../collections/pages/server/database/schema', () => ({
   pagesPages: { id: 'id', teamId: 'teamId', owner: 'owner', path: 'path', order: 'order' }

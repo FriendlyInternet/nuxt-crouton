@@ -18,7 +18,7 @@
  * ```
  */
 import type { Ref, ComputedRef } from 'vue'
-import { requireAuthClient } from '../../types/auth-client'
+import { requireAuthClient } from '../utils/authClient'
 import {
   ADMIN_ROLE,
   BASE_ROLES,
