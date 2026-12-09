@@ -22,7 +22,7 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
-    "typecheck": "nuxt typecheck",
+    "typecheck": "nuxt prepare --extends ../crouton-auth --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

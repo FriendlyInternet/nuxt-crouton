@@ -30,7 +30,7 @@
   "scripts": {
     "build": "unbuild",
     "dev:prepare": "nuxi prepare",
-    "typecheck": "nuxt typecheck",
+    "typecheck": "nuxt prepare --extends ../crouton-auth --extends ../crouton-collab --extends ../crouton-layout --extends ../crouton-pages && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "prepack": "pnpm run build",
     "release": "pnpm run build && npm publish --access public"

@@ -41,6 +41,7 @@ URLs always include `[team]` param (industry standard: Linear, Notion, Vercel, G
 | `types/config.ts` | `CroutonAuthConfig` configuration type |
 | `types/connector.ts` | `BetterAuthConnector` interface |
 | `app/utils/security.ts` | Client-side security utilities (public API for consumer apps) |
+| `app/utils/authClient.ts` | `useAuthClient()` (`CroutonAuthClient \| null` — null during SSR, guard it), `requireAuthClient()` (client-only paths, throws), `useAuthClientSafe()` (deprecated alias); auto-imported. `types/` holds types only (#5022) |
 | `app/utils/siteHomePath.ts` | `siteHomePath(resolvedRoute)` — where `RouteModal`'s "Go home" goes: the crouton-pages public site behind the window (`/<team>/<locale>` or `/<team>`), else `/` (#4623) |
 | `seed/index.ts` | Seed provider (`@fyit/crouton-auth/seed`) — upserts the team `organization`; creates no login (#2357, #2365) |
 
@@ -75,7 +76,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 | `usePasswordReset()` | Forgot password and reset flows |
 | `useSession()` | Reactive session state |
 | `useTeam()` | Team/organization management |
-| `useTeamContext()` | Current team context |
+| `useTeamContext()` | Current team context — provided by `@fyit/crouton-core` (needs core in the same app) |
 | `useTeamState()` | Team state management |
 | `useCan(action)` | May the signed-in member do `action` in the current team? `ComputedRef<boolean>`, SSR-safe (#4104) |
 | `useCan(action, { server: false })` | Same, browser only — for shared-cached public pages, so no visitor's answer lands in the cached HTML (#4105) |

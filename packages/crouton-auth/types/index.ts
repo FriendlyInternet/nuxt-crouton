@@ -9,7 +9,6 @@ import './nuxt.d'
 
 // Auth client types
 export type { CroutonAuthClient } from './auth-client'
-export { useAuthClient, useAuthClientSafe } from './auth-client'
 
 // Configuration types
 export type {

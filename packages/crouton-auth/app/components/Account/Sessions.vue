@@ -5,7 +5,7 @@
  * Shows active sessions with device/location info.
  * Allows revoking individual sessions or all other sessions.
  */
-import { useAuthClientSafe } from '../../../types/auth-client'
+import { useAuthClientSafe } from '../../utils/authClient'
 
 interface SessionInfo {
   id: string
