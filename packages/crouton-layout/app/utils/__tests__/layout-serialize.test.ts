@@ -206,6 +206,22 @@ describe('store wiring round-trips (#3650)', () => {
   })
 })
 
+describe('where folded panes open round-trips (#5015)', () => {
+  const root: LayoutTree['root'] = { type: 'split', direction: 'horizontal', children: [{ type: 'leaf', blockId: 'a' }, { type: 'leaf', blockId: 'b' }] }
+
+  it('(S2) keeps `foldedOpen: \'page\'` through serialize → parse', () => {
+    const tree: LayoutTree = { renderer: 'panes', root: structuredClone(root), breakpoints: [{ minWidth: 0, collapsed: ['b'] }], foldedOpen: 'page' }
+    const text = serializeLayoutTree(tree)
+    expect(parseLayoutTree(text)).toEqual(tree)
+    expect(serializeLayoutTree(parseLayoutTree(text)!)).toBe(text)
+  })
+
+  it('(S2) a tree without it serialises with no `foldedOpen` key', () => {
+    const tree: LayoutTree = { renderer: 'panes', root: structuredClone(root) }
+    expect(serializeLayoutTree(tree)).not.toContain('foldedOpen')
+  })
+})
+
 describe('retired auto layout fields (#3919)', () => {
   it('a tree still carrying auto: true and a leaf size serialises the same as without them', () => {
     const plain: LayoutTree = {

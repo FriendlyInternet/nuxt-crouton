@@ -37,4 +37,11 @@ describe('withTreeExtras', () => {
   it('keeps breakpoints when there are no sources', () => {
     expect(withTreeExtras(root, undefined, breakpoints)).toEqual({ renderer: 'panes', root, breakpoints })
   })
+
+  it('(#5015 S2) keeps `foldedOpen: \'page\'`; leaving it out adds no key', () => {
+    expect(withTreeExtras(root, sources, breakpoints, 'page')).toEqual({ renderer: 'panes', root, sources, breakpoints, foldedOpen: 'page' })
+    expect(withTreeExtras(root, undefined, undefined, 'page')).toEqual({ renderer: 'panes', root, foldedOpen: 'page' })
+    expect(withTreeExtras(root, sources, breakpoints)).not.toHaveProperty('foldedOpen')
+    expect(withTreeExtras(root, sources, breakpoints, undefined)).not.toHaveProperty('foldedOpen')
+  })
 })

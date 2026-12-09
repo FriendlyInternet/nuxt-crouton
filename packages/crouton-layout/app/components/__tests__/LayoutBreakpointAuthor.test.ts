@@ -57,6 +57,8 @@ beforeEach(() => {
     resolveComponentName: (id: string) => blocks[id]?.component ?? null,
     sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
   }))
+  // The real frame reads the panel stack (#5015); the editor frame never opens a panel.
+  vi.stubGlobal('useCrouton', () => ({ croutonStates: ref([]), openBlockPanel: vi.fn(() => null), close: () => {}, removeState: () => {} }))
   stubT(en)
 })
 afterEach(() => {
@@ -69,6 +71,16 @@ const UButton = defineComponent({
   emits: ['click'],
   setup(p, { emit, slots }) {
     return () => h('button', { class: 'u-button', onClick: () => emit('click') }, [p.label, slots.default?.()])
+  },
+})
+/** `UTabs` with `:content="false"`: one button per item; a click emits its value. */
+const UTabs = defineComponent({
+  name: 'UTabs',
+  props: { items: { type: Array, default: () => [] }, modelValue: { type: [String, Number], default: undefined } },
+  emits: ['update:modelValue'],
+  setup(p, { emit }) {
+    return () => h('div', { class: 'u-tabs' }, (p.items as { label: string, value: string }[]).map(i =>
+      h('button', { 'class': 'u-tab', 'data-value': i.value, 'aria-selected': String(i.value === p.modelValue), 'onClick': () => emit('update:modelValue', i.value) }, i.label)))
   },
 })
 const VariantsProbe = defineComponent({
@@ -91,6 +103,7 @@ function globalWith(frame: Component) {
       UIcon: defineComponent({ render: () => null }),
       USlider: defineComponent({ render: () => h('div', { class: 'u-slider' }) }),
       USelect: defineComponent({ render: () => h('div', { class: 'u-select' }) }),
+      UTabs,
       CroutonLayoutRenderer: VariantsProbe,
       CroutonLayoutResponsiveRenderer: frame,
     },
@@ -114,7 +127,7 @@ const buttonByText = (w: W, text: string) => w.findAll('button').filter(b => b.t
 const collapseToggles = (w: W) => w.findAll('button').filter(b => ['Collapse', 'Collapsed'].includes(b.text().trim()))
 /** Checkpoint markers on the ruler (title starts with "Jump to" / "Click again"). */
 const markerAt = (w: W, px: number) => w.findAll('button').find(b => /^(Jump to|Click again to delete) /.test(b.attributes('title') ?? '') && b.text().trim() === String(px))!
-const tabs = (w: W) => w.findAll('button').filter(b => (b.attributes('title') ?? '').startsWith('Expand'))
+const tabs = (w: W) => w.findAll('button').filter(b => (b.attributes('title') ?? '').startsWith('Open '))
 
 describe('LayoutBreakpointAuthor (#4853) — frame tree and controls', () => {
   it('(#4853 T11) the frame gets prepareTiers(tree): 812 → 720, leaf keeps the main config; nothing emitted on mount', async () => {
@@ -309,11 +322,50 @@ describe('LayoutBreakpointAuthor (#4853) — with the real frame', () => {
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 800 }, global: real() })
     await nextTick()
     for (const bp of frameTreeOf(w).breakpoints ?? []) expect(bp).not.toHaveProperty('collapseStyle')
-    expect(tabs(w).map(t => t.attributes('title'))).toContain('Expand a')
+    expect(tabs(w).map(t => t.attributes('title'))).toContain('Open a')
 
     await collapseToggles(w)[1]!.trigger('click') // pane b
     const at720 = lastEmit(w)!.breakpoints!.find(b => b.minWidth === 720)!
     expect(at720.collapsed).toEqual(['a', 'b'])
     expect(at720.collapseStyle).toBe('crt-power-down')
+  })
+})
+
+describe('LayoutBreakpointAuthor (#5015 L3) — where folded blocks open', () => {
+  const tab = (w: W, value: string) => w.find(`.u-tab[data-value="${value}"]`)
+  const base: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 0, collapsed: ['b'] }] }
+
+  it('(T7) shows the setting with the hint; "Inside the layout" is selected by default', () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: base, initialWidth: 400 }, global: globalWith(FrameStub) })
+    expect(w.text()).toContain('Folded blocks open')
+    expect(w.text()).toContain('For the whole layout, at every size')
+    expect(tab(w, 'layout').text()).toBe('Inside the layout')
+    expect(tab(w, 'page').text()).toBe('Over the page')
+    expect(tab(w, 'layout').attributes('aria-selected')).toBe('true')
+  })
+
+  it('(T7) choosing "Over the page" emits the same tree plus foldedOpen: page', async () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: base, initialWidth: 400 }, global: globalWith(FrameStub) })
+    await tab(w, 'page').trigger('click')
+    expect(lastEmit(w)).toEqual({ ...base, foldedOpen: 'page' })
+  })
+
+  it('(T7) choosing "Inside the layout" emits a tree without the key (deep-equal to the original)', async () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: { ...base, foldedOpen: 'page' }, initialWidth: 400 }, global: globalWith(FrameStub) })
+    expect(tab(w, 'page').attributes('aria-selected')).toBe('true')
+    await tab(w, 'layout').trigger('click')
+    const out = lastEmit(w)!
+    expect(out).toEqual(base)
+    expect('foldedOpen' in out).toBe(false)
+  })
+
+  it('(T7) en, nl and fr have the five new keys', () => {
+    for (const m of [en, nl, fr]) {
+      for (const k of ['foldedOpen', 'foldedOpenLayout', 'foldedOpenPage', 'foldedOpenHint', 'expandBlock']) {
+        expect(lookup(m as Messages, `layout.editor.${k}`), k).toBeTruthy()
+      }
+    }
+    expect(lookup(fr as Messages, 'layout.editor.foldedOpenPage')).toBe('Par-dessus la page')
+    expect(lookup(nl as Messages, 'layout.editor.expandBlock')).toBe('{name} openen')
   })
 })

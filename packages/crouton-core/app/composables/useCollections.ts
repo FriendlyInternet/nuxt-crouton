@@ -43,6 +43,8 @@ interface CollectionConfig {
    * 'inline' renders an editor panel beside the collection layout (split-view).
    */
   container?: 'slideover' | 'modal' | 'dialog' | 'inline'
+  /** `false` hides the History button in the edit form. Default: shown when Activité is installed. */
+  history?: boolean
   apiPath?: string
   displayName?: string
   defaultPagination?: {

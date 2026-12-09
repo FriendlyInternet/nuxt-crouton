@@ -151,11 +151,11 @@ describe('one page\'s history (#4935)', () => {
   })
 
   // covers: T2
-  it('a 403 (no activity:view) shows "You can\'t see this page\'s history" and no error alert', () => {
+  it('a 403 (no activity:view) shows "You can\'t see this item\'s history" and no error alert', () => {
     result.error.value = { statusCode: 403, message: 'Forbidden' }
     const wrapper = mountHistory()
 
-    expect(wrapper.find('[data-empty]').text()).toBe('You can\'t see this page\'s history')
+    expect(wrapper.find('[data-empty]').text()).toBe('You can\'t see this item\'s history')
     expect(wrapper.find('[data-alert]').exists()).toBe(false)
     expect(wrapper.find('[data-timeline]').exists()).toBe(false)
   })

@@ -672,6 +672,7 @@
         "CroutonDetail",
         "CroutonFormLayout",
         "CroutonDefaultCard",
+        "CroutonPanel",
         "CroutonPillNotice",
         "CroutonImageUpload",
         "CroutonBlockFrame",

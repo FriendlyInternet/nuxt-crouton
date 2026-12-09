@@ -11,6 +11,19 @@
     @update:open="(val: boolean) => handleClose(state.id, val)"
     @after:leave="() => handleAfterLeave(state.id)"
   >
+    <template #actions>
+      <UButton
+        v-if="canShowHistory(state)"
+        icon="i-lucide-history"
+        variant="ghost"
+        color="neutral"
+        size="xs"
+        :aria-label="t('form.history')"
+        :title="t('form.history')"
+        @click.stop="openHistory(state)"
+      />
+    </template>
+
     <template #body>
       <CroutonLoading
         v-if="state.loading !== 'notLoading'"
@@ -104,6 +117,18 @@
           variant="avatars"
         />
 
+        <!-- History of this item (#5037) — shown on all screen sizes -->
+        <UButton
+          v-if="canShowHistory(state)"
+          icon="i-lucide-history"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :aria-label="t('form.history')"
+          :title="t('form.history')"
+          @click.stop="openHistory(state)"
+        />
+
         <!-- Expand/Collapse button -->
         <UButton
           :icon="state.isExpanded ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
@@ -149,6 +174,24 @@
       </div>
     </template>
   </USlideover>
+
+  <!-- Item history panel (#5037). Mounted on tap and unmounted after it closes,
+       so it teleports after every open form and opens on top of them (open order,
+       no z-index). Never keep it mounted while closed. -->
+  <CroutonPanel
+    v-if="historyFor"
+    v-model:open="historyOpen"
+    :title="t('form.history')"
+    :level="historyFor.level"
+    @after:leave="historyFor = null"
+  >
+    <template #body>
+      <CroutonActivityItemHistory
+        :collection-name="historyFor.collection"
+        :item-id="historyFor.itemId"
+      />
+    </template>
+  </CroutonPanel>
 </template>
 
 <script setup lang="ts">
@@ -158,6 +201,28 @@ import type { CroutonState } from '../composables/useCrouton'
 const { croutonStates, close, closeAll, removeState } = useCrouton()
 const { formName, formTitle } = useCollectionFormLabel()
 const { t } = useT()
+const { hasApp } = useCroutonApps()
+const { getConfig } = useCollections()
+
+// History button rule (#5037): Activité installed, editing a saved item, not opted out
+const canShowHistory = (s: CroutonState): boolean => showItemHistory({
+  hasEvents: hasApp('events'),
+  action: s.action,
+  itemId: s.activeItem?.id != null ? String(s.activeItem.id) : undefined,
+  config: s.collection ? getConfig(s.collection) : undefined
+})
+
+const historyFor = ref<{ collection: string, itemId: string, level: number } | null>(null)
+const historyOpen = ref(false)
+
+const openHistory = (state: CroutonState): void => {
+  historyFor.value = {
+    collection: state.collection!,
+    itemId: String(state.activeItem!.id),
+    level: state.containerType === 'modal' ? slideoverStates.value.length : levelOf(state) + 1
+  }
+  historyOpen.value = true
+}
 
 // Filter states by container type
 const modalStates = computed(() =>

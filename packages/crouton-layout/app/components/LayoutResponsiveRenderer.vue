@@ -22,8 +22,13 @@
  * every tier at once as Tailwind container-query classes on the named container
  * `layout` (this host), so the right arrangement shows before any script runs. The
  * host's one `useElementSize` only unmounts panes the CSS already hides, after mount.
+ *
+ * PAGE PANEL (#5015): with `tree.foldedOpen === 'page'` and no `width` (published or view
+ * mode, never the editor frame), a folded pane opens in the page-level `CroutonPanel`
+ * with a `'block'` entry in `useCrouton()`'s stack instead of the in-box drawer. Both
+ * open paths (`openAt`, measured; `openFold`, published) go through `showLeaf`.
  */
-import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane, LayoutTier, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
@@ -121,29 +126,72 @@ const openPane = shallowRef<CollapsedPane | null>(null)
 let openKey: string | null = null
 const overlayEdge = ref<LayoutCollapseEdge>('right')
 
+// Page mode (#5015): the layout opens its folds over the whole page — never in the editor
+// frame (`width` set), whose full-screen host must keep its own Esc.
+const { t } = useT()
+const { openBlockPanel, close: closeEntry, removeState, croutonStates } = useCrouton()
+const pageMode = computed(() => props.tree.foldedOpen === 'page' && props.width === undefined)
+/** This renderer's `'block'` entry in the panel stack, while its page panel exists. */
+const panelId = ref<string | null>(null)
+const panelEntry = computed(() => (panelId.value ? croutonStates.value.find(s => s.id === panelId.value) : undefined))
+const panelOpen = computed({
+  get: () => !!panelEntry.value?.isOpen,
+  set: (v: boolean) => { if (!v && panelId.value) closeEntry(panelId.value) },
+})
+const panelExpanded = ref(false)
+// Same count as Form.vue's `levelOf`: slideover + block entries before it.
+const panelLevel = computed(() => {
+  const i = croutonStates.value.findIndex(s => s.id === panelId.value)
+  if (i < 0) return 0
+  return croutonStates.value
+    .slice(0, i)
+    .filter(s => s.containerType === 'slideover' || s.containerType === 'block' || !s.containerType)
+    .length
+})
+
 function pathKey(leaf: LayoutLeaf): string | null {
   const p = findPlanPath(resolved.value.root, leaf)
   return p ? p.join('.') : null
+}
+/**
+ * The one open step both paths share (measured `openAt`, published `openFold`): point the
+ * drawer at `leaf`, then — in page mode — open (or reuse) the page panel's stack entry.
+ */
+function showLeaf(leaf: LayoutLeaf, pane: CollapsedPane, key: string | null) {
+  overlayEdge.value = pane.recipe.edge ?? 'right'
+  openPane.value = pane
+  openLeaf.value = leaf
+  openKey = key
+  emit('expand', leaf.blockId)
+  if (!pageMode.value) return
+  // A panel already open (another tab tapped meanwhile) keeps its entry; only the leaf swaps.
+  if (panelId.value && panelEntry.value?.isOpen) return
+  // A stale id (its entry was reset away and the panel never left) is dropped first.
+  if (panelId.value) removeState(panelId.value)
+  panelExpanded.value = false
+  // `null` = the stack is full → the in-box drawer opens instead (today's behaviour).
+  panelId.value = openBlockPanel(pane.label || blockName(leaf.blockId))
 }
 function openAt(i: number) {
   const pane = collapsedPanes.value[i]
   const leaf = foldedLeafList.value[i]
   if (!pane || !leaf) return
-  overlayEdge.value = pane.recipe.edge ?? 'right'
-  openPane.value = pane
-  openLeaf.value = leaf
-  openKey = pathKey(leaf)
-  emit('expand', leaf.blockId)
+  showLeaf(leaf, pane, pathKey(leaf))
 }
 /** A rail tab was clicked: `i` indexes `collapsedPanes` (and `foldedLeafList`). */
 function peek(i: number) { openAt(i) }
-function close() { openLeaf.value = null; openKey = null }
+function close() {
+  openLeaf.value = null
+  openKey = null
+  if (panelId.value) closeEntry(panelId.value)
+}
 // The drawer takes focus when it opens so Esc reaches it (#4853). Esc is handled on the
 // drawer itself and STOPPED there — both editor hosts close/discard on a window-level Esc,
 // so a window listener here would throw away the user's edits along with the drawer.
 const drawerRef = ref<HTMLElement | null>(null)
 watch(openLeaf, (l) => {
-  if (l) nextTick(() => drawerRef.value?.focus())
+  // Page mode: the page panel handles its own focus (and `drawerRef` is null there).
+  if (l && !panelId.value) nextTick(() => drawerRef.value?.focus())
 })
 // In-place handles (`CroutonLayoutCollapseHandle`) still hand over a block id: open the
 // first folded leaf whose pane id or block id matches. Two panes of the SAME block folded
@@ -218,7 +266,7 @@ const TUCK_CLASS: Record<string, string> = {
   dot: 'size-8 justify-center rounded-full border border-default bg-default p-0',
 }
 function tuckTitle(pane: CollapsedPane): string {
-  return `Expand ${pane.label ? pane.label + ' · ' : ''}${pane.blockId}`
+  return t('layout.editor.expandBlock', { name: pane.label || pane.blockId })
 }
 
 // The "Every pane is tucked" message: CSS path → present when the layout is wholly folded at
@@ -236,7 +284,11 @@ const binding = useLayoutLeafBinding(computed<LayoutNode>(() => openLeaf.value ?
 // Render the peeked block DIRECTLY (not via CroutonLayoutRenderer) so it shows its real
 // content: the in-place collapse context provided above would otherwise leak in and draw
 // the collapsed *handle* again inside the drawer.
-const { resolveComponentName: resolveOverlayComponent, sanitizeConfig: sanitizeOverlayConfig } = useCroutonLayoutBlocks()
+const { resolveComponentName: resolveOverlayComponent, sanitizeConfig: sanitizeOverlayConfig, getBlock } = useCroutonLayoutBlocks()
+/** A block's registry name, else its id (the page panel's title). */
+function blockName(blockId: string): string {
+  return getBlock?.(blockId)?.name || blockId
+}
 const overlayComponent = computed(() => (openLeaf.value ? resolveOverlayComponent(openLeaf.value.blockId) : null))
 const overlayConfig = computed<Record<string, unknown>>(() => {
   const leaf = openLeaf.value
@@ -271,11 +323,7 @@ watch([foldedLeafList, () => resolved.value.root], ([list]) => {
 function openFold(fi: number) {
   const f = plan.value.folds[fi]
   if (!f) return
-  overlayEdge.value = f.recipe.edge ?? 'right'
-  openPane.value = foldPane(f)
-  openLeaf.value = f.leaf
-  openKey = f.key
-  emit('expand', f.leaf.blockId)
+  showLeaf(f.leaf, foldPane(f), f.key)
 }
 watch([currentTier, plan], ([t, p]) => {
   if (!cssPath || !openLeaf.value || t == null) return
@@ -299,6 +347,31 @@ const overlayPlacement = computed(() => ({
   bottom: 'inset-x-0 bottom-0 h-[min(70%,32rem)] border-t border-default',
 }[overlayEdge.value]))
 const overlayTransition = computed(() => `mq-drawer-${overlayEdge.value}`)
+
+// --- Page panel (#5015) ---------------------------------------------------------
+// The stack entry is the source of truth: the panel's `open` follows its `isOpen`;
+// anything that closes it (✕, Esc, scrim, `close()`, `closeAll()`) or removes it
+// (`reset()`, `closeAll()`'s clean-up) closes the leaf; `after:leave` removes it.
+function onPanelAfterLeave() {
+  if (panelId.value) removeState(panelId.value)
+  panelId.value = null
+  openKey = null
+}
+onBeforeUnmount(() => {
+  if (panelId.value) removeState(panelId.value)
+})
+watch(() => !!panelEntry.value?.isOpen, (isOpen) => {
+  // Keep `panelId` here — `after:leave` still needs it.
+  if (panelId.value && !isOpen) {
+    openLeaf.value = null
+    openKey = null
+  }
+})
+const panelTitle = computed(() => {
+  const leaf = openLeaf.value
+  if (!leaf) return panelEntry.value?.title ?? ''
+  return openPane.value?.label || blockName(leaf.blockId)
+})
 
 defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
 </script>
@@ -394,10 +467,11 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
       </div>
     </template>
 
-    <!-- Expand drawer: the peeked pane slides over the content; scrim/✕ slides it back. -->
+    <!-- Expand drawer: the peeked pane slides over the content; scrim/✕ slides it back.
+         Not used while a page panel holds the leaf (#5015). -->
     <Transition name="mq-scrim">
       <div
-        v-if="openLeaf"
+        v-if="openLeaf && !panelId"
         class="absolute inset-0 z-40 bg-black/40"
         role="presentation"
         @click="close()"
@@ -406,7 +480,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
     </Transition>
     <Transition :name="overlayTransition">
       <div
-        v-if="openLeaf"
+        v-if="openLeaf && !panelId"
         ref="drawerRef"
         role="dialog"
         :aria-label="openPane?.label || openLeaf.blockId"
@@ -421,14 +495,13 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             class="size-4 text-muted"
           />
           <span class="text-sm font-medium">{{ openPane?.label || openLeaf.blockId }}</span>
-          <span class="rounded-full border border-default px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">overlay</span>
           <UButton
             icon="i-lucide-x"
             size="xs"
             color="neutral"
             variant="ghost"
             class="ml-auto"
-            aria-label="Close"
+            :aria-label="t('form.close')"
             @click="close()"
           />
         </div>
@@ -448,6 +521,35 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
         </div>
       </div>
     </Transition>
+
+    <!-- Page panel (#5015): drawn here (the block keeps its store scope and binding),
+         teleported to the page by CroutonPanel. -->
+    <CroutonPanel
+      v-if="panelId"
+      v-model:open="panelOpen"
+      v-model:expanded="panelExpanded"
+      :title="panelTitle"
+      :side="overlayEdge"
+      :level="panelLevel"
+      @after:leave="onPanelAfterLeave"
+    >
+      <template #body>
+        <template v-if="openLeaf">
+          <component
+            :is="overlayComponent"
+            v-if="overlayComponent"
+            v-bind="overlayProps"
+            class="h-full w-full"
+          />
+          <div
+            v-else
+            class="grid h-full w-full place-items-center p-6 text-center text-sm text-error"
+          >
+            Unknown block:&nbsp;<code>{{ openLeaf.blockId }}</code>
+          </div>
+        </template>
+      </template>
+    </CroutonPanel>
   </div>
 </template>
 

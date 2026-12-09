@@ -43,7 +43,7 @@ Event-based Point of Sale (POS) system for Nuxt Crouton. Provides products, cate
 | `server/utils/sync-pull.ts` + `sync/pull.get.ts` | Cloud → till config sync (#815): `collectConfigChanges()` (cloud, device-authed, per team, cursor + `skip` paging) and `pullConfigChanges()` (till, runs after each push; applies via `resolveConflict` side=till; cursor in `sales_sync_pull_state`; never writes the outbox). Equal timestamps keep the till's version on both sides. Delete markers are written on both sides (`captureConfigWrite`) |
 | `server/api/crouton-sales/teams/[id]/sync-status.get.ts` | Live-dashboard freshness read (#179) — `{ lastContactAt, lastEventAt, lastBatchApplied, devices[], serverNow }` (headline = freshest till) |
 | `app/utils/sync-devices.ts` + `app/types/index.ts` | `bareDeviceId()` / `shortDeviceId()` (contract: `test/sync-devices.test.ts`; the one place the `device:` prefix + 8-char display id is handled) and the shared `SalesDevice` / `SalesSyncDevice` / `SalesLostEdit` types for the Sync components |
-| `app/components/Sync/Devices.vue` / `DeviceList.vue` / `PairingPanel.vue` | `SalesSyncDevices` (#806) composes `SalesSyncPairingPanel` (one-time pairing code) + `SalesSyncDeviceList` (linked tills/print routers, last push/pull, unlink) |
+| `app/components/Sync/Devices.vue` / `DeviceList.vue` / `PairingPanel.vue` | `SalesSyncDevices` (#806) composes `SalesSyncPairingPanel` (one-time pairing code) + `SalesSyncDeviceList` (linked tills/print routers, last push/pull, unlink); `hideHeader` hides its heading row and exposes `pair()` / `pairing` so a page bar can hold the button (#5041) |
 | `app/components/Sync/Details.vue` | `SalesSyncDetails` — per-till push/pull + lost config edits for `<SalesSyncStatus detailed>` (#816) |
 | `app/components/Sync/Status.vue` | `SalesSyncStatus` — mirror freshness banner (#179): "synced Xs ago" / stale, polls sync-status |
 | `app/components/Dashboard/SalesSummary.vue` | `SalesDashboardSalesSummary` — live revenue/orders/avg + top products (#179), built on the chart endpoints |
@@ -194,10 +194,11 @@ app/pages/admin/[team]/sales.vue                 # section shell (CroutonTabsPan
 app/pages/admin/[team]/sales/
   index.vue                                      # overview (orders list)
   events/index.vue                               # events list (CroutonCollectionViewer, pageHeader: true)
-  events/[slug]/index.vue                        # thin wrapper → <SalesEventWorkspaceShell> (tab-param="tab")
+  events/[slug]/index.vue                        # thin wrapper → <SalesBlocksEventWorkspaceRender>, pageHeader: true (one bar, full width, #5041)
   products.vue / categories.vue / orders.vue     # CroutonCollectionViewer + pageHeader: true (one bar, #5026)
   locations.vue / printers.vue / clients.vue     # CroutonCollectionViewer + pageHeader: true (one bar, #5026)
-  helpers.vue                                    # ACTIVE helpers (scoped tokens)
+  helpers.vue                                    # ACTIVE helpers (scoped tokens), pageHeader: true with Refresh in the bar (#5041)
+  devices.vue                                    # SalesSyncDevices hide-header, pageHeader: true with Link a till in the bar (#5041)
 ```
 
 The seven admin collections carry `adminNav.label` (the menu keys), so their name shows in Dutch in the bar and under Collecties.
@@ -749,9 +750,9 @@ dropped in favour of the persistent trailing pencil; reorder persists via
 ### Sync (`Sync/`)
 | Component | Auto-import Name | Purpose |
 |-----------|------------------|---------|
-| `Devices.vue` | `SalesSyncDevices` | Linked-devices section: composes the pairing panel + device list |
+| `Devices.vue` | `SalesSyncDevices` | Linked-devices section: composes the pairing panel + device list; prop `hideHeader`, exposes `pair` / `pairing` |
 | `DeviceList.vue` | `SalesSyncDeviceList` | Linked tills / print routers with last push/pull and unlink |
-| `PairingPanel.vue` | `SalesSyncPairingPanel` | "Link a till" button + one-time pairing code dialog |
+| `PairingPanel.vue` | `SalesSyncPairingPanel` | "Link a till" button + one-time pairing code dialog; prop `hideButton` (dialog only), exposes `pair` / `pairing` |
 | `Details.vue` | `SalesSyncDetails` | Per-till push/pull + lost config edits |
 | `Status.vue` | `SalesSyncStatus` | Mirror freshness banner (`detailed` shows Details) |
 

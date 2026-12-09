@@ -63,7 +63,7 @@
     },
     "history": {
       "empty": "Aucune modification pour l'instant",
-      "forbidden": "Vous ne pouvez pas voir l'historique de cette page"
+      "forbidden": "Vous ne pouvez pas voir l'historique de cet élément"
     }
   }
 }
