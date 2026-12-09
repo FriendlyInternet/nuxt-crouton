@@ -16,6 +16,7 @@
     "@fyit/crouton-feedback",
     "@fyit/crouton-flow",
     "@fyit/crouton-mcp",
+    "@fyit/crouton-mcp-toolkit",
     "@fyit/crouton-pages",
     "@fyit/crouton-themes",
     "@fyit/crouton-three"
@@ -29,7 +30,6 @@
     "@fyit/crouton-i18n": "#3871",
     "@fyit/crouton-layout": "#3871",
     "@fyit/crouton-maps": "#3871",
-    "@fyit/crouton-mcp-toolkit": "#3871",
     "@fyit/crouton-printing": "#3871",
     "@fyit/crouton-sales": "#3871"
   }
