@@ -15,7 +15,9 @@
  * (#4983) with `site:manage` — the Look and feel screen's rule; `read_site_info`
  * / `update_site_info` (#5005) with `site:manage` — the Site info screen's rule;
  * `list_redirects` / `add_redirect` / `update_redirect` (#5023) with
- * `site:manage` — the Redirects screen's rule (no tool deletes a redirect).
+ * `site:manage` — the Redirects screen's rule (no tool deletes a redirect);
+ * `list_translations` / `set_translation` (#5042) with `translations:manage` —
+ * the Translations screen's rule (no tool deletes an override).
  */
 import { createError, getHeader, getRequestURL, setResponseHeader, type H3Event } from 'h3'
 import { resolveSignInAccess, signInDeps } from './lib/auth'
@@ -38,6 +40,8 @@ import updateSiteInfo from './tools/update-site-info'
 import listRedirects from './tools/list-redirects'
 import addRedirect from './tools/add-redirect'
 import updateRedirect from './tools/update-redirect'
+import listTranslations from './tools/list-translations'
+import setTranslation from './tools/set-translation'
 
 /**
  * The request as the sign-in check reads it (URL + `Authorization`). Built by hand
@@ -66,9 +70,10 @@ export default defineMcpHandler({
     'To change a team\'s name, web address (slug) or logo use update_team (team, name?, slug?, logo?): only a team admin/owner may, with the Team settings screen\'s checks; an empty logo leaves it unchanged; if the slug changes, tell the owner old links stop working.',
     'To see or change a site\'s look (theme, main/neutral colour, corner radius, whether members may pick their own theme) use read_theme then update_theme: only a site admin/owner may; only the themes read_theme lists; colours and corners only with preset \'custom\' (pass preset: \'custom\' to switch); if you change allowUserThemes tell the owner that saving the Look and feel screen later turns it back on.',
     'To see or change a site\'s contact email, newsletter/calendar/registration links or social links use read_site_info then update_site_info: only a site admin/owner may; Claude can remove a custom favicon but not set one (upload it in Admin → Team → Site info); turning the public site on or off is done in the admin.',
-    'To see or change a site\'s redirects use list_redirects, add_redirect, update_redirect: only a site admin/owner may; same-site paths only, one redirect per old address; redirects can\'t be deleted — switch one off with update_redirect (isActive: false).'
+    'To see or change a site\'s redirects use list_redirects, add_redirect, update_redirect: only a site admin/owner may; same-site paths only, one redirect per old address; redirects can\'t be deleted — switch one off with update_redirect (isActive: false).',
+    'To see or change a site\'s interface texts use list_translations then set_translation: only users with the translations permission may; by key (e.g. table.search); only the site\'s languages; a text the system locks is refused; changes can\'t be deleted — set the text back instead.'
   ].join(' '),
-  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect],
+  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect, listTranslations, setTranslation],
   // Explicitly empty: a missing field makes the toolkit fall back to the shared
   // pool (`defaultHandlerStrategy: 'orphans'`), which would hand every signed-in
   // user the generic collection resources and the data-entry prompt.
