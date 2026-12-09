@@ -42,6 +42,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10

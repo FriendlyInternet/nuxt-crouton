@@ -208,6 +208,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true # no artifact = the model wrote nothing; post records it as skipped
         with:
@@ -263,6 +264,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Close the epic if main + test card + postmortem all hold
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:

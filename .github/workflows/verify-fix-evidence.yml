@@ -30,6 +30,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # App token (NOT GITHUB_TOKEN) so the close cascades to strip-status-on-close etc.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0

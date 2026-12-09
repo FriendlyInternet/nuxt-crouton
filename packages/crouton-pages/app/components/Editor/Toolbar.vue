@@ -100,6 +100,7 @@ const emit = defineEmits<{
   'back': []
   'save': []
   'reset-to-save': []
+  'show-history': []
 }>()
 
 const { t } = useT()
@@ -360,13 +361,14 @@ const overflowItems = computed(() => {
       <span class="hidden @md:inline">{{ t('common.create') }}</span>
     </UButton>
 
-    <!-- Save split button (#4743): dot + menu ("Not saved yet" · Save · Reset to last save) -->
+    <!-- Save split button (#4743): dot + menu ("Not saved yet" · Save · Reset to last save · History) -->
     <CroutonPagesEditorSaveSplitButton
       v-else
       :unsaved="unsaved"
       :is-saving="isSaving"
       @save="emit('save')"
       @reset-to-save="emit('reset-to-save')"
+      @show-history="emit('show-history')"
     />
 
     <!-- Close (inline editor context) -->

@@ -756,7 +756,12 @@
     "bundled": false,
     "aiHint": "use when app needs audit trail or event tracking",
     "dependencies": [],
-    "category": "addon"
+    "category": "addon",
+    "ai": {
+      "components": [
+        "CroutonActivityItemHistory"
+      ]
+    }
   },
   "flow": {
     "alias": "flow",
@@ -830,6 +835,7 @@
         "CroutonLayoutCollection",
         "CroutonLayoutForm",
         "CroutonLayoutRenderer",
+        "CroutonLayoutResponsiveRenderer",
         "CroutonLayoutSpikeStats",
         "CroutonLayoutStoreScope"
       ]

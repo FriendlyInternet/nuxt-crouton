@@ -10,6 +10,8 @@
 //
 // A `worker-question` record (#4192) sits on the worker's build question, posted by
 // scripts/lib/worker-question.mjs; the owner's first answer starts `answer-worker` (a revision).
+// A `ticket-revise-question` record (#4957) sits on ticket-revise.yml's needs-owner hold; it
+// opens and closes the same way, and the owner's first answer starts `answer-ticket-revise`.
 //
 // The router (comment-route.mjs) reads a reply against the open record once (`openRecord` +
 // `readReply`, #4145) and passes on what it starts; the re-plan step follows that. `openRecordAt`
@@ -77,7 +79,7 @@ const who = (c) => ({ body: c?.body, userType: c?.userType ?? c?.user?.type, use
  * record (#4192) decides:
  * - a verdict: its record when written by a bot and the plan is not approved (`plan:approved`
  *   ends plan questions), else null. A record on an older verdict is stale.
- * - a worker question: its record until the owner has answered it — any comment after it, other
+ * - a worker question, or a ticket rewrite's question (#4957): its record until the owner has answered it — any comment after it, other
  *   than the newest one (the reply being routed), that is the owner speaking (`isOwnerVoice`:
  *   typed, or relayed by a chat) closes it. A chat's status note neither answers nor closes it.
  * @param {{comments?: object[], labels?: Array<string|{name:string}>, owner?: string}} input
@@ -94,16 +96,18 @@ export function openRecordAt({ comments, labels, owner } = {}) {
   const names = labelNames(labels)
   if (!names.includes('status:blocked')) return null
   const list = Array.isArray(comments) ? comments : []
-  const at = list.findLastIndex((c) => isWorkerQuestion(c) || isVerdict(c))
+  const at = list.findLastIndex((c) => isWorkerQuestion(c) || isTicketReviseQuestion(c) || isVerdict(c))
   if (at < 0) return null
   const c = list[at]
-  const open = isWorkerQuestion(c) ? !answeredAfter(list, at, owner) : isBot(c) && !names.includes('plan:approved')
+  const open = (isWorkerQuestion(c) || isTicketReviseQuestion(c)) ? !answeredAfter(list, at, owner) : isBot(c) && !names.includes('plan:approved')
   const record = open ? readRecord(c.body) : null
   return record ? { record, index: at } : null
 }
 
 /** A bot comment whose record is a worker's question (#4192). */
 const isWorkerQuestion = (c) => isBot(c) && readRecord(c?.body)?.kind === 'worker-question'
+/** A bot comment whose record is ticket-revise.yml's needs-owner question (#4957). */
+const isTicketReviseQuestion = (c) => isBot(c) && readRecord(c?.body)?.kind === 'ticket-revise-question'
 /** A plan-review verdict comment (the same non-human filter `isPlanHold` uses). */
 const isVerdict = (c) => !isHuman(c) && Boolean(markerValue(c?.body || '', VERDICT))
 /** Did the owner speak after `at`, not counting the newest comment (the reply being routed)? */
@@ -117,7 +121,7 @@ const PLAN_KINDS = new Set(['plan-question', 'plan-rejected'])
  * comment) with its leading header — every line up to and including the first 🤖 line — and the
  * generated trailer removed. Any other comment is returned as it is, so `isBareApproval` stays strict.
  */
-function ownerText(c) {
+export function ownerText(c) {
   if (!(isAgentComment(c.body) && isOwnerVoice(c, c.owner))) return c.body
   const lines = String(c.body).split('\n')
   const at = lines.findIndex((l) => l.trim())
@@ -172,7 +176,8 @@ function asReply(comment) {
 }
 
 /** Not read at all: a worker's question is answered only by the owner speaking (#4192); a chat's status note on a held plan is not the owner's answer either (#4531). */
-const isUnheard = (record, c) => (record.kind === 'worker-question' && !isOwnerVoice(c, c.owner)) || isStatusNote(record, c)
+const isUnheard = (record, c) => (record.kind === 'worker-question' && !isOwnerVoice(c, c.owner))
+  || (record.kind === 'ticket-revise-question' && !isOwnerVoice(c, c.owner)) || isStatusNote(record, c)
 
 /** `other` takes anything; a named form must match its test in `FORMS`. */
 const matchesForm = (record, form, c) => form === 'other' || Boolean(FORMS[form]?.(c))

@@ -4,6 +4,7 @@
 // in pr-merge-gate.mjs (gateMergeDecision, checksHeldNote); this file only reads and writes GitHub.
 import { liveCheckRuns, needsLiveFilter, requiredCheckState, isDone, RED_CONCLUSIONS } from './required-check-state.mjs'
 import { withoutMergeDecision, gateMergeDecision, checksHeldNote } from './pr-merge-gate.mjs'
+import { sameRepoPr } from './pipeline-author.mjs'
 
 /** { ciGate, red } for a head SHA — the same reads as pr-status-io.mjs ciState(). A failed check-run read is 'missing' (never a merge). */
 export async function readGateChecks({ github, core, owner, repo, sha }) {
@@ -58,10 +59,12 @@ export async function crossReferencedPrs({ github, context }, issue_number) {
     .map((e) => e.source.issue.number))]
 }
 
+// An open PR whose branch is in this repo (#4987: a PR from a fork is never merged on an `ok`).
 async function openPr({ github, context }, n) {
   try {
     const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: n })).data
-    return pr.state === 'open' && !pr.merged ? pr : null
+    const ours = sameRepoPr(pr, `${context.repo.owner}/${context.repo.repo}`)
+    return ours && pr.state === 'open' && !pr.merged ? pr : null
   } catch { return null }
 }
 

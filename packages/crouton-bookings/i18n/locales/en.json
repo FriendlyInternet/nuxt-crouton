@@ -148,6 +148,10 @@
         "cancel": "Cancel"
       }
     },
+    "map": {
+      "needsMaps": "Add the maps package to show the map",
+      "noCoordinates": "No location has coordinates yet"
+    },
     "createCard": {
       "editBookingFor": "Edit booking for",
       "newBookingFor": "New booking for",

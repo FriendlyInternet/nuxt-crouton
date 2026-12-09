@@ -27,13 +27,10 @@ const props = withDefaults(defineProps<{
   title: string
   /** Optional short muted text after the title (e.g. "1 lid"). */
   meta?: string
-  /** Optional section name, shown small and muted on the right. */
-  section?: string
   /** The page's buttons, shown on the right. */
   actions?: PageHeaderAction[]
 }>(), {
   meta: '',
-  section: '',
   actions: () => []
 })
 
@@ -81,11 +78,6 @@ const moreLabel = computed(() => t('common.more') || 'More')
     </template>
 
     <template #right>
-      <span
-        v-if="section"
-        class="text-xs text-muted truncate hidden sm:inline"
-      >{{ section }}</span>
-
       <slot name="controls" />
 
       <!-- From sm: icon + label -->

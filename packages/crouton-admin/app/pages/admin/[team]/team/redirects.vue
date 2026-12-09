@@ -39,7 +39,6 @@ const actions = computed(() => canManage.value
   <div>
     <CroutonPageHeader
       :title="title"
-      :section="t('navigation.team') || 'Team'"
       :actions="actions"
     >
       <template #controls>

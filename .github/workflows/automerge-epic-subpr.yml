@@ -152,6 +152,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Restore last auto-merge sweep time
         continue-on-error: true # no saved time just means a full sweep (#4880)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -182,7 +183,7 @@ jobs:
             const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */, needsOwnerOk /* #4815 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
             const { isV1Base, v1Enabled } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pipeline-version.mjs`)
             const { runV1, v1OffSwitch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/v1-merge-io.mjs`)
-            const { decideEpicMerge } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
+            const { decideEpicMerge, readMainRuns, reportLine } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
             const { reviewState } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/build-review-state.mjs`)
             const { chooseOkReply, okVoidedNote } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ok-reply.mjs`)
             if (!shouldRunOnEvent(context.eventName, context.payload)) {
@@ -201,12 +202,12 @@ jobs:
             // #3429: GitHub can leave a finished run `in_progress` with a conclusion — isDone handles it.
             async function isRed(ref, runs) {
               const redRuns = runs.filter(r => isDone(r) && RED_CONCLUSIONS.includes(r.conclusion))
-              let statusRed = false
+              let statusRed = false, statuses = []
               try {
-                const combined = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data
-                if ((combined.statuses || []).some(s => ['failure', 'error'].includes(s.state))) statusRed = true
+                statuses = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data.statuses || []   // #4946: kept for the epic → main report
+                if (statuses.some(s => ['failure', 'error'].includes(s.state))) statusRed = true
               } catch (e) { pcore.warning(`combined status for ${ref}: ${e.message}`) }
-              return { statusRed, redRuns }
+              return { statusRed, redRuns, statuses }
             }
 
             // Has REQUIRED_CHECK completed successfully for this SHA? Returns one of
@@ -351,10 +352,10 @@ jobs:
 
               let gate, fileNames // fileNames: the PR's changed files, fetched lazily at most once (#3306 API budget)
               if (epicToMain) {
-                // epic → main (#3105): the SAME decision the owner's `ok` runs (decideEpicMerge) — both
-                // aggregate gates green AND a standing ok. A green that lands after the ok merges here,
-                // with no GitHub auto-merge (which would never consult the ok).
-                const d = decideEpicMerge({ pr, checkRuns, go })
+                // epic → main (#3105): the SAME decision the owner's `ok` runs (decideEpicMerge) — both aggregate gates green AND a standing ok.
+                // A green that lands after the ok merges here, with no GitHub auto-merge (which would never consult the ok).
+                const mainRuns = await readMainRuns({ github, owner, repo, checkRuns, wfRuns, warn: m => core.warning(`#${pull_number}: ${m}`) }), statuses = rawRed.statuses   // #4946: report only, logged — never decides
+                const d = decideEpicMerge({ pr, checkRuns, go, mainRuns, statuses }); core.info(`#${pull_number} ${reportLine(d)}`)
                 gate = { merge: d.action === 'merge', reason: d.reason }
               } else {
                 // #3173: a work-* PR on an epic branch that the reviewer rejected twice (or that needs the owner's call, #3428) is held for the owner,

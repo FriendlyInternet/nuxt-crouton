@@ -57,6 +57,13 @@
       "when": 1795541803334,
       "tag": "0007_noisy_thunderbolt_ross",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796709999394,
+      "tag": "0008_brown_baron_zemo",
+      "breakpoints": true
     }
   ]
 }

@@ -227,6 +227,7 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
 `--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
+The CLI imports no other `@fyit/*` package at runtime — `npx` installs only the CLI, so a runtime import of e.g. crouton-core throws outside the monorepo (#4950; guarded by `tests/unit/no-undeclared-fyit-imports.test.ts`).
 `--noCf` is kept as a deprecated alias for `--no-cf`.
 
 ### Init Options
@@ -270,7 +271,7 @@ crouton init my-site --site --poc
    CF scaffolds get `db:seed` / `db:seed:staging` (`crouton-seed`) scripts (#4377).
 2. **generate** — Generates collections from `crouton.config.js` (if collections are defined);
    if generation throws, init prints the real error and skips migrations, and it says
-   'no collections' only when the config has none (#4377).
+   'no collections' only when the config has none and generate did not throw (#4377, #4950).
 3. **migrations** — Generates the initial D1 migrations **directly** (drizzle-kit,
    no Nuxt build — see the `crouton add` section). On an out-of-monorepo scaffold
    whose deps aren't installed (so a layer can't resolve) it **defers** and the
