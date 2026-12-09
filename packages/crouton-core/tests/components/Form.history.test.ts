@@ -61,7 +61,8 @@ const stubs = {
   },
   CroutonPanel: {
     props: ['open', 'title', 'level'],
-    template: '<aside data-panel :data-title="title" :data-level="level" :data-open="String(open)"><slot name="body" /></aside>'
+    // Slideover record forms render in CroutonPanel too (#5047), so the actions slot carries their History button
+    template: '<aside data-panel :data-title="title" :data-level="level" :data-open="String(open)"><slot name="actions" /><slot name="body" /></aside>'
   },
   CroutonActivityItemHistory: {
     props: ['collectionName', 'itemId'],
@@ -116,14 +117,16 @@ describe('Form.vue History button (#5037)', () => {
   it('(e) mounts the panel only on tap, one level above the form, filtered to the item', async () => {
     croutonStates.value = [entry('s1', 'slideover'), entry('s2', 'slideover')]
     const w = await mountForm()
-    expect(w.findAll('[data-panel]')).toHaveLength(0)
+    // The two record forms are panels too (#5047); the history panel is the one titled form.history
+    const historyPanels = () => w.findAll('[data-panel][data-title="form.history"]')
+    expect(historyPanels()).toHaveLength(0)
 
     const buttons = historyButtons(w)
     expect(buttons).toHaveLength(2)
     await buttons[1]!.trigger('click')
     await nextTick()
 
-    const panels = w.findAll('[data-panel]')
+    const panels = historyPanels()
     expect(panels).toHaveLength(1)
     expect(panels[0]!.attributes('data-level')).toBe('2')
     expect(panels[0]!.attributes('data-title')).toBe('form.history')
