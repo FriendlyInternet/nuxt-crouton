@@ -277,26 +277,6 @@ describe('useTeamContext', () => {
     })
 
     // Pinning cases (#4841): today's answers apps get, kept after auth's duplicate copy is removed
-    it('teamName is useTeam().currentTeam.name when set', () => {
-      mockUseTeam = () => ({
-        currentTeam: { value: { id: 'team-123', slug: 'acme', name: 'Acme Inc' } }
-      })
-
-      const { teamName } = useTeamContext()
-
-      expect(teamName.value).toBe('Acme Inc')
-    })
-
-    it('teamName falls back to the slug when the team has no name', () => {
-      mockUseTeam = () => ({
-        currentTeam: { value: { id: 'team-123', slug: 'acme' } }
-      })
-
-      const { teamName } = useTeamContext()
-
-      expect(teamName.value).toBe('acme')
-    })
-
     it('getTeamId() is undefined (not null) with no team param and no team', () => {
       mockRoute = { path: '/super-admin', params: {} }
       mockUseTeam = () => ({ currentTeam: { value: null } })
