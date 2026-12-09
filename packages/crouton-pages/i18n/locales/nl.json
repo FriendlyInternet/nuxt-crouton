@@ -117,7 +117,8 @@
       "backToList": "Terug naar overzicht"
     },
     "editor": {
-      "notSavedYet": "Nog niet opgeslagen",
+      "unsavedChangesTitle": "Niet-opgeslagen wijzigingen",
+      "unsavedChangesNow": "nu · nog niet opgeslagen",
       "history": "Geschiedenis",
       "historyTitle": "Paginageschiedenis",
       "resetToLastSave": "Terug naar laatste opslag",

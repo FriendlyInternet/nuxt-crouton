@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import * as Y from 'yjs'
 import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
-import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
+import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
 import { usePageRecord } from '../app/composables/usePageRecord'
 import { slugify } from '../../crouton-core/shared/utils/slugify'
 
@@ -275,5 +275,117 @@ describe('isPageSettingsUnsaved (#5009)', () => {
     expect(state.translations.de.content).toEqual(doc(para(text('Hallo'))))
     expect(state.translations.en.content).toBe(enContent)
     expect(state.translations.fr.content).toBe(frContent)
+  })
+})
+
+// #5025 — the History card's list: exactly the fields isPageSettingsUnsaved compares, plus content.
+describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)', () => {
+  const loaded = () => ({
+    id: 'p1',
+    pageType: 'pages:regular',
+    parentId: null,
+    showInNavigation: true,
+    layout: null,
+    ogImage: null,
+    robots: null,
+    status: 'published',
+    visibility: 'public',
+    config: null as Record<string, unknown> | null,
+    translations: {
+      fr: { title: 'Welcome', slug: 'welcome', seoTitle: undefined, content: doc(para(text('Salut'))) },
+      nl: { title: 'Welkom', slug: 'welkom', seoDescription: 'Oud', content: doc(para(text('Hoi'))) },
+    } as Record<string, Record<string, unknown>>,
+  } as Record<string, any>)
+
+  interface Case { name: string, build: () => { state: Record<string, any>, saved: ReturnType<typeof pickPageSettings> }, contentUnsaved: boolean, expected: unknown[] }
+
+  const cases: Case[] = [
+    {
+      name: 'freshly loaded → []',
+      build: () => { const state = loaded(); return { state, saved: pickPageSettings(state) } },
+      contentUnsaved: false,
+      expected: [],
+    },
+    {
+      name: 'fr title Welcome → Welkom → one entry with from/to',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.fr.title = 'Welkom'; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'title', locale: 'fr', from: 'Welcome', to: 'Welkom' }],
+    },
+    {
+      name: 'nl seoDescription changed → one entry, no from/to',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.nl.seoDescription = 'Nieuw'; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'seoDescription', locale: 'nl' }],
+    },
+    {
+      name: 'showInNavigation true → false → one entry, no locale',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.showInNavigation = false; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'showInNavigation' }],
+    },
+    {
+      name: 'content unsaved (fr) + fr title changed → title fr, then content fr',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.fr.title = 'Welkom'; return { state, saved } },
+      contentUnsaved: true,
+      expected: [{ field: 'title', locale: 'fr', from: 'Welcome', to: 'Welkom' }, { field: 'content', locale: 'fr' }],
+    },
+    {
+      name: 'seoTitle saved undefined, state \'\' → []',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.fr.seoTitle = ''; return { state, saved } },
+      contentUnsaved: false,
+      expected: [],
+    },
+    {
+      name: 'config.hideNav saved undefined, state false → []',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.config = { hideNav: false }; return { state, saved } },
+      contentUnsaved: false,
+      expected: [],
+    },
+    {
+      name: 'config.hideNav undefined → true → one entry',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.config = { hideNav: true }; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'hideNav' }],
+    },
+    {
+      name: 'content unsaved only → one content entry',
+      build: () => { const state = loaded(); return { state, saved: pickPageSettings(state) } },
+      contentUnsaved: true,
+      expected: [{ field: 'content', locale: 'fr' }],
+    },
+  ]
+
+  // covers: T1
+  for (const c of cases) {
+    it(c.name, () => {
+      const { state, saved } = c.build()
+      expect(listPageUnsavedChanges(state, saved, c.contentUnsaved, 'fr')).toEqual(c.expected)
+    })
+  }
+
+  // covers: T1
+  it('consistency: the list is empty exactly when settings and content are both saved', () => {
+    for (const c of cases) {
+      const { state, saved } = c.build()
+      const list = listPageUnsavedChanges(state, saved, c.contentUnsaved, 'fr')
+      expect(list.length === 0, c.name).toBe(!isPageSettingsUnsaved(state, saved) && !c.contentUnsaved)
+    }
+  })
+
+  // covers: T1
+  it('no snapshot (create mode): only the content entry can appear', () => {
+    const state = loaded()
+    state.translations.fr.title = 'Changed'
+    expect(listPageUnsavedChanges(state, null, false, 'fr')).toEqual([])
+    expect(listPageUnsavedChanges(state, null, true, 'fr')).toEqual([{ field: 'content', locale: 'fr' }])
+  })
+
+  // covers: T1
+  it('a locale added since the save lists its new title with an empty from', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.de = { title: 'Willkommen' }
+    expect(listPageUnsavedChanges(state, saved, false, 'fr')).toEqual([{ field: 'title', locale: 'de', from: '', to: 'Willkommen' }])
   })
 })
