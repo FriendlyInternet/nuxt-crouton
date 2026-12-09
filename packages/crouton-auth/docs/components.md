@@ -18,7 +18,9 @@ Auth email log history with stats, filtering and error details
 
 File: `app/components/Admin/EmailLogs.vue`
 
-No props, events or slots.
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `hideHeader` | `boolean` | `false` | no | Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4929) |
 
 ## AuthRouteModal
 
@@ -136,6 +138,7 @@ File: `app/components/Team/Settings.vue`
 | --- | --- | --- | --- | --- |
 | `loading` | `boolean` | `false` | no | External loading state |
 | `error` | `string \| null` | `null` | no | External error message |
+| `hideHeader` | `boolean` | `false` | no | Hide the title + Resetten/opslaan (the page bar draws them, #4961) |
 
 | Event | Payload |
 | --- | --- |

@@ -23,7 +23,8 @@
 //          a non-owner's reply on a status:blocked issue → none (owner = login, scripts/lib/owner.mjs, #4168) ·
 //          a reply on a held question that carries a reply record (#4145): readReply() decides once —
 //          owner `ok: <reason>` / approval on a twice-rejected plan → approve-plan / plan-needs-reason,
-//          anything else it accepts → resume carrying `starts` (the re-plan step follows it); a chat's
+//          anything else it accepts → resume carrying `starts` (the re-plan step follows it) — on a pipeline-owned
+//          issue, for an approval, or always for `answer-ticket-revise` (a ticket rewrite's question on an epic, #4957); a chat's
 //          status note on a plan record (a 🤖 comment, not the owner's voice, no `**Worker:**` line) → none (#4531); no record,
 //          or nothing it accepts → the record-less routes below ·
 //          owner reply on a plan rejected twice → approve-plan (`ok: <reason>`) /
@@ -94,6 +95,8 @@ function routeRecord({ body, owner, ownerLogin, userLogin, issue, labels, out, u
   if (starts === 'approve-plan' || starts === 'plan-needs-reason') {
     return owner ? out(starts, `record: ${starts === 'approve-plan' ? 'ok: <reason>' : 'bare approval'} on a twice-rejected plan`) : null
   }
+  // A ticket rewrite's question sits on an epic the pipeline does not own (#4957): the owner's answer still resumes it.
+  if (starts === 'answer-ticket-revise') return { ...out('resume', "record: the owner's answer to a ticket review question"), starts }
   if (isPipelineOwned({ body: issue.body, labels }) || isApproval(body)) return { ...out('resume', 'record: a reply on a status:blocked issue'), starts }
   return null
 }

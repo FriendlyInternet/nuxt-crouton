@@ -6,7 +6,7 @@
 
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { fileExists } from '@fyit/crouton-core/shared/utils/fs'
+import { fileExists } from './fs.ts'
 
 /**
  * Get all layers that have a `collections/` subdirectory.

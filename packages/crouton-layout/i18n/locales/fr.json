@@ -1,0 +1,21 @@
+{
+  "layout": {
+    "editor": {
+      "responsive": "Responsive",
+      "sizes": {
+        "narrow": "Étroit",
+        "medium": "Moyen",
+        "wide": "Large",
+        "extraWide": "Très large"
+      },
+      "overridesAt": "Modifications à {size}",
+      "editingAt": "Les modifications s'appliquent à partir de {size}",
+      "removeCheckpoint": "Supprimer le point d'arrêt",
+      "collapse": "Replier",
+      "collapsed": "Replié",
+      "jumpTo": "Aller à {px}px (cliquez à nouveau pour supprimer)",
+      "confirmDelete": "Cliquez à nouveau pour supprimer {px}px",
+      "containerWidth": "Largeur du conteneur"
+    }
+  }
+}

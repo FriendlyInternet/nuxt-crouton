@@ -1,0 +1,21 @@
+{
+  "layout": {
+    "editor": {
+      "responsive": "Responsive",
+      "sizes": {
+        "narrow": "Narrow",
+        "medium": "Medium",
+        "wide": "Wide",
+        "extraWide": "Extra wide"
+      },
+      "overridesAt": "Changes at {size}",
+      "editingAt": "Changes apply from {size} up",
+      "removeCheckpoint": "Remove checkpoint",
+      "collapse": "Collapse",
+      "collapsed": "Collapsed",
+      "jumpTo": "Jump to {px}px (click again to delete)",
+      "confirmDelete": "Click again to delete {px}px",
+      "containerWidth": "Container width"
+    }
+  }
+}

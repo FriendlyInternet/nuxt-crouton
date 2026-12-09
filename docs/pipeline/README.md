@@ -18,8 +18,11 @@ created; adding it later does nothing.
 | Epic → `main` | Unchanged: needs the owner's `ok` |
 | Leaf → `main` | Needs the owner's `ok`, unless every changed file is in the incubator stage and the build review said go on the current commit — then it merges once green (#3757) |
 
-Holds still hold: a failing check, a draft sign-off PR, a missing review, or changes to
-`packages/` or workflow files keep `Merge decision` waiting, so GitHub does not merge.
+Holds still hold: a failing check, a draft sign-off PR, a missing review, or a PR the build review
+held for the owner keep `Merge decision` waiting, so GitHub does not merge. A PR touching `packages/`
+waits for the build review's go (`build:approved`), not the owner's `ok`; a PR touching workflow files
+needs both and never merges by itself (`decideV1` → `applySharedCodeHold` in
+`scripts/lib/pr-merge-gate.mjs`, `scripts/shared-code-hold.mjs`).
 The owner's own PRs into a v1 branch get a passing `Merge decision` but are merged by hand.
 
 ## Branch name

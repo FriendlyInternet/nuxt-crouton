@@ -8,8 +8,19 @@
  * @example
  * ```vue
  * <AdminEmailLogs />
+ * <!-- Page draws its own CroutonPageHeader and calls logs.refresh() -->
+ * <AdminEmailLogs ref="logs" hide-header />
  * ```
  */
+interface Props {
+  /** Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4929) */
+  hideHeader?: boolean
+}
+
+withDefaults(defineProps<Props>(), {
+  hideHeader: false
+})
+
 const { t } = useT()
 const { teamSlug } = useTeamContext()
 
@@ -76,6 +87,8 @@ function refresh() {
   refreshLogs()
 }
 
+defineExpose({ refresh, pending })
+
 // Status config
 const statusConfig: Record<string, { color: string, icon: string, label: string }> = {
   sent: { color: 'success', icon: 'i-lucide-check-circle', label: 'emailLogs.statusSent' },
@@ -131,14 +144,21 @@ function showError(error: string | null | undefined) {
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div>
-        <h3 class="text-lg font-semibold">
+        <h3
+          v-if="!hideHeader"
+          class="text-lg font-semibold"
+        >
           {{ t('emailLogs.title') }}
         </h3>
-        <p class="text-sm text-muted mt-1">
+        <p
+          class="text-sm text-muted"
+          :class="{ 'mt-1': !hideHeader }"
+        >
           {{ t('emailLogs.description') }}
         </p>
       </div>
       <UButton
+        v-if="!hideHeader"
         icon="i-lucide-refresh-cw"
         variant="ghost"
         :loading="pending"

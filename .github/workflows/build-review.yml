@@ -87,6 +87,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - name: Pick the PR to review
         id: pr
@@ -128,7 +129,7 @@ jobs:
             BODY_KEY="$(gh pr view "$PR" --json body -q .body | node scripts/lib/revise-outcome.mjs key)"
             [ -n "$BODY_KEY" ] && DEDUP="<!-- build-review-body:$SHA:$BODY_KEY -->"
           elif [ "$INPUT_REASON" = "outside" ]; then DEDUP="<!-- build-review-outside:$SHA -->"; fi
-          if gh api --paginate "repos/${{ github.repository }}/issues/$PR/comments?per_page=100" --jq '.[].body' | grep -qF "$DEDUP"; then
+          if gh api --paginate "repos/${{ github.repository }}/issues/$PR/comments?per_page=100" --jq '.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | .body' | grep -qF "$DEDUP"; then
             echo "already reviewed ($DEDUP) — skip"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           {
@@ -191,10 +192,10 @@ jobs:
           gh issue view "$ISSUE" --json title,body --jq '"# " + .title + "\n\n" + .body' > "$D/issue.md"
           # The newest approved plan comment, if the issue went through plan review.
           gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?per_page=100" \
-            --jq '[.[] | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- pipeline-plan:v1 -->[ \\t]*(\\r?\\n|\\z)"))] | last | .body // ""' > "$D/plan.md"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- pipeline-plan:v1 -->[ \\t]*(\\r?\\n|\\z)")))] | last | .body // ""' > "$D/plan.md"
           # Prior sent-back rounds for THIS PR.
           PRIOR="$(gh api --paginate "repos/${{ github.repository }}/issues/${PR}/comments?per_page=100" \
-            --jq '[.[] | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- build-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)"))] | length' | awk '{ s += $1 } END { print s + 0 }')"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- build-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)"))] | length' | awk '{ s += $1 } END { print s + 0 }')"
           echo "$PRIOR" > "$D/prior"
           # All PR comments, so the prompt renderer can pick CI's plan-checks table for this head (#3196).
           gh api --paginate --slurp "repos/${{ github.repository }}/issues/${PR}/comments?per_page=100" > "$D/pr-comments.json"
@@ -377,6 +378,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:

@@ -3,6 +3,8 @@ import { dirname, resolve } from 'node:path'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
+// Packages workerd can't run, each pointed at the stub (the passkey client has its own file)
+const stubbedPackages = ['@better-auth/passkey', 'tsyringe', 'reflect-metadata', '@peculiar/x509', '@simplewebauthn/server', 'papaparse']
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -15,6 +17,7 @@ export default defineNuxtConfig({
     '@fyit/crouton-layout',
     '@fyit/crouton-i18n',
     '@fyit/crouton-bookings',
+    '@fyit/crouton-maps',
   ],
   hub: {
     db: 'sqlite',
@@ -36,12 +39,7 @@ export default defineNuxtConfig({
   nitro: {
     alias: {
       '@better-auth/passkey/client': resolve(cfStubs, 'client'),
-      '@better-auth/passkey': cfStubs,
-      'tsyringe': cfStubs,
-      'reflect-metadata': cfStubs,
-      '@peculiar/x509': cfStubs,
-      '@simplewebauthn/server': cfStubs,
-      'papaparse': cfStubs
+      ...Object.fromEntries(stubbedPackages.map(name => [name, cfStubs]))
     }
   }
 })

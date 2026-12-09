@@ -83,4 +83,9 @@ describe('event-display helpers (#4036)', () => {
     expect(buildEventQuery({ pagination: { page: 3, pageSize: 10 }, enrichUserData: true }))
       .toEqual({ page: 3, pageSize: 10, enrichUserData: true })
   })
+
+  // covers: T3
+  it('buildEventQuery: keeps the itemId filter (one item\'s history, #4933)', () => {
+    expect(buildEventQuery({ filters: { itemId: 'p1' } })).toEqual({ itemId: 'p1' })
+  })
 })

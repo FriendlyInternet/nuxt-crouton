@@ -407,6 +407,9 @@ const currentTitle = computed(() => {
 // Preview drawer state
 const showPreview = ref(false)
 
+// History panel (#4935): this page's changes from the Activité log
+const showHistory = ref(false)
+
 // Detect optional packages via croutonApps registration
 const { hasApp } = useCroutonApps()
 const hasAI = hasApp('ai')
@@ -529,6 +532,7 @@ defineExpose({ state })
         @delete="handleDelete"
         @save="formRef?.submit()"
         @reset-to-save="showThrowAwayConfirm = true"
+        @show-history="showHistory = true"
         @close="emit('close')"
         @back="emit('back')"
       >
@@ -631,5 +635,33 @@ defineExpose({ state })
       :initial-locale="editingLocale"
     />
 
+    <!-- History panel (#4935) — opened from the Save menu -->
+    <USlideover v-model:open="showHistory" side="right" :ui="{ content: 'w-full sm:max-w-md' }">
+      <template #content="{ close }">
+        <div class="flex flex-col h-full">
+          <div class="flex items-center justify-between px-4 py-3 border-b border-default">
+            <div class="flex items-center gap-2">
+              <UIcon name="i-lucide-history" class="size-4 text-muted" />
+              <span class="text-sm font-medium">{{ t('pages.editor.historyTitle') }}</span>
+            </div>
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              icon="i-lucide-x"
+              :aria-label="t('common.close')"
+              @click="close"
+            />
+          </div>
+          <div class="flex-1 overflow-auto p-4">
+            <CroutonActivityItemHistory
+              v-if="state.id"
+              collection-name="pagesPages"
+              :item-id="state.id"
+            />
+          </div>
+        </div>
+      </template>
+    </USlideover>
   </div>
 </template>

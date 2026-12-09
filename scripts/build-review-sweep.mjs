@@ -5,6 +5,7 @@
  * (failed-sha:X, or an unsigned one created after the head commit).
  */
 import { isPipelinePr } from './build-review-pick.mjs'
+import { byPipelineBot } from './lib/pipeline-author.mjs'
 
 const AGE_MS = 15 * 60 * 1000
 
@@ -34,7 +35,7 @@ export function needsReview({ pr, checks = [], comments = [], headCommitDate, no
   if (!isPipelinePr(pr) || !sha) return false
   if (!gateGreenAndOld(latestGate(checks), now)) return false
   const headAt = Date.parse(headCommitDate || '')
-  return !comments.some((c) => isHandled(c.body || '', sha, c.created_at, headAt))
+  return !comments.some((c) => byPipelineBot(c) && isHandled(c.body || '', sha, c.created_at, headAt))
 }
 
 /** An event run does a full sweep when the last one is older than this (#3385). */

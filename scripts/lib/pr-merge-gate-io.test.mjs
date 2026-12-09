@@ -10,7 +10,7 @@ function fake({ checkRuns = [], statuses = [], pr = {} } = {}) {
   const calls = { merge: [], removeLabel: [], createComment: [], listForRef: 0 }
   const thePr = {
     number: 3942, state: 'open', merged: false, draft: false, node_id: 'PR_x', body: 'Closes #3195\n\nstuff',
-    base: { ref: 'epic/3193-plan-tests-become-a-checklist-of-command' }, head: { sha: SHA }, ...pr,
+    base: { ref: 'epic/3193-plan-tests-become-a-checklist-of-command' }, head: { sha: SHA, repo: { full_name: 'FriendlyInternet/nuxt-crouton' } }, ...pr,
   }
   const rest = {
     issues: {
@@ -62,6 +62,16 @@ test('#4038 T4: CI Gate success and no reds → merged once with a merge commit,
   assert.equal(f.calls.merge[0].pull_number, 3942)
   assert.equal(f.calls.removeLabel.length, 1)
   assert.equal(f.calls.createComment.length, 0)
+})
+
+test('#4987: a PR from a fork (or a deleted fork) is never merged on an ok', async () => {
+  for (const repo of [{ full_name: 'stranger/nuxt-crouton' }, null]) {
+    const f = fake({ checkRuns: [run('CI Gate', 'success')], pr: { head: { sha: SHA, repo } } })
+    const r = await runGateMerge(f)
+    assert.equal(r.merged, false)
+    assert.equal(f.calls.merge.length, 0)
+    assert.equal(f.calls.listForRef, 0)
+  }
 })
 
 test('#4038 T4: a PR not into epic/* reads no checks and posts no checks note', async () => {

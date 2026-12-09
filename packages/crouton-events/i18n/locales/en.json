@@ -59,6 +59,10 @@
       "after": "After",
       "value": "Value",
       "empty": "No changes recorded"
+    },
+    "history": {
+      "empty": "No changes yet",
+      "forbidden": "You can't see this page's history"
     }
   }
 }

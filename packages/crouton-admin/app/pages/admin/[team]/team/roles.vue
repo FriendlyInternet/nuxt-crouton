@@ -36,7 +36,6 @@ const actions = computed(() => [{
   <div>
     <CroutonPageHeader
       :title="title"
-      :section="t('navigation.team') || 'Team'"
       :actions="actions"
     />
 

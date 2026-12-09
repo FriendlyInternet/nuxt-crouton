@@ -1,0 +1,4 @@
+{
+  "title": { "type": "string", "meta": { "maxLength": 200, "translatable": true } },
+  "description": { "type": "text", "meta": { "translatable": true } }
+}
