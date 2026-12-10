@@ -100,6 +100,15 @@ function createLabelAttr(fieldsI18nPrefix: string) {
   }
 }
 
+// The field a reference picker labels (and searches) the target's items by (#5105):
+// `title`, else `name`, else the first required plain string that is not itself a
+// reference (an ID is never a label), else undefined (the picker's own default).
+export function defaultLabelField(targetFields: Array<{ name: string, type?: string, refTarget?: string, meta?: Record<string, any> }>): string | undefined {
+  if (targetFields.some(f => f.name === 'title')) return 'title'
+  if (targetFields.some(f => f.name === 'name')) return 'name'
+  return targetFields.find(f => f.type === 'string' && f.meta?.required === true && !f.refTarget)?.name
+}
+
 // ── Field markup rendering ─────────────────────────────────────────────────
 // Per-collection values the module-scope field/group renderers need (so they
 // don't close over generateFormComponent locals).
@@ -107,6 +116,8 @@ interface FieldMarkupContext {
   layerCamelCase: string
   /** refTarget → owning layer (app collections + package-owned, #2311) */
   collectionLayerMap?: Map<string, string>
+  /** lowercased refTarget → the target's default picker label field (#5105) */
+  refLabelFields?: Map<string, string>
   layerPascalCase: string
   pascalCasePlural: string
   formEnhancements: Record<string, any>
@@ -258,7 +269,8 @@ function renderReferenceField(field: Record<string, any>, ctx: FieldMarkupContex
   }
 
   // Build optional label-key and filter-fields props when labelField is specified
-  const labelField = field.meta?.labelField
+  // Explicit meta.labelField wins; otherwise the target collection's default label (#5105)
+  const labelField = field.meta?.labelField ?? ctx.refLabelFields?.get(String(field.refTarget).toLowerCase())
   const labelKeyAttr = labelField && labelField !== 'title'
     ? `\n            label-key="${labelField}"\n            :filter-fields="['${labelField}']"`
     : ''
@@ -924,6 +936,7 @@ export function generateFormComponent(data: Record<string, any>, config: Record<
   const ctx: FieldMarkupContext = {
     layerCamelCase,
     collectionLayerMap: data.collectionLayerMap,
+    refLabelFields: data.refLabelFields,
     layerPascalCase,
     pascalCasePlural,
     formEnhancements,
