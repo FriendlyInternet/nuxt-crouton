@@ -77,24 +77,22 @@ function onLayoutDragStart(e: DragEvent, blockId: string) {
           v-if="layoutRows.length"
           class="flex flex-col gap-1"
         >
-          <button
+          <UButton
             v-for="row in layoutRows"
             :key="row.id"
-            type="button"
+            color="neutral"
+            variant="outline"
+            block
+            :icon="row.icon"
+            :label="row.name"
             draggable="true"
             data-layout-block-row
             :data-block-id="row.id"
-            class="flex w-full cursor-grab items-center gap-2 rounded-md border border-default bg-elevated/40 px-2 py-1.5 text-left text-sm hover:border-primary hover:bg-primary/5 active:cursor-grabbing transition-colors"
+            class="justify-start cursor-grab active:cursor-grabbing"
             @click="layout.add(row.id)"
             @dragstart="onLayoutDragStart($event, row.id)"
             @dragend="layout.setDragging(false)"
-          >
-            <UIcon
-              :name="row.icon"
-              class="size-4 shrink-0 text-muted"
-            />
-            <span class="truncate">{{ row.name }}</span>
-          </button>
+          />
         </div>
         <p
           v-else

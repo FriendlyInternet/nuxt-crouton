@@ -53,6 +53,15 @@ const UInput = defineComponent({
     })
   }
 })
+// Stand-in for Nuxt UI's UButton: like the real one, non-prop attrs (draggable, data-*,
+// @click/@dragstart/@dragend) fall through to the root <button>, which shows the label
+const UButton = defineComponent({
+  name: 'UButton',
+  props: { label: { type: String, default: '' }, icon: { type: String, default: '' } },
+  setup(p, { attrs }) {
+    return () => h('button', { type: 'button', ...attrs, 'data-icon': p.icon }, p.label)
+  }
+})
 // Stand-in for CroutonEditorInserterList: renders what it is given, emits choose on click
 const CroutonEditorInserterList = defineComponent({
   name: 'CroutonEditorInserterList',
@@ -97,7 +106,7 @@ beforeEach(() => {
 })
 
 function mountPanel() {
-  return mount(BlocksPanel, { global: { components: { UInput, CroutonEditorInserterList } } })
+  return mount(BlocksPanel, { global: { components: { UInput, UButton, CroutonEditorInserterList } } })
 }
 
 describe('P1 CroutonPagesWorkspaceBlocksPanel', () => {
@@ -152,6 +161,8 @@ describe('P1 (#5091) the panel follows a selected layout block', () => {
     const rows = wrapper.findAll('[data-layout-block-row]')
     expect(rows.map(r => r.attributes('data-block-id'))).toEqual(['calendar', 'bookings-list', 'filters'])
     expect(rows.every(r => r.attributes('draggable') === 'true')).toBe(true)
+    expect(wrapper.findAllComponents(UButton).map(b => b.props('icon')))
+      .toEqual(['i-lucide-calendar', 'i-lucide-list', 'i-lucide-filter'])
     expect(wrapper.text()).toContain('pages.workspace.blocksPanel.layoutBlocks')
     expect(wrapper.text()).toContain('pages.workspace.blocksPanel.addingToLayout')
   })
