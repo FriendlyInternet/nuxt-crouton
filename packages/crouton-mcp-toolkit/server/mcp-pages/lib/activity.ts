@@ -48,10 +48,16 @@ async function safeAgentFor(consentId: string | undefined): Promise<Awaited<Retu
   }
 }
 
+/** A text save's History metadata (#5108) merged with the connection (#5100); no `metadata` key when neither. */
+function entryMetadata(extra: Record<string, unknown> | undefined, agent: Awaited<ReturnType<typeof agentFor>>): { metadata?: Record<string, unknown> } {
+  const metadata = { ...extra, ...(agent ? { agent } : {}) }
+  return Object.keys(metadata).length ? { metadata } : {}
+}
+
 /** `collection` names what changed in Activité; the page tools call it with none and get `pagesPages`. */
 export function pagesActivityDeps(collection: string = PAGES_COLLECTION): NonNullable<PagesToolDeps['activity']> {
   return {
-    record: async ({ teamId, operation, itemId, before, after, userId, consentId }: PagesToolActivityInput) => {
+    record: async ({ teamId, operation, itemId, before, after, userId, consentId, metadata: extra }: PagesToolActivityInput) => {
       try {
         const name = await userName(userId)
         const agent = await safeAgentFor(consentId)
@@ -64,7 +70,7 @@ export function pagesActivityDeps(collection: string = PAGES_COLLECTION): NonNul
           after,
           actor: name ? { userId, name } : { userId },
           source: 'claude',
-          ...(agent ? { metadata: { agent } } : {})
+          ...entryMetadata(extra, agent)
         })
       } catch {
         // the page is saved; Activité is best-effort

@@ -128,7 +128,9 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 - Table `pages_versions` (`pagesVersions`, next to `pagesPages` in `collections/pages/server/database/schema.ts`):
   `id`, `teamId`, `pageId`, `locale`, `content` (the language's content exactly as saved), `createdAt`
   (`timestamp_ms`, so quick saves don't tie), `createdBy`; index on (`teamId`, `pageId`, `locale`, `createdAt`).
-- Written by the PATCH (`[pageId].patch.ts`) after the save: one row per language whose **content**
+- Written after a save by the shared core `server/utils/page-content-save.ts` (`keepPageVersions`, plus
+  `pageActivityMetadata` for History), called by the PATCH (`[pageId].patch.ts`) and by Claude's
+  `savePageContentForMcp` (`page-live-source.ts`, #5108): one row per language whose **content**
   really changed (`contentChanged`) and is not empty. Title/SEO-only changes, a removed language and a
   new title-only language write nothing. Create keeps no copy (the first save is the first copy).
 - Keeps the newest **20 per page per language**: the same request reads that team+page+language's ids

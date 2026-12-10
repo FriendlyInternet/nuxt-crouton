@@ -32,6 +32,7 @@ import listPageOptions from './tools/list-page-options'
 import setHomePage from './tools/set-home-page'
 import updatePageSettings from './tools/update-page-settings'
 import movePage from './tools/move-page'
+import savePage from './tools/save-page'
 import updateTeam from './tools/update-team'
 import readTheme from './tools/read-theme'
 import updateTheme from './tools/update-theme'
@@ -53,17 +54,17 @@ function signInRequest(event: H3Event): Request {
 }
 
 export default defineMcpHandler({
-  description: 'Edit your teams\' pages live: changes appear in the open page editor; the owner saves. Create new pages as drafts.',
+  description: 'Edit your teams\' pages live: changes appear in the open page editor; the owner saves, or save_page saves the text when asked. Create new pages as drafts.',
   instructions: [
     'Start with list_teams: it lists your teams and whether you may edit each one\'s pages. Pass that team\'s slug or id as `team` to every page tool.',
-    'edit_page and add_layout change the LIVE document of a page — what the open editor shows. They never save: the owner reviews and clicks Save (Enregistrer).',
+    'edit_page and add_layout change the LIVE document of a page — what the open editor shows. They never save by themselves: the owner reviews and clicks Save (Enregistrer). If the person asked you to save, call save_page, then tell them to reload an open editor before saving there.',
     'list_page_options lists this site\'s page types and the blocks a page can hold (text, images, embeds, package blocks), each with its fields and an example node.',
     'Then list_pages, then read_page to see the blocks and their indexes. Use edit_page to insert / replace / delete TipTap blocks at an index.',
     'To place a layout: list_layout_blocks first, arrange the blocks into a panes tree ({ renderer: "panes", root: { type: "split", direction: "horizontal", children: [{ type: "leaf", blockId }] } }),',
     'keep it viable at 1280px (every block gets its minWidth — add_layout refuses otherwise), then add phone behaviour (breakpoints / collapse) for any 768 / 375 warnings add_layout returns.',
     'To start a new page use create_page (default locale, title, slug, optional parentId / blocks or markdown / settings): it is saved as a DRAFT and never published — the owner publishes it in the Pages admin.',
     'create_page and edit_page take the content as TipTap blocks or as markdown (converted for you: lists, links, images become imageBlock); an image may be an external https URL (stored as a link).',
-    'create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).',
+    'create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing tell the owner to click Save (Enregistrer), unless they asked you to save: then call save_page.',
     'The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.',
     'To make a page the team\'s home page ("/") use set_home_page.',
     'To change a page\'s settings or per-locale title/slug/SEO use update_page_settings; to move or reorder a page use move_page. Both save at once and never publish; tell the owner to reload an open editor before saving.',
@@ -73,7 +74,7 @@ export default defineMcpHandler({
     'To see or change a site\'s redirects use list_redirects, add_redirect, update_redirect: only a site admin/owner may; same-site paths only, one redirect per old address; redirects can\'t be deleted — switch one off with update_redirect (isActive: false).',
     'To see or change a site\'s interface texts use list_translations then set_translation: only users with the translations permission may; changed by key (e.g. table.search); find a text by its words with list_translations\' search, then change it by key — when several keys match, ask the owner which one first; only the site\'s languages; a text the system locks is refused; changes can\'t be deleted — set the text back instead.'
   ].join(' '),
-  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect, listTranslations, setTranslation],
+  tools: [listTeams, listPages, readPage, editPage, addLayout, listLayoutBlocks, createPage, listPageOptions, setHomePage, updatePageSettings, movePage, savePage, updateTeam, readTheme, updateTheme, readSiteInfo, updateSiteInfo, listRedirects, addRedirect, updateRedirect, listTranslations, setTranslation],
   // Explicitly empty: a missing field makes the toolkit fall back to the shared
   // pool (`defaultHandlerStrategy: 'orphans'`), which would hand every signed-in
   // user the generic collection resources and the data-entry prompt.

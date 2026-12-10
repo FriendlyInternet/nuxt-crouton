@@ -9,11 +9,14 @@
  *    `list…`/`get…`) has a tool that records exactly one entry on success — a new
  *    write method fails this test until its tool records too. The live-editor
  *    tools (`edit_page`, `add_layout`) save nothing and never record.
+ * 4. #5108: `save_page` records one `update` carrying the History metadata
+ *    (`locales`, `itemTitle`, `versions`), merged with the connection (`agent`).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import * as Y from 'yjs'
+import { seedYFragment } from '@fyit/crouton-collab/shared/tiptap-yjs'
 import {
-  addLayoutTool, createPageTool, editPageTool, movePageTool, setHomePageTool, updatePageSettingsTool,
+  addLayoutTool, createPageTool, editPageTool, movePageTool, savePageTool, setHomePageTool, updatePageSettingsTool,
   type PagesToolDeps
 } from '../server/mcp-pages/lib/tools'
 import { pagesActivityDeps } from '../server/mcp-pages/lib/activity'
@@ -27,7 +30,7 @@ vi.mock('@fyit/crouton-collab/server/utils/collabServerDoc', () => ({
   readCollabRoomDoc: vi.fn(), updateCollabRoomDoc: vi.fn(), signalCollectionChange: vi.fn()
 }))
 vi.mock('@fyit/crouton-pages/server/utils/page-live-source', () => ({
-  createPageForMcp: vi.fn(), getStoredPageContentForMcp: vi.fn(), listTeamPagesForMcp: vi.fn(), setHomePageForMcp: vi.fn(), updatePageSettingsForMcp: vi.fn(), movePageForMcp: vi.fn()
+  createPageForMcp: vi.fn(), getStoredPageContentForMcp: vi.fn(), listTeamPagesForMcp: vi.fn(), setHomePageForMcp: vi.fn(), updatePageSettingsForMcp: vi.fn(), movePageForMcp: vi.fn(), savePageContentForMcp: vi.fn()
 }))
 vi.mock('@fyit/crouton-layout/app/utils/layout-placement-check', () => ({ checkLayoutForPlacement: vi.fn() }))
 vi.mock('#crouton-mcp-toolkit/page-catalog', () => ({ coreBlocks: [], pageTypeMessages: {} }))
@@ -151,7 +154,35 @@ describe('pagesActivityDeps().record names the app connection (#5100)', () => {
     await pagesActivityDeps().record({ ...input, consentId: 'c1' })
     expect((callHook.mock.calls[0]![1] as any).metadata).toEqual({ agent: { consentId: 'c1', clientId: 'cl1', name: undefined } })
   })
+
+  // covers: #5108 T3
+  it('a text save\'s metadata (locales / itemTitle / versions) is merged with the agent', async () => {
+    stubDb([{ name: 'Ann', email: 'ann@x' }], [{ clientId: 'cl1', name: 'Claude' }])
+    const callHook = stubHook()
+    const metadata = { itemTitle: 'Accueil', locales: ['fr'], versions: { fr: 'v1' } }
+    await pagesActivityDeps().record({ ...input, operation: 'update', consentId: 'c1', metadata })
+    const payload = callHook.mock.calls[0]![1] as Record<string, unknown>
+    expect(payload.source).toBe('claude')
+    expect(payload.metadata).toEqual({ ...metadata, agent: { consentId: 'c1', clientId: 'cl1', name: 'Claude' } })
+  })
+
+  // covers: #5108 T3
+  it('metadata without a connection is kept as is', async () => {
+    stubDb([{ name: 'Ann', email: 'ann@x' }])
+    const callHook = stubHook()
+    await pagesActivityDeps().record({ ...input, metadata: { locales: ['fr'] } })
+    expect((callHook.mock.calls[0]![1] as any).metadata).toEqual({ locales: ['fr'] })
+  })
 })
+
+const SAVE_METADATA = { itemTitle: 'Accueil', locales: ['fr'], versions: { fr: 'v1' } }
+
+/** A live room whose `content-fr` fragment has text. */
+function liveDocWithFr(): Y.Doc {
+  const doc = new Y.Doc()
+  seedYFragment(doc, 'content-fr', { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Bonjour' }] }] })
+  return doc
+}
 
 /** Fake page source + room where every write succeeds. */
 function makeDeps() {
@@ -172,10 +203,13 @@ function makeDeps() {
       })),
       movePageForMcp: vi.fn(async (_t: string, _u: string, pageId: string, parentId: string | null, order: number) => ({
         data: { pageId, parentId, order, previousParentId: 'other', previousOrder: 3 }, error: null
+      })),
+      savePageContentForMcp: vi.fn(async (_t: string, _u: string, pageId: string, contents: Record<string, unknown>) => ({
+        data: { pageId, saved: Object.keys(contents), before: { translations: {} }, after: { translations: {} }, metadata: SAVE_METADATA }, error: null
       }))
     },
     room: {
-      readCollabRoomDoc: vi.fn(async () => ({ doc: null, error: null })),
+      readCollabRoomDoc: vi.fn(async () => ({ doc: liveDocWithFr(), error: null })),
       updateCollabRoomDoc: vi.fn(async (_r: unknown, mutate: (d: Y.Doc) => void) => {
         const doc = new Y.Doc()
         doc.transact(() => mutate(doc))
@@ -198,7 +232,8 @@ const WRITE_TOOLS: Record<string, (deps: PagesToolDeps) => Promise<unknown>> = {
   createPageForMcp: deps => createPageTool(ctxA, { team: 'team-a', locale: 'en', title: 'New', slug: 'new' }, deps),
   setHomePageForMcp: deps => setHomePageTool(ctxA, { team: 'team-a', pageId: 'p1' }, deps),
   updatePageSettingsForMcp: deps => updatePageSettingsTool(ctxA, { team: 'team-a', pageId: 'p1', visibility: 'members' }, deps),
-  movePageForMcp: deps => movePageTool(ctxA, { team: 'team-a', pageId: 'p1', parentId: null, order: 0 }, deps)
+  movePageForMcp: deps => movePageTool(ctxA, { team: 'team-a', pageId: 'p1', parentId: null, order: 0 }, deps),
+  savePageContentForMcp: deps => savePageTool(ctxA, { team: 'team-a', pageId: 'p1', locales: ['fr'] }, deps)
 }
 
 describe('every page write Claude saves records exactly one Activité entry (#4843)', () => {
@@ -243,5 +278,28 @@ describe('every page write Claude saves records exactly one Activité entry (#48
     expect(placed.isError).toBeUndefined()
     expect(deps.room.updateCollabRoomDoc).toHaveBeenCalledTimes(2)
     expect(activity.record).not.toHaveBeenCalled()
+  })
+
+  // covers: #5108 T3
+  it('save_page records one update with the save\'s History metadata', async () => {
+    const { deps, activity } = makeDeps()
+    await savePageTool(ctxA, { team: 'team-a', pageId: 'p1' }, { ...deps, supportedLocales: ['fr', 'nl'] })
+    expect(activity.record).toHaveBeenCalledTimes(1)
+    expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({
+      operation: 'update', itemId: 'p1', teamId: 'team_A', userId: 'user_1', consentId: 'tok1', metadata: SAVE_METADATA
+    }))
+  })
+
+  // covers: #5108 T3
+  it('save_page with nothing to save records nothing', async () => {
+    const { deps, activity } = makeDeps()
+    ;(deps.room.readCollabRoomDoc as any).mockResolvedValue({ doc: new Y.Doc(), error: null })
+    await savePageTool(ctxA, { team: 'team-a', pageId: 'p1', locales: ['fr'] }, deps)
+    expect(deps.pages.savePageContentForMcp).not.toHaveBeenCalled()
+    const unchanged = makeDeps()
+    ;(unchanged.deps.pages.savePageContentForMcp as any).mockResolvedValue({ data: { pageId: 'p1', saved: [], before: null, after: null, metadata: {} }, error: null })
+    await savePageTool(ctxA, { team: 'team-a', pageId: 'p1', locales: ['fr'] }, unchanged.deps)
+    expect(activity.record).not.toHaveBeenCalled()
+    expect(unchanged.activity.record).not.toHaveBeenCalled()
   })
 })
