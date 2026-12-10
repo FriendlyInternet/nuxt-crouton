@@ -175,7 +175,6 @@ jobs:
           set -uo pipefail
           D="$RUNNER_TEMP/ticket-revise"
           PROV='> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n'
-          HEAD="<!-- pipeline-note -->\n${PROV}"
           hold() { # $1 headline · $2 needs · $3 detail · $4 optional reply-record line (#4957) — edits nothing, holds the epic
             REST="$(printf "${PROV}"'## 🔀 Blocked — %s\n**Needs:** %s\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n%s\n\n[run log](%s)\n\n</details>' "$1" "$2" "$3" "$RUN_URL")"
             # The record goes through %s, never the format string, and sits in the leading marker block.
@@ -202,7 +201,7 @@ jobs:
           [ -z "$BAD" ] || hold "a rewritten ticket was refused, so none was applied" action "Fix these tickets by hand, then re-run the ticket review:"$'\n'"$BAD"
           for N in "${DONE[@]}"; do gh issue edit "$N" --body-file "$D/out-$N.md"; echo "rewrote #$N"; done
           LIST="$(printf '#%s, ' "${DONE[@]}")"; LIST="${LIST%, }"
-          gh issue comment "$EPIC" --body "$(printf "${HEAD}"'🔁 Rewrote %s from the review; checking again.' "$LIST")"
+          gh issue comment "$EPIC" --body "$(node scripts/ticket-revise.mjs note "$LIST")"
           node scripts/handoff-exec.mjs dispatch "$(jq -nc --argjson i "$EPIC" --arg s "$SUBJECT" '{kind:"dispatch",issue:$i,workflow:"ticket-review.yml",inputs:({epic:($i|tostring)} + (if $s == "" then {} else {subject:$s} end))}')"
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
