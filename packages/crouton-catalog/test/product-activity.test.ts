@@ -8,7 +8,7 @@ import { createTestDb, installGlobals, listeners, type RequestState } from './se
 // (incl. the hook bus) are stand-ins. The bus ignores the hook name, so the
 // DELETE's before-delete payload reaches the listeners too: count only payloads
 // with `collection === 'catalogProducts'`.
-vi.mock('~~/server/db/schema', async () => {
+vi.mock('@fyit/crouton-auth/server/database/schema/auth', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }
 })
