@@ -33,7 +33,7 @@ import { exportI18nSchema } from './utils/i18n-schema.ts'
 import type { GeneratedCollection } from './compose-layout.ts'
 
 // Import generators
-import { generateFormComponent } from './generators/form-component.ts'
+import { generateFormComponent, defaultLabelField } from './generators/form-component.ts'
 import { generateListComponent } from './generators/list-component.ts'
 import { generateComposable, generateRepeaterItemSchema } from './generators/composable.ts'
 import { generateCollectionReadme } from './generators/collection-readme.ts'
@@ -1006,6 +1006,60 @@ export function buildKnownRefTargets(config: Record<string, any> | null, owned: 
   return new Set([...configNames, ...disk.keys(), ...ownedRefTargetNames(owned)])
 }
 
+type LabelSourceField = { name: string, type?: string, refTarget?: string, refScope?: string, meta?: Record<string, any> }
+
+// Read a target schema file into name/type/refTarget/meta, for both schema shapes
+// (same normalisation as loadFields). Missing or unparseable → null (validateConfig
+// already reports missing files; the label default must never fail the build).
+async function readLabelSourceFields(file: string): Promise<LabelSourceField[] | null> {
+  try {
+    const obj = JSON.parse(await fsp.readFile(file, 'utf8')) as Record<string, any>
+    if (Array.isArray(obj.fields)) {
+      return (obj.fields as Array<Record<string, any>>).map(({ name, type, refTarget, refScope: _refScope, ...meta }) => ({ name, type, refTarget, meta }))
+    }
+    return Object.entries(obj).map(([name, def]) => ({ name, type: def?.type, refTarget: def?.refTarget, meta: def?.meta ?? {} }))
+  } catch {
+    return null
+  }
+}
+
+// lowercased refTarget → the field the generated picker labels the target's items by (#5105).
+// A self-reference uses this collection's own fields; any other target is found in the
+// config's `collections` by either spelling (as buildKnownRefTargets), and its fieldsFile is
+// read raw. Unknown targets get no entry, so the picker keeps its own `title` default.
+// Exported only so the unit test can call it.
+export async function buildRefLabelFields({ fields, config, collection }: { fields: Field[] | LabelSourceField[], config: Record<string, any> | null, collection: string }): Promise<Map<string, string>> {
+  const own = fields as LabelSourceField[]
+  const selfNames = nameSpellings(collection)
+  const map = new Map<string, string>()
+  for (const target of collectRefTargets(own)) {
+    const targetFields = selfNames.includes(target) ? own : await loadConfigTargetFields(config, target)
+    const label = targetFields ? defaultLabelField(targetFields) : undefined
+    if (label) map.set(target, label)
+  }
+  return map
+}
+
+// A collection name in both spellings, lowercased (the #1957 both-spellings rule).
+function nameSpellings(name: string): string[] {
+  return [name.toLowerCase(), toCase(name).plural.toLowerCase()]
+}
+
+// Distinct lowercased app refTargets (adapter-scoped and `:`-prefixed targets skipped).
+function collectRefTargets(fields: LabelSourceField[]): Set<string> {
+  const isAppRef = (f: LabelSourceField) => !!f.refTarget && f.refScope !== 'adapter' && !f.refTarget.startsWith(':')
+  return new Set(fields.filter(isAppRef).map(f => f.refTarget!.toLowerCase()))
+}
+
+// The target's fields via its config `collections` entry, or null when it can't be found/read.
+async function loadConfigTargetFields(config: Record<string, any> | null, target: string): Promise<LabelSourceField[] | null> {
+  const collections: Array<Record<string, any>> = config?.collections ?? []
+  const entry = collections.find(c => typeof c?.name === 'string' && nameSpellings(c.name).includes(target))
+  if (!entry?.fieldsFile) return null
+  const relative = config?._configDir && !path.isAbsolute(entry.fieldsFile)
+  return readLabelSourceFields(relative ? path.resolve(config!._configDir, entry.fieldsFile) : entry.fieldsFile)
+}
+
 // Build the core file set every collection gets: components, composable, CRUD
 // endpoints (+ hierarchy/sortable endpoints), queries, schema, types, the layer
 // nuxt.config and README.
@@ -1316,6 +1370,8 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   const { layerPascalCase, layerCamelCase } = data
   // refTarget → owning layer, for every generator that turns a reference into a collection key
   data.collectionLayerMap = buildCollectionLayerMap(config, owned, disk)
+  // lowercased refTarget → the target's default picker label field (#5105)
+  data.refLabelFields = await buildRefLabelFields({ fields, config, collection })
 
   // Manifest-driven detection + contributions (may auto-detect the form component)
   collectionConfig = await applyManifestEnhancements({ data, fields, config, collectionConfig, dialect, collection })

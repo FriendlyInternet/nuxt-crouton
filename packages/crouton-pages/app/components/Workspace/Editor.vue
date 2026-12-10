@@ -334,6 +334,7 @@ const editorTabs = computed<EditorTab[]>(() => {
   }
   return editorTabOrder(isCollectionPage.value).map(id => ({ id, ...meta[id] }))
 })
+const tabItems = computed(() => editorTabs.value.map(t => ({ value: t.id, label: t.label, icon: t.icon })))
 // If the active tab disappears (e.g. switching to a collection page drops SEO),
 // fall back to Content so the body never goes blank.
 watch(editorTabs, (tabs) => {
@@ -620,23 +621,12 @@ defineExpose({ state })
         @close="emit('close')"
         @back="emit('back')"
       >
-        <!-- Horizontal tab nav — Content / SEO / Settings -->
-        <nav class="flex items-center gap-0.5 min-w-0">
-          <UButton
-            v-for="tab in editorTabs"
-            :key="tab.id"
-            :variant="activeTab === tab.id ? 'soft' : 'ghost'"
-            :color="activeTab === tab.id ? 'primary' : 'neutral'"
-            :icon="tab.icon"
-            size="sm"
-            class="shrink-0 rounded-none border-b-2"
-            :class="activeTab === tab.id ? 'border-primary' : 'border-transparent'"
-            :data-review="`editor-tab-${tab.id}`"
-            @click="activeTab = tab.id"
-          >
-            {{ tab.label }}
-          </UButton>
-        </nav>
+        <!-- Content / Settings / SEO — the shared tab strip (#5139); look from app config croutonTabs.variant -->
+        <CroutonTabs v-model="activeTab" :bar="false" :items="tabItems">
+          <template #default="{ item }">
+            <span :data-review="`editor-tab-${item.value}`">{{ item.label }}</span>
+          </template>
+        </CroutonTabs>
       </CroutonPagesEditorToolbar>
 
       <!-- Tab panels — all kept mounted (v-show) so the block editor / i18n
