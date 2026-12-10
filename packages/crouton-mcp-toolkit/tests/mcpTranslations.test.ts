@@ -22,6 +22,7 @@ import {
   VALUES_INVALID,
   localesInvalid,
   listTranslationsTool,
+  mergeDefaultTexts,
   setTranslationTool,
   type NewTeamOverride,
   type TeamOverrideRow,
@@ -41,6 +42,8 @@ function makeDeps(opts: {
   overrides?: TeamOverrideRow[]
   system?: SystemRow[]
   hookThrows?: boolean
+  /** The language files' default texts: { locale: { keyPath: text } } (#5085). */
+  defaults?: Record<string, Record<string, string>>
 } = {}) {
   const overrides: TeamOverrideRow[] = structuredClone(opts.overrides ?? [])
   const system = opts.system ?? []
@@ -62,6 +65,7 @@ function makeDeps(opts: {
         .map(o => ({ keyPath: o.keyPath, namespace: o.namespace, category: o.category, systemValues: {}, teamValues: o.values, hasOverride: true }))
       return [...withDefaults, ...orphans]
     }),
+    defaultTexts: track('defaultTexts', async (locale: string) => opts.defaults?.[locale] ?? {}),
     findSystemTranslation: track('findSystemTranslation', async (keyPath: string, namespace: string) => {
       const s = system.find(r => r.keyPath === keyPath && r.namespace === namespace)
       return s ? { category: s.category, isOverrideable: s.isOverrideable } : null
@@ -226,6 +230,138 @@ describe('list_translations (listTranslationsTool)', () => {
   })
 })
 
+describe('list_translations search over the language files (#5085)', () => {
+  const keys = (res: { translations: { keyPath: string }[] }) => res.translations.map(t => t.keyPath)
+  const NL_DEFAULTS = { 'table.search': 'Zoeken', 'common.search': 'Zoeken' }
+
+  // covers: T2 (c)
+  it('(c) search Zoeken in nl with no database rows finds table.search from the language files', async () => {
+    const { deps } = makeDeps({ defaults: { nl: NL_DEFAULTS } })
+    const res = json(await listTranslationsTool(ctx, { team: 'team-a', search: 'Zoeken', locale: 'nl' }, deps))
+    expect(keys(res)).toContain('table.search')
+    expect(res.translations.find((t: { keyPath: string }) => t.keyPath === 'table.search')).toEqual({
+      keyPath: 'table.search', namespace: 'ui', category: 'table', systemValues: { nl: 'Zoeken' }, teamValues: {}, changed: false
+    })
+    expect(deps.defaultTexts).toHaveBeenCalledWith('nl')
+    expect(deps.defaultTexts).toHaveBeenCalledTimes(1)
+  })
+
+  // covers: T2 (d), T2 (e)
+  it('(d)(e) this team\'s change Vinden is found with its default Zoeken; another team\'s Trouver never is', async () => {
+    const { deps } = makeDeps({
+      defaults: { nl: NL_DEFAULTS, fr: { 'table.search': 'Rechercher' } },
+      overrides: [
+        { id: 'trA', teamId: 'team_A', namespace: 'ui', keyPath: 'table.search', category: 'table', values: { nl: 'Vinden' } },
+        { id: 'trB', teamId: 'team_B', namespace: 'ui', keyPath: 'table.search', category: 'table', values: { fr: 'Trouver' } }
+      ]
+    })
+    const found = json(await listTranslationsTool(ctx, { team: 'team-a', search: 'Vinden' }, deps))
+    expect(found.translations).toEqual([{ keyPath: 'table.search', namespace: 'ui', category: 'table', systemValues: { nl: 'Zoeken', fr: 'Rechercher' }, teamValues: { nl: 'Vinden' }, changed: true }])
+    expect(deps.defaultTexts.mock.calls.map(c => c[0])).toEqual(['en', 'nl', 'fr'])
+    const other = json(await listTranslationsTool(ctx, { team: 'team-a', search: 'Trouver' }, deps))
+    expect(other.translations).toEqual([])
+    expect(other.total).toBe(0)
+  })
+
+  // covers: T2 (f)
+  it('(f) an unknown locale is refused with the site\'s languages before defaultTexts / listTranslations', async () => {
+    const { deps, calls } = makeDeps({ defaults: { nl: NL_DEFAULTS } })
+    const res = await listTranslationsTool(ctx, { team: 'team-a', locale: 'xx' }, deps)
+    expect(res.isError).toBe(true)
+    expect(text(res)).toBe(localesInvalid(['en', 'nl', 'fr']))
+    const searching = await listTranslationsTool(ctx, { team: 'team-a', locale: 'xx', search: 'Zoeken' }, deps)
+    expect(text(searching)).toBe(localesInvalid(['en', 'nl', 'fr']))
+    expect(calls).not.toContain('defaultTexts')
+    expect(calls).not.toContain('listTranslations')
+  })
+
+  // covers: T2 (f)
+  it('(f) a member without translations:manage is refused before defaultTexts / listTranslations', async () => {
+    const { deps, calls } = makeDeps({ allowed: false, defaults: { nl: NL_DEFAULTS } })
+    const res = await listTranslationsTool(ctx, { team: 'team-a', search: 'Zoeken', locale: 'nl' }, deps)
+    expect(text(res)).toBe(TEAM_SETTINGS_NO_ACCESS_ERROR)
+    expect(calls).toEqual(['findTeam', 'can'])
+  })
+
+  // covers: T2 (g)
+  it('(g) one text, three keys: all three returned with total 3, and description + note tell Claude to ask the owner', async () => {
+    const { deps } = makeDeps({ defaults: { nl: { 'common.search': 'Zoeken', 'table.search': 'Zoeken', 'pages.editor.search': 'Zoeken' } } })
+    const res = json(await listTranslationsTool(ctx, { team: 'team-a', search: 'Zoeken' }, deps))
+    expect(keys(res).sort()).toEqual(['common.search', 'pages.editor.search', 'table.search'])
+    expect(res.total).toBe(3)
+    expect(res.more).toBe(0)
+    const ask = 'when more than one key matches, show the owner the matching keys and ask which one to change before calling set_translation'
+    expect(res.note).toContain(ask)
+    expect(res.note).not.toContain('not listed')
+    // The registered tool (its deps module needs Nitro's virtual page catalog, so it is mocked here)
+    vi.doMock('../server/mcp-pages/lib/deps', () => ({ pagesAccess: () => undefined }))
+    vi.stubGlobal('defineMcpTool', (def: unknown) => def)
+    try {
+      const { default: tool } = await import('../server/mcp-pages/tools/list-translations')
+      const description = (tool as unknown as { description: string }).description
+      expect(description).toContain(ask)
+      expect(description).not.toContain('not listed')
+    }
+    finally {
+      vi.doUnmock('../server/mcp-pages/lib/deps')
+      vi.unstubAllGlobals()
+    }
+  })
+
+  // covers: T2 (i)
+  it('(i) a database default lacking nl gets nl from the files; a database-only key is still listed', async () => {
+    const { deps } = makeDeps({
+      system: [
+        { keyPath: 'table.search', namespace: 'ui', category: 'table', values: { en: 'Search' }, isOverrideable: true },
+        { keyPath: 'custom.zoekveld', namespace: 'ui', category: 'custom', values: { en: 'Zoek here' }, isOverrideable: true }
+      ],
+      defaults: { nl: { 'table.search': 'Zoeken', 'table.zoek': 'Zoek' } }
+    })
+    const res = json(await listTranslationsTool(ctx, { team: 'team-a', search: 'zoek' }, deps))
+    const row = res.translations.find((t: { keyPath: string }) => t.keyPath === 'table.search')
+    expect(row.systemValues).toEqual({ en: 'Search', nl: 'Zoeken' })
+    expect(keys(res).sort()).toEqual(['custom.zoekveld', 'table.search', 'table.zoek'])
+  })
+
+  // covers: T2 (j)
+  it('(j) without search: exactly the 3 site changes, defaultTexts never called', async () => {
+    const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k.k${i}`, `Text ${i}`]))
+    const overrides: TeamOverrideRow[] = ['a.one', 'a.two', 'a.three'].map((keyPath, i) => ({ id: `o${i}`, teamId: 'team_A', namespace: 'ui', keyPath, category: 'a', values: { nl: `x${i}` } }))
+    const { deps, calls } = makeDeps({ overrides, defaults: { en: many, nl: many, fr: many } })
+    const res = json(await listTranslationsTool(ctx, { team: 'team-a' }, deps))
+    expect(keys(res).sort()).toEqual(['a.one', 'a.three', 'a.two'])
+    expect(res.total).toBe(3)
+    expect(calls).not.toContain('defaultTexts')
+  })
+
+  // covers: T2 (k)
+  it('(k) 150 matches of which 2 are site changes: both changes are inside the 100 rows returned', async () => {
+    const files = Object.fromEntries(Array.from({ length: 148 }, (_, i) => [`table.k${i}`, `Zoeken ${i}`]))
+    const overrides: TeamOverrideRow[] = [
+      { id: 'o1', teamId: 'team_A', namespace: 'ui', keyPath: 'z.last1', category: 'z', values: { nl: 'Zoeken mine 1' } },
+      { id: 'o2', teamId: 'team_A', namespace: 'ui', keyPath: 'z.last2', category: 'z', values: { nl: 'Zoeken mine 2' } }
+    ]
+    const { deps } = makeDeps({ overrides, defaults: { nl: files } })
+    const res = json(await listTranslationsTool(ctx, { team: 'team-a', search: 'zoeken', locale: 'nl' }, deps))
+    expect(res.total).toBe(150)
+    expect(res.translations).toHaveLength(100)
+    expect(res.more).toBe(50)
+    expect(keys(res)).toEqual(expect.arrayContaining(['z.last1', 'z.last2']))
+  })
+
+  // covers: T2 (i)
+  it('mergeDefaultTexts keeps a database row\'s own values over the files and puts changed rows first (stable)', () => {
+    const rows: TranslationListRow[] = [
+      { keyPath: 'a.x', namespace: 'ui', category: 'a', systemValues: { nl: 'Eigen' }, teamValues: null, hasOverride: false },
+      { keyPath: 'a.y', namespace: 'ui', category: 'a', systemValues: {}, teamValues: { nl: 'Mijn' }, hasOverride: true }
+    ]
+    const merged = mergeDefaultTexts(rows, { nl: { 'a.x': 'Bestand', 'b.z': 'Nieuw' }, en: { 'a.x': 'File' } })
+    expect(merged.map(r => r.keyPath)).toEqual(['a.y', 'a.x', 'b.z'])
+    expect(merged[1]!.systemValues).toEqual({ nl: 'Eigen', en: 'File' })
+    expect(merged[2]).toEqual({ keyPath: 'b.z', namespace: 'ui', category: 'b', systemValues: { nl: 'Nieuw' }, teamValues: null, hasOverride: false })
+  })
+})
+
 describe('the translations:manage gate', () => {
   const cases = [
     ['list_translations', (deps: TranslationDeps) => listTranslationsTool(ctx, { team: 'team-a' }, deps)],
@@ -290,6 +426,17 @@ describe('translationDeps (real wiring)', () => {
     vi.stubGlobal('updateTranslation', updateTranslation)
     vi.stubGlobal('useRuntimeConfig', () => ({ croutonI18n: { supportedLocales: ['en', 'nl', 'fr'] } }))
     vi.stubGlobal('useNitroApp', () => ({ hooks: { callHook } }))
+  })
+
+  // covers: T2
+  it('defaultTexts(\'nl\') calls crouton-i18n\'s loadDefaultTexts with this request\'s event', async () => {
+    const event = { context: {} }
+    const loadDefaultTexts = vi.fn(async () => ({ 'table.search': 'Zoeken' }))
+    vi.stubGlobal('useEvent', () => event)
+    vi.stubGlobal('loadDefaultTexts', loadDefaultTexts)
+    const { translationDeps } = await import('../server/mcp-pages/lib/translations-deps')
+    expect(await translationDeps().defaultTexts('nl')).toEqual({ 'table.search': 'Zoeken' })
+    expect(loadDefaultTexts).toHaveBeenCalledWith(event, 'nl')
   })
   afterEach(() => vi.unstubAllGlobals())
 

@@ -12,6 +12,11 @@
  * reads `getTeamTranslations(teamId)`, which filters on the team, so it can never
  * return another team's row; `updateOverrideValues` only ever gets an id that
  * came from it. There is no delete here, on purpose.
+ *
+ * `defaultTexts` (#5085) is crouton-i18n's `loadDefaultTexts(useEvent(), locale)`
+ * (also an auto-import): the merged language files for one language, read from
+ * `@nuxtjs/i18n`'s server context on this request. `useEvent()` works because
+ * `module.ts` turns on Nitro's `asyncContext`.
  */
 import { coreSettingsDeps } from './core-settings-deps'
 import type { NewTeamOverride, TeamOverrideRow, TranslationDeps, TranslationListRow } from './translations'
@@ -25,6 +30,7 @@ export function translationDeps(): TranslationDeps {
       (useRuntimeConfig() as { croutonI18n?: { supportedLocales?: string[] } }).croutonI18n?.supportedLocales ?? [],
     listTranslations: async (teamId, locale) =>
       await getSystemTranslationsWithTeamOverrides(teamId, locale) as TranslationListRow[],
+    defaultTexts: async locale => await loadDefaultTexts(useEvent(), locale),
     findSystemTranslation: async (keyPath, namespace) => {
       const row = await getSystemTranslationByKeyPath(keyPath, namespace)
       return row ? { category: row.category, isOverrideable: !!row.isOverrideable } : null
