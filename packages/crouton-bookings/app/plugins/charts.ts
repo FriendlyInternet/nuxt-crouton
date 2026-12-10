@@ -6,7 +6,25 @@
  *
  * Each preset points to an aggregation endpoint that returns pre-grouped data,
  * ready for CroutonChartsWidget to render without any manual field configuration.
+ *
+ * Each preset declares the page filters it follows (#3949, crouton-charts
+ * `chartFiltersBlock`). Literals inline: this plugin may not import
+ * crouton-charts types (bookings also loads alone).
  */
+const period = { key: 'period', type: 'period' as const }
+const locations = {
+  key: 'locations',
+  type: 'select' as const,
+  label: 'bookings.charts.filters.location',
+  optionsApi: '/api/crouton-bookings/teams/{teamId}/charts/filter-options?key=location'
+}
+const statuses = {
+  key: 'statuses',
+  type: 'select' as const,
+  label: 'bookings.charts.filters.status',
+  optionsApi: '/api/crouton-bookings/teams/{teamId}/charts/filter-options?key=status'
+}
+
 export default defineNuxtPlugin(() => {
   try {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -25,7 +43,8 @@ export default defineNuxtPlugin(() => {
         xField: 'date',
         yFields: 'count',
         title: 'bookings.charts.byDate.title'
-      }
+      },
+      filters: [period, locations, statuses]
     })
 
     registerChartPreset({
@@ -40,7 +59,8 @@ export default defineNuxtPlugin(() => {
         xField: 'location',
         yFields: 'count',
         title: 'bookings.charts.byLocation.title'
-      }
+      },
+      filters: [period, statuses]
     })
 
     registerChartPreset({
@@ -55,7 +75,8 @@ export default defineNuxtPlugin(() => {
         xField: 'status',
         yFields: 'count',
         title: 'bookings.charts.byStatus.title'
-      }
+      },
+      filters: [period, locations]
     })
 
     registerChartPreset({
@@ -70,7 +91,8 @@ export default defineNuxtPlugin(() => {
         xField: 'slot',
         yFields: 'count',
         title: 'bookings.charts.bySlot.title'
-      }
+      },
+      filters: [period, locations, statuses]
     })
 
     registerChartPreset({
@@ -85,7 +107,8 @@ export default defineNuxtPlugin(() => {
         xField: 'group',
         yFields: 'count',
         title: 'bookings.charts.byGroup.title'
-      }
+      },
+      filters: [period, locations, statuses]
     })
   }
   catch {

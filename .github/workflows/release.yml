@@ -74,13 +74,13 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      # No publish-script: this job only opens/updates the PR. `release:version` runs
+      # No publish input: this job only opens/updates the PR. `release:version` runs
       # `changeset version` then `pnpm install --lockfile-only` (the workspace ranges it rewrites).
-      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
-          version-script: pnpm release:version
+          version: pnpm release:version
           github-token: ${{ steps.app-token.outputs.token }}
-          create-github-releases: false
+          createGithubReleases: false
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
