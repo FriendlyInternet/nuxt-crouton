@@ -4,7 +4,7 @@
  * on a sticky, auto-hiding `CroutonSubBar`. The look comes from ONE app-config
  * value, `croutonTabs.variant` ('link' default | 'pill'); no screen passes its
  * own variant. The list scrolls sideways (`SCROLL_ROW_X`); labels always show
- * next to their icons, also on a phone.
+ * next to their icons, also on a phone. `#default`: the label slot (#5139).
  *
  * @example
  * <CroutonTabs v-model="active" :items="items" />
@@ -76,7 +76,11 @@ function onUpdate(value: string | number) {
       :ui="ui"
       class="w-full"
       @update:model-value="onUpdate"
-    />
+    >
+      <template v-if="$slots.default" #default="p">
+        <slot v-bind="p" />
+      </template>
+    </UTabs>
   </CroutonSubBar>
   <UTabs
     v-else
@@ -88,5 +92,9 @@ function onUpdate(value: string | number) {
     :ui="ui"
     class="w-full"
     @update:model-value="onUpdate"
-  />
+  >
+    <template v-if="$slots.default" #default="p">
+      <slot v-bind="p" />
+    </template>
+  </UTabs>
 </template>
