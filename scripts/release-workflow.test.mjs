@@ -95,6 +95,12 @@ test('the automerge workflow treats changeset-release/main as a main leaf and ne
   assert.match(a, /if \(\(epicToMain \|\| leafToMain\) && state === 'dirty' && pr\.head\.ref !== 'changeset-release\/main'\)/)
 })
 
+// covers: T2
+test('the merge evaluator wraps ownerMergeGo in carryReleaseOk so a rebuild with the same release keeps the ok (#5127)', () => {
+  const a = read('.github/workflows/automerge-epic-subpr.yml')
+  assert.match(a, /const go = await carryReleaseOk\(\{[^\n]*commits: prCommits[^\n]*comments: prComments[^\n]*go: ownerMergeGo\(/)
+})
+
 test('the old hand publish path is gone; clean-room.yml names its caller', () => {
   const scripts = JSON.parse(read('package.json')).scripts
   for (const k of ['publish:packages', 'publish:packages:dry', 'publish:packages:skip-build', 'release']) assert.equal(scripts[k], undefined, k)
