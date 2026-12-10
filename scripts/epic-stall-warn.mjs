@@ -31,6 +31,7 @@ export const IDLE_HOURS = 48
 const ACTIVE_LABELS = ['status:in-progress', 'work-this']
 const HOUR_MS = 3600 * 1000
 
+const isOpen = (it) => it?.state ? it.state === 'open' : !it?.closed_at
 const labelNames = (it) => (it?.labels || []).map((l) => (typeof l === 'string' ? l : l?.name))
 
 /** Newest timestamp (ms) among the kids' created_at/closed_at and the branch tip date; null if none. */
@@ -54,7 +55,8 @@ export function idleHoursOf({ kids = [], tipDate = null, now = Date.now() } = {}
 export function stallState({ ownCommits = 0, behindBy = 0, kids = [], tipDate = null, now = Date.now() } = {}) {
   if (!(ownCommits > 0)) return { stalled: false, why: null }
   if (behindBy > BEHIND_LIMIT) return { stalled: true, why: 'behind' }
-  if ((kids || []).some((k) => labelNames(k).some((n) => ACTIVE_LABELS.includes(n)))) return { stalled: false, why: null }
+  // Only an OPEN ticket counts as in progress: GitHub keeps `work-this` on a ticket after it closes.
+  if ((kids || []).some((k) => isOpen(k) && labelNames(k).some((n) => ACTIVE_LABELS.includes(n)))) return { stalled: false, why: null }
   const idle = idleHoursOf({ kids, tipDate, now })
   if (idle !== null && idle > IDLE_HOURS) return { stalled: true, why: 'idle' }
   return { stalled: false, why: null }
@@ -85,7 +87,7 @@ export function renderWarning({ epic, branch, ownCommits, behindBy, idleHours, w
     + `🛠 **Finished work is waiting on this epic's branch** — ${reason}.\n\n`
     + `- ${ownCommits} finished commit(s) wait on \`${branch}\`${compare}.\n`
     + `- The branch is ${behindBy} commit(s) behind main.\n`
-    + `- ${idleLine} (no ticket of epic #${epic} is in progress).\n\n`
+    + `- ${idleLine}${why === 'idle' ? ` (no ticket of epic #${epic} is in progress)` : ''}.\n\n`
     + '**You:** pick one, while the branch still merges cleanly:\n'
     + '- (a) start the next step of this epic, or\n'
     + `- (b) open a PR from \`${branch}\` to \`main\` now, so the finished part reaches main.\n`
