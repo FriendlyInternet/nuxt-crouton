@@ -11,3 +11,7 @@ File: `app/components/CroutonActivityItemHistory.vue`
 | --- | --- | --- | --- | --- |
 | `collectionName` | `string` | - | yes | The collection the item belongs to, as logged (e.g. `pagesPages`) |
 | `itemId` | `string` | - | yes | The item's id |
+
+| Slot | Props |
+| --- | --- |
+| `item-actions` | `{ event: CroutonEvent; }` |

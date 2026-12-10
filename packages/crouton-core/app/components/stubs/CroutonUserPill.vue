@@ -11,6 +11,7 @@ defineProps<{
   compact?: 'auto' | 'always' | 'never'
   placement?: 'fixed' | 'inline'
   extraItems?: unknown[]
+  onTop?: boolean
 }>()
 </script>
 
