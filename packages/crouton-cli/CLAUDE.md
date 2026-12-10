@@ -98,6 +98,11 @@ in place. Edit `seed.json` to replace the samples with real content, or delete i
 to seed nothing for that collection. Hierarchy collections get no fixture.
 Select fields seed the option's plain `value` (a `{value,label}` option becomes
 `"fr"`), matching the string column (#4377).
+A **required** reference to another collection (`refTarget`, not external) is
+recorded as `refFields: { field: target }`; the runner points each row at a
+seeded row of the target's fixture by its stable id, and leaves out a collection
+whose required target has no fixture (with a warning) instead of failing the
+whole fixture chunk (#5103). Optional refs stay unseeded.
 
 ## Add Command (Module Installation)
 

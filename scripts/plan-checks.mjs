@@ -51,7 +51,10 @@ export function decidePlan({ headRef, comments }) {
 
 const tail = (s, n = 20) => String(s || '').replace(/\s+$/, '').split('\n').slice(-n).join('\n')
 
-/** Real exec: `bash -c cmd` in its own process group, combined output, killed on timeout. */
+/**
+ * Real exec: `bash -c cmd` in its own process group, combined output. The result is decided when
+ * bash exits; anything it left running is killed then. Killed on timeout if bash itself never exits.
+ */
 export function execCommand(cmd, { cwd, timeoutMs = TIMEOUT_MS, env = process.env } = {}) {
   return new Promise((resolve) => {
     let out = ''
@@ -62,6 +65,7 @@ export function execCommand(cmd, { cwd, timeoutMs = TIMEOUT_MS, env = process.en
     child.stderr.on('data', add)
     const t = setTimeout(() => { timedOut = true; try { process.kill(-child.pid, 'SIGKILL') } catch {} }, timeoutMs)
     child.on('error', (e) => { clearTimeout(t); resolve({ code: 127, output: `${out}\n${e.message}`, timedOut }) })
+    child.on('exit', () => { try { process.kill(-child.pid, 'SIGKILL') } catch {} })
     child.on('close', (code) => { clearTimeout(t); resolve({ code: code ?? 137, output: out, timedOut }) })
   })
 }

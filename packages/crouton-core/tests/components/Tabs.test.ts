@@ -17,9 +17,9 @@ const UTabs = defineComponent({
   name: 'UTabs',
   props: ['items', 'modelValue', 'variant', 'ui', 'content', 'size'],
   emits: ['update:modelValue'],
-  setup(props, { emit }) {
-    return () => h('div', { 'data-tabs': '' }, (props.items || []).map((item: any) =>
-      h('button', { 'data-value': item.value, 'onClick': () => emit('update:modelValue', item.value) }, item.label)
+  setup(props, { emit, slots }) {
+    return () => h('div', { 'data-tabs': '' }, (props.items || []).map((item: any, index: number) =>
+      h('button', { 'data-value': item.value, 'onClick': () => emit('update:modelValue', item.value) }, slots.default?.({ item, index }) ?? item.label)
     ))
   }
 })
@@ -144,6 +144,39 @@ describe('CroutonTabs', () => {
     const w = await mountTabs()
     await w.findAll('button')[1]!.trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual(['b'])
+  })
+
+  // #5139: the label slot is forwarded so a screen can put a marker on each label.
+  async function mountWithLabelSlot(props: Record<string, unknown> = {}) {
+    const Tabs = (await import('../../app/components/Tabs.vue')).default
+    return mount(Tabs, {
+      props: { items: fourWithIcons, modelValue: 'a', ...props },
+      slots: { default: ({ item }: any) => h('span', { 'data-x': item.value }, item.label) },
+      global
+    })
+  }
+
+  it('#5139: label slot is forwarded on the sub-bar strip — one marker per item', async () => {
+    const w = await mountWithLabelSlot()
+    const markers = w.findAll('[data-x]')
+    expect(markers).toHaveLength(4)
+    expect(markers.map(m => m.attributes('data-x'))).toEqual(['a', 'b', 'c', 'd'])
+    expect(markers.map(m => m.text())).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('#5139: label slot is forwarded on the bare strip (bar=false)', async () => {
+    const w = await mountWithLabelSlot({ bar: false })
+    expect(w.find('[data-subbar]').exists()).toBe(false)
+    const markers = w.findAll('[data-x]')
+    expect(markers).toHaveLength(4)
+    expect(markers.map(m => m.attributes('data-x'))).toEqual(['a', 'b', 'c', 'd'])
+    expect(markers.map(m => m.text())).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('#5139: no slot → each item shows its plain label', async () => {
+    const w = await mountTabs()
+    expect(w.findAll('[data-x]')).toHaveLength(0)
+    expect(w.findAll('button').map(b => b.text())).toEqual(['A', 'B', 'C', 'D'])
   })
 
   it('rule: two strips (one bar=false) under pill → both get pill', async () => {

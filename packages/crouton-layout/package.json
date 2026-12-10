@@ -1,7 +1,7 @@
 {
   "name": "@fyit/crouton-layout",
-  "version": "0.1.0",
-  "description": "Deterministic layout engine for Nuxt Crouton \u2014 the layout editor, renderer, default-layout compose pass, placeable blocks, and layout_configs storage. On by default in `crouton init` apps; an app gets it by extending it next to @fyit/crouton-core.",
+  "version": "0.2.0",
+  "description": "Deterministic layout engine for Nuxt Crouton — the layout editor, renderer, default-layout compose pass, placeable blocks, and layout_configs storage. On by default in `crouton init` apps; an app gets it by extending it next to @fyit/crouton-core.",
   "type": "module",
   "main": "./nuxt.config.ts",
   "exports": {
@@ -56,8 +56,8 @@
     "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.x",
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "@nuxt/ui": "^4.11.0",
     "nuxt": "^4.0.0"
   },

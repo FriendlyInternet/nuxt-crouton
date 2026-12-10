@@ -16,6 +16,7 @@
  *   node scripts/ticket-revise.mjs validate <old-body> <new-body>    → exit 1 + errors if refused
  *   QUESTION=… node scripts/ticket-revise.mjs record <tickets-csv> <subject>  → the needs-owner hold's reply record (#4957)
  *   ANSWER=… ANSWER_DATE=YYYY-MM-DD node scripts/ticket-revise.mjs with-answer <findings-file>  → findings + the owner's answer
+ *   node scripts/ticket-revise.mjs note "<#n, #n>"  → the epic's "🔁 Rewrote" note with the ticket-rewrite marker (#5122)
  * decision.json = the output of `node scripts/lib/ticket-verdict.mjs <tickets.json> <verdict-file>`.
  * comments.json = a JSON array of epic comments `{ body, user: { login, type } }` (the GitHub API shape).
  *   Only the harness bot's own comments count (#3787 review): the repo is public, so anyone can post
@@ -138,13 +139,29 @@ export function withAnswer(findings, answer, date) {
   return `${String(findings ?? '')}\n\nOwner's answer (${String(date || '').slice(0, 10)}): ${a}`
 }
 
+/**
+ * PURE. The epic's "🔁 Rewrote" note (#5122). It carries `<!-- ticket-rewrite:<n>,… -->` so the run
+ * record counts the rewrite as an `edit` (scripts/lib/run-outcome.mjs) instead of "nothing".
+ * @param {string} list  e.g. "#5013, #5014" or "5013,5014"
+ */
+export function rewriteNote(list) {
+  const nums = String(list ?? '').match(/\d+/g) || []
+  return [
+    '<!-- pipeline-note -->',
+    `<!-- ticket-rewrite:${nums.join(',')} -->`,
+    '> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_',
+    '',
+    `🔁 Rewrote ${nums.map((n) => `#${n}`).join(', ')} from the review; checking again.`,
+  ].join('\n')
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2)
   const si = argv.indexOf('--subject')
   const subject = si >= 0 ? String(argv.splice(si, 2)[1] || '').trim() : ''
   const [mode, a, b] = argv
   const read = (f) => readFileSync(f, 'utf8')
-  const usage = () => { console.error('usage: ticket-revise.mjs route <decision.json> <comments.json> | sent-back <decision.json> | findings <comments.json> <n> | validate <old> <new>'); process.exit(2) }
+  const usage = () => { console.error('usage: ticket-revise.mjs route <decision.json> <comments.json> | sent-back <decision.json> | findings <comments.json> <n> | validate <old> <new> | record <tickets-csv> <subject> | with-answer <findings-file> | note "<#n, #n>"'); process.exit(2) }
   if (mode === 'route' && a && b) {
     const round = countRounds(JSON.parse(read(b)), subject)
     console.log(`${route(JSON.parse(read(a)), round)} ${round}`)
@@ -163,5 +180,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(questionRecord({ tickets: String(a).split(','), subject: b || '', question: process.env.QUESTION || '' }))
   } else if (mode === 'with-answer' && a) {
     process.stdout.write(withAnswer(read(a).replace(/\n+$/, ''), process.env.ANSWER, process.env.ANSWER_DATE) + '\n')
+  } else if (mode === 'note' && a) {
+    console.log(rewriteNote(a))
   } else usage()
 }
