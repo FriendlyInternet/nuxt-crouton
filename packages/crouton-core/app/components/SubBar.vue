@@ -68,6 +68,12 @@ const root = ref<HTMLElement | null>(null)
 // the hide-slide finishes, so neither transition jumps.
 const pinned = ref(false)
 const shown = ref(false)
+// Which way the slide is going, so each direction gets its own timing (#5065):
+//  - 'enter'  → just pinned, parked at -100% with NO transition (the bar must not
+//               visibly slide UP into its start position);
+//  - 'reveal' → sliding in: slower, softer curve;
+//  - 'hide'   → sliding out: quick ease-out.
+const slide = ref<'enter' | 'reveal' | 'hide'>('hide')
 // How far the user must scroll UP in one go before a hidden bar comes back —
 // small jiggles while reading shouldn't pop it in (#5065).
 const REVEAL_UP_DISTANCE = 48
@@ -97,7 +103,10 @@ onMounted(() => {
       upDistance = 0
       // Scrolling down: let the bar ride away in flow. If it's currently a
       // pinned overlay, slide it up first — it drops back to flow on transitionend.
-      if (pinned.value) shown.value = false
+      if (pinned.value && shown.value) {
+        slide.value = 'hide'
+        shown.value = false
+      }
     }
     else if (newY < prevY - 2) {
       // Scrolling up: once the user has gone up far enough in one go, reveal
@@ -107,11 +116,19 @@ onMounted(() => {
         // not yet — keep counting
       }
       else if (!pinned.value) {
-        pinned.value = true // becomes sticky, rendered hidden (-100%)…
+        slide.value = 'enter'
+        pinned.value = true // becomes sticky, parked hidden (-100%) without animating…
         cancelAnimationFrame(raf)
-        raf = requestAnimationFrame(() => { shown.value = true }) // …then slides in
+        raf = requestAnimationFrame(() => {
+          // Make sure the browser has the -100% start position before we move,
+          // otherwise it only ever sees the end state and the bar pops in.
+          void root.value?.offsetHeight
+          slide.value = 'reveal'
+          shown.value = true // …then slides in
+        })
       }
-      else {
+      else if (!shown.value) {
+        slide.value = 'reveal'
         shown.value = true
       }
     }
@@ -132,6 +149,13 @@ function onSlideEnd() {
 // Pinned (sticky) right now? A plain `sticky` bar always is; an auto-hide bar
 // only after a scroll-up reveal.
 const isPinned = computed(() => props.autoHide ? pinned.value : props.sticky)
+
+// Transition classes per direction (#5065). Reveal is slower and softer than hide.
+const transitionClass = computed(() => {
+  if (props.autoHide && slide.value === 'enter') return 'transition-none'
+  if (props.autoHide && slide.value === 'reveal') return 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+  return 'transition-transform duration-200 ease-out'
+})
 
 // `flush` also bleeds out of the host's TOP padding so there's no gap above the
 // bar, and while pinned it sticks at that same negative offset — right under the
@@ -158,8 +182,9 @@ onBeforeUnmount(() => cleanup())
 <template>
   <div
     ref="root"
-    class="min-h-8 flex items-center bg-default  transition-transform duration-200 ease-out"
+    class="min-h-8 flex items-center bg-default motion-reduce:transition-none"
     :class="[
+      transitionClass,
       bordered ? 'border-b border-default' : '',
       // auto-hide: sticky ONLY while pinned (a scroll-up reveal); otherwise the
       // bar lives in flow. A plain `sticky` bar (no auto-hide) always pins.

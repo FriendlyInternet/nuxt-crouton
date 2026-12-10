@@ -106,3 +106,68 @@ describe('CroutonSubBar auto-hide reveal leeway', () => {
     w.unmount(); scroller.remove()
   })
 })
+
+// #5065 review: the slide back in on scroll up is smoother than the slide out.
+describe('CroutonSubBar auto-hide slide timing', () => {
+  async function setup() {
+    const frames: FrameRequestCallback[] = []
+    const origRaf = globalThis.requestAnimationFrame
+    const origCaf = globalThis.cancelAnimationFrame
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => frames.push(cb)) as typeof requestAnimationFrame
+    globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame
+    const flushFrame = async () => {
+      const cbs = frames.splice(0)
+      cbs.forEach(cb => cb(0))
+      await nextTick()
+    }
+    const scroller = document.createElement('div')
+    document.body.appendChild(scroller)
+    let y = 0
+    Object.defineProperty(scroller, 'scrollTop', { get: () => y, configurable: true })
+    const SubBar = (await import('../../app/components/SubBar.vue')).default
+    const w = mount(SubBar, { props: { autoHide: true }, attachTo: scroller })
+    const scrollTo = async (next: number) => {
+      y = next
+      scroller.dispatchEvent(new Event('scroll'))
+      await nextTick()
+    }
+    const cls = () => (w.element as HTMLElement).classList
+    const done = () => {
+      w.unmount(); scroller.remove()
+      globalThis.requestAnimationFrame = origRaf
+      globalThis.cancelAnimationFrame = origCaf
+    }
+    return { scrollTo, flushFrame, cls, done }
+  }
+
+  it('reveal: pinned first at -100% without animating, shown one frame later with the reveal duration and curve', async () => {
+    const { scrollTo, flushFrame, cls, done } = await setup()
+    await scrollTo(400)
+    await scrollTo(340) // up 60 → reveal
+    // Same tick: pinned, but still hidden and not animating into its start position.
+    expect(cls().contains('sticky')).toBe(true)
+    expect(cls().contains('-translate-y-full')).toBe(true)
+    expect(cls().contains('transition-none')).toBe(true)
+    await flushFrame()
+    // One frame later: shown, sliding in slower and softer.
+    expect(cls().contains('translate-y-0')).toBe(true)
+    expect(cls().contains('-translate-y-full')).toBe(false)
+    expect(cls().contains('duration-300')).toBe(true)
+    expect(cls().contains('ease-[cubic-bezier(0.22,1,0.36,1)]')).toBe(true)
+    expect(cls().contains('motion-reduce:transition-none')).toBe(true)
+    done()
+  })
+
+  it('hide: scrolling down again keeps the quick duration-200 ease-out', async () => {
+    const { scrollTo, flushFrame, cls, done } = await setup()
+    await scrollTo(400)
+    await scrollTo(340)
+    await flushFrame()
+    await scrollTo(360) // down → hide
+    expect(cls().contains('-translate-y-full')).toBe(true)
+    expect(cls().contains('duration-200')).toBe(true)
+    expect(cls().contains('ease-out')).toBe(true)
+    expect(cls().contains('duration-300')).toBe(false)
+    done()
+  })
+})
