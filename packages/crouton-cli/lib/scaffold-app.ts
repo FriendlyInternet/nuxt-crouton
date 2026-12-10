@@ -8,6 +8,7 @@ import consola from 'consola'
 import { findModuleKey, loadModules } from './module-registry.ts'
 import { isCroutonMonorepo } from './utils/manifest-loader.ts'
 import { inspectPreservedConfig } from './utils/preserved-config.ts'
+import { authSchemaBlock } from './utils/update-schema-index.ts'
 
 // crouton-cli version, stamped into each scaffolded app's .crouton.json (provenance, #1233).
 const CROUTON_CLI_VERSION = (() => {
@@ -565,8 +566,7 @@ function tmplSchemaTs(): string {
   return `// Database schema exports
 // This file is auto-managed by crouton-generate
 
-// Export auth schema from crouton-auth package (includes teamSettings)
-export * from '@fyit/crouton-auth/server/database/schema/auth'
+${authSchemaBlock()}
 export * from './translations-ui'
 `
 }
