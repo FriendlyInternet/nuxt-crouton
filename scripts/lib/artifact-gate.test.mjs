@@ -247,6 +247,25 @@ test('#5123 T10: real failures still ping while another run exists, and never co
   }
 })
 
+test('#5123 T11: a doc-mentions report is not an answer, and an answer never covers unsaved edits', async () => {
+  const docMentions = { created_at: minsFromT0(2), user: { login: 'nuxt-harness[bot]' }, body: '<!-- doc-mentions -->\nDoc mentions: none' }
+  // edited files, posted doc-mentions, then ended "nothing left" without pushing → still pings
+  const nothing = harness({ comments: [docMentions] })
+  await nothing.run({ ...LOG_ENV }, withLog('PI_TASK_COMPLETE_NOTHING_LEFT'))
+  assert.equal(nothing.calls.failed.length, 1)
+  assert.equal(nothing.calls.created.length, 1)
+  assert.match(nothing.calls.created[0], /🔴/)
+  assert.doesNotMatch(nothing.calls.info.join('\n'), /via=answer/)
+  // the finish step could not save the edits (still_dirty=1, outcome success) → the dirty ping
+  for (const comments of [[docMentions], [answer]]) {
+    const dirty = harness({ comments })
+    await dirty.run({ PI_LEFT_DIRTY: '1', FINISH_OUTCOME: 'success' })
+    assert.equal(dirty.calls.failed.length, 1, comments[0].body)
+    assert.equal(dirty.calls.created.length, 1, comments[0].body)
+    assert.match(dirty.calls.created[0], /working tree is still dirty/, comments[0].body)
+  }
+})
+
 test('#4183 T6: a cancelled job with a past deadline is not our "ran out of time" case (#4161 owns it)', async () => {
   const h = harness()
   await h.run({ JOB_STATUS: 'cancelled', PI_OUTCOME: 'failure', PI_DEADLINE: String(nowS() - 30), PI_MINUTES: '37' })

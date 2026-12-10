@@ -27,9 +27,10 @@ export function decideDeliverable({
 
 // #5123: did the worker itself post a comment CREATED this run? Workflow notes (pipeline-note,
 // github-actions[bot]), the flow checklist (edited, not created, this run), plans and work-run
-// breadcrumbs do not count. `comments` may include older ones edited since t0 — hence created_at.
+// breadcrumbs do not count, nor the doc-mentions report every editing build posts (it is not an
+// answer). `comments` may include older ones edited since t0 — hence created_at.
 const WORKER_LOGIN = 'nuxt-harness[bot]'
-const NOT_AN_ANSWER = ['<!-- flow-checklist:', '<!-- work-run:', '<!-- pipeline-plan:']
+const NOT_AN_ANSWER = ['<!-- flow-checklist:', '<!-- work-run:', '<!-- pipeline-plan:', '<!-- doc-mentions -->']
 export function answeredThisRun(comments = [], sinceMs = 0) {
   return (comments || []).some((c) => {
     const t = Date.parse(c?.created_at)

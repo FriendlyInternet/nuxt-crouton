@@ -58,7 +58,7 @@ test('#5123 T1: an agent answer created after t0 counts, and decideDeliverable p
   assert.deepEqual(decideDeliverable({ answeredThisRun: answeredThisRun([answer5057], T0_5057) }), { ok: true, via: 'answer' })
 })
 
-test('#5123 T2: checklist edit, pipeline-note, plan, work-run breadcrumb and github-actions comments are not an answer', () => {
+test('#5123 T2: checklist edit, pipeline-note, plan, work-run breadcrumb, doc-mentions and github-actions comments are not an answer', () => {
   const after = '2026-12-09T23:48:00Z'
   const bot = { login: 'nuxt-harness[bot]' }
   const cases = [
@@ -67,6 +67,8 @@ test('#5123 T2: checklist edit, pipeline-note, plan, work-run breadcrumb and git
     { created_at: after, user: bot, body: '<!-- pipeline-plan:v1 -->\n### Reproduced' },
     { created_at: after, user: bot, body: '<!-- work-run:123 -->\nstarted' },
     { created_at: after, user: { login: 'github-actions[bot]' }, body: '🔴 ping' },
+    // the report every editing build posts (comment 7588081510 on #5123)
+    { created_at: after, user: bot, body: '<!-- doc-mentions -->\nDoc mentions: none' },
   ]
   for (const c of cases) assert.equal(answeredThisRun([c], T0_5057), false, c.body)
   assert.equal(answeredThisRun(cases, T0_5057), false)

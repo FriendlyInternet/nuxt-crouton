@@ -95,8 +95,9 @@ export async function artifactGate({ github, context, core, env = process.env, f
 
   const workBranchPushed = pushedThisRun({ committedAt: workBranch ? workBranch.committedAt : null, sinceMs, finishOutcome: env.FINISH_OUTCOME })
 
-  // #5123: the worker's own answer counts — but never covers a failed finish step (#1876).
-  const answered = answeredThisRun(comments, sinceMs) && env.FINISH_OUTCOME !== 'failure'
+  // #5123: the worker's own answer counts — but never covers a failed finish step (#1876), nor
+  // edits the finish step could not save (still_dirty=1 exits 0, so FINISH_OUTCOME stays success).
+  const answered = answeredThisRun(comments, sinceMs) && env.FINISH_OUTCOME !== 'failure' && env.PI_LEFT_DIRTY !== '1'
   const deliverable = decideDeliverable({ linkedPR, workBranchPushed, signoffHeld, alreadyClosed, createdSubIssues, answeredThisRun: answered })
   if (deliverable.ok) {
     core.info(`Artifact-gate OK for #${issue_number}: linkedPR=${linkedPR} signoffHeld=${signoffHeld} askedQuestion=${askedQuestion} alreadyClosed=${alreadyClosed} createdSubIssues=${createdSubIssues} workBranchPushed=${workBranchPushed} via=${deliverable.via}`)
