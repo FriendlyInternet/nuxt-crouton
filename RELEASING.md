@@ -27,7 +27,13 @@ npm has to be told that this repository's Release workflow may publish each pack
 once, from your own computer.
 
 **You need:** npm 11.15.0 or newer (`npm --version`; update with `npm i -g npm@latest`),
-two-factor login turned on for your npm account, and this repository checked out.
+two-factor login turned on for your npm account, the GitHub CLI, logged in (`gh auth login`),
+and this repository checked out.
+
+0. Create the GitHub environment the publish runs in: GitHub → **Settings** → **Environments**
+   → **New environment**, name it `npm-publish`. Under **Deployment branches and tags** pick
+   **Selected branches and tags** and add `main`. No secrets, no reviewers. npm will only accept
+   a publish from this environment, so a changed Release workflow on another branch cannot publish.
 
 1. Log in to npm:
 
@@ -48,9 +54,13 @@ two-factor login turned on for your npm account, and this repository checked out
      says a version is only "staged", run `npm stage approve` for it and run the script again.
    - **Allows the Release workflow to publish every package** (`npm trust github …`). npm asks
      for your two-factor code.
+   - **Replaces an older trust record that lacks the `npm-publish` environment** (it revokes the
+     old one, then creates the new one).
+   - **Stops before changing anything if step 0 is not done** — the `npm-publish` environment
+     must exist and only `main` may use it.
 
-   It is safe to run again: packages that already exist and already trust the workflow are
-   skipped.
+   It is safe to run again: packages that already exist and already trust the workflow in the
+   `npm-publish` environment are skipped; an older record without the environment is replaced.
 
 3. Reply `ok` on the **Version Packages** pull request.
 
