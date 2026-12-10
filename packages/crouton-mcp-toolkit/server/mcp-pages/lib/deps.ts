@@ -9,7 +9,7 @@
  * (which the module refuses unless crouton-pages + crouton-collab are extended).
  */
 import { readCollabRoomDoc, signalCollectionChange, updateCollabRoomDoc } from '@fyit/crouton-collab/server/utils/collabServerDoc'
-import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, movePageForMcp, setHomePageForMcp, updatePageSettingsForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
+import { createPageForMcp, getStoredPageContentForMcp, listTeamPagesForMcp, movePageForMcp, savePageContentForMcp, setHomePageForMcp, updatePageSettingsForMcp } from '@fyit/crouton-pages/server/utils/page-live-source'
 import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-placement-check'
 import type { PagesToolDeps } from './tools'
 import type { PagesAccess } from './auth'
@@ -22,10 +22,9 @@ import { coreBlocks, pageTypeMessages } from '#crouton-mcp-toolkit/page-catalog'
 export function pagesToolDeps(): PagesToolDeps {
   const appConfig = useAppConfig() as PageCatalogAppConfig & { croutonLayoutBlocks?: PagesToolDeps['registry'] }
   const registry = appConfig.croutonLayoutBlocks ?? {}
-  const runtime = useRuntimeConfig() as { croutonI18n?: { defaultLocale?: string } }
   return {
     teams: pagesTeamDeps(),
-    pages: { listTeamPagesForMcp, getStoredPageContentForMcp, createPageForMcp, setHomePageForMcp, updatePageSettingsForMcp, movePageForMcp },
+    pages: { listTeamPagesForMcp, getStoredPageContentForMcp, createPageForMcp, setHomePageForMcp, updatePageSettingsForMcp, movePageForMcp, savePageContentForMcp },
     room: {
       readCollabRoomDoc: ref => readCollabRoomDoc(ref),
       updateCollabRoomDoc: (ref, mutate, options) => updateCollabRoomDoc(ref, mutate, { presence: options?.presence })
@@ -34,10 +33,16 @@ export function pagesToolDeps(): PagesToolDeps {
     activity: pagesActivityDeps(),
     registry,
     checkLayout: checkLayoutForPlacement,
-    defaultLocale: runtime.croutonI18n?.defaultLocale || 'en',
+    ...siteLocales(),
     pageTypes: registeredPageTypes(appConfig),
     catalog: buildPageCatalog(appConfig, coreBlocks, pageTypeMessages)
   }
+}
+
+/** The app's default locale and its languages (crouton-i18n), for new pages and `save_page` (#5108). */
+function siteLocales(): Pick<PagesToolDeps, 'defaultLocale' | 'supportedLocales'> {
+  const i18n = (useRuntimeConfig() as { croutonI18n?: { defaultLocale?: string, supportedLocales?: string[] } }).croutonI18n ?? {}
+  return { defaultLocale: i18n.defaultLocale || 'en', supportedLocales: i18n.supportedLocales ?? [] }
 }
 
 /** The pages access the handler middleware put on the event (undefined → refused). */

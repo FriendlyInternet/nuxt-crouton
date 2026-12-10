@@ -22,6 +22,12 @@ import editPage from '../server/mcp-pages/tools/edit-page'
 import setHomePage from '../server/mcp-pages/tools/set-home-page'
 import updatePageSettings from '../server/mcp-pages/tools/update-page-settings'
 import movePage from '../server/mcp-pages/tools/move-page'
+import savePage from '../server/mcp-pages/tools/save-page'
+import addLayout from '../server/mcp-pages/tools/add-layout'
+import readPage from '../server/mcp-pages/tools/read-page'
+import listPages from '../server/mcp-pages/tools/list-pages'
+import listTeams from '../server/mcp-pages/tools/list-teams'
+import listLayoutBlocks from '../server/mcp-pages/tools/list-layout-blocks'
 import pagesHandler from '../server/mcp-pages/index'
 import { TEXT_NODE_TYPES } from '../server/mcp-pages/lib/page-catalog'
 
@@ -59,10 +65,25 @@ describe('page tool descriptions (#4613)', () => {
   })
 
   // covers: T4
-  it('create_page says it saves a draft; edit_page says the owner must click Save', () => {
+  it('create_page says it saves a draft; edit_page / add_layout / read_page say they save nothing themselves and point to save_page', () => {
     expect((createPage as unknown as Def).description).toMatch(/Saves the new page as a DRAFT right away \(no Save needed\)/)
-    expect((editPage as unknown as Def).description).toMatch(/Changes the LIVE editor only\. Nothing is saved until the owner clicks Save, so tell them to click Save\./)
+    expect((editPage as unknown as Def).description).toContain('Changes the LIVE editor only. edit_page saves nothing itself; the owner clicks Save, or call save_page if they asked you to save.')
     expect((setHomePage as unknown as Def).description).toMatch(/Never publishes/)
+    for (const tool of [editPage, addLayout, readPage, listPages, listTeams, listLayoutBlocks] as unknown as Def[]) {
+      expect(tool.description, tool.name).toContain('or call save_page if they asked you to save')
+      expect(tool.description, tool.name).not.toContain('Nothing is saved until')
+    }
+  })
+
+  // covers: #5108 T5
+  it('save_page says it saves content only, never publishes, and only when asked; the instructions name it', () => {
+    const save = (savePage as unknown as Def).description
+    expect(save).toBe('Saves the page\'s live text (what the open editor shows) into the saved page, for the given languages or all languages with live text. Only content; never publishes. Call it only when the person asked to save.')
+    expect(save).toContain('Only content; never publishes')
+    expect(save).toContain('only when the person asked to save')
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    expect(instructions).toContain('edit_page and add_layout change the LIVE document of a page — what the open editor shows. They never save by themselves: the owner reviews and clicks Save (Enregistrer). If the person asked you to save, call save_page, then tell them to reload an open editor before saving there.')
+    expect(instructions).not.toContain('They never save:')
   })
 
   // covers: T4 (#4194)
@@ -84,7 +105,7 @@ describe('page tool descriptions (#4613)', () => {
   // covers: T4
   it('the connection instructions carry the live-vs-saved line and set_home_page', () => {
     const { instructions } = pagesHandler as unknown as { instructions: string }
-    expect(instructions).toContain('create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).')
+    expect(instructions).toContain('create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing tell the owner to click Save (Enregistrer), unless they asked you to save: then call save_page.')
     expect(instructions).toContain('set_home_page')
     expect(instructions).toMatch(/markdown/)
   })

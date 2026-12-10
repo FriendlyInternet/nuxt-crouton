@@ -3,17 +3,21 @@
  *
  * Every query is scoped by `teamId` — a page id from another team reads as
  * not found. The reads only SELECT: the edit tools change the live collab room
- * and the owner saves. Four writes: `createPageForMcp` inserts a NEW page as a
+ * and the owner saves. Five writes: `createPageForMcp` inserts a NEW page as a
  * draft, `setHomePageForMcp` (#4613) renumbers the team's top-level page
  * `order` only, `updatePageSettingsForMcp` (#4194) changes settings and
- * per-locale title / slug / SEO, and `movePageForMcp` (#4194) changes parent /
- * order (with the subtree's path / depth). None publishes, deletes or changes a
+ * per-locale title / slug / SEO, `movePageForMcp` (#4194) changes parent /
+ * order (with the subtree's path / depth), and `savePageContentForMcp` (#5108)
+ * saves the live text of the given languages (`translations[locale].content`,
+ * plus the main language's flat `content`) with version copies and History
+ * metadata. None publishes or deletes; only `savePageContentForMcp` changes a
  * page's content.
  */
 import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesPages } from '../../collections/pages/server/database/schema'
 import { createPagesPage, reorderSiblingsPagesPages, updatePagesPage, updatePositionPagesPage } from '../../collections/pages/server/database/queries'
+import { contentChanged, keepPageVersions, pageActivityMetadata, trimForActivity } from './page-content-save'
 
 type Translations = Record<string, { title?: string, slug?: string, content?: unknown, [key: string]: unknown } | undefined>
 
@@ -335,6 +339,76 @@ export async function updatePageSettingsForMcp(
 }
 
 type Patches = Record<string, Partial<Record<string, unknown>>>
+
+export interface McpSavePageContentResult {
+  pageId: string
+  /** The languages written; empty when every given text equals the saved text. */
+  saved: string[]
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  /** History metadata: `itemTitle`, `locales`, `versions` (as the editor's Save records). */
+  metadata: { itemTitle?: string, locales?: string[], versions?: Record<string, string> }
+}
+
+/**
+ * Save the live text of one or more languages of one of the team's pages (#5108),
+ * as the editor's Save does for content: languages whose text equals the saved
+ * text are skipped; the rest get `translations[locale].content` (other keys and
+ * languages kept) and, for the main language (first stored translation), the
+ * flat `content` column. Then a version copy per saved language and the History
+ * metadata. Refuses a page not in this team (`page_not_found`). Never writes
+ * status, publishedAt, slug, title, config, parent or order.
+ */
+export async function savePageContentForMcp(
+  teamId: string,
+  userId: string,
+  pageId: string,
+  contents: Record<string, unknown>
+): Promise<{ data: McpSavePageContentResult | null, error: 'page_not_found' | null }> {
+  const row = await teamPageRow(teamId, pageId)
+  if (!row) return { data: null, error: 'page_not_found' }
+
+  const stored: Translations = row.translations ?? {}
+  const next = changedContents(stored, contents)
+  const saved = Object.keys(next)
+  if (!saved.length) return { data: { pageId, saved: [], before: null, after: null, metadata: {} }, error: null }
+
+  const { merged, updates } = contentUpdates(stored, next)
+  const result = await updatePagesPage(pageId, teamId, userId, updates as any, { seesAll: true }) as Record<string, unknown>
+
+  const versions = await keepPageVersions({ teamId, pageId, userId, prev: stored, next: merged, locales: saved })
+  const metadata = pageActivityMetadata({ prev: stored, next: merged, locales: saved, defaultLocale: siteDefaultLocale(), result, before: row, versions })
+  const { before, after } = trimForActivity(row, result)
+  return { data: { pageId, saved, before, after, metadata }, error: null }
+}
+
+/** The full row of one of the team's pages, or undefined. */
+async function teamPageRow(teamId: string, pageId: string): Promise<Record<string, any> | undefined> {
+  const rows = await (useDB() as any)
+    .select()
+    .from(pagesPages)
+    .where(and(eq(pagesPages.id, pageId), eq(pagesPages.teamId, teamId))) as Array<Record<string, any>>
+  return rows[0]
+}
+
+/** Each language's doc as stored JSON, only where it differs from the saved text. */
+function changedContents(stored: Translations, contents: Record<string, unknown>): Record<string, string> {
+  const texts = Object.entries(contents).map(([locale, doc]) => [locale, JSON.stringify(doc)] as const)
+  return Object.fromEntries(texts.filter(([locale, text]) => contentChanged(stored[locale]?.content, text)))
+}
+
+/** The merged translations, plus the main language's flat `content` when it is among the saved ones. */
+function contentUpdates(stored: Translations, next: Record<string, string>): { merged: Translations, updates: Record<string, unknown> } {
+  const merged: Translations = { ...stored }
+  for (const [locale, content] of Object.entries(next)) merged[locale] = { ...stored[locale], content }
+  const primary = Object.keys(stored)[0] ?? Object.keys(next)[0]!
+  const flat = primary in next ? { content: next[primary] } : {}
+  return { merged, updates: { translations: merged, ...flat } }
+}
+
+function siteDefaultLocale(): string {
+  return (useRuntimeConfig() as { croutonI18n?: { defaultLocale?: string } }).croutonI18n?.defaultLocale || 'en'
+}
 
 /**
  * What the write changed, for Activité (#4843): each written column's old → new

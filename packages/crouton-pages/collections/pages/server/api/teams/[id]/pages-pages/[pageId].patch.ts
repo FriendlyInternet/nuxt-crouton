@@ -1,12 +1,11 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // requireCan('pages:edit') handles team resolution, membership and the action check (#4711)
-import { eq, and, desc, inArray } from 'drizzle-orm'
-import { nanoid } from 'nanoid'
+import { eq, and } from 'drizzle-orm'
 import { useNitroApp } from 'nitropack/runtime'
-import { pagesPages, pagesVersions } from '../../../../database/schema'
+import { pagesPages } from '../../../../database/schema'
 import { updatePagesPage, getPagesPagesByIds } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
-import { isLiveContentUnsaved } from '../../../../../../../app/utils/page-unsaved'
+import { changedLocales, keepPageVersions, pageActivityMetadata, trimForActivity } from '../../../../../../../server/utils/page-content-save'
 import { z } from 'zod'
 
 const bodySchema = z.object({
@@ -39,59 +38,8 @@ const bodySchema = z.object({
   locale: z.string().optional()
 }).partial().strip()
 
-const LOCALE_FIELDS = ['title', 'slug', 'content', 'seoTitle', 'seoDescription'] as const
-// undefined, null and '' are the same "no value"
-const norm = (v: unknown) => (v === undefined || v === null || v === '') ? null : v
-/** True for content that is not a TipTap doc (plain text, a non-doc JSON); false for no value or a doc (#5013). */
-export function isNonDocValue(v: unknown): boolean {
-  if (v === undefined || v === null || v === '') return false
-  let parsed: unknown = v
-  if (typeof v === 'string') {
-    try { parsed = JSON.parse(v) }
-    catch { return true }
-  }
-  return !(parsed && typeof parsed === 'object' && (parsed as any).type === 'doc')
-}
-
-/** Content compared by meaning, so the live doc's spelling doesn't count; non-doc text falls back to a plain compare (#5013). */
-function contentChanged(a: unknown, b: unknown): boolean {
-  if (isNonDocValue(a) || isNonDocValue(b)) return norm(a) !== norm(b)
-  return isLiveContentUnsaved(b, a)
-}
-
-/** Languages whose saved text really differs, plus added/deleted languages (#4934). */
-export function changedLocales(before: Record<string, any>, after: Record<string, any>): string[] {
-  const out: string[] = []
-  for (const loc of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    const a = before[loc], b = after[loc]
-    if (!a !== !b) out.push(loc) // added or deleted
-    else if (a && b && LOCALE_FIELDS.some(f => f === 'content'
-      ? contentChanged(a.content, b.content)
-      : norm(a[f]) !== norm(b[f]))) out.push(loc)
-  }
-  return out
-}
-
-/** Flat copies of the main language; `translations` carries them, so History skips them (#5013). */
-const FLAT_COPIES = ['title', 'slug', 'content', 'seoTitle', 'seoDescription']
-/** A new object without the flat copies. */
-function activityRow(row: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...row }
-  for (const k of FLAT_COPIES) delete out[k]
-  return out
-}
-const isEmptyValue = (v: unknown) => v === undefined || v === null || v === ''
-  || (typeof v === 'object' && (JSON.stringify(v) === '{}' || JSON.stringify(v) === '[]'))
-/** History copies of before/after: no flat copies, no columns empty on both sides (#5013). */
-function trimForActivity(before: Record<string, unknown> | null, after: Record<string, unknown>) {
-  const a = activityRow(after)
-  if (!before) return { before: null, after: a }
-  const b = activityRow(before)
-  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (isEmptyValue(a[k]) && isEmptyValue(b[k])) { delete a[k]; delete b[k] }
-  }
-  return { before: b, after: a }
-}
+// The shared save core (#5108); re-exported because tests import these from this route
+export { changedLocales, isNonDocValue } from '../../../../../../../server/utils/page-content-save'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
@@ -163,45 +111,22 @@ export default defineEventHandler(async (event) => {
 
   // Keep a copy of each language whose text changed, newest 20 per page per language (#5053).
   // Guarded: a failed copy never fails the save; it only leaves `versions` out of History.
-  let versions: Record<string, string> | undefined
-  try {
-    const db = useDB() as any
-    const out: Record<string, string> = {}
-    for (const loc of changedLocs) {
-      const next = (body.translations as any)?.[loc]?.content
-      if (next === undefined || next === null || next === '') continue // removed language, or title only
-      if (!contentChanged(prevTranslations[loc]?.content, next)) continue
-      const id = nanoid()
-      await db.insert(pagesVersions).values({ id, teamId: team.id, pageId, locale: loc, content: next, createdAt: new Date(), createdBy: user.id })
-      out[loc] = id
-      // Trim to the newest 20 in code: no `.limit()`/`.offset()` (SQLite needs LIMIT before OFFSET)
-      const rows = await db.select({ id: pagesVersions.id }).from(pagesVersions)
-        .where(and(eq(pagesVersions.teamId, team.id), eq(pagesVersions.pageId, pageId), eq(pagesVersions.locale, loc)))
-        .orderBy(desc(pagesVersions.createdAt), desc(pagesVersions.id)) as Array<{ id: string }>
-      const extra = rows.slice(20).map(r => r.id)
-      if (extra.length) await db.delete(pagesVersions).where(inArray(pagesVersions.id, extra))
-    }
-    if (Object.keys(out).length) versions = out
-  }
-  catch (err) {
-    console.error('[pages-pages] Version write failed:', err)
-    versions = undefined
-  }
+  const versions = await keepPageVersions({
+    teamId: team.id, pageId, userId: user.id, prev: prevTranslations,
+    next: body.translations as Record<string, any> | undefined, locales: changedLocs,
+  })
 
   // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
   try {
-    // The page name History shows (#5013): the changed language's title, else the default's, else any
-    const src: Record<string, any> = (body.translations ?? (before as any)?.translations ?? {}) as Record<string, any>
-    const itemTitle = (locales?.length === 1 && src[locales[0]!]?.title)
-      || src[defaultLocale]?.title
-      || Object.values(src).find((t: any) => t?.title)?.title
-      || (result as any)?.title
-      || (before as any)?.title
+    const metadata = pageActivityMetadata({
+      prev: (before as any)?.translations, next: body.translations as Record<string, any> | undefined,
+      locales, defaultLocale, result, before, versions,
+    })
     const trimmed = trimForActivity(before, result as Record<string, unknown>)
     await useNitroApp().hooks.callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'pagesPages',
       itemId: pageId, before: before && trimmed.before, after: trimmed.after, source: 'crouton-pages',
-      metadata: { ...(itemTitle ? { itemTitle } : {}), ...(locales ? { locales } : {}), ...(versions ? { versions } : {}) },
+      metadata,
     })
   }
   catch (err) { console.error('[pages-pages] Activity hook failed:', err) }
