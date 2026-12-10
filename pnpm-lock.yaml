@@ -1008,6 +1008,9 @@ importers:
 
   packages/crouton-catalog:
     dependencies:
+      '@fyit/crouton-auth':
+        specifier: workspace:0.x
+        version: link:../crouton-auth
       '@fyit/crouton-core':
         specifier: workspace:0.x
         version: link:../crouton-core

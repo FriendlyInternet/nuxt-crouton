@@ -4,10 +4,12 @@
     "@fyit/crouton-admin",
     "@fyit/crouton-ai",
     "@fyit/crouton-analytics",
+    "@fyit/crouton-assets",
     "@fyit/crouton-audio",
     "@fyit/crouton-auth",
     "@fyit/crouton-bookings",
     "@fyit/crouton-calendar",
+    "@fyit/crouton-catalog",
     "@fyit/crouton-charts",
     "@fyit/crouton-cli",
     "@fyit/crouton-collab",
@@ -24,13 +26,10 @@
     "@fyit/crouton-mcp",
     "@fyit/crouton-mcp-toolkit",
     "@fyit/crouton-pages",
+    "@fyit/crouton-printing",
     "@fyit/crouton-sales",
     "@fyit/crouton-themes",
     "@fyit/crouton-three"
   ],
-  "excluded": {
-    "@fyit/crouton-assets": "#5054",
-    "@fyit/crouton-catalog": "#5054",
-    "@fyit/crouton-printing": "#5054"
-  }
+  "excluded": {}
 }
