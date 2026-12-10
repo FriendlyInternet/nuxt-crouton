@@ -101,6 +101,64 @@ async function scrollPageToEnd(page: Page): Promise<void> {
   })
 }
 
+const NO_COLOUR = 'rgba(0, 0, 0, 0)'
+const DIALOG_SELECTOR = '[data-slot=content][role=dialog]'
+
+/** The colours of `html`, `body` and the admin frame. */
+const pageColours = (page: Page) => page.evaluate(() => {
+  const bg = (el: Element | null) => el ? getComputedStyle(el).backgroundColor : ''
+  return {
+    html: bg(document.documentElement),
+    body: bg(document.body),
+    frame: bg(document.querySelector('.crouton-doc-scroll')),
+    innerHeight
+  }
+})
+
+/** The first solid background of a screen-sized box above the bottom middle point, below `body`. */
+const screenColour = (page: Page) => page.evaluate((none) => {
+  for (let s: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5); s && s !== document.body; s = s.parentElement) {
+    const r = s.getBoundingClientRect()
+    const colour = getComputedStyle(s).backgroundColor
+    if (colour !== none && r.width >= 0.9 * innerWidth && r.height >= innerHeight / 2) return colour
+  }
+  return ''
+}, NO_COLOUR)
+
+/** Simplified WebKit bottom-edge pick: walk up from the bottom middle, stop at the first fixed/sticky full-width box. */
+const bottomEdge = (page: Page) => page.evaluate(({ none, selector }) => {
+  const minW = 0.9 * innerWidth
+  const colors: string[] = []
+  let container: Element | null = null
+  for (let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5); el && el !== document.documentElement; el = el.parentElement) {
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    const wide = r.width >= minW
+    if (cs.backgroundColor !== none && wide && r.width > 10 && r.height > 10 && !colors.includes(cs.backgroundColor)) colors.push(cs.backgroundColor)
+    if ((cs.position === 'fixed' || cs.position === 'sticky') && wide) { container = el; break }
+  }
+  const boxes = document.querySelectorAll(selector)
+  const dialog = boxes[boxes.length - 1] || null
+  return { container: !!container, containerIsDialog: !!dialog && container === dialog, colors }
+}, { none: NO_COLOUR, selector: DIALOG_SELECTOR })
+
+/** The last open slide-over: its bottom, its colour, and where its content ends once scrolled to the end. */
+const dialogBox = (page: Page) => page.evaluate((selector) => {
+  const boxes = document.querySelectorAll(selector)
+  const dialog = boxes[boxes.length - 1]
+  if (!dialog) return { dialogBottom: -1, dialogBg: '', contentEnd: -1, scrollerBottom: -1 }
+  const base = { dialogBottom: dialog.getBoundingClientRect().bottom, dialogBg: getComputedStyle(dialog).backgroundColor }
+  // where the slide-over's content ends: its own scroller scrolled to the end (☰ list), else its inner box
+  const scroller = dialog.querySelector<HTMLElement>(':scope > [data-slot=body]')
+  if (!scroller) {
+    const inner = dialog.querySelector(':scope > div')
+    return { ...base, contentEnd: inner ? inner.getBoundingClientRect().bottom : -1, scrollerBottom: -1 }
+  }
+  scroller.scrollTop = scroller.scrollHeight
+  const last = scroller.lastElementChild
+  return { ...base, contentEnd: last ? last.getBoundingClientRect().bottom : -1, scrollerBottom: scroller.getBoundingClientRect().bottom }
+}, DIALOG_SELECTOR)
+
 /**
  * What sits behind Safari's bottom bar (#5086): the colours of `html`, `body`
  * and the admin frame, plus a simplified copy of WebKit's bottom-edge pick
@@ -110,59 +168,16 @@ async function scrollPageToEnd(page: Page): Promise<void> {
  * screen actually paints there (the first solid background of a screen-sized box
  * — ≥90% wide, ≥half as tall — above the bottom middle point, below `body`), and the last open dialog box (a slide-over) —
  * its bottom, its colour, and where its content ends once scrolled to the end.
+ * Assembled from the four small reads above, in the same order as before (the
+ * slide-over's list is scrolled last).
  */
-const behindBar = (page: Page) => page.evaluate(() => {
-  const NONE = 'rgba(0, 0, 0, 0)'
-  const bg = (el: Element | null) => el ? getComputedStyle(el).backgroundColor : ''
-  const minW = 0.9 * innerWidth
-  const colors: string[] = []
-  let container: Element | null = null
-  let screen = ''
-  for (let s: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5); s && s !== document.body; s = s.parentElement) {
-    const r = s.getBoundingClientRect()
-    if (bg(s) !== NONE && r.width >= minW && r.height >= innerHeight / 2) { screen = bg(s); break }
-  }
-  let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5)
-  while (el && el !== document.documentElement) {
-    const cs = getComputedStyle(el)
-    const r = el.getBoundingClientRect()
-    if (cs.backgroundColor !== NONE && r.width >= minW && r.width > 10 && r.height > 10 && !colors.includes(cs.backgroundColor)) colors.push(cs.backgroundColor)
-    if ((cs.position === 'fixed' || cs.position === 'sticky') && r.width >= minW) { container = el; break }
-    el = el.parentElement
-  }
-  const boxes = document.querySelectorAll('[data-slot=content][role=dialog]')
-  const dialog = boxes[boxes.length - 1] || null
-  // where the slide-over's content ends: its own scroller scrolled to the end (☰ list), else its inner box
-  let contentEnd = -1
-  let scrollerBottom = -1
-  if (dialog) {
-    const scroller = dialog.querySelector<HTMLElement>(':scope > [data-slot=body]')
-    if (scroller) {
-      scroller.scrollTop = scroller.scrollHeight
-      scrollerBottom = scroller.getBoundingClientRect().bottom
-      const last = scroller.lastElementChild
-      contentEnd = last ? last.getBoundingClientRect().bottom : -1
-    }
-    else {
-      const inner = dialog.querySelector(':scope > div')
-      contentEnd = inner ? inner.getBoundingClientRect().bottom : -1
-    }
-  }
-  return {
-    html: bg(document.documentElement),
-    body: bg(document.body),
-    frame: bg(document.querySelector('.crouton-doc-scroll')),
-    screen,
-    container: !!container,
-    containerIsDialog: !!dialog && container === dialog,
-    colors,
-    dialogBottom: dialog ? dialog.getBoundingClientRect().bottom : -1,
-    dialogBg: bg(dialog),
-    contentEnd,
-    scrollerBottom,
-    innerHeight
-  }
-})
+async function behindBar(page: Page) {
+  const colours = await pageColours(page)
+  const screen = await screenColour(page)
+  const edge = await bottomEdge(page)
+  const dialog = await dialogBox(page)
+  return { ...colours, screen, ...edge, ...dialog }
+}
 
 /** `html` and `body` carry the frame's colour, so no lighter strip shows under Safari's bar (#5086). */
 async function expectPageColourBehindBar(page: Page, label: string): Promise<void> {
