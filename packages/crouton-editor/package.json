@@ -50,6 +50,7 @@
     "yjs": "^13.6.0"
   },
   "devDependencies": {
+    "@tiptap/starter-kit": "^3",
     "@vitejs/plugin-vue": "^6.0.0",
     "happy-dom": "catalog:",
     "vitest": "catalog:"
