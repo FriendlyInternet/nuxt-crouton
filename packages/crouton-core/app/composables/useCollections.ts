@@ -103,7 +103,8 @@ interface CollectionConfig {
    *   enabled: true,           // Show in admin sidebar (default: true)
    *   icon: 'i-lucide-users',  // Lucide icon class
    *   label: 'Users',          // Override display name
-   *   order: 10                // Sort order in navigation
+   *   order: 10,               // Sort order in navigation
+   *   topLevel: true           // own entry in the app area, next to Pages/Media
    * }
    */
   adminNav?: {
@@ -111,6 +112,12 @@ interface CollectionConfig {
     icon?: string
     label?: string
     order?: number
+    /**
+     * Show as its own entry in the app area of the admin sidebar and the Manage site menu
+     * (after the collection groups, next to Pages/Media), instead of inside its
+     * Content/Media/Collections group. Default: false.
+     */
+    topLevel?: boolean
   }
   /**
    * i18n key for the singular name used in form titles and the save button;

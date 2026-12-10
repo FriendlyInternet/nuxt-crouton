@@ -120,6 +120,7 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
+      actions: read # the artifact-gate lists this workflow's runs to spot a queued duplicate (#5123)
     outputs:
       rl_start: ${{ steps.rl-start.outputs.rl_start }}
       conflict: ${{ steps.revise.outputs.conflict }}

@@ -6,9 +6,10 @@ const T0 = '2026-01-01T00:00:00Z'
 const AFTER = '2026-01-01T01:00:00Z'
 const BASE = { ISSUE_NUMBER: '7', RUN_START: T0, TRIGGER: 'issues', AGENT_RUNNER_LABEL: 'gh' }
 
-function harness({ comments = [], timeline = [], issue = {}, subs = [], branch = null, childTimeline = [] } = {}) {
-  const calls = { failed: [], info: [], created: [] }
-  const core = { setFailed: (m) => calls.failed.push(m), info: (m) => calls.info.push(m), warning() {}, error() {} }
+// `runs`/`me` (#5123): stub the workflow-runs lookup; `runs: 'throw'` makes the list fail.
+function harness({ comments = [], timeline = [], issue = {}, subs = [], branch = null, childTimeline = [], runs = null, me = null } = {}) {
+  const calls = { failed: [], info: [], created: [], notice: [], warning: [], runLookups: 0 }
+  const core = { setFailed: (m) => calls.failed.push(m), info: (m) => calls.info.push(m), notice: (m) => calls.notice.push(m), warning: (m) => calls.warning.push(m), error() {} }
   const github = {
     paginate: async (fn, p) => {
       if (fn === 'comments') return comments
@@ -26,7 +27,15 @@ function harness({ comments = [], timeline = [], issue = {}, subs = [], branch =
         getRef: async () => { if (!branch) throw new Error('404'); return { data: { object: { sha: 'abcdef123' } } } },
         getCommit: async () => ({ data: { committer: { date: branch } } }),
       },
+      ...(runs ? { actions: { getWorkflowRun: async () => { calls.runLookups++; return { data: me } } } } : {}),
     },
+    ...(runs ? {
+      request: async () => {
+        calls.runLookups++
+        if (runs === 'throw') throw new Error('403 Resource not accessible')
+        return { data: { workflow_runs: runs } }
+      },
+    } : {}),
   }
   const run = (env, opts = {}) => artifactGate({ github, core, context: { repo: { owner: 'o', repo: 'r' }, runId: 1, serverUrl: 'https://x', payload: {} }, env: { ...BASE, ...env }, fs: { existsSync: () => false }, execFileSync: () => '', ...opts })
   return { calls, run }
@@ -176,6 +185,85 @@ test('#4183 T6: plan-mode crash (no deadline, no log) → "upstream of pi", neve
   await h.run({ PI_OUTCOME: 'failure', PI_DEADLINE: '', PI_MINUTES: '' })
   assert.match(h.calls.created[0], /upstream of pi/)
   assert.doesNotMatch(h.calls.created[0], /ran out of time/)
+})
+
+// ── #5123 — the worker's answer, and a queued duplicate run ──
+const minsFromT0 = (m) => new Date(Date.parse(T0) + m * 60000).toISOString()
+const withLog = (text) => ({ fs: { existsSync: () => true, readFileSync: () => text } })
+const LOG_ENV = { PI_EXEC_LOG: '/tmp/pi.log' }
+const answer = { created_at: minsFromT0(1), updated_at: minsFromT0(1), user: { login: 'nuxt-harness[bot]' }, body: '> 🤖 **pi.dev harness** · agent pipeline (CI)\n\n## Findings\nThe cause is …' }
+// #5042 shape, shifted onto T0: this run was queued 11 min before t0 behind a run that succeeded 1 min before t0.
+const ME = { id: 1, display_title: '#7 · plan', created_at: minsFromT0(-11), status: 'in_progress' }
+const FIRST = { id: 2, display_title: '#7 · plan', created_at: minsFromT0(-14), updated_at: minsFromT0(-1), status: 'completed', conclusion: 'success', html_url: 'https://x/runs/2' }
+const RUNS_5042 = [ME, FIRST]
+
+test('#5123 T8: an answer after t0 + NOTHING_LEFT in the log → OK via answer, no ping', async () => {
+  const h = harness({ comments: [answer] })
+  await h.run({ ...LOG_ENV }, withLog('… PI_TASK_COMPLETE_NOTHING_LEFT'))
+  assert.deepEqual(h.calls.failed, [])
+  assert.match(h.calls.info.join('\n'), /via=answer/)
+  assert.equal(h.calls.created.filter((b) => /🔴/.test(b)).length, 0)
+  assert.match(h.calls.created[0], /posted its answer on the issue/)
+})
+
+test('#5123 T9: a queued duplicate with a weak cause passes quietly; a failed lookup or notes-only still ping', async () => {
+  for (const log of ['… PI_TASK_COMPLETE_NOTHING_LEFT', 'pi said something nobody recognises']) {
+    const h = harness({ runs: RUNS_5042, me: ME })
+    await h.run({ ...LOG_ENV }, withLog(log))
+    assert.deepEqual(h.calls.failed, [], log)
+    assert.equal(h.calls.created.length, 0, log)
+    assert.match(h.calls.notice.join('\n'), /another run is already working this ticket → https:\/\/x\/runs\/2/)
+  }
+  const thrown = harness({ runs: 'throw', me: ME })
+  await thrown.run({ ...LOG_ENV }, withLog('PI_TASK_COMPLETE_NOTHING_LEFT'))
+  assert.equal(thrown.calls.failed.length, 1)
+  assert.equal(thrown.calls.created.length, 1)
+  assert.match(thrown.calls.created[0], /NOTHING left to do/)
+  assert.match(thrown.calls.warning.join('\n'), /other-run check skipped/)
+  const notes = harness({ comments: [
+    { created_at: minsFromT0(-10), updated_at: minsFromT0(1), user: { login: 'nuxt-harness[bot]' }, body: '<!-- flow-checklist:7 -->\n- [x] plan' },
+    { created_at: minsFromT0(2), user: { login: 'nuxt-harness[bot]' }, body: '<!-- pipeline-note -->\nnote' },
+  ] })
+  await notes.run({ ...LOG_ENV }, withLog('PI_TASK_COMPLETE_NOTHING_LEFT'))
+  assert.equal(notes.calls.failed.length, 1)
+  assert.equal(notes.calls.created.length, 1)
+  assert.match(notes.calls.created[0], /🔴/)
+})
+
+test('#5123 T10: real failures still ping while another run exists, and never consult it', async () => {
+  const cases = [
+    { name: 'harness failed after commit', h: { branch: minsFromT0(5) }, env: { FINISH_OUTCOME: 'failure' }, opts: {}, re: /the HARNESS failed after committing/ },
+    { name: 'out of credit', h: {}, env: { ...LOG_ENV }, opts: withLog('Error: credit balance is too low'), re: /out of credit/ },
+    { name: 'cancelled', h: {}, env: { JOB_STATUS: 'cancelled', JOB_TIMEOUT_MIN: '45', RUNNER_TEMP: '/tmp/rt' }, opts: { now: at(5) }, re: /cancelled/ },
+    { name: 'answer + failed finish', h: { comments: [answer] }, env: { FINISH_OUTCOME: 'failure' }, opts: {}, re: /the finish step/ },
+  ]
+  for (const c of cases) {
+    const h = harness({ ...c.h, runs: RUNS_5042, me: ME })
+    await h.run(c.env, c.opts)
+    assert.equal(h.calls.created.length, 1, c.name)
+    assert.equal(h.calls.failed.length, 1, c.name)
+    assert.match(h.calls.created[0], c.re, c.name)
+    assert.equal(h.calls.runLookups, 0, c.name)
+  }
+})
+
+test('#5123 T11: a doc-mentions report is not an answer, and an answer never covers unsaved edits', async () => {
+  const docMentions = { created_at: minsFromT0(2), user: { login: 'nuxt-harness[bot]' }, body: '<!-- doc-mentions -->\nDoc mentions: none' }
+  // edited files, posted doc-mentions, then ended "nothing left" without pushing → still pings
+  const nothing = harness({ comments: [docMentions] })
+  await nothing.run({ ...LOG_ENV }, withLog('PI_TASK_COMPLETE_NOTHING_LEFT'))
+  assert.equal(nothing.calls.failed.length, 1)
+  assert.equal(nothing.calls.created.length, 1)
+  assert.match(nothing.calls.created[0], /🔴/)
+  assert.doesNotMatch(nothing.calls.info.join('\n'), /via=answer/)
+  // the finish step could not save the edits (still_dirty=1, outcome success) → the dirty ping
+  for (const comments of [[docMentions], [answer]]) {
+    const dirty = harness({ comments })
+    await dirty.run({ PI_LEFT_DIRTY: '1', FINISH_OUTCOME: 'success' })
+    assert.equal(dirty.calls.failed.length, 1, comments[0].body)
+    assert.equal(dirty.calls.created.length, 1, comments[0].body)
+    assert.match(dirty.calls.created[0], /working tree is still dirty/, comments[0].body)
+  }
 })
 
 test('#4183 T6: a cancelled job with a past deadline is not our "ran out of time" case (#4161 owns it)', async () => {
