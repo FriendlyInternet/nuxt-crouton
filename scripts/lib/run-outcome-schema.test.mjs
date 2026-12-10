@@ -17,3 +17,14 @@ test('per-run fields pass through; harness/model may be "unknown"', () => {
   assert.equal(r.record.api_calls, null)
   assert.deepEqual(r.record.overlap, ['3'])
 })
+
+test('#5122 T4 produced_refs is kept on a run record; absent stays absent', () => {
+  const base = { ts: '2026-12-10T00:00:00Z', flow: 'ticket-revise.yml', harness: 'pi', model: 'M', run_id: 9 }
+  const r = validate({ ...base, produced: ['edit'], produced_ids: [5], produced_refs: ['#5013'] })
+  assert.ok(r.ok, JSON.stringify(r.errors))
+  assert.deepEqual(r.record.produced, ['edit'])
+  assert.deepEqual(r.record.produced_refs, ['#5013'])
+  const r2 = validate({ ...base, produced: ['nothing'], produced_ids: [] })
+  assert.ok(r2.ok, JSON.stringify(r2.errors))
+  assert.equal('produced_refs' in r2.record, false)
+})
