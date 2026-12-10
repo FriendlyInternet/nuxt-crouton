@@ -2,6 +2,7 @@
   "gate": [
     "@fyit/canary-target",
     "@fyit/crouton-admin",
+    "@fyit/crouton-ai",
     "@fyit/crouton-analytics",
     "@fyit/crouton-audio",
     "@fyit/crouton-auth",
@@ -10,27 +11,26 @@
     "@fyit/crouton-charts",
     "@fyit/crouton-cli",
     "@fyit/crouton-collab",
+    "@fyit/crouton-core",
     "@fyit/crouton-devtools",
     "@fyit/crouton-editor",
     "@fyit/crouton-email",
+    "@fyit/crouton-events",
     "@fyit/crouton-feedback",
     "@fyit/crouton-flow",
+    "@fyit/crouton-i18n",
+    "@fyit/crouton-layout",
+    "@fyit/crouton-maps",
     "@fyit/crouton-mcp",
     "@fyit/crouton-mcp-toolkit",
     "@fyit/crouton-pages",
+    "@fyit/crouton-sales",
     "@fyit/crouton-themes",
     "@fyit/crouton-three"
   ],
   "excluded": {
-    "@fyit/crouton-ai": "#3871",
-    "@fyit/crouton-assets": "#3871",
-    "@fyit/crouton-catalog": "#3871",
-    "@fyit/crouton-core": "#3871",
-    "@fyit/crouton-events": "#3871",
-    "@fyit/crouton-i18n": "#3871",
-    "@fyit/crouton-layout": "#3871",
-    "@fyit/crouton-maps": "#3871",
-    "@fyit/crouton-printing": "#3871",
-    "@fyit/crouton-sales": "#3871"
+    "@fyit/crouton-assets": "#5054",
+    "@fyit/crouton-catalog": "#5054",
+    "@fyit/crouton-printing": "#5054"
   }
 }

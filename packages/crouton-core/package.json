@@ -29,7 +29,7 @@
     }
   },
   "scripts": {
-    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "build": "unbuild",
     "dev": "unbuild --stub",
     "prepack": "pnpm build",
