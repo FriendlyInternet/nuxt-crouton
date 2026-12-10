@@ -13,19 +13,21 @@
  *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
  *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
  *        saving shows the saved message and removes it (#4612).
- *   T8 — Safari's bottom-edge pick (the first fixed/sticky full-width box at the
- *        bottom middle) finds exactly one solid colour, equal to the colour
- *        actually painted at the bottom middle (the nearest solid background
- *        from the hit element up), on the fixed layout builder (phone, light +
- *        dark, desktop); on the page-scrolling collection list either no fixed
- *        box or that same colour (#5086).
+ *   T8 — on a fixed-box (data-crouton-fill) screen the admin frame runs to the
+ *        screen's full height (`100lvh`), not to the small viewport, so on iOS
+ *        Safari the page runs under the floating bottom bar; the admin viewport
+ *        meta carries `viewport-fit=cover` (#5086). minimal: layout builder;
+ *        with-pages: Pages workspace and under the page editor slide-over;
+ *        with-bookings: Bookings.
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { collectionUrl, ensureAuthed, TEAM_FILE, FIXTURE } from './helpers'
+import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { collectionUrl, config, ensureAuthed, surfaceUrl, TEAM_FILE, FIXTURE } from './helpers'
 
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1280, height: 844 }
@@ -96,35 +98,37 @@ async function scrollPageToEnd(page: Page): Promise<void> {
 }
 
 /**
- * Simplified copy of WebKit `LocalFrameView::fixedContainerEdges` (Safari 26's
- * bar tint) for the bottom edge: hit-test the bottom middle (4px margin), walk
- * up, keep solid backgrounds of boxes at least 90% wide, and stop at the first
- * fixed/sticky full-width box. A transparent fixed frame yields `colors: []`,
- * which makes Safari sample pixels / keep an older colour (#5086). `painted` is
- * the colour the user sees there: the nearest solid background from the hit
- * element up (body's when every box is transparent).
+ * The admin frame (`.crouton-doc-scroll`) against the screen's full height: a
+ * fixed probe of `100lvh` (the large viewport — what is under Safari's floating
+ * bar too). The frame must be fixed at the top and end at that height (#5086).
  */
-const bottomEdge = (page: Page) => page.evaluate(() => {
-  const minW = 0.9 * innerWidth
-  const colors: string[] = []
-  let container = false
-  let painted = ''
-  let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5)
-  while (el && el !== document.documentElement) {
-    const cs = getComputedStyle(el)
-    const r = el.getBoundingClientRect()
-    const bg = cs.backgroundColor
-    const solid = !!bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent'
-    if (solid && !painted) painted = bg
-    if (solid && r.width >= minW && r.width > 10 && r.height > 10 && !colors.includes(bg)) colors.push(bg)
-    if ((cs.position === 'fixed' || cs.position === 'sticky') && r.width >= minW) {
-      container = true
-      break
-    }
-    el = el.parentElement
+const frameFill = (page: Page) => page.evaluate(() => {
+  const frame = document.querySelector('.crouton-doc-scroll')
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none'
+  document.body.appendChild(probe)
+  const screen = probe.getBoundingClientRect().height
+  probe.remove()
+  const r = frame?.getBoundingClientRect()
+  return {
+    position: frame ? getComputedStyle(frame).position : '',
+    top: r?.top ?? -1,
+    bottom: r?.bottom ?? -1,
+    screen,
+    innerHeight,
+    viewport: document.querySelector('meta[name=viewport]')?.getAttribute('content') || ''
   }
-  return { container, colors, painted: painted || getComputedStyle(document.body).backgroundColor }
 })
+
+async function expectFrameFillsScreen(page: Page, label: string): Promise<void> {
+  const m = await frameFill(page)
+  const info = `${label}: ${JSON.stringify(m)}`
+  expect(m.position, info).toBe('fixed')
+  expect(m.top, info).toBe(0)
+  expect(Math.abs(m.bottom - m.screen), `${info} — the frame's bottom is the screen's full height`).toBeLessThanOrEqual(1)
+  expect(m.bottom, info).toBeGreaterThanOrEqual(m.innerHeight)
+  expect(m.viewport, info).toContain('viewport-fit=cover')
+}
 
 const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
   .evaluate(el => getComputedStyle(el).position)
@@ -205,45 +209,12 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
   })
 
   // covers: T8
-  test('the fixed admin frame gives Safari\'s bottom edge one solid screen colour (#5086)', async ({ page }) => {
+  test('the fixed admin frame runs to the screen\'s full height on the layout builder (#5086)', async ({ page }) => {
     test.setTimeout(240000)
-    const slug = teamSlug()
-    const layoutUrl = `${base}/admin/${slug}/layout`
-    const waitFill = () => expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
-    const expectSolid = async (label: string) => {
-      const edge = await bottomEdge(page)
-      expect(edge.container, `${label}: a fixed box at the bottom edge`).toBe(true)
-      expect(edge.colors, `${label}: one solid colour equal to the colour painted at the bottom middle`).toEqual([edge.painted])
-    }
-
-    // (a) phone, light
     await page.setViewportSize(PHONE)
-    await openAdminPage(page, base, layoutUrl)
-    await waitFill()
-    await expectSolid('phone light')
-
-    // (b) phone, dark
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await page.waitForLoadState('networkidle').catch(() => {})
-    await waitFill()
-    await expectSolid('phone dark')
-
-    // (c) desktop
-    await page.setViewportSize(DESKTOP)
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await page.waitForLoadState('networkidle').catch(() => {})
-    await waitFill()
-    await expectSolid('desktop')
-
-    // (d) phone, page-scrolling collection list: no fixed box, or the same colour
-    await page.setViewportSize(PHONE)
-    await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
-    await page.waitForLoadState('networkidle').catch(() => {})
-    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
-    const list = await bottomEdge(page)
-    expect(!list.container || (list.colors.length === 1 && list.colors[0] === list.painted),
-      `collection list bottom edge: ${JSON.stringify(list)}`).toBe(true)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/layout`)
+    await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    await expectFrameFillsScreen(page, 'layout builder')
   })
 
   // covers: T2
@@ -289,5 +260,79 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
 
     await save.click()
     await expect(save).toBeDisabled({ timeout: 30000 })
+  })
+})
+
+/** The fixture's local sqlite file (with-pages seeds a page there, as pill-on-top does). */
+function openDb(): any {
+  const dir = join(__dirname, '..', 'fixtures', FIXTURE)
+  const req = createRequire(join(dir, 'package.json'))
+  let mod: any
+  try { mod = req('@libsql/client') }
+  catch { mod = createRequire(__filename)('@libsql/client') }
+  return mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` })
+}
+
+const FRAME_SEED = 'frame-fill-seed'
+
+if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () => {
+  test.beforeAll(async ({ browser, baseURL }) => {
+    const page = await browser.newPage()
+    await ensureAuthed(page, baseURL || 'http://localhost:3000')
+    await page.close()
+    const db = openDb()
+    try {
+      const team = await db.execute({ sql: 'select id from organization where slug = ?', args: [teamSlug()] })
+      const user = await db.execute({ sql: 'select id from user where email = ?', args: [config.testUser.email] })
+      const t = team.rows[0]?.id as string
+      const u = user.rows[0]?.id as string
+      expect(t, 'fixture team row').toBeTruthy()
+      expect(u, 'fixture user row').toBeTruthy()
+      const now = Math.floor(Date.now() / 1000)
+      const title = 'Frame fill seed'
+      await db.execute({
+        sql: `insert into pages_pages (id, teamId, owner, parentId, path, depth, "order", title, slug, pageType, status, visibility, showInNavigation, translations, createdAt, updatedAt, createdBy, updatedBy)
+              values (?, ?, ?, null, ?, 0, 0, ?, ?, 'regular', 'draft', 'public', 1, ?, ?, ?, ?, ?)`,
+        args: [FRAME_SEED, t, u, `/${FRAME_SEED}`, title, FRAME_SEED, JSON.stringify({ en: { title, slug: FRAME_SEED } }), now, now, u, u]
+      })
+    }
+    finally { db.close() }
+  })
+
+  test.afterAll(() => {
+    const db = openDb()
+    return db.execute({ sql: 'delete from pages_pages where id = ?', args: [FRAME_SEED] }).finally(() => db.close())
+  })
+
+  // covers: T8
+  test('the fixed admin frame runs to the screen\'s full height on Pages and under the page editor (#5086)', async ({ page, baseURL }) => {
+    test.setTimeout(240000)
+    const base = baseURL || 'http://localhost:3000'
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/workspace`)
+    await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    await expectFrameFillsScreen(page, 'pages workspace')
+
+    // Open the seeded page: the editor slide-over (where the « + » insert sheet opens) sits over the
+    // frame, and the frame under it still fills the screen. The sheet itself can't be opened in this
+    // fixture: the seeded page's editor stays read-only (contenteditable=false), see PR #5089.
+    await page.getByText('Frame fill seed', { exact: true }).first().click()
+    const editor = page.locator('[data-slot=content][role=dialog]').last()
+    await expect(editor).toBeVisible({ timeout: 60000 })
+    await page.waitForTimeout(500) // slide-in animation
+    await expectFrameFillsScreen(page, 'under the page editor')
+  })
+})
+
+if (FIXTURE === 'with-bookings') test.describe('document scroll (with-bookings)', () => {
+  // covers: T8
+  test('the fixed admin frame runs to the screen\'s full height on Bookings (#5086)', async ({ page, baseURL }) => {
+    test.setTimeout(240000)
+    const base = baseURL || 'http://localhost:3000'
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, surfaceUrl(base, teamSlug(), '/admin/{team}/bookings'))
+    await expect(page.getByRole('button', { name: 'Open bookings tool' })).toBeVisible({ timeout: 120000 })
+    await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    await expectFrameFillsScreen(page, 'bookings')
   })
 })

@@ -10,7 +10,13 @@
  *
  * A fixed-height tool opts out by carrying `data-crouton-fill` anywhere inside
  * the layout (WorkspaceLayout, TabsPanel `fill`, the collection workspace view,
- * the layout builder) — the layout then keeps today's fixed box.
+ * the layout builder) — the layout then keeps today's fixed box. That box is
+ * as tall as the LARGE viewport (`100lvh`, not `inset-0`, which on iOS Safari
+ * ends at the small viewport): it runs under Safari's floating bottom bar, so
+ * Safari shows our page there instead of filling the strip itself (#5086). The
+ * layouts set `viewport-fit=cover`; inside the box the pill space grows by the
+ * bar's height (`100lvh - 100dvh`, 0 where there is no bar), so the last item
+ * of a list still ends above the pill and the bar.
  *
  * Plain CSS outside any @layer on purpose: it must beat the Tailwind utilities
  * (`h-full`, `overflow-hidden`, `fixed`) Nuxt UI puts on these elements.
@@ -27,4 +33,11 @@
   .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller,
   .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller > .crouton-collection > [data-slot=root],
   .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller > .crouton-collection > [data-slot=root] > [data-slot=body] { overflow: visible; }
+  /* fill screens: the fixed box runs under Safari's bottom bar (#5086) */
+  body { --crouton-root-pill-space: var(--crouton-pill-space, 0px); }
+  .crouton-doc-scroll:has([data-crouton-fill]) {
+    bottom: auto;
+    height: 100lvh;
+    --crouton-pill-space: calc(var(--crouton-root-pill-space) + 100lvh - 100dvh);
+  }
 }
