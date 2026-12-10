@@ -29,6 +29,9 @@
           @click.stop="expanded = !expanded"
         />
 
+        <!-- Main action (Form.vue puts Save here), between Expand and ✕ -->
+        <slot name="primary" />
+
         <UButton
           icon="i-lucide-x"
           variant="ghost"
@@ -74,6 +77,8 @@ const emit = defineEmits<{
 
 const { t } = useT()
 
+// Body padding: always give the sm: value, or Nuxt UI's own `sm:p-6` survives the merge.
+// `--crouton-panel-pad` mirrors it so `CroutonSubBar flush` can bleed to the panel edges.
 const baseTransition = 'transition-[width,max-width,left,right] duration-[400ms] ease-in-out'
 const header = 'flex items-center gap-1.5 px-4 py-2 sm:p-4 sm:px-6 sm:min-h-16 border-b border-gray-200 dark:border-gray-700'
 // Phones: the description repeats the title — keep it for screen readers only
@@ -85,13 +90,13 @@ const panelUi = computed(() => {
     return {
       content: `fixed inset-0 w-screen max-w-none ${baseTransition}`,
       overlay: 'fixed inset-0 bg-gray-900/80 backdrop-blur-sm transition-opacity duration-300',
-      body: `flex-1 overflow-y-auto p-6 ${baseTransition}`,
+      body: `flex-1 overflow-y-auto p-4 sm:p-4 [--crouton-panel-pad:1rem] sm:[--crouton-panel-pad:1rem] ${baseTransition}`,
       header,
       description: descriptionUi
     }
   }
   const inner = {
-    body: `flex-1 overflow-y-auto p-4 ${baseTransition}`,
+    body: `flex-1 overflow-y-auto p-3 sm:p-4 [--crouton-panel-pad:0.75rem] sm:[--crouton-panel-pad:1rem] ${baseTransition}`,
     header,
     description: descriptionUi
   }

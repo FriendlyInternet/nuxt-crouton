@@ -739,7 +739,8 @@
         "CroutonEditorBlocks",
         "CroutonEditorVariables",
         "CroutonEditorPreview",
-        "CroutonEditorWithPreview"
+        "CroutonEditorWithPreview",
+        "CroutonEditorInserterList"
       ]
     }
   },
