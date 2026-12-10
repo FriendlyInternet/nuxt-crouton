@@ -40,33 +40,6 @@ export function isVersionAlreadySaved(parsed: unknown, saved: unknown): boolean 
   return !isLiveContentUnsaved(parsed, saved)
 }
 
-/** A text node's own text. */
-function ownText(node: Json): string[] {
-  return node.type === 'text' && typeof node.text === 'string' ? [node.text] : []
-}
-
-function isProse(value: unknown): value is string {
-  return typeof value === 'string' && value.includes(' ')
-}
-
-/** Block nodes keep their text in attrs (a hero's title); ids, urls and enums have no space. */
-function attrTexts(attrs: unknown): string[] {
-  return isObject(attrs) ? Object.values(attrs).filter(isProse) : []
-}
-
-/** Every text of a node and its children, in document order. */
-function nodeTexts(node: unknown): string[] {
-  if (!isObject(node)) return []
-  const children = Array.isArray(node.content) ? node.content.flatMap(nodeTexts) : []
-  return [...ownText(node), ...attrTexts(node.attrs), ...children]
-}
-
-/** The first `max` characters of a doc's text, for the confirm's preview. */
-export function versionPreviewText(doc: unknown, max = 150): string {
-  const text = nodeTexts(doc).join(' ').replace(/\s+/g, ' ').trim()
-  return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text
-}
-
 interface RefLike<T> { value: T }
 
 export interface RestorePageVersionInput {

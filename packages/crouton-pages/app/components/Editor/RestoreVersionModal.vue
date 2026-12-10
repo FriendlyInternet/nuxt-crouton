@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * « Restaurer cette version ? » confirm (#5070). Shows the kept copy's language, date and
- * first lines with Annuler / Restaurer; a gone copy or one equal to the saved text gets a
+ * the copy rendered like the « Aperçu » tab (read-only, scrolls inside the confirm; TipTap
+ * JSON and HTML content alike) with Annuler / Restaurer; a gone copy or one equal to the saved text gets a
  * plain message and no Restaurer. The parent loads the copy and does the restore.
  *
  * @example
@@ -9,22 +10,23 @@
  *   v-model:open="showRestoreConfirm"
  *   :state="restoreState"
  *   :version="restoreTarget"
- *   :preview="restorePreview"
  *   @confirm="confirmRestore"
  * />
  */
 import type { KeptVersion, RestoreConfirmState } from '../../utils/page-restore'
+import { contentPreviewPage } from '../../utils/preview-frame'
 
 interface Props {
   /** What the confirm shows: loading, gone, already-saved or ready */
   state: RestoreConfirmState
   /** The loaded copy (ready / already-saved) */
   version?: KeptVersion | null
-  /** Its first lines as plain text */
-  preview?: string
 }
 
-withDefaults(defineProps<Props>(), { version: null, preview: '' })
+const props = withDefaults(defineProps<Props>(), { version: null })
+
+/** The copy as the « Aperçu » tab renders it */
+const previewPage = computed(() => contentPreviewPage(props.version?.content))
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -62,9 +64,12 @@ function formatDate(value: string | number): string {
           </UBadge>
           <span class="text-muted">{{ formatDate(version.createdAt) }}</span>
         </div>
-        <p class="text-sm break-words">
-          {{ preview }}
-        </p>
+        <div
+          class="h-[50vh] max-h-[50vh] border border-default rounded-lg overflow-hidden flex flex-col"
+          data-review="history-restore-preview"
+        >
+          <CroutonPagesEditorPreviewFrame :page="previewPage" :locale="version.locale" class="h-full" />
+        </div>
       </div>
     </template>
     <template #footer>

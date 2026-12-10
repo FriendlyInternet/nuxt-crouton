@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { ref } from 'vue'
-import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, versionPreviewText, type RestoredVersion } from '../app/utils/page-restore'
+import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type RestoredVersion } from '../app/utils/page-restore'
 import { listPageUnsavedChanges } from '../app/utils/page-unsaved'
 import { usePageRecord } from '../app/composables/usePageRecord'
 import { slugify } from '../../crouton-core/shared/utils/slugify'
@@ -67,26 +67,6 @@ describe('restorePageVersion — puts a kept copy into the live editor (#5070)',
     expect(parseVersionContent('nope')).toEqual({ data: null, error: 'invalid' })
     expect(parseVersionContent('null')).toEqual({ data: null, error: 'invalid' })
     expect(parseVersionContent('[]')).toEqual({ data: null, error: 'invalid' })
-  })
-})
-
-describe('versionPreviewText — the confirm\'s first lines (#5070)', () => {
-  // covers: T3
-  it('text nodes plus block text kept in attrs; ids, urls and enums left out', () => {
-    const d = doc(
-      { type: 'heroBlock', attrs: { id: 'blk_1', title: 'Grand ouvert ce soir', image: 'https://x.test/a.jpg', align: 'center' } },
-      para(text('Bonjour'), text(' le monde')),
-    )
-    expect(versionPreviewText(d)).toBe('Grand ouvert ce soir Bonjour  le monde'.replace(/\s+/g, ' '))
-  })
-
-  // covers: T3
-  it('cuts at 150 characters with …', () => {
-    const long = 'mot '.repeat(100)
-    const out = versionPreviewText(doc(para(text(long))))
-    expect(out.endsWith('…')).toBe(true)
-    expect(out.length).toBeLessThanOrEqual(151)
-    expect(versionPreviewText(doc(para(text('court'))))).toBe('court')
   })
 })
 

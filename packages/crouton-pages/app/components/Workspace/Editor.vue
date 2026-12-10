@@ -3,7 +3,7 @@ import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecor
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
-import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, versionPreviewText, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
+import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -462,11 +462,9 @@ function eventVersions(event: { metadata?: Record<string, unknown> | null }): Ar
 const showRestoreConfirm = ref(false)
 const restoreState = ref<RestoreConfirmState>('loading')
 const restoreTarget = ref<KeptVersion | null>(null)
-const restorePreview = ref('')
 
 async function openRestoreConfirm(versionId: string) {
   restoreTarget.value = null
-  restorePreview.value = ''
   restoreState.value = 'loading'
   showRestoreConfirm.value = true
   try {
@@ -479,7 +477,6 @@ async function openRestoreConfirm(versionId: string) {
       return
     }
     restoreTarget.value = version
-    restorePreview.value = versionPreviewText(parsed.data)
     restoreState.value = isVersionAlreadySaved(parsed.data, savedContent(version.locale)) ? 'already-saved' : 'ready'
   } catch {
     restoreState.value = 'gone'
@@ -776,7 +773,6 @@ defineExpose({ state })
       v-model:open="showRestoreConfirm"
       :state="restoreState"
       :version="restoreTarget"
-      :preview="restorePreview"
       @confirm="confirmRestore"
     />
   </div>
