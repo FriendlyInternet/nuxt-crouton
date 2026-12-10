@@ -2,7 +2,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { checkCroutonSchema } from '../server/utils/check-crouton-schema'
+import { getTypeMapping } from '@fyit/crouton-cli/lib/utils/manifest-loader'
+import coreManifest from '../../packages/crouton-core/crouton.manifest.ts'
+import assetsManifest from '../../packages/crouton-assets/crouton.manifest.ts'
+import editorManifest from '../../packages/crouton-editor/crouton.manifest.ts'
+import { checkCroutonSchema, VALID_FIELD_TYPES } from '../server/utils/check-crouton-schema'
 import { EXAMPLE_SCHEMAS } from '../server/utils/example-schemas'
 
 const docsRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -90,6 +94,29 @@ describe('checkCroutonSchema (#3165)', () => {
     expect(errors[0]).toMatch(/unknown meta key "showInTable" — allowed: required/)
   })
 
+  it('types from the package manifests pass: image, reference, file and a core alias', () => {
+    const schema = {
+      cover: { type: 'image' },
+      bike: { type: 'reference', refTarget: 'bikes' },
+      receipt: { type: 'file' },
+      seats: { type: 'integer' }, // alias of `number` in crouton-core's manifest
+      startsAt: { type: 'datetime' } // alias of `date`
+    }
+    expect(checkCroutonSchema(schema)).toEqual({ errors: [], warnings: [] })
+  })
+
+  it('the accepted types are exactly the generator\'s typeMapping from the manifests', () => {
+    const expected = Object.keys(getTypeMapping([coreManifest, assetsManifest, editorManifest])).sort()
+    expect([...VALID_FIELD_TYPES].sort()).toEqual(expected)
+    expect(VALID_FIELD_TYPES).toEqual(expect.arrayContaining(['image', 'file', 'reference', 'integer', 'datetime', 'richText']))
+  })
+
+  it('a type no manifest declares is still refused', () => {
+    const { errors } = checkCroutonSchema({ when: { type: 'timestamp' } })
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/Invalid type "timestamp"/)
+  })
+
   it('a repeater with no item fields warns about meta.properties', () => {
     expect(checkCroutonSchema({ items: { type: 'repeater' } }).warnings[0]).toMatch(/meta\.properties/)
   })
@@ -127,6 +154,11 @@ describe('validate_schema tool handler (#3165)', () => {
 
   it('says valid for the corrected schema', async () => {
     const { content } = await handler({ schema: JSON.stringify(bikeRentalFixed) })
+    expect(content[0]!.text).toMatch(/Schema is valid!/)
+  })
+
+  it('says valid for image and alias-typed fields', async () => {
+    const { content } = await handler({ schema: JSON.stringify({ cover: { type: 'image' }, seats: { type: 'integer' } }) })
     expect(content[0]!.text).toMatch(/Schema is valid!/)
   })
 })
