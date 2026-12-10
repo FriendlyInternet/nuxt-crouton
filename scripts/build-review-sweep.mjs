@@ -5,6 +5,7 @@
  * (failed-sha:X, or an unsigned one created after the head commit).
  */
 import { isPipelinePr } from './build-review-pick.mjs'
+import { byPipelineBot } from './lib/pipeline-author.mjs'
 
 const AGE_MS = 15 * 60 * 1000
 
@@ -14,8 +15,10 @@ function latestGate(checks) {
     .sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0))[0]
 }
 
+const gateGreen = (gate) => Boolean(gate && gate.status === 'completed' && gate.conclusion === 'success')
+
 function gateGreenAndOld(gate, now) {
-  if (!gate || gate.status !== 'completed' || gate.conclusion !== 'success') return false
+  if (!gateGreen(gate)) return false
   const done = Date.parse(gate.completed_at || '')
   return Number.isFinite(done) && now - done >= AGE_MS
 }
@@ -29,12 +32,21 @@ function isHandled(body, sha, createdAt, headAt) {
   return unsignedFailure && Number.isFinite(headAt) && Date.parse(createdAt) > headAt
 }
 
+// #5002: the owner's `ok` just released this draft (on-comment.yml approve-draft note) → no 15-minute wait.
+const okReleased = (comments, sha) => comments.some((c) => byPipelineBot(c) && (c.body || '').includes(`<!-- ok-released:${sha} -->`))
+
+/** #5002: cheap pre-check before reading comments — pipeline PR with a finished green CI Gate, no age check. */
+export function mayNeedReview({ pr, checks = [] }) {
+  return Boolean(isPipelinePr(pr) && pr.headRefOid && gateGreen(latestGate(checks)))
+}
+
 export function needsReview({ pr, checks = [], comments = [], headCommitDate, now = Date.now() }) {
   const sha = pr.headRefOid
   if (!isPipelinePr(pr) || !sha) return false
-  if (!gateGreenAndOld(latestGate(checks), now)) return false
+  const gate = latestGate(checks)
+  if (!gateGreenAndOld(gate, now) && !(gateGreen(gate) && okReleased(comments, sha))) return false
   const headAt = Date.parse(headCommitDate || '')
-  return !comments.some((c) => isHandled(c.body || '', sha, c.created_at, headAt))
+  return !comments.some((c) => byPipelineBot(c) && isHandled(c.body || '', sha, c.created_at, headAt))
 }
 
 /** An event run does a full sweep when the last one is older than this (#3385). */

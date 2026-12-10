@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import type { LocaleObject } from '@nuxtjs/i18n'
+import { getLayerLocales } from '@fyit/crouton-i18n/config-utils'
 
 const currentDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -49,5 +51,11 @@ export default defineNuxtConfig({
   // app/utils/* is auto-scanned by Nuxt's layer system (as in core).
   imports: {
     dirs: [join(currentDir, 'app/composables')]
+  },
+
+  // i18n translations (the layout editor's own texts, under `layout.editor`)
+  i18n: {
+    locales: getLayerLocales(join(currentDir, 'i18n/locales')) as LocaleObject[],
+    langDir: './locales'
   }
 })

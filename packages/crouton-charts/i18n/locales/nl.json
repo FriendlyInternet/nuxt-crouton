@@ -1,0 +1,26 @@
+{
+  "charts": {
+    "filters": {
+      "period": "Periode",
+      "from": "Van",
+      "to": "Tot",
+      "all": "Alle",
+      "clear": "Filters wissen",
+      "periods": {
+        "all": "Alle data",
+        "thisMonth": "Deze maand",
+        "last3Months": "Laatste 3 maanden",
+        "thisYear": "Dit jaar",
+        "lastYear": "Vorig jaar",
+        "custom": "Aangepaste data"
+      }
+    },
+    "blocks": {
+      "filters": {
+        "name": "Grafiekfilters",
+        "description": "Eén filterbalk (periode en keuzes) die elke grafiek op de pagina volgt",
+        "editorHint": "Filterbalk: toont de filters van de grafieken op deze pagina (periode, locatie, status…)."
+      }
+    }
+  }
+}

@@ -18,20 +18,23 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/useDomainContext.ts` | Custom domain detection and context |
 | `app/composables/useNavigation.ts` | Build navigation from published pages (nested slug paths) |
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
+| `app/plugins/route-locale.ts` | Sets the i18n locale from the address's `[locale]` param during startup (server-only `i18n:beforeLocaleSwitch`, once per request), so `<html lang>`, the menu and labels are in that language in the server HTML; a global middleware does the same on client navigation (#4417). Decided by `app/utils/route-locale.ts` (`localeFromRoute`), tested in `test/route-locale.test.ts` and `e2e/public-locale.smoke.spec.ts` |
 | `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
 | `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
-| `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta |
+| `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit; on a binder item route (`config.binderItemId`) it leaves title/description/og/twitter to `CollectionBinderRenderer`, which sets them from the item, #4421) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta |
 | `app/components/Renderer.vue` | `CroutonPagesRenderer` - Renders page based on type |
 | `app/components/CollectionPageRenderer.vue` | `CroutonPagesCollectionPageRenderer` - Bridge for publishable collection pages |
 | `app/components/RegularContent.vue` | `CroutonPagesRegularContent` - Rich text content display |
-| `app/components/BlockContent.vue` | `CroutonPagesBlockContent` - Block-based content display. **Lazy-resolves every block renderer** (`getLazyBlockComponent` → `Lazy{Name}`) so each renderer is a per-block code-split chunk, loaded only when a page contains that block type; SSR markup is preserved (async components resolve server-side, so first paint/LCP is unaffected). Native TipTap nodes other than heading/paragraph (lists, quote, code block, divider) render via `app/utils/block-html.ts` (`blockHtmlRenderers`, sanitized); `test/editor-toolbar-coverage.test.ts` fails if a kind in crouton-editor's `blockTypesGroup` has no public renderer (#4437). |
+| `app/components/BlockContent.vue` | `CroutonPagesBlockContent` - Block-based content display. **Lazy-resolves every block renderer** (`getLazyBlockComponent` → `Lazy{Name}`) so each renderer is a per-block code-split chunk, loaded only when a page contains that block type; SSR markup is preserved (async components resolve server-side, so first paint/LCP is unaffected). Native TipTap nodes other than heading/paragraph (lists, quote, code block, divider) render via `app/utils/block-html.ts` (`blockHtmlRenderers`, sanitized); `test/editor-toolbar-coverage.test.ts` fails if a kind in crouton-editor's `blockTypesGroup` has no public renderer (#4437). `headerMedia` prop: the first image block runs full width behind the nav (`config.headerMedia`, offset from `--crouton-top-offset` published by `layouts/public.vue`; passed by `Renderer.vue`); `mediaTextBlock` children render through BlockContent recursively (`childProps` passes `blocks` to that renderer only). |
 | `app/components/Footer.vue` | `CroutonPagesFooter` - Self-contained footer for layouts (uses UFooter) |
 | `app/components/FooterRenderer.vue` | `CroutonPagesFooterRenderer` - Footer page renderer (used by Renderer.vue) |
-| `app/components/Workspace/Editor.vue` | `CroutonPagesWorkspaceEditor` — the page editor. **Mobile-first tabbed layout (#307):** one consolidated toolbar (`CroutonPagesEditorToolbar`), then a **language bar** (`CroutonSubBar`: locale dropdown + Preview) whose **shared editing locale drives every tab's translatable fields**, then **Content / Settings / SEO** tabs (#4608: Content first; an existing page opens on Content, a new page opens on Settings where its empty required title/slug live — order + default in `app/utils/editor-tabs.ts`). Title/slug + block content use `CroutonI18nInput` in **tabs layout with `active-locale` + `hide-locale-switcher`** (the language bar is the single switcher). SEO is translatable (follows the bar); SEO-title placeholder = the live page title; an AI "Generate" button (gated on `hasApp('ai')`) drafts the description via `/api/ai/generate-seo`. Emits `back` (mobile slideover dismiss). |
-| `app/components/Editor/BlockEditorWithPreview.vue` | `CroutonPagesEditorBlockEditorWithPreview` — block editor + live preview tabs. Renders **inline at every size** (hosted in the full-height Content tab, #307) with an optional fullscreen focus mode (teleports the same instance into a modal). |
+| `app/components/Workspace/Editor.vue` | `CroutonPagesWorkspaceEditor` — the page editor. **Mobile-first tabbed layout (#307):** one consolidated toolbar (`CroutonPagesEditorToolbar`), then a **language bar** (`CroutonSubBar`: locale dropdown + Preview) whose **shared editing locale drives every tab's translatable fields**, then **Content / Settings / SEO** tabs (#4608: Content first; an existing page opens on Content, a new page opens on Settings where its empty required title/slug live — order + default in `app/utils/editor-tabs.ts`). Title/slug + block content use `CroutonI18nInput` in **tabs layout with `active-locale` + `hide-locale-switcher`** (the language bar is the single switcher). SEO is translatable (follows the bar); SEO-title placeholder = the live page title; an AI "Generate" button (gated on `hasApp('ai')`) drafts the description via `/api/ai/generate-seo`. Emits `back` (mobile slideover dismiss). With Activité installed (`hasApp('events')`), the toolbar shows a **History** icon (`i-lucide-history`, emits `show-history`) left of one plain Save (solid primary when unsaved, neutral outline otherwise, always clickable). While unsaved (toolbar `unsaved` prop: live content, or settings, see below), a `UChip` warning dot sits inside the History icon — the only "not saved yet" place. History opens a right `USlideover`: an **unsaved card** on top (`CroutonPagesEditorUnsavedCard`, `Editor/UnsavedCard.vue`, fed by `listPageUnsavedChanges` in `app/utils/page-unsaved.ts`: changed field + locale, old → new for title/slug/seoTitle, Save + **Reset to last save** (confirm modal)) above `<CroutonActivityItemHistory collection-name="pagesPages" :item-id>` (#4935), refreshed after each save plus one retry 1 s later, since the Activité row lands after the reply (#5025). Text saves with a kept copy (`metadata.versions`) get **Restaurer cette version** (update mode, collab present, block editor, `pages:edit`) through the History's `item-actions` slot: a confirm fetches the copy and shows it rendered like the Aperçu tab (`CroutonPagesEditorPreviewFrame` + `contentPreviewPage(content)`, read-only, 50vh box) (gone or unparseable → «plus disponible», same as saved → «déjà le texte enregistré», no Restaurer), then switches to Content and that language and puts it in the editor as an unsaved change via `setContentJson(locale, json, true)`. It never saves; the unsaved card labels it «version du … restaurée» until Save or Reset (`app/utils/page-restore.ts`; buttons `CroutonPagesEditorRestoreVersionButtons`, confirm `CroutonPagesEditorRestoreVersionModal` in `Editor/`, #5070). Without Activité, Save keeps the chip and an arrow with only Reset to last save (`Editor/SaveSplitButton.vue`). A new page shows a plain Create button, so no History icon. Unsaved = the live copy of the editing locale differs from the saved content (`app/utils/page-unsaved.ts`, baseline `usePageRecord().savedContent(locale)`), **or** a Settings/SEO/toolbar field (per-locale title, slug, seoTitle, seoDescription; pageType, parentId, showInNavigation, layout, config.hideNav/hideAuthControls, ogImage, robots, status, visibility) differs from the snapshot `usePageRecord` takes from `state` on load and after a save (`isPageSettingsUnsaved` in `app/utils/page-unsaved.ts`, exposed as `isSettingsUnsaved`; `usePageRecord` also returns the `savedSettings` snapshot; the settings part also works without collab) (#5009). Reset to last save puts every listed settings field back from the snapshot (`restoreSettings()`, all locales, form only), and, only when the content was unsaved and collab is present, POSTs `/api/teams/[id]/pages/[pageId]/discard-live` (`server-collab/`, registered by `server-collab/module.ts` only when crouton-collab is a layer), which resets that locale's live room to the saved version and never writes the record (#4743). Mount it with a per-page `key` (or inside a keyed wrapper like the public edit drawer's `CroutonPagesInlineEditor`): its live room is fixed when it mounts, so a reused instance shows and saves the previous page's text (#4906; guarded by `test/editor-remount.test.ts`). |
+| `app/components/Workspace/SidebarTabs.vue` | `CroutonPagesWorkspaceSidebarTabs` — the workspace left column (`workspace.vue` `#sidebar`): Pages · Blocks `CroutonTabs` (`:bar="false"`) at `lg`+, the tree kept mounted with v-show and always the last element so the pill space still lands on its list (#4571; the wrapper hands the padding on one level); below `lg` just the tree, no panel (#5060) |
+| `app/components/Workspace/BlocksPanel.vue` | `CroutonPagesWorkspaceBlocksPanel` — search + `CroutonEditorInserterList` fed by `buildInserterGroups` and crouton-editor's `useActiveBlockInserter`; a click inserts at the active editor's cursor (`@mousedown.prevent` keeps its selection); no active editor → `pages.workspace.blocksPanel.noEditor` (#5060) |
+| `app/components/Editor/BlockEditorWithPreview.vue` | `CroutonPagesEditorBlockEditorWithPreview` — block editor + live preview tabs. Renders **inline at every size** (hosted in the full-height Content tab, #307) with an optional fullscreen focus mode (teleports the same instance into a modal). A language whose content doesn't fit the editor (unknown block, #4799) shows a warning and only the Preview tab; nothing is written back, and a clean language gets the editor back. |
 | `app/components/Editor/BlockEditor.vue` | Block-based page editor |
 | `app/components/Editor/PreviewSlideover.vue` | `CroutonPagesEditorPreviewSlideover` - The editor's « Preview » drawer: header, language buttons, draft badge; hosts `CroutonPagesEditorPreviewFrame` (#4622). |
 | `app/components/Editor/PreviewFrame.vue` | `CroutonPagesEditorPreviewFrame` - Phone 390 / Tablet 820 / Desktop 1280 / Wide 1600 picker; an iframe of `/admin/[team]/pages-preview` at the real width (so window breakpoints follow it), scaled to fit with « N px wide · shown at P% ». Sends the unsaved page over same-origin postMessage after the frame's ready message, and on every change. Logic in `app/utils/preview-frame.ts` (`frameLayout`, `acceptPreviewMessage`, tested). |
@@ -54,7 +57,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `server/api/teams/[id]/pages/[slug].get.ts` | Get single page by slug |
 | `app/stubs/AIPageGenerator.vue` | Stub for AI page generator (real impl in crouton-ai) |
 | `collections/pages/` | **The `pagesPages` collection, owned end to end (#2278)** — schema, queries, CRUD routes, types, list, composable. See *The `pages` collection ships with this package* |
-| `server/db/schema.ts` | Re-exports `pagesPages` so NuxtHub / `db:generate` in each consuming app picks up the table |
+| `server/db/schema.ts` | Re-exports `pagesPages` and `pagesVersions` so NuxtHub / `db:generate` in each consuming app picks up both tables |
 | `nuxt.config.ts` | Layer configuration (extends `collections/pages`) |
 | `seed/index.ts` | Seed provider + `createPageWithBlocks` helper (`@fyit/crouton-pages/seed`) — injected onto `SeedContext` for block packages |
 
@@ -99,12 +102,12 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 ├── app/composables/usePagesPages.ts          # columns, zod schema, pagesPagesConfig
 ├── app/components/List.vue                   # PagesPagesList
 ├── server/api/teams/[id]/pages-pages/        # CRUD + move/reorder routes
-└── server/database/{schema,queries}.ts       # pages_pages table + query functions
+└── server/database/{schema,queries}.ts       # pages_pages + pages_versions tables + query functions
 ```
 
 - `nuxt.config.ts` extends `collections/pages`; `app/app.config.ts` registers `pagesPages` under
-  `croutonCollections`; `server/db/schema.ts` re-exports the table so each app's `db:generate`
-  picks it up. Table name, API path and registry key are byte-identical to what apps used to
+  `croutonCollections`; `server/db/schema.ts` re-exports the tables (`pagesPages`, `pagesVersions`) so each app's
+  `db:generate` picks them up. Table name, API path and registry key are byte-identical to what apps used to
   generate, so a deployed database needs no migration.
 - **Moved from kassa's generated layer** (it carried the real hand edits: null-tolerant types
   #1403, partial-locale PATCH #1414, pagination, server timing). The one change on the way in:
@@ -120,10 +123,26 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
   change both together.
 - The admin editor is `Workspace/Editor.vue`; the generated `PagesPagesList` is the plain list.
 
+### Kept copies (pages_versions, #5053)
+
+- Table `pages_versions` (`pagesVersions`, next to `pagesPages` in `collections/pages/server/database/schema.ts`):
+  `id`, `teamId`, `pageId`, `locale`, `content` (the language's content exactly as saved), `createdAt`
+  (`timestamp_ms`, so quick saves don't tie), `createdBy`; index on (`teamId`, `pageId`, `locale`, `createdAt`).
+- Written by the PATCH (`[pageId].patch.ts`) after the save: one row per language whose **content**
+  really changed (`contentChanged`) and is not empty. Title/SEO-only changes, a removed language and a
+  new title-only language write nothing. Create keeps no copy (the first save is the first copy).
+- Keeps the newest **20 per page per language**: the same request reads that team+page+language's ids
+  newest first (`createdAt`, then `id`) and deletes the rest with `inArray` — no `.limit()`/`.offset()`.
+- The new ids go into the Activité entry as `metadata.versions: { <locale>: <versionId> }`.
+- Read one back with `GET /api/teams/[id]/pages-pages/[pageId]/versions/[versionId]` → `{ id, locale, content, createdAt }`;
+  `requireCan('pages:edit')`, team- and page-scoped, 404 when pruned or not this page's (#5070).
+- Guarded: a failed copy is logged and **never blocks the save** (the entry then has no `versions`).
+- Page delete removes the page's copies after `deletePagesPage` succeeds (a 404 touches none).
+
 ### Using Pages in a New App
 
 1. Extend the package in `nuxt.config.ts`: `extends: ['@fyit/crouton-core', '@fyit/crouton-pages']`
-2. `pnpm db:generate` → the `pages_pages` table lands in the app's migrations
+2. `pnpm db:generate` → the `pages_pages` and `pages_versions` tables land in the app's migrations
 3. Navigate to `/admin/[team]/workspace`
 
 ## Page Type Registration
@@ -245,9 +264,12 @@ The package includes a block-based page editor using TipTap and Nuxt UI page com
 | `ctaBlock` | UPageCTA | Call-to-action banner |
 | `cardGridBlock` | UPageGrid + UPageCard | Grid of cards |
 | `separatorBlock` | USeparator | Visual divider |
+| `imageBlock` | figure + img | Standalone image. `frame` switch (default on; rounded border + shadow) — off for logos and cut-outs. The extension parses `data-frame` with `booleanAttr` (`block-utils.ts`); the renderer asks `hasImageFrame` (`utils/block-display.ts`). |
+| `logoBlock` | UPageLogos | Logo row. Wraps onto more lines on narrow screens (`flex-wrap`, logos may shrink). Items are mapped by `toLogoItems` (`utils/block-display.ts`). |
+| `mediaTextBlock` | MediaTextBlock (render) / MediaTextBlockView (editor) | **Image + text** (#4599) — a node that HOLDS child blocks (`content: 'block+'`): a photo (`src`, `alt`, `frame`) on one `side` (left/right, optionally `sticky`) next to editable rich content. Columns by container query: two from a 40rem-wide block, stacked (photo first) below. Not an extension of `twoColumnBlock`, whose columns are plain text fields. |
 | `richTextBlock` | prose div | Standard text content. Editor node `editor/extensions/rich-text-block.ts` (#4436) keeps it intact through an editor save (read-only view; not offered in the insert menu). |
 | `qrCodeBlock` | CroutonQrCode | Scannable QR code linking to a CMS page (via the `page` field picker) or a custom URL. Resolves `pageId` → absolute public URL with `usePageLink().resolve()` + `useRequestURL().origin`. |
-| `paneBlock` | CroutonLayoutRenderer (render) / CroutonLayout (editor) | **Bridge block (#716, completed #706)** — hosts a *pane layout* inside the document flow. `attrs.layout` is a `LayoutTree` (the "layout is data" shape) + `attrs.height`. Public render delegates to crouton-core's `CroutonLayoutRenderer`; the **in-editor composer** (`Blocks/Views/PaneBlockView.vue`) hosts the editable `CroutonLayout` so authors arrange panes inline. The TipTap node (`editor/extensions/pane-block.ts`) round-trips `attrs.layout` through an editor save (serializes to `data-layout` JSON; JSON content storage preserves the object). The pane tree serializes into the page's existing `content` JSON — no new page type or table. `attrs.layout` is untrusted → `sanitizeLayoutTree` on render; the renderer allowlists each leaf `blockId`. |
+| `paneBlock` | CroutonLayoutResponsiveRenderer (render) / CroutonLayout + PaneLayoutFullscreen (editor) | **Bridge block (#716, completed #706)** — hosts a *pane layout* inside the document flow. `attrs.layout` is a `LayoutTree` (the "layout is data" shape) + `attrs.height`. Public render uses crouton-layout's `CroutonLayoutResponsiveRenderer` (view mode, no `width` → server-drawn container queries, #4772) inside a `CroutonLayoutStoreScope` keyed on the tree's sources; the header's **Edit layout** button opens `PaneLayoutFullscreen` (`CroutonLayoutBreakpointAuthor` in a fullscreen `UModal`): Done writes the whole tree to `attrs.layout`, ✕/Esc discards (#4762). The **in-editor composer** (`Blocks/Views/PaneBlockView.vue`) hosts the editable `CroutonLayout` so authors arrange panes inline. The TipTap node (`editor/extensions/pane-block.ts`) round-trips `attrs.layout` through an editor save (serializes to `data-layout` JSON; JSON content storage preserves the object). The pane tree serializes into the page's existing `content` JSON — no new page type or table. `attrs.layout` is untrusted → `sanitizeLayoutTree` on render; the renderer allowlists each leaf `blockId`. |
 
 ### Content Format
 
@@ -416,12 +438,14 @@ Components auto-import with `CroutonPages` prefix:
 - `FooterRenderer.vue` → `<CroutonPagesFooterRenderer />`
 - `Editor/BlockEditor.vue` → `<CroutonPagesEditorBlockEditor />`
 - `Editor/Toolbar.vue` → `<CroutonPagesEditorToolbar />`
+- `Editor/UnsavedCard.vue` → `<CroutonPagesEditorUnsavedCard />`
 - `Editor/SettingsPanel.vue` → `<CroutonPagesEditorSettingsPanel />`
 - `Editor/LayoutPicker.vue` → `<CroutonPagesEditorLayoutPicker />`
 - `Editor/PageTypePicker.vue` → `<CroutonPagesEditorPageTypePicker />`
 - `Blocks/Render/HeroBlock.vue` → `<CroutonPagesBlocksRenderHeroBlock />`
-- `Blocks/Render/PaneBlock.vue` → `<CroutonPagesBlocksRenderPaneBlock />` (the #716 bridge block — delegates to `CroutonLayoutRenderer`)
+- `Blocks/Render/PaneBlock.vue` → `<CroutonPagesBlocksRenderPaneBlock />` (the #716 bridge block — delegates to `CroutonLayoutResponsiveRenderer`)
 - `Blocks/Views/PaneBlockView.vue` → `<CroutonPagesBlocksViewsPaneBlockView />` (the #706 in-editor pane composer — hosts the editable `CroutonLayout`; paired with `editor/extensions/pane-block.ts`)
+- `Blocks/Views/PaneLayoutFullscreen.vue` → `<CroutonPagesBlocksViewsPaneLayoutFullscreen />` (the full-screen Edit layout editor, #4762; seeded/compared via `app/utils/pane-layout-edit.ts` — `seedPaneLayout`, `isSameLayout`)
 
 ## URL Structure
 
@@ -432,9 +456,12 @@ Components auto-import with `CroutonPages` prefix:
   ancestor slugs or the lookup 404s (canonical enforcement).
 - **Collection binder items**: `/[team]/[locale]/{binder-slug}/{itemId}` — when the
   last segment isn't a page slug, it's treated as a binder item id (binder ids are
-  nanoids, so they never collide with human slugs).
+  nanoids, so they never collide with human slugs). The tab title is the item's
+  `title` role and the meta/og/twitter description its `description` role (else
+  `subtitle`), both in the page's language (`app/utils/item-seo.ts`); no
+  description tag when both are empty (#4421).
 - **Admin**: `/admin/[team]/workspace` (the Finder-style pages workspace)
-- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`; Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0)
+- **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`, ties broken by page id (same rule as the Workspace list, `comparePageOrder`); Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0; `move_page` (`movePageForMcp`) at the top level with order 0 does the same; `update_page_settings` writes settings via `updatePageSettingsForMcp`)
 
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
@@ -499,6 +526,10 @@ interface PageRecord {
 }
 ```
 
+### Photo header (`config.headerMedia`, #4599)
+
+Page setting **"Photo header"** (Settings, next to "Hide page navigation"): when the first block is an image, it renders full viewport width at the very top, behind the floating nav (max 60vh, cropped, no frame). It has no effect unless the first block is an image. `headerMedia` is a page-level config key (kept on save by `PAGE_LEVEL_CONFIG_KEYS`). No page state is involved: `layouts/public.vue` marks its top padding with `crouton-pt-nav` / `crouton-pt-bare`, which publish the same padding as `--crouton-top-offset`; the header block (`.crouton-header-media` in `BlockContent.vue`) pulls itself up by that variable — correct in the server HTML, no jump on hydration. Keep the CSS variable in step with the `pt-*` classes in `topPadding`. The default layout clips horizontal overflow (`overflow-x-clip`) so the 100vw breakout adds no sideways scroll.
+
 ### Per-page chrome flags (`config.hideNav` / `config.hideAuthControls`)
 
 Pages can hide pieces of the floating nav on their public render — e.g. a
@@ -515,12 +546,12 @@ flags via `useState('pageChrome')` (same pattern as `pageLayout`), `Nav.vue`
 consumes it, and the scoped-page 401 payload echoes them as `data.chrome` so
 the access gate renders chrome-less too. On regular pages `handleSubmit`
 strips config to the page-level keys (`hideNav`, `hideAuthControls`,
-`requiredScope`) instead of nulling it — type-specific config still resets
+`headerMedia`, `requiredScope` — see "Photo header") instead of nulling it — type-specific config still resets
 when the page type changes.
 
 ### The floating nav pill (`Nav.vue`) — theme quick-select + action slot
 
-The right pill (bottom-left on full-screen pages) hosts `<CroutonUserPill placement="inline" use-modal>` (account/status/sign-in, scoped-visitor sign-out, and a "Manage site" admin submenu passed via `extra-items`, only for people who may `pages:edit` (`useCan('pages:edit', { server: false })`, #4105) — the pill itself honours `hideAuthControls`) plus:
+The right pill (bottom-left on full-screen pages) hosts `<CroutonUserPill placement="inline">` (account/status/sign-in, scoped-visitor sign-out, and a "Manage site" admin submenu passed via `extra-items`, only for people who may `pages:edit` (`useCan('pages:edit', { server: false })`, #4105) — the pill itself honours `hideAuthControls`) plus:
 
 - **Theme quick-select** — a palette `UDropdownMenu` reading the shared
   `crouton:themePreferenceItems` state (filled by the crouton-themes base layer's
@@ -791,7 +822,8 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 | `/api/public/[team]/[collection]` | GET | Public collection list (no auth, SWR cached) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
 
-The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member.
+The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member; `GET [pageId]/versions/[versionId]` (a kept text copy, #5070) also needs `pages:edit`.
+POST / PATCH `[pageId]` / DELETE `[pageId]` record one Activité entry each after a successful save (`crouton:activity`, `collection: 'pagesPages'`, before = plain table row (on PATCH trimmed as below), awaited; a hook failure is logged, never fails the save; nothing on a refusal; reorder/move not recorded, #4785). POST and PATCH also pass `metadata.locales`: on create the languages with a title; on PATCH only the languages whose title/slug/content/SEO title/SEO description really changed, or that were added or deleted (undefined, null and '' count as the same; key omitted when none changed, #4934); content is compared by meaning (`isLiveContentUnsaved`, so the live doc's spelling doesn't count; a non-doc text falls back to a plain compare). PATCH always passes `metadata.itemTitle` (the changed language's title when exactly one changed, else the default locale's, else the first titled entry). The hook gets trimmed copies of before/after, without the flat `title`/`slug`/`content`/`seoTitle`/`seoDescription` (`translations` carries them) and without columns empty on both sides; the database write and the returned row are unchanged (#5013). Tests: `test/page-activity.test.ts`.
 
 ### Public Collection Endpoints
 

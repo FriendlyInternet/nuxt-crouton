@@ -17,7 +17,7 @@
  */
 export function useCroutonCollectionsNav() {
   const appConfig = useAppConfig()
-  const { collectionWithCapital } = useFormatCollections()
+  const { collectionLabel } = useCollectionLabel()
 
   type CollectionKind = 'data' | 'content' | 'media'
 
@@ -51,7 +51,7 @@ export function useCroutonCollectionsNav() {
       })
       .map(([name, config]) => ({
         name,
-        label: config.adminNav?.label || config.displayName || collectionWithCapital(name),
+        label: collectionLabel(name),
         icon: config.adminNav?.icon || 'i-lucide-database',
         order: config.adminNav?.order ?? 99,
         kind: (config.kind || 'data') as CollectionKind

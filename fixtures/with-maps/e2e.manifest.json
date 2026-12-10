@@ -3,19 +3,19 @@
   "collections": [
     {
       "key": "mainItems",
-      "heading": "Main Items",
+      "heading": "Items",
       "create": { "name": "e2e item" },
       "requiredField": "name"
     },
     {
       "key": "mainVenues",
-      "heading": "Main Venues",
+      "heading": "Venues",
       "create": { "name": "e2e venue" }
     }
   ],
   "maps": {
     "collectionKey": "mainVenues",
-    "heading": "Main Venues",
+    "heading": "Venues",
     "formTab": "Address",
     "geocode": {
       "query": "Eiffel Tower, Paris, France",

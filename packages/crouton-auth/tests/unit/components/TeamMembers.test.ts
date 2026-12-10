@@ -8,7 +8,7 @@
  * Mounts the real Team/Members.vue.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, h, defineComponent } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 
 vi.stubGlobal('ref', ref)
@@ -120,5 +120,50 @@ describe('Team/Members reloads only on a team id change (#4720)', () => {
     bump.value++
     await flushPromises()
     expect(wrapper.findAll('.ring-2')).toHaveLength(1)
+  })
+})
+
+/*
+ * Rule (#4836): your own row says "(you)" once. The locale already holds the
+ * brackets ("(you)" / "(jij)"), so the component must not add a second pair.
+ */
+describe('Team/Members marks your own row once (#4836)', () => {
+  // Draws the `name` column's cell for each row, where Members.vue puts "(you)" in the table layout
+  const UTableCells = defineComponent({
+    props: ['data', 'columns'],
+    setup(p: { data: any[], columns: any[] }) {
+      return () => h('div', { class: 'table' }, p.data.map((original) => {
+        const col = p.columns.find(c => c.id === 'name' || c.accessorKey === 'name')
+        return h('div', { class: 'row' }, [col?.cell?.({ row: { original } })])
+      }))
+    }
+  })
+
+  beforeEach(() => {
+    id.value = 'team-1'
+    bump.value = 0
+  })
+
+  // covers: T4
+  it('grid layout: "(you)", never "((you))"', async () => {
+    const w = mountMembers()
+    await flushPromises()
+    const text = w.text()
+    expect(text).toContain('(you)')
+    expect(text).not.toContain('((you))')
+  })
+
+  // covers: T4
+  it('table layout: "(you)", never "((you))"', async () => {
+    const w = mount(Members as any, {
+      props: { layout: 'table' },
+      global: { stubs: { ...stubs, UTable: UTableCells }, components: { UCheckbox } }
+    })
+    await flushPromises()
+    const rows = w.findAll('.table .row')
+    expect(rows.length).toBe(3)
+    const text = w.find('.table').text()
+    expect(text).toContain('(you)')
+    expect(text).not.toContain('((you))')
   })
 })

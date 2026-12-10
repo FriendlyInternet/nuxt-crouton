@@ -216,7 +216,7 @@ const collectionGroups = computed<NavigationMenuItem[]>(() => {
     icon: group.icon,
     defaultOpen: group.kind === 'content',
     children: group.items
-      .map(col => ({ col, label: tLabel(col.label) }))
+      .map(col => ({ col, label: col.label }))
       .sort((a, b) => (a.col.order - b.col.order) || a.label.localeCompare(b.label))
       .map(({ col, label }) => ({
         label,

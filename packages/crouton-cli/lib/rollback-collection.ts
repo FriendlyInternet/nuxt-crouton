@@ -13,7 +13,7 @@ import { removeFromNuxtConfigExtends } from './utils/update-nuxt-config.ts'
 import { removeSchemaExport, getSchemaPath } from './utils/update-schema-index.ts'
 import { removeFromAppConfig } from './utils/update-app-config.ts'
 import { generateMigrations } from './utils/generate-migrations.ts'
-import { fileExists } from '@fyit/crouton-core/shared/utils/fs'
+import { fileExists } from './utils/fs.ts'
 
 // Standard crouton app migrations out dir (wrangler migrations_dir / tmplDrizzleConfig `out`).
 const APP_MIGRATIONS_OUT = path.join('server', 'db', 'migrations', 'sqlite')

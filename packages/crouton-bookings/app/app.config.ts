@@ -13,26 +13,16 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 // `minWidth` so the viability gate keeps it in a roomy pane.
 //
 // Plus the ATOMIC blocks (#924 gap test): the Panel's sub-surfaces broken out so a
-// user can reassemble the native layout from blocks. List, Filters and Locations take
-// props and emit events, fed by the `bookings` layout store (#3651): a leaf names
-// `source: 'bookings'` and the scope is that source's option (`bookings#mine` with
-// `{ scope: 'personal' }`), not a block setting. Only `bookings-calendar-only` still
-// self-fetches, uses `useBookingsLayoutFilters` and takes a `scope` config (#3652).
-const layoutScopeConfig = [
-  {
-    name: 'scope',
-    type: 'select' as const,
-    label: 'Scope',
-    default: 'team',
-    options: [
-      { label: 'All team bookings', value: 'team' },
-      { label: 'My bookings', value: 'personal' },
-    ],
-  },
-]
+// user can reassemble the native layout from blocks. All five atomic blocks (List,
+// Filters, Locations, Calendar only, New booking) take props and emit events, fed by the `bookings`
+// layout store (#3651, #3652): a leaf names `source: 'bookings'` and the scope is that
+// source's option (`bookings#mine` with `{ scope: 'personal' }`), not a block setting.
+// The Map (#4948) and Chart (#2604) blocks need an optional layer (crouton-maps /
+// crouton-charts) and show a hint without it; the chart counts what the list shows
+// (the store's filters go to the chart endpoint as its query).
 
-// Sizing (#3815): every block writes `sizing.height` out (Filters `hug`, the rest
-// `fill`) plus a `minHeight` floor picked from what the block draws.
+// Sizing (#3815): every block writes `sizing.height` out (Filters and New booking
+// `hug`, the rest `fill`) plus a `minHeight` floor picked from what the block draws.
 const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': {
     id: 'bookings-calendar',
@@ -48,7 +38,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     sizing: { width: 'fill', height: 'fill' },
     defaultSize: 65,
   },
-  // Atomic: JUST the calendar grid (no list/filters), self-fetching + shared-filter aware.
+  // Atomic: JUST the calendar grid (no list/filters), fed by the bookings store (#3652).
   'bookings-calendar-only': {
     id: 'bookings-calendar-only',
     name: 'Calendar (only)',
@@ -62,7 +52,32 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     minHeight: 360,
     sizing: { width: 'fill', height: 'fill' },
     defaultSize: 60,
-    configSchema: layoutScopeConfig,
+    defaultConfig: { dateTap: 'auto', view: 'month', allowViewSwitch: true },
+    configSchema: [
+      {
+        name: 'dateTap',
+        type: 'select',
+        label: 'When a date is tapped',
+        default: 'auto',
+        options: [
+          { label: 'Automatic', value: 'auto' },
+          { label: 'Scroll the list to it', value: 'list' },
+          { label: 'Nothing (view only)', value: 'none' },
+          { label: 'Open the new-booking form', value: 'create' },
+        ],
+      },
+      {
+        name: 'view',
+        type: 'select',
+        label: 'Start in',
+        default: 'month',
+        options: [
+          { label: 'Month', value: 'month' },
+          { label: 'Week', value: 'week' },
+        ],
+      },
+      { name: 'allowViewSwitch', type: 'boolean', label: 'Let viewers switch', default: true },
+    ],
   },
   // Atomic: the bookings list.
   'bookings-list': {
@@ -108,6 +123,66 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     minHeight: 56,
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 25,
+  },
+  // Atomic: the New booking card (#2562) — a day picker, then the form.
+  'bookings-create': {
+    id: 'bookings-create',
+    name: 'New booking',
+    description: 'The new-booking form (fed by the bookings store)',
+    icon: 'i-lucide-calendar-plus',
+    component: 'CroutonBookingsLayoutCreate',
+    kind: 'atomic',
+    category: 'bookings',
+    minWidth: 300,
+    // Fit height: the day-picker button + heading, or the one-line read-only note.
+    minHeight: 120,
+    sizing: { width: 'fill', height: 'hug' },
+    defaultSize: 30,
+  },
+  // Atomic: the locations on a map (#4948) — a pin tap filters; needs @fyit/crouton-maps.
+  'bookings-map': {
+    id: 'bookings-map',
+    name: 'Map',
+    description: 'Locations on a map; tap a pin to filter',
+    icon: 'i-lucide-map',
+    component: 'CroutonBookingsLayoutMap',
+    kind: 'atomic',
+    category: 'bookings',
+    minWidth: 260,
+    minHeight: 200,
+    sizing: { width: 'fill', height: 'fill' },
+    defaultSize: 30,
+  },
+  // Atomic: a bookings chart (#2604) that follows the store's filters; needs @fyit/crouton-charts.
+  'bookings-chart': {
+    id: 'bookings-chart',
+    name: 'Bookings chart',
+    description: 'A bookings chart that follows the filters',
+    icon: 'i-lucide-chart-bar',
+    component: 'CroutonBookingsLayoutChart',
+    kind: 'atomic',
+    category: 'bookings',
+    minWidth: 280,
+    // Title + a 300px chart.
+    minHeight: 340,
+    sizing: { width: 'fill', height: 'fill' },
+    defaultSize: 30,
+    defaultConfig: { preset: 'bookings:by-date' },
+    configSchema: [
+      {
+        name: 'preset',
+        type: 'select',
+        label: 'Chart',
+        default: 'bookings:by-date',
+        options: [
+          { label: 'Bookings by Date', value: 'bookings:by-date' },
+          { label: 'Bookings by Location', value: 'bookings:by-location' },
+          { label: 'Bookings by Status', value: 'bookings:by-status' },
+          { label: 'Bookings by Slot', value: 'bookings:by-slot' },
+          { label: 'Bookings by Group', value: 'bookings:by-group' },
+        ],
+      },
+    ],
   },
 }
 
@@ -176,9 +251,11 @@ const bookingBlockDefinition: CroutonBlockDefinition = {
 }
 
 // Sidebar label = the title key this package already ships for the collection
-const withNavLabel = <T extends object>(config: T, labelKey: string) => ({
+const withNavLabel = <T extends object>(config: T, labelKey: string, singularKey?: string) => ({
   ...config,
-  adminNav: { label: labelKey }
+  adminNav: { label: labelKey },
+  // #4768: translated singular name for form titles + the save button
+  ...(singularKey ? { labelSingular: singularKey } : {})
 })
 
 export default defineAppConfig({
@@ -189,10 +266,10 @@ export default defineAppConfig({
   },
 
   croutonCollections: {
-    bookingsBookings: withNavLabel(bookingsBookingsConfig, 'bookings.collections.bookings.title'),
-    bookingsLocations: withNavLabel(bookingsLocationsConfig, 'bookings.collections.locations.title'),
-    bookingsSettings: withNavLabel(bookingsSettingsConfig, 'bookings.collections.settings.title'),
-    bookingsEmailtemplates: withNavLabel(bookingsEmailtemplatesConfig, 'bookings.collections.emailtemplates.title'),
+    bookingsBookings: withNavLabel(bookingsBookingsConfig, 'bookings.collections.bookings.title', 'bookings.collections.bookings.singular'),
+    bookingsLocations: withNavLabel(bookingsLocationsConfig, 'bookings.collections.locations.title', 'bookings.collections.locations.singular'),
+    bookingsSettings: withNavLabel(bookingsSettingsConfig, 'bookings.collections.settings.title', 'bookings.collections.settings.singular'),
+    bookingsEmailtemplates: withNavLabel(bookingsEmailtemplatesConfig, 'bookings.collections.emailtemplates.title', 'bookings.collections.emailtemplates.singular'),
     bookingsEmaillogs: withNavLabel(bookingsEmaillogsConfig, 'bookings.collections.emaillogs.title')
   },
   // App auto-discovery registration for crouton-bookings

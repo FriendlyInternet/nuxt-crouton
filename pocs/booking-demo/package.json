@@ -20,9 +20,11 @@
   },
   "dependencies": {
     "@fyit/crouton-bookings": "workspace:*",
+    "@fyit/crouton-charts": "workspace:*",
     "@fyit/crouton-core": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-layout": "workspace:*",
+    "@fyit/crouton-maps": "workspace:*",
     "drizzle-orm": "^0.45.1",
     "nuxt": "^4.2.2",
     "vue": "^3.5.26",

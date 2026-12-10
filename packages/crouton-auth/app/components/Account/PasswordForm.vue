@@ -87,7 +87,7 @@ async function onSubmit(event: FormSubmitEvent<typeof state>) {
       throw new Error(result.error.message ?? t('account.passwordChangeFailed'))
     }
 
-    notify.success(t('account.passwordUpdated'), { description: t('account.passwordChangedDescription') })
+    notify.success(t('account.passwordUpdated'), { description: t('account.passwordChangedDescription'), target: 'toast' })
 
     // Clear form
     state.currentPassword = ''
@@ -97,7 +97,7 @@ async function onSubmit(event: FormSubmitEvent<typeof state>) {
     emit('saved')
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.passwordChangeFailed')
-    notify.error(t('common.error'), { description: message })
+    notify.error(t('common.error'), { description: message, target: 'toast' })
   } finally {
     internalLoading.value = false
   }

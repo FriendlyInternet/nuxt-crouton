@@ -19,7 +19,7 @@
 // ([data-theme="x"] from app presets, .theme-x body class from
 // useThemeSwitcher). See #1307/#1393/#1458.
 
-import type { ThemeName } from '../composables/useThemeSwitcher'
+import type { ThemeName } from './themes'
 
 export interface ThemeUIConfig {
   colors?: {

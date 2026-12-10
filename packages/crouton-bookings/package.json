@@ -70,7 +70,8 @@
   "dependencies": {
     "@fyit/crouton-calendar": "workspace:*",
     "@fyit/crouton-catalog": "workspace:*",
-    "@fyit/crouton-editor": "workspace:*"
+    "@fyit/crouton-editor": "workspace:*",
+    "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
     "nuxt": "^4.0.0",

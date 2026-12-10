@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
-// The one .vue file the tests mount for real (#4621); every other .vue stays stubbed
-const MOUNTED_VUE = /\/Blocks\/Properties\/ImageEditor\.vue$/
+// The .vue files the tests mount for real (#4621, #5060); every other .vue stays stubbed
+const MOUNTED_VUE = /\/(Blocks\/Properties\/ImageEditor|Workspace\/BlocksPanel|Workspace\/SidebarTabs)\.vue$/
 
 export default defineConfig({
   plugins: [{
@@ -19,8 +19,6 @@ export default defineConfig({
   }, vue({ include: [MOUNTED_VUE] })],
   resolve: {
     alias: {
-      // app-level schema is not part of this layer; tests use a stub
-      '~~/server/db/schema': fileURLToPath(new URL('./test/stubs/db-schema.ts', import.meta.url)),
       // Nitro virtual module built from the page tree (#4175); tests use a stub
       '#crouton-pages/app-segments': fileURLToPath(new URL('./test/stubs/app-segments.ts', import.meta.url))
     }

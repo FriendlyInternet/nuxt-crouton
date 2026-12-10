@@ -9,6 +9,7 @@
 - `CroutonI18nInput`: Per-locale input for translatable fields
 - `CroutonI18nLanguageSwitcher`: Select menu to switch the current language
 - `CroutonI18nListCards`: Translation status badges for an entity
+- `TranslationsUiCard`: One UI translation as a compact phone row (key, text, overridden badge, edit)
 - `TranslationsUiList`: Searchable list of UI translations
 
 Props, events and slots: [components.md](components.md)

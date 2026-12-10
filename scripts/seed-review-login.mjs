@@ -37,7 +37,9 @@
  *      then sign in and continue like an existing user.
  *      Without --db/--sqlite it exits 1 — there is no HTTP path to an account.
  *   2. GET  /api/auth/get-session     → capture the review user's id + whether
- *      the session already has an active organization.
+ *      the session already has an active organization. With --seed-team, an answer
+ *      without a user id is retried on the sign-up backoff (#4744), logging the HTTP
+ *      status and body keys each time.
  *   3a. --seed-team given (#832): attach the review user to the SEEDED demo org
  *      (`seedOrgId(slug)`, e.g. test1 → `seed:org:test1`) so the advertised login
  *      lands in the team the content seed populated — instead of a fresh, EMPTY
@@ -53,7 +55,8 @@
  * Exit 0 <=> a working review login exists (#1369, #2358, #3474). Anything else is
  * non-zero: usage error (2); an invalid --url, an unreachable Worker, a sign-up that
  * still fails after retries (the fresh Worker may not see its auth secret for a few
- * seconds), or an existing account that refuses the password (1). The caller only
+ * seconds), an existing account that refuses the password, or (with --seed-team)
+ * get-session still has no user id after the retries (1, #4744). The caller only
  * advertises a login on exit 0.
  *
  * Staging only — the caller (deploy-app.yml) gates this to environment != production.
@@ -63,6 +66,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { randomBytes, scrypt } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { readSessionUser } from './lib/session-read.mjs'
 
 function parseArgs(argv) {
   const out = {}
@@ -389,8 +393,10 @@ async function main() {
     })
     jar = mergeCookies(jar, res)
     let json = null
-    try { json = await res.json() } catch { /* non-JSON body */ }
-    return { res, json }
+    let text = ''
+    try { text = await res.text() } catch { /* unreadable body */ }
+    try { json = JSON.parse(text) } catch { /* non-JSON body */ }
+    return { res, json, text }
   }
 
   const delays = retryDelays()
@@ -551,15 +557,41 @@ async function main() {
 
   // 2. Capture the review user's id + whether the session already has an active org
   //    (autoCreateOnSignup / defaultTeamSlug apps do; the allowCreate pattern does not).
+  //    With --seed-team + a db the id is needed for the attach, so an answer without a
+  //    user is retried on the sign-up backoff and each empty answer is logged (#4744).
   let hasActiveOrg = false
   let userId = null
-  try {
-    const { json } = await get('/api/auth/get-session')
-    hasActiveOrg = !!json?.session?.activeOrganizationId
-    userId = json?.user?.id || null
-    if (hasActiveOrg) info('session already has an active team.')
-  } catch (e) {
-    warn(`get-session error: ${e?.message || e}`)
+  let sessionRead = null
+  if (args.seedTeam && (args.db || args.sqlite)) {
+    sessionRead = await readSessionUser({
+      fetchSession: async () => {
+        const { res, json, text } = await get('/api/auth/get-session')
+        return { status: res.status, json, text }
+      },
+      delays,
+      log: m => info(m)
+    })
+    userId = sessionRead.userId
+    if (userId) {
+      hasActiveOrg = !!sessionRead.json?.session?.activeOrganizationId
+      if (hasActiveOrg) info('session already has an active team.')
+    }
+  } else {
+    try {
+      const { json } = await get('/api/auth/get-session')
+      hasActiveOrg = !!json?.session?.activeOrganizationId
+      userId = json?.user?.id || null
+      if (hasActiveOrg) info('session already has an active team.')
+    } catch (e) {
+      warn(`get-session error: ${e?.message || e}`)
+    }
+  }
+
+  // No user id after the retries → there is no login to attach, and a fresh team would
+  // only hide it (#4744). Stop before 3c/3b so no team is created and nothing advertised.
+  if (sessionRead && !userId) {
+    warn(`get-session never returned a user id after ${sessionRead.attempts} attempt(s) (${sessionRead.last}) — NOT advertising this login.`)
+    process.exit(1)
   }
 
   // 3a. --seed-team (#832): attach the review user to the SEEDED demo org so the
@@ -601,8 +633,6 @@ async function main() {
     } catch (e) {
       warn(`seeded-team attach failed: ${e?.message || e} — falling back to a fresh review team.`)
     }
-  } else if (args.seedTeam && (args.db || args.sqlite) && !userId) {
-    warn('no session user id — cannot attach to the seeded team; falling back to a fresh review team.')
   }
 
   // 3c. --require-data (#3751): the login is only worth advertising if the seeded team

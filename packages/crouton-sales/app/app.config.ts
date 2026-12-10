@@ -1,4 +1,5 @@
 import type { CroutonBlockDefinition } from '@fyit/crouton-core/app/types/block-definition'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { SALES_CHART_KIND_OPTIONS } from './utils/chart-blocks'
 // The sales collections ship with the package (#2278): register each one under
 // its byte-stable croutonCollections key, so no consuming app has to.
@@ -432,6 +433,60 @@ const printBridgeBlock: CroutonBlockDefinition = {
   }
 }
 
+// Till layout blocks for @fyit/crouton-layout (#2599): props in, events out, fed by
+// the `sales` layout store (utils/sales-layout-store.ts, registered by
+// plugins/layout-stores.ts). A leaf names it with `source: 'sales'`; one source
+// is one cart. Kassa places none of these (owner 2026-10-26: no layout on the
+// sales page). Plain names here; an app adds a group label (Builder: "Sales · …").
+const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
+  'sales-products': {
+    id: 'sales-products',
+    name: 'Products',
+    description: 'Category tabs and products — tap to add to the order',
+    icon: 'i-lucide-shopping-basket',
+    component: 'SalesLayoutProducts',
+    kind: 'atomic',
+    category: 'sales',
+    minWidth: 320,
+    // Tabs row + a couple of product rows.
+    minHeight: 320,
+    sizing: { width: 'fill', height: 'fill' },
+    defaultSize: 60,
+  },
+  'sales-order': {
+    id: 'sales-order',
+    name: 'Order',
+    description: 'Name or client, the order and the order button',
+    icon: 'i-lucide-receipt',
+    component: 'SalesLayoutOrder',
+    kind: 'atomic',
+    category: 'sales',
+    minWidth: 280,
+    // Name row + a few lines + the order button.
+    minHeight: 360,
+    sizing: { width: 'fill', height: 'fill' },
+    defaultSize: 40,
+  },
+  'sales-offline': {
+    id: 'sales-offline',
+    name: 'Offline banner',
+    description: 'Shows while the till is offline',
+    icon: 'i-lucide-wifi-off',
+    component: 'SalesLayoutOffline',
+    kind: 'atomic',
+    category: 'sales',
+    minWidth: 200,
+    minHeight: 40,
+    sizing: { width: 'fill', height: 'hug' },
+  },
+}
+
+// Collection name = the menu key this package already ships for the page (#5026)
+const withNavLabel = <T extends object>(config: T, labelKey: string) => ({
+  ...config,
+  adminNav: { label: labelKey }
+})
+
 export default defineAppConfig({
   // Actions this package guards (#4104) — see crouton-auth CLAUDE.md "Permissions (actions)".
   croutonActions: {
@@ -508,15 +563,15 @@ export default defineAppConfig({
     }
   },
   croutonCollections: {
-    salesEvents: salesEventsConfig,
-    salesProducts: salesProductsConfig,
-    salesCategories: salesCategoriesConfig,
-    salesOrders: salesOrdersConfig,
+    salesEvents: withNavLabel(salesEventsConfig, 'sales.sidebar.events'),
+    salesProducts: withNavLabel(salesProductsConfig, 'sales.sidebar.products'),
+    salesCategories: withNavLabel(salesCategoriesConfig, 'sales.sidebar.categories'),
+    salesOrders: withNavLabel(salesOrdersConfig, 'sales.orders.title'),
     salesOrderitems: salesOrderitemsConfig,
-    salesLocations: salesLocationsConfig,
-    salesClients: salesClientsConfig,
+    salesLocations: withNavLabel(salesLocationsConfig, 'sales.sidebar.locations'),
+    salesClients: withNavLabel(salesClientsConfig, 'sales.sidebar.clients'),
     salesEventsettings: salesEventsettingsConfig,
-    salesPrinters: salesPrintersConfig,
+    salesPrinters: withNavLabel(salesPrintersConfig, 'sales.sidebar.printers'),
     salesPrintqueues: salesPrintqueuesConfig,
     salesKdsbumps: salesKdsbumpsConfig
   },
@@ -530,5 +585,7 @@ export default defineAppConfig({
     printBridgeBlock,
     salesChartBlock,
     salesProductMatrixBlock
-  }
+  },
+
+  croutonLayoutBlocks
 })

@@ -185,6 +185,18 @@ export interface AccessSpec {
   membernotes: { apiPath: string }
 }
 
+/**
+ * Account-settings overlay check (crouton-auth, #3242): the user pill's
+ * "Account Settings" item opens one overlay without navigating, and a direct
+ * `/account?tab=` link lands on afterLogin with that overlay open.
+ */
+export interface AccountOverlaySpec {
+  /** admin page to open the pill from; {team} substituted */
+  path: string
+  /** where /account lands (the app's afterLogin) */
+  afterLogin: string
+}
+
 export interface FixtureManifest {
   /** Optional role-enforcement check; omit for fixtures without access declarations. */
   access?: AccessSpec
@@ -195,6 +207,8 @@ export interface FixtureManifest {
   i18n?: I18nSpec
   /** Optional maps + geocoding check; omit for fixtures without crouton-maps. */
   maps?: MapsSpec
+  /** Optional account-settings overlay check; omit for fixtures without crouton-auth's pill. */
+  accountOverlay?: AccountOverlaySpec
   /** Optional app-form-overrides-package-form check. */
   ejectedForm?: EjectedFormSpec
   /** Optional app-list-overrides-package-list check. */

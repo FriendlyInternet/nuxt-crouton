@@ -1,43 +1,30 @@
 /**
- * #3881 — the epic splitter's branch lookup must never pick up a branch set aside by /fresh-branch.
- * An ls-remote pattern that doesn't start with `refs/` matches the END of a ref name, so
- * `epic/9-*` also finds `refs/heads/archive/epic/9-x`. These checks read the workflow's REAL
- * pattern and run it against a real bare repo.
+ * #3881 / #4877 — the epic splitter's branch lookup must never pick up a branch set aside by
+ * /fresh-branch (`archive/epic/9-x`). The lookup is `readEpicBranch` in scripts/epic-base.mjs: a
+ * GitHub `matching-refs/heads/epic/<n>-` call, a prefix match on `refs/heads/`, so an archived
+ * `refs/heads/archive/epic/9-x` can't match. These checks pin that shape and run the function.
  *
  *   node --test scripts/epic-branch-lookup.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { readEpicBranch } from './epic-base.mjs'
 
+const SRC = readFileSync(new URL('./epic-base.mjs', import.meta.url), 'utf8')
 const WF = readFileSync(new URL('../.github/workflows/decompose-on-issue-pidev.yml', import.meta.url), 'utf8')
-const lookups = WF.split('\n').filter(l => l.includes('ls-remote --heads'))
-const patternOf = l => (l.match(/ls-remote --heads \S+ "([^"]+)"/) || [])[1]
 
-test('(8a) every ls-remote --heads in the splitter passes a pattern anchored to refs/heads/', () => {
-  assert.ok(lookups.length >= 1, 'expected the epic-branch lookup in decompose-on-issue-pidev.yml')
-  for (const l of lookups) assert.match(l, /ls-remote --heads \S+ "refs\/heads\//, `unanchored lookup: ${l.trim()}`)
+test('(8a) the lookup is anchored to refs/heads/epic/, and the splitter has no unanchored ls-remote', () => {
+  assert.match(SRC, /matching-refs\/heads\/epic\/\$\{number\}-/, 'expected the anchored epic-branch lookup in epic-base.mjs')
+  for (const l of WF.split('\n').filter(x => x.includes('ls-remote --heads'))) {
+    assert.match(l, /ls-remote --heads \S+ "refs\/heads\//, `unanchored lookup: ${l.trim()}`)
+  }
 })
 
-const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
-
-test('(8b) the workflow pattern ignores archive/epic/9-x and finds epic/9-x', (t) => {
-  const pattern = patternOf(lookups[0]).replace('${EPIC}', '9')
-  const dir = mkdtempSync(join(tmpdir(), 'epic-lookup-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const work = join(dir, 'work')
-  const bare = join(dir, 'r.git')
-  git(dir, ['init', '-q', '--bare', bare])
-  git(dir, ['init', '-q', work])
-  git(work, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'])
-  const sha = git(work, ['rev-parse', 'HEAD'])
-  for (const b of ['archive/epic/9-x', 'epic/10-y']) git(work, ['push', '-q', bare, `${sha}:refs/heads/${b}`])
-
-  assert.equal(git(dir, ['ls-remote', '--heads', bare, pattern]), '')
-  git(work, ['push', '-q', bare, `${sha}:refs/heads/epic/9-x`])
-  const out = git(dir, ['ls-remote', '--heads', bare, pattern]).split('\n').map(l => l.split(/\s+/)[1])
-  assert.deepEqual(out, ['refs/heads/epic/9-x'])
+test('(8b) readEpicBranch asks for the epic/9- prefix and returns the epic branch without the refs/heads/ prefix', async () => {
+  const seen = []
+  const api = async (path) => { seen.push(path); return [{ ref: 'refs/heads/epic/9-x' }] }
+  assert.deepEqual(await readEpicBranch(api, 'o/r', 9), { branch: 'epic/9-x' })
+  assert.deepEqual(seen, ['repos/o/r/git/matching-refs/heads/epic/9-'])
+  assert.deepEqual(await readEpicBranch(async () => [], 'o/r', 9), { branch: '' })
 })

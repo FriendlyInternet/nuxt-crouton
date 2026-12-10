@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve as resolvePath, dirname } from 'node:path'
 import { execSync } from 'node:child_process'
-import { defineNuxtModule, createResolver, addImports, addPlugin, addServerHandler } from '@nuxt/kit'
+import { defineNuxtModule, createResolver, addImports, addPlugin, addServerHandler, hasNuxtModule } from '@nuxt/kit'
 import { createSourceStampTransform } from './runtime/transform/sourceStamp'
 import { normalizeChangelog, type ChangelogEntry } from './runtime/tools/changelog-data'
 import { composePlan, type ComposedPlan } from './runtime/tools/plan-data'
@@ -296,6 +296,19 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       // Comma list of emails allowed to post when githubPr is set (#3162).
       reviewerEmails: ''
     }
+    // The reviewer guard reaches crouton-auth through this alias (#4895). Pointing it
+    // at a throwing stub when crouton-auth is absent keeps crouton-auth (and its
+    // `hub:db` import) out of apps that don't use it. `nitro:config` runs after every
+    // module is installed, so the check sees the final module list.
+    nuxt.hook('nitro:config', (config) => {
+      // Cast: without nitropack's types in this package, kit types the hook arg as a
+      // fallback shape that lacks `alias`.
+      const nitroConfig = config as { alias?: Record<string, string> }
+      nitroConfig.alias ||= {}
+      nitroConfig.alias['#crouton-feedback/server-auth'] = hasNuxtModule('@crouton/auth', nuxt)
+        ? resolver.resolve('./runtime/server/utils/serverAuth')
+        : resolver.resolve('./runtime/server/utils/noServerAuth')
+    })
     addServerHandler({
       route: '/api/_feedback',
       handler: resolver.resolve('./runtime/server/api/feedback.post'),

@@ -456,6 +456,107 @@ describe('useCrouton', () => {
     })
   })
 
+  // C1 (#4988): block panels and record forms share one stack
+  describe('block entries', () => {
+    it('openBlockPanel adds a block entry and returns its id', () => {
+      const { openBlockPanel, croutonStates } = useCrouton()
+      const id = openBlockPanel('Map')
+      expect(id).toMatch(/^crouton-/)
+      expect(croutonStates.value).toHaveLength(1)
+      expect(croutonStates.value[0]).toMatchObject({
+        id,
+        action: undefined,
+        collection: null,
+        loading: 'notLoading',
+        isOpen: true,
+        containerType: 'block',
+        title: 'Map'
+      })
+    })
+
+    it('a form opened after a block stacks after it, and closing goes top-first', async () => {
+      mockFetch.mockResolvedValueOnce([{ id: 'p1', name: 'P' }])
+      const { openBlockPanel, open, close, removeState, croutonStates } = useCrouton()
+      const blockId = openBlockPanel('Map')
+      await open('update', 'products', ['p1'])
+
+      expect(croutonStates.value.map(s => s.containerType)).toEqual(['block', 'slideover'])
+      const formId = croutonStates.value[1]!.id
+
+      close()
+      expect(croutonStates.value[1]!.isOpen).toBe(false)
+      expect(croutonStates.value[0]!.isOpen).toBe(true)
+
+      removeState(formId)
+      close()
+      expect(croutonStates.value).toHaveLength(1)
+      expect(croutonStates.value[0]!.id).toBe(blockId)
+      expect(croutonStates.value[0]!.isOpen).toBe(false)
+    })
+
+    it('the 6th entry (blocks + forms) is refused with the max-depth warning', async () => {
+      const { openBlockPanel, open, croutonStates } = useCrouton()
+      openBlockPanel('A')
+      await open('create', 'products')
+      openBlockPanel('B')
+      await open('create', 'posts')
+      openBlockPanel('C')
+      expect(croutonStates.value).toHaveLength(5)
+
+      expect(openBlockPanel('D')).toBeNull()
+      expect(croutonStates.value).toHaveLength(5)
+      expect(mockToastAdd).toHaveBeenLastCalledWith(expect.objectContaining({
+        title: en.form.maxDepthTitle,
+        color: 'warning'
+      }))
+
+      mockToastAdd.mockClear()
+      await open('create', 'products')
+      expect(croutonStates.value).toHaveLength(5)
+      expect(mockToastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: en.form.maxDepthTitle }))
+    })
+
+    it('closeAll() and reset() clear block entries too', async () => {
+      vi.useFakeTimers()
+      const { openBlockPanel, open, closeAll, reset, croutonStates } = useCrouton()
+      openBlockPanel('A')
+      await open('create', 'products')
+      closeAll()
+      expect(croutonStates.value.every(s => !s.isOpen)).toBe(true)
+      vi.advanceTimersByTime(300)
+      expect(croutonStates.value).toHaveLength(0)
+      vi.useRealTimers()
+
+      openBlockPanel('B')
+      await open('create', 'posts')
+      reset()
+      expect(croutonStates.value).toHaveLength(0)
+    })
+
+    it('showCrouton is false with only a block entry', async () => {
+      const { openBlockPanel, open, showCrouton } = useCrouton()
+      openBlockPanel('A')
+      expect(showCrouton.value).toBe(false)
+      await open('create', 'products')
+      expect(showCrouton.value).toBe(true)
+    })
+
+    it('a failed open() removes only its own entry, not one pushed during the fetch', async () => {
+      const { openBlockPanel, open, croutonStates } = useCrouton()
+      let blockId: string | null = null
+      mockFetch.mockImplementationOnce(async () => {
+        blockId = openBlockPanel('B')
+        throw new Error('boom')
+      })
+
+      await open('update', 'products', ['p1'])
+
+      expect(croutonStates.value).toHaveLength(1)
+      expect(croutonStates.value[0]!.id).toBe(blockId)
+      expect(croutonStates.value[0]!.containerType).toBe('block')
+    })
+  })
+
   describe('reset()', () => {
     it('immediately clears all states', async () => {
       const { open, reset, croutonStates } = useCrouton()

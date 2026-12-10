@@ -18,6 +18,7 @@ vi.mock('@nuxt/kit', async () => {
 const run = async (opts: Record<string, unknown>, dev: boolean) => {
   const mod: any = (await import('../src/module')).default
   mod.setup(opts, {
+    hook: vi.fn(),
     options: { dev, rootDir: '/tmp/none', srcDir: '/tmp/none', runtimeConfig: { public: {} }, vite: {} }
   })
 }

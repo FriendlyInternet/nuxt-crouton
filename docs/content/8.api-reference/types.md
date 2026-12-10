@@ -465,6 +465,7 @@ _Source: `packages/crouton-core/app/types/layout.ts`_
 | `root` | `LayoutNode` | yes |  |
 | `breakpoints` | `LayoutBreakpoint[]` | no | Authored responsive breakpoints (WS5, #874), the *explicit* layer over the *intrinsic* (container-query) reflow. Optional; absent = no authored breakpoints (the intrinsic layer still reflows every region to its own width). A nested sub-layout is its own `LayoutTree`, so it carries its own breakpoints — responsiveness recurses with the layout. |
 | `sources` | `Record<string, LayoutSourceSettings>` | no | Per-source options for the layout's store copies (#3650), keyed by the source string a leaf names (`'bookings'`, `'bookings#mine'`). A key with no leaf still creates a copy. On a clash with a nested sub-layout's map, the outer level wins. |
+| `foldedOpen` | `'page'` | no | Where a folded pane opens when its tab is tapped (#5015). `'page'` = in the page-level `CroutonPanel` (full height over the whole page) on a published / view renderer; absent = inside the layout's own box (the in-box drawer, the default). The editor frame always opens folds inside the layout. |
 
 _Source: `packages/crouton-core/app/types/layout.ts`_
 
@@ -570,6 +571,21 @@ When container is 'inline', this shows the editor panel instead of opening a mod
 ```ts
 type CroutonItemAction = (action: 'create' | 'update' | 'delete' | 'view', ids?: string[], initialData?: any) => void
 ```
+
+_Source: `packages/crouton-core/app/types/table.ts`_
+
+## PageHeaderAction
+
+One button in CroutonPageHeader's `actions` (#4749).
+
+| Member | Type | Required | Description |
+| --- | --- | --- | --- |
+| `label` | `string` | yes |  |
+| `icon` | `string` | yes |  |
+| `color` | `ButtonProps['color']` | no |  |
+| `onClick` | `() => void` | yes |  |
+| `disabled` | `boolean` | no |  |
+| `loading` | `boolean` | no |  |
 
 _Source: `packages/crouton-core/app/types/table.ts`_
 
@@ -749,3 +765,14 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 _Source: `packages/crouton-core/app/types/table.ts`_
 
 **Also exported from `packages/crouton-core/app/types/table.ts`:** `CROUTON_ITEM_ACTION_KEY`, `CROUTON_VIEWER_HEADER_KEY`, `CROUTON_TABS_PANEL_KEY`, `layoutPresets`
+
+## CroutonTabsVariant
+
+The look of every `CroutonTabs` strip (#5058). Set once in app config as
+`croutonTabs.variant`; no screen passes its own.
+
+```ts
+type CroutonTabsVariant = 'link' | 'pill'
+```
+
+_Source: `packages/crouton-core/app/types/tabs.ts`_

@@ -23,7 +23,11 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => {
   const { teamAuthStub } = await import('./stubs/team-auth')
   return teamAuthStub(() => member).module
 })
-vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
+// Inspectable hook calls (#4690): filter to 'crouton:activity'
+const nitro = vi.hoisted(() => ({ callHook: null as any }))
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: (...a: any[]) => nitro.callHook(...a) } }) }))
+const activity = () => nitro.callHook.mock.calls.filter((c: any[]) => c[0] === 'crouton:activity').map((c: any[]) => c[1])
+const ev = { tag: 'ev' }
 
 let db: any
 const row = (id: string) => db.$client.prepare('select * from bookings_bookings where id = ?').get(id)
@@ -32,6 +36,7 @@ const SLOTS = JSON.stringify([{ id: 'am' }, { id: 'pm' }])
 let patch: (e: any) => Promise<any>
 
 beforeEach(async () => {
+  nitro.callHook = vi.fn(async () => undefined)
   const client = new Database(':memory:')
   client.exec(DDL)
   db = drizzle(client)
@@ -53,7 +58,7 @@ beforeEach(async () => {
 })
 afterEach(() => { db.$client.close(); vi.unstubAllGlobals() })
 
-const send = (body: any) => { hoisted.body = body; return patch({}) }
+const send = (body: any) => { hoisted.body = body; return patch(ev) }
 beforeEach(() => { hoisted.params.bookingId = 'b1' })
 
 describe('saving an edit from the booking card (#4112)', () => {
@@ -73,6 +78,43 @@ describe('saving an edit from the booking card (#4112)', () => {
       .resolves.toBeTruthy()
     expect(row('b2').quantity).toBe(2)
     expect(row('b2').slot).toBe('["all-day"]')
+  })
+})
+
+describe('PATCH a booking records Activité (#4690)', () => {
+  // covers: T2
+  it('a cancel records one update with before.status active and after.status cancelled', async () => {
+    await send({ status: 'cancelled' })
+    const calls = activity()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ operation: 'update', collection: 'bookingsBookings', itemId: 'b1', teamId: 't1', source: 'crouton-bookings' })
+    expect(calls[0].before.status).toBe('active')
+    expect(calls[0].after.status).toBe('cancelled')
+    expect(calls[0].event).toBe(ev)
+    expect(calls[0]).not.toHaveProperty('actor')
+  })
+
+  // covers: T2
+  it('a patch of someone else\'s booking → 403 and records nothing', async () => {
+    db.$client.prepare(`insert into bookings_bookings values ('b3','t1','u2',0,'one',?,'["pm"]',null,1,'active',1,1,'u2','u2','p-one')`).run(DAY)
+    hoisted.params.bookingId = 'b3'
+    await expect(send({ status: 'cancelled' })).rejects.toMatchObject({ status: 403 })
+    expect(activity()).toHaveLength(0)
+  })
+
+  // covers: T2
+  it('a 409 quantity refusal records nothing', async () => {
+    await expect(send({ quantity: 3 })).rejects.toMatchObject({ status: 409 })
+    expect(activity()).toHaveLength(0)
+  })
+
+  // covers: T2
+  it('a throwing Activité listener does not fail the request; the cancel is saved', async () => {
+    nitro.callHook = vi.fn(async (name: string) => { if (name === 'crouton:activity') throw new Error('boom') })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(send({ status: 'cancelled' })).resolves.toBeTruthy()
+    expect(row('b1').status).toBe('cancelled')
+    err.mockRestore()
   })
 })
 

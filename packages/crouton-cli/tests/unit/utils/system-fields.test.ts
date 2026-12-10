@@ -42,7 +42,8 @@ describe('system-fields: one enumeration, pinned to the core manifest', () => {
     expect(hierarchyFields(undefined)).toEqual([])
     expect(hierarchyFields({ enabled: false })).toEqual([])
     expect(hierarchyFields({ enabled: true })).toEqual(['parentId', 'path', 'depth', 'order'])
-    expect(hierarchyFields({ enabled: true, parentField: 'parent', orderField: 'position' })).toEqual(['parent', 'path', 'depth', 'position'])
+    // The order column is always `order` (#4439) — an old `orderField` key is ignored.
+    expect(hierarchyFields({ enabled: true, parentField: 'parent', orderField: 'position' } as any)).toEqual(['parent', 'path', 'depth', 'order'])
   })
 
   it('serverManagedFields is what a PATCH body may never set: every auto field + hierarchy path/depth', () => {

@@ -426,7 +426,7 @@ function analyzeFields(data: Record<string, any>, config: Record<string, any>) {
         parentField,
         hierarchy.pathField || 'path',
         hierarchy.depthField || 'depth',
-        hierarchy.orderField || 'order'
+        'order'
       ]
     : []
 
@@ -669,7 +669,7 @@ const hierarchyDefaults = {
   ${parentField}: null,
   ${hierarchy.pathField || 'path'}: '/',
   ${hierarchy.depthField || 'depth'}: 0,
-  ${hierarchy.orderField || 'order'}: 0
+  order: 0
 }`
     : ''
 }

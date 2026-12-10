@@ -1,0 +1,22 @@
+# Local registry for the clean-room job (#3394).
+# @fyit/* is served ONLY from what the job publishes (no proxy: npm holds a different 0.1.0);
+# everything else is proxied to npmjs. The job copies this file to $RUNNER_TEMP/verdaccio/ first,
+# so the relative storage/htpasswd paths below land outside the checkout.
+storage: ./storage
+max_body_size: 200mb
+auth:
+  htpasswd:
+    file: ./htpasswd
+    max_users: 1000
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+packages:
+  '@fyit/*':
+    access: $all
+    publish: $all
+  '**':
+    access: $all
+    publish: $all
+    proxy: npmjs
+log: { type: stdout, format: pretty, level: warn }

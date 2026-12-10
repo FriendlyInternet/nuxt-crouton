@@ -21,6 +21,7 @@
 import { desc, eq, getTableColumns } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { requireTeamEvent } from '../../../../../../../utils/team-event'
+import { recordSalesActivity } from '../../../../../../../utils/order-activity'
 import { parseProductPaste } from '../../../../../../../../app/utils/parse-product-paste'
 import {
   planProductImport,
@@ -135,11 +136,29 @@ export default defineEventHandler(async (event) => {
     await db.insert(salesProducts).values(batch)
   }
 
-  return {
+  const res = {
     created: productRows.length,
     skipped: plan.skipped,
     errors: plan.errors,
     createdCategories: newCategories.map(c => c.title),
     createdLocations: newLocations.map(l => l.title),
   }
+
+  // One Activité entry per import, not per row (#4831; per-row bulk entries set aside,
+  // epic #4679 Decisions log, 2 Dec). Never throws.
+  await recordSalesActivity({
+    event,
+    teamId: team.id,
+    operation: 'create',
+    collection: 'salesProducts',
+    itemId: eventId,
+    after: {
+      eventId,
+      created: res.created,
+      createdCategories: res.createdCategories,
+      createdLocations: res.createdLocations,
+    },
+  })
+
+  return res
 })

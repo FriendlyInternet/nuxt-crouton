@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, chmodSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { reviewActions, retitleActions, shouldRetitle } from './ticket-review-actions.mjs'
+import { reviewActions, retitleActions, shouldRetitle, gatherGate } from './ticket-review-actions.mjs'
 import { decide, renderComment } from './lib/ticket-verdict.mjs'
 import { normalizeSteps, renderSteps, stepsPending, HARNESS_BOT, PLAN_WRONG_MARKER, PLAN_GO_MARKER } from './lib/epic-steps.mjs'
 
@@ -106,6 +106,63 @@ test('A. a go hand-written step-1 ticket is parked while step 0\'s ticket is ope
   assert.ok(!open.some((l) => l.kind === 'label' && l.issue === 12), 'step 1 must not start before step 0 is done')
   assert.match(open.find((l) => l.kind === 'note' && /#12/.test(l.text)).text, /parked until #11/)
   assert.deepEqual(kinds(run('closed')), [{ kind: 'label', issue: 12, label: 'work-this' }])
+})
+
+// ── #4882: a go starts the ticket when its Blocked-by is closed, and a leftover `delegate` is not "running" ──
+const blocked11 = (over = {}) => sub(11, 0, { body: `Rule: x. Test: y.\nBlocked-by: #20\n${block(0)}`, ...over })
+const goFor = (t, subject = '11') => decide([t], verdictFile(ticketSection(t.number)), { subject })
+const startLine = (n) => ({ kind: 'label', issue: n, label: 'work-this' })
+
+// covers: T1
+// covers: T2
+test('(#4882) T1/T2 step-by-step epic: a go with Blocked-by starts when the blocker is closed, waits while open or unknown', () => {
+  const t = blocked11()
+  const run = (blockerStates) => reviewActions({ epic: 9, subject: '11', labels: ROLLING, decision: goFor(t), comments: [],
+    tickets: [t], subIssues: [t], steps: null, blockerStates })
+  assert.deepEqual(run({ 20: 'closed' }).filter((l) => l.issue === 11), [startLine(11)])
+  assert.ok(!run({ 20: 'open' }).some((l) => l.issue === 11), 'an open blocker keeps it waiting')
+  assert.ok(!run({}).some((l) => l.issue === 11), 'a blocker with no known state counts as open')
+})
+
+// covers: T3
+test('(#4882) T3 a step-list review (no blockerStates) keeps a Blocked-by go waiting, but starts a go with only a leftover delegate', () => {
+  const steps = normalizeSteps([STEP(0)])
+  const t11 = blocked11()
+  const t12 = sub(12, 0, { labels: ['delegate'] })
+  const d = decide([t11, t12], verdictFile(planSection(), ticketSection(11), ticketSection(12)), { subject: 'plan' })
+  assert.equal(d.ok, true, String(d.errors))
+  const lines = reviewActions({ epic: 9, subject: 'plan', labels: ROLLING, decision: d, comments: [bot(renderSteps(steps))],
+    tickets: [t11, t12], subIssues: [t11, t12], steps })
+  assert.ok(!lines.some((l) => l.kind === 'label' && l.issue === 11), JSON.stringify(lines))
+  assert.deepEqual(lines.filter((l) => l.kind === 'label' && l.issue === 12), [startLine(12)])
+})
+
+// covers: T4
+test('(#4882) T4 the step-list park still wins: a go with a closed Blocked-by on step 1 is parked until step 0 closes, then starts', () => {
+  const steps = normalizeSteps([STEP(0, { ticket: 10 }), STEP(1)])
+  const t11 = sub(11, 1, { body: `Rule: x. Test: y.\nBlocked-by: #20\n${block(1)}` })
+  const comments = [bot(renderSteps(steps)), bot(PLAN_GO_MARKER)]
+  const run = (state10) => reviewActions({ epic: 9, subject: '11', labels: [...ROLLING, 'steps:approved'], decision: goFor(t11), comments,
+    tickets: [t11], subIssues: [sub(10, 0, { state: state10, labels: ['type:feat', 'work-this'] }), t11], steps, blockerStates: { 20: 'closed' } })
+  const open = run('open')
+  assert.ok(!open.some((l) => l.kind === 'label' && l.issue === 11), 'parked while step 0 is open')
+  assert.match(open.find((l) => l.kind === 'note' && /#11/.test(l.text)).text, /parked until #10/)
+  assert.deepEqual(kinds(run('closed')), [startLine(11)])
+})
+
+// covers: T6
+// covers: T7
+test('(#4882) T6/T7 step-by-step epic: a go with a leftover delegate starts; work-this means running; an ungraded sibling is untouched', () => {
+  const run = (labels11) => {
+    const t11 = sub(11, 0, { labels: labels11 })
+    const t12 = sub(12, 0, { labels: ['delegate'] })
+    return reviewActions({ epic: 9, subject: '11', labels: ROLLING, decision: goFor(t11), comments: [],
+      tickets: [t11], subIssues: [t11, t12], steps: null, blockerStates: {} })
+  }
+  const lines = run(['type:feat', 'delegate'])
+  assert.deepEqual(lines.filter((l) => l.issue === 11), [startLine(11)])
+  assert.ok(!lines.some((l) => l.issue === 12 || (l.text && /#12/.test(l.text)) || l.inputs?.subject === '12'), JSON.stringify(lines))
+  assert.ok(!run(['work-this']).some((l) => l.issue === 11), 'a ticket with work-this is really running')
 })
 
 test('C. a step-list comment that is there but invalid ("ticket": "#11") holds the epic with the reason; no ticket starts', () => {
@@ -271,7 +328,7 @@ test('ticket-review.yml has the subject input and runs the scripted hand-offs', 
   // a gather hold skips the reviewer and the verdict step (one comment, from the gather step)
   assert.match(t, /- name: Gather the epic and its tickets\n\s+id: gather\n/)
   assert.match(t, /- id: pi\n\s+if: \$\{\{ steps\.gather\.outputs\.held != 'true' \}\}/)
-  assert.match(t, /- name: Post the verdict and release\n\s+if: \$\{\{ !cancelled\(\) && steps\.gather\.outputs\.held != 'true' \}\}/)
+  assert.match(t, /- name: Post the verdict and release\n\s+if: \$\{\{ !cancelled\(\) && steps\.gather\.outcome == 'success' && steps\.gather\.outputs\.held != 'true' \}\}/)
 })
 
 // ── #4353: the reviewer's suggested title renames a go ticket before it starts ──
@@ -373,18 +430,42 @@ test('C. subject=plan: the reviewer\'s broken list ("ticket": "#11") holds the e
   assert.match(comments[0][4], /cannot be read: step\[0\]\.ticket must be an issue number or null, got "#11"/)
 })
 
-test('C. subject=plan: a valid list goes on to the review, a missing list fails as before', () => {
+test('C. subject=plan: a valid list goes on to the review', () => {
   const valid = runGather({ comments: [bot(renderSteps(normalizeSteps([STEP(0, { ticket: 11 }), STEP(1)])))], subs: [sub(11, 0)] })
   assert.equal(valid.status, 0, valid.stderr + valid.stdout)
   assert.equal(JSON.parse(valid.steps).length, 2)
   assert.deepEqual(valid.calls, [])
   assert.equal(valid.output, '')
-  const missing = runGather({ comments: [], subs: [sub(11, 0)] })
-  assert.equal(missing.status, 1)
-  assert.equal(missing.steps, '')
-  assert.match(missing.stdout, /::error::epic #9 has no open sub-issues to review/)
-  assert.deepEqual(missing.calls, [])
-  assert.equal(missing.output, '')
+})
+
+// covers: T3 (#4771) — replaces the old "a missing list fails" half: no step list + subject=plan is a skip, not a failure
+test('T3 (#4771): subject=plan on an epic with no step list → one note, held=true, exit 0', () => {
+  const g = gatherGate({ epic: 9, subject: 'plan', comments: [], tickets: [], steps: null })
+  assert.equal(g.skip, true)
+  assert.match(g.note, /subject=<ticket>/)
+  const r = runGather({ comments: [], subs: [sub(11, 0)], labels: ['epic'] })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.equal(r.steps, '')
+  assert.match(r.output, /^held=true$/m)
+  assert.deepEqual(r.calls.filter((c) => c[1] === 'edit'), [])
+  const comments = r.calls.filter((c) => c[1] === 'comment')
+  assert.equal(comments.length, 1)
+  assert.equal(comments[0][2], '9')
+  assert.match(comments[0][4], /<!-- pipeline-note -->/)
+  assert.match(comments[0][4], /has no step list/)
+})
+
+// covers: T5 (#4771)
+test('T5 (#4771): a ticket subject with no open ticket fails the gather and says why on the epic', () => {
+  const r = runGather({ comments: [], subs: [], labels: ['epic'], subject: '99' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /::error::epic #9 has no open sub-issues to review/)
+  const comments = r.calls.filter((c) => c[1] === 'comment')
+  assert.equal(comments.length, 1)
+  assert.equal(comments[0][2], '9')
+  assert.match(comments[0][4], /<!-- ticket-review-failed -->/)
+  assert.match(comments[0][4], /epic #9 has no open sub-issues to review/)
+  assert.equal(r.output, '')
 })
 
 test('epic-steps.mjs steps: no step list (exit 0, nothing) is told apart from an unreadable one (exit 3)', () => {
@@ -395,4 +476,73 @@ test('epic-steps.mjs steps: no step list (exit 0, nothing) is told apart from an
   assert.equal(none.status, 0); assert.equal(none.stdout, '')
   const bad = run([bot(`${'<!-- epic-steps:v1 -->'}\n\`\`\`json\n[{"title":"t","goal":"g","proves":"p","ticket":"#11"}]\n\`\`\``)])
   assert.equal(bad.status, 3); assert.equal(bad.stdout, ''); assert.match(bad.stderr, /step\[0\]\.ticket/)
+})
+
+// ── #4771: an epic with NO step list never gets a step-list hold or instruction ──
+// Rule: with no bot step-list comment, a plan problem is a yes/no question for the owner on the
+// ticket; nothing tells the owner to fix a step list that does not exist. Epics with a step list
+// behave as before (test 5 above).
+
+// covers: T1 (#4771)
+test('T1 (#4771): no step list — a plan-wrong ticket becomes one needs-owner question, no step-list wording', () => {
+  const t = sub(3394, 0, { body: 'Rule: x. Test: y.' })
+  const d = decide([t], verdictFile(ticketSection(3394, 'plan-wrong')), { subject: '3394', comments: [] })
+  assert.equal(d.ok, true, String(d.errors))
+  assert.equal(d.verdict, 'needs-owner')
+  assert.equal(d.tickets[0].verdict, 'needs-owner')
+  assert.ok(d.tickets[0].question.startsWith('step 2 needs a migration step first'))
+  assert.ok(d.tickets[0].question.endsWith('yes/no'))
+  const lines = reviewActions({ epic: 3391, subject: '3394', labels: ['pkg:crouton-cli', 'type:feat', 'epic', 'claimed'], decision: d, comments: [], tickets: [t], subIssues: [t], steps: null })
+  assert.deepEqual(kinds(lines), [{ kind: 'block', issue: 3391 }])
+  assert.ok(lines.some((l) => l.kind === 'note' && /#3394 is held \(needs your answer\)/.test(l.text)))
+  assert.ok(!lines.some((l) => l.kind === 'unlabel'))
+  assert.ok(!lines.some((l) => l.kind === 'note' && /step.list/i.test(l.text)), JSON.stringify(lines))
+  const c = renderComment(d, { subject: '3394' })
+  assert.match(c, /🔀 \*\*Needs your call\*\*/)
+  assert.doesNotMatch(c, /step.list/i)
+  assert.match(c, /step 2 needs a migration step first/)
+  // without comments (old callers) nothing changes
+  assert.equal(decide([t], verdictFile(ticketSection(3394, 'plan-wrong')), { subject: '3394' }).verdict, 'plan-wrong')
+})
+
+// covers: T6 (#4771) — the issue's T1b
+test('T6 (#4771): no step list — a bot epic-plan-wrong comment does not hold a go ticket', () => {
+  const t = sub(12, 0, { body: 'Rule: x. Test: y.' })
+  const d = decide([t], verdictFile(ticketSection(12)), { subject: '12' })
+  const lines = reviewActions({ epic: 9, subject: '12', labels: ['epic'], decision: d, comments: [bot(PLAN_WRONG_MARKER)], tickets: [t], subIssues: [t], steps: null })
+  assert.ok(!lines.some((l) => l.kind === 'block' || (l.kind === 'unlabel' && l.issue === 9)), JSON.stringify(lines))
+  assert.ok(!lines.some((l) => l.kind === 'note' && /step.list/i.test(l.text)))
+  // only the ticket's own go release (remove-then-add, #4456)
+  assert.deepEqual(kinds(lines), [{ kind: 'unlabel', issue: 12, label: 'work-this' }, { kind: 'label', issue: 12, label: 'work-this' }])
+})
+
+// covers: T2 (#4771)
+test('T2 (#4771): the ticket-verdict CLI reads --comments; a real step list keeps plan-wrong', () => {
+  const d = mkdtempSync(join(tmpdir(), 'tv-'))
+  const w = (n, v) => { writeFileSync(join(d, n), typeof v === 'string' ? v : JSON.stringify(v)); return join(d, n) }
+  const cli = new URL('./lib/ticket-verdict.mjs', import.meta.url).pathname
+  const tickets = w('t.json', [sub(12, 1)])
+  const verdict = w('v.md', verdictFile(ticketSection(12, 'plan-wrong')))
+  const none = w('none.json', [])
+  const withList = w('list.json', [bot(renderSteps(normalizeSteps([STEP(0, { ticket: 11 }), STEP(1, { ticket: 12 })])))])
+  const run = (...a) => spawnSync('node', [cli, ...a], { encoding: 'utf8' })
+  const a = run(tickets, verdict, '--subject', '12', '--comments', none)
+  assert.equal(a.status, 0, a.stderr)
+  assert.equal(JSON.parse(a.stdout).verdict, 'needs-owner')
+  assert.match(run('render', tickets, verdict, 'm', '--subject', '12', '--comments', none).stdout, /🔀 \*\*Needs your call\*\*/)
+  const b = run(tickets, verdict, '--subject', '12', '--comments', withList)
+  assert.equal(b.status, 0, b.stderr)
+  assert.equal(JSON.parse(b.stdout).verdict, 'plan-wrong')
+  assert.match(run('render', tickets, verdict, 'm', '--subject', '12', '--comments', withList).stdout, /\*\*Why the step list is wrong:\*\*/)
+})
+
+// covers: T4 (#4771)
+test('T4 (#4771): the verdict step runs only after a good gather, and both verdict calls get the comments', () => {
+  const t = wf('ticket-review.yml')
+  const ifLine = t.match(/- name: Post the verdict and release\n\s+if: ([^\n]+)/)?.[1] || ''
+  assert.match(ifLine, /steps\.gather\.outcome == 'success'/)
+  assert.match(ifLine, /held != 'true'/)
+  const calls = t.split('\n').filter((l) => /node scripts\/lib\/ticket-verdict\.mjs/.test(l))
+  assert.equal(calls.length, 2)
+  for (const l of calls) assert.ok(l.includes('--comments "$D/comments.json"'), l)
 })

@@ -43,6 +43,8 @@ interface CollectionConfig {
    * 'inline' renders an editor panel beside the collection layout (split-view).
    */
   container?: 'slideover' | 'modal' | 'dialog' | 'inline'
+  /** `false` hides the History button in the edit form. Default: shown when Activité is installed. */
+  history?: boolean
   apiPath?: string
   displayName?: string
   defaultPagination?: {
@@ -110,6 +112,11 @@ interface CollectionConfig {
     label?: string
     order?: number
   }
+  /**
+   * i18n key for the singular name used in form titles and the save button;
+   * falls back to the English name from the key (#4768).
+   */
+  labelSingular?: string
   /**
    * Display config: maps display roles (title, image, badge, etc.) to field names.
    * Used by useDisplayConfig() and display components (Card, Detail, CardMini).

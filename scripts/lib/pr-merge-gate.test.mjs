@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideLeafMerge, skipBeforeReads, applySharedCodeHold, decideReview, decideV1, mergeDecisionCheck, withoutMergeDecision, shouldEnableAuto, canMergeNow, isIncubatorOnly, changedPaths, gateMergeDecision, checksHeldNote } from './pr-merge-gate.mjs'
+import { decideLeafMerge, skipBeforeReads, applySharedCodeHold, decideReview, decideV1, mergeDecisionCheck, withoutMergeDecision, shouldEnableAuto, canMergeNow, isIncubatorOnly, changedPaths, gateMergeDecision, checksHeldNote, needsOwnerOk } from './pr-merge-gate.mjs'
 import { readFileSync } from 'node:fs'
 import { ownerMergeGo } from './owner-merge-go.mjs'
 
@@ -19,7 +19,8 @@ test('1. no owner ok + everything green → no merge, even with build:approved (
   assert.equal(leaf({ go: { go: false }, labels: ['build:approved'] }).merge, false)
 })
 test('2. owner ok, CI Gate success, not red, clean, no label → merge', () => {
-  assert.equal(leaf().merge, true)
+  // #5002: into main the ok needs a review go on the head (or a review result before it)
+  assert.equal(leaf({ headReview: { kind: 'other' } }).merge, true)
 })
 test('3. owner ok but a check is red → no merge', () => {
   const r = leaf({ red: true })
@@ -41,6 +42,32 @@ test('6. epic-based PR needs build:approved, even with go', () => {
   assert.equal(e([]).merge, false)
   assert.equal(e(['build:approved']).merge, true)
 })
+// #3395: the changesets "Version Packages" PR into main — owner ok + green CI, no build review.
+const release = (o = {}) => leaf({ headRef: 'changeset-release/main', files: ['packages/crouton-core/package.json', 'packages/crouton-core/CHANGELOG.md'], ...o })
+test('#3395 release PR: no owner ok → hold no-ok', () => {
+  const r = release({ go: { go: false } })
+  assert.equal(r.merge, false)
+  assert.equal(r.code, 'no-ok')
+})
+test('#3395 release PR: ok + CI Gate green + no build review on the head → merge', () => {
+  const r = release()
+  assert.equal(r.merge, true)
+  assert.equal(r.code, 'merge')
+})
+test('#3395 a work-* → main PR in the same state still waits for the review (ok-waiting, #5002)', () => {
+  assert.equal(leaf({ files: ['packages/crouton-core/package.json'] }).code, 'ok-waiting')
+})
+test('#3395 release PR: ok + a red check → hold red', () => {
+  const r = release({ red: true })
+  assert.equal(r.merge, false)
+  assert.equal(r.code, 'red')
+})
+test('#3395 release PR: skipBeforeReads no longer says not-epic-base; feature/x still ineligible', () => {
+  assert.deepEqual(skipBeforeReads({ baseRef: 'main', headRef: 'changeset-release/main', authorIsPipeline: true }), { skip: false })
+  assert.equal(skipBeforeReads({ baseRef: 'main', headRef: 'feature/x', authorIsPipeline: true }).code, 'not-epic-base')
+  assert.equal(leaf({ headRef: 'feature/x' }).code, 'ineligible')
+})
+
 test('7. non-work-* head into main is declined; epic → main is decided elsewhere (#3105)', () => {
   assert.equal(leaf({ headRef: 'feature/x' }).merge, false)
   for (const labels of [[], ['build:approved']]) for (const go of [true, false]) {
@@ -54,7 +81,7 @@ test('7. non-work-* head into main is declined; epic → main is decided elsewhe
 test('ok then green and green then ok give the same go → merge', () => {
   const go = goFor([c('ok', '2026-10-28T16:00:00Z')], [k('2026-10-28T15:00:00Z')])
   assert.equal(go.go, true)
-  assert.equal(leaf({ go }).merge, true)
+  assert.equal(leaf({ go, headReview: { kind: 'other' } }).merge, true)
 })
 test('ok then a later worker comment → no merge', () => {
   assert.equal(leaf({ go: goFor([c('ok', '2026-10-28T16:00:00Z'), c('**Worker:** pushed a fix', '2026-10-28T16:05:00Z')]) }).merge, false)
@@ -67,11 +94,11 @@ test('ok, then an owner **Worker:** comment, then the worker commit → no merge
   const commits = [k('2026-10-28T16:10:00Z')]
   assert.equal(leaf({ go: goFor(comments, commits) }).merge, false)
   const fresh = [...comments, c('ok', '2026-10-28T16:20:00Z')]
-  assert.equal(leaf({ go: goFor(fresh, commits) }).merge, true)
+  assert.equal(leaf({ go: goFor(fresh, commits), headReview: { kind: 'other' } }).merge, true)
 })
 
 // ---- #3173: the owner's ok after a twice-rejected build merges a work-* → epic/* PR ----
-import { reviewState } from './build-review-state.mjs'
+import { reviewState, countedReviewState } from './build-review-state.mjs'
 const bots = ['app[bot]']
 const rv = (sha, at, final = true) => ({ user: { login: 'app[bot]', type: 'Bot' }, created_at: at,
   body: `<!-- build-review-sha:${sha} -->\n${final ? '<!-- build-review-final -->\n' : ''}<!-- build-review-verdict:no-go -->\n\n${final ? '🔴 **Build rejected twice**' : '🔴 **Build sent back**'}\n` })
@@ -104,7 +131,9 @@ test('3173: round-1 (not final) + ok → no merge', () => {
   assert.equal(epicLeaf([rv('aaa', '2026-11-01T10:00:00Z', false), c('ok', '2026-11-01T11:00:00Z')], 'aaa').merge, false)
 })
 test('3173: work-* → main with owner ok, no verdict, no label → unchanged (merges)', () => {
-  assert.equal(leaf().merge, true)
+  // #5002: still true for a PR with only pocs/ files (#3757); any other PR waits for the review (ok-waiting)
+  assert.equal(leaf({ files: ['pocs/x/app.vue'] }).merge, true)
+  assert.equal(leaf().code, 'ok-waiting')
   assert.equal(decideLeafMerge({ baseRef: 'main', headRef: 'work-1', labels: [], go: { go: false }, ownerHold: { at: '2026-11-01T10:00:00Z' }, red: false, ciGate: 'success', mergeableState: 'clean' }).merge, false)
 })
 test('3173: final hold, owner ok, then a later non-merge commit → no merge (epic path)', () => {
@@ -171,7 +200,13 @@ test('#3467 owner ok after a final hold on the merged head → merge', () => {
 test('#3467 ok given after the merge commit → merge without a review', () => {
   const go = goFor([c('ok', '2026-11-06T12:00:00Z')], [km('2026-11-06T11:13:00Z')])
   assert.equal(go.mergeSince, false)
-  assert.equal(leaf({ go, headSha: SHA }).merge, true)
+  // #5002: only a PR with only pocs/ files still merges without a review
+  assert.equal(leaf({ go, headSha: SHA, files: ['pocs/x/a.ts'] }).merge, true)
+})
+test('#5002 ok given after the merge commit, not pocs-only → waits; a review result older than the ok → merge', () => {
+  const go = goFor([c('ok', '2026-11-06T12:00:00Z')], [km('2026-11-06T11:13:00Z')])
+  assert.equal(leaf({ go, headSha: SHA }).code, 'ok-waiting')
+  assert.equal(leaf({ go, headSha: SHA, headReview: { kind: 'round1', at: '2026-11-06T11:30:00Z' } }).merge, true)
 })
 test('#3467 epic base: build:approved needs the head reviewed go', () => {
   const e = (headReview) => decideLeafMerge({ baseRef: 'epic/1-x', headRef: 'work-1', labels: ['build:approved'], go: okGo, headSha: SHA, headReview, red: false, ciGate: 'success', mergeableState: 'clean' })
@@ -181,7 +216,7 @@ test('#3467 epic base: build:approved needs the head reviewed go', () => {
 })
 
 test('first-run A. owner ok + first-run red → merge, reason names it', () => {
-  const r = leaf({ firstRun: ['pr-comment'] })
+  const r = leaf({ firstRun: ['pr-comment'], headReview: { kind: 'other' } })
   assert.equal(r.merge, true)
   assert.match(r.reason, /first-run check pr-comment ignored after owner ok/)
 })
@@ -238,10 +273,35 @@ test('D1 #339/#350: packages/ file, no build:approved, no owner ok → shared-co
 test('D1 #2777: packages/ with build:approved → gate unchanged', () => {
   assert.equal(sh({ labels: ['build:approved'] }), mergeGate)
 })
-test('D2 #2442: .github/workflows/ with build:approved, no owner ok → shared-code', () => {
-  const r = sh({ labels: ['build:approved'], files: ['.github/workflows/a.yml'] })
+test('D2 #5000: .github/workflows/ with build:approved, no owner ok → gate unchanged (was a hold under #2442)', () => {
+  assert.equal(sh({ labels: ['build:approved'], files: ['.github/workflows/a.yml'] }), mergeGate)
+  assert.equal(sh({ labels: ['build:approved'], files: ['packages/a.ts', '.github/workflows/a.yml'] }), mergeGate)
+})
+test('D2 #5000: .github/workflows/ without build:approved, no owner ok → shared-code', () => {
+  const r = sh({ files: ['.github/workflows/a.yml'] })
   assert.equal(r.code, 'shared-code')
   assert.equal(r.hasWf, true)
+})
+
+// #5000: the whole merge path on a normal (non-v1) epic branch, as automerge-epic-subpr.yml runs it.
+const wfLeaf = (o = {}) => decideLeafMerge({ baseRef: 'epic/12-slug', headRef: 'work-5', labels: ['build:approved'], go: { go: false },
+  headReview: { kind: 'other' }, headSha: SHA, files: ['.github/workflows/a.yml'], red: false, ciGate: 'success', mergeableState: 'clean', ...o })
+test('#5000: normal epic branch — workflow file + build:approved on the reviewed head merges', () => {
+  const r = wfLeaf()
+  assert.equal(r.merge, true)
+  assert.equal(applySharedCodeHold(r, { baseRef: 'epic/12-slug', labels: ['build:approved'], files: ['.github/workflows/a.yml'], go: { go: false } }).merge, true)
+})
+test('#5000: normal epic branch — workflow file without build:approved holds', () => {
+  assert.equal(wfLeaf({ labels: [] }).code, 'no-review')
+})
+test('#5000: normal epic branch — a later commit with no review holds, even with build:approved', () => {
+  assert.equal(wfLeaf({ headReview: { kind: 'pending' } }).code, 'head-unreviewed')
+})
+test('#5000: the workflow no longer carries the dead shared-code hold note', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(yml, /decideSharedCodeHold/)
+  assert.doesNotMatch(yml, /Held for a human — this build PR changes/)
+  assert.doesNotMatch(yml, /labels: \['status:needs-merge'\]/)
 })
 test('owner ok: any shared-code file with go.go → gate unchanged', () => {
   assert.equal(sh({ go: { go: true } }), mergeGate)
@@ -372,15 +432,17 @@ test('v1 owner hold on an older commit doesn\'t count (:128 fixture, real review
   assert.equal(stale.merge, false)
   assert.equal(stale.code, 'no-review')
 })
-test('v1 shared-code without ok → wait (workflow file)', () => {
+test('#5000: v1 workflow file + build:approved on the reviewed head → pass (was a shared-code wait)', () => {
   for (const files of [['.github/workflows/a.yml'], ['packages/a.ts', '.github/workflows/a.yml']]) {
     const r = v1({ files })
-    assert.equal(r.merge, false)
-    assert.equal(r.code, 'shared-code')
-    assert.equal(r.hasWf, true)
-    assert.match(r.reason, /never self-merge/)
+    assert.equal(r.merge, true)
+    assert.equal(r.code, 'merge')
   }
   assert.equal(v1({ files: ['.github/workflows/a.yml'], go: { go: true } }).merge, true)
+})
+test('#5000: v1 workflow file without build:approved → wait; a later unreviewed commit → wait', () => {
+  assert.equal(v1({ files: ['.github/workflows/a.yml'], labels: [] }).code, 'no-review')
+  assert.equal(v1({ files: ['.github/workflows/a.yml'], headReview: { kind: 'pending' } }).code, 'head-unreviewed')
 })
 test('v1 packages-only with build:approved → pass (#2777)', () => {
   const r = v1({ files: ['packages/a/x.ts'] })
@@ -457,9 +519,11 @@ test('3757-6. draft POC-only PR → hold (the workflow draft gate runs before de
   assert.deepEqual(skipBeforeReads({ draft: true, authorIsPipeline: true, baseRef: 'main', headRef: 'work-1' }), { skip: true, code: 'draft' })
 })
 test('3757-7. owner ok still merges any PR', () => {
-  const r = leaf({ go: okGo, files: ['packages/x.ts'], headReview: { kind: 'pending' } })
+  // #5002: any PR, once the build review said go on its head; before that it waits
+  const r = leaf({ go: okGo, files: ['packages/x.ts'], headReview: { kind: 'other' } })
   assert.equal(r.merge, true)
-  assert.equal(r.reason, 'owner ok')
+  assert.match(r.reason, /^owner ok, review go on/)
+  assert.equal(leaf({ go: okGo, files: ['packages/x.ts'], headReview: { kind: 'pending' } }).code, 'ok-waiting')
 })
 test('3757-8. missing or empty file list never counts as incubator-only', () => {
   assert.equal(inc({ files: undefined }).code, 'no-ok')
@@ -552,4 +616,111 @@ test('#4038 T1: checksHeldNote keeps the ok, lists the checks, never @mentions',
   assert.match(b, /- #3942 — CI Gate is still running/)
   assert.match(b, /reply `ok` again once the checks are green/)
   assert.doesNotMatch(b, /@\w/)
+})
+
+// #4164 T3: does a reviewed-go PR still wait for the owner's ok? (drives the build review's "Next" line)
+const nok = (o = {}) => needsOwnerOk({ baseRef: 'main', headRef: 'work-4164', labels: ['build:approved'], headReview: { kind: 'other' }, go: { go: false }, ...o })
+
+test('#4164 T3: work-* to main with a scripts/ file needs the owner ok', () => {
+  assert.equal(nok({ files: ['scripts/x.mjs'] }), true)
+})
+
+test('#4164 T3: an incubator-only work-* to main PR merges on the review go alone', () => {
+  assert.equal(nok({ files: ['pocs/gallery/app/pages/index.vue'] }), false)
+})
+
+test('#4164 T3: an epic PR with apps/** + build:approved merges by itself', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['apps/velo/app/pages/index.vue'] }), false)
+})
+
+test('#5000: an epic PR touching .github/workflows/ with build:approved merges by itself (no "reply ok")', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['.github/workflows/x.yml'] }), false)
+  assert.equal(nok({ baseRef: 'epic/1--v1-x', files: ['.github/workflows/x.yml', 'packages/a.ts'] }), false)
+})
+test('#5000: a work-* to main PR touching .github/workflows/ still needs the owner ok', () => {
+  assert.equal(nok({ files: ['.github/workflows/x.yml'] }), true)
+})
+
+test('#4164 T3: a packages/-only epic PR with build:approved merges by itself', () => {
+  assert.equal(nok({ baseRef: 'epic/1-x', files: ['packages/crouton-core/app/utils/x.ts'] }), false)
+})
+
+// covers: T1 (#5002) — an early `ok` on a work PR into main waits for the build review. Built like the workflow:
+// ownerMergeGo + reviewState(head) + countedReviewState(commits) over real comment/commit fixtures.
+const sc = (sha, date) => ({ sha, parents: [{}], commit: { message: 'feat: x', committer: { name: 'nuxt-harness[bot]', date } } })
+const sfix = (sha, date) => ({ sha, parents: [{}], commit: { message: 'fix: ci\n\nCI-Fix: true', committer: { name: 'claude[bot]', date } } })
+const smerge = (sha, date) => ({ sha, parents: [{}, {}], commit: { message: 'Merge main', committer: { name: 'x', date } } })
+const rbot = (body, at) => ({ user: { login: 'app[bot]', type: 'Bot' }, body, created_at: at })
+const rgo = (sha, at) => rbot(`<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:go -->\n✅ go`, at)
+const rnogo = (sha, at) => rbot(`<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:no-go -->\n🔴 **Build sent back**`, at)
+const rowner = (sha, at) => rbot(`<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:needs-owner -->\nquestion`, at)
+const rfail = (sha, at) => rbot(`<!-- build-review-failed-sha:${sha} -->\nfailed`, at)
+const main5002 = (comments, commits, files = ['scripts/x.mjs']) => {
+  const headSha = commits.at(-1).sha
+  const go = goFor(comments, commits)
+  const headReview = reviewState({ comments, headSha, bots })
+  const countedReview = countedReviewState({ comments, commits, bots })
+  const ownerHold = ['final', 'needs-owner'].includes(headReview.kind) ? headReview : null
+  return leaf({ go, headSha, headReview, countedReview, ownerHold, files })
+}
+const A = [sc('aaa', '2026-12-09T09:00:00Z')]
+test('#5002 T1: ok with no review waits (ok-waiting); a go on the head then merges with no new ok', () => {
+  const ok = c('ok', '2026-12-09T10:00:00Z')
+  const w = main5002([ok], A)
+  assert.equal(w.merge, false)
+  assert.equal(w.code, 'ok-waiting')
+  assert.equal(w.review, 'pending')
+  assert.equal(main5002([ok, rgo('aaa', '2026-12-09T11:00:00Z')], A).merge, true)
+})
+test('#5002 T1: a no-go after the ok waits; an ok after a no-go merges', () => {
+  const w = main5002([c('ok', '2026-12-09T10:00:00Z'), rnogo('aaa', '2026-12-09T11:00:00Z')], A)
+  assert.equal(w.code, 'ok-waiting')
+  assert.equal(w.review, 'round1')
+  assert.equal(main5002([rnogo('aaa', '2026-12-09T10:00:00Z'), c('ok', '2026-12-09T11:00:00Z')], A).merge, true)
+})
+test('#5002 T1: an ok after "could not run" merges; "could not run" after an early ok waits, then a new ok merges', () => {
+  assert.equal(main5002([rfail('aaa', '2026-12-09T10:00:00Z'), c('ok', '2026-12-09T11:00:00Z')], A).merge, true)
+  const early = [c('ok', '2026-12-09T10:00:00Z'), rfail('aaa', '2026-12-09T11:00:00Z')]
+  const w = main5002(early, A)
+  assert.equal(w.code, 'ok-waiting')
+  assert.equal(w.review, 'failed')
+  assert.equal(main5002([...early, c('ok', '2026-12-09T12:00:00Z')], A).merge, true)
+})
+test('#5002 T1: a needs-owner question after an early ok waits', () => {
+  const w = main5002([c('ok', '2026-12-09T10:00:00Z'), rowner('aaa', '2026-12-09T11:00:00Z')], A)
+  assert.equal(w.code, 'ok-waiting')
+  assert.equal(w.review, 'needs-owner')
+})
+test('#5002 T1: an early ok on a PR with only pocs/ files merges at once', () => {
+  assert.equal(main5002([c('ok', '2026-12-09T10:00:00Z')], A, ['pocs/x/app.vue']).merge, true)
+})
+test('#5002 T1: ok after a review, then a fix-bot commit → merge (the counted commit is the reviewed one)', () => {
+  const comments = [rgo('aaa', '2026-12-09T10:00:00Z'), c('ok', '2026-12-09T11:00:00Z')]
+  assert.equal(main5002(comments, [...A, sfix('bbb', '2026-12-09T12:00:00Z')]).merge, true)
+})
+test('#5002 T1: ok after a review, then a merge commit → waits for a go on the head (head-unreviewed, #3467)', () => {
+  const comments = [rgo('aaa', '2026-12-09T10:00:00Z'), c('ok', '2026-12-09T11:00:00Z')]
+  const commits = [...A, smerge('ccc', '2026-12-09T12:00:00Z')]
+  assert.equal(main5002(comments, commits).code, 'head-unreviewed')
+  assert.equal(main5002([...comments, rgo('ccc', '2026-12-09T13:00:00Z')], commits).merge, true)
+})
+test('#5002 T1: ok after a review, then a worker commit → waits for a fresh ok (no-ok)', () => {
+  const comments = [rgo('aaa', '2026-12-09T10:00:00Z'), c('ok', '2026-12-09T11:00:00Z')]
+  const r = main5002(comments, [...A, sc('bbb', '2026-12-09T12:00:00Z')])
+  assert.equal(r.merge, false)
+  assert.equal(r.code, 'no-ok')
+})
+
+test('#4164 T3: a standing owner ok (no later commit) means nothing more is needed', () => {
+  const go = goFor([c('ok', '2026-12-02T10:00:00Z')], [k('2026-12-02T09:00:00Z')])
+  assert.equal(go.go, true)
+  assert.equal(nok({ files: ['scripts/x.mjs'], go }), false)
+})
+
+// #5002: the automerge job imports main's scripts, so the workflow must run on the old ones too.
+test('#5002: automerge guards the new exports while main lacks them', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
+  assert.match(yml, /countedReview: leafToMain && pr\.head\.ref\.startsWith\('work-'\) && typeof countedReviewState === 'function' \? countedReviewState\(/)
+  assert.match(yml, /typeof mayNeedReview === 'function' \? !mayNeedReview\(\{ pr, checks \}\) : !needsReview\(\{ pr, checks, comments: \[\] \}\)\) return/)
+  assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 2)
 })

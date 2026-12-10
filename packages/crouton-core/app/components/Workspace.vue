@@ -39,7 +39,7 @@ const props = defineProps<Props>()
 const { t } = useT()
 const route = useRoute()
 const router = useRouter()
-const { camelToTitleCase } = useFormatCollections()
+const { collectionLabel } = useCollectionLabel()
 
 // Selection state
 const selectedItemId = ref<string | null>(null)
@@ -158,13 +158,13 @@ onKeyStroke('/', (e) => {
     <!-- Sidebar -->
     <div class="w-80 lg:w-96 shrink-0 border-r border-default flex flex-col">
       <div class="flex items-center justify-between px-4 py-3 border-b border-default min-h-14">
-        <h3 class="text-sm font-semibold truncate">{{ camelToTitleCase(collection) }}</h3>
+        <h3 class="text-sm font-semibold truncate">{{ collectionLabel(collection) }}</h3>
         <UButton
           color="primary"
           variant="ghost"
           icon="i-lucide-plus"
           size="sm"
-          :aria-label="t('workspace.createNamed', { collection: camelToTitleCase(collection) })"
+          :aria-label="t('workspace.createNamed', { collection: collectionLabel(collection) })"
           @click="handleCreate"
         />
       </div>

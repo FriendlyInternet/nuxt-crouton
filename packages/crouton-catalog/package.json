@@ -17,7 +17,7 @@
     "./collections/*/server/database/queries": "./collections/*/server/database/queries.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -54,8 +54,12 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
+  },
   "peerDependencies": {
     "nuxt": "^4.0.0",
+    "@fyit/crouton-auth": "workspace:0.x",
     "@fyit/crouton-core": "workspace:0.x",
     "zod": "^3.0.0"
   },

@@ -7,15 +7,13 @@
  *
  * Reads theme items from the shared useState key populated by the
  * crouton-themes themeProvider.client plugin (empty when themes layer is inactive).
+ *
+ * "Account settings" always opens the single settings overlay over the current
+ * page (useAccountSettingsModal) — it never navigates.
  */
 import type { DropdownMenuItem } from '@nuxt/ui'
 
-export interface UserMenuItemsOptions {
-  /** When true, Account Settings opens a modal instead of navigating to /account */
-  useModal?: boolean
-}
-
-export function useUserMenuItems(options?: UserMenuItemsOptions) {
+export function useUserMenuItems() {
   const { t } = useT()
   const { user, logout, loading } = useAuth()
   // Switching the site theme is `site:manage` (#4105); browser-only (cached public pages)
@@ -24,7 +22,7 @@ export function useUserMenuItems(options?: UserMenuItemsOptions) {
   const notify = useNotify()
   const { locale, setLocale, locales } = useI18n()
   const colorMode = useColorMode()
-  const accountModal = options?.useModal ? useAccountSettingsModal() : null
+  const accountModal = useAccountSettingsModal()
 
   const isDark = computed({
     get: () => colorMode.value === 'dark',
@@ -119,14 +117,7 @@ export function useUserMenuItems(options?: UserMenuItemsOptions) {
         {
           label: t('navigation.accountSettings'),
           icon: 'i-lucide-user',
-          ...(accountModal
-            ? {
-                onSelect: () => accountModal.open('profile')
-              }
-            : {
-                to: '/account'
-              }
-          )
+          onSelect: () => accountModal.open()
         }
       ],
       preferenceItems.value,

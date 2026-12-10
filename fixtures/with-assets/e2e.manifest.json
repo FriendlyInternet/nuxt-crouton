@@ -3,7 +3,7 @@
   "collections": [
     {
       "key": "mainItems",
-      "heading": "Main Items",
+      "heading": "Items",
       "create": { "name": "e2e item" },
       "requiredField": "name"
     }

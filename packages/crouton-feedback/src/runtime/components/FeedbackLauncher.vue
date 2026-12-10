@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useState } from 'nuxt/app'
 import { useFeedbackTools } from '../composables/useFeedbackTools'
+import { isPageBlockedByPopup } from '../overlay/popupBlock'
 
 /**
  * The unified feedback-tools launcher.
@@ -15,11 +17,33 @@ import { useFeedbackTools } from '../composables/useFeedbackTools'
  * The launcher only renders the registry (`useFeedbackTools`); it owns no tool
  * logic. Hidden when no tool is available. Built entirely on Nuxt UI 4. Mounted
  * into the host app's context by `feedback.client.ts`.
+ *
+ * Where crouton-auth's initials menu is on screen it carries a "Developer" row
+ * (`$croutonUserPillExtras`, #4686), so the glasses button hides — every page has
+ * exactly one way in. Except while a pop-up blocks the page: the initials menu
+ * can't be tapped then, so the glasses come back. Chips always show.
  */
 const { tools, isActive, toggle } = useFeedbackTools()
 
 const hasTools = computed(() => tools.value.length > 0)
 const activeTools = computed(() => tools.value.filter(t => isActive(t.id)))
+
+// Shared with the host app (mounted with its context): UserPill counts itself here.
+const pillHosts = useState<number>('crouton-user-pill-extras-hosts', () => 0)
+const blocked = ref(false)
+let observer: MutationObserver | null = null
+
+onMounted(() => {
+  blocked.value = isPageBlockedByPopup(document)
+  observer = new MutationObserver(() => { blocked.value = isPageBlockedByPopup(document) })
+  observer.observe(document.body, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true })
+})
+onUnmounted(() => {
+  observer?.disconnect()
+  observer = null
+})
+
+const showGlasses = computed(() => pillHosts.value === 0 || blocked.value)
 </script>
 
 <template>
@@ -50,7 +74,7 @@ const activeTools = computed(() => tools.value.filter(t => isActive(t.id)))
       </button>
     </TransitionGroup>
 
-    <UPopover :content="{ side: 'top', align: 'end', sideOffset: 8 }">
+    <UPopover v-if="showGlasses" :content="{ side: 'top', align: 'end', sideOffset: 8 }">
       <UButton
         icon="i-lucide-glasses"
         color="neutral"

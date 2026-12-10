@@ -12,7 +12,10 @@ Chart visualizations for Nuxt Crouton applications. Wraps `nuxt-charts` (free ba
 | `app/composables/useChartPalette.ts` | **Theme-aware series colors** (#1483): resolves `--ui-primary` (an OKLCH string) at runtime and returns a reactive `colorAt(index, total)`. Client-only + reactive to dark-mode / theme swaps (MutationObserver on `<html>`); SSR falls back to the static palette. `var()` can't go in an SVG `fill`/`stop-color`, so the primary must be a resolved literal — Nuxt UI already stores it as OKLCH, which renders directly, so **no color library is needed** |
 | `app/utils/chart-constants.ts` | `CHART_COLOR_PALETTE` (static fallback) + `buildThemePalette(primary, count)` / `parseOklch` / `getChartColor(i, total, primary?)`. Palette derivation: 1 series → the primary; chromatic multi → series 0 = primary, rest sweep hue evenly at the same L/C; grayscale primary (chroma < 0.03, e.g. eink theme) → a lightness ramp so series stay distinct; no primary → the static 10-hue palette |
 | `app/components/Widget.vue` | `CroutonChartsWidget` - collection-driven chart component |
-| `nuxt.config.ts` | Layer config (extends crouton-core, registers nuxt-charts module) |
+| `app/utils/chart-filters.ts` | **Page chart filters (#3949)** — pure, no Nuxt: `ChartFilterDef` (`{ key, type: 'period' }` or `{ key, type: 'select', label, optionsApi }`, `optionsApi` a path with `{teamId}` → `{ items: { value, label }[] }`), `ChartFilterState`, `CHART_PERIODS`, `periodToRange` (local calendar → `from`/`to` YYYY-MM-DD; `all` → none; `custom` keeps only real days) and `buildChartQuery` (sends only the filters a chart declares, only non-empty values). Test `test/chart-filters.test.ts` |
+| `app/composables/useChartFilters.ts` | Per-page filter state (`useState` keyed by route path) shared by the filter bar and the page's preset charts; each preset chart registers its preset (counted) so `filters` lists what the page's charts declare, deduped by key, period first; `setPeriod` / `setRange` / `setValue` / `reset` / `active` |
+| `app/components/Blocks/ChartFiltersBlockRender.vue` | The `chartFiltersBlock` page block — one filter bar (period + each select filter + clear button); hidden when no chart on the page declares a filter. Presets declare `filters` (`ChartPreset.filters`); `ChartBlockRender` sends `buildChartQuery(preset.filters, state)` as the Widget's `query`, so a chart ignores filters it doesn't declare. Options fetched per team + locale (`useAsyncData`, team in the key). Editor view: `ChartFiltersBlockView.vue` (placeholder card). Collection-mode charts don't follow it |
+| `nuxt.config.ts` | Layer config (extends crouton-core, registers nuxt-charts module), ships en/nl/fr i18n (`i18n/locales`) |
 | `crouton.manifest.ts` | Package manifest for the crouton registry |
 
 ## CroutonChartsWidget Props
@@ -23,10 +26,12 @@ Chart visualizations for Nuxt Crouton applications. Wraps `nuxt-charts` (free ba
 | `type` | `'bar'\|'line'\|'area'\|'donut'` | `'bar'` | Chart type |
 | `xField` | `string?` | auto from `display.title` | Field used as X axis |
 | `yFields` | `string?` | auto-detected numeric | Comma-separated field names for Y values |
-| `title` | `string?` | — | Optional heading above chart |
+| `title` | `string?` | — | Optional heading above chart; an i18n key or plain text (rendered with `t(title, title)`) |
 | `height` | `number` | `300` | Chart height in pixels |
 | `stacked` | `boolean` | `false` | Stack series (bar/area only) |
 | `orientation` | `'vertical'\|'horizontal'` | `'vertical'` | Chart orientation |
+
+A single-series chart hides its legend; bar charts get one x tick per bar, and x labels follow the tick value (row index) via `app/utils/chart-axis.ts` (`xTickLabel`, `rowTicks`; test `test/chart-axis.test.ts`). `useCollectionChart` sends the page's `locale` in the fetch query and refetches when it changes, so endpoint labels follow the site language (#4565; test `test/use-collection-chart.test.ts`).
 
 ## Usage
 

@@ -2,7 +2,11 @@
 // URL builder. Run: node --test scripts/app-preview.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand, devSpawnEnv } from './app-preview.mjs'
+import { mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { resolveApp, readLanding, findDevUrl, waitFor, seedCommand, devSpawnEnv, makeReadyProbe, isDbReady, planSteps, loginSummary } from './app-preview.mjs'
 import { buildLoginUrl } from './seed-review-login.mjs'
 
 test('resolveApp finds an app in either workspace, apps/ first', () => {
@@ -106,4 +110,71 @@ test('devSpawnEnv injects when .env has an empty secret line, or is unreadable',
   assert.match(unreadable.BETTER_AUTH_SECRET, /^[0-9a-f]{64}$/)
   const emptyEnvVar = devSpawnEnv({ BETTER_AUTH_SECRET: '' }, 'apps/velo', noDotenv)
   assert.match(emptyEnvVar.BETTER_AUTH_SECRET, /^[0-9a-f]{64}$/)
+})
+
+// covers: T1
+test('#4538 makeReadyProbe: a 503 is not ready; any other answer is; a fetch error is not', async () => {
+  const statuses = [503, 503, 200]
+  let calls = 0
+  const fake = async (url, opts) => {
+    assert.equal(url, 'http://localhost:3006')
+    assert.equal(opts.redirect, 'manual')
+    return { status: statuses[calls++] }
+  }
+  const ready = await waitFor(makeReadyProbe('http://localhost:3006', fake), { timeoutMs: 60_000, intervalMs: 500, sleep: async () => {} })
+  assert.equal(ready, true)
+  assert.equal(calls, 3)
+
+  const answering = status => makeReadyProbe('http://x', async () => ({ status }))()
+  assert.equal(await answering(302), true)
+  assert.equal(await answering(500), true)
+  assert.equal(await answering(503), false)
+  assert.equal(await makeReadyProbe('http://x', async () => { throw new Error('ECONNREFUSED') })(), false)
+})
+
+// covers: T2
+test('#4538 isDbReady: needs the file and a user table, and never creates the file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-preview-db-'))
+  try {
+    const path = join(dir, 'sqlite.db')
+    assert.equal(isDbReady(path), false)
+    assert.equal(existsSync(path), false, 'the probe must not create the database')
+
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
+    const db = new DatabaseSync(path)
+    db.exec('CREATE TABLE other (id INTEGER)')
+    assert.equal(isDbReady(path), false)
+    db.exec('CREATE TABLE user (id TEXT)')
+    assert.equal(isDbReady(path), true)
+    db.close()
+
+    const junk = join(dir, 'junk.db')
+    writeFileSync(junk, 'not a sqlite file at all, just text padding it out')
+    assert.equal(isDbReady(junk), false)
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// covers: T3
+test('#4538 loginSummary: the one-click block only when the login was made', () => {
+  const base = { dir: 'apps/velo', devUrl: 'http://localhost:3006', loginUrl: 'http://localhost:3006/auth/login?email=a', landing: '', rerun: 'node scripts/seed-review-login.mjs --url http://localhost:3006' }
+  const failed = loginSummary({ ...base, ok: false })
+  assert.doesNotMatch(failed, /One-click login/)
+  assert.match(failed, /no review login was made/)
+  assert.ok(failed.includes(base.rerun))
+  const made = loginSummary({ ...base, ok: true })
+  assert.match(made, /One-click login/)
+  assert.ok(made.includes(base.loginUrl))
+})
+
+// covers: T4
+test('#4538 planSteps gates the db wait, seed and login', () => {
+  assert.deepEqual(planSteps({ ready: false, seed: true, login: true }), { waitDb: false, seed: false, login: false })
+  assert.deepEqual(planSteps({ ready: true, dbReady: false, seed: true, login: true }), { waitDb: true, seed: false, login: false })
+  assert.equal(planSteps({ ready: true, seed: false, login: false }).waitDb, false)
+  assert.deepEqual(planSteps({ ready: true, dbReady: true, seed: false, login: true }), { waitDb: true, seed: false, login: true })
+  assert.deepEqual(planSteps({ ready: true, dbReady: true, seed: true, login: true }), { waitDb: true, seed: true, login: true })
+  assert.equal(planSteps({ ready: true, seed: false, login: true }).waitDb, true, 'not probed yet still asks for the db wait')
 })

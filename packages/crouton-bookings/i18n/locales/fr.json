@@ -5,6 +5,16 @@
   },
   "bookings": {
     "title": "Réservations",
+    "charts": {
+      "byDate": { "title": "Réservations par mois" },
+      "byLocation": { "title": "Réservations par lieu" },
+      "filters": { "location": "Lieu", "status": "Statut" },
+      "byStatus": { "title": "Statut des réservations" },
+      "bySlot": { "title": "Réservations par créneau" },
+      "byGroup": { "title": "Réservations par groupe" },
+      "needsCharts": "Ajoutez le module de graphiques pour afficher ce graphique",
+      "unknownPreset": "Ce type de graphique n’est pas disponible"
+    },
     "booking": "Réservation",
     "location": "Lieu",
     "date": "Date",
@@ -148,9 +158,14 @@
         "cancel": "Annuler"
       }
     },
+    "map": {
+      "needsMaps": "Ajoutez le module de cartes pour afficher la carte",
+      "noCoordinates": "Aucun lieu n'a encore de coordonnées"
+    },
     "createCard": {
       "editBookingFor": "Modifier la réservation pour",
       "newBookingFor": "Nouvelle réservation pour",
+      "savedFor": "Réservation enregistrée pour le {date}",
       "product": "Produit",
       "time": "Heure",
       "amount": "Quantité",
@@ -159,7 +174,20 @@
       "sure": "sûr ?",
       "cancel": "Supprimer",
       "save": "Enregistrer",
-      "create": "Créer"
+      "create": "Créer",
+      "readOnly": "Impossible de créer une réservation en mode aperçu.",
+      "pickDay": "Choisir un jour",
+      "missing": {
+        "location": "Choisissez un lieu",
+        "date": "Choisissez un jour",
+        "closed": "Ce jour est fermé",
+        "product": "Choisissez un produit",
+        "group": "Choisissez {groups}",
+        "time": "Choisissez un horaire",
+        "slot": "Un horaire choisi n'est pas disponible",
+        "amount": "Choisissez une quantité disponible",
+        "limit": "Limite mensuelle de réservations atteinte"
+      }
     },
     "activity": {
       "someone": "Quelqu'un",
@@ -180,7 +208,8 @@
       "all": "Tous",
       "map": "Carte",
       "cancelled": "Afficher les annulés",
-      "addLocation": "Ajouter un Lieu"
+      "addLocation": "Ajouter un Lieu",
+      "locationMenu": "Options des lieux"
     },
     "locationForm": {
       "locationDetails": "Détails du lieu",
@@ -228,7 +257,6 @@
       "unknownMember": "Inconnu"
     },
     "emailTemplates": {
-      "title": "Modèles d'e-mails",
       "description": "Configurer les notifications e-mail automatiques pour les réservations",
       "newTemplate": "Nouveau Modèle",
       "add": "Ajouter",
@@ -278,7 +306,6 @@
       }
     },
     "emailLogs": {
-      "title": "Journaux d'e-mails",
       "description": "Suivre les e-mails de notification de réservation envoyés",
       "refresh": "Actualiser",
       "totalEmails": "Total des e-mails",
@@ -478,16 +505,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Emplacements"
+        "title": "Emplacements",
+        "singular": "emplacement"
       },
       "bookings": {
-        "title": "Réservations"
+        "title": "Réservations",
+        "singular": "réservation"
       },
       "settings": {
-        "title": "Paramètres"
+        "title": "Paramètres",
+        "singular": "paramètres"
       },
       "emailtemplates": {
-        "title": "Modèles d'e-mail"
+        "title": "Modèles d'e-mail",
+        "singular": "modèle d'e-mail"
       },
       "emaillogs": {
         "title": "Journaux d'e-mails"

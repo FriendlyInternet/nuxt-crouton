@@ -1,0 +1,416 @@
+/**
+ * #4743 T1 — "Not saved" is derived from the live doc vs the saved content.
+ *
+ * The live side is produced the real way: saved content → `tiptapToYFragment`
+ * into a real Y.Doc → `yFragmentToTiptap` (what the editor's
+ * `getContentJson(locale)` returns). Then `usePageRecord.save()` with that live
+ * content must move the baseline so it reads as saved again.
+ */
+import { describe, it, expect, vi } from 'vitest'
+import { ref } from 'vue'
+import * as Y from 'yjs'
+import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
+import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
+import { usePageRecord } from '../app/composables/usePageRecord'
+import { slugify } from '../../crouton-core/shared/utils/slugify'
+
+const para = (...content: unknown[]) => ({ type: 'paragraph', content })
+const text = (t: string, marks?: unknown[]) => (marks ? { type: 'text', text: t, marks } : { type: 'text', text: t })
+const doc = (...content: unknown[]) => ({ type: 'doc', content })
+
+/** Through a real live room: what the editor reads back after the page was filled. */
+function liveOf(saved: unknown): unknown {
+  const ydoc = new Y.Doc()
+  const fragment = ydoc.getXmlFragment('content-en')
+  tiptapToYFragment(typeof saved === 'string' ? JSON.parse(saved) : saved, fragment)
+  return yFragmentToTiptap(fragment)
+}
+
+describe('isLiveContentUnsaved — same content is not unsaved (#4743 T1)', () => {
+  it('a live copy filled from the saved doc', () => {
+    const saved = doc(para(text('Hello')), { type: 'heading', attrs: { level: 2 }, content: [text('Title')] })
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('a saved value stored as a JSON string', () => {
+    const saved = JSON.stringify(doc(para(text('Saved'))))
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('null attrs in the saved doc (the live doc drops them)', () => {
+    const saved = doc({ type: 'heading', attrs: { level: 1, id: null, textAlign: undefined }, content: [text('H')] })
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('split text runs with the same marks (the live doc merges them)', () => {
+    const bold = [{ type: 'bold', attrs: {} }]
+    const saved = doc(para(text('Hel', bold), text('lo', bold), text(''), text(' world')))
+    expect(isLiveContentUnsaved(liveOf(saved), saved)).toBe(false)
+  })
+
+  it('an empty doc vs one empty paragraph, and null saved content', () => {
+    expect(isLiveContentUnsaved(doc(), doc({ type: 'paragraph' }))).toBe(false)
+    expect(isLiveContentUnsaved(doc({ type: 'paragraph', content: [] }), null)).toBe(false)
+    expect(isLiveContentUnsaved(doc(), '')).toBe(false)
+  })
+
+  it('key order does not matter', () => {
+    expect(isLiveContentUnsaved(
+      { content: [{ content: [{ text: 'a', type: 'text' }], type: 'paragraph' }], type: 'doc' },
+      doc(para(text('a')))
+    )).toBe(false)
+  })
+})
+
+describe('isLiveContentUnsaved — an edit is unsaved (#4743 T1)', () => {
+  it('one edited paragraph', () => {
+    const saved = doc(para(text('Hello')))
+    expect(isLiveContentUnsaved(doc(para(text('Hello there'))), saved)).toBe(true)
+  })
+
+  it('an added paragraph (e.g. Claude\'s edit_page)', () => {
+    const saved = doc(para(text('Hello')))
+    expect(isLiveContentUnsaved(doc(para(text('Hello')), para(text('From Claude'))), saved)).toBe(true)
+  })
+
+  it('a changed mark or attribute', () => {
+    expect(isLiveContentUnsaved(doc(para(text('a', [{ type: 'bold' }]))), doc(para(text('a'))))).toBe(true)
+    expect(isLiveContentUnsaved(doc({ type: 'heading', attrs: { level: 3 } }), doc({ type: 'heading', attrs: { level: 2 } }))).toBe(true)
+  })
+
+  it('typing into an empty page', () => {
+    expect(isLiveContentUnsaved(doc(para(text('x'))), null)).toBe(true)
+  })
+})
+
+describe('canonicalTiptap', () => {
+  it('turns anything that is not a doc into the empty doc', () => {
+    expect(canonicalTiptap('not json')).toEqual({ type: 'doc' })
+    expect(canonicalTiptap(undefined)).toEqual({ type: 'doc' })
+    expect(canonicalTiptap({ type: 'paragraph' })).toEqual({ type: 'doc' })
+  })
+})
+
+describe('usePageRecord — the saved baseline follows load and save (#4743 T1)', () => {
+  it('after Save with the live content, it is no longer unsaved', async () => {
+    const savedDoc = doc(para(text('Saved')))
+    const deps = {
+      fetchPage: vi.fn(async (id: string) => ({
+        id, pageType: 'pages:regular', status: 'draft',
+        translations: { en: { title: 'T', slug: 't', content: JSON.stringify(savedDoc) } }
+      })),
+      create: vi.fn(async (data: any) => data),
+      update: vi.fn(async (id: string, data: any) => ({ id, ...data })),
+      deleteItems: vi.fn(async () => true),
+      slugify,
+      currentUserName: () => 'Ada'
+    }
+    const id = ref<string | null>('p1')
+    const record = usePageRecord({ pageId: () => id.value, fallbackLocale: () => 'en' }, deps)
+    await record.load('p1')
+
+    // Filled from the saved page → not unsaved
+    expect(isLiveContentUnsaved(liveOf(savedDoc), record.savedContent('en'))).toBe(false)
+
+    // One edit in the live copy → unsaved
+    const live = doc(para(text('Saved and edited')))
+    expect(isLiveContentUnsaved(live, record.savedContent('en'))).toBe(true)
+
+    // Save with that live content (what the editor's handleSubmit passes) → saved again
+    const result = await record.save({ showBlockEditor: true, isRegularPage: true, collabContent: { en: live } })
+    expect(result.ok).toBe(true)
+    expect(isLiveContentUnsaved(live, record.savedContent('en'))).toBe(false)
+  })
+
+  it('a locale with no saved content reads as null', async () => {
+    const id = ref<string | null>(null)
+    const record = usePageRecord({ pageId: () => id.value, fallbackLocale: () => 'en' }, {
+      fetchPage: async () => null, create: async (d: any) => d, update: async () => ({}),
+      deleteItems: async () => true, slugify, currentUserName: () => 'Ada'
+    })
+    expect(record.savedContent('nl')).toBeNull()
+  })
+})
+
+/**
+ * #5009 — the settings half of "Not saved": Settings/SEO/toolbar fields vs the snapshot
+ * taken from the page state on load and after a save.
+ */
+describe('isPageSettingsUnsaved (#5009)', () => {
+  // The shape a loaded staging row gives: nulls over the defaults, locales without title/slug.
+  const loaded = () => ({
+    id: 'p1',
+    pageType: 'pages:regular',
+    parentId: null,
+    showInNavigation: true,
+    layout: null,
+    ogImage: null,
+    robots: null,
+    status: 'published',
+    visibility: 'public',
+    config: null as Record<string, unknown> | null,
+    updatedAt: 1,
+    translations: {
+      en: { title: 'Home', slug: 'home', seoTitle: 'Home SEO', seoDescription: '', content: doc(para(text('Hi'))) },
+      fr: { title: 'Accueil', slug: 'accueil', content: doc(para(text('Salut'))) },
+      nl: { content: doc(para(text('Hoi'))) },
+    } as Record<string, Record<string, unknown>>,
+  } as Record<string, any>)
+
+  it('T1 — a freshly picked snapshot is not unsaved', () => {
+    const state = loaded()
+    expect(isPageSettingsUnsaved(state, pickPageSettings(state))).toBe(false)
+  })
+
+  it('no snapshot (create mode, loading) is never unsaved', () => {
+    const state = loaded()
+    state.translations.en.title = 'Changed'
+    expect(isPageSettingsUnsaved(state, null)).toBe(false)
+  })
+
+  it('T2 — a changed fr title is unsaved, and changing it back is not', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.fr.title = 'Bienvenue'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+    state.translations.fr.title = 'Accueil'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T3 — a changed nl seoDescription is unsaved', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.nl.seoDescription = 'Een pagina'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('T4 — a changed showInNavigation, or parentId, is unsaved', () => {
+    const a = loaded()
+    const savedA = pickPageSettings(a)
+    a.showInNavigation = false
+    expect(isPageSettingsUnsaved(a, savedA)).toBe(true)
+
+    const b = loaded()
+    const savedB = pickPageSettings(b)
+    b.parentId = 'parent-2'
+    expect(isPageSettingsUnsaved(b, savedB)).toBe(true)
+  })
+
+  it('T5 — a changed status is unsaved', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.status = 'draft'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('T6 — updatedAt, updatedByUser and content are not part of it', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.updatedAt = 999
+    state.updatedByUser = { name: 'Ada' }
+    state.translations.en.content = doc(para(text('Edited content')))
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T7 — undefined vs \'\' and null vs a missing key are the same empty value', () => {
+    const state = loaded()
+    state.translations.en.seoTitle = undefined
+    const saved = pickPageSettings(state)
+    state.translations.en.seoTitle = ''
+    delete state.layout
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T8 — a missing hideNav vs false, and config null vs {}, are not unsaved', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.config = {}
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    state.config = { hideNav: false }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    state.config = { hideNav: true }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('other config keys are out of the compare', () => {
+    const state = loaded()
+    state.config = { collection: 'a' }
+    const saved = pickPageSettings(state)
+    state.config.collection = 'b'
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('the snapshot is a copy: later state edits do not move it', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.en.title = 'Changed'
+    expect(saved.translations.en!.title).toBe('Home')
+  })
+
+  it('T10 — restorePageSettings puts the listed fields back for all locales and leaves content alone', () => {
+    const state = loaded()
+    state.config = { hideNav: false, collection: 'keep' }
+    const saved = pickPageSettings(state)
+    const enContent = state.translations.en.content
+    const frContent = state.translations.fr.content
+
+    state.translations.en.title = 'Changed'
+    state.translations.nl.seoDescription = 'Nieuw'
+    state.robots = 'noindex'
+    state.config.hideNav = true
+    state.config.collection = 'edited'
+    state.translations.de = { title: 'Neu', slug: 'neu', content: doc(para(text('Hallo'))) }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+
+    restorePageSettings(state, saved)
+
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    expect(state.translations.en.title).toBe('Home')
+    expect(state.translations.nl.seoDescription).toBeUndefined()
+    expect(state.robots).toBeNull()
+    expect(state.config.hideNav).toBe(false)
+    expect(state.config.collection).toBe('edited')
+    expect(state.translations.de.title).toBeUndefined()
+    expect(state.translations.de.slug).toBeUndefined()
+    expect(state.translations.de.content).toEqual(doc(para(text('Hallo'))))
+    expect(state.translations.en.content).toBe(enContent)
+    expect(state.translations.fr.content).toBe(frContent)
+  })
+})
+
+// #5025 — the History card's list: exactly the fields isPageSettingsUnsaved compares, plus content.
+describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)', () => {
+  const loaded = () => ({
+    id: 'p1',
+    pageType: 'pages:regular',
+    parentId: null,
+    showInNavigation: true,
+    layout: null,
+    ogImage: null,
+    robots: null,
+    status: 'published',
+    visibility: 'public',
+    config: null as Record<string, unknown> | null,
+    translations: {
+      fr: { title: 'Welcome', slug: 'welcome', seoTitle: undefined, content: doc(para(text('Salut'))) },
+      nl: { title: 'Welkom', slug: 'welkom', seoDescription: 'Oud', content: doc(para(text('Hoi'))) },
+    } as Record<string, Record<string, unknown>>,
+  } as Record<string, any>)
+
+  interface Case { name: string, build: () => { state: Record<string, any>, saved: ReturnType<typeof pickPageSettings> }, contentUnsaved: boolean, expected: unknown[] }
+
+  const cases: Case[] = [
+    {
+      name: 'freshly loaded → []',
+      build: () => { const state = loaded(); return { state, saved: pickPageSettings(state) } },
+      contentUnsaved: false,
+      expected: [],
+    },
+    {
+      name: 'fr title Welcome → Welkom → one entry with from/to',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.fr.title = 'Welkom'; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'title', locale: 'fr', from: 'Welcome', to: 'Welkom' }],
+    },
+    {
+      name: 'nl seoDescription changed → one entry, no from/to',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.nl.seoDescription = 'Nieuw'; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'seoDescription', locale: 'nl' }],
+    },
+    {
+      name: 'showInNavigation true → false → one entry, no locale',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.showInNavigation = false; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'showInNavigation' }],
+    },
+    {
+      name: 'content unsaved (fr) + fr title changed → title fr, then content fr',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.fr.title = 'Welkom'; return { state, saved } },
+      contentUnsaved: true,
+      expected: [{ field: 'title', locale: 'fr', from: 'Welcome', to: 'Welkom' }, { field: 'content', locale: 'fr' }],
+    },
+    {
+      name: 'seoTitle saved undefined, state \'\' → []',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.translations.fr.seoTitle = ''; return { state, saved } },
+      contentUnsaved: false,
+      expected: [],
+    },
+    {
+      name: 'config.hideNav saved undefined, state false → []',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.config = { hideNav: false }; return { state, saved } },
+      contentUnsaved: false,
+      expected: [],
+    },
+    {
+      name: 'config.hideNav undefined → true → one entry',
+      build: () => { const state = loaded(); const saved = pickPageSettings(state); state.config = { hideNav: true }; return { state, saved } },
+      contentUnsaved: false,
+      expected: [{ field: 'hideNav' }],
+    },
+    {
+      name: 'content unsaved only → one content entry',
+      build: () => { const state = loaded(); return { state, saved: pickPageSettings(state) } },
+      contentUnsaved: true,
+      expected: [{ field: 'content', locale: 'fr' }],
+    },
+  ]
+
+  // covers: T1
+  for (const c of cases) {
+    it(c.name, () => {
+      const { state, saved } = c.build()
+      expect(listPageUnsavedChanges(state, saved, c.contentUnsaved, 'fr')).toEqual(c.expected)
+    })
+  }
+
+  // covers: T1
+  it('consistency: the list is empty exactly when settings and content are both saved', () => {
+    for (const c of cases) {
+      const { state, saved } = c.build()
+      const list = listPageUnsavedChanges(state, saved, c.contentUnsaved, 'fr')
+      expect(list.length === 0, c.name).toBe(!isPageSettingsUnsaved(state, saved) && !c.contentUnsaved)
+    }
+  })
+
+  // covers: T1
+  it('no snapshot (create mode): only the content entry can appear', () => {
+    const state = loaded()
+    state.translations.fr.title = 'Changed'
+    expect(listPageUnsavedChanges(state, null, false, 'fr')).toEqual([])
+    expect(listPageUnsavedChanges(state, null, true, 'fr')).toEqual([{ field: 'content', locale: 'fr' }])
+  })
+
+  // covers: T7 (#5070)
+  it('a restored fr copy with fr content unsaved → the fr content entry carries restoredAt', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, true, 'fr', { locale: 'fr', createdAt: '2026-12-09T18:02:00Z' }))
+      .toEqual([{ field: 'content', locale: 'fr', restoredAt: '2026-12-09T18:02:00Z' }])
+  })
+
+  // covers: T7 (#5070)
+  it('a restored nl copy while editing fr → the fr entry has no restoredAt', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, true, 'fr', { locale: 'nl', createdAt: 1 }))
+      .toEqual([{ field: 'content', locale: 'fr' }])
+  })
+
+  // covers: T7 (#5070)
+  it('without a restored copy the output is unchanged, and saved content gets no restoredAt', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, true, 'fr')).toEqual([{ field: 'content', locale: 'fr' }])
+    expect(listPageUnsavedChanges(state, saved, true, 'fr', null)).toEqual([{ field: 'content', locale: 'fr' }])
+    expect(listPageUnsavedChanges(state, saved, false, 'fr', { locale: 'fr', createdAt: 1 })).toEqual([])
+  })
+
+  // covers: T1
+  it('a locale added since the save lists its new title with an empty from', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    state.translations.de = { title: 'Willkommen' }
+    expect(listPageUnsavedChanges(state, saved, false, 'fr')).toEqual([{ field: 'title', locale: 'de', from: '', to: 'Willkommen' }])
+  })
+})

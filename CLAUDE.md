@@ -40,7 +40,7 @@ Use TodoWrite for 3+ step tasks *when the harness exposes it* (one `in_progress`
 
 See `AGENTS.md` → *The interactive agent plans; the pipeline builds*. In this repo:
 
-- **Hand off** by labelling the ticket `work-this` — the one label a human applies; `delegate*` are bot-only hand-offs (#3208) (the pipeline classifies it and its worker opens the PR on the epic branch). Don't write the code or `git commit`/push/merge it yourself.
+- **Hand off** by labelling the ticket `work-this` — the only label that starts work (others, such as `urgent`, `plan-first`, `no-plan`, `tickets:rolling`, `pipeline:v1`, steer it); `delegate*` are bot-only hand-offs (#3208) (the pipeline classifies it and its worker opens the PR on the epic branch). Don't write the code or `git commit`/push/merge it yourself.
 - **Claim** what you drive (#3996): `node scripts/claim.mjs claim <epic>`; `who <n>` / `release <n>`. You can claim, or trigger a guarded action, only once the owner has confirmed your color (`node scripts/chat-color.mjs propose`, #4668). The claim then reads `<color> chat · chat <id>`. Your chat id is printed at session start (`CROUTON_CHAT_ID`). The `require-unclaimed` hook refuses `work-this`, removing `status:blocked`, and `**Worker:**` comments on another chat's claimed ticket (a child counts through its epic), and `work-this` on a ticket with an open `Blocked-by:`; it also refuses putting a started ticket under an epic unless you claimed it (claim it with the owner's yes) (#4517). A claim ends when the issue closes, on `release`, or after 24 h with nothing from that chat on it.
 - **Color** (#4627): your first reply runs `node scripts/chat-color.mjs propose` and says its line; claim, start or comment on nothing until the owner says yes. `confirm [--color <c>] --chat <id>` / `finish --chat <id>` / `list` / `works-on "<text>" --chat <id>` / `board`. The color lives as a hidden line in your #3999 comment; on a clash the older comment wins. #3999's top table (color, chat, state, works on, claimed tickets) is rewritten by these commands and by `claim.mjs claim|release`; don't keep a who-runs-what comment by hand.
 - **Follow up** on the pipeline PR with a top-level comment starting `**Worker:** <what to change>` (#2453) — that re-runs the worker.
@@ -211,7 +211,7 @@ session catches what the PR would, not after:
    --filter './apps/*' --filter @fyit/crouton-cli typecheck`; CI runs it in full only on a push
    or an infra change). Changed a package? Also run `pnpm typecheck:packages` — it lists every
    `packages/*` package as `run` or `skip (#ticket)` and checks the `gate` list in
-   `scripts/typecheck-packages.json` (6 packages today; the other 24 are skipped under #3871).
+   `scripts/typecheck-packages.json` (all 30 packages today; none skipped).
    CI's `Type Check Packages` job runs the same script on every PR that touches a package.
    Never run `npx nuxt typecheck` from root — it has no Nuxt app context and produces
    thousands of false positives. Fix errors immediately. Never skip.
@@ -379,12 +379,13 @@ Agent definitions live in `.claude/agents/*.md` (the recursive `task-orchestrato
 ## You HAVE a headless browser (verify capabilities, don't assume)
 
 Chromium is pre-installed at `/opt/pw-browsers`; `npx playwright install` fails (egress-blocked) but is not needed. Probe before declaring any tool absent — `node scripts/app-shots.mjs <baseUrl> <path:name>`; full how-to, staging reach and the fidelity ladder: `crouton-harness-observability` §5 and `crouton-run-and-operate`.
+A PR preview broke on the owner's phone? Read its browser console yourself with the Status connector's `read_console_logs` (app + PR) before asking them to copy errors — rule and limits: `crouton-run-and-operate` §5.
 
 ## Sign-off gates (UI · Schema · Test)
 
 UI-touching → `ui-proposal` · collection schema → `schema-review` · `packages/*` logic → `test-review`. Which gate fires, each gate's scope, and what counts as approval (a reply that is only `ok`): `crouton-change-control`. Pipeline lane: `.claude/agents/task-worker.md`; plan→review→build for bugs/`packages/` work: `.claude/plan-routing.json`.
 
-**One dispatch label (#3208).** Humans apply only `work-this`; it routes itself — an `epic`-labelled issue goes to the splitter (`decompose-on-issue-pidev.yml`), anything else to a single-use worker. `delegate` / `delegate-pi` are internal hand-offs applied only by the pipeline: they start a run only when applied by the Harness App, so a human adding one starts nothing. The whole flow, step by step with each workflow file: `docs/pipeline/how-it-works.md` (its workflow table is generated — `node scripts/gen-pipeline-map.mjs`).
+**One dispatch label (#3208).** `work-this` is the only label that starts work (others, such as `urgent`, `plan-first`, `no-plan`, `tickets:rolling`, `pipeline:v1`, steer it); it routes itself — an `epic`-labelled issue goes to the splitter (`decompose-on-issue-pidev.yml`), anything else to a single-use worker. `delegate` / `delegate-pi` are internal hand-offs applied only by the pipeline: they start a run only when applied by the Harness App, so a human adding one starts nothing. The whole flow, step by step with each workflow file: `docs/pipeline/how-it-works.md` (its workflow table is generated — `node scripts/gen-pipeline-map.mjs`).
 
 ## Documentation Organization
 
@@ -407,10 +408,11 @@ This applies to every agent and sub-agent, and every capture method: Playwright 
 | Change CLI command | `packages/crouton-cli/CLAUDE.md` + `.claude/skills/crouton.md` |
 | Add new field type | `.claude/skills/crouton.md` (Field Types table) |
 | Add/modify a page type (in a package or via `publishable`) | Always supply `name` + `description` + `icon` (required on `CroutonPageType`; surface in the pages page-type picker). See `packages/crouton-pages/CLAUDE.md` (Page Type Registration / Publishable Collections) |
-| Add new package | Create `packages/{name}/CLAUDE.md`, then run `node scripts/gen-package-catalog.mjs` (refreshes the task-decompose package catalog for the #292 package-fit check; `--check` verifies it's current) |
+| Add new package | Create `packages/{name}/CLAUDE.md`, then run `node scripts/gen-package-catalog.mjs` (refreshes the task-decompose package catalog for the #292 package-fit check; `--check` verifies it's current), and tick `packages/CHECKLIST.md` |
 | Add/modify/remove a skill (`.claude/skills/`) | Run `node scripts/gen-skills-doc.mjs` (regenerates `writeups/architecture/skills-and-triggers.html`; add new skills to its `META` map, and to a `FLOWS` lane if the skill fires on a specific trigger — the generator hard-fails if `FLOWS` references a skill that no longer exists). CI `skills-doc.yml` enforces it. |
 | Change which model a workflow runs on | Edit `.claude/pipeline-models.json` (`light` / `default` / `hard` / `review` / `plan` / `decompose` / `build` — each tier is described in its `_about`) — every workflow reads its tier from it at run time (#2161). Never hard-code a model in a workflow: `node scripts/gen-routing.mjs --check` (CI) fails on one. |
 | Change an agent's model / add a route or tier | Edit `.claude/routing.json` (the model-routing source of truth, #864), then run `node scripts/gen-routing.mjs` (regenerates `writeups/architecture/routing-registry.md`; `--check` also flags drift vs `.claude/agents/*` frontmatter). |
+| Change what the pipeline does (a workflow, a script it runs, an agent prompt, a hook, a pipeline label) | The matching bullet in `docs/pipeline/rules/`: search it for the file name; add, change or remove the bullet, with the why and the ticket. A refactor that changes no behaviour needs no edit. |
 
 ## Claude Code Configuration
 

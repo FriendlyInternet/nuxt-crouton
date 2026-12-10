@@ -25,7 +25,7 @@
  *
  * Pure (no Vue, no DOM) so the precedence is unit-testable without a browser.
  */
-import type { LayoutBreakpoint, LayoutCollapseRecipe, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutBreakpoint, LayoutCollapseRecipe, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE, isLayoutCollapseStyle, normalizeCollapseRecipe } from '@fyit/crouton-core/app/types/layout'
 
 /** The effective layout view at one container width — what the renderer draws. */
@@ -232,6 +232,283 @@ export function setVariant(tree: LayoutTree, minWidth: number, blockId: string, 
 export function setCollapseStyle(tree: LayoutTree, minWidth: number, style: string): LayoutTree {
   const collapseStyle = isLayoutCollapseStyle(style) ? style : undefined
   return patchBreakpoint(tree, minWidth, { collapseStyle })
+}
+
+/**
+ * The leaf OBJECTS `partitionCollapsed` pulls out, in the same walk order (#4772) —
+ * so `partitionCollapsed(root, ids).collapsed[i]` describes `foldedLeaves(root, ids)[i]`.
+ * The drawer uses this to open the folded pane itself (its config, variant, store
+ * binding), not just its block id. Empty `collapsedIds` ⇒ `[]`.
+ */
+export function foldedLeaves(root: LayoutNode | null, collapsedIds: string[]): LayoutLeaf[] {
+  if (!root || collapsedIds.length === 0) return []
+  const set = new Set(collapsedIds)
+  const out: LayoutLeaf[] = []
+  function walk(node: LayoutNode) {
+    if (node.type === 'leaf') {
+      if (isLeafCollapsed(node, set)) out.push(node)
+      return
+    }
+    if (node.type === 'nested') return walk(node.layout.root)
+    node.children.forEach(walk)
+  }
+  walk(root)
+  return out
+}
+
+// --- Size tiers (#4772) -------------------------------------------------------
+//
+// A published layout is drawn at four fixed size tiers so the server can emit the
+// arrangement as container-query classes instead of measuring first. Authored
+// checkpoints are FLOORED to a tier (`snapBreakpoints`), and a checkpoint `root`
+// keeps only its pane sizes (`normalizeTierRoots`) — the rest always comes from the
+// main root, so one DOM tree serves every tier.
+
+/** The size tiers above Narrow (px). */
+export const LAYOUT_TIERS = [480, 720, 960] as const
+/** Every tier, Narrow (`0`) first. */
+export const ALL_TIERS = [0, 480, 720, 960] as const
+export type LayoutTier = (typeof ALL_TIERS)[number]
+
+/** The largest tier `<= w`, else `0` (Narrow). */
+export function snapTier(w: number): LayoutTier {
+  let tier: LayoutTier = 0
+  for (const t of LAYOUT_TIERS) if (w >= t) tier = t
+  return tier
+}
+
+/**
+ * Floor every checkpoint to its tier and merge checkpoints that land on the same
+ * tier, field by field (the higher original `minWidth` wins a field it defines; a
+ * field it leaves `undefined` keeps the lower one's). Returns a new tree sorted
+ * ascending; `tree.root` is kept by reference. No checkpoints ⇒ the tree as-is.
+ */
+export function snapBreakpoints(tree: LayoutTree): LayoutTree {
+  const list = tree.breakpoints ?? []
+  if (list.length === 0) return tree
+  const merged = [...groupByTier(list)].map(([tier, group]) => mergeTierGroup(tier, group))
+  merged.sort((a, b) => a.minWidth - b.minWidth)
+  return { ...tree, breakpoints: merged }
+}
+
+/** Checkpoints bucketed by the tier their `minWidth` floors to. */
+function groupByTier(list: LayoutBreakpoint[]): Map<LayoutTier, LayoutBreakpoint[]> {
+  const groups = new Map<LayoutTier, LayoutBreakpoint[]>()
+  for (const bp of list) {
+    const t = snapTier(bp.minWidth)
+    groups.set(t, [...(groups.get(t) ?? []), bp])
+  }
+  return groups
+}
+
+/** One checkpoint at `tier`: defined fields merged, higher original `minWidth` winning. */
+function mergeTierGroup(tier: LayoutTier, group: LayoutBreakpoint[]): LayoutBreakpoint {
+  const sorted = group.slice().sort((a, b) => a.minWidth - b.minWidth)
+  const defined = sorted.map(bp => Object.fromEntries(Object.entries(bp).filter(([, v]) => v !== undefined)))
+  return { ...Object.assign({}, ...defined), minWidth: tier } as LayoutBreakpoint
+}
+
+/** A node's child nodes in plan order: a split's children, a nested node's sub-root. */
+function planChildren(node: LayoutNode): LayoutNode[] {
+  if (node.type === 'split') return node.children
+  return node.type === 'nested' ? [node.layout.root] : []
+}
+
+/** The fields that make two nodes "the same pane" at their own level. */
+function nodeSignature(n: LayoutNode): string {
+  if (n.type === 'leaf') return `leaf|${n.id ?? ''}|${n.blockId}`
+  return n.type === 'split' ? `split|${n.direction}` : 'nested'
+}
+
+/**
+ * Same arrangement? Same node types all the way down; leaves match on `id` +
+ * `blockId`; splits on `direction` + child count; nested on their sub-root.
+ */
+export function isSameShape(a: LayoutNode, b: LayoutNode): boolean {
+  const ak = planChildren(a)
+  const bk = planChildren(b)
+  return nodeSignature(a) === nodeSignature(b)
+    && ak.length === bk.length
+    && ak.every((c, i) => isSameShape(c, bk[i]!))
+}
+
+/** A deep copy of `main` that takes only `defaultSize` from the same-shape `sized` node. */
+function withSizesFrom(main: LayoutNode, sized: LayoutNode): LayoutNode {
+  const { defaultSize: _drop, ...rest } = main
+  const size = sized.defaultSize !== undefined ? { defaultSize: sized.defaultSize } : {}
+  if (main.type === 'leaf') return structuredCloneSafe({ ...rest, ...size } as LayoutNode)
+  if (main.type === 'nested') {
+    const inner = sized.type === 'nested' ? withSizesFrom(main.layout.root, sized.layout.root) : structuredCloneSafe(main.layout.root)
+    return { ...structuredCloneSafe(rest as LayoutNode), ...size, layout: { ...structuredCloneSafe(main.layout), root: inner } } as LayoutNode
+  }
+  const kids = main.children.map((c, i) => withSizesFrom(c, (sized as typeof main).children[i]!))
+  return { ...(rest as Omit<typeof main, 'defaultSize'>), ...size, children: kids }
+}
+
+/** JSON-shaped deep copy (layout trees are plain data). */
+function structuredCloneSafe<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T
+}
+
+/**
+ * Make every checkpoint `root` a sizes-only override (#4772): a same-shape root
+ * becomes the MAIN root with that root's pane sizes; a different shape is dropped
+ * (the checkpoint keeps its other fields). Never mutates the input.
+ */
+export function normalizeTierRoots(tree: LayoutTree): LayoutTree {
+  if (!tree.breakpoints?.length) return tree
+  return {
+    ...tree,
+    breakpoints: tree.breakpoints.map((bp) => {
+      if (!bp.root) return { ...bp }
+      if (isSameShape(bp.root, tree.root)) return { ...bp, root: withSizesFrom(tree.root, bp.root) }
+      const { root: _drop, ...rest } = bp
+      return rest
+    }),
+  }
+}
+
+/** Snap checkpoints to tiers, then make their roots sizes-only. */
+export function prepareTiers(tree: LayoutTree): LayoutTree {
+  return normalizeTierRoots(snapBreakpoints(tree))
+}
+
+/**
+ * The path to `node` (matched by reference) under `root`: split children are
+ * `[i, …]`, a nested node's sub-root is step `0`. `[]` = the root itself; null = absent.
+ */
+export function findPlanPath(root: LayoutNode, node: LayoutNode): number[] | null {
+  if (root === node) return []
+  const kids = planChildren(root)
+  for (let i = 0; i < kids.length; i++) {
+    const p = findPlanPath(kids[i]!, node)
+    if (p) return [i, ...p]
+  }
+  return null
+}
+
+/** Every base leaf with its enclosing nested label, in `partitionCollapsed` walk order. */
+function leavesWithLabel(node: LayoutNode, contextLabel?: string): { leaf: LayoutLeaf, label?: string }[] {
+  if (node.type === 'leaf') return [{ leaf: node, ...(contextLabel ? { label: contextLabel } : {}) }]
+  const label = node.type === 'nested' ? (node.label ?? contextLabel) : contextLabel
+  return planChildren(node).flatMap(c => leavesWithLabel(c, label))
+}
+
+/** One base leaf that folds at one or more tiers. */
+export interface PlanFold {
+  /** The base leaf (by reference — `plan.root`'s own object). */
+  leaf: LayoutLeaf
+  /** `findPlanPath(plan.root, leaf).join('.')`. */
+  key: string
+  /** The enclosing nested-app label, if any. */
+  label?: string
+  recipe: LayoutCollapseRecipe
+  /** The tiers this leaf is folded at, ascending. */
+  tiers: LayoutTier[]
+}
+
+/** Everything a renderer needs to draw a layout at every tier without measuring. */
+export interface LayoutTierPlan {
+  tiers: typeof ALL_TIERS
+  /** The main arrangement (the input tree's `root`, same object). */
+  root: LayoutNode
+  /** Collapsed ids per tier. */
+  collapsed: Record<LayoutTier, string[]>
+  /** Authored collapse motion per tier (undefined = default). */
+  collapseStyle: Record<LayoutTier, LayoutCollapseStyle | undefined>
+  /** Per split (keyed by `findPlanPath(root, split).join('.')`, root = `''`) → child sizes per tier. */
+  sizes: Map<string, Record<LayoutTier, number[]>>
+  /** Leaves folded at some tier, in `partitionCollapsed` order. */
+  folds: PlanFold[]
+  /** Tiers whose checkpoint `root` was a different shape and was ignored. */
+  ignoredShapeTiers: LayoutTier[]
+}
+
+/** Resolve a layout at every size tier (#4772). Pure. */
+export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
+  const snapped = snapBreakpoints(tree)
+  const root = snapped.root
+  const ignoredShapeTiers = (snapped.breakpoints ?? [])
+    .filter(bp => bp.root && !isSameShape(bp.root, root))
+    .map(bp => bp.minWidth as LayoutTier)
+  const prepared = normalizeTierRoots(snapped)
+
+  const collapsed = {} as Record<LayoutTier, string[]>
+  const collapseStyle = {} as Record<LayoutTier, LayoutCollapseStyle | undefined>
+  const sizes = new Map<string, Record<LayoutTier, number[]>>()
+
+  // `resolvedNode` is always the same shape as `baseNode` (prepare dropped every other shape).
+  function walkSizes(resolvedNode: LayoutNode, baseNode: LayoutNode, t: LayoutTier) {
+    const kids = planChildren(resolvedNode)
+    if (resolvedNode.type === 'split') recordSizes(baseNode, kids, t)
+    const baseKids = planChildren(baseNode)
+    kids.forEach((c, i) => walkSizes(c, baseKids[i]!, t))
+  }
+  function recordSizes(baseSplit: LayoutNode, kids: LayoutNode[], t: LayoutTier) {
+    const key = (findPlanPath(root, baseSplit) ?? []).join('.')
+    const entry = sizes.get(key) ?? ({} as Record<LayoutTier, number[]>)
+    entry[t] = kids.map(c => c.defaultSize ?? 100 / kids.length)
+    sizes.set(key, entry)
+  }
+
+  for (const t of ALL_TIERS) {
+    const r = resolveLayoutAtWidth(prepared, t)
+    collapsed[t] = r.collapsed
+    collapseStyle[t] = r.collapseStyle
+    walkSizes(r.root, root, t)
+  }
+
+  const folds: PlanFold[] = leavesWithLabel(root)
+    .map(({ leaf, label }) => ({
+      leaf,
+      key: (findPlanPath(root, leaf) ?? []).join('.'),
+      ...(label ? { label } : {}),
+      recipe: normalizeCollapseRecipe(leaf.collapse),
+      tiers: ALL_TIERS.filter(t => isLeafCollapsed(leaf, new Set(collapsed[t]))) as LayoutTier[],
+    }))
+    .filter(f => f.tiers.length > 0)
+
+  return { tiers: ALL_TIERS, root, collapsed, collapseStyle, sizes, folds, ignoredShapeTiers }
+}
+
+// --- Tier classes (#4866) -----------------------------------------------------
+//
+// The published path draws every tier at once and lets CSS pick: Tailwind container
+// queries on the named container `layout` (the responsive renderer's host). Tailwind
+// only generates classes it finds written out IN FULL in the source — so every class
+// below is a literal. Never build one with a template string.
+
+/** Hide an element in exactly one tier's width range (only ever hides — never pair with `hidden`). */
+export const TIER_HIDE_CLASS: Record<LayoutTier, string> = {
+  0: '@max-[480px]/layout:hidden',
+  480: '@min-[480px]/layout:@max-[720px]/layout:hidden',
+  720: '@min-[720px]/layout:@max-[960px]/layout:hidden',
+  960: '@min-[960px]/layout:hidden',
+}
+
+/** A view-mode pane's flex-grow per tier, read from its inline `--g-<t>` vars. */
+export const TIER_GROW_CLASS = 'grow-(--g-0) @min-[480px]/layout:grow-(--g-480) @min-[720px]/layout:grow-(--g-720) @min-[960px]/layout:grow-(--g-960)'
+
+/** A horizontal view split's stack threshold per tier, read from its inline `--s-<t>` vars. */
+export const TIER_STACK_CLASS = '[--stack-at:var(--s-0)] @min-[480px]/layout:[--stack-at:var(--s-480)] @min-[720px]/layout:[--stack-at:var(--s-720)] @min-[960px]/layout:[--stack-at:var(--s-960)]'
+
+/** A vertical view split's row tracks per tier, read from its inline `--r-<t>` vars. */
+export const TIER_ROWS_CLASS = '[grid-template-rows:var(--r-0)] @min-[480px]/layout:[grid-template-rows:var(--r-480)] @min-[720px]/layout:[grid-template-rows:var(--r-720)] @min-[960px]/layout:[grid-template-rows:var(--r-960)]'
+
+/** The hide classes for `tiers`, in `ALL_TIERS` order, space-joined (`''` for none). */
+export function hideClasses(tiers: readonly LayoutTier[]): string {
+  return ALL_TIERS.filter(t => tiers.includes(t)).map(t => TIER_HIDE_CLASS[t]).join(' ')
+}
+
+/**
+ * A split's children as they are visible at one tier: each child with that tier's
+ * collapsed panes pulled out (`partitionCollapsed`), wholly-folded children dropped.
+ * Per-tier stack thresholds and row tracks are computed from this list.
+ */
+export function tierVisibleChildren(split: LayoutSplit, collapsedIds: string[]): LayoutNode[] {
+  return split.children
+    .map(c => partitionCollapsed(c, collapsedIds).visible)
+    .filter((c): c is LayoutNode => c !== null)
 }
 
 /** List the blocks placed in a layout root (for the authoring controls). */

@@ -153,7 +153,7 @@ CollabRoom (broadcast)  ---------->  Lists auto-update
 ### Automatic Setup
 
 The plugin `collection-sync.client.ts` automatically:
-1. Detects team context (`useTeamContext`) and re-checks it on every navigation — switching team moves it to the new team's room (#4746)
+1. Follows the team context (`useTeamContext`) and acts once the team has stayed the same for 300 ms — a quick flicker on load never leaves the room; a real team switch moves it to the new team's room, and signing out leaves it (#4746, #4777)
 2. Connects to a team-scoped sync room: `team:{teamId}:sync`
 3. Hooks into `crouton:mutation` to signal changes
 4. Refreshes collection caches when remote changes are detected

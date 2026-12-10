@@ -4,7 +4,7 @@ import { createTestDb, installGlobals, listeners, type RequestState } from './se
 // #4278 — the REAL delete route asks `crouton:catalog:before-delete-product`
 // before deleting. A blocker or a throwing listener refuses with a 409 and the
 // row stays. Only auth and the Nitro globals (incl. the hook bus) are stand-ins.
-vi.mock('~~/server/db/schema', async () => {
+vi.mock('@fyit/crouton-auth/server/database/schema/auth', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }
 })

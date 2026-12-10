@@ -7,6 +7,8 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 // create/update writes are stubbed; the assert…References checks run against a real in-memory DB.
 const h = vi.hoisted(() => ({ create: null as any, update: null as any, createLoc: null as any, updateLoc: null as any }))
 
+// The handlers record Activité via the Nitro hook (#4689); the real runtime needs a Nitro build
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 vi.mock('~~/server/db/schema', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }

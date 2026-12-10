@@ -17,7 +17,9 @@
       "exportJson": "Exporter en JSON",
       "byUser": "{action} par {name}",
       "unknownUser": "Utilisateur inconnu",
-      "fieldsChanged": "{n} champ | {n} champs"
+      "fieldsChanged": "{n} champ | {n} champs",
+      "viaAgent": "via {name}",
+      "aiApp": "app IA"
     },
     "operation": {
       "create": "Création",
@@ -58,7 +60,12 @@
       "before": "Avant",
       "after": "Après",
       "value": "Valeur",
-      "empty": "Aucune modification enregistrée"
+      "empty": "Aucune modification enregistrée",
+      "longContent": "contenu long modifié"
+    },
+    "history": {
+      "empty": "Aucune modification pour l'instant",
+      "forbidden": "Vous ne pouvez pas voir l'historique de cet élément"
     }
   }
 }

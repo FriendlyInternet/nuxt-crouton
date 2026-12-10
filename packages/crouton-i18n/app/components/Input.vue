@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TranslationsValue, CollabConnection, FieldOptions } from '../composables/useTranslationFields'
+import { isTranslationFieldRequired } from '../composables/translationFieldRequired'
 
 // This component handles translations for both:
 // 1. Single field: { en: "value", nl: "waarde" }
@@ -79,6 +80,12 @@ const props = defineProps<{
    * `activeLocale` + an external selector so the switching lives in one place.
    */
   hideLocaleSwitcher?: boolean
+  /**
+   * Fields that get the ✱ (and the error highlight) in the main language.
+   * Omit to mark every field (the default). E.g. the location form passes
+   * `['title']` so an optional Content field shows no ✱. (#5080)
+   */
+  requiredFields?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -1052,7 +1059,7 @@ function previewText(field: string, locale: string): string {
           :ui="getFieldComponent(field) === FILL_COMPONENT ? fillFieldUi : undefined"
           :label="`${field.charAt(0).toUpperCase() + field.slice(1)} (${editingLocale.toUpperCase()})`"
           :name="`translations.${editingLocale}.${field}`"
-          :required="editingLocale === requiredLocale"
+          :required="isTranslationFieldRequired(field, editingLocale, requiredLocale, requiredFields)"
         >
           <!-- CroutonEditorSimple (rich text editor) - needs height container -->
           <div
@@ -1106,8 +1113,8 @@ function previewText(field: string, locale: string): string {
             v-else-if="getFieldComponent(field) === 'UTextarea'"
             :model-value="getFieldValue(field, editingLocale)"
             :placeholder="editingLocale !== requiredLocale && getFieldValue(field, requiredLocale) ? t('i18n.input.fallback', { value: getFieldValue(field, requiredLocale) }) : (defaultValues?.[field] || '')"
-            :color="error && editingLocale === requiredLocale && !getFieldValue(field, editingLocale) ? 'error' : 'primary'"
-            :highlight="!!(error && editingLocale === requiredLocale && !getFieldValue(field, editingLocale))"
+            :color="error && isTranslationFieldRequired(field, editingLocale, requiredLocale, requiredFields) && !getFieldValue(field, editingLocale) ? 'error' : 'primary'"
+            :highlight="!!(error && isTranslationFieldRequired(field, editingLocale, requiredLocale, requiredFields) && !getFieldValue(field, editingLocale))"
             class="w-full"
             size="lg"
             @update:model-value="updateFieldValue(field, $event)"
@@ -1118,8 +1125,8 @@ function previewText(field: string, locale: string): string {
             v-else
             :model-value="getFieldValue(field, editingLocale)"
             :placeholder="editingLocale !== requiredLocale && getFieldValue(field, requiredLocale) ? t('i18n.input.fallback', { value: getFieldValue(field, requiredLocale) }) : (defaultValues?.[field] || '')"
-            :color="error && editingLocale === requiredLocale && !getFieldValue(field, editingLocale) ? 'error' : 'primary'"
-            :highlight="!!(error && editingLocale === requiredLocale && !getFieldValue(field, editingLocale))"
+            :color="error && isTranslationFieldRequired(field, editingLocale, requiredLocale, requiredFields) && !getFieldValue(field, editingLocale) ? 'error' : 'primary'"
+            :highlight="!!(error && isTranslationFieldRequired(field, editingLocale, requiredLocale, requiredFields) && !getFieldValue(field, editingLocale))"
             class="w-full"
             size="lg"
             @update:model-value="updateFieldWithTransform(field, $event)"

@@ -123,15 +123,45 @@ const content = computed({
   }
 })
 
-// Preview page - uses local state for immediate updates; laid out at the picked width (#4688)
-const previewPage = computed(() => contentPreviewPage(localContent.value))
+// Content the editor can't hold (#4799): the editor reports it via `content-error`
+// and attaches nothing, so the page is shown read-only in the Preview instead.
+// `lockedContent` carries the checked doc — with live editing on, `modelValue` is
+// undefined, so `localContent` alone would leave the Preview blank.
+const contentError = ref<string[] | null>(null)
+const lockedContent = ref<Record<string, any> | null>(null)
 
-// Tab state
+function onContentError(payload: { problems: string[], content: Record<string, any> | null } | null) {
+  if (payload) {
+    contentError.value = payload.problems
+    lockedContent.value = payload.content
+    activeTab.value = 'preview'
+  } else {
+    contentError.value = null
+    lockedContent.value = null
+    activeTab.value = props.defaultTab
+  }
+}
+
+const contentErrorText = computed(() => {
+  if (!contentError.value) return ''
+  return contentError.value.length
+    ? t('pages.editor.unknownBlocksLocked', { types: contentError.value.join(', ') })
+    : t('pages.editor.contentLocked')
+})
+
+// Preview page - uses local state for immediate updates; laid out at the picked width (#4688)
+const previewPage = computed(() => contentPreviewPage(lockedContent.value ?? localContent.value))
+
+// Tab state — only the Preview while the content is locked (#4799)
 const activeTab = ref(props.defaultTab)
-const tabItems = [
-  { label: t('pages.editor.tabEditor'), value: 'editor', icon: 'i-lucide-edit-3' },
-  { label: t('pages.editor.tabPreview'), value: 'preview', icon: 'i-lucide-eye' }
-]
+const tabItems = computed(() => {
+  const preview = { label: t('pages.editor.tabPreview'), value: 'preview', icon: 'i-lucide-eye' }
+  if (contentError.value) return [preview]
+  return [
+    { label: t('pages.editor.tabEditor'), value: 'editor', icon: 'i-lucide-edit-3' },
+    preview
+  ]
+})
 
 // Block suggestion items — core + addon blocks
 const blockSuggestionItems = computed<BlockSuggestionItem[]>(() => {
@@ -241,6 +271,16 @@ defineExpose({
            Content tab now, so there's room even on mobile). It teleports into the
            fullscreen modal when the optional focus mode is toggled. -->
       <div class="flex h-full min-h-0 flex-col" :class="isFullscreen ? 'p-3' : ''">
+        <!-- Content this editor can't hold (#4799): editing is off, Preview only -->
+        <UAlert
+          v-if="contentError"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :description="contentErrorText"
+          class="mb-2"
+        />
+
         <!-- Tab buttons + fullscreen toggle -->
         <div class="flex items-center gap-2">
           <UTabs v-model="activeTab" :items="tabItems" :content="false" class="flex-1" :ui="{ indicator: 'bg-primary/10', trigger: 'data-[state=active]:text-primary' }" />
@@ -276,6 +316,7 @@ defineExpose({
             class="h-full border border-default rounded-lg"
             @block:select="(node) => selectedNode = node"
             @block:edit="(node) => { selectedNode = node; isPropertyPanelOpen = true }"
+            @content-error="onContentError"
           />
         </div>
 

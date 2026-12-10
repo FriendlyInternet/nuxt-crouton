@@ -11,7 +11,7 @@
     "./collections/*/server/database/queries": "./collections/*/server/database/queries.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
@@ -53,6 +53,9 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.0"
+  },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
     "nuxt": "^4.0.0",

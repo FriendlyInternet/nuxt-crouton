@@ -7,7 +7,7 @@ const PATTERN_CHARS = /[\s*<>{}[\]$|…:]|\.\.\./
 const PLACEHOLDER_BASENAME = /^(use)?(New|My|Your|Example)[A-Z]/
 
 /** @returns {{ line: number, name: string }[]} */
-export function extractDocPaths(text) {
+export function extractDocPaths(text, { prefixes = PREFIXES } = {}) {
   const out = []
   let inFence = false
   const lines = String(text ?? '').split('\n')
@@ -20,7 +20,7 @@ export function extractDocPaths(text) {
     if (inFence) return
     for (const m of raw.matchAll(/`([^`\n]+)`/g)) {
       let name = m[1].trim()
-      if (!PREFIXES.some(p => name.startsWith(p))) continue
+      if (!prefixes.some(p => name.startsWith(p))) continue
       if (PATTERN_CHARS.test(name)) continue
       name = name.replace(/\/+$/, '')
       const base = name.split('/').pop().replace(/\.[^.]*$/, '')

@@ -166,7 +166,10 @@ export default defineCroutonManifest({
       { name: 'SalesPosOrdersList', description: 'Orders table with status filtering' },
       { name: 'SalesAdminPosSidebar', description: 'Admin navigation sidebar' },
       { name: 'SalesSettingsReceiptSettingsModal', description: 'Receipt text customization modal' },
-      { name: 'SalesSettingsPrintPreviewModal', description: 'Receipt preview with test print' }
+      { name: 'SalesSettingsPrintPreviewModal', description: 'Receipt preview with test print' },
+      { name: 'SalesLayoutProducts', description: 'Till layout block: category tabs + products, fed by the `sales` layout store' },
+      { name: 'SalesLayoutOrder', description: 'Till layout block: name/client row + cart with the order button, fed by the `sales` layout store' },
+      { name: 'SalesLayoutOffline', description: 'Till layout block: offline banner' }
     ],
     apiRoutes: [
       '/api/crouton-sales/events/[eventId]/orders',

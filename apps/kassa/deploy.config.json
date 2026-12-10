@@ -35,6 +35,10 @@
     "required": true,
     "reads": [
       {
+        "path": "/api/teams/{teamId}/translations-ui/with-system?locale=nl",
+        "expectStatus": [200]
+      },
+      {
         "path": "/api/teams/{teamId}/email-logs",
         "expectStatus": [200]
       },
@@ -52,6 +56,10 @@
       },
       {
         "path": "/api/teams/{teamId}/pages/smoke-none/access-code",
+        "expectStatus": [404]
+      },
+      {
+        "path": "/api/teams/{teamId}/pages-pages/smoke-none/versions/smoke-none",
         "expectStatus": [404]
       },
       {
@@ -97,6 +105,9 @@
         "path": "/api/teams/{teamId}/pages/_home",
         "expectStatus": [200, 404]
       },
+      { "path": "/api/teams/{teamId}/crouton-events" },
+      { "path": "/api/teams/{teamId}/crouton-events/export" },
+      { "path": "/api/teams/{teamId}/crouton-operations" },
       {
         "path": "/api/webhooks/resend",
         "expectStatus": 405

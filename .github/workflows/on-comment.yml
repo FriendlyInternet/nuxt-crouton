@@ -177,6 +177,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 1
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the receipt on the question
         continue-on-error: true # the receipt is advisory (#4207): a failed edit must never block the reply's real work
         env:
@@ -188,6 +189,10 @@ jobs:
           REPLY_URL: ${{ github.event.comment.html_url }}
           REPLY_AT: ${{ github.event.comment.created_at }}
         run: node scripts/lib/reply-receipt.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   automerge-go:
     needs: route
@@ -227,11 +232,13 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const pull_number = context.payload.issue.number
 
@@ -267,7 +274,7 @@ jobs:
 
             const kind = approvalKind(body) === 'check' ? '✅' : '`ok`'
             await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body:
-              '<!-- pipeline-note -->\n' + `✅ **Released — marked ready for review** (${kind} from @${context.payload.comment.user.login}).\n\n`
+              `<!-- ok-released:${pr.head.sha} -->\n<!-- pipeline-note -->\n` + `✅ **Released — marked ready for review** (${kind} from @${context.payload.comment.user.login}).\n\n`
               + `This does **not** merge it: the green-gated auto-merge takes over from here, so a red check still holds it.\n\n`
               + `<sub>🤖 agent pipeline (CI) · approve-draft-pr #2051</sub>` })
             core.info(`Released #${pull_number} (${approvalKind(body)}).`)
@@ -281,6 +288,10 @@ jobs:
                 ['scripts/flow-checklist.mjs', String(closes), 'ok', '--link', context.payload.comment.html_url],
                 { env: { ...process.env, GH_TOKEN: '${{ steps.app-token.outputs.token }}', GITHUB_REPOSITORY: `${owner}/${repo}` }, stdio: 'inherit' })
             } catch (e) { core.warning(`flow checklist tick failed (non-fatal): ${e.message}`) }
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   approve-epic:
     needs: route
@@ -308,6 +319,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -317,18 +329,19 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const pull_number = context.payload.issue.number
-            const { decideEpicMerge } = await import(
+            const { decideEpicMerge, readEpicChecks, reportLine, epicRedReply } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
             const { ownerMergeGo } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`)
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number })
-            const checkRuns = await github.paginate(github.rest.checks.listForRef,
-              { owner, repo, ref: pr.head.sha, per_page: 100 })
+            // #4946: check runs minus superseded ones (#2950), the PR's statuses, and main's results (#5008: they decide).
+            const { checkRuns, statuses, mainRuns } = await readEpicChecks({ github, owner, repo, sha: pr.head.sha, warn: m => core.warning(m) })
             // One decision (#3105): the owner's standing `ok` (ownerMergeGo — survives a CI-Fix
-            // commit, voided by a worker revision) AND both gates green. The sweep in
+            // commit, voided by a worker revision) AND every check green (#5008). The sweep in
             // automerge-epic-subpr.yml runs the very same call whenever a check finishes.
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pull_number, per_page: 100 })
             const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number, per_page: 100 })
@@ -338,25 +351,23 @@ jobs:
               k.files = (full.data.files || []).map(f => f.filename)
             }
             const go = ownerMergeGo({ comments, commits, owner: process.env.OWNER_LOGIN || 'pmcp' })
-            const d = decideEpicMerge({ comment: context.payload.comment, pr, checkRuns, go })
-            core.info(`#${pull_number}: ${d.action} — ${d.reason}`)
+            const d = decideEpicMerge({ comment: context.payload.comment, pr, checkRuns, go, mainRuns, statuses })
+            core.info(`#${pull_number}: ${d.action} — ${d.reason} · ${reportLine(d)}`)
             const say = body => github.rest.issues.createComment({ owner, repo, issue_number: pull_number,
               body: '<!-- pipeline-note -->\n' + `${body}\n\n<sub>🤖 agent pipeline (CI) · approve-epic-pr #2819</sub>` })
 
             if (d.action === 'ignore') return
             if (!go.go || await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)).replyIfConflicting({ github, owner, repo, pull_number, say })) return // only while the ok stands; a conflicting PR gets the resolver, not a wait (#3227)
             if (d.action === 'red') {
-              const names = d.failing.map(f => `\`${f}\``).join(', ')
+              const r = epicRedReply(d.failing); if (!r.startFix) { await say(r.note); return } // #5008: the fix bot only finds failed CI/E2E runs
               try {
                 // A limit / 5xx on the dispatch is saved and replayed hourly (#3306), not lost.
                 const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
                 await handoffGuard({ kind: 'dispatch', issue: pull_number, workflow: 'fix-ci-on-failure.yml', inputs: { pr: String(pull_number) } },
                   () => github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'fix-ci-on-failure.yml', ref: 'main',
                     inputs: { pr: String(pull_number) } }))
-                await say(`🔴 **${names} red — the CI fix is running.** This merges when green while your \`ok\` stands.`)
-              } catch (e) {
-                await say(`🔴 **${names} red, and the CI fix could not be started** (${e.message}). Your \`ok\` stands; fix it and it merges when green.`)
-              }
+                await say(r.note)
+              } catch (e) { await say(r.failedNote(e.message)) }
               return
             }
             if (d.action === 'wait') {
@@ -365,7 +376,11 @@ jobs:
               return
             }
             await github.rest.pulls.merge({ owner, repo, pull_number, merge_method: 'merge', sha: pr.head.sha })
-            await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, both gates green.`)
+            await say(`✅ **Merged** — approved by @${context.payload.comment.user.login}, every check green.\n\n${reportLine(d)}`)
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   close-epic:
     needs: route
@@ -400,6 +415,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # Logic in scripts/close-epic.mjs (#3425): push-access check, the two gating labels, and the
       # postmortem start (through handoffGuard) when only `status:ready-to-close` is missing.
@@ -408,8 +424,13 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runCloseEpic } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/close-epic.mjs`)
             await runCloseEpic({ github, context, core })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   fresh-branch:
     needs: route
@@ -440,6 +461,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # Logic in scripts/fresh-epic-branch.mjs (#3881): push-access check, one branch across the
       # tree, no open PRs on it, rename to archive/<branch>, confirm, reply. Creates nothing.
@@ -448,8 +470,13 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { runFreshBranch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/fresh-epic-branch.mjs`)
             await runFreshBranch({ github, context, core })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   dispatch:
     needs: route
@@ -479,6 +506,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -487,6 +515,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
             const issue_number = context.payload.issue.number
             const comment_id = context.payload.comment.id
@@ -541,6 +570,10 @@ jobs:
             await github.rest.issues.createComment({ owner, repo, issue_number,
               body: '<!-- pipeline-note -->\n' + `🟢 **On it — the ${lane} is picking this up now.**${why}\n\n<sub>🤖 comment-dispatch · applied \`${label}\`</sub>` })
             core.info(`Dispatched #${issue_number} via comment (command: ${command}, label: ${label}, rerouted: ${rerouted}).`)
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # Owner override of a plan held after two reviewer rejections (#3272). scripts/plan-held.mjs
   # approvePlan posts the reason AS THE BOT (the only record the build trusts), logs a dated line on
@@ -567,14 +600,20 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { approvePlan } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/plan-held.mjs`)
             await approvePlan({ github, context, core })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # A bare approval on a twice-rejected plan (#3272): ask for the reason once; the hold stays.
   plan-needs-reason:
@@ -616,6 +655,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # ── Superseded-close re-check (#1253) ────────────────────────────────────────
       # The job guard reads labels from the EVENT PAYLOAD snapshot — a close seconds
@@ -672,60 +712,8 @@ jobs:
         if: steps.state.outputs.open == 'true'
         run: echo "ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      # ── Feedback on a pi-built PR → revise that PR (#2446) ──────────────────────
-      # When this issue already has an open PR on `work-<issue>` (the pi worker's branch), a
-      # change request means "change that PR". The Claude responder below cannot do that — on
-      # #2414 it answered "✅ resumed" and changed nothing. So re-run the pi worker on that branch
-      # with this comment as its instruction (revise mode, the `feedback` input), and skip the
-      # responder. Approvals are untouched: they fall through to the merge step as before.
-      # Same decision as the PR-side route (scripts/revise-route.mjs), so the two can't drift.
-      - name: Route feedback on a pi-built PR to its worker
-        id: revise
-        if: steps.state.outputs.open == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STARTS: ${{ needs.route.outputs.starts }}
-        with:
-          script: |
-            const { shouldRevise } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/revise-route.mjs`)
-            const issue_number = context.payload.issue.number
-            const c = context.payload.comment
-            const d = shouldRevise({ body: c.body, authorAssociation: c.author_association, userType: c.user.type, appSlug: c.performed_via_github_app?.slug ?? null, userLogin: c.user.login, labels: (context.payload.issue.labels||[]).map(l => l.name), starts: process.env.STARTS })
-            if (!d.revise) { core.setOutput('revise', 'false'); core.info(`not a revision: ${d.reason}`); return }
-            const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
-            // The PR lookup and the dispatch are one protected step: a limit / 5xx on either saves it for the sweep.
-            const g = await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: 'work-issue-pidev.yml', inputs: { issue: String(issue_number), feedback: String(c.id) } },
-              async () => {
-                const prs = await github.rest.pulls.list({ ...context.repo, state: 'open', head: `${context.repo.owner}:work-${issue_number}`, per_page: 5 })
-                const pr = prs.data[0]
-                if (!pr) return null
-                await github.rest.actions.createWorkflowDispatch({
-                  ...context.repo, workflow_id: 'work-issue-pidev.yml', ref: context.payload.repository.default_branch,
-                  inputs: { issue: String(issue_number), feedback: String(c.id) },
-                })
-                return pr
-              })
-            if (g.deferred) { core.setOutput('revise', 'true'); core.info('revision saved for the hourly sweep'); return }
-            const pr = g.value
-            if (!pr) { core.setOutput('revise', 'false'); core.info('no open work-<issue> PR — the responder handles it'); return }
-            const runs = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/workflows/work-issue-pidev.yml`
-            await github.rest.issues.createComment({ ...context.repo, issue_number,
-              body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _revision from your reply (#2446)_\n\n'
-                + `🔧 **Revising PR #${pr.number} from your reply.** The pi worker is re-running on its branch with your comment as the instruction. `
-                + `Its commit lands on the PR, or it says plainly that it changed nothing. 🔗 [Follow the run](${runs})` })
-            core.setOutput('revise', 'true')
-
-      # ── pi DESIGN-HOLD re-dispatch (#1828) ───────────────────────────────────────
-      # A pi decompose sign-off hold (Option C, #1821) is NOT a gate PR — it holds the EPIC
-      # with a "🎨 Design sign-off" comment and no children. The generic claude `/task-decompose`
-      # resume below does not build from it (it just re-blocks and says "still iterating"). So for
-      # that shape we instead re-run the PI decomposer: on any owner reply, remove status:blocked
-      # and re-apply `delegate-pi` (remove-then-add → a fresh `labeled` event) so decompose-on-issue-
-      # pidev re-runs — and with #1828's prompt change it now SPLITS into build children (it reads the
-      # approval/answers in the thread). The label MUST be applied with the App token, or the
-      # `labeled` event won't cascade to the decompose workflow (GITHUB_TOKEN events are suppressed,
-      # #572). When we take this path we set `redispatch=true` and the claude agent step below skips.
+      # The Harness App token, minted first: the revise step re-adds `work-this` with it (#5038), and the
+      # design-hold re-dispatch below re-applies `delegate-pi` with it — a GITHUB_TOKEN label starts nothing (#572).
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token-early
         if: steps.state.outputs.open == 'true'
@@ -733,9 +721,135 @@ jobs:
           app-id: ${{ secrets.HARNESS_APP_ID }}
           private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
           owner: FriendlyInternet
+
+      # ── Feedback on a pi-built PR → revise that PR (#2446) ──────────────────────
+      # When this issue already has an open PR on `work-<issue>` (the pi worker's branch), a
+      # change request means "change that PR". The Claude responder below cannot do that — on
+      # #2414 it answered "✅ resumed" and changed nothing. So re-run the pi worker on that branch
+      # with this comment as its instruction (revise mode, the `feedback` input), and skip the
+      # responder. Approvals are untouched: they fall through to the merge step as before.
+      # Same decision as the PR-side route (scripts/revise-route.mjs), so the two can't drift.
+      # The owner's first answer to a builder's question (starts=answer-worker, #5038) follows
+      # answerAction (scripts/lib/answer-action.mjs): `none` leaves an approval-hold `ok` to the merge
+      # step, `revise` re-runs the worker on its PR, and with no PR yet an `ok` restarts the build
+      # (`work-this` re-added with the App token) while any other answer re-plans with the owner's words.
+      - name: Route feedback on a pi-built PR to its worker
+        id: revise
+        if: steps.state.outputs.open == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token-early.outputs.token }}
+          OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
+          STARTS: ${{ needs.route.outputs.starts }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url'), mod = (p) => import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/${p}`).href)
+            const { shouldRevise } = await mod('scripts/revise-route.mjs'), { answerAction } = await mod('scripts/lib/answer-action.mjs'), { handoffGuard } = await mod('scripts/handoff-exec.mjs')
+            const issue_number = context.payload.issue.number, c = context.payload.comment, starts = process.env.STARTS, owner = process.env.OWNER_LOGIN, repoUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`, runUrl = `${repoUrl}/actions/runs/${context.runId}`
+            const note = (tag, text) => github.rest.issues.createComment({ ...context.repo, issue_number, body: '<!-- pipeline-note -->\n' + `> 🤖 **pi.dev harness** · agent pipeline (CI) · _${tag}_\n\n` + text })
+            const done = (action, g) => { core.setOutput('revise', 'true'); core.setOutput('action', action); if (g.deferred) { core.setOutput('deferred', 'true'); core.info(`${action} saved for the hourly sweep`) } }
+            let act = null
+            if (starts === 'answer-worker') {
+              const { openRecordAt, ownerText } = await mod('scripts/lib/reply-record.mjs'), { isApproval } = await mod('scripts/approval.mjs')
+              const who = (x) => ({ body: x.body, userType: x.user && x.user.type, userLogin: x.user && x.user.login }), comments = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number, per_page: 100 })).filter(x => x.id !== c.id).map(who)
+              const open = openRecordAt({ comments: [...comments, who(c)], labels: (context.payload.issue.labels || []).map(l => typeof l === 'string' ? l : l.name), owner })
+              const prs = await github.rest.pulls.list({ ...context.repo, state: 'open', head: `${context.repo.owner}:work-${issue_number}`, per_page: 5 })
+              act = answerAction({ starts, needs: open?.record?.needs || 'answer', prOpen: !!prs.data[0], isApproval: isApproval(ownerText({ ...who(c), owner })) }); core.info(`answer to a builder's question: ${act}`)
+            }
+            if (act === 'none') { core.setOutput('revise', 'false'); core.info('approval on an approval hold — the merge step takes it'); return }
+            if (act === 'restart') {
+              // status:blocked remover (#3086): worker question (owner ok, no PR — restart the build)
+              try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'status:blocked' }) } catch (e) {}
+              try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'work-this' }) } catch (e) {}; const appGh = getOctokit(process.env.APP_TOKEN)
+              const g = await handoffGuard({ kind: 'label', issue: issue_number, label: 'work-this' }, () => appGh.rest.issues.addLabels({ ...context.repo, issue_number, labels: ['work-this'] }))
+              if (!g.deferred) await note('restart from your answer (#5038)', `🔁 **Starting the build again from your answer.** 🔗 [Run log](${runUrl})`)
+              return done('restart', g)
+            }
+            if (act === 'replan') {
+              const { replanDispatch } = await mod('scripts/plan-hold.mjs'), rd = replanDispatch({ issue: issue_number, commentId: c.id })
+              const g = await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: rd.workflow_id, inputs: rd.inputs }, () => github.rest.actions.createWorkflowDispatch({ ...context.repo, ref: context.payload.repository.default_branch, ...rd }))
+              if (!g.deferred) await note('re-plan from your answer (#5038)', `🔁 **Re-planning with your answer.** 🔗 [Run log](${runUrl})`)
+              return done('replan', g)
+            }
+            if (act === null) {
+              const d = shouldRevise({ body: c.body, authorAssociation: c.author_association, userType: c.user.type, appSlug: c.performed_via_github_app?.slug ?? null, userLogin: c.user.login, labels: (context.payload.issue.labels||[]).map(l => l.name), starts: process.env.STARTS })
+              if (!d.revise) { core.setOutput('revise', 'false'); core.info(`not a revision: ${d.reason}`); return } }
+            // The PR lookup and the dispatch are one protected step: a limit / 5xx on either saves it for the sweep.
+            const g = await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: 'work-issue-pidev.yml', inputs: { issue: String(issue_number), feedback: String(c.id) } }, async () => {
+              const pr = (await github.rest.pulls.list({ ...context.repo, state: 'open', head: `${context.repo.owner}:work-${issue_number}`, per_page: 5 })).data[0]
+              if (pr) await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'work-issue-pidev.yml', ref: context.payload.repository.default_branch, inputs: { issue: String(issue_number), feedback: String(c.id) } })
+              return pr || null }); if (g.deferred) return done('revise', g)
+            if (!g.value) { core.setOutput('revise', 'false'); core.info('no open work-<issue> PR — the responder handles it'); return }
+            await github.rest.issues.createComment({ ...context.repo, issue_number, body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _revision from your reply (#2446)_\n\n'
+              + `🔧 **Revising PR #${g.value.number} from your reply.** The pi worker is re-running on its branch with your comment as the instruction. Its commit lands on the PR, or it says plainly that it changed nothing. 🔗 [Follow the run](${repoUrl}/actions/workflows/work-issue-pidev.yml)` })
+            done('revise', g)
+
+      # ── pi DESIGN-HOLD re-dispatch (#1828) ───────────────────────────────────────
+      # A pi decompose sign-off hold (Option C, #1821) is NOT a gate PR — it holds the EPIC
+      # with a "🎨 Design sign-off" comment and no children. The generic claude `/task-decompose`
+      # resume below does not build from it (it just re-blocks and posts a "resumed" note). So for
+      # that shape we instead re-run the PI decomposer: on any owner reply, remove status:blocked
+      # and re-apply `delegate-pi` (remove-then-add → a fresh `labeled` event) so decompose-on-issue-
+      # pidev re-runs — and with #1828's prompt change it now SPLITS into build children (it reads the
+      # approval/answers in the thread). The label MUST be applied with the App token, or the
+      # `labeled` event won't cascade to the decompose workflow (GITHUB_TOKEN events are suppressed,
+      # #572). When we take this path we set `redispatch=true` and the claude agent step below skips.
+      # ── The owner's answer to a ticket rewrite's question (#4957) ─────────────────────────────────
+      # ticket-revise.yml's needs-owner hold carries a `ticket-revise-question` reply record; the route
+      # job read the owner's reply against it (starts=answer-ticket-revise). Re-run the rewrite with the
+      # owner's words as `answer` (one dispatch per record, scoped by the record's subject), clear the
+      # block and skip the generic resume below. The reply body is read from the event payload, never from an expression.
+      - name: Re-run the ticket rewrite with the owner's answer
+        id: ticketanswer
+        if: steps.state.outputs.open == 'true' && needs.route.outputs.starts == 'answer-ticket-revise'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
+          OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url')
+            const mod = (p) => import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/${p}`).href)
+            const { openRecordAt } = await mod('scripts/lib/reply-record.mjs')
+            const { ownerAnswer } = await mod('scripts/ticket-revise.mjs')
+            const issue_number = context.payload.issue.number
+            const c = context.payload.comment
+            const owner = process.env.OWNER_LOGIN
+            const comments = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number, per_page: 100 }))
+              .filter(x => x.id !== c.id).map(x => ({ body: x.body, userType: x.user && x.user.type, userLogin: x.user && x.user.login }))
+            const labels = (context.payload.issue.labels || []).map(l => typeof l === 'string' ? l : l.name)
+            // The reply itself is the newest comment openRecordAt skips; append it so the record is read as open.
+            const open = openRecordAt({ comments: [...comments, { body: c.body, userType: c.user.type, userLogin: c.user.login }], labels, owner })
+            if (!open || open.record.kind !== 'ticket-revise-question') { core.setOutput('answered', 'false'); core.info('no open ticket rewrite question — the generic resume handles it'); return }
+            const tickets = Array.isArray(open.record.tickets) ? open.record.tickets : []
+            const subject = String(open.record.subject || '') || (tickets.length === 1 ? String(tickets[0]) : '')
+            const answer = ownerAnswer({ body: c.body, userLogin: c.user.login, userType: c.user.type, owner })
+            const inputs = { epic: String(issue_number), subject, answer }
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            try {
+              const { handoffGuard } = await mod('scripts/handoff-exec.mjs')
+              await handoffGuard({ kind: 'dispatch', issue: issue_number, workflow: 'ticket-revise.yml', inputs },
+                () => github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'ticket-revise.yml', ref: context.payload.repository.default_branch, inputs }))
+            } catch (e) {
+              const { claimNotice } = await mod('scripts/pipeline-loop-guard.mjs')
+              const n = claimNotice({ reason: `I could not re-run the ticket rewrite with your answer (${e.message}) — dispatch ticket-revise.yml by hand with epic=${issue_number}, subject=${subject} and your answer`, issue: issue_number, kind: 'ticket-revise-answer-failed', runUrl })
+              await github.rest.issues.createComment({ ...context.repo, issue_number: n.number, body: '<!-- pipeline-note -->\n' + n.body })
+              core.setFailed(`ticket-revise dispatch failed: ${e.message}`)
+              return
+            }
+            // status:blocked remover (#3086): the owner answered the ticket rewrite's question (#4957)
+            try { await github.rest.issues.removeLabel({ ...context.repo, issue_number, name: 'status:blocked' }) } catch (e) {}
+            const which = tickets.length ? tickets.map(n => `#${n}`).join(', ') : 'the sent-back tickets'
+            await github.rest.issues.createComment({ ...context.repo, issue_number,
+              body: '<!-- pipeline-note -->\n' + '> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite resumed from your answer (#4957)_\n\n'
+                + `🔁 Rewriting ${which} with your answer; the ticket review runs again after. 🔗 [Run log](${runUrl})` })
+            core.setOutput('answered', 'true')
       - name: Re-dispatch a pi design-hold to the pi decomposer
         id: piredispatch
-        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true'
+        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true' && steps.ticketanswer.outputs.answered != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_TOKEN: ${{ steps.app-token-early.outputs.token }}
@@ -743,6 +857,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token-early.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const issue_number = context.payload.issue.number
             // A pi design-hold (#3238): see isDesignHold — a real hold comment (own-line heading or marker,
             // not a quote), no children yet, and an epic or the hold is still the newest question.
@@ -771,7 +886,7 @@ jobs:
 
       # ── Re-plan a held plan from the owner's reply (#3116) ───────────────────────
       # An issue held after the plan reviewer rejected twice, or on a plan-review question (needs-owner),
-      # is not a gate PR or a design-hold, so the claude resume below only posted "still iterating".
+      # is not a gate PR or a design-hold, so the claude resume below only posted a "resumed" note.
       # Detect the hold the way the plan-review job makes it and re-run the planner with the reply as
       # feedback. On a needs-owner question the owner's bare `ok` is first written into the ticket's
       # `## Decisions` as the answer "yes" (#4082). When the route job read the reply against the
@@ -780,7 +895,7 @@ jobs:
       # next verdict. If the dispatch fails, say so.
       - name: Re-plan a held plan from the reply
         id: replan
-        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true' && steps.piredispatch.outputs.redispatch != 'true'
+        if: steps.state.outputs.open == 'true' && steps.revise.outputs.revise != 'true' && steps.piredispatch.outputs.redispatch != 'true' && steps.ticketanswer.outputs.answered != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GH_TOKEN: ${{ github.token }}
@@ -864,7 +979,7 @@ jobs:
       - id: agent
         # Skip when we re-dispatched a pi design-hold above (#1828) — the pi decomposer builds it,
         # not this generic claude resume (which would just re-block and double-decompose).
-        if: steps.state.outputs.open == 'true' && steps.piredispatch.outputs.redispatch != 'true' && steps.revise.outputs.revise != 'true' && steps.replan.outputs.replan != 'true'
+        if: steps.state.outputs.open == 'true' && steps.piredispatch.outputs.redispatch != 'true' && steps.revise.outputs.revise != 'true' && steps.replan.outputs.replan != 'true' && steps.ticketanswer.outputs.answered != 'true'
         uses: anthropics/claude-code-action@5a856893345e332afa621934082d8c660c26d689 # v1.0.282
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -921,6 +1036,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const issue_number = context.payload.issue.number
             const body = context.payload.comment.body || ''
             // Approval only — a change-request reply must NOT merge anything.
@@ -965,9 +1081,14 @@ jobs:
           # it into JS source would break the script.
           MERGE_SKIPPED: ${{ steps.mergegate.outputs.skipped }}
           RUN_START: ${{ steps.t0.outputs.ts }}
+          # What this run started from the reply (#5038): passed via env, never interpolated into the script.
+          REVISE_STARTED: ${{ steps.revise.outputs.revise }}
+          REDISPATCHED: ${{ steps.piredispatch.outputs.redispatch }}
+          TICKET_ANSWERED: ${{ steps.ticketanswer.outputs.answered }}
+          REPLAN_DISPATCHED: ${{ steps.replan.outputs.dispatched }}
         with:
           script: |
-            const issue_number = context.payload.issue.number
+            const issue_number = context.payload.issue.number, { pathToFileURL } = require('node:url')
             const rs = (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/run-start.mjs`)).parseRunStart(process.env.RUN_START)
             if (!rs.ok) { core.setFailed('Artifact-gate cannot run: run-start time (t0) is empty or invalid — refusing to compare against it (#3324)'); return }
             const since = rs.since
@@ -1002,17 +1123,14 @@ jobs:
               }
             } catch (e) { core.warning(`merged-PR check skipped: ${e.message}`) }
 
-            core.setOutput('subIssues', String(createdSubIssues))
-            core.setOutput('mergedPR', String(mergedPR))
-            core.setOutput('closed', String(closed))
-            core.setOutput('stillBlocked', String(stillBlocked))
-            core.setOutput('newComment', String(newComment))
+            // (e) something this run started from the reply (a revision, restart, re-plan, re-dispatch — #5038)
+            const started = [process.env.REVISE_STARTED, process.env.REDISPATCHED, process.env.TICKET_ANSWERED, process.env.REPLAN_DISPATCHED].includes('true')
+            for (const [k, v] of Object.entries({ subIssues: createdSubIssues, mergedPR, closed, stillBlocked, newComment, started })) core.setOutput(k, String(v))
 
-            // A held plan (#3116): the block staying on is NOT "still iterating" — only a dispatched
+            // A held plan (#3116): the block staying on is NOT progress — only a dispatched
             // re-plan or a posted comment counts, otherwise say plainly that this run produced nothing.
             const planHold = '${{ steps.replan.outputs.replan }}' === 'true'
             if (planHold) {
-              const { pathToFileURL } = require('node:url')
               const { resumeOutcome } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/plan-hold.mjs`).href)
               const outcome = resumeOutcome({ planHold, dispatched: '${{ steps.replan.outputs.dispatched }}' === 'true', newComment })
               if (outcome !== 'nothing') { core.info(`Held-plan resume outcome: ${outcome}`); return }
@@ -1023,12 +1141,15 @@ jobs:
               return
             }
 
-            // PASS if the resume did anything observable, OR it's still holding (legit "still
-            // iterating" — not a no-op). FAIL only when the block was cleared yet nothing came
-            // of it — the silent no-op.
-            if (createdSubIssues || mergedPR || closed || newComment || stillBlocked) {
-              core.info(`Resume artifact OK: subIssues=${createdSubIssues} mergedPR=${mergedPR} closed=${closed} newComment=${newComment} stillBlocked=${stillBlocked}`)
-              return
+            // PASS only if the resume did something observable (#5038): a block that merely stays on is not
+            // progress — say plainly the reply started nothing. Block cleared + nothing = the silent no-op.
+            const { resumeNote } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/lib/answer-action.mjs`).href)
+            if (resumeNote({ subIssues: createdSubIssues, mergedPR, closed, newComment, started }) === 'ok') { core.info(`Resume artifact OK: subIssues=${createdSubIssues} mergedPR=${mergedPR} closed=${closed} newComment=${newComment} started=${started}`); return }
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            if (stillBlocked) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number, body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _resume artifact-gate (#5038)_\n\n'
+                + `🔴 **Your reply didn't start anything.** The block stays on; tell me what you want, or a chat can restart it. 🔗 [Run log](${runUrl})` })
+              return core.setFailed(`Resume on #${issue_number}: the reply started nothing (the block is still on).`)
             }
             // A blanket "re-dispatch to retry" is the RIGHT remedy for a genuine no-op, but
             // the WRONG one when the merge step found a gate PR and passed over it — a retry
@@ -1109,7 +1230,7 @@ jobs:
             if ('${{ steps.gate.outputs.subIssues }}' === 'true') facts.push('created sub-issues')
             if ('${{ steps.gate.outputs.mergedPR }}' === 'true') facts.push('merged the gate PR')
             if ('${{ steps.gate.outputs.closed }}' === 'true') facts.push('closed this issue')
-            if ('${{ steps.gate.outputs.stillBlocked }}' === 'true' && '${{ steps.replan.outputs.replan }}' !== 'true') facts.push('still iterating — the block stays on for your next reply')
+            if ('${{ steps.gate.outputs.started }}' === 'true') facts.push('started the work from your reply')
             const did = facts.length ? facts.join(' · ') : 'continued the pipeline'
             await github.rest.issues.createComment({ ...context.repo, issue_number,
               body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _resumed from your reply (#1253)_\n\n'
@@ -1127,6 +1248,10 @@ jobs:
               body: '<!-- pipeline-note -->\n' + '> 🤖 **Claude Code** · agent pipeline (CI) · _resume timed out_\n\n'
                 + '⏱️ This resume was **cancelled** — almost always the 30-min job timeout. It may have '
                 + `partially progressed. 🔗 [Run log](${runUrl}) — comment again to retry.` })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   explain-skipped-approval:
     needs: route
@@ -1528,6 +1653,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 7
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: interpret-*
@@ -1549,6 +1675,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const fs = require('node:fs')
             const root = process.env.GITHUB_WORKSPACE
             const { readAs, modelText } = await import(`${root}/scripts/comment-interpret.mjs`)
@@ -1603,6 +1730,10 @@ jobs:
               await relabel(label)
               await say(`🛠 ${opener}. Starting it now (\`${label}\`).`)
             }
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Plan review (#2756, folded in from plan-review.yml by #3313) ─────────────────────────
   # A separate reviewer on the strongest model (the `review` tier of .claude/pipeline-models.json)
@@ -1678,6 +1809,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/gh-wait
+        with:
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -1731,7 +1864,7 @@ jobs:
           echo "mockup: $(cat "$D/mockup")"
           # Prior review rounds: each sent-back verdict carries a hidden verdict line.
           PRIOR="$(gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?per_page=100" \
-            --jq '[.[] | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- plan-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)"))] | length' | awk '{ s += $1 } END { print s + 0 }')"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- plan-review-verdict:no-go -->[ \\t]*(\\r?\\n|\\z)")))] | length' | awk '{ s += $1 } END { print s + 0 }')"
           echo "$PRIOR" > "$D/prior"
           echo "prior sent-back rounds: $PRIOR"
 
@@ -1817,6 +1950,10 @@ jobs:
               fi
               ;;
           esac
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # Run record for the plan-review job (#3251). Its own job: the shared record-outcome below is
   # tied to the interpret chain, and a run holds either a review (bot plan) or an interpret (human).
@@ -1847,6 +1984,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
@@ -1863,6 +2001,10 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Run record (#3251) ─────────────────────────────────────────────────────────────────
   # One record per workflow RUN, written after every other job finished (`needs:` all, always()).
@@ -1896,6 +2038,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
@@ -1912,3 +2055,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/eval-ledger/record-run.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

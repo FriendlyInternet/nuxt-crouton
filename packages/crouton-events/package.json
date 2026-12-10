@@ -17,7 +17,8 @@
     "i18n",
     "nuxt.config.ts",
     "README.md",
-    "docs/llms.txt"
+    "docs/llms.txt",
+    "docs/components.md"
   ],
   "keywords": [
     "nuxt",
@@ -43,6 +44,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
+  },
   "peerDependencies": {
     "nuxt": "^4.0.0",
     "@nuxt/ui": "^4.3.0",
@@ -50,7 +54,7 @@
     "@fyit/crouton-core": "workspace:0.x"
   },
   "scripts": {
-    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run"
   }
 }

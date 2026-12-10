@@ -1,5 +1,23 @@
 import type { CroutonEvent, EventChange, EventOperation } from '../types/events'
 
+/** Longest JSON a logged value may be; longer values are stored as `LONG_VALUE_MARKER`. */
+export const MAX_LOGGED_VALUE = 1000
+
+/** Stored instead of a value whose JSON is over `MAX_LOGGED_VALUE` characters. */
+export const LONG_VALUE_MARKER = JSON.stringify('(changed — long content not stored)')
+
+/**
+ * The string the tracker logs for a value: `undefined` (and functions/symbols) → `null`,
+ * JSON over `MAX_LOGGED_VALUE` characters → `LONG_VALUE_MARKER`, otherwise the JSON.
+ */
+export function toEventValue(value: unknown): string | null {
+  if (value === undefined) return null
+  const json = JSON.stringify(value)
+  if (json === undefined) return null
+  if (json.length > MAX_LOGGED_VALUE) return LONG_VALUE_MARKER
+  return json
+}
+
 /** Parse a JSON-stringified event value for display */
 export function parseEventValue(value: string | null): unknown {
   if (value === null) return null
@@ -38,6 +56,8 @@ export function getChangeDisplay(change: EventChange) {
     newValue: formatEventValue(newVal),
     isOldComplex: isComplexValue(oldVal),
     isNewComplex: isComplexValue(newVal),
+    isOldLong: change.oldValue === LONG_VALUE_MARKER,
+    isNewLong: change.newValue === LONG_VALUE_MARKER,
     hasOld: change.oldValue !== null,
     hasNew: change.newValue !== null,
   }
@@ -129,6 +149,18 @@ export function eventCollectionLabel(
   return translated
 }
 
+/**
+ * The AI app that saved a row (#5100): `metadata.agent.name` (set by crouton-mcp-toolkit)
+ * when the row came from a Claude connection (`metadata.mutationSource === 'claude'`),
+ * else the generic `events.log.aiApp`. `null` for any other row.
+ */
+export function agentLabel(event: Pick<CroutonEvent, 'metadata'>, t: Translate): string | null {
+  if (event.metadata?.mutationSource !== 'claude') return null
+  const agent = event.metadata.agent as { name?: unknown } | undefined
+  const name = typeof agent?.name === 'string' ? agent.name.trim() : ''
+  return name || t('events.log.aiApp')
+}
+
 const RELATIVE_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 24 * 3600],
   ['month', 30 * 24 * 3600],
@@ -155,6 +187,7 @@ export interface EventQueryOptions {
     collectionName?: string
     operation?: EventOperation | ''
     userId?: string
+    itemId?: string
     dateFrom?: Date
     dateTo?: Date
   }
@@ -172,6 +205,7 @@ export function buildEventQuery(options: EventQueryOptions = {}): Record<string,
     collectionName: f.collectionName,
     operation: f.operation,
     userId: f.userId,
+    itemId: f.itemId,
     dateFrom: f.dateFrom?.toISOString(),
     dateTo: f.dateTo?.toISOString(),
     ...paginationQuery(options.pagination),

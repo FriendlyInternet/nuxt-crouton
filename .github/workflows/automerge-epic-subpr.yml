@@ -81,6 +81,7 @@ run-name: "${{ github.event_name == 'workflow_dispatch' && inputs.pr && format('
 # So: ask again, on a clock. The sweep only supplies CANDIDATES — every gate below (draft,
 # green, presence, shared-code, App-token merge) applies identically, so a PR that should be
 # held is re-asked and held again, not waved through.
+# Since #4880 a clock sweep fully re-asks only PRs changed since the last complete sweep; a hand run, or one with the last full sweep over 6 h old, re-asks all (scripts/lib/automerge-sweep.mjs).
 on:
   # timer: the status app's clock (pocs/status/server/utils/clock-jobs.ts)
   pull_request:
@@ -151,6 +152,14 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
+      - name: Restore last auto-merge sweep time
+        continue-on-error: true # no saved time just means a full sweep (#4880)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .automerge-sweep
+          key: automerge-sweep-${{ github.run_id }}
+          restore-keys: automerge-sweep-
       - id: merge
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -163,6 +172,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+           const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
            let currentPr = null   // PR being evaluated, so a rate-limit note can name it (#3306)
            try {
             const { owner, repo } = context.repo
@@ -170,18 +180,19 @@ jobs:
             // Helpers load unguarded from the default-branch checkout: a missing one fails the run loudly.
             const { shouldRunOnEvent } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/automerge-trigger.mjs`)
             const { isDone, requiredCheckState: requiredCheckStateFn, liveCheckRuns, needsLiveFilter, RED_CONCLUSIONS } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/required-check-state.mjs`)
-            const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
+            const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */, needsOwnerOk /* #4815 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
             const { isV1Base, v1Enabled } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pipeline-version.mjs`)
             const { runV1, v1OffSwitch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/v1-merge-io.mjs`)
-            const { decideEpicMerge } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
-            const { reviewState } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/build-review-state.mjs`)
-            const { chooseOkReply } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ok-reply.mjs`)
+            const { decideEpicMerge, readMainRuns, reportLine } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
+            const { reviewState, countedReviewState /* #5002 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/build-review-state.mjs`)
+            const { chooseOkReply, okVoidedNote } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ok-reply.mjs`)
             if (!shouldRunOnEvent(context.eventName, context.payload)) {
               core.info(`skip: ${context.eventName}/${context.payload.action} label=${context.payload.label?.name}`)
               return
             }
             const { PIPELINE_BOTS: BOTS } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)
             const OWNER = process.env.OWNER_LOGIN || 'pmcp'
+            let failures = 0, sw = null; const pcore = { ...core, warning: (m) => (failures++, core.warning(m)) }   // #4880: a per-PR failure keeps the sweep stamp unsaved
 
             // The check that must have REPORTED before we merge (#1698). ci.yml's `gate`
             // job — its display name, which is what the checks API returns.
@@ -191,12 +202,12 @@ jobs:
             // #3429: GitHub can leave a finished run `in_progress` with a conclusion — isDone handles it.
             async function isRed(ref, runs) {
               const redRuns = runs.filter(r => isDone(r) && RED_CONCLUSIONS.includes(r.conclusion))
-              let statusRed = false
+              let statusRed = false, statuses = []
               try {
-                const combined = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data
-                if ((combined.statuses || []).some(s => ['failure', 'error'].includes(s.state))) statusRed = true
-              } catch (e) { core.warning(`combined status for ${ref}: ${e.message}`) }
-              return { statusRed, redRuns }
+                statuses = (await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref })).data.statuses || []   // #4946/#5008: used by the epic → main decision
+                if (statuses.some(s => ['failure', 'error'].includes(s.state))) statusRed = true
+              } catch (e) { pcore.warning(`combined status for ${ref}: ${e.message}`) }
+              return { statusRed, redRuns, statuses }
             }
 
             // Has REQUIRED_CHECK completed successfully for this SHA? Returns one of
@@ -209,23 +220,13 @@ jobs:
             // Resolve candidate PR numbers from whatever event fired.
             const candidates = new Set()
             if (context.eventName === 'schedule' || (context.eventName === 'workflow_dispatch' && !context.payload.inputs?.pr)) {
-              // The level-triggered sweep (#2091): there is no event payload to read from, so
-              // enumerate the population directly — every open, non-draft PR targeting an epic
-              // branch. Drafts are the sign-off gates and are merged by resume-on-comment on
-              // approval, never here.
-              //
-              // The cap is stated out loud rather than silently truncating: a sweep that
-              // quietly stops halfway would strand exactly the PRs it exists to rescue, which
-              // is the bug in a new costume.
-              const SWEEP_MAX = 100
-              const open = await github.paginate(github.rest.pulls.list,
-                { owner, repo, state: 'open', per_page: 100 })
-              const subPrs = open.filter(p => !p.draft && (p.base.ref.startsWith('epic/') || (p.base.ref === 'main' && (p.head.ref.startsWith('epic/') || p.head.ref.startsWith('work-')))))
-              for (const p of subPrs.slice(0, SWEEP_MAX)) candidates.add(p.number)
-              core.info(`Sweep: ${open.length} open PRs, ${subPrs.length} open non-draft sub-PRs on epic branches.`)
-              if (subPrs.length > SWEEP_MAX) {
-                core.warning(`Sweep cap ${SWEEP_MAX} reached — ${subPrs.length - SWEEP_MAX} sub-PR(s) NOT evaluated this tick. They will be picked up next hour, but if this recurs the cap needs raising.`)
-              }
+              // The level-triggered sweep (#2091), skipping PRs unchanged since the last complete sweep (#4880). Drafts are never here.
+              const sweepLib = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/automerge-sweep.mjs`)
+              const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 })
+              const handDispatch = context.eventName === 'workflow_dispatch' && String(context.payload.inputs?.clock) !== 'true'
+              const dir = `${process.env.GITHUB_WORKSPACE}/.automerge-sweep`, stamp = sweepLib.readSweepStamp(dir)
+              sw = { lib: sweepLib, dir, stamp, ...(await sweepLib.pickSweepPrs({ github, owner, repo, open, now: Date.now(), core, stamp, handDispatch })) }
+              for (const n of sw.prs) candidates.add(n)
             } else if (context.eventName === 'workflow_dispatch') {
               candidates.add(Number(context.payload.inputs.pr))
             } else if (context.eventName === 'pull_request') {
@@ -247,7 +248,9 @@ jobs:
               }
             }
             core.setOutput('candidates', JSON.stringify([...candidates]))   // #3385: the sweep below reads only these
-            if (!candidates.size) { core.info('No candidate PRs — nothing to do.'); return }
+            const saveSweep = () => { if (!sw) return; const next = sw.lib.nextSweepStamp({ previous: sw.stamp, startedAt: sw.startedAt, full: sw.full, bases: sw.bases, failures, capped: sw.capped })
+              if (next) { sw.lib.writeSweepStamp(sw.dir, next); core.setOutput('sweep_complete', 'true') } else core.info(`Sweep stamp not saved: ${failures} PR failure(s)${sw.capped ? ', cap reached' : ''} — the next sweep re-checks them`) }
+            if (!candidates.size) { saveSweep(); core.info('No candidate PRs — nothing to do.'); return }
 
             for (const pull_number of candidates) {
               currentPr = pull_number
@@ -268,11 +271,12 @@ jobs:
               // #3501: a PR into a v1 epic branch takes the v1 path (GitHub merges; this only writes the `Merge decision` check).
               const v1Base = isV1Base(pr.base.ref)
               const v1 = v1Base && v1Enabled(process.env)
-              if (v1Base && !v1 && pr.auto_merge) await v1OffSwitch({ github, core, pr, pull_number })
+              if (v1Base && !v1 && pr.auto_merge) await v1OffSwitch({ github, core: pcore, pr, pull_number })
               // An epic → main PR (#2832) is evaluated too, but ONLY merges on an owner `ok` (below).
               const epicToMain = pr.base.ref === 'main' && pr.head.ref.startsWith('epic/')
               // A pipeline leaf PR straight into main (head `work-<N>`): an owner `ok` merges it, or incubator-only + head review go (#3757).
-              const leafToMain = pr.base.ref === 'main' && pr.head.ref.startsWith('work-')
+              // #3395: the changesets release PR (changeset-release/main) takes the same head checks; mainDecision merges it on the ok alone.
+              const leafToMain = pr.base.ref === 'main' && (pr.head.ref.startsWith('work-') || pr.head.ref === 'changeset-release/main')
               if (!pr.base.ref.startsWith('epic/') && !epicToMain && !leafToMain) { core.info(`#${pull_number} base ${pr.base.ref} not an epic branch — skip.`); continue }
               // A v1 base needs a `Merge decision` on owner PRs too, or the ruleset blocks even a hand merge (decideV1 answers not-pipeline).
               if (!BOTS.includes(pr.user.login) && !v1) { core.info(`#${pull_number} not pipeline-authored (${pr.user.login}) — skip.`); continue }
@@ -280,11 +284,12 @@ jobs:
               // 'dirty' = merge conflicts; 'blocked' = a required check/approval pending. Leave both.
               // An epic → main or work-<N> → main (#4260) PR that conflicts with main would otherwise sit forever with no checks
               // (#2875): start the conflict resolver once per head (marker carries the sha).
-              if ((epicToMain || leafToMain) && state === 'dirty') {
+              // #3395: never for changeset-release/main — changesets/action rebuilds that branch itself.
+              if ((epicToMain || leafToMain) && state === 'dirty' && pr.head.ref !== 'changeset-release/main') {
                 const { startConflictResolver } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)
                 const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
                 const r = await startConflictResolver({ github, owner, repo, pull_number, pr, state, handoffGuard })
-                if (r.status === 'error') core.warning(`#${pull_number}: could not start the conflict resolver: ${r.error}`)
+                if (r.status === 'error') pcore.warning(`#${pull_number}: could not start the conflict resolver: ${r.error}`)
                 else core.info(`#${pull_number} conflicts with main — resolver ${r.status} (#2875).`)
               }
               // Facts for the ONE merge decision below (#3103): red, CI Gate, mergeable, owner go.
@@ -299,7 +304,7 @@ jobs:
               if (readWf) {
                 try {
                   wfRuns = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, { owner, repo, head_sha: pr.head.sha, per_page: 100 })
-                } catch (e) { core.warning(`#${pull_number}: workflow runs for ${pr.head.sha.slice(0, 8)}: ${e.message}`) }
+                } catch (e) { pcore.warning(`#${pull_number}: workflow runs for ${pr.head.sha.slice(0, 8)}: ${e.message}`) }
               }
               core.info(`#${pull_number} workflow-runs read: ${readWf ? 'yes (red/cancelled check present, #2950)' : 'no (no red check)'}`)
               const checkRuns = liveCheckRuns(rawRuns, wfRuns)
@@ -308,7 +313,7 @@ jobs:
               const rawRed = await isRed(pr.head.sha, withoutMergeDecision(checkRuns))
               const { red, firstRun, noteIgnored } = v1
                 ? { red: rawRed.statusRed || rawRed.redRuns.length > 0, firstRun: [], noteIgnored: async () => {} }
-                : await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/first-run-check.mjs`)).firstRunSplit({ github, core, owner, repo, pull_number, pr, isRed: async () => rawRed, defaultBranch: process.env.DEFAULT_BRANCH })
+                : await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/first-run-check.mjs`)).firstRunSplit({ github, core: pcore, owner, repo, pull_number, pr, isRed: async () => rawRed, defaultBranch: process.env.DEFAULT_BRANCH })
               // Presence gate (#1698): require that CI Gate actually REPORTED success.
               // 'pending' → the check_suite trigger re-fires this when it completes.
               // 'missing' → the workflow never started (a dropped event); say so loudly
@@ -334,25 +339,25 @@ jobs:
               // Green + presence gates above still apply — `ok` never overrides a red check.
               const prComments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pull_number, per_page: 100 })
               const prCommits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number, per_page: 100 })
-              const { ownerMergeGo } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`)
-              const go = ownerMergeGo({ comments: prComments, commits: prCommits, owner: OWNER })
-              core.info(`#${pull_number} owner go: ${go.go} (${go.reason})`)
+              const { ownerMergeGo } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`); const go = ownerMergeGo({ comments: prComments, commits: prCommits, owner: OWNER }); core.info(`#${pull_number} owner go: ${go.go} (${go.reason})`)
+              // #4815: a later commit voided the owner's ok and the PR needs it → say so once (labels as after a go review, like build-review's needs-ok). note.body opens with <!-- pipeline-note -->. Never fails the job.
+              if (go.code === 'revised') try { const note = okVoidedNote({ go, comments: prComments, needsOk: needsOwnerOk({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: [...(pr.labels || []).map(l => l.name), 'build:approved'], files: changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number })), headReview: { kind: 'other' }, go }) }); if (note) await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body: note.body }) } catch (e) { core.warning(`#${pull_number}: ok-voided note: ${e.message}`) }
               // The merge decision (#2777, #3103): one pure call owns the whole rule — who said yes
-              // (owner `ok` for anything → main, except an incubator-only work-* PR with a build-review go on its head
+              // (owner `ok` + build review for anything → main (#5002), except an incubator-only work-* PR with a build-review go on its head
               // (#3757); `build:approved` for epic-based PRs), any red check, CI Gate, mergeable. Green + presence still gate: `ok` never overrides a red check.
               // Loaded from the default-branch checkout above — never the PR head, so a PR cannot edit the
               // rule that judges it.
               if (v1) {
-                await runV1({ github, core, owner, repo, env: process.env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState })
+                await runV1({ github, core: pcore, owner, repo, env: process.env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState })
                 continue
               }
 
               let gate, fileNames // fileNames: the PR's changed files, fetched lazily at most once (#3306 API budget)
               if (epicToMain) {
-                // epic → main (#3105): the SAME decision the owner's `ok` runs (decideEpicMerge) — both
-                // aggregate gates green AND a standing ok. A green that lands after the ok merges here,
-                // with no GitHub auto-merge (which would never consult the ok).
-                const d = decideEpicMerge({ pr, checkRuns, go })
+                // epic → main (#3105): the SAME decision the owner's `ok` runs (decideEpicMerge) — every check green AND a standing ok.
+                // A green that lands after the ok merges here, with no GitHub auto-merge (which would never consult the ok).
+                const mainRuns = await readMainRuns({ github, owner, repo, checkRuns, wfRuns, warn: m => core.warning(`#${pull_number}: ${m}`) }), statuses = rawRed.statuses   // #5008: decides with the gates
+                const d = decideEpicMerge({ pr, checkRuns, go, mainRuns, statuses }); core.info(`#${pull_number} ${reportLine(d)}`)
                 gate = { merge: d.action === 'merge', reason: d.reason }
               } else {
                 // #3173: a work-* PR on an epic branch that the reviewer rejected twice (or that needs the owner's call, #3428) is held for the owner,
@@ -361,12 +366,13 @@ jobs:
                 if (pr.head.ref.startsWith('work-')) {
                   reviewSt = reviewState({ comments: prComments, headSha: pr.head.sha, bots: [`${process.env.APP_SLUG}[bot]`] })
                 }
-                if (leafToMain && !go.go && reviewSt.kind === 'other') fileNames = changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number }))
-                gate = decideLeafMerge({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, red, firstRun, ciGate: checkState, mergeableState: state })
+                if (leafToMain && (go.go || reviewSt.kind === 'other')) fileNames = changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number }))
+                // countedReviewState: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
+                gate = decideLeafMerge({ baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, countedReview: leafToMain && pr.head.ref.startsWith('work-') && typeof countedReviewState === 'function' ? countedReviewState({ comments: prComments, commits: prCommits, bots: [`${process.env.APP_SLUG}[bot]`] }) : undefined, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, red, firstRun, ciGate: checkState, mergeableState: state })
                 // The owner said ok but it cannot count yet: say why, once per reason and commit — never silent.
-                if (!gate.merge && gate.code === 'no-review' && go.go) {
+                if (!gate.merge && ['no-review', 'ok-waiting'].includes(gate.code) && go.go) {   // ok-waiting: work PR into main (#5002)
                   const okBeforeFinal = ['final', 'needs-owner'].includes(reviewSt.kind) && !(new Date(go.approvedAt) > new Date(reviewSt.at))
-                  const reply = chooseOkReply({ state: reviewSt, ownerOk: true, okBeforeFinal })
+                  const reply = chooseOkReply({ state: gate.review ? { kind: gate.review } : reviewSt, ownerOk: true, okBeforeFinal, main: gate.code === 'ok-waiting' })
                   if (reply) {
                     const marker = `<!-- build-ok-waiting:${reply.reason}:${pr.head.sha} -->`
                     if (!prComments.some(c => (c.body || '').includes(marker))) {
@@ -378,47 +384,10 @@ jobs:
               }
               core.info(`#${pull_number} ${gate.merge ? 'merging' : 'not merging'} — ${gate.reason}.`); if (!gate.merge) continue
 
-              // Shared-code pause (#339): hold any PR that touches packages/ for a human — and
-              // (#2442) any PR that touches .github/workflows/**: the pipeline may now edit its own
-              // workflows, but a workflow change never self-merges.
-              if (!fileNames) fileNames = changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number })) // #2777: packages-only + `build:approved` (checked above) releases; workflows never do.
-              const { decideSharedCodeHold } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/shared-code-hold.mjs`)
-              const hold = decideSharedCodeHold({ baseRef: pr.base.ref, labels: (pr.labels || []).map(l => l.name), files: fileNames })
-              const sharedCode = hold.held
-              if (hold.action === 'hold' && !go.go) {
-                // #2150: announce this hold ONCE. The hourly sweep re-evaluates every open sub-PR
-                // on an epic branch, and without this guard it re-posted the identical "held for a
-                // human" comment every hour (observed twice, 7 minutes apart, on PR #2148) and
-                // would re-request review just as repeatedly. The label added below (first time
-                // only) is the durable "already held" marker for later sweeps to check.
-                const alreadyHeld = (pr.labels || []).some(l => l.name === 'status:needs-merge')
-                if (alreadyHeld) { core.info(`#${pull_number} already held for shared-code review — not re-announcing.`); continue }
-                core.info(`#${pull_number} touches packages/ (${sharedCode.length} file(s)) — holding for a human.`)
-                // `status:needs-merge`, NOT `status:blocked` (#2083). The two holds ask for
-                // different things and used to share a label: a sign-off gate means "I asked
-                // you something and I'm waiting for a reply", this means "nothing to say —
-                // click merge". In a phone list view they were indistinguishable, so three
-                // PRs whose sign-off had been granted hours earlier still read as unanswered
-                // (#2039/#2041/#2044), and this guard's own "held for a human" comment landed
-                // under a label implying an open question.
-                try { await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: ['status:needs-merge'] }) } catch (e) { core.warning(`addLabel #${pull_number}: ${e.message}`) }
-                // #2520: no review request or @mention here — sub-PRs never notify the owner;
-                // only the epic→main PR and real blocking questions do.
-                const { hasPkgs, hasWf } = hold
-                const what = hasPkgs && hasWf ? 'shared code under `packages/` and CI workflows under `.github/workflows/`'
-                  : hasWf ? 'CI workflows under `.github/workflows/`' : 'shared code under `packages/`'
-                const why = hasWf
-                  ? 'a workflow change never self-merges until you say so (#2442) — review it, then reply `ok` and it merges itself once green.'
-                  : 'a change to `packages/` ripples across every consuming app (the `packages/` HARD GATE, #350) and it is not releasable by this path — review it, confirm `pnpm typecheck` across apps, then reply `ok` and it merges itself once green.'
-                const list = sharedCode.slice(0, 10).map(f => `- \`${f}\``).join('\n')
-                const more = sharedCode.length > 10 ? `\n…and ${sharedCode.length - 10} more.` : ''
-                await github.rest.issues.createComment({ owner, repo, issue_number: pull_number,
-                  body: `<!-- pipeline-note -->\n⏸️ **Held for a human — this build PR changes ${what}.**\n\n`
-                    + `**Fix:** ${why}\n\n`
-                    + `<details><summary>held files (${sharedCode.length})</summary>\n\n${list}${more}\n</details>\n\n`
-                    + '<sub>🤖 agent pipeline (CI) · auto-merge shared-code guard (#339)</sub>' })
-                continue
-              }
+              // #5000: no separate shared-code hold here any more. On an epic base packages/ AND .github/workflows/
+              // release on `build:approved` (scripts/shared-code-hold.mjs), and decideLeafMerge above already needs that
+              // label or the owner's `ok`; a work-* → main PR merges only on the owner's `ok`. The owner still sees every
+              // workflow file on the epic PR into main (scripts/epic-ready.mjs lists them at the top).
 
               // #2904: two merges into the same base seconds apart — the second gets HTTP 405
               // "Base branch was modified". Retry that (only that) a few times; any other error is final.
@@ -446,11 +415,12 @@ jobs:
                   }
                   // Out of API allowance is not a per-PR failure: let the outer handler defer it.
                   if (e.status === 429 || String(e.response?.headers?.['x-ratelimit-remaining']) === '0' || /rate limit/i.test(e.message || '')) throw e
-                  core.warning(`merge #${pull_number} failed: ${e.message}`)
+                  pcore.warning(`merge #${pull_number} failed: ${e.message}`)
                   break
                 }
               }
             }
+            saveSweep()
            } catch (e) {
             // GitHub API allowance exhausted (#3287): not a failure of the PR. End green with a warning;
             // the hourly clock sweep re-evaluates every open PR. Any other error still goes red.
@@ -476,6 +446,13 @@ jobs:
               }
             } catch (noteErr) { core.warning(`rate-limit note not posted: ${noteErr.message}`) }
            }
+      - name: Save last auto-merge sweep time
+        if: ${{ !cancelled() && steps.merge.outputs.sweep_complete == 'true' }}
+        continue-on-error: true # an unsaved time only makes the next sweep check more (#4880)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .automerge-sweep
+          key: automerge-sweep-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Build-review safety net (#3218): a green pipeline PR with no review gets ONE dispatch per head SHA.
       # Dispatches with the App token minted above — no `actions: write` here, because on-comment.yml
@@ -499,11 +476,11 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { owner, repo } = context.repo
-            const { needsReview, sweepScope, sweepAll } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/build-review-sweep.mjs`)
+            const { needsReview, sweepScope, sweepAll, mayNeedReview } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/build-review-sweep.mjs`)
             const fs = require('fs')
-            const stampDir = `${process.env.GITHUB_WORKSPACE}/.build-review-sweep`
-            const stampFile = `${stampDir}/last-full`
+            const stampDir = `${process.env.GITHUB_WORKSPACE}/.build-review-sweep`, stampFile = `${stampDir}/last-full`
             let lastFullSweepAt
             try { lastFullSweepAt = fs.readFileSync(stampFile, 'utf8').trim() || undefined } catch { lastFullSweepAt = undefined }
             const scope = sweepScope({ eventName: context.eventName, inputsPr: context.payload.inputs?.pr, candidates: process.env.CANDIDATES, lastFullSweepAt })
@@ -512,8 +489,9 @@ jobs:
               const sha = p.head.sha
               const checks = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 })
               const pr = { headRefName: p.head.ref, baseRefName: p.base.ref, headRefOid: sha, state: 'OPEN', isDraft: p.draft, author: { login: p.user.login } }
-              // Cheap early exit: with no comments, needsReview is true only when the gate is green and old enough.
-              if (!needsReview({ pr, checks, comments: [] })) return
+              // Cheap early exit: no comment read unless the gate is green (#5002: an ok-released PR skips the 15-minute wait).
+              // mayNeedReview: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
+              if (typeof mayNeedReview === 'function' ? !mayNeedReview({ pr, checks }) : !needsReview({ pr, checks, comments: [] })) return
               const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: p.number, per_page: 100 })
               const commit = (await github.rest.repos.getCommit({ owner, repo, ref: sha })).data
               if (!needsReview({ pr, checks, comments, headCommitDate: commit.commit.committer.date })) return
@@ -564,3 +542,7 @@ jobs:
         with:
           path: .build-review-sweep
           key: build-review-full-sweep-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

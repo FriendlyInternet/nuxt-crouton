@@ -1,0 +1,9 @@
+{
+  "auth": {
+    "consent": {
+      "scopes": {
+        "logs": "de browserconsole-logs van previewbuilds lezen"
+      }
+    }
+  }
+}

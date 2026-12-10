@@ -30,7 +30,11 @@
       "keyboardShortcuts": "Raccourcis clavier",
       "newPage": "Nouvelle page",
       "search": "Rechercher",
-      "selectPageToEdit": "Sélectionnez une page à modifier"
+      "selectPageToEdit": "Sélectionnez une page à modifier",
+      "blocksPanel": {
+        "tab": "Blocs",
+        "noEditor": "Cliquez dans le texte de la page pour ajouter des blocs"
+      }
     },
     "notFound": "Page non trouvée",
     "notFoundDescription": "La page que vous recherchez n'existe pas.",
@@ -101,7 +105,8 @@
     "nav": {
       "menu": "Menu",
       "openMenu": "Ouvrir le menu de navigation",
-      "manageSite": "Gérer le site"
+      "manageSite": "Gérer le site",
+      "skipToContent": "Aller au contenu"
     },
     "collection": {
       "itemUnavailable": "Élément indisponible",
@@ -116,6 +121,21 @@
       "backToList": "Retour à la liste"
     },
     "editor": {
+      "unsavedChangesTitle": "Modifications non enregistrées",
+      "unsavedChangesNow": "maintenant · pas encore enregistré",
+      "history": "Historique",
+      "historyTitle": "Historique de la page",
+      "resetToLastSave": "Revenir au dernier enregistrement",
+      "resetToLastSaveAction": "Revenir",
+      "resetToLastSaveConfirmTitle": "Revenir au dernier enregistrement ?",
+      "resetToLastSaveConfirmBody": "La page revient à la dernière version enregistrée, pour tous ceux qui l'ont ouverte. Impossible d'annuler.",
+      "resetToLastSaveFailed": "Impossible de revenir au dernier enregistrement",
+      "restoreVersion": "Restaurer cette version",
+      "restoreVersionTitle": "Restaurer cette version ?",
+      "restoreVersionAction": "Restaurer",
+      "restoreVersionGone": "Cette version n'est plus disponible",
+      "restoreVersionAlreadySaved": "C'est déjà le texte enregistré",
+      "restoredVersionLine": "· version du {date} restaurée",
       "settings": "Paramètres",
       "pageSettings": "Paramètres de la page",
       "sectionGeneral": "Général",
@@ -133,6 +153,8 @@
       "editBlock": "Modifier le bloc",
       "livePreview": "Aperçu en direct",
       "unknownBlockType": "Type de bloc inconnu",
+      "unknownBlocksLocked": "Cette page contient un bloc que cet éditeur ne connaît pas : {types}. La modification est désactivée pour ne rien perdre. Les réglages et le SEO fonctionnent toujours.",
+      "contentLocked": "Cette page contient du contenu que cet éditeur ne sait pas lire. La modification est désactivée pour ne rien perdre. Les réglages et le SEO fonctionnent toujours.",
       "deleteBlock": "Supprimer le bloc",
       "done": "Terminé",
       "pagePreview": "Aperçu de la page",
@@ -195,6 +217,8 @@
       "chromeHideNavDescription": "Masquer la pilule de navigation sur cette page",
       "chromeHideAuth": "Masquer les boutons de connexion et de compte",
       "chromeHideAuthDescription": "Masquer les menus de connexion, de compte et d’administration sur cette page — la langue et le mode sombre restent disponibles",
+      "chromeHeaderMedia": "Photo en bandeau",
+      "chromeHeaderMediaDescription": "Quand la page commence par une image, elle occupe toute la largeur en haut, derrière le menu",
       "contentLabel": "Contenu",
       "block": "bloc",
       "blocks": "blocs",
@@ -604,6 +628,34 @@
           }
         }
       },
+      "mediaText": {
+        "name": "Image + texte",
+        "description": "Une photo à côté du texte ; la photo peut rester visible pendant que le texte défile",
+        "fields": {
+          "src": {
+            "label": "Image"
+          },
+          "alt": {
+            "label": "Texte alternatif",
+            "description": "Décrivez l’image pour les lecteurs d’écran"
+          },
+          "side": {
+            "label": "Côté de l’image",
+            "options": {
+              "left": "Gauche",
+              "right": "Droite"
+            }
+          },
+          "sticky": {
+            "label": "Garder l’image visible",
+            "description": "L’image reste en place pendant que le texte défile (grands écrans)"
+          },
+          "frame": {
+            "label": "Cadre",
+            "description": "Bordure arrondie et ombre autour de l’image"
+          }
+        }
+      },
       "twoColumn": {
         "name": "Deux colonnes",
         "description": "Disposition à deux colonnes côte à côte",
@@ -688,6 +740,10 @@
               "medium": "Moyenne (60%)",
               "small": "Petite (40%)"
             }
+          },
+          "frame": {
+            "label": "Cadre",
+            "description": "Bordure arrondie et ombre autour de l’image"
           }
         }
       },
@@ -1092,7 +1148,11 @@
       "guestName": "Invité"
     },
     "paneBlock": {
-      "invalid": "Cette mise en page en panneaux n’a pas pu être affichée."
+      "invalid": "Cette mise en page en panneaux n’a pas pu être affichée.",
+      "editLayout": "Modifier la mise en page",
+      "editingLayout": "Modification de la mise en page",
+      "discard": "Annuler et fermer",
+      "placeBlockFirst": "Placez d'abord un bloc"
     },
     "blockViews": {
       "moreCount": "+{count} de plus",

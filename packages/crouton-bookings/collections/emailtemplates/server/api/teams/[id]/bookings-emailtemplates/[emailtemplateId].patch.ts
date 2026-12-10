@@ -1,6 +1,9 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The requireCan utility handles team resolution and auth
 import { z } from 'zod'
+import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
+import { bookingsEmailtemplates } from '../../../../database/schema'
 import { updateBookingsEmailtemplate, getBookingsEmailtemplatesByIds, assertBookingsEmailtemplateReferences } from '../../../../database/queries'
 import { assertFromEmailOnSendingDomain } from '../../../../../../../server/utils/sender-domain'
 import { requireCan, can } from '@fyit/crouton-auth/server/utils/team-auth'
@@ -49,7 +52,15 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  return await updateBookingsEmailtemplate(emailtemplateId, team.id, user.id, {
+  // The plain row before the save, for the Activité entry (#4689). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(bookingsEmailtemplates)
+      .where(and(eq(bookingsEmailtemplates.id, emailtemplateId), eq(bookingsEmailtemplates.teamId, team.id)))
+  }
+  catch { before = null }
+
+  const result = await updateBookingsEmailtemplate(emailtemplateId, team.id, user.id, {
     name: body.name,
     subject: body.subject,
     body: body.body,
@@ -61,4 +72,14 @@ export default defineEventHandler(async (event) => {
     locationId: body.locationId,
     translations: body.translations
   } as Parameters<typeof updateBookingsEmailtemplate>[3], { seesAll: await can(team.id, user.id, 'bookings:manage', event) })
+
+  // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4689)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'update', collection: 'bookingsEmailtemplates',
+      itemId: emailtemplateId, before, after: result as Record<string, unknown>, source: 'crouton-bookings',
+    })
+  }
+  catch (err) { console.error('[bookings-emailtemplates] Activity hook failed:', err) }
+  return result
 })

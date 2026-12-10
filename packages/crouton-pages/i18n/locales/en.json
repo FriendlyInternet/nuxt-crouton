@@ -30,7 +30,11 @@
       "keyboardShortcuts": "Keyboard shortcuts",
       "newPage": "New page",
       "search": "Search",
-      "selectPageToEdit": "Select a page to edit"
+      "selectPageToEdit": "Select a page to edit",
+      "blocksPanel": {
+        "tab": "Blocks",
+        "noEditor": "Click in the page text to add blocks"
+      }
     },
     "notFound": "Page not found",
     "notFoundDescription": "The page you are looking for does not exist.",
@@ -101,7 +105,8 @@
     "nav": {
       "menu": "Menu",
       "openMenu": "Open navigation menu",
-      "manageSite": "Manage site"
+      "manageSite": "Manage site",
+      "skipToContent": "Skip to content"
     },
     "collection": {
       "itemUnavailable": "Item Unavailable",
@@ -116,6 +121,21 @@
       "backToList": "Back to list"
     },
     "editor": {
+      "unsavedChangesTitle": "Unsaved changes",
+      "unsavedChangesNow": "now · not saved yet",
+      "history": "History",
+      "historyTitle": "Page history",
+      "resetToLastSave": "Reset to last save",
+      "resetToLastSaveAction": "Reset",
+      "resetToLastSaveConfirmTitle": "Reset to last save?",
+      "resetToLastSaveConfirmBody": "The page goes back to the last saved version, for everyone who has it open. This can't be undone.",
+      "resetToLastSaveFailed": "Couldn't reset to the last save",
+      "restoreVersion": "Restore this version",
+      "restoreVersionTitle": "Restore this version?",
+      "restoreVersionAction": "Restore",
+      "restoreVersionGone": "This version is no longer available",
+      "restoreVersionAlreadySaved": "This is already the saved text",
+      "restoredVersionLine": "· version from {date} restored",
       "settings": "Settings",
       "pageSettings": "Page Settings",
       "sectionGeneral": "General",
@@ -133,6 +153,8 @@
       "editBlock": "Edit Block",
       "livePreview": "Live Preview",
       "unknownBlockType": "Unknown block type",
+      "unknownBlocksLocked": "This page has a block this editor doesn't know: {types}. Editing is off so nothing gets lost. Settings and SEO still work.",
+      "contentLocked": "This page has content this editor can't read. Editing is off so nothing gets lost. Settings and SEO still work.",
       "deleteBlock": "Delete Block",
       "done": "Done",
       "pagePreview": "Page Preview",
@@ -195,6 +217,8 @@
       "chromeHideNavDescription": "Hide the navigation pill on this page",
       "chromeHideAuth": "Hide login & account controls",
       "chromeHideAuthDescription": "Hide login, account and admin menus on this page — language and dark mode stay available",
+      "chromeHeaderMedia": "Photo header",
+      "chromeHeaderMediaDescription": "When the page starts with an image, it spans the full width at the top, behind the menu",
       "contentLabel": "Content",
       "block": "block",
       "blocks": "blocks",
@@ -604,6 +628,34 @@
           }
         }
       },
+      "mediaText": {
+        "name": "Image + text",
+        "description": "A photo beside text; the photo can stay in view while the text scrolls",
+        "fields": {
+          "src": {
+            "label": "Image"
+          },
+          "alt": {
+            "label": "Alt text",
+            "description": "Describe the image for screen readers"
+          },
+          "side": {
+            "label": "Image side",
+            "options": {
+              "left": "Left",
+              "right": "Right"
+            }
+          },
+          "sticky": {
+            "label": "Keep image in view",
+            "description": "The image stays in place while the text scrolls (wide screens)"
+          },
+          "frame": {
+            "label": "Frame",
+            "description": "Rounded border and shadow around the image"
+          }
+        }
+      },
       "twoColumn": {
         "name": "Two Columns",
         "description": "Side-by-side two-column layout",
@@ -688,6 +740,10 @@
               "medium": "Medium (60%)",
               "small": "Small (40%)"
             }
+          },
+          "frame": {
+            "label": "Frame",
+            "description": "Rounded border and shadow around the image"
           }
         }
       },
@@ -1092,7 +1148,11 @@
       "guestName": "Guest"
     },
     "paneBlock": {
-      "invalid": "This pane layout could not be rendered."
+      "invalid": "This pane layout could not be rendered.",
+      "editLayout": "Edit layout",
+      "editingLayout": "Editing layout",
+      "discard": "Discard and close",
+      "placeBlockFirst": "Place a block first"
     },
     "blockViews": {
       "moreCount": "+{count} more",

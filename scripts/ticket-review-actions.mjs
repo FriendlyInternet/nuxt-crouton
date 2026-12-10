@@ -37,7 +37,8 @@
 //
 //   node scripts/ticket-review-actions.mjs <decision.json> <comments.json> <epic.json> <subs.json> [steps.json] [--subject S]
 //   node scripts/ticket-review-actions.mjs gather <comments.json> <epic.json> <tickets.json> <steps.json> [--subject S]
-//     → before the reviewer: hold the epic for an unreadable step list (`held=true` output), or fail on nothing to review
+//     → before the reviewer: hold the epic for an unreadable step list (`held=true` output), skip with one note when
+//       subject=plan and the epic has no step list (`held=true`, #4771), or fail (with a comment) on nothing to review
 //   node scripts/ticket-review-actions.mjs retitle-ok '<retitle line>' '<live title>'   → exit 0 rename, 1 skip
 //   epic.json = { number, labels: [names] } · subs.json = every sub-issue { number, state, body, labels }
 import { readFileSync, existsSync, appendFileSync } from 'node:fs'
@@ -49,7 +50,7 @@ import { parsePipelineBlock } from './pipeline-context.mjs'
 import { PIPELINE_LABELS } from './traffic-control.mjs'
 import { checkTitle } from './lib/title-rule.mjs'
 import { parseBlockers } from './wave-gate.mjs'
-import { gateRelease } from './ticket-review-gate.mjs'
+import { gateRelease, reallyRunning } from './ticket-review-gate.mjs'
 import {
   ROLLING_LABEL, STEPS_APPROVED_LABEL, PLAN_GO_MARKER, countRounds, splitVerdict, nextAction, planWrongOnRecord, stepOf,
   verdictCommentsFor, readSteps,
@@ -77,12 +78,11 @@ export function legacyActions({ epic, decision, comments, tickets }) {
 }
 
 /** PURE. The epic's state after this review, in the shape nextAction() reads. */
-export function rollingState({ subject = '', labels = [], decision, comments = [], subIssues = [], steps = null }) {
+export function rollingState({ subject = '', labels = [], decision, comments = [], subIssues = [], steps = null, blockerStates = {} }) {
   const plan = rollingPlanState({ subject, labels, decision, comments, steps })
   const per = new Map((decision?.tickets || []).map((t) => [t.number, t]))
-  const runnable = new Set(releasable(subIssues.filter((s) => s.state !== 'closed')).map((r) => r.number))
   const tickets = {}
-  for (const s of subIssues) tickets[s.number] = rollingTicketState(s, per.get(s.number), { comments, runnable })
+  for (const s of subIssues) tickets[s.number] = rollingTicketState(s, per.get(s.number), { comments, blockerStates })
   return { rolling: true, plan, steps, tickets }
 }
 
@@ -102,20 +102,24 @@ function rollingPlanState({ subject, labels, decision, comments, steps }) {
     verdict: planNow || (approved || !steps ? 'go' : null),
     round: countRounds(comments, 'plan'),
     // A plan go in THIS review is newer than any plan-wrong comment already on the epic.
-    wrong: planNow === 'go' ? false : planWrongOnRecord(comments),
+    // #4771: with no step-list comment at all there is no step list to be wrong; an unreadable one still holds.
+    wrong: planNow === 'go' || (!steps && !stepsError) ? false : planWrongOnRecord(comments),
   }
 }
 
 /** One sub-issue's row. `t` = this review's verdict for it (undefined if it was not graded). */
-function rollingTicketState(s, t, { comments, runnable }) {
+function rollingTicketState(s, t, { comments, blockerStates = {} }) {
   const started = names(s.labels).some((l) => PIPELINE_LABELS.includes(l))
   // Only tickets this review graded carry a verdict; others are reported, never touched.
   return {
     state: s.state === 'closed' ? 'closed' : 'open',
     verdict: t ? t.verdict : (started ? 'go' : null),
     round: countRounds(comments, String(s.number)),
-    // A ticket still Blocked-by an earlier one is released by the wave scheduler, not here.
-    started: started || (t?.verdict === 'go' && !runnable.has(s.number)),
+    // A go ticket waits for the wave release only while a Blocked-by number is open or unknown;
+    // a leftover delegate / delegate-pi is not running (#4882). Ungraded siblings keep `started`.
+    started: t?.verdict === 'go'
+      ? (reallyRunning(s.labels) || parseBlockers(s.body).some((b) => blockerStates[b] !== 'closed'))
+      : started,
     label: parsePipelineBlock(s.body || '').dispatch || 'work-this',
     step: stepOf(s.body),
   }
@@ -165,9 +169,9 @@ function gateTicketActions(args) {
   return [...lines, ...gateRelease({ ticket, verdict, blockerStates: args.blockerStates || {} })]
 }
 
-function perTicketActions({ epic, subject = '', labels = [], decision, comments = [], tickets = [], subIssues = [], steps = null }) {
+function perTicketActions({ epic, subject = '', labels = [], decision, comments = [], tickets = [], subIssues = [], steps = null, blockerStates = {} }) {
   const subs = subIssues.length ? subIssues : tickets
-  const state = rollingState({ subject, labels, decision, comments, subIssues: subs, steps })
+  const state = rollingState({ subject, labels, decision, comments, subIssues: subs, steps, blockerStates })
   const out = []
   if (subject === 'plan' && decision?.plan?.verdict === 'go') out.push({ kind: 'label', issue: epic, label: STEPS_APPROVED_LABEL })
   const ctx = {
@@ -227,7 +231,8 @@ function stepLines(a, { epic, steps }) {
 
 /**
  * PURE. Before the reviewer runs (ticket-review.yml's gather step): may this review go ahead?
- *   → { go: true } · { held: true, lines } (hold the epic, run no reviewer) · { error }
+ *   → { go: true } · { held: true, lines } (hold the epic, run no reviewer)
+ *     · { skip: true, note } (no step list and subject=plan: one note, run no reviewer, #4771) · { error }
  * `subject=plan` with a step-list comment that is there but cannot be read ends like the ticket path:
  * the epic holds with the reason (readSteps → reviewActions), never "no open sub-issues" (#3846 review).
  */
@@ -236,6 +241,9 @@ export function gatherGate({ epic, subject = '', labels = [], comments = [], tic
     // A bot step-list comment only exists on a rolling epic, so read the epic as one here.
     const rolling = names(labels).includes(ROLLING_LABEL) ? names(labels) : [...names(labels), ROLLING_LABEL]
     return { held: true, lines: reviewActions({ epic, subject, labels: rolling, decision: null, comments, tickets, subIssues: tickets, steps: null }) }
+  }
+  if (subject === 'plan' && !steps && !readSteps(comments).error) {
+    return { skip: true, note: `This epic has no step list, so there is nothing to review as a whole. Review its tickets one by one: \`gh workflow ${'run'} ticket-review.yml -f epic=${epic} -f subject=<ticket>\`.` }
   }
   if ((subject === 'plan' && steps?.length) || tickets.length) return { go: true }
   return { error: `epic #${epic} has no open sub-issues to review` }
@@ -255,16 +263,39 @@ function runGather(argv, subject) {
   const epic = json(epicF)
   const steps = stepsF && existsSync(stepsF) && readFileSync(stepsF, 'utf8').trim() ? json(stepsF) : null
   const g = gatherGate({ epic: epic.number, subject, labels: epic.labels, comments: json(commentsF), tickets: json(ticketsF), steps })
-  if (g.error) { console.log(`::error::${g.error}`); process.exit(1) }
-  if (!g.held) return
-  const gh = (...a) => execFileSync('gh', a, { stdio: ['ignore', 'inherit', 'inherit'] })
-  for (const l of g.lines) {
-    if (l.kind === 'unlabel') { try { gh('issue', 'edit', String(l.issue), '--remove-label', l.label) } catch { /* not carried: fine */ } }
-    if (l.kind === 'block') gh('issue', 'edit', String(l.issue), '--add-label', 'status:blocked')
+  if (g.error) gatherFail(epic.number, g.error)
+  if (g.skip) return gatherSkip(epic.number, g.note)
+  if (g.held) gatherHold(epic.number, g.lines)
+}
+
+const ghRun = (...a) => execFileSync('gh', a, { stdio: ['ignore', 'inherit', 'inherit'] })
+const markHeld = () => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'held=true\n') }
+
+/** #4771: say why on the epic — the verdict step no longer runs after a failed gather. Exits 1. */
+function gatherFail(epic, error) {
+  try {
+    ghRun('issue', 'comment', String(epic), '--body', `<!-- pipeline-note -->\n<!-- ticket-review-failed -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket review (#2776)_\n\n🔴 **Ticket review could not start** — ${error}.`)
+  } catch { /* still fail loud below */ }
+  console.log(`::error::${error}`)
+  process.exit(1)
+}
+
+/** #4771: subject=plan on an epic with no step list — one note, skip the reviewer. */
+function gatherSkip(epic, note) {
+  ghRun('issue', 'comment', String(epic), '--body', `<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket review (#4771)_\n\n${note}\n`)
+  markHeld()
+  console.log(`epic #${epic} has no step list: nothing to review as a whole`)
+}
+
+/** An unreadable step list: block / unlabel + one comment, skip the reviewer. */
+function gatherHold(epic, lines) {
+  for (const l of lines) {
+    if (l.kind === 'unlabel') { try { ghRun('issue', 'edit', String(l.issue), '--remove-label', l.label) } catch { /* not carried: fine */ } }
+    if (l.kind === 'block') ghRun('issue', 'edit', String(l.issue), '--add-label', 'status:blocked')
   }
-  gh('issue', 'comment', String(epic.number), '--body', gateComment(g.lines))
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'held=true\n')
-  console.log(`held epic #${epic.number}: the step list cannot be read`)
+  ghRun('issue', 'comment', String(epic), '--body', gateComment(lines))
+  markHeld()
+  console.log(`held epic #${epic}: the step list cannot be read`)
 }
 
 /**

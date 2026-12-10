@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { decideAutoClose, runAutoClose, DEPLOY_PATHS } from './epic-auto-close.mjs'
 import { CARD_MARKER } from './test-card.mjs'
+import { epicOnMain } from './lib/epic-on-main.mjs'
 
 const merged = [{ number: 9, state: 'closed', merged_at: 'x', head: { ref: 'epic/7-x' } }]
 const bot = body => ({ body, user: { type: 'Bot', login: 'github-actions[bot]' } })
@@ -92,27 +93,33 @@ test('DEPLOY_PATHS matches on.push.paths in deploy-apps.yml (drift guard)', () =
 })
 
 // runAutoClose — the function the auto-close job runs — with a recording fake of the github-script octokit.
-function world({ labels = ['epic', 'status:verified', 'status:ready-to-close'], comments = [PM, CARD], pulls = merged, files = ['apps/velo/x.vue'], state = 'open', reread = state } = {}) {
+// The epic's PRs are found from its timeline (every page) + pulls.get (#4912); ticket PRs by head.
+function world({ labels = ['epic', 'status:verified', 'status:ready-to-close'], comments = [PM, CARD], pulls = merged, files = ['apps/velo/x.vue'], state = 'open', reread = state, subs = kids, ticketPulls = {}, body = '' } = {}) {
   const calls = []
   let gets = 0
   const listComments = Symbol('listComments')
   const listFiles = Symbol('listFiles')
+  const list = Symbol('pulls.list')
+  const byNumber = Object.fromEntries(pulls.map(p => [p.number, { base: { ref: 'main' }, ...p }]))
+  const timeline = pulls.map(p => ({ event: 'cross-referenced', source: { issue: { number: p.number, pull_request: {} } } }))
   const github = {
-    paginate: async (route) => {
+    paginate: async (route, params = {}) => {
       if (route === listComments) return comments
       if (route === listFiles) return files.map(filename => ({ filename }))
-      if (String(route).includes('/sub_issues')) return kids
+      if (route === list) return ticketPulls[params.head] || []
+      if (String(route).includes('/sub_issues')) return subs
+      if (String(route).includes('/timeline')) return timeline
       throw new Error(`unexpected paginate ${String(route)}`)
     },
     rest: {
       issues: {
-        get: async () => ({ data: { state: gets++ ? reread : state, labels: labels.map(name => ({ name })) } }),
+        get: async () => ({ data: { state: gets++ ? reread : state, body, labels: labels.map(name => ({ name })) } }),
         listComments,
         update: async p => { calls.push(['update', p.state, p.state_reason]) },
         removeLabel: async p => { calls.push(['removeLabel', p.name]) },
         createComment: async p => { calls.push(['comment', p.body]) },
       },
-      pulls: { list: async () => ({ data: pulls }), listFiles },
+      pulls: { list, get: async ({ pull_number }) => ({ data: byNumber[pull_number] }), listFiles },
     },
   }
   return { ctx: { github, context: { repo: { owner: 'o', repo: 'r' } }, core: { info: () => {} } }, calls }
@@ -141,6 +148,28 @@ test('10. runAutoClose: a rolling epic whose bot step list has an unwritten step
   await runAutoClose(w.ctx, { epic: '7', via: 'sub-issue' })
   assert.deepEqual(w.calls, [])
 })
+// #4912: an epic with no epic PR whose tickets' work-<n> PRs merged straight into main.
+const done = n => ({ number: n, state: 'closed', state_reason: 'completed' })
+const work = n => ({ number: 100 + n, state: 'closed', merged_at: 'x', head: { ref: `work-${n}` }, base: { ref: 'main' } })
+test('T7: decideAutoClose with a ticket-prs main → close on scripts-only files; waits on the card with an apps/ file', () => {
+  const main = epicOnMain({ epicNumber: 7, subIssues: [done(20), done(21)], ticketPrs: { 20: [work(20)], 21: [work(21)] } })
+  const input = { ...base, subIssues: [done(20), done(21)], prs: [], main }
+  assert.equal(decideAutoClose(input).action, 'close')
+  const app = decideAutoClose({ ...input, prFiles: ['apps/velo/x.vue'] })
+  assert.equal(app.action, 'wait')
+  assert.deepEqual(app.waiting, ['test card not posted yet — waits for the staging deploy'])
+})
+test('T11: runAutoClose — no epic PR in the timeline, tickets merged work-<n> into main, scripts-only → closed (#4748 shape)', async () => {
+  const w = world({ labels: ['epic'], comments: [PM], pulls: [], files: ['scripts/x.mjs'], subs: [done(4749), done(4836)],
+    ticketPulls: { 'o:work-4749': [work(4749)], 'o:work-4836': [work(4836)] } })
+  await runAutoClose(w.ctx, { epic: '4748', via: 'sub-issue' })
+  assert.deepEqual(w.calls.find(c => c[0] === 'update'), ['update', 'closed', 'completed'])
+  // …and one ticket still only on its epic branch → stays open
+  const stuck = world({ labels: ['epic'], comments: [PM], pulls: [], files: ['scripts/x.mjs'], subs: [done(4749), done(4836)],
+    ticketPulls: { 'o:work-4749': [work(4749)], 'o:work-4836': [{ ...work(4836), base: { ref: 'epic/4748-x' } }] } })
+  await runAutoClose(stuck.ctx, { epic: '4748', via: 'sub-issue' })
+  assert.deepEqual(stuck.calls, [])
+})
 test('runAutoClose: still waiting (card waiting) → no update, no comment', async () => {
   const w = world({ labels: ['epic', 'status:to-test'] })
   await runAutoClose(w.ctx, { epic: '7', via: 'sub-issue' })
@@ -164,4 +193,32 @@ test('wiring: postmortem.yml has the auto-close job on the App token; the card h
   const h = readFileSync(new URL('./handle-test-reply.mjs', import.meta.url), 'utf8')
   assert.doesNotMatch(h, /state: 'closed'/)
   assert.match(h, /workflow: 'postmortem\.yml'/)
+})
+
+// #4936: #4910 was closed by itself after its first of four steps — the steps were listed in the
+// epic's own text, which only the bot step list of a rolling epic used to be read from.
+const BODY_4910 = [
+  '## Steps (in this order; each ticket is written just before it starts)',
+  '1. **Preview screenshot on an epic PR stops guessing.** Ticket: #4911.',
+  '2. **A check that is red on main does not count against an epic PR.**',
+  '3. **A check that went red never stays stuck.**',
+  '4. **`epic-merge-decision.mjs` requires every check to pass.**',
+  '',
+  '## Decisions log',
+  '- 2026-12-07 — one epic with 4 tickets instead of one ticket.',
+].join('\n')
+test('#4936 T9: runAutoClose on #4910 (1 of 4 epic-text steps ticketed, on main, postmortem posted) → not closed', async () => {
+  const shape = { labels: ['epic', 'status:verified'], comments: [PM], pulls: [], files: ['scripts/x.mjs'], subs: [done(4911)],
+    ticketPulls: { 'o:work-4911': [work(4911)] } }
+  const w = world({ ...shape, body: BODY_4910 })
+  await runAutoClose(w.ctx, { epic: '4910', via: 'sub-issue' })
+  assert.deepEqual(w.calls, [])
+  // control: the same epic without a steps list in its text closes (what happened on 8 Dec)
+  const plain = world(shape)
+  await runAutoClose(plain.ctx, { epic: '4910', via: 'sub-issue' })
+  assert.deepEqual(plain.calls.find(c => c[0] === 'update'), ['update', 'closed', 'completed'])
+  const reason = '3 of 4 step(s) in the epic text have no ticket yet'
+  const d = decideAutoClose({ ...base, labels: ['epic', 'status:verified'], pendingSteps: 3, pendingReason: reason })
+  assert.equal(d.action, 'wait')
+  assert.deepEqual(d.waiting, [reason])
 })

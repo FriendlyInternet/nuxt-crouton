@@ -1,0 +1,43 @@
+{
+  "layout": {
+    "editor": {
+      "responsive": "Responsive",
+      "sizes": {
+        "narrow": "Narrow",
+        "medium": "Medium",
+        "wide": "Wide",
+        "extraWide": "Extra wide"
+      },
+      "overridesAt": "Changes at {size}",
+      "editingAt": "Changes apply from {size} up",
+      "removeCheckpoint": "Remove checkpoint",
+      "collapse": "Collapse",
+      "collapsed": "Collapsed",
+      "jumpTo": "Jump to {px}px (click again to delete)",
+      "confirmDelete": "Click again to delete {px}px",
+      "containerWidth": "Container width",
+      "foldedOpen": "Folded blocks open",
+      "foldedOpenLayout": "Inside the layout",
+      "foldedOpenPage": "Over the page",
+      "foldedOpenHint": "For the whole layout, at every size",
+      "expandBlock": "Open {name}"
+    },
+    "block": {
+      "viable": "Viable",
+      "tooNarrow": "Too narrow: {count}",
+      "edit": "Edit",
+      "preview": "Preview",
+      "clear": "Clear",
+      "blocks": "Blocks",
+      "noBlocks": "No blocks registered.",
+      "dropHere": "Drag a block here to start",
+      "closeConfig": "Close settings",
+      "noOptions": "This block has no configurable options.",
+      "empty": "Empty layout",
+      "replace": "Replace",
+      "unknownBlock": "Unknown block:",
+      "configure": "Configure {name}",
+      "remove": "Remove {name}"
+    }
+  }
+}

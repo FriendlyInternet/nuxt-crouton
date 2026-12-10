@@ -6,6 +6,8 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 // updateBookingsLocation, over an in-memory SQLite with every column of both tables.
 // Only auth and the Nitro globals are stand-ins. `assertRefsInTeam` is stubbed: the
 // own-team product check itself is covered in team-reference-checks.test.ts.
+// The handlers record Activité via the Nitro hook (#4689); the real runtime needs a Nitro build
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 vi.mock('~~/server/db/schema', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }

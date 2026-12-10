@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { classifyHandoffError, RUN_NAME, handoffRunTitle, labelHandoffDone, handoffMarker, parseHandoff } from './handoff.mjs'
+import { classifyHandoffError, RUN_NAME, handoffRunTitle, labelHandoffDone, handoffMarker, parseHandoff, handoffKey } from './handoff.mjs'
 import { handoffExec, handoffGuard, deferMergeCheck, recordFailed } from '../handoff-exec.mjs'
 import { sweep } from '../handoff-sweep.mjs'
 
@@ -9,6 +9,7 @@ const ghErr = (stderr) => Object.assign(new Error('Command failed: gh'), { stder
 const LIMIT = () => ghErr('gh: API rate limit exceeded for installation ID 1 (HTTP 403)')
 const S500 = () => ghErr('could not create workflow dispatch event: HTTP 500 (…/dispatches)')
 const T0 = Date.parse('2026-11-04T10:00:00Z')
+const BOT = 'nuxt-harness[bot]'
 
 // Route table for the fake `gh`: first matching pattern answers.
 function routes(w, args, j) {
@@ -19,7 +20,7 @@ function routes(w, args, j) {
     [/rate_limit/, () => '5000'],
     [/issues\/(\d+)\/comments/, (m) => {
       if (!post) return j(w.comments[m[1]] || [])
-      ;(w.comments[m[1]] ||= []).push({ id: w.nextId++, body: body().slice(5), updated_at: new Date(w.t).toISOString() }); return ''
+      ;(w.comments[m[1]] ||= []).push({ id: w.nextId++, body: body().slice(5), updated_at: new Date(w.t).toISOString(), user: { login: j.token === 'fb' ? 'github-actions[bot]' : BOT } }); return ''
     }],
     [/issues\/comments\/(\d+)/, (m) => {
       for (const l of Object.values(w.comments)) for (const c of l) if (c.id == m[1]) { c.body = body().slice(5); c.updated_at = new Date(w.t).toISOString() }
@@ -34,8 +35,6 @@ function routes(w, args, j) {
     [/issues\/\d+\/events/, () => j(w.events)],
     [/actions\/workflows/, () => j(w.runs)],
     [/issues\?labels=/, () => [...w.labels].filter((l) => l.endsWith(':handoff:pending')).map((l) => l.split(':')[0]).join('\n')],
-    [/pipeline-plan/, () => '777'],
-    [/no-go/, () => '888'],
   ]
 }
 
@@ -49,6 +48,7 @@ function world({ failOn = () => null, runs = [], events = [], comments = {} } = 
       const s = args.join(' ')
       w.calls.push(s)
       const f = w.failOn(s, token); if (f) throw f
+      j.token = token
       for (const [re, fn] of routes(w, args, j)) { const m = re.exec(s); if (m) return fn(m) }
       throw new Error('unexpected gh ' + s)
     },
@@ -68,7 +68,7 @@ test('classify: limit and 5xx defer, everything else throws', () => {
 })
 
 test('1: limit on the READ before the dispatch → one marker + label, exit clean, nothing dispatched', async () => {
-  const w = world({ failOn: (s) => (/pipeline-plan/.test(s) ? LIMIT() : null) })
+  const w = world({ failOn: (s) => (/issues\/5\/comments.*created_at, html_url/.test(s) ? LIMIT() : null) })
   const r = await handoffExec({ kind: 'plan-build', issue: 5 }, w.deps)
   assert.equal(r.status, 'deferred'); assert.equal(r.reason, 'limit')
   assert.equal(w.comments[5].length, 1); assert.ok(w.labels.has('5:handoff:pending')); assert.equal(w.dispatched, undefined)
@@ -137,10 +137,34 @@ test('5: judged from the failing call itself — an earlier successful call ment
   const w2 = world({ failOn: (s) => (s.startsWith('workflow run') ? S500() : null) })
   assert.equal((await handoffExec(dispatchStep, w2.deps)).status, 'deferred')
 })
+test('#4987: the sweep replays a saved step only when our bot wrote it; another author is ignored', async () => {
+  const step = handoffMarker({ ...dispatchStep, since: new Date(T0).toISOString() })
+  for (const login of [BOT, 'github-actions[bot]']) {
+    const w = world(); w.comments[5] = [{ id: 1, body: step, user: { login } }]; w.labels.add('5:handoff:pending')
+    assert.equal((await sweep(w.deps)).replayed, 1); assert.equal(w.dispatched, 1)
+  }
+  for (const login of ['pmcp', 'someone[bot]']) {
+    const w = world({ events: [{ event: 'labeled', created_at: new Date(T0 - 3600e3).toISOString(), label: { name: 'handoff:pending' } }] })
+    w.comments[5] = [{ id: 1, body: step, user: { login } }]; w.labels.add('5:handoff:pending')
+    const r = await sweep(w.deps)
+    assert.equal(r.replayed, 0); assert.equal(w.dispatched, undefined)
+    assert.deepEqual(r.failures, ['#5 handoff:pending without a saved step'])
+  }
+})
+test('#4987: recordPending reuses our own saved step, never a copy someone else posted', async () => {
+  const since = new Date(T0 - 60e3).toISOString()
+  const mk = (login) => ({ id: 1, body: handoffMarker({ ...dispatchStep, since }), user: { login } })
+  const ours = world({ failOn: (s) => (s.startsWith('workflow run') ? S500() : null) }); ours.comments[5] = [mk(BOT)]
+  await handoffExec(dispatchStep, ours.deps)
+  assert.equal(ours.comments[5].length, 1); assert.equal(parseHandoff(ours.comments[5][0].body).attempts, 1)
+  const theirs = world({ failOn: (s) => (s.startsWith('workflow run') ? S500() : null) }); theirs.comments[5] = [mk('pmcp')]
+  await handoffExec(dispatchStep, theirs.deps)
+  assert.equal(theirs.comments[5].length, 2); assert.equal(parseHandoff(theirs.comments[5][0].body).attempts, undefined)
+})
 test('6: a marker 300 comments deep is found; unlabelled tickets are not scanned', async () => {
   const w = world(); w.comments[5] = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, body: 'x' }))
-  w.comments[5].push({ id: 999, body: handoffMarker({ ...dispatchStep, since: new Date(T0).toISOString() }) })
-  w.comments[6] = [{ id: 998, body: handoffMarker({ ...dispatchStep, issue: 6, since: new Date(T0).toISOString() }) }]
+  w.comments[5].push({ id: 999, body: handoffMarker({ ...dispatchStep, since: new Date(T0).toISOString() }), user: { login: BOT } })
+  w.comments[6] = [{ id: 998, body: handoffMarker({ ...dispatchStep, issue: 6, since: new Date(T0).toISOString() }), user: { login: BOT } }]
   w.labels.add('5:handoff:pending')
   const r = await sweep(w.deps); assert.equal(r.replayed, 1); assert.equal(w.dispatched, 1)
 })
@@ -276,7 +300,7 @@ test('H3a/H3c: a 1 h-old label with no saved step is reported and kept; a newer 
   assert.ok(!w.calls.some((c) => c.includes(DROP))); assert.ok(w.labels.has('5:handoff:pending'))
   // H3c: only a done note, updated after the label went on → a leftover; drop it quietly
   const w2 = world({ events: [pendingEvent(T0 - 3600e3)] })
-  w2.comments[5] = [{ id: 1, body: '<!-- handoff-done:v1 -->\n✅ replayed at 09:30 UTC', updated_at: new Date(T0 - 1800e3).toISOString() }]
+  w2.comments[5] = [{ id: 1, body: '<!-- handoff-done:v1 -->\n✅ replayed at 09:30 UTC', updated_at: new Date(T0 - 1800e3).toISOString(), user: { login: BOT } }]
   w2.labels.add('5:handoff:pending')
   const r2 = await sweep(w2.deps)
   assert.deepEqual(r2.failures, []); assert.ok(w2.calls.some((c) => c.includes(DROP))); assert.ok(!w2.labels.has('5:handoff:pending'))
@@ -350,9 +374,11 @@ const SPLIT_PLAN = '<!-- pipeline-plan:v1 -->\n### Fix\nbuild part 1\n### Split\
 const NO_SPLIT_PLAN = '<!-- pipeline-plan:v1 -->\n### Fix\nbuild it all\n'
 const ORIG = { body: '## 🤖 For agents\n- "7 e2e tests"\n<!-- pipeline: epic=4095 step=1 epic_branch=epic/4095-x dispatch=work-this -->', labels: ['pkg:crouton-auth', 'plan:approved', 'work-this', 'status:in-progress'] }
 
-// Comment listings on #5: the plan lookup, the split-note lookup, or the hand-off pending-marker listing (none yet).
+// Comment listings on #5: the plan lookup (real bot plan 777 + bot go), the split-note lookup, or the
+// hand-off pending-marker listing (none yet).
 function splitCommentList(w, s) {
-  if (s.includes('pipeline-plan:v1')) return '777\n'
+  if (s.includes('user: {login')) return [{ id: 777, body: '<!-- pipeline-plan:v1 -->\nplan', created_at: '2026-11-04T09:00:00Z', user: { login: BOT } },
+    { id: 778, body: '<!-- plan-review-verdict:go -->\nok', created_at: '2026-11-04T09:10:00Z', user: { login: BOT } }].map((c) => JSON.stringify(c)).join('\n')
   const m = s.match(/plan-split-note:v1 #(\d+)/)
   if (!m) return ''
   return w.notes.some((b) => b.startsWith(`<!-- plan-split-note:v1 #${m[1]} -->`)) ? '4242\n' : ''
@@ -475,4 +501,62 @@ test('#4184 T3d: a plan without Split → only the dispatch, nothing filed, link
   const solo = splitWorld({ parents: {} })
   await handoffExec({ kind: 'plan-build', issue: 5 }, solo.deps)
   assert.equal(solo.created.length, 1); assert.equal(solo.links.length, 0); assert.equal(solo.dispatched, 1)
+})
+
+// #4953 — plan-build / replan read real comments and only count the harness bot's.
+const c = (id, body, at, login = BOT) => ({ id, body, created_at: at, user: { login } })
+const PLAN_C = (id, at, login) => c(id, '<!-- pipeline-plan:v1 -->\n### Fix\nx\n', at, login)
+const GO = (id, at, login) => c(id, '<!-- plan-review-verdict:go -->\nok', at, login)
+const NOGO = (id, at, login) => c(id, '<!-- plan-review-verdict:no-go -->\nno', at, login)
+// The dispatched `-f k=v` pairs of the last `workflow run`.
+const dispatched = (w) => Object.fromEntries(w.calls.filter((s) => s.startsWith('workflow run')).at(-1)
+  .split(' -f ').slice(1).map((kv) => kv.split('=')))
+// The plan comment read for fileSplit (no Split section → nothing filed).
+function planWorld(comments, events = []) {
+  const w = world({ comments: { 5: comments }, events })
+  const gh = w.deps.gh
+  w.deps.gh = async (args, o) => (/issues\/comments\/\d+ --jq/.test(args.join(' ')) ? JSON.stringify({ body: comments.find((x) => args.join(' ').includes(`comments/${x.id} `))?.body || '' }) : gh(args, o))
+  return w
+}
+
+// covers: T5
+test('T5: plan-build with no approved bot plan throws; with orPlain it starts a plain build and keeps from_label', async () => {
+  const pasted = [PLAN_C(1, '2026-12-01T10:00:00Z', 'eve'), GO(2, '2026-12-01T10:05:00Z')]
+  const w = planWorld(pasted)
+  await assert.rejects(handoffExec({ kind: 'plan-build', issue: 5 }, w.deps), /no plan comment found/)
+  assert.equal(w.dispatched, undefined)
+  const w2 = planWorld(pasted)
+  assert.equal((await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, w2.deps)).status, 'done')
+  assert.deepEqual(dispatched(w2), { issue: '5', from_label: 'true' })
+  // an approved bot plan → the build gets that plan, and from_label rides along
+  const w3 = planWorld([PLAN_C(10, '2026-12-01T10:00:00Z'), GO(11, '2026-12-01T10:05:00Z'), PLAN_C(12, '2026-12-01T11:00:00Z')])
+  await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, w3.deps)
+  assert.deepEqual(dispatched(w3), { issue: '5', mode: 'build', plan: '10', from_label: 'true' })
+})
+
+// covers: T6
+test('T6: orPlain + a reopened event after the plan → plain build; reopened before the plan → build with it', async () => {
+  const cs = [PLAN_C(10, '2026-12-02T17:08:13Z'), GO(11, '2026-12-02T17:20:00Z')]
+  const after = planWorld(cs, [{ event: 'reopened', created_at: '2026-12-03T09:00:00Z' }])
+  await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, after.deps)
+  assert.deepEqual(dispatched(after), { issue: '5', from_label: 'true' })
+  const before = planWorld(cs, [{ event: 'reopened', created_at: '2026-12-01T09:00:00Z' }])
+  await handoffExec({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }, before.deps)
+  assert.deepEqual(dispatched(before), { issue: '5', mode: 'build', plan: '10', from_label: 'true' })
+  // without orPlain the reopened cut-off does not apply (a fresh approval builds its plan)
+  const fresh = planWorld(cs, [{ event: 'reopened', created_at: '2026-12-03T09:00:00Z' }])
+  await handoffExec({ kind: 'plan-build', issue: 5 }, fresh.deps)
+  assert.equal(dispatched(fresh).plan, '10')
+  // a restart never shares a saved note with the first approval
+  assert.notEqual(handoffKey({ kind: 'plan-build', issue: 5 }), handoffKey({ kind: 'plan-build', issue: 5, orPlain: true, from_label: 'true' }))
+  assert.equal(handoffKey({ kind: 'plan-build', issue: 5 }), handoffKey({ kind: 'plan-build', issue: 5 }))
+})
+
+// covers: T7
+test('T7: replan only takes a harness-bot no-go', async () => {
+  const w = planWorld([NOGO(20, '2026-12-01T10:00:00Z'), NOGO(21, '2026-12-01T11:00:00Z', 'eve')])
+  await handoffExec({ kind: 'replan', issue: 5 }, w.deps)
+  assert.deepEqual(dispatched(w), { issue: '5', mode: 'plan', feedback: '20' })
+  const none = planWorld([NOGO(21, '2026-12-01T11:00:00Z', 'eve')])
+  await assert.rejects(handoffExec({ kind: 'replan', issue: 5 }, none.deps), /no no-go review comment/)
 })

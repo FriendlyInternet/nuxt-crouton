@@ -144,4 +144,33 @@ describe('BookingCreateCard.vue (#4331)', () => {
     // Save stays off when it doesn't fit
     expect(template).toMatch(/:disabled="!canSubmit/)
   })
+
+  // covers: #2562 owner review — say why Create is grey
+  it('a grey Create has one short line beside it naming what is missing, from the cart\'s reason', () => {
+    const line = find('span').find(h => (h.node.props ?? []).some((p: Node) => p.name === 'data-testid' && p.value?.content === 'create-missing'))
+    expect(line).toBeDefined()
+    expect(directive(line!.node, 'if')).toContain('missingText')
+    // it sits in the actions row, next to the Create button
+    const row = line!.anc.at(-1)
+    expect(row.children.filter(isElement).some((n: Node) => n.tag === 'UButton' && n.loc.source.includes('bookings.createCard.create'))).toBe(true)
+    // a new booking uses the cart's own reason, so the line and the grey button can't disagree
+    expect(script).toMatch(/if \(canSubmit\.value\) return null/)
+    expect(script).toMatch(/if \(!isEditMode\.value\) return addToCartMissing\.value/)
+    expect(script).toContain('bookings.createCard.missing.')
+  })
+
+  // covers: #2562 owner review — the Adults / Youth row has its own heading, apart from Product
+  it('the group buttons sit under their own heading, not inside the Product row', () => {
+    const groupButtons = find('UButton').filter(h => h.node.loc.source.includes('groupLabel(group'))
+    expect(groupButtons).toHaveLength(1)
+    const anc = groupButtons[0]!.anc
+    // not inside the Product block
+    expect(anc.some((a: Node) => (directive(a, 'if') ?? '').includes('listedProducts'))).toBe(false)
+    // the group block (the one gated on enableGroups) leads with its own heading
+    const block = anc.find((a: Node) => (directive(a, 'if') ?? '').includes('enableGroups'))
+    expect(block).toBeDefined()
+    const first = block.children.filter(isElement)[0]
+    expect(first.tag).toBe('span')
+    expect(first.loc.source).toContain("t('bookings.fields.group')")
+  })
 })

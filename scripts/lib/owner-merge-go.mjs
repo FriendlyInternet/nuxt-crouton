@@ -23,7 +23,8 @@ export { CI_FIX_MARKER }
  * @param {{ comments: Array<{user?: {login?: string, type?: string}, body?: string, created_at: string}>,
  *           commits: Array<{parents?: unknown[], files?: Array<string | {filename: string}>, commit?: {committer?: {date?: string}, author?: {date?: string}}}>,
  *           owner: string }} input
- * @returns {{ go: boolean, reason: string, approvedAt?: string, mergeSince?: boolean }} — `mergeSince`: a merge commit landed after the ok (#3467)
+ * @returns {{ go: boolean, reason: string, approvedAt?: string, mergeSince?: boolean, code?: 'revised', commit?: string }} — `mergeSince`: a merge commit landed after the ok (#3467);
+ *   `code: 'revised'` + `commit`: the ok was voided by a later commit, `commit` = the first voiding commit's sha (#4815)
  */
 export function ownerMergeGo({ comments = [], commits = [], owner }) {
   const mine = comments
@@ -39,13 +40,14 @@ export function ownerMergeGo({ comments = [], commits = [], owner }) {
   if (!verdict.yes) return { go: false, reason: 'owner replied not ok (or asked for a change) after the last approval' }
 
   const approvedAt = new Date(verdict.at)
-  const revised = commits.some(k => {
+  // `find`, not `some`: the first voiding commit (listCommits is oldest first) names the note (#4815)
+  const revised = commits.find(k => {
     if ((k.parents || []).length > 1) return false // a merge commit (main/epic into branch)
     if (isCiFixCommit(k)) return false // fix-bot commit after a red check keeps the ok
     const d = k.commit?.committer?.date || k.commit?.author?.date
     return d && new Date(d) > approvedAt
   })
-  if (revised) return { go: false, reason: 'a commit landed after the approval — needs a fresh ok', approvedAt: verdict.at }
+  if (revised) return { go: false, code: 'revised', reason: 'a commit landed after the approval — needs a fresh ok', approvedAt: verdict.at, commit: revised.sha }
   // A merge commit keeps the ok, but it may have resolved conflicts (new code the owner never saw), so
   // the caller makes the PR wait for a build review of the new head (#3467).
   const mergeSince = commits.some(k => {

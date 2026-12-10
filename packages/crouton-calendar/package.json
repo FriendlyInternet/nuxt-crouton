@@ -16,7 +16,7 @@
     "docs/components.md"
   ],
   "scripts": {
-    "typecheck": "npx nuxt typecheck",
+    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run"
   },
   "devDependencies": {
@@ -24,6 +24,9 @@
     "@vue/test-utils": "^2.4.0",
     "happy-dom": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
     "@fyit/crouton-core": "workspace:0.x",

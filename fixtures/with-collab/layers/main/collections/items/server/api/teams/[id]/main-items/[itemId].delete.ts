@@ -3,6 +3,9 @@
 import { deleteMainItem } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
+import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
+import { mainItems } from '../../../../database/schema'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
@@ -16,8 +19,25 @@ export default defineEventHandler(async (event) => {
   const { team, user } = await resolveTeamAndCheckMembership(event)
   authTimer.end()
 
+  // The plain row before the save, for the Activité entry (#4766). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(mainItems)
+      .where(and(eq(mainItems.id, itemId), eq(mainItems.teamId, team.id)))
+  }
+  catch { before = null }
+
   const dbTimer = timing.start('db')
   const result = await deleteMainItem(itemId, team.id, user.id, { seesAll: await can(team.id, user.id, 'collections:manage', event) })
   dbTimer.end()
+
+  // One Activité `delete` entry; a hook failure never fails the save (#4766)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'delete', collection: 'mainItems',
+      itemId: itemId, before,
+    })
+  }
+  catch (err) { console.error('[main-items] Activity hook failed:', err) }
   return result
 })

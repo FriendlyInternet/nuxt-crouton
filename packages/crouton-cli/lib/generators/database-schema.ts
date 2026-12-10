@@ -164,14 +164,13 @@ import { ${['sqliteTable', 'text', 'integer', ...(usesReal ? ['real'] : []), ...
     const parentField = hierarchy.parentField || 'parentId'
     const pathField = hierarchy.pathField || 'path'
     const depthField = hierarchy.depthField || 'depth'
-    const orderField = hierarchy.orderField || 'order'
 
     hierarchyFields = `
   // Hierarchy fields for tree structure
   ${parentField}: text('${parentField}'),
   ${pathField}: text('${pathField}').notNull().$default(() => '/'),
   ${depthField}: integer('${depthField}').notNull().$default(() => 0),
-  ${orderField}: integer('${orderField}').notNull().$default(() => 0)`
+  order: integer('order').notNull().$default(() => 0)`
   }
 
   // Build sortable field conditionally (only when sortable is true and hierarchy is not enabled)

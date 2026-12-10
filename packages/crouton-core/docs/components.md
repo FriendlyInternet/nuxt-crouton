@@ -62,6 +62,7 @@ File: `app/components/Calendar.vue`
 | `ui` | `Record<string, unknown>` | - | no |  |
 | `picker` | `boolean` | `false` | no |  |
 | `placeholder` | `string` | `undefined` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | `1` | no |  |
 
 | Event | Payload |
 | --- | --- |
@@ -543,6 +544,51 @@ File: `app/components/OptionsFieldCardMini.vue`
 | `optionsCollection` | `string` | - | yes |  |
 | `optionsField` | `string` | - | yes |  |
 
+## CroutonPageHeader
+
+The one page bar for admin pages: sidebar button, page name, and the page's buttons (icons on a phone, a menu past three)
+
+File: `app/components/PageHeader.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | - | yes | Page name, shown on the left. |
+| `meta` | `string` | `""` | no | Optional short muted text after the title (e.g. "1 lid"). |
+| `actions` | `PageHeaderAction[]` | `[]` | no | The page's buttons, shown on the right. |
+
+| Slot | Props |
+| --- | --- |
+| `leading` | `{}` |
+| `controls` | `{}` |
+
+## CroutonPanel
+
+Shared side panel: slides in from any side, stacks by open order, expands to full width
+
+File: `app/components/Panel.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | - | yes | Panel title in the header. |
+| `description` | `string` | `undefined` | no | Optional description under the title (screen-reader only on phones). |
+| `side` | `"right" \| "top" \| "bottom" \| "left"` | `"right"` | no | Side the panel slides in from (default right). |
+| `level` | `number` | `0` | no | Position in the panel stack; sets the `crouton-slideover-level-N` class. |
+| `portal` | `string \| boolean \| HTMLElement` | `true` | no | Where the panel teleports to (default true = page body). |
+| `open` | `boolean` | - | no |  |
+| `expanded` | `boolean` | `false` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `update:open` | `[value: boolean \| undefined]` |
+| `update:expanded` | `[value: boolean]` |
+| `after:leave` | `[]` |
+
+| Slot | Props |
+| --- | --- |
+| `actions` | `{}` |
+| `primary` | `{}` |
+| `body` | `{}` |
+
 ## CroutonPillNotice
 
 Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
@@ -596,6 +642,7 @@ File: `app/components/RedirectsList.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `layout` | `any` | `"mobile-friendly"` | no |  |
+| `hideHeader` | `boolean` | `false` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonSubBar
 
@@ -607,8 +654,9 @@ File: `app/components/SubBar.vue`
 | --- | --- | --- | --- | --- |
 | `sticky` | `boolean` | `false` | no | Pin to the top of the nearest scroll container while content scrolls under it. |
 | `bordered` | `boolean` | `true` | no | Draw the bottom divider (default true). |
-| `autoHide` | `boolean` | `false` | no | Hide the bar while scrolling DOWN and reveal it immediately on scroll UP (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has nothing to hide. No-op on the server. |
-| `flush` | `boolean` | `false` | no | Bleed out of a host that pads its scroll container (the standard `p-4` pane) so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. Use when the bar sits inside a padded scroll area; omit when the host has no horizontal padding (the bar is already full-width then). |
+| `autoHide` | `boolean` | `false` | no | Hide the bar while scrolling DOWN and reveal it once the user has scrolled UP at least 48px in one go (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has nothing to hide. No-op on the server. |
+| `flush` | `boolean` | `false` | no | Bleed out of a padded host so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. The amount is `--crouton-panel-pad`, set by `CroutonPanel` and the record-form modal body; with no variable set it does nothing. |
+| `contentInset` | `boolean` | `true` | no | With `flush`: inset the slot content by `--crouton-panel-pad` (default true). `false` lets the default slot handle its own inset — `CroutonTabs` pads its scrolling list instead, so swiped tabs run under both screen edges. |
 
 | Slot | Props |
 | --- | --- |
@@ -635,6 +683,23 @@ File: `app/components/TableHeader.vue`
 | --- | --- |
 | `extraButtons` | `{}` |
 
+## CroutonTabs
+
+The one tab strip: underline or pill tabs (app config croutonTabs.variant) on a sticky bar that slides away on scroll
+
+File: `app/components/Tabs.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `items` | `TabsItem[]` | - | yes |  |
+| `modelValue` | `string \| number` | `undefined` | no |  |
+| `bar` | `boolean` | `true` | no | Wrap in `<CroutonSubBar sticky auto-hide>` (default). `false`: bare tabs. |
+| `flush` | `boolean` | `false` | no | Passed to its `CroutonSubBar`: bleed to the panel edges (`--crouton-panel-pad`). |
+
+| Event | Payload |
+| --- | --- |
+| `update:modelValue` | `[value: string \| number]` |
+
 ## CroutonTabsPanel
 
 Shared shell for a tabbed admin section: one top bar with title and tabs
@@ -643,7 +708,7 @@ File: `app/components/TabsPanel.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `title` | `string` | - | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `title` | `string` | - | yes | Section name — the bar's title when no page matches. |
 | `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | - | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | `"max-w-5xl"` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | `false` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |

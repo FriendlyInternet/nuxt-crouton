@@ -51,22 +51,29 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [LayoutTree | null] }>()
 
 const { blocksList, getBlock, checkViability } = useCroutonLayoutBlocks()
+const { t } = useT()
 
 // Local working copy of the root; synced from v-model, emitted on every edit.
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
 // The tree's store options (#3650) ride along untouched, so an edit never drops them.
 const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
+// …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints.
+const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
+// …and where its folded panes open (#5015).
+const foldedOpen = ref<LayoutTree['foldedOpen']>(props.modelValue?.foldedOpen)
 watch(
   () => props.modelValue,
   (v) => {
     root.value = v?.root ?? null
     sources.value = v?.sources
+    breakpoints.value = v?.breakpoints
+    foldedOpen.value = v?.foldedOpen
   },
 )
 
 function apply(next: LayoutNode | null) {
   root.value = next
-  emit('update:modelValue', next ? withTreeExtras(next, sources.value) : null)
+  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
 }
 
 // ---- Edit API (provided to every editor pane) -----------------------------
@@ -156,7 +163,7 @@ function clearLayout() {
   <div v-if="!editable" class="h-full w-full">
     <CroutonLayoutRenderer v-if="root" :node="root" />
     <div v-else class="h-full w-full flex items-center justify-center text-sm text-muted">
-      Empty layout
+      {{ t('layout.block.empty') }}
     </div>
   </div>
 
@@ -169,7 +176,7 @@ function clearLayout() {
         variant="subtle"
         :icon="viability.viable ? 'i-lucide-check' : 'i-lucide-triangle-alert'"
       >
-        {{ viability.viable ? 'Viable' : `${viability.violations.length} too narrow` }}
+        {{ viability.viable ? t('layout.block.viable') : t('layout.block.tooNarrow', { count: viability.violations.length }) }}
       </UBadge>
       <div class="flex-1" />
       <UButton
@@ -178,7 +185,7 @@ function clearLayout() {
         :icon="previewing ? 'i-lucide-pencil' : 'i-lucide-eye'"
         @click="previewing = !previewing"
       >
-        {{ previewing ? 'Edit' : 'Preview' }}
+        {{ previewing ? t('layout.block.edit') : t('layout.block.preview') }}
       </UButton>
       <UButton
         size="xs"
@@ -188,7 +195,7 @@ function clearLayout() {
         :disabled="!root"
         @click="clearLayout"
       >
-        Clear
+        {{ t('layout.block.clear') }}
       </UButton>
     </div>
 
@@ -201,7 +208,7 @@ function clearLayout() {
         class="shrink-0 border-b border-default p-2 @2xl:w-52 @2xl:overflow-auto @2xl:border-b-0 @2xl:border-r"
       >
         <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-          Blocks
+          {{ t('layout.block.blocks') }}
         </p>
         <ul class="flex flex-row gap-1 overflow-x-auto @2xl:flex-col @2xl:overflow-x-visible">
           <li
@@ -219,7 +226,7 @@ function clearLayout() {
           </li>
         </ul>
         <p v-if="!blocksList.length" class="px-1 text-xs text-muted">
-          No blocks registered.
+          {{ t('layout.block.noBlocks') }}
         </p>
       </aside>
 
@@ -241,7 +248,7 @@ function clearLayout() {
             :class="dragging ? 'border-primary bg-primary/5 text-primary' : ''"
           >
             <UIcon name="i-lucide-layout-template" class="size-8" />
-            <span>Drag a block here to start</span>
+            <span>{{ t('layout.block.dropHere') }}</span>
           </div>
         </div>
 
@@ -270,7 +277,7 @@ function clearLayout() {
             variant="ghost"
             color="neutral"
             icon="i-lucide-x"
-            aria-label="Close config"
+            :aria-label="t('layout.block.closeConfig')"
             @click="selectedPath = null"
           />
         </div>
@@ -309,7 +316,7 @@ function clearLayout() {
           </UFormField>
         </div>
         <p v-else class="text-xs text-muted">
-          This block has no configurable options.
+          {{ t('layout.block.noOptions') }}
         </p>
         </aside>
       </Transition>

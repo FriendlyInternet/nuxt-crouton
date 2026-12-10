@@ -19,7 +19,7 @@ export const setAutoMerge = (github, pr, kind) => github.graphql(AUTO(kind), { i
 export async function publishMergeDecision({ github, owner, repo, pr, rawRuns, appSlug, answer }) {
   const payload = mergeDecisionCheck(answer)
   const mine = rawRuns.filter(r => r.name === MERGE_DECISION && r.app?.slug === appSlug).sort((a, b) => b.id - a.id)[0]
-  if (mine && mine.status === payload.status && mine.conclusion === payload.conclusion && mine.output?.title === payload.output.title) return 'same'
+  if (mine && mine.status === payload.status && (mine.conclusion ?? null) === (payload.conclusion ?? null) && mine.output?.title === payload.output.title) return 'same'
   if (mine && mine.status !== 'completed') {
     await github.rest.checks.update({ owner, repo, check_run_id: mine.id, status: payload.status, conclusion: payload.conclusion, output: payload.output })
     return 'updated'
@@ -81,32 +81,9 @@ export function makeMergeIo({ github, core, owner, repo, env }) {
         body: `${marker}\n<!-- pipeline-note -->\n${reply.text}\n\n<sub>🤖 agent pipeline (CI) · auto-merge (#3173)</sub>` })
     }
 
-    // Shared-code pause (#339) announcement. `held` is the hold answer: {held, hasPkgs, hasWf}.
-    async function announceSharedHold({ pull_number, pr, held }) {
-      const sharedCode = held.held
-      // #2150: announce once — the hourly sweep re-evaluates; the label is the durable 'already held' marker.
-      const alreadyHeld = (pr.labels || []).some(l => l.name === 'status:needs-merge')
-      if (alreadyHeld) { core.info(`#${pull_number} already held for shared-code review — not re-announcing.`); return }
-      core.info(`#${pull_number} touches packages/ (${sharedCode.length} file(s)) — holding for a human.`)
-      // `status:needs-merge`, NOT `status:blocked` (#2083): this hold asks for a click, not an answer.
-      try { await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: ['status:needs-merge'] }) } catch (e) { core.warning(`addLabel #${pull_number}: ${e.message}`) }
-      // #2520: no review request or @mention — sub-PRs never notify the owner.
-      const { hasPkgs, hasWf } = held
-      const what = hasPkgs && hasWf ? 'shared code under `packages/` and CI workflows under `.github/workflows/`'
-        : hasWf ? 'CI workflows under `.github/workflows/`' : 'shared code under `packages/`'
-      const why = hasWf
-        ? 'a workflow change never self-merges until you say so (#2442) — review it, then reply `ok` and it merges itself once green.'
-        : 'a change to `packages/` ripples across every consuming app (the `packages/` HARD GATE, #350) and it is not releasable by this path — review it, confirm `pnpm typecheck` across apps, then reply `ok` and it merges itself once green.'
-      const list = sharedCode.slice(0, 10).map(f => `- \`${f}\``).join('\n')
-      const more = sharedCode.length > 10 ? `\n…and ${sharedCode.length - 10} more.` : ''
-      await github.rest.issues.createComment({ owner, repo, issue_number: pull_number,
-        body: `<!-- pipeline-note -->\n⏸️ **Held for a human — this build PR changes ${what}.**\n\n`
-          + `**Fix:** ${why}\n\n`
-          + `<details><summary>held files (${sharedCode.length})</summary>\n\n${list}${more}\n</details>\n\n`
-          + '<sub>🤖 agent pipeline (CI) · auto-merge shared-code guard (#339)</sub>' })
-    }
-
-  return { mergeWithRetry, okReplyNote, announceSharedHold }
+  // #5000: the shared-code hold note (announceSharedHold) is gone — an epic-base PR merges only with
+  // `build:approved` or the owner's `ok`, and both release packages/ and workflows, so it could not run.
+  return { mergeWithRetry, okReplyNote }
 }
 
 /** Off switch: PIPELINE_V1=off turns auto-merge off on a v1 PR (then today's path runs unchanged). */
@@ -168,13 +145,12 @@ async function enableAutoOrMerge({ github, core, pr, pull_number, answer, checkS
 }
 
 export async function runV1({ github, core, owner, repo, env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState }) {
-  const { mergeWithRetry, okReplyNote, announceSharedHold } = makeMergeIo({ github, core, owner, repo, env })
+  const { mergeWithRetry, okReplyNote } = makeMergeIo({ github, core, owner, repo, env })
   const { answer, reviewSt } = await decideV1Answer({ github, owner, repo, env, pr, pull_number, go, prComments, red, BOTS, reviewState })
   core.info(`#${pull_number} v1 answer: ${answer.code} — ${answer.reason}`)
   const wrote = await publishMergeDecision({ github, owner, repo, pr, rawRuns, appSlug: env.APP_SLUG, answer })
   core.info(`#${pull_number} 'Merge decision' ${wrote}.`)
   await enableAutoOrMerge({ github, core, pr, pull_number, answer, checkState, red, mergeWithRetry })
-  if (answer.code === 'shared-code') await announceSharedHold({ pull_number, pr, held: answer })
   if (['no-review', 'owner-held'].includes(answer.code) && go.go) await okReplyNote({ pull_number, pr, go, reviewSt, prComments })
   return answer
 }

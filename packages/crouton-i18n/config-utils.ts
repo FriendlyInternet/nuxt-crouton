@@ -14,6 +14,17 @@ interface CroutonLocaleObject {
   code: string
   name?: string
   file?: string
+  /** BCP 47 tag for `<html lang>` / `og:locale` (e.g. `nl-BE`). Defaults to `code`. */
+  language?: string
+}
+
+/** One app locale as crouton declares it to @nuxtjs/i18n. */
+export interface CroutonLocale {
+  code: string
+  name: string
+  file: string
+  /** Read by @nuxtjs/seo's site config for `<html lang>` and `og:locale` (#4417). */
+  language: string
 }
 
 interface CroutonConfig {
@@ -50,10 +61,10 @@ const KNOWN_LOCALE_NAMES: Record<string, string> = {
 // This matches the locales the crouton packages historically hardcoded
 // (en/nl/fr), so apps that never opted into a specific locale set keep all
 // three. Apps that DO declare `locales` (e.g. `['nl']`) get exactly that set.
-const DEFAULT_LOCALES: { code: string, name: string, file: string }[] = [
-  { code: 'en', name: 'English', file: 'en.json' },
-  { code: 'nl', name: 'Nederlands', file: 'nl.json' },
-  { code: 'fr', name: 'Français', file: 'fr.json' },
+const DEFAULT_LOCALES: CroutonLocale[] = [
+  { code: 'en', name: 'English', file: 'en.json', language: 'en' },
+  { code: 'nl', name: 'Nederlands', file: 'nl.json', language: 'nl' },
+  { code: 'fr', name: 'Français', file: 'fr.json', language: 'fr' },
 ]
 
 function loadCroutonConfig(): CroutonConfig | null {
@@ -76,26 +87,30 @@ function loadCroutonConfig(): CroutonConfig | null {
   return null
 }
 
-export function getCroutonLocales(): { code: string, name: string, file: string }[] {
+export function getCroutonLocales(): CroutonLocale[] {
   const config = loadCroutonConfig()
   if (!config?.locales || config.locales.length === 0) {
     return DEFAULT_LOCALES
   }
 
-  return config.locales.map((entry) => {
-    if (typeof entry === 'string') {
-      return {
-        code: entry,
-        name: KNOWN_LOCALE_NAMES[entry] || entry.toUpperCase(),
-        file: `${entry}.json`,
-      }
-    }
-    return {
-      code: entry.code,
-      name: entry.name || KNOWN_LOCALE_NAMES[entry.code] || entry.code.toUpperCase(),
-      file: entry.file || `${entry.code}.json`,
-    }
-  })
+  return config.locales.map(toCroutonLocale)
+}
+
+/** One `locales` entry (a bare code or an object) with every field filled in. */
+function toCroutonLocale(entry: string | CroutonLocaleObject): CroutonLocale {
+  const given: CroutonLocaleObject = typeof entry === 'string' ? { code: entry } : entry
+  const code = given.code
+  return {
+    code,
+    name: localeName(given),
+    file: given.file || `${code}.json`,
+    language: given.language || code,
+  }
+}
+
+/** The configured name, else the well-known name, else the upper-cased code. */
+function localeName({ code, name }: CroutonLocaleObject): string {
+  return name || KNOWN_LOCALE_NAMES[code] || code.toUpperCase()
 }
 
 /**
@@ -104,10 +119,11 @@ export function getCroutonLocales(): { code: string, name: string, file: string 
  * layer ships no texts for gets `files: []` — a missing file would crash
  * startup (ENOENT), and a locale with neither key is refused under a langDir.
  * That layer's texts then fall back to the default locale.
+ * Every shape carries `language` — the value `<html lang>` is built from (#4417).
  */
-export function getLayerLocales(langDir: string): ({ code: string, name: string, file: string } | { code: string, name: string, files: string[] })[] {
-  return getCroutonLocales().map(({ code, name, file }) =>
-    existsSync(resolve(langDir, file)) ? { code, name, file } : { code, name, files: [] as string[] })
+export function getLayerLocales(langDir: string): ({ code: string, name: string, language: string, file: string } | { code: string, name: string, language: string, files: string[] })[] {
+  return getCroutonLocales().map(({ code, name, language, file }) =>
+    existsSync(resolve(langDir, file)) ? { code, name, language, file } : { code, name, language, files: [] as string[] })
 }
 
 export function getCroutonDefaultLocale(): string {

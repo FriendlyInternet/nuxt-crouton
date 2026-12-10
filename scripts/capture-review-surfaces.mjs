@@ -20,10 +20,16 @@
 // one the page is guessed from the changed files — a package page only on apps that use that
 // package (#4201). A PR that changes a screen and names/guesses no page gets NO capture (the check
 // goes red); only a PR that changes no screen (or carries `<!-- review-surface-none -->`) falls
-// back to a single surface at reviewLogin.landing (or "/"). A named or guessed page must stay on
-// its path: a redirect elsewhere (e.g. to login) is rejected (#4201). Sign-in pages (`/auth`, `/auth/…`)
+// back to a single surface at reviewLogin.landing (or "/"). A named page's `{team}` or
+// `[team]`/`[teamSlug]`/`[team-slug]` segment is filled with the review team. A named page must stay
+// on its path (a redirect elsewhere is rejected, #4201). A guessed page that redirects or 404s is
+// skipped, and its PNG deleted, so it can't spoil a run that got a good shot; with no shot left the
+// check is still red (#4798). Sign-in pages (`/auth`, `/auth/…`)
 // are opened in a second browser with no session; one that opens as a sign-in pop-up (a form in a
 // dialog) over `/` counts as shown (#4235).
+// An epic PR (`epic/*` → `main`) guesses nothing: the pages it names, else those its merged step PRs
+// named (newest first, at most 5; one that redirects or 404s is skipped), else the start page (#4911);
+// the branch names and step PRs are read from the GitHub API (GH_TOKEN + REPO).
 //
 // Usage:
 //   node scripts/capture-review-surfaces.mjs --url <deployedUrl> --pr <N> [--email <e> --password <p>] \
@@ -39,7 +45,7 @@
 // capture miss — a missing capture just means no evidence, and the sign-off gate withholds.
 
 import { resolve, basename, dirname } from 'node:path'
-import { readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { parseArgs } from './lib/cli-args.mjs'
 import { signIn, previewSignIn, jarToContextCookies } from './lib/review-login.mjs'
 import { launchChromium } from './lib/chromium-launch.mjs'
@@ -109,6 +115,16 @@ export function landingRejection(surface, finalUrl) {
   return `landed on ${landed} instead of ${surface.path}`
 }
 
+/** How a surface that wasn't kept is reported (#4798): a GUESSED page (or an epic's step-PR page, #4911) that redirects or 404s is `skipped`, everything else `rejected`. */
+export function rejectionOutcome(surface, { reason, landedUrl, httpStatus } = {}) {
+  if (surface?.origin === 'derived' || surface?.origin === 'step') {
+    const label = surface.origin === 'step' ? 'step-PR page' : 'guessed page'
+    if (landedUrl && reason === landingRejection(surface, landedUrl)) return { status: 'skipped', reason: `${label} ${surface.path} redirects to ${pathOf(landedUrl)}` }
+    if (httpStatus === 404) return { status: 'skipped', reason: `${label} ${surface.path} shows a 404` }
+  }
+  return { status: 'rejected', reason }
+}
+
 /** True for a page under `/auth` (`/auth` or `/auth/…`) — only these get a signed-out second try (#4235, #4248). */
 export function isAuthPath(path) {
   let p = String(path ?? '').split(/[?#]/)[0]
@@ -168,7 +184,8 @@ export function authTryDecision(surface, tries) {
  * Surfaces a PR declares for one app (#2433), copied there from its issue:
  *   <!-- review-surface: <app> <path> [name:<x>] [wait:<ms>] [click:<selector>] -->
  * The worker knows which screen it changed; the app's fixed landing page usually doesn't show it.
- * Every `{team}` in the path becomes the app's review team (#4141).
+ * Every `{team}`, and every `[team]`/`[teamSlug]`/`[team-slug]` path segment, becomes the app's
+ * review team (#4141, #4798); `[slug]` never does (#3886).
  */
 export function parsePrSurfaces(prBody, app, team = DEFAULT_REVIEW_TEAM) {
   const out = []
@@ -181,6 +198,7 @@ export function parsePrSurfaces(prBody, app, team = DEFAULT_REVIEW_TEAM) {
     let name = slug(base)
     while (out.some(s => s.name === name)) name = `${name}-${out.length + 1}`
     const filled = path.replaceAll('{team}', team)
+      .replace(/(^|\/)\[(?:team|teamSlug|team-slug)\](?=\/|$|[?#])/gi, (_, pre) => pre + team)
     out.push({ name, path: filled.startsWith('/') ? filled : `/${filled}`, do: steps })
   }
   return out
@@ -243,25 +261,56 @@ export function deriveSurfaces({ changedFiles, app, team = DEFAULT_REVIEW_TEAM, 
  *  - a PR that changes a screen and names/guesses no page gets NOTHING either (#4201): the start
  *    page is not proof of the change (unless the PR carries `<!-- review-surface-none -->`);
  *  - any other PR keeps the manifest's surfaces / landing, as before.
+ * An epic PR (`epicPr`, #4911) keeps the first two rules, then takes the pages its merged step PRs
+ * named (`stepBodies`, newest first; `origin: 'step'`), then the held exit, then the start page.
  * Declared and derived surfaces are tagged `checkLanding` (the browser must stay on their path);
  * the manifest / start page is not (a logged-in `/` redirects on purpose on crate and kassa).
  */
-export function resolveSurfaces({ manifest, prBody, app, changedFiles, team: deployedTeam, packages }) {
+const heldReason = app => `held for visual sign-off but declares no review-surface for ${app} — not capturing the start page (#2433)`
+
+/** The pages the epic's step PRs named for `app` (#4911): newest first, distinct paths, at most 5, distinct names. */
+function stepSurfaces(stepBodies, app, team) {
+  const step = []
+  for (const s of stepBodies.flatMap(b => parsePrSurfaces(b, app, team))) {
+    if (step.length < 5 && !step.some(x => x.path === s.path)) step.push({ ...s })
+  }
+  // names can clash across bodies (each body numbers its own) — give each clash the
+  // first free -2, -3, … suffix; the counter grows every try, so this always ends
+  step.forEach((s, i) => { s.name = freeName(s.name, new Set(step.slice(0, i).map(x => x.name))) })
+  return step
+}
+
+function freeName(name, taken) {
+  let n = name
+  for (let k = 2; taken.has(n); k++) n = `${name}-${k}`
+  return n
+}
+
+/** An epic PR with no page of its own (#4911): its step PRs' pages, else the held exit, else the start page. */
+function epicSurfaces({ manifest, prBody, app, team, stepBodies, tag }) {
+  const step = stepSurfaces(stepBodies || [], app, team)
+  if (step.length) return { surfaces: tag(step, 'step'), reason: 'named on the epic\'s step PRs' }
+  if (String(prBody || '').includes(HOLD_MARKER)) return { surfaces: [], reason: heldReason(app) }
+  return { surfaces: parseSurfaces(manifest), reason: 'epic PR: start page (no page named on the epic or its steps)' }
+}
+
+export function resolveSurfaces({ manifest, prBody, app, changedFiles, team: deployedTeam, packages, epicPr = false, stepBodies = [] }) {
   // The team the DEPLOY seeded wins (preview-meta `team`, passed as --team, #4141): the screenshot
   // job checks out main, so its manifest misses a `reviewTeam` the PR adds or changes. The manifest
   // key (no nuxt.config text) is only the fallback for a record written before that field existed.
   const team = (typeof deployedTeam === 'string' && deployedTeam.trim()) || resolveReviewTeam({ manifest }).team
   const declared = parsePrSurfaces(prBody, app, team)
-  const tag = list => list.map(s => ({ ...s, checkLanding: true }))
-  if (declared.length) return { surfaces: tag(declared), reason: 'declared on the PR' }
+  const tag = (list, origin) => list.map(s => ({ ...s, checkLanding: true, origin }))
+  if (declared.length) return { surfaces: tag(declared, 'declared'), reason: 'declared on the PR' }
   // A reasoned "no screen to check" beats the guesses below (#4252); the picture names say so.
   const why = noneReason(prBody)
   if (why) return { surfaces: parseSurfaces(manifest).map(sf => ({ ...sf, name: `no-screen-${sf.name}` })), reason: `no screen to check: ${why}` }
+  if (epicPr) return epicSurfaces({ manifest, prBody, app, team, stepBodies, tag })
   const derived = deriveSurfaces({ changedFiles, app, team, packages })
-  if (derived.length) return { surfaces: tag(derived), reason: 'derived from the changed files (#2698)' }
+  if (derived.length) return { surfaces: tag(derived, 'derived'), reason: 'derived from the changed files (#2698)' }
   const body = String(prBody || '')
   if (body.includes(HOLD_MARKER)) {
-    return { surfaces: [], reason: `held for visual sign-off but declares no review-surface for ${app} — not capturing the start page (#2433)` }
+    return { surfaces: [], reason: heldReason(app) }
   }
   if (changesScreen(changedFiles) && !body.includes(NONE_MARKER)) {
     return { surfaces: [], reason: 'no screenshot of the changed screen — the PR names no page (add <!-- review-surface: <app> <path> -->)' }
@@ -292,14 +341,71 @@ export async function readPrBody({ env, pr, fetchFn = fetch }) {
   return (await res.json()).body ?? ''
 }
 
+/**
+ * Is this an epic PR (`epic/*` → `main`), and what did its merged step PRs say (#4911)?
+ * Returns `{ epicPr, stepBodies }` (step bodies newest-merged first). Never throws: with no
+ * repo/token it makes no request; a failed PR read or missing branch names → not an epic; a
+ * failed step list → an epic with no step bodies (the start page then applies).
+ */
+export async function readEpicContext({ env, pr, fetchFn = fetch }) {
+  const none = { epicPr: false, stepBodies: [] }
+  const repo = env?.REPO || env?.GITHUB_REPOSITORY
+  if (!repo || !env?.GH_TOKEN) return none
+  const get = githubGet(fetchFn, env.GH_TOKEN)
+  let info
+  try {
+    info = await get(`https://api.github.com/repos/${repo}/pulls/${pr}`)
+  } catch (e) {
+    console.warn(`::warning::capture-review-surfaces: cannot read the branches of PR #${pr} (${e.message}) — treating it as a normal PR`)
+    return none
+  }
+  if (!isEpicPr(info)) return none
+  try {
+    return { epicPr: true, stepBodies: await mergedStepBodies(get, repo, info.head.ref) }
+  } catch (e) {
+    console.warn(`::warning::capture-review-surfaces: cannot list the step PRs of epic PR #${pr} (${e.message}) — using the start page`)
+    return { epicPr: true, stepBodies: [] }
+  }
+}
+
+// A GET against the GitHub API that returns the parsed JSON and throws on a non-2xx answer.
+function githubGet(fetchFn, token) {
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
+  return async (url) => {
+    const res = await fetchFn(url, { headers })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  }
+}
+
+// An epic PR merges an `epic/*` branch into `main`; missing branch names mean "not an epic".
+function isEpicPr(info) {
+  const head = info?.head?.ref
+  return typeof head === 'string' && head.startsWith('epic/') && info?.base?.ref === 'main'
+}
+
+// The bodies of the PRs merged into the epic branch, newest-merged first.
+async function mergedStepBodies(get, repo, head) {
+  const merged = []
+  for (let page = 1; ; page++) {
+    const list = await get(`https://api.github.com/repos/${repo}/pulls?state=closed&base=${encodeURIComponent(head)}&per_page=100&page=${page}`)
+    if (!Array.isArray(list)) throw new Error('the step PR list is not an array')
+    merged.push(...list.filter(p => p?.merged_at))
+    if (list.length < 100) break
+  }
+  merged.sort((a, b) => String(b.merged_at).localeCompare(String(a.merged_at)))
+  return merged.map(p => p.body ?? '')
+}
+
 /** Read the PR body, then resolve what to capture for this app (#3957). */
 export async function pickSurfaces({ env, args, manifest, fetchFn = fetch }) {
   const prBody = await readPrBody({ env, pr: args.pr, fetchFn })
+  const { epicPr, stepBodies } = await readEpicContext({ env, pr: args.pr, fetchFn })
   // The workflow passes --manifest $WORKSPACE/$APP/deploy.config.json, so the workspace is its grandparent folder.
   const packages = (args.manifest && args.app)
     ? appPackages(args.app, basename(dirname(dirname(String(args.manifest)))))
     : undefined
-  return resolveSurfaces({ manifest, prBody, app: args.app || '', changedFiles: (env.CHANGED_FILES || '').split('\n'), team: args.team, packages })
+  return resolveSurfaces({ manifest, prBody, app: args.app || '', changedFiles: (env.CHANGED_FILES || '').split('\n'), team: args.team, packages, epicPr, stepBodies })
 }
 
 /**
@@ -554,8 +660,9 @@ async function captureWithTries(inContext, signedOut, origin, surface, file) {
       kept = t2
     }
     if (decision.reject) {
-      log(`✗ ${surface.name}: ${decision.reject} — discarding`)
-      report(surface.name, 'rejected', decision.reject)
+      const out = rejectionOutcome(surface, { reason: decision.reject, landedUrl: kept.url })
+      log(`✗ ${surface.name}: ${out.reason} — ${out.status === 'skipped' ? 'skipping (guessed page)' : 'discarding'}`)
+      report(surface.name, out.status, out.reason)
       return null
     }
     if (decision.popup) log(`✓ ${surface.name}: sign-in page opens as a pop-up on / — keeping`)
@@ -569,8 +676,8 @@ async function captureWithTries(inContext, signedOut, origin, surface, file) {
   }
 }
 
-/** Interact → screenshot → validate a page already where it should be. Never throws. */
-async function finishCapture(page, status, surface, file) {
+/** Interact → screenshot → validate a page already where it should be. A shot that isn't kept is deleted (#4798). Never throws. */
+export async function finishCapture(page, status, surface, file) {
   try {
     await runInteractions(page, surface, log)
     await page.waitForTimeout(600)
@@ -579,8 +686,10 @@ async function finishCapture(page, status, surface, file) {
     await page.screenshot({ path: resolve(file), fullPage: true })
     const rejection = await captureRejection({ status, text: bodyText, title, file, browser: page.context().browser() })
     if (rejection) {
-      log(`✗ ${surface.name}: ${rejection} — discarding`)
-      report(surface.name, 'rejected', rejection)
+      rmSync(resolve(file), { force: true })
+      const out = rejectionOutcome(surface, rejection)
+      log(`✗ ${surface.name}: ${out.reason} — ${out.status === 'skipped' ? 'skipping (guessed page)' : 'discarding'}`)
+      report(surface.name, out.status, out.reason)
       return null
     }
     log(`✓ ${surface.name} → ${file}`)
@@ -593,13 +702,13 @@ async function finishCapture(page, status, surface, file) {
   }
 }
 
-/** Why a screenshot is NOT evidence (loader, error page, blank frame), or null when it is. Fails closed: an undecodable frame is rejected (#2526). */
+/** Why a screenshot is NOT evidence (loader, error page, blank frame) as `{ reason, httpStatus? }`, or null when it is. Fails closed: an undecodable frame is rejected (#2526). */
 async function captureRejection({ status, text, title, file, browser }) {
-  if (looksLikeLoadingScreen({ text, title })) return "stuck on Nuxt's loading screen"
-  if (looksLikeErrorPage({ status, text, title })) return `error page (status ${status}, title "${title}")`
+  if (looksLikeLoadingScreen({ text, title })) return { reason: "stuck on Nuxt's loading screen" }
+  if (looksLikeErrorPage({ status, text, title })) return { reason: `error page (status ${status}, title "${title}")`, httpStatus: status }
   const flat = await frameIsFlat(file, browser)
-  if (flat === true) return 'blank/flat capture'
-  return flat === false ? null : 'could not verify the frame is not blank'
+  if (flat === true) return { reason: 'blank/flat capture' }
+  return flat === false ? null : { reason: 'could not verify the frame is not blank' }
 }
 
 // A function declaration, not a const: main() runs at module top level before the

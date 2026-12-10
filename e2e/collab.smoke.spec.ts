@@ -5,10 +5,12 @@
  *
  * Two browser contexts share the saved auth + team and open the same collection
  * list over the local crossws socket:
- *   (a) both clients hold an open socket to the team sync room
+ *   (a) both clients hold an open socket to the SAME team sync room
  *       (/api/collab/team:<id>:sync/ws). The sync room is a version-signal channel
  *       only — it never announces awareness — so its /users endpoint is always empty
- *       and can't prove membership; we watch the sockets themselves instead;
+ *       and can't prove membership; we watch the sockets themselves instead. Each
+ *       socket is tracked on its own (#4777): a late close of a replaced socket must
+ *       not hide the newer one, and a page left in another team's room must fail;
  *   (b) a save by client B refreshes client A's list without a reload
  *       (crouton:mutation -> Yjs version bump -> crouton:remoteChange -> refetch).
  *
@@ -32,12 +34,14 @@ test.describe(`fixture "${FIXTURE}" collab`, () => {
     try {
       const a = await ctxA.newPage()
       const b = await ctxB.newPage()
-      const syncSockets = new Map<typeof a, boolean>()
+      // Decoded URLs of each page's currently open sync sockets
+      const openSync = new Map<typeof a, Set<string>>([[a, new Set()], [b, new Set()]])
       for (const page of [a, b]) {
         page.on('websocket', (ws) => {
-          if (/\/api\/collab\/team:[^/]+:sync\/ws/.test(decodeURIComponent(ws.url()))) {
-            syncSockets.set(page, true)
-            ws.on('close', () => syncSockets.set(page, false))
+          const wsUrl = decodeURIComponent(ws.url())
+          if (/\/api\/collab\/team:[^/]+:sync\/ws/.test(wsUrl)) {
+            openSync.get(page)!.add(wsUrl)
+            ws.on('close', () => openSync.get(page)!.delete(wsUrl))
           }
         })
         await ensureAuthed(page, base)
@@ -47,9 +51,9 @@ test.describe(`fixture "${FIXTURE}" collab`, () => {
           .toBeVisible({ timeout: 180000 })
       }
 
-      // (a) both clients are connected to the team sync room
-      await expect.poll(() => [syncSockets.get(a), syncSockets.get(b)], { timeout: 60000 })
-        .toEqual([true, true])
+      // (a) both clients hold an open socket to the same team sync room
+      await expect.poll(() => [...openSync.get(a)!].some(u => openSync.get(b)!.has(u)), { timeout: 60000 })
+        .toBe(true)
 
       // (b) B saves -> A's list refreshes without a reload
       const name = `collab-sync-${Date.now()}`

@@ -39,7 +39,9 @@ import { execFileSync } from 'node:child_process'
 import { basename } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { classifyHandoffError } from './lib/handoff.mjs'
-import { writePipelineBlock } from './pipeline-context.mjs'
+import { writePipelineBlock, parsePipelineBlock } from './pipeline-context.mjs'
+import { splitterContext, walkAncestors, readEpicBranch } from './epic-base.mjs'
+import { epicBranchName } from './lib/pipeline-version.mjs'
 import { shouldReview, APPROVED_LABEL } from './lib/ticket-verdict.mjs'
 import { SIGNOFF_MARKER, HOLD_HEADING, signoffRoute } from './lib/signoff-route.mjs'
 import { diagramEditUrl, DIAGRAM_BRANCH } from './lib/diagram-edit-link.mjs'
@@ -694,7 +696,51 @@ function withSignoffFallback(plan, args) {
   }
 }
 
-function main(argv) {
+/** Same slug as the old bash `sed` (#4877): lowercase, non-alphanumerics → '-', trimmed, cut to 40. */
+export function titleSlug(title = '') {
+  return `${title}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').replace(/-+$/, '').slice(0, 40).replace(/-+$/, '')
+}
+
+/**
+ * #4877: create the epic branch splitterContext asked for (only when ctx.createBranch). Returns
+ * { epic_branch, created, warning }. A failed create warns and falls back to main — never throws.
+ */
+export function ensureEpicBranch({ repo, target, title = '', ctx, exec = realExec }) {
+  if (!ctx.createBranch) return { epic_branch: ctx.epic_branch || '', created: false, warning: '' }
+  try {
+    let version = ''
+    try { version = `${exec('node', ['scripts/epic-version.mjs', String(target)]) || ''}`.trim() } catch { version = '' }
+    const name = epicBranchName({ epic: target, slug: titleSlug(title), version })
+    const sha = `${exec('gh', ['api', `repos/${repo}/git/ref/heads/main`, '-q', '.object.sha'])}`.trim()
+    exec('gh', ['api', '--method', 'POST', `repos/${repo}/git/refs`, '-f', `ref=refs/heads/${name}`, '-f', `sha=${sha}`])
+    return { epic_branch: name, created: true, warning: '' }
+  } catch (e) {
+    return { epic_branch: '', created: false, warning: `epic branch create failed: ${`${e.stderr || e.message || e}`.trim().split('\n')[0]} — using main` }
+  }
+}
+
+/** #4877: read the target and decide epic / epic_branch / depth (splitterContext), creating a branch if asked. */
+async function resolveContext(plan, args, target) {
+  let issue = { body: '', title: '' }
+  try {
+    issue = JSON.parse(realExec('gh', ['issue', 'view', String(target), '--repo', args.repo, '--json', 'body,title'])) // gh-graphql-ok: main() runs only in CI
+  } catch (e) {
+    console.error(`::warning::could not read #${target}: ${e.message}`)
+  }
+  const block = parsePipelineBlock(issue.body || '')
+  let ancestors = []
+  let readError = ''
+  if (!block.epic_branch && !block.base) ({ ancestors, readError } = await walkAncestors(target, args.repo))
+  const kind = plan.signoff ? 'signoff' : plan.leaf ? 'leaf' : 'split'
+  const api = (path) => JSON.parse(realExec('gh', ['api', path]) || 'null')
+  const own = await readEpicBranch(api, args.repo, target)
+  const r = splitterContext({ issue: target, block, ancestors, readError, plan: kind, ownBranch: own.branch || '' })
+  const made = ensureEpicBranch({ repo: args.repo, target, title: issue.title || '', ctx: r })
+  if (made.created) console.error(`created epic branch ${made.epic_branch}`)
+  return { r, block, epic_branch: made.epic_branch, warnings: [r.warning, made.warning].filter(Boolean) }
+}
+
+async function main(argv) {
   const args = parseArgs(argv)
   if (args._[0] !== 'apply' || !args._[1]) {
     console.error('usage: node scripts/apply-decompose-plan.mjs apply <plan.json> --repo O/R --target N [--epic N --epic-branch B --depth D]')
@@ -702,13 +748,18 @@ function main(argv) {
   }
   const plan = withSignoffFallback(parsePlan(readFileSync(args._[1], 'utf8')), args)
   const target = Number(args.target)
+  const { r, block, epic_branch, warnings } = await resolveContext(plan, args, target)
   const ctx = {
     target,
-    epic: Number(args.epic || target),
-    depth: args.depth != null ? Number(args.depth) : 0,
-    epic_branch: args['epic-branch'] || '',
+    // --epic / --epic-branch / --depth stay as optional overrides for old invocations.
+    epic: Number(args.epic || r.epic || target),
+    depth: Number(args.depth ?? block.depth ?? 0),
+    epic_branch: args['epic-branch'] != null ? args['epic-branch'] : epic_branch,
     knownLabels: knownLabelsFromFile(),
   }
+  for (const w of warnings) console.error(`::warning::${w}`)
+  console.error(`context: epic=${ctx.epic} depth=${ctx.depth} epic_branch=${ctx.epic_branch} source=${r.source} createBranch=${r.createBranch}`)
+  console.log(`EPIC_BRANCH ${ctx.epic_branch}`)
   ctx.reviewTickets = needsTicketReview(plan, ctx, { hasLabel: (n, l) => hasLabel(args.repo, n, l), hasChildren: (n) => hasChildren(args.repo, n) }) === true
   const actions = planToActions(plan, ctx)
   const summary = runActions(actions, { repo: args.repo })
@@ -739,5 +790,5 @@ function applyFailure(plan, summary) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  main(process.argv.slice(2))
+  main(process.argv.slice(2)).catch((e) => { console.error(e); process.exit(1) })
 }

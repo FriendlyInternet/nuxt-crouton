@@ -30,7 +30,11 @@
       "keyboardShortcuts": "Sneltoetsen",
       "newPage": "Nieuwe pagina",
       "search": "Zoeken",
-      "selectPageToEdit": "Kies een pagina om te bewerken"
+      "selectPageToEdit": "Kies een pagina om te bewerken",
+      "blocksPanel": {
+        "tab": "Blokken",
+        "noEditor": "Klik in de tekst van de pagina om blokken toe te voegen"
+      }
     },
     "notFound": "Pagina niet gevonden",
     "notFoundDescription": "De pagina die je zoekt bestaat niet.",
@@ -101,7 +105,8 @@
     "nav": {
       "menu": "Menu",
       "openMenu": "Navigatiemenu openen",
-      "manageSite": "Site beheren"
+      "manageSite": "Site beheren",
+      "skipToContent": "Direct naar de inhoud"
     },
     "collection": {
       "itemUnavailable": "Item niet beschikbaar",
@@ -116,6 +121,21 @@
       "backToList": "Terug naar overzicht"
     },
     "editor": {
+      "unsavedChangesTitle": "Niet-opgeslagen wijzigingen",
+      "unsavedChangesNow": "nu · nog niet opgeslagen",
+      "history": "Geschiedenis",
+      "historyTitle": "Paginageschiedenis",
+      "resetToLastSave": "Terug naar laatste opslag",
+      "resetToLastSaveAction": "Terugzetten",
+      "resetToLastSaveConfirmTitle": "Terug naar laatste opslag?",
+      "resetToLastSaveConfirmBody": "De pagina gaat terug naar de laatst opgeslagen versie, voor iedereen die hem open heeft. Dit kan niet ongedaan worden.",
+      "resetToLastSaveFailed": "Terugzetten naar laatste opslag mislukt",
+      "restoreVersion": "Deze versie terugzetten",
+      "restoreVersionTitle": "Deze versie terugzetten?",
+      "restoreVersionAction": "Terugzetten",
+      "restoreVersionGone": "Deze versie is niet meer beschikbaar",
+      "restoreVersionAlreadySaved": "Dit is al de opgeslagen tekst",
+      "restoredVersionLine": "· versie van {date} teruggezet",
       "settings": "Instellingen",
       "pageSettings": "Pagina-instellingen",
       "sectionGeneral": "Algemeen",
@@ -133,6 +153,8 @@
       "editBlock": "Blok bewerken",
       "livePreview": "Live voorbeeld",
       "unknownBlockType": "Onbekend bloktype",
+      "unknownBlocksLocked": "Deze pagina heeft een blok dat deze editor niet kent: {types}. Bewerken staat uit, zodat er niets verloren gaat. Instellingen en SEO werken nog.",
+      "contentLocked": "Deze pagina heeft inhoud die deze editor niet kan lezen. Bewerken staat uit, zodat er niets verloren gaat. Instellingen en SEO werken nog.",
       "deleteBlock": "Blok verwijderen",
       "done": "Klaar",
       "pagePreview": "Paginavoorbeeld",
@@ -195,6 +217,8 @@
       "chromeHideNavDescription": "Verberg de navigatiepil op deze pagina",
       "chromeHideAuth": "Verberg login- en accountknoppen",
       "chromeHideAuthDescription": "Verberg login-, account- en beheermenu’s op deze pagina — taal en donkere modus blijven beschikbaar",
+      "chromeHeaderMedia": "Foto als banner",
+      "chromeHeaderMediaDescription": "Begint de pagina met een afbeelding, dan loopt die over de volle breedte bovenaan, achter het menu",
       "contentLabel": "Content",
       "block": "blok",
       "blocks": "blokken",
@@ -604,6 +628,34 @@
           }
         }
       },
+      "mediaText": {
+        "name": "Afbeelding + tekst",
+        "description": "Een foto naast tekst; de foto kan in beeld blijven terwijl de tekst scrolt",
+        "fields": {
+          "src": {
+            "label": "Afbeelding"
+          },
+          "alt": {
+            "label": "Alt-tekst",
+            "description": "Beschrijf de afbeelding voor schermlezers"
+          },
+          "side": {
+            "label": "Kant van de afbeelding",
+            "options": {
+              "left": "Links",
+              "right": "Rechts"
+            }
+          },
+          "sticky": {
+            "label": "Afbeelding in beeld houden",
+            "description": "De afbeelding blijft staan terwijl de tekst scrolt (brede schermen)"
+          },
+          "frame": {
+            "label": "Kader",
+            "description": "Afgeronde rand en schaduw rond de afbeelding"
+          }
+        }
+      },
       "twoColumn": {
         "name": "Twee kolommen",
         "description": "Naast elkaar geplaatste lay-out met twee kolommen",
@@ -688,6 +740,10 @@
               "medium": "Middel (60%)",
               "small": "Klein (40%)"
             }
+          },
+          "frame": {
+            "label": "Kader",
+            "description": "Afgeronde rand en schaduw rond de afbeelding"
           }
         }
       },
@@ -1092,7 +1148,11 @@
       "guestName": "Gast"
     },
     "paneBlock": {
-      "invalid": "Deze paneelindeling kon niet worden weergegeven."
+      "invalid": "Deze paneelindeling kon niet worden weergegeven.",
+      "editLayout": "Indeling bewerken",
+      "editingLayout": "Indeling bewerken",
+      "discard": "Weggooien en sluiten",
+      "placeBlockFirst": "Plaats eerst een blok"
     },
     "blockViews": {
       "moreCount": "+{count} meer",

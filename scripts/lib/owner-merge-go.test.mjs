@@ -95,3 +95,21 @@ test('ok -> CI fix -> worker revision -> waits for a fresh ok', () => {
   assert.equal(ownerMergeGo({ owner, comments: [ok1], commits: [fix, revision] }).go, false)
   assert.equal(ownerMergeGo({ owner, comments: [ok1, c('pmcp', 'ok', '2026-10-27T13:00:00Z')], commits: [fix, revision] }).go, true)
 })
+
+// covers: T1 — the #4654 replay: oks at 09:40/09:42, merge f98fdae keeps it, one-parent 634a55d voids it (#4815)
+test('a voided ok says code revised, the approval time and the first voiding commit; a CI-fix commit keeps it', () => {
+  const comments = [c('pmcp', 'ok', '2026-12-01T09:40:00Z'), c('pmcp', 'ok', '2026-12-01T09:42:15Z')]
+  const merge = { sha: 'f98fdae0', ...k('2026-12-01T09:54:52Z', 2) }
+  const revision = { sha: '634a55d0abc', parents: [{}], commit: { message: 'fix: revision', committer: { name: 'x', date: '2026-12-01T09:55:32Z' } } }
+  const later = { sha: 'bbbbbbb0', parents: [{}], commit: { message: 'fix: more', committer: { name: 'x', date: '2026-12-01T10:30:00Z' } } }
+  const got = ownerMergeGo({ owner, comments, commits: [merge, revision, later] })
+  assert.equal(got.go, false)
+  assert.equal(got.code, 'revised')
+  assert.equal(got.approvedAt, '2026-12-01T09:42:15Z')
+  assert.equal(got.commit, '634a55d0abc')
+  assert.equal(got.reason, 'a commit landed after the approval — needs a fresh ok')
+  const ciFix = { ...revision, commit: { message: 'fix: x\n\nCI-Fix: true\n', committer: { name: 'claude[bot]', date: '2026-12-01T09:55:32Z' } } }
+  const kept = ownerMergeGo({ owner, comments, commits: [merge, ciFix] })
+  assert.equal(kept.go, true)
+  assert.equal(kept.code, undefined)
+})

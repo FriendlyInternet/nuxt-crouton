@@ -13,7 +13,7 @@ const harness = body => ({ body, user: { login: 'nuxt-harness[bot]', type: 'Bot'
 const actions = body => ({ body, user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'CONTRIBUTOR' })
 const outsider = body => ({ body, user: { login: 'x', type: 'User' }, author_association: 'NONE' })
 
-function world({ labels = ['epic'], kids = [{ number: 1, state: 'closed' }], comments = [], state = 'open', parent = 7, pulls = [] } = {}) {
+function world({ labels = ['epic'], kids = [{ number: 1, state: 'closed' }], comments = [], state = 'open', parent = 7, pulls = [], body = '' } = {}) {
   const calls = []
   const outputs = {}
   const listComments = Symbol('listComments')
@@ -32,7 +32,7 @@ function world({ labels = ['epic'], kids = [{ number: 1, state: 'closed' }], com
     },
     rest: {
       issues: {
-        get: async () => ({ data: { state, labels: labels.map(name => ({ name })) } }),
+        get: async () => ({ data: { state, body, labels: labels.map(name => ({ name })) } }),
         listComments,
         createComment: async p => { calls.push(['comment', p.body]); comments.push(harness(p.body)); return { data: {} } },
         update: async p => { calls.push(['update', p.state, p.state_reason]); return { data: {} } },
@@ -269,4 +269,15 @@ test('post: a GitHub error while posting still records skipped and closes (never
   await post(w.ctx, { epic: '7', modelFile: modelFile(GOOD), runUrl: 'u' })
   assert.ok(w.calls.some(x => x[0] === 'comment' && /postmortem:skipped/.test(x[1])))
   assert.deepEqual(w.calls.find(x => x[0] === 'update'), ['update', 'closed', 'completed'])
+})
+
+// #4936: an epic whose own text lists 4 steps with only 1 ticket written is not done yet (#4910's shape).
+const BODY_4910 = '## Steps (in this order; each ticket is written just before it starts)\n1. one. Ticket: #4911.\n2. two\n3. three\n4. four\n\n## Decisions log\n- 2026-12-07 — x\n'
+test('#4936 T11: target — epic text lists 4 steps, 1 closed sub-issue → no go; a manual run still goes', async () => {
+  const w = world({ body: BODY_4910 })
+  await target(w.ctx, { closedIssue: '4911' })
+  assert.deepEqual(w.outputs, { go: 'false', epic: '7' })
+  const m = world({ body: BODY_4910 })
+  await target(m.ctx, { epic: '7', manual: true })
+  assert.equal(m.outputs.go, 'true')
 })

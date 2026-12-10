@@ -1,75 +1,101 @@
 <template>
-  <div class="space-y-6">
-    <!-- Header -->
-    <div class="flex items-center justify-between">
-      <div>
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ t('admin.translations.title') }}
-        </h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">
-          {{ t('admin.translations.subtitle') }}
-        </p>
-      </div>
-      <UButton
-        icon="i-lucide-plus"
-        color="primary"
-        @click="openNewModal"
-      >
-        {{ t('admin.translations.addTranslation') }}
-      </UButton>
-    </div>
-
-    <!-- Search/Filter -->
-    <div class="flex gap-4">
-      <UInput
-        v-model="search"
-        :placeholder="t('admin.translations.searchPlaceholder')"
-        icon="i-lucide-search"
-        class="w-64"
-      />
-      <USelect
-        v-model="categoryFilter"
-        :items="categories"
-        :placeholder="t('admin.translations.allCategories')"
-        class="w-48"
-      />
-    </div>
-
-    <!-- Loading state -->
-    <div
-      v-if="pending"
-      class="flex justify-center py-8"
-    >
-      <UIcon
-        name="i-lucide-loader-circle"
-        class="w-6 h-6 animate-spin text-gray-400"
-      />
-    </div>
-
+  <!-- Fills the page's fixed-height panel body so only the rows scroll and the pager stays put (#4641) -->
+  <div class="h-full flex flex-col min-h-0">
     <!-- Error state -->
     <UAlert
-      v-else-if="error"
+      v-if="error"
       color="error"
       icon="i-lucide-alert-circle"
       :title="t('admin.translations.loadFailed')"
       :description="error?.message"
     />
 
-    <!-- Translations table -->
-    <UTable
+    <!-- Translations list: the standard collection list (search, Display menu, pager) -->
+    <!--
+      Phone cards (TranslationsUiCard) below lg, the table from lg up (#4641). Not the
+      'mobile-friendly' list layout Redirects uses: that one has no search box or pager,
+      and this list has hundreds of rows. So the table stays, and below lg its key cell
+      shows the card while the other columns hide.
+    -->
+    <CroutonCollection
       v-else
-      :data="paginatedItems"
+      collection="translationsUi"
+      layout="table"
+      class="flex-1 min-h-0 flex flex-col"
       :columns="columns"
+      :rows="filteredRows"
+      :hide-default-columns="{ select: true, createdAt: true, updatedAt: true, createdBy: true, updatedBy: true, presence: true, actions: true }"
     >
+      <template #header>
+        <CroutonTableHeader
+          :title="t('admin.translations.title')"
+          collection="translationsUi"
+          :import-button="false"
+          :export-button="false"
+        >
+          <template #extraButtons>
+            <!-- Icon-only "+" in the phone title row, labelled from sm up -->
+            <UButton
+              icon="i-lucide-plus"
+              color="primary"
+              :aria-label="t('admin.translations.addTranslation')"
+              @click="openNewModal"
+            >
+              <span class="hidden sm:inline">{{ t('admin.translations.addTranslation') }}</span>
+            </UButton>
+          </template>
+        </CroutonTableHeader>
+        <!--
+          Category filter: a funnel button in the table's own search row (next to the
+          search box and Display), moved there from here so the shared table needs no
+          new slot (#4641). The target is CroutonTable's filter row (root id = collection).
+        -->
+        <ClientOnly>
+          <Teleport
+            defer
+            to="#translationsUi > div.py-3"
+          >
+            <UDropdownMenu
+              :items="categoryMenuItems"
+              :content="{ align: 'end' }"
+              :ui="{ content: 'max-h-80' }"
+            >
+              <UButton
+                icon="i-lucide-funnel"
+                color="neutral"
+                variant="outline"
+                class="shrink-0"
+                :aria-label="t('common.filter')"
+              >
+                <UBadge
+                  v-if="activeFilterCount"
+                  color="primary"
+                  size="sm"
+                >
+                  {{ activeFilterCount }}
+                </UBadge>
+              </UButton>
+            </UDropdownMenu>
+          </Teleport>
+        </ClientOnly>
+      </template>
+
       <template #empty>
         <div class="flex flex-col items-center gap-2 py-6 text-gray-500 dark:text-gray-400">
           <UIcon name="i-lucide-languages" class="w-8 h-8" />
           <span class="text-sm">{{ t('admin.translations.noTranslationsFound') }}</span>
         </div>
       </template>
-      <!-- Key Path -->
+      <!-- Key Path (below lg: the whole row as a card) -->
       <template #keyPath-cell="{ row }">
-        <code class="text-xs bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">
+        <TranslationsUiCard
+          class="lg:hidden"
+          :item="row.original"
+          :locale="locale"
+          @update="openOverrideModal(row.original)"
+          @delete="deleteOverride(row.original)"
+        />
+        <code class="hidden lg:inline text-xs bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">
           {{ row.original.keyPath }}
         </code>
       </template>
@@ -118,40 +144,14 @@
 
       <!-- Actions -->
       <template #actions-cell="{ row }">
-        <div class="flex gap-1">
-          <UButton
-            icon="i-lucide-pencil"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            @click="openOverrideModal(row.original)"
-          />
-          <UButton
-            v-if="row.original.hasOverride"
-            icon="i-lucide-trash-2"
-            size="xs"
-            color="error"
-            variant="ghost"
-            @click="deleteOverride(row.original)"
-          />
-        </div>
+        <CroutonItemButtonsMini
+          update
+          :delete="row.original.hasOverride"
+          @update="openOverrideModal(row.original)"
+          @delete="deleteOverride(row.original)"
+        />
       </template>
-    </UTable>
-
-    <!-- Pagination -->
-    <div
-      v-if="!pending && !error && filteredItems.length > pageSize"
-      class="flex items-center justify-between pt-2"
-    >
-      <span class="text-sm text-gray-500">
-        {{ t('admin.translations.paginationSummary', { from: (currentPage - 1) * pageSize + 1, to: Math.min(currentPage * pageSize, filteredItems.length), total: filteredItems.length }) }}
-      </span>
-      <UPagination
-        v-model="currentPage"
-        :items-per-page="pageSize"
-        :total="filteredItems.length"
-      />
-    </div>
+    </CroutonCollection>
 
     <!-- Override Modal -->
     <UModal v-model:open="showModal">
@@ -261,27 +261,16 @@
 </template>
 
 <script setup lang="ts">
-const { t } = useT()
+import { buildTranslationRows, filterByCategory, translationCategories } from '../composables/uiTranslationRows'
+import type { TranslationDbItem, TranslationRow } from '../composables/uiTranslationRows'
 
-interface TranslationWithOverride {
-  keyPath: string
-  category: string
-  namespace: string
-  systemValues: Record<string, string>
-  systemId: string
-  isOverrideable: boolean
-  teamValues: Record<string, string> | null
-  hasOverride: boolean
-  overrideId: string | null
-  overrideDescription: string | null
-  overrideUpdatedAt: Date | null
-}
+const { t } = useT()
 
 const { teamSlug } = useTeamContext()
 const notify = useNotify()
 
 // Locales for override form (derived from i18n config)
-const { locales: i18nLocales, getLocaleMessage, loadLocaleMessages } = useI18n()
+const { locale, locales: i18nLocales, getLocaleMessage, loadLocaleMessages } = useI18n()
 const locales = computed(() =>
   i18nLocales.value.map((l: any) => typeof l === 'string' ? l : l.code)
 )
@@ -295,56 +284,41 @@ function messagesFor(locale: string) {
 }
 
 // Fetch team overrides from DB
-const { data: dbItems, pending, error, refresh } = await useFetch<TranslationWithOverride[]>(
+const { data: dbItems, error, refresh } = await useFetch<TranslationDbItem[]>(
   () => `/api/teams/${teamSlug.value}/translations-ui/with-system`,
   { watch: [teamSlug] }
 )
 
 // Merge locale file keys with DB overrides for a complete view
-const items = computed(() => {
-  const dbMap = new Map((dbItems.value || []).map(i => [i.keyPath, i]))
-  const result: TranslationWithOverride[] = []
-
-  for (const { key } of flatKeys.value) {
-    const dbItem = dbMap.get(key)
-    if (dbItem) {
-      result.push(dbItem)
-      dbMap.delete(key)
-    } else {
-      // Build from locale files
-      const systemValues: Record<string, string> = {}
-      for (const locale of locales.value) {
-        const value = valueAt(messagesFor(locale), key)
-        if (value !== undefined) systemValues[locale] = value
-      }
-      result.push({
-        keyPath: key,
-        category: key.split('.')[0] || 'custom',
-        namespace: 'ui',
-        systemValues,
-        systemId: '',
-        isOverrideable: true,
-        teamValues: null,
-        hasOverride: false,
-        overrideId: null,
-        overrideDescription: null,
-        overrideUpdatedAt: null
-      })
-    }
+function systemValuesFor(key: string) {
+  const systemValues: Record<string, string> = {}
+  for (const locale of locales.value) {
+    const value = valueAt(messagesFor(locale), key)
+    if (value !== undefined) systemValues[locale] = value
   }
-  // Include any DB-only items not in locale files
-  for (const item of dbMap.values()) result.push(item)
-  return result
-})
+  return systemValues
+}
 
-// Table columns
+const items = computed(() =>
+  buildTranslationRows(flatKeys.value.map(k => k.key), dbItems.value, key => systemValuesFor(key))
+)
+
+// Table columns. Below lg only the key cell shows (it holds the phone card); every
+// other column, headers included, shows from lg up — the desktop table is unchanged.
+const lgOnly = { class: { th: 'hidden lg:table-cell', td: 'hidden lg:table-cell' } }
 const columns = computed(() => [
-  { accessorKey: 'keyPath', header: t('admin.translations.columnKey') },
-  { accessorKey: 'category', header: t('admin.translations.columnCategory') },
-  { accessorKey: 'systemValues', header: t('admin.translations.columnValueEn') },
-  { accessorKey: 'teamValues', header: t('admin.translations.columnOverride') },
-  { accessorKey: 'status', header: t('admin.translations.columnStatus') },
-  { accessorKey: 'actions', header: '' }
+  // Our own `actions` column (first, like the standard one) so it can hide below lg
+  { accessorKey: 'actions', id: 'actions', header: t('table.actions'), enableSorting: false, enableHiding: false, meta: lgOnly },
+  {
+    accessorKey: 'keyPath',
+    header: t('admin.translations.columnKey'),
+    // On a phone the cell spans the row and lets the card truncate
+    meta: { class: { th: 'hidden lg:table-cell', td: 'max-lg:w-full max-lg:max-w-0 max-lg:px-0 max-lg:py-3' } }
+  },
+  { accessorKey: 'category', header: t('admin.translations.columnCategory'), meta: lgOnly },
+  { accessorKey: 'systemValues', header: t('admin.translations.columnValueEn'), meta: lgOnly },
+  { accessorKey: 'teamValues', header: t('admin.translations.columnOverride'), meta: lgOnly },
+  { accessorKey: 'status', header: t('admin.translations.columnStatus'), meta: lgOnly }
 ])
 
 // Key list = union over every language (English value preferred for the label)
@@ -373,40 +347,27 @@ const selectedKeySystemValues = computed(() => {
   return Object.keys(values).length > 0 ? values : null
 })
 
-// Search, filter, pagination
-const search = ref('')
+// Category filter (search and paging come from the standard table)
 const categoryFilter = ref<string | undefined>(undefined)
-const currentPage = ref(1)
-const pageSize = 50
 
-const categories = computed(() => {
-  if (!items.value) return []
-  const cats = [...new Set(items.value.map(i => i.category))]
-  return [{ label: t('admin.translations.allCategories'), value: undefined }, ...cats.map(c => ({ label: c, value: c }))]
-})
+// Funnel menu: "All categories" + one entry per category, the chosen one checked
+const categoryMenuItems = computed(() =>
+  [undefined, ...translationCategories(items.value)].map(value => ({
+    label: value ?? t('admin.translations.allCategories'),
+    type: 'checkbox' as const,
+    checked: categoryFilter.value === value,
+    onSelect: () => { categoryFilter.value = value }
+  }))
+)
 
-const filteredItems = computed(() => {
-  if (!items.value) return []
-  return items.value.filter((item) => {
-    const matchesSearch = !search.value
-      || item.keyPath.toLowerCase().includes(search.value.toLowerCase())
-    const matchesCategory = !categoryFilter.value || item.category === categoryFilter.value
-    return matchesSearch && matchesCategory
-  })
-})
+const activeFilterCount = computed(() => categoryFilter.value ? 1 : 0)
 
-// Reset page when filters change
-watch([search, categoryFilter], () => { currentPage.value = 1 })
-
-const paginatedItems = computed(() => {
-  const start = (currentPage.value - 1) * pageSize
-  return filteredItems.value.slice(start, start + pageSize)
-})
+const filteredRows = computed(() => filterByCategory(items.value, categoryFilter.value))
 
 // Modal state
 const showModal = ref(false)
 const isNewMode = ref(false)
-const editingItem = ref<TranslationWithOverride | null>(null)
+const editingItem = ref<TranslationRow | null>(null)
 const overrideValues = ref<Record<string, string>>({})
 const newKeyPath = ref('')
 
@@ -418,7 +379,7 @@ function openNewModal() {
   showModal.value = true
 }
 
-function openOverrideModal(item: TranslationWithOverride) {
+function openOverrideModal(item: TranslationRow) {
   isNewMode.value = false
   editingItem.value = item
   // Pre-fill with existing team values or empty
@@ -501,7 +462,7 @@ async function createNew() {
   }
 }
 
-async function deleteOverride(item: TranslationWithOverride) {
+async function deleteOverride(item: TranslationRow) {
   if (!item.overrideId) return
 
   try {

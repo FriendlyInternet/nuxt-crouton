@@ -322,6 +322,25 @@ export default defineEventHandler(async (event) => {
 
     const nitroApp = useNitroApp()
 
+    // One Activité entry per stored booking (#4690). Awaited (Workers may cut
+    // work after the response) and guarded: a hook failure never fails the save.
+    for (const row of created) {
+      try {
+        await nitroApp.hooks.callHook('crouton:activity', {
+          event,
+          teamId: team.id,
+          operation: 'create',
+          collection: 'bookingsBookings',
+          itemId: row.id,
+          after: row as Record<string, unknown>,
+          source: 'crouton-bookings',
+        })
+      }
+      catch (err) {
+        console.error('[batch-bookings] Activity hook failed:', err)
+      }
+    }
+
     // Collect unique location IDs from the created bookings for the summary
     const uniqueLocationIds = [...new Set(created.map((b: any) => b.location))]
 

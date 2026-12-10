@@ -2,14 +2,16 @@
  * Bookings by Status chart endpoint
  *
  * Returns booking counts grouped by status for the requesting team.
+ * Team-wide needs `bookings:manage` (#4565); `mine=true` counts only your own
+ * bookings for any member. Takes the bookings list's filters (#2604, `chart-filters`).
  * Used by the 'bookings:by-status' chart preset.
  */
-import { count, eq } from 'drizzle-orm'
-import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
+import { count } from 'drizzle-orm'
 import { bookingsBookings } from '../../../../../../collections/bookings/server/database/schema'
+import { chartAccess } from '../../../../../utils/chart-filters'
 
 export default defineEventHandler(async (event) => {
-  const { team } = await resolveTeamAndCheckMembership(event)
+  const { where } = await chartAccess(event)
   const db = useDB()
 
   const rows = await db
@@ -18,7 +20,7 @@ export default defineEventHandler(async (event) => {
       count: count()
     })
     .from(bookingsBookings)
-    .where(eq(bookingsBookings.teamId as any, team.id))
+    .where(where)
     .groupBy(bookingsBookings.status as any)
     .orderBy(count())
 

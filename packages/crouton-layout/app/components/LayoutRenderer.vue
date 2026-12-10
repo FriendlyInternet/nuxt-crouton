@@ -40,14 +40,30 @@ import {
   type Ref,
 } from 'vue'
 import { useElementSize, unrefElement } from '@vueuse/core'
-import { rendererSplitterItems, rendererHandleClass, collapseAction } from '../utils/layout-splitter-items'
+import { rendererSplitterItems, rendererHandleClass, collapseAction, hugPaneStyle } from '../utils/layout-splitter-items'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks } from '../utils/layout-viability'
 import { siblingKeys } from '../utils/layout-flip'
 import { useLayoutFlip } from '../composables/useLayoutFlip'
-import { isSubtreeCollapsed } from '../utils/layout-responsive'
-import { LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY } from '../composables/useCroutonLayoutResponsive'
+import {
+  ALL_TIERS,
+  findPlanPath,
+  hideClasses,
+  isSubtreeCollapsed,
+  tierVisibleChildren,
+  TIER_GROW_CLASS,
+  TIER_ROWS_CLASS,
+  TIER_STACK_CLASS,
+  type LayoutTier,
+} from '../utils/layout-responsive'
+import {
+  LAYOUT_VARIANTS_KEY,
+  LAYOUT_COLLAPSE_KEY,
+  LAYOUT_CONTAINER_WIDTH_KEY,
+  LAYOUT_TIER_PLAN_KEY,
+  type LayoutTierPlanContext,
+} from '../composables/useCroutonLayoutResponsive'
 import { LAYOUT_RENDER_CONTEXT_KEY, type LayoutRenderContext } from '../composables/useCroutonLayoutRenderContext'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
@@ -202,7 +218,10 @@ const hasHug = computed(() =>
 
 // --- VIEW-mode layout (#1178, #2567) ----------------------------------------------
 // A read-only (`!interactive`) split is laid out from the declared sizing contract
-// alone — proportions, floors, hug — with no ResizeObserver and no generated CSS.
+// alone — proportions, floors, hug — with no ResizeObserver here and no per-layout
+// generated CSS. Under a published `CroutonLayoutResponsiveRenderer` (`LAYOUT_TIER_PLAN_KEY`,
+// #4866) the per-size values become fixed Tailwind container-query classes + inline
+// `--g/--s/--r-<t>` vars (see `planSizes` below) — still no observer in this component.
 //
 // HORIZONTAL: a wrapping flex row that switches to a stack at the split's own soft
 // floor (the sum of its children's floors). Each fill child's basis is
@@ -223,19 +242,52 @@ const viewHorizontal = computed(() => props.node.type === 'split' && props.node.
 const viewStackThreshold = computed(() =>
   viewHorizontal.value ? Math.round(deriveSizing(props.node, blocks.value).softMinWidth) : 0,
 )
+// --- Tier plan (#4866) --------------------------------------------------------
+// A published responsive renderer provides its tier plan: this split (found in
+// `plan.root` by reference) then draws every tier at once — sizes as `--g-<t>`, the
+// stack threshold as `--s-<t>`, row tracks as `--r-<t>` — switched by the literal
+// container-query classes, and its folded panes' wrappers get per-tier hide classes.
+// A node not in `plan.root` (or no plan at all) renders exactly as before.
+const tierCtx = inject(LAYOUT_TIER_PLAN_KEY, computed<LayoutTierPlanContext | null>(() => null))
+const planSizes = computed<Record<LayoutTier, number[]> | null>(() => {
+  const ctx = tierCtx.value
+  if (!ctx || props.node.type !== 'split') return null
+  const key = findPlanPath(ctx.plan.root, props.node)
+  return key ? (ctx.plan.sizes.get(key.join('.')) ?? null) : null
+})
+const usePlan = computed(() => planSizes.value != null)
+
 const viewGridStyle = computed<CSSProperties>(() => {
   // `minHeight:100%` (not a fixed `height`) so a short page still fills its frame
   // but a tall one grows past it and the frame scrolls as one — no nested scrollbars. (#983)
   const base: CSSProperties = { gap: '1px', minHeight: '100%', width: '100%' }
   if (props.node.type !== 'split') return { ...base, display: 'grid' }
+  const node = props.node
+  const plan = usePlan.value ? tierCtx.value!.plan : null
   if (viewHorizontal.value) {
     // Top-aligned (#3865, owner rule): the row is as tall as its tallest pane; a shorter pane
     // keeps its own height at the top instead of stretching. `alignContent` keeps wrapped
     // (stacked) lines packed at the top inside a fixed-height box (crouton-pages PaneBlock).
-    return { ...base, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', alignContent: 'flex-start', '--stack-at': `${viewStackThreshold.value}px` }
+    const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', alignContent: 'flex-start' }
+    if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
+    const vars: Record<string, string> = {}
+    for (const t of ALL_TIERS) {
+      const kids = tierVisibleChildren(node, plan.collapsed[t])
+      vars[`--s-${t}`] = kids.length ? `${Math.round(deriveSizing({ ...node, children: kids }, blocks.value).softMinWidth)}px` : '0px'
+    }
+    return { ...flex, ...vars }
   }
-  return { ...base, display: 'grid', gridTemplateRows: pageRowTracks(props.node.children, blocks.value) }
+  if (!plan) return { ...base, display: 'grid', gridTemplateRows: pageRowTracks(node.children, blocks.value) }
+  const vars: Record<string, string> = {}
+  for (const t of ALL_TIERS) {
+    const kids = tierVisibleChildren(node, plan.collapsed[t])
+    vars[`--r-${t}`] = kids.length ? pageRowTracks(kids, blocks.value) : 'none'
+  }
+  return { ...base, display: 'grid', ...vars }
 })
+/** The grid's per-tier class: stack threshold (horizontal) or row tracks (vertical). */
+const viewGridClass = computed(() => (usePlan.value ? (viewHorizontal.value ? TIER_STACK_CLASS : TIER_ROWS_CLASS) : ''))
+
 function viewChildStyle(i: number): CSSProperties {
   if (props.node.type !== 'split' || !viewHorizontal.value) return {}
   // No longer stretched (#3865), so floor each pane at its block's minimum height — the
@@ -246,13 +298,35 @@ function viewChildStyle(i: number): CSSProperties {
   const child = props.node.children[i]!
   const size = child.defaultSize ?? (100 / props.node.children.length)
   const floor = Math.round(childSizings.value[i]!.hardMinWidth)
-  return {
-    flexGrow: String(size),
+  const rest = {
     flexShrink: '1',
     flexBasis: 'calc((var(--stack-at) - 100%) * 999)',
     minWidth: `min(${floor}px, 100%)`,
     minHeight,
   }
+  const sizes = planSizes.value
+  if (!sizes) return { flexGrow: String(size), ...rest }
+  const vars: Record<string, string> = {}
+  for (const t of ALL_TIERS) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
+  return { ...vars, ...rest }
+}
+/** The tiers at which child `i`'s whole subtree is folded (→ its wrapper hides there). */
+function paneHideTiers(i: number): LayoutTier[] {
+  const ctx = tierCtx.value
+  if (!usePlan.value || !ctx || props.node.type !== 'split') return []
+  const child = props.node.children[i]!
+  return ALL_TIERS.filter(t => isSubtreeCollapsed(child, new Set(ctx.plan.collapsed[t])))
+}
+/** The wrapper's tier classes: per-tier grow (horizontal fill pane) + per-tier hide. */
+function viewChildClass(i: number): string {
+  if (!usePlan.value) return ''
+  const grow = viewHorizontal.value && !hugAlongAxis.value[i] ? TIER_GROW_CLASS : ''
+  return [grow, hideClasses(paneHideTiers(i))].filter(Boolean).join(' ')
+}
+/** After mount: CSS already hides this pane at the measured tier → unmount its content. */
+function hiddenNow(i: number): boolean {
+  const tier = tierCtx.value?.tier
+  return tier != null && paneHideTiers(i).includes(tier)
 }
 
 // --- FLIP reflow on structural change (#943) ------------------------------------
@@ -384,11 +458,14 @@ const PaneCollapseSync = defineComponent({
        with ZERO ResizeObserver and NO generated CSS (see `viewGridStyle` / `viewChildStyle`):
        a horizontal split is a wrapping flex row that stacks at its soft floor via the inline
        `--stack-at` variable; a vertical split is a content-flow grid. No USplitter
-       (its observer flooded the console). Excludes in-place-collapse (still USplitter). -->
+       (its observer flooded the console). Excludes in-place-collapse (still USplitter).
+       Under a published responsive renderer (#4866) the per-size values are tier classes
+       + inline `--g/--s/--r-<t>` vars, and folded panes' wrappers carry per-tier hide classes. -->
   <div
     v-else-if="node.type === 'split' && !interactive && !inPlace"
     ref="viewGridRef"
     class="croutonviewgrid"
+    :class="viewGridClass"
     :style="viewGridStyle"
   >
     <div
@@ -396,9 +473,11 @@ const PaneCollapseSync = defineComponent({
       :key="i"
       data-crouton-pane
       class="croutonpane min-h-0 min-w-0 overflow-hidden"
+      :class="viewChildClass(i)"
       :style="viewChildStyle(i)"
     >
       <CroutonLayoutRenderer
+        v-if="!hiddenNow(i)"
         :node="child"
         :interactive="false"
         @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
@@ -453,7 +532,7 @@ const PaneCollapseSync = defineComponent({
         :key="i"
         data-crouton-pane
         class="croutonpane min-h-0 min-w-0"
-        :style="hugAlongAxis[i] ? 'flex:0 0 auto' : 'flex:1 1 0'"
+        :style="hugPaneStyle(hugAlongAxis[i]!, node.direction, childSizings[i]!.minHeight)"
       >
         <CroutonLayoutRenderer
           :node="child"

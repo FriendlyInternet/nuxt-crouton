@@ -1,6 +1,9 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { z } from 'zod'
+import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
+import { croutonAssets } from '../../../../database/schema'
 import { updateCroutonAsset } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
@@ -29,7 +32,15 @@ export default defineEventHandler(async (event) => {
 
   // id, teamId, userId and updatedBy are server-owned: taking them from the
   // body let a member move an asset into another team (#2278).
-  return await updateCroutonAsset(assetId, team.id, user.id, {
+  // The plain row before the save, for the Activité entry (#4785). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(croutonAssets)
+      .where(and(eq(croutonAssets.id, assetId), eq(croutonAssets.teamId, team.id)))
+  }
+  catch { before = null }
+
+  const result = await updateCroutonAsset(assetId, team.id, user.id, {
     filename: body.filename,
     pathname: body.pathname,
     contentType: body.contentType,
@@ -40,4 +51,14 @@ export default defineEventHandler(async (event) => {
     alt: body.alt,
     uploadedAt: body.uploadedAt
   } as Parameters<typeof updateCroutonAsset>[3], { seesAll: await can(team.id, user.id, 'collections:manage', event) })
+
+  // One Activité `update` with before/after; awaited and guarded: a hook failure never fails the save (#4785)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'update', collection: 'croutonAssets',
+      itemId: assetId, before, after: result as Record<string, unknown>, source: 'crouton-assets',
+    })
+  }
+  catch (err) { console.error('[crouton-assets] Activity hook failed:', err) }
+  return result
 })

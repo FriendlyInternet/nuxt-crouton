@@ -54,10 +54,7 @@
     "category": "addon",
     "ai": {
       "composables": [
-        {
-          "name": "useCroutonAnalytics",
-          "description": "track()/pageview()/identify()/optOut() with a swappable provider resolved from runtime config"
-        }
+        "useCroutonAnalytics"
       ]
     }
   },
@@ -162,8 +159,7 @@
         }
       ],
       "composables": [
-        "useAuth",
-        "useTeamContext"
+        "useAuth"
       ],
       "components": [
         "AccountSettingsModal",
@@ -610,15 +606,15 @@
     "category": "addon",
     "ai": {
       "composables": [
-        {
-          "name": "useCollectionChart",
-          "description": "Fetch and transform collection data for charting"
-        }
+        "useCollectionChart",
+        "useChartFilters"
       ],
       "components": [
         "CroutonChartsWidget",
         "CroutonChartsBlocksChartBlockRender",
-        "CroutonChartsBlocksChartBlockView"
+        "CroutonChartsBlocksChartBlockView",
+        "CroutonChartsBlocksChartFiltersBlockRender",
+        "CroutonChartsBlocksChartFiltersBlockView"
       ]
     }
   },
@@ -665,13 +661,15 @@
         "useCollections",
         "useCollectionImport",
         "useCroutonApps",
-        "useDisplayConfig"
+        "useDisplayConfig",
+        "useTeamContext"
       ],
       "components": [
         "CroutonCollection",
         "CroutonDetail",
         "CroutonFormLayout",
         "CroutonDefaultCard",
+        "CroutonPanel",
         "CroutonPillNotice",
         "CroutonImageUpload",
         "CroutonBlockFrame",
@@ -696,12 +694,14 @@
         "CroutonKanbanColumn",
         "CroutonItemButtonsMini",
         "CroutonItemCardMini",
+        "CroutonPageHeader",
         "CroutonOptionsFieldCardMini",
         "CroutonQrCode",
         "CroutonRedirectsCard",
         "CroutonRedirectsList",
         "CroutonSubBar",
         "CroutonTableHeader",
+        "CroutonTabs",
         "CroutonTabsPanel",
         "CroutonTreeView",
         "CroutonUsersCardMini",
@@ -739,7 +739,8 @@
         "CroutonEditorBlocks",
         "CroutonEditorVariables",
         "CroutonEditorPreview",
-        "CroutonEditorWithPreview"
+        "CroutonEditorWithPreview",
+        "CroutonEditorInserterList"
       ]
     }
   },
@@ -761,7 +762,12 @@
     "bundled": false,
     "aiHint": "use when app needs audit trail or event tracking",
     "dependencies": [],
-    "category": "addon"
+    "category": "addon",
+    "ai": {
+      "components": [
+        "CroutonActivityItemHistory"
+      ]
+    }
   },
   "flow": {
     "alias": "flow",
@@ -814,7 +820,8 @@
         "CroutonI18nInput",
         "CroutonI18nLanguageSwitcher",
         "CroutonI18nListCards",
-        "TranslationsUiList"
+        "TranslationsUiList",
+        "TranslationsUiCard"
       ]
     }
   },
@@ -834,6 +841,7 @@
         "CroutonLayoutCollection",
         "CroutonLayoutForm",
         "CroutonLayoutRenderer",
+        "CroutonLayoutResponsiveRenderer",
         "CroutonLayoutSpikeStats",
         "CroutonLayoutStoreScope"
       ]
@@ -1577,7 +1585,10 @@
         "SalesPosOrdersList",
         "SalesAdminPosSidebar",
         "SalesSettingsReceiptSettingsModal",
-        "SalesSettingsPrintPreviewModal"
+        "SalesSettingsPrintPreviewModal",
+        "SalesLayoutProducts",
+        "SalesLayoutOrder",
+        "SalesLayoutOffline"
       ]
     }
   },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import { buildBinderBasePath } from '../utils/page-path'
+import { resolveItemSeo } from '../utils/item-seo'
 /**
  * Collection Binder Renderer
  *
@@ -238,7 +239,26 @@ const isLoading = computed(() => {
 const isOrphaned = computed(() =>
   isItemView.value && detailStatus.value === 'success' && !detailItem.value
 )
-const { t } = useT()
+const { t, tContent } = useT()
+
+// Item route owns the head (#4421): PublicPage skips title/description/og/
+// twitter when binderItemId is set. binderItemId is fixed per page instance.
+if (isItemView.value) {
+  const display = collectionName.value ? useDisplayConfig(collectionName.value) : {}
+  const itemSeo = computed(() =>
+    detailItem.value ? resolveItemSeo(detailItem.value, display, tContent) : null
+  )
+  const seoTitle = computed(() => itemSeo.value?.title || props.page.title)
+  const seoDescription = () => itemSeo.value?.description || undefined
+  useHead({ title: seoTitle })
+  useSeoMeta({
+    description: seoDescription,
+    ogTitle: seoTitle,
+    ogDescription: seoDescription,
+    twitterTitle: seoTitle,
+    twitterDescription: seoDescription
+  })
+}
 </script>
 
 <template>

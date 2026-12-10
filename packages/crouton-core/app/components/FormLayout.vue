@@ -30,12 +30,6 @@ const activeSection = computed({
 })
 
 // Enhance navigation items with error indicators
-// Many tabs don't fit a phone: show icons only below `sm` (labels stay for
-// screen readers). Only when every tab has an icon, so none renders empty.
-const tabsIconOnlyOnMobile = computed(() =>
-  props.navigationItems.length > 3 && props.navigationItems.every(item => item.icon)
-)
-
 const enhancedNavigationItems = computed(() => {
   return props.navigationItems.map((item) => {
     const errorCount = props.tabErrors[item.value] || 0
@@ -43,9 +37,9 @@ const enhancedNavigationItems = computed(() => {
     if (errorCount > 0) {
       return {
         ...item,
-        // Add red error badge
+        // Add red error badge ('error' is the Nuxt UI 4 semantic red; 'red' renders grey)
         badge: {
-          color: 'red' as const,
+          color: 'error' as const,
           variant: 'solid' as const,
           // Use a dot or the error count
           label: '●'
@@ -74,27 +68,25 @@ const sidebarAccordionItems = computed(() => [{
     <!-- Header Slot -->
     <div
       v-if="$slots.header"
-      class="mb-6 "
+      class="mb-4"
     >
       <slot name="header" />
     </div>
     <!-- Main Container with responsive max-width -->
     <div
-      class="flex flex-col gap-6 w-full mx-auto flex-grow "
+      class="flex flex-col gap-4 w-full mx-auto flex-grow"
     >
       <!-- Grid Container (only when sidebar exists) -->
-      <div :class="hasSidebar ? '@container grid grid-cols-1 @lg:grid-cols-3 gap-6' : 'flex flex-col flex-1 min-h-0'">
+      <div :class="hasSidebar ? '@container grid grid-cols-1 @lg:grid-cols-3 gap-4' : 'flex flex-col flex-1 min-h-0'">
         <!-- Main Area -->
-        <div :class="hasSidebar ? '@lg:col-span-2 space-y-6' : 'flex-1 flex flex-col gap-6 min-h-0'">
+        <div :class="hasSidebar ? '@lg:col-span-2 space-y-4' : 'flex-1 flex flex-col gap-4 min-h-0'">
           <!-- Tab Navigation (optional) -->
 
-          <UTabs
+          <CroutonTabs
             v-if="tabs && navigationItems.length"
             v-model="activeSection"
             :items="enhancedNavigationItems as any"
-            :content="false"
-            :ui="tabsIconOnlyOnMobile ? { label: 'sr-only sm:not-sr-only' } : undefined"
-            class="w-full"
+            :flush="!hasSidebar"
           />
           <!-- Main Content Slot -->
           <slot
@@ -106,7 +98,7 @@ const sidebarAccordionItems = computed(() => [{
           <!-- Mobile / Small area: Accordion at top (only when sidebar exists) -->
           <div
             v-if="hasSidebar"
-            class="@lg:hidden mb-6"
+            class="@lg:hidden mb-4"
             :ui="{ body: 'sm:p-4 ' }"
           >
             <UAccordion :items="sidebarAccordionItems">
@@ -125,14 +117,14 @@ const sidebarAccordionItems = computed(() => [{
           class="@lg:col-span-1"
         >
           <!-- Desktop: Regular sidebar column -->
-          <div class="hidden @lg:block space-y-6">
+          <div class="hidden @lg:block space-y-4">
             <slot name="sidebar" />
           </div>
         </div>
       </div>
     </div>
     <!-- Footer Slot -->
-    <div v-if="$slots.footer" class="py-6">
+    <div v-if="$slots.footer" class="pt-4">
       <slot name="footer" />
     </div>
   </div>

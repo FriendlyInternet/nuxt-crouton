@@ -1,0 +1,9 @@
+{
+  "auth": {
+    "consent": {
+      "scopes": {
+        "logs": "lire les journaux de la console du navigateur des versions de prévisualisation"
+      }
+    }
+  }
+}

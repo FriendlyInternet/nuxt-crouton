@@ -5,6 +5,16 @@
   },
   "bookings": {
     "title": "Bookings",
+    "charts": {
+      "byDate": { "title": "Bookings per month" },
+      "byLocation": { "title": "Bookings per location" },
+      "filters": { "location": "Location", "status": "Status" },
+      "byStatus": { "title": "Booking status" },
+      "bySlot": { "title": "Bookings per time slot" },
+      "byGroup": { "title": "Bookings per group" },
+      "needsCharts": "Add the charts package to show this chart",
+      "unknownPreset": "This chart type is not available"
+    },
     "booking": "Booking",
     "location": "Location",
     "date": "Date",
@@ -148,9 +158,14 @@
         "cancel": "Cancel"
       }
     },
+    "map": {
+      "needsMaps": "Add the maps package to show the map",
+      "noCoordinates": "No location has coordinates yet"
+    },
     "createCard": {
       "editBookingFor": "Edit booking for",
       "newBookingFor": "New booking for",
+      "savedFor": "Booking saved for {date}",
       "product": "Product",
       "time": "Time",
       "amount": "Amount",
@@ -159,7 +174,20 @@
       "sure": "sure?",
       "cancel": "Delete",
       "save": "Save",
-      "create": "Create"
+      "create": "Create",
+      "readOnly": "New bookings can't be made in preview.",
+      "pickDay": "Pick a day",
+      "missing": {
+        "location": "Select a location",
+        "date": "Pick a day",
+        "closed": "This day is closed",
+        "product": "Pick a product",
+        "group": "Pick {groups}",
+        "time": "Pick a time",
+        "slot": "A chosen time isn't available",
+        "amount": "Pick an amount that fits",
+        "limit": "Monthly booking limit reached"
+      }
     },
     "activity": {
       "someone": "Someone",
@@ -180,7 +208,8 @@
       "all": "All",
       "map": "Map",
       "cancelled": "Show cancelled",
-      "addLocation": "Add Location"
+      "addLocation": "Add Location",
+      "locationMenu": "Location options"
     },
     "locationForm": {
       "locationDetails": "Location Details",
@@ -228,7 +257,6 @@
       "unknownMember": "Unknown"
     },
     "emailTemplates": {
-      "title": "Email Templates",
       "description": "Configure automated email notifications for bookings",
       "newTemplate": "New Template",
       "add": "Add",
@@ -278,7 +306,6 @@
       }
     },
     "emailLogs": {
-      "title": "Email Logs",
       "description": "Track sent booking notification emails",
       "refresh": "Refresh",
       "totalEmails": "Total Emails",
@@ -478,16 +505,20 @@
     },
     "collections": {
       "locations": {
-        "title": "Locations"
+        "title": "Locations",
+        "singular": "Location"
       },
       "bookings": {
-        "title": "Bookings"
+        "title": "Bookings",
+        "singular": "Booking"
       },
       "settings": {
-        "title": "Settings"
+        "title": "Settings",
+        "singular": "Settings"
       },
       "emailtemplates": {
-        "title": "Email Templates"
+        "title": "Email Templates",
+        "singular": "Email template"
       },
       "emaillogs": {
         "title": "Email Logs"

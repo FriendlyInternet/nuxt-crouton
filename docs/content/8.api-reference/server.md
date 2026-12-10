@@ -55,6 +55,41 @@ isEncryptedSecret(value: string): boolean
 
 _Source: `packages/crouton-core/server/utils/encryption.ts`_
 
+## readRedirectBefore
+
+The redirect row as it is now, or null when missing or the read fails.
+
+```ts
+readRedirectBefore(teamId: string, redirectId: string): Promise<Row | null>
+```
+
+_Source: `packages/crouton-core/server/utils/redirectActivity.ts`_
+
+## recordRedirectActivity
+
+Ask for one Activité entry for a redirect save; a hook failure is only logged.
+
+```ts
+recordRedirectActivity(input: RedirectActivityInput): Promise<void>
+```
+
+_Source: `packages/crouton-core/server/utils/redirectActivity.ts`_
+
+### Types in `redirectActivity.ts`
+
+### RedirectActivityInput
+
+| Member | Type | Required | Description |
+| --- | --- | --- | --- |
+| `event` | `H3Event` | yes |  |
+| `teamId` | `string` | yes |  |
+| `operation` | `'create' \| 'update' \| 'delete'` | yes |  |
+| `itemId` | `string` | yes |  |
+| `before` | `Row \| null` | no |  |
+| `after` | `Row \| null` | no |  |
+
+_Source: `packages/crouton-core/server/utils/redirectActivity.ts`_
+
 ## redirectKey
 
 Redirects are scoped to the team that owns them.

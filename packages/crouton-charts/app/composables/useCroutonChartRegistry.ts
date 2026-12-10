@@ -11,6 +11,7 @@
  * other packages can read it directly via useState() without importing
  * from crouton-charts.
  */
+import type { ChartFilterDef } from '../utils/chart-filters'
 
 export interface ChartPresetConfig {
   /** Direct API path. Supports {teamId} placeholder. Bypasses collection registry. */
@@ -34,6 +35,8 @@ export interface ChartPreset {
   /** Source package (e.g., 'crouton-bookings') */
   package: string
   config: ChartPresetConfig
+  /** Page filters this chart follows (#3949); the filter bar shows what the page's charts declare */
+  filters?: ChartFilterDef[]
 }
 
 export function useCroutonChartRegistry() {

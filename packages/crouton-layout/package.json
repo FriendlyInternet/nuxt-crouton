@@ -18,13 +18,14 @@
     "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "files": [
     "app",
     "server",
+    "i18n",
     "crouton.manifest.ts",
     "nuxt.config.ts",
     "README.md",
@@ -50,6 +51,9 @@
   "homepage": "https://github.com/FriendlyInternet/nuxt-crouton#readme",
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
     "@fyit/crouton-auth": "workspace:0.x",

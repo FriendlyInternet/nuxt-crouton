@@ -159,6 +159,7 @@ jobs:
       - uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # ── CLAIM GUARD (#1890) — is someone already on this issue? ──────────────────────
       # Five workflows stamped `status:in-progress` and NOTHING read it, so two runners could
@@ -207,6 +208,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const issue_number = Number('${{ inputs.issue || github.event.issue.number }}')
             const tc = await import(`${process.env.GITHUB_WORKSPACE}/scripts/traffic-control.mjs`)
             const mode = process.env.MODE
@@ -249,6 +251,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             try {
               const issue_number = Number('${{ inputs.issue || github.event.issue.number }}')
               const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
@@ -414,6 +417,7 @@ jobs:
           # pi-commit-plan.mjs imports ./pi-edited-files.mjs relatively, so stash it alongside (#1849).
           cp scripts/pi-commit-plan.mjs "$RUNNER_TEMP/pi-commit-plan.mjs"
           cp scripts/revise-base.mjs "$RUNNER_TEMP/revise-base.mjs"
+          cp scripts/finish-base.mjs "$RUNNER_TEMP/finish-base.mjs"  # new-build base merge (#4962)
           cp scripts/revise-merge-guard.mjs "$RUNNER_TEMP/revise-merge-guard.mjs"
           # Push-failure classifier + "does GitHub hold the base merge" check (#3347).
           cp scripts/revise-push.mjs "$RUNNER_TEMP/revise-push.mjs"
@@ -749,7 +753,7 @@ jobs:
         run: |
           set -uo pipefail
           gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?since=${SINCE}&per_page=100" \
-            --jq '[.[] | select(.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- pipeline-plan:v1 -->[ \\t]*(\\r?\\n|\\z)"))] | last | .body // empty' > "$RUNNER_TEMP/plan.md"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | test("\\A(?:[ \\t]*<!--[^\\n]*-->[ \\t]*\\r?\\n)*[ \\t]*<!-- pipeline-plan:v1 -->[ \\t]*(\\r?\\n|\\z)")))] | last | .body // empty' > "$RUNNER_TEMP/plan.md"
           if [ ! -s "$RUNNER_TEMP/plan.md" ]; then
             echo "::error::plan run posted no plan comment (marker <!-- pipeline-plan:v1 -->) — #2755"
             echo "ok=0" >> "$GITHUB_OUTPUT"; exit 1
@@ -764,7 +768,7 @@ jobs:
           echo "ok=1" >> "$GITHUB_OUTPUT"
           # #3210 — tick "Plan posted" (the Mockup line is derived from the thread, #4524; cosmetic; never fails the run).
           PLAN_URL="$(gh api --paginate "repos/${{ github.repository }}/issues/${ISSUE}/comments?since=${SINCE}&per_page=100" \
-            --jq '[.[] | select(.body | contains("<!-- pipeline-plan:v1 -->"))] | last | .html_url // empty' | tail -n 1)"
+            --jq '[.[] | select(.user.login == "nuxt-harness[bot]" and (.body | contains("<!-- pipeline-plan:v1 -->")))] | last | .html_url // empty' | tail -n 1)"
           GITHUB_REPOSITORY="${{ github.repository }}" node scripts/flow-checklist.mjs "$ISSUE" plan --link "$PLAN_URL" || true
           if [ "$(echo "$VERDICT" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).unverified)')" = "true" ]; then
             gh issue edit "$ISSUE" --add-label "plan:unverified" || true
@@ -898,9 +902,8 @@ jobs:
               BASE_SHA="$REV_START"
             fi
           else
-            git checkout -f -B "$BR" "origin/${BASE}" 2>&1 | tail -1
-            # The branch point, captured BEFORE the two commits below, so "what did this run change"
-            # is a real diff rather than a guess at HEAD~n (the run may make one commit or two).
+            WORK_START="$(node "$RUNNER_TEMP/finish-base.mjs" start "origin/${BASE}")"  # #4962: commit on the commit the worker started from
+            git checkout -f -B "$BR" "$WORK_START" 2>&1 | tail -1
             BASE_SHA="$(git rev-parse HEAD)"
           fi
           RUN_START="$(git rev-parse HEAD)"
@@ -929,6 +932,7 @@ jobs:
             git commit -q -m "$GEN_SUBJECT" -m "🤖 pi worker — generator/CLI output (e.g. crouton generate), committed separately from the inputs (#1849). Refs #${ISSUE}"
             echo "commit 2: $NGEN generated file(s)"
           fi
+          [ -z "${REV_START:-}" ] && BASE_SHA="$(node "$RUNNER_TEMP/finish-base.mjs" merge "origin/${BASE}" "$WORK_START")"
           N=$((NIN + NGEN))
           [ "$N" -eq 0 ] && echo "nothing to commit (no real changes vs ${BASE})"
 
@@ -998,8 +1002,8 @@ jobs:
               BODY_NOW="$(gh pr view "${RPR:-0}" --json body -q .body 2>/dev/null | node "$RUNNER_TEMP/revise-outcome.mjs" key 2>/dev/null || true)"
               BODY_CHANGED=false
               [ -n "${REV_BODY_KEY:-}" ] && [ -n "$BODY_NOW" ] && [ "$BODY_NOW" != "$REV_BODY_KEY" ] && BODY_CHANGED=true
-              LAST_V="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" --jq '.[].body' 2>/dev/null | grep -o 'build-review-verdict:[a-z-]*' | tail -1 | sed 's/.*://' || true)"
-              ROUND_N="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" --jq '.[].body' 2>/dev/null | grep -c '<!-- build-review-verdict:no-go -->' || true)"
+              LAST_V="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" --jq '.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | .body' 2>/dev/null | grep -o 'build-review-verdict:[a-z-]*' | tail -1 | sed 's/.*://' || true)" # why: no verdict yet (grep finds none) is a valid empty answer
+              ROUND_N="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/issues/${RPR:-0}/comments?per_page=100" 2>/dev/null | node "$RUNNER_TEMP/pi-run/scripts/lib/build-review-rounds.mjs" 2>/dev/null || true)" # #5001: no-gos since the newest go, same helper as build-review.yml PRIOR; the RUNNER_TEMP copy (baseline step) survives the branch switch; empty on failure → 0
               OUT="$(node "$RUNNER_TEMP/revise-outcome.mjs" decide "$(jq -nc --argjson b "$BODY_CHANGED" --argjson o "$BASE_ONLY" --argjson r "$([ "${REPLIED:-0}" -gt 0 ] && echo true || echo false)" --arg v "$LAST_V" --argjson n "${ROUND_N:-0}" --arg base "$BASE" --arg from "${FEEDBACK_FROM:-}" --arg rc "${REQUEST_RC:-}" '{bodyChanged:$b,baseOnly:$o,replied:$r,verdict:$v,round:$n,base:$base,from:$from,requestRc:$rc}')")"
               MSG="$(echo "$OUT" | jq -r .message)"
               NOTE="$(echo "$OUT" | jq -r .note)"; REREVIEW="$(echo "$OUT" | jq -r .rereview)"
@@ -1366,8 +1370,8 @@ jobs:
           fi
 
       # #4192: the worker writes its question to a file instead of posting it; this posts it with
-      # status:blocked and, when its work-<issue> PR is open, a reply record so the owner's first
-      # answer re-runs the worker on that PR. Before the artifact gate, which counts the hold.
+      # status:blocked and a reply record, so the owner's first answer re-runs the worker (its PR, or
+      # a restart or re-plan when none is open, #5038). Before the artifact gate, which counts the hold.
       - id: question
         if: ${{ !cancelled() && steps.claim.outcome != 'failure' && inputs.mode != 'plan' }}
         env:
@@ -1609,8 +1613,13 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { data } = await github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: 'traffic:waiting', per_page: 1 })
             if (data.length) core.setOutput('waiting', '1')
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # ── Re-check traffic when a PR becomes held (#3583) or this run ends while tickets wait (#3403) ────────────────────────────────────
   # A draft PR waits on the owner, not on a build, so same-package tickets parked behind it
@@ -1661,6 +1670,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:
@@ -1689,3 +1699,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DATA_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node scripts/plan-ledger.mjs --write "${{ inputs.issue }}"
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save

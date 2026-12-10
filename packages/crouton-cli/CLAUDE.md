@@ -187,6 +187,7 @@ Failure contract (strengthens #1302 / #1286, fixes #1357's exit-0 disease):
   `cause: 'no-db-generate-script'`; the summary's step 1 says to add the script.
 - **drizzle-kit error** → `{ reason: 'generate-failed', detail }` → non-zero.
 
+Every scaffold (with or without `--cf`) gets `drizzle.config.ts` and the `db:generate` script (#4751).
 The scaffolded `drizzle.config.ts` (`tmplDrizzleConfig`) calls
 `resolveSchemaSourcesSync(process.cwd())` at runtime — a **sync** resolver
 (drizzle-kit's esbuild config loader is CJS and rejects top-level await), imported
@@ -222,9 +223,11 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
+| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` + `@nuxthub/core` deps | always | always (#4751, #4797) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
-`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm dev`.
+`--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
+The CLI imports no other `@fyit/*` package at runtime — `npx` installs only the CLI, so a runtime import of e.g. crouton-core throws outside the monorepo (#4950; guarded by `tests/unit/no-undeclared-fyit-imports.test.ts`).
 `--noCf` is kept as a deprecated alias for `--no-cf`.
 
 ### Init Options
@@ -268,7 +271,7 @@ crouton init my-site --site --poc
    CF scaffolds get `db:seed` / `db:seed:staging` (`crouton-seed`) scripts (#4377).
 2. **generate** — Generates collections from `crouton.config.js` (if collections are defined);
    if generation throws, init prints the real error and skips migrations, and it says
-   'no collections' only when the config has none (#4377).
+   'no collections' only when the config has none and generate did not throw (#4377, #4950).
 3. **migrations** — Generates the initial D1 migrations **directly** (drizzle-kit,
    no Nuxt build — see the `crouton add` section). On an out-of-monorepo scaffold
    whose deps aren't installed (so a layer can't resolve) it **defers** and the
@@ -319,7 +322,6 @@ NOT Cloudflare Pages. Generated artifacts:
 | `deploy.config.json` | The opt-in the generic **Deploy Apps/POCs** pipeline reads (#481/#638) — `layerPackages` + the deploy URLs. #1367/#1371: `stagingUrl`/`productionUrl` are emitted **only with `--domain`** (= exactly when the matching custom-domain routes are written), so staging is `https://<name>-staging.<zone>` (NOT the prod pattern) for apps; a `--poc` gets `stagingUrl: https://<name>.<zone>` and no `productionUrl`, matching its only route and what `scripts/scaffold-poc-deploy.mjs` writes (#4142). **Without `--domain` → `stagingUrl: ""`**, and the deploy resolves the real `*.workers.dev` URL (#1369) rather than advertising an alias that was never bound (the dead-preview bug). `tmplDeployConfig` in `lib/scaffold-app.ts` |
 | `scripts/sync-wrangler-ids.mjs` | After provisioning, queries `wrangler d1 list`/`kv namespace list` and writes the ids back into `wrangler.jsonc` (D1 by `database_name`, KV by the deterministic `<worker>-<binding>` title). Idempotent, comment-preserving |
 | `scripts/inject-wrangler-env.mjs` | Re-injects the `env` block Nitro strips from `.output/server/wrangler.json` (nitro#3429) + drops the redirect so `--env staging` deploys work |
-| `drizzle.config.ts` | Resolves the bundled schema path (`.nuxt/` or the cache buildDir) so `db:generate` works unedited |
 
 Both `scripts/*.mjs` are **app-name-agnostic** (they read the app's own
 `wrangler.jsonc`), shipped as raw templates in `lib/templates/wrangler/` and copied
@@ -398,12 +400,16 @@ crouton db-pull --config ./custom-wrangler.jsonc
 Re-running the generator over an existing collection **preserves files that already exist**
 by default — it never silently clobbers hand-edits — and reports what it skipped
 (`⏭ preserved N existing file(s) — use --force to overwrite`). Files that don't exist yet are
-always written, so a schema change still scaffolds new artifacts. Pass **`--force`** to overwrite
+always written, so a schema change still scaffolds new artifacts. Missing files are still written,
+except when a new file needs something a kept file doesn't have (e.g. turning a collection sortable
+adds `reorder.patch.ts`, which needs `reorderSiblings…` the kept `queries.ts` lacks) — then the run
+stops before writing anything and asks for `--force` (#4439, `lib/utils/regenerate-guard.ts`). Pass **`--force`** to overwrite
 existing scaffold files (this is what the generated files' *"regeneration requires --force flag"*
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract test: `tests/integration/regenerate-preserve.test.ts`.
+(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`.
 
 ## Key Files
 
@@ -468,13 +474,16 @@ lib/generators/
 }
 ```
 
-**`refTarget` must name a collection that exists (#1957).** It is validated in `writeScaffold`
+**`refTarget` must name a collection that exists (#1957).** A collection exists when it is in
+the config's `targets`, owned by an extended package (#2311), or already generated in the app —
+the last by its folder name only (`locations`, not `location`), because the import uses the raw
+`refTarget` as the folder (#4447). It is validated in `writeScaffold`
 *before* anything is written: an unknown target throws `RefTargetError` naming the collection,
 the field, the bad target and the collections that do exist. Previously `database-queries.ts`
 fell through its `// or unknown — fall back to existing behavior` branch and emitted an import
 to a nonexistent path, so the failure surfaced minutes later as an unresolvable module in the
-*build* (the #1825 chores case). The check no-ops when no collection map is available (no
-config/targets), since nothing can be verified there.
+*build* (the #1825 chores case). The check no-ops only when no collection is known at all — no
+config targets, no package-owned collection and nothing generated yet.
 
 ### Referencing a person (`refScope: "external"`)
 
@@ -703,6 +712,8 @@ server/utils/crouton-query-registry.ts   # Lazy-loaded query function registry
 crouton.layout.json                       # Deterministic default layout tree (#709) — seeded into layout_configs
 ```
 
+Generated POST / PATCH / DELETE endpoints call `crouton:activity` after a successful save (PATCH/DELETE pass the plain row read before it; `collection` is `<layerCamelCase><PascalCasePlural>`, the same key the browser tracker sends), so every new list records its changes on Activité; a hook failure never fails the save. Move / reorder do not record (#4766).
+
 ## Generated Tests (#785)
 
 With `--tests` (or `tests: true` on a collection) a generated collection ships a
@@ -733,13 +744,17 @@ runtime logic the schema-smoke can't: **team-scoping** (an unauthenticated
 request is rejected and never writes; the happy path calls the query with the
 *resolved team's* id — flip `teamId: team.id` in a handler and the test goes red)
 and **error paths** (invalid body → rejected before any write, missing id param →
-400, a not-found surfaced by the query → 404).
+400, a not-found surfaced by the query → 404), and **Activité** (#4766: a successful
+create/update/delete asks for exactly one `crouton:activity` entry, a failed save
+none, a failing hook or before-read never fails the save).
 
-- **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`)
-  and the generated `./server/database/queries` module are `vi.mock`ed; the H3/Nitro
+- **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`),
+  the generated `./server/database/queries` module and `nitropack/runtime`
+  (`useNitroApp` → a `hookSpy`) are `vi.mock`ed; the H3/Nitro
   auto-imports the handlers call (`defineEventHandler`, `getQuery`,
   `getRouterParams`, `readBody`, `readValidatedBody`, `createError`,
-  `useServerTiming`) are provided as globals via `vi.hoisted` (so the route's
+  `useServerTiming`, and `useDB` as a chainable `select().from().where()` driven by
+  a `whereSpy`) are provided as globals via `vi.hoisted` (so the route's
   `export default defineEventHandler(...)` evaluates at import); each handler runs
   against a plain fake H3 event. No Nuxt server, no DB, no network.
 - **Same `--tests` gate** as the schema-smoke — it rides the one `tests` flag
@@ -939,8 +954,8 @@ features: {
 |--------|------|-------------|
 | `name` | string | Collection name (required) |
 | `fieldsFile` | string | Path to JSON schema file (required) |
-| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships |
-| `sortable` | boolean \| object | Enable drag-drop reordering |
+| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439) |
+| `sortable` | boolean \| object | Enable drag-drop reordering; the order field is always `order` — `orderField` accepts only `'order'`, any other value stops the generator (#4439) |
 | `seed` | boolean \| object | Generate seed data file with Faker |
 | `collab` | boolean | Enable real-time presence indicators |
 | `translatable` | boolean | Mark all string fields as translatable |

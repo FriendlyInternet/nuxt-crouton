@@ -50,6 +50,16 @@ useCollectionExport(collection: string): UseCollectionExportReturn
 
 _Source: `packages/crouton-core/app/composables/useCollectionExport.ts`_
 
+## useCollectionFormLabel
+
+Form labels in the site's language (#4768).
+
+```ts
+useCollectionFormLabel()
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionFormLabel.ts`_
+
 ## useCollectionImport
 
 Collection import composable
@@ -69,6 +79,16 @@ useCollectionItem(collection: string, id: string | Ref<string> | (() => string))
 ```
 
 _Source: `packages/crouton-core/app/composables/useCollectionItem.ts`_
+
+## useCollectionLabel
+
+The label a collection is shown with everywhere in the admin (menu, page header, workspace): adminNav.label || displayName, translated; else the name without its layer prefix.
+
+```ts
+useCollectionLabel()
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionLabel.ts`_
 
 ## useCollectionMutation
 
@@ -442,6 +462,28 @@ useTableData(options: UseTableDataOptions)
 ```
 
 _Source: `packages/crouton-core/app/composables/useTableData.ts`_
+
+## provideTabsPanel
+
+Called by CroutonTabsPanel: its top bar already holds the sidebar toggle and
+names the page, so TableHeader and CroutonPageHeader below it drop their own
+☰ (one ☰, not two — #4636, #4749).
+
+```ts
+provideTabsPanel(): void
+```
+
+_Source: `packages/crouton-core/app/composables/useTabsPanel.ts`_
+
+## useInTabsPanel
+
+`true` inside a CroutonTabsPanel.
+
+```ts
+useInTabsPanel(): boolean
+```
+
+_Source: `packages/crouton-core/app/composables/useTabsPanel.ts`_
 
 ## useTeamContext
 

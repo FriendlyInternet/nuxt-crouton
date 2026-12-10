@@ -12,7 +12,7 @@ import { getOrCreateRoom, clearRoom } from '../server/utils/collabRoomStore'
 
 // Plugins call defineNuxtPlugin at import time, so it must exist before they load
 ;(globalThis as any).defineNuxtPlugin = (fn: any) => fn
-const collectionSyncPlugin = (await import('../app/plugins/collection-sync.client')).default
+const { default: collectionSyncPlugin, COLLECTION_SYNC_SETTLE_MS } = await import('../app/plugins/collection-sync.client')
 
 const WORKER = 'https://w.example'
 const SECRET = 'test-secret'
@@ -68,6 +68,8 @@ async function flush() {
     await nextTick()
     await new Promise(r => setTimeout(r, 0))
   }
+  // The plugin acts once the team has held for the settle time (#4777)
+  await new Promise(r => setTimeout(r, COLLECTION_SYNC_SETTLE_MS + 50))
 }
 
 function startPlugin() {

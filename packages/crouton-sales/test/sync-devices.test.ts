@@ -21,6 +21,25 @@ describe('sync-device', () => {
   })
 })
 
+// covers: T3 (#5041)
+describe('(z3) a page bar can hold the "Link a till" button', () => {
+  const read = (f: string) => readFileSync(join(__dirname, '../app/components/Sync', f), 'utf8')
+  it('Devices.vue hides its heading row and exposes pair/pairing', () => {
+    const src = read('Devices.vue')
+    expect(src).toContain('hideHeader?: boolean')
+    expect(src).toContain('v-if="!hideHeader"')
+    expect(src.match(/<SalesSyncPairingPanel\s/g)?.length).toBe(2)
+    expect(src).toMatch(/<SalesSyncPairingPanel[^>]*v-if="hideHeader"[^>]*hide-button/)
+    expect(src).toMatch(/defineExpose\(\{[\s\S]*pairing:/)
+  })
+  it('PairingPanel.vue can render the dialog only and exposes pair/pairing', () => {
+    const src = read('PairingPanel.vue')
+    expect(src).toContain('hideButton?: boolean')
+    expect(src).toContain('v-if="!hideButton"')
+    expect(src).toContain('defineExpose({ pair, pairing })')
+  })
+})
+
 describe('Sync screens use the shared helper', () => {
   const dir = join(__dirname, '../app/components/Sync')
   const screens = ['Status.vue', 'Details.vue', 'DeviceList.vue']

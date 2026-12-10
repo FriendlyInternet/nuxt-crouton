@@ -17,12 +17,13 @@ import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { printJobs } from '@fyit/crouton-printing/server/database/schema'
 import { requireTeamEvent } from '../../../../../../utils/team-event'
 import { deleteAllEventOrders, type DeleteEventOrdersOps } from '../../../../../../utils/delete-event-orders'
+import { recordSalesActivity } from '../../../../../../utils/order-activity'
 
 export default defineEventHandler(async (event) => {
   // sales:manage only (owner/admin by default) — bulk-destructive (#1519). Throws 403 for members.
   await requireCan(event, 'sales:manage')
   // Event must belong to this team; also hands back the db handle + eventId.
-  const { db, eventId } = await requireTeamEvent(event)
+  const { team, db, eventId } = await requireTeamEvent(event)
 
   const { salesOrders } = await import('../../../../../../../collections/orders/server/database/schema')
   const { salesOrderitems } = await import('../../../../../../../collections/orderitems/server/database/schema')
@@ -61,5 +62,19 @@ export default defineEventHandler(async (event) => {
   }
 
   const deleted = await deleteAllEventOrders(eventId, ops)
+
+  // One Activité entry per bulk delete, never one per order, none when nothing
+  // was deleted (#4831, owner's choice A). Never throws.
+  if (deleted.orders > 0) {
+    await recordSalesActivity({
+      event,
+      teamId: team.id,
+      operation: 'delete',
+      collection: 'salesOrders',
+      itemId: eventId,
+      before: { orders: deleted.orders }
+    })
+  }
+
   return { deleted }
 })

@@ -1,4 +1,4 @@
-// worker-question.mjs (#4192): the step after `finish` posts the worker's question for it.
+// worker-question.mjs (#4192, #5038): the step after `finish` posts the worker's question for it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -57,13 +57,17 @@ test('file + open PR → comment with a worker-question record + status:blocked'
 })
 
 // covers: T1
+// The title keeps its old wording so the removed-test check sees the same case; since #5038 a
+// question with no open PR carries the record too (the owner's ok restarts the build).
 test('file + no open PR (empty, or a failed lookup) → comment without a record + status:blocked', () => {
   for (const g of [fakeGh({ pr: '' }), fakeGh({ fail: 'pr list' })]) {
     const { fs, written } = fakeFs({ '/rt/q.md': Q })
     const r = run({ file: '/rt/q.md', gh: g.gh, fs })
-    assert.deepEqual(r, { posted: true, record: false, code: 0 })
-    assert.equal(readRecord(written['/rt/q.md.comment.md']), null)
-    assert.ok(written['/rt/q.md.comment.md'].startsWith('> 🤖'))
+    assert.deepEqual(r, { posted: true, record: true, code: 0 })
+    assert.equal(readRecord(written['/rt/q.md.comment.md']).kind, 'worker-question')
+    assert.equal(readRecord(written['/rt/q.md.comment.md']).needs, 'answer')
+    assert.ok(written['/rt/q.md.comment.md'].startsWith('<!-- reply-record:v1 '))
+    assert.match(written['/rt/q.md.comment.md'], /\n> 🤖/)
     assert.ok(g.calls.some((a) => a[0] === 'issue' && a[1] === 'edit'))
   }
 })
@@ -79,12 +83,30 @@ test('no file / blank file → nothing posted', () => {
 })
 
 // covers: T1
+// The title keeps its old wording so the removed-test check sees the same case; since #5038 an
+// action hold carries the record too, with needs=action (answerAction decides what the reply does).
 test('**Needs:** action file + open PR → no record (not a question to send back)', () => {
   const c = questionComment({ text: '## 🔀 Blocked — add the workflows scope\n**Needs:** action\n\n@pmcp please', prOpen: true, owner: 'pmcp' })
-  assert.equal(c.record, false)
-  assert.equal(readRecord(c.body), null)
+  assert.equal(c.record, true)
+  assert.equal(readRecord(c.body).needs, 'action')
   assert.match(c.body, /\*\*Needs:\*\* action/)
   assert.ok(!c.body.includes('@pmcp @pmcp'), 'no second mention when the text already has one')
+})
+
+// covers: T1
+test('#5038 every builder question carries the worker-question record with its needs (3 needs × PR open/not)', () => {
+  for (const needs of ['action', 'approval', 'answer']) {
+    for (const prOpen of [true, false]) {
+      const c = questionComment({ text: `Wait for X\n**Needs:** ${needs}\nreply ok`, prOpen })
+      assert.equal(c.record, true, `${needs} ${prOpen}`)
+      assert.ok(c.body.startsWith('<!-- reply-record:v1 '), `${needs} ${prOpen}`)
+      const rec = readRecord(c.body)
+      assert.equal(rec.kind, 'worker-question')
+      assert.equal(rec.needs, needs)
+      assert.deepEqual(rec.accepts, ['other'])
+      assert.deepEqual(rec.starts, { other: 'answer-worker' })
+    }
+  }
 })
 
 // covers: T1

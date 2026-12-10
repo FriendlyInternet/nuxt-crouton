@@ -34,7 +34,7 @@ test('an already-closed epic is ignored', () => {
 })
 
 // The production entry point, with a recording fake of the github-script octokit.
-function fake({ labels, perm = 'admin', kids = [], comments = [] }) {
+function fake({ labels, perm = 'admin', kids = [], comments = [], body = '' }) {
   const calls = []
   const github = {
     paginate: async (route, params) => {
@@ -44,7 +44,7 @@ function fake({ labels, perm = 'admin', kids = [], comments = [] }) {
     },
     rest: {
       issues: {
-        get: async () => ({ data: { state: 'open', labels: labels.map(name => ({ name })) } }),
+        get: async () => ({ data: { state: 'open', body, labels: labels.map(name => ({ name })) } }),
         listComments: Symbol('listComments'),
         createComment: async p => { calls.push(['comment', p.body]); return { data: {} } },
         update: async p => { calls.push(['update', p.state]); return { data: {} } },
@@ -88,4 +88,27 @@ test('runCloseEpic: "/close-epically" is not the command', async () => {
   f.context.payload.comment.body = '/close-epically'
   await runCloseEpic(f)
   assert.equal(f.calls.length, 0)
+})
+
+// #4936: an epic held only by steps listed in its own text never gets ready-to-close stamped; once
+// its postmortem is posted and every sub-issue is closed, `/close-epic` is the owner's way out.
+const PM_DONE = { body: '<!-- postmortem:done epic=#7 -->\nretro', user: { type: 'Bot', login: 'github-actions[bot]' } }
+const HELD_BODY = '## Steps (in this order)\n1. one\n2. two\n3. three\n4. four\n\n## Decisions log\n- 2026-12-07 — x\n'
+test('#4936 T10: decideCloseEpic — only ready-to-close missing + done → close; otherwise refuse', () => {
+  assert.deepEqual(decideCloseEpic({ labels: ['epic'], perm: 'write', done: true }), { action: 'close' })
+  assert.equal(decideCloseEpic({ labels: ['epic'], perm: 'write' }).action, 'refuse')
+  assert.equal(decideCloseEpic({ labels: [], perm: 'write', done: true }).action, 'refuse')
+})
+test('#4936 T10: runCloseEpic — postmortem posted, kids closed, epic-text steps pending → closed', async () => {
+  const f = fake({ labels: ['epic'], kids: [{ number: 1, state: 'closed' }], comments: [PM_DONE], body: HELD_BODY })
+  await runCloseEpic(f)
+  assert.deepEqual(f.calls.find(c => c[0] === 'update'), ['update', 'closed'])
+  assert.equal(f.calls.some(c => c[0] === 'dispatch'), false)
+})
+test('#4936: runCloseEpic — a rolling epic whose bot step list has an unwritten step still refuses', async () => {
+  const list = { body: '<!-- epic-steps:v1 -->\n```json\n' + JSON.stringify([{ title: 'a', goal: 'g', proves: 'p', blockedBy: [], ticket: 1 }, { title: 'b', goal: 'g', proves: 'p', blockedBy: [0], ticket: null }]) + '\n```', user: { type: 'Bot', login: 'nuxt-harness[bot]' } }
+  const f = fake({ labels: ['epic', 'tickets:rolling'], kids: [{ number: 1, state: 'closed' }], comments: [PM_DONE, list] })
+  await runCloseEpic(f)
+  assert.equal(f.calls.some(c => c[0] === 'update'), false)
+  assert.equal(f.calls.filter(c => c[0] === 'comment').length, 1)
 })

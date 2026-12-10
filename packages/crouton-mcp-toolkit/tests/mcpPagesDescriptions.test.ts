@@ -14,11 +14,14 @@ vi.hoisted(() => {
   g.defineMcpHandler = (def: unknown) => def
 })
 vi.mock('../server/mcp-pages/lib/deps', () => ({ pagesToolDeps: () => ({}), pagesAccess: () => undefined }))
+vi.mock('../server/mcp-pages/lib/core-settings-deps', () => ({ coreSettingsDeps: () => ({}) }))
 vi.mock('../server/mcp-pages/lib/auth', () => ({ resolveSignInAccess: async () => ({}), signInDeps: async () => ({}) }))
 
 import createPage from '../server/mcp-pages/tools/create-page'
 import editPage from '../server/mcp-pages/tools/edit-page'
 import setHomePage from '../server/mcp-pages/tools/set-home-page'
+import updatePageSettings from '../server/mcp-pages/tools/update-page-settings'
+import movePage from '../server/mcp-pages/tools/move-page'
 import pagesHandler from '../server/mcp-pages/index'
 import { TEXT_NODE_TYPES } from '../server/mcp-pages/lib/page-catalog'
 
@@ -62,12 +65,34 @@ describe('page tool descriptions (#4613)', () => {
     expect((setHomePage as unknown as Def).description).toMatch(/Never publishes/)
   })
 
+  // covers: T4 (#4194)
+  it('create_page points to update_page_settings / move_page; both new tools say they never publish and to reload an open editor', () => {
+    const create = (createPage as unknown as Def).description
+    expect(create).toContain('update_page_settings')
+    expect(create).toContain('move_page')
+    expect(create).not.toMatch(/can't be changed later/)
+    for (const tool of [updatePageSettings, movePage] as unknown as Def[]) {
+      expect(tool.description, tool.name).toMatch(/Never publishes/)
+      expect(tool.description, tool.name).toMatch(/reload/i)
+      expect(tool.description, tool.name).toMatch(/Pages editor/)
+    }
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    expect(instructions).toContain('update_page_settings')
+    expect(instructions).toContain('move_page')
+  })
+
   // covers: T4
   it('the connection instructions carry the live-vs-saved line and set_home_page', () => {
     const { instructions } = pagesHandler as unknown as { instructions: string }
     expect(instructions).toContain('create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing always tell the owner to click Save (Enregistrer).')
     expect(instructions).toContain('set_home_page')
     expect(instructions).toMatch(/markdown/)
+  })
+
+  // covers: #4743 T4
+  it('the connection instructions say the owner can throw away unsaved edits, so Claude re-reads the page', () => {
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    expect(instructions).toContain('The owner can throw away unsaved edits in the editor ("Reset to last save"): the page then goes back to its last saved version, so read_page again before editing further.')
   })
 
   // covers: T4

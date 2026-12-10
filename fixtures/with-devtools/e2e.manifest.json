@@ -3,16 +3,9 @@
   "collections": [
     {
       "key": "mainItems",
-      "heading": "Main Items",
+      "heading": "Items",
       "create": { "name": "e2e item" },
       "requiredField": "name"
-    }
-  ],
-  "surfaces": [
-    {
-      "name": "crouton-feedback glasses launcher mounts (via devtools installModule)",
-      "path": "/admin/{team}/crouton/mainItems",
-      "expect": { "visible": "button[aria-label='Feedback tools']", "a11y": false }
     }
   ],
   "i18n": {

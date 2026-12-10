@@ -8,12 +8,15 @@ import { stages, unstaged } from '../../harness.config.mjs'
 //   decideV1()             the v1 answer for a PR into a v1 epic branch: review only, GitHub does the CI wait (#3501).
 //   mergeDecisionCheck()   the check-run payload for an answer (pass = success, wait = in_progress, never neutral).
 //   skipBeforeReads() / applySharedCodeHold()  the pre-read skips and the packages/ + workflows hold.
+//   needsOwnerOk()         would the owner's `ok` be what merges this reviewed-go PR? (the build-review "Next" line, #4164)
 //
 //   (#3467) A merge commit after the owner's `ok` keeps the ok but may have resolved conflicts, so the PR
 //   also waits for a build-review `go` on the CURRENT head (`headReview.kind === 'other'`); on an epic base
 //   `build:approved` only counts when the head itself was reviewed `go` (the label outlives a new push).
-//   work-* → main  : the owner's `ok` IS the review (the reviewer only labels epic-based PRs, so a
-//                    `build:approved` requirement could never be met and `ok` merged nothing)
+//   work-* → main  : owner `ok` + (review go on the head, or the ok came after the review result of the newest
+//                    commit that can void an ok — `countedReview`); else `ok-waiting` (#5002). An early ok on an
+//                    incubator-only PR still merges at once (#3757). `countedReview` defaults to `headReview`.
+//   changeset-release/main → main : owner ok + green CI, no build review (#3395)
 //   work-* → main, every file in the incubator stage + build review go on the current head → merges
 //                    without the owner's ok (#3757); `files` is changedPaths() of the PR's listFiles (a rename counts its old path too)
 //   epic/* → main  : not decided here — scripts/epic-merge-decision.mjs owns it (#3105)
@@ -27,11 +30,15 @@ import { stages, unstaged } from '../../harness.config.mjs'
 // `code` lets the caller react to a specific hold (e.g. warn once when the CI Gate never reported).
 const hold = (code, reason) => ({ merge: false, code, reason })
 
+// #3395: the changesets "Version Packages" PR — merged by the owner's ok alone (it carries versions + changelogs).
+export const RELEASE_HEAD = 'changeset-release/main'
+const releaseToMain = (base, head) => base === 'main' && head === RELEASE_HEAD
+
 const okAfter = (go, ownerHold) =>
   Boolean(ownerHold?.at && go?.go && go.approvedAt && new Date(go.approvedAt) > new Date(ownerHold.at))
 
 const preflight = ({ baseRef, head, red, ciGate, mergeableState }) => {
-  const leafToMain = baseRef === 'main' && head.startsWith('work-')
+  const leafToMain = (baseRef === 'main' && head.startsWith('work-')) || releaseToMain(baseRef, head)
   if (!leafToMain && !String(baseRef).startsWith('epic/')) return hold('ineligible', `base ${baseRef} / head ${head} is not an auto-merge shape`)
   if (['dirty', 'blocked'].includes(mergeableState)) return hold('unmergeable', `not auto-mergeable (state=${mergeableState})`)
   if (red) return hold('red', 'has a failing check')
@@ -52,13 +59,40 @@ export function changedPaths(entries = []) {
   return [...new Set(entries.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean))]
 }
 
-const mainDecision = ({ go, ownerHold, short, headReview, reviewedGo, files, ok }) => {
-  if (!go?.go && reviewedGo && isIncubatorOnly(files)) return ok(`incubator-only, review go on ${short}`)
-  if (!go?.go) return hold('no-ok', "waits for the owner's ok")
-  if (go.mergeSince && !reviewedGo && !okAfter(go, ownerHold)) {
-    return hold('head-unreviewed', `a base merge landed after the owner's ok — waits for the build review of ${short} (now: ${headReview?.kind})`)
-  }
-  return ok('owner ok')
+// #5002: a review "result" is go, no-go (round1/final), needs-owner or could-not-run — anything but pending.
+const RESULTS = ['other', 'round1', 'final', 'needs-owner', 'failed']
+const okAfterResult = (go, r) =>
+  Boolean(r && RESULTS.includes(r.kind) && r.at && go?.approvedAt && new Date(go.approvedAt) > new Date(r.at))
+
+// No standing owner ok: only an incubator-only PR with a review go on its head merges (#3757).
+const noOkDecision = ({ short, reviewedGo, files, ok }) =>
+  (reviewedGo && isIncubatorOnly(files) ? ok(`incubator-only, review go on ${short}`) : hold('no-ok', "waits for the owner's ok"))
+
+// #3467: a merge commit after the ok waits for a go on the current head (unless the ok came after a hold).
+const mergeSinceHold = ({ go, ownerHold, short, headReview, reviewedGo }) =>
+  (go.mergeSince && !reviewedGo && !okAfter(go, ownerHold)
+    ? hold('head-unreviewed', `a base merge landed after the owner's ok — waits for the build review of ${short} (now: ${headReview?.kind})`)
+    : null)
+
+// #5002: the ok came after a review result (head hold, head review, or the newest commit that can void an ok).
+const okAfterReview = ({ go, ownerHold, headReview }, r) => okAfter(go, ownerHold) || okAfterResult(go, headReview) || okAfterResult(go, r)
+
+// A standing owner ok with no merge-commit hold: merges on a review go, a pocs-only PR, or an ok after the review's result.
+const okDecision = (ctx) => {
+  const { short, reviewedGo, files, ok } = ctx
+  if (isIncubatorOnly(files)) return ok('owner ok, incubator-only')
+  if (reviewedGo) return ok(`owner ok, review go on ${short}`)
+  const r = ctx.countedReview ?? ctx.headReview
+  if (okAfterReview(ctx, r)) return ok('owner ok after the build review')
+  const kind = r?.kind || 'pending'
+  return { ...hold('ok-waiting', `the owner's ok came before the build review's result on ${short} (now: ${kind})`), review: kind }
+}
+
+const mainDecision = (ctx) => {
+  // #3395: the release PR needs only the owner's ok (no incubator shortcut, no build review); a new release commit voids the ok in ownerMergeGo.
+  if (ctx.headRef === RELEASE_HEAD) return ctx.go?.go ? ctx.ok('owner ok, release PR') : hold('no-ok', "waits for the owner's ok")
+  if (!ctx.go?.go) return noOkDecision(ctx)
+  return mergeSinceHold(ctx) || okDecision(ctx)
 }
 
 const epicDecision = ({ labels, go, ownerHold, short, reviewedGo, ok }) => {
@@ -72,18 +106,18 @@ const epicDecision = ({ labels, go, ownerHold, short, reviewedGo, ok }) => {
   return hold('no-review', "no 'build:approved' yet")
 }
 
-export function decideReview({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, files }) {
+export function decideReview({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, countedReview, files }) {
   const ok = (r) => ({ merge: true, code: 'merge', reason: r })
-  const ctx = { labels, go, ownerHold, headReview, files, ok, reviewedGo: headReview?.kind === 'other', short: String(headSha || '').slice(0, 8) }
+  const ctx = { headRef: String(headRef ?? ''), labels, go, ownerHold, headReview, countedReview, files, ok, reviewedGo: headReview?.kind === 'other', short: String(headSha || '').slice(0, 8) }
   return baseRef === 'main' ? mainDecision(ctx) : epicDecision(ctx)
 }
 
-export function decideLeafMerge({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, files, red = false, firstRun = [], ciGate, mergeableState }) {
+export function decideLeafMerge({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, countedReview, files, red = false, firstRun = [], ciGate, mergeableState }) {
   const blocked = preflight({ baseRef, head: String(headRef), red, ciGate, mergeableState })
   if (blocked) return blocked
   const names = firstRun.join(', ')
   if (firstRun.length && !go?.go) return hold('first-run-no-ok', `first-run check ${names} waits for the owner's ok`)
-  const r = decideReview({ baseRef, headRef, labels, go, ownerHold, headSha, headReview, files })
+  const r = decideReview({ baseRef, headRef, labels, go, ownerHold, headSha, headReview, countedReview, files })
   if (r.merge && firstRun.length) return { ...r, reason: `${r.reason}; first-run check ${names} ignored after owner ok`, firstRun }
   return r
 }
@@ -108,18 +142,28 @@ export function skipBeforeReads({ draft, authorIsPipeline, baseRef, headRef }) {
   const base = String(baseRef), head = String(headRef)
   if (draft) return { skip: true, code: 'draft' }
   const epicToMain = base === 'main' && head.startsWith('epic/')
-  const leafToMain = base === 'main' && head.startsWith('work-')
+  const leafToMain = (base === 'main' && head.startsWith('work-')) || releaseToMain(base, head)
   if (!base.startsWith('epic/') && !epicToMain && !leafToMain) return { skip: true, code: 'not-epic-base' }
   if (authorIsPipeline !== true) return { skip: true, code: 'not-pipeline' }
   return { skip: false }
 }
 
-// #3491: the shared-code hold of L359-369. It only ever turns a `merge` into a hold.
+// #3491: the shared-code hold. It only ever turns a `merge` into a hold. Since #5000 packages/ and
+// .github/workflows/ both release on `build:approved`, and an epic-base merge needs that label or the owner's
+// `ok`, so this no longer fires in practice — kept as the v1 path's backstop (it announces nothing).
 export function applySharedCodeHold(gate, { baseRef, labels = [], files = [], go }) {
   if (!gate?.merge) return gate
   const s = decideSharedCodeHold({ baseRef, labels, files })
   if (s.action === 'hold' && !go?.go) return { ...hold('shared-code', s.reason), held: s.held, hasPkgs: s.hasPkgs, hasWf: s.hasWf }
   return gate
+}
+
+// #4164: true when the PR would merge WITH an owner `ok` but not with the current `go` — i.e. it waits for
+// the owner. Review + shared-code hold only (no CI facts, never decideLeafMerge): callers pass the labels
+// the PR will carry after the review (incl. `build:approved`) and headReview {kind:'other'} for a reviewed go.
+export function needsOwnerOk({ baseRef, headRef, labels = [], files = [], headReview = { kind: 'other' }, go }) {
+  const merges = (g) => applySharedCodeHold(decideReview({ baseRef, headRef, labels, go: g, headReview, files }), { baseRef, labels, files, go: g })?.merge === true
+  return merges({ go: true }) && !merges(go)
 }
 
 // #3461: the payload for the required `Merge decision` check-run. A wait is in_progress, never neutral/skipped.

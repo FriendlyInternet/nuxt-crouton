@@ -23,8 +23,14 @@ export interface CroutonState {
   items: any[]
   loading: LoadingState
   isOpen: boolean
-  containerType: 'slideover' | 'modal' | 'dialog' | 'inline'
+  // 'block' = a layout block shown in a CroutonPanel. Form.vue doesn't draw it,
+  // but it shares the stack's depth limit, level count and close order (#4988).
+  containerType: 'slideover' | 'modal' | 'dialog' | 'inline' | 'block'
   isExpanded?: boolean // Track expand state for slideovers
+  title?: string // Panel title for 'block' entries
+  // Set by the crouton-keep-open plugin right after a successful update of the item
+  // this side panel edits; the next no-argument close() keeps it open once (#5079).
+  justSaved?: boolean
 }
 
 export default function () {
@@ -40,12 +46,48 @@ export default function () {
   const MAX_DEPTH = 5 // Maximum nesting depth
 
   // Computed values for backward compatibility
-  const showCrouton = computed(() => croutonStates.value.length > 0)
+  // Block entries don't count: ⌘N / ⌘⌫ behave as before while only a block panel is open
+  const showCrouton = computed(() => croutonStates.value.some((s: CroutonState) => s.containerType !== 'block'))
   const loading = computed(() => croutonStates.value[croutonStates.value.length - 1]?.loading || 'notLoading')
   const action = computed(() => croutonStates.value[croutonStates.value.length - 1]?.action || undefined)
   const activeCollection = computed(() => croutonStates.value[croutonStates.value.length - 1]?.collection || null)
   const items = computed(() => croutonStates.value[croutonStates.value.length - 1]?.items || [])
   const activeItem = computed(() => croutonStates.value[croutonStates.value.length - 1]?.activeItem || {})
+
+  const warnMaxDepth = (): void => {
+    const notify = useNotify()
+    const { t } = useT()
+    notify.warning(t('form.maxDepthTitle'), { description: t('form.maxDepthDescription', { count: MAX_DEPTH }) })
+  }
+
+  /**
+   * Push a 'block' entry (a layout block shown in a CroutonPanel) onto the stack.
+   * Returns its id, or null (with the max-depth warning) when the stack is full.
+   * The caller closes it with close(id) and removes it with removeState(id).
+   */
+  const openBlockPanel = (title: string): string | null => {
+    if (croutonStates.value.length >= MAX_DEPTH) {
+      warnMaxDepth()
+      return null
+    }
+    const id = `crouton-${Date.now()}-${Math.random()}`
+    croutonStates.value.push({
+      id,
+      action: undefined,
+      collection: null,
+      activeItem: {},
+      items: [],
+      loading: 'notLoading',
+      isOpen: true,
+      containerType: 'block',
+      title
+    })
+    return id
+  }
+
+  const clearJustSaved = (): void => {
+    croutonStates.value.forEach((s: CroutonState) => { s.justSaved = false })
+  }
 
   const open = async (actionIn: CroutonAction, collection: string, ids: string[] = [], container: 'slideover' | 'modal' | 'dialog' | 'inline' = 'slideover', initialData?: any): Promise<void> => {
     const hasErrors = useCroutonError().foundErrors()
@@ -55,9 +97,7 @@ export default function () {
 
     // Check if we've reached maximum depth
     if (croutonStates.value.length >= MAX_DEPTH) {
-      const notify = useNotify()
-      const { t } = useT()
-      notify.warning(t('form.maxDepthTitle'), { description: t('form.maxDepthDescription', { count: MAX_DEPTH }) })
+      warnMaxDepth()
       return
     }
 
@@ -72,6 +112,9 @@ export default function () {
       isOpen: true,
       containerType: container
     }
+
+    // A new panel uses up any keep-open flag (#5079)
+    clearJustSaved()
 
     // Add new state to array
     croutonStates.value.push(newState)
@@ -138,7 +181,8 @@ export default function () {
         const notify = useNotify()
         const { t } = useT()
         notify.error(t('form.somethingWentWrong'), { description: String(error) })
-        croutonStates.value.pop()
+        // Remove only our own entry — another may have been pushed during the fetch
+        removeState(newState.id)
         return
       }
     }
@@ -165,6 +209,12 @@ export default function () {
     } else {
       // Close the topmost state (backward compatibility)
       const topState = croutonStates.value[croutonStates.value.length - 1]
+      // Right after a successful update of the item this side panel edits, the
+      // form's close() is skipped once so the user can keep editing (#5079)
+      if (topState?.justSaved) {
+        topState.justSaved = false
+        return
+      }
       if (topState) {
         topState.isOpen = false
       }
@@ -173,6 +223,7 @@ export default function () {
 
   // New function to actually remove the state from the array (called after animation)
   const removeState = (stateId: string): void => {
+    clearJustSaved()
     const index = croutonStates.value.findIndex((s: CroutonState) => s.id === stateId)
     if (index !== -1) {
       croutonStates.value.splice(index, 1)
@@ -208,6 +259,7 @@ export default function () {
 
     // Modal actions
     open,
+    openBlockPanel,
     close,
     closeAll,
     removeState,

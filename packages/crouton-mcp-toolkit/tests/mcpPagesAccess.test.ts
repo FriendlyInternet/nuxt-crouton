@@ -191,6 +191,32 @@ describe('resolveSignInAccess', () => {
   })
 })
 
+describe('resolveSignInAccess with an app\'s scope (#4698)', () => {
+  // covers: T10 (ticket case 10)
+  it('a token with the logs scope → the user and the consent id', async () => {
+    const result = await resolveSignInAccess(bearer(await accessToken({ scope: 'logs offline_access' })), deps(), 'logs')
+    expect(result).toEqual({ data: { userId: 'user_1', tokenId: 'consent_1' }, error: null })
+  })
+
+  // covers: T10
+  it('a token with only pages → 403 insufficient_scope naming logs', async () => {
+    const result = await resolveSignInAccess(bearer(await accessToken({ scope: 'pages offline_access' })), deps(), 'logs')
+    expect(result.data).toBeNull()
+    expect(result.error?.statusCode).toBe(403)
+    const header = (result.error?.headers as Record<string, string>)['WWW-Authenticate']
+    expect(header).toContain('error="insufficient_scope"')
+    expect(header).toContain('scope="logs"')
+  })
+
+  // covers: T10
+  it('no token → 401 whose challenge asks for logs offline_access', async () => {
+    const result = await resolveSignInAccess(bearer(), deps(), 'logs')
+    expect(result.error?.statusCode).toBe(401)
+    expect((result.error?.headers as Record<string, string>)['WWW-Authenticate'])
+      .toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="logs offline_access"`)
+  })
+})
+
 describe('requireMcpAuth (generic tools)', () => {
   const event = (token: string) => ({ headers: { authorization: `Bearer ${token}` } }) as any
 

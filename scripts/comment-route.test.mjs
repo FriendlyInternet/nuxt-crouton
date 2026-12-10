@@ -5,6 +5,9 @@ import { sourceIssueFor } from './lib/owner-screens.mjs'
 import { isRejectedTwice } from './plan-hold.mjs'
 import { QUESTION_RECORD, REJECTED_RECORD } from './lib/plan-verdict.mjs'
 import { isClaimComment, claimMarker, releaseMarker } from './lib/chat-claim.mjs' // #4645
+import { openRecord } from './lib/reply-record.mjs' // #4957
+import { questionRecord, ownerAnswer } from './ticket-revise.mjs' // #4957
+import { questionComment } from './lib/worker-question.mjs' // #5038
 
 // The owner is a login (#4168): an OWNER/MEMBER fixture is the owner's account `pmcp`, any other role is someone else.
 const c = (body, authorAssociation = 'OWNER', userType = 'User', userLogin = ['OWNER', 'MEMBER'].includes(authorAssociation) ? 'pmcp' : 'someone-else') => ({ body, authorAssociation, userType, userLogin })
@@ -96,6 +99,11 @@ test('race: lgtm on an epic PR merges once', () => {
 })
 test('race: ok on an issue with both status:blocked and status:to-test answers the card only', () => {
   assert.equal(kind({ comment: c('ok'), issue: issue(['status:blocked', 'status:to-test']) }), 'test-card')
+})
+test('a failed epic (#5067): owner ok / not ok answers the card, so resume never runs', () => {
+  const failed = issue(['epic', 'status:failed', 'status:blocked'])
+  assert.equal(kind({ comment: c('ok'), issue: failed }), 'test-card')
+  assert.equal(kind({ comment: c('not ok: broken'), issue: failed }), 'test-card')
 })
 
 test('interpret: only an owner\'s unmatched plain comment (#2980)', () => {
@@ -426,4 +434,70 @@ test('#4645 T2 isClaimComment: true only for a real claim or release marker', ()
   assert.equal(isClaimComment(undefined), false)
   // no lastIndex state between calls
   assert.equal(isClaimComment(CLAIM_BODY), true)
+})
+
+// ── #4957: the owner's answer to a ticket rewrite's needs-owner question ────────────────────────────────────────────────────────────
+// The epic is NOT pipeline-owned: no `work-this`, no `<!-- pipeline:` marker (the #3871 shape).
+const TR_EPIC = { number: 3871, isPr: false, labels: ['epic', 'status:blocked', 'tickets:rolling'], body: '## Hypothesis\nepic' }
+const TR_REC = { kind: 'ticket-revise-question', tickets: [4732], subject: '4732', question: 'q', accepts: ['ok', 'other'], starts: { ok: 'answer-ticket-revise', other: 'answer-ticket-revise' } }
+const trRoute = (comment, record = TR_REC) => routeComment({ comment, issue: TR_EPIC, record, owner: 'pmcp' })
+
+// covers: T3
+test('#4957 T3 the owner\'s reply on an open ticket rewrite question resumes with answer-ticket-revise, even on an epic the pipeline does not own', () => {
+  assert.deepEqual(pick(trRoute(c('yes — bookings first'))), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.deepEqual(pick(trRoute(c('ok'))), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.equal(kind({ comment: c('yes', 'COLLABORATOR', 'User', 'someone-else'), issue: TR_EPIC, record: TR_REC, owner: 'pmcp' }), 'none', 'a non-owner starts nothing')
+  assert.deepEqual(pick(trRoute(chat('owner answer in chat 2026-12-02', 'yes — bookings first'))), { kind: 'resume', starts: 'answer-ticket-revise' }, "a chat's relay is the owner's answer")
+  const note = trRoute(chat('claim', '🪪 claimed by chat 1be68d'))
+  assert.notEqual(note.starts, 'answer-ticket-revise', "a chat's status note does not start the rewrite")
+  assert.equal(pick(trRoute(c('yes'), null)).starts, undefined, 'no record → today\'s routes')
+})
+
+// The real 2 Dec 2026 hold on #3871 (comment 7337900031), with the record ticket-revise.yml now writes as line 2.
+const HOLD_3871 = '<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n## 🔀 Blocked — a sent-back ticket needs your decision\n**Needs:** answer\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n- #4732: The plan says bookings waits until the shared base packages (core, maps, i18n and others) are fixed first; should bookings jump ahead of them now, and be written into the plan that way?\n\n\n[run log](https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/46830278440)\n\n</details>'
+// The owner's answer (comment 7340079509): typed by pmcp as a User, not via an app.
+const ANSWER_3871 = 'yes — bookings first (my call 1 Dec 19:40). #4732 has been rewritten from your review; review it again.'
+
+// covers: T7
+test('#4957 T7 replay: #3871\'s 2 Dec hold plus the owner\'s answer → resume with answer-ticket-revise, and ownerAnswer is the reply', () => {
+  const rec = questionRecord({ tickets: [4732], subject: '4732', question: '- #4732: The plan says bookings waits until the shared base packages are fixed first; should bookings jump ahead?' })
+  const [first, ...rest] = HOLD_3871.split('\n')
+  const hold = { body: [first, rec, ...rest].join('\n'), user: { login: 'nuxt-harness[bot]', type: 'Bot' } }
+  const reply = { body: ANSWER_3871, user: { login: 'pmcp', type: 'User' } }
+  const record = openRecord({ comments: [hold, reply], labels: TR_EPIC.labels, owner: 'pmcp' })
+  assert.equal(record?.kind, 'ticket-revise-question')
+  const d = routeComment({ comment: { body: ANSWER_3871, authorAssociation: 'OWNER', userType: 'User', userLogin: 'pmcp' }, issue: TR_EPIC, record, owner: 'pmcp' })
+  assert.deepEqual(pick(d), { kind: 'resume', starts: 'answer-ticket-revise' })
+  assert.equal(ownerAnswer({ body: ANSWER_3871, userLogin: 'pmcp', userType: 'User', owner: 'pmcp' }), ANSWER_3871)
+  // Today's hold (no record) went to interpret — the bug this fixes.
+  assert.equal(openRecord({ comments: [{ ...hold, body: HOLD_3871 }, reply], labels: TR_EPIC.labels, owner: 'pmcp' }), null)
+  assert.equal(routeComment({ comment: { body: ANSWER_3871, authorAssociation: 'OWNER', userType: 'User', userLogin: 'pmcp' }, issue: TR_EPIC, record: null, owner: 'pmcp' }).kind, 'interpret')
+})
+
+// ── #5038: a builder question with no PR yet still routes the owner's first answer to answer-worker ──────────
+// The #2604 replay: the worker's question (comment 7520592764, `Needs: action`, no work-2604 PR) and the
+// owner's plain `ok` (7540444374). Before #5038 the question carried no record, so `starts` was undefined.
+const Q2604 = '## 🔀 Blocked — Waiting for the velo booking charts (PR #4945) to reach main before building the bookings chart block — recommendation: merge #4945 first (or tell me to stop waiting), then reply `ok` here and the build starts.\n'
+  + '**Needs:** action\n\n@pmcp The approved plan says to build this on top of the velo booking charts.\n\n<details>state</details>\n'
+const LABELS_2604 = ['pkg:crouton-bookings', 'type:feat', 'work-this', 'plan:approved', 'claimed', 'status:blocked']
+
+// covers: T2
+test('#5038 T2 #2604 replay: no-PR action question + owner ok → resume with answer-worker, once', () => {
+  const q = questionComment({ text: Q2604, prOpen: false, owner: 'pmcp' })
+  const question = { body: q.body, userType: 'Bot', userLogin: 'nuxt-harness[bot]' }
+  const ok = { body: 'ok', userType: 'User', userLogin: 'pmcp' }
+  const record = openRecord({ comments: [question, ok], labels: LABELS_2604, owner: 'pmcp' })
+  assert.equal(record?.kind, 'worker-question')
+  assert.equal(record.needs, 'action')
+  const held = { number: 2604, isPr: false, labels: LABELS_2604, planHeld: false }
+  assert.deepEqual(pick(routeComment({ comment: c('ok', 'COLLABORATOR', 'User', 'pmcp'), issue: held, record, owner: 'pmcp' })), { kind: 'resume', starts: 'answer-worker' })
+
+  // A second owner reply: the first answer closed the record, so it starts nothing.
+  const again = openRecord({ comments: [question, ok, { body: 'ok again', userType: 'User', userLogin: 'pmcp' }], labels: LABELS_2604, owner: 'pmcp' })
+  assert.equal(again, null)
+  assert.equal(routeComment({ comment: c('ok again', 'COLLABORATOR', 'User', 'pmcp'), issue: held, record: again, owner: 'pmcp' }).starts, undefined)
+
+  // A chat's status note from the owner's account (not the owner's answer) starts nothing.
+  const note = chat('claim', '🪪 claimed by chat 1be68d')
+  assert.equal(routeComment({ comment: note, issue: held, record, owner: 'pmcp' }).starts, undefined)
 })

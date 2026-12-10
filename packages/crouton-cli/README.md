@@ -32,10 +32,14 @@ Outside the crouton monorepo, `init` creates `./<name>` with `^<cli version>` fo
 `@fyit/*` package and local SQLite (add `--cf` for Cloudflare Workers config):
 
 ```bash
-npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm dev
+npx -y @fyit/crouton-cli init my-site --site
+cd my-site
+pnpm install
+pnpm db:generate
+pnpm dev
 ```
 
-> Needs the next release (0.2.0): 0.1.0 has no `crouton-cli` bin, so `npx` can't find it.
+Full walkthrough: https://docs.friendlyinter.net/getting-started/quick-start
 
 ## Quick Start
 

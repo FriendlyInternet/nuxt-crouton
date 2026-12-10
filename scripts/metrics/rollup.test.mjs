@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, cpSyn
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { rollup, expandCron, serialize, runRollup, isoWeek } from './rollup.mjs'
+import { rollup, expandCron, serialize, runRollup, isoWeek, loadData } from './rollup.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const LINES = { a: ['x.yml', 'ci.yml', 'e2e.yml', 'weekly.yml', 'hourly.yml', 'm.yml'] }
@@ -386,4 +386,43 @@ test('data_commit needs full history: a --depth 1 clone reports the newest commi
   execFileSync('git', ['clone', '-q', `file://${src}`, full])
   // Expected: the full clone skips the rollup commit and returns the last commit that touched metrics data.
   assert.equal(runRollup(full).data_commit, dataCommit)
+})
+
+// --- GitHub call counts (#4786) ---
+const gh = (name, workflow, created, o = {}) => ({ name, run_id: 1, workflow, job: 'j', attempt: 1, created, core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0, ...o })
+const GH_ROWS = [
+  gh('n1', 'ci', '2026-11-15T22:10:00Z', { core: 10, graphql: 2, paged: 3, w: 100 }), // Sun, W46
+  gh('n2', 'pi-worker', '2026-11-15T22:40:00Z', { core: 5, search: 1, other: 4, refused: 1 }),
+  gh('n3', 'ci', '2026-11-16T09:05:00Z', { core: 7, w: 50 }), // Mon, W47 (newest)
+  gh('n4', 'ci', '2026-11-16T09:55:00Z', { graphql: 3 }),
+  gh('n5', 'ci', '2026-11-08T12:00:00Z', { core: 1 }), // 8 days before the newest: by_week only
+]
+
+test('C11 gh_calls: exact by_week and by_hour; totals leave out w; old rows stay out of by_hour', () => {
+  const { gh_calls } = R([run({})], { ghCalls: GH_ROWS })
+  const e = (o) => ({ jobs: 0, core: 0, graphql: 0, search: 0, other: 0, paged: 0, refused: 0, w: 0, total: 0, ...o })
+  assert.deepEqual(gh_calls.by_week, {
+    '2026-W45': { ci: e({ jobs: 1, core: 1, total: 1 }) },
+    '2026-W46': { ci: e({ jobs: 1, core: 10, graphql: 2, paged: 3, w: 100, total: 12 }), 'pi-worker': e({ jobs: 1, core: 5, search: 1, other: 4, refused: 1, total: 10 }) },
+    '2026-W47': { ci: e({ jobs: 2, core: 7, graphql: 3, w: 50, total: 10 }) },
+  })
+  assert.deepEqual(gh_calls.by_hour, {
+    '2026-11-15T22': { total: 22, core: 15, graphql: 2, search: 1, other: 4, by_workflow: { ci: 12, 'pi-worker': 10 } },
+    '2026-11-16T09': { total: 10, core: 7, graphql: 3, search: 0, other: 0, by_workflow: { ci: 10 } },
+  })
+})
+
+test('C11 gh_calls with no rows is empty; shuffled input gives the same bytes', () => {
+  assert.deepEqual(R([run({})]).gh_calls, { by_hour: {}, by_week: {} })
+  const a = serialize(R([run({})], { ghCalls: GH_ROWS }))
+  const b = serialize(R([run({})], { ghCalls: [GH_ROWS[3], GH_ROWS[0], GH_ROWS[4], GH_ROWS[2], GH_ROWS[1]] }))
+  assert.equal(a, b)
+})
+
+test('C11 loadData reads metrics/gh-calls/*.jsonl', () => {
+  const d = mkdtempSync(join(tmpdir(), 'rollup-gh-'))
+  mkdirSync(join(d, 'metrics', 'gh-calls'), { recursive: true })
+  writeFileSync(join(d, 'metrics', 'gh-calls', '2026-11-15.jsonl'), GH_ROWS.slice(0, 2).map(r => `${JSON.stringify(r)}\n`).join(''))
+  writeFileSync(join(d, 'metrics', 'gh-calls', '2026-11-16.jsonl'), GH_ROWS.slice(2, 4).map(r => `${JSON.stringify(r)}\n`).join(''))
+  assert.deepEqual(loadData(d).ghCalls, GH_ROWS.slice(0, 4))
 })

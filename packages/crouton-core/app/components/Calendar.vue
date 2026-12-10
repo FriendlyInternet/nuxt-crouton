@@ -26,6 +26,7 @@ interface Props {
   ui?: Record<string, unknown> // Passthrough UI customization to UCalendar
   picker?: boolean // Wrap calendar in a popover with a date button (compact mode)
   placeholder?: string // Placeholder text for picker button when no date selected
+  weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6 // First weekday column (0 = Sunday). Monday by default, like CroutonCalendarMonth/Week (#2562)
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -44,7 +45,8 @@ const props = withDefaults(defineProps<Props>(), {
   numberOfMonths: undefined,
   year: undefined,
   picker: false,
-  placeholder: undefined
+  placeholder: undefined,
+  weekStartsOn: 1
 })
 
 const { t } = useT()
@@ -174,6 +176,7 @@ const formattedDate = computed(() => {
         :month-controls="monthControls"
         :year-controls="yearControls"
         :is-date-disabled="isDateDisabled ? internalIsDateDisabled : undefined"
+        :week-starts-on="weekStartsOn"
         :ui="ui"
       >
         <template
@@ -213,6 +216,7 @@ const formattedDate = computed(() => {
         :min-value="minCalendarDate"
         :max-value="maxCalendarDate"
         :is-date-disabled="isDateDisabled ? internalIsDateDisabled : undefined"
+        :week-starts-on="weekStartsOn"
         :ui="ui"
         class="hide-outside-days"
       >
@@ -244,6 +248,7 @@ const formattedDate = computed(() => {
     :year-controls="yearControls"
     :number-of-months="displayMonths"
     :is-date-disabled="isDateDisabled ? internalIsDateDisabled : undefined"
+    :week-starts-on="weekStartsOn"
     :ui="ui"
   >
     <template
@@ -273,6 +278,7 @@ const formattedDate = computed(() => {
     :year-controls="yearControls"
     :number-of-months="displayMonths"
     :is-date-disabled="isDateDisabled ? internalIsDateDisabled : undefined"
+    :week-starts-on="weekStartsOn"
     :ui="ui"
   >
     <template

@@ -115,7 +115,7 @@ export function generateComposable(data: Record<string, any>, config: Record<str
     parentField: '${hierarchy.parentField || 'parentId'}',
     pathField: '${hierarchy.pathField || 'path'}',
     depthField: '${hierarchy.depthField || 'depth'}',
-    orderField: '${hierarchy.orderField || 'order'}'
+    orderField: 'order'
   }`
     : ''
 
@@ -124,7 +124,7 @@ export function generateComposable(data: Record<string, any>, config: Record<str
   const sortableConfigCode = sortable?.enabled && !hierarchy?.enabled
     ? `,\n  sortable: {
     enabled: true,
-    orderField: '${sortable.orderField || 'order'}'
+    orderField: 'order'
   }`
     : ''
 

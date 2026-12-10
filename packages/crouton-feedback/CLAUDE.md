@@ -6,7 +6,9 @@
 ## Package Purpose
 
 A **drop-in in-page feedback toolkit for any Nuxt + Nuxt UI 4 app** — no
-crouton-core dependency. One neutral **glasses** launcher (bottom-right) opens a
+crouton-core dependency. On pages with crouton-auth's initials menu the tools open
+from its **Developer** row (`$croutonUserPillExtras`, #4686); elsewhere, and while a
+pop-up blocks the page, one neutral **glasses** launcher (bottom-right) opens a
 dropdown of toggleable tools:
 
 - **Console** — [eruda](https://github.com/liriliri/eruda), a mobile in-page
@@ -219,7 +221,9 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 |------|---------|
 | `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins + the `/api/_feedback` and `/api/_feedback/logs` server routes under the gate. |
 | `src/runtime/composables/useFeedbackTools.ts` | Tool **registry** — `registerTool()` + reactive `tools`/`toggle` the launcher reads. Unit-tested. |
-| `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. |
+| `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. Hides the 👓 (keeps the active-tool chips) while `useState('crouton-user-pill-extras-hosts') > 0` (an initials menu with the Developer row is on screen) unless `isPageBlockedByPopup` — a pop-up makes the initials menu untappable, so the 👓 comes back and works over it (#4686, #4616). |
+| `src/runtime/overlay/developerMenu.ts` | `buildDeveloperMenuItem(tools, isActive, toggle)` — the "Developer" slide-out (one tick row per tool, badge in the label) that `feedback.client.ts` provides as `$croutonUserPillExtras` for crouton-auth's `CroutonUserPill`; `CROUTON_UI_CLASS` (`crouton-ui`) marks the row + slide-out as our UI, since Nuxt UI only lets a menu item set a class. Unit-tested. |
+| `src/runtime/overlay/popupBlock.ts` | `isPageBlockedByPopup(doc)` — body `pointer-events:none` **and** an open `[role="dialog"]` that is not our UI (the initials menu is `role="menu"`, so it never counts). Unit-tested. |
 | `src/runtime/overlay/mount.ts` | `mountOverlayInBody()` — appContext-mount helper (launcher + future overlays); the container gets `pointer-events:auto` + `data-crouton-ui` so overlays stay tappable over a modal (#4616); never mounts inside an iframe (`isInsideFrame`, #4701) — a same-origin preview frame re-runs every client plugin, so the launcher/tools would show twice. |
 | `src/runtime/overlay/frame.ts` | `isInsideFrame(win)` — true when `self !== top` or the check throws (#4701). Unit-tested. |
 | `src/runtime/overlay/modalPassthrough.ts` | `isFeedbackUiTarget()` + `installModalPassthrough()` — window capture guard so an open UModal/USlideover/UDrawer neither ignores, dismisses on, nor steals focus from taps on our UI (`[data-crouton-ui]`, `#eruda`) (#4616). |
@@ -242,7 +246,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/components/SpecWalkOverlay.vue` | The non-blocking walk panel — a **stock Nuxt UI `UDrawer` in non-modal mode** (`:modal="false" :overlay="false"`, `direction="bottom"`): no backdrop, so the app stays interactive while you perform each gesture (the reason it isn't a `USlideover`/`UModal`, which trap the page). Content in the `#body` slot; steps, `data-handoff` outline tracker (rAF), verdicts, `lgtm <id>` Export. **Minimize + dismiss via the native handle (#1180):** the drawer's own snap points (`[0.4, 0.92]`) — drag the grab handle down to a peek, up for the full walk, or all the way down to **dismiss** (`open→false`). **No ✕** on the drawer; when dismissed a floating **re-entry pill** (`started && !open`, bottom-centre) re-opens it without the Plan → walk round-trip, and the pill's own ✕ (`end()`) fully leaves the session. State (idx/verdicts/notes/scope) is module-singleton + localStorage, so snapping/dismissing loses nothing. Readable walk text (base-size behaviour, un-muted steps). Standard-utility styling only (no arbitrary Tailwind — see the gotcha). |
 | `src/runtime/overlay/envProfile.ts` | **Environment profile (#1181)** — a dependency-free `readEnvProfile(win?, nav?)` → `{ device, os, browser, viewportW/H, dpr, touch, orientation, ua }` (UA heuristic; `null` on server) + `formatEnv` one-liner. Stamped onto the Spec-walk sign-off export (`specwalk-data.exportText`'s new `env` arg, via `useSpecWalk`) and the Annotate payload (`capture.ts` `Annotation.env` / `buildAnnotation`, via `useAnnotate`), so every sign-off / feedback says WHERE it was checked. Pure + testable. |
 | `src/runtime/plugins/tools/specwalk.client.ts` | Registers the Spec-walk tool + body-mounts its panel (`mountOverlayInBody`, the #1039 lesson). |
-| `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. |
+| `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. Never annotates our own UI: `[data-crouton-ui]`, `#eruda`, and `.crouton-ui` (the Developer menu inside the initials menu) — `isOurs`. |
 | `src/runtime/components/AnnotateOverlay.vue` | Annotate overlay — highlight + Nuxt UI comment panel. |
 | `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` (selector / source-file / Markdown). Unit-tested. |
 | `src/runtime/transform/sourceStamp.ts` | Build-time `data-feedback-src` stamper (compiler transform). Unit-tested. |

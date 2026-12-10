@@ -44,10 +44,12 @@ export interface HierarchyNames {
   parentField?: string
   pathField?: string
   depthField?: string
-  orderField?: string
 }
 
-/** Hierarchy column names (custom or default); empty when hierarchy is off. */
+/**
+ * Hierarchy column names (custom or default); empty when hierarchy is off.
+ * The order column is always `order` (#4439) — it is not configurable.
+ */
 export function hierarchyFields(hierarchy: HierarchyNames | undefined | null): string[] {
   if (!hierarchy?.enabled) return []
   const [parent, path, depth, order] = SYSTEM_FIELD_GROUPS.hierarchy
@@ -55,7 +57,7 @@ export function hierarchyFields(hierarchy: HierarchyNames | undefined | null): s
     hierarchy.parentField || parent,
     hierarchy.pathField || path,
     hierarchy.depthField || depth,
-    hierarchy.orderField || order
+    order
   ]
 }
 

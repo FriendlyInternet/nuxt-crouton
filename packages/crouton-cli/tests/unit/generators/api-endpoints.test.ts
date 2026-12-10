@@ -270,3 +270,61 @@ describe('team reference checks (#3378)', () => {
     expect(generatePatchEndpoint(apiEndpointData, minimalConfig as AnyConfig)).not.toContain('References')
   })
 })
+
+describe('Activité recording in generated endpoints (#4766)', () => {
+  const KEY = "collection: 'shopProducts'"
+
+  it('POST calls crouton:activity with operation create after the create', () => {
+    const code = generatePostEndpoint(apiEndpointData, minimalConfig as AnyConfig)
+    expect(code).toContain("import { useNitroApp } from 'nitropack/runtime'")
+    const create = code.indexOf('await createShopProduct(')
+    const hook = code.indexOf("callHook('crouton:activity'")
+    expect(create).toBeGreaterThan(-1)
+    expect(hook).toBeGreaterThan(create)
+    expect(code).toContain("operation: 'create'")
+    expect(code).toContain(KEY)
+    expect(code).toContain('itemId: result.id, after: result')
+    expect(code).not.toContain('source:')
+    // the hook is guarded so a failure never fails the save
+    expect(code.slice(code.lastIndexOf('try {', hook), hook)).toContain('try {')
+    expect(code.slice(hook)).toContain('catch (err)')
+  })
+
+  for (const [verb, gen, op, call] of [
+    ['PATCH', generatePatchEndpoint, 'update', 'await updateShopProduct('],
+    ['DELETE', generateDeleteEndpoint, 'delete', 'await deleteShopProduct('],
+  ] as const) {
+    it(`${verb} reads the plain row inside try/catch before the save and passes before`, () => {
+      const code = gen(apiEndpointData, minimalConfig as AnyConfig)
+      expect(code).toContain("import { eq, and } from 'drizzle-orm'")
+      expect(code).toContain("import { shopProducts } from '../../../../database/schema'")
+      const read = code.indexOf('(useDB() as any).select().from(shopProducts)')
+      const save = code.indexOf(call)
+      const hook = code.indexOf("callHook('crouton:activity'")
+      expect(read).toBeGreaterThan(-1)
+      expect(save).toBeGreaterThan(read)
+      expect(hook).toBeGreaterThan(save)
+      expect(code.slice(code.indexOf('let before'), read)).toContain('try {')
+      expect(code.slice(read, save)).toContain('catch { before = null }')
+      expect(code).toContain('eq(shopProducts.teamId, team.id)')
+      expect(code).toContain(`operation: '${op}'`)
+      expect(code).toContain(KEY)
+      expect(code).toMatch(/itemId: productId, before/)
+      // the before read never uses get…ByIds
+      expect(code).not.toContain('getShopProductsByIds')
+    })
+  }
+
+  it('PATCH with translations keeps get…ByIds only in the translations merge, before the before-read', () => {
+    const code = generatePatchEndpoint(apiEndpointData, translationsConfig as AnyConfig)
+    const byIds = code.lastIndexOf('getShopProductsByIds(')
+    expect(byIds).toBeGreaterThan(-1)
+    expect(byIds).toBeLessThan(code.indexOf('let before'))
+  })
+
+  it('move / reorder output does not record activity', () => {
+    expect(generateMoveEndpoint(apiWithHierarchyData, minimalConfig as AnyConfig)).not.toContain('crouton:activity')
+    expect(generateReorderEndpoint(apiWithHierarchyData, minimalConfig as AnyConfig)).not.toContain('crouton:activity')
+    expect(generateReorderEndpoint(apiWithSortableData, minimalConfig as AnyConfig)).not.toContain('crouton:activity')
+  })
+})

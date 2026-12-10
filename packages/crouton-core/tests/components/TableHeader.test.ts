@@ -50,10 +50,23 @@ describe('TableHeader', () => {
   })
 
   // covers: T2
+  // Inside a viewer TableHeader renders nothing at all — the viewer's CroutonPageHeader owns title + buttons (#4749)
   it('leaves the phone row out inside a CollectionViewer, which shows its own', async () => {
     const w = await mountHeader({ [CROUTON_VIEWER_HEADER_KEY as symbol]: true })
-    expect(w.find('.sm\\:hidden').exists()).toBe(false)
-    expect(w.find('.hidden.sm\\:block nav').exists()).toBe(true)
+    expect(w.find('nav').exists()).toBe(false)
+    expect(w.text()).toBe('')
+  })
+
+  // #4641: a list's own button in #extraButtons (Translations' "Add") isn't lost on a phone
+  it('renders the extraButtons slot in the phone row too', async () => {
+    const TableHeader = (await import('../../app/components/TableHeader.vue')).default
+    const w = mount(TableHeader, {
+      props: { title: 'Translations', collection: 'translationsUi' },
+      slots: { extraButtons: '<button class="extra">add</button>' },
+      global: { stubs }
+    })
+    expect(w.find('.sm\\:hidden .extra').exists()).toBe(true)
+    expect(w.find('.hidden.sm\\:block nav .extra').exists()).toBe(true)
   })
 
   // covers: T2

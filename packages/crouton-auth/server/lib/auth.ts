@@ -20,6 +20,7 @@ import { organization, twoFactor, magicLink, admin, haveIBeenPwned, jwt, type Tw
 import { i18n } from '@better-auth/i18n'
 import { mcp } from '@better-auth/mcp'
 import { mcpScopes } from './mcp-scopes'
+import { resolveMcpScopes } from '../../shared/utils/mcp-scopes'
 import { mcpClientCleanup } from './mcp-oauth'
 import { passkey } from '@better-auth/passkey'
 import { sql } from 'drizzle-orm'
@@ -878,7 +879,7 @@ function buildPlugins(
   if (config.mcpOAuth) {
     plugins.push(
       jwt(),
-      mcp(buildMcpOAuthOptions(baseURL)),
+      mcp(buildMcpOAuthOptions(baseURL, resolveMcpScopes(config.mcpScopes))),
       mcpClientCleanup()
     )
   }
@@ -889,7 +890,7 @@ function buildPlugins(
 /**
  * Options for the `mcp()` sign-in provider (#4096). Exported for tests.
  */
-export function buildMcpOAuthOptions(baseURL: string) {
+export function buildMcpOAuthOptions(baseURL: string, scopes: string[] = mcpScopes) {
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
   return {
     resource: `${base}/mcp`,
@@ -897,7 +898,7 @@ export function buildMcpOAuthOptions(baseURL: string) {
     consentPage: '/auth/consent',
     // Replaces the library defaults. offline_access is needed for a refresh
     // token (without it the connection dies after the 1-hour access token).
-    scopes: ['offline_access', ...mcpScopes],
+    scopes: ['offline_access', ...scopes],
     allowDynamicClientRegistration: true,
     // Claude is a public client: it registers without a login.
     allowUnauthenticatedClientRegistration: true,

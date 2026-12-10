@@ -276,6 +276,37 @@ describe('useTeamContext', () => {
       expect(getTeamSlug()).toBe('auth-team-slug')
     })
 
+    // Pinning cases (#4841): today's answers apps get, kept after auth's duplicate copy is removed
+    it('getTeamId() is undefined (not null) with no team param and no team', () => {
+      mockRoute = { path: '/super-admin', params: {} }
+      mockUseTeam = () => ({ currentTeam: { value: null } })
+
+      const { getTeamId } = useTeamContext()
+
+      expect(getTeamId()).toBeUndefined()
+      expect(getTeamId()).not.toBeNull()
+    })
+
+    it('buildDashboardUrl uses the useTeam() slug → /dashboard/<slug>/x', () => {
+      mockUseTeam = () => ({
+        currentTeam: { value: { id: 'team-123', slug: 'acme' } }
+      })
+
+      const { buildDashboardUrl } = useTeamContext()
+
+      expect(buildDashboardUrl('/x')).toBe('/dashboard/acme/x')
+    })
+
+    it('buildApiUrl uses the useTeam() id → /api/teams/<id>/x', () => {
+      mockUseTeam = () => ({
+        currentTeam: { value: { id: 'team-123', slug: 'acme' } }
+      })
+
+      const { buildApiUrl } = useTeamContext()
+
+      expect(buildApiUrl('/x')).toBe('/api/teams/team-123/x')
+    })
+
     it('handles useTeam() returning null currentTeam', () => {
       mockUseTeam = () => ({
         currentTeam: { value: null }

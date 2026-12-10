@@ -11,6 +11,7 @@
     "app",
     "server",
     "locales",
+    "i18n",
     "cli",
     "config-utils.ts",
     "nuxt.config.ts",
@@ -19,7 +20,7 @@
     "docs/components.md"
   ],
   "scripts": {
-    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "crouton:i18n:seed": "npx tsx ./cli/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -56,5 +57,10 @@
     "@fyit/crouton-core": "workspace:0.x",
     "drizzle-orm": ">=0.30.0",
     "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "better-sqlite3": "^12.4.1",
+    "drizzle-kit": "catalog:",
+    "drizzle-orm": "catalog:"
   }
 }

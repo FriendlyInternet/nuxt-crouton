@@ -3,7 +3,7 @@
   "collections": [
     {
       "key": "salesClients",
-      "heading": "Sales Clients",
+      "heading": "Clients",
       "create": { "title": "e2e client" },
       "requiredField": "title"
     }

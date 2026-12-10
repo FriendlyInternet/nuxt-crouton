@@ -19,11 +19,22 @@ export default defineEventHandler(async (event) => {
 
   const body = await readValidatedBody(event, bodySchema.parse)
 
-  return await createCatalogProduct({
+  const result = await createCatalogProduct({
     ...body,
     teamId: team.id,
     owner: user.id,
     createdBy: user.id,
     updatedBy: user.id
   } as Parameters<typeof createCatalogProduct>[0])
+
+  // One Activité `create`; awaited and guarded: a hook failure never fails the save (#4785).
+  // The bare global `useNitroApp` on purpose: no nitropack dependency, and the test harness swaps it.
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'create', collection: 'catalogProducts',
+      itemId: (result as any).id, after: result as Record<string, unknown>, source: 'crouton-catalog',
+    })
+  }
+  catch (err) { console.error('[catalog-products] Activity hook failed:', err) }
+  return result
 })

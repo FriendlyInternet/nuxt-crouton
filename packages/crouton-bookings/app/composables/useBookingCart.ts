@@ -9,6 +9,9 @@ import { useBookingMonthlyLimit } from './useBookingMonthlyLimit'
 import { useBookingCartStorage } from './useBookingCartStorage'
 import { useBookingAvailability } from './useBookingAvailability'
 
+/** What still stops a new booking from being added (#2562); null in `addToCartMissing` means nothing does. */
+export type AddToCartMissing = 'location' | 'date' | 'closed' | 'product' | 'group' | 'time' | 'slot' | 'amount' | 'limit'
+
 /**
  * Composable for managing the booking cart and customer booking flow.
  * Every booking is for one product and an amount; what is free is counted per
@@ -452,19 +455,25 @@ export function useBookingCart() {
 
   // === Cart operations ===
 
-  // Can add to cart — a product, slots that all fit, and an amount within the free stock
-  const canAddToCart = computed(() => {
+  // What still stops this booking, or null when it can be added (#2562): the form
+  // shows it next to a grey Create. Checked in the form's top-down order (product,
+  // group, time, amount) so the first thing named is the first thing to fix.
+  const addToCartMissing = computed<AddToCartMissing | null>(() => {
     // Must have location and date
-    if (!formState.locationId || !formState.date) return false
+    if (!formState.locationId) return 'location'
+    if (!formState.date) return 'date'
 
     // Check schedule rules - date must be available
-    if (isDateUnavailable(formState.date)) return false
+    if (isDateUnavailable(formState.date)) return 'closed'
 
     // Every booking is for one product
-    if (!formState.productId) return false
+    if (!formState.productId) return 'product'
+
+    // If groups are enabled, require a group selection
+    if (enableGroups.value && !formState.groupId) return 'group'
 
     const selected = selectedSlotIds.value
-    if (selected.length === 0) return false
+    if (selected.length === 0) return 'time'
 
     // Every chosen slot must be open, free for the group, and not the full day
     // combined with another slot in this one booking
@@ -472,20 +481,20 @@ export function useBookingCart() {
       !isRuleClosed(id)
       && !isGroupBlocked(id)
       && !isBlockedByFullDay(id, [], selected),
-    )) return false
+    )) return 'slot'
 
     // The amount must fit in every chosen slot
     const quantity = formState.quantity
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity.value) return false
-
-    // If groups are enabled, require a group selection
-    if (enableGroups.value && !formState.groupId) return false
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity.value) return 'amount'
 
     // Check monthly booking limit
-    if (monthlyBookingRemaining.value !== null && monthlyBookingRemaining.value <= 0) return false
+    if (monthlyBookingRemaining.value !== null && monthlyBookingRemaining.value <= 0) return 'limit'
 
-    return true
+    return null
   })
+
+  // Can add to cart — a product, slots that all fit, and an amount within the free stock
+  const canAddToCart = computed(() => addToCartMissing.value === null)
 
   // Generate unique ID
   function generateId() {
@@ -644,6 +653,7 @@ export function useBookingCart() {
 
     // Computed
     canAddToCart,
+    addToCartMissing,
     cartCount,
     upcomingBookingsCount,
     teamId,

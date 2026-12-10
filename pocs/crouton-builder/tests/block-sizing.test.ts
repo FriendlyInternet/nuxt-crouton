@@ -27,6 +27,8 @@ beforeAll(async () => {
     import('../../../packages/crouton-core/app/app.config'),
     import('../../../packages/crouton-layout/app/app.config'),
     import('../../../packages/crouton-bookings/app/app.config'),
+    // The Builder extends crouton-sales since #2599 (its till blocks join the row).
+    import('../../../packages/crouton-sales/app/app.config'),
   ])
   const configs = layers.map(m => m.default) as Array<{ croutonLayoutBlocks: Registry }>
   // Raw package layers, read before the merge (defu doesn't mutate, but be explicit).
@@ -45,16 +47,21 @@ const LISTED = {
   'bookings-list': 'fill',
   'bookings-locations': 'fill',
   'bookings-filters': 'hug',
+  'bookings-create': 'hug',
   'artists-list': 'fill',
   'artists-form': 'fill',
   'bookings-package-list': 'fill',
   'artists-stats': 'hug',
   'app-toolbar': 'hug',
   'app-nav': 'hug',
+  // crouton-sales till blocks (#2599)
+  'sales-products': 'fill',
+  'sales-order': 'fill',
+  'sales-offline': 'hug',
 } as const
 
 const LAYOUT_IDS = ['collection-list', 'entity-form', 'stats'] as const
-const BOOKINGS_IDS = ['bookings-calendar', 'bookings-calendar-only', 'bookings-list', 'bookings-locations', 'bookings-filters'] as const
+const BOOKINGS_IDS = ['bookings-calendar', 'bookings-calendar-only', 'bookings-list', 'bookings-locations', 'bookings-filters', 'bookings-create'] as const
 
 const leaf = (blockId: string): LayoutNode => ({ type: 'leaf', blockId } as LayoutNode)
 

@@ -3,6 +3,7 @@
  */
 import { z } from 'zod'
 import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { patchBookingGuarded } from '../../../../../../utils/booking-capacity'
@@ -33,13 +34,12 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // The full row: used for the owner check and as Activité's `before` (#4690)
+  const [before] = await db.select().from(bookingsBookings)
+    .where(and(eq(bookingsBookings.id as any, bookingId), eq(bookingsBookings.teamId as any, team.id)))
   const isAdmin = await can(team.id, user.id, 'bookings:manage', event)
-  if (!isAdmin) {
-    const [existing] = await db.select({ owner: bookingsBookings.owner }).from(bookingsBookings)
-      .where(and(eq(bookingsBookings.id as any, bookingId), eq(bookingsBookings.teamId as any, team.id)))
-    if (existing && existing.owner !== user.id) {
-      throw createError({ status: 403, statusText: 'Not your booking' })
-    }
+  if (!isAdmin && before && before.owner !== user.id) {
+    throw createError({ status: 403, statusText: 'Not your booking' })
   }
 
   // Validate body
@@ -60,7 +60,7 @@ export default defineEventHandler(async (event) => {
 
   // Capacity is re-checked when the booking moves or comes back from cancelled (#3379)
   const tz: string = (useRuntimeConfig(event) as any)?.croutonBookings?.timezone || 'Europe/Brussels'
-  return await patchBookingGuarded(db, {
+  const updated = await patchBookingGuarded(db, {
     teamId: team.id,
     bookingId,
     userId: user.id,
@@ -68,4 +68,23 @@ export default defineEventHandler(async (event) => {
     tz,
     patch: parsed.data,
   })
+
+  // One Activité `update` with before/after (a cancel is status → cancelled).
+  // Awaited and guarded: a hook failure never fails the save (#4690).
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event,
+      teamId: team.id,
+      operation: 'update',
+      collection: 'bookingsBookings',
+      itemId: bookingId,
+      before: (before ?? null) as Record<string, unknown> | null,
+      after: updated as Record<string, unknown>,
+      source: 'crouton-bookings',
+    })
+  }
+  catch (err) {
+    console.error('[booking-patch] Activity hook failed:', err)
+  }
+  return updated
 })

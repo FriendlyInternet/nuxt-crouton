@@ -10,6 +10,7 @@ import { salesClients } from '../../../../../../collections/clients/server/datab
 import { priceOrderItems, orderClient } from '../../../../../utils/price-order-items'
 import { generateAndInsertPrintQueues } from '../../../../../utils/generate-print-queues'
 import { recordOutboxEvents } from '../../../../../utils/sync-outbox'
+import { recordOrderActivity } from '../../../../../utils/order-activity'
 
 interface OrderItemInput {
   productId: string
@@ -200,6 +201,16 @@ async function createOrder(event: H3Event) {
   }
   const order = await insertOrder(ctx)
   const orderItems = await insertOrderItems(ctx, priced)
+  // One Activité entry per punch (#4767). The request is passed so the write
+  // finishes after the reply; with no account session the helper's name is used.
+  await recordOrderActivity({
+    event,
+    teamId: salesEvent.teamId,
+    operation: 'create',
+    itemId: order.id,
+    after: order as Record<string, unknown>,
+    actor: { name: scoped.access.displayName }
+  })
   await recordOrderOutbox(ctx, order, orderItems)
 
   const printQueueIds = printEnabled(event) ? await printOrder(ctx) : []

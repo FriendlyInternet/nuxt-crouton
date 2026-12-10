@@ -1,8 +1,16 @@
 import { fileURLToPath } from 'node:url'
-import { dirname, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
+const bookingsDir = dirname(createRequire(import.meta.url).resolve('@fyit/crouton-bookings'))
+
+// The daily reminder timer runs ONLY on the deployed Cloudflare build (owner, #3930):
+// `$production` never applies to `nuxt dev`, and the preset check keeps a local
+// `nuxt build`/`nuxt preview` without NITRO_PRESET timer-free.
+// Must match the top-level triggers.crons in wrangler.jsonc.
+const cloudflareBuild = (process.env.NITRO_PRESET ?? '').startsWith('cloudflare')
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -24,6 +32,7 @@ export default defineNuxtConfig({
     '@fyit/crouton-assets',
     '@fyit/crouton-pages',
     '@fyit/crouton-bookings',
+    '@fyit/crouton-charts',
     '@fyit/crouton-email',
     '@fyit/crouton-maps',
     '@fyit/crouton-events',
@@ -91,12 +100,13 @@ export default defineNuxtConfig({
     mcpOAuth: true
   },
 
-  // Velo's own strings (the Assistants IA page, #4098) — merged with the layers'
+  // Velo's own strings (the Assistants IA page, #4098) — merged with the layers';
+  // `language` is required (#4857): this list wins over the layers' and `<html lang>` reads it
   i18n: {
     locales: [
-      { code: 'fr', name: 'Français', file: 'fr.json' },
-      { code: 'nl', name: 'Nederlands', file: 'nl.json' },
-      { code: 'en', name: 'English', file: 'en.json' }
+      { code: 'fr', name: 'Français', file: 'fr.json', language: 'fr' },
+      { code: 'nl', name: 'Nederlands', file: 'nl.json', language: 'nl' },
+      { code: 'en', name: 'English', file: 'en.json', language: 'en' }
     ],
     langDir: '../i18n/locales'
   },
@@ -133,5 +143,17 @@ export default defineNuxtConfig({
       '@peculiar/x509': cfStubs,
       '@simplewebauthn/server': cfStubs
     }
-  }
+  },
+
+  $production: cloudflareBuild
+    ? {
+        nitro: {
+          experimental: { tasks: true },
+          tasks: {
+            'bookings:scheduled-emails': { handler: join(bookingsDir, 'server/tasks/bookings/scheduled-emails.ts') }
+          },
+          scheduledTasks: { '0 7 * * *': ['bookings:scheduled-emails'] }
+        }
+      }
+    : {}
 })

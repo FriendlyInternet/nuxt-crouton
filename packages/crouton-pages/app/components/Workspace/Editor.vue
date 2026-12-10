@@ -2,6 +2,8 @@
 import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecord'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
+import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
+import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
  * Workspace Editor - Inline Page Editor
  *
@@ -49,7 +51,7 @@ const { locale, locales } = useI18n()
 const availableLocales = computed(() =>
   (locales.value as Array<{ code: string, name: string }>).map(l => ({ code: l.code, name: l.name })),
 )
-const { teamSlug: teamSlugRef } = useTeamContext()
+const { teamSlug: teamSlugRef, getTeamId } = useTeamContext()
 
 // AI page generator
 const showAiGenerator = ref(false)
@@ -58,7 +60,8 @@ const showAiGenerator = ref(false)
 // component keeps the screen: when to load, what to do with the result, what to tell the user.
 const {
   state, action, isLoading, isSaving, loadError,
-  reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord,
+  reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord, savedContent,
+  isSettingsUnsaved, restoreSettings, savedSettings,
 } = usePageRecord(
   { pageId: () => props.pageId, defaultParentId: () => props.defaultParentId, fallbackLocale: () => locale.value },
   usePageRecordDeps(() => getCurrentUser().name),
@@ -290,6 +293,13 @@ async function handleSubmit() {
     }
     return
   }
+  // Whatever was saved, the restored copy is now part of the save (#5070)
+  restoredVersion.value = null
+  // History lists the new save (#5025). The Activité row is written after the reply
+  // (waitUntil), so refresh now and once more a second later — one retry, no polling.
+  // Optional calls: without crouton-events the History component is a stub with no refresh.
+  historyRef.value?.refresh?.()
+  setTimeout(() => historyRef.value?.refresh?.(), 1000)
   emit('save', result.page)
 }
 
@@ -343,6 +353,73 @@ const localeOptions = computed(() =>
 // Multi-locale apps only: a single-locale app needs no selector.
 const showLanguageBar = computed(() => localeOptions.value.length > 1)
 
+// Unsaved (#4743, #5009) — the "not saved yet" dot (on the History icon, or on Save without Activité, #5025): the live copy of the editing locale differs from the
+// saved content, OR a Settings/SEO/toolbar field differs from the last save (usePageRecord's
+// snapshot; works without collab too). `liveTick` follows the live fragment's own change events (observeDeep),
+// so a typed edit, Claude's edit_page and a Reset to last save all re-run the compare.
+// Apps without collab have no live copy, so only the settings part applies there.
+const liveTick = ref(0)
+watch(
+  [collabForI18n, editingLocale],
+  ([collab, loc], _old, onCleanup) => {
+    if (!collab) return
+    const fragment = collab.getXmlFragment(loc)
+    if (!fragment?.observeDeep) return
+    const bump = () => { liveTick.value++ }
+    fragment.observeDeep(bump)
+    liveTick.value++
+    onCleanup(() => fragment.unobserveDeep(bump))
+  },
+  { immediate: true }
+)
+const isContentUnsaved = computed(() => {
+  void liveTick.value
+  if (!collabForI18n.value || !contentReady.value || !showBlockEditor.value) return false
+  return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedContent(editingLocale.value))
+})
+const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
+
+// The kept copy last restored from History (#5070) — the unsaved card names it until Save or Reset.
+const restoredVersion = ref<RestoredVersion | null>(null)
+
+// What is unsaved, field by field — the History panel's unsaved card (#5025). Same checks as isUnsaved.
+const unsavedChanges = computed(() => action.value === 'update'
+  ? listPageUnsavedChanges(state.value, savedSettings.value, isContentUnsaved.value, editingLocale.value, restoredVersion.value)
+  : [])
+
+// Reset to last save (#4743, #5009): settings go back from the snapshot (this form, all
+// locales); when the content was unsaved, the server resets this locale's live room to the
+// saved content. That update reaches this editor too, observeDeep fires, and the
+// dot goes away on its own.
+// The History unsaved card's Save submits the same form as the toolbar Save (#5025).
+const formRef = ref<{ submit: () => Promise<void> } | null>(null)
+const showThrowAwayConfirm = ref(false)
+const isThrowingAway = ref(false)
+async function confirmThrowAway() {
+  const contentWasUnsaved = isContentUnsaved.value
+  restoreSettings()
+  if (!contentWasUnsaved || !collabForI18n.value) {
+    showThrowAwayConfirm.value = false
+    restoredVersion.value = null
+    return
+  }
+  isThrowingAway.value = true
+  try {
+    // A plain string: the typed route map would match it to the GET-only `[...slug]` route
+    const url: string = `/api/teams/${getTeamId()}/pages/${props.pageId}/discard-live`
+    await $fetch(url, {
+      method: 'POST',
+      body: { locale: editingLocale.value }
+    })
+    showThrowAwayConfirm.value = false
+    restoredVersion.value = null
+  } catch {
+    useNotify().error(t('pages.editor.resetToLastSaveFailed'))
+  } finally {
+    isThrowingAway.value = false
+  }
+}
+
 // Title of the currently-edited locale — used as the SEO-title placeholder (empty SEO title ⇒ falls back to the title).
 const currentTitle = computed(() => {
   const tr = state.value.translations as Record<string, { title?: string }> | undefined
@@ -357,6 +434,66 @@ const currentTitle = computed(() => {
 
 // Preview drawer state
 const showPreview = ref(false)
+
+// History panel (#4935): this page's changes from the Activité log
+const showHistory = ref(false)
+// The History list, refreshed after a save (#5025); the core stub exposes nothing
+const historyRef = ref<{ refresh?: () => unknown } | null>(null)
+
+// « Restaurer cette version » (#5070): History entries with kept text copies
+// (`metadata.versions`, #5053) get a button per language. Only where restoring shows:
+// update mode, live collab (the unsaved check needs it) and the block editor, for an editor.
+let canEdit: Readonly<{ value: boolean }> = ref(false)
+try {
+  canEdit = useCan('pages:edit', { server: false })
+} catch {
+  // Auth package not installed or useCan unavailable
+}
+const canRestore = computed(() => action.value === 'update' && !!collabForI18n.value && showBlockEditor.value && canEdit.value)
+
+/** The `[locale, versionId]` pairs of an entry's `metadata.versions` (ignores anything malformed). */
+function eventVersions(event: { metadata?: Record<string, unknown> | null }): Array<[string, string]> {
+  const versions = event?.metadata?.versions
+  if (!versions || typeof versions !== 'object' || Array.isArray(versions)) return []
+  return Object.entries(versions as Record<string, unknown>)
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
+}
+
+const showRestoreConfirm = ref(false)
+const restoreState = ref<RestoreConfirmState>('loading')
+const restoreTarget = ref<KeptVersion | null>(null)
+
+async function openRestoreConfirm(versionId: string) {
+  restoreTarget.value = null
+  restoreState.value = 'loading'
+  showRestoreConfirm.value = true
+  try {
+    // A plain string: the typed route map has no entry for this nested route
+    const url: string = `/api/teams/${getTeamId()}/pages-pages/${props.pageId}/versions/${versionId}`
+    const version = await $fetch<KeptVersion>(url)
+    const parsed = parseVersionContent(version.content)
+    if (parsed.error) {
+      restoreState.value = 'gone'
+      return
+    }
+    restoreTarget.value = version
+    restoreState.value = isVersionAlreadySaved(parsed.data, savedContent(version.locale)) ? 'already-saved' : 'ready'
+  } catch {
+    restoreState.value = 'gone'
+  }
+}
+
+// Restore never saves: it only puts the copy into the live editor of its language.
+function confirmRestore() {
+  const version = restoreTarget.value
+  const collab = collabForI18n.value
+  showRestoreConfirm.value = false
+  if (!version || !collab) return
+  showHistory.value = false
+  activeTab.value = 'content'
+  const { error } = restorePageVersion({ version, collab, savedContent, editingLocale, restoredVersion })
+  if (error) useNotify().error(t('pages.editor.restoreVersionGone'))
+}
 
 // Detect optional packages via croutonApps registration
 const { hasApp } = useCroutonApps()
@@ -454,6 +591,7 @@ defineExpose({ state })
     <!-- Form -->
     <UForm
       v-else
+      ref="formRef"
       :state="state"
       class="flex flex-col h-full"
       @submit="handleSubmit"
@@ -466,6 +604,7 @@ defineExpose({ state })
         :is-regular-page="isRegularPage"
         :has-ai="hasAI"
         :is-saving="isSaving"
+        :unsaved="isUnsaved"
         :show-close="showClose"
         :show-back="showBack"
         :page-id="state.id"
@@ -476,6 +615,8 @@ defineExpose({ state })
         @show-preview="showPreview = true"
         @cancel="emit('cancel')"
         @delete="handleDelete"
+        @reset-to-save="showThrowAwayConfirm = true"
+        @show-history="showHistory = true"
         @close="emit('close')"
         @back="emit('back')"
       >
@@ -553,6 +694,24 @@ defineExpose({ state })
       </div>
     </UForm>
 
+    <!-- Reset to last save confirm (#4743) -->
+    <UModal
+      v-model:open="showThrowAwayConfirm"
+      :title="t('pages.editor.resetToLastSaveConfirmTitle')"
+      :description="t('pages.editor.resetToLastSaveConfirmBody')"
+    >
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" @click="showThrowAwayConfirm = false">
+            {{ t('common.cancel') }}
+          </UButton>
+          <UButton color="error" :loading="isThrowingAway" data-review="editor-throw-away-confirm" @click="confirmThrowAway">
+            {{ t('pages.editor.resetToLastSaveAction') }}
+          </UButton>
+        </div>
+      </template>
+    </UModal>
+
     <!-- Preview Slideover (#2325) -->
     <CroutonPagesEditorPreviewSlideover
       v-model:open="showPreview"
@@ -560,5 +719,61 @@ defineExpose({ state })
       :initial-locale="editingLocale"
     />
 
+    <!-- History panel (#4935) — opened from the toolbar History icon (#5025) -->
+    <USlideover v-model:open="showHistory" side="right" :ui="{ content: 'w-full sm:max-w-md' }">
+      <template #content="{ close }">
+        <div class="flex flex-col h-full">
+          <div class="flex items-center justify-between px-4 py-3 border-b border-default">
+            <div class="flex items-center gap-2">
+              <UIcon name="i-lucide-history" class="size-4 text-muted" />
+              <span class="text-sm font-medium">{{ t('pages.editor.historyTitle') }}</span>
+            </div>
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              icon="i-lucide-x"
+              :aria-label="t('common.close')"
+              @click="close"
+            />
+          </div>
+          <div class="flex-1 overflow-auto p-4 pb-[calc(1rem+var(--crouton-pill-space,0px))]">
+            <!-- Unsaved card (#5025): what changed since the last save, with Save + Reset -->
+            <CroutonPagesEditorUnsavedCard
+              v-if="isUnsaved"
+              class="mb-4"
+              :changes="unsavedChanges"
+              :is-saving="isSaving"
+              @save="formRef?.submit()"
+              @reset-to-save="showThrowAwayConfirm = true"
+            />
+            <CroutonActivityItemHistory
+              v-if="state.id"
+              ref="historyRef"
+              collection-name="pagesPages"
+              :item-id="state.id"
+            >
+              <template #item-actions="{ event }">
+                <CroutonPagesEditorRestoreVersionButtons
+                  v-if="canRestore"
+                  :versions="eventVersions(event)"
+                  @restore="openRestoreConfirm"
+                />
+              </template>
+            </CroutonActivityItemHistory>
+          </div>
+        </div>
+      </template>
+    </USlideover>
+
+    <!-- Restore a kept text copy confirm (#5070). Declared AFTER the History slideover: both
+         teleport to <body> in template order with the same z-index, so one declared earlier
+         opens behind History — on a phone, where History is full width, fully hidden. -->
+    <CroutonPagesEditorRestoreVersionModal
+      v-model:open="showRestoreConfirm"
+      :state="restoreState"
+      :version="restoreTarget"
+      @confirm="confirmRestore"
+    />
   </div>
 </template>

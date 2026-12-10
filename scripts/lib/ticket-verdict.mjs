@@ -22,20 +22,22 @@
  * `--subject plan` a verdict file with a `## Plan` section and NO ticket section is valid (a plan
  * review re-run after step 0's ticket closed). The comment carries `<!-- ticket-review-subject:… -->`
  * markers so rounds are counted per plan and per ticket (lib/epic-steps.mjs countRounds).
+ * With --comments and no bot step list, plan-wrong becomes needs-owner (#4771): there is no step
+ * list to fix, so the plan problem goes to the owner as a yes/no question instead.
  *
  * Items 8 (rule stated and tested) and 9 (contradicts the record) are the two made explicit for
  * tickets. Item 8 also has a DETERMINISTIC floor (`precheck`) so a lenient model cannot wave
  * through a behaviour ticket that names neither a rule nor a test.
  *
- *   node scripts/lib/ticket-verdict.mjs <tickets.json> <verdict-file> [--subject S]  → JSON decision
- *   node scripts/lib/ticket-verdict.mjs render <tickets.json> <verdict-file> [model] [--revising R] [--subject S]
+ *   node scripts/lib/ticket-verdict.mjs <tickets.json> <verdict-file> [--subject S] [--comments comments.json]  → JSON decision
+ *   node scripts/lib/ticket-verdict.mjs render <tickets.json> <verdict-file> [model] [--revising R] [--subject S] [--comments comments.json]
  * tickets.json = [{ number, title, body, labels: ["type:feat", …] }]. Exit 1 on a malformed verdict.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseBlockers } from '../wave-gate.mjs'
 import { parsePipelineBlock } from '../pipeline-context.mjs'
-import { subjectMarker, PLAN_GO_MARKER } from './epic-steps.mjs'
+import { subjectMarker, PLAN_GO_MARKER, readSteps } from './epic-steps.mjs'
 
 export const TICKET_MARKER = '<!-- ticket-review:v1 -->'
 export const APPROVED_LABEL = 'tickets:approved'
@@ -60,6 +62,7 @@ export const PLAN_RUBRIC = [
 const PLAN_IDS = PLAN_RUBRIC.map((r) => r.id)
 const VERDICTS = ['go', 'no-go', 'needs-owner', 'plan-wrong']
 const BEHAVIOUR = /^type:(feat|fix|perf|refactor)$/
+const firstLine = (s) => String(s || '').split('\n')[0].trim()
 const labelNames = (t) => (t.labels || []).map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean)
 
 /** PURE. Is this epic's ticket set worth a review? Skips docs/chore-only sets and pocs/-only sets. */
@@ -157,11 +160,17 @@ function decidePlan(p, errors) {
   return { verdict, items: p.items, failed, question: p.question }
 }
 
-/** PURE. Merge floor + reviewer into one decision per ticket and an overall one for the epic. */
+/**
+ * PURE. Merge floor + reviewer into one decision per ticket and an overall one for the epic.
+ * `comments` (#4771): the epic's comments. When given and the epic has NO bot step list, a
+ * plan-wrong ticket becomes needs-owner (there is no step list to fix by hand); null = no change.
+ */
 // fallow-ignore-next-line complexity -- one flat pass merging floor + reviewer per ticket; each branch is a distinct disagreement rule, covered by ticket-verdict.test.mjs (#2776)
-export function decide(tickets, verdictBody, { subject = '' } = {}) {
+export function decide(tickets, verdictBody, { subject = '', comments = null } = {}) {
   const v = parseVerdicts(verdictBody, { subject })
   if (!v.ok) return { ok: false, errors: v.errors }
+  const sl = Array.isArray(comments) ? readSteps(comments) : null
+  const noStepList = !!sl && !sl.steps && !sl.error
   const errors = []
   const per = []
   const plan = v.plan ? decidePlan(v.plan, errors) : null
@@ -175,10 +184,16 @@ export function decide(tickets, verdictBody, { subject = '' } = {}) {
     const hard = failed.filter((id) => id !== '7' && id !== '10')
     // Only an owner decision (7) holds; a check-10 wording failure goes to the automatic rewrite (#3833).
     // plan-wrong (#3846): the reviewer says the STEP LIST is wrong, whatever this ticket's rubric says.
-    const verdict = r.stated === 'plan-wrong' ? 'plan-wrong' : hard.length ? 'no-go' : !items['7'].pass ? 'needs-owner' : !items['10'].pass ? 'no-go' : 'go'
+    let verdict = r.stated === 'plan-wrong' ? 'plan-wrong' : hard.length ? 'no-go' : !items['7'].pass ? 'needs-owner' : !items['10'].pass ? 'no-go' : 'go'
+    let question = r.question
+    // #4771: no step list on the epic → the plan problem is the owner's call, not a step-list fix.
+    if (verdict === 'plan-wrong' && noStepList) {
+      verdict = 'needs-owner'
+      question = `${firstLine(r.why)} — should the epic's plan change before this ticket is built? yes/no`
+    }
     if (r.stated === 'go' && verdict !== 'go' && !Object.keys(floor).length) errors.push(`#${t.number}: reviewer said go but its own rubric fails: ${failed.join(', ')}`)
-    if (verdict === 'needs-owner' && !r.question) errors.push(`#${t.number}: needs-owner needs a Question section`)
-    per.push({ number: t.number, title: t.title, body: t.body, verdict, items, failed, question: r.question, why: r.why, suggestedTitle: r.suggestedTitle })
+    if (verdict === 'needs-owner' && !question) errors.push(`#${t.number}: needs-owner needs a Question section`)
+    per.push({ number: t.number, title: t.title, body: t.body, verdict, items, failed, question, why: r.why, suggestedTitle: r.suggestedTitle })
   }
   if (errors.length) return { ok: false, errors }
   const all = [...(plan ? [plan.verdict] : []), ...per.map((p) => p.verdict)]
@@ -229,7 +244,7 @@ function renderSentBackHead(d, bad, revising) {
 function renderTicketDetail(tickets) {
   return tickets.map((t) => {
     const lines = RUBRIC.map((r) => `- ${t.items[r.id].pass ? '✅' : '❌'} **${r.id}. ${r.name}** — ${t.items[r.id].evidence}`).join('\n')
-    const why = t.why ? `\n\n**Why the step list is wrong:** ${t.why}` : ''
+    const why = t.why ? `\n\n**${t.verdict === 'plan-wrong' ? 'Why the step list is wrong' : 'Why the plan may need to change'}:** ${t.why}` : ''
     const retitle = t.suggestedTitle ? `\n- 💡 Suggested title: ${t.suggestedTitle}` : ''
     return `#### ${t.verdict === 'go' ? '✅' : '❌'} #${t.number} ${t.title} — ${t.verdict}\n\n${lines}${retitle}${why}`
   }).join('\n\n')
@@ -260,11 +275,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const revising = ri >= 0 ? Number(args.splice(ri, 2)[1]) || 0 : 0
   const si = args.indexOf('--subject')
   const subject = si >= 0 ? String(args.splice(si, 2)[1] || '').trim() : ''
+  const ci = args.indexOf('--comments')
+  const commentsFile = ci >= 0 ? args.splice(ci, 2)[1] : ''
+  const comments = commentsFile ? JSON.parse(readFileSync(commentsFile, 'utf8')) : null
   const mode = args[0] === 'render' ? args.shift() : 'decide'
   const [ticketsFile, verdictFile, model] = args
-  if (!ticketsFile || !verdictFile) { console.error('usage: ticket-verdict.mjs [render] <tickets.json> <verdict-file> [model]'); process.exit(2) }
+  if (!ticketsFile || !verdictFile) { console.error('usage: ticket-verdict.mjs [render] <tickets.json> <verdict-file> [model] [--revising R] [--subject S] [--comments comments.json]'); process.exit(2) }
   const tickets = JSON.parse(readFileSync(ticketsFile, 'utf8'))
-  const d = decide(tickets, readFileSync(verdictFile, 'utf8'), { subject })
+  const d = decide(tickets, readFileSync(verdictFile, 'utf8'), { subject, comments })
   if (!d.ok) console.error(d.errors.join('\n'))
   console.log(mode === 'render' && d.ok ? renderComment(d, { model: model || '', revising, subject }) : JSON.stringify(d))
   process.exit(d.ok ? 0 : 1)

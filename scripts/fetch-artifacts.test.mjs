@@ -60,6 +60,29 @@ test('zero matches is [] not an error', async () => {
   assert.deepEqual(got, [])
 })
 
+test('C8 marginMs pages less past the cutoff; a fatal error is rethrown without a retry', async () => {
+  const cut = new Date(NOW - 6.5 * 24 * H)
+  const count = async (extra) => {
+    const asked = []
+    await listArtifacts({ fetchPage: async (n) => { asked.push(n); return pages[n - 1] ?? [] }, cutoff: cut, prefixes: PREFIXES, ...extra })
+    return asked
+  }
+  assert.equal((await count({})).length, 7)
+  const short = await count({ marginMs: 10 * 60000 })
+  assert.equal(short.length, 6)
+  const last = pages[short.at(-1) - 1]
+  assert.ok(last.every(a => Date.parse(a.created_at) < cut.getTime() - 10 * 60000), 'stopped on the first page entirely older than cutoff - 10 min')
+  assert.ok(!pages[short.at(-2) - 1].every(a => Date.parse(a.created_at) < cut.getTime() - 10 * 60000))
+
+  const fatal = Object.assign(new Error('budget'), { budget: true })
+  let calls = 0
+  await assert.rejects(
+    listArtifacts({ fetchPage: async () => { calls++; throw fatal }, cutoff: cut, prefixes: PREFIXES, isFatal: e => e.budget === true }),
+    (e) => e === fatal
+  )
+  assert.equal(calls, 1)
+})
+
 test('edge: a jittered artifact just older than the cutoff is excluded, one just inside is kept', async () => {
   const mk = (id, ms) => ({ id, name: 'pi-telemetry-x', expired: false, created_at: new Date(cutoff.getTime() + ms).toISOString() })
   const page = [mk(1, 60000), mk(2, 1000), mk(3, -1000), mk(4, -H)]

@@ -45,8 +45,53 @@ export const HARD_SIGNATURES = [
   /No schema files found/i,
   /is not defined/,
   /SyntaxError/,
-  /Could not load/i
+  /Could not load/i,
+  // Playwright test failures (#4784): a failed assertion beats a `fetch failed` line in the
+  // same E2E log, so a real red test is never filed as a network hiccup.
+  /\bexpect\(.*\)\..*failed/,
+  /^\s*\d+ failed\b/m,
+  /\d+\) \[\w+\] ›/
 ]
+
+// Workflows watched on `main` beyond the deploys (#4784): a red CI/E2E run on main opens (or
+// adds to) one rolling "main is red" ticket, which closes itself once those jobs pass again.
+export const MAIN_WATCH = ['CI', 'E2E']
+export const isMainWatch = name => MAIN_WATCH.includes(String(name))
+export const MAIN_RED_LABEL = 'post-merge-red'
+
+// Lines that end a failed job but say nothing about why (checked on run 46654013917).
+const NOISE_LINES = [
+  /Process completed with exit code/,
+  /ELIFECYCLE/,
+  /\.(png|webm|zip)\s*$/,
+  /^\s*Error Context:/,
+  /^\s*\d+ failed\b/
+]
+const ERROR_LINE = /error|Error|✘|FAIL|failed/
+
+/**
+ * The line a failed job stopped on: the last non-noise line mentioning an error, else the last
+ * non-noise line, else ''. Strips ANSI colours and the leading log timestamp; capped at 200.
+ */
+export function lastErrorLine(logText = '') {
+  const lines = String(logText).split(/\r?\n/)
+    .map(l => l.replace(/\x1b\[[0-9;]*m/g, '').replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, '').trim())
+    .filter(l => l && !NOISE_LINES.some(re => re.test(l)))
+  const hit = [...lines].reverse().find(l => ERROR_LINE.test(l)) ?? lines[lines.length - 1] ?? ''
+  return hit.slice(0, 200)
+}
+
+// Hidden record of which jobs failed, so recovery knows what must pass before closing.
+export const failedJobsMarker = names => `<!-- failed-jobs: ${names.join('|')} -->`
+
+/** Union of job names across every failed-jobs marker in `text` (ticket body + comments). */
+export function parseFailedJobs(text = '') {
+  const set = new Set()
+  for (const m of String(text).matchAll(/<!-- failed-jobs: (.*?) -->/g)) {
+    for (const n of m[1].split('|')) if (n.trim()) set.add(n.trim())
+  }
+  return set
+}
 
 /** Classify failed-job log text. A hard signature always wins; unknown → treated as real. */
 export function classifyLogs(text = '') {
@@ -84,14 +129,60 @@ function attribution(run) {
   return `${line}\n  - ⚠️ _\`${run.event}\` run — this commit is the branch tip at run time, not necessarily the cause._`
 }
 
-function occurrence(run, classification) {
+const jobLines = failedJobs => failedJobs.map(j =>
+  `- **${j.name}** — ${j.lastErrorLine ? `\`${String(j.lastErrorLine).replace(/`/g, "'")}\`` : '_no error line found_'}`)
+
+function occurrence(run, classification, failedJobs = null, { list = true } = {}) {
   const tag = classification.transient ? '🟡 likely transient infra' : '🔴 likely a real failure'
-  return [
+  const lines = [
     `${tag} · [failing run](${run.html_url}) · \`${run.event}\``,
     attribution(run),
-    classification.reason ? `- _Signal: ${classification.reason}_` : '- _Signal: unrecognised — treat as real._',
-    runMarker(run.id)
-  ].join('\n')
+    classification.reason ? `- _Signal: ${classification.reason}_` : '- _Signal: unrecognised — treat as real._'
+  ]
+  // CI/E2E: each occurrence lists its failed jobs and records them for recovery (#4784).
+  if (failedJobs) {
+    if (list && failedJobs.length) lines.push('- **Failed jobs:**', ...jobLines(failedJobs).map(l => `  ${l}`))
+    lines.push(failedJobsMarker(failedJobs.map(j => j.name)))
+  }
+  lines.push(runMarker(run.id))
+  return lines.join('\n')
+}
+
+// Ticket wording per kind of watched workflow: the deploys (#340) and CI/E2E on main (#4784).
+// `ping` is the loud (real failure) variant, `quiet` the transient one.
+const WORDING = {
+  deploy: {
+    commentPrefix: 'new failure on this deploy',
+    mention: { ping: (n, b) => `🔴 **@pmcp — a post-merge deploy failed: \`${n}\` broke on \`${b}\`.**`, quiet: (n, b) => `🟡 **Post-merge deploy hiccup (likely transient): \`${n}\` on \`${b}\`.**` },
+    intro: {
+      ping: `The change is already merged, so this ticket exists so the breakage isn't lost.`,
+      quiet: `Looks like a transient CF/runner blip that usually self-heals on the next deploy — recorded here (no ping) so a *recurring* flake still shows as a pattern.`
+    },
+    steps: n => [`1. Reproduce: re-run \`${n}\` or run the app's deploy locally and watch for the same error.`,
+      `2. Fix the cause on a branch, open a PR (\`Closes #<this>\`), and confirm the deploy goes green.`],
+    footer: `<sub>🤖 **Claude Code** · agent pipeline (CI) · _post-merge deploy watchdog (#340, #1639)_</sub>`
+  },
+  main: {
+    commentPrefix: 'new failure on main',
+    mention: { ping: (n, b) => `🔴 **@pmcp — main is red: \`${n}\` failed on \`${b}\`.**`, quiet: (n, b) => `🟡 **Main hiccup (likely transient): \`${n}\` on \`${b}\`.**` },
+    intro: {
+      ping: `Every PR merged from now on lands on a broken main. This ticket closes itself once every failed job below passes in a later run on main.`,
+      quiet: `Looks like a transient runner/network blip — recorded here (no ping) so a *recurring* flake still shows as a pattern. Closes itself once the failed jobs pass on main.`
+    },
+    steps: n => [`1. Reproduce: re-run the failed jobs of \`${n}\` on main and watch for the same error.`,
+      `2. Fix the cause on a branch, open a PR (\`Closes #<this>\`), and confirm those jobs pass on main.`],
+    footer: `<sub>🤖 **Claude Code** · agent pipeline (CI) · _post-merge main watchdog (#4784)_</sub>`
+  }
+}
+
+function reportLabels(classification, appLabel, main) {
+  return ['type:fix', 'meta:agents', classification.transient && 'transient-infra', appLabel, main && MAIN_RED_LABEL].filter(Boolean)
+}
+
+/** The `## Failed jobs` section of a new CI/E2E ticket (empty for deploys). */
+function failedJobsSection(jobs) {
+  if (!jobs) return []
+  return ['## Failed jobs', '', ...(jobs.length ? jobLines(jobs) : ['_could not list the failed jobs — see the run_']), '']
 }
 
 /**
@@ -101,41 +192,72 @@ function occurrence(run, classification) {
  *   existing: { number, text } for the open rolling ticket, or null. `text` = its body + all
  *             comments joined (used to skip an already-recorded run id).
  *   appLabel: a resolved existing `app:`/`poc:` label name, or null.
+ *   failedJobs: [{ name, lastErrorLine }] of the run's failed jobs — used for CI/E2E only.
+ * Returns a `commentPrefix` the workflow puts before a pinging comment.
  */
-export function decideReport({ run, classification, existing = null, appLabel = null }) {
+export function decideReport({ run, classification, existing = null, appLabel = null, failedJobs = [] }) {
   const slug = slugFromPath(run.path)
   const ping = !classification.transient
-  const labels = ['type:fix', 'meta:agents']
-  if (classification.transient) labels.push('transient-infra')
-  if (appLabel) labels.push(appLabel)
+  const main = isMainWatch(run.name)
+  const w = main ? WORDING.main : WORDING.deploy
+  const { commentPrefix } = w
+  const jobs = main ? failedJobs : null
+  const labels = reportLabels(classification, appLabel, main)
+  const tone = ping ? 'ping' : 'quiet'
 
   if (existing) {
     if (String(existing.text || '').includes(runMarker(run.id))) {
       return { action: 'skip', reason: `run ${run.id} already recorded on #${existing.number}`, ping: false }
     }
-    return { action: 'comment', issueNumber: existing.number, ping, body: occurrence(run, classification) }
+    return { action: 'comment', issueNumber: existing.number, ping, commentPrefix, body: occurrence(run, classification, jobs) }
   }
 
   const title = `🚨 ${run.name} failed on ${run.head_branch} (post-merge)`
-  const mention = ping ? `🔴 **@pmcp — a post-merge deploy failed: \`${run.name}\` broke on \`${run.head_branch}\`.**` : `🟡 **Post-merge deploy hiccup (likely transient): \`${run.name}\` on \`${run.head_branch}\`.**`
   const body = [
-    mention,
+    w.mention[tone](run.name, run.head_branch),
     '',
-    ping
-      ? `The change is already merged, so this ticket exists so the breakage isn't lost.`
-      : `Looks like a transient CF/runner blip that usually self-heals on the next deploy — recorded here (no ping) so a *recurring* flake still shows as a pattern.`,
+    w.intro[tone],
     '',
+    ...failedJobsSection(jobs),
     '## Occurrences',
     '',
-    occurrence(run, classification),
+    occurrence(run, classification, jobs, { list: false }),
     '',
     '## 🧪 How to verify the fix',
-    `1. Reproduce: re-run \`${run.name}\` or run the app's deploy locally and watch for the same error.`,
-    `2. Fix the cause on a branch, open a PR (\`Closes #<this>\`), and confirm the deploy goes green.`,
+    ...w.steps(run.name),
     '',
-    `<sub>🤖 **Claude Code** · agent pipeline (CI) · _post-merge deploy watchdog (#340, #1639)_</sub>`,
+    w.footer,
     keyMarker(run.name, slug)
   ].join('\n')
 
-  return { action: 'create', title, body, labels, ping }
+  return { action: 'create', title, body, labels, ping, commentPrefix }
+}
+
+/**
+ * Decide whether a SUCCESSFUL CI/E2E run on main closes its "main is red" ticket. PURE.
+ *   run: { id, name, conclusion, head_sha, html_url, repoFullName }
+ *   jobs: [{ name, conclusion }] of this run
+ *   ticket: { number, text } (body + all comments) of the open rolling ticket, or null
+ * Closes only when every job the ticket recorded as failed ran AND passed in this run — a
+ * partial CI run (path-filtered jobs come back `skipped`) is not proof main is fixed.
+ */
+export function decideRecovery({ run, jobs = [], ticket = null }) {
+  if (!isMainWatch(run?.name)) return { action: 'none', reason: `${run?.name} is not watched for recovery` }
+  if (run.conclusion !== 'success') return { action: 'none', reason: `run concluded ${run.conclusion}` }
+  if (!ticket) return { action: 'none', reason: 'no open ticket' }
+  const text = String(ticket.text || '')
+  if (!text.includes(keyMarker(run.name, null))) return { action: 'none', reason: `#${ticket.number} is not the ${run.name} ticket` }
+  const failed = [...parseFailedJobs(text)]
+  if (!failed.length) return { action: 'none', reason: `#${ticket.number} records no failed jobs` }
+  const passed = new Set(jobs.filter(j => j.conclusion === 'success').map(j => j.name))
+  const missing = failed.filter(n => !passed.has(n))
+  if (missing.length) return { action: 'none', reason: `not yet green in this run: ${missing.join(', ')}` }
+  const url = `https://github.com/${run.repoFullName}/commit/${run.head_sha}`
+  const comment = [
+    `✅ main is green again at [\`${shortSha(run.head_sha)}\`](${url}) — [run](${run.html_url}): ${failed.map(n => `**${n}**`).join(', ')} passed.`,
+    '',
+    `<sub>🤖 **Claude Code** · agent pipeline (CI) · _post-merge main watchdog (#4784)_</sub>`,
+    runMarker(run.id)
+  ].join('\n')
+  return { action: 'close', issueNumber: ticket.number, comment }
 }

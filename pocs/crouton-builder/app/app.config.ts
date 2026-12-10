@@ -114,6 +114,13 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   // offered in the row (see palette-blocks.ts), so it keeps its own name.
   'bookings-calendar-only': { name: 'Bookings · Calendar' } as CroutonLayoutBlockRegistry[string],
   'bookings-locations': { name: 'Bookings · Locations' } as CroutonLayoutBlockRegistry[string],
+  'bookings-create': { name: 'Bookings · New booking' } as CroutonLayoutBlockRegistry[string],
+  // ── @fyit/crouton-sales till blocks (#2599) ──
+  // Same split as bookings: plain names in the package, "Sales · …" here so the
+  // block row groups them under Sales. Fed by the `sales` store (utils/block-sources.ts).
+  'sales-products': { name: 'Sales · Products' } as CroutonLayoutBlockRegistry[string],
+  'sales-order': { name: 'Sales · Order' } as CroutonLayoutBlockRegistry[string],
+  'sales-offline': { name: 'Sales · Offline banner' } as CroutonLayoutBlockRegistry[string],
   'bookings-package-list': {
     id: 'bookings-package-list',
     name: 'Bookings · Bookings list',

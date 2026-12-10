@@ -1,11 +1,12 @@
 import { requireScopedEvent } from '../../../../utils/require-scoped-event'
 import { salesClients } from '../../../../../collections/clients/server/database/schema'
 import { nanoid } from 'nanoid'
+import { recordSalesActivity } from '../../../../utils/order-activity'
 
 // Helper-authenticated endpoint: create a new client for the event's team
 export default defineEventHandler(async (event) => {
   // The helper loads the event scoped to the token's team (404 otherwise).
-  const { db, salesEvent } = await requireScopedEvent(event)
+  const { db, salesEvent, access } = await requireScopedEvent(event)
 
   const body = await readBody(event)
   const title = body?.title?.trim()
@@ -26,6 +27,8 @@ export default defineEventHandler(async (event) => {
       updatedBy: 'helper'
     })
     .returning()
+
+  await recordSalesActivity({ event, teamId: salesEvent.teamId, operation: 'create', collection: 'salesClients', itemId: newClient.id, after: newClient, actor: { name: access.displayName } })
 
   return newClient
 })

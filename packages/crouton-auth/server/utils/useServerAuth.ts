@@ -28,8 +28,8 @@ import { session as sessionTable, user as userTable } from '../database/schema/a
 import type { CroutonAuthConfig } from '../../types/config'
 import * as authSchema from '../database/schema/auth'
 
-// NuxtHub v0.10+ provides 'db' from 'hub:db' as an auto-import
-declare const db: any
+// Explicit, not auto-imported: unimport ≥7 treats a `declare const db` as a local and skips it (#4797)
+import { db } from 'hub:db'
 
 /**
  * Get or create the Better Auth instance
@@ -92,7 +92,8 @@ export function useServerAuth(event?: H3Event): AuthInstance {
   // Create the auth instance
   const auth = createAuth({
     config: authConfig,
-    db,
+    // Typed loosely on purpose: createAuth relied on the untyped `db` this import replaced
+    db: db as any,
     provider: 'sqlite',
     secret,
     baseURL,

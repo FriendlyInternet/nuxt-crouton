@@ -32,9 +32,9 @@ import {
 const FIRST_HIT = 180000
 const PHONE = { width: 390, height: 844 }
 
-/** The dashboard top bar: the navbar root around the first h1 title (#4677). */
+/** The dashboard top bar: the navbar root around the first h1 (CroutonPageHeader's plain h1, no data-slot) (#4677). */
 function topBar(page: Page): Locator {
-  return page.locator('h1[data-slot="title"]').first().locator('xpath=ancestor::*[@data-slot="root"][1]')
+  return page.locator('h1').first().locator('xpath=ancestor::*[@data-slot="root"][1]')
 }
 
 async function barHeight(page: Page): Promise<number> {

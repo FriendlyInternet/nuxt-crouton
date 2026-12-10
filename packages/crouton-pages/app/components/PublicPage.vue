@@ -37,14 +37,18 @@ const { t } = useT()
 const { getPageType } = usePageTypes()
 const { hideTeamInUrl, hideTeamInLinks, hideLocaleInUrl } = useDomainContext()
 
-// i18n for locale handling and SEO
-const { locale: i18nLocale, locales, setLocale } = useI18n()
+// i18n locales for validating the URL locale. The active locale itself is set
+// from the address before render by plugins/route-locale.ts (#4417).
+const { locales } = useI18n()
 
 // Get team, locale, and slug
-const team = computed(() => teamId.value || null)
+// The team to fetch is the one in the address: a signed-in visitor whose active
+// team is another one must still see this team's page, not a 404 for the other
+// team's homepage. The context team is only the fallback when the route has none.
+const team = computed(() => (typeof route.params.team === 'string' && route.params.team) || teamId.value || null)
 // The team segment for public addresses (SEO links, home link): the slug the
-// visitor is on, never the signed-in team's id (#4293). `team` (the id) stays
-// for the API fetch.
+// visitor is on, never the signed-in team's id (#4293). `team` (the URL's team,
+// else the context team id) is what the API fetch uses.
 const publicTeam = computed(() => publicTeamSegment({
   routeTeam: typeof route.params.team === 'string' ? route.params.team : null,
   teamSlug: teamSlug.value,
@@ -65,11 +69,6 @@ const isValidLocale = computed(() => validLocales.value.includes(urlLocale.value
 
 if (!isValidLocale.value) {
   showError({ statusCode: 404, statusMessage: 'Page Not Found' })
-}
-
-// Sync URL locale with i18n locale
-if (urlLocale.value !== i18nLocale.value) {
-  setLocale(urlLocale.value as any)
 }
 
 // Build API URL - slug might be empty for homepage
@@ -274,20 +273,26 @@ const homePath = computed(() => hideTeamInLinks.value
     }))
 
 // SEO meta (server-only — crawlers read SSR HTML). useServerSeoMeta left unhead 3.
+// On a binder item route CollectionBinderRenderer sets title/description/og/
+// twitter from the item, so this page's values are skipped there (#4421).
+const isBinderItem = computed(() => !!page.value?.config?.binderItemId)
 if (import.meta.server) {
+  const itemRoute = isBinderItem.value
+  const pageSeoTitle = page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType')
+  const pageSeoDescription = page.value?.seoDescription || undefined
   useSeoMeta({
-    title: page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType'),
-    description: page.value?.seoDescription || undefined,
+    title: itemRoute ? undefined : pageSeoTitle,
+    description: itemRoute ? undefined : pageSeoDescription,
     // Open Graph
-    ogTitle: page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType'),
-    ogDescription: page.value?.seoDescription || undefined,
+    ogTitle: itemRoute ? undefined : pageSeoTitle,
+    ogDescription: itemRoute ? undefined : pageSeoDescription,
     ogImage: toAbsoluteUrl(page.value?.ogImage, siteUrl),
     ogUrl: buildSeoUrl(urlLocale.value, canonicalPath.value),
     ogType: 'website',
     // Twitter Card
     twitterCard: page.value?.ogImage ? 'summary_large_image' : 'summary',
-    twitterTitle: page.value?.seoTitle || page.value?.title || t('pages.editor.defaultPageType'),
-    twitterDescription: page.value?.seoDescription || undefined,
+    twitterTitle: itemRoute ? undefined : pageSeoTitle,
+    twitterDescription: itemRoute ? undefined : pageSeoDescription,
     twitterImage: toAbsoluteUrl(page.value?.ogImage, siteUrl),
     // Robots
     robots: page.value?.robots === 'noindex' ? 'noindex, nofollow' : undefined
@@ -326,7 +331,7 @@ const alternateLinks = computed(() => {
 
 // Page title and hreflang links for head
 useHead({
-  title: () => page.value?.title || t('pages.editor.defaultPageType'),
+  title: () => isBinderItem.value ? undefined : (page.value?.title || t('pages.editor.defaultPageType')),
   link: computed(() => [
     // Canonical URL (absolute)
     {

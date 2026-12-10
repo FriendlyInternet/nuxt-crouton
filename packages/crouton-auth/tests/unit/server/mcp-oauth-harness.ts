@@ -32,10 +32,10 @@ export async function freshDb(): Promise<Database.Database> {
 }
 
 /** The app's real auth instance, with the MCP sign-in flag on or off. */
-export function instance(sqlite: Database.Database, mcpOAuth: boolean): Auth {
+export function instance(sqlite: Database.Database, mcpOAuth: boolean, extra: Record<string, unknown> = {}): Auth {
   const db = drizzle(sqlite, { schema: authSchema })
   return createAuth({
-    config: { mcpOAuth, methods: { password: true } } as never,
+    config: { mcpOAuth, methods: { password: true }, ...extra } as never,
     db: db as never,
     secret: 'test-secret-test-secret-test-secret-123',
     baseURL: ORIGIN,

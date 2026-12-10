@@ -1,0 +1,24 @@
+name: gh-wait save
+description: >-
+  Sum this job's GitHub calls (counted by the gh-wait helper in $RUNNER_TEMP/gh-wait/calls.log) and
+  save the totals as a tiny artifact whose name holds the numbers (#4776). Uses the job's runtime
+  token, not the App's hourly allowance. Runs as each gh-wait job's last step.
+runs:
+  using: composite
+  steps:
+    - name: Sum GitHub calls
+      id: sum
+      shell: bash
+      env:
+        JOB_TOKEN: ${{ github.token }}
+      run: |
+        node --input-type=module -e "const m = await import(process.env.RUNNER_TEMP + '/gh-wait/lib/gh-wait.mjs'); m.saveCalls(process.env)"
+    - name: Upload GitHub call count
+      if: steps.sum.outputs.name != ''
+      continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.sum.outputs.name }}
+        path: ${{ runner.temp }}/gh-wait/calls.json
+        retention-days: 3
+        if-no-files-found: ignore

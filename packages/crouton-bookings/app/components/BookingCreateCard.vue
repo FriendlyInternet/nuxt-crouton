@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import type { Booking, LocationData } from '../types/booking'
 import { toDateKey } from '@fyit/crouton-core/shared/utils/date'
-import { applyBookingToForm, editBookingBody, groupLabel, initialFormFromBooking } from '../utils/booking-form'
+import { applyBookingToForm, editBookingBody, groupLabel, initialFormFromBooking, type BookingGroupOption } from '../utils/booking-form'
 import { parseLocationProducts } from '../utils/capacity'
 import { showProductPicker } from '../utils/product-picker'
 
@@ -40,6 +40,7 @@ const {
   isSlotDisabled,
   getSlotRemaining,
   canAddToCart,
+  addToCartMissing,
   addToCart,
   clearCart,
   toggleSlot,
@@ -218,6 +219,26 @@ const canSubmit = computed(() => {
   return formState.quantity >= 1 && formState.quantity <= maxQuantity.value
 })
 
+// Why Create/Save is grey: the first thing still missing, in one short line (#2562)
+const missing = computed<string | null>(() => {
+  if (canSubmit.value) return null
+  if (!isEditMode.value) return addToCartMissing.value
+  if (!localLocationId.value) return 'location'
+  if (enableGroups.value && !localGroupId.value) return 'group'
+  if (hasSlots.value && localSlotIds.value.length === 0) return 'time'
+  return 'amount'
+})
+
+const missingText = computed<string | null>(() => {
+  const key = missing.value
+  if (!key) return null
+  if (key === 'group') {
+    const groups = (groupOptions.value as BookingGroupOption[]).map(g => groupLabel(g, locale.value)).join(' / ')
+    return t('bookings.createCard.missing.group', { groups })
+  }
+  return t(`bookings.createCard.missing.${key}`)
+})
+
 // Handle create or update
 async function handleSubmit() {
   if (!canSubmit.value) return
@@ -368,18 +389,21 @@ const isAlreadyCancelled = computed(() => props.booking?.status === 'cancelled')
             <span v-else class="text-sm text-default">{{ productTitle(listedProducts[0]!) }}</span>
           </div>
 
-          <!-- Group selection (when groups are enabled) -->
-          <div v-if="enableGroups && groupOptions.length > 0" class="flex flex-wrap gap-1.5">
-            <UButton
-              v-for="group in groupOptions"
-              :key="group.id"
-              size="xs"
-              :variant="localGroupId === group.id ? 'solid' : 'soft'"
-              :color="localGroupId === group.id ? 'primary' : 'neutral'"
-              @click="localGroupId = group.id"
-            >
-              {{ groupLabel(group, locale) }}
-            </UButton>
+          <!-- Group selection (when groups are enabled): its own heading, so it doesn't read as part of Product (#2562) -->
+          <div v-if="enableGroups && groupOptions.length > 0" class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-default">{{ t('bookings.fields.group') }}</span>
+            <div class="flex flex-wrap gap-1.5">
+              <UButton
+                v-for="group in groupOptions"
+                :key="group.id"
+                size="xs"
+                :variant="localGroupId === group.id ? 'solid' : 'soft'"
+                :color="localGroupId === group.id ? 'primary' : 'neutral'"
+                @click="localGroupId = group.id"
+              >
+                {{ groupLabel(group, locale) }}
+              </UButton>
+            </div>
           </div>
 
           <!-- Time: each slot shows the number free, e.g. 09:00 (3); (0) is greyed -->
@@ -450,6 +474,11 @@ const isAlreadyCancelled = computed(() => props.booking?.status === 'cancelled')
 
           <!-- Actions -->
           <div class="flex items-center justify-end gap-2 mt-auto">
+            <span
+              v-if="missingText && !isAlreadyCancelled"
+              data-testid="create-missing"
+              class="me-auto text-xs text-muted"
+            >{{ missingText }}</span>
             <!-- Cancel booking (two-click confirm) -->
             <CroutonConfirmButton
               v-if="isEditMode && !isAlreadyCancelled"

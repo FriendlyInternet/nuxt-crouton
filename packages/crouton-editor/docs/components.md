@@ -30,10 +30,26 @@ File: `app/components/Blocks.vue`
 | `update` | `[{ editor: Editor; }]` |
 | `block:select` | `[{ node: any; pos: number; } \| null]` |
 | `block:edit` | `[{ node: any; pos: number; }]` |
+| `content-error` | `[{ problems: string[]; content: Record<string, any> \| null; } \| null]` |
 
 | Slot | Props |
 | --- | --- |
 | `property-panel` | `{ selectedNode: { pos: number; node: any; } \| null; isOpen: boolean; close: () => void; updateAttrs: (attrs: Record<string, unknown>) => void; deleteBlock: () => void; }` |
+
+## CroutonEditorInserterList
+
+Grouped, searchable list of insertable blocks; used by the block editor inserter and the pages Blocks tab
+
+File: `app/components/InserterList.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `groups` | `BlockInserterGroup[]` | - | yes |  |
+| `emptyLabel` | `string` | - | yes |  |
+
+| Event | Payload |
+| --- | --- |
+| `choose` | `[item: BlockSuggestionItem]` |
 
 ## CroutonEditorPreview
 

@@ -30,17 +30,19 @@
   "scripts": {
     "build": "unbuild",
     "dev:prepare": "nuxi prepare",
-    "typecheck": "nuxt typecheck",
+    "typecheck": "nuxt prepare --extends ../crouton-auth --extends ../crouton-collab --extends ../crouton-layout --extends ../crouton-pages && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "prepack": "pnpm run build",
     "release": "pnpm run build && npm publish --access public"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.7",
+    "@fyit/crouton-themes": "workspace:*",
     "defu": "^6.1.4"
   },
   "devDependencies": {
     "@fyit/crouton-auth": "workspace:*",
+    "@fyit/crouton-core": "workspace:*",
     "@nuxt/kit": "^3.14.0",
     "@nuxt/schema": "^3.14.0",
     "@nuxtjs/mcp-toolkit": "^0.24.2",
@@ -55,6 +57,7 @@
   },
   "peerDependencies": {
     "@fyit/crouton-auth": "workspace:0.x",
+    "@fyit/crouton-core": "workspace:0.x",
     "@fyit/crouton-collab": "workspace:0.x",
     "@fyit/crouton-layout": "workspace:0.x",
     "@fyit/crouton-pages": "workspace:0.x",

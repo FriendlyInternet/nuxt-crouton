@@ -3,6 +3,7 @@
 // Hand-edited (#3379): picks allowed fields only and checks capacity in the same statement.
 import { eq, and } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
+import { useNitroApp } from 'nitropack/runtime'
 import { z } from 'zod'
 import { assertBookingsBookingReferences } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
@@ -48,5 +49,14 @@ export default defineEventHandler(async (event) => {
   }, guard)], 'No room left for that booking')
 
   const [booking] = await db.select().from(bookingsBookings).where(eq(bookingsBookings.id as any, id))
+
+  // One Activité `create`; awaited and guarded: a hook failure never fails the save (#4689)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'create', collection: 'bookingsBookings',
+      itemId: id, after: booking as Record<string, unknown>, source: 'crouton-bookings',
+    })
+  }
+  catch (err) { console.error('[bookings-bookings] Activity hook failed:', err) }
   return booking
 })

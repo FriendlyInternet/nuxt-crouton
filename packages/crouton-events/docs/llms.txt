@@ -4,3 +4,9 @@
 > Event tracking - audit trail for all CRUD operations
 
 AI hint: use when app needs audit trail or event tracking
+
+## Components
+
+- `CroutonActivityItemHistory`: One item's change history: the activity log filtered to a single record
+
+Props, events and slots: [components.md](components.md)

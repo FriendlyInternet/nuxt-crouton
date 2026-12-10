@@ -3,11 +3,14 @@
 
 ## AccountSettingsModal
 
-Account settings wrapped in a modal, for public page navigation
+The single account-settings overlay (bottom sheet on phone, centred modal on desktop); opened with useAccountSettingsModal().open(tab), never mounted by hand
 
 File: `app/components/Account/SettingsModal.vue`
 
-No props, events or slots.
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `defaultTab` | `string` | - | no | Section to open first; absent = the list on a phone, Profiel on desktop |
+| `openCount` | `number` | `0` | no | Changes on every open so the content restarts on `defaultTab` |
 
 ## AdminEmailLogs
 
@@ -15,7 +18,9 @@ Auth email log history with stats, filtering and error details
 
 File: `app/components/Admin/EmailLogs.vue`
 
-No props, events or slots.
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `hideHeader` | `boolean` | `false` | no | Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4929) |
 
 ## AuthRouteModal
 
@@ -37,7 +42,7 @@ File: `app/components/Crouton/UserPill.vue`
 | `compact` | `"auto" \| "always" \| "never"` | `"auto"` | no | auto = avatar-only under `sm` |
 | `placement` | `"fixed" \| "inline"` | `"fixed"` | no | fixed = bottom-left overlay; inline = sits in the parent's flex row |
 | `extraItems` | `DropdownMenuItem[]` | `[]` | no | Extra menu items (e.g. "Manage site"), rendered above sign out |
-| `useModal` | `boolean` | `false` | no | Use the account-settings modal instead of navigating to /account |
+| `onTop` | `boolean` | `false` | no | fixed only, mounted in #teleports: draw above every slide-over, drawer and modal |
 
 ## TeamCreateForm
 
@@ -83,6 +88,11 @@ File: `app/components/Team/Invitations.vue`
 | --- | --- | --- | --- | --- |
 | `showTeamInvitations` | `boolean` | `true` | no | Show pending invitations for current team (admin view) |
 | `showUserInvitations` | `boolean` | `false` | no | Show invitations received by current user |
+| `hideHeader` | `boolean` | `false` | no | Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4836) |
+
+| Event | Payload |
+| --- | --- |
+| `update:count` | `[count: number]` |
 
 ## TeamMemberInviteForm
 
@@ -110,9 +120,13 @@ File: `app/components/Team/Members.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `showInviteButton` | `boolean` | `true` | no | Show invite button |
+| `hideHeader` | `boolean` | `false` | no | Hide the "Teamleden" heading block — the page draws its own bar (CroutonPageHeader, #4749) |
+| `layout` | `"grid" \| "table"` | `"grid"` | no |  |
 
 | Event | Payload |
 | --- | --- |
+| `update:count` | `[count: number]` |
+| `update:layout` | `[value: "grid" \| "table"]` |
 | `invite` | `[]` |
 
 ## TeamSettings
@@ -125,6 +139,7 @@ File: `app/components/Team/Settings.vue`
 | --- | --- | --- | --- | --- |
 | `loading` | `boolean` | `false` | no | External loading state |
 | `error` | `string \| null` | `null` | no | External error message |
+| `hideHeader` | `boolean` | `false` | no | Hide the title + Resetten/opslaan (the page bar draws them, #4961) |
 
 | Event | Payload |
 | --- | --- |

@@ -11,6 +11,8 @@ vi.mock('~~/server/db/schema', async () => {
 })
 const h = vi.hoisted(() => ({ role: 'member', patch: null as any, asked: [] as string[] }))
 const ctx = () => ({ team: { id: 't1', metadata: {} }, user: { id: 'u1' }, membership: { role: h.role } })
+// The patch route records Activité through the Nitro hook (#4690)
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
   resolveTeamAndCheckMembership: async () => ctx(),
 }))

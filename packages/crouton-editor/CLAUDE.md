@@ -10,11 +10,14 @@ Rich text editor addon for Nuxt Crouton. Wraps Nuxt UI's `UEditor` (TipTap-based
 |------|---------|
 | `app/components/Simple.vue` | `CroutonEditorSimple` - Full-featured UEditor wrapper |
 | `app/components/Blocks.vue` | `CroutonEditorBlocks` - Block editor with property panel support |
+| `app/components/InserterList.vue` | `CroutonEditorInserterList` - the grouped block list in `CroutonEditorBlocks`' phone sheet and crouton-pages' workspace Blocks panel (props `groups`, `emptyLabel`; emits `choose`) |
 | `app/utils/remote-change-highlight.ts` | Collab-only TipTap extension: a block added by someone else gets a thin primary line on its left for ~2 s that then fades; removed blocks just go (local edits/undo/first load never mark anything) |
+| `app/utils/content-check.ts` | `checkEditorContent(schema, content \| Y.XmlFragment)`: the pre-open check `Blocks.vue` runs against the editor's own schema before attaching content or live editing; any unknown node/mark or wrong nesting → `attachCollab: false` + the unknown names in `problems`; empty content passes (#4799) |
 | `app/components/Variables.vue` | `CroutonEditorVariables` - Variable insertion menu ({{ trigger) |
 | `app/components/Preview.vue` | `CroutonEditorPreview` - Live preview with variable interpolation |
 | `app/components/WithPreview.vue` | `CroutonEditorWithPreview` - Editor + preview side-by-side |
 | `app/composables/useEditorVariables.ts` | Variable utilities (interpolation, extraction) |
+| `app/composables/useActiveBlockInserter.ts` | The focused editable `CroutonEditorBlocks` (`{ items, insert, active }`), client-only module state; read by crouton-pages' Blocks panel (#5060) |
 | `app/types/editor.ts` | TypeScript type definitions |
 | `nuxt.config.ts` | Layer configuration |
 
@@ -147,6 +150,7 @@ Built on CroutonEditorSimple, designed for structured page content.
 | `update` | `{ editor: Editor }` | Content updated |
 | `block:select` | `{ node, pos } \| null` | Block selected/deselected |
 | `block:edit` | `{ node, pos }` | Block edit requested |
+| `content-error` | `{ problems: string[], content } \| null` | The content shown (stored content, live copy, or the language just switched to) doesn't fit the editor's schema; no editor or live editing is attached, so nothing is written back. `null` = it fits again (#4799) |
 
 **Slot Props (property-panel):**
 
@@ -327,7 +331,7 @@ interface EditorVariableGroup {
 ## Features (via Nuxt UI)
 
 - Slash commands (`/`)
-- **Insert buttons** (`CroutonEditorBlocks`) — a round « + » next to the cursor on an empty line, plus a « + » leading the toolbar (only when `suggestionItems` is set). Below `lg` they open a bottom sheet (`UDrawer`: search, categories, descriptions); at `lg`+ the slash popup. Labels via `inserterLabels` (`{ insert, search, empty }`, English defaults); pure logic in `app/utils/block-inserter.ts`, also exposed as `openInserter()`.
+- **Insert buttons** (`CroutonEditorBlocks`) — a round « + » next to the cursor on an empty line, plus a « + » leading the toolbar (only when `suggestionItems` is set). Below `lg` they open a bottom sheet (`UDrawer`: search, categories, descriptions); at `lg`+ the slash popup. Labels via `inserterLabels` (`{ insert, search, empty }`, English defaults); pure logic in `app/utils/block-inserter.ts`, also exposed as `openInserter()`; choosing a block (phone sheet or `useActiveBlockInserter().insert`) goes through `insertBlockFromList`, and the focused editable editor publishes itself through `useActiveBlockInserter()` (`{ items, insert, active }`) so a side panel can insert at its cursor.
 - Mentions (`@`)
 - Emoji picker (`:`)
 - **Variables (`{{`)** - NEW

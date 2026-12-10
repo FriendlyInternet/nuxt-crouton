@@ -20,6 +20,8 @@ name: On PR close
 #   on-pr-close.yml `clear-blocked`            review hold (held PR closed unmerged)
 #   on-comment.yml (owner `ok` un-drafts)       review hold
 #   on-comment.yml (pi design-hold resume)      worker question / design hold
+#   on-comment.yml (ticket rewrite answer)      ticket rewrite question (#4957)
+#   on-comment.yml (worker question restart)    worker question, no PR yet (#5038)
 #   scripts/traffic-control.mjs releaseOne      queue (traffic wait)
 #   scripts/lib/pr-merge-gate-io.mjs finish     review hold (owner-ok gate merge)
 #   scripts/plan-held.mjs (owner override)      owner park / plan-review hold
@@ -157,6 +159,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         id: close
         env:
@@ -164,6 +167,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             const { closeLinkedIssues } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/wave-release.mjs`)
             core.setOutput('closed', String(await closeLinkedIssues({ github, context, core })))
       - name: Tick Merged for v1 PRs
@@ -173,6 +177,7 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
+            const ghWait = await import(`${process.env.RUNNER_TEMP}/gh-wait/lib/gh-wait.mjs`).catch((e) => (console.log(`::notice::gh-wait helper not loaded: ${e.message}`), null)); if (ghWait) ghWait.waitOnLimit?.(github) ?? console.log('::notice::gh-wait helper too old: no waitOnLimit')
             // #3501: GitHub (not automerge-epic-subpr) merges a v1 PR, so the "Merged" tick happens here, whoever merged it.
             const { isV1Base } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pipeline-version.mjs`)
             const pr = context.payload.pull_request
@@ -182,6 +187,10 @@ jobs:
             if (!closes) { core.info('v1 PR without a Closes line — no tick.'); return }
             require('node:child_process').execFileSync('node', ['scripts/flow-checklist.mjs', String(closes), 'merged', '--link', pr.html_url],
               { env: { ...process.env, GH_TOKEN: process.env.FLOW_TOKEN, GITHUB_REPOSITORY: `${context.repo.owner}/${context.repo.repo}` }, stdio: 'inherit' })
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   owner-quiz:
     # (#3715) A product epic (or a work-<N> ticket) merged to main → a 3–5 question owner quiz on
