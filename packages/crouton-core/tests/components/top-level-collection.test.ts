@@ -106,7 +106,7 @@ describe('adminNav.topLevel puts a collection in the app area (#4441)', () => {
     const values = items.map(i => i.value)
 
     const collectionIdx = values.indexOf('collections:data')
-    const promotedIdx = values.indexOf('collection:salesProducts')
+    const promotedIdx = values.indexOf('top-collection:salesProducts')
     const appIdx = values.indexOf('app:bookings')
     expect(collectionIdx).toBeGreaterThanOrEqual(0)
     expect(promotedIdx).toBe(collectionIdx + 1)
@@ -131,7 +131,7 @@ describe('adminNav.topLevel puts a collection in the app area (#4441)', () => {
     const items = await sidebarTopItems()
     const dataGroup = items.find(i => i.value === 'collections:data')!
     expect(dataGroup.children?.map(c => c.to)).toEqual([linkTo('salesOrders')])
-    expect(items.some(i => i.value === 'collection:salesOrders')).toBe(false)
+    expect(items.some(i => i.value === 'top-collection:salesOrders')).toBe(false)
   })
 
   // covers: T3
@@ -148,7 +148,7 @@ describe('adminNav.topLevel puts a collection in the app area (#4441)', () => {
     expect(appIdx).toBe(promotedIdx + 1)
 
     // Same label, icon and link as the sidebar entry.
-    const sidebarEntry = (await sidebarTopItems()).find(i => i.value === 'collection:salesProducts')!
+    const sidebarEntry = (await sidebarTopItems()).find(i => i.value === 'top-collection:salesProducts')!
     expect(groups[promotedIdx]![0]).toMatchObject({ label: sidebarEntry.label, icon: sidebarEntry.icon, to: sidebarEntry.to })
   })
 
