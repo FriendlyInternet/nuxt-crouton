@@ -22,8 +22,10 @@ export default defineNuxtConfig({
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
   ogImage: { enabled: false },
 
+  // Sign-in can't be combined with the generic collection tools (build error since 151ef8de4).
   croutonMcpToolkit: {
-    enabled: true
+    enabled: true,
+    genericTools: false
   },
 
   // Disable passkeys for Cloudflare Workers (tsyringe incompatibility)
