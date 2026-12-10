@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-assets",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Asset management layer extending nuxt-crouton for centralized media library",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -59,8 +59,8 @@
   },
   "peerDependencies": {
     "nuxt": "^4.0.0",
-    "@fyit/crouton-auth": "workspace:0.x",
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "@vueuse/core": "^11.0.0",
     "zod": "^3.0.0"
   }
