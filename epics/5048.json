@@ -1,0 +1,134 @@
+{
+  "epic": 5048,
+  "runs": 54,
+  "epicRuns": 7,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48332257226",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5058
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48340963817",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 5065
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48354395347",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5065
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48434881209",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5065
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48459541426",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5065
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48466624355",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5065
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48468286604",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 5079
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48477824255",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 5079
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48566154415",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5132
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48597153809",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5132
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48610290665",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5139
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 5058,
+      "runs": 8,
+      "planRounds": 2,
+      "buildRounds": 2,
+      "revises": 0,
+      "silent": 1
+    },
+    {
+      "issue": 5065,
+      "runs": 17,
+      "planRounds": 2,
+      "buildRounds": 5,
+      "revises": 5,
+      "silent": 5
+    },
+    {
+      "issue": 5079,
+      "runs": 9,
+      "planRounds": 1,
+      "buildRounds": 2,
+      "revises": 2,
+      "silent": 2
+    },
+    {
+      "issue": 5132,
+      "runs": 8,
+      "planRounds": 1,
+      "buildRounds": 4,
+      "revises": 1,
+      "silent": 2
+    },
+    {
+      "issue": 5139,
+      "runs": 5,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 1,
+      "silent": 1
+    }
+  ],
+  "timeToMainHours": 29.5,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 9,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5048#issuecomment-7551312136",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5132#issuecomment-7587117240",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5139#issuecomment-7592950251",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5062#issuecomment-7556666808",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5075#issuecomment-7568745598",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5075#issuecomment-7568765652",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5075#issuecomment-7568805826",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5075#issuecomment-7572637324",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5075#issuecomment-7573597121"
+    ]
+  },
+  "stepLine": "5 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/48612795940",
+  "stored_at": "2026-12-10T18:21:03.508Z"
+}
