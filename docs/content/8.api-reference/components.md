@@ -518,6 +518,7 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 | `bordered` | `boolean` | no | Draw the bottom divider (default true). |
 | `autoHide` | `boolean` | no | Hide the bar while scrolling DOWN and reveal it once the user has scrolled UP at least 48px in one go (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has nothing to hide. No-op on the server. |
 | `flush` | `boolean` | no | Bleed out of a padded host so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. The amount is `--crouton-panel-pad`, set by `CroutonPanel` and the record-form modal body; with no variable set it does nothing. |
+| `contentInset` | `boolean` | no | With `flush`: inset the slot content by `--crouton-panel-pad` (default true). `false` lets the default slot handle its own inset — `CroutonTabs` pads its scrolling list instead, so swiped tabs run under both screen edges. |
 
 ## CroutonTable
 
