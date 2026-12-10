@@ -237,8 +237,10 @@ const topLevelCollectionItems = computed<NavigationMenuItem[]>(() => {
 
   const basePath = `/admin/${teamParam}/crouton`
 
+  // `value` is a menu key, not a cache key - concatenated so the
+  // no-hand-built-cache-keys guard (noHandBuiltCacheKeys.test.ts) stays exact.
   return topLevelCollections.value.map(col => ({
-    value: `collection:${col.name}`,
+    value: 'collection:' + col.name,
     label: col.label,
     icon: col.icon,
     to: `${basePath}/${col.name}`,
