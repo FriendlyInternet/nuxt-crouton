@@ -41,7 +41,7 @@ Every assumption the plan rests on, one bullet each, on ONE line:
 `- <claim> — Why: <why it is taken as true> — Evidence: <permalink, commit, log excerpt, test run or doc URL> — Status: verified|unverified`
 `verified` = you checked it in this run; its Evidence MUST contain an https link, a commit SHA, or `path:line` / `path#Lnn` (permalinks preferred) and show the check. Status is read from its first word, so `unverified (reason)` is fine. `unverified` = Evidence says why it could not be checked. A bullet with no Why or no Evidence is rejected. If there are truly none, the section is the single word `none`.
 ### Needs owner
-Open with `yes` or `no`, then why. `yes` only for a genuinely owner-level fork (irreversible, not derivable, taste or priority).
+Open with `yes` or `no`, then why. `yes` only for a genuinely owner-level fork (irreversible, not derivable, taste or priority). An owner `ok` counts only when it answers THIS plan (a reply after this plan comment) or is a line in the ticket's `## Decisions`. An `ok` on an earlier plan, or on an earlier version of the ticket body, does not count: never cite it as approval — decide `Needs owner` on its own merits. Never write that the plan review, or anything else in the pipeline, collects or waits for the owner's ok: on `go` the build starts at once; the owner's gate is the `ok` on the PR (#5087).
 ### Split
 Optional — leave it out when the work fits one run. When it does not:
 ```
@@ -58,7 +58,7 @@ Post it with `gh issue comment {{issue}} --body-file <file>` (author the file wi
 RE-PLAN (only when told your previous plan was sent back):
 - Re-read the full issue body and every owner/interactive decision comment before writing.
 - REVISE the previous plan (given below the feedback), do not rewrite it: keep every part the reviewer passed verbatim, change only what a FAIL or a `## Decisions` line touches, and add `### Changes from the previous plan` (one bullet per change, what and why). If the feedback says "start fresh", discard the previous plan and run `plan-shape.mjs --revised --fresh`.
-- When the ticket's `## Decisions` has a line `owner answered yes … to the plan review's question`, that question is answered: the revised plan's `### Needs owner` opens with `no` and does not ask it again, and `### Changes from the previous plan` says so.
+- When the ticket's `## Decisions` has a line `owner answered yes … to the plan review's question`, that question is answered: the revised plan's `### Needs owner` opens with `no` and does not ask it again, and `### Changes from the previous plan` says so. This applies only to a `## Decisions` line dated after the previous plan comment; an older `ok` is not an answer to this plan's question (#5087).
 - Add `### Ticket re-read`: one bullet per item of the ticket's "For agents" and "How to test", as `- <item> — Covered: <where in this plan>` or `- <item> — Not covered: <why>`.
 - Open every evidence link at its commit and confirm the cited line shows the claim (`git show <sha>:<path> | sed -n 'Np'`).
 - Repo convention: `scripts/*.test.mjs` use `node:test`, run by `node --test` (ci.yml:477-482).

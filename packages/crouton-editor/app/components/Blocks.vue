@@ -36,12 +36,13 @@ import {
 } from '../utils/toolbarPresets'
 import {
   buildInserterGroups,
-  chooseInserterItem,
+  insertBlockFromList,
   insertTargetTransaction,
   shouldShowInsertButton
 } from '../utils/block-inserter'
 import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
 import { checkEditorContent } from '../utils/content-check'
+import { registerBlockInserter, unregisterBlockInserter } from '../composables/useActiveBlockInserter'
 import type { ContentCheck } from '../utils/content-check'
 
 /** A block offered by the « / » menu and the « + » insert buttons (see utils/block-inserter). */
@@ -349,8 +350,29 @@ watch(() => ueditorRef.value?.editor, (ed) => {
     })
     editor.on('selectionUpdate', share)
     editor.on('focus', share)
+    // Publish this editor to a list outside it (workspace Blocks panel, #5060):
+    // on mount when none is active, and on focus (the last focused wins).
+    publishInserter(false)
+    editor.on('focus', () => publishInserter(true))
   }
 })
+
+// The active-inserter registration for this editor (#5060). Only while editable.
+const inserterId = Symbol('crouton-editor-blocks')
+function publishInserter(force: boolean) {
+  if (!props.editable || !props.suggestionItems?.length) return
+  registerBlockInserter({
+    id: inserterId,
+    items: () => props.suggestionItems || [],
+    editor: () => editorInstance.value as Editor | null,
+    handlers: () => blockHandlers.value
+  }, { force })
+}
+watch(() => props.editable, (editable) => {
+  if (editable) publishInserter(false)
+  else unregisterBlockInserter(inserterId)
+})
+onUnmounted(() => unregisterBlockInserter(inserterId))
 
 // Tell the parent both ways (#4799): a failure, then `null` once content fits again.
 // On a failure the editor is unmounted, so drop the stale instance (toolbar, « + »).
@@ -645,17 +667,9 @@ function openInserter() {
 function chooseFromSheet(item: BlockSuggestionItem) {
   const editor = editorInstance.value as Editor | null
   if (!editor) return
-  chooseInserterItem(item, {
-    prepare: () => {
-      const tr = insertTargetTransaction(editor.state)
-      if (tr) editor.view.dispatch(tr)
-    },
-    execute: command => blockHandlers.value[command]?.execute(editor),
-    close: () => {
-      drawerOpen.value = false
-      inserterQuery.value = ''
-    }
-  })
+  insertBlockFromList(editor, item, blockHandlers.value)
+  drawerOpen.value = false
+  inserterQuery.value = ''
 }
 
 // Base toolbar items - computed to conditionally include undo/redo
