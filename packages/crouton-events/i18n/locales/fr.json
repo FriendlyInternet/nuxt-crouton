@@ -17,7 +17,9 @@
       "exportJson": "Exporter en JSON",
       "byUser": "{action} par {name}",
       "unknownUser": "Utilisateur inconnu",
-      "fieldsChanged": "{n} champ | {n} champs"
+      "fieldsChanged": "{n} champ | {n} champs",
+      "viaAgent": "via {name}",
+      "aiApp": "app IA"
     },
     "operation": {
       "create": "Création",

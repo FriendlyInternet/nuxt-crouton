@@ -568,6 +568,8 @@ export interface RedirectActivityInput {
   before?: Record<string, unknown> | null
   after?: Record<string, unknown> | null
   userId: string
+  /** The consent row id (`ctx.tokenId`): which app connection did it (#5100). */
+  consentId?: string
 }
 
 /** No delete here on purpose: no tool or dep removes a redirect. */
@@ -686,14 +688,14 @@ export async function addRedirectTool(
   deps: RedirectDeps
 ): Promise<PagesToolResult> {
   const team = await redirectTeam(ctx, args.team, deps)
-  return isResult(team) ? team : addValidRedirect(team, ctx!.userId, args, deps)
+  return isResult(team) ? team : addValidRedirect(team, ctx!.userId, args, ctx!.tokenId, deps)
 }
 
 /** Validate like the screen (fromPath and toPath required: a missing one checks as ''), then add. */
-async function addValidRedirect(team: PagesToolTeam, userId: string, args: Record<string, unknown>, deps: RedirectDeps): Promise<PagesToolResult> {
+async function addValidRedirect(team: PagesToolTeam, userId: string, args: Record<string, unknown>, consentId: string, deps: RedirectDeps): Promise<PagesToolResult> {
   const given = givenRedirectChanges(args)
   const refusal = redirectValueRefusal({ fromPath: '', toPath: '', ...given })
-  return refusal ? fail(refusal) : addManageableRedirect(team, userId, newRedirectRow(team, userId, normalChanges(given)), deps)
+  return refusal ? fail(refusal) : addManageableRedirect(team, userId, newRedirectRow(team, userId, normalChanges(given)), consentId, deps)
 }
 
 /** The row to insert: the user owns, creates and last updated it; 301 and active by default. */
@@ -704,16 +706,16 @@ function newRedirectRow(team: PagesToolTeam, userId: string, changes: RedirectCh
   }
 }
 
-async function addManageableRedirect(team: PagesToolTeam, userId: string, row: NewRedirect, deps: RedirectDeps): Promise<PagesToolResult> {
+async function addManageableRedirect(team: PagesToolTeam, userId: string, row: NewRedirect, consentId: string, deps: RedirectDeps): Promise<PagesToolResult> {
   const taken = await deps.findRedirectByFrom(team.id, row.fromPath)
-  return taken ? fail(redirectExists(row.fromPath)) : createRedirect(userId, row, deps)
+  return taken ? fail(redirectExists(row.fromPath)) : createRedirect(userId, row, consentId, deps)
 }
 
 /** Insert; a race caught by the unique index is refused as a duplicate. */
-async function createRedirect(userId: string, row: NewRedirect, deps: RedirectDeps): Promise<PagesToolResult> {
+async function createRedirect(userId: string, row: NewRedirect, consentId: string, deps: RedirectDeps): Promise<PagesToolResult> {
   try {
     const created = await deps.createRedirect(row)
-    return savedRedirect(deps, { teamId: row.teamId, operation: 'create', itemId: created.id, after: created, userId }, created)
+    return savedRedirect(deps, { teamId: row.teamId, operation: 'create', itemId: created.id, after: created, userId, consentId }, created)
   }
   catch (e) {
     return duplicateResult(row.fromPath, e)
@@ -733,14 +735,14 @@ export async function updateRedirectTool(
   deps: RedirectDeps
 ): Promise<PagesToolResult> {
   const team = await redirectTeam(ctx, args.team, deps)
-  return isResult(team) ? team : updateValidRedirect(team, ctx!.userId, args, deps)
+  return isResult(team) ? team : updateValidRedirect(team, ctx!.userId, args, ctx!.tokenId, deps)
 }
 
 /** At least one field, each valid, then update that team's redirect. */
-async function updateValidRedirect(team: PagesToolTeam, userId: string, args: Record<string, unknown>, deps: RedirectDeps): Promise<PagesToolResult> {
+async function updateValidRedirect(team: PagesToolTeam, userId: string, args: Record<string, unknown>, consentId: string, deps: RedirectDeps): Promise<PagesToolResult> {
   const given = givenRedirectChanges(args)
   const refusal = refuseUnless(Object.keys(given).length > 0, NOTHING_TO_CHANGE_ERROR) ?? redirectValueRefusal(given)
-  return refusal ? fail(refusal) : updateManageableRedirect(team, userId, String(args.id), normalChanges(given), deps)
+  return refusal ? fail(refusal) : updateManageableRedirect(team, userId, String(args.id), normalChanges(given), consentId, deps)
 }
 
 /** True when the change gives a fromPath other than the redirect's own. */
@@ -757,18 +759,18 @@ async function fromPathRefusal(team: PagesToolTeam, before: RedirectRow, fromPat
   return isOtherRedirect(owner, before) ? redirectExists(fromPath) : null
 }
 
-async function updateManageableRedirect(team: PagesToolTeam, userId: string, id: string, changes: RedirectChanges, deps: RedirectDeps): Promise<PagesToolResult> {
+async function updateManageableRedirect(team: PagesToolTeam, userId: string, id: string, changes: RedirectChanges, consentId: string, deps: RedirectDeps): Promise<PagesToolResult> {
   const before = await deps.findRedirect(team.id, id)
   if (!before) return fail(REDIRECT_NOT_FOUND)
   const refusal = await fromPathRefusal(team, before, changes.fromPath, deps)
-  return refusal ? fail(refusal) : writeRedirectUpdate(team, userId, before, changes, deps)
+  return refusal ? fail(refusal) : writeRedirectUpdate(team, userId, before, changes, consentId, deps)
 }
 
-async function writeRedirectUpdate(team: PagesToolTeam, userId: string, before: RedirectRow, changes: RedirectChanges, deps: RedirectDeps): Promise<PagesToolResult> {
+async function writeRedirectUpdate(team: PagesToolTeam, userId: string, before: RedirectRow, changes: RedirectChanges, consentId: string, deps: RedirectDeps): Promise<PagesToolResult> {
   try {
     const after = await deps.updateRedirect(team.id, before.id, changes, userId)
     if (!after) return fail(REDIRECT_NOT_FOUND)
-    return savedRedirect(deps, { teamId: team.id, operation: 'update', itemId: after.id, before, after, userId }, after)
+    return savedRedirect(deps, { teamId: team.id, operation: 'update', itemId: after.id, before, after, userId, consentId }, after)
   }
   catch (e) {
     return duplicateResult(changes.fromPath, e)

@@ -80,7 +80,7 @@ describe('add_redirect (addRedirectTool)', () => {
     })
     expect(deps.invalidateRedirects).toHaveBeenCalledTimes(1)
     expect(deps.recordActivity).toHaveBeenCalledTimes(1)
-    expect(deps.recordActivity).toHaveBeenCalledWith({ teamId: 'team_A', operation: 'create', itemId: rows[0]!.id, after: rows[0], userId: 'user_1' })
+    expect(deps.recordActivity).toHaveBeenCalledWith({ teamId: 'team_A', operation: 'create', itemId: rows[0]!.id, after: rows[0], userId: 'user_1', consentId: 'tok_1' })
     expect(json(res).redirect.fromPath).toBe('/old')
   })
 
@@ -158,7 +158,7 @@ describe('update_redirect (updateRedirectTool)', () => {
     expect(rows[0]).toEqual({ ...existing, isActive: false, updatedBy: 'user_1' })
     expect(deps.invalidateRedirects).toHaveBeenCalledTimes(1)
     expect(deps.recordActivity).toHaveBeenCalledTimes(1)
-    expect(deps.recordActivity).toHaveBeenCalledWith({ teamId: 'team_A', operation: 'update', itemId: 'r_old', before: existing, after: rows[0], userId: 'user_1' })
+    expect(deps.recordActivity).toHaveBeenCalledWith({ teamId: 'team_A', operation: 'update', itemId: 'r_old', before: existing, after: rows[0], userId: 'user_1', consentId: 'tok_1' })
   })
 
   // covers: T1
@@ -274,7 +274,9 @@ vi.mock('@fyit/crouton-auth/server/utils/permissions', () => ({ can: vi.fn(async
 vi.mock('@fyit/crouton-auth/server/database/schema/auth', () => ({
   organization: { id: 'organization.id' },
   teamSettings: { teamId: 'team_settings.team_id' },
-  user: { id: 'user.id', name: 'user.name', email: 'user.email' }
+  user: { id: 'user.id', name: 'user.name', email: 'user.email' },
+  oauthConsent: { id: 'oauthConsent.id', clientId: 'oauthConsent.clientId' },
+  oauthClient: { clientId: 'oauthClient.clientId', name: 'oauthClient.name' }
 }))
 vi.mock('drizzle-orm', () => ({
   eq: (col: unknown, val: unknown) => ({ eq: [col, val] }),
@@ -345,6 +347,28 @@ describe('redirectDeps (real wiring)', () => {
     expect(hook).toBe('crouton:activity')
     expect(payload).toMatchObject({ collection: 'croutonRedirects', source: 'claude', actor: { userId: 'u1', name: 'Ann' } })
     expect(payload).not.toHaveProperty('event')
+    expect(payload).not.toHaveProperty('metadata')
+  })
+
+  // covers: T6 (#5100)
+  it('recordActivity forwards consentId: the hook gets metadata.agent from the consent → client lookup', async () => {
+    const consentRows = [{ clientId: 'cl1', name: 'Claude' }]
+    vi.stubGlobal('useDB', () => ({
+      select: (cols: Record<string, unknown>) => {
+        const isConsent = 'clientId' in cols
+        const limit = async () => (isConsent ? consentRows : [{ name: 'Ann', email: 'ann@x' }])
+        const where = () => ({ limit })
+        return { from: () => ({ where, leftJoin: () => ({ where }) }) }
+      }
+    }))
+    const { redirectDeps } = await import('../server/mcp-pages/lib/core-settings-deps')
+    await redirectDeps().recordActivity({ teamId: 'team_A', operation: 'create', itemId: 'r1', after: { id: 'r1' }, userId: 'u1', consentId: 'tok_1' })
+    const [, payload] = callHook.mock.calls[0]!
+    expect(payload).toMatchObject({
+      collection: 'croutonRedirects',
+      source: 'claude',
+      metadata: { agent: { consentId: 'tok_1', clientId: 'cl1', name: 'Claude' } }
+    })
   })
 
   // covers: T3

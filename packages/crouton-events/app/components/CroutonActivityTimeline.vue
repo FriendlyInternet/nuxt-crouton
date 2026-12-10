@@ -44,6 +44,9 @@ const items = computed(() => [...(props.events || [])]
     const itemTitle = eventItemTitle(event)
     const action = t(`events.operation.${event.operation}`)
     const who = t('events.log.byUser', { action, name: event.userName || t('events.log.unknownUser') })
+    // #5100: a row an AI connection saved names the app
+    const agent = agentLabel(event, t)
+    const whoText = agent ? `${who} · ✧ ${t('events.log.viaAgent', { name: agent })}` : who
     const fieldCount = event.operation === 'update' ? (event.changes?.length || 0) : 0
     const rawLocales = event.metadata?.locales
     const locales = Array.isArray(rawLocales) ? rawLocales.map(l => String(l).toUpperCase()) : []
@@ -53,7 +56,7 @@ const items = computed(() => [...(props.events || [])]
       locales,
       icon: style.icon,
       title: itemTitle ? `${label} · ${itemTitle}` : label,
-      description: fieldCount ? `${who} · ${t('events.log.fieldsChanged', fieldCount)}` : who,
+      description: fieldCount ? `${whoText} · ${t('events.log.fieldsChanged', fieldCount)}` : whoText,
       relative: formatRelativeTime(event.timestamp, now.value, locale.value),
       full: new Date(event.timestamp).toLocaleString(locale.value),
       class: 'cursor-pointer',
