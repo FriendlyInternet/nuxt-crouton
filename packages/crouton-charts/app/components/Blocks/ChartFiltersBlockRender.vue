@@ -86,33 +86,25 @@ function onSelect(key: string, value: string) {
     <div class="flex flex-wrap items-end gap-3">
       <template v-if="showPeriod">
         <UFormField :label="t('charts.filters.period')">
-          <div class="chart-filters-control w-48 @max-sm:w-full">
-            <USelect v-model="period" :items="periodItems" class="w-full" />
-          </div>
+          <USelect v-model="period" :items="periodItems" class="w-48 @max-sm:w-full" />
         </UFormField>
         <template v-if="period === 'custom'">
           <UFormField :label="t('charts.filters.from')">
-            <div class="chart-filters-control w-40 @max-sm:w-full">
-              <UInput v-model="from" type="date" class="w-full" />
-            </div>
+            <UInput v-model="from" type="date" class="w-40 @max-sm:w-full" />
           </UFormField>
           <UFormField :label="t('charts.filters.to')">
-            <div class="chart-filters-control w-40 @max-sm:w-full">
-              <UInput v-model="to" type="date" class="w-full" />
-            </div>
+            <UInput v-model="to" type="date" class="w-40 @max-sm:w-full" />
           </UFormField>
         </template>
       </template>
 
       <UFormField v-for="def in selectDefs" :key="def.key" :label="t(def.label)">
-        <div class="chart-filters-control w-48 @max-sm:w-full">
-          <USelect
-            :model-value="valueFor(def.key)"
-            :items="itemsFor(def.key)"
-            class="w-full"
-            @update:model-value="(v: string) => onSelect(def.key, v)"
-          />
-        </div>
+        <USelect
+          :model-value="valueFor(def.key)"
+          :items="itemsFor(def.key)"
+          class="w-48 @max-sm:w-full"
+          @update:model-value="(v: string) => onSelect(def.key, v)"
+        />
       </UFormField>
 
       <UButton

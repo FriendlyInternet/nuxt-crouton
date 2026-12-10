@@ -39,9 +39,9 @@ const { t } = useT()
           {{ t('charts.blocks.filters.editorHint') }}
         </p>
         <div class="mt-3 flex flex-wrap gap-2" aria-hidden="true">
-          <div class="h-8 w-32 rounded-md bg-gray-200/70 dark:bg-gray-700/60" />
-          <div class="h-8 w-32 rounded-md bg-gray-200/70 dark:bg-gray-700/60" />
-          <div class="h-8 w-24 rounded-md bg-gray-200/70 dark:bg-gray-700/60" />
+          <USkeleton class="h-8 w-32" />
+          <USkeleton class="h-8 w-32" />
+          <USkeleton class="h-8 w-24" />
         </div>
       </div>
     </CroutonBlockFrame>
