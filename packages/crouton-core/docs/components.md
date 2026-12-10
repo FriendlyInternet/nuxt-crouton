@@ -700,6 +700,10 @@ File: `app/components/Tabs.vue`
 | --- | --- |
 | `update:modelValue` | `[value: string \| number]` |
 
+| Slot | Props |
+| --- | --- |
+| `default` | `{}` |
+
 ## CroutonTabsPanel
 
 Shared shell for a tabbed admin section: one top bar with title and tabs
