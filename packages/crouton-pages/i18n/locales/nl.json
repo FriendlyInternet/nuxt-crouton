@@ -30,7 +30,11 @@
       "keyboardShortcuts": "Sneltoetsen",
       "newPage": "Nieuwe pagina",
       "search": "Zoeken",
-      "selectPageToEdit": "Kies een pagina om te bewerken"
+      "selectPageToEdit": "Kies een pagina om te bewerken",
+      "blocksPanel": {
+        "tab": "Blokken",
+        "noEditor": "Klik in de tekst van de pagina om blokken toe te voegen"
+      }
     },
     "notFound": "Pagina niet gevonden",
     "notFoundDescription": "De pagina die je zoekt bestaat niet.",
