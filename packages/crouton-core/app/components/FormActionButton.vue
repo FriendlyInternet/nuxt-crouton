@@ -1,23 +1,25 @@
 <!-- CroutonFormActionButton — the form's submit button. Inside a record-form side panel or
      modal (a dialog with a `[data-crouton-form-actions]` target) an update/create button
      moves itself into the header as a small 💾 button that submits its form through `form=`.
-     Everywhere else — and always for delete — it renders in place, as before. -->
+     Everywhere else — and always for delete — it renders in place, as before.
+     On an update form inside a UForm it looks grey (still clickable) while the values equal
+     the baseline, green once something changed (#5132). -->
 <template>
   <template v-if="!teleportTo">
     <UButton
       v-bind="$attrs"
-      :loading="loading !== 'notLoading'"
-      :disabled="loading !== 'notLoading'"
+      :loading="busy"
+      :disabled="busy"
       size="lg"
       block
-      :color="action === 'delete' ? 'error' : 'primary'"
-      :variant="hasValidationErrors ? 'outline' : 'solid'"
-      :class="{ 'opacity-50 cursor-not-allowed': hasValidationErrors && loading === 'notLoading' }"
+      :color="inPlaceColor"
+      :variant="variant"
+      :class="{ 'opacity-50 cursor-not-allowed': showWarning }"
       type="submit"
     >
       <div class="flex items-center gap-2">
         <UIcon
-          v-if="hasValidationErrors && loading === 'notLoading'"
+          v-if="showWarning"
           name="i-lucide-triangle-alert"
           class="size-5"
         />
@@ -38,12 +40,12 @@
       type="submit"
       :form="formId"
       size="xs"
-      :icon="hasValidationErrors && loading === 'notLoading' ? 'i-lucide-triangle-alert' : 'i-lucide-save'"
-      color="primary"
-      :variant="hasValidationErrors ? 'outline' : 'solid'"
+      :icon="headerIcon"
+      :color="headerColor"
+      :variant="variant"
       :aria-label="headerLabel"
-      :loading="loading !== 'notLoading'"
-      :disabled="loading !== 'notLoading'"
+      :loading="busy"
+      :disabled="busy"
     >
       <span class="hidden sm:inline">{{ headerLabel }}</span>
     </UButton>
@@ -51,7 +53,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { formStateInjectionKey } from '#ui/composables/useFormField'
+import { formChanged, snapshot } from '../utils/form-changed'
+import type { CroutonMutationEvent } from '../../crouton-hooks'
 
 defineOptions({ inheritAttrs: false })
 
@@ -72,7 +77,62 @@ const formId = ref<string | undefined>(undefined)
 
 const headerLabel = computed(() => props.action === 'create' ? t('common.create') : t('common.save'))
 
+// Save is grey while an update form's values equal the baseline (#5132). The baseline is
+// taken on mount, on the first pointerdown/keydown in the form (after it filled its values
+// on opening, before the person edits) and after a matching successful update.
+const formState = inject(formStateInjectionKey, undefined)
+const baseline = shallowRef<unknown>()
+const tracking = computed(() => props.action === 'update' && !!formState)
+const changed = computed(() => !tracking.value || formChanged(baseline.value, formState!.value))
+const grey = computed(() => tracking.value && !changed.value && !props.hasValidationErrors)
+
+// Look — errors (outline + ⚠) win over grey; delete stays red; grey never disables.
+const busy = computed(() => props.loading !== 'notLoading')
+const showWarning = computed(() => !!props.hasValidationErrors && !busy.value)
+const headerColor = computed(() => grey.value ? 'neutral' : 'primary')
+const inPlaceColor = computed(() => props.action === 'delete' ? 'error' : headerColor.value)
+const variant = computed(() => {
+  if (props.hasValidationErrors) return 'outline'
+  return grey.value ? 'soft' : 'solid'
+})
+const headerIcon = computed(() => showWarning.value ? 'i-lucide-triangle-alert' : 'i-lucide-save')
+
+function retake() {
+  if (formState) baseline.value = snapshot(formState.value)
+}
+
+// Registered only when this button can track (an update form inside a UForm) — no form
+// state, nothing to reset; tracking can't start later because the injection is fixed.
+if (tracking.value) {
+  useMutationListener((e: CroutonMutationEvent) => {
+    if (tracking.value && e.operation === 'update' && e.collection === props.collection
+      && String(formState!.value?.id) === String(e.itemId)) retake()
+  })
+}
+
+let firstTouchForm: HTMLFormElement | null = null
+function onFirstTouch() {
+  retake()
+  removeFirstTouch()
+}
+function removeFirstTouch() {
+  firstTouchForm?.removeEventListener('pointerdown', onFirstTouch, true)
+  firstTouchForm?.removeEventListener('keydown', onFirstTouch, true)
+  firstTouchForm = null
+}
+
+onBeforeUnmount(removeFirstTouch)
+
 onMounted(() => {
+  retake()
+  if (tracking.value) {
+    const form = anchor.value?.closest('form')
+    if (form) {
+      firstTouchForm = form
+      form.addEventListener('pointerdown', onFirstTouch, true)
+      form.addEventListener('keydown', onFirstTouch, true)
+    }
+  }
   if (props.action === 'delete') return
   const target = anchor.value
     ?.closest('[role="dialog"][data-slot="content"]')
