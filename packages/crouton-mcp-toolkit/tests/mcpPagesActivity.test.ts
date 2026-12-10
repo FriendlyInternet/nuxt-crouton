@@ -18,7 +18,11 @@ import {
 } from '../server/mcp-pages/lib/tools'
 import { pagesActivityDeps } from '../server/mcp-pages/lib/activity'
 
-vi.mock('@fyit/crouton-auth/server/database/schema/auth', () => ({ user: { id: 'user.id', name: 'user.name', email: 'user.email' } }))
+vi.mock('@fyit/crouton-auth/server/database/schema/auth', () => ({
+  user: { id: 'user.id', name: 'user.name', email: 'user.email' },
+  oauthConsent: { id: 'oauthConsent.id', clientId: 'oauthConsent.clientId' },
+  oauthClient: { clientId: 'oauthClient.clientId', name: 'oauthClient.name' }
+}))
 vi.mock('@fyit/crouton-collab/server/utils/collabServerDoc', () => ({
   readCollabRoomDoc: vi.fn(), updateCollabRoomDoc: vi.fn(), signalCollectionChange: vi.fn()
 }))
@@ -32,12 +36,23 @@ vi.mock('../server/mcp-pages/lib/team-lookup', () => ({ pagesTeamDeps: () => ({}
 const ctxA = { userId: 'user_1', tokenId: 'tok1' }
 const input = { teamId: 'team_A', operation: 'create' as const, itemId: 'p1', after: { id: 'p1' }, userId: 'user_1' }
 
-/** A fake `useDB()` whose user lookup returns `rows` (or throws). */
-function stubDb(rows: unknown[] | Error) {
-  const where = vi.fn(() => ({ limit: async () => { if (rows instanceof Error) throw rows; return rows } }))
-  const select = vi.fn(() => ({ from: () => ({ where }) }))
+async function rowsOrThrow(rows: unknown[] | Error): Promise<unknown[]> {
+  if (rows instanceof Error) throw rows
+  return rows
+}
+
+/**
+ * A fake `useDB()`: the user lookup returns `rows` (or throws); the consent ⋈ client
+ * lookup (#5100, picked by its select columns) returns `consentRows` (or throws).
+ */
+function stubDb(rows: unknown[] | Error, consentRows: unknown[] | Error = []) {
+  const where = vi.fn(() => ({ limit: () => rowsOrThrow(rows) }))
+  const consentWhere = vi.fn(() => ({ limit: () => rowsOrThrow(consentRows) }))
+  const select = vi.fn((cols: Record<string, unknown>) => ('clientId' in cols
+    ? { from: () => ({ leftJoin: () => ({ where: consentWhere }) }) }
+    : { from: () => ({ where }) }))
   vi.stubGlobal('useDB', () => ({ select }))
-  return { select, where }
+  return { select, where, consentWhere }
 }
 
 function stubHook(impl: (...args: unknown[]) => Promise<void> = async () => {}) {
@@ -93,6 +108,48 @@ describe('pagesActivityDeps().record (#4843)', () => {
     stubDb([{ name: 'Ann', email: 'ann@x' }])
     stubHook(async () => { throw new Error('listener down') })
     await expect(pagesActivityDeps().record(input)).resolves.toBeUndefined()
+  })
+})
+
+describe('pagesActivityDeps().record names the app connection (#5100)', () => {
+  // covers: T4
+  it('a consentId found → metadata.agent = { consentId, clientId, name }, still source claude', async () => {
+    const { select } = stubDb([{ name: 'Ann', email: 'ann@x' }], [{ clientId: 'cl1', name: 'Claude' }])
+    const callHook = stubHook()
+    await pagesActivityDeps().record({ ...input, consentId: 'c1' })
+    expect(select).toHaveBeenCalledWith({ clientId: 'oauthConsent.clientId', name: 'oauthClient.name' })
+    expect(callHook).toHaveBeenCalledTimes(1)
+    const payload = callHook.mock.calls[0]![1] as Record<string, unknown>
+    expect(payload.source).toBe('claude')
+    expect(payload.metadata).toEqual({ agent: { consentId: 'c1', clientId: 'cl1', name: 'Claude' } })
+  })
+
+  // covers: T4
+  it('a throwing consent lookup still records once, with no metadata', async () => {
+    stubDb([{ name: 'Ann', email: 'ann@x' }], new Error('consent down'))
+    const callHook = stubHook()
+    await pagesActivityDeps().record({ ...input, consentId: 'c1' })
+    expect(callHook).toHaveBeenCalledTimes(1)
+    const payload = callHook.mock.calls[0]![1] as Record<string, unknown>
+    expect(payload).not.toHaveProperty('metadata')
+    expect(payload.actor).toEqual({ userId: 'user_1', name: 'Ann' })
+  })
+
+  // covers: T4
+  it('no consentId → no consent query and no metadata', async () => {
+    const { consentWhere } = stubDb([{ name: 'Ann', email: 'ann@x' }], [{ clientId: 'cl1', name: 'Claude' }])
+    const callHook = stubHook()
+    await pagesActivityDeps().record(input)
+    expect(consentWhere).not.toHaveBeenCalled()
+    expect(callHook.mock.calls[0]![1]).not.toHaveProperty('metadata')
+  })
+
+  // covers: T4
+  it('a consent with no client name → agent without a name', async () => {
+    stubDb([{ name: 'Ann', email: 'ann@x' }], [{ clientId: 'cl1', name: null }])
+    const callHook = stubHook()
+    await pagesActivityDeps().record({ ...input, consentId: 'c1' })
+    expect((callHook.mock.calls[0]![1] as any).metadata).toEqual({ agent: { consentId: 'c1', clientId: 'cl1', name: undefined } })
   })
 })
 
@@ -172,7 +229,8 @@ describe('every page write Claude saves records exactly one Activité entry (#48
       expect(res.isError).toBeUndefined()
       expect(deps.pages[method as keyof PagesToolDeps['pages']]).toHaveBeenCalledTimes(1)
       expect(activity.record).toHaveBeenCalledTimes(1)
-      expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user_1', teamId: 'team_A' }))
+      // #5100 T5: the connection travels with it
+      expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user_1', teamId: 'team_A', consentId: 'tok1' }))
     })
   }
 

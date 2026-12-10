@@ -240,8 +240,9 @@ export function collectCollectionFixtureSql(appDir: string, core: any, teamId: s
  * (`admin/[team]/layout.vue`, `LAYOUT_ID = 'default'`) loads. `core` is
  * `@fyit/crouton-core/shared/seed`.
  *
- * NB: `layout_configs.id` is a global primary key, so this seeds the one default
- * layout for the POC's single seeded team; multi-team seeding is out of scope here.
+ * NB: `layout_configs` is keyed `(teamId, id)` (#2543), so the conflict target is
+ * `{ teamId, id }` — `{ id }` alone matches no constraint and SQLite rejects the
+ * statement (#5102).
  *
  * Only for an app that extends `@fyit/crouton-layout`: the generator writes the file
  * only for such apps; a leftover file elsewhere is skipped (#2249, #2282).
@@ -269,8 +270,8 @@ export function collectDefaultLayoutSql(appDir: string, core: any, teamId: strin
 
   const now = Math.floor(Date.now() / 1000)
   const id = parsed.id || 'default'
+  // `teamId` is part of the conflict key (below), so buildUpsert inserts it from there.
   const values = {
-    teamId,
     name: id,
     renderer: parsed.renderer || 'panes',
     // Object value → JSON literal (the `tree` column is `text({ mode: 'json' })`).
@@ -279,8 +280,8 @@ export function collectDefaultLayoutSql(appDir: string, core: any, teamId: strin
     updatedAt: now,
   }
 
-  consola.info(`Discovered default layout (${parsed.pattern || 'layout'}) → layout_configs[${id}]`)
-  return core.buildUpsert('layout_configs', { id }, values, { immutable: ['createdAt'] })
+  consola.info(`Discovered default layout (${parsed.pattern || 'layout'}) → layout_configs[${teamId}/${id}]`)
+  return core.buildUpsert('layout_configs', { teamId, id }, values, { immutable: ['createdAt'] })
 }
 
 /** Where a LOCAL seed must land: the sqlite file `nuxt dev` (`hub: { db: 'sqlite' }`) reads. */

@@ -29,10 +29,4 @@ export default defineCroutonManifest({
       schemaPath: './products-schema.json',
     },
   ],
-
-  // Registers as 'products' app — detectable via useCroutonApps().hasApp('products')
-  croutonApp: {
-    id: 'products',
-    adminRoutes: [],
-  },
 })
