@@ -22,7 +22,7 @@ interface Props {
   flush?: boolean
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   modelValue: undefined,
   bar: true,
   flush: false
@@ -38,8 +38,18 @@ const variant = computed(() => (appConfig.croutonTabs?.variant ?? 'link') as Cro
 // `link`: Nuxt UI's underline sits 1px below the list (-bottom-px) and
 // SCROLL_ROW_X's overflow-y-hidden would clip it, so pull it inside the list
 // and drop the list's own border — the SubBar's border-b is the one line.
+// The scrollbar is hidden (swiping still works). Flushed on a bar, the inset to
+// line up with the fields sits on the scrolling list itself (padding + matching
+// scroll-padding), so swiped labels run under both screen edges (#5065).
+const HIDE_SCROLLBAR = '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+const FLUSH_LIST_INSET = 'px-[var(--crouton-panel-pad,0px)] scroll-px-[var(--crouton-panel-pad,0px)]'
 const ui = computed(() => ({
-  list: variant.value === 'link' ? `${SCROLL_ROW_X} border-b-0` : SCROLL_ROW_X,
+  list: [
+    SCROLL_ROW_X,
+    HIDE_SCROLLBAR,
+    variant.value === 'link' ? 'border-b-0' : '',
+    props.flush && props.bar ? FLUSH_LIST_INSET : ''
+  ].filter(Boolean).join(' '),
   trigger: 'min-w-fit',
   ...(variant.value === 'link' ? { indicator: 'bottom-0' } : {})
 }))
@@ -55,6 +65,7 @@ function onUpdate(value: string | number) {
     sticky
     auto-hide
     :flush="flush"
+    :content-inset="false"
   >
     <UTabs
       :items="items"

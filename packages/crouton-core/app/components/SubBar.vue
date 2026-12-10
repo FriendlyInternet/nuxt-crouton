@@ -41,6 +41,12 @@ interface Props {
    * with no variable set it does nothing.
    */
   flush?: boolean
+  /**
+   * With `flush`: inset the slot content by `--crouton-panel-pad` (default true).
+   * `false` lets the default slot handle its own inset — `CroutonTabs` pads its
+   * scrolling list instead, so swiped tabs run under both screen edges.
+   */
+  contentInset?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -48,6 +54,7 @@ const props = withDefaults(defineProps<Props>(), {
   bordered: true,
   autoHide: false,
   flush: false,
+  contentInset: true,
 })
 
 const root = ref<HTMLElement | null>(null)
@@ -134,11 +141,16 @@ const rootStyle = computed(() => {
   const pad = 'var(--crouton-panel-pad, 0px)'
   return {
     marginInline: `calc(${pad} * -1)`,
-    paddingInline: pad,
     marginTop: `calc(${pad} * -1)`,
     ...(isPinned.value ? { top: `calc(${pad} * -1)` } : {}),
   }
 })
+
+// The inset lives on the inner wrapper, not the root: padding on the root would
+// sit outside a scrolling tab list and cut swiped labels short of the edge.
+const innerStyle = computed(() =>
+  props.flush && props.contentInset ? { paddingInline: 'var(--crouton-panel-pad, 0px)' } : undefined,
+)
 
 onBeforeUnmount(() => cleanup())
 </script>
@@ -157,10 +169,16 @@ onBeforeUnmount(() => cleanup())
     :style="rootStyle"
     @transitionend="onSlideEnd"
   >
-    <slot name="leading" />
-    <div class="min-w-0 flex-1">
-      <slot />
+    <div
+      data-subbar-inner
+      class="flex min-w-0 flex-1 items-center self-stretch"
+      :style="innerStyle"
+    >
+      <slot name="leading" />
+      <div class="min-w-0 flex-1">
+        <slot />
+      </div>
+      <slot name="trailing" />
     </div>
-    <slot name="trailing" />
   </div>
 </template>

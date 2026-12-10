@@ -12,11 +12,19 @@ async function mountBar(props: Record<string, unknown> = {}) {
 }
 
 describe('CroutonSubBar flush', () => {
-  it('T5: flush → negative margin and matching padding from --crouton-panel-pad', async () => {
+  it('T5: flush → negative margin on the root, matching padding on the inner slot wrapper', async () => {
     const w = await mountBar({ flush: true })
     const style = (w.element as HTMLElement).getAttribute('style') ?? ''
     expect(style).toContain('margin-inline: calc(var(--crouton-panel-pad, 0px) * -1)')
-    expect(style).toContain('padding-inline: var(--crouton-panel-pad, 0px)')
+    // #5065: no inline padding on the root — it would sit outside a scrolling tab list.
+    expect(style).not.toContain('padding-inline')
+    expect(w.find('[data-subbar-inner]').attributes('style') ?? '').toContain('padding-inline: var(--crouton-panel-pad, 0px)')
+  })
+
+  it('#5065: flush + contentInset false → no inline padding anywhere (the slot insets itself)', async () => {
+    const w = await mountBar({ flush: true, contentInset: false })
+    expect((w.element as HTMLElement).getAttribute('style') ?? '').not.toContain('padding-inline')
+    expect(w.find('[data-subbar-inner]').attributes('style') ?? '').not.toContain('padding-inline')
   })
 
   it('T5: without flush → no margin or padding style', async () => {
@@ -25,6 +33,7 @@ describe('CroutonSubBar flush', () => {
     expect(style).not.toContain('margin-inline')
     expect(style).not.toContain('padding-inline')
     expect(style).not.toContain('margin-top')
+    expect(w.find('[data-subbar-inner]').attributes('style') ?? '').not.toContain('padding-inline')
   })
 
   it('flush → negative top margin so there is no gap above the strip', async () => {
