@@ -49,6 +49,14 @@ await run('crouton://getting-started', async () => {
     && !t.includes('pnpm add nuxt-crouton') && !t.includes('products.yaml')
   check('crouton://getting-started serves the pages', ok, t)
 })
+// #4311: code blocks keep their whitespace (no trimmed Shiki tokens) and no Shiki CSS leaks in.
+// The string below only appears inside the crouton.config.js fence on that page.
+await run('get_page code blocks', async () => {
+  const r = await call('get_page', { path: '/getting-started/first-collection' })
+  const ok = !r.isError && r.text.includes('export default {\n  collections: [')
+    && !r.text.includes('npxcroutonconfig') && !r.text.includes('pre.shiki')
+  check('get_page code blocks keep whitespace, no Shiki CSS', ok, r.text)
+})
 // Section 2 (Fundamentals) of #3168: the assistant serves the rewritten pages and none of the
 // four deleted ones (forms-modals, querying, caching, packages).
 await run('get_page fundamentals', async () => {
