@@ -137,6 +137,18 @@ const showEditor = computed(() => contentCheck.value === 'ok' || contentCheck.va
 // language's stale extensions are never re-attached during a language switch.
 const collabAttach = computed(() => collabReady.value && contentFits.value)
 
+// Live editing is still attaching (#4453): the editor that exists now holds an empty
+// placeholder doc, not the page. It is hidden behind a spinner (never unmounted —
+// its schema feeds the pre-open check) and kept read-only. False on a failed check,
+// so a failed check never leaves a spinner turning.
+const collabWaiting = computed(() => !!props.yxmlFragment && showEditor.value && !collabAttach.value)
+
+// Template bindings for the editor, kept in script so the template stays under the
+// complexity limit. Read-only until the content fits and (in collab) live editing attaches.
+const editorEditable = computed(() => props.editable && contentFits.value && (!props.yxmlFragment || collabAttach.value))
+const editorClass = computed(() => ['h-full', { invisible: collabWaiting.value }])
+const editorAriaHidden = computed(() => collabWaiting.value || undefined)
+
 // Key to force editor recreation when collab mode changes
 // This ensures the Collaboration extension is properly initialized
 const editorKey = computed(() => {
@@ -732,6 +744,7 @@ defineExpose({
       v-if="editorInstance && showToolbar"
       :editor="(editorInstance as any)"
       :items="toolbarItems"
+      :class="{ invisible: collabWaiting }"
       class="border-b border-default px-2 py-1.5 flex-shrink-0 flex-nowrap overflow-x-auto overscroll-x-contain touch-pan-x"
       :ui="{ group: 'shrink-0' }"
     />
@@ -742,6 +755,9 @@ defineExpose({
     <!-- Not rendered when the content doesn't fit the schema (#4799): an unmounted
        editor can never write an emptied doc back. The toolbar goes too, because
        the failure watcher clears editorInstance. -->
+    <!-- While live editing attaches (#4453) the editor is hidden with `invisible`, not
+       v-if: it must stay mounted because its schema feeds the pre-open check. A
+       spinner covers the wait, and the toolbar is hidden too (it keeps its height). -->
     <div
       v-if="showEditor"
       ref="editorWrapRef"
@@ -763,6 +779,16 @@ defineExpose({
         @mousedown.prevent
         @click="openInserter"
       />
+      <div
+        v-if="collabWaiting"
+        class="absolute inset-0 flex items-center justify-center"
+        role="status"
+      >
+        <UIcon
+          name="i-lucide-loader-2"
+          class="size-6 animate-spin text-muted"
+        />
+      </div>
       <UEditor
         ref="ueditorRef"
         v-slot="{ editor, handlers }"
@@ -770,12 +796,13 @@ defineExpose({
         v-model="(content as any)"
         :content-type="contentType"
         :placeholder="placeholder"
-        :editable="editable && contentFits"
+        :editable="editorEditable"
         :autofocus="autofocus"
         :starter-kit="(starterKitOptions as any)"
         :extensions="allExtensions"
         :handlers="(blockHandlers as any)"
-        class="h-full"
+        :class="editorClass"
+        :aria-hidden="editorAriaHidden"
         :ui="{
           root: 'h-full flex flex-col',
           content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
