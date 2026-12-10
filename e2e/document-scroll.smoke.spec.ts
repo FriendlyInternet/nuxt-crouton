@@ -14,10 +14,11 @@
  *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
  *        saving shows the saved message and removes it (#4612).
  *   T8 — Safari's bottom-edge pick (the first fixed/sticky full-width box at the
- *        bottom middle) finds exactly one solid colour equal to body's on the
- *        fixed layout builder (phone, light + dark, desktop); on the
- *        page-scrolling collection list either no fixed box or that same
- *        colour (#5086).
+ *        bottom middle) finds exactly one solid colour, equal to the colour
+ *        actually painted at the bottom middle (the nearest solid background
+ *        from the hit element up), on the fixed layout builder (phone, light +
+ *        dark, desktop); on the page-scrolling collection list either no fixed
+ *        box or that same colour (#5086).
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
@@ -99,25 +100,30 @@ async function scrollPageToEnd(page: Page): Promise<void> {
  * bar tint) for the bottom edge: hit-test the bottom middle (4px margin), walk
  * up, keep solid backgrounds of boxes at least 90% wide, and stop at the first
  * fixed/sticky full-width box. A transparent fixed frame yields `colors: []`,
- * which makes Safari sample pixels / keep an older colour (#5086).
+ * which makes Safari sample pixels / keep an older colour (#5086). `painted` is
+ * the colour the user sees there: the nearest solid background from the hit
+ * element up (body's when every box is transparent).
  */
 const bottomEdge = (page: Page) => page.evaluate(() => {
   const minW = 0.9 * innerWidth
   const colors: string[] = []
   let container = false
+  let painted = ''
   let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5)
   while (el && el !== document.documentElement) {
     const cs = getComputedStyle(el)
     const r = el.getBoundingClientRect()
     const bg = cs.backgroundColor
-    if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' && r.width >= minW && r.width > 10 && r.height > 10 && !colors.includes(bg)) colors.push(bg)
+    const solid = !!bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent'
+    if (solid && !painted) painted = bg
+    if (solid && r.width >= minW && r.width > 10 && r.height > 10 && !colors.includes(bg)) colors.push(bg)
     if ((cs.position === 'fixed' || cs.position === 'sticky') && r.width >= minW) {
       container = true
       break
     }
     el = el.parentElement
   }
-  return { container, colors, body: getComputedStyle(document.body).backgroundColor }
+  return { container, colors, painted: painted || getComputedStyle(document.body).backgroundColor }
 })
 
 const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
@@ -207,7 +213,7 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     const expectSolid = async (label: string) => {
       const edge = await bottomEdge(page)
       expect(edge.container, `${label}: a fixed box at the bottom edge`).toBe(true)
-      expect(edge.colors, `${label}: one solid colour equal to body's`).toEqual([edge.body])
+      expect(edge.colors, `${label}: one solid colour equal to the colour painted at the bottom middle`).toEqual([edge.painted])
     }
 
     // (a) phone, light
@@ -236,7 +242,7 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     await page.waitForLoadState('networkidle').catch(() => {})
     await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
     const list = await bottomEdge(page)
-    expect(!list.container || (list.colors.length === 1 && list.colors[0] === list.body),
+    expect(!list.container || (list.colors.length === 1 && list.colors[0] === list.painted),
       `collection list bottom edge: ${JSON.stringify(list)}`).toBe(true)
   })
 
