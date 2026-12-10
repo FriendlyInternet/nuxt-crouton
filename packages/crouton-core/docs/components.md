@@ -702,7 +702,7 @@ File: `app/components/Tabs.vue`
 
 | Slot | Props |
 | --- | --- |
-| `default` | `{}` |
+| `default` | `any` |
 
 ## CroutonTabsPanel
 
