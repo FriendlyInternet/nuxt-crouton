@@ -132,7 +132,7 @@ export async function buildRecord({ env, api, listRecords, rlEnd, now = new Date
   const joined = joinRuns({ run_id: env.RUN_ID, start, end }, siblings, comments)
   const mine = comments.filter((c) => !joined.excludeIds.includes(c.id))
 
-  const { produced, produced_ids } = classify({ comments: mine, reviews, commits }, win, env.RULE === 'legacy' ? legacyClassifyComment : undefined)
+  const { produced, produced_ids, produced_refs } = classify({ comments: mine, reviews, commits }, win, env.RULE === 'legacy' ? legacyClassifyComment : undefined)
   const rl = diffRateLimit(env.RL_START ? safeJson(env.RL_START) : null, rlEnd)
 
   const record = {
@@ -150,6 +150,7 @@ export async function buildRecord({ env, api, listRecords, rlEnd, now = new Date
     conclusion: conclusionOf(env.NEEDS_JSON),
     produced,
     produced_ids,
+    produced_refs,
     overlap: joined.overlap,
     attribution: joined.attribution,
     source: env.SOURCE || 'live',

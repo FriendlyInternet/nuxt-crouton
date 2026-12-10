@@ -232,3 +232,23 @@ test('renderComment with --revising through the ticket-verdict CLI', () => {
   assert.match(out, /round 2 of 3/)
   assert.doesNotMatch(out, /fix the tickets/)
 })
+
+// ── #5122: the rewrite note carries the ticket-rewrite marker so the run record counts it ──
+test('#5122 T5 `note` mode prints the marked rewrite note, and it classifies as edit', async () => {
+  const { classifyComment } = await import('./lib/run-outcome.mjs')
+  const bin = fileURLToPath(new URL('./ticket-revise.mjs', import.meta.url))
+  const out = execFileSync('node', [bin, 'note', '#5013, #5014'], { encoding: 'utf8' })
+  const lines = out.split('\n')
+  assert.equal(lines[0], '<!-- pipeline-note -->')
+  assert.equal(lines[1], '<!-- ticket-rewrite:5013,5014 -->')
+  assert.equal(lines[2], '> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_')
+  assert.ok(out.includes('🔁 Rewrote #5013, #5014 from the review; checking again.'))
+  assert.equal(execFileSync('node', [bin, 'note', '5013,5014'], { encoding: 'utf8' }), out)
+  assert.equal(classifyComment({ body: out, user: { login: 'nuxt-harness[bot]' } }), 'edit')
+})
+
+test('#5122 T6 wiring: ticket-revise.yml posts the epic note through `ticket-revise.mjs note`', () => {
+  const yml = readFileSync(fileURLToPath(new URL('../.github/workflows/ticket-revise.yml', import.meta.url)), 'utf8')
+  assert.match(yml, /gh issue comment "\$EPIC" --body "\$\(node scripts\/ticket-revise\.mjs note "\$LIST"\)"/)
+  assert.doesNotMatch(yml, /printf "\$\{HEAD\}"'🔁 Rewrote/)
+})
