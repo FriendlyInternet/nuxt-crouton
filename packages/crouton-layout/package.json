@@ -18,7 +18,7 @@
     "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest"
   },
