@@ -102,6 +102,9 @@ test.describe(`fixture "${FIXTURE}"`, () => {
           await editDialog.getByRole('button', { name: /update|save|create/i }).first().click()
           await expect(page.getByRole('cell', { name: editedMarker })).toBeVisible({ timeout: 60000 })
           await expect(page.getByRole('cell', { name: marker, exact: true })).toHaveCount(0, { timeout: 20000 })
+          // Saving an existing item keeps its side panel open (#5079) — close it first.
+          await page.keyboard.press('Escape')
+          await expect(editDialog).toBeHidden({ timeout: 20000 })
 
           // --- DELETE --- the row's trash (first button) opens a confirm dialog.
           const editedRow = page.getByRole('row', { name: new RegExp(editedMarker) })
