@@ -20,6 +20,11 @@ export interface SeedFixture {
   rows: Array<Record<string, unknown>>
   /** Person fields (#1958): no literal value; the runner fills a real team member at seed time. */
   personFields?: string[]
+  /**
+   * Required team refs (#5103): `{ field: refTarget }`. No literal value; the runner points each
+   * row at a seeded row of the target collection's fixture by its stable seed id.
+   */
+  refFields?: Record<string, string>
 }
 
 /** Derive a plausible literal sample value for a field at row `i`. */
@@ -56,6 +61,38 @@ function evalFixture(expr: string, name: string, i: number): unknown {
   return new Function('i', 'name', 'now', `return (${expr})`)(i, name, Date.now())
 }
 
+type Field = Record<string, any>
+
+/** Natural key for stable seed ids: `slug`, else a name/title field, else none (row index). */
+function pickKey(userFields: Field[]): string | null {
+  return userFields.find(f => f.name === 'slug')?.name
+    ?? userFields.find(f => /name|title/i.test(f.name))?.name
+    ?? null
+}
+
+/** Person fields (#1958): single-value external `users` refs. */
+function personFieldNames(fields: Field[]): string[] {
+  return fields
+    .filter(f => isPersonRef(f) && !AUTO_FIELDS.has(f.name) && f.type !== 'array')
+    .map(f => f.name)
+}
+
+/** A required, single-value reference to another team collection (#5103). */
+function isRequiredTeamRef(f: Field): boolean {
+  return isRequiredSingleRef(f) && !EXTERNAL_REF_SCOPES.has(f.refScope) && !AUTO_FIELDS.has(f.name)
+}
+
+const EXTERNAL_REF_SCOPES = new Set(['external', 'adapter'])
+
+function isRequiredSingleRef(f: Field): boolean {
+  return Boolean(f.refTarget && f.meta?.required) && f.type !== 'array'
+}
+
+/** `{ field: refTarget }` for every required team ref (#5103). */
+function requiredRefFields(fields: Field[]): Record<string, string> {
+  return Object.fromEntries(fields.filter(isRequiredTeamRef).map(f => [f.name, String(f.refTarget)]))
+}
+
 /**
  * Build a seed fixture for a collection. Returns `null` when no fixture should
  * be written (hierarchy collections — their parentId/path/depth/order seeding is
@@ -67,19 +104,17 @@ export function generateSeedFixture(data: Record<string, any>, count = 3): SeedF
 
   const table = toSnakeCase(`${layer}_${plural}`)
 
-  // User fields only. FK refs (refTarget) are skipped — they'd need real target
-  // ids; leaving them out makes the column nullable-or-absent and avoids dangling
-  // references in the sample data.
-  const userFields = (fields as Array<Record<string, any>>).filter(
+  // User fields only. FK refs (refTarget) carry no literal value — they need real
+  // target ids. Optional refs stay unseeded; REQUIRED single-value team refs are
+  // recorded in `refFields` so the runner can fill them from the target's fixture
+  // (#5103) — otherwise the NOT NULL column fails the whole fixture chunk.
+  const userFields = (fields as Field[]).filter(
     f => !AUTO_FIELDS.has(f.name) && !f.refTarget,
   )
 
   if (userFields.length === 0) return null
 
-  const key
-    = userFields.find(f => f.name === 'slug')?.name
-    ?? userFields.find(f => /name|title/i.test(f.name))?.name
-    ?? null
+  const key = pickKey(userFields)
 
   const rows = Array.from({ length: count }, (_, i) => {
     const row: Record<string, unknown> = {}
@@ -87,9 +122,12 @@ export function generateSeedFixture(data: Record<string, any>, count = 3): SeedF
     return row
   })
 
-  const personFields = (fields as Array<Record<string, any>>)
-    .filter(f => isPersonRef(f) && !AUTO_FIELDS.has(f.name) && f.type !== 'array')
-    .map(f => f.name)
+  const personFields = personFieldNames(fields)
+  // Emitted only when non-empty, so other fixtures serialize exactly as before.
+  const refFields = requiredRefFields(fields)
 
-  return personFields.length > 0 ? { table, key, rows, personFields } : { table, key, rows }
+  const fixture: SeedFixture = { table, key, rows }
+  if (personFields.length > 0) fixture.personFields = personFields
+  if (Object.keys(refFields).length > 0) fixture.refFields = refFields
+  return fixture
 }
