@@ -42,7 +42,13 @@ const h = vi.hoisted(() => {
     /** Version ids the pagesVersions select serves, newest first. */
     versionRows: ['v1'] as string[],
     insertThrows: false,
-    ctx: () => ({ team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: 'admin' } })
+    /** The caller's team role (#5070); `member` has no `pages:edit`. */
+    role: 'admin',
+    /** Full pagesVersions rows (#5070): when set, the select keeps the rows matching every `eq` of its where. */
+    versionTable: null as Array<Record<string, any>> | null,
+    /** Number of pagesVersions selects run. */
+    versionReads: 0,
+    ctx: () => ({ team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: h.role } })
   }
 })
 
@@ -77,6 +83,7 @@ import postHandler from '../collections/pages/server/api/teams/[id]/pages-pages/
 import patchHandler from '../collections/pages/server/api/teams/[id]/pages-pages/[pageId].patch'
 import deleteHandler from '../collections/pages/server/api/teams/[id]/pages-pages/[pageId].delete'
 import { changedLocales } from '../collections/pages/server/api/teams/[id]/pages-pages/[pageId].patch'
+import versionGetHandler from '../collections/pages/server/api/teams/[id]/pages-pages/[pageId]/versions/[versionId].get'
 
 /** The plain row the recorder's `select()` returns: only the table's own columns. */
 const ROW = { id: 'p1', teamId: 'team_1', owner: 'other', path: '/p1/', depth: 0, status: 'draft' }
@@ -99,11 +106,15 @@ function installDb() {
     }
     const select = () => {
       let versions = false
-      const rows = () => (versions ? h.versionRows.map(id => ({ id })) : [row()])
+      let cond: any = null
+      const tableRows = () => h.versionTable!.filter(r => flat(cond).every((leaf: any) =>
+        leaf?.op !== 'eq' || r[String(leaf.a).replace(/^pv\./, '')] === leaf.b))
+      const versionRows = () => (h.versionTable ? tableRows() : h.versionRows.map(id => ({ id })))
+      const rows = () => (versions ? versionRows() : [row()])
       const chain: any = {
-        from: (t: any) => { versions = t === h.PV; return chain },
+        from: (t: any) => { versions = t === h.PV; if (versions) h.versionReads++; return chain },
         leftJoin: () => chain,
-        where: (cond: any) => { if (versions) h.versionWheres.push(cond); return chain },
+        where: (c: any) => { if (versions) { h.versionWheres.push(c); cond = c } return chain },
         orderBy: () => chain,
         limit: async () => rows(),
         then: (res: any) => Promise.resolve(rows()).then(res)
@@ -142,6 +153,9 @@ beforeEach(() => {
   h.versionWheres = []
   h.versionRows = ['v1']
   h.insertThrows = false
+  h.role = 'admin'
+  h.versionTable = null
+  h.versionReads = 0
   installDb()
 })
 
@@ -149,6 +163,43 @@ beforeEach(() => {
 const flat = (cond: any): any[] => (cond?.op === 'and' ? cond.a.flatMap(flat) : [cond])
 const versionInserts = () => h.inserts.filter(i => i.t === h.PV)
 const versionDeletes = () => h.deletes.filter(d => d.t === h.PV)
+
+describe('reading one kept copy back (#5070)', () => {
+  const V = (id: string, extra: Record<string, any> = {}) => ({
+    id, teamId: 'team_1', pageId: 'p1', locale: 'fr', content: liveDoc('Bonjour ' + id), createdAt: '2026-12-09T18:02:00Z', createdBy: 'u1', ...extra
+  })
+  const read = (versionId: string, pageId = 'p1') => (versionGetHandler as any)({ __params: { id: 'team_1', pageId, versionId } })
+  beforeEach(() => {
+    h.versionTable = [V('v-mine'), V('v-other-team', { teamId: 'team_2' }), V('v-other-page', { pageId: 'p2' })]
+  })
+
+  // covers: T1
+  it('this team\'s copy of this page → its id, locale, content and date', async () => {
+    expect(await read('v-mine')).toEqual({ id: 'v-mine', locale: 'fr', content: liveDoc('Bonjour v-mine'), createdAt: '2026-12-09T18:02:00Z' })
+  })
+
+  // covers: T1
+  it('another team\'s copy → 404', async () => {
+    await expect(read('v-other-team')).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('another page\'s copy in the same team → 404', async () => {
+    await expect(read('v-other-page')).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('a copy the trim removed → 404', async () => {
+    await expect(read('v-pruned')).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('a member without pages:edit → 403 and no read', async () => {
+    h.role = 'member'
+    await expect(read('v-mine')).rejects.toMatchObject({ status: 403 })
+    expect(h.versionReads).toBe(0)
+  })
+})
 
 describe('a text save keeps a copy of that language, newest 20 (#5053)', () => {
   const patch = (body: any) => (patchHandler as any)({ __params: { pageId: 'p1' }, __body: body })

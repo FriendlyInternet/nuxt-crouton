@@ -23,13 +23,16 @@ interface Props {
   placement?: 'fixed' | 'inline'
   /** Extra menu items (e.g. "Manage site"), rendered above sign out */
   extraItems?: DropdownMenuItem[]
+  /** fixed only, mounted in #teleports: draw above every slide-over, drawer and modal */
+  onTop?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   showStatus: true,
   compact: 'auto',
   placement: 'fixed',
-  extraItems: () => []
+  extraItems: () => [],
+  onTop: false
 })
 
 const { t } = useT()
@@ -43,6 +46,8 @@ const { current, recent, unread, markAllSeen, dismiss, refreshTeamEvents } = use
 const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('userPill.retry'), onClick: retry } })
 const { hasApp } = useCroutonApps()
 const { teamSlug } = useTeamContext()
+// While the account panel is open the pill drops its z-50 and sits under that sheet (#5077)
+const { isOpen: accountPanelOpen } = useAccountSettingsModal()
 
 const pageChrome = useState<{ hideNav?: boolean, hideAuthControls?: boolean }>('pageChrome', () => ({}))
 const scopedSession = useState<{ displayName: string } | null>('crouton:scoped-session', () => null)
@@ -115,6 +120,28 @@ const showGuest = computed(() => !isVisitor.value && (!isMember.value || !showCo
 const visible = computed(() => (isMember.value && showControls.value) || isVisitor.value || showGuest.value)
 // Page notices show here only while the slide-out exists (never the guest button); browser-only
 useCroutonPillHost(() => visible.value && !showGuest.value && props.showStatus)
+
+// onTop: the parent mounts the pill in #teleports (admin layouts), where z-50 competes at the
+// page's top level, above every Nuxt UI overlay (they carry no z-index) — inside UDashboardGroup
+// (fixed) z-50 was capped (#5077)
+const teleported = computed(() => props.onTop && props.placement === 'fixed')
+const pillLayer = computed(() => {
+  if (!teleported.value) return 'z-50'
+  // pointer-events-auto undoes a modal's body{pointer-events:none}
+  return accountPanelOpen.value ? 'pointer-events-auto' : 'z-50 pointer-events-auto'
+})
+// Stop the tap reaching an open slide-over/modal's outside-click handler, so it stays open
+function onRootPointerdown(e: PointerEvent) {
+  if (teleported.value) e.stopPropagation()
+}
+
+// A fixed pill sets --crouton-pill-space on :root (fixed values per state, utils/pillSpace.ts),
+// so page panels and body-level slide-overs can end above it; server-rendered, no jump
+if (props.placement === 'fixed') {
+  useHead({
+    style: [{ key: 'crouton-pill-space', textContent: () => pillSpaceCss(visible.value ? 'shown' : 'hidden') }]
+  })
+}
 
 // Extra groups from another package (crouton-feedback's "Developer" row on test builds, #4686).
 // While they show, count this pill so the floating glasses button can step aside; browser-only.
@@ -212,18 +239,19 @@ function retry() {
 
 <template>
   <!-- One pill, seven display states; the branches are display variations, not independent logic -->
-  <!-- Bottom gap: the home-indicator inset minus 20px still clears the indicator bar. Phones (below sm) get no floor of our own — Safari's floating bar already adds its gap; sm and up keep the 12px floor. Keep --crouton-pill-space in admin/super-admin layouts in step (#4612, #4571) -->
+  <!-- Bottom gap: the home-indicator inset minus 20px still clears the indicator bar. Phones (below sm) get no floor of our own — Safari's floating bar already adds its gap; sm and up keep the 12px floor. The pill's space comes from pillSpaceCss (utils/pillSpace.ts); keep its numbers in step with the bottom offsets here (#4612, #4571, #5077) -->
   <!-- fallow-ignore-next-line complexity -->
   <div v-if="visible"
+    @pointerdown="onRootPointerdown"
     :class="placement === 'fixed'
-      ? ['fixed z-50 left-3 bottom-[max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem))] sm:bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_1.25rem))]', widePill ? 'max-sm:right-3' : '']
+      ? ['fixed', pillLayer, 'left-3 bottom-[max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem))] sm:bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_1.25rem))]', widePill ? 'max-sm:right-3' : '']
       : 'relative shrink-0'"
   >
     <UDropdownMenu
       v-if="showGuest"
       :items="guestMenuItems"
       :content="placement === 'fixed' ? { align: 'start', side: 'top' } : { align: 'end', side: 'bottom' }"
-      :ui="{ content: 'w-64' }"
+      :ui="{ content: 'w-64 z-[60]' }"
     >
       <UButton
         color="neutral"
@@ -265,7 +293,7 @@ function retry() {
       <UDropdownMenu
         :items="menuItems"
         :content="placement === 'fixed' ? { align: 'start', side: 'top' } : { align: 'end', side: 'bottom' }"
-        :ui="{ content: 'w-72 sm:w-80' }"
+        :ui="{ content: 'w-72 sm:w-80 z-[60]' }"
         @update:open="onOpenChange"
       >
         <template #recent-trailing>
