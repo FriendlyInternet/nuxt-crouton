@@ -11,8 +11,8 @@ Audit trail for Nuxt Crouton collections. Server endpoints record every create/u
 | `app/composables/useCroutonEvents.ts` | Query enriched events with user data |
 | `app/composables/useCroutonEventsExport.ts` | Export events as CSV/JSON |
 | `app/components/CroutonActivityLog.vue` | Activity log (filters, UTimeline, pagination, export via the page navbar) |
-| `app/components/CroutonActivityTimeline.vue` | UTimeline list, one item per event (label · title, who, relative time); `show-locales` adds a badge per `metadata.locales` entry (e.g. FR) |
-| `app/components/CroutonActivityItemHistory.vue` | One item's changes (`collectionName`, `itemId`): timeline + detail on tap; 403 → "can't see" empty state, not an error (no-op stub in crouton-core); used by Pages and core's edit-form History panel (#5037) |
+| `app/components/CroutonActivityTimeline.vue` | UTimeline list, one item per event (label · title, who, relative time); `show-locales` adds a badge per `metadata.locales` entry (e.g. FR); optional scoped slot `item-actions` (`{ event }`) renders under each line's who-text, wrapped in `@click.stop` so it doesn't open the detail (#5070) |
+| `app/components/CroutonActivityItemHistory.vue` | One item's changes (`collectionName`, `itemId`): timeline + detail on tap; 403 → "can't see" empty state, not an error (no-op stub in crouton-core); used by Pages and core's edit-form History panel (#5037); passes the timeline's `item-actions` slot through (Pages uses it for « Restaurer cette version », #5070) |
 | `app/components/CroutonActivityFilters.vue` | Filter controls (collection, operation, person: USelectMenu; period: UTabs). Below `sm` the selects live in a bottom drawer (exposed `openDrawer()`, `activeFilterCount`) |
 | `app/components/CroutonActivityHeaderActions.vue` | Phone header button group for the Activité page: Actualiser · Filtres (count badge) · Exporter |
 | `app/utils/event-display.ts` | Display helpers: record title, collection label, relative time, event query, logged-value rule (`toEventValue`: `undefined` → `null`, JSON over 1,000 chars → `LONG_VALUE_MARKER`) |
