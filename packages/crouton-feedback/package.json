@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-feedback",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Drop-in in-page feedback toolkit for any Nuxt UI app — a glasses launcher with a mobile console (eruda) and a pin-a-comment Annotate tool that sends to a pluggable destination (webhook / Slack / Discord / GitHub)",
   "type": "module",
   "main": "./dist/module.mjs",
@@ -54,7 +54,7 @@
     "unbuild": "^3.6.1"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
     "@nuxt/ui": "^4.0.0",
     "nuxt": "^4.0.0"
   },

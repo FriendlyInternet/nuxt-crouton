@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-audio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Audio player layer for Crouton with waveform visualization (wraps WaveSurfer.js)",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -38,7 +38,7 @@
     "wavesurfer.js": "^7.12.2"
   },
   "peerDependencies": {
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "@nuxt/icon": "^1.0.0",
     "@nuxt/ui": "^4.3.0",
     "nuxt": "^4.0.0"
