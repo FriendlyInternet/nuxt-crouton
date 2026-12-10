@@ -2,14 +2,16 @@
  * Composable for accessing registered Crouton collections for admin navigation.
  *
  * Reads from app.config.croutonCollections and returns navigation-ready items
- * filtered by adminNav.enabled, grouped by kind, and sorted by adminNav.order.
+ * filtered by adminNav.enabled, grouped by kind, and sorted by adminNav.order;
+ * collections with adminNav.topLevel are left out of the kind groups and
+ * returned in topLevelCollections.
  *
  * @example
  * ```typescript
- * const { adminCollections, collectionsByKind } = useCroutonCollectionsNav()
+ * const { adminCollections, collectionsByKind, topLevelCollections } = useCroutonCollectionsNav()
  *
  * // Flat list (backwards-compatible):
- * // [{ name: 'blogPosts', label: 'Blog Posts', icon: 'i-lucide-database', order: 99, kind: 'content' }]
+ * // [{ name: 'blogPosts', label: 'Blog Posts', icon: 'i-lucide-database', order: 99, kind: 'content', topLevel: false }]
  *
  * // Grouped by kind:
  * // { content: [...], media: [...], data: [...] }
@@ -27,6 +29,8 @@ export function useCroutonCollectionsNav() {
     icon: string
     order: number
     kind: CollectionKind
+    /** adminNav.topLevel — shown as its own entry in the app area, not in its kind group */
+    topLevel: boolean
   }
 
   /** Kind metadata for sidebar grouping */
@@ -54,7 +58,8 @@ export function useCroutonCollectionsNav() {
         label: collectionLabel(name),
         icon: config.adminNav?.icon || 'i-lucide-database',
         order: config.adminNav?.order ?? 99,
-        kind: (config.kind || 'data') as CollectionKind
+        kind: (config.kind || 'data') as CollectionKind,
+        topLevel: config.adminNav?.topLevel === true
       }))
       .sort((a, b) => {
         // First sort by order
@@ -69,12 +74,13 @@ export function useCroutonCollectionsNav() {
   /**
    * Collections grouped by kind, with only non-empty groups returned.
    * Each group has metadata (label, icon) and sorted collection items.
+   * Top-level collections (adminNav.topLevel) are left out.
    */
   const collectionsByKind = computed(() => {
     const groups: { kind: CollectionKind; label: string; icon: string; items: CollectionNavItem[] }[] = []
 
     for (const [kind, meta] of Object.entries(kindMeta) as [CollectionKind, typeof kindMeta[CollectionKind]][]) {
-      const items = adminCollections.value.filter(c => c.kind === kind)
+      const items = adminCollections.value.filter(c => c.kind === kind && !c.topLevel)
       if (items.length > 0) {
         groups.push({ kind, label: meta.label, icon: meta.icon, items })
       }
@@ -87,6 +93,12 @@ export function useCroutonCollectionsNav() {
   })
 
   /**
+   * Collections with adminNav.topLevel — each is its own entry in the app area
+   * (after the collection groups), sorted like adminCollections.
+   */
+  const topLevelCollections = computed(() => adminCollections.value.filter(c => c.topLevel))
+
+  /**
    * Check if any collections are available for admin navigation.
    */
   const hasCollections = computed(() => adminCollections.value.length > 0)
@@ -94,6 +106,7 @@ export function useCroutonCollectionsNav() {
   return {
     adminCollections,
     collectionsByKind,
+    topLevelCollections,
     kindMeta,
     hasCollections
   }

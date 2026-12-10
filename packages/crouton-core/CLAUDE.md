@@ -230,6 +230,7 @@ export default defineAppConfig({
     products: {
       layer: 'shop',
       kind: 'data',           // 'data' (default) | 'content' | 'media' — controls sidebar grouping
+      adminNav: { topLevel: true }, // own entry in the app area (next to Pages/Media) in the sidebar + Manage site, instead of its kind group
       apiPath: '/api/teams/{teamId}/products',
       container: 'slideover', // 'slideover' | 'modal' | 'dialog' | 'inline'
       history: false,          // hide the History button in the edit form (default: shown when crouton-events is installed)

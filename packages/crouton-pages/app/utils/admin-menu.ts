@@ -14,6 +14,8 @@ export interface AdminMenuCollection {
   name: string
   label: string
   icon?: string
+  /** adminNav.topLevel — its own group among the app groups, not in Collections */
+  topLevel?: boolean
 }
 
 export interface AdminMenuAppRoute {
@@ -32,7 +34,8 @@ export interface AdminMenuInput {
 }
 
 /**
- * Groups in order: Dashboard · Team · Collections (if any) · one per app (if it has routes).
+ * Groups in order: Dashboard · Team · Collections (if any) · one per top-level collection
+ * (adminNav.topLevel) · one per app (if it has routes).
  */
 export function buildAdminMenuGroups({ prefix, t, collections, appRoutes }: AdminMenuInput): DropdownMenuItem[][] {
   const groups: DropdownMenuItem[][] = []
@@ -66,29 +69,34 @@ export function buildAdminMenuGroups({ prefix, t, collections, appRoutes }: Admi
     }
   ])
 
-  // Collections
-  if (collections.length > 0) {
-    const basePath = `${prefix}/crouton`
-    groups.push(
-      collections.map(col => ({
-        label: col.label,
-        icon: col.icon || 'i-lucide-database',
-        to: `${basePath}/${col.name}`
-      }))
-    )
-  }
-
-  // App routes — one group per app
-  for (const routes of appRoutes) {
-    if (routes.length === 0) continue
-    groups.push(
-      routes.map(appRoute => ({
-        label: t(appRoute.label),
-        icon: appRoute.icon,
-        to: `${prefix}${appRoute.path}`
-      }))
-    )
-  }
+  groups.push(...collectionGroups(prefix, collections))
+  groups.push(...appGroups(prefix, t, appRoutes))
 
   return groups
+}
+
+/**
+ * Collections (if any non-top-level) as one group, then one group per top-level
+ * collection. The label is already final, so no t().
+ */
+function collectionGroups(prefix: string, collections: AdminMenuCollection[]): DropdownMenuItem[][] {
+  const toItem = (col: AdminMenuCollection): DropdownMenuItem => ({
+    label: col.label,
+    icon: col.icon || 'i-lucide-database',
+    to: `${prefix}/crouton/${col.name}`
+  })
+  const grouped = collections.filter(col => !col.topLevel).map(toItem)
+  const topLevel = collections.filter(col => col.topLevel).map(col => [toItem(col)])
+  return grouped.length > 0 ? [grouped, ...topLevel] : topLevel
+}
+
+/** One group per app that has routes. */
+function appGroups(prefix: string, t: (key: string) => string, appRoutes: AdminMenuAppRoute[][]): DropdownMenuItem[][] {
+  return appRoutes
+    .filter(routes => routes.length > 0)
+    .map(routes => routes.map(appRoute => ({
+      label: t(appRoute.label),
+      icon: appRoute.icon,
+      to: `${prefix}${appRoute.path}`
+    })))
 }
