@@ -39,7 +39,7 @@ export default defineMcpPrompt({
 1. **Use appropriate types**: Don't use \`string\` for numbers or \`json\` when you need structure
 2. **Add metadata**: Use \`meta\` for labels, validation, UI hints
 3. **Consider relations**: Use \`refTarget\` to link to other collections
-4. **Think about tables**: Set \`showInTable\`, \`sortable\`, \`filterable\` for list views
+4. **Think about tables**: Set \`sortable\` on fields users sort the list by; options go under \`meta\` and must be keys the generator accepts (check with \`validate_schema\`)
 5. **Validate required fields**: Mark truly required fields
 6. **Use meaningful names**: camelCase, descriptive field names
 
