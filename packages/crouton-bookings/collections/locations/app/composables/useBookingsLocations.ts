@@ -54,7 +54,9 @@ export const bookingsLocationSchemaFor = (locale: string) => z.object({
   translations: z.record(
     z.string(),
     z.object({
-      title: z.string().min(1, 'Title is required'),
+      // Optional per language: only the default language's title is required,
+      // checked once by the refine below so an empty title is one error (#5080)
+      title: z.string().optional(),
       street: z.string().optional(),
       zip: z.string().optional(),
       city: z.string().optional(),
@@ -62,7 +64,7 @@ export const bookingsLocationSchemaFor = (locale: string) => z.object({
     })
   ).refine(
     translations => !!translations[locale]?.title,
-    { message: `Translations for title (${locale}) are required` }
+    { message: `Translations for title (${locale}) are required`, path: [locale, 'title'] }
   )
 })
 
