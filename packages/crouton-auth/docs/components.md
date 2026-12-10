@@ -42,6 +42,7 @@ File: `app/components/Crouton/UserPill.vue`
 | `compact` | `"auto" \| "always" \| "never"` | `"auto"` | no | auto = avatar-only under `sm` |
 | `placement` | `"fixed" \| "inline"` | `"fixed"` | no | fixed = bottom-left overlay; inline = sits in the parent's flex row |
 | `extraItems` | `DropdownMenuItem[]` | `[]` | no | Extra menu items (e.g. "Manage site"), rendered above sign out |
+| `onTop` | `boolean` | `false` | no | fixed only, mounted in #teleports: draw above every slide-over, drawer and modal |
 
 ## TeamCreateForm
 

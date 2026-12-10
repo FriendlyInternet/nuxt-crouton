@@ -20,7 +20,7 @@ const stubs = {
       const cls = computed(() => [props.class].flat(Infinity).filter(Boolean).join(' '))
       return { cls }
     },
-    template: '<section :data-class="cls"><h2>{{ title }}</h2><slot name="actions" /><slot name="body" /></section>'
+    template: '<section :data-class="cls"><h2>{{ title }}</h2><header><slot name="actions" /></header><slot name="body" /></section>'
   },
   UButton: {
     props: ['icon', 'title'],
@@ -29,12 +29,12 @@ const stubs = {
   }
 }
 
-async function mountPanel(props: Record<string, any> = {}) {
+async function mountPanel(props: Record<string, any> = {}, extraSlots: Record<string, string> = {}) {
   recorded.length = 0
   const Panel = (await import('../../app/components/Panel.vue')).default
   const w = mount(Panel, {
     props: { title: 'Map', open: true, ...props },
-    slots: { body: '<p data-body>body</p>', actions: '<i data-extra />' },
+    slots: { body: '<p data-body>body</p>', actions: '<i data-extra />', ...extraSlots },
     global: { stubs }
   })
   return { w, slideover: () => recorded[recorded.length - 1]! }
@@ -44,14 +44,14 @@ async function mountPanel(props: Record<string, any> = {}) {
 const baseTransition = 'transition-[width,max-width,left,right] duration-[400ms] ease-in-out'
 const formRightUi = {
   content: `fixed right-0 inset-y-0 w-full max-w-2xl ${baseTransition}`,
-  body: `flex-1 overflow-y-auto p-4 ${baseTransition}`,
+  body: `flex-1 overflow-y-auto p-3 sm:p-4 [--crouton-panel-pad:0.75rem] sm:[--crouton-panel-pad:1rem] ${baseTransition}`,
   header: 'flex items-center gap-1.5 px-4 py-2 sm:p-4 sm:px-6 sm:min-h-16 border-b border-gray-200 dark:border-gray-700',
   description: 'sr-only sm:not-sr-only'
 }
 const formExpandedUi = {
   content: `fixed inset-0 w-screen max-w-none ${baseTransition}`,
   overlay: 'fixed inset-0 bg-gray-900/80 backdrop-blur-sm transition-opacity duration-300',
-  body: `flex-1 overflow-y-auto p-6 ${baseTransition}`,
+  body: `flex-1 overflow-y-auto p-4 sm:p-4 [--crouton-panel-pad:1rem] sm:[--crouton-panel-pad:1rem] ${baseTransition}`,
   header: 'flex items-center gap-1.5 px-4 py-2 sm:p-4 sm:px-6 sm:min-h-16 border-b border-gray-200 dark:border-gray-700',
   description: 'sr-only sm:not-sr-only'
 }
@@ -64,6 +64,23 @@ describe('CroutonPanel', () => {
     expect(w.find('button[title="form.expand"]').exists()).toBe(true)
     expect(w.find('button[title="form.close"]').exists()).toBe(true)
     expect(w.find('[data-body]').exists()).toBe(true)
+  })
+
+  it('T4: header order is actions · Expand · primary · ✕', async () => {
+    const { w } = await mountPanel({}, { primary: '<b data-primary />' })
+    const order = w.find('header').element.querySelectorAll('[data-extra], button, [data-primary]')
+    const names = Array.from(order).map(el =>
+      el.hasAttribute('data-extra') ? 'actions' : el.hasAttribute('data-primary') ? 'primary' : el.getAttribute('title'))
+    expect(names).toEqual(['actions', 'form.expand', 'primary', 'form.close'])
+  })
+
+  it('T4: body is p-3 sm:p-4 (expanded p-4 sm:p-4) and sets --crouton-panel-pad', async () => {
+    let { slideover } = await mountPanel()
+    expect(slideover().props.ui.body).toContain('p-3 sm:p-4')
+    expect(slideover().props.ui.body).toContain('[--crouton-panel-pad:0.75rem] sm:[--crouton-panel-pad:1rem]')
+    ;({ slideover } = await mountPanel({ expanded: true }))
+    expect(slideover().props.ui.body).toContain('p-4 sm:p-4')
+    expect(slideover().props.ui.body).toContain('[--crouton-panel-pad:1rem] sm:[--crouton-panel-pad:1rem]')
   })
 
   it('✕ emits update:open false', async () => {

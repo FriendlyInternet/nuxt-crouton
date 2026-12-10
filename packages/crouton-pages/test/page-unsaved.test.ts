@@ -381,6 +381,31 @@ describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)'
     expect(listPageUnsavedChanges(state, null, true, 'fr')).toEqual([{ field: 'content', locale: 'fr' }])
   })
 
+  // covers: T7 (#5070)
+  it('a restored fr copy with fr content unsaved → the fr content entry carries restoredAt', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, true, 'fr', { locale: 'fr', createdAt: '2026-12-09T18:02:00Z' }))
+      .toEqual([{ field: 'content', locale: 'fr', restoredAt: '2026-12-09T18:02:00Z' }])
+  })
+
+  // covers: T7 (#5070)
+  it('a restored nl copy while editing fr → the fr entry has no restoredAt', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, true, 'fr', { locale: 'nl', createdAt: 1 }))
+      .toEqual([{ field: 'content', locale: 'fr' }])
+  })
+
+  // covers: T7 (#5070)
+  it('without a restored copy the output is unchanged, and saved content gets no restoredAt', () => {
+    const state = loaded()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, true, 'fr')).toEqual([{ field: 'content', locale: 'fr' }])
+    expect(listPageUnsavedChanges(state, saved, true, 'fr', null)).toEqual([{ field: 'content', locale: 'fr' }])
+    expect(listPageUnsavedChanges(state, saved, false, 'fr', { locale: 'fr', createdAt: 1 })).toEqual([])
+  })
+
   // covers: T1
   it('a locale added since the save lists its new title with an empty from', () => {
     const state = loaded()

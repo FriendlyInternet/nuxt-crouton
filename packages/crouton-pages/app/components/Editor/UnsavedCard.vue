@@ -29,6 +29,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useT()
+const { locale } = useI18n()
+
+// "version du 9 déc. 18:02 restaurée" (#5070) — same format as the restore confirm
+function restoredDate(value: string | number): string {
+  return new Date(value).toLocaleString(locale.value, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
 
 // Field → label key; most fields have a `pages.fields.<field>` label
 const FIELD_LABEL_KEYS: Record<string, string> = {
@@ -57,6 +63,9 @@ function fieldLabel(field: string): string {
         <UBadge v-if="change.locale" size="xs" variant="subtle" color="neutral">
           {{ change.locale.toUpperCase() }}
         </UBadge>
+        <span v-if="change.restoredAt !== undefined" class="text-muted" data-review="history-unsaved-restored">
+          {{ t('pages.editor.restoredVersionLine', { date: restoredDate(change.restoredAt) }) }}
+        </span>
         <span v-if="change.to !== undefined" class="text-muted break-all">
           « {{ change.from }} » → « {{ change.to }} »
         </span>

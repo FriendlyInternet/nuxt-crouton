@@ -276,7 +276,8 @@ defineExpose({
   <ClientOnly>
     <USlideover v-if="isMobile" v-model:open="isContentPanelOpen" side="right">
       <template #content>
-        <div class="flex h-full flex-col">
+        <!-- pb: the slideover ends above the user pill on phones (--crouton-pill-space, set by the pill, #5077) -->
+        <div class="flex h-full flex-col pb-(--crouton-pill-space)">
           <!-- Back bar: the full-screen slideover leaves no tappable backdrop,
                so this is the only way to dismiss the detail and return to the
                sidebar list. Skipped when the content renders its own back

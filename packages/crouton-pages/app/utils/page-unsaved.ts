@@ -220,12 +220,17 @@ export function isPageSettingsUnsaved(state: Record<string, unknown>, saved: Pag
  * exactly when that is false and the content is saved.
  */
 
-/** One unsaved field; `locale` for per-locale fields, `from`/`to` for title, slug and SEO title. */
+/**
+ * One unsaved field; `locale` for per-locale fields, `from`/`to` for title, slug and SEO title.
+ * `restoredAt` on a content entry: the unsaved text came from History's « Restaurer cette
+ * version » of that date (#5070).
+ */
 export interface PageUnsavedChange {
   field: string
   locale?: string
   from?: string
   to?: string
+  restoredAt?: string | number
 }
 
 /** Fields whose old → new value the card shows. */
@@ -271,17 +276,25 @@ function localeChanges(loc: string, current: Record<string, unknown>, saved: Rec
 /**
  * The unsaved changes of a page: page-wide fields, then config flags, then per-locale fields
  * (locales sorted), then `{ field: 'content', locale: editingLocale }` when the content is
- * unsaved. With no snapshot (create mode) only the content entry can appear.
+ * unsaved. With no snapshot (create mode) only the content entry can appear. When
+ * `restoredVersion` is of the editing locale, the content entry carries its `restoredAt` (#5070).
  */
 export function listPageUnsavedChanges(
   state: Record<string, unknown>,
   saved: PageSettingsSnapshot | null | undefined,
   contentUnsaved: boolean,
   editingLocale: string,
+  restoredVersion?: { locale: string, createdAt: string | number } | null,
 ): PageUnsavedChange[] {
   const out = saved ? settingsChanges(pickPageSettings(state), saved) : []
-  if (contentUnsaved) out.push({ field: 'content', locale: editingLocale })
+  if (contentUnsaved) out.push(contentChange(editingLocale, restoredVersion))
   return out
+}
+
+/** The content entry; named "restored" only when the restored copy is of this locale (#5070). */
+function contentChange(editingLocale: string, restoredVersion?: { locale: string, createdAt: string | number } | null): PageUnsavedChange {
+  const entry: PageUnsavedChange = { field: 'content', locale: editingLocale }
+  return restoredVersion?.locale === editingLocale ? { ...entry, restoredAt: restoredVersion.createdAt } : entry
 }
 
 /**
