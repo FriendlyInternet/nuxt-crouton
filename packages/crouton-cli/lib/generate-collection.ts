@@ -30,6 +30,7 @@ import { loadFields } from './utils/load-fields.ts'
 import { validateConfig } from './utils/validate-config.ts'
 import { updateLayerRootConfig, setupLayerI18n } from './utils/layer-config.ts'
 import { exportI18nSchema } from './utils/i18n-schema.ts'
+import type { GeneratedCollection } from './compose-layout.ts'
 
 // Import generators
 import { generateFormComponent } from './generators/form-component.ts'
@@ -1398,6 +1399,8 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
 
 interface PostGenerationOptions {
   allCollections: Array<{ name: string; layer: string; fields: Field[] }>
+  /** Every configured collection (not just this run's) — the layout spans them all, also under `--only` (#5104). */
+  layoutCollections: GeneratedCollection[]
   config: Record<string, any>
   dryRun: boolean
   noDb: boolean
@@ -1520,7 +1523,7 @@ async function generateRegistryFiles(): Promise<void> {
 
 // Deterministic default layout (#709): arrange the generated collections into
 // a viable `layout_configs` tree the POC boots with (seeded by crouton-seed).
-async function composeDefaultLayoutStep(allCollections: Array<{ name: string; layer: string; fields: Field[] }>, config: Record<string, any>): Promise<void> {
+async function composeDefaultLayoutStep(allCollections: Array<{ name: string; layer: string }>, config: Record<string, any>): Promise<void> {
   console.log(`\n${'═'.repeat(60)}`)
   console.log(`  DEFAULT LAYOUT`)
   console.log(`${'═'.repeat(60)}\n`)
@@ -1546,7 +1549,7 @@ async function composeDefaultLayoutStep(allCollections: Array<{ name: string; la
 }
 
 async function runPostGeneration(opts: PostGenerationOptions): Promise<void> {
-  const { allCollections, config, dryRun, noDb, force } = opts
+  const { allCollections, layoutCollections, config, dryRun, noDb, force } = opts
 
   // Update schema index for all collections and run migration once (unless disabled)
   let migration: MigrationOutcome | null = null
@@ -1560,7 +1563,7 @@ async function runPostGeneration(opts: PostGenerationOptions): Promise<void> {
   // Generate the type/query registries and the default layout
   if (!dryRun) {
     await generateRegistryFiles()
-    await composeDefaultLayoutStep(allCollections, config)
+    await composeDefaultLayoutStep(layoutCollections, config)
   }
 
   console.log(`\n${'═'.repeat(60)}`)
@@ -1836,6 +1839,10 @@ async function runEnhancedConfigFormat(config: Record<string, any>, typeMapping:
 
   await runPostGeneration({
     allCollections,
+    // Lazy like composeDefaultLayoutStep: compose-layout pulls @fyit/crouton-layout.
+    layoutCollections: await import('./compose-layout.ts')
+      .then(m => m.layoutCollectionsFromConfig(config))
+      .catch(() => allCollections.map(({ name, layer }) => ({ name, layer }))),
     config,
     dryRun: config.flags?.dryRun || false,
     noDb: config.flags?.noDb || false,

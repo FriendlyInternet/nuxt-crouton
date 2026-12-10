@@ -11,8 +11,9 @@ publishes through npm's trusted publishing.
    updates a pull request called **Version Packages**. It raises every package's version and
    writes the changelogs. It is opened by the Harness app, so the normal checks run on it.
 3. Reply `ok` on that pull request. Once the checks are green it merges.
-   If the pull request changes after your `ok` (it rebuilds itself whenever `main` moves), it
-   waits for a fresh `ok` — you always approve what actually ships.
+   If the pull request changes after your `ok`, it waits for a fresh `ok` only when what ships
+   changed (a version or changelog line) or the PR gained another commit; a rebuild for a newer
+   `main` keeps your `ok`.
 4. The merge starts the Release workflow again. It runs the clean-room install check on that
    commit, and only if that passes, publishes every package to npm (with the provenance badge)
    and adds one git tag per package, like `@fyit/crouton-core@0.2.0`.

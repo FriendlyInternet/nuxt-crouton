@@ -155,6 +155,7 @@ An optional way of merging for one epic. The label `pipeline:v1`, or a repo sett
 - **A publish that stopped halfway finishes on a re-run.** Versions already on npm are skipped. Why: one failed package must not leave the rest unpublished. ([#3395](https://github.com/FriendlyInternet/nuxt-crouton/issues/3395), release.yml)
 - **A practice run works on any branch; a real publish only from main.** A real publish started elsewhere goes red at once. Why: a skipped run would look green while doing nothing. ([#3395](https://github.com/FriendlyInternet/nuxt-crouton/issues/3395), release.yml)
 - **A real publish runs in the `npm-publish` environment, which only `main` may use, and npm trusts only that environment.** Why: an edited `release.yml` on another branch cannot publish. ([#5066](https://github.com/FriendlyInternet/nuxt-crouton/issues/5066), release.yml, npm-trust-setup.mjs)
+- **Your `ok` on the Version Packages PR survives a rebuild when the release is the same.** It carries over only when the PR is still one commit on top of main and that commit changes the same files in the same way as the one you approved (the lockfile aside); a new version, a changed changelog line or any extra commit asks you again. Why: on 10 Dec the PR rebuilt under your `ok` three times and never landed. ([#5127](https://github.com/FriendlyInternet/nuxt-crouton/issues/5127), release-ok-carry.mjs)
 
 ## Production
 
