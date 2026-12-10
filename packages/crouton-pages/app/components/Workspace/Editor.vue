@@ -737,7 +737,7 @@ defineExpose({ state })
               @click="close"
             />
           </div>
-          <div class="flex-1 overflow-auto p-4">
+          <div class="flex-1 overflow-auto p-4 pb-[calc(1rem+var(--crouton-pill-space,0px))]">
             <!-- Unsaved card (#5025): what changed since the last save, with Save + Reset -->
             <CroutonPagesEditorUnsavedCard
               v-if="isUnsaved"
