@@ -35,11 +35,13 @@ const draft = (args, now = NOW) => {
 }
 const base = ['--minutes', '37', '--accept', 'pass', '--tests-missing', '0', '--signoff', '0']
 
+// covers: T5 (#5073)
 test('#4183 T3: pi step failed at its deadline → draft + the ⏱️ note naming the minutes', () => {
   const r = draft(['--outcome', 'failure', '--deadline', String(NOW), ...base])
   assert.equal(r.flag, '--draft')
   assert.match(r.note, /<!-- pi-timeout -->⏱️ The worker ran out of time after 37 minutes\./)
-  assert.match(r.note, /reply `\*\*Worker:\*\* continue` to finish it\. It stays a draft until you reply `ok`\./)
+  assert.match(r.note, /reply `\*\*Worker:\*\* continue` to finish it\. Reply `ok` → releases the draft PR \(does not merge\)\.$/)
+  assert.equal(stripTimeoutNote(r.note).trim(), '', 'one line, so stripTimeoutNote removes the whole note, ask included')
 })
 
 test('#4183 T3: pi step failed 20 minutes before its deadline (a crash) → no ⏱️', () => {

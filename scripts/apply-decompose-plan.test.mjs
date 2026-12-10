@@ -208,7 +208,8 @@ test('runActions on a signoff hold comments the forks + blocks the epic, never c
   // the comment carries the forks + the hold instruction
   assert.match(commentBody, /equal vs weighted\?/)
   assert.match(commentBody, /matrix vs list\?/)
-  assert.match(commentBody, /lgtm/i)
+  // covers: T6 (#5073) — the hold asks for `ok` and says what it does
+  assert.match(commentBody, /Reply `ok` → builds it from this design/)
 })
 
 test('runActions on a leaf edits the target body and labels it (mock exec)', () => {

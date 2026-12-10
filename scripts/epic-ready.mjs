@@ -71,6 +71,7 @@ export function decideOpen({ subIssues = [], existingEpicMainPrs = [], changedFi
 import { packagesTouched, ATTESTATION_RE } from './packages-guard.mjs'
 import { isApproval } from './approval.mjs'
 import { ticketOutcome } from './lib/epic-steps.mjs'
+import { okAsk } from './lib/ok-ask.mjs'
 
 /** `Closes #NN` in prose only — never inside code (the #1021 rule, same as schedule-waves). */
 export function closesNumbers(body = '') {
@@ -188,7 +189,7 @@ export function buildEpicMainPr({ epicNumber, epicBranch, epicTitle, subIssues =
     `not on this merge.\n\n` +
     `## 👤 For humans\n${cleanTitle}\n\n**Children (${subIssues.length}):**\n${childList}${droppedLine}\n\n` +
     `## 🧪 How to test\nReview the assembled \`${epicBranch}\` → \`main\` diff; CI runs on this PR. ` +
-    `Reply \`ok\` and it merges itself once green — you are the review gate. (\`not ok: what's wrong\` sends it back.)` + carrySection + `\n\n` +
+    `${okAsk('merges the epic into main once green', { notOk: "what's wrong" })} — you are the review gate.` + carrySection + `\n\n` +
     `<sub>🤖 agent pipeline (CI) · epic→main assembler (#1815) · review requested from @${OWNER}</sub>`
   return { title, body }
 }
