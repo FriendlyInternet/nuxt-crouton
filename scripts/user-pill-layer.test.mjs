@@ -14,8 +14,6 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const read = f => readFileSync(join(ROOT, f), 'utf8')
 const PILL = 'packages/crouton-auth/app/components/Crouton/UserPill.vue'
 const PILL_SPACE = 'packages/crouton-auth/app/utils/pillSpace.ts'
-// #5086: fill screens add the lvh-dvh gap (Safari's bottom bar) on top of the pill's space
-const DOC_SCROLL_CSS = 'packages/crouton-core/app/assets/css/admin-doc-scroll.css'
 
 // covers: T3
 test('UserPill: onTop (fixed) gives z-50 + pointer-events-auto and taps stop at the pill', () => {
@@ -69,7 +67,7 @@ function* walk(dir) {
 }
 
 // covers: T3
-test('no --crouton-pill-space setter under packages/ or apps/ except the pill, pillSpace.ts and admin-doc-scroll.css', () => {
+test('no --crouton-pill-space setter under packages/ or apps/ except the pill and pillSpace.ts', () => {
   const setters = []
   let scanned = 0
   for (const top of ['packages', 'apps']) {
@@ -79,6 +77,6 @@ test('no --crouton-pill-space setter under packages/ or apps/ except the pill, p
     }
   }
   assert.ok(scanned > 100, `scanned ${scanned} files — the walk found the tree`)
-  assert.deepEqual(setters.filter(f => f !== PILL && f !== PILL_SPACE && f !== DOC_SCROLL_CSS && !f.endsWith('.test.ts')), [])
+  assert.deepEqual(setters.filter(f => f !== PILL && f !== PILL_SPACE && !f.endsWith('.test.ts')), [])
   assert.ok(setters.includes(PILL_SPACE), 'pillSpace.ts sets the variable')
 })

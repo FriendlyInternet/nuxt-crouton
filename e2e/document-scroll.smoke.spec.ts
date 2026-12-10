@@ -13,16 +13,14 @@
  *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
  *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
  *        saving shows the saved message and removes it (#4612).
- *   T8 — on a fixed-box (data-crouton-fill) screen the admin frame runs to the
- *        screen's full height (`100lvh`), not to the small viewport, so on iOS
- *        Safari the page runs under the floating bottom bar; the admin viewport
- *        meta carries `viewport-fit=cover` (#5086). minimal: layout builder;
- *        with-pages: Pages workspace and under the page editor slide-over;
- *        with-bookings: Bookings.
- *   T9 — the other screens get the same full-height page-coloured layer (#5086):
- *        a scrolling admin page has a fixed `100lvh` backdrop behind its frame,
- *        and the ☰ menu slide-over and the page editor slide-over run to
- *        `100lvh` too. minimal: collection list + ☰ menu; with-pages: editor.
+ *   T8 — nothing lighter shows behind Safari's bottom bar (#5086): on phones,
+ *        `html` and `body` have the admin frame's colour (light and dark), so
+ *        whatever stops above the bar, the area under it matches the screen;
+ *        Safari's bottom-edge pick finds that one colour on the fixed layout
+ *        builder; the ☰ menu and the page editor slide-overs reach the bottom
+ *        and the pick finds their own colour, not the overlay's; a laptop keeps
+ *        `html` untouched. minimal: layout builder, collection list, ☰ menu;
+ *        with-pages: Pages workspace + page editor; with-bookings: Bookings.
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
@@ -102,67 +100,66 @@ async function scrollPageToEnd(page: Page): Promise<void> {
 }
 
 /**
- * The admin frame (`.crouton-doc-scroll`) against the screen's full height: a
- * fixed probe of `100lvh` (the large viewport — what is under Safari's floating
- * bar too). The frame must be fixed at the top and end at that height (#5086).
+ * What sits behind Safari's bottom bar (#5086): the colours of `html`, `body`
+ * and the admin frame, plus a simplified copy of WebKit's bottom-edge pick
+ * (`LocalFrameView::fixedContainerEdges`, Safari 26's bar tint): hit-test the
+ * bottom middle, walk up, keep solid backgrounds of boxes at least 90% wide,
+ * stop at the first fixed/sticky full-width box. Also the last open dialog box
+ * (a slide-over) — its bottom and colour.
  */
-const frameFill = (page: Page) => page.evaluate(() => {
-  const frame = document.querySelector('.crouton-doc-scroll')
-  const probe = document.createElement('div')
-  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none'
-  document.body.appendChild(probe)
-  const screen = probe.getBoundingClientRect().height
-  probe.remove()
-  const r = frame?.getBoundingClientRect()
+const behindBar = (page: Page) => page.evaluate(() => {
+  const NONE = 'rgba(0, 0, 0, 0)'
+  const bg = (el: Element | null) => el ? getComputedStyle(el).backgroundColor : ''
+  const minW = 0.9 * innerWidth
+  const colors: string[] = []
+  let container: Element | null = null
+  let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5)
+  while (el && el !== document.documentElement) {
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    if (cs.backgroundColor !== NONE && r.width >= minW && r.width > 10 && r.height > 10 && !colors.includes(cs.backgroundColor)) colors.push(cs.backgroundColor)
+    if ((cs.position === 'fixed' || cs.position === 'sticky') && r.width >= minW) { container = el; break }
+    el = el.parentElement
+  }
+  const boxes = document.querySelectorAll('[data-slot=content][role=dialog]')
+  const dialog = boxes[boxes.length - 1] || null
   return {
-    position: frame ? getComputedStyle(frame).position : '',
-    top: r?.top ?? -1,
-    bottom: r?.bottom ?? -1,
-    screen,
-    innerHeight,
-    viewport: document.querySelector('meta[name=viewport]')?.getAttribute('content') || ''
+    html: bg(document.documentElement),
+    body: bg(document.body),
+    frame: bg(document.querySelector('.crouton-doc-scroll')),
+    container: !!container,
+    containerIsDialog: !!dialog && container === dialog,
+    colors,
+    dialogBottom: dialog ? dialog.getBoundingClientRect().bottom : -1,
+    dialogBg: bg(dialog),
+    innerHeight
   }
 })
 
-async function expectFrameFillsScreen(page: Page, label: string): Promise<void> {
-  const m = await frameFill(page)
+/** `html` and `body` carry the frame's colour, so no lighter strip shows under Safari's bar (#5086). */
+async function expectPageColourBehindBar(page: Page, label: string): Promise<void> {
+  const m = await behindBar(page)
   const info = `${label}: ${JSON.stringify(m)}`
-  expect(m.position, info).toBe('fixed')
-  expect(m.top, info).toBe(0)
-  expect(Math.abs(m.bottom - m.screen), `${info} — the frame's bottom is the screen's full height`).toBeLessThanOrEqual(1)
-  expect(m.bottom, info).toBeGreaterThanOrEqual(m.innerHeight)
-  expect(m.viewport, info).toContain('viewport-fit=cover')
+  expect(m.frame, `${info} — the frame has a colour`).not.toBe('rgba(0, 0, 0, 0)')
+  expect(m.body, `${info} — body has the frame's colour`).toBe(m.frame)
+  expect(m.html, `${info} — html has the frame's colour`).toBe(m.frame)
 }
 
-/**
- * A fixed layer against the screen's full height (`100lvh`): the frame's
- * `::before` backdrop (scrolling screens) or the last open dialog box (#5086).
- */
-const layerFill = (page: Page, which: 'backdrop' | 'dialog') => page.evaluate((w) => {
-  const probe = document.createElement('div')
-  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none'
-  document.body.appendChild(probe)
-  const screen = probe.getBoundingClientRect().height
-  probe.remove()
-  if (w === 'backdrop') {
-    const frame = document.querySelector('.crouton-doc-scroll')
-    const s = frame ? getComputedStyle(frame, '::before') : null
-    return { position: s?.position || '', top: parseFloat(s?.top || '-1'), bottom: parseFloat(s?.height || '-1'), background: s?.backgroundColor || '', screen }
-  }
-  const boxes = document.querySelectorAll('[data-slot=content][role=dialog]')
-  const box = boxes[boxes.length - 1]
-  const r = box?.getBoundingClientRect()
-  return { position: box ? getComputedStyle(box).position : '', top: r?.top ?? -1, bottom: r?.bottom ?? -1, background: box ? getComputedStyle(box).backgroundColor : '', screen }
-}, which)
-
-async function expectLayerFillsScreen(page: Page, which: 'backdrop' | 'dialog', label: string): Promise<void> {
-  const m = await layerFill(page, which)
+/** The open slide-over reaches the bottom, and the bottom edge shows its colour, not the overlay's (#5086). */
+async function expectDialogReachesBottom(page: Page, label: string): Promise<void> {
+  const m = await behindBar(page)
   const info = `${label}: ${JSON.stringify(m)}`
-  expect(m.position, info).toBe('fixed')
-  expect(Math.abs(m.top), info).toBeLessThanOrEqual(1)
-  expect(Math.abs(m.bottom - m.screen), `${info} — the layer reaches the screen's full height`).toBeLessThanOrEqual(1)
-  expect(m.background, `${info} — the layer has the page colour`).not.toBe('rgba(0, 0, 0, 0)')
+  expect(m.dialogBg, `${info} — the slide-over has a solid colour`).not.toBe('rgba(0, 0, 0, 0)')
+  expect(m.dialogBottom, `${info} — the slide-over reaches the bottom`).toBeGreaterThanOrEqual(m.innerHeight - 1)
+  expect(m.containerIsDialog, `${info} — the bottom edge is the slide-over`).toBe(true)
+  expect(m.colors, `${info} — the bottom edge shows the slide-over's colour`).toContain(m.dialogBg)
 }
+
+/** The ☰ that opens the admin menu (Nuxt UI's sidebar toggle; its label in en/nl/fr). */
+const menuToggle = (page: Page) => page
+  .getByRole('button', { name: /^(Open sidebar|Zijbalk openen|Ouvrir la barre latérale)$/ })
+  .filter({ visible: true })
+  .first()
 
 const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
   .evaluate(el => getComputedStyle(el).position)
@@ -243,27 +240,55 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
   })
 
   // covers: T8
-  test('the fixed admin frame runs to the screen\'s full height on the layout builder (#5086)', async ({ page }) => {
+  test('no lighter strip behind Safari\'s bar: html and body have the frame\'s colour (#5086)', async ({ page }) => {
     test.setTimeout(240000)
+    const slug = teamSlug()
+    const layoutUrl = `${base}/admin/${slug}/layout`
+    const waitFill = () => expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    const expectFixedEdge = async (label: string) => {
+      const m = await behindBar(page)
+      expect(m.container, `${label}: a fixed box at the bottom edge ${JSON.stringify(m)}`).toBe(true)
+      expect(m.colors, `${label}: Safari's pick finds one colour, the screen's ${JSON.stringify(m)}`).toEqual([m.frame])
+    }
+
+    // phone, light: the fixed layout builder and the scrolling collection list
     await page.setViewportSize(PHONE)
-    await openAdminPage(page, base, `${base}/admin/${teamSlug()}/layout`)
-    await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
-    await expectFrameFillsScreen(page, 'layout builder')
+    await openAdminPage(page, base, layoutUrl)
+    await waitFill()
+    await expectPageColourBehindBar(page, 'layout builder, light')
+    await expectFixedEdge('layout builder, light')
+
+    await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+    expect(await groupPosition(page), 'the page still scrolls itself').toBe('static')
+    await expectPageColourBehindBar(page, 'collection list, light')
+
+    // phone, dark
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto(layoutUrl, { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await waitFill()
+    await expectPageColourBehindBar(page, 'layout builder, dark')
+    await expectFixedEdge('layout builder, dark')
+
+    // laptop: the rule stays off — html keeps no colour of its own, as before
+    await page.setViewportSize(DESKTOP)
+    await page.waitForTimeout(300)
+    expect((await behindBar(page)).html, 'laptop: html untouched').toBe('rgba(0, 0, 0, 0)')
   })
 
-  // covers: T9
-  test('a scrolling admin page and the ☰ menu run to the screen\'s full height (#5086)', async ({ page }) => {
+  // covers: T8
+  test('the ☰ menu slide-over reaches the bottom of the screen (#5086)', async ({ page }) => {
     test.setTimeout(240000)
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, collectionUrl(base, teamSlug(), 'mainItems'))
     await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
-    expect(await groupPosition(page), 'the page still scrolls itself').toBe('static')
-    await expectLayerFillsScreen(page, 'backdrop', 'collection list backdrop')
-
-    await page.locator('[data-slot=toggle]:visible').first().click() // the navbar's ☰ (any locale)
+    await menuToggle(page).click()
     await expect(page.locator('[data-slot=content][role=dialog]').last()).toBeVisible({ timeout: 30000 })
     await page.waitForTimeout(500) // slide-in animation
-    await expectLayerFillsScreen(page, 'dialog', '☰ menu slide-over')
+    await expectDialogReachesBottom(page, '☰ menu slide-over')
+    await expectPageColourBehindBar(page, 'under the ☰ menu')
   })
 
   // covers: T2
@@ -354,36 +379,33 @@ if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () =
   })
 
   // covers: T8
-  test('the fixed admin frame runs to the screen\'s full height on Pages and under the page editor (#5086)', async ({ page, baseURL }) => {
+  test('no lighter strip on Pages and under the page editor; the editor reaches the bottom (#5086)', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/workspace`)
     await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
-    await expectFrameFillsScreen(page, 'pages workspace')
+    await expectPageColourBehindBar(page, 'pages workspace')
 
-    // Open the seeded page: the editor slide-over (where the « + » insert sheet opens) sits over the
-    // frame, and the frame under it still fills the screen. The sheet itself can't be opened in this
-    // fixture: the seeded page's editor stays read-only (contenteditable=false), see PR #5089.
+    // Open the seeded page: the editor slide-over (where the « + » insert sheet opens). The sheet itself
+    // can't be opened in this fixture: the seeded page's editor stays read-only (contenteditable=false).
     await page.getByText('Frame fill seed', { exact: true }).first().click()
-    const editor = page.locator('[data-slot=content][role=dialog]').last()
-    await expect(editor).toBeVisible({ timeout: 60000 })
+    await expect(page.locator('[data-slot=content][role=dialog]').last()).toBeVisible({ timeout: 60000 })
     await page.waitForTimeout(500) // slide-in animation
-    await expectFrameFillsScreen(page, 'under the page editor')
-    // covers: T9 — the editor slide-over itself runs to the screen's full height
-    await expectLayerFillsScreen(page, 'dialog', 'page editor slide-over')
+    await expectPageColourBehindBar(page, 'under the page editor')
+    await expectDialogReachesBottom(page, 'page editor slide-over')
   })
 })
 
 if (FIXTURE === 'with-bookings') test.describe('document scroll (with-bookings)', () => {
   // covers: T8
-  test('the fixed admin frame runs to the screen\'s full height on Bookings (#5086)', async ({ page, baseURL }) => {
+  test('no lighter strip on Bookings: html and body have the frame\'s colour (#5086)', async ({ page, baseURL }) => {
     test.setTimeout(240000)
     const base = baseURL || 'http://localhost:3000'
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, surfaceUrl(base, teamSlug(), '/admin/{team}/bookings'))
     await expect(page.getByRole('button', { name: 'Open bookings tool' })).toBeVisible({ timeout: 120000 })
     await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
-    await expectFrameFillsScreen(page, 'bookings')
+    await expectPageColourBehindBar(page, 'bookings')
   })
 })

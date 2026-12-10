@@ -10,20 +10,17 @@
  *
  * A fixed-height tool opts out by carrying `data-crouton-fill` anywhere inside
  * the layout (WorkspaceLayout, TabsPanel `fill`, the collection workspace view,
- * the layout builder) — the layout then keeps today's fixed box. That box is
- * as tall as the LARGE viewport (`100lvh`, not `inset-0`, which on iOS Safari
- * ends at the small viewport): it runs under Safari's floating bottom bar, so
- * Safari shows our page there instead of filling the strip itself (#5086). The
- * layouts set `viewport-fit=cover`; inside the box the pill space grows by the
- * bar's height (`100lvh - 100dvh`, 0 where there is no bar), so the last item
- * of a list still ends above the pill and the bar.
+ * the layout builder) — the layout then keeps today's fixed box.
  *
- * The other screens get the same thing — a FIXED layer in the page colour that
- * starts at the top and is `100lvh` tall (#5086): scrolling pages keep page
- * scrolling and get it as a backdrop behind the frame (`::before`); a full-height
- * slide-over (the ☰ menu, the page editor) or modal and its dimmed overlay,
- * opened over an admin page, stretch to `100lvh` themselves and pad their end by
- * the bar's height, so their last row still ends above the bar.
+ * Under Safari's floating bottom bar (#5086): whatever stops just above the bar
+ * (a fixed box, a short page, the ☰ menu), Safari shows `html`/`body` below it
+ * and tints its bar from there. So on admin pages `html` and `body` carry the
+ * page colour (`var(--ui-bg)`, light and dark) — the same as the frame's
+ * `bg-default` — and the area behind the bar matches the screen. A full-height
+ * slide-over (the ☰ menu, the page editor) is anchored a bar's height below
+ * the small viewport (`100dvh - 100lvh`, 0 where there is no bar), so its own
+ * colour, not its dimmed overlay, sits under the bar; it pads its end by the
+ * same amount so its last row stays above the bar.
  *
  * Plain CSS outside any @layer on purpose: it must beat the Tailwind utilities
  * (`h-full`, `overflow-hidden`, `fixed`) Nuxt UI puts on these elements.
@@ -40,52 +37,11 @@
   .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller,
   .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller > .crouton-collection > [data-slot=root],
   .crouton-doc-scroll:not(:has([data-crouton-fill])) .crouton-viewer-scroller > .crouton-collection > [data-slot=root] > [data-slot=body] { overflow: visible; }
-  /* fill screens: the fixed box runs under Safari's bottom bar (#5086) */
-  body { --crouton-root-pill-space: var(--crouton-pill-space, 0px); }
-  .crouton-doc-scroll:has([data-crouton-fill]) {
-    bottom: auto;
-    height: 100lvh;
-    --crouton-pill-space: calc(var(--crouton-root-pill-space) + 100lvh - 100dvh);
-  }
-  /* scrolling screens: a fixed page-coloured backdrop as tall as the screen (#5086) */
-  .crouton-doc-scroll:not(:has([data-crouton-fill]))::before {
-    content: "";
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 100lvh;
-    background: var(--ui-bg);
-    z-index: -1;
-    pointer-events: none;
-  }
-  /* slide-overs / modals over an admin page: run under the bar too (#5086) */
-  body:has(.crouton-doc-scroll) [data-slot=overlay]:is(.inset-0),
+  /* behind Safari's bottom bar: the page colour, never a lighter strip (#5086) */
+  html:has(.crouton-doc-scroll),
+  body:has(.crouton-doc-scroll) { background-color: var(--ui-bg); }
   body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) {
-    bottom: auto;
-    height: 100lvh;
-  }
-  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) {
+    bottom: calc(100dvh - 100lvh);
     padding-bottom: calc(100lvh - 100dvh);
   }
 }
-
-/*
- * TEMP colour test #5086 — every layer gets a loud solid colour so the owner
- * can read off, on an iPhone, which layer Safari paints the strip above its
- * bottom bar from. Only on admin pages (`:has(.crouton-doc-scroll)`). Remove
- * this whole block in the next round.
- */
-/* TEMP colour test #5086 — html (page canvas): yellow */
-html:has(.crouton-doc-scroll) { background: #ffff00 !important; }
-/* TEMP colour test #5086 — body: orange */
-body:has(.crouton-doc-scroll) { background: #ff8800 !important; }
-/* TEMP colour test #5086 — admin frame and its ::before backdrop: red */
-.crouton-doc-scroll,
-.crouton-doc-scroll::before { background: #ff0000 !important; }
-/* TEMP colour test #5086 — full-screen fill screens: blue */
-.crouton-doc-scroll [data-crouton-fill] { background: #0000ff !important; }
-/* TEMP colour test #5086 — slide-over / modal content box: green */
-body:has(.crouton-doc-scroll) [data-slot=content][role=dialog] { background: #00ff00 !important; }
-/* TEMP colour test #5086 — slide-over / modal dimmed overlay: magenta */
-body:has(.crouton-doc-scroll) [data-slot=overlay] { background: #ff00ff !important; }
