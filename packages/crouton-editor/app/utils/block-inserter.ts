@@ -2,7 +2,7 @@
  * Block inserter helpers (#4614) — the pure logic behind the « + » insert buttons in
  * CroutonEditorBlocks: when the empty-line « + » shows, how the block list is grouped
  * and searched (shared with the « / » menu so both lists stay identical), where a block
- * chosen from the phone sheet lands, and the order of the steps when a row is chosen.
+ * chosen from a list lands, and how it is inserted (`insertBlockFromList`).
  */
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
@@ -106,15 +106,33 @@ function endOfTopLevelBlock(state: EditorState): number {
   return $from.depth >= 1 ? $from.after(1) : state.doc.content.size
 }
 
+/** Handlers keyed by command name — the same map the « / » menu runs (CroutonEditorBlocks). */
+export type BlockHandlers = Record<string, { execute: (editor: any) => unknown } | undefined>
+
+/** The parts of a TipTap editor `insertBlockFromList` needs (typed structurally). */
+export interface InsertableEditor {
+  state: EditorState
+  view: { dispatch: (tr: Transaction) => void }
+  isEditable: boolean
+  isDestroyed?: boolean
+}
+
 /**
- * Choosing a row in the sheet: make the target line, run the item's command once,
- * then close the sheet — in that order.
+ * Insert a block chosen from a list (the phone sheet, the workspace Blocks panel):
+ * make the target line below the cursor, then run the item's command once.
+ * Does nothing and returns false when the editor is gone, read-only, or the
+ * item has no handler. Works on a blurred editor: ProseMirror keeps the selection.
  */
-export function chooseInserterItem(
+export function insertBlockFromList(
+  editor: InsertableEditor | null | undefined,
   item: BlockSuggestionItem,
-  { prepare, execute, close }: { prepare: () => void, execute: (command: string) => void, close: () => void }
-): void {
-  prepare()
-  execute(item.command)
-  close()
+  handlers: BlockHandlers
+): boolean {
+  if (!editor || editor.isDestroyed || !editor.isEditable) return false
+  const handler = handlers[item.command]
+  if (!handler) return false
+  const tr = insertTargetTransaction(editor.state)
+  if (tr) editor.view.dispatch(tr)
+  handler.execute(editor)
+  return true
 }
