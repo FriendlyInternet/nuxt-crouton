@@ -8,20 +8,29 @@
     :title="getFormTitle(state)"
     :description="getFormDescription(state)"
     size="lg"
+    :ui="{ body: 'p-3 sm:p-4 [--crouton-panel-pad:0.75rem] sm:[--crouton-panel-pad:1rem]' }"
     @update:open="(val: boolean) => handleClose(state.id, val)"
     @after:leave="() => handleAfterLeave(state.id)"
   >
     <template #actions>
-      <UButton
-        v-if="canShowHistory(state)"
-        icon="i-lucide-history"
-        variant="ghost"
-        color="neutral"
-        size="xs"
-        :aria-label="t('form.history')"
-        :title="t('form.history')"
-        @click.stop="openHistory(state)"
-      />
+      <!-- ms-auto me-8: push to the right, clear of the modal's absolute ✕ -->
+      <div class="ms-auto me-8 flex items-center gap-2">
+        <UButton
+          v-if="canShowHistory(state)"
+          icon="i-lucide-history"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :aria-label="t('form.history')"
+          :title="t('form.history')"
+          @click.stop="openHistory(state)"
+        />
+        <!-- CroutonFormActionButton moves Save in here -->
+        <div
+          data-crouton-form-actions
+          class="flex items-center"
+        />
+      </div>
     </template>
 
     <template #body>
@@ -119,6 +128,14 @@
         :aria-label="t('form.history')"
         :title="t('form.history')"
         @click.stop="openHistory(state)"
+      />
+    </template>
+
+    <!-- CroutonFormActionButton moves Save in here (between Expand and ✕) -->
+    <template #primary>
+      <div
+        data-crouton-form-actions
+        class="flex items-center"
       />
     </template>
 

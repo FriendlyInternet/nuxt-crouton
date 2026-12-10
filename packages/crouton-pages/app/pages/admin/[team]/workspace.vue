@@ -74,7 +74,7 @@ function handleCancel(onCancel: () => void) {
     </template>
 
     <template #sidebar="{ selectedId, onSelect, onCreate }">
-      <CroutonPagesWorkspaceSidebar
+      <CroutonPagesWorkspaceSidebarTabs
         v-model="selectedPageId"
         @select="handleSelectPage"
         @create="handleCreate"

@@ -30,7 +30,11 @@
       "keyboardShortcuts": "Keyboard shortcuts",
       "newPage": "New page",
       "search": "Search",
-      "selectPageToEdit": "Select a page to edit"
+      "selectPageToEdit": "Select a page to edit",
+      "blocksPanel": {
+        "tab": "Blocks",
+        "noEditor": "Click in the page text to add blocks"
+      }
     },
     "notFound": "Page not found",
     "notFoundDescription": "The page you are looking for does not exist.",
