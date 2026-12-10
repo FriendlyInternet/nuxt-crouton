@@ -91,6 +91,7 @@ const { schema, columns, config } = useTranslationsUi()
 | `fieldType` | `string` | - | Field type context for AI (e.g., 'product', 'email') |
 | `activeLocale` | `string` | - | **Externally-controlled editing locale** (tabs layout). When set, this input edits that single locale and follows the value — so several inputs can share ONE language selector. Used by the pages editor's language bar (#307). |
 | `hideLocaleSwitcher` | `boolean` | `false` | Hide the built-in EN/NL/FR locale strip. Pair with `activeLocale` + an external selector so switching lives in one place. |
+| `requiredFields` | `string[]` | - | Fields that get the ✱ (and error highlight) in the main language. Omit = every field (default). The location form passes `['title']` (#5080). Rule: `app/composables/translationFieldRequired.ts`. |
 
 ### AI Translation
 
