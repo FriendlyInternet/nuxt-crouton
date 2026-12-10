@@ -25,6 +25,27 @@ File: `app/components/Blocks/ChartBlockView.vue`
 | `deleteNode` | `() => void` | - | yes |  |
 | `getPos` | `() => number` | - | yes |  |
 
+## CroutonChartsBlocksChartFiltersBlockRender
+
+Page filter bar (period + choice filters) that every preset chart on the page follows
+
+File: `app/components/Blocks/ChartFiltersBlockRender.vue`
+
+No props, events or slots.
+
+## CroutonChartsBlocksChartFiltersBlockView
+
+Editor node view (placeholder card) for the chart filter bar
+
+File: `app/components/Blocks/ChartFiltersBlockView.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `node` | `{ attrs: Record<string, unknown>; }` | - | yes |  |
+| `selected` | `boolean` | - | yes |  |
+| `deleteNode` | `() => void` | - | yes |  |
+| `getPos` | `() => number` | - | yes |  |
+
 ## CroutonChartsWidget
 
 Collection-driven chart component (bar, line, area, donut)

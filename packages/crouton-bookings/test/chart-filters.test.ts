@@ -215,3 +215,45 @@ describe('who may see the numbers matches who may load the list (#2604)', () => 
     expect(total((await call('bookings-by-status')).items)).toBe(0)
   })
 })
+
+describe('from / to: whole days in the bookings timezone (#3949)', () => {
+  // Two extra t1 bookings at 23:30 Brussels on New Year's Eve: 2026 (in) and 2025 (out).
+  function seedEdges() {
+    const b = client.prepare(`INSERT INTO bookings_bookings (id, teamId, owner, location, date, slot, "group", quantity, status, createdBy, updatedBy) VALUES (?, 't1', 'u1', 'l1', ?, '["m1"]', 'kids', 1, 'confirmed', 'u1', 'u1')`)
+    b.run('e2026', Math.floor(Date.parse('2026-12-31T22:30:00Z') / 1000))
+    b.run('e2025', Math.floor(Date.parse('2025-12-31T22:30:00Z') / 1000))
+  }
+
+  // covers: T4
+  it('from=2026-01-01&to=2026-12-31 includes 31 Dec 2026 23:30 and excludes 31 Dec 2025 23:30', async () => {
+    seedEdges()
+    const ids = await selected({ from: '2026-01-01', to: '2026-12-31' })
+    expect(ids).toContain('e2026')
+    expect(ids).not.toContain('e2025')
+    expect(ids).toEqual(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'e2026'])
+    expect(await selected({ to: '2025-12-31' })).toEqual(['e2025'])
+    expect(await selected({ from: '2027-01-01' })).toEqual([])
+  })
+
+  // covers: T4
+  it('malformed or impossible days add no condition', async () => {
+    for (const q of [{ from: 'garbage' }, { to: '2026-13-01' }, { from: '2026-02-31' }, { from: ['2026-01-01'] }, { to: '' }]) {
+      expect(chartFilterConditions(q, { id: 'u1' })).toEqual([])
+    }
+  })
+
+  // covers: T4
+  it('the real bookings-by-status handler with from=garbage → 200 with the full count', async () => {
+    seedEdges()
+    query = { from: 'garbage' }
+    expect(total((await call('bookings-by-status')).items)).toBe(8)
+    query = { from: '2026-01-01', to: '2026-12-31' }
+    expect(total((await call('bookings-by-status')).items)).toBe(7)
+  })
+
+  // covers: T4
+  it('period combines with the list filters', async () => {
+    seedEdges()
+    expect(await selected({ from: '2026-01-01', to: '2026-12-31', locations: 'l1', showCancelled: 'false' })).toEqual(['b1', 'b6', 'e2026'])
+  })
+})

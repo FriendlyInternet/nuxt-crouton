@@ -1,0 +1,26 @@
+{
+  "charts": {
+    "filters": {
+      "period": "Période",
+      "from": "Du",
+      "to": "Au",
+      "all": "Tous",
+      "clear": "Effacer les filtres",
+      "periods": {
+        "all": "Toutes les dates",
+        "thisMonth": "Ce mois-ci",
+        "last3Months": "3 derniers mois",
+        "thisYear": "Cette année",
+        "lastYear": "L’année dernière",
+        "custom": "Dates personnalisées"
+      }
+    },
+    "blocks": {
+      "filters": {
+        "name": "Filtres de graphiques",
+        "description": "Une barre de filtres (période et choix) que suivent tous les graphiques de la page",
+        "editorHint": "Barre de filtres : affiche les filtres des graphiques de cette page (période, lieu, statut…)."
+      }
+    }
+  }
+}

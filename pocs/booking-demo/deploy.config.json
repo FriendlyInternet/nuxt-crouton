@@ -11,7 +11,10 @@
       { "path": "/api/crouton-bookings/teams/{teamId}/customer-bookings", "expectStatus": 200 },
       { "path": "/api/crouton-bookings/teams/{teamId}/availability?locationId=seed:bookings-location:test1:center-court&startDate=2026-01-01&endDate=2100-01-01", "expectStatus": 200, "expectIncludes": "\"bookings\"" },
       { "path": "/api/teams/{teamId}/catalog-products", "expectStatus": 200, "expectIncludes": "seed:catalog-product:test1" },
-      { "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-location?locations=seed:bookings-location:test1:center-court&showCancelled=false", "expectStatus": 200, "expectIncludes": "\"items\"" }
+      { "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-location?locations=seed:bookings-location:test1:center-court&showCancelled=false", "expectStatus": 200, "expectIncludes": "\"items\"" },
+      { "path": "/api/crouton-bookings/teams/{teamId}/charts/filter-options?key=location", "expectStatus": 200, "expectIncludes": "seed:bookings-location:test1" },
+      { "path": "/api/crouton-bookings/teams/{teamId}/charts/filter-options?key=status", "expectStatus": 200, "expectIncludes": "\"items\"" },
+      { "path": "/api/crouton-bookings/teams/{teamId}/charts/bookings-by-location?from=2026-01-01&to=2026-12-31&statuses=confirmed", "expectStatus": 200, "expectIncludes": "\"items\"" }
     ]
   }
 }

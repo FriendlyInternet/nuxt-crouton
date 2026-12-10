@@ -606,12 +606,15 @@
     "category": "addon",
     "ai": {
       "composables": [
-        "useCollectionChart"
+        "useCollectionChart",
+        "useChartFilters"
       ],
       "components": [
         "CroutonChartsWidget",
         "CroutonChartsBlocksChartBlockRender",
-        "CroutonChartsBlocksChartBlockView"
+        "CroutonChartsBlocksChartBlockView",
+        "CroutonChartsBlocksChartFiltersBlockRender",
+        "CroutonChartsBlocksChartFiltersBlockView"
       ]
     }
   },
