@@ -81,6 +81,8 @@ export type TranslationDeps = Pick<CoreSettingsDeps, 'findTeam' | 'can'> & {
   supportedLocales: () => string[]
   /** Defaults merged with that team's overrides (optionally one language). */
   listTranslations: (teamId: string, locale?: string) => Promise<TranslationListRow[]>
+  /** The default texts of the merged language files for one language, flat `{ keyPath: text }` (#5085). */
+  defaultTexts: (locale: string) => Promise<Record<string, string>>
   /** The default (teamId IS NULL) row for that key, or null. */
   findSystemTranslation: (keyPath: string, namespace: string) => Promise<{ category: string, isOverrideable: boolean } | null>
   /** That team's override for that key, or null. */
@@ -127,6 +129,55 @@ function filterRows(rows: TranslationListRow[], args: { search?: string, categor
   return args.search ? byCategory.filter(r => matchesSearch(r, args.search!)) : byCategory
 }
 
+/** A row for a key that only lives in the language files. */
+const fileOnlyRow = (keyPath: string, systemValues: Record<string, string>): TranslationListRow => ({
+  keyPath, namespace: DEFAULT_NAMESPACE, category: keyPath.split('.')[0] || 'custom', systemValues, teamValues: null, hasOverride: false
+})
+
+/**
+ * Merge the language files' default texts into the database rows (#5085), like
+ * crouton-i18n's `buildTranslationRows` but filled PER LANGUAGE: a database row
+ * keeps its own values and gets each language its `systemValues` lack; a key
+ * only in the files becomes a new row; database-only rows stay. Rows the site
+ * changed come first (stable), so a capped result still shows them.
+ */
+export function mergeDefaultTexts(rows: TranslationListRow[], textsByLocale: Record<string, Record<string, string>>): TranslationListRow[] {
+  const byKey = textsByKey(textsByLocale)
+  const known = new Set(rows.filter(isUiRow).map(r => r.keyPath))
+  const fileOnly = [...byKey].filter(([keyPath]) => !known.has(keyPath)).map(([keyPath, values]) => fileOnlyRow(keyPath, values))
+  const merged = [...rows.map(row => fillRow(row, byKey)), ...fileOnly]
+  return [...merged.filter(r => r.hasOverride), ...merged.filter(r => !r.hasOverride)]
+}
+
+const isUiRow = (row: TranslationListRow): boolean => row.namespace === DEFAULT_NAMESPACE
+
+/** { locale: { key: text } } → Map<key, { locale: text }>. */
+function textsByKey(textsByLocale: Record<string, Record<string, string>>): Map<string, Record<string, string>> {
+  const byKey = new Map<string, Record<string, string>>()
+  for (const [locale, texts] of Object.entries(textsByLocale)) {
+    for (const [keyPath, value] of Object.entries(texts)) byKey.set(keyPath, { ...byKey.get(keyPath), [locale]: value })
+  }
+  return byKey
+}
+
+/** A ui row gets each language its `systemValues` lack from the files; its own values win. */
+function fillRow(row: TranslationListRow, byKey: Map<string, Record<string, string>>): TranslationListRow {
+  const defaults = isUiRow(row) ? byKey.get(row.keyPath) : undefined
+  return defaults ? { ...row, systemValues: { ...defaults, ...row.systemValues } } : row
+}
+
+/** The database rows, plus the language files' default texts when searching (for that language, or every site language). */
+async function rowsToSearch(teamId: string, args: { search?: string, locale?: string }, deps: TranslationDeps): Promise<TranslationListRow[]> {
+  const rows = await deps.listTranslations(teamId, args.locale)
+  if (!args.search) return rows
+  const locales = args.locale ? [args.locale] : deps.supportedLocales()
+  const textsByLocale: Record<string, Record<string, string>> = {}
+  for (const locale of locales) textsByLocale[locale] = await deps.defaultTexts(locale)
+  return mergeDefaultTexts(rows, textsByLocale)
+}
+
+export const TRANSLATION_ASK_FIRST_NOTE = 'when more than one key matches, show the owner the matching keys and ask which one to change before calling set_translation'
+
 export async function listTranslationsTool(
   ctx: PagesAccess | undefined,
   args: { team: string, search?: string, category?: string, locale?: string },
@@ -134,7 +185,8 @@ export async function listTranslationsTool(
 ): Promise<PagesToolResult> {
   const team = await translationTeam(ctx, args.team, deps)
   if (isResult(team)) return team
-  const rows = filterRows(await deps.listTranslations(team.id, args.locale), args)
+  if (args.locale && !deps.supportedLocales().includes(args.locale)) return fail(localesInvalid(deps.supportedLocales()))
+  const rows = filterRows(await rowsToSearch(team.id, args, deps), args)
   const total = rows.length
   return ok({
     translations: rows.slice(0, LIST_LIMIT).map(r => ({
@@ -147,7 +199,7 @@ export async function listTranslationsTool(
     })),
     total,
     more: Math.max(0, total - LIST_LIMIT),
-    note: `Shown in Admin → Translations. Defaults that only live in the app's language files are not listed; set_translation still changes them by key (e.g. table.search). ${TRANSLATION_NO_DELETE_NOTE}.`
+    note: `Shown in Admin → Translations. search finds a text by its words in the keys, the default texts (language files included) and the site's changes; change it with set_translation by key (e.g. table.search); ${TRANSLATION_ASK_FIRST_NOTE}. ${TRANSLATION_NO_DELETE_NOTE}.`
   })
 }
 
