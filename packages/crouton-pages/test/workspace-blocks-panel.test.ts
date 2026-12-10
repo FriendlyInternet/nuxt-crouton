@@ -21,6 +21,24 @@ vi.mock('@fyit/crouton-editor/app/composables/useActiveBlockInserter', () => ({
   useActiveBlockInserter: () => ({ active, items, insert })
 }))
 
+// #5091 — the layout inserter. Its real behaviour is covered in crouton-layout's
+// useActiveLayoutInserter.test.ts (L1/L2) and Layout.palette.test.ts (L3/L4).
+const layoutActive = ref(false)
+const layoutItems = ref<{ id: string, name: string, icon: string, description: string }[]>([])
+const layoutAdd = vi.fn((_id: string) => true)
+const layoutSetDragging = vi.fn((_on: boolean) => {})
+const setLayoutPanelPresent = vi.fn((_on: boolean) => {})
+vi.mock('@fyit/crouton-layout/app/composables/useActiveLayoutInserter', () => ({
+  useActiveLayoutInserter: () => ({
+    active: layoutActive,
+    items: layoutItems,
+    add: layoutAdd,
+    setDragging: layoutSetDragging,
+    panelPresent: ref(false)
+  }),
+  setLayoutPanelPresent
+}))
+
 const BlocksPanel = (await import('../app/components/Workspace/BlocksPanel.vue')).default
 
 const UInput = defineComponent({
@@ -60,10 +78,21 @@ const pageBlocks: BlockSuggestionItem[] = [
   { type: 'sectionBlock', label: 'Section', category: 'Layout', command: 'insertSectionBlock' }
 ]
 
+const layoutBlocks = [
+  { id: 'calendar', name: 'Calendar', icon: 'i-lucide-calendar', description: '' },
+  { id: 'bookings-list', name: 'Bookings list', icon: 'i-lucide-list', description: '' },
+  { id: 'filters', name: 'Filters', icon: 'i-lucide-filter', description: '' }
+]
+
 beforeEach(() => {
   active.value = true
   items.value = pageBlocks
   insert.mockClear()
+  layoutActive.value = false
+  layoutItems.value = layoutBlocks
+  layoutAdd.mockClear()
+  layoutSetDragging.mockClear()
+  setLayoutPanelPresent.mockClear()
   vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
 })
 
@@ -112,5 +141,73 @@ describe('P1 CroutonPagesWorkspaceBlocksPanel', () => {
   it('no element in the panel has both flex-1 and overflow-auto (the pill-space e2e selector)', () => {
     const wrapper = mountPanel()
     expect(wrapper.element.querySelectorAll('.flex-1.overflow-auto')).toHaveLength(0)
+  })
+})
+
+describe('P1 (#5091) the panel follows a selected layout block', () => {
+  it('with the layout inserter active it lists the layout blocks as draggable rows, not the page groups', () => {
+    layoutActive.value = true
+    const wrapper = mountPanel()
+    expect(wrapper.findComponent(CroutonEditorInserterList).exists()).toBe(false)
+    const rows = wrapper.findAll('[data-layout-block-row]')
+    expect(rows.map(r => r.attributes('data-block-id'))).toEqual(['calendar', 'bookings-list', 'filters'])
+    expect(rows.every(r => r.attributes('draggable') === 'true')).toBe(true)
+    expect(wrapper.text()).toContain('pages.workspace.blocksPanel.layoutBlocks')
+    expect(wrapper.text()).toContain('pages.workspace.blocksPanel.addingToLayout')
+  })
+
+  it('the layout rows do not prevent mousedown (native drag must start)', () => {
+    layoutActive.value = true
+    const wrapper = mountPanel()
+    const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    wrapper.find('[data-block-id="calendar"]').element.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+  })
+
+  it('clicking Calendar calls add("calendar")', async () => {
+    layoutActive.value = true
+    const wrapper = mountPanel()
+    await wrapper.find('[data-block-id="calendar"]').trigger('click')
+    expect(layoutAdd).toHaveBeenCalledWith('calendar')
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it('dragstart sets the block MIME and setDragging(true); dragend calls setDragging(false)', async () => {
+    layoutActive.value = true
+    const wrapper = mountPanel()
+    const setData = vi.fn()
+    const dataTransfer = { setData, effectAllowed: 'none' }
+    const row = wrapper.find('[data-block-id="filters"]')
+    await row.trigger('dragstart', { dataTransfer })
+    expect(setData).toHaveBeenCalledWith('application/x-crouton-block', 'filters')
+    expect(dataTransfer.effectAllowed).toBe('copy')
+    expect(layoutSetDragging).toHaveBeenLastCalledWith(true)
+    await row.trigger('dragend')
+    expect(layoutSetDragging).toHaveBeenLastCalledWith(false)
+  })
+
+  it('typing « cal » leaves only Calendar; « zzz » shows noBlocksFound', async () => {
+    layoutActive.value = true
+    const wrapper = mountPanel()
+    await wrapper.find('[data-blocks-panel-search]').setValue('cal')
+    await nextTick()
+    expect(wrapper.findAll('[data-layout-block-row]').map(r => r.text())).toEqual(['Calendar'])
+    await wrapper.find('[data-blocks-panel-search]').setValue('zzz')
+    await nextTick()
+    expect(wrapper.findAll('[data-layout-block-row]')).toHaveLength(0)
+    expect(wrapper.find('[data-empty]').text()).toBe('pages.editor.noBlocksFound')
+  })
+
+  it('inactive → the page groups as before', () => {
+    const wrapper = mountPanel()
+    expect(wrapper.findAll('[data-layout-block-row]')).toHaveLength(0)
+    expect(wrapper.findComponent(CroutonEditorInserterList).exists()).toBe(true)
+  })
+
+  it('mount sets panelPresent true and unmount sets it false', () => {
+    const wrapper = mountPanel()
+    expect(setLayoutPanelPresent).toHaveBeenLastCalledWith(true)
+    wrapper.unmount()
+    expect(setLayoutPanelPresent).toHaveBeenLastCalledWith(false)
   })
 })

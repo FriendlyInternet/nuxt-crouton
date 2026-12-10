@@ -16,6 +16,12 @@ vi.mock('@vueuse/core', () => ({
   useBreakpoints: () => ({ smaller: (_bp: string) => computed(() => smallerThanLg.value) })
 }))
 
+// #5091 — the layout inserter (real behaviour in crouton-layout's useActiveLayoutInserter.test.ts)
+const layoutActive = ref(false)
+vi.mock('@fyit/crouton-layout/app/composables/useActiveLayoutInserter', () => ({
+  useActiveLayoutInserter: () => ({ active: layoutActive })
+}))
+
 const SidebarTabs = (await import('../app/components/Workspace/SidebarTabs.vue')).default
 
 const ClientOnly = defineComponent({ name: 'ClientOnly', setup: (_p, { slots }) => () => slots.default?.() })
@@ -48,6 +54,7 @@ const CroutonPagesWorkspaceSidebar = defineComponent({
 
 beforeEach(() => {
   smallerThanLg.value = false
+  layoutActive.value = false
   treeMounts.mockClear()
   vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
 })
@@ -109,6 +116,16 @@ describe('P2 CroutonPagesWorkspaceSidebarTabs', () => {
     const cls = mountTabs().element.getAttribute('class')!.split(/\s+/)
     expect(cls).toContain('[&>:last-child]:!pb-0')
     expect(cls).toContain('[&>:last-child>:last-child]:pb-[var(--crouton-pill-space,0px)]')
+  })
+
+  it('#5091 — when a layout block becomes active, the Blocks tab is shown', async () => {
+    const wrapper = mountTabs()
+    const panel = () => wrapper.find('[data-blocks-panel]').element as HTMLElement
+    expect(panel().style.display).toBe('none')
+    layoutActive.value = true
+    await nextTick()
+    expect(panel().style.display).toBe('')
+    expect((wrapper.find('[data-tree]').element as HTMLElement).style.display).toBe('none')
   })
 
   it('passes the selection and the tree\'s events through', async () => {

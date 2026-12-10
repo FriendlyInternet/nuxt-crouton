@@ -15,7 +15,8 @@
     "./app/utils/layout-ticket": "./app/utils/layout-ticket.ts",
     "./app/utils/layout-compose-bridge": "./app/utils/layout-compose-bridge.ts",
     "./app/utils/layout-snap": "./app/utils/layout-snap.ts",
-    "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts"
+    "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts",
+    "./app/composables/useActiveLayoutInserter": "./app/composables/useActiveLayoutInserter.ts"
   },
   "scripts": {
     "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",

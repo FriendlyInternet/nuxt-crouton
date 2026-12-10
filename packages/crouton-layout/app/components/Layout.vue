@@ -17,7 +17,7 @@
  * untrusted on the way back in — leaves are allowlisted by the registry and
  * config is sanitized at render.
  */
-import { computed, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import type { LayoutTree, LayoutNode } from '@fyit/crouton-core/app/types/layout'
 import {
   dropBlock,
@@ -35,6 +35,11 @@ import {
   parsePathKey,
   type LayoutEditApi,
 } from '../composables/useCroutonLayoutEdit'
+import {
+  registerLayoutInserter,
+  unregisterLayoutInserter,
+  layoutAddTarget,
+} from '../composables/useActiveLayoutInserter'
 
 const props = withDefaults(
   defineProps<{
@@ -44,8 +49,12 @@ const props = withDefaults(
     editable?: boolean
     /** Container widths the viability badge checks against (px). */
     targetWidths?: number[]
+    /** Show the inner block list. False where an outside Blocks panel takes over (#5091). */
+    palette?: boolean
+    /** While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). */
+    inserterActive?: boolean
   }>(),
-  { modelValue: null, editable: true, targetWidths: () => [1280, 768, 375] },
+  { modelValue: null, editable: true, targetWidths: () => [1280, 768, 375], palette: true, inserterActive: false },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [LayoutTree | null] }>()
@@ -98,6 +107,34 @@ const editApi: LayoutEditApi = {
   },
 }
 provide(LAYOUT_EDIT_KEY, editApi)
+
+// ---- Outside inserter (#5091) ---------------------------------------------
+const inserterId = Symbol('layout-inserter')
+watch(
+  () => props.editable && props.inserterActive,
+  (on) => {
+    if (!on) {
+      unregisterLayoutInserter(inserterId)
+      return
+    }
+    registerLayoutInserter({
+      id: inserterId,
+      items: () => blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
+      add: (blockId) => {
+        const tgt = layoutAddTarget(
+          root.value,
+          selectedPath.value === null ? null : parsePathKey(selectedPath.value),
+        )
+        editApi.drop(tgt.path, blockId, tgt.edge)
+      },
+      setDragging: (v) => {
+        dragging.value = v
+      },
+    })
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => unregisterLayoutInserter(inserterId))
 
 // ---- Palette drag ----------------------------------------------------------
 const DROP_MIME = 'application/x-crouton-block'
@@ -204,7 +241,7 @@ function clearLayout() {
     <div class="relative flex min-h-0 flex-1 flex-col @2xl:flex-row">
       <!-- Palette -->
       <aside
-        v-if="!previewing"
+        v-if="!previewing && palette"
         class="shrink-0 border-b border-default p-2 @2xl:w-52 @2xl:overflow-auto @2xl:border-b-0 @2xl:border-r"
       >
         <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted">
