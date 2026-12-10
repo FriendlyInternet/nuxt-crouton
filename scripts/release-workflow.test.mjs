@@ -55,13 +55,14 @@ test('should-publish checks every public package (publicPackages), not one hard-
   assert.doesNotMatch(s, /@fyit\/crouton-core/)
 })
 
-test('changesets/action: pinned, App token via github-token, version-script, no publish input', () => {
+// covers: T1
+test('changesets/action: pinned, App token via github-token, version, no publish input', () => {
   const v = job('version')
-  assert.match(v, /uses: changesets\/action@ae32849d5ba541f9ae29e40e22a623bc13562f51/)
+  assert.match(v, /uses: changesets\/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1\.9\.0/)
   assert.match(v, /github-token: \$\{\{ steps\.app-token\.outputs\.token \}\}/)
-  assert.match(v, /version-script: pnpm release:version/)
+  assert.match(v, /\n\s+version: pnpm release:version/)
   assert.doesNotMatch(v, /publish-script:|\n\s+publish:/)
-  assert.match(v, /create-github-releases: false/)
+  assert.match(v, /createGithubReleases: false/)
   const scripts = JSON.parse(read('package.json')).scripts
   assert.match(scripts['release:version'], /^changeset version && pnpm install --lockfile-only$/)
 })
