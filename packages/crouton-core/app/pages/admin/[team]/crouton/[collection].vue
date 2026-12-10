@@ -48,7 +48,8 @@ const error = computed(() =>
       class="flex-1 min-h-0"
     >
       <template #leading>
-        <UDashboardSidebarToggle />
+        <!-- data-slot=toggle: the same hook UDashboardNavbar puts on its own ☰, so every admin page's menu button matches one selector (#5086) -->
+        <UDashboardSidebarToggle data-slot="toggle" />
       </template>
     </CroutonCollectionViewer>
   </UDashboardPanel>
