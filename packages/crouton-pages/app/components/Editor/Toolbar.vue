@@ -290,8 +290,8 @@ const overflowItems = computed(() => {
     </UDropdownMenu>
 
     <!-- Tabs (#2114) — share the row with the controls from @2xl up; on a phone
-         the slot drops to its own full-width row below (order-last + basis-full). -->
-    <div class="order-last basis-full min-w-0 @2xl:order-none @2xl:basis-0 @2xl:flex-1 overflow-x-auto">
+         the slot drops to its own full-width row below (order-last + basis-full); -my-1.5 + items-end lets its underline sit on the bar's border-b (#5139). -->
+    <div class="order-last basis-full min-w-0 @2xl:order-none @2xl:basis-0 @2xl:flex-1 overflow-x-auto -my-1.5 self-stretch flex items-end">
       <slot />
     </div>
 
