@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-printing",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Domain-agnostic printing layer for Nuxt Crouton - print-job queue, ESC/POS engine, drivers, and on-site transport. Consumed by crouton-sales, crouton-bookings, etc.",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -73,7 +73,7 @@
   },
   "peerDependencies": {
     "nuxt": "^4.0.0",
-    "@fyit/crouton-core": "workspace:0.x"
+    "@fyit/crouton-core": "workspace:0.2.0"
   },
   "dependencies": {
     "@vueuse/core": "^13.3.0",

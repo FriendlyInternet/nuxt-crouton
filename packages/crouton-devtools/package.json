@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-devtools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DevTools integration for Nuxt Crouton - visual inspection and management of CRUD collections",
   "type": "module",
   "main": "./dist/module.mjs",
@@ -63,7 +63,7 @@
     "unbuild": "^3.6.1"
   },
   "peerDependencies": {
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "nuxt": "^4.0.0"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-three",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TresJS (Three.js for Vue) integration for Nuxt Crouton — 3D scenes, glTF model viewer, keyboard controls, and a pages block for interactive 3D content and games",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -55,7 +55,7 @@
     "@types/three": "^0.171.0"
   },
   "peerDependencies": {
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "@nuxt/ui": "^4.0.0",
     "@vueuse/core": "^11.0.0 || ^12.0.0 || ^13.0.0",
     "nuxt": "^3.0.0 || ^4.0.0"
