@@ -179,6 +179,8 @@ export interface PagesToolActivityInput {
   after?: Record<string, unknown> | null
   /** The connection's person (`access.userId`). */
   userId: string
+  /** The consent row id (`access.tokenId`): which app connection did it (#5100). */
+  consentId?: string
 }
 
 export interface PagesToolDeps {
@@ -249,9 +251,9 @@ async function recordPageActivity(deps: PagesToolDeps, input: PagesToolActivityI
 interface PageChange { before?: Record<string, unknown> | null, after?: Record<string, unknown> | null }
 
 /** One `update` entry for the page (#4843); `null` change = nothing to record. */
-async function recordPageUpdate(deps: PagesToolDeps, teamId: string, userId: string, itemId: string, change: PageChange | null): Promise<void> {
+async function recordPageUpdate(deps: PagesToolDeps, teamId: string, access: PagesAccess, itemId: string, change: PageChange | null): Promise<void> {
   if (!change) return
-  await recordPageActivity(deps, { teamId, operation: 'update', itemId, before: change.before ?? null, after: change.after ?? null, userId })
+  await recordPageActivity(deps, { teamId, operation: 'update', itemId, before: change.before ?? null, after: change.after ?? null, userId: access.userId, consentId: access.tokenId })
 }
 
 type HomeData = NonNullable<Awaited<ReturnType<NonNullable<PagesToolPageSource['setHomePageForMcp']>>>['data']>
@@ -555,7 +557,8 @@ export async function createPageTool(
       operation: 'create',
       itemId: out.data.pageId,
       after: { id: out.data.pageId, title: args.title, slug: args.slug, status: 'draft' },
-      userId: access.userId
+      userId: access.userId,
+      consentId: access.tokenId
     })
     return ok({
       pageId: out.data.pageId,
@@ -600,7 +603,7 @@ export async function setHomePageTool(
     if (!out.data) return fail(out.error === 'not_root' ? NOT_ROOT_ERROR : PAGE_NOT_FOUND_ERROR)
     await signalPagesChanged(deps, teamId)
     // One entry for the page that became home — never one per renumbered page
-    await recordPageUpdate(deps, teamId, access.userId, out.data.pageId, homeChange(out.data))
+    await recordPageUpdate(deps, teamId, access, out.data.pageId, homeChange(out.data))
     const draft = out.data.status !== 'published'
     return ok({
       pageId: out.data.pageId,
@@ -648,7 +651,7 @@ async function saveSettings(access: PagesAccess, teamId: string, args: SettingsA
   if (!deps.pages.updatePageSettingsForMcp) return fail('update_page_settings is not available on this site')
   const out = await deps.pages.updatePageSettingsForMcp(teamId, access.userId, args.pageId, input)
   if (!out.data) return fail(settingsErrorMessage(out))
-  await recordPageUpdate(deps, teamId, access.userId, out.data.pageId, out.data)
+  await recordPageUpdate(deps, teamId, access, out.data.pageId, out.data)
   return ok({ pageId: out.data.pageId, status: out.data.status, changed, note: RELOAD_NOTE })
 }
 
@@ -701,7 +704,7 @@ export async function movePageTool(
     if (!deps.pages.movePageForMcp) return fail('move_page is not available on this site')
     const out = await deps.pages.movePageForMcp(teamId, access.userId, args.pageId, args.parentId, args.order)
     if (!out.data) return fail(MOVE_ERRORS[String(out.error)] ?? PAGE_NOT_FOUND_ERROR)
-    await recordPageUpdate(deps, teamId, access.userId, out.data.pageId, moveChange(out.data))
+    await recordPageUpdate(deps, teamId, access, out.data.pageId, moveChange(out.data))
     return ok({ pageId: out.data.pageId, parentId: out.data.parentId, order: out.data.order, note: RELOAD_NOTE })
   })
 }

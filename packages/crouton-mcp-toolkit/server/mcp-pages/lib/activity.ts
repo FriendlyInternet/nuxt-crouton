@@ -25,12 +25,36 @@ async function userName(userId: string): Promise<string | undefined> {
   return row ? (row.name || row.email || undefined) : undefined
 }
 
+/** Which app connection did it (#5100): the consent row → its client's registered name. */
+async function agentFor(consentId: string): Promise<{ consentId: string, clientId: string, name?: string } | undefined> {
+  const { oauthConsent, oauthClient } = await import('@fyit/crouton-auth/server/database/schema/auth')
+  const { eq } = await import('drizzle-orm')
+  const [row] = await (useDB() as any)
+    .select({ clientId: oauthConsent.clientId, name: oauthClient.name })
+    .from(oauthConsent)
+    .leftJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .where(eq(oauthConsent.id, consentId))
+    .limit(1) as Array<{ clientId: string, name: string | null }>
+  return row ? { consentId, clientId: row.clientId, name: row.name || undefined } : undefined
+}
+
+/** The connection, or undefined — a failed lookup never loses the entry. */
+async function safeAgentFor(consentId: string | undefined): Promise<Awaited<ReturnType<typeof agentFor>>> {
+  if (!consentId) return undefined
+  try {
+    return await agentFor(consentId)
+  } catch {
+    return undefined
+  }
+}
+
 /** `collection` names what changed in Activité; the page tools call it with none and get `pagesPages`. */
 export function pagesActivityDeps(collection: string = PAGES_COLLECTION): NonNullable<PagesToolDeps['activity']> {
   return {
-    record: async ({ teamId, operation, itemId, before, after, userId }: PagesToolActivityInput) => {
+    record: async ({ teamId, operation, itemId, before, after, userId, consentId }: PagesToolActivityInput) => {
       try {
         const name = await userName(userId)
+        const agent = await safeAgentFor(consentId)
         await useNitroApp().hooks.callHook('crouton:activity', {
           teamId,
           operation,
@@ -39,7 +63,8 @@ export function pagesActivityDeps(collection: string = PAGES_COLLECTION): NonNul
           before,
           after,
           actor: name ? { userId, name } : { userId },
-          source: 'claude'
+          source: 'claude',
+          ...(agent ? { metadata: { agent } } : {})
         })
       } catch {
         // the page is saved; Activité is best-effort

@@ -15,7 +15,7 @@ import { computed, defineComponent, h, nextTick, ref, toValue, type Ref } from '
 import en from '../../../i18n/locales/en.json'
 import CroutonActivityItemHistory from '../CroutonActivityItemHistory.vue'
 import CroutonActivityTimeline from '../CroutonActivityTimeline.vue'
-import { eventCollectionLabel, eventItemTitle, formatRelativeTime } from '../../utils/event-display'
+import { agentLabel, eventCollectionLabel, eventItemTitle, formatRelativeTime } from '../../utils/event-display'
 import type { CroutonEvent } from '../../types/events'
 
 function translate(key: string, params?: Record<string, unknown>): string {
@@ -105,6 +105,7 @@ beforeEach(() => {
   vi.stubGlobal('eventCollectionLabel', eventCollectionLabel)
   vi.stubGlobal('eventItemTitle', eventItemTitle)
   vi.stubGlobal('formatRelativeTime', formatRelativeTime)
+  vi.stubGlobal('agentLabel', agentLabel)
   vi.stubGlobal('useCroutonEvents', (options: unknown) => {
     queries.push(toValue(options as any))
     return { ...result, refresh: vi.fn() }
@@ -178,6 +179,25 @@ describe('a caller can add actions under each line (#5070)', () => {
     result.data.value = twoChanges()
     const wrapper = mountHistory()
     expect(wrapper.find('[data-item-actions]').exists()).toBe(false)
+  })
+})
+
+describe('a change an AI connection saved names the app (#5100)', () => {
+  // covers: T2
+  it('a Claude line reads "Edited by Anna · ✧ via Claude Code"; a normal line has no "via"', () => {
+    const wrapper = mount(CroutonActivityTimeline, {
+      props: {
+        events: [
+          event('e1', { metadata: { mutationSource: 'claude', agent: { name: 'Claude Code' } } }),
+          event('e2', { timestamp: '2026-11-30T10:00:00Z', metadata: { mutationSource: 'server' } })
+        ]
+      },
+      global: { components }
+    })
+    const descriptions = wrapper.findAll('[data-description]').map(d => d.text())
+    expect(descriptions[0]).toContain('Edited by Anna · ✧ via Claude Code')
+    expect(descriptions[1]).toContain('Edited by Anna')
+    expect(descriptions[1]).not.toContain('via')
   })
 })
 

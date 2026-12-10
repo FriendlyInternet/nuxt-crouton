@@ -4,7 +4,8 @@ import {
   eventItemTitle,
   eventCollectionLabel,
   formatRelativeTime,
-  buildEventQuery
+  buildEventQuery,
+  agentLabel
 } from '../event-display'
 
 describe('event-display helpers (#4036)', () => {
@@ -87,5 +88,26 @@ describe('event-display helpers (#4036)', () => {
   // covers: T3
   it('buildEventQuery: keeps the itemId filter (one item\'s history, #4933)', () => {
     expect(buildEventQuery({ filters: { itemId: 'p1' } })).toEqual({ itemId: 'p1' })
+  })
+})
+
+describe('agentLabel (#5100)', () => {
+  const t = (key: string) => (key === 'events.log.aiApp' ? 'AI app' : key)
+
+  // covers: T1
+  it('a Claude row with an app name → the trimmed name', () => {
+    expect(agentLabel({ metadata: { mutationSource: 'claude', agent: { name: ' Claude Code ' } } }, t)).toBe('Claude Code')
+  })
+
+  // covers: T1
+  it('a Claude row with no agent or an empty name → the aiApp text', () => {
+    expect(agentLabel({ metadata: { mutationSource: 'claude' } }, t)).toBe('AI app')
+    expect(agentLabel({ metadata: { mutationSource: 'claude', agent: { name: '  ' } } }, t)).toBe('AI app')
+  })
+
+  // covers: T1
+  it('a server row or no metadata → null', () => {
+    expect(agentLabel({ metadata: { mutationSource: 'server', agent: { name: 'Claude' } } }, t)).toBeNull()
+    expect(agentLabel({}, t)).toBeNull()
   })
 })

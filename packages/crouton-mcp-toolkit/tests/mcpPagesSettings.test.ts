@@ -266,6 +266,7 @@ describe('update_page_settings records one Activité entry (#4843)', () => {
       operation: 'update',
       itemId: 'about',
       userId: 'user_1',
+      consentId: 'tok1',
       before: { visibility: 'public' },
       after: { visibility: 'members' }
     })
@@ -305,6 +306,7 @@ describe('move_page records one Activité entry (#4843)', () => {
       operation: 'update',
       itemId: 'child',
       userId: 'user_1',
+      consentId: 'tok1',
       before: { parentId: 'about', order: 0 },
       after: { parentId: null, order: 1 }
     })

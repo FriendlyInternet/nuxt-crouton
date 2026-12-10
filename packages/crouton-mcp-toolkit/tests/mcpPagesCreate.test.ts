@@ -306,6 +306,7 @@ describe('create_page records one Activité entry (#4843)', () => {
       operation: 'create',
       itemId: pageId,
       userId: 'user_1',
+      consentId: 'tok1',
       after: { id: pageId, title: 'About', slug: 'about', status: 'draft' }
     })
   })

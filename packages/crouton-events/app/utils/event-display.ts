@@ -149,6 +149,18 @@ export function eventCollectionLabel(
   return translated
 }
 
+/**
+ * The AI app that saved a row (#5100): `metadata.agent.name` (set by crouton-mcp-toolkit)
+ * when the row came from a Claude connection (`metadata.mutationSource === 'claude'`),
+ * else the generic `events.log.aiApp`. `null` for any other row.
+ */
+export function agentLabel(event: Pick<CroutonEvent, 'metadata'>, t: Translate): string | null {
+  if (event.metadata?.mutationSource !== 'claude') return null
+  const agent = event.metadata.agent as { name?: unknown } | undefined
+  const name = typeof agent?.name === 'string' ? agent.name.trim() : ''
+  return name || t('events.log.aiApp')
+}
+
 const RELATIVE_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 24 * 3600],
   ['month', 30 * 24 * 3600],
