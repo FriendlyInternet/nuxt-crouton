@@ -14,13 +14,15 @@
  *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
  *        saving shows the saved message and removes it (#4612).
  *   T8 — nothing lighter shows behind Safari's bottom bar (#5086): on phones,
- *        `html` and `body` have the admin frame's colour (light and dark), so
- *        whatever stops above the bar, the area under it matches the screen;
- *        Safari's bottom-edge pick finds that one colour on the fixed layout
- *        builder; the ☰ menu and the page editor slide-overs reach the bottom
- *        and the pick finds their own colour, not the overlay's; a laptop keeps
- *        `html` untouched. minimal: layout builder, collection list, ☰ menu;
- *        with-pages: Pages workspace + page editor; with-bookings: Bookings.
+ *        `html` and `body` have the admin frame's colour and exactly the colour
+ *        the screen paints (light and dark), so whatever stops above the bar,
+ *        the area under it matches the screen; Safari's bottom-edge pick finds
+ *        that one colour on the fixed layout builder; the ☰ menu and the page
+ *        editor slide-overs run past the bottom and the pick finds their own
+ *        colour, not the overlay's, while their last item can still end on
+ *        screen; a laptop keeps `html` untouched. minimal: layout builder,
+ *        collection list, Members, ☰ menu; with-pages: Pages workspace + page
+ *        editor; with-bookings: Bookings.
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
@@ -104,8 +106,10 @@ async function scrollPageToEnd(page: Page): Promise<void> {
  * and the admin frame, plus a simplified copy of WebKit's bottom-edge pick
  * (`LocalFrameView::fixedContainerEdges`, Safari 26's bar tint): hit-test the
  * bottom middle, walk up, keep solid backgrounds of boxes at least 90% wide,
- * stop at the first fixed/sticky full-width box. Also the last open dialog box
- * (a slide-over) — its bottom and colour.
+ * stop at the first fixed/sticky full-width box. Also `screen`: the colour the
+ * screen actually paints there (the first solid background of a screen-sized box
+ * — ≥90% wide, ≥half as tall — above the bottom middle point, below `body`), and the last open dialog box (a slide-over) —
+ * its bottom, its colour, and where its content ends once scrolled to the end.
  */
 const behindBar = (page: Page) => page.evaluate(() => {
   const NONE = 'rgba(0, 0, 0, 0)'
@@ -113,6 +117,11 @@ const behindBar = (page: Page) => page.evaluate(() => {
   const minW = 0.9 * innerWidth
   const colors: string[] = []
   let container: Element | null = null
+  let screen = ''
+  for (let s: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5); s && s !== document.body; s = s.parentElement) {
+    const r = s.getBoundingClientRect()
+    if (bg(s) !== NONE && r.width >= minW && r.height >= innerHeight / 2) { screen = bg(s); break }
+  }
   let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5)
   while (el && el !== document.documentElement) {
     const cs = getComputedStyle(el)
@@ -123,15 +132,34 @@ const behindBar = (page: Page) => page.evaluate(() => {
   }
   const boxes = document.querySelectorAll('[data-slot=content][role=dialog]')
   const dialog = boxes[boxes.length - 1] || null
+  // where the slide-over's content ends: its own scroller scrolled to the end (☰ list), else its inner box
+  let contentEnd = -1
+  let scrollerBottom = -1
+  if (dialog) {
+    const scroller = dialog.querySelector<HTMLElement>(':scope > [data-slot=body]')
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight
+      scrollerBottom = scroller.getBoundingClientRect().bottom
+      const last = scroller.lastElementChild
+      contentEnd = last ? last.getBoundingClientRect().bottom : -1
+    }
+    else {
+      const inner = dialog.querySelector(':scope > div')
+      contentEnd = inner ? inner.getBoundingClientRect().bottom : -1
+    }
+  }
   return {
     html: bg(document.documentElement),
     body: bg(document.body),
     frame: bg(document.querySelector('.crouton-doc-scroll')),
+    screen,
     container: !!container,
     containerIsDialog: !!dialog && container === dialog,
     colors,
     dialogBottom: dialog ? dialog.getBoundingClientRect().bottom : -1,
     dialogBg: bg(dialog),
+    contentEnd,
+    scrollerBottom,
     innerHeight
   }
 })
@@ -143,6 +171,8 @@ async function expectPageColourBehindBar(page: Page, label: string): Promise<voi
   expect(m.frame, `${info} — the frame has a colour`).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.body, `${info} — body has the frame's colour`).toBe(m.frame)
   expect(m.html, `${info} — html has the frame's colour`).toBe(m.frame)
+  expect(m.screen, `${info} — the screen paints a colour at the bottom`).not.toBe('')
+  expect(m.body, `${info} — body has exactly the colour the screen paints`).toBe(m.screen)
 }
 
 /** The open slide-over reaches the bottom, and the bottom edge shows its colour, not the overlay's (#5086). */
@@ -150,9 +180,14 @@ async function expectDialogReachesBottom(page: Page, label: string): Promise<voi
   const m = await behindBar(page)
   const info = `${label}: ${JSON.stringify(m)}`
   expect(m.dialogBg, `${info} — the slide-over has a solid colour`).not.toBe('rgba(0, 0, 0, 0)')
-  expect(m.dialogBottom, `${info} — the slide-over reaches the bottom`).toBeGreaterThanOrEqual(m.innerHeight - 1)
+  // runs past the bottom by --crouton-under-bar (8rem at least), so it still reaches the screen edge under Safari's bar
+  expect(m.dialogBottom, `${info} — the slide-over runs past the bottom`).toBeGreaterThanOrEqual(m.innerHeight + 127)
   expect(m.containerIsDialog, `${info} — the bottom edge is the slide-over`).toBe(true)
   expect(m.colors, `${info} — the bottom edge shows the slide-over's colour`).toContain(m.dialogBg)
+  // ☰ list: its scroller runs to the panel's bottom (under the bar); either way the content can end on screen
+  if (m.scrollerBottom >= 0) expect(m.scrollerBottom, `${info} — the list scrolls under the bar`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
+  expect(m.contentEnd, `${info} — the content has an end`).toBeGreaterThan(0)
+  expect(m.contentEnd, `${info} — the last item can be scrolled clear of the bar`).toBeLessThanOrEqual(m.innerHeight + 1)
 }
 
 /** The ☰ that opens the admin menu (Nuxt UI's sidebar toggle; its label in en/nl/fr). */
@@ -264,8 +299,21 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     expect(await groupPosition(page), 'the page still scrolls itself').toBe('static')
     await expectPageColourBehindBar(page, 'collection list, light')
 
+    // a short scrolling admin page: Team › Members
+    const membersUrl = `${base}/admin/${slug}/team`
+    const openMembers = async () => {
+      await page.goto(membersUrl, { waitUntil: 'domcontentloaded' })
+      await page.waitForLoadState('networkidle').catch(() => {})
+      await expect(page.locator('.crouton-doc-scroll').first()).toBeAttached({ timeout: 60000 })
+      expect(await groupPosition(page), 'Members scrolls the page itself').toBe('static')
+    }
+    await openMembers()
+    await expectPageColourBehindBar(page, 'members, light')
+
     // phone, dark
     await page.emulateMedia({ colorScheme: 'dark' })
+    await openMembers()
+    await expectPageColourBehindBar(page, 'members, dark')
     await page.goto(layoutUrl, { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => {})
     await waitFill()
@@ -385,7 +433,12 @@ if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () =
     await page.setViewportSize(PHONE)
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/workspace`)
     await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
-    await expectPageColourBehindBar(page, 'pages workspace')
+    await expectPageColourBehindBar(page, 'pages workspace, light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForTimeout(300)
+    await expectPageColourBehindBar(page, 'pages workspace, dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.waitForTimeout(300)
 
     // Open the seeded page: the editor slide-over (where the « + » insert sheet opens). The sheet itself
     // can't be opened in this fixture: the seeded page's editor stays read-only (contenteditable=false).

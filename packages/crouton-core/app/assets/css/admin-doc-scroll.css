@@ -17,10 +17,15 @@
  * and tints its bar from there. So on admin pages `html` and `body` carry the
  * page colour (`var(--ui-bg)`, light and dark) — the same as the frame's
  * `bg-default` — and the area behind the bar matches the screen. A full-height
- * slide-over (the ☰ menu, the page editor) is anchored a bar's height below
- * the small viewport (`100dvh - 100lvh`, 0 where there is no bar), so its own
- * colour, not its dimmed overlay, sits under the bar; it pads its end by the
- * same amount so its last row stays above the bar.
+ * slide-over (the ☰ menu, the page editor) — the `[data-slot=content]` dialog
+ * box, which is what paints the panel — runs `--crouton-under-bar` past the
+ * bottom of the layout viewport, so its own colour, not its dimmed overlay,
+ * sits under the bar. That is a fixed length, not `100dvh - 100lvh`: on Safari
+ * 26 those units do not measure the floating bar (both rules built on them did
+ * nothing on the iPhone). Where the panel has its own scroller (the ☰ list) the
+ * scroller runs under the bar and pads its end by the same length, so the last
+ * item can still be scrolled clear of the bar; otherwise (the page editor) the
+ * panel pads its own end. Where there is no bar the extra length is off screen.
  *
  * Plain CSS outside any @layer on purpose: it must beat the Tailwind utilities
  * (`h-full`, `overflow-hidden`, `fixed`) Nuxt UI puts on these elements.
@@ -41,7 +46,12 @@
   html:has(.crouton-doc-scroll),
   body:has(.crouton-doc-scroll) { background-color: var(--ui-bg); }
   body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) {
-    bottom: calc(100dvh - 100lvh);
-    padding-bottom: calc(100lvh - 100dvh);
+    --crouton-under-bar: max(8rem, 100lvh - 100svh);
+    bottom: calc(-1 * var(--crouton-under-bar));
+    padding-bottom: var(--crouton-under-bar);
+  }
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0):has(> [data-slot=body]) { padding-bottom: 0; }
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=body] {
+    padding-bottom: calc(0.5rem + var(--crouton-under-bar));
   }
 }
