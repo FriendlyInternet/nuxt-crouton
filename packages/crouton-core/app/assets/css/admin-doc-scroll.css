@@ -18,6 +18,13 @@
  * bar's height (`100lvh - 100dvh`, 0 where there is no bar), so the last item
  * of a list still ends above the pill and the bar.
  *
+ * The other screens get the same thing — a FIXED layer in the page colour that
+ * starts at the top and is `100lvh` tall (#5086): scrolling pages keep page
+ * scrolling and get it as a backdrop behind the frame (`::before`); a full-height
+ * slide-over (the ☰ menu, the page editor) or modal and its dimmed overlay,
+ * opened over an admin page, stretch to `100lvh` themselves and pad their end by
+ * the bar's height, so their last row still ends above the bar.
+ *
  * Plain CSS outside any @layer on purpose: it must beat the Tailwind utilities
  * (`h-full`, `overflow-hidden`, `fixed`) Nuxt UI puts on these elements.
  */
@@ -39,5 +46,26 @@
     bottom: auto;
     height: 100lvh;
     --crouton-pill-space: calc(var(--crouton-root-pill-space) + 100lvh - 100dvh);
+  }
+  /* scrolling screens: a fixed page-coloured backdrop as tall as the screen (#5086) */
+  .crouton-doc-scroll:not(:has([data-crouton-fill]))::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 100lvh;
+    background: var(--ui-bg);
+    z-index: -1;
+    pointer-events: none;
+  }
+  /* slide-overs / modals over an admin page: run under the bar too (#5086) */
+  body:has(.crouton-doc-scroll) [data-slot=overlay]:is(.inset-0),
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) {
+    bottom: auto;
+    height: 100lvh;
+  }
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) {
+    padding-bottom: calc(100lvh - 100dvh);
   }
 }

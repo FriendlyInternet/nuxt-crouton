@@ -19,6 +19,10 @@
  *        meta carries `viewport-fit=cover` (#5086). minimal: layout builder;
  *        with-pages: Pages workspace and under the page editor slide-over;
  *        with-bookings: Bookings.
+ *   T9 — the other screens get the same full-height page-coloured layer (#5086):
+ *        a scrolling admin page has a fixed `100lvh` backdrop behind its frame,
+ *        and the ☰ menu slide-over and the page editor slide-over run to
+ *        `100lvh` too. minimal: collection list + ☰ menu; with-pages: editor.
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
@@ -130,6 +134,36 @@ async function expectFrameFillsScreen(page: Page, label: string): Promise<void> 
   expect(m.viewport, info).toContain('viewport-fit=cover')
 }
 
+/**
+ * A fixed layer against the screen's full height (`100lvh`): the frame's
+ * `::before` backdrop (scrolling screens) or the last open dialog box (#5086).
+ */
+const layerFill = (page: Page, which: 'backdrop' | 'dialog') => page.evaluate((w) => {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none'
+  document.body.appendChild(probe)
+  const screen = probe.getBoundingClientRect().height
+  probe.remove()
+  if (w === 'backdrop') {
+    const frame = document.querySelector('.crouton-doc-scroll')
+    const s = frame ? getComputedStyle(frame, '::before') : null
+    return { position: s?.position || '', top: parseFloat(s?.top || '-1'), bottom: parseFloat(s?.height || '-1'), background: s?.backgroundColor || '', screen }
+  }
+  const boxes = document.querySelectorAll('[data-slot=content][role=dialog]')
+  const box = boxes[boxes.length - 1]
+  const r = box?.getBoundingClientRect()
+  return { position: box ? getComputedStyle(box).position : '', top: r?.top ?? -1, bottom: r?.bottom ?? -1, background: box ? getComputedStyle(box).backgroundColor : '', screen }
+}, which)
+
+async function expectLayerFillsScreen(page: Page, which: 'backdrop' | 'dialog', label: string): Promise<void> {
+  const m = await layerFill(page, which)
+  const info = `${label}: ${JSON.stringify(m)}`
+  expect(m.position, info).toBe('fixed')
+  expect(Math.abs(m.top), info).toBeLessThanOrEqual(1)
+  expect(Math.abs(m.bottom - m.screen), `${info} — the layer reaches the screen's full height`).toBeLessThanOrEqual(1)
+  expect(m.background, `${info} — the layer has the page colour`).not.toBe('rgba(0, 0, 0, 0)')
+}
+
 const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
   .evaluate(el => getComputedStyle(el).position)
 
@@ -215,6 +249,21 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     await openAdminPage(page, base, `${base}/admin/${teamSlug()}/layout`)
     await expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
     await expectFrameFillsScreen(page, 'layout builder')
+  })
+
+  // covers: T9
+  test('a scrolling admin page and the ☰ menu run to the screen\'s full height (#5086)', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, collectionUrl(base, teamSlug(), 'mainItems'))
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+    expect(await groupPosition(page), 'the page still scrolls itself').toBe('static')
+    await expectLayerFillsScreen(page, 'backdrop', 'collection list backdrop')
+
+    await page.locator('[data-slot=toggle]:visible').first().click() // the navbar's ☰ (any locale)
+    await expect(page.locator('[data-slot=content][role=dialog]').last()).toBeVisible({ timeout: 30000 })
+    await page.waitForTimeout(500) // slide-in animation
+    await expectLayerFillsScreen(page, 'dialog', '☰ menu slide-over')
   })
 
   // covers: T2
@@ -321,6 +370,8 @@ if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () =
     await expect(editor).toBeVisible({ timeout: 60000 })
     await page.waitForTimeout(500) // slide-in animation
     await expectFrameFillsScreen(page, 'under the page editor')
+    // covers: T9 — the editor slide-over itself runs to the screen's full height
+    await expectLayerFillsScreen(page, 'dialog', 'page editor slide-over')
   })
 })
 
