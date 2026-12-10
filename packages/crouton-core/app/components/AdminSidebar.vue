@@ -66,7 +66,7 @@ const route = useRoute()
 const { topLevelApps, getAppAllRoutes } = useCroutonApps()
 
 // Get registered collections for admin navigation (grouped by kind)
-const { collectionsByKind } = useCroutonCollectionsNav()
+const { collectionsByKind, topLevelCollections } = useCroutonCollectionsNav()
 
 // Build URL based on context
 const buildAdminUrl = (path: string): string => {
@@ -227,6 +227,25 @@ const collectionGroups = computed<NavigationMenuItem[]>(() => {
   }))
 })
 
+// Top-level collections (adminNav.topLevel) - one entry each, at the start of
+// the app area. The label is already final (useCollectionLabel), so no tLabel.
+const topLevelCollectionItems = computed<NavigationMenuItem[]>(() => {
+  if (props.context === 'super') return []
+
+  const teamParam = teamSlugRef.value || teamIdRef.value || ''
+  if (!teamParam) return []
+
+  const basePath = `/admin/${teamParam}/crouton`
+
+  return topLevelCollections.value.map(col => ({
+    value: `top-collection:${col.name}`,
+    label: col.label,
+    icon: col.icon,
+    to: `${basePath}/${col.name}`,
+    active: route.path.includes(`${basePath}/${col.name}`)
+  }))
+})
+
 // Super Admin core items (flat, no grouping)
 const superAdminItems = computed<NavigationMenuItem[]>(() => {
   if (props.context !== 'super') return []
@@ -289,7 +308,10 @@ const navItems = computed<NavigationMenuItem[][]>(() => {
   // 4. Collection groups by kind (Content, Media, Collections)
   mainItems.push(...collectionGroups.value)
 
-  // 5. App groups (Bookings, etc.) - each app gets its own group
+  // 5. Top-level collections — own entries at the start of the app area
+  mainItems.push(...topLevelCollectionItems.value)
+
+  // 6. App groups (Bookings, etc.) - each app gets its own group
   mainItems.push(...appGroups.value)
 
   // Bottom items: View Site link

@@ -28,6 +28,9 @@ export interface CroutonState {
   containerType: 'slideover' | 'modal' | 'dialog' | 'inline' | 'block'
   isExpanded?: boolean // Track expand state for slideovers
   title?: string // Panel title for 'block' entries
+  // Set by the crouton-keep-open plugin right after a successful update of the item
+  // this side panel edits; the next no-argument close() keeps it open once (#5079).
+  justSaved?: boolean
 }
 
 export default function () {
@@ -82,6 +85,10 @@ export default function () {
     return id
   }
 
+  const clearJustSaved = (): void => {
+    croutonStates.value.forEach((s: CroutonState) => { s.justSaved = false })
+  }
+
   const open = async (actionIn: CroutonAction, collection: string, ids: string[] = [], container: 'slideover' | 'modal' | 'dialog' | 'inline' = 'slideover', initialData?: any): Promise<void> => {
     const hasErrors = useCroutonError().foundErrors()
     if (hasErrors) {
@@ -105,6 +112,9 @@ export default function () {
       isOpen: true,
       containerType: container
     }
+
+    // A new panel uses up any keep-open flag (#5079)
+    clearJustSaved()
 
     // Add new state to array
     croutonStates.value.push(newState)
@@ -199,6 +209,12 @@ export default function () {
     } else {
       // Close the topmost state (backward compatibility)
       const topState = croutonStates.value[croutonStates.value.length - 1]
+      // Right after a successful update of the item this side panel edits, the
+      // form's close() is skipped once so the user can keep editing (#5079)
+      if (topState?.justSaved) {
+        topState.justSaved = false
+        return
+      }
       if (topState) {
         topState.isOpen = false
       }
@@ -207,6 +223,7 @@ export default function () {
 
   // New function to actually remove the state from the array (called after animation)
   const removeState = (stateId: string): void => {
+    clearJustSaved()
     const index = croutonStates.value.findIndex((s: CroutonState) => s.id === stateId)
     if (index !== -1) {
       croutonStates.value.splice(index, 1)

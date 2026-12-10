@@ -99,7 +99,19 @@ test.describe(`fixture "${FIXTURE}"`, () => {
           for (const [field, value] of Object.entries(editFields)) {
             await fillField(editDialog, field, value)
           }
+          const saved = page.waitForResponse(
+            r => r.request().method() === 'PATCH' && r.ok(),
+            { timeout: 60000 }
+          )
           await editDialog.getByRole('button', { name: /update|save|create/i }).first().click()
+          await saved
+          // Saving an existing item keeps its side panel open (#5079). While it is open
+          // the list behind it is hidden from the accessibility tree (modal panel), so
+          // check the panel stayed open, then close it before reading the list.
+          await page.waitForTimeout(1000)
+          await expect(editDialog).toBeVisible()
+          await page.keyboard.press('Escape')
+          await expect(editDialog).toBeHidden({ timeout: 20000 })
           await expect(page.getByRole('cell', { name: editedMarker })).toBeVisible({ timeout: 60000 })
           await expect(page.getByRole('cell', { name: marker, exact: true })).toHaveCount(0, { timeout: 20000 })
 

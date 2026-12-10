@@ -178,58 +178,128 @@ async function discoverProviders(
 // Pre-existing complexity (unchanged by #2232); flagged only because the file changed.
 // fallow-ignore-next-line complexity
 export function collectCollectionFixtureSql(appDir: string, core: any, teamId: string): string {
-  const layersDir = join(appDir, 'layers')
-  if (!existsSync(layersDir)) return ''
+  const fixtures = readCollectionFixtures(appDir)
+  if (fixtures.length === 0) return ''
 
   const now = Math.floor(Date.now() / 1000)
   const stmts: string[] = []
 
-  for (const layer of readdirSync(layersDir)) {
-    const collectionsDir = join(layersDir, layer, 'collections')
-    if (!existsSync(collectionsDir)) continue
+  for (const { layer, collection, fixture } of fixtures) {
+    const { table, rows, personFields } = fixture
+    const refs = resolveRefTargets(fixtures, layer, collection, fixture.refFields)
+    if (!refs) continue
 
-    for (const collection of readdirSync(collectionsDir)) {
-      const fixturePath = join(collectionsDir, collection, 'seed.json')
-      if (!existsSync(fixturePath)) continue
-
-      let fixture: any
-      try {
-        fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
-      } catch {
-        consola.warn(`Skipping unparseable fixture: ${layer}/${collection}/seed.json`)
-        continue
+    rows.forEach((row: Record<string, unknown>, i: number) => {
+      const id = fixtureRowId(core, layer, collection, fixture, i)
+      const values: Record<string, unknown> = {
+        teamId,
+        owner: 'seed',
+        createdBy: 'seed',
+        updatedBy: 'seed',
+        createdAt: now,
+        updatedAt: now,
+        ...row,
       }
+      // Person fields (#1958): a real member of the seeded team, NULL when none exists yet.
+      for (const field of Array.isArray(personFields) ? personFields : []) {
+        if (!/^\w+$/.test(String(field))) continue
+        values[field] = core.raw(
+          `(SELECT "userId" FROM "member" WHERE "organizationId" = ${core.sqlValue(teamId)} ORDER BY "createdAt" LIMIT 1)`,
+        )
+      }
+      // Required refs (#5103): point at a seeded row of the target fixture by its stable id.
+      // A hand-edited value in seed.json wins.
+      for (const [field, t] of refs) {
+        if (row[field] != null) continue
+        values[field] = fixtureRowId(core, t.layer, t.collection, t.fixture, i % t.fixture.rows.length)
+      }
+      stmts.push(core.buildUpsert(table, { id }, values, { immutable: ['createdAt'] }))
+    })
 
-      const { table, key, rows, personFields } = fixture ?? {}
-      if (!table || !Array.isArray(rows) || rows.length === 0) continue
-
-      rows.forEach((row: Record<string, unknown>, i: number) => {
-        const keyVal = key && row[key] != null ? row[key] : i
-        const id = core.seedId(layer, collection, String(keyVal))
-        const values = {
-          teamId,
-          owner: 'seed',
-          createdBy: 'seed',
-          updatedBy: 'seed',
-          createdAt: now,
-          updatedAt: now,
-          ...row,
-        }
-        // Person fields (#1958): a real member of the seeded team, NULL when none exists yet.
-        for (const field of Array.isArray(personFields) ? personFields : []) {
-          if (!/^\w+$/.test(String(field))) continue
-          ;(values as Record<string, unknown>)[field] = core.raw(
-            `(SELECT "userId" FROM "member" WHERE "organizationId" = ${core.sqlValue(teamId)} ORDER BY "createdAt" LIMIT 1)`,
-          )
-        }
-        stmts.push(core.buildUpsert(table, { id }, values, { immutable: ['createdAt'] }))
-      })
-
-      consola.info(`Discovered collection fixture: ${layer}/${collection} (${rows.length} rows → ${table})`)
-    }
+    consola.info(`Discovered collection fixture: ${layer}/${collection} (${rows.length} rows → ${table})`)
   }
 
   return stmts.join('\n')
+}
+
+interface LoadedFixture {
+  layer: string
+  collection: string
+  fixture: { table: string, key?: string | null, rows: Array<Record<string, unknown>>, personFields?: unknown, refFields?: unknown }
+}
+
+/** Pass 1 (#5103): read + parse every `layers/*​/collections/*​/seed.json` that has rows. */
+function readCollectionFixtures(appDir: string): LoadedFixture[] {
+  const layersDir = join(appDir, 'layers')
+  if (!existsSync(layersDir)) return []
+  const out: LoadedFixture[] = []
+  for (const layer of readdirSync(layersDir)) {
+    const collectionsDir = join(layersDir, layer, 'collections')
+    if (!existsSync(collectionsDir)) continue
+    for (const collection of readdirSync(collectionsDir)) {
+      const fixture = readFixtureFile(join(collectionsDir, collection, 'seed.json'), `${layer}/${collection}`)
+      if (fixture) out.push({ layer, collection, fixture })
+    }
+  }
+  return out
+}
+
+/** One `seed.json` → its parsed fixture, or `null` when absent, unparseable (warned) or empty. */
+function readFixtureFile(fixturePath: string, label: string): LoadedFixture['fixture'] | null {
+  if (!existsSync(fixturePath)) return null
+  let fixture: any
+  try {
+    fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
+  } catch {
+    consola.warn(`Skipping unparseable fixture: ${label}/seed.json`)
+    return null
+  }
+  return hasRows(fixture) ? fixture : null
+}
+
+function hasRows(fixture: any): boolean {
+  return Boolean(fixture?.table) && Array.isArray(fixture.rows) && fixture.rows.length > 0
+}
+
+/** The stable seed id of fixture row `i` — shared by the row itself and every ref to it (#5103). */
+function fixtureRowId(core: any, layer: string, collection: string, fixture: LoadedFixture['fixture'], i: number): string {
+  const row = fixture.rows[i] ?? {}
+  const key = fixture.key
+  return core.seedId(layer, collection, String(key && row[key] != null ? row[key] : i))
+}
+
+/**
+ * Resolve a fixture's `refFields` to target fixtures (same layer preferred, else any layer).
+ * Returns `null` — skip this collection, with a warning — when a required target has no fixture.
+ */
+function resolveRefTargets(
+  fixtures: LoadedFixture[],
+  layer: string,
+  collection: string,
+  refFields: unknown,
+): Array<[string, LoadedFixture]> | null {
+  const out: Array<[string, LoadedFixture]> = []
+  for (const [field, target] of refEntries(refFields)) {
+    const t = findTargetFixture(fixtures, layer, target)
+    if (!t) {
+      consola.warn(`Skipping ${layer}/${collection}: required ${field} → ${String(target)} has no seed fixture to point at`)
+      return null
+    }
+    out.push([field, t])
+  }
+  return out
+}
+
+/** `refFields` entries with a safe column name; none when the key is absent or malformed. */
+function refEntries(refFields: unknown): Array<[string, unknown]> {
+  if (!refFields || typeof refFields !== 'object') return []
+  return Object.entries(refFields as Record<string, unknown>).filter(([field]) => /^\w+$/.test(field))
+}
+
+/** The target collection's fixture — same layer preferred, else the first in any layer. */
+function findTargetFixture(fixtures: LoadedFixture[], layer: string, target: unknown): LoadedFixture | undefined {
+  const matches = fixtures.filter(f => f.collection === target)
+  return matches.find(f => f.layer === layer) ?? matches[0]
 }
 
 /**
@@ -240,8 +310,9 @@ export function collectCollectionFixtureSql(appDir: string, core: any, teamId: s
  * (`admin/[team]/layout.vue`, `LAYOUT_ID = 'default'`) loads. `core` is
  * `@fyit/crouton-core/shared/seed`.
  *
- * NB: `layout_configs.id` is a global primary key, so this seeds the one default
- * layout for the POC's single seeded team; multi-team seeding is out of scope here.
+ * NB: `layout_configs` is keyed `(teamId, id)` (#2543), so the conflict target is
+ * `{ teamId, id }` — `{ id }` alone matches no constraint and SQLite rejects the
+ * statement (#5102).
  *
  * Only for an app that extends `@fyit/crouton-layout`: the generator writes the file
  * only for such apps; a leftover file elsewhere is skipped (#2249, #2282).
@@ -269,8 +340,8 @@ export function collectDefaultLayoutSql(appDir: string, core: any, teamId: strin
 
   const now = Math.floor(Date.now() / 1000)
   const id = parsed.id || 'default'
+  // `teamId` is part of the conflict key (below), so buildUpsert inserts it from there.
   const values = {
-    teamId,
     name: id,
     renderer: parsed.renderer || 'panes',
     // Object value → JSON literal (the `tree` column is `text({ mode: 'json' })`).
@@ -279,8 +350,8 @@ export function collectDefaultLayoutSql(appDir: string, core: any, teamId: strin
     updatedAt: now,
   }
 
-  consola.info(`Discovered default layout (${parsed.pattern || 'layout'}) → layout_configs[${id}]`)
-  return core.buildUpsert('layout_configs', { id }, values, { immutable: ['createdAt'] })
+  consola.info(`Discovered default layout (${parsed.pattern || 'layout'}) → layout_configs[${teamId}/${id}]`)
+  return core.buildUpsert('layout_configs', { teamId, id }, values, { immutable: ['createdAt'] })
 }
 
 /** Where a LOCAL seed must land: the sqlite file `nuxt dev` (`hub: { db: 'sqlite' }`) reads. */

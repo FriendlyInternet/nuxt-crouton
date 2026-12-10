@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-calendar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Swipeable week/month calendar views for nuxt-crouton - opt-in addon layer",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -29,7 +29,7 @@
     "@fyit/crouton-i18n": "workspace:*"
   },
   "peerDependencies": {
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "nuxt": "^3.0.0 || ^4.0.0",
     "@nuxt/ui": "^4.0.0"
   },

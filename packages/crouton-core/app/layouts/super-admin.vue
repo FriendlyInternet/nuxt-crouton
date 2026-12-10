@@ -14,8 +14,9 @@ const { t } = useT()
 </script>
 
 <template>
-  <!-- crouton-doc-scroll / crouton-page-frame / crouton-page-scroller: below lg the page itself scrolls (admin-doc-scroll.css, #4594) -->
-  <UDashboardGroup class="crouton-doc-scroll">
+  <!-- crouton-doc-scroll / crouton-page-frame / crouton-page-scroller: below lg the page itself scrolls (admin-doc-scroll.css, #4594);
+       bg-default: the fixed frame carries the screen colour so iOS Safari 26 tints its bottom-bar area from it, not from sampled pixels (#5086) -->
+  <UDashboardGroup class="crouton-doc-scroll bg-default">
     <!-- In #teleports (outside this fixed group) the pill's z-50 beats every slide-over and modal (#5077) -->
     <Teleport to="#teleports">
       <CroutonUserPill placement="fixed" on-top />

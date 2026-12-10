@@ -20,7 +20,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/plugins/route-locale.ts` | Sets the i18n locale from the address's `[locale]` param during startup (server-only `i18n:beforeLocaleSwitch`, once per request), so `<html lang>`, the menu and labels are in that language in the server HTML; a global middleware does the same on client navigation (#4417). Decided by `app/utils/route-locale.ts` (`localeFromRoute`), tested in `test/route-locale.test.ts` and `e2e/public-locale.smoke.spec.ts` |
 | `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
-| `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
+| `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per `adminNav.topLevel` collection · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
@@ -128,7 +128,9 @@ packages/crouton-pages/collections/pages/     # a Nuxt layer, extended by nuxt.c
 - Table `pages_versions` (`pagesVersions`, next to `pagesPages` in `collections/pages/server/database/schema.ts`):
   `id`, `teamId`, `pageId`, `locale`, `content` (the language's content exactly as saved), `createdAt`
   (`timestamp_ms`, so quick saves don't tie), `createdBy`; index on (`teamId`, `pageId`, `locale`, `createdAt`).
-- Written by the PATCH (`[pageId].patch.ts`) after the save: one row per language whose **content**
+- Written after a save by the shared core `server/utils/page-content-save.ts` (`keepPageVersions`, plus
+  `pageActivityMetadata` for History), called by the PATCH (`[pageId].patch.ts`) and by Claude's
+  `savePageContentForMcp` (`page-live-source.ts`, #5108): one row per language whose **content**
   really changed (`contentChanged`) and is not empty. Title/SEO-only changes, a removed language and a
   new title-only language write nothing. Create keeps no copy (the first save is the first copy).
 - Keeps the newest **20 per page per language**: the same request reads that team+page+language's ids

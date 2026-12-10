@@ -17,7 +17,9 @@
       "exportJson": "Exporteren als JSON",
       "byUser": "{action} door {name}",
       "unknownUser": "Onbekende gebruiker",
-      "fieldsChanged": "{n} veld | {n} velden"
+      "fieldsChanged": "{n} veld | {n} velden",
+      "viaAgent": "via {name}",
+      "aiApp": "AI-app"
     },
     "operation": {
       "create": "Aangemaakt",

@@ -5,7 +5,7 @@ import { createTestDb, installGlobals, type RequestState } from './setup-db'
 // member may read. Runs the REAL route handlers over an in-memory SQLite. Only
 // the auth helpers (switchable role) and the Nitro globals are stand-ins;
 // requireTeamAdmin mirrors the real one: 403 unless admin/owner.
-vi.mock('~~/server/db/schema', async () => {
+vi.mock('@fyit/crouton-auth/server/database/schema/auth', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }
 })

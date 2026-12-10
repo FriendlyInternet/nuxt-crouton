@@ -1,5 +1,5 @@
 /**
- * The eleven page tools (#3982, #4097, #4193, #4606, #4613, #4194), as plain functions with injected deps so
+ * The twelve page tools (#3982, #4097, #4193, #4606, #4613, #4194, #5108), as plain functions with injected deps so
  * the rules are testable without Nitro:
  *
  * - **Rule A — team isolation.** The team comes from the tool's `team` argument
@@ -7,9 +7,11 @@
  *   page or room is read (else `pas accès aux pages de cette équipe`). Every page
  *   tool then asks the page source for the page IN THAT TEAM; `null` →
  *   `page not found`, before any room is read or written.
- * - **Rule B — never save for the owner.** The tools only touch the page's live
- *   collab room (what the open editor shows). They never write the page record —
- *   the owner reviews and clicks Save. Exceptions: `create_page` (Rule C),
+ * - **Rule B — never save by themselves.** The live tools only touch the page's
+ *   live collab room (what the open editor shows). They never write the page
+ *   record — the owner reviews and clicks Save. `save_page` (#5108) saves the
+ *   live text into the page record only when the person asked: content only,
+ *   never status, publishedAt, slug, title or config. Exceptions: `create_page` (Rule C),
  *   `set_home_page`, which writes only the team's top-level page `order` (#4613),
  *   `update_page_settings`, which writes settings and per-locale title / slug /
  *   SEO (never status, publishedAt or content), and `move_page`, which writes
@@ -35,6 +37,7 @@ import {
   seedYFragment,
   yFragmentToTiptap,
   type FragmentEditOp,
+  type TiptapDoc,
   type TiptapNode
 } from '@fyit/crouton-collab/shared/tiptap-yjs'
 import type { PagesAccess } from './auth'
@@ -93,6 +96,17 @@ export interface PagesToolPageSource {
     /** `previousParentId` / `previousOrder` (#4843): where the page was before the move. */
     data: { pageId: string, parentId: string | null, order: number, previousParentId?: string | null, previousOrder?: number } | null
     error: 'page_not_found' | 'parent_not_found' | 'into_own_subpage' | null
+  }>
+  /** crouton-pages' content save (#5108): the given languages' live text, content only. Never publishes. */
+  savePageContentForMcp?: (teamId: string, userId: string, pageId: string, contents: Record<string, unknown>) => Promise<{
+    data: {
+      pageId: string
+      saved: string[]
+      before: Record<string, unknown> | null
+      after: Record<string, unknown> | null
+      metadata: Record<string, unknown>
+    } | null
+    error: 'page_not_found' | null
   }>
 }
 
@@ -179,6 +193,10 @@ export interface PagesToolActivityInput {
   after?: Record<string, unknown> | null
   /** The connection's person (`access.userId`). */
   userId: string
+  /** The consent row id (`access.tokenId`): which app connection did it (#5100). */
+  consentId?: string
+  /** Extra History metadata (#5108: a text save's `locales` / `itemTitle` / `versions`). */
+  metadata?: Record<string, unknown>
 }
 
 export interface PagesToolDeps {
@@ -193,6 +211,8 @@ export interface PagesToolDeps {
   checkLayout: (input: unknown, registry: any) => PagesToolLayoutCheck
   /** The app's default locale — a new page starts in it (the create endpoint's rule). */
   defaultLocale: string
+  /** The site's languages (crouton-i18n `supportedLocales`), for `save_page` (#5108). */
+  supportedLocales?: string[]
   /** The registered page type ids (`appId:typeId`, `layer:collection-detail`). */
   pageTypes: string[]
   /** The site's page types and editor blocks with their fields (#4606, `page-catalog.ts`). */
@@ -246,12 +266,18 @@ async function recordPageActivity(deps: PagesToolDeps, input: PagesToolActivityI
   }
 }
 
-interface PageChange { before?: Record<string, unknown> | null, after?: Record<string, unknown> | null }
+interface PageChange { before?: Record<string, unknown> | null, after?: Record<string, unknown> | null, metadata?: Record<string, unknown> }
 
 /** One `update` entry for the page (#4843); `null` change = nothing to record. */
-async function recordPageUpdate(deps: PagesToolDeps, teamId: string, userId: string, itemId: string, change: PageChange | null): Promise<void> {
+async function recordPageUpdate(deps: PagesToolDeps, teamId: string, access: PagesAccess, itemId: string, change: PageChange | null): Promise<void> {
   if (!change) return
-  await recordPageActivity(deps, { teamId, operation: 'update', itemId, before: change.before ?? null, after: change.after ?? null, userId })
+  await recordPageActivity(deps, { teamId, operation: 'update', itemId, ...changeFields(change), userId: access.userId, consentId: access.tokenId })
+}
+
+/** The entry's before / after (null when missing) and its metadata, when any. */
+function changeFields(change: PageChange): Pick<PagesToolActivityInput, 'before' | 'after' | 'metadata'> {
+  const metadata = change.metadata ? { metadata: change.metadata } : {}
+  return { before: change.before ?? null, after: change.after ?? null, ...metadata }
 }
 
 type HomeData = NonNullable<Awaited<ReturnType<NonNullable<PagesToolPageSource['setHomePageForMcp']>>>['data']>
@@ -393,7 +419,7 @@ async function editLive(
   return ok({
     blocks: blockList(yFragmentToTiptap(out.doc.getXmlFragment(name))),
     ...extra,
-    note: 'Changed in the open editor. The owner reviews and clicks Save.'
+    note: 'Changed in the open editor. The owner reviews and clicks Save, or call save_page if they asked you to save.'
   })
 }
 
@@ -555,7 +581,8 @@ export async function createPageTool(
       operation: 'create',
       itemId: out.data.pageId,
       after: { id: out.data.pageId, title: args.title, slug: args.slug, status: 'draft' },
-      userId: access.userId
+      userId: access.userId,
+      consentId: access.tokenId
     })
     return ok({
       pageId: out.data.pageId,
@@ -600,7 +627,7 @@ export async function setHomePageTool(
     if (!out.data) return fail(out.error === 'not_root' ? NOT_ROOT_ERROR : PAGE_NOT_FOUND_ERROR)
     await signalPagesChanged(deps, teamId)
     // One entry for the page that became home — never one per renumbered page
-    await recordPageUpdate(deps, teamId, access.userId, out.data.pageId, homeChange(out.data))
+    await recordPageUpdate(deps, teamId, access, out.data.pageId, homeChange(out.data))
     const draft = out.data.status !== 'published'
     return ok({
       pageId: out.data.pageId,
@@ -648,7 +675,7 @@ async function saveSettings(access: PagesAccess, teamId: string, args: SettingsA
   if (!deps.pages.updatePageSettingsForMcp) return fail('update_page_settings is not available on this site')
   const out = await deps.pages.updatePageSettingsForMcp(teamId, access.userId, args.pageId, input)
   if (!out.data) return fail(settingsErrorMessage(out))
-  await recordPageUpdate(deps, teamId, access.userId, out.data.pageId, out.data)
+  await recordPageUpdate(deps, teamId, access, out.data.pageId, out.data)
   return ok({ pageId: out.data.pageId, status: out.data.status, changed, note: RELOAD_NOTE })
 }
 
@@ -681,6 +708,60 @@ function settingsErrorMessage(out: SettingsOutcome): string {
   return `slug "${clash.slug}" is already used by another page here (${clash.locale})`
 }
 
+const NOTHING_TO_SAVE = 'nothing to save'
+
+/**
+ * Save the page's live text into the saved page (#5108), for the given languages
+ * or every language the page or the site has — only those with live text. Refusals
+ * and "nothing to save" write nothing: no access (Rule A), a page not in this team
+ * (checked before any room read), no live text, or text equal to the saved text.
+ * Content only; never publishes.
+ */
+export async function savePageTool(
+  ctx: PagesAccess | undefined,
+  args: { team: string, pageId: string, locales?: string[] },
+  deps: PagesToolDeps
+): Promise<PagesToolResult> {
+  return withTeam(ctx, args.team, deps, async (access, teamId) => {
+    const stored = await deps.pages.getStoredPageContentForMcp(teamId, args.pageId, deps.defaultLocale)
+    if (!stored) return fail(PAGE_NOT_FOUND_ERROR)
+    const candidates = args.locales ?? await pageAndSiteLocales(deps, teamId, args.pageId)
+    const live = await deps.room.readCollabRoomDoc(roomRef(teamId, access, args.pageId))
+    const contents = liveContents(live.doc, candidates)
+    if (!Object.keys(contents).length) return ok({ saved: [], note: NOTHING_TO_SAVE })
+    return saveContents(access, teamId, args.pageId, contents, deps)
+  })
+}
+
+/** Write the live docs through the page source, then one Activité entry when anything was saved. */
+async function saveContents(access: PagesAccess, teamId: string, pageId: string, contents: Record<string, TiptapDoc>, deps: PagesToolDeps): Promise<PagesToolResult> {
+  if (!deps.pages.savePageContentForMcp) return fail('saving is not available on this site')
+  const out = await deps.pages.savePageContentForMcp(teamId, access.userId, pageId, contents)
+  if (!out.data) return fail(PAGE_NOT_FOUND_ERROR)
+  if (!out.data.saved.length) return ok({ saved: [], note: NOTHING_TO_SAVE })
+  const { before, after, metadata } = out.data
+  await recordPageUpdate(deps, teamId, access, out.data.pageId, { before, after, metadata })
+  return ok({ pageId: out.data.pageId, saved: out.data.saved, note: RELOAD_NOTE })
+}
+
+/** The page's translation languages plus the site's languages, once each. */
+async function pageAndSiteLocales(deps: PagesToolDeps, teamId: string, pageId: string): Promise<string[]> {
+  const pages = await deps.pages.listTeamPagesForMcp(teamId) as Array<{ id?: string, translations?: Record<string, unknown> }>
+  const page = pages.find(p => p?.id === pageId)
+  return [...new Set([...Object.keys(page?.translations ?? {}), ...(deps.supportedLocales ?? [])])]
+}
+
+/** Each candidate language whose live fragment has content, as TipTap JSON (the editor's own conversion). */
+function liveContents(doc: Y.Doc | null, locales: string[]): Record<string, TiptapDoc> {
+  const out: Record<string, TiptapDoc> = {}
+  if (!doc) return out
+  for (const locale of locales) {
+    const fragment = doc.getXmlFragment(fragmentName(locale))
+    if (hasFragmentContent(fragment)) out[locale] = yFragmentToTiptap(fragment)
+  }
+  return out
+}
+
 const MOVE_ERRORS: Record<string, string> = {
   parent_not_found: 'parent page not found',
   into_own_subpage: 'a page can\'t be moved under itself or one of its own subpages'
@@ -701,7 +782,7 @@ export async function movePageTool(
     if (!deps.pages.movePageForMcp) return fail('move_page is not available on this site')
     const out = await deps.pages.movePageForMcp(teamId, access.userId, args.pageId, args.parentId, args.order)
     if (!out.data) return fail(MOVE_ERRORS[String(out.error)] ?? PAGE_NOT_FOUND_ERROR)
-    await recordPageUpdate(deps, teamId, access.userId, out.data.pageId, moveChange(out.data))
+    await recordPageUpdate(deps, teamId, access, out.data.pageId, moveChange(out.data))
     return ok({ pageId: out.data.pageId, parentId: out.data.parentId, order: out.data.order, note: RELOAD_NOTE })
   })
 }

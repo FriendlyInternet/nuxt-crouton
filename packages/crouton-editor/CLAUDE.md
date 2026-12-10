@@ -105,6 +105,8 @@ When `enableImageUpload` is `true`:
 Block-based editor with support for custom NodeView blocks and property panel editing.
 Built on CroutonEditorSimple, designed for structured page content.
 
+In live-editing mode (`yxmlFragment`) the editor stays mounted but hidden and read-only behind a spinner until live editing has attached: its schema feeds the pre-open check, so it is never replaced with `v-if` (#4453).
+
 ```vue
 <CroutonEditorBlocks
   v-model="content"

@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
+      // Same runtime the Nuxt UI module aliases `#ui` to, so `formStateInjectionKey` matches (#5132)
+      '#ui': resolve(import.meta.dirname, 'node_modules/@nuxt/ui/dist/runtime'),
       '#build/crouton-collection-forms.mjs': resolve(import.meta.dirname, 'tests/components/mocks/collection-forms.ts')
     }
   },

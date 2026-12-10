@@ -63,6 +63,6 @@ pnpm exec vitest run --root packages/crouton-catalog
 (Avoid `pnpm --filter @fyit/crouton-catalog test` as a proof: on a mistyped filter it prints
 "No projects matched" and exits 0.)
 
-Typecheck is listed under `excluded` (#5054) in `scripts/typecheck-packages.json`: checked
-standalone, `~~/server/db/schema` resolves to this package's own schema (no `user` export), so
-its generated `queries.ts` errors (TS2305) — same shape as crouton-assets.
+Typecheck is on the `gate` list in `scripts/typecheck-packages.json`. `queries.ts` imports `user`
+from `@fyit/crouton-auth/server/database/schema/auth`, never through `~~/server/db/schema`;
+`tsconfig.module.json` checks the manifest, `required-locale.ts` and `seed/`.

@@ -85,6 +85,62 @@ test('timeout → ❌ with "timeout" in the tail (real process killed)', async (
   assert.match(r.tail, /start/)
 })
 
+// #5138: a background job that keeps the output pipe open must not hold the line until the timeout.
+const gone = async (pid, withinMs = 2000) => {
+  const end = Date.now() + withinMs
+  while (Date.now() < end) {
+    try { process.kill(pid, 0) } catch { return true }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return false
+}
+
+test('#5138 T1: a line leaving a background job on the pipe resolves when bash exits', async () => {
+  const started = Date.now()
+  const r = await execCommand('(cd /tmp && sleep 30 > /dev/null 2>&1 &) && echo hi', { timeoutMs: 10_000 })
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`)
+  assert.equal(r.code, 0)
+  assert.equal(r.timedOut, false)
+  assert.equal(r.output.trim(), 'hi')
+})
+
+test('#5138 T2: a background process the line started is killed when bash exits', async () => {
+  const pidfile = join(mkdtempSync(join(tmpdir(), 'plan-checks-')), 'pid')
+  const started = Date.now()
+  // bash waits for the pidfile before exiting, so the pid is recorded before the group is stopped.
+  const r = await execCommand(`{ sleep 30 & echo $! > ${pidfile}; wait; } & until [ -s ${pidfile} ]; do sleep 0.01; done`, { timeoutMs: 10_000 })
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`)
+  assert.equal(r.code, 0)
+  assert.equal(r.timedOut, false)
+  const pid = Number(readFileSync(pidfile, 'utf8').trim())
+  assert.ok(pid > 0)
+  assert.ok(await gone(pid), `pid ${pid} still running`)
+})
+
+test('#5138 T3: runChecks — line 1 starts a background job, line 2 sees it gone, both ✅', async () => {
+  const pidfile = join(mkdtempSync(join(tmpdir(), 'plan-checks-')), 'pid')
+  const started = Date.now()
+  const results = await runChecks([
+    { id: 'T1', what: 'bg', type: 'run', detail: `(sleep 30 & echo $! > ${pidfile}) && echo started` },
+    { id: 'T2', what: 'gone', type: 'run', detail: `sleep 0.3; ! kill -0 $(cat ${pidfile}) 2>/dev/null` },
+  ], { timeoutMs: 10_000 })
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`)
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'pass'])
+})
+
+test('#5138 guard: a non-zero exit code still comes back as-is', async () => {
+  const r = await execCommand('exit 3', { timeoutMs: 10_000 })
+  assert.equal(r.code, 3)
+  assert.equal(r.timedOut, false)
+})
+
+test('#5138 guard: a foreground hang still times out', async () => {
+  const started = Date.now()
+  const r = await execCommand('sleep 30', { timeoutMs: 1000 })
+  assert.ok(Date.now() - started < 5000)
+  assert.equal(r.timedOut, true)
+})
+
 test('plan by a non-bot author is ignored (treated as no plan) and nothing runs', async () => {
   const ran = []
   const r = await pipeline({ comments: [c(1, PLAN, 'pmcp'), c(2, GO)], exec: async (cmd) => { ran.push(cmd); return { code: 1 } } })

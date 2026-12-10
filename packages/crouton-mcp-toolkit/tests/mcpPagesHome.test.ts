@@ -136,6 +136,7 @@ describe('set_home_page records one Activité entry (#4843)', () => {
       operation: 'update',
       itemId: 'draft',
       userId: 'user_1',
+      consentId: 'tok1',
       before: { order: 2 },
       after: { order: 0 }
     })

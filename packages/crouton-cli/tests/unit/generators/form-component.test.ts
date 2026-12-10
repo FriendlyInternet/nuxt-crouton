@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { generateFormComponent } from '../../../lib/generators/form-component.ts'
+import { generateFormComponent, defaultLabelField } from '../../../lib/generators/form-component.ts'
 import {
   formComponentData,
   formWithHierarchyData,
@@ -298,5 +298,51 @@ describe('generateFormComponent — schema default on the edit path (#4446)', ()
     const result = generateFormComponent(formComponentData, minimalConfig)
     expect(result).not.toContain('typeDefaults')
     expect(result).toContain('if (initialRecord[key] === null && defaultRecord[key] !== null)')
+  })
+})
+
+// #5105 — the reference picker labels items by the TARGET's label field, not always `title`.
+describe('generateFormComponent — default picker label (#5105)', () => {
+  const invoiceData = (refLabelFields?: Map<string, string>, clientMeta: Record<string, any> = {}) => ({
+    ...formComponentData,
+    ...(refLabelFields ? { refLabelFields } : {}),
+    fields: withComponent([
+      { name: 'number', type: 'string', meta: { required: true } },
+      { name: 'clientId', type: 'string', refTarget: 'clients', meta: clientMeta },
+    ]),
+  })
+
+  it('labels and searches by `name` when the target has `name`', () => {
+    const result = generateFormComponent(invoiceData(new Map([['clients', 'name']])), minimalConfig)
+    expect(result).toContain('label-key="name"')
+    expect(result).toContain(`:filter-fields="['name']"`)
+  })
+
+  it('emits no label-key for a `title` target (unchanged output)', () => {
+    const withTitle = generateFormComponent(invoiceData(new Map([['clients', 'title']])), minimalConfig)
+    const without = generateFormComponent(invoiceData(), minimalConfig)
+    expect(withTitle).not.toContain('label-key=')
+    expect(withTitle).toBe(without)
+  })
+
+  it('lets meta.labelField beat the target default', () => {
+    const result = generateFormComponent(invoiceData(new Map([['clients', 'name']]), { labelField: 'email' }), minimalConfig)
+    expect(result).toContain('label-key="email"')
+    expect(result).not.toContain('label-key="name"')
+  })
+
+  it('emits no label-key without a label map', () => {
+    expect(generateFormComponent(invoiceData(), minimalConfig)).not.toContain('label-key=')
+  })
+
+  it('defaultLabelField picks title > name > first required non-ref string > undefined', () => {
+    expect(defaultLabelField([{ name: 'name', type: 'string' }, { name: 'title', type: 'string' }])).toBe('title')
+    expect(defaultLabelField([{ name: 'email', type: 'string', meta: { required: true } }, { name: 'name', type: 'string' }])).toBe('name')
+    expect(defaultLabelField([
+      { name: 'notes', type: 'string' },
+      { name: 'ownerId', type: 'string', refTarget: 'users', meta: { required: true } },
+      { name: 'email', type: 'string', meta: { required: true } },
+    ])).toBe('email')
+    expect(defaultLabelField([{ name: 'amount', type: 'number', meta: { required: true } }])).toBeUndefined()
   })
 })

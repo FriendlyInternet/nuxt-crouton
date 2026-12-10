@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-i18n",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "i18n layer extending nuxt-crouton for multi-language support",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -53,8 +53,8 @@
   },
   "peerDependencies": {
     "nuxt": "^4.0.0",
-    "@fyit/crouton-auth": "workspace:0.x",
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "drizzle-orm": ">=0.30.0",
     "zod": "^4.0.0"
   },
