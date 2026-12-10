@@ -587,7 +587,7 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 
 ## CroutonTabs
 
-CroutonTabs — the one tab strip (#5058). Nuxt UI `UTabs` (no content panels) on a sticky, auto-hiding `CroutonSubBar`. The look comes from ONE app-config value, `croutonTabs.variant` ('link' default \| 'pill'); no screen passes its own variant. The list scrolls sideways (`SCROLL_ROW_X`); labels always show next to their icons, also on a phone.
+CroutonTabs — the one tab strip (#5058). Nuxt UI `UTabs` (no content panels) on a sticky, auto-hiding `CroutonSubBar`. The look comes from ONE app-config value, `croutonTabs.variant` ('link' default \| 'pill'); no screen passes its own variant. The list scrolls sideways (`SCROLL_ROW_X`); labels always show next to their icons, also on a phone. `#default`: the label slot (#5139).
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |

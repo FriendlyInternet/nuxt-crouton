@@ -141,7 +141,7 @@ if (FIXTURE === 'with-pages') test.describe('pill on top (with-pages)', () => {
     await expect(editor).toBeVisible()
 
     // 4. A modal opened from the editor (make a change → Save ▾ → Reset to last save): the pill is still topmost
-    await editor.getByRole('button', { name: 'Settings', exact: true }).click()
+    await editor.getByRole('tab', { name: 'Settings', exact: true }).click()
     await editor.locator('input[name="translations.en.title"]').fill('Pill top seed changed')
     // two "More" buttons: the ⋯ overflow, then the arrow on the Save split button
     await editor.getByRole('button', { name: 'More' }).last().click()
