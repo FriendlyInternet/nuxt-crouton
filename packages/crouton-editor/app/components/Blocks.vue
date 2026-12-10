@@ -143,6 +143,12 @@ const collabAttach = computed(() => collabReady.value && contentFits.value)
 // so a failed check never leaves a spinner turning.
 const collabWaiting = computed(() => !!props.yxmlFragment && showEditor.value && !collabAttach.value)
 
+// Template bindings for the editor, kept in script so the template stays under the
+// complexity limit. Read-only until the content fits and (in collab) live editing attaches.
+const editorEditable = computed(() => props.editable && contentFits.value && (!props.yxmlFragment || collabAttach.value))
+const editorClass = computed(() => ['h-full', { invisible: collabWaiting.value }])
+const editorAriaHidden = computed(() => collabWaiting.value || undefined)
+
 // Key to force editor recreation when collab mode changes
 // This ensures the Collaboration extension is properly initialized
 const editorKey = computed(() => {
@@ -790,13 +796,13 @@ defineExpose({
         v-model="(content as any)"
         :content-type="contentType"
         :placeholder="placeholder"
-        :editable="editable && contentFits && (!yxmlFragment || collabAttach)"
+        :editable="editorEditable"
         :autofocus="autofocus"
         :starter-kit="(starterKitOptions as any)"
         :extensions="allExtensions"
         :handlers="(blockHandlers as any)"
-        :class="['h-full', { invisible: collabWaiting }]"
-        :aria-hidden="collabWaiting || undefined"
+        :class="editorClass"
+        :aria-hidden="editorAriaHidden"
         :ui="{
           root: 'h-full flex flex-col',
           content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
