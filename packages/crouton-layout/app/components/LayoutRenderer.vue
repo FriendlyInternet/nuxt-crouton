@@ -212,6 +212,10 @@ const hugAlongAxis = computed<boolean[]>(() => {
     return (horizontal ? d.width : d.height) === 'hug'
   })
 })
+// Stacked (#5099): a Fit pane is as tall as what it shows — no 288px floor; Fill panes and sub-splits (always derive fill) keep it.
+const stackedHug = computed<boolean[]>(() =>
+  props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value).height === 'hug') : [],
+)
 const hasHug = computed(() =>
   props.node.type === 'split' && !inPlace.value && !shouldStack.value && hugAlongAxis.value.some(Boolean),
 )
@@ -507,7 +511,8 @@ const PaneCollapseSync = defineComponent({
         v-for="(child, i) in node.children"
         :key="i"
         data-crouton-pane
-        class="croutonpane min-h-72 w-full shrink-0"
+        class="croutonpane w-full shrink-0"
+        :class="{ 'min-h-72': !stackedHug[i] }"
       >
         <CroutonLayoutRenderer
           :node="child"
