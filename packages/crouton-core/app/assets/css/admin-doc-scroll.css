@@ -69,3 +69,23 @@
     padding-bottom: calc(100lvh - 100dvh);
   }
 }
+
+/*
+ * TEMP colour test #5086 — every layer gets a loud solid colour so the owner
+ * can read off, on an iPhone, which layer Safari paints the strip above its
+ * bottom bar from. Only on admin pages (`:has(.crouton-doc-scroll)`). Remove
+ * this whole block in the next round.
+ */
+/* TEMP colour test #5086 — html (page canvas): yellow */
+html:has(.crouton-doc-scroll) { background: #ffff00 !important; }
+/* TEMP colour test #5086 — body: orange */
+body:has(.crouton-doc-scroll) { background: #ff8800 !important; }
+/* TEMP colour test #5086 — admin frame and its ::before backdrop: red */
+.crouton-doc-scroll,
+.crouton-doc-scroll::before { background: #ff0000 !important; }
+/* TEMP colour test #5086 — full-screen fill screens: blue */
+.crouton-doc-scroll [data-crouton-fill] { background: #0000ff !important; }
+/* TEMP colour test #5086 — slide-over / modal content box: green */
+body:has(.crouton-doc-scroll) [data-slot=content][role=dialog] { background: #00ff00 !important; }
+/* TEMP colour test #5086 — slide-over / modal dimmed overlay: magenta */
+body:has(.crouton-doc-scroll) [data-slot=overlay] { background: #ff00ff !important; }
