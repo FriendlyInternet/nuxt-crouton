@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Authentication layer for Nuxt applications using Better Auth with teams, passkeys, and 2FA support",
   "type": "module",
   "exports": {

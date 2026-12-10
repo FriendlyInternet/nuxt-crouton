@@ -1,0 +1,13 @@
+# @fyit/crouton-mcp-toolkit
+
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [3e6bf2e]
+  - @fyit/crouton-core@0.2.0
+  - @fyit/crouton-auth@0.2.0
+  - @fyit/crouton-collab@0.2.0
+  - @fyit/crouton-layout@0.2.0
+  - @fyit/crouton-pages@0.2.0
+  - @fyit/crouton-themes@0.2.0
