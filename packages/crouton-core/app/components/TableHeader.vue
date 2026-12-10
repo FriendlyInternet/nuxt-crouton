@@ -68,7 +68,7 @@
             :variant="getVariant('solid')"
             @click="handleCreate"
           >
-            <span>{{ t('common.create') }} <span class="hidden md:inline">{{ useFormatCollections().collectionWithCapitalSingular(collection) }}</span></span>
+            <span>{{ t('common.create') }} <span class="hidden md:inline">{{ collectionWithCapitalSingular(collection) }}</span></span>
           </UButton>
         </template>
       </UDashboardNavbar>
@@ -87,6 +87,7 @@ const inViewer = inject(CROUTON_VIEWER_HEADER_KEY, false)
 const inTabsPanel = inject(CROUTON_TABS_PANEL_KEY, false)
 const { open } = useCrouton()
 const { getConfig } = useCollections()
+const { collectionWithCapitalSingular } = useFormatCollections()
 
 const props = withDefaults(defineProps<{
   title?: string
