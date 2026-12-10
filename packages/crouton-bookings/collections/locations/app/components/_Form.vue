@@ -242,6 +242,7 @@
           <CroutonI18nInput
             v-model="(state.translations as any)"
             :fields="['title', 'content']"
+            :required-fields="['title']"
             :default-values="{
               title: state.title || '',
               content: state.content || ''
@@ -280,6 +281,7 @@
 <script setup lang="ts">
 import type { LocationData } from '../../../../app/types/booking'
 import { applyDefaultLocaleLocationFields } from '../utils/applyDefaultLocaleLocationFields'
+import { locationErrorTab } from '../utils/locationFormTabs'
 import useBookingsLocationsForm from '../composables/useBookingsLocations'
 import {
   addProduct,
@@ -332,33 +334,13 @@ const memberItems = computed(() =>
 // Form layout: 4 tabs
 const navigationItems = computed(() => [
   { label: t('bookings.locationForm.tabLocation'), value: 'location', icon: 'i-lucide-map-pin' },
-  { label: t('bookings.locationForm.tabSettings'), value: 'settings', icon: 'i-lucide-settings' },
   { label: t('bookings.locationForm.tabBookings'), value: 'bookings', icon: 'i-lucide-calendar' },
-  { label: t('bookings.locationForm.tabContent'), value: 'content', icon: 'i-lucide-globe' }
+  { label: t('bookings.locationForm.tabContent'), value: 'content', icon: 'i-lucide-globe' },
+  { label: t('bookings.locationForm.tabSettings'), value: 'settings', icon: 'i-lucide-settings' }
 ])
 
 const tabs = ref(true)
 const activeSection = ref('location')
-
-// Map field names to tabs for validation error indicators
-const fieldToGroup: Record<string, string> = {
-  title: 'location',
-  color: 'location',
-  street: 'location',
-  zip: 'location',
-  city: 'location',
-  content: 'location',
-  location: 'location',
-  allowedMemberIds: 'settings',
-  offerFullDay: 'bookings',
-  products: 'bookings',
-  maxBookingsPerMonth: 'bookings',
-  slots: 'bookings',
-  openDays: 'bookings',
-  slotSchedule: 'bookings',
-  blockedDates: 'bookings',
-  translations: 'content'
-}
 
 const validationErrors = ref<Array<{ name: string; message: string }>>([])
 
@@ -371,7 +353,7 @@ const handleValidationError = (event: any) => {
 const tabErrorCounts = computed(() => {
   const counts: Record<string, number> = {}
   validationErrors.value.forEach((error) => {
-    const tabName = fieldToGroup[error.name] || 'settings'
+    const tabName = locationErrorTab(error.name)
     counts[tabName] = (counts[tabName] || 0) + 1
   })
   return counts
