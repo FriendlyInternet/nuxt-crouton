@@ -14,8 +14,9 @@ const { t } = useT()
 </script>
 
 <template>
-  <!-- crouton-doc-scroll / crouton-page-frame / crouton-page-scroller: below lg the page itself scrolls (admin-doc-scroll.css, #4594) -->
-  <UDashboardGroup class="crouton-doc-scroll">
+  <!-- crouton-doc-scroll / crouton-page-frame / crouton-page-scroller: below lg the page itself scrolls (admin-doc-scroll.css, #4594);
+       bg-default: the fixed frame carries the screen colour so iOS Safari 26 tints its bottom-bar area from it, not from sampled pixels (#5086) -->
+  <UDashboardGroup class="crouton-doc-scroll bg-default">
     <CroutonUserPill placement="fixed" />
     <CroutonAdminSidebar context="super" />
     <div class="flex flex-col flex-1 min-w-0 min-h-0">

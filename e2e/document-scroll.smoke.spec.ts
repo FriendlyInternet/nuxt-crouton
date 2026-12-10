@@ -13,6 +13,11 @@
  *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
  *   T7 — a change there puts Save in the user pill's slide-out, fully on screen;
  *        saving shows the saved message and removes it (#4612).
+ *   T8 — Safari's bottom-edge pick (the first fixed/sticky full-width box at the
+ *        bottom middle) finds exactly one solid colour equal to body's on the
+ *        fixed layout builder (phone, light + dark, desktop); on the
+ *        page-scrolling collection list either no fixed box or that same
+ *        colour (#5086).
  *
  * Headless Chromium has no Safari toolbar: this measures the page-scroll
  * geometry Safari needs, not the bar itself (that is a manual iPhone check).
@@ -88,6 +93,32 @@ async function scrollPageToEnd(page: Page): Promise<void> {
     await new Promise(r => requestAnimationFrame(() => r(null)))
   })
 }
+
+/**
+ * Simplified copy of WebKit `LocalFrameView::fixedContainerEdges` (Safari 26's
+ * bar tint) for the bottom edge: hit-test the bottom middle (4px margin), walk
+ * up, keep solid backgrounds of boxes at least 90% wide, and stop at the first
+ * fixed/sticky full-width box. A transparent fixed frame yields `colors: []`,
+ * which makes Safari sample pixels / keep an older colour (#5086).
+ */
+const bottomEdge = (page: Page) => page.evaluate(() => {
+  const minW = 0.9 * innerWidth
+  const colors: string[] = []
+  let container = false
+  let el: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight - 5)
+  while (el && el !== document.documentElement) {
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    const bg = cs.backgroundColor
+    if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' && r.width >= minW && r.width > 10 && r.height > 10 && !colors.includes(bg)) colors.push(bg)
+    if ((cs.position === 'fixed' || cs.position === 'sticky') && r.width >= minW) {
+      container = true
+      break
+    }
+    el = el.parentElement
+  }
+  return { container, colors, body: getComputedStyle(document.body).backgroundColor }
+})
 
 const groupPosition = (page: Page) => page.locator('.crouton-doc-scroll').first()
   .evaluate(el => getComputedStyle(el).position)
@@ -165,6 +196,48 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     expect(await groupPosition(page)).toBe('fixed')
     const desk = await metrics(page)
     expect(desk.scrollHeight).toBe(desk.innerHeight)
+  })
+
+  // covers: T8
+  test('the fixed admin frame gives Safari\'s bottom edge one solid screen colour (#5086)', async ({ page }) => {
+    test.setTimeout(240000)
+    const slug = teamSlug()
+    const layoutUrl = `${base}/admin/${slug}/layout`
+    const waitFill = () => expect(page.locator('[data-crouton-fill]').first()).toBeAttached({ timeout: 60000 })
+    const expectSolid = async (label: string) => {
+      const edge = await bottomEdge(page)
+      expect(edge.container, `${label}: a fixed box at the bottom edge`).toBe(true)
+      expect(edge.colors, `${label}: one solid colour equal to body's`).toEqual([edge.body])
+    }
+
+    // (a) phone, light
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, layoutUrl)
+    await waitFill()
+    await expectSolid('phone light')
+
+    // (b) phone, dark
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await waitFill()
+    await expectSolid('phone dark')
+
+    // (c) desktop
+    await page.setViewportSize(DESKTOP)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await waitFill()
+    await expectSolid('desktop')
+
+    // (d) phone, page-scrolling collection list: no fixed box, or the same colour
+    await page.setViewportSize(PHONE)
+    await page.goto(collectionUrl(base, slug, 'mainItems'), { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+    const list = await bottomEdge(page)
+    expect(!list.container || (list.colors.length === 1 && list.colors[0] === list.body),
+      `collection list bottom edge: ${JSON.stringify(list)}`).toBe(true)
   })
 
   // covers: T2
