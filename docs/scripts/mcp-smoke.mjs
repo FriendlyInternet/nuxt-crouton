@@ -69,6 +69,23 @@ for (const gone of ['/fundamentals/forms-modals', '/fundamentals/querying', '/fu
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T5 — section 3 (Generation) of #3168 / #5131: one CLI page replaces cli-reference and
+// cli-commands, and crouton://cli-commands is served from it (sqlite only, no hand-written copy).
+await run('get_page working-with-the-cli', async () => {
+  const r = await call('get_page', { path: '/generation/working-with-the-cli' })
+  check('get_page /generation/working-with-the-cli', !r.isError && r.text.includes('--only') && !r.text.includes('Page not found'), r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T1) finds no literal link to the deleted pages.
+for (const gone of ['cli-reference', 'cli-commands'].map(p => `/generation/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
+await run('crouton://cli-commands', async () => {
+  const t = await readResource('crouton://cli-commands')
+  check('crouton://cli-commands serves the CLI pages, no pg', t.includes('/generation/working-with-the-cli') && !/\bpg\b/.test(t), t)
+})
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

@@ -21,9 +21,9 @@ Nuxt Crouton is a code generator and composable library that generates working C
 
 ## Generators
 
-- Generator Commands: /generators/commands
-- Schema Format: /generators/schema-format
-- Multi-Collection Setup: /generators/multi-collection
+- Working with the CLI: /generation/working-with-the-cli
+- Schema Format: /generation/schema-format
+- crouton.config.js: /generation/multi-collection
 
 ## Working with Data
 
