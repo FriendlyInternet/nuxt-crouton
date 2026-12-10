@@ -11,7 +11,7 @@
     "./editor": "./app/editor/index.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "build": "unbuild",
     "test": "vitest run",
     "dev": "unbuild --stub",
