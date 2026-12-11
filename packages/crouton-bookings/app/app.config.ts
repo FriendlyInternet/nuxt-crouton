@@ -21,8 +21,8 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 // crouton-charts) and show a hint without it; the chart counts what the list shows
 // (the store's filters go to the chart endpoint as its query).
 
-// Sizing (#3815): every block writes `sizing.height` out (Filters and New booking
-// `hug`, the rest `fill`) plus a `minHeight` floor picked from what the block draws.
+// Sizing (#3815): every block writes `sizing.height` out (Filters, New booking and
+// Calendar (only) `hug`, the rest `fill`) plus a `minHeight` floor picked from what the block draws.
 const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': {
     id: 'bookings-calendar',
@@ -48,9 +48,9 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'bookings',
     minWidth: 460,
-    // One week/month grid with its header.
-    minHeight: 360,
-    sizing: { width: 'fill', height: 'fill' },
+    // Fit (#5099): as tall as the week or month it shows; the floor is one week row with its header (140) + padding.
+    minHeight: 160,
+    sizing: { width: 'fill', height: 'hug' },
     defaultSize: 60,
     defaultConfig: { dateTap: 'auto', view: 'month', allowViewSwitch: true },
     configSchema: [

@@ -43,7 +43,7 @@ const LISTED = {
   'entity-form': 'fill',
   'stats': 'hug',
   'bookings-calendar': 'fill',
-  'bookings-calendar-only': 'fill',
+  'bookings-calendar-only': 'hug',
   'bookings-list': 'fill',
   'bookings-locations': 'fill',
   'bookings-filters': 'hug',
@@ -66,6 +66,7 @@ const BOOKINGS_IDS = ['bookings-calendar', 'bookings-calendar-only', 'bookings-l
 const leaf = (blockId: string): LayoutNode => ({ type: 'leaf', blockId } as LayoutNode)
 
 describe('block sizing contract (#3815)', () => {
+  // covers: T2
   it('every listed block derives its Fit/Fill and a minimum height', () => {
     for (const [id, height] of Object.entries(LISTED)) {
       const d = deriveSizing(leaf(id), registry)
