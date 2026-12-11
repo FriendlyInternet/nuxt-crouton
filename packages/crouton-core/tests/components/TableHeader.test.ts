@@ -9,7 +9,8 @@ const open = vi.fn()
 Object.assign(globalThis, {
   useT: () => ({ t: (k: string) => k }),
   useCrouton: () => ({ open }),
-  useCollections: () => ({ getConfig: () => undefined })
+  useCollections: () => ({ getConfig: () => undefined }),
+  useFormatCollections: () => ({ collectionWithCapitalSingular: (c: string) => c })
 })
 
 const stubs = {
@@ -28,8 +29,7 @@ async function mountHeader(provide: Record<symbol, unknown> = {}, props: Record<
     props: { title: 'Redirects', collection: 'croutonRedirects', createButton: true, ...props },
     global: {
       stubs,
-      provide,
-      mocks: { useFormatCollections: () => ({ collectionWithCapitalSingular: (c: string) => c }) }
+      provide
     }
   })
 }
