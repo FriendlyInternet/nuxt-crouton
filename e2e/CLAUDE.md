@@ -11,7 +11,7 @@ e2e/                         # the harness (Playwright) — NOT a workspace pack
   playwright.config.ts       # config; targets a fixture, sets up projects + webServer
   helpers.ts                 # shared, non-test module (config, auth flow, manifest loader)
   auth.setup.ts              # 'setup' project: log in / register + create team, save state
-  auth.smoke.spec.ts         # auth feature itself: logout/re-login, logged-out guard, team switch
+  auth.smoke.spec.ts         # auth feature itself: logout/re-login, logged-out guard, team switch (logged-out guard uses /admin/<team> when the fixture has no collections)
   collection.smoke.spec.ts   # generic, manifest-driven list + CRUD checks
   surface.smoke.spec.ts      # generic, manifest-driven package-surface checks (optional)
   card.smoke.spec.ts         # generic, manifest-driven: a name-resolved collection card renders in the List layout (with-bookings, #2824)
@@ -26,6 +26,7 @@ e2e/                         # the harness (Playwright) — NOT a workspace pack
   pill-on-top.smoke.spec.ts # with-pages: at 390×844 the user pill stays topmost over the editor slide-over and a modal, tapping it opens its menu on top without closing the editor, the slide-over ends above it, and its own account sheet covers it (#5077)
   document-scroll.smoke.spec.ts  # minimal: at 390×844 admin pages scroll the page with a sticky top bar; opted-out tools and 1280 keep the fixed box (#4594); minimal + with-pages + with-bookings: at 390×844 html and body have the admin frame's colour and exactly the colour the screen paints (light + dark; layout builder, collection list, Members, Pages workspace and under the page editor, Bookings), Safari's bottom-edge pick finds that one colour on the layout builder, the ☰ menu and page editor slide-overs run past the bottom, the pick finds their colour and their last item still ends on screen; 1280 leaves html untouched (#5086)
   team-theme.smoke.spec.ts   # any fixture: after a fresh sign-in (boot on /auth/login), Uiterlijk loads (#4551) and the team's theme applies with no reload (#4563)
+  mcp-oauth.smoke.spec.ts    # with-mcp-oauth only: MCP sign-in (DCR + PKCE, French consent, refresh); T2 boots a second dev server with CROUTON_MCP_OAUTH=0 on its own port/build dir (#4096)
   printing.smoke.spec.ts     # with-sales only: four-tier order→print→done + transport-routing (#1324) + router self-pairing (#1366) smoke vs an in-test fake :9100 printer (optional)
   team-requests.smoke.spec.ts # with-sales only: Team › Uitnodigingen / Leden ask for their list at most twice in 8 s, no reload loop (#4720)
   public-locale.smoke.spec.ts # with-pages only: server HTML of /<team>/<loc> (and a nested page) has lang=<loc>, the menu and labels in <loc>, over fr→nl→fr→en back to back; a client-side fr→nl→fr move switches them without a reload (#4417); first Tab on each language is the skip-to-content link and Enter moves focus to `<main id="main-content">` (#4422)
@@ -41,6 +42,7 @@ fixtures/                    # the apps under test — real crouton apps, one pe
   with-sales/                # + @fyit/crouton-printing + @fyit/crouton-sales (four-tier print + pairing smoke vs an in-test fake :9100 printer)
   with-devtools/             # + @fyit/crouton-devtools + @fyit/crouton-feedback (feedback glasses launcher mounts via devtools installModule)
   with-relations/            # core only: categories ← products (categoryId refTarget FK); CRUD both + CroutonFormReferenceSelect mounts
+  with-mcp-oauth/            # crouton-auth as the MCP sign-in provider + @fyit/crouton-mcp-toolkit (genericTools: false); no collections; runs mcp-oauth.smoke.spec.ts, flag on and off (#4096, #4127)
   <name>/                    # add more here
     e2e.manifest.json        # declares what to smoke (collections, fields)
 ```
