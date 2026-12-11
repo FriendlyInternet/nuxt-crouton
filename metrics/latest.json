@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-11T13:20:15Z",
-  "data_commit": "fd26dbc54314d71eba50c03428b53fe9f4ea0499",
+  "data_commit": "d51a9833f685aa1c47f2be435ded5f4ea6c160de",
   "gh_calls": {
     "by_hour": {
       "2026-12-05T00": {
@@ -2471,6 +2471,17 @@
       },
       "2026-12-11T17": {
         "by_workflow": {
+          "automerge-epic-subpr": 2,
+          "pipeline-metrics": 2
+        },
+        "core": 4,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 4
+      },
+      "2026-12-11T18": {
+        "by_workflow": {
           "automerge-epic-subpr": 2
         },
         "core": 2,
@@ -2727,14 +2738,14 @@
       },
       "2026-W50": {
         "automerge-epic-subpr": {
-          "core": 14144,
+          "core": 14146,
           "graphql": 17,
-          "jobs": 1427,
+          "jobs": 1428,
           "other": 8,
           "paged": 37,
           "refused": 0,
           "search": 0,
-          "total": 14169,
+          "total": 14171,
           "w": 0
         },
         "build-review": {
@@ -2859,14 +2870,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 14860,
+          "core": 14862,
           "graphql": 0,
-          "jobs": 112,
+          "jobs": 113,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 14860,
+          "total": 14862,
           "w": 0
         },
         "postmortem": {
