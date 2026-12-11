@@ -120,7 +120,7 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 - **Daily 06:45: pipeline review.** Opens a review ticket after every 10 closed epics. Proposals become tickets only after your `ok`. ([#3254](https://github.com/FriendlyInternet/nuxt-crouton/issues/3254))
 - **Daily 07:00: key check.** Tests a paid API key. Why: it ran empty unseen in July. ([#1327](https://github.com/FriendlyInternet/nuxt-crouton/issues/1327))
 - **Monday 06:30: quality numbers.** Made into a file that no workflow reads; the pipeline review collects its own. ([#3063](https://github.com/FriendlyInternet/nuxt-crouton/issues/3063))
-- **Monday 06:30: weekly chores.** Usage numbers, findings, the adviser, and cleaning merged branches (a dry run unless a repo setting is on). ([#2892](https://github.com/FriendlyInternet/nuxt-crouton/issues/2892)) On 7 December the adviser's AI was refused: "initiated by non-human actor". The allowed-bots setting is missing there. The raw findings were posted instead, and the run was green.
+- **Monday 06:30: weekly chores.** Usage numbers, findings, the adviser, and cleaning merged branches (a dry run unless a repo setting is on). ([#2892](https://github.com/FriendlyInternet/nuxt-crouton/issues/2892)) On 7 December the adviser's AI was refused: "initiated by non-human actor". The raw findings were posted instead, and the run was green. The step now allows the pipeline bot ([#5145](https://github.com/FriendlyInternet/nuxt-crouton/issues/5145)).
 - **First of the month, 05:00: skills email.** Why: notice unused or extra skills. ([#838](https://github.com/FriendlyInternet/nuxt-crouton/issues/838))
 - **The same clock refreshes the status app's inbox.** Every half hour, or when something changed on GitHub.
 

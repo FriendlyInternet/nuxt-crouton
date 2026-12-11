@@ -148,7 +148,7 @@ When a ticket closes, every label starting with `status:` is removed.
 - **`post-merge-red`: main's CI or E2E broke.** On the alarm ticket. Nothing removes it; the ticket closes when those jobs pass again. Read by the alarm. Why: nobody saw a red main for hours. ([#4784](https://github.com/FriendlyInternet/nuxt-crouton/issues/4784), report-failed-deploy.yml)
 - **`transient-infra`: a passing outage.** Added to the alarm ticket, which then does not ping you. Nothing removes or reads it. Why: false alarms. ([#1639](https://github.com/FriendlyInternet/nuxt-crouton/issues/1639), deploy-failure-report.mjs)
 - **`pipeline-review`: the review after every 10 closed epics.** Added by that job, which reads it to find the last one. Nothing removes it. Why: review by epic count, not by date (your words, 4 Nov). ([#3254](https://github.com/FriendlyInternet/nuxt-crouton/issues/3254), pipeline-review.mjs)
-- **`loop-station-advisor`: the weekly advice ticket.** Added by the Monday job, which reads it to find the open one. Nothing removes it. Why: turn numbers into decisions. ([#933](https://github.com/FriendlyInternet/nuxt-crouton/issues/933), weekly.yml)
+- **`loop-station-advisor`: the weekly advice ticket.** Added by the Monday job, which reads it to find the open one. Nothing removes it. The advisor's Claude step allows the pipeline bot, because the clock starts the job ([#4366](https://github.com/FriendlyInternet/nuxt-crouton/issues/4366)). Why: turn numbers into decisions. ([#933](https://github.com/FriendlyInternet/nuxt-crouton/issues/933), weekly.yml)
 
 ## Labels that only sort
 
