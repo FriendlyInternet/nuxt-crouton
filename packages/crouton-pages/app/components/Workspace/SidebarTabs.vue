@@ -10,8 +10,9 @@
  * gets it, as before. That only works while the tree is the wrapper's LAST element,
  * which is why the panel and tabs come first.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
+import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
 
 defineProps<{
   modelValue?: string | null
@@ -27,6 +28,12 @@ const { t } = useT()
 
 const isMobile = useBreakpoints(breakpointsTailwind).smaller('lg')
 const tab = ref<string | number>('pages')
+
+// A layout block became active → show its blocks (#5091). No switch back when it turns off.
+const { active: layoutActive } = useActiveLayoutInserter()
+watch(layoutActive, (on) => {
+  if (on) tab.value = 'blocks'
+})
 
 const tabItems = computed(() => [
   { label: t('pages.title'), value: 'pages' },

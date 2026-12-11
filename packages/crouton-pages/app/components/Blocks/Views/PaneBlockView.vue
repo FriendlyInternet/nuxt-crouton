@@ -25,6 +25,7 @@ import { NodeViewWrapper } from '@tiptap/vue-3'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { PaneBlockAttrs } from '../../../types/blocks'
 import { seedPaneLayout } from '../../../utils/pane-layout-edit'
+import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
 
 const props = defineProps<{
   node: { attrs: PaneBlockAttrs }
@@ -35,6 +36,8 @@ const props = defineProps<{
 }>()
 
 const { t } = useT()
+// The workspace Blocks panel (#5091) takes over the inner list where it exists.
+const { panelPresent } = useActiveLayoutInserter()
 
 const height = computed<number>(() => {
   const h = Number(props.node.attrs.height)
@@ -109,7 +112,11 @@ function saveLayout(tree: LayoutTree) {
 
       <!-- Inline composer -->
       <div :style="{ height: `${height}px` }">
-        <CroutonLayout v-model="layout" />
+        <CroutonLayout
+          v-model="layout"
+          :palette="!panelPresent"
+          :inserter-active="selected"
+        />
       </div>
     </div>
 

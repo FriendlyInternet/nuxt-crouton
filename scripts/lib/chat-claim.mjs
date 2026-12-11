@@ -18,7 +18,8 @@
  *     the ticket is already being built (`work-this` / `plan:approved` / `status:blocked`, or an
  *     open `work-<n>` PR), unless this chat holds its claim. It runs ALONGSIDE the label rule,
  *     never instead of it: `detectAdopts` + `decideAdoptGuard` are separate from
- *     `detectGuardedAction` + `decideClaimGuard`, and the hook refuses if either refuses.
+ *     `detectGuardedActions` (every action in the call, #4521) + `decideClaimGuard`, and the hook
+ *     refuses if either refuses.
  * `scripts/claim.mjs` (CLI + GitHub lookups) and `.claude/hooks/require-unclaimed.mjs` gather the
  * facts and call these.
  *
@@ -205,12 +206,16 @@ export function hasWorkerLine(body) {
 const decodeLabel = (s) => { try { return decodeURIComponent(s) } catch { return s } }
 
 // `gh issue edit N --add-label …work-this…` / `--remove-label …status:blocked…`
+// Every ticket the edit names is its own action (#4521); one that isn't a literal number makes
+// the whole edit unresolved, so an unreadable ticket can't ride along with a readable one.
 function detectIssueEdit(rest) {
   const kind = flagHasLabel(rest, '--add-label', 'work-this') ? 'add-work-this'
     : flagHasLabel(rest, '--remove-label', 'status:blocked') ? 'unblock' : null
-  if (!kind) return null
-  const number = firstNumber(rest)
-  return number ? { kind, number } : unresolved(kind, rest)
+  if (!kind) return []
+  const targets = issueEditTargets(rest)
+  const nums = targets.map(numberOf)
+  if (!targets.length || nums.some(n => !n)) return [unresolved(kind, rest)]
+  return nums.map(number => ({ kind, number }))
 }
 
 /** `gh pr|issue comment N --body "**Worker:** …"` or `--body-file f` (the hook reads f). */
@@ -218,15 +223,15 @@ function detectComment(rest) {
   const number = firstNumber(rest)
   const bodyFile = flagValues(rest, ['--body-file', '-F'])[0]
   const body = flagValues(rest, ['--body', '-b']).join('\n')
-  if (!bodyFile && !hasWorkerLine(body)) return null
-  if (!number) return { ...unresolved('worker-comment', rest), ...(bodyFile ? { bodyFile } : {}) }
-  return { kind: 'worker-comment', number, needsPrMap: true, ...(bodyFile ? { bodyFile } : {}) }
+  if (!bodyFile && !hasWorkerLine(body)) return []
+  if (!number) return [{ ...unresolved('worker-comment', rest), ...(bodyFile ? { bodyFile } : {}) }]
+  return [{ kind: 'worker-comment', number, needsPrMap: true, ...(bodyFile ? { bodyFile } : {}) }]
 }
 
 /** `gh api …/issues/N/labels … work-this` and `gh api -X DELETE …/issues/N/labels/status:blocked`. */
 function detectApi(all) {
   const path = all.find(w => /(?:^|\/)issues\/[^/\s]+\/labels/.test(w))
-  if (!path) return null
+  if (!path) return []
   const num = path.match(/issues\/([^/\s]+)\/labels/)[1]
   const method = (flagValues(all, ['-X', '--method'])[0] || '').toUpperCase()
   let kind = null
@@ -236,8 +241,8 @@ function detectApi(all) {
   } else if (all.some(w => /(^|[=,\s"[])work-this($|[,\s"\]])/.test(w))) {
     kind = 'add-work-this'
   }
-  if (!kind) return null
-  return /^\d+$/.test(num) ? { kind, number: Number(num) } : unresolved(kind, [num])
+  if (!kind) return []
+  return [/^\d+$/.test(num) ? { kind, number: Number(num) } : unresolved(kind, [num])]
 }
 
 const GH_DETECTORS = {
@@ -271,17 +276,18 @@ function detectGh(segment) {
   const { words, xargs } = commandWords(segment)
   // `bash -c "gh issue edit …"` / `sh -c '…'` — judge the inner command.
   if (['bash', 'sh', 'zsh'].includes(words[0]) && words[1] === '-c') return detectBashCommand(words[2])
-  if (words[0]?.split('/').pop() !== 'gh') return null
+  if (words[0]?.split('/').pop() !== 'gh') return []
   const detector = words[1] === 'api' ? (w) => detectApi(w.slice(2)) : GH_DETECTORS[`${words[1]} ${words[2]}`]
-  const action = detector ? detector(words) : null
-  return action && xargs && !action.unresolved ? { ...action, number: null, unresolved: 'xargs' } : action
+  const actions = detector ? detector(words) : []
+  return actions.map(a => xargs && !a.unresolved ? { ...a, number: null, unresolved: 'xargs' } : a)
 }
 
 const BASH_HINT = /work-this|status:blocked|status%3Ablocked|Worker:|--body-file|-F\b/i
 
+/** Every guarded action in every segment of a shell command (#4521) → a list. */
 function detectBashCommand(cmd) {
-  if (!BASH_HINT.test(String(cmd || ''))) return null
-  return segments(cmd).map(detectGh).find(Boolean) || null
+  if (!BASH_HINT.test(String(cmd || ''))) return []
+  return segments(cmd).flatMap(detectGh)
 }
 
 function detectBash(input) {
@@ -303,15 +309,19 @@ function detectAddComment(input) {
   return { kind: 'worker-comment', number, needsPrMap: true }
 }
 
+const asList = (detect) => (input) => { const a = detect(input); return a ? [a] : [] }
+
+// Each returns a list of actions (Bash can hold several; the MCP tools hold at most one).
 const TOOL_DETECTORS = {
   Bash: detectBash,
-  mcp__github__issue_write: detectIssueWrite,
-  mcp__github__add_issue_comment: detectAddComment,
+  mcp__github__issue_write: asList(detectIssueWrite),
+  mcp__github__add_issue_comment: asList(detectAddComment),
 }
 
 /**
- * Which guarded action (if any) a tool call performs.
- * → { kind: 'add-work-this'|'unblock'|'worker-comment', number, needsPrMap?, bodyFile?, labelsAfter?, unresolved? } | null
+ * Every guarded action a tool call performs (#4521) — several tickets in one `gh issue edit`,
+ * several commands joined with `&&`/`;`/`|`, `bash -c` inner commands. → an array (maybe empty) of
+ * { kind: 'add-work-this'|'unblock'|'worker-comment', number, needsPrMap?, bodyFile?, labelsAfter?, unresolved? }
  *
  * `unresolved` (number null) means the ticket isn't a literal number — `$n`, `{}`, xargs — and
  * `decideClaimGuard` refuses it without a lookup.
@@ -319,9 +329,14 @@ const TOOL_DETECTORS = {
  * `labelsAfter` (MCP issue_write) means "confirm against the issue's current labels" — see
  * `confirmLabelChange`. `bodyFile` means "confirm the file has a **Worker:** line".
  */
-export function detectGuardedAction(toolName, toolInput = {}) {
+export function detectGuardedActions(toolName, toolInput = {}) {
   const detector = TOOL_DETECTORS[toolName]
-  return detector ? detector(toolInput || {}) : null
+  return detector ? detector(toolInput || {}) : []
+}
+
+/** The first guarded action a tool call performs, or null — see `detectGuardedActions` for all. */
+export function detectGuardedAction(toolName, toolInput = {}) {
+  return detectGuardedActions(toolName, toolInput)[0] ?? null
 }
 
 // ── Detecting an adopt (putting a ticket under an epic, #4517) ──────────────────────────
@@ -340,11 +355,17 @@ export function issueEditTargets(rest = []) {
   const out = []
   for (let i = 0; i < rest.length; i++) {
     const w = rest[i]
-    if (!w.startsWith('-')) out.push(w)
+    if (BARE_REDIRECT.test(w)) i++ // `> /dev/null`, `2> err.txt`: the operator and its file
+    else if (JOINED_REDIRECT.test(w)) continue // `2>/dev/null`, `>out.txt`, `2>&1`
+    else if (!w.startsWith('-')) out.push(w)
     else if (ISSUE_EDIT_VALUE_FLAGS.has(w)) i++ // `--x v` uses up the value; `--x=v` is one word
   }
   return out
 }
+
+// Shell redirects are not tickets (#4521).
+const BARE_REDIRECT = /^\d*(>>?|<|>&|<&)$/
+const JOINED_REDIRECT = /^\d*(>>?|<)./
 
 export const ADOPT_HINT = /--parent|--add-sub-issue|sub_issues|addSubIssue/
 
@@ -531,7 +552,7 @@ export function ticketFromPr({ body, headRefName } = {}) {
 const who = (c) => `${c.chat}${c.name ? ` (${c.name})` : ''}`
 
 /**
- * action        — from detectGuardedAction (with `ticket` set when a PR was mapped)
+ * action        — one item from detectGuardedActions (with `ticket` set when a PR was mapped)
  * myChat        — this chat's short id ('' when unknown)
  * claims        — [{ issue, claim }] from the ticket up its parent chain (nearest first)
  * openBlockers  — numbers from the ticket's `Blocked-by:` that are still open

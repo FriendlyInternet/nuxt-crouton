@@ -5,7 +5,7 @@
 // Every interactive chat posts as the same account, so one chat's "fill the pipeline" sweep
 // started tickets another chat was driving (#3988, #3953 on 2026-11-16). A chat now CLAIMS what it
 // drives (`node scripts/claim.mjs claim <n>`); this hook refuses, for a ticket another live chat
-// claimed (directly or through its parent epic):
+// claimed (directly or through its parent epic) — every ticket in every part of the command, #4521:
 //   - adding `work-this`, removing `status:blocked`, and a `**Worker:**` comment on its PR;
 // for any chat, adding `work-this` to a ticket whose `Blocked-by:` issue is still open;
 // and (#4517) putting a ticket under an epic (`--parent`, `--add-sub-issue`, REST `sub_issues`,
@@ -21,7 +21,7 @@
 // freeze every chat (same choice as require-live-review-target.mjs).
 import { readFileSync } from 'node:fs'
 import {
-  confirmLabelChange, decideAdoptGuard, decideClaimGuard, detectAdopts, detectGuardedAction,
+  confirmLabelChange, decideAdoptGuard, decideClaimGuard, detectAdopts, detectGuardedActions,
   hasWorkerLine, issueNodeId, shortChatId, ticketFromPr,
 } from '../../scripts/lib/chat-claim.mjs'
 import { claimChain, confirmedColor, loadFacts, noColorHint } from '../../scripts/claim.mjs'
@@ -83,12 +83,12 @@ process.stdin.on('data', (c) => { raw += c })
 process.stdin.on('end', () => {
   let input = {}
   try { input = JSON.parse(raw) || {} } catch { process.exit(0) }
-  const action = labelActionOf(detectGuardedAction(input.tool_name, input.tool_input || {}))
+  const actions = detectGuardedActions(input.tool_name, input.tool_input || {}).map(labelActionOf).filter(Boolean)
   const adopts = detectAdopts(input.tool_name, input.tool_input || {})
-  if (!action && !adopts.length) process.exit(0)
+  if (!actions.length && !adopts.length) process.exit(0)
 
   // `$n` / `{}` / xargs: no ticket to look up, so refuse before any network.
-  const stuck = [action, ...adopts].find(a => a && a.unresolved)
+  const stuck = [...actions, ...adopts].find(a => a.unresolved)
   if (stuck) {
     process.stderr.write(decideClaimGuard({ action: stuck }).reason + '\n')
     process.exit(2)
@@ -98,7 +98,10 @@ process.stdin.on('end', () => {
   try {
     const facts = loadFacts()
     const myChat = shortChatId(input.session_id) || String(process.env.CROUTON_CHAT_ID || '').toLowerCase()
-    if (action) reason = labelReason(facts, action, myChat)
+    for (const a of actions) {
+      reason = labelReason(facts, a, myChat)
+      if (reason) break
+    }
     if (!reason && adopts.length) reason = adoptReason(facts, adopts, myChat)
     if (!reason && process.env.GITHUB_ACTIONS !== 'true' && !confirmedColor(facts, myChat)) reason = noColorHint(myChat)
   } catch (e) {

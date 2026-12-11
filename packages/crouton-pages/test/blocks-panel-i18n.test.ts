@@ -13,6 +13,23 @@ const expected = {
 }
 const locales = { en, nl, fr } as Record<string, any>
 
+// #5091 (P2) — the layout-blocks heading and line
+const layoutExpected = {
+  en: { layoutBlocks: 'Layout blocks', addingToLayout: 'Adding to the layout' },
+  nl: { layoutBlocks: 'Layoutblokken', addingToLayout: 'Toevoegen aan de layout' },
+  fr: { layoutBlocks: 'Blocs de mise en page', addingToLayout: 'Ajout dans la mise en page' }
+}
+
+describe('P2 (#5091) pages.workspace.blocksPanel layout keys', () => {
+  for (const [locale, strings] of Object.entries(layoutExpected)) {
+    it(`${locale} has layoutBlocks and addingToLayout`, () => {
+      const panel = locales[locale].pages.workspace.blocksPanel
+      expect(panel.layoutBlocks).toBe(strings.layoutBlocks)
+      expect(panel.addingToLayout).toBe(strings.addingToLayout)
+    })
+  }
+})
+
 describe('P3 pages.workspace.blocksPanel keys', () => {
   for (const [locale, strings] of Object.entries(expected)) {
     it(`${locale} has tab and noEditor`, () => {

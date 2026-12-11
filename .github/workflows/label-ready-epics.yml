@@ -9,6 +9,7 @@ name: label-ready-epics
 # janitor it ships its own workflow + a dry-run default, so a bug here can't touch anything
 # else. Set the repo variable LABEL_READY_EPICS_APPLY=true (or workflow_dispatch apply=true)
 # to actually write labels; until then it logs what it WOULD do and changes nothing.
+# Also warns (one comment per stall) on an epic branch with finished work that stalled (#5121, scripts/epic-stall-warn.mjs).
 
 on:
   # timer: the status app's clock (pocs/status/server/utils/clock-jobs.ts) — daily 05:00 UTC, an
@@ -49,3 +50,10 @@ jobs:
           # Apply when the manual input says so, OR the repo variable is set to true.
           APPLY: ${{ (github.event_name == 'workflow_dispatch' && inputs.apply) && 'true' || vars.LABEL_READY_EPICS_APPLY || 'false' }}
         run: node scripts/label-ready-epics.mjs
+
+      - name: Warn on stalled epic branches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST_REPO: ${{ github.repository }}
+          APPLY: ${{ (github.event_name == 'workflow_dispatch' && inputs.apply) && 'true' || vars.LABEL_READY_EPICS_APPLY || 'false' }}
+        run: node scripts/epic-stall-warn.mjs
