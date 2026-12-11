@@ -8,8 +8,8 @@ export const injectable = () => () => {}
 export const inject = () => () => {}
 export const singleton = () => () => {}
 
-// @better-auth/passkey stub
-export const passkey = () => ({
+// @better-auth/passkey stub — same signature as the real `passkey(options?)`
+export const passkey = (_options?: unknown) => ({
   id: 'passkey',
   endpoints: {},
   middlewares: [],
