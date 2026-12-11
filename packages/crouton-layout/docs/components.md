@@ -12,6 +12,8 @@ File: `app/components/Layout.vue`
 | `modelValue` | `LayoutTree \| null` | `null` | no | The layout tree to edit (v-model). `null` = empty canvas. |
 | `editable` | `boolean` | `true` | no | When false, render the read-only result only (no palette / edit chrome). |
 | `targetWidths` | `number[]` | `[1280, 768, 375]` | no | Container widths the viability badge checks against (px). |
+| `palette` | `boolean` | `true` | no | Show the inner block list. False where an outside Blocks panel takes over (#5091). |
+| `inserterActive` | `boolean` | `false` | no | While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). |
 
 | Event | Payload |
 | --- | --- |

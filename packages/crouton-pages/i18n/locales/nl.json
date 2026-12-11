@@ -33,7 +33,9 @@
       "selectPageToEdit": "Kies een pagina om te bewerken",
       "blocksPanel": {
         "tab": "Blokken",
-        "noEditor": "Klik in de tekst van de pagina om blokken toe te voegen"
+        "noEditor": "Klik in de tekst van de pagina om blokken toe te voegen",
+        "layoutBlocks": "Layoutblokken",
+        "addingToLayout": "Toevoegen aan de layout"
       }
     },
     "notFound": "Pagina niet gevonden",

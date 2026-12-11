@@ -33,7 +33,9 @@
       "selectPageToEdit": "Sélectionnez une page à modifier",
       "blocksPanel": {
         "tab": "Blocs",
-        "noEditor": "Cliquez dans le texte de la page pour ajouter des blocs"
+        "noEditor": "Cliquez dans le texte de la page pour ajouter des blocs",
+        "layoutBlocks": "Blocs de mise en page",
+        "addingToLayout": "Ajout dans la mise en page"
       }
     },
     "notFound": "Page non trouvée",
