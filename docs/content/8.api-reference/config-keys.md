@@ -8,7 +8,7 @@ icon: i-lucide-settings-2
 
 # Config keys
 
-The per-package settings an app can set: each package's manifest `configuration`. `crouton config` asks for them when the app extends the package (defaults in CI). For the top-level `crouton.config.js` shape (`collections`, `targets`, `dialect`) see the [CLI reference](/generation/cli-reference).
+The per-package settings an app can set: each package's manifest `configuration`. `crouton config` asks for them when the app extends the package (defaults in CI). For the top-level `crouton.config.js` shape (`collections`, `targets`, `dialect`) see [crouton.config.js](/generation/multi-collection).
 
 ## crouton-bookings
 

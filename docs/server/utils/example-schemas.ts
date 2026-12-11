@@ -122,7 +122,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       clientId: {
         type: 'string',
         refTarget: 'clients',
-        meta: { required: true, label: 'Client' }
+        meta: { required: true, label: 'Client', labelField: 'name' }
       },
       status: {
         type: 'string',
