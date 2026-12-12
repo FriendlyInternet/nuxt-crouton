@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-12-12T07:20:15Z",
-  "data_commit": "fbe56289357b88a7fba85926392e1a70fa1d265b",
+  "as_of": "2026-12-12T13:20:15Z",
+  "data_commit": "26793ae31617eb4bec658385b5a1dc2746ec7100",
   "gh_calls": {
     "by_hour": {
       "2026-12-06T00": {
@@ -2417,6 +2417,17 @@
       },
       "2026-12-12T12": {
         "by_workflow": {
+          "automerge-epic-subpr": 2,
+          "pipeline-metrics": 2
+        },
+        "core": 4,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 4
+      },
+      "2026-12-12T13": {
+        "by_workflow": {
           "automerge-epic-subpr": 2
         },
         "core": 2,
@@ -2673,14 +2684,14 @@
       },
       "2026-W50": {
         "automerge-epic-subpr": {
-          "core": 14191,
+          "core": 14193,
           "graphql": 17,
-          "jobs": 1450,
+          "jobs": 1451,
           "other": 8,
           "paged": 37,
           "refused": 0,
           "search": 0,
-          "total": 14216,
+          "total": 14218,
           "w": 0
         },
         "build-review": {
@@ -2805,14 +2816,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 15088,
+          "core": 15090,
           "graphql": 0,
-          "jobs": 131,
+          "jobs": 132,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 15088,
+          "total": 15090,
           "w": 0
         },
         "postmortem": {
@@ -11430,8 +11441,8 @@
           "green_on_rerun": 0,
           "green_same_sha": 0,
           "never_green": 2,
-          "rate": 0.0035,
-          "runs": 1445
+          "rate": 0.0034,
+          "runs": 1451
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -12175,7 +12186,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 561
+          "runs": 567
         },
         "housekeeping.yml/digest": {
           "failed": 0,
@@ -12763,7 +12774,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 126
+          "runs": 132
         },
         "pipeline-review.yml/count": {
           "failed": 0,
@@ -13087,7 +13098,7 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
-          "runs": 998
+          "runs": 1006
         },
         "status.yml/pr-comment": {
           "failed": 1,
@@ -13283,8 +13294,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 12944,
-        "runs_with_jobs": 12944
+        "eligible_runs": 12995,
+        "runs_with_jobs": 12995
       },
       "lines": {
         "building": {
@@ -13307,7 +13318,7 @@
         },
         "merging": {
           "failed": 6,
-          "runs": 4678,
+          "runs": 4698,
           "schedule_total": 0,
           "workflow_rate": 0.0013
         },
@@ -13319,7 +13330,7 @@
         },
         "scheduled": {
           "failed": 0,
-          "runs": 188,
+          "runs": 194,
           "schedule_total": 0,
           "workflow_rate": 0
         },
@@ -13334,8 +13345,8 @@
       "workflows": {
         "automerge-epic-subpr.yml": {
           "failed": 5,
-          "rate": 0.0035,
-          "runs": 1445
+          "rate": 0.0034,
+          "runs": 1451
         },
         "build-review.yml": {
           "failed": 3,
@@ -13400,7 +13411,7 @@
         "handoff-sweep.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 561
+          "runs": 567
         },
         "housekeeping.yml": {
           "failed": 0,
@@ -13460,7 +13471,7 @@
         "pipeline-metrics.yml": {
           "failed": 0,
           "rate": 0,
-          "runs": 126
+          "runs": 132
         },
         "pipeline-review.yml": {
           "failed": 0,
@@ -13530,7 +13541,7 @@
         "status.yml": {
           "failed": 1,
           "rate": 0.0004,
-          "runs": 2525
+          "runs": 2533
         },
         "sync-changelogs.yml": {
           "failed": 0,
