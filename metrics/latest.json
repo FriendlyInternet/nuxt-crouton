@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-12T00:20:15Z",
-  "data_commit": "57a9449398f227ac1f3e2f70baf3253fcccf4d46",
+  "data_commit": "c0769703dc4a412609a923e6d9171cb215dc026b",
   "gh_calls": {
     "by_hour": {
       "2026-12-06T00": {
@@ -2337,13 +2337,27 @@
       },
       "2026-12-12T05": {
         "by_workflow": {
-          "automerge-epic-subpr": 2
+          "automerge-epic-subpr": 2,
+          "pipeline-metrics": 2
         },
-        "core": 2,
+        "core": 4,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 2
+        "total": 4
+      },
+      "2026-12-12T06": {
+        "by_workflow": {
+          "automerge-epic-subpr": 8,
+          "on-pr-close": 0,
+          "release": 0,
+          "sync-changelogs": 6
+        },
+        "core": 8,
+        "graphql": 0,
+        "other": 6,
+        "search": 0,
+        "total": 14
       }
     },
     "by_week": {
@@ -2593,14 +2607,14 @@
       },
       "2026-W50": {
         "automerge-epic-subpr": {
-          "core": 14171,
+          "core": 14179,
           "graphql": 17,
-          "jobs": 1440,
+          "jobs": 1444,
           "other": 8,
           "paged": 37,
           "refused": 0,
           "search": 0,
-          "total": 14196,
+          "total": 14204,
           "w": 0
         },
         "build-review": {
@@ -2716,7 +2730,7 @@
         "on-pr-close": {
           "core": 521,
           "graphql": 0,
-          "jobs": 254,
+          "jobs": 255,
           "other": 0,
           "paged": 13,
           "refused": 0,
@@ -2725,14 +2739,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 15012,
+          "core": 15014,
           "graphql": 0,
-          "jobs": 124,
+          "jobs": 125,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 15012,
+          "total": 15014,
           "w": 0
         },
         "postmortem": {
@@ -2760,7 +2774,7 @@
         "release": {
           "core": 0,
           "graphql": 0,
-          "jobs": 55,
+          "jobs": 56,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -2782,12 +2796,12 @@
         "sync-changelogs": {
           "core": 0,
           "graphql": 0,
-          "jobs": 5,
-          "other": 30,
+          "jobs": 6,
+          "other": 36,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 30,
+          "total": 36,
           "w": 0
         },
         "teardown-on-removal": {
