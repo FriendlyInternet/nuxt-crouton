@@ -1,275 +1,8 @@
 {
-  "as_of": "2026-12-12T20:20:16Z",
-  "data_commit": "1a00e043fcc28ad6c4e43beaaff5e36f0a5e6688",
+  "as_of": "2026-12-13T00:20:15Z",
+  "data_commit": "fc040b66e74e73fb0135570e0bbedd27659049af",
   "gh_calls": {
     "by_hour": {
-      "2026-12-06T00": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 5
-        },
-        "core": 124,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 124
-      },
-      "2026-12-06T01": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T02": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 19
-        },
-        "core": 138,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 138
-      },
-      "2026-12-06T03": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T04": {
-        "by_workflow": {
-          "automerge-epic-subpr": 40,
-          "handoff-sweep": 8,
-          "pipeline-metrics": 2
-        },
-        "core": 49,
-        "graphql": 0,
-        "other": 1,
-        "search": 0,
-        "total": 50
-      },
-      "2026-12-06T05": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T06": {
-        "by_workflow": {
-          "automerge-epic-subpr": 138,
-          "on-pr-close": 0,
-          "pipeline-metrics": 2,
-          "sync-changelogs": 6
-        },
-        "core": 140,
-        "graphql": 0,
-        "other": 6,
-        "search": 0,
-        "total": 146
-      },
-      "2026-12-06T07": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 62
-        },
-        "core": 181,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 181
-      },
-      "2026-12-06T08": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 5
-        },
-        "core": 124,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 124
-      },
-      "2026-12-06T09": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T10": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T11": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T12": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T13": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T14": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 25
-        },
-        "core": 144,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 144
-      },
-      "2026-12-06T15": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 5
-        },
-        "core": 124,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 124
-      },
-      "2026-12-06T16": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T17": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T18": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T19": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T20": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 23
-        },
-        "core": 142,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 142
-      },
-      "2026-12-06T21": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
-      "2026-12-06T22": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 5
-        },
-        "core": 124,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 124
-      },
-      "2026-12-06T23": {
-        "by_workflow": {
-          "automerge-epic-subpr": 119,
-          "pipeline-metrics": 2
-        },
-        "core": 121,
-        "graphql": 0,
-        "other": 0,
-        "search": 0,
-        "total": 121
-      },
       "2026-12-07T00": {
         "by_workflow": {
           "automerge-epic-subpr": 119,
@@ -2538,6 +2271,17 @@
       },
       "2026-12-12T23": {
         "by_workflow": {
+          "automerge-epic-subpr": 2,
+          "pipeline-metrics": 8
+        },
+        "core": 10,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 10
+      },
+      "2026-12-13T00": {
+        "by_workflow": {
           "automerge-epic-subpr": 2
         },
         "core": 2,
@@ -2794,14 +2538,14 @@
       },
       "2026-W50": {
         "automerge-epic-subpr": {
-          "core": 14213,
+          "core": 14215,
           "graphql": 17,
-          "jobs": 1461,
+          "jobs": 1462,
           "other": 8,
           "paged": 37,
           "refused": 0,
           "search": 0,
-          "total": 14238,
+          "total": 14240,
           "w": 0
         },
         "build-review": {
@@ -2926,14 +2670,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 15199,
+          "core": 15207,
           "graphql": 0,
-          "jobs": 142,
+          "jobs": 143,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 15199,
+          "total": 15207,
           "w": 0
         },
         "postmortem": {
@@ -11552,7 +11296,7 @@
           "green_same_sha": 0,
           "never_green": 2,
           "rate": 0.0034,
-          "runs": 1458
+          "runs": 1459
         },
         "build-review.yml/Record run outcome": {
           "failed": 0,
@@ -13404,8 +13148,8 @@
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 13018,
-        "runs_with_jobs": 13018
+        "eligible_runs": 13019,
+        "runs_with_jobs": 13019
       },
       "lines": {
         "building": {
@@ -13428,7 +13172,7 @@
         },
         "merging": {
           "failed": 6,
-          "runs": 4713,
+          "runs": 4714,
           "schedule_total": 0,
           "workflow_rate": 0.0013
         },
@@ -13456,7 +13200,7 @@
         "automerge-epic-subpr.yml": {
           "failed": 5,
           "rate": 0.0034,
-          "runs": 1458
+          "runs": 1459
         },
         "build-review.yml": {
           "failed": 3,
