@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-14T00:20:15Z",
-  "data_commit": "918b3ac4adf33dc78bd89396edbbdbf02559af3f",
+  "data_commit": "c6c958b91196b7ad2abf742396a1ba78128abc15",
   "gh_calls": {
     "by_hour": {
       "2026-12-08T00": {
@@ -2288,13 +2288,27 @@
       },
       "2026-12-14T05": {
         "by_workflow": {
-          "automerge-epic-subpr": 2
+          "automerge-epic-subpr": 2,
+          "pipeline-metrics": 2
         },
-        "core": 2,
+        "core": 4,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 2
+        "total": 4
+      },
+      "2026-12-14T06": {
+        "by_workflow": {
+          "automerge-epic-subpr": 8,
+          "on-pr-close": 0,
+          "release": 0,
+          "sync-changelogs": 6
+        },
+        "core": 8,
+        "graphql": 0,
+        "other": 6,
+        "search": 0,
+        "total": 14
       }
     },
     "by_week": {
@@ -2810,25 +2824,58 @@
       },
       "2026-W51": {
         "automerge-epic-subpr": {
-          "core": 15,
+          "core": 23,
           "graphql": 0,
-          "jobs": 7,
+          "jobs": 11,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 15,
+          "total": 23,
+          "w": 0
+        },
+        "on-pr-close": {
+          "core": 0,
+          "graphql": 0,
+          "jobs": 1,
+          "other": 0,
+          "paged": 0,
+          "refused": 0,
+          "search": 0,
+          "total": 0,
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 30,
+          "core": 32,
           "graphql": 0,
-          "jobs": 5,
+          "jobs": 6,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 30,
+          "total": 32,
+          "w": 0
+        },
+        "release": {
+          "core": 0,
+          "graphql": 0,
+          "jobs": 1,
+          "other": 0,
+          "paged": 0,
+          "refused": 0,
+          "search": 0,
+          "total": 0,
+          "w": 0
+        },
+        "sync-changelogs": {
+          "core": 0,
+          "graphql": 0,
+          "jobs": 1,
+          "other": 6,
+          "paged": 0,
+          "refused": 0,
+          "search": 0,
+          "total": 6,
           "w": 0
         }
       }
