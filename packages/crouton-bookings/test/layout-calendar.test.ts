@@ -27,7 +27,7 @@ function partStub(name: string, propNames: string[]) {
 }
 const Locations = partStub('CroutonBookingsLayoutLocations', ['locations', 'selectedLocations', 'look', 'canManageLocations'])
 const Options = partStub('CroutonBookingsLayoutFilters', ['filters', 'locations', 'showMap'])
-const CalendarOnly = partStub('CroutonBookingsLayoutCalendarOnly', ['bookings', 'filters', 'dateTap', 'view', 'allowViewSwitch'])
+const CalendarOnly = partStub('CroutonBookingsLayoutCalendarOnly', ['bookings', 'filters', 'dateTap', 'view', 'allowViewSwitch', 'natural'])
 const MapBlock = partStub('CroutonBookingsLayoutMap', ['locations', 'selectedLocations', 'followShowMap', 'showMap'])
 const List = partStub('CroutonBookingsLayoutList', ['bookings', 'scrollRoot'])
 const stubs = {
@@ -76,13 +76,14 @@ describe('the « Calendar » block composes the small blocks (#5256)', () => {
     expect(cal.props('bookings')).toEqual([{ id: 'b1' }])
     expect(w.findComponent(MapBlock).props('followShowMap')).toBe(true)
     expect(w.findComponent(List).props('bookings')).toEqual([{ id: 'b1' }])
-    // Locations + Options share the top row; Options gets a definite share of it
+    // Locations + Options share the top row
     const top = w.find('[data-part="top"]')
     expect(top.findAll('[data-block]').map(e => e.attributes('data-block'))).toEqual(ORDER.slice(0, 2))
-    expect(top.classes()).toContain('grid-cols-[minmax(0,1fr)_minmax(2.5rem,40%)]')
     // one column, no width branch: the same order whatever the box, and no @-breakpoint layout classes
+    // (only the top row's Options column width follows the block's own width — #5256 fix round)
     expect(w.find('[data-part-root]').classes()).toEqual(expect.arrayContaining(['@container', 'flex', 'flex-col']))
-    expect(src).not.toMatch(/@(xs|sm|md|lg|xl|\dxl):(grid-cols|flex-row|col-span)/)
+    const srcWithoutTopColumns = src.replace('@xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)]', '')
+    expect(srcWithoutTopColumns).not.toMatch(/@(xs|sm|md|lg|xl|\dxl):(grid-cols|flex-row|col-span)/)
   })
 
   // covers: T5
@@ -124,9 +125,42 @@ describe('the « Calendar » block composes the small blocks (#5256)', () => {
     expect(w.find('[data-part="top"]').classes()).toContain('shrink-0')
     expect(w.find('[data-part="calendar"]').classes()).toContain('shrink-0')
     const scroll = w.find('[data-part="scroll"]')
-    expect(scroll.classes()).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']))
+    expect(scroll.classes()).toEqual(expect.arrayContaining(['flex-1', 'overflow-y-auto']))
     expect(scroll.findAll('[data-block]').map(e => e.attributes('data-block'))).toEqual(ORDER.slice(3))
     expect(w.findComponent(List).props('scrollRoot')).toBe(scroll.element)
     expect(w.find('[data-part-root]').classes()).toEqual(expect.arrayContaining(['h-full', 'min-h-0']))
+  })
+
+  // covers: T9 — fix round (owner phone test, 15 Dec): the location tabs take all the free width
+  it('the top row gives the tabs all the free width: a narrow block gives Options only the ⚙︎ column, a wide block (@xl) at least 16rem', () => {
+    const w = mount(LayoutCalendar, { global: { stubs } })
+    // the block's own container query decides it (the root is the @container)
+    expect(w.find('[data-part-root]').classes()).toContain('@container')
+    const cols = w.find('[data-part="top"]').classes().filter(c => c.includes('grid-cols-'))
+    // narrow block (no @xl): tabs = 1fr, Options = the icon's width — no fixed % share
+    expect(cols).toContain('grid-cols-[minmax(0,1fr)_2.5rem]')
+    // wide block: Options' own @3xs (16rem) query still sees a real width, so it shows its buttons
+    expect(cols).toContain('@xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)]')
+    expect(cols.some(c => !c.startsWith('@') && c.includes('%'))).toBe(false)
+  })
+
+  // covers: T9 — fix round: the calendar row is its natural height with no scroll container of its own
+  it('the calendar row has no scroll container: no overflow or fixed height on the row, CalendarOnly gets natural: true', () => {
+    const w = mount(LayoutCalendar, { global: { stubs } })
+    const row = w.find('[data-part="calendar"]')
+    expect(row.classes()).toContain('shrink-0')
+    expect(row.classes().some(c => /^(overflow-|h-|max-h-|min-h-)/.test(c))).toBe(false)
+    expect(w.findComponent(CalendarOnly).props('natural')).toBe(true)
+  })
+
+  // covers: T9 — fix round: month view in a short box (the real 480 px layout is checked in e2e)
+  it('when the fixed rows outgrow the box, the whole block scrolls as one with the tabs row sticky and the list keeps room', () => {
+    const w = mount(LayoutCalendar, { global: { stubs } })
+    expect(w.find('[data-part-root]').classes()).toContain('overflow-y-auto')
+    expect(w.find('[data-part="top"]').classes()).toEqual(expect.arrayContaining(['sticky', 'top-0']))
+    // the Map + List area never collapses to zero under a tall month grid
+    const scroll = w.find('[data-part="scroll"]')
+    expect(scroll.classes()).toContain('min-h-48')
+    expect(scroll.classes()).not.toContain('min-h-0')
   })
 })

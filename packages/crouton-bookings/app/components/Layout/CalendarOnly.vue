@@ -44,6 +44,8 @@ const props = withDefaults(defineProps<{
   /** Id of the calendar that shows the new-booking pop-up, or null. */
   createPopupFor?: string | null
   activeLocationFilter?: string[]
+  /** Natural height with no scroll of its own (inside the « Calendar » arrangement, #5256); placed alone it fills and scrolls its box. */
+  natural?: boolean
 }>(), {
   bookings: () => [],
   locations: () => [],
@@ -59,6 +61,7 @@ const props = withDefaults(defineProps<{
   allowViewSwitch: true,
   createPopupFor: null,
   activeLocationFilter: () => [],
+  natural: false,
 })
 
 const emit = defineEmits<{
@@ -92,7 +95,7 @@ const popupOpen = computed({
 </script>
 
 <template>
-  <div class="@container h-full overflow-auto p-2 @md:p-3">
+  <div class="@container p-2 @md:p-3" :class="natural ? '' : 'h-full overflow-auto'">
     <CroutonBookingsCalendar
       :bookings="bookings"
       :locations="locations"

@@ -6,11 +6,17 @@
  *
  * Since #5256 it is a fixed arrangement of the small bookings blocks, in the
  * Panel's order, one column at every width:
- *   1. top row — Locations (`look: 'tabs'`) + Options (a definite 40% share, so its
- *      own container query sees a real width: buttons when wide, ⚙︎ when narrow)
- *   2. Calendar (only), starting in week view with the fold handle
+ *   1. top row — Locations (`look: 'tabs'`) + Options. The tabs take all the free
+ *      width; this block's own container query sizes the Options column: a narrow
+ *      block gives it just the ⚙︎ (2.5rem), a wide one (`@xl`) at least 16rem — so
+ *      Options' own query (`@3xs`) sees a real width and shows its buttons.
+ *   2. Calendar (only), starting in week view with the fold handle, at its natural
+ *      height with no scroll of its own
  *   3. Map (only while « Carte » is on) + List, in one scroll area handed to the
- *      List as its `scrollRoot`
+ *      List as its `scrollRoot`; it keeps at least 12rem
+ *
+ * When the fixed rows don't fit (month view in a short box), the whole block
+ * scrolls as one with the top row sticky, so the list is never out of reach.
  *
  * Props in, events out, like every block: the `bookings-calendar` feed hands it each
  * part's feed props in `parts` (keyed by block id), and every child event re-emits
@@ -54,8 +60,8 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
 </script>
 
 <template>
-  <div class="@container flex h-full min-h-0 flex-col" data-part-root>
-    <div class="shrink-0 grid grid-cols-[minmax(0,1fr)_minmax(2.5rem,40%)] items-start gap-2 px-2 pt-2" data-part="top">
+  <div class="@container flex h-full min-h-0 flex-col overflow-y-auto" data-part-root>
+    <div class="sticky top-0 z-10 shrink-0 bg-default grid grid-cols-[minmax(0,1fr)_2.5rem] @xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)] items-start gap-2 px-2 pt-2" data-part="top">
       <CroutonBookingsLayoutLocations
         v-bind="{ ...parts['bookings-locations'], look: 'tabs' }"
         v-on="on('bookings-locations', LOCATIONS_EVENTS)"
@@ -67,11 +73,11 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
     </div>
     <div class="shrink-0" data-part="calendar">
       <CroutonBookingsLayoutCalendarOnly
-        v-bind="{ ...parts['bookings-calendar-only'], dateTap: 'auto', view: 'week', allowViewSwitch: true }"
+        v-bind="{ ...parts['bookings-calendar-only'], dateTap: 'auto', view: 'week', allowViewSwitch: true, natural: true }"
         v-on="on('bookings-calendar-only', CALENDAR_EVENTS)"
       />
     </div>
-    <div ref="scrollArea" class="flex-1 min-h-0 overflow-y-auto" data-part="scroll">
+    <div ref="scrollArea" class="flex-1 min-h-48 overflow-y-auto" data-part="scroll">
       <CroutonBookingsLayoutMap
         v-bind="parts['bookings-map']"
         v-on="on('bookings-map', MAP_EVENTS)"

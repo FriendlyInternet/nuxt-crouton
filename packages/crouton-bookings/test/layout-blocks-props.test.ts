@@ -306,6 +306,15 @@ describe('the calendar-only block is fed by props (#3652)', () => {
     expect(passed.view).toBe('week')
   })
 
+  // covers: T9 — #5256 fix round: inside the « Calendar » arrangement it has no scroll of its own
+  it('CalendarOnly placed alone fills and scrolls its box; with natural it drops h-full overflow-auto', () => {
+    const alone = mount(LayoutCalendarOnly, { global: { stubs } })
+    expect(alone.classes()).toEqual(expect.arrayContaining(['h-full', 'overflow-auto']))
+    const inner = mount(LayoutCalendarOnly, { props: { natural: true }, global: { stubs } })
+    expect(inner.classes()).not.toContain('h-full')
+    expect(inner.classes()).not.toContain('overflow-auto')
+  })
+
   // covers: T2
   it('without props draws an empty month calendar with the fold handle', () => {
     const w = mount(LayoutCalendarOnly, { global: { stubs } })

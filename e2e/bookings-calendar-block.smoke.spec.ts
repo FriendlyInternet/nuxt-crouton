@@ -9,6 +9,10 @@
  *   - 1024px wide → Options shows its buttons (« Show cancelled »)
  *   - 360px wide  → Options folds into the ⚙︎ (`i-lucide-settings`) button
  * The `with-bookings` fixture has no crouton-maps layer, so there is no Map button.
+ * At phone width it also checks the owner's phone round: the tabs take the free width
+ * (Options is only the ⚙︎ column), the week calendar row has no scroll of its own,
+ * and in month view inside a 480 px-high box the last list item can still be
+ * scrolled into view.
  *
  * The saved tree is put back afterwards (the PUT rejects `tree: null`, so with
  * nothing saved before, the one-leaf tree stays — as in pill-space.smoke.spec.ts).
@@ -88,10 +92,42 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
       await expect(top.getByRole('button', { name: 'Options', exact: true })).toBeVisible({ timeout: 60000 })
       await expect(top.getByRole('button', { name: 'Show cancelled' })).toBeHidden()
 
+      // the tabs take all the free width: Options is only the ⚙︎ column (2.5rem), no 40% share
+      const cols = await top.evaluate((el) => {
+        const [tabs, options] = [...el.children].map(c => (c as HTMLElement).getBoundingClientRect().width)
+        return { row: el.getBoundingClientRect().width, tabs: tabs ?? 0, options: options ?? 0 }
+      })
+      expect(cols.options).toBeLessThanOrEqual(41)
+      expect(cols.tabs).toBeGreaterThan(cols.row * 0.75)
+
       // the arrangement under the top row: the calendar, then one scroll area holding the list
       const root = page.locator('[data-part-root]').first()
-      await expect(root.locator(':scope > [data-part="calendar"]')).toBeAttached()
+      const calendarRow = root.locator(':scope > [data-part="calendar"]')
+      await expect(calendarRow).toBeAttached()
       await expect(root.locator(':scope > [data-part="scroll"]')).toBeAttached()
+
+      // week view: the calendar row (and everything in it) has no scroll of its own
+      const calendarScrolls = await calendarRow.evaluate((row) => {
+        const els = [row, ...row.querySelectorAll('*')] as HTMLElement[]
+        return els.filter((e) => {
+          const y = getComputedStyle(e).overflowY
+          return (y === 'auto' || y === 'scroll') && e.scrollHeight > e.clientHeight + 1
+        }).length
+      })
+      expect(calendarScrolls).toBe(0)
+
+      // month view in a 480 px-high box: the list stays reachable (the whole block scrolls as one)
+      await root.evaluate((el) => { (el as HTMLElement).style.height = '480px' })
+      await calendarRow.getByRole('button', { name: 'Switch between week and month' }).first().click()
+      await expect(calendarRow.getByRole('button', { name: 'Switch between week and month' }).first()).toHaveAttribute('aria-expanded', 'true')
+      const scroll = root.locator(':scope > [data-part="scroll"]')
+      expect((await scroll.boundingBox())?.height ?? 0).toBeGreaterThan(100)
+      const lastItem = scroll.locator('*:visible').last()
+      await lastItem.scrollIntoViewIfNeeded()
+      await expect(lastItem).toBeInViewport()
+      // the tabs row stays on top while the block scrolls
+      const [rootTop, topTop] = await Promise.all([root.evaluate(e => e.getBoundingClientRect().top), top.evaluate(e => e.getBoundingClientRect().top)])
+      expect(topTop).toBeGreaterThanOrEqual(rootTop - 1)
     }
     finally {
       if (saved) await page.request.put(layoutUrl, { headers, data: { tree: saved } }).catch(() => {})
