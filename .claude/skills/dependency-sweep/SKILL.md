@@ -126,6 +126,16 @@ standing deliberate/wait items each sweep — open `deps` issues
   lowest version every peer accepts — when `@nuxt/ui` raises its tiptap floor,
   raise the pin, or extensions resolve newer than core and the build fails with
   `"…" is not exported by @tiptap/core`.
+- **A re-resolve can move TypeScript peers to 7.x** (#4738, seen again on the
+  4.13 bump, #5245). `fallow-type-aware` brings `typescript@7.0.2`; packages with
+  no own `typescript` dep then get `(typescript@7.0.2)` peer suffixes *and*
+  `typescript: 7.0.2` optional deps (e.g. `rolldown-plugin-dts`, `tsdown`), which
+  breaks `nuxt prepare` (`reading 'useCaseSensitiveFileNames'`) and `tsc`
+  (`Option 'baseUrl' has been removed`). Check: `grep -c '7\.0\.2' pnpm-lock.yaml`
+  must equal main's. Fix: rewrite them to `5.9.3` in the lockfile (keep only
+  `fallow-type-aware`'s own dep), drop duplicate keys, re-run
+  `pnpm install --lockfile-only` until unchanged, then delete every
+  `node_modules` and reinstall — a warm install keeps the old TS 7 links.
 - **`@nuxt/ui` 4.11+ and nuxt ≥4.5 ship unhead 3** — move them together (#2222).
 - **Run typecheck with `--no-bail`** (`pnpm -r --no-bail --filter './apps/*'
   typecheck`) — the default stops at the first red app and hides the rest.
