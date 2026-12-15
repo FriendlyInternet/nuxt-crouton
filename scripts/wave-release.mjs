@@ -4,6 +4,7 @@
 //
 // Every function takes the github-script globals: `{ github, context, core }`.
 import * as gate from './wave-gate.mjs'
+import { formatNote } from './can-start.mjs'
 import { handoffGuard } from './handoff-exec.mjs'
 import { ownerMergeGo } from './lib/owner-merge-go.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
@@ -47,7 +48,16 @@ async function postHoldOnce({ github, context }, it, ref, doneNumber) {
     body: gate.formatHoldComment({ issueNumber: it.number, branch: ref, doneNumber }) })
 }
 
-/** Decide one dependent and act on it: hold (red branch), skip, or release. */
+/** #5203: the one-time "a blocker was closed as not planned — still go ahead?" question on a dependent. */
+export const ASK_MARKER = '<!-- can-start:blocker-not-planned -->'
+async function postAskOnce({ github, context }, it, decision) {
+  const { owner, repo } = context.repo
+  const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: it.number, per_page: 100 })
+  if (comments.some(c => (c.body || '').includes(ASK_MARKER))) return
+  await github.rest.issues.createComment({ owner, repo, issue_number: it.number, body: formatNote(decision) })
+}
+
+/** Decide one dependent and act on it: hold (red branch), ask (blocker not planned), skip, or release. */
 async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
   const { github, context, core } = ctx
   const { owner, repo } = context.repo
@@ -57,10 +67,17 @@ async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
     const own = parsePipelineBlock(it.body).epic_branch || await epicBranchOf(ctx, blockers[blockers.length - 1])
     if (own !== branch) { core.info(`#${it.number}: other-epic (${own || 'no epic branch'})`); return }
   }
-  const blockerStates = []
+  // #5203: state AND state_reason (a blocker closed as not planned asks first); a 404 is `missing`,
+  // which never holds — an unreadable blocker must not park its dependents forever.
+  const blockerFacts = []
   for (const b of blockers) {
-    const bi = await github.rest.issues.get({ owner, repo, issue_number: b })
-    blockerStates.push(bi.data.state)
+    try {
+      const bi = await github.rest.issues.get({ owner, repo, issue_number: b })
+      blockerFacts.push({ number: b, state: bi.data.state, stateReason: bi.data.state_reason ?? null })
+    } catch (e) {
+      if (e?.status !== 404) throw e
+      blockerFacts.push({ number: b, state: 'missing' })
+    }
   }
 
   // Which branch does this work land on? On the retry path we already know.
@@ -76,10 +93,11 @@ async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
     const { data } = await github.request('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { owner, repo, issue_number: it.number, per_page: 1 })
     hasSubIssues = Array.isArray(data) && data.length > 0
   } catch (e) { core.warning(`sub-issues lookup failed for #${it.number}: ${e.message}`) }
-  const decision = gate.shouldRelease({ blockerStates, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues })
+  const decision = gate.shouldRelease({ blockers: blockerFacts, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues })
   if (!decision.release) {
     core.info(`#${it.number}: ${decision.reason}`)
     if (decision.reason === 'branch-red') await postHoldOnce(ctx, it, ref, doneNumber)
+    if (decision.ask) await postAskOnce(ctx, it, decision)
     return
   }
 
