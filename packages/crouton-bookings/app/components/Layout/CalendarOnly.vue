@@ -80,6 +80,8 @@ const toView = (v: unknown): 'week' | 'month' => (v === 'week' ? 'week' : 'month
 const currentView = ref<'week' | 'month'>(toView(props.view))
 // A change to "Start in" made in the Builder applies.
 watch(() => props.view, (v) => { currentView.value = toView(v) })
+// Read (not emitted) by the « Calendar » block, which sticks its calendar row only in week view (#5256).
+defineExpose({ view: currentView })
 
 const id = useId()
 const { t } = useT()

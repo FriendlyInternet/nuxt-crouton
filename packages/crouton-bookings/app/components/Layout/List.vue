@@ -12,12 +12,14 @@
  * Automatic date tap knows a list reads the same store copy.
  *
  * Inside the « Calendar » block (#5256) its shared Map + List area scrolls and is
- * passed in as `scrollRoot`; placed alone the block scrolls its own box.
+ * passed in as `scrollRoot`; placed alone the block scrolls its own box. In a box
+ * that grows with its content the « Calendar » block passes `'page'`: no scroll of
+ * its own, the page scroll is the list's scroll root.
  */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Booking } from '../../types/booking'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   bookings?: Booking[]
   loading?: boolean
   error?: unknown
@@ -29,7 +31,7 @@ withDefaults(defineProps<{
   creatingAt?: Date | null
   isDayFullyBooked?: (date: Date) => boolean
   /** Scroll container the list lives in; when unset the block scrolls its own box */
-  scrollRoot?: HTMLElement | null
+  scrollRoot?: HTMLElement | 'page' | null
 }>(), {
   bookings: () => [],
   loading: false,
@@ -58,6 +60,8 @@ const emit = defineEmits<{
 }>()
 
 const scrollEl = ref<HTMLElement | null>(null)
+/** The inner list's scroll root: the given element, the page (null), or this block's own box. */
+const listScrollRoot = computed(() => (props.scrollRoot === 'page' ? null : props.scrollRoot ?? scrollEl.value))
 
 onMounted(() => emit('attach'))
 onBeforeUnmount(() => emit('detach'))
@@ -76,7 +80,7 @@ onBeforeUnmount(() => emit('detach'))
       :scroll-target="scrollTarget"
       :creating-at-date="creatingAt"
       :is-day-fully-booked="isDayFullyBooked"
-      :scroll-root="scrollRoot ?? scrollEl"
+      :scroll-root="listScrollRoot"
       @date-click="emit('dateClick', $event)"
       @new-booking="emit('newBooking', $event)"
       @created="emit('created')"

@@ -584,6 +584,15 @@ describe('List tells the store it is there; no block loads data (#3652)', () => 
     expect(inner.findComponent(ListStub).props('scrollRoot')).toBe(root)
   })
 
+  // #5256 sticky round: in a box that grows with its content the page scroll is the list's scroll root
+  it('List with scrollRoot \'page\' has no scroll of its own and hands the list no root (the page)', async () => {
+    const w = mount(LayoutList, { props: { scrollRoot: 'page' }, global: { stubs } })
+    await w.vm.$nextTick()
+    expect(w.classes()).not.toContain('overflow-auto')
+    expect(w.classes()).not.toContain('h-full')
+    expect(w.findComponent(ListStub).props('scrollRoot')).toBeNull()
+  })
+
   // covers: T2
   it('List emits attach on mount and detach on unmount', () => {
     const calls: string[] = []

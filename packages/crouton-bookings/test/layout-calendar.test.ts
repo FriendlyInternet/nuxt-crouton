@@ -7,7 +7,7 @@
  * the arrangement, the props it passes, and the `part` event routing.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -27,7 +27,16 @@ function partStub(name: string, propNames: string[]) {
 }
 const Locations = partStub('CroutonBookingsLayoutLocations', ['locations', 'selectedLocations', 'look', 'canManageLocations'])
 const Options = partStub('CroutonBookingsLayoutFilters', ['filters', 'locations', 'showMap'])
-const CalendarOnly = partStub('CroutonBookingsLayoutCalendarOnly', ['bookings', 'filters', 'dateTap', 'view', 'allowViewSwitch', 'natural'])
+/** Like the real Calendar (only), it exposes its own week/month view (fold handle state) as `view`. */
+const shownView = ref<'week' | 'month'>('week')
+const CalendarOnly = defineComponent({
+  name: 'CroutonBookingsLayoutCalendarOnly',
+  props: ['bookings', 'filters', 'dateTap', 'view', 'allowViewSwitch', 'natural'],
+  setup: (_p, { expose }) => {
+    expose({ view: shownView })
+    return () => h('div', { 'data-block': 'CroutonBookingsLayoutCalendarOnly' })
+  },
+})
 const MapBlock = partStub('CroutonBookingsLayoutMap', ['locations', 'selectedLocations', 'followShowMap', 'showMap'])
 const List = partStub('CroutonBookingsLayoutList', ['bookings', 'scrollRoot'])
 const stubs = {
@@ -40,7 +49,23 @@ const stubs = {
 const ORDER = ['CroutonBookingsLayoutLocations', 'CroutonBookingsLayoutFilters', 'CroutonBookingsLayoutCalendarOnly', 'CroutonBookingsLayoutMap', 'CroutonBookingsLayoutList']
 const order = (w: ReturnType<typeof mount>) => w.findAll('[data-block]').map(e => e.attributes('data-block'))
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.restoreAllMocks()
+  shownView.value = 'week'
+  document.body.innerHTML = ''
+})
+
+/**
+ * A box with a fixed height (Standard / Screen height, the editor): crouton-layout's
+ * renderer gives the block `h-full w-full overflow-auto`. happy-dom has no Tailwind
+ * stylesheet, so the box's overflow is set inline as well — the block reads it from
+ * the root's computed style.
+ */
+const BOUND_BOX = { class: 'h-full w-full overflow-auto', style: 'overflow: auto; overflow-y: auto' }
+/** Mount in a box with a fixed height (attached, so happy-dom computes the root's style). */
+const mountBound = () => mount(LayoutCalendar, { attrs: BOUND_BOX, attachTo: document.body, global: { stubs } })
+/** A box that grows with its content (#5286): the renderer gives the block only `w-full`. */
+const AUTO_BOX = { class: 'w-full' }
 
 describe('the « Calendar » block composes the small blocks (#5256)', () => {
   // covers: T5
@@ -120,7 +145,7 @@ describe('the « Calendar » block composes the small blocks (#5256)', () => {
 
   // covers: T9
   it('the top row and calendar stay put (shrink-0); Map + List share one scroll area that is the List\'s scrollRoot', async () => {
-    const w = mount(LayoutCalendar, { global: { stubs } })
+    const w = mountBound()
     await w.vm.$nextTick()
     expect(w.find('[data-part="top"]').classes()).toContain('shrink-0')
     expect(w.find('[data-part="calendar"]').classes()).toContain('shrink-0')
@@ -154,13 +179,70 @@ describe('the « Calendar » block composes the small blocks (#5256)', () => {
   })
 
   // covers: T9 — fix round: month view in a short box (the real 480 px layout is checked in e2e)
-  it('when the fixed rows outgrow the box, the whole block scrolls as one with the tabs row sticky and the list keeps room', () => {
-    const w = mount(LayoutCalendar, { global: { stubs } })
-    expect(w.find('[data-part-root]').classes()).toContain('overflow-y-auto')
+  it('when the fixed rows outgrow the box, the whole block scrolls as one with the tabs row sticky and the list keeps room', async () => {
+    const w = mountBound()
+    await w.vm.$nextTick()
+    // the box makes the block root the scroll container (#5256 sticky round: no longer the block's own class)
+    expect(w.find('[data-part-root]').classes()).toContain('overflow-auto')
+    // week view: the tabs row sits in the sticky wrapper; month view: the tabs row sticks itself
+    expect(w.find('[data-part="sticky"]').classes()).toEqual(expect.arrayContaining(['sticky', 'top-0']))
+    expect(w.find('[data-part="sticky"] [data-part="top"]').exists()).toBe(true)
+    shownView.value = 'month'
+    await w.vm.$nextTick()
     expect(w.find('[data-part="top"]').classes()).toEqual(expect.arrayContaining(['sticky', 'top-0']))
     // the Map + List area never collapses to zero under a tall month grid
     const scroll = w.find('[data-part="scroll"]')
     expect(scroll.classes()).toContain('min-h-48')
     expect(scroll.classes()).not.toContain('min-h-0')
+  })
+})
+
+// #5256 sticky round (owner, 15 Dec 22:01 Bangkok): a box that grows with its content (#5286)
+describe('the « Calendar » block keeps its top on screen with sticky', () => {
+  it('week view: one sticky wrapper (with the block background) holds the tabs row and the calendar row', async () => {
+    const w = mount(LayoutCalendar, { attrs: AUTO_BOX, global: { stubs } })
+    await w.vm.$nextTick()
+    const sticky = w.find('[data-part="sticky"]')
+    expect(sticky.classes()).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10', 'bg-default']))
+    expect(sticky.find('[data-part="top"]').exists()).toBe(true)
+    expect(sticky.find('[data-part="calendar"]').exists()).toBe(true)
+    // Map + List are not in it
+    expect(sticky.find('[data-part="scroll"]').exists()).toBe(false)
+  })
+
+  it('month view: only the tabs row sticks; the month grid row is not sticky, and the calendar is not remounted', async () => {
+    const w = mount(LayoutCalendar, { attrs: AUTO_BOX, global: { stubs } })
+    const cal = w.findComponent(CalendarOnly).vm
+    shownView.value = 'month'
+    await w.vm.$nextTick()
+    const sticky = w.find('[data-part="sticky"]')
+    expect(sticky.classes()).toEqual(['contents'])
+    expect(w.find('[data-part="top"]').classes()).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10', 'bg-default']))
+    expect(w.find('[data-part="calendar"]').classes()).not.toContain('sticky')
+    expect(w.findComponent(CalendarOnly).vm).toBe(cal)
+    // back to week: the wrapper sticks again
+    shownView.value = 'week'
+    await w.vm.$nextTick()
+    expect(w.find('[data-part="sticky"]').classes()).toContain('sticky')
+    expect(w.find('[data-part="top"]').classes()).not.toContain('sticky')
+  })
+
+  it('in an auto-height box the block has no scroll container of its own and the page is the List\'s scroll root', async () => {
+    const w = mount(LayoutCalendar, { attrs: AUTO_BOX, global: { stubs } })
+    await w.vm.$nextTick()
+    const root = w.find('[data-part-root]')
+    expect(root.classes().some(c => /^overflow-/.test(c))).toBe(false)
+    const scroll = w.find('[data-part="scroll"]')
+    expect(scroll.classes().some(c => /^(overflow-|min-h-|flex-1)/.test(c))).toBe(false)
+    expect(getComputedStyle(scroll.element).overflowY).not.toMatch(/auto|scroll/)
+    expect(w.findComponent(List).props('scrollRoot')).toBe('page')
+  })
+
+  it('in a height-bound box the Map + List area keeps its own scroll and is the List\'s scroll root', async () => {
+    const w = mountBound()
+    await w.vm.$nextTick()
+    const scroll = w.find('[data-part="scroll"]')
+    expect(scroll.classes()).toEqual(expect.arrayContaining(['flex-1', 'min-h-48', 'overflow-y-auto']))
+    expect(w.findComponent(List).props('scrollRoot')).toBe(scroll.element)
   })
 })

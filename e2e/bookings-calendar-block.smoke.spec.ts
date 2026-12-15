@@ -42,7 +42,8 @@ async function team(page: Page, base: string) {
 async function openPreview(page: Page, base: string, slug: string): Promise<Locator> {
   await page.goto(`${base}/admin/${slug}/layout`, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
-  const top = page.locator('[data-part-root] > [data-part="top"]').first()
+  // the top row sits in the block's sticky wrapper (#5256 sticky round)
+  const top = page.locator('[data-part-root] > [data-part="sticky"] > [data-part="top"]').first()
   // A click before hydration does nothing, so retry until the preview shows the block.
   await expect(async () => {
     await page.getByRole('button', { name: 'Preview', exact: true }).first().click()
@@ -102,7 +103,7 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
 
       // the arrangement under the top row: the calendar, then one scroll area holding the list
       const root = page.locator('[data-part-root]').first()
-      const calendarRow = root.locator(':scope > [data-part="calendar"]')
+      const calendarRow = root.locator(':scope > [data-part="sticky"] > [data-part="calendar"]')
       await expect(calendarRow).toBeAttached()
       await expect(root.locator(':scope > [data-part="scroll"]')).toBeAttached()
 
