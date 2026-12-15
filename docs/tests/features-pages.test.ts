@@ -13,8 +13,15 @@ const featuresDir = join(contentRoot, '6.features')
 
 const SLUGS = ['internationalization', 'rich-text', 'assets', 'events', 'maps', 'devtools', 'flow', 'ai',
   'admin', 'export', 'collaboration', 'email', 'pages', 'bookings', 'sales']
-const REWRITTEN = ['1.internationalization.md', '6.rich-text.md', '7.assets.md', '10.maps.md']
-const BANNED = ['seed-translations', 'useI18n(', 'useCroutonAssets(']
+const REWRITTEN = ['1.internationalization.md', '6.rich-text.md', '7.assets.md', '10.maps.md',
+  // #5234 (part 2): events, export, collaboration, email
+  '9.events.md', '15.export.md', '16.collaboration.md', '17.email.md']
+const BANNED = ['seed-translations', 'useI18n(', 'useCroutonAssets(',
+  // #5234: the email templates are plain Vue SFCs; the collab binding is set by the deploy;
+  // record-activity is not in crouton-events' exports
+  'Vue Email', 'COLLAB_ROOMS', 'server/utils/record-activity']
+/** A bare EMAIL_FROM (the real env var is NUXT_EMAIL_FROM). */
+const BANNED_PATTERNS = [/(?<!NUXT_)EMAIL_FROM/]
 
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -83,12 +90,14 @@ describe('Features pages (#5219)', () => {
     expect(broken).toEqual([])
   })
 
+  // covers: T1
   for (const file of REWRITTEN) {
     it(`${file} is at most 1,100 words of prose and names nothing banned`, () => {
       const md = readFileSync(join(featuresDir, file), 'utf8')
       const words = prose(md).split(/\s+/).filter(Boolean).length
       expect(words).toBeLessThanOrEqual(1100)
       for (const name of BANNED) expect(md, name).not.toContain(name)
+      for (const re of BANNED_PATTERNS) expect(md, String(re)).not.toMatch(re)
     })
   }
 })
