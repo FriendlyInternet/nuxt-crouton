@@ -187,7 +187,8 @@ async function handleBookingChange() {
     <CroutonBookingsPanel v-bind="panelProps" class="flex-1 min-h-0 max-lg:hidden" />
 
     <!-- #content drops the modal's title bar; title stays as the hidden
-         screen-reader title and the close X sits in the toolbar row (#3046). -->
+         screen-reader title. The fixed ← row belongs to the modal, not the
+         calendar, so it never moves when the calendar folds (#5197). -->
     <UModal
       v-model:open="fullscreenOpen"
       fullscreen
@@ -197,18 +198,8 @@ async function handleBookingChange() {
       }"
     >
       <template #content="{ close }">
-        <CroutonBookingsPanel v-bind="panelProps" class="flex-1 min-h-0">
-          <template #toolbar-end>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-x"
-              :aria-label="t('bookings.admin.closeFullScreen')"
-              @click="close"
-            />
-          </template>
-        </CroutonBookingsPanel>
+        <CroutonFullscreenHeader :title="t('bookings.admin.title')" @back="close" />
+        <CroutonBookingsPanel v-bind="panelProps" class="flex-1 min-h-0" />
       </template>
     </UModal>
   </div>

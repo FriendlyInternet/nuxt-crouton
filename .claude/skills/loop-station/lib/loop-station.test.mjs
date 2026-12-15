@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { redundancy, shingles, containment, selfRedundancy } from './redundancy.mjs'
-import { scorecard, THRESHOLDS } from './scorecard.mjs'
+import { scorecard, THRESHOLDS, HEURISTIC_RATIO } from './scorecard.mjs'
 import { heuristicTokens } from './tokens.mjs'
 
 const para = 'the quick brown fox jumps over the lazy dog and then keeps on running far away'
@@ -69,4 +69,20 @@ test('scorecard bands are pure formulas (deterministic, threshold-driven)', () =
   assert.equal(red.length.score, 'red')
   assert.equal(red.redundancy.score, 'red')
   assert.equal(red.overall, 'red')
+})
+
+// (d) #5237: the estimate counter reads ~26% high, so its always-on bands are scaled.
+test('always-on bands are scaled by HEURISTIC_RATIO on the estimate counter only', () => {
+  assert.equal(HEURISTIC_RATIO, 1.26)
+  const input = { alwaysOnTokens: 20000, artifacts: [], redundancy: { pct: 1, topPairs: [] } }
+  const est = scorecard({ ...input, tokenizer: 'heuristic' })
+  assert.equal(est.length.score, 'amber')
+  assert.deepEqual(est.length.thresholds, { amber: 15120, red: 22680 })
+  assert.equal(est.length.tokenizer, 'heuristic')
+  assert.equal(est.length.alwaysOnTokens, 20000, 'the raw number is kept')
+
+  const real = scorecard({ ...input, tokenizer: 'anthropic' })
+  assert.equal(real.length.score, 'red')
+  assert.deepEqual(real.length.thresholds, THRESHOLDS.alwaysOn)
+  assert.equal(real.length.tokenizer, 'anthropic')
 })

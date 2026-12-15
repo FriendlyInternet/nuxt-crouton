@@ -5,8 +5,9 @@
  *   node .claude/skills/loop-station/gather.mjs            # → JSON record on stdout
  *   node .claude/skills/loop-station/gather.mjs --pretty   # human-readable summary too
  *
- * Walks the always-on harness surface — root CLAUDE.md + every skill + every
- * agent + each CI workflow's `prompt:` block — counts tokens (count_tokens when
+ * Walks the always-on harness surface — root CLAUDE.md (+ its imports) + every
+ * skill + every agent + one row of every skill/agent `description:` line (they load
+ * on every run, #5237) + each CI workflow's `prompt:` block — counts tokens (count_tokens when
  * ANTHROPIC_API_KEY is set, deterministic heuristic otherwise), measures lexical
  * shingle redundancy, grades a threshold scorecard, and totals what each
  * LLM-running CI workflow cold-writes per run. Emits ONE record.
@@ -17,6 +18,9 @@
  * The record is appended to writeups/loop-station/history.jsonl by
  * append-history.mjs — this script only computes and prints; it never writes.
  *
+ * Also importable: `import { gather } from './gather.mjs'` → `gather({ root, env })`
+ * returns the record (the CLI below runs only when the file is executed directly).
+ *
  * Env:
  *   ANTHROPIC_API_KEY        use count_tokens (free); falls back to heuristic if unset/unhealthy
  *   LOOP_STATION_FORCE_HEURISTIC=1   force the heuristic (deterministic CI tests)
@@ -26,17 +30,31 @@
 
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execSync } from 'node:child_process'
 import { makeCounter } from './lib/tokens.mjs'
 import { redundancy } from './lib/redundancy.mjs'
 import { scorecard } from './lib/scorecard.mjs'
 import { resolveImports } from './lib/imports.mjs'
+import { descriptionFiles, parseFrontmatter, hasFrontmatter } from '../../../scripts/gen-skills-doc.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const rel = (p) => relative(ROOT, p).split('\\').join('/')
+const relTo = (root, p) => relative(root, p).split('\\').join('/')
 const read = (p) => readFileSync(p, 'utf8')
-const PRETTY = process.argv.includes('--pretty')
+
+// The one always-on row that is not a file: every skill/agent `description:` line
+// (#5237). It counts in `alwaysOnTokens` only — that text is already inside each
+// skill, so it stays out of totals, byKind/byLayer, redundancy and the oversized list.
+export const DESCRIPTIONS_PATH = '(skill and agent descriptions)'
+
+/** Every non-empty `description:` of the files with frontmatter, joined by newlines. */
+export function descriptionsText(root = ROOT) {
+  return descriptionFiles(root)
+    .filter((f) => hasFrontmatter(f.text))
+    .map((f) => parseFrontmatter(f.text).description)
+    .filter(Boolean)
+    .join('\n')
+}
 
 
 // ── collect the artifacts ─────────────────────────────────────────────────────
@@ -70,7 +88,8 @@ function layerOf(text, name) {
   return LAYER_OVERRIDES[name] || null
 }
 
-function collectArtifacts() {
+function collectArtifacts(root = ROOT) {
+  const rel = (p) => relTo(root, p)
   const arts = []
 
   // Root CLAUDE.md — the always-on context — PLUS everything it imports (#2387).
@@ -79,9 +98,9 @@ function collectArtifacts() {
   // import is its own artifact row (kind `claudemd`, alwaysOn) so the table still
   // shows them separately; `totals.alwaysOnTokens` is their sum. No layer — this is
   // the constitution itself.
-  const rootClaude = join(ROOT, 'CLAUDE.md')
+  const rootClaude = join(root, 'CLAUDE.md')
   if (existsSync(rootClaude)) {
-    for (const p of resolveImports(rootClaude, { root: ROOT })) {
+    for (const p of resolveImports(rootClaude, { root })) {
       arts.push({ path: rel(p), kind: 'claudemd', alwaysOn: true, text: read(p) })
     }
   }
@@ -89,7 +108,7 @@ function collectArtifacts() {
   // Skills: a skill is either a top-level `.claude/skills/<name>.md` (single-file)
   // or `.claude/skills/<name>/SKILL.md` (dir form). Sub-docs inside a skill dir
   // are NOT separate skills — we measure the entry doc only.
-  const skillsDir = join(ROOT, '.claude/skills')
+  const skillsDir = join(root, '.claude/skills')
   if (existsSync(skillsDir)) {
     for (const ent of readdirSync(skillsDir, { withFileTypes: true })) {
       if (ent.isFile() && ent.name.endsWith('.md')) {
@@ -109,7 +128,7 @@ function collectArtifacts() {
 
   // Agents: `.claude/agents/**/*.md` (real personas; CLAUDE.md is folder guidance,
   // not an agent — exclude it so the agent inventory is just the personas).
-  const agentsDir = join(ROOT, '.claude/agents')
+  const agentsDir = join(root, '.claude/agents')
   for (const p of walk(agentsDir, (n) => n.endsWith('.md') && n !== 'CLAUDE.md')) {
     const name = rel(p).split('/').pop().replace(/\.md$/, '')
     const text = read(p)
@@ -126,8 +145,9 @@ function collectArtifacts() {
  * (CLAUDE.md) into its model on every run, plus any inline `prompt:` block. We
  * extract the prompt text (a YAML block scalar) so its tokens can be added on top.
  */
-function collectWorkflows() {
-  const wfDir = join(ROOT, '.github/workflows')
+function collectWorkflows(root = ROOT) {
+  const rel = (p) => relTo(root, p)
+  const wfDir = join(root, '.github/workflows')
   const out = []
   for (const p of walk(wfDir, (n) => n.endsWith('.yml') || n.endsWith('.yaml'))) {
     const text = read(p)
@@ -160,21 +180,26 @@ function extractPrompt(yaml) {
 
 // ── assemble the record ───────────────────────────────────────────────────────
 
-function gitSha() {
-  if (process.env.LOOP_STATION_COMMIT) return process.env.LOOP_STATION_COMMIT
+function gitSha(root, env) {
+  if (env.LOOP_STATION_COMMIT) return env.LOOP_STATION_COMMIT
   try {
-    return execSync('git rev-parse HEAD', { cwd: ROOT, encoding: 'utf8' }).trim()
+    return execSync('git rev-parse HEAD', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {
     return null
   }
 }
 
-async function main() {
-  const artifacts = collectArtifacts()
-  const workflows = collectWorkflows()
+/**
+ * Build one inventory record for the harness rooted at `root`.
+ * @param {{root?:string, env?:Record<string,string|undefined>}} [opts]
+ */
+export async function gather({ root = ROOT, env = process.env } = {}) {
+  const artifacts = collectArtifacts(root)
+  const workflows = collectWorkflows(root)
 
-  const { tokenizer, count } = await makeCounter({
-    force: process.env.LOOP_STATION_FORCE_HEURISTIC ? 'heuristic' : undefined
+  const { tokenizer, count, fallbackReason } = await makeCounter({
+    env,
+    force: env.LOOP_STATION_FORCE_HEURISTIC ? 'heuristic' : undefined
   })
 
   // Token-count every artifact (sequential — count_tokens is free but we don't
@@ -193,7 +218,21 @@ async function main() {
     })
   }
 
-  const alwaysOnTokens = counted.filter((a) => a.alwaysOn).reduce((s, a) => s + a.tokens, 0)
+  // The descriptions row (#5237): always-on, but counted ONLY in alwaysOnTokens.
+  const descText = descriptionsText(root)
+  const descriptions = {
+    path: DESCRIPTIONS_PATH,
+    kind: 'descriptions',
+    name: undefined,
+    layer: null,
+    alwaysOn: true,
+    bytes: Buffer.byteLength(descText, 'utf8'),
+    lines: descText ? descText.split('\n').length : 0,
+    tokens: await count(descText)
+  }
+
+  const alwaysOnTokens =
+    counted.filter((a) => a.alwaysOn).reduce((s, a) => s + a.tokens, 0) + descriptions.tokens
   const byKind = {}
   for (const a of counted) byKind[a.kind] = (byKind[a.kind] || 0) + a.tokens
   // Budget by harness layer (#952): method/stage/stack for tagged skills+agents;
@@ -222,14 +261,17 @@ async function main() {
     })
   }
 
-  const card = scorecard({ alwaysOnTokens, artifacts: counted, redundancy: red })
+  const card = scorecard({ alwaysOnTokens, artifacts: counted, redundancy: red, tokenizer })
 
   return {
-    schema: 3, // 3: imports of CLAUDE.md count as always-on (#2387)
-    generatedAt: process.env.LOOP_STATION_NOW || new Date().toISOString(),
-    commit: gitSha(),
-    pr: process.env.LOOP_STATION_PR ? Number(process.env.LOOP_STATION_PR) : null,
+    // 3: imports of CLAUDE.md count as always-on (#2387)
+    // 4: skill/agent description lines count as always-on (#5237)
+    schema: 4,
+    generatedAt: env.LOOP_STATION_NOW || new Date().toISOString(),
+    commit: gitSha(root, env),
+    pr: env.LOOP_STATION_PR ? Number(env.LOOP_STATION_PR) : null,
     tokenizer,
+    tokenizerNote: fallbackReason ?? null,
     totals: {
       tokens: totalTokens,
       alwaysOnTokens,
@@ -240,20 +282,26 @@ async function main() {
     scorecard: card,
     redundancy: red,
     coldWrites,
-    artifacts: counted
+    // The descriptions row is listed so it shows, after the file rows.
+    artifacts: [...counted, descriptions]
   }
 }
 
-const record = await main()
-process.stdout.write(JSON.stringify(record) + '\n')
+// ── CLI (only when executed directly, not when imported) ──────────────────────
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const record = await gather()
+  process.stdout.write(JSON.stringify(record) + '\n')
 
-if (PRETTY) {
+  if (process.argv.includes('--pretty')) {
   const k = (n) => (n / 1000).toFixed(1) + 'k'
   const c = record.scorecard
+  const desc = record.artifacts.find((a) => a.kind === 'descriptions')
   process.stderr.write(
     `\n── Loop Station inventory ──────────────────────────────\n` +
       `tokenizer      ${record.tokenizer}\n` +
+      (record.tokenizerNote ? `note           ${record.tokenizerNote}\n` : '') +
       `always-on      ${k(record.totals.alwaysOnTokens)} tok  [${c.length.score}]\n` +
+      (desc ? `descriptions   ${k(desc.tokens)} tok\n` : '') +
       `all artifacts  ${k(record.totals.tokens)} tok across ${record.totals.artifactCount}\n` +
       `redundancy     ${record.redundancy.pct}%  [${c.redundancy.score}]\n` +
       `drift pairs    ${c.driftRisk.pairs}  [${c.driftRisk.score}]\n` +
@@ -267,4 +315,5 @@ if (PRETTY) {
         : '') +
       `────────────────────────────────────────────────────────\n`
   )
+  }
 }
