@@ -75,6 +75,8 @@ Object.assign(globalThis, {
   useTeamContext: () => ({ teamSlug: ref('t'), teamId: ref('t') }),
   useFetch: () => ({ data: ref(null), pending: ref(false), refresh: vi.fn() }),
   useCan: () => ref(true),
+  // Uiterlijk, site info, team settings + e-mail templates ask before leaving (#5244); tested in useLeaveGuard.test.ts
+  useLeaveGuard: () => ({ confirmLeave: async () => true }),
   useNotify: () => ({ success: vi.fn(), error: vi.fn() }),
   $fetch: vi.fn().mockResolvedValue([]),
   useRoute: () => route,

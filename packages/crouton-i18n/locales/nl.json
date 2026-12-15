@@ -183,7 +183,9 @@
     "deleteConfirm": "Weet je zeker dat je dit wilt verwijderen?",
     "leaveConfirm": "Weet je zeker dat je wilt vertrekken?",
     "unsavedChanges": "Je hebt niet-opgeslagen wijzigingen",
-    "discardChanges": "Wijzigingen negeren?",
+    "saveAndContinue": "Opslaan en doorgaan",
+    "leaveWithoutSaving": "Verlaten zonder opslaan",
+    "stay": "Blijven",
     "cannotUndo": "Deze actie kan niet ongedaan worden gemaakt"
   },
   "time": {

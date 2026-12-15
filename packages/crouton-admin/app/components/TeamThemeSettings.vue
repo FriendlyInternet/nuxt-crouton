@@ -171,6 +171,15 @@ function presetDescription(key: ThemePreset, preset: (typeof THEME_PRESETS)['cus
   return key === 'custom' ? t('themeSettings.presetCustomDescription') : preset.description
 }
 
+// Leaving with an unsaved theme asks first; "leave without saving" puts the
+// saved theme back, since the live preview is applied app-wide (#5244)
+useLeaveGuard({
+  hasChanges,
+  save: handleSave,
+  discard: revertChanges,
+  label: () => t('themeSettings.title')
+})
+
 // The page bar's Opslaan is lit only for a real, saveable change (#4982)
 const canSave = computed(() => hasChanges.value && isAdmin.value && !isLoading.value && !error.value)
 
