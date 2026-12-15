@@ -25,12 +25,11 @@ Nuxt Crouton is a code generator and composable library that generates working C
 - Schema Format: /generation/schema-format
 - crouton.config.js: /generation/multi-collection
 
-## Working with Data
+## Patterns
 
-- Relations & Nested Data: /working-with-data/relations
-- Form Patterns: /working-with-data/form-patterns
-- Table Patterns: /working-with-data/table-patterns
-- Drizzle ORM Setup: /working-with-data/drizzle-setup
+- Overview: /patterns
+- Relations: /patterns/relations
+- Forms and lists: /patterns/forms
 
 ## Customization
 
