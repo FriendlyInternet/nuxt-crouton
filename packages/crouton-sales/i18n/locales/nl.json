@@ -655,7 +655,6 @@
       "outstandingFilterClear": "Toon alle bestellingen"
     },
     "helpers": {
-      "title": "Actieve helpers",
       "description": "Helpers die momenteel zijn ingelogd voor alle events van dit team.",
       "helper": "Helper",
       "event": "Event",

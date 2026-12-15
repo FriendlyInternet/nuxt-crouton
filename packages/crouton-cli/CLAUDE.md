@@ -98,6 +98,11 @@ in place. Edit `seed.json` to replace the samples with real content, or delete i
 to seed nothing for that collection. Hierarchy collections get no fixture.
 Select fields seed the option's plain `value` (a `{value,label}` option becomes
 `"fr"`), matching the string column (#4377).
+A **required** reference to another collection (`refTarget`, not external) is
+recorded as `refFields: { field: target }`; the runner points each row at a
+seeded row of the target's fixture by its stable id, and leaves out a collection
+whose required target has no fixture (with a warning) instead of failing the
+whole fixture chunk (#5103). Optional refs stay unseeded.
 
 ## Add Command (Module Installation)
 
@@ -223,10 +228,11 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
-| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` deps | always | always (#4751) |
+| `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` + `@nuxthub/core` deps | always | always (#4751, #4797) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
 
 `--out` wins in both modes. Standalone: `npx @fyit/crouton-cli init my-app && cd my-app && pnpm install && pnpm db:generate && pnpm dev`.
+The CLI imports no other `@fyit/*` package at runtime — `npx` installs only the CLI, so a runtime import of e.g. crouton-core throws outside the monorepo (#4950; guarded by `tests/unit/no-undeclared-fyit-imports.test.ts`).
 `--noCf` is kept as a deprecated alias for `--no-cf`.
 
 ### Init Options
@@ -241,7 +247,8 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 | `--domain <zone>` | CF zone for custom-domain routes → `<app>.<zone>` (prod) + `<app>-staging.<zone>` (staging); with `--poc`: staging only, at `<app>.<zone>` (no prod route); auto-bound on deploy. Omit → id-less `*.workers.dev` |
 | `--poc` | Scaffold into `pocs/<name>` (the incubator) instead of `apps/<name>` |
 | `--out <dir>` | Explicit target directory — overrides `--poc`; defaults to `apps/<name>` inside the crouton monorepo, `./<name>` elsewhere |
-| `--site` | Small public site: one team (`test1`, no switcher/creation/management), one locale (`en`) with `runtimeConfig.public.croutonPages.hideLocaleInUrl: true`, an empty `appDomains` to fill in; adds `@fyit/crouton-pages`. Writes no pages, middleware or `routingMode`. See [crouton-pages](../crouton-pages/CLAUDE.md) |
+| `--site` | Small public site: one team (`test1`, no switcher/creation/management), one locale (`en`) with `runtimeConfig.public.croutonPages.hideLocaleInUrl: true`, an empty `appDomains` to fill in; adds `@fyit/crouton-pages`. Writes no pages, middleware or `routingMode`. Invite-only sign-up (`signup: 'invite'`); the owner e-mail (asked, or `--owner-email`) goes into `.env` as `CROUTON_OWNER_EMAIL` (#5192). See [crouton-pages](../crouton-pages/CLAUDE.md) |
+| `--owner-email <address>` | With `--site`: the site owner's e-mail — the only address that can sign up without an invitation; it becomes the team's owner. Asked in a terminal when omitted; with no terminal (CI) and no flag, init stops before writing anything. Not needed with `--dry-run` |
 | `--dry-run` | Preview without writing files |
 
 ```bash
@@ -252,7 +259,7 @@ crouton init quotes --poc
 crouton init scratch --out sandboxes/scratch
 
 # A small one-team, one-language public site (#4263)
-crouton init my-site --site --poc
+crouton init my-site --site --poc --owner-email you@example.com
 ```
 
 ### What `crouton init` Does
@@ -270,7 +277,7 @@ crouton init my-site --site --poc
    CF scaffolds get `db:seed` / `db:seed:staging` (`crouton-seed`) scripts (#4377).
 2. **generate** — Generates collections from `crouton.config.js` (if collections are defined);
    if generation throws, init prints the real error and skips migrations, and it says
-   'no collections' only when the config has none (#4377).
+   'no collections' only when the config has none and generate did not throw (#4377, #4950).
 3. **migrations** — Generates the initial D1 migrations **directly** (drizzle-kit,
    no Nuxt build — see the `crouton add` section). On an out-of-monorepo scaffold
    whose deps aren't installed (so a layer can't resolve) it **defers** and the
@@ -407,8 +414,22 @@ existing scaffold files (this is what the generated files' *"regeneration requir
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
-`tests/integration/regenerate-half-new.test.ts`.
+(`lib/generate-collection.ts`).
+
+**Field-name stop (#5172).** Without `--force`, a run stops before writing anything when the
+schema's field names differ from the kept files — read from the `* - Fields:` line of the kept
+`types.ts` (`findFieldDrift` in `lib/utils/regenerate-guard.ts`; version-stable, so files merely
+behind the generator don't stop). It names the added/removed fields and tells you to commit and
+re-run with `--force`; a dry run stops too. `crouton config` checks every targeted collection in a
+pre-pass before any collection is written. Generation history is only recorded when a scaffold
+file was written. With `--force`, existing files whose content changes print as `↻ rewrote <file>`,
+and `⚠ had uncommitted edits, now overwritten: …` names those that had uncommitted git changes
+(checked before writing; `gitDirtyPaths`). Changes that keep the names (type, `required`) are not
+detected.
+
+Contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`, `tests/integration/regenerate-field-drift-config.test.ts`,
+`tests/unit/utils/regenerate-guard.test.ts`.
 
 ## Key Files
 
@@ -467,7 +488,6 @@ lib/generators/
 
 ```json
 {
-  "id": { "type": "string", "meta": { "primaryKey": true } },
   "name": { "type": "string", "meta": { "required": true, "maxLength": 255, "translatable": true } },
   "price": { "type": "decimal", "meta": { "precision": 10, "scale": 2 } },
   "categoryId": { "type": "string", "refTarget": "categories" }
@@ -516,13 +536,14 @@ collection path and wrote an import to a `users` collection nobody created.
 
 ### Field Meta Properties
 
+`validateField` refuses any field-level key outside `ALLOWED_FIELD_KEYS` (`type`, `meta`, `refTarget`, `refScope`) and any `meta` key outside `ALLOWED_META_KEYS` (both in `lib/utils/load-fields.ts`, #3165). The docs connector's `validate_schema` imports the same two lists.
+
 | Property | Type | Description |
 |----------|------|-------------|
 | `required` | boolean | Field is required |
 | `maxLength` | number | Max string length |
 | `translatable` | boolean | Enable i18n translation support |
 | `default` | any | What a **new** item starts with (form default values; also the column default for boolean/date). Editing an existing item never fills it in. Date fields' form value stays `null` (`"now"` = today, column only) (#4446) |
-| `primaryKey` | boolean | Mark as primary key |
 | `label` | string | Human-readable label |
 | `area` | string | Form area: main/sidebar/meta |
 | `group` | string | Group fields together (creates tabs when multiple main groups) |
@@ -711,6 +732,8 @@ server/utils/crouton-query-registry.ts   # Lazy-loaded query function registry
 crouton.layout.json                       # Deterministic default layout tree (#709) — seeded into layout_configs
 ```
 
+Generated POST / PATCH / DELETE endpoints call `crouton:activity` after a successful save (PATCH/DELETE pass the plain row read before it; `collection` is `<layerCamelCase><PascalCasePlural>`, the same key the browser tracker sends), so every new list records its changes on Activité; a hook failure never fails the save. Move / reorder do not record (#4766).
+
 ## Generated Tests (#785)
 
 With `--tests` (or `tests: true` on a collection) a generated collection ships a
@@ -741,13 +764,17 @@ runtime logic the schema-smoke can't: **team-scoping** (an unauthenticated
 request is rejected and never writes; the happy path calls the query with the
 *resolved team's* id — flip `teamId: team.id` in a handler and the test goes red)
 and **error paths** (invalid body → rejected before any write, missing id param →
-400, a not-found surfaced by the query → 404).
+400, a not-found surfaced by the query → 404), and **Activité** (#4766: a successful
+create/update/delete asks for exactly one `crouton:activity` entry, a failed save
+none, a failing hook or before-read never fails the save).
 
-- **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`)
-  and the generated `./server/database/queries` module are `vi.mock`ed; the H3/Nitro
+- **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`),
+  the generated `./server/database/queries` module and `nitropack/runtime`
+  (`useNitroApp` → a `hookSpy`) are `vi.mock`ed; the H3/Nitro
   auto-imports the handlers call (`defineEventHandler`, `getQuery`,
   `getRouterParams`, `readBody`, `readValidatedBody`, `createError`,
-  `useServerTiming`) are provided as globals via `vi.hoisted` (so the route's
+  `useServerTiming`, and `useDB` as a chainable `select().from().where()` driven by
+  a `whereSpy`) are provided as globals via `vi.hoisted` (so the route's
   `export default defineEventHandler(...)` evaluates at import); each handler runs
   against a plain fake H3 event. No Nuxt server, no DB, no network.
 - **Same `--tests` gate** as the schema-smoke — it rides the one `tests` flag

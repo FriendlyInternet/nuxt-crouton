@@ -10,6 +10,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { planResume } from './resume-decomposed.mjs'
+import { parseBlockers } from './wave-gate.mjs'
 
 const open = (number, body = '') => ({ number, state: 'open', body })
 const closed = (number, body = '') => ({ number, state: 'closed', body })
@@ -95,4 +96,74 @@ test('8. an open rolling ticket with no trigger label is in neither dispatch nor
   assert.equal(only.resume, true)
   assert.deepEqual(only.dispatch, [])
   assert.match(only.reason, /waiting for their ticket review/)
+})
+
+// #5179: the restart reads `Blocked-by:` with the scheduler's reader (wave-gate.mjs parseBlockers),
+// not a second, looser one. Each case goes through planResume — the code path the restart runs.
+const dispatched = (v) => v.dispatch.map((d) => d.number)
+
+test('T1. a `- Blocked-by: #N` bullet is read: waits while the blocker is open, dispatched once it closes', () => {
+  const body = '- Blocked-by: #3929'
+  assert.deepEqual(parseBlockers(body), [3929])
+  const w = planResume([open(3929), open(5000, body)])
+  assert.deepEqual(w.waiting, [5000])
+  assert.deepEqual(dispatched(w), [3929])
+  assert.deepEqual(dispatched(planResume([closed(3929), open(5000, body)])), [5000])
+})
+
+test('T2. a bullet with trailing prose is read: waits while open, dispatched once closed', () => {
+  const body = '- Blocked-by: #4389 (only true after it lands).'
+  assert.deepEqual(parseBlockers(body), [4389])
+  assert.deepEqual(planResume([open(4389), open(5000, body)]).waiting, [5000])
+  assert.deepEqual(dispatched(planResume([closed(4389), open(5000, body)])), [5000])
+})
+
+test('T3. a PR number later on the line is not a blocker', () => {
+  const body = 'Blocked-by: #3650 (merged to main, PR #3876)'
+  assert.deepEqual(parseBlockers(body), [3650])
+  assert.deepEqual(planResume([open(3650), open(5000, body)]).waiting, [5000])
+  const v = planResume([closed(3650), open(3876), open(5000, body)])
+  assert.deepEqual(v.waiting, [])
+  assert.ok(dispatched(v).includes(5000))
+})
+
+test('T4. a "via PR #N" note later on the line is not a blocker', () => {
+  const body = 'Blocked-by: #4952 (done: step 0 on main via PR #4960)'
+  assert.deepEqual(parseBlockers(body), [4952])
+  assert.deepEqual(planResume([open(4952), open(5000, body)]).waiting, [5000])
+  const v = planResume([closed(4952), open(4960), open(5000, body)])
+  assert.deepEqual(v.waiting, [])
+  assert.ok(dispatched(v).includes(5000))
+})
+
+test('T5. "Blocked by" (no hyphen) is not a blocker line', () => {
+  const body = 'Blocked by: #12'
+  assert.deepEqual(parseBlockers(body), [])
+  const v = planResume([open(12), open(5000, body)])
+  assert.deepEqual(v.waiting, [])
+  assert.ok(dispatched(v).includes(5000))
+})
+
+test('T6. a Blocked-by line inside a code fence is ignored', () => {
+  const body = 'Example:\n```\nBlocked-by: #3929\n```'
+  assert.deepEqual(parseBlockers(body), [])
+  const v = planResume([open(3929), open(5000, body)])
+  assert.deepEqual(v.waiting, [])
+  assert.ok(dispatched(v).includes(5000))
+})
+
+test('T7. a Blocked-by line under ## Steps is ignored', () => {
+  const body = '## Steps\n1. first\nBlocked-by: #3929\n'
+  assert.deepEqual(parseBlockers(body), [])
+  const v = planResume([open(3929), open(5000, body)])
+  assert.deepEqual(v.waiting, [])
+  assert.ok(dispatched(v).includes(5000))
+})
+
+test('T8. "Blocked-by: step 2 (#77)" has no leading #N run, so it is not a blocker', () => {
+  const body = 'Blocked-by: step 2 (#77)'
+  assert.deepEqual(parseBlockers(body), [])
+  const v = planResume([open(77), open(5000, body)])
+  assert.deepEqual(v.waiting, [])
+  assert.ok(dispatched(v).includes(5000))
 })

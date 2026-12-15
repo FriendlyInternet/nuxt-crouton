@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Base CRUD layer for FYIT scaffolded collections",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -29,7 +29,7 @@
     }
   },
   "scripts": {
-    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "build": "unbuild",
     "dev": "unbuild --stub",
     "prepack": "pnpm build",

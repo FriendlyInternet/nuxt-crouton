@@ -1,7 +1,7 @@
 ---
 name: provider-swap
 layer: stack
-description: Swap the external provider/library that backs a crouton package (e.g. the map renderer, geocoder, editor engine, storage SDK) while keeping the package's public API stable so consuming apps need no changes. Use when asked to "change the X provider", "replace library Y in package Z", "switch from <vendor A> to <vendor B>" inside packages/. Encodes the keep-the-API-stable playbook + the gotchas (dist .d.ts over docs, generator templates, fixtures, dup-dep type clashes).
+description: Swap the external library behind a crouton package (map renderer, geocoder, editor, storage SDK) while keeping its public API stable. Use for "change the X provider", "replace library Y in package Z".
 allowed-tools: Bash, Read, Grep, Glob, Edit, Write, WebSearch, WebFetch
 ---
 
@@ -19,6 +19,9 @@ than the component files suggest.
 - "Change the maps provider", "replace mapbox-gl with maplibre", "switch the
   geocoder", "swap the editor engine in crouton-editor", "use a different upload SDK".
 - Any task that changes the **library or service** a `packages/*` package wraps.
+- On ask: "change the X provider", "replace library Y in package Z", "switch from
+  <vendor A> to <vendor B>". Covers the gotchas (dist .d.ts over docs, generator
+  templates, fixtures, dup-dep type clashes).
 - **Not** for adding a brand-new package (use `crouton` / scaffolding) or for a
   pure version bump (use `dependency-sweep`).
 

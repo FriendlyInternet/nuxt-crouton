@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDiff, precheck, decide, renderComment, parseVerdict, stopLine } from './build-verdict.mjs'
+import { parseDiff, precheck, decide, renderComment, parseVerdict, stopLine, malformedReport } from './build-verdict.mjs'
 import { outsideReview } from './outside-review.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -81,6 +81,17 @@ test('a clean PR is go', () => {
   const d = decide(cleanDiff, TICKET, verdict('go', {}))
   assert.equal(d.verdict, 'go')
   assert.match(renderComment(d), /Build checked/)
+})
+
+// #4164 T4: a `go` on a PR that still needs the owner's ok says so, not "Next: none".
+// covers: T2 (#5073) — the ask is the okAsk line
+test('a go that still needs the owner ok says reply ok to merge', () => {
+  const d = decide(cleanDiff, TICKET, verdict('go', {}))
+  const yes = renderComment(d, { needsOk: true })
+  assert.ok(yes.includes('**Next:** Reply `ok` → merges.'))
+  assert.ok(!yes.includes('Next:** none'))
+  assert.ok(renderComment(d, { needsOk: false }).includes('**Next:** none.'))
+  assert.ok(renderComment(d).includes('**Next:** none.'))
 })
 
 test('a gate edit is fine when the ticket names the file', () => {
@@ -207,21 +218,37 @@ test('#4143 guard: new files into a scope without its own new package.json are n
   assert.equal(r['2'].pass, false)
 })
 
+// covers: T2 (#5073)
 test('#3173: only the final hold carries the final marker, the ok wording and the optional ok-again line', () => {
   const d = decide(copiedDiff, TICKET, verdict('go', {}))
   const final = renderComment(d, { round: 2, okAgain: 'AGAIN-LINE' })
   assert.match(final, /<!-- build-review-final -->/)
-  assert.match(final, /reply `ok` to merge as is/)
+  assert.match(final, /\*\*Needs:\*\* answer — Reply `ok` → merges as is, or reply with how this should change\./)
   assert.match(final, /^AGAIN-LINE$/m)
   assert.doesNotMatch(renderComment(d, { round: 2 }), /AGAIN-LINE/)
   const first = renderComment(d, { round: 1, okAgain: 'AGAIN-LINE' })
   assert.doesNotMatch(first, /build-review-final|AGAIN-LINE/)
 })
 
+// covers: T2 (#5073)
 test('3428: a needs-owner comment says ok merges', () => {
   const d = decide(cleanDiff, TICKET, verdict('needs-owner', {}))
   assert.equal(d.verdict, 'needs-owner')
-  assert.match(renderComment(d), /reply `ok` to merge as is/)
+  assert.match(renderComment(d), /Reply `ok` → merges as is, or reply with how this should change/)
+})
+
+// covers: T2 (#5073) — the ask names where the `ok` merges, from the PR's base branch
+test('#5073: base main → merges into main; base epic/x → merges into the epic branch; no base → merges', () => {
+  const go = decide(cleanDiff, TICKET, verdict('go', {}))
+  const owner = decide(cleanDiff, TICKET, verdict('needs-owner', {}))
+  const nogo = decide(copiedDiff, TICKET, verdict('go', {}))
+  assert.equal(nogo.verdict, 'no-go')
+  assert.ok(renderComment(go, { needsOk: true, base: 'main' }).includes('**Next:** Reply `ok` → merges into main.'))
+  assert.ok(renderComment(go, { needsOk: true, base: 'epic/x' }).includes('**Next:** Reply `ok` → merges into the epic branch.'))
+  assert.ok(renderComment(go, { needsOk: true }).includes('**Next:** Reply `ok` → merges.'))
+  assert.ok(renderComment(owner, { base: 'main' }).includes('Reply `ok` → merges into main as is'))
+  assert.ok(renderComment(nogo, { round: 2, base: 'epic/5068-x' }).includes('Reply `ok` → merges into the epic branch as is'))
+  assert.ok(renderComment(go, { needsOk: false, base: 'main' }).includes('**Next:** none.'))
 })
 
 const SK = (k) => ['it', k].join('.')
@@ -376,4 +403,122 @@ test('#4318 T3: the CLI takes --outside anywhere; render prints the seen-marker'
   assert.equal(r.code, 0)
   assert.match(r.out, new RegExp(`<!-- outside-review-seen:answered:${SHA3885} -->`))
   assert.match(r.out, /2 High finding\(s\), all answered/)
+})
+
+// #5185 — lines listed under a rubric line are that item's evidence, never a new item.
+const RUB = (rows) => `<!-- build-review:v1 -->\n### Verdict\n${rows.verdict || 'go'}\n### Rubric\n${rows.body}\n`
+const ITEMS15 = [1, 2, 3, 4, 5].map((i) => `- ${i}: PASS — x`).join('\n')
+const cliRun = (args) => {
+  try { return { code: 0, out: execFileSync(process.execPath, [VERDICT_CLI, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), err: '' } }
+  catch (e) { return { code: e.status, out: e.stdout, err: String(e.stderr) } }
+}
+const tmp = (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'v5185-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return (n, s) => { const p = join(dir, n); if (s !== undefined) writeFileSync(p, s); return p }
+}
+
+// covers: T1
+test('#5185 T1: an indented step list under item 6 parses through the CLI', (t) => {
+  const f = tmp(t)
+  const v = f('v.md', RUB({ body: `${ITEMS15}\n- 6: PASS\n  - step 1: done\n  - step 2: done\n- 7: PASS — x` }))
+  const r = cliRun([f('d.patch', cleanDiff), f('t.md', TICKET), v])
+  assert.equal(r.code, 0, r.err)
+  const d = JSON.parse(r.out)
+  assert.equal(d.items['6'].pass, true)
+  assert.match(d.items['6'].evidence, /step 1: done/)
+  assert.match(d.items['6'].evidence, /step 2: done/)
+})
+
+// covers: T2
+test('#5185 T2: item 7 with indented (a)/(b)/(c) parses, and FAIL stays FAIL', () => {
+  const body = `${ITEMS15}\n- 6: PASS — x\n- 7: FAIL\n  - (a) row followed\n  - (b) Docs row missing: 5-merge.md\n  - (c) no Doc mentions list`
+  const d = decide(cleanDiff, TICKET, RUB({ verdict: 'no-go', body }))
+  assert.equal(d.ok, true, String(d.errors))
+  assert.equal(d.items['7'].pass, false)
+  assert.match(d.items['7'].evidence, /\(a\) row followed; \(b\)/)
+  assert.equal(d.verdict, 'no-go')
+})
+
+// covers: T3
+test('#5185 T3: an item with no evidence on its line or under it is still malformed', () => {
+  const v = parseVerdict(RUB({ body: `${ITEMS15}\n- 6: PASS\n- 7: PASS — x` }))
+  assert.equal(v.ok, false)
+  assert.ok(v.errors.includes('rubric item 6 has no evidence'))
+})
+
+// covers: T4
+test('#5185 T4: lines under item 6 never become item 7\'s evidence', () => {
+  const v = parseVerdict(RUB({ body: `${ITEMS15}\n- 6: PASS — all\n  - step 1: done\n- 7: PASS — docs ok` }))
+  assert.equal(v.ok, true, String(v.errors))
+  assert.equal(v.items['7'].evidence, 'docs ok')
+  assert.equal(v.items['6'].evidence, 'all; step 1: done')
+})
+
+// covers: T5
+test('#5185 T5: the same list at column 0 under item 6 parses', () => {
+  const v = parseVerdict(RUB({ body: `${ITEMS15}\n- 6: PASS\n- step 1: done\n- step 2: done\n- 7: PASS — x` }))
+  assert.equal(v.ok, true, String(v.errors))
+  assert.equal(v.items['6'].pass, true)
+  assert.equal(v.items['6'].evidence, 'step 1: done; step 2: done')
+})
+
+// covers: T6
+test('#5185 T6: numbered step lines under item 6 never overwrite items 1 and 3', () => {
+  const body = `- 1: PASS — x\n- 2: PASS — x\n- 3: PASS — own\n- 4: PASS — x\n- 5: PASS — x\n- 6: PASS\n  1. Add parser — done (test PASS)\n  3. Gate step — FAIL earlier, fixed\n- 7: PASS — x`
+  const v = parseVerdict(RUB({ body }))
+  assert.equal(v.ok, true, String(v.errors))
+  assert.deepEqual(v.items['1'], { pass: true, evidence: 'x' })
+  assert.deepEqual(v.items['3'], { pass: true, evidence: 'own' })
+  assert.match(v.items['6'].evidence, /1\. Add parser/)
+  assert.match(v.items['6'].evidence, /3\. Gate step/)
+  assert.equal(decide(cleanDiff, TICKET, RUB({ body })).verdict, 'go')
+})
+
+// covers: T7
+test('#5185 T7: shapes that parse today still parse', () => {
+  for (const first of ['- 1: Rule held — PASS — x', '- **1. Rule held** — PASS — x']) {
+    const rest = [2, 3, 4, 5, 6, 7].map((i) => `- ${i}: PASS — y`).join('\n')
+    const v = parseVerdict(RUB({ body: `${first}\n${rest}` }))
+    assert.equal(v.ok, true, String(v.errors))
+    assert.deepEqual(v.items['1'], { pass: true, evidence: 'x' })
+  }
+})
+
+// covers: T8
+test('#5185 T8: the malformed subcommand prints the verdict under stopped commands and writes the details', (t) => {
+  const f = tmp(t)
+  const v = f('v.md', 'verdict line\n::error::injected\n')
+  const e = f('e.txt', 'rubric item 6 has no evidence\n')
+  const out1 = cliRun(['malformed', v, e, f('d1.md')])
+  assert.equal(out1.code, 0)
+  const tok = out1.out.match(/::stop-commands::([0-9a-f]{32})\n/)
+  assert.ok(tok, out1.out)
+  const order = ['::group::', `::stop-commands::${tok[1]}`, '::error::injected', `::${tok[1]}::`, '::endgroup::', 'rubric item 6 has no evidence']
+  const at = order.map((s) => out1.out.indexOf(s))
+  assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), `order ${at}`)
+  const details = readFileSync(f('d1.md'), 'utf8')
+  assert.match(details, /<details>/)
+  assert.match(details, /rubric item 6 has no evidence/)
+  const out2 = cliRun(['malformed', v, e, f('d2.md')])
+  assert.notEqual(out2.out.match(/::stop-commands::([0-9a-f]{32})/)[1], tok[1])
+  const out3 = cliRun(['malformed', v, f('empty.txt', ''), f('d3.md')])
+  assert.equal(out3.code, 0)
+  assert.equal(readFileSync(f('d3.md'), 'utf8'), '')
+  assert.equal(malformedReport('x', '', 't').details, '')
+})
+
+// covers: T9
+test('#5185 T9: --errors-file gets the reasons only when the verdict is malformed', (t) => {
+  const f = tmp(t)
+  const diff = f('d.patch', cleanDiff); const tk = f('t.md', TICKET)
+  const bad = f('bad.md', RUB({ body: `${ITEMS15}\n- 6: PASS\n- 7: PASS — x` }))
+  const r = cliRun([diff, tk, bad, '--errors-file', f('e1.txt')])
+  assert.equal(r.code, 1)
+  assert.match(readFileSync(f('e1.txt'), 'utf8'), /rubric item 6 has no evidence/)
+  assert.match(r.err, /rubric item 6 has no evidence/)
+  const good = f('good.md', verdict('go', {}))
+  const g = cliRun(['--errors-file', f('e2.txt'), diff, tk, good])
+  assert.equal(g.code, 0)
+  assert.throws(() => readFileSync(f('e2.txt'), 'utf8'))
 })

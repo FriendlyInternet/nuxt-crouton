@@ -28,7 +28,8 @@
  *
  * Per-workflow-RUN fields (#3251, all optional — legacy rows validate unchanged):
  * issue, pr, stage ("plan"|"work"|"revise"|"conflict"|…), run_id, attempt, workflow, started_at,
- * ended_at, conclusion, produced[] ("comment"|"verdict"|"commit"|"nothing"), produced_ids[],
+ * ended_at, conclusion, produced[] ("comment"|"verdict"|"commit"|"edit"|"nothing"), produced_ids[],
+ * produced_refs[] (tickets an `edit` run rewrote, e.g. "#5013"),
  * overlap[] (same-workflow run ids), attribution ("exact"|"shared"), source ("live"|"backfill"),
  * rule ("marker"|"legacy"), api_calls (int|null), api_calls_reason, token ("app"|"github_token").
  */
@@ -95,7 +96,7 @@ export function validate(rec) {
 }
 
 const RUN_STR = ['stage', 'run_id', 'attempt', 'workflow', 'started_at', 'ended_at', 'conclusion', 'attribution', 'source', 'rule', 'api_calls_reason', 'token', 'no_commit_reason', 'precheck']
-const RUN_ARR = ['produced', 'produced_ids', 'overlap']
+const RUN_ARR = ['produced', 'produced_ids', 'produced_refs', 'overlap']
 
 // Optional per-run fields: copied only when present, so legacy rows keep their exact shape.
 function runFields(rec) {

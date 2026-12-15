@@ -17,15 +17,19 @@
       >
         {{ phoneTitle }}
       </h2>
-      <UButton
-        v-if="createButton"
-        icon="i-lucide-plus"
-        color="primary"
-        size="sm"
-        :variant="getVariant('solid')"
-        :aria-label="t('common.create')"
-        @click="handleCreate"
-      />
+      <!-- extraButtons show here too, so a list's own "+" isn't lost on a phone (#4641) -->
+      <div class="flex items-center gap-2 shrink-0">
+        <slot name="extraButtons" />
+        <UButton
+          v-if="createButton"
+          icon="i-lucide-plus"
+          color="primary"
+          size="sm"
+          :variant="getVariant('solid')"
+          :aria-label="t('common.create')"
+          @click="handleCreate"
+        />
+      </div>
     </div>
     <div
       v-if="showNavbar"
@@ -64,7 +68,7 @@
             :variant="getVariant('solid')"
             @click="handleCreate"
           >
-            <span>{{ t('common.create') }} <span class="hidden md:inline">{{ useFormatCollections().collectionWithCapitalSingular(collection) }}</span></span>
+            <span>{{ t('common.create') }} <span class="hidden md:inline">{{ collectionWithCapitalSingular(collection) }}</span></span>
           </UButton>
         </template>
       </UDashboardNavbar>
@@ -83,6 +87,7 @@ const inViewer = inject(CROUTON_VIEWER_HEADER_KEY, false)
 const inTabsPanel = inject(CROUTON_TABS_PANEL_KEY, false)
 const { open } = useCrouton()
 const { getConfig } = useCollections()
+const { collectionWithCapitalSingular } = useFormatCollections()
 
 const props = withDefaults(defineProps<{
   title?: string

@@ -371,7 +371,7 @@ export function configManifestsOf() {
     .filter(o => o?.configuration && Object.keys(o.configuration).length)
 }
 function genConfigKeys() {
-  let out = `---\ntitle: Config keys\ndescription: Per-package settings an app can set (generated from the code)\nicon: i-lucide-settings-2\n---\n\n${HEADER('packages/*/crouton.manifest.ts')}\n# Config keys\n\nThe per-package settings an app can set: each package's manifest \`configuration\`. \`crouton config\` asks for them when the app extends the package (defaults in CI). For the top-level \`crouton.config.js\` shape (\`collections\`, \`targets\`, \`dialect\`) see the [CLI reference](/generation/cli-reference).\n`
+  let out = `---\ntitle: Config keys\ndescription: Per-package settings an app can set (generated from the code)\nicon: i-lucide-settings-2\n---\n\n${HEADER('packages/*/crouton.manifest.ts')}\n# Config keys\n\nThe per-package settings an app can set: each package's manifest \`configuration\`. \`crouton config\` asks for them when the app extends the package (defaults in CI). For the top-level \`crouton.config.js\` shape (\`collections\`, \`targets\`, \`dialect\`) see [crouton.config.js](/generation/multi-collection).\n`
   for (const o of configManifestsOf()) out += configSection(o)
   return out
 }

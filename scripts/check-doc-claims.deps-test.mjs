@@ -79,6 +79,12 @@ test('a misspelled non-Crouton composable fails with page and line; package, Nux
   assert.equal(good.status, 0, good.stdout)
 })
 
+// covers: T3 — #5234: Nitro's runtime composables are an outside source like Nuxt's
+test('Nitro runtime composables (useNitroApp) pass', () => {
+  const r = run("```ts\nawait useNitroApp().hooks.callHook('crouton:activity', {})\n```\n", '--strict')
+  assert.equal(r.status, 0, r.stdout)
+})
+
 test('a composable the page defines itself is not reported', () => {
   assert.equal(run('```ts\nexport function useMyThing() { return 1 }\nconst x = useMyThing()\n```\n', '--strict').status, 0)
 })

@@ -2,6 +2,7 @@ import { ref, shallowRef } from 'vue'
 import { buildAnnotation } from '../overlay/capture'
 import { readEnvProfile } from '../overlay/envProfile'
 import { isFeedbackUiTarget } from '../overlay/modalPassthrough'
+import { CROUTON_UI_CLASS } from '../overlay/developerMenu'
 
 /** Viewport-relative box for the highlight outline. */
 export interface AnnotateBox {
@@ -31,12 +32,16 @@ const toast = ref<string | null>(null)
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-function isOurs(t: EventTarget | null): boolean {
-  if (!(t instanceof Element)) return false
+export function isOurs(t: EventTarget | null): boolean {
+  if (typeof Element === 'undefined' || !(t instanceof Element)) return false
   // `[data-crouton-ui]` covers our own UI that Nuxt UI TELEPORTS to <body> (popovers / menus like
   // the launcher's tool switch) — those render OUTSIDE the overlay roots, so an id-only `closest`
   // misses them and the switch becomes an annotation target. The marker catches them too.
-  return isFeedbackUiTarget(t) || OVERLAY_IDS.some(id => t.closest(`#${id}`) !== null)
+  // `.crouton-ui` covers the Developer row + slide-out inside crouton-auth's initials menu (#4686),
+  // where Nuxt UI only lets us set a class, not an attribute.
+  return isFeedbackUiTarget(t)
+    || t.closest(`.${CROUTON_UI_CLASS}`) !== null
+    || OVERLAY_IDS.some(id => t.closest(`#${id}`) !== null)
 }
 
 function boxOf(el: Element): AnnotateBox {

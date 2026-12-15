@@ -1,7 +1,7 @@
 ---
 name: conformance
 layer: stack
-description: The crouton-conformance gate — the SECOND acceptance axis of graduation (the first is the experience side-by-side, /graduate stage C1). Checks a graduated app is a REAL crouton app — CLI-scaffolded, real collections, consumes the correct packages without reinventing them — by composing the existing probes (frontend-review, a11y, e2e-smoke, typecheck) plus crouton-structural checks, then renders a required, signed-off checklist on the graduation PR. Use at /graduate stage C2, or when asked "is this app crouton-native", "run the conformance gate", "check graduation conformance".
+description: The crouton-conformance gate (graduation C2) — checks a graduated app is a real crouton app (CLI-scaffolded, real collections, right packages) and renders a signed-off checklist. Use for "is this app crouton-native", "run the conformance gate".
 argument-hint: "<app-path> [--comment]"
 allowed-tools: Bash, Read, Grep, Glob, Agent, mcp__github__add_issue_comment, mcp__github__pull_request_read
 ---
@@ -23,6 +23,8 @@ them and refuses to go green until each line is checked and a human has signed o
 (the done-rule, `AGENTS.md`).
 
 ## When to run
+
+At /graduate stage C2 (the first axis, C1, is the experience side-by-side), or on ask: "is this app crouton-native", "run the conformance gate", "check graduation conformance". It composes the existing probes (frontend-review, a11y, e2e-smoke, typecheck) plus crouton-structural checks.
 
 - `/graduate` **stage C2**, after the experience gate (C1) is walking green.
 - Any time you need to certify an app under `apps/`/`pocs/` is crouton-native before promotion.

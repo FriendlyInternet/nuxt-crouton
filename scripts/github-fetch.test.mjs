@@ -211,7 +211,11 @@ test('C5: one line per try — counter from x-ratelimit-resource, refused try fl
   const r = await waitingFetch('https://api.github.com/x', { headers: { authorization: 'token lowerTok' } }, h2.deps)
   assert.equal(r.status, 200)
   const fp = fingerprint('lowerTok')
-  assert.deepEqual(d2.log(), [{ c: 'core', t: fp, n: 1, p: 0, r: 1 }, { c: 'core', t: fp, n: 1, p: 0, r: 0 }])
+  assert.deepEqual(d2.log(), [
+    { c: 'core', t: fp, n: 1, p: 0, r: 1 },
+    { x: 1, cmd: 'GET /x', why: 'rate limit exceeded', k: 'hourly', res: 'core', probes: { core: { status: 403, left: 0, limit: null, reset: NOW / 1000 + 60 } }, d: 'wait', s: 65 },
+    { c: 'core', t: fp, n: 1, p: 0, r: 0 },
+  ])
 
   // a non-limit 403 is not a refusal; a Headers object works too; no folder → nothing written
   const d3 = countDir()
@@ -222,4 +226,30 @@ test('C5: one line per try — counter from x-ratelimit-resource, refused try fl
   const h4 = harness([json({}, 200)], { env: { RUNNER_TEMP: bare } })
   await waitingFetch('https://api.github.com/x', {}, h4.deps)
   assert.equal(existsSync(join(bare, 'gh-wait')), false)
+})
+
+// covers: R5 (fetch half) — #4966
+test('R5: a limit 403 through waitingFetch → one refusal line, counter from the headers, cmd without digits or query, GitHub wording', async () => {
+  const d = countDir()
+  const refused = json({ message: 'API rate limit exceeded for installation ID 1' }, 403, {
+    'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(NOW / 1000 + 120), 'x-ratelimit-resource': 'core',
+  })
+  const h = harness([refused, json({ ok: 1 }, 200)], { env: { RUNNER_TEMP: d.tmp } })
+  const r = await waitingFetch('https://api.github.com/repos/o/r/issues/123?per_page=5', {}, h.deps)
+  assert.equal(r.status, 200)
+  const x = d.log().filter((l) => l.x)
+  assert.deepEqual(x, [{
+    x: 1, cmd: 'GET /repos/o/r/issues/N', why: 'rate limit exceeded', k: 'hourly', res: 'core',
+    probes: { core: { status: 403, left: 0, limit: 5000, reset: NOW / 1000 + 120 } }, d: 'wait', s: 125,
+  }])
+})
+
+// covers: R6 (fetch half) — #4966
+test('R6: a non-limit 403 through waitingFetch leaves no refusal line', async () => {
+  const d = countDir()
+  const h = harness([json({ message: 'Resource not accessible by integration' }, 403)], { env: { RUNNER_TEMP: d.tmp } })
+  const r = await waitingFetch('https://api.github.com/repos/o/r', { method: 'POST' }, h.deps)
+  assert.equal(r.status, 403)
+  assert.equal(d.log().length, 1)
+  assert.deepEqual(d.log().filter((l) => l.x), [])
 })

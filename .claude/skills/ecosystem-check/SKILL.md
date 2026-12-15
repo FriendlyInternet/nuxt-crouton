@@ -1,7 +1,7 @@
 ---
 name: ecosystem-check
 layer: method
-description: Before building new infrastructure or a non-trivial capability, check whether the Nuxt ecosystem, UnJS, Vite, or other OSS already solves it — within our constraints (Nuxt, OSS, self-hostable, no mandatory SaaS). Use when weighing build-vs-adopt or starting new infra/tooling.
+description: Before building new infra or a non-trivial capability, check whether Nuxt, UnJS, Vite or other OSS already solves it within our constraints (OSS, self-hostable, no SaaS). Use for build-vs-adopt or new tooling.
 allowed-tools: Bash, Read, Grep, Glob, WebSearch, WebFetch
 ---
 
@@ -10,6 +10,11 @@ allowed-tools: Bash, Read, Grep, Glob, WebSearch, WebFetch
 Before writing new infrastructure or a non-trivial capability, **assume it may already be solved** and check — in order — before committing to a build.
 
 > Real example (this repo): we nearly hand-rolled a "runtime ports" layer so crouton could run off Cloudflare. Turned out **db0 + NuxtHub multi-vendor already do it** — `NITRO_PRESET=node-server` emits libSQL + fs + fs-lite automatically. A feared 26-package core rewrite became a 2-line fix. Checking first saved it. (And we rejected **Turso Cloud** because it's SaaS — chose self-hosted libSQL to honour the OSS constraint.)
+
+## When to use
+
+- Weighing build-vs-adopt, or starting new infra/tooling.
+- Constraints: Nuxt, OSS, self-hostable, no mandatory SaaS.
 
 ## Where to look (in order)
 1. **Already installed** — check the dep tree *first*; it may already ship what you need. `node -e "require.resolve('<pkg>')"`, scan `package.json` / lockfile. (db0 was already there.)

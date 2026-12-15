@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { reviewState } from './build-review-state.mjs'
+import { reviewState, countedReviewState, newestCountedSha } from './build-review-state.mjs'
 import { chooseOkReply } from './ok-reply.mjs'
 import { decideLeafMerge } from './pr-merge-gate.mjs'
 
@@ -44,4 +44,22 @@ test('3428: needs-owner verdict + owner ok after it → merge', () => {
   assert.equal(d.merge, true)
   assert.equal(d.reason, 'owner ok after needs-owner')
   assert.equal(chooseOkReply({ state, ownerOk: true }), null)
+})
+
+// covers: T2 (#5002) — the review of the newest commit that can void an ok (not a merge, not a fix-bot commit)
+const kw = (sha) => ({ sha, parents: [{}], commit: { message: 'feat: x', committer: { name: 'nuxt-harness[bot]' } } })
+const kfix = (sha) => ({ sha, parents: [{}], commit: { message: 'fix\n\nCI-Fix: true', committer: { name: 'claude[bot]' } } })
+const kmerge = (sha) => ({ sha, parents: [{}, {}], commit: { message: 'Merge main', committer: { name: 'x' } } })
+const cst = (comments, commits) => countedReviewState({ comments, commits, bots })
+test('T2: countedReviewState skips fix-bot and merge commits, reads that commit\'s review', () => {
+  const go = bot(verdict('aaa', 'go'), '2026-11-01T10:00:00Z')
+  assert.deepEqual(cst([go], [kw('aaa'), kfix('bbb')]), { kind: 'other', at: '2026-11-01T10:00:00Z' })
+  assert.deepEqual(cst([go], [kw('aaa'), kmerge('ccc')]), { kind: 'other', at: '2026-11-01T10:00:00Z' })
+  assert.equal(newestCountedSha([kw('aaa'), kmerge('ccc'), kfix('bbb')]), 'aaa')
+  assert.equal(cst([go], [kw('aaa'), kw('ddd')]).kind, 'pending')
+})
+test('T2: no commits (or only merge/fix-bot ones) → pending; a review by a non-bot is ignored', () => {
+  assert.deepEqual(cst([bot(verdict('aaa', 'go'), '2026-11-01T10:00:00Z')], []), { kind: 'pending' })
+  assert.deepEqual(cst([], [kmerge('ccc'), kfix('bbb')]), { kind: 'pending' })
+  assert.equal(cst([human(verdict('aaa', 'go'), '2026-11-01T10:00:00Z')], [kw('aaa')]).kind, 'pending')
 })

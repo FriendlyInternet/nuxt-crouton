@@ -67,3 +67,13 @@ test('T6 allowlist removes exactly that hit, only in that package', () => {
     'app/changelog.json', 'server/gone.ts',
   ])
 })
+
+// covers: T2 (#4888)
+test('T7 prefixes option picks other roots; default call is unchanged', () => {
+  const text = '`scripts/x.mjs`\n`.github/y.yml`\n`packages/a/b.ts`'
+  assert.deepEqual(extractDocPaths(text, { prefixes: ['scripts/', '.github/'] }), [
+    { line: 1, name: 'scripts/x.mjs' },
+    { line: 2, name: '.github/y.yml' },
+  ])
+  assert.deepEqual(extractDocPaths(text), [{ line: 3, name: 'packages/a/b.ts' }])
+})

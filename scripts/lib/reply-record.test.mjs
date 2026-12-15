@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { RECORD_PREFIX, recordMarker, readRecord, newestRecord, openRecord, openRecordAt, readReply, isStatusNote } from './reply-record.mjs'
 import { isBareApproval } from '../approval.mjs'
 import { QUESTION_RECORD, REJECTED_RECORD } from './plan-verdict.mjs'
+import { questionRecord } from '../ticket-revise.mjs' // #4957
 
 const r = { kind: 'plan-question', question: 'drop --> the > legacy -- path?\nyes/no', accepts: ['ok', 'other'], starts: { ok: 'replan-with-yes', other: 'replan-with-feedback' } }
 
@@ -231,4 +232,37 @@ test('#4531 T7 strict everywhere else: typed replies unchanged, a relayed senten
   assert.deepEqual(readReply(Q, relayed('ok — build it')), { form: 'other', starts: 'replan-with-feedback' })
   assert.deepEqual(readReply(REJECTED_RECORD, relayed('lgtm')), { form: 'approval', starts: 'plan-needs-reason' })
   assert.equal(isBareApproval(relayed('ok').body), false)
+})
+
+// ── #4957: the ticket rewrite's needs-owner question ───────────────────────────────────────────────────────────────────
+// The record line is built by the REAL helper ticket-revise.yml calls (`ticket-revise.mjs record`).
+const TRQ_LINE = questionRecord({ tickets: [4732], subject: '4732', question: '- #4732: should bookings jump ahead?\n' })
+const trHold = (line = TRQ_LINE) => ({ userType: 'Bot', userLogin: 'nuxt-harness[bot]', body: `<!-- pipeline-note -->\n${line}\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n## 🔀 Blocked — a sent-back ticket needs your decision\n**Needs:** answer` })
+const EPIC_HELD = ['epic', 'status:blocked', 'tickets:rolling']
+
+// covers: T1
+test('#4957 T1 the needs-owner hold record parses, and the owner\'s typed text or bare ok both start answer-ticket-revise', () => {
+  const rec = readRecord(trHold().body)
+  assert.equal(rec.kind, 'ticket-revise-question')
+  assert.deepEqual(rec.tickets, [4732])
+  assert.equal(rec.subject, '4732')
+  assert.deepEqual(readReply(rec, typed('yes — bookings first')), { form: 'other', starts: 'answer-ticket-revise' })
+  assert.deepEqual(readReply(rec, typed('ok')), { form: 'ok', starts: 'answer-ticket-revise' })
+  assert.deepEqual(readReply(rec, { ...typed('yes'), userLogin: 'someone-else' }), { form: null, starts: null }, 'a non-owner is not read')
+  assert.deepEqual(readReply(rec, CLAIM), { form: null, starts: null }, "a chat's status note is not read")
+  assert.deepEqual(readReply(rec, RELAY), { form: 'other', starts: 'answer-ticket-revise' }, "a chat's relay of the owner's answer is read")
+})
+
+// covers: T2
+test('#4957 T2 openRecordAt: open while blocked; the owner\'s answer closes it; a status note does not; a re-hold is open again', () => {
+  const rec = readRecord(TRQ_LINE)
+  assert.deepEqual(openRecordAt({ comments: [trHold(), typed('yes')], labels: EPIC_HELD }), { record: rec, index: 0 })
+  assert.deepEqual(openRecord({ comments: [trHold()], labels: EPIC_HELD }), rec)
+  assert.equal(openRecord({ comments: [trHold(), typed('yes')], labels: ['epic', 'tickets:rolling'] }), null, 'not blocked')
+  assert.equal(openRecord({ comments: [trHold(), typed('yes'), typed('again')], labels: EPIC_HELD }), null, 'the first answer closes it')
+  assert.deepEqual(openRecord({ comments: [trHold(), CLAIM, typed('yes')], labels: EPIC_HELD }), rec, "a chat's status note does not close it")
+  const again = questionRecord({ tickets: [4732], subject: '4732', question: '- #4732: and the date?' })
+  const list = [trHold(), typed('yes'), trHold(again), typed('next week')]
+  assert.deepEqual(openRecordAt({ comments: list, labels: EPIC_HELD }), { record: readRecord(again), index: 2 }, 'a newer record on a re-hold is open')
+  assert.equal(openRecord({ comments: [{ ...trHold(), userType: 'User', userLogin: 'pmcp' }, typed('yes')], labels: EPIC_HELD }), null, 'a record on a human comment is not read')
 })

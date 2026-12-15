@@ -12,6 +12,8 @@ File: `app/components/Layout.vue`
 | `modelValue` | `LayoutTree \| null` | `null` | no | The layout tree to edit (v-model). `null` = empty canvas. |
 | `editable` | `boolean` | `true` | no | When false, render the read-only result only (no palette / edit chrome). |
 | `targetWidths` | `number[]` | `[1280, 768, 375]` | no | Container widths the viability badge checks against (px). |
+| `palette` | `boolean` | `true` | no | Show the inner block list. False where an outside Blocks panel takes over (#5091). |
+| `inserterActive` | `boolean` | `false` | no | While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). |
 
 | Event | Payload |
 | --- | --- |
@@ -71,6 +73,23 @@ File: `app/components/LayoutRenderer.vue`
 | Event | Payload |
 | --- | --- |
 | `layoutChange` | `[node: LayoutSplit, sizes: number[]]` |
+
+## CroutonLayoutResponsiveRenderer
+
+Renders a layout tree at the current width, picking the matching breakpoint widths
+
+File: `app/components/LayoutResponsiveRenderer.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `tree` | `LayoutTree` | - | yes |  |
+| `width` | `number` | - | no | Simulate a container width (px) instead of measuring — for the device frame. |
+| `interactive` | `boolean` | `true` | no | Forwarded to `CroutonLayoutRenderer`: `false` = VIEW mode (no draggable splitter — a served layout, not an authoring surface). Default `true` keeps the breakpoint-author / editor behaviour. (#937) |
+
+| Event | Payload |
+| --- | --- |
+| `layoutChange` | `[path: NodePath, sizes: number[]]` |
+| `expand` | `[blockId: string]` |
 
 ## CroutonLayoutSpikeStats
 

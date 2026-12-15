@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid'
-import { sqliteTable, text, integer, real, customType, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, real, customType, uniqueIndex, index } from 'drizzle-orm/sqlite-core'
 
 // Custom JSON column that handles NULL values gracefully during LEFT JOINs
 const jsonColumn = customType<any>({
@@ -66,4 +66,18 @@ export const pagesPages = sqliteTable('pages_pages', {
   updatedBy: text('updatedBy').notNull()
 }, (table) => [
   uniqueIndex('pages_pages_team_slug_idx').on(table.teamId, table.slug)
+])
+
+// Kept copies of a language's text, one per text save, newest 20 per page per language (#5053).
+// createdAt is millisecond-precise so quick saves within the same second don't tie in the trim.
+export const pagesVersions = sqliteTable('pages_versions', {
+  id: text('id').primaryKey().$default(() => nanoid()),
+  teamId: text('teamId').notNull(),
+  pageId: text('pageId').notNull(),
+  locale: text('locale').notNull(),
+  content: text('content').notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull().$default(() => new Date()),
+  createdBy: text('createdBy').notNull()
+}, (table) => [
+  index('pages_versions_team_page_locale_created_idx').on(table.teamId, table.pageId, table.locale, table.createdAt)
 ])

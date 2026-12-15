@@ -61,6 +61,8 @@ interface SeedLocation {
   titleNl: string
   color: string
   city: string
+  /** GeoJSON `[lng, lat]` of the city, so the map shows a pin (#4948) */
+  coordinates: [number, number]
   slots: SeedSlot[]
   /** Offer a full-day choice next to the slots. */
   offerFullDay: boolean
@@ -75,6 +77,7 @@ const LOCATIONS: SeedLocation[] = [
     titleNl: 'Centrumplein',
     color: '#3b82f6',
     city: 'Antwerpen',
+    coordinates: [4.4025, 51.2194],
     slots: [
       { id: 'slot-0900', label: '09:00 – 10:00' },
       { id: 'slot-1000', label: '10:00 – 11:00' },
@@ -89,6 +92,7 @@ const LOCATIONS: SeedLocation[] = [
     titleNl: 'Parkzijde',
     color: '#22c55e',
     city: 'Gent',
+    coordinates: [3.7174, 51.0543],
     slots: [
       { id: 'slot-1400', label: '14:00 – 15:00' },
       { id: 'slot-1500', label: '15:00 – 16:00' }
@@ -102,6 +106,7 @@ const LOCATIONS: SeedLocation[] = [
     titleNl: 'Kajakverhuur',
     color: '#f59e0b',
     city: 'Brugge',
+    coordinates: [3.2247, 51.2093],
     slots: [],
     offerFullDay: false,
     products: [{ product: 'kayak', stock: 8 }]
@@ -112,6 +117,7 @@ const LOCATIONS: SeedLocation[] = [
     titleNl: 'Fietsenstalling',
     color: '#8b5cf6',
     city: 'Leuven',
+    coordinates: [4.7005, 50.8798],
     slots: [
       { id: 'slot-morning', label: 'Morning' },
       { id: 'slot-afternoon', label: 'Afternoon' }
@@ -189,6 +195,7 @@ export const provider: SeedProvider = {
         title: loc.titleNl,
         color: loc.color,
         city: loc.city,
+        location: JSON.stringify({ type: 'Point', coordinates: loc.coordinates }),
         content: null,
         slots: loc.slots,
         products: loc.products.map(p => ({ product: productId(ctx, p.product), stock: p.stock })),

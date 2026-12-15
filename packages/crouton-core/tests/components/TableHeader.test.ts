@@ -9,7 +9,8 @@ const open = vi.fn()
 Object.assign(globalThis, {
   useT: () => ({ t: (k: string) => k }),
   useCrouton: () => ({ open }),
-  useCollections: () => ({ getConfig: () => undefined })
+  useCollections: () => ({ getConfig: () => undefined }),
+  useFormatCollections: () => ({ collectionWithCapitalSingular: (c: string) => c })
 })
 
 const stubs = {
@@ -28,8 +29,7 @@ async function mountHeader(provide: Record<symbol, unknown> = {}, props: Record<
     props: { title: 'Redirects', collection: 'croutonRedirects', createButton: true, ...props },
     global: {
       stubs,
-      provide,
-      mocks: { useFormatCollections: () => ({ collectionWithCapitalSingular: (c: string) => c }) }
+      provide
     }
   })
 }
@@ -55,6 +55,18 @@ describe('TableHeader', () => {
     const w = await mountHeader({ [CROUTON_VIEWER_HEADER_KEY as symbol]: true })
     expect(w.find('nav').exists()).toBe(false)
     expect(w.text()).toBe('')
+  })
+
+  // #4641: a list's own button in #extraButtons (Translations' "Add") isn't lost on a phone
+  it('renders the extraButtons slot in the phone row too', async () => {
+    const TableHeader = (await import('../../app/components/TableHeader.vue')).default
+    const w = mount(TableHeader, {
+      props: { title: 'Translations', collection: 'translationsUi' },
+      slots: { extraButtons: '<button class="extra">add</button>' },
+      global: { stubs }
+    })
+    expect(w.find('.sm\\:hidden .extra').exists()).toBe(true)
+    expect(w.find('.hidden.sm\\:block nav .extra').exists()).toBe(true)
   })
 
   // covers: T2

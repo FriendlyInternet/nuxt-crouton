@@ -21,7 +21,7 @@ const { state } = authModal
 // (where '/' just bounces signed-out users back here). Default: shown.
 // Also hidden when the modal is dismissable — then the X / Esc / outside-click
 // already returns you to the page behind (its own gate), so a "Go home" that
-// jumps to '/' would be the wrong, confusing exit.
+// jumps away would be the wrong, confusing exit.
 const authConfig = useAuthConfig()
 const showGoHome = computed(() => !state.value.dismissible && authConfig?.ui?.showGoHome !== false)
 
@@ -46,9 +46,14 @@ const isOpen = computed({
 // succeed or to deliberately navigate away. When opened as a dismissable
 // "staff door" the X / Esc / outside-click are enabled and restore the page
 // behind (see `dismissible` in useAuthModal).
+// "Home" is the home page of the public site behind the window (same
+// language), or '/' when the window opened over an app page (#4623).
+const router = useRouter()
 async function handleGoHome() {
+  const behind = state.value.previousPath
+  const target = behind ? siteHomePath(router.resolve(behind)) : '/'
   state.value.open = false
-  await navigateTo('/')
+  await navigateTo(target)
 }
 
 // Auth capabilities

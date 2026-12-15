@@ -10,13 +10,20 @@
  * knows the return type is BlogPost[] without requiring explicit generics.
  *
  * ## Registered Collections
+ * - mainArticles: MainArticle
  * - mainItems: MainItem
  */
 
+import type { MainArticle, MainArticleFormData, NewMainArticle } from './layers/main/collections/articles/types'
 import type { MainItem, MainItemFormData, NewMainItem } from './layers/main/collections/items/types'
 
 declare module '#crouton/types' {
   interface CollectionTypeMap {
+    mainArticles: {
+      Item: MainArticle
+      FormData: MainArticleFormData
+      NewItem: NewMainArticle
+    }
     mainItems: {
       Item: MainItem
       FormData: MainItemFormData

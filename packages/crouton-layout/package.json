@@ -1,7 +1,7 @@
 {
   "name": "@fyit/crouton-layout",
-  "version": "0.1.0",
-  "description": "Deterministic layout engine for Nuxt Crouton \u2014 the layout editor, renderer, default-layout compose pass, placeable blocks, and layout_configs storage. On by default in `crouton init` apps; an app gets it by extending it next to @fyit/crouton-core.",
+  "version": "0.2.0",
+  "description": "Deterministic layout engine for Nuxt Crouton — the layout editor, renderer, default-layout compose pass, placeable blocks, and layout_configs storage. On by default in `crouton init` apps; an app gets it by extending it next to @fyit/crouton-core.",
   "type": "module",
   "main": "./nuxt.config.ts",
   "exports": {
@@ -10,21 +10,25 @@
     "./app/utils/layout-viability": "./app/utils/layout-viability.ts",
     "./app/utils/layout-placement-check": "./app/utils/layout-placement-check.ts",
     "./app/utils/layout-edit": "./app/utils/layout-edit.ts",
+    "./app/utils/layout-sources": "./app/utils/layout-sources.ts",
     "./app/utils/layout-serialize": "./app/utils/layout-serialize.ts",
     "./app/utils/layout-responsive": "./app/utils/layout-responsive.ts",
     "./app/utils/layout-ticket": "./app/utils/layout-ticket.ts",
     "./app/utils/layout-compose-bridge": "./app/utils/layout-compose-bridge.ts",
     "./app/utils/layout-snap": "./app/utils/layout-snap.ts",
-    "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts"
+    "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts",
+    "./app/composables/useActiveLayoutInserter": "./app/composables/useActiveLayoutInserter.ts",
+    "./app/composables/useLayoutTouchDrag": "./app/composables/useLayoutTouchDrag.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "files": [
     "app",
     "server",
+    "i18n",
     "crouton.manifest.ts",
     "nuxt.config.ts",
     "README.md",
@@ -51,9 +55,12 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "@fyit/crouton-i18n": "workspace:*"
+  },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.x",
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "@nuxt/ui": "^4.11.0",
     "nuxt": "^4.0.0"
   },

@@ -16,6 +16,7 @@
 - `CroutonDeleteButton`: Themed delete button
 - `CroutonDependentFieldCardMini`: Shows dependent field values, resolving ID references from the parent item
 - `CroutonDetail`: Generic detail view using display config
+- `CroutonFilterButton`: Filters button with an active-count badge that opens a popover (wide) or bottom drawer (narrow); optional #actions slot top right on the Filters title row; on narrow screens the button is icon + count only; owns no filter logic
 - `CroutonFormActionButton`: Submit button for a collection form action (create, update, delete)
 - `CroutonFormColorPicker`: Color picker with preset swatches and a custom picker
 - `CroutonFormDependentFieldLoader`: Loads the custom or default input for a dependent form field
@@ -24,6 +25,7 @@
 - `CroutonFormOptionsSelect`: Select menu for options from a settings collection
 - `CroutonFormReferenceSelect`: Single or multiple select for references to another collection
 - `CroutonFormRepeater`: Repeatable list of form items with drag-to-reorder
+- `CroutonFullscreenHeader`: Top row of a full-screen pop-up: a back arrow, the title, and optional buttons at the right
 - `CroutonIconPicker`: Searchable icon picker using the Iconify public API
 - `CroutonImageCropper`: Image crop area with a rotate toolbar
 - `CroutonImageUpload`: File picker with optional crop support
@@ -34,12 +36,15 @@
 - `CroutonKanbanColumn`: One kanban column of draggable item cards
 - `CroutonOptionsFieldCardMini`: Shows options field values resolved from a settings collection
 - `CroutonPageHeader`: The one page bar for admin pages: sidebar button, page name, and the page's buttons (icons on a phone, a menu past three)
+- `CroutonPanel`: Shared side panel: slides in from any side, stacks by open order, expands to full width
 - `CroutonPillNotice`: Notice that slides out of the user pill and stays while mounted; falls back to an alert in place
 - `CroutonQrCode`: Renders any string (typically a URL) as a scannable QR code
 - `CroutonRedirectsCard`: One team URL redirect as a compact row (from → to, status, active) for the list layout
 - `CroutonRedirectsList`: List of team URL redirects
+- `CroutonStatusBar`: Timed messages and page notices in a small bar at the bottom-left of admin pages
 - `CroutonSubBar`: Thin secondary bar under a primary toolbar or header
 - `CroutonTableHeader`: Header bar for a collection table
+- `CroutonTabs`: The one tab strip: underline or pill tabs (app config croutonTabs.variant) on a sticky bar that slides away on scroll
 - `CroutonTabsPanel`: Shared shell for a tabbed admin section: one top bar with title and tabs
 - `CroutonTreeView`: Hierarchical drag-and-drop tree of collection items
 - `CroutonUsersCardMini`: Compact user avatar with optional name
@@ -55,3 +60,4 @@ Props, events and slots: [components.md](components.md)
 - `useCollections`
 - `useCroutonApps`
 - `useDisplayConfig`
+- `useTeamContext`

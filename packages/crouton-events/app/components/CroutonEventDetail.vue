@@ -30,6 +30,8 @@ const collectionLabel = computed(() =>
   eventCollectionLabel(props.event.collectionName, appConfig.croutonCollections as Record<string, any> | undefined, t)
 )
 const itemTitle = computed(() => eventItemTitle(props.event))
+// #5100: the AI app that saved it, or null
+const agent = computed(() => agentLabel(props.event, t))
 
 const title = computed(() => [operationLabel.value, collectionLabel.value, itemTitle.value].filter(Boolean).join(' · '))
 const relativeTime = computed(() => formatRelativeTime(props.event.timestamp, Date.now(), locale.value))
@@ -85,6 +87,10 @@ function copy(value: string) {
                 class="size-4 text-muted"
               />
               {{ event.userName || t('events.log.unknownUser') }}
+              <span
+                v-if="agent"
+                class="text-muted"
+              >· ✧ {{ t('events.log.viaAgent', { name: agent }) }}</span>
             </dd>
           </div>
           <div class="flex flex-col gap-1">

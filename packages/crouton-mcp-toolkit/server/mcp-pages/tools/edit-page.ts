@@ -7,7 +7,7 @@ export default defineMcpTool({
   description: 'Insert, replace or delete TipTap blocks at a block index in one locale of a page. "insert" puts blocks before index (index = block count appends); "replace" swaps count (default blocks.length) blocks; "delete" removes count (default 1). Give blocks or markdown (converted for you), not both. Returns the new block list. '
     + `${COMMON_BLOCKS_TEXT} `
     + 'list_page_options lists every block this site accepts (images, embeds, package blocks) with an example node each; a block type the site doesn\'t have is refused. '
-    + 'Changes the LIVE editor only. Nothing is saved until the owner clicks Save, so tell them to click Save.',
+    + 'Changes the LIVE editor only. edit_page saves nothing itself; the owner clicks Save, or call save_page if they asked you to save.',
   inputSchema: {
     team: z.string().describe('team slug or id from list_teams'),
     pageId: z.string().describe('Page id from list_pages'),

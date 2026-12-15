@@ -8,7 +8,7 @@ import { localizeError } from '../../utils/errors'
  *
  * This page automatically verifies the magic link token and signs the user in.
  */
-import { requireAuthClient } from '../../../types/auth-client'
+import { requireAuthClient } from '../../utils/authClient'
 
 definePageMeta({
   layout: 'auth'

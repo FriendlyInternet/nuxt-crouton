@@ -277,7 +277,7 @@ onKeyStroke('Escape', () => zoom.zoomOut())
       <div
         v-else-if="current.level === 'breakpoints'"
         :key="'bp-' + depth"
-        class="h-full w-full"
+        class="h-full w-full pt-12"
       >
         <CroutonLayoutBreakpointAuthor
           v-if="bpTree"

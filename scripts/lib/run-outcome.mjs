@@ -3,23 +3,29 @@
 // A workflow RUN "produced" something only if it left behind work an agent made: a comment the
 // agent wrote, a review verdict, or a commit. The workflow's own notes (run note, breadcrumb,
 // revise notes, failure alerts…) are NOT output — every one carries NOTE_MARKER at its post site,
-// so classification is a marker check, never header-text matching.
+// so classification is a marker check, never header-text matching. The one exception is a
+// ticket-rewrite note (`<!-- ticket-rewrite:… -->`), which records tickets edited and counts as
+// `edit` (#5122).
 
 export const NOTE_MARKER = '<!-- pipeline-note -->'
 
 // Verdict comments keep their own markers and count as `verdict`.
 const VERDICT_RE = /<!-- (?:plan|build|ticket)-review-verdict[^>]*-->|<!-- build-review-sha:/
 
+// A ticket-rewrite note (#5122): the tickets were edited in place, so the note is the run's output.
+export const REWRITE_MARKER_RE = /<!-- ticket-rewrite:([\d,\s]+) -->/
+
 const WORKFLOW_BOTS = new Set(['github-actions[bot]'])
 
 /**
  * @param {{ body?: string, user?: { login?: string } }} comment
- * @returns {'comment'|'verdict'|null}  null = the workflow's own note (not output)
+ * @returns {'comment'|'verdict'|'edit'|null}  null = the workflow's own note (not output)
  */
 export function classifyComment(comment) {
   const body = comment?.body || ''
   if (WORKFLOW_BOTS.has(comment?.user?.login)) return null
   if (VERDICT_RE.test(body)) return 'verdict'
+  if (REWRITE_MARKER_RE.test(body)) return 'edit'
   if (body.includes(NOTE_MARKER)) return null
   return 'comment'
 }
@@ -34,18 +40,23 @@ const inWindow = (iso, start, end) => {
 /**
  * @param {{ comments?: any[], reviews?: any[], commits?: any[] }} items  already scoped to the subject(s)
  * @param {{ start: string, end: string }} win
- * @returns {{ produced: string[], produced_ids: Array<string|number> }}
+ * @returns {{ produced: string[], produced_ids: Array<string|number>, produced_refs: string[] }}
  */
 // fallow-ignore-next-line complexity -- one pass classifying each comment inside the run window; covered by run-outcome.test.mjs (#3251)
 export function classify(items, win, classifyOne = classifyComment) {
   const produced = new Set()
   const ids = []
+  const refs = []
   for (const c of items.comments || []) {
     if (!inWindow(c.created_at, win.start, win.end)) continue
     const kind = classifyOne(c)
     if (!kind) continue
     produced.add(kind)
     ids.push(c.id)
+    if (kind === 'edit') {
+      const m = REWRITE_MARKER_RE.exec(c.body || '')
+      for (const n of (m ? m[1].match(/\d+/g) : null) || []) if (!refs.includes(`#${n}`)) refs.push(`#${n}`)
+    }
   }
   for (const r of items.reviews || []) {
     if (!inWindow(r.submitted_at, win.start, win.end)) continue
@@ -58,7 +69,7 @@ export function classify(items, win, classifyOne = classifyComment) {
     produced.add('commit')
     ids.push(String(c.sha).slice(0, 7))
   }
-  return { produced: produced.size ? [...produced].sort() : ['nothing'], produced_ids: ids }
+  return { produced: produced.size ? [...produced].sort() : ['nothing'], produced_ids: ids, produced_refs: refs }
 }
 
 /**

@@ -3,6 +3,9 @@
 import { updateMainProduct, assertMainProductReferences } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
+import { eq, and } from 'drizzle-orm'
+import { useNitroApp } from 'nitropack/runtime'
+import { mainProducts } from '../../../../database/schema'
 import { z } from 'zod'
 
 const bodySchema = z.object({
@@ -37,8 +40,25 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The plain row before the save, for the Activité entry (#4766). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(mainProducts)
+      .where(and(eq(mainProducts.id, productId), eq(mainProducts.teamId, team.id)))
+  }
+  catch { before = null }
+
   const dbTimer = timing.start('db')
   const result = await updateMainProduct(productId, team.id, user.id, updates, { seesAll: await can(team.id, user.id, 'collections:manage', event) })
   dbTimer.end()
+
+  // One Activité `update` entry; a hook failure never fails the save (#4766)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'update', collection: 'mainProducts',
+      itemId: productId, before, after: result as Record<string, unknown>,
+    })
+  }
+  catch (err) { console.error('[main-products] Activity hook failed:', err) }
   return result
 })

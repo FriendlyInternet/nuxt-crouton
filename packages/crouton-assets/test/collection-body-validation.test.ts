@@ -11,6 +11,8 @@ vi.mock('@fyit/crouton-auth/server/utils/team-auth', () => ({
   can: async (_t: string, _u: string, action: string) => action === 'collections:manage'
 }))
 vi.mock('../collections/assets/server/database/queries', () => ({ createCroutonAsset: hoisted.create, updateCroutonAsset: vi.fn() }))
+// The real nitropack/runtime doesn't load outside a Nitro build; the Activité hook (#4785) is a no-op here
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 
 let body: unknown
 

@@ -1,7 +1,7 @@
 ---
 name: block-authoring
 layer: stack
-description: Author a placeable layout block that looks right at ANY pane size. The one hard rule — size to the PANE with container queries (@container), never the viewport — plus list/form playbooks and the sizing contract (minWidth etc.) the viability metric reads. Use when adding/converting a croutonLayoutBlocks block, or when a block overflows/breaks in a narrow pane.
+description: Author a layout block that fits ANY pane size — size to the pane with container queries, never the viewport, and declare the sizing contract (minWidth). Use when adding a croutonLayoutBlocks block or one overflows a narrow pane.
 allowed-tools: Read, Grep, Glob, Edit, Write
 ---
 
@@ -16,6 +16,12 @@ the contract it fills in is read by the viability metric (`checkLayoutViability`
 Part of the layout engine (epic #703). A block is registered in
 `croutonLayoutBlocks` (see `crouton-core` CLAUDE.md, #704) — this skill is about
 how to *build the component* behind that registration.
+
+## When to use
+
+- Adding or converting a `croutonLayoutBlocks` block.
+- A block overflows or breaks in a narrow pane.
+- You need the list/form playbooks or the sizing contract (minWidth etc.) the viability metric reads.
 
 ## The one hard rule: container queries, not viewport media queries
 
@@ -57,6 +63,7 @@ fluid (`minWidth` 0).
 | `resize` | `'free'` (default) · `'fixed'` · `'aspect'`. |
 | `aspect` | width/height ratio when `resize: 'aspect'`. |
 | `density` | `'compact' \| 'comfortable' \| 'spacious'` hint for the block's own layout. |
+| `source` | Layout store a newly placed block reads (e.g. `'bookings'`), when the block takes props from a store. Leaves that name their own source keep it (#5206). |
 
 Pick `minWidth` *after* you've authored the narrowest container state — it's the
 point past which even the collapsed layout stops working, not the desktop width.

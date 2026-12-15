@@ -7,16 +7,17 @@
 import { pathToFileURL } from 'node:url'
 import { PENDING_LABEL, classifyHandoffError, handoffMarker, isStale, parseHandoff } from './lib/handoff.mjs'
 import { makeDeps, perform } from './handoff-exec.mjs'
+import { byPipelineBot } from './lib/pipeline-author.mjs'
 
 export const GRACE_MS = 10 * 60e3
 const DONE = '<!-- handoff-done:v1 -->'
 const jsonLines = (out) => String(out).split('\n').map((l) => l.trim()).filter(Boolean).map((l) => JSON.parse(l))
 
-// All comments on the ticket, split into pending markers and done notes.
+// Our bots' comments on the ticket (#4987), split into pending markers and done notes.
 export async function listNotes(d, issue) {
-  const all = jsonLines(await d.gh(['api', '--paginate', `repos/${d.repo}/issues/${issue}/comments?per_page=100`, '--jq', '.[] | {id, body, updated_at}']))
+  const all = jsonLines(await d.gh(['api', '--paginate', `repos/${d.repo}/issues/${issue}/comments?per_page=100`, '--jq', '.[] | {id, body, updated_at, user: {login: .user.login}}']))
   const pending = []; const done = []
-  for (const c of all) {
+  for (const c of all.filter(byPipelineBot)) {
     const step = parseHandoff(c.body)
     if (step) pending.push({ id: c.id, step })
     else if (String(c.body || '').startsWith(DONE)) done.push({ id: c.id, updated_at: c.updated_at })

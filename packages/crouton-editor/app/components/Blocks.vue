@@ -36,16 +36,31 @@ import {
 } from '../utils/toolbarPresets'
 import {
   buildInserterGroups,
-  chooseInserterItem,
+  insertBlockFromList,
   insertTargetTransaction,
   shouldShowInsertButton
 } from '../utils/block-inserter'
 import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
 import { checkEditorContent } from '../utils/content-check'
+import { registerBlockInserter, unregisterBlockInserter } from '../composables/useActiveBlockInserter'
 import type { ContentCheck } from '../utils/content-check'
 
 /** A block offered by the « / » menu and the « + » insert buttons (see utils/block-inserter). */
 type BlockSuggestionItem = InserterItem
+
+/**
+ * Phone-only replacement for the « + » sheet's list (#5092): the sheet lists `items`
+ * with `subtitle` under the title, and choosing calls `choose(item)` instead of
+ * inserting into the editor. Ignored at `lg`+.
+ * With `startDrag` (#5188), a long press on a tile closes the sheet and calls
+ * `startDrag(item, pointerEvent)` so the finger can drag the block somewhere.
+ */
+interface InserterOverride {
+  items: BlockSuggestionItem[]
+  subtitle?: string
+  choose: (item: BlockSuggestionItem) => void
+  startDrag?: (item: BlockSuggestionItem, event: PointerEvent) => void
+}
 
 /** TipTap JSON document structure */
 type TipTapDoc = { type: 'doc', content: unknown[] }
@@ -71,6 +86,11 @@ interface Props {
    */
   inserterLabels?: { insert?: string, search?: string, empty?: string }
   /**
+   * Below `lg` only: replaces the « + » sheet's list (#5092). « + » shows even with
+   * no `suggestionItems`, and choosing calls `choose(item)` instead of inserting.
+   */
+  inserterOverride?: InserterOverride | null
+  /**
    * Y.XmlFragment for real-time collaboration.
    * When provided, editor syncs to Yjs instead of using modelValue.
    * Content is stored in the Y.XmlFragment and synced via WebSocket.
@@ -93,7 +113,8 @@ const props = withDefaults(defineProps<Props>(), {
   editable: true,
   showToolbar: true,
   showBubbleToolbar: true,
-  suggestionItems: () => []
+  suggestionItems: () => [],
+  inserterOverride: null
 })
 
 // Dynamically load Collaboration extension if yxmlFragment is provided
@@ -135,6 +156,18 @@ const showEditor = computed(() => contentCheck.value === 'ok' || contentCheck.va
 // extension load and a passing check. Requiring collabReady too means the previous
 // language's stale extensions are never re-attached during a language switch.
 const collabAttach = computed(() => collabReady.value && contentFits.value)
+
+// Live editing is still attaching (#4453): the editor that exists now holds an empty
+// placeholder doc, not the page. It is hidden behind a spinner (never unmounted —
+// its schema feeds the pre-open check) and kept read-only. False on a failed check,
+// so a failed check never leaves a spinner turning.
+const collabWaiting = computed(() => !!props.yxmlFragment && showEditor.value && !collabAttach.value)
+
+// Template bindings for the editor, kept in script so the template stays under the
+// complexity limit. Read-only until the content fits and (in collab) live editing attaches.
+const editorEditable = computed(() => props.editable && contentFits.value && (!props.yxmlFragment || collabAttach.value))
+const editorClass = computed(() => ['h-full', { invisible: collabWaiting.value }])
+const editorAriaHidden = computed(() => collabWaiting.value || undefined)
 
 // Key to force editor recreation when collab mode changes
 // This ensures the Collaboration extension is properly initialized
@@ -349,8 +382,29 @@ watch(() => ueditorRef.value?.editor, (ed) => {
     })
     editor.on('selectionUpdate', share)
     editor.on('focus', share)
+    // Publish this editor to a list outside it (workspace Blocks panel, #5060):
+    // on mount when none is active, and on focus (the last focused wins).
+    publishInserter(false)
+    editor.on('focus', () => publishInserter(true))
   }
 })
+
+// The active-inserter registration for this editor (#5060). Only while editable.
+const inserterId = Symbol('crouton-editor-blocks')
+function publishInserter(force: boolean) {
+  if (!props.editable || !props.suggestionItems?.length) return
+  registerBlockInserter({
+    id: inserterId,
+    items: () => props.suggestionItems || [],
+    editor: () => editorInstance.value as Editor | null,
+    handlers: () => blockHandlers.value
+  }, { force })
+}
+watch(() => props.editable, (editable) => {
+  if (editable) publishInserter(false)
+  else unregisterBlockInserter(inserterId)
+})
+onUnmounted(() => unregisterBlockInserter(inserterId))
 
 // Tell the parent both ways (#4799): a failure, then `null` once content fits again.
 // On a failure the editor is unmounted, so drop the stale instance (toolbar, « + »).
@@ -620,7 +674,9 @@ onUnmounted(() => detachInsertListeners?.())
 
 const drawerOpen = ref(false)
 const inserterQuery = ref('')
-const inserterGroups = computed(() => buildInserterGroups(props.suggestionItems || [], inserterQuery.value))
+// The phone-only override (#5092): null at `lg`+ or when unset, so today's sheet applies
+const override = computed(() => isSmallScreen.value && props.inserterOverride ? props.inserterOverride : null)
+const inserterGroups = computed(() => buildInserterGroups(override.value?.items ?? props.suggestionItems ?? [], inserterQuery.value))
 watch(drawerOpen, (open) => {
   if (!open) inserterQuery.value = ''
 })
@@ -628,7 +684,13 @@ watch(drawerOpen, (open) => {
 /** Shared by both « + » buttons. */
 function openInserter() {
   const editor = editorInstance.value as Editor | null
-  if (!editor || !props.suggestionItems?.length) return
+  if (!editor) return
+  if (override.value) {
+    editor.commands.blur()
+    drawerOpen.value = true
+    return
+  }
+  if (!props.suggestionItems?.length) return
   if (isSmallScreen.value) {
     // Close the keyboard; the selection stays in editor.state. The target line is only
     // made when a row is chosen, so closing the sheet leaves the document untouched.
@@ -644,18 +706,21 @@ function openInserter() {
 
 function chooseFromSheet(item: BlockSuggestionItem) {
   const editor = editorInstance.value as Editor | null
-  if (!editor) return
-  chooseInserterItem(item, {
-    prepare: () => {
-      const tr = insertTargetTransaction(editor.state)
-      if (tr) editor.view.dispatch(tr)
-    },
-    execute: command => blockHandlers.value[command]?.execute(editor),
-    close: () => {
-      drawerOpen.value = false
-      inserterQuery.value = ''
-    }
-  })
+  if (override.value) {
+    override.value.choose(item)
+  } else {
+    if (!editor) return
+    insertBlockFromList(editor, item, blockHandlers.value)
+  }
+  drawerOpen.value = false
+  inserterQuery.value = ''
+}
+
+// A long press on a sheet tile (#5188): close the sheet, hand the finger to the drag
+function holdFromSheet(item: BlockSuggestionItem, event: PointerEvent) {
+  drawerOpen.value = false
+  inserterQuery.value = ''
+  override.value?.startDrag?.(item, event)
 }
 
 // Base toolbar items - computed to conditionally include undo/redo
@@ -665,7 +730,7 @@ const toolbarItems = computed<EditorToolbarItem[][]>(() => {
   const items: EditorToolbarItem[][] = []
 
   // « + » insert button leads the bar when there are blocks to insert (#4614)
-  if (props.editable && props.suggestionItems?.length) {
+  if (props.editable && (props.suggestionItems?.length || override.value)) {
     items.push([{
       'icon': 'i-lucide-plus',
       'tooltip': { text: labels.value.insert },
@@ -718,6 +783,7 @@ defineExpose({
       v-if="editorInstance && showToolbar"
       :editor="(editorInstance as any)"
       :items="toolbarItems"
+      :class="{ invisible: collabWaiting }"
       class="border-b border-default px-2 py-1.5 flex-shrink-0 flex-nowrap overflow-x-auto overscroll-x-contain touch-pan-x"
       :ui="{ group: 'shrink-0' }"
     />
@@ -728,6 +794,9 @@ defineExpose({
     <!-- Not rendered when the content doesn't fit the schema (#4799): an unmounted
        editor can never write an emptied doc back. The toolbar goes too, because
        the failure watcher clears editorInstance. -->
+    <!-- While live editing attaches (#4453) the editor is hidden with `invisible`, not
+       v-if: it must stay mounted because its schema feeds the pre-open check. A
+       spinner covers the wait, and the toolbar is hidden too (it keeps its height). -->
     <div
       v-if="showEditor"
       ref="editorWrapRef"
@@ -749,6 +818,16 @@ defineExpose({
         @mousedown.prevent
         @click="openInserter"
       />
+      <div
+        v-if="collabWaiting"
+        class="absolute inset-0 flex items-center justify-center"
+        role="status"
+      >
+        <UIcon
+          name="i-lucide-loader-2"
+          class="size-6 animate-spin text-muted"
+        />
+      </div>
       <UEditor
         ref="ueditorRef"
         v-slot="{ editor, handlers }"
@@ -756,12 +835,13 @@ defineExpose({
         v-model="(content as any)"
         :content-type="contentType"
         :placeholder="placeholder"
-        :editable="editable && contentFits"
+        :editable="editorEditable"
         :autofocus="autofocus"
         :starter-kit="(starterKitOptions as any)"
         :extensions="allExtensions"
         :handlers="(blockHandlers as any)"
-        class="h-full"
+        :class="editorClass"
+        :aria-hidden="editorAriaHidden"
         :ui="{
           root: 'h-full flex flex-col',
           content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
@@ -831,6 +911,12 @@ defineExpose({
       :ui="{ content: 'max-h-[85dvh]', body: 'flex flex-col gap-3 min-h-0 overflow-y-auto' }"
     >
       <template #body>
+        <p
+          v-if="override?.subtitle"
+          class="text-sm text-muted"
+        >
+          {{ override.subtitle }}
+        </p>
         <UInput
           v-model="inserterQuery"
           icon="i-lucide-search"
@@ -841,7 +927,9 @@ defineExpose({
         <CroutonEditorInserterList
           :groups="inserterGroups"
           :empty-label="labels.empty"
+          :holdable="!!override?.startDrag"
           @choose="chooseFromSheet"
+          @hold="holdFromSheet"
         />
       </template>
     </UDrawer>

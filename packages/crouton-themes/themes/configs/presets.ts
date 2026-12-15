@@ -9,7 +9,7 @@
 // defaultVariants.variant per component — every config sets every owned key,
 // so switching any preset to any other leaves nothing behind).
 
-import { AVAILABLE_THEMES, type ThemeName } from '../composables/useThemeSwitcher'
+import { AVAILABLE_THEMES, type ThemeName } from './themes'
 import { THEME_UI_CONFIGS, type ThemeUIConfig } from './themeConfigs'
 
 export interface ThemePresetEntry {

@@ -98,6 +98,24 @@ describe('package seed writes products (#4044)', () => {
     client.close()
   })
 
+  // #4948 — the map block shows a pin per location: each one gets its city's coordinates
+  it('S1d every seeded location has a GeoJSON Point inside Belgium', async () => {
+    const client = await seeded([bookingsProvider, catalogProvider])
+    const rows = client.prepare('select id, location from bookings_locations').all() as { id: string, location: string | null }[]
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      expect(row.location, row.id).not.toBeNull()
+      const geo = JSON.parse(row.location!) as { type: string, coordinates: [number, number] }
+      expect(geo.type, row.id).toBe('Point')
+      const [lng, lat] = geo.coordinates
+      expect(lng, row.id).toBeGreaterThanOrEqual(2.5)
+      expect(lng, row.id).toBeLessThanOrEqual(6.4)
+      expect(lat, row.id).toBeGreaterThanOrEqual(49.5)
+      expect(lat, row.id).toBeLessThanOrEqual(51.5)
+    }
+    client.close()
+  })
+
   // covers: T3
   it('S2 catalog seed alone writes exactly 4 products for the team', async () => {
     const client = await seeded([catalogProvider])

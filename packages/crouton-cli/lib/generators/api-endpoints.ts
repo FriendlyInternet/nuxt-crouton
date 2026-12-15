@@ -167,6 +167,51 @@ function buildReferenceAsserts(data: Record<string, any>, prefixedPascalCase: st
   }
 }
 
+/**
+ * Activité recording (#4766): generated create / update / delete endpoints call the
+ * `crouton:activity` hook after a successful save. The key is both the schema table export
+ * (`database-schema.ts`) and the browser registry key (`compose-layout.ts` registryKeyFor),
+ * so server and browser entries name the same list. Mirrors the hand-written step 1 pattern.
+ */
+function activityKey(data: Record<string, any>): string {
+  return `${data.layerCamelCase}${data.pascalCasePlural}`
+}
+
+function activityImports(data: Record<string, any>, withBefore: boolean): string {
+  const lines = [`import { useNitroApp } from 'nitropack/runtime'`]
+  if (withBefore) {
+    lines.unshift(`import { eq, and } from 'drizzle-orm'`)
+    lines.push(`import { ${activityKey(data)} } from '../../../../database/schema'`)
+  }
+  return lines.join('\n')
+}
+
+// The plain row before the save — never get…ByIds (it adds joined people and rewrites empty JSON)
+function activityBeforeRead(key: string, idVar: string): string {
+  return `  // The plain row before the save, for the Activité entry (#4766). A failed read never blocks the save.
+  let before: Record<string, unknown> | null = null
+  try {
+    [before = null] = await (useDB() as any).select().from(${key})
+      .where(and(eq(${key}.id, ${idVar}), eq(${key}.teamId, team.id)))
+  }
+  catch { before = null }
+
+`
+}
+
+function activityBlock(data: Record<string, any>, operation: 'create' | 'update' | 'delete', fields: string): string {
+  const apiPath = `${data.layer}-${data.plural}`
+  return `
+  // One Activité \`${operation}\` entry; a hook failure never fails the save (#4766)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: '${operation}', collection: '${activityKey(data)}',
+      ${fields},
+    })
+  }
+  catch (err) { console.error('[${apiPath}] Activity hook failed:', err) }`
+}
+
 export function generatePostEndpoint(data: Record<string, any>, config: Record<string, any> | null = null): string {
   const { singular, pascalCase, pascalCasePlural, layerPascalCase, layer, plural, fields } = data
   const prefixedPascalCase = `${layerPascalCase}${pascalCase}`
@@ -255,6 +300,7 @@ import { nanoid } from 'nanoid'`
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 ${imports}
 ${authImport(adminCreate)}
+${activityImports(data, false)}
 import { z } from 'zod'
 
 ${itemSchemasPrefix}const bodySchema = z.object({
@@ -276,6 +322,7 @@ ${hierarchyCalc}
 ${dateConversions}  const dbTimer = timing.start('db')
   ${createCall}
   dbTimer.end()
+${activityBlock(data, 'create', 'itemId: result.id, after: result as Record<string, unknown>')}
   return result
 })`
 }
@@ -320,6 +367,7 @@ export function generatePatchEndpoint(data: Record<string, any>, config: Record<
 ${imports}
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 ${CAN_IMPORT}
+${activityImports(data, true)}
 import { z } from 'zod'
 
 ${itemSchemasPrefix}const bodySchema = z.object({
@@ -368,9 +416,10 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const dbTimer = timing.start('db')
+${activityBeforeRead(activityKey(data), `${camelCase}Id`)}  const dbTimer = timing.start('db')
   const result = await update${prefixedPascalCase}(${camelCase}Id, team.id, user.id, updates, { seesAll: await can(team.id, user.id, '${accessAction(data)}', event) })
   dbTimer.end()
+${activityBlock(data, 'update', `itemId: ${camelCase}Id, before, after: result as Record<string, unknown>`)}
   return result
 })`
 }
@@ -386,6 +435,7 @@ export function generateDeleteEndpoint(data: Record<string, any>, config: Record
 import { delete${prefixedPascalCase} } from '${queriesPath}'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 ${CAN_IMPORT}
+${activityImports(data, true)}
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
@@ -399,9 +449,10 @@ export default defineEventHandler(async (event) => {
   const { team, user } = await resolveTeamAndCheckMembership(event)
   authTimer.end()
 
-  const dbTimer = timing.start('db')
+${activityBeforeRead(activityKey(data), `${camelCase}Id`)}  const dbTimer = timing.start('db')
   const result = await delete${prefixedPascalCase}(${camelCase}Id, team.id, user.id, { seesAll: await can(team.id, user.id, '${accessAction(data)}', event) })
   dbTimer.end()
+${activityBlock(data, 'delete', `itemId: ${camelCase}Id, before`)}
   return result
 })`
 }

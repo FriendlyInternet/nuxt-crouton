@@ -16,10 +16,18 @@ test('packages-only + build:approved merges', () => {
 test('packages-only without build:approved is held', () => {
   assert.equal(decideSharedCodeHold({ baseRef: epic, labels: [], files: ['packages/a/x.ts'] }).action, 'hold')
 })
-test('workflow file + build:approved is held', () => {
+test('#5000: workflow file + build:approved merges, like packages/', () => {
   const d = decideSharedCodeHold({ baseRef: epic, labels: ok, files: ['.github/workflows/a.yml'] })
+  assert.equal(d.action, 'merge')
+  assert.equal(d.hasWf, true)
+  assert.equal(decideSharedCodeHold({ baseRef: epic, labels: ok, files: ['packages/a.ts', '.github/workflows/a.yml'] }).action, 'merge')
+  assert.equal(decideSharedCodeHold({ baseRef: 'epic/12--v1-step', labels: ok, files: ['.github/workflows/a.yml'] }).action, 'merge')
+})
+test('#5000: workflow file without build:approved is held', () => {
+  const d = decideSharedCodeHold({ baseRef: epic, labels: [], files: ['.github/workflows/a.yml'] })
   assert.equal(d.action, 'hold')
-  assert.equal(decideSharedCodeHold({ baseRef: epic, labels: ok, files: ['packages/a.ts', '.github/workflows/a.yml'] }).action, 'hold')
+  assert.match(d.reason, /without build:approved/)
+  assert.equal(decideSharedCodeHold({ baseRef: epic, labels: [], files: ['packages/a.ts', '.github/workflows/a.yml'] }).action, 'hold')
 })
 test('PR into main is not handled here', () => {
   assert.equal(decideSharedCodeHold({ baseRef: 'main', labels: ok, files: ['packages/a/x.ts'] }).action, 'skip')

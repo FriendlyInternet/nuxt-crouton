@@ -46,6 +46,7 @@ File: `app/components/Input.vue`
 | `fieldPlaceholders` | `Record<string, string>` | - | no | Per-field placeholder text (e.g. a borderless title's "Untitled page"). Takes priority over the derived fallback-locale placeholder. Opt-in. (#722) |
 | `activeLocale` | `string` | - | no | Externally-controlled editing locale (tabs layout). When set, this input edits that single locale and follows the value — so several inputs can be driven by ONE shared language selector (the pages editor's language bar). |
 | `hideLocaleSwitcher` | `boolean` | - | no | Hide the built-in locale switcher (the per-input EN/NL/FR strip). Pair with `activeLocale` + an external selector so the switching lives in one place. |
+| `requiredFields` | `string[]` | - | no | Fields that get the ✱ (and the error highlight) in the main language. Omit to mark every field (the default). E.g. the location form passes `['title']` so an optional Content field shows no ✱. (#5080) |
 
 | Event | Payload |
 | --- | --- |
@@ -74,6 +75,22 @@ File: `app/components/ListCards.vue`
 | --- | --- | --- | --- | --- |
 | `item` | `any` | - | yes |  |
 | `fields` | `string[]` | - | yes |  |
+
+## TranslationsUiCard
+
+One UI translation as a compact phone row (key, text, overridden badge, edit)
+
+File: `app/collection-components/UiCard.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `item` | `TranslationRow` | - | yes |  |
+| `locale` | `string` | - | no | Language to show the text in (falls back to English) |
+
+| Event | Payload |
+| --- | --- |
+| `update` | `[]` |
+| `delete` | `[]` |
 
 ## TranslationsUiList
 

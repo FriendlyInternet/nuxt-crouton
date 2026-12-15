@@ -29,6 +29,8 @@ vi.mock('../collections/categories/server/database/queries', async (orig) => ({
   updateSalesCategory: (...a: any[]) => h.update(...a),
 }))
 vi.mock('../server/utils/config-capture', () => ({ captureConfigWrite: async () => {} }))
+// Activité recording (#4813) is not under test here; its before-read would hit the select spy
+vi.mock('../server/utils/order-activity', () => ({ readOrderRow: async () => null, recordSalesActivity: async () => {}, recordOrderActivity: async () => {}, recordCancelActivity: async () => {} }))
 
 const TABLES = ['events', 'categories', 'locations', 'clients', 'orders', 'products', 'printers']
 const FIELD_TABLE: Record<string, string> = {

@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-admin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Admin dashboard and user management for Nuxt applications using crouton-auth",
   "type": "module",
   "exports": {
@@ -26,7 +26,7 @@
     "dev": "nuxi dev playground",
     "dev:prepare": "nuxi prepare",
     "lint": "eslint .",
-    "typecheck": "nuxt typecheck"
+    "typecheck": "nuxt prepare --extends ../crouton-auth --extends ../crouton-i18n --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json"
   },
   "dependencies": {
     "@fyit/crouton-i18n": "workspace:*",
@@ -40,7 +40,7 @@
     "vue": "catalog:"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
     "@nuxt/ui": "^4.3.0",
     "nuxt": "^3.14.0 || ^4.0.0"
   },

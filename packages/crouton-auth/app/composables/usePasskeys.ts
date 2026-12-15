@@ -12,7 +12,7 @@
  * ```
  */
 import type { PasskeyInfo, AddPasskeyOptions } from './useAuth'
-import { requireAuthClient } from '../../types/auth-client'
+import { requireAuthClient } from '../utils/authClient'
 
 export function usePasskeys() {
   const { t } = useT()

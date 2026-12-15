@@ -32,7 +32,8 @@ function fakeGithub({ issue = { state: 'open', labels: [] }, prs = [], events = 
         get: async ({ pull_number }) => {
           if (pullsGetThrows) throw new Error('boom')
           const p = prs.find((x) => x.number === pull_number)
-          return { data: { head: { ref: p.headRef }, base: { ref: p.baseRef }, merged_at: p.mergedAt || null } }
+          const headRepo = 'headRepo' in p ? p.headRepo : { full_name: 'FriendlyInternet/nuxt-crouton' }
+          return { data: { head: { ref: p.headRef, repo: headRepo }, base: { ref: p.baseRef }, merged_at: p.mergedAt || null } }
         },
       },
     },
@@ -105,6 +106,27 @@ test('an unfetchable PR leaves baseRef null and stays REFUSED — fail safe, not
   })
   const facts = await gatherClaimFacts({ github, context, issueNumber: 1791, core: { warning() {} } })
   assert.equal(facts.linkedPRs[0].baseRef, null)
+  assert.equal(decideClaim(facts).action, 'refuse')
+})
+
+test('#4987: a PR whose branch is in this repo counts; one from a fork (or a deleted fork) is ignored', async () => {
+  const ours = fakeGithub({ prs: [{ number: 1999, state: 'open', body: 'Closes #1791', headRef: 'feature', baseRef: 'main' }] })
+  const f1 = await gatherClaimFacts({ github: ours, context, issueNumber: 1791 })
+  assert.equal(f1.linkedPRs.length, 1)
+  assert.equal(decideClaim(f1).action, 'refuse')
+  for (const headRepo of [{ full_name: 'stranger/nuxt-crouton' }, null]) {
+    const fork = fakeGithub({ prs: [{ number: 1999, state: 'open', body: 'Closes #1791', headRef: 'work-1791', baseRef: 'main', headRepo }] })
+    const f2 = await gatherClaimFacts({ github: fork, context, issueNumber: 1791 })
+    assert.equal(f2.linkedPRs.length, 0)
+    assert.equal(f2.self.pr, null)
+    assert.equal(decideClaim(f2).action, 'proceed')
+  }
+})
+
+test('#4987: a PR that cannot be read still counts, as before', async () => {
+  const github = fakeGithub({ prs: [{ number: 1999, state: 'open', body: 'Closes #1791' }], pullsGetThrows: true })
+  const facts = await gatherClaimFacts({ github, context, issueNumber: 1791, core: { warning() {} } })
+  assert.equal(facts.linkedPRs.length, 1)
   assert.equal(decideClaim(facts).action, 'refuse')
 })
 

@@ -31,14 +31,15 @@ export interface CroutonLayoutBlockConfigField {
  * content (a Top bar declares `height: 'hug'` → a short bar wherever it lands,
  * with no per-instance size UI). Qualitative intent, distinct from the px contract
  * (`minWidth` etc.) on the definition below; the renderer + `deriveSizing` read it.
- * Absent ⇒ `DEFAULT_BLOCK_SIZING` (fully `fill`).
+ * Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`, height `hug` — Fit unless a block
+ * says Fill, #5154).
  */
 export type LayoutAxisSizing = 'fill' | 'hug'
 export interface LayoutBlockSizing {
   width: LayoutAxisSizing
   height: LayoutAxisSizing
 }
-export const DEFAULT_BLOCK_SIZING: LayoutBlockSizing = { width: 'fill', height: 'fill' }
+export const DEFAULT_BLOCK_SIZING: LayoutBlockSizing = { width: 'fill', height: 'hug' }
 
 export interface CroutonLayoutBlockDefinition {
   id: string
@@ -59,7 +60,8 @@ export interface CroutonLayoutBlockDefinition {
   configSchema?: CroutonLayoutBlockConfigField[]
   /**
    * Sizing contract (#710) — how the block behaves in a pane. All optional; a
-   * block that declares nothing is treated as fully fluid (minWidth 0). The
+   * block that declares nothing is fluid in width (minWidth 0) and as tall as its
+   * content (height `hug`, no minHeight — #5154). The
    * panes renderer (#706) enforces the minimums at runtime; the viability
    * metric (`checkLayoutViability`) and the deterministic layout pass (#709)
    * read them to reason about whether an arrangement is good.
@@ -80,7 +82,8 @@ export interface CroutonLayoutBlockDefinition {
   density?: 'compact' | 'comfortable' | 'spacious'
   /**
    * Fill/hug intent per axis (#986) — declared sizing the renderer + the composite
-   * `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (fully `fill`).
+   * `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`,
+   * height `hug`, #5154).
    */
   sizing?: LayoutBlockSizing
   /**
@@ -89,6 +92,13 @@ export interface CroutonLayoutBlockDefinition {
    * agent (or `resolveVariant`) reads directly without parsing `configSchema`.
    */
   variants?: string[]
+  /**
+   * Layout store source (`'id'` or `'id#copy'`) a leaf of this block reads when
+   * the leaf names none (#5206). Filled in by crouton-layout's `makeLeaf` (on
+   * place) and `withDefaultSources` (on show). Data stores come from
+   * `defineCroutonLayoutStore`; this is not `useCroutonLayoutStore`.
+   */
+  source?: string
 }
 
 export type CroutonLayoutBlockRegistry = Record<string, CroutonLayoutBlockDefinition>

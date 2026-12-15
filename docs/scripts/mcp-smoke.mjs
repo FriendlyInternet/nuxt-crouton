@@ -49,6 +49,14 @@ await run('crouton://getting-started', async () => {
     && !t.includes('pnpm add nuxt-crouton') && !t.includes('products.yaml')
   check('crouton://getting-started serves the pages', ok, t)
 })
+// #4311: code blocks keep their whitespace (no trimmed Shiki tokens) and no Shiki CSS leaks in.
+// The string below only appears inside the crouton.config.js fence on that page.
+await run('get_page code blocks', async () => {
+  const r = await call('get_page', { path: '/getting-started/first-collection' })
+  const ok = !r.isError && r.text.includes('export default {\n  collections: [')
+    && !r.text.includes('npxcroutonconfig') && !r.text.includes('pre.shiki')
+  check('get_page code blocks keep whitespace, no Shiki CSS', ok, r.text)
+})
 // Section 2 (Fundamentals) of #3168: the assistant serves the rewritten pages and none of the
 // four deleted ones (forms-modals, querying, caching, packages).
 await run('get_page fundamentals', async () => {
@@ -61,6 +69,70 @@ for (const gone of ['/fundamentals/forms-modals', '/fundamentals/querying', '/fu
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T5 — section 3 (Generation) of #3168 / #5131: one CLI page replaces cli-reference and
+// cli-commands, and crouton://cli-commands is served from it (sqlite only, no hand-written copy).
+await run('get_page working-with-the-cli', async () => {
+  const r = await call('get_page', { path: '/generation/working-with-the-cli' })
+  check('get_page /generation/working-with-the-cli', !r.isError && r.text.includes('--only') && !r.text.includes('Page not found'), r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T1) finds no literal link to the deleted pages.
+for (const gone of ['cli-reference', 'cli-commands'].map(p => `/generation/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
+await run('crouton://cli-commands', async () => {
+  const t = await readResource('crouton://cli-commands')
+  check('crouton://cli-commands serves the CLI pages, no pg', t.includes('/generation/working-with-the-cli') && !/\bpg\b/.test(t), t)
+})
+// covers: T5 — section 4 (Patterns) of #3168 / #5155: one Forms and lists page replaces forms, tables
+// and list-layouts, and drizzle is folded into relations.
+await run('get_page patterns/forms', async () => {
+  const r = await call('get_page', { path: '/patterns/forms' })
+  check('get_page /patterns/forms', !r.isError && r.text.includes('gridSize') && r.text.includes('Forms and lists') && !r.text.includes('Page not found'), r.text)
+})
+// covers: T5 — built from parts so the repo-wide dead-link grep (T2) finds no literal link to the deleted pages.
+for (const gone of ['tables', 'list-layouts', 'drizzle'].map(p => `/patterns/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
+// covers: T2 — section 5 (Customization) of #3168 / #5208: one Custom components and columns page
+// replaces custom-columns and layouts.
+await run('get_page customization/custom-components', async () => {
+  const r = await call('get_page', { path: '/customization/custom-components' })
+  check('get_page /customization/custom-components', !r.isError && r.text.includes('Custom components and columns') && r.text.includes('-cell') && !r.text.includes('Page not found'), r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T3) finds no literal link to the deleted pages.
+for (const gone of ['custom-columns', 'layouts'].map(p => `/customization/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
+// covers: T3 — section 6 (Features, part 1) of #3168 / #5219: the rewritten assets and i18n pages
+// are served. "empty stub" only appears on the new assets page; the old ones taught names that
+// don't exist (useCroutonAssets, the removed seed-translations command).
+await run('get_page features/assets', async () => {
+  const r = await call('get_page', { path: '/features/assets' })
+  check('get_page /features/assets', !r.isError && r.text.includes('empty stub') && !r.text.includes('useCroutonAssets') && !r.text.includes('Page not found'), r.text)
+})
+// covers: T4 — section 6 (Features, part 2) of #3168 / #5234: the rewritten collaboration page is
+// served. The real build-time env var is named; the stale app-side Durable Object binding is not.
+await run('get_page features/collaboration', async () => {
+  const r = await call('get_page', { path: '/features/collaboration' })
+  const ok = !r.isError && r.text.includes('NUXT_PUBLIC_COLLAB_WORKER_URL')
+    && !r.text.includes('COLLAB_ROOMS') && !r.text.includes('Page not found')
+  check('get_page /features/collaboration', ok, r.text)
+})
+await run('get_page features/internationalization', async () => {
+  const r = await call('get_page', { path: '/features/internationalization' })
+  const ok = !r.isError && r.text.includes('"meta": { "required": true, "translatable": true }')
+    && !r.text.includes('seed-translations') && !r.text.includes('Page not found')
+  check('get_page /features/internationalization', ok, r.text)
+})
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

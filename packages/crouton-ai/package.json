@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-ai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AI integration layer for Nuxt Crouton",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -11,7 +11,7 @@
     "./editor": "./app/editor/index.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "build": "unbuild",
     "test": "vitest run",
     "dev": "unbuild --stub",

@@ -1,6 +1,7 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The requireCan utility handles team resolution and auth
 import { z } from 'zod'
+import { useNitroApp } from 'nitropack/runtime'
 import { createBookingsEmailtemplate, assertBookingsEmailtemplateReferences } from '../../../../database/queries'
 import { assertFromEmailOnSendingDomain } from '../../../../../../../server/utils/sender-domain'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
@@ -32,11 +33,21 @@ export default defineEventHandler(async (event) => {
   await assertBookingsEmailtemplateReferences(team.id, body)
 
 
-  return await createBookingsEmailtemplate({
+  const result = await createBookingsEmailtemplate({
     ...body,
     teamId: team.id,
     owner: user.id,
     createdBy: user.id,
     updatedBy: user.id
   } as Parameters<typeof createBookingsEmailtemplate>[0])
+
+  // One Activité `create`; awaited and guarded: a hook failure never fails the save (#4689)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'create', collection: 'bookingsEmailtemplates',
+      itemId: result.id, after: result as Record<string, unknown>, source: 'crouton-bookings',
+    })
+  }
+  catch (err) { console.error('[bookings-emailtemplates] Activity hook failed:', err) }
+  return result
 })

@@ -558,4 +558,53 @@ describe('useTableData', () => {
       expect(pageTotalToShow.value).toBe(6)
     })
   })
+
+  // covers: T4 — never an empty page while matching rows exist
+  describe('page stays on a page with rows', () => {
+    const makeRows = (n: number, prefix = 'item') =>
+      Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${i}`, name: `${prefix}.k${i}` }))
+
+    function setup(serverPagination = false, startPage = 12) {
+      const { page, pageCount, search } = createPaginationRefs({ page: startPage, pageCount: 10 })
+      const rows = ref<any[]>(makeRows(250))
+      const sort = ref({ column: 'name', direction: 'asc' as const })
+      const data = useTableData({ rows, search, sort, page, pageCount, serverPagination })
+      return { page, search, rows, ...data }
+    }
+
+    it('(a) rows shrinking to 8 moves page 12 back to page 1', () => {
+      const { page, rows, slicedRows } = setup()
+      rows.value = makeRows(8)
+      expect(page.value).toBe(1)
+      expect(slicedRows.value).toHaveLength(8)
+    })
+
+    it('(b) rows shrinking to 30 moves page 12 to the last real page (3)', () => {
+      const { page, rows, slicedRows } = setup()
+      rows.value = makeRows(30)
+      expect(page.value).toBe(3)
+      expect(slicedRows.value.length).toBeGreaterThan(0)
+    })
+
+    it('(c) a new search term with 1 match goes to page 1', () => {
+      const { page, search, slicedRows } = setup()
+      search.value = 'item.k249'
+      expect(page.value).toBe(1)
+      expect(slicedRows.value).toHaveLength(1)
+    })
+
+    it('(d) a refresh with the same number of rows keeps page 3', () => {
+      const { page, rows, slicedRows } = setup(false, 3)
+      rows.value = makeRows(250).map(r => ({ ...r }))
+      expect(page.value).toBe(3)
+      expect(slicedRows.value).toHaveLength(10)
+    })
+
+    it('(e) server pagination leaves the page alone', () => {
+      const { page, rows, search } = setup(true)
+      rows.value = makeRows(8)
+      search.value = 'item.k1'
+      expect(page.value).toBe(12)
+    })
+  })
 })

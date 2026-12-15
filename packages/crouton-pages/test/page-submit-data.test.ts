@@ -107,10 +107,10 @@ describe('buildPageSubmitData', () => {
 
   it('keeps only page-level flags in a regular page config, and nulls an empty one', () => {
     const s = base()
-    s.config = { hideNav: true, hideAuthControls: false, requiredScope: 'members', collection: 'leak' }
+    s.config = { hideNav: true, hideAuthControls: false, headerMedia: true, requiredScope: 'members', collection: 'leak' }
     const r = build(s)
     if (!r.ok) throw new Error('expected ok')
-    expect(r.data.config).toEqual({ hideNav: true, requiredScope: 'members' })
+    expect(r.data.config).toEqual({ hideNav: true, headerMedia: true, requiredScope: 'members' })
 
     const empty = base()
     empty.config = { hideNav: false }

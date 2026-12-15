@@ -160,13 +160,11 @@ Enhanced data table.
 
 \`\`\`vue
 <CroutonTable
-  :data="products"
+  collection="shopProducts"
   :columns="columns"
-  :loading="pending"
-  sortable
-  filterable
+  :rows="products"
 >
-  <template #cell-actions="{ row }">
+  <template #actions-cell="{ row }">
     <UButton icon="i-lucide-edit" @click="edit(row)" />
     <UButton icon="i-lucide-trash" @click="remove(row)" />
   </template>

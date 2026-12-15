@@ -4,7 +4,7 @@ import { pagesAccess, pagesToolDeps } from '../lib/deps'
 
 export default defineMcpTool({
   name: 'add_layout',
-  description: 'Insert a layout block (a panes tree of blocks from list_layout_blocks) before a block index in one locale of a page. Refused unless every block id is known and the layout is viable at 1280px; returns warnings for 768 / 375 so you can add phone behaviour. Changes go into the open editor; the owner clicks Save.',
+  description: 'Insert a layout block (a panes tree of blocks from list_layout_blocks) before a block index in one locale of a page. Refused unless every block id is known and the layout is viable at 1280px; returns warnings for 768 / 375 so you can add phone behaviour. Changes go into the open editor. add_layout saves nothing itself; the owner clicks Save, or call save_page if they asked you to save.',
   inputSchema: {
     team: z.string().describe('team slug or id from list_teams'),
     pageId: z.string().describe('Page id from list_pages'),

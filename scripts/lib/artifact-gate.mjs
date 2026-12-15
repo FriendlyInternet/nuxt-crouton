@@ -4,7 +4,7 @@
 import nodeFs from 'node:fs'
 import { execFileSync as nodeExecFileSync } from 'node:child_process'
 import { parseRunStart } from './run-start.mjs'
-import { decideDeliverable, pushedThisRun } from './run-deliverable.mjs'
+import { decideDeliverable, pushedThisRun, answeredThisRun, otherWorkerRun } from './run-deliverable.mjs'
 import { ranOutOfTime } from './pi-time-budget.mjs'
 
 // fallow-ignore-next-line complexity -- the pi worker's artifact-gate moved verbatim out of work-issue-pidev.yml; each branch is a distinct deliverable check, covered by artifact-gate.test.mjs (#3382)
@@ -95,7 +95,10 @@ export async function artifactGate({ github, context, core, env = process.env, f
 
   const workBranchPushed = pushedThisRun({ committedAt: workBranch ? workBranch.committedAt : null, sinceMs, finishOutcome: env.FINISH_OUTCOME })
 
-  const deliverable = decideDeliverable({ linkedPR, workBranchPushed, signoffHeld, alreadyClosed, createdSubIssues })
+  // #5123: the worker's own answer counts — but never covers a failed finish step (#1876), nor
+  // edits the finish step could not save (still_dirty=1 exits 0, so FINISH_OUTCOME stays success).
+  const answered = answeredThisRun(comments, sinceMs) && env.FINISH_OUTCOME !== 'failure' && env.PI_LEFT_DIRTY !== '1'
+  const deliverable = decideDeliverable({ linkedPR, workBranchPushed, signoffHeld, alreadyClosed, createdSubIssues, answeredThisRun: answered })
   if (deliverable.ok) {
     core.info(`Artifact-gate OK for #${issue_number}: linkedPR=${linkedPR} signoffHeld=${signoffHeld} askedQuestion=${askedQuestion} alreadyClosed=${alreadyClosed} createdSubIssues=${createdSubIssues} workBranchPushed=${workBranchPushed} via=${deliverable.via}`)
     // Result-comment-back (#1017) — only on a label-triggered run (a human is watching the
@@ -112,6 +115,7 @@ export async function artifactGate({ github, context, core, env = process.env, f
         : workBranchPushed ? `pushed a commit to \`work-${issue_number}\` (existing PR updated)`
         : needsAction ? `**needs you to APPLY something** — not an answer, not an approval. **[→ the ask](${holdComment.html_url})** says what to do and why the agent could not; the patch is collapsed under it. Comment here when applied and the work resumes in a fresh run.`
         : askedQuestion ? `**asked you a question** — it needs an *answer*, not an approval. **[→ the ask](${holdComment.html_url})** leads with the recommendation; reply with your pick and the work resumes in a fresh run.`
+        : deliverable.via === 'answer' ? 'posted its answer on the issue (no code change was asked)'
         : (createdSubIssues ? 'decomposed → sub-issues created (see the tree)'
           : signoffHeld ? 'held for sign-off (`status:blocked` + a review)'
           : 'produced a deliverable — see the run')
@@ -173,6 +177,8 @@ export async function artifactGate({ github, context, core, env = process.env, f
   // billing/error/underspecified buckets). The most likely first-run cause is an
   // out-of-credit PI_PROVIDER_KEY, so detect that explicitly.
   let why = '', action = '', detail = ''
+  // #5123: only "nothing left to do" and "no known cause" are weak enough for another run to quiet.
+  let weakCause = false
   const failed = env.CLAUDE_CONCLUSION === 'failure'
 
   // ── HARNESS-FAILED-AFTER-COMMITTING (#1876) — checked FIRST ────────────────
@@ -263,6 +269,7 @@ export async function artifactGate({ github, context, core, env = process.env, f
         // fixed 4h earlier and nothing updated the thread pi read. The contract now
         // requires pi to verify cited blockers live and to post its nothing-left
         // conclusion as a hold; this bucket names an occurrence that slipped through.
+        weakCause = true
         why = 'pi deliberately concluded there was NOTHING left to do and ended without saying so on the issue (`PI_TASK_COMPLETE_NOTHING_LEFT` in the log)'
         action = 'the thread probably reads as stale — re-read the newest 🔀 hold and any "blocked on #X" claim; if the blocker is resolved or the hold answered, reply stating the current state (e.g. "#X is closed — proceed with option A"), then re-dispatch (#2104)'
         if (tail.trim()) detail = tail.trim()
@@ -271,6 +278,7 @@ export async function artifactGate({ github, context, core, env = process.env, f
         // asserted "the issue is likely underspecified", which is a GUESS printed in the
         // same confident voice as the real detections above; it sent the owner to rewrite
         // two well-specified tickets while the actual bug was in this workflow.
+        weakCause = true
         why = 'pi ran to completion but no PR, sub-issues, or sign-off hold appeared — and none of the known causes matched'
         action = 'read the log tail below first — it is what pi actually said. Only if it shows pi genuinely had nothing to act on is the issue underspecified'
         // ATTACH THE TAIL HERE ABOVE ALL (#2065). This branch means "I cannot explain
@@ -319,6 +327,26 @@ export async function artifactGate({ github, context, core, env = process.env, f
   if (!why && failed) {
     why = 'the pi agent step failed before producing anything (likely out of credit, or an API/tooling error)'
     action = 'open the run log — if it says "credit balance is too low", top up `PI_PROVIDER_KEY`; otherwise fix the logged error, then re-dispatch'
+  }
+
+  // #5123: a weak cause while another run of the same ticket and mode is (or just was) working it
+  // is a queued duplicate, not a failure (#5042). A failed lookup keeps today's ping.
+  if (weakCause || !why) {
+    let other = null
+    try {
+      const me = (await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId })).data
+      const createdAtMs = Date.parse(me.created_at)
+      const runs = (await github.request('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs', {
+        ...context.repo, workflow_id: 'work-issue-pidev.yml',
+        created: '>=' + new Date(createdAtMs - 60 * 60000).toISOString(), per_page: 100,
+      })).data.workflow_runs
+      other = otherWorkerRun(runs, { title: me.display_title, runId: context.runId, createdAtMs, sinceMs })
+    } catch (e) { core.warning('other-run check skipped: ' + e.message) }
+    if (other) {
+      core.notice('another run is already working this ticket → ' + other.html_url)
+      core.info(`Artifact-gate: no ping for #${issue_number} — another run (${other.id}) is already working this ticket (#5123)`)
+      return
+    }
   }
 
   // Readable-on-mobile (epic #1336, .github/CI-MESSAGE-STYLE.md): lead with the problem

@@ -3,7 +3,7 @@ import { createTestDb, installGlobals, type RequestState } from './setup-db'
 
 // Rule: no request can read, change or delete another team's product. Runs the
 // real queries over an in-memory SQLite.
-vi.mock('~~/server/db/schema', async () => {
+vi.mock('@fyit/crouton-auth/server/database/schema/auth', async () => {
   const { sqliteTable, text } = await import('drizzle-orm/sqlite-core')
   return { user: sqliteTable('user', { id: text('id'), name: text('name'), email: text('email'), image: text('image') }) }
 })

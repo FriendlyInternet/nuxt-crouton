@@ -1,7 +1,7 @@
 ---
 name: db-migrations
 layer: stack
-description: The migration step and the package-owned-table exception — NOT the normal collection flow. For app collections use the crouton CLI/skill (schema JSON → `crouton config`); reach here when you then need to generate/apply the Drizzle migration and hit the schema.mjs-only-after-build gotcha ("No schema files found"), or when adding a package-owned infra table (the crouton-flow pattern) that does NOT go through `crouton config`.
+description: Generate and apply Drizzle migrations after crouton config, fix "No schema files found", and add package-owned infra tables outside the collection flow. Use for migration steps, not normal collections (use crouton).
 allowed-tools: Bash, Read, Grep, Glob, Edit, Write
 ---
 
@@ -20,6 +20,12 @@ allowed-tools: Bash, Read, Grep, Glob, Edit, Write
 >    hand-defined and never touch `crouton config`.
 >
 > If you're adding a user-facing CRUD collection, stop and use the crouton CLI.
+
+## When to use
+
+- NOT the normal collection flow: for app collections use the crouton CLI/skill (schema JSON → `crouton config`).
+- Reach here when you then need to generate/apply the Drizzle migration and hit the schema.mjs-only-after-build gotcha ("No schema files found").
+- Or when adding a package-owned infra table (the crouton-flow pattern) that does NOT go through `crouton config`.
 
 ## The pipeline (how a table reaches the DB)
 

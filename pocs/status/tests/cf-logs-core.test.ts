@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixture from './fixtures/cf-telemetry-query.json'
-import { LOGS_LIMIT, MAX_MINUTES, buildLogsQuery, cfErrorText, mapLogsResponse, parseLogsParams, scrub, workerNameFor } from '../server/utils/cf-logs-core'
+import { LOGS_LIMIT, MAX_MINUTES, buildLogsQuery, cfErrorText, mapLogsResponse, parseLogsParams, scrub, workerNameFor } from '../../../scripts/lib/cf-logs-core.mjs'
 
 // Agreed cases 1–6 of #4682. The fixture follows the example answer in Cloudflare's reference for
 // POST /accounts/{account_id}/workers/observability/telemetry/query, with step-1 browser entries as `source`.

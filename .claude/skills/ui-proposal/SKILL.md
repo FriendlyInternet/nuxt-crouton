@@ -1,7 +1,7 @@
 ---
 name: ui-proposal
 layer: stage
-description: Propose a UI change for human sign-off before building it. The default path deploys a rough live staging preview (with NUXT_PUBLIC_CROUTON_REVIEW=true) so the reviewer pins comments on the real running page. Use --static for the offline HTML/CSS mockup fallback (no deploy available, or speed over fidelity). Invoke for any task that adds/changes a .vue component, a layout, a page, or a theme.
+description: Propose a UI change for sign-off before building — a live staging preview with the review overlay, or --static for an HTML mockup. Use for any task that adds or changes a .vue component, layout, page or theme.
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
@@ -20,6 +20,8 @@ you iterate, and an `ok` comment unblocks the build.
 - A task's diff adds or changes a **visual surface**: a `.vue` component, a layout, a page,
   a theme (`crouton-themes`, a `ui:` block in `app.config.ts`), or app CSS/theme tokens.
 - The user asks to "mock up", "propose", "show what it'd look like", or wants design sign-off.
+- Default path: a rough live staging preview (NUXT_PUBLIC_CROUTON_REVIEW=true) so the reviewer
+  pins comments on the real page; `--static` is the offline HTML/CSS mockup fallback.
 - **Skip** for pure `<script>`/composables/types, `server/**`, config, tests, and docs — no
   visible result, no gate.
 

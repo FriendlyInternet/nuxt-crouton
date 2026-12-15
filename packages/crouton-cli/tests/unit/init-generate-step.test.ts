@@ -21,6 +21,16 @@ describe('describeGenerateStep (#4377)', () => {
     expect(s.step3).not.toContain('No collections generated')
   })
 
+  it('T5. an error with 0 collections → Generate failed + the message, never "no collections" (#4950)', () => {
+    const s = describeGenerateStep({ collectionCount: 0, error: new Error('Cannot find module x') })
+    expect(s.generated).toBe(false)
+    expect(s.step2).toContain('Generate failed')
+    expect(s.step2).toContain('Cannot find module x')
+    expect(s.step2).not.toContain('no collections')
+    expect(s.step3).toContain('Generate failed')
+    expect(s.step3).not.toContain('No collections generated')
+  })
+
   it('T4c. no error → generated', () => {
     const s = describeGenerateStep({ collectionCount: 3 })
     expect(s.generated).toBe(true)

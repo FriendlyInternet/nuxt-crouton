@@ -4,18 +4,33 @@
  *
  * Customize auth email content per email type.
  * Only accessible by team admins/owners.
+ * Draws its own CroutonPageHeader (`pageHeader: true`) with Opslaan, greyed
+ * until a text really changed (utils/email-templates.ts, #4982).
  *
  * @route /admin/[team]/team/email-templates
  */
+import {
+  cleanEmailSettings,
+  emailTemplatesChanged,
+  type EmailTypeKey,
+  type OverrideFields,
+  type EmailSettings
+} from '../../../../utils/email-templates'
+
 definePageMeta({
   middleware: ['auth', 'can'],
-  can: 'team:manage'
+  can: 'team:manage',
+  pageHeader: true
 })
 
 const { teamId } = useTeamContext()
 const { t } = useT()
 const canManage = useCan('team:manage')
 const notify = useNotify()
+
+// Same label the side menu shows for this page ("E-mailsjablonen")
+const emailTemplatesPage = TEAM_ADMIN_PAGES.find(p => p.key === 'email-templates') ?? { label: 'emailTemplates.title', fallback: 'Email Templates' }
+const title = computed(() => t(emailTemplatesPage.label) || emailTemplatesPage.fallback)
 
 // Email types with metadata
 const emailTypes = computed(() => [
@@ -85,14 +100,31 @@ const emailTypes = computed(() => [
   }
 ])
 
-type EmailTypeKey = 'password-reset' | 'verification' | 'magic-link' | 'team-invite' | 'welcome'
-type OverrideFields = { subject?: string, greeting?: string, body?: string, buttonText?: string, footer?: string }
-type EmailSettings = Partial<Record<EmailTypeKey, OverrideFields>>
-
 const isLoading = ref(true)
 const isSaving = ref(false)
 const activeType = ref<EmailTypeKey>('password-reset')
 const settings = ref<EmailSettings>({})
+// Last loaded/saved copy — starts as {} because loadSettings can return before taking one
+const snapshot = ref<EmailSettings>({})
+
+function takeSnapshot() {
+  snapshot.value = JSON.parse(JSON.stringify(settings.value)) as EmailSettings
+}
+
+const hasChanges = computed(() => emailTemplatesChanged(settings.value, snapshot.value))
+const canSave = computed(() => hasChanges.value && canManage.value && !isLoading.value && !isSaving.value)
+
+const actions = computed(() => {
+  if (!canManage.value) return []
+  return [{
+    label: t('common.save'),
+    icon: 'i-lucide-check',
+    color: 'primary' as const,
+    loading: isSaving.value,
+    disabled: !canSave.value,
+    onClick: () => { save() }
+  }]
+})
 
 // Current type metadata
 const currentType = computed(() => emailTypes.value.find(t => t.key === activeType.value)!)
@@ -134,6 +166,7 @@ async function loadSettings() {
   } catch {
     // Settings may not exist yet
   } finally {
+    takeSnapshot()
     isLoading.value = false
   }
 }
@@ -143,27 +176,14 @@ async function save() {
   isSaving.value = true
   try {
     // Clean empty strings before saving
-    const cleaned: EmailSettings = {}
-    for (const [key, overrides] of Object.entries(settings.value)) {
-      if (!overrides) continue
-      const cleanedOverrides: OverrideFields = {}
-      let hasValue = false
-      for (const [field, value] of Object.entries(overrides)) {
-        if (value && value.trim()) {
-          (cleanedOverrides as any)[field] = value.trim()
-          hasValue = true
-        }
-      }
-      if (hasValue) {
-        (cleaned as any)[key] = cleanedOverrides
-      }
-    }
+    const cleaned = cleanEmailSettings(settings.value)
 
     await $fetch(`/api/teams/${teamId.value}/settings/email`, {
       method: 'PATCH',
       body: cleaned
     })
     settings.value = cleaned
+    takeSnapshot()
     notify.success(t('common.saved'), { description: t('emailTemplates.settingsSaved') })
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('emailTemplates.failedToSave')
@@ -182,142 +202,141 @@ onMounted(loadSettings)
 </script>
 
 <template>
-  <div class="p-4 sm:p-6">
-    <TeamAccessRestricted v-if="!canManage" />
+  <div>
+    <CroutonPageHeader
+      :title="title"
+      :actions="actions"
+    />
 
-    <div v-else-if="isLoading" class="flex items-center justify-center py-8">
-      <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-muted" />
-    </div>
+    <!-- Body: access restricted → loading spinner → content -->
+    <div class="p-4 sm:p-6 max-w-5xl">
+      <TeamAccessRestricted v-if="!canManage" />
 
-    <div v-else class="space-y-6">
-      <!-- Header -->
-      <div>
-        <h3 class="text-lg font-semibold">{{ $t('emailTemplates.title') }}</h3>
-        <p class="text-sm text-muted mt-1">
-          {{ $t('emailTemplates.description') }}
-        </p>
+      <div v-else-if="isLoading" class="flex items-center justify-center py-8">
+        <UIcon name="i-lucide-loader-2" class="size-6 animate-spin text-muted" />
       </div>
 
-      <div class="flex flex-col lg:flex-row gap-6">
-        <!-- Email type selector (sidebar) -->
-        <div class="lg:w-56 shrink-0">
-          <!-- Type nav — UButton (not raw buttons) so themes reach it (#1410) -->
-          <nav class="flex lg:flex-col gap-1">
-            <UButton
-              v-for="type in emailTypes"
-              :key="type.key"
-              :color="activeType === type.key ? 'primary' : 'neutral'"
-              :variant="activeType === type.key ? 'soft' : 'ghost'"
-              size="md"
-              class="w-full justify-start gap-2 text-left"
-              :class="activeType === type.key ? '' : 'text-muted hover:text-default'"
-              @click="activeType = type.key"
-            >
-              <UIcon :name="type.icon" class="size-4 shrink-0" />
-              <span class="truncate">{{ type.label }}</span>
-              <span
-                v-if="hasOverrides(type.key)"
-                class="size-1.5 rounded-full bg-primary ml-auto shrink-0"
-              />
-            </UButton>
-          </nav>
-        </div>
+      <div v-else class="space-y-6">
+        <p class="text-sm text-muted">
+          {{ $t('emailTemplates.description') }}
+        </p>
 
-        <!-- Edit form -->
-        <div class="flex-1 space-y-5">
-          <!-- Type description -->
-          <div class="flex items-start gap-3 p-3 rounded-lg bg-elevated">
-            <UIcon :name="currentType.icon" class="size-5 text-muted mt-0.5 shrink-0" />
-            <div>
-              <p class="text-sm font-medium">{{ currentType.label }}</p>
-              <p class="text-xs text-muted mt-0.5">{{ currentType.description }}</p>
+        <div class="flex flex-col lg:flex-row gap-6">
+          <!-- Email type selector (sidebar) -->
+          <div class="lg:w-56 shrink-0">
+            <!-- Type nav — UButton (not raw buttons) so themes reach it (#1410) -->
+            <nav class="flex lg:flex-col gap-1">
+              <UButton
+                v-for="type in emailTypes"
+                :key="type.key"
+                :color="activeType === type.key ? 'primary' : 'neutral'"
+                :variant="activeType === type.key ? 'soft' : 'ghost'"
+                size="md"
+                class="w-full justify-start gap-2 text-left"
+                :class="activeType === type.key ? '' : 'text-muted hover:text-default'"
+                @click="activeType = type.key"
+              >
+                <UIcon :name="type.icon" class="size-4 shrink-0" />
+                <span class="truncate">{{ type.label }}</span>
+                <span
+                  v-if="hasOverrides(type.key)"
+                  class="size-1.5 rounded-full bg-primary ml-auto shrink-0"
+                />
+              </UButton>
+            </nav>
+          </div>
+
+          <!-- Edit form -->
+          <div class="flex-1 space-y-5">
+            <!-- Type description -->
+            <div class="flex items-start gap-3 p-3 rounded-lg bg-elevated">
+              <UIcon :name="currentType.icon" class="size-5 text-muted mt-0.5 shrink-0" />
+              <div>
+                <p class="text-sm font-medium">{{ currentType.label }}</p>
+                <p class="text-xs text-muted mt-0.5">{{ currentType.description }}</p>
+              </div>
             </div>
-          </div>
 
-          <!-- Available variables -->
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-xs text-muted">{{ $t('emailTemplates.variables') }}:</span>
-            <code
-              v-for="v in currentType.variables"
-              :key="v"
-              class="text-xs px-1.5 py-0.5 rounded bg-elevated text-default font-mono"
-            >{{ v }}</code>
-          </div>
+            <!-- Available variables -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs text-muted">{{ $t('emailTemplates.variables') }}:</span>
+              <code
+                v-for="v in currentType.variables"
+                :key="v"
+                class="text-xs px-1.5 py-0.5 rounded bg-elevated text-default font-mono"
+              >{{ v }}</code>
+            </div>
 
-          <!-- Fields -->
-          <div class="space-y-4">
-            <UFormField :label="$t('emailTemplates.fields.subject')">
-              <UInput
-                :model-value="getFieldValue('subject')"
-                :placeholder="$t('emailTemplates.leaveEmptyForDefault')"
-                class="w-full"
-                @update:model-value="updateField('subject', $event as string)"
-              />
-            </UFormField>
+            <!-- Fields -->
+            <div class="space-y-4">
+              <UFormField :label="$t('emailTemplates.fields.subject')">
+                <UInput
+                  :model-value="getFieldValue('subject')"
+                  :placeholder="$t('emailTemplates.leaveEmptyForDefault')"
+                  class="w-full"
+                  @update:model-value="updateField('subject', $event as string)"
+                />
+              </UFormField>
 
-            <UFormField
-              v-if="'greeting' in currentType.defaults"
-              :label="$t('emailTemplates.fields.greeting')"
-            >
-              <UInput
-                :model-value="getFieldValue('greeting')"
-                :placeholder="getPlaceholder('greeting')"
-                class="w-full"
-                @update:model-value="updateField('greeting', $event as string)"
-              />
-            </UFormField>
+              <UFormField
+                v-if="'greeting' in currentType.defaults"
+                :label="$t('emailTemplates.fields.greeting')"
+              >
+                <UInput
+                  :model-value="getFieldValue('greeting')"
+                  :placeholder="getPlaceholder('greeting')"
+                  class="w-full"
+                  @update:model-value="updateField('greeting', $event as string)"
+                />
+              </UFormField>
 
-            <UFormField :label="$t('emailTemplates.fields.body')">
-              <UTextarea
-                :model-value="getFieldValue('body')"
-                :placeholder="getPlaceholder('body')"
-                :rows="3"
-                class="w-full"
-                @update:model-value="updateField('body', $event as string)"
-              />
-            </UFormField>
+              <UFormField :label="$t('emailTemplates.fields.body')">
+                <UTextarea
+                  :model-value="getFieldValue('body')"
+                  :placeholder="getPlaceholder('body')"
+                  :rows="3"
+                  class="w-full"
+                  @update:model-value="updateField('body', $event as string)"
+                />
+              </UFormField>
 
-            <UFormField
-              v-if="'buttonText' in currentType.defaults"
-              :label="$t('emailTemplates.fields.buttonText')"
-            >
-              <UInput
-                :model-value="getFieldValue('buttonText')"
-                :placeholder="getPlaceholder('buttonText')"
-                class="w-full"
-                @update:model-value="updateField('buttonText', $event as string)"
-              />
-            </UFormField>
+              <UFormField
+                v-if="'buttonText' in currentType.defaults"
+                :label="$t('emailTemplates.fields.buttonText')"
+              >
+                <UInput
+                  :model-value="getFieldValue('buttonText')"
+                  :placeholder="getPlaceholder('buttonText')"
+                  class="w-full"
+                  @update:model-value="updateField('buttonText', $event as string)"
+                />
+              </UFormField>
 
-            <UFormField :label="$t('emailTemplates.fields.footer')">
-              <UTextarea
-                :model-value="getFieldValue('footer')"
-                :placeholder="getPlaceholder('footer')"
-                class="w-full"
-                :rows="2"
-                @update:model-value="updateField('footer', $event as string)"
-              />
-            </UFormField>
-          </div>
+              <UFormField :label="$t('emailTemplates.fields.footer')">
+                <UTextarea
+                  :model-value="getFieldValue('footer')"
+                  :placeholder="getPlaceholder('footer')"
+                  class="w-full"
+                  :rows="2"
+                  @update:model-value="updateField('footer', $event as string)"
+                />
+              </UFormField>
+            </div>
 
-          <!-- Actions -->
-          <div class="flex items-center justify-between pt-2">
-            <UButton
+            <!-- Per-e-mail reset (Opslaan lives in the page bar, #4982) -->
+            <div
               v-if="hasOverrides(activeType)"
-              :label="$t('emailTemplates.resetToDefaults')"
-              variant="ghost"
-              color="neutral"
-              size="sm"
-              icon="i-lucide-rotate-ccw"
-              @click="resetType"
-            />
-            <div v-else />
-
-            <UButton
-              :label="$t('common.save')"
-              :loading="isSaving"
-              @click="save"
-            />
+              class="flex items-center pt-2"
+            >
+              <UButton
+                :label="$t('emailTemplates.resetToDefaults')"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                icon="i-lucide-rotate-ccw"
+                @click="resetType"
+              />
+            </div>
           </div>
         </div>
       </div>

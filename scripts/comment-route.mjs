@@ -19,11 +19,12 @@
 //   issue: owner `/fresh-branch` on an `epic` → fresh-branch (#3881) · /close-epic → close-epic · slash/rocket command → dispatch · quiz-shaped owner reply
 //          (`1B 2A 3C`, `2 code`) → quiz-reply (before test-card/resume, so a quiz answer never
 //          resumes, approves or re-plans anything; #3715) · `ok`/`not ok:` on a
-//          status:to-test card → test-card (beats resume: that `ok` answers the card) ·
+//          status:to-test or status:failed card → test-card (beats resume: that `ok` answers the card; #5067) ·
 //          a non-owner's reply on a status:blocked issue → none (owner = login, scripts/lib/owner.mjs, #4168) ·
 //          a reply on a held question that carries a reply record (#4145): readReply() decides once —
 //          owner `ok: <reason>` / approval on a twice-rejected plan → approve-plan / plan-needs-reason,
-//          anything else it accepts → resume carrying `starts` (the re-plan step follows it); a chat's
+//          anything else it accepts → resume carrying `starts` (the re-plan step follows it) — on a pipeline-owned
+//          issue, for an approval, or always for `answer-ticket-revise` (a ticket rewrite's question on an epic, #4957); a chat's
 //          status note on a plan record (a 🤖 comment, not the owner's voice, no `**Worker:**` line) → none (#4531); no record,
 //          or nothing it accepts → the record-less routes below ·
 //          owner reply on a plan rejected twice → approve-plan (`ok: <reason>`) /
@@ -94,6 +95,8 @@ function routeRecord({ body, owner, ownerLogin, userLogin, issue, labels, out, u
   if (starts === 'approve-plan' || starts === 'plan-needs-reason') {
     return owner ? out(starts, `record: ${starts === 'approve-plan' ? 'ok: <reason>' : 'bare approval'} on a twice-rejected plan`) : null
   }
+  // A ticket rewrite's question sits on an epic the pipeline does not own (#4957): the owner's answer still resumes it.
+  if (starts === 'answer-ticket-revise') return { ...out('resume', "record: the owner's answer to a ticket review question"), starts }
   if (isPipelineOwned({ body: issue.body, labels }) || isApproval(body)) return { ...out('resume', 'record: a reply on a status:blocked issue'), starts }
   return null
 }
@@ -107,6 +110,12 @@ function routeIssueCommand({ body, owner, collab, labels, out }) {
   return null
 }
 
+/** A collaborator's `ok` / `not ok` on an epic awaiting a test, or one marked failed (#5067). */
+function isTestCardReply({ collab, labels, body }) {
+  const awaiting = labels.includes('status:to-test') || labels.includes('status:failed')
+  return Boolean(collab && awaiting && parseTestReply(body).result)
+}
+
 /** Routing for a comment on a plain issue. */
 function routeIssue(args) {
   const { body, owner, collab, issue, out } = args
@@ -117,7 +126,7 @@ function routeIssue(args) {
     // owner-quiz-run.mjs reply() also checks the login is the pipeline owner; no quiz on the issue → it logs and exits.
     return owner ? out('quiz-reply', 'a reply to an owner quiz') : out('none', 'quiz-shaped reply from a non-owner')
   }
-  if (collab && labels.includes('status:to-test') && parseTestReply(body).result) {
+  if (isTestCardReply({ collab, labels, body })) {
     return out('test-card', 'a reply to a test card')
   }
   // Only the owner's reply answers a held question (#4168): anyone else's `ok` resumes nothing.

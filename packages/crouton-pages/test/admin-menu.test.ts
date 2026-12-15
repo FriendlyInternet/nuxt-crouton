@@ -68,6 +68,24 @@ describe('Manage site admin menu (#4541)', () => {
     expect(groups[2]!.map(i => i.to)).toEqual(['/admin/kdm/workspace'])
   })
 
+  it('T4 — a top-level collection (#4441) is its own group before the apps, not in Collections; label kept as-is', () => {
+    const groups = buildAdminMenuGroups({
+      prefix,
+      t: (key: string) => `[${key}]`,
+      collections: [{ name: 'posts', label: 'Posts' }, { name: 'products', label: 'Products', topLevel: true }],
+      appRoutes: [[{ path: '/workspace', label: 'pages.admin.pages' }]]
+    })
+    expect(groups.slice(2).map(g => g.map(i => i.to))).toEqual([
+      ['/admin/kdm/crouton/posts'],
+      ['/admin/kdm/crouton/products'],
+      ['/admin/kdm/workspace']
+    ])
+    expect(groups[3]![0]!.label).toBe('Products')
+
+    const onlyTopLevel = buildAdminMenuGroups({ prefix, t, collections: [{ name: 'products', label: 'Products', topLevel: true }], appRoutes: [] })
+    expect(onlyTopLevel.slice(2).map(g => g.map(i => i.to))).toEqual([['/admin/kdm/crouton/products']])
+  })
+
   it('Nav.vue builds its menu through buildAdminMenuGroups (no hand-written /pages item)', () => {
     const src = readFileSync(fileURLToPath(new URL('../app/components/Nav.vue', import.meta.url)), 'utf8')
     expect(src).toContain('buildAdminMenuGroups(')

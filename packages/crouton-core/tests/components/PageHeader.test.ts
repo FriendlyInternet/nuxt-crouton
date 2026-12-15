@@ -65,10 +65,9 @@ describe('PageHeader', () => {
   })
 
   // covers: T1
-  it('renders meta and section only when given', async () => {
-    const withBoth = await mountHeader({ meta: '1 lid', section: 'Team' })
-    expect(withBoth.text()).toContain('1 lid')
-    expect(withBoth.text()).toContain('Team')
+  it('renders meta only when given', async () => {
+    const withMeta = await mountHeader({ meta: '1 lid' })
+    expect(withMeta.text()).toContain('1 lid')
     const without = await mountHeader()
     expect(without.text()).toBe('Leden')
   })

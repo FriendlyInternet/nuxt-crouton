@@ -7,7 +7,7 @@
  *
  * Also shows a resend verification email option.
  */
-import { requireAuthClient } from '../../../types/auth-client'
+import { requireAuthClient } from '../../utils/authClient'
 
 definePageMeta({
   layout: 'auth'

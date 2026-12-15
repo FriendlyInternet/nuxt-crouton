@@ -1,7 +1,7 @@
 ---
 name: crouton-layout-reference
 layer: stack
-description: System reference for the crouton layout engine (@fyit/crouton-layout) — the LayoutTree/layout_configs data model, the croutonLayoutBlocks registry and sizing contract, the viability metric, the deterministic placer (#709), and how layouts persist and seed. Use when reasoning about WHY a layout renders/composes/persists the way it does, when a question is shaped like "what is a LayoutTree / where do layouts live / why did the placer pick this arrangement / why won't this pane shrink / where does minWidth get read", or when a generated POC boots with the wrong (or no) default layout. Trigger phrases: "layout tree", "layout_configs", "viability check", "composeDefaultLayout", "block sizing contract", "why is my layout not viable". For authoring a block component, use the block-authoring skill instead.
+description: Theory of the crouton layout engine — LayoutTree/layout_configs, block registry and sizing contract, viability metric, the placer, persistence and seeding. Use for "why is my layout not viable", "layout tree", a wrong default layout.
 ---
 
 # crouton-layout-reference — layout engine theory
@@ -9,6 +9,8 @@ description: System reference for the crouton layout engine (@fyit/crouton-layou
 One-line purpose: the verified system model of `@fyit/crouton-layout` — data shapes, sizing contract, viability math, placer rules, persistence — so you can reason about layout behaviour without re-deriving it from source.
 
 ## When to use / when NOT to use
+
+Use when reasoning about WHY a layout renders/composes/persists the way it does, when a question is shaped like "what is a LayoutTree / where do layouts live / why did the placer pick this arrangement (#709) / why won't this pane shrink / where does minWidth get read", or when a generated POC boots with the wrong (or no) default layout. Trigger phrases: "layout tree", "layout_configs", "viability check", "composeDefaultLayout", "block sizing contract", "why is my layout not viable".
 
 | You want | Go to |
 |---|---|
@@ -64,7 +66,7 @@ A block is registered by adding a `CroutonLayoutBlockDefinition` under `croutonL
 | `entity-form` | `CroutonLayoutForm` | 320 | 50 | `collection`, `heading` |
 | `stats` | `CroutonLayoutSpikeStats` | 200 | 40 | — |
 
-**Bookings additions** — `packages/crouton-bookings/app/app.config.ts`: `bookings-calendar` (`CroutonBookingsLayoutCalendar`, 520/65), `bookings-calendar-only` (460/60), `bookings-list` (300/40), `bookings-locations` (220/25), `bookings-filters` (240/25).
+**Bookings additions** — `packages/crouton-bookings/app/app.config.ts`: `bookings-calendar` (`CroutonBookingsLayoutCalendar`, 520/65), `bookings-calendar-only` (460/60), `bookings-list` (300/40), `bookings-locations` (220/25), `bookings-filters` (240/25), `bookings-create` (300/30), `bookings-map` (260/30; needs `@fyit/crouton-maps`).
 
 **The sizing contract** (fields on the definition, `crouton-core/app/types/layout-block.ts`; all optional, undeclared ⇒ fully fluid, `minWidth` treated as 0):
 

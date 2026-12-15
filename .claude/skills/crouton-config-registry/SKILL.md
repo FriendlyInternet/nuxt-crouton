@@ -1,7 +1,7 @@
 ---
 name: crouton-config-registry
 layer: stack
-description: The catalog of every config-as-data surface in nuxt-crouton — which file controls what, who actually reads it, its drift hazards, and how to change it safely. Use when asking "where is X configured", "who reads this file", "what happens if I edit harness.config.mjs / routing.json / digests.yml / labels.yml / a deploy.config.json / an e2e.manifest.json", when a setting change had no effect (silent no-op), when adding a new config surface, or when a gen-*.mjs --check fails. Trigger phrases: "where do I configure", "what reads this config", "config drift", "the setting didn't do anything", "stale generated doc", "add a new config-as-data surface".
+description: Catalog of every config-as-data file — what it controls, who reads it, drift hazards, how to change it safely. Use for "where is X configured", "the setting didn't do anything", or a failing gen-*.mjs --check.
 ---
 
 # crouton-config-registry
@@ -11,6 +11,8 @@ One-line purpose: the master index of every configuration axis in this monorepo 
 Background for a fresh session: this repo deliberately prefers **config-as-data** (versioned, PR-reviewed files read by deterministic scripts) over hosted settings UIs or workflow-embedded constants. That means the answer to "where is X configured" is always a file — but some files have *no live reader* (silent no-ops, tracked in [#1098](https://github.com/FriendlyInternet/nuxt-crouton/issues/1098)), and several generated artifacts drift unless their `--check` mode is run. This skill is the map.
 
 ## When to use / when NOT to use
+
+Trigger phrases: "where is X configured", "who reads this file", "what happens if I edit harness.config.mjs / routing.json / digests.yml / labels.yml / a deploy.config.json / an e2e.manifest.json", "where do I configure", "what reads this config", "config drift", "the setting didn't do anything" (silent no-op), "stale generated doc", "add a new config-as-data surface", or a failing gen-*.mjs --check.
 
 Use this skill to locate a config surface, find out who consumes it, or check whether an edit will actually take effect.
 
@@ -36,7 +38,7 @@ Trust order when sources disagree: see sibling `crouton-docs-trust-map` §1.
 |---|---|---|---|
 | `harness.config.mjs` (repo root) | The **stage model** (epic #952): stage → paths → gates → deploy target → `editGuard` — see the file's own header | `scripts/harness-stages.mjs` (resolver + `stageForPath`/`gateMode` exports; contract test `scripts/harness-stages.test.mjs`). Referenced (not imported) by `.claude/agents/task-worker.md` and several skills | The packages-edit hook `.claude/hooks/gate-package-edits.sh` **hardcodes `packages/*` on purpose** (perf; #955). Rename/repoint the `package` stage here and the hook is out of sync until you edit it too — both files document this |
 | `.claude/routing.json` | Model-routing registry (#864) — **DESCRIPTIVE, not prescriptive**: it mirrors `.claude/agents/*.md` frontmatter; see the file's own header | `scripts/gen-routing.mjs` (→ `writeups/architecture/routing-registry.md`; `--check` fails on stale registry OR tier drifting from agent frontmatter). CI: `routing-registry.yml`. JSON not YAML so the check job needs zero deps (#1062) | Its `_known_gaps` states plainly: the top-level CI agent loop (`claude.yml`, `decompose-on-issue.yml`, fix-ci, daily sweeps) runs on the claude-code-action **default model — unpinned**. Routes only cover the named agents |
-| `.claude/settings.json` | Wires the hooks (PreToolUse `Edit\|Write` → `gate-package-edits.sh` + `gate-spec-signoff.mjs`; PreToolUse `mcp__github__add_issue_comment` → `require-comment-provenance.mjs`; SessionStart → `session-start.sh`) + the `mcpServers` entries | The Claude Code harness itself | The `mcpServers.crouton` path was a silent no-op until fixed under #1098 — verify with `ls` before trusting |
+| `.claude/settings.json` | Wires the hooks (PreToolUse `Edit\|Write` → `gate-package-edits.sh` + `gate-spec-signoff.mjs`; PreToolUse `mcp__github__add_issue_comment` → `require-comment-provenance.mjs`; SessionStart → `session-start.sh`). Project MCP servers are **not** here — they live in `.mcp.json` (crouton-mcp, fallow-mcp), the only file Claude Code and pi read them from | The Claude Code harness itself | An `mcpServers` block here is silently ignored. One sat here unread from June to Dec 2026 (removed under #5225). Add servers to `.mcp.json` instead |
 | `.claude/hooks/pre-commit-sync-reminder` | Optional **git** pre-commit reminder (manual install; not wired by settings.json) | git, only if a human ran `cp` / `core.hooksPath` | Greps were dead (long-renamed package dirs) until fixed under #1098; still only live if a human installed it |
 | `.github/digests.yml` | Cadence + delivery per recurring report (housekeeping / epic-digest / skills-digest / eval-scoreboard), as data — schema in the file's own header | `.claude/skills/housekeeping/schedule.mjs`, invoked by workflows `housekeeping.yml`, `skills-digest.yml`, `eval-scoreboard.yml` — each cron fires **daily as a cheap wake-up** and `schedule.mjs` exits early on non-send days | **Editing workflow `cron:` is the wrong move** — edit this file. (`epic-digest.yml` was the one exception — hard-coded cron, no `schedule.mjs` — until the #1139 retrofit; all four reports now gate through it) |
 | `.github/labels.yml` | The label taxonomy: `pkg:*` / `app:*` / `poc:*` / `worker:*` mirrors of the source dirs, plus `type:*` / status / meta labels | `labels.yml` workflow (crazy-max/ghaction-github-labeler, `skip_delete: true` — never removes); coverage-checked by `labelCoverage()` in `.claude/skills/housekeeping/gather.mjs` (source dirs on disk vs declared labels; report-only) | New package/app/poc dir without a matching label = housekeeping-report finding, not a build failure. Some doubled `app:*`/`poc:*` entries exist for apps that moved to `pocs/` (harmless) |
@@ -114,7 +116,7 @@ Facts checked against the working tree: read in full — `harness.config.mjs`, `
 ```bash
 for s in gen-skills-doc gen-routing harness-layers gen-package-catalog; do node scripts/$s.mjs --check; echo "$s exit=$?"; done
 grep -rln harness-layers .github/ || echo "still unwired"        # layer check still outside CI?
-ls packages/nuxt-crouton-mcp-server 2>&1                          # settings.json MCP path still stale? (see #1098)
+node -e 'process.exit("mcpServers" in require("./.claude/settings.json")?1:0)' && echo "no dead mcpServers"   # MCP servers belong in .mcp.json (#5225)
 node scripts/harness-stages.mjs packages/crouton-core/x.ts        # stage model unchanged?
 grep -c '^- name' .github/labels.yml                              # label count (78 at verification)
 ls packages/*/crouton.manifest.ts | wc -l                         # manifests (25 at verification)

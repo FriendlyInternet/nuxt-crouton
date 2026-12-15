@@ -57,6 +57,7 @@ Shared chrome for editor-block NodeViews (#2414): selected border, label row, ed
 | `ui` | `Record<string, unknown>` | no |  |
 | `picker` | `boolean` | no |  |
 | `placeholder` | `string` | no |  |
+| `weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | no |  |
 
 ## CroutonCardHelpModal
 
@@ -100,7 +101,7 @@ CroutonCollectionSkeleton Layout-aware loading placeholder for the collection vi
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `collectionName` | `string` | yes |  |
-| `defaultLayout` | `"list" \| "grid" \| "table" \| "tree" \| "kanban" \| "workspace" \| "cards"` | no |  |
+| `defaultLayout` | `"list" \| "grid" \| "table" \| "cards" \| "tree" \| "kanban" \| "workspace"` | no |  |
 
 ## CroutonConfirmButton
 
@@ -184,6 +185,15 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 | `size` | `"md" \| "xs" \| "sm" \| "lg" \| "xl"` | no | Button size |
 | `color` | `any` | no | Button color |
 | `disabled` | `boolean` | no | Disable the button |
+
+## CroutonFilterButton
+
+CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640). Wide screens (≥768px) open a UPopover under the button; narrow screens open a bottom UDrawer (as CroutonActivityFilters). The optional `#actions` slot sits top right on the "Filters" title row: the drawer header (narrow) or the popover's title row (wide). Narrow: icon + count only (aria-label keeps the text);
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `activeCount` | `number` | yes | How many filter groups differ from their default; 0 hides the badge |
+| `label` | `string` | no | Button label; defaults to the translated "Filters" |
 
 ## CroutonFormActionButton
 
@@ -313,6 +323,14 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 | --- | --- | --- | --- |
 | `modelValue` | `OptionItemData` | yes |  |
 
+## CroutonFullscreenHeader
+
+The top row of a full-screen pop-up (#5197): a fixed ← back arrow, the title, and optional buttons at the right end. No border (the UModal content's divide-y draws the line) and no safe-area padding (the modal content owns it).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | The title shown next to the back arrow (truncated when too long) |
+
 ## CroutonIconPicker
 
 Icon Picker Searchable icon picker using the Iconify public API. Supports collection filtering and manual input fallback.
@@ -433,12 +451,23 @@ CroutonPageHeader — the one page bar for admin pages (#4749): sidebar button, 
 | --- | --- | --- | --- |
 | `title` | `string` | yes | Page name, shown on the left. |
 | `meta` | `string` | no | Optional short muted text after the title (e.g. "1 lid"). |
-| `section` | `string` | no | Optional section name, shown small and muted on the right. |
 | `actions` | `PageHeaderAction[]` | no | The page's buttons, shown on the right. |
+
+## CroutonPanel
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | Panel title in the header. |
+| `description` | `string` | no | Optional description under the title (screen-reader only on phones). |
+| `side` | `"right" \| "top" \| "bottom" \| "left"` | no | Side the panel slides in from (default right). |
+| `level` | `number` | no | Position in the panel stack; sets the `crouton-slideover-level-N` class. |
+| `portal` | `string \| boolean \| HTMLElement` | no | Where the panel teleports to (default true = page body). |
+| `open` | `boolean` | no |  |
+| `expanded` | `boolean` | no |  |
 
 ## CroutonPillNotice
 
-CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the pill shows it, with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the pill menu. With no pill showing (signed out, hideAuthControls, no crouton-auth) it renders a UAlert in place, so its actions never disappear
+CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the host shows it (the status bar on admin pages, the pill elsewhere), with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the host's menu. With no host (no crouton-auth; off admin pages also signed out or hideAuthC
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -447,7 +476,7 @@ CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page moun
 | `color` | `PillNoticeColor` | no |  |
 | `actions` | `ButtonProps[]` | no | Buttons, same shape as UAlert actions |
 | `menuItems` | `DropdownMenuItem[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
-| `hosted` | `boolean` | no | Set by the pill, not by pages: render the notice's content only |
+| `hosted` | `boolean` | no | Set by the host, not by pages: render the notice's content only |
 
 ## CroutonQrCode
 
@@ -485,6 +514,7 @@ CroutonRedirectsCard — one redirect as a compact row: `from → to`, the statu
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `layout` | `any` | no |  |
+| `hideHeader` | `boolean` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
 
 ## CroutonShortcutHint
 
@@ -497,14 +527,15 @@ ShortcutHint - Display keyboard shortcut badges Renders keyboard shortcuts as st
 
 ## CroutonSubBar
 
-CroutonSubBar — a thin, presentational secondary bar that sits under a primary toolbar / header. It's a bordered, padded horizontal strip with leading / default / trailing slots, optionally sticky over a scrolling container. It owns ONLY layout: spacing, the divider, background, horizontal-overflow scrolling, (opt-in) sticky pinning, and (opt-in) auto-hide on scroll. It deliberately hosts NO tabs 
+CroutonSubBar — a thin, presentational secondary bar that sits under a primary toolbar / header. It's a bordered, padded horizontal strip with leading / default / trailing slots, optionally sticky over a scrolling container. It owns ONLY layout: spacing, the divider, background, (opt-in) sticky pinning, and (opt-in) auto-hide on scroll. It deliberately hosts NO tabs / filter / dropdown logic — tha
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `sticky` | `boolean` | no | Pin to the top of the nearest scroll container while content scrolls under it. |
 | `bordered` | `boolean` | no | Draw the bottom divider (default true). |
-| `autoHide` | `boolean` | no | Hide the bar while scrolling DOWN and reveal it immediately on scroll UP (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has nothing to hide. No-op on the server. |
-| `flush` | `boolean` | no | Bleed out of a host that pads its scroll container (the standard `p-4` pane) so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. Use when the bar sits inside a padded scroll area; omit when the host has no horizontal padding (the bar is already full-width then). |
+| `autoHide` | `boolean` | no | Hide the bar while scrolling DOWN and reveal it once the user has scrolled UP at least 48px in one go (the mobile-toolbar behaviour). Implies sticky — a non-pinned bar has nothing to hide. No-op on the server. |
+| `flush` | `boolean` | no | Bleed out of a padded host so the bar spans the FULL width edge-to-edge — content stays inset to line up with the padded siblings. The amount is `--crouton-panel-pad`, set by `CroutonPanel` and the record-form modal body; with no variable set it does nothing. |
+| `contentInset` | `boolean` | no | With `flush`: inset the slot content by `--crouton-panel-pad` (default true). `false` lets the default slot handle its own inset — `CroutonTabs` pads its scrolling list instead, so swiped tabs run under both screen edges. |
 
 ## CroutonTable
 
@@ -571,13 +602,24 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 | `placeholder` | `string` | no |  |
 | `debounceMs` | `number` | no |  |
 
-## CroutonTabsPanel
+## CroutonTabs
 
-CroutonTabsPanel — the shared shell for an admin section with several pages (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle and the name of the page you're on, with that page below it (#2380). - The bar shows no tabs at any width — the side menu already lists every page (#4677). Its title is the active page's name (falls back to the section title); the section title sits small and
+CroutonTabs — the one tab strip (#5058). Nuxt UI `UTabs` (no content panels) on a sticky, auto-hiding `CroutonSubBar`. The look comes from ONE app-config value, `croutonTabs.variant` ('link' default \| 'pill'); no screen passes its own variant. The list scrolls sideways (`SCROLL_ROW_X`); labels always show next to their icons, also on a phone. `#default`: the label slot (#5139).
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | `string` | yes | Section name — shown small on the right of the bar, and as its title when no page matches. |
+| `items` | `TabsItem[]` | yes |  |
+| `modelValue` | `string \| number` | no |  |
+| `bar` | `boolean` | no | Wrap in `<CroutonSubBar sticky auto-hide>` (default). `false`: bare tabs. |
+| `flush` | `boolean` | no | Passed to its `CroutonSubBar`: bleed to the panel edges (`--crouton-panel-pad`). |
+
+## CroutonTabsPanel
+
+CroutonTabsPanel — the shared shell for an admin section with several pages (Team, Bookings, Sales…): ONE top bar holding the sidebar toggle and the name of the page you're on, with that page below it (#2380). - The bar shows no tabs at any width — the side menu already lists every page (#4677). Its title is the active page's name (falls back to the section title). - 48px below sm, 64px from sm (a
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | Section name — the bar's title when no page matches. |
 | `tabs` | `NavigationMenuItem[] \| NavigationMenuItem[][]` | yes | The section's pages (usually `{ label, to }`, `exact` on the index page), flat or grouped. Not rendered — only used to name the active page in the bar. |
 | `maxWidth` | `string` | no | Max width of the content column (left-aligned, so it shares the bar's edge). |
 | `fill` | `boolean` | no | Opt-in: bound the body to the panel height (page owns its scrolling) instead of scrolling the whole body. |
@@ -747,10 +789,12 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 | `compact` | `"auto" \| "always" \| "never"` | no |  |
 | `placement` | `"fixed" \| "inline"` | no |  |
 | `extraItems` | `unknown[]` | no |  |
-| `useModal` | `boolean` | no |  |
+| `onTop` | `boolean` | no |  |
 
 ## Components without props
 
 - `CroutonForm`
 - `CroutonLoading`
+- `CroutonStatusBar`
 - `CroutonAuthRouteModal`
+- `CroutonActivityItemHistory`

@@ -1,7 +1,7 @@
 ---
 name: crouton-change-control
 layer: stack
-description: The router for how a change legally happens in this repo — which sign-off gate fires for which kind of change, what counts as approval, how the packages-edit guard works, and how work is allowed to reach main. Use when starting ANY change and unsure which rules apply, when an Edit to packages/* gets BLOCKED, when a pipeline issue sits on status:blocked and you need to know what unblocks it, or when asked "do I need sign-off for this", "how do I get this merged", "can I deploy this", "who approves X", "why won't my approval label/reaction do anything".
+description: Router for how a change legally happens here — which sign-off gate fires, what counts as approval, the packages-edit guard, how work reaches main. Use for "do I need sign-off", "how do I get this merged", a BLOCKED packages edit.
 ---
 
 # Crouton Change Control — the router
@@ -9,6 +9,8 @@ description: The router for how a change legally happens in this repo — which 
 One-line purpose: given "I want to change X", tell you which gates fire, which skill runs them, what approval looks like, and the legal path to `main` — **an index with rationale, never the mechanics** (those live in `AGENTS.md`, root `CLAUDE.md`, and the gate skills cited below).
 
 ## When to use / when NOT to use
+
+Use when starting ANY change and unsure which rules apply, when an Edit to packages/* gets BLOCKED, when a pipeline issue sits on status:blocked and you need to know what unblocks it. Trigger phrases: "do I need sign-off for this", "how do I get this merged", "can I deploy this", "who approves X", "why won't my approval label/reaction do anything".
 
 | Situation | Go to |
 |---|---|
@@ -64,9 +66,9 @@ Verified 2026-07-02: `packages/*` → `stage: package, gates(required): test-fir
 1. **Interactive:** after explicit user approval, `echo '<package-name>' >> .claude/.package-edit-approved` (one name per line, gitignored). Remove it when done.
 2. **Epic-scoped (#350):** `export CROUTON_PACKAGE_EDIT_APPROVED="<pkg> [<pkg>…]"` — survives spawned agents/worktrees, can't be committed.
 
-**The approved set is the ticket's `pkg:*` labels (#2778).** The worker and the fix-bot take their package scope from the ticket's `pkg:*` labels; the packages guard accepts any of its three declarations (the `Packages-approved:` line, a `packages:approved` label, or a linked `pkg:*` issue). Ticket writers set them once: give `epic-scaffold.mjs` / `apply-decompose-plan.mjs` a plan field `packagesApproved: { why, packages: ["crouton-assets", …] }` and every child gets the `Packages-approved: <why>` line plus one `pkg:<name>` label per package (an unknown label fails loudly). An interactive orchestrator creating tickets by hand must add the same labels. The pi worker is told that scope during the run by `.pi/extensions/packages-notice.ts`: `pkg:*` labels alone count as approval, as in the CI check; names in the line are the fallback scope (#3701).
+**The approved set is the ticket's `pkg:*` labels (#2778).** The worker and the fix-bot take their package scope from the ticket's `pkg:*` labels, else from its `Packages-approved:` line limited to the packages the PR changes (one rule, `packagesApprovalFor`, #3701/#4908); the packages guard accepts any of its three declarations (the `Packages-approved:` line, a `packages:approved` label, or a linked `pkg:*` issue). Ticket writers set them once: give `epic-scaffold.mjs` / `apply-decompose-plan.mjs` a plan field `packagesApproved: { why, packages: ["crouton-assets", …] }` and every child gets the `Packages-approved: <why>` line plus one `pkg:<name>` label per package (an unknown label fails loudly). An interactive orchestrator creating tickets by hand must add the same labels. The pi worker is told that scope during the run by `.pi/extensions/packages-notice.ts`: `pkg:*` labels alone count as approval, as in the CI check; names in the line are the fallback scope (#3701).
 
-Safety net: `guard-package-approval.yml` fails any PR to `main` that commits the approval file. The agent pipeline adds a second net: `automerge-epic-subpr.yml` **holds a bot sub-PR touching `packages/`** for a human unless it targets an `epic/*` branch, touches no `.github/workflows/**`, and carries `build:approved` (#2777; decision in `scripts/shared-code-hold.mjs`). Workflow changes (#2442) always stay held, and PRs into `main` merge here only on the owner's `ok`, except a pipeline `work-*` PR whose every file is in the incubator stage (`deploy: 'preview'` in `harness.config.mjs`) with a build-review go on its current head (#3757).
+Safety net: `guard-package-approval.yml` fails any PR to `main` that commits the approval file. The agent pipeline adds a second net: `automerge-epic-subpr.yml` **holds a bot sub-PR touching `packages/`** for a human unless it targets an `epic/*` branch and carries `build:approved` (#2777; decision in `scripts/shared-code-hold.mjs`). Since #5000 `.github/workflows/**` follows the same rule (the epic PR into `main` lists those files at the top for the owner), and PRs into `main` merge here only on the owner's `ok`, except a pipeline `work-*` PR whose every file is in the incubator stage (`deploy: 'preview'` in `harness.config.mjs`) with a build-review go on its current head (#3757).
 
 ⚠️ **Contradiction, stated:** root `CLAUDE.md` and the hook's own comment call the file "session-scoped", but open issue [#701](https://github.com/FriendlyInternet/nuxt-crouton/issues/701) documents that `/commit` cleanup deletes the file, so multi-commit package work re-blocks (one epic needed 3 unlocks). Until #701 lands: expect to re-approve after each `/commit`, or use the env-var channel for a whole epic. Never route around the gate itself.
 
@@ -141,7 +143,7 @@ In the agent pipeline both paths are automated as a gate in `.claude/agents/task
 In an interactive session, do the same by hand. Be conservative — when unsure whether a diff is
 "visual", don't gate.
 
-**What counts as approval** (the sign-off signal): a **reply comment that is only `ok`** (`not ok: …` is a change request; `lgtm`/`approve` still accepted). On a PR held for a human (shared code, workflows, epic → main) the owner's `ok` is also the merge go: the pipeline merges once green (#2832).
+**What counts as approval** (the sign-off signal): a **reply comment that is only `ok`** (`not ok: …` is a change request; `lgtm`/`approve` still accepted). On a PR held for a human (a build the review held for the owner, epic → main, any `work-*` → `main`) the owner's `ok` is also the merge go: the pipeline merges once green (#2832).
 That comment is the *only* thing that resumes the pipeline — a 👍 reaction and the `ui-approved`
 label do **not** trigger anything (`on-comment.yml` (the `resume` job) fires only on `issue_comment`; reactions
 raise no event and no workflow listens for the label) (#572). Anything else is a change request —

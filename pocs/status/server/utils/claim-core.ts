@@ -80,7 +80,7 @@ function descendants(root: number, children: Record<number, number[]>, maxHops: 
 
 /**
  * Put `payload.claim` on every ask whose ticket is claimed (an issue card by its number, a PR
- * card by its `Closes #N` issue in `prTicket`). `byTicket` null = the claim read failed: each ask
+ * card by its `Closes #N` issue — or, for an `epic/<n>-…` PR, the branch's number — in `prTicket`). `byTicket` null = the claim read failed: each ask
  * keeps the claim its stored card already has, so a failed read never changes a card.
  */
 export function applyClaims(

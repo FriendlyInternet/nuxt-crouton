@@ -4,7 +4,8 @@
 // The router (comment-route.mjs) sends an owner `ok: <reason>` on a plan held after two reviewer
 // rejections to the `approve-plan` job in on-comment.yml, which calls approvePlan(): it posts
 // `**Decision (owner override, <date>):** <reason>` AS THE HARNESS BOT, logs a dated line on the
-// parent epic, and labels the issue `plan:approved` (label-router.yml then builds the newest plan).
+// parent epic, and labels the issue `plan:approved` (label-router.yml then builds the plan
+// `planToBuild` in scripts/lib/reviewed-plan.mjs picks: the newest bot plan, since this override follows it).
 // The build reads the reason back from that bot comment only: the same words from a person,
 // another bot, or from before the newest plan are ignored.
 //
@@ -21,10 +22,10 @@ import { isRejectedTwice } from './plan-hold.mjs'
 import { openRecordAt } from './lib/reply-record.mjs'
 import { parseOverride, decisionLine, appendDecision } from './lib/decision-line.mjs'
 import { handoffGuard as defaultHandoffGuard } from './handoff-exec.mjs'
+import { BOT, byBot, OVERRIDE as DECISION } from './lib/reviewed-plan.mjs'
 
-export const BOT = 'nuxt-harness[bot]'
-const PLAN = '<!-- pipeline-plan:v1 -->'
-const DECISION = /^\*\*Decision \(owner override[^)]*\):\*\*[ \t]*/
+export { BOT }
+const PLAN_MARKER = '<!-- pipeline-plan:v1 -->'
 
 /** The reply to a bare approval on a twice-rejected plan: ask for the reason, keep the hold. */
 export const NEEDS_REASON = '<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _owner override (#3272)_\n\n'
@@ -38,7 +39,7 @@ export function currentOverrideDecision(comments = []) {
   let reason = ''
   for (const c of comments) {
     const body = String(c?.body || '')
-    if (body.includes(PLAN)) reason = '' // a newer plan voids an older override
+    if (byBot(c) && body.includes(PLAN_MARKER)) reason = '' // a newer bot plan voids an older override (#4953)
     else if (c?.user?.login === BOT && DECISION.test(body)) reason = body.replace(DECISION, '').split('\n')[0].trim()
   }
   return reason

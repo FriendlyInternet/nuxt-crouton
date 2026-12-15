@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { mcpConsentScopes } from '../../../shared/utils/mcp-scopes'
+
 /**
  * OAuth consent page for MCP apps (Claude, ChatGPT, …) — #4096
  *
@@ -41,9 +43,9 @@ const { data: client } = await useFetch<{ client_name?: string }>('/api/auth/oau
 })
 
 const clientName = computed(() => client.value?.client_name || t('auth.consent.unnamedClient'))
-const knownScopes = ['pages', 'offline_access']
-const scopeLines = computed(() => scopes.value
-  .filter(scope => knownScopes.includes(scope))
+// Only offline_access and the app's configured tool scopes (croutonAuth.mcpScopes, #4698)
+const authConfig = useAuthConfig()
+const scopeLines = computed(() => mcpConsentScopes(scopes.value, authConfig?.mcpScopes)
   .map(scope => t(`auth.consent.scopes.${scope}`)))
 
 const submitting = ref(false)

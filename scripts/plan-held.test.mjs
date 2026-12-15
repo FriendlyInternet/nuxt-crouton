@@ -31,6 +31,12 @@ test('a lookalike "Decision (owner override" comment from someone else is ignore
   assert.equal(currentOverrideDecision([plan(), { body: 'Decision (owner override): sneaky', user: { login: 'eve' } }]), '')
 })
 test('no comments → empty', () => assert.equal(currentOverrideDecision(), ''))
+// covers: T8 (#4953)
+test('only a newer bot plan voids the override; a plan marker from someone else does not', () => {
+  assert.equal(currentOverrideDecision([plan(), dec(BOT), plan('eve')]), 'cosmetic')
+  assert.equal(currentOverrideDecision([plan(), dec(BOT), plan('github-actions[bot]')]), 'cosmetic')
+  assert.equal(currentOverrideDecision([plan(), dec(BOT), plan('eve'), plan()]), '')
+})
 
 // ── CLI --decision: the gh JSON-Lines shape, through the real process ───────────────────────
 const CLI = fileURLToPath(new URL('./plan-held.mjs', import.meta.url))

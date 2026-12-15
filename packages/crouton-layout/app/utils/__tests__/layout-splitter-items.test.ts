@@ -6,6 +6,7 @@ import {
   rendererSplitterItems,
   rendererHandleClass,
   collapseAction,
+  hugPaneStyle,
 } from '../layout-splitter-items'
 import { panelMinSizePct } from '../layout-viability'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
@@ -170,5 +171,17 @@ describe('collapseAction', () => {
   it('never touches a panel with no collapse context', () => {
     expect(collapseAction(undefined, true)).toBeNull()
     expect(collapseAction(undefined, false)).toBeNull()
+  })
+})
+
+describe('hugPaneStyle (#2562)', () => {
+  it.each([
+    { hug: true, direction: 'vertical', minHeight: 120, expected: { flex: '0 0 auto' } },
+    { hug: true, direction: 'horizontal', minHeight: 120, expected: { flex: '0 0 auto' } },
+    { hug: false, direction: 'vertical', minHeight: 160, expected: { flex: '1 1 0', minHeight: '160px' } },
+    { hug: false, direction: 'vertical', minHeight: 239.6, expected: { flex: '1 1 0', minHeight: '240px' } },
+    { hug: false, direction: 'horizontal', minHeight: 160, expected: { flex: '1 1 0' } },
+  ] as const)('hug=$hug $direction min=$minHeight → $expected', ({ hug, direction, minHeight, expected }) => {
+    expect(hugPaneStyle(hug, direction, minHeight)).toEqual(expected)
   })
 })

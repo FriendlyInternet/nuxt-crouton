@@ -12,7 +12,7 @@
  * - useState('crouton-auth-team') - for reactive access in components
  * - Server: event.context.team (via server middleware)
  */
-import { useAuthClientSafe } from '../../types/auth-client'
+import { useAuthClientSafe } from '../utils/authClient'
 import { mapOrganizationToTeam, type RawOrganization } from '../../shared/utils/auth'
 
 export default defineNuxtRouteMiddleware(async (to) => {

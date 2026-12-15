@@ -115,6 +115,26 @@ const chartBlockDefinition: CroutonBlockDefinition = {
   }
 }
 
+// One filter bar per page that every preset chart on it follows (#3949)
+const chartFiltersBlockDefinition: CroutonBlockDefinition = {
+  type: 'chartFiltersBlock',
+  name: 'charts.blocks.filters.name',
+  description: 'charts.blocks.filters.description',
+  icon: 'i-lucide-filter',
+  category: 'data',
+  clientOnly: true,
+  defaultAttrs: {},
+  components: {
+    editorView: 'CroutonChartsBlocksChartFiltersBlockView',
+    renderer: 'CroutonChartsBlocksChartFiltersBlockRender'
+  },
+  schema: [],
+  tiptap: {
+    parseHTMLTag: 'div[data-type="chart-filters-block"]',
+    attributes: {}
+  }
+}
+
 export default defineAppConfig({
   // App auto-discovery registration for crouton-charts
   croutonApps: {
@@ -130,6 +150,7 @@ export default defineAppConfig({
   },
   // Block definitions for the page editor
   croutonBlocks: {
-    chartBlock: chartBlockDefinition
+    chartBlock: chartBlockDefinition,
+    chartFiltersBlock: chartFiltersBlockDefinition
   }
 })

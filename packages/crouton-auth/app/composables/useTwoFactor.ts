@@ -12,7 +12,7 @@
  * ```
  */
 import type { TotpSetupData, VerifyTotpOptions, TwoFactorStatus } from './useAuth'
-import { requireAuthClient } from '../../types/auth-client'
+import { requireAuthClient } from '../utils/authClient'
 
 export function useTwoFactor() {
   const { t } = useT()

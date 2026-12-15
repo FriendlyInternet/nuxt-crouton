@@ -6,12 +6,13 @@
  * to own its own store, so closing full screen lost everything the user had picked.
  *
  * #3046 — on a phone (below lg) the page shows no inline calendar, only the
- * "Open bookings tool" launcher. Full screen has no title bar: one toolbar row that
- * ends in a single labelled close. Month view leaves room for the booking list.
+ * "Open bookings tool" launcher. Full screen has one fixed "← Bookings" row on top
+ * (#5197); under it the calendar's month label row (toggle · label). Month view leaves
+ * room for the booking list.
  * Desktop keeps the inline calendar.
  *
  * #4516 — the location tab row is the top row; under it the calendar's month label row
- * (toggle · label · close X), where the toggle folds month ↔ week; tapping the label selects today; the
+ * (toggle · label), where the toggle folds month ↔ week; tapping the label selects today; the
  * fixed block keeps one full-width line, at its bottom under the calendar.
  *
  * Fixture-scoped: only the `with-bookings` fixture has the admin bookings page.
@@ -129,7 +130,7 @@ async function settled(page: Page) {
 }
 
 async function closeFullScreen(page: Page, dialog: Locator) {
-  await dialog.getByRole('button', { name: 'Close full screen' }).click()
+  await dialog.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(dialog).toHaveCount(0)
 }
 
@@ -204,27 +205,32 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     await expect(dialog.getByRole('button', { name: 'Next week' })).toHaveCount(0)
   })
 
-  test('phone: full screen has one toolbar row and one close', async ({ page, baseURL }) => {
+  // covers: T6
+  test('phone: full screen has one ← row above the calendar (#5197)', async ({ page, baseURL }) => {
     await page.setViewportSize(PHONE)
     await openPage(page, baseURL)
     const dialog = await openFullScreen(page)
 
-    // Hidden screen-reader title, no visible title bar.
+    // Hidden screen-reader title; our ← row is a plain div, not the UModal header slot.
     await expect(dialog).toHaveAccessibleName('Bookings')
     await expect(dialog.locator('[data-slot="header"]')).toHaveCount(0)
 
-    const close = dialog.getByRole('button', { name: 'Close full screen' })
-    await expect(close).toHaveCount(1)
+    const back = dialog.getByRole('button', { name: 'Back', exact: true })
+    await expect(back).toHaveCount(1)
+    await expect(dialog.getByRole('button', { name: 'Close full screen' })).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0)
-
-    // Same row as the calendar's month label (#4516); no Week/Month toggle any more.
     await expect(dialog.getByRole('button', { name: 'Month', exact: true })).toHaveCount(0)
-    const closeBox = await close.boundingBox()
-    const labelBox = await dialog.getByTitle('Go to today').boundingBox()
-    expect(closeBox && labelBox).toBeTruthy()
-    expect(Math.abs(centreY(closeBox!) - centreY(labelBox!))).toBeLessThanOrEqual(8)
 
-    await close.click()
+    // ← sits above the calendar's month label row, at the dialog's left edge.
+    await settled(page)
+    const backBox = await back.boundingBox()
+    const labelBox = await dialog.getByTitle('Go to today').boundingBox()
+    const dialogBox = await dialog.boundingBox()
+    expect(backBox && labelBox && dialogBox).toBeTruthy()
+    expect(backBox!.y + backBox!.height).toBeLessThanOrEqual(labelBox!.y + 1)
+    expect(backBox!.x - dialogBox!.x).toBeLessThanOrEqual(16)
+
+    await back.click()
     await expect(dialog).toHaveCount(0)
   })
 
@@ -246,26 +252,28 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     expect(fits).toBe(true)
   })
 
-  // covers: T4 — #4516: one top row (toggle + label + X); the toggle at the left folds month ↔ week
-  test('phone: the month label and the close share the top row; tapping the chevron folds and unfolds', async ({ page, baseURL }) => {
+  // covers: T6 — #5197: the ← row sits above the calendar and never moves; #4516: the toggle at the left of the label folds month ↔ week
+  test('phone: ← sits above the calendar and does not move when folding; the chevron folds and unfolds (#5197)', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openPage(page, baseURL)
     const dialog = await openFullScreen(page)
     const panel = dialog.locator('.booking-panel')
-    const close = dialog.getByRole('button', { name: 'Close full screen' })
+    const back = dialog.getByRole('button', { name: 'Back', exact: true })
     const label = dialog.getByTitle('Go to today')
     await expect(label).toBeVisible({ timeout: FIRST_HIT })
     await settled(page)
 
-    const closeBox = (await close.boundingBox())!
+    const backBox = (await back.boundingBox())!
     const labelBox = (await label.boundingBox())!
     const toggleBox = (await handleOf(dialog).boundingBox())!
     const panelBox = (await panel.boundingBox())!
-    expect(Math.abs(centreY(closeBox) - centreY(labelBox))).toBeLessThanOrEqual(4)
-    // the toggle is on the same row, at the left of the label (mirroring the X)
+    // the ← row is above the calendar's label row (#5197)
+    expect(backBox.y + backBox.height).toBeLessThanOrEqual(labelBox.y + 1)
+    // the toggle is on the same row as the label, at its left
     expect(Math.abs(centreY(toggleBox) - centreY(labelBox))).toBeLessThanOrEqual(4)
     expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(labelBox.x)
-    expect(Math.abs(toggleBox.height - closeBox.height)).toBeLessThanOrEqual(1)
+    // both are sm ghost buttons
+    expect(Math.abs(toggleBox.height - backBox.height)).toBeLessThanOrEqual(1)
     // the location tab row (several locations) is the very top row, the label row under it (#4516)
     const tabRow = dialog.locator('.booking-panel > :first-child').getByRole('tablist')
     if (await tabRow.count() > 0) {
@@ -292,14 +300,14 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     await expect(dialog.getByRole('button', { name: 'Next week' })).toHaveCount(0)
     expect(await positions()).toEqual(before)
 
-    // #4586: the toggle and the X stay exactly where they were in week view
+    // #4586 / #5197: the toggle and ← stay exactly where they were in week view
     await settled(page)
     const toggleMonth = (await handleOf(dialog).boundingBox())!
-    const closeMonth = (await close.boundingBox())!
+    const backMonth = (await back.boundingBox())!
     expect(Math.abs(toggleMonth.y - toggleBox.y)).toBeLessThanOrEqual(0.5)
     expect(Math.abs(toggleMonth.x - toggleBox.x)).toBeLessThanOrEqual(0.5)
-    expect(Math.abs(closeMonth.y - closeBox.y)).toBeLessThanOrEqual(0.5)
-    expect(Math.abs(closeMonth.x - closeBox.x)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(backMonth.y - backBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(backMonth.x - backBox.x)).toBeLessThanOrEqual(0.5)
 
     // month → week: the toggle folds to one week row
     await handleOf(dialog).click()
@@ -307,6 +315,15 @@ test.describe(FIXTURE === 'with-bookings' ? 'bookings full screen' : 'bookings f
     await expect(dialog.getByRole('button', { name: 'Next week' })).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Next month' })).toHaveCount(0)
     expect(await positions()).toEqual(before)
+
+    // #5197: ← and the toggle are still in the same place after folding back to week
+    await settled(page)
+    const toggleWeek = (await handleOf(dialog).boundingBox())!
+    const backWeek = (await back.boundingBox())!
+    expect(Math.abs(toggleWeek.y - toggleBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(toggleWeek.x - toggleBox.x)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(backWeek.y - backBox.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(backWeek.x - backBox.x)).toBeLessThanOrEqual(0.5)
   })
 
   // covers: T5 — #4516: the label is the Today button; it shows and selects today

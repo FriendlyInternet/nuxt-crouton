@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { registryKeyFor, writeDefaultLayout } from '../../lib/compose-layout.ts'
+import { layoutCollectionsFromConfig, registryKeyFor, writeDefaultLayout } from '../../lib/compose-layout.ts'
 
 const tmpDirs: string[] = []
 function makeDir(): string {
@@ -86,5 +86,51 @@ describe('writeDefaultLayout', () => {
     const r = await writeDefaultLayout({ cwd: dir, allCollections: [{ name: 'item', layer: 'main' }] })
     expect(r.reason).toBe('layout not enabled')
     expect(existsSync(join(dir, 'crouton.layout.json'))).toBe(false)
+  })
+})
+
+// #5104 — `config --only X` must lay out every configured collection, not just X.
+describe('layoutCollectionsFromConfig', () => {
+  const base = () => ({
+    collections: [
+      { name: 'clients', fieldsFile: './schema.json' },
+      { name: 'projects', fieldsFile: './schema.json' },
+      { name: 'invoices', fieldsFile: './schema.json' },
+    ] as Array<{ name: string; fieldsFile?: string }>,
+    targets: [{ layer: 'shop', collections: ['clients', 'projects', 'invoices'] }],
+  })
+
+  it('returns every target collection in config order, ignoring --only', () => {
+    const config: Record<string, any> = { ...base(), _onlyCollection: 'invoices' }
+    expect(layoutCollectionsFromConfig(config)).toEqual([
+      { name: 'clients', layer: 'shop' },
+      { name: 'projects', layer: 'shop' },
+      { name: 'invoices', layer: 'shop' },
+    ])
+  })
+
+  it('skips a collection with no fieldsFile (never generated)', () => {
+    const config = base()
+    config.collections[1] = { name: 'projects' }
+    expect(layoutCollectionsFromConfig(config).map(c => c.name)).toEqual(['clients', 'invoices'])
+  })
+
+  it('removes duplicate layer/name entries but keeps the same name in another layer', () => {
+    const config = base()
+    config.targets = [
+      { layer: 'shop', collections: ['clients', 'clients'] },
+      { layer: 'crm', collections: ['clients'] },
+      { layer: 'shop', collections: ['clients'] },
+    ]
+    expect(layoutCollectionsFromConfig(config)).toEqual([
+      { name: 'clients', layer: 'shop' },
+      { name: 'clients', layer: 'crm' },
+    ])
+  })
+
+  it('returns [] when targets or collections are missing', () => {
+    expect(layoutCollectionsFromConfig({})).toEqual([])
+    expect(layoutCollectionsFromConfig({ collections: base().collections })).toEqual([])
+    expect(layoutCollectionsFromConfig({ targets: base().targets })).toEqual([])
   })
 })

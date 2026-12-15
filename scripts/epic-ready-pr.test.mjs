@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { runEpicReadyPr, nextStepComment } from './epic-ready-pr.mjs'
+import { runEpicReadyPr, nextStepComment, resolveEpicAndBranch } from './epic-ready-pr.mjs'
 
 const BLOCK = (epic, branch) => `<!-- pipeline: epic=${epic} epic_branch=${branch} -->`
 
 // Fake github-script world. `o.subIssues`, `o.merged`, `o.files[n]` (value or Error), etc.
 function world(o = {}) {
-  const calls = { create: [], review: [], comment: [] }
+  const calls = { create: [], review: [], comment: [], request: [] }
   const log = [], warns = [], failed = []
   const o2 = { subIssues: [{ number: 1, state: 'closed', title: 'a' }, { number: 2, state: 'closed', title: 'b' }], merged: [], files: {}, comments: {}, existing: [], changed: 3, refs: [], ...o }
   const fn = name => { const f = () => {}; f.n = name; return f }
@@ -17,16 +17,35 @@ function world(o = {}) {
     issues: { listComments: fn('listComments'),
       createComment: async a => { if (o2.commentThrows) throw new Error('no comment'); calls.comment.push(a); return { data: {} } },
       get: async () => ({ data: { title: 'Epic: T', body: '' } }) },
-    repos: { compareCommitsWithBasehead: async () => { if (o2.compareThrows) throw new Error('cmp'); return { data: { ahead_by: 3, files: Array.from({ length: o2.changed }, (_, i) => ({ filename: `f${i}` })) } } } },
+    repos: { compareCommitsWithBasehead: async () => { if (o2.compareThrows) throw new Error('cmp'); return { data: { ahead_by: 3, files: o2.cmpFiles || Array.from({ length: o2.changed }, (_, i) => ({ filename: `f${i}` })) } } } },
   }
   const github = {
     rest,
     paginate: async (f, a) => {
-      if (typeof f === 'string') return f.includes('matching-refs') ? o2.refs : o2.subIssues
+      if (typeof f === 'string') {
+        if (!f.includes('matching-refs')) return o2.subIssues
+        return o2.refsByPrefix ? (o2.refsByPrefix[a.prefix] || []) : o2.refs
+      }
       if (f === rest.pulls.list) return a.state === 'open' ? o2.existing : o2.merged
       if (f === rest.pulls.listFiles) { const v = o2.files[a.pull_number]; if (v instanceof Error) throw v; return (v || []).map(filename => ({ filename })) }
       if (f === rest.issues.listComments) return o2.comments[a.issue_number] || []
       return []
+    },
+    // #4828: github-script's raw request, used for the parent link + its matching-refs lookup.
+    request: async (route) => {
+      calls.request.push(route)
+      const path = route.replace(/^GET \//, '')
+      let m = path.match(/issues\/(\d+)\/parent$/)
+      if (m) {
+        const n = Number(m[1])
+        if (o2.requestFail?.[n]) throw o2.requestFail[n]
+        const p = o2.parents?.[n]
+        if (!p) throw Object.assign(new Error('Not Found - https://docs.github.com/rest'), { status: 404 })
+        return { data: p }
+      }
+      m = path.match(/matching-refs\/heads\/(epic\/\d+-)$/)
+      if (m) return { data: o2.refsByPrefix ? (o2.refsByPrefix[m[1]] || []) : o2.refs }
+      throw new Error('unexpected ' + route)
     },
   }
   const core = { info: m => log.push(m), warning: m => warns.push(m), setFailed: m => failed.push(m) }
@@ -52,6 +71,20 @@ test('10. a rolling epic whose every step has a closed ticket opens it as today'
   rollingEpic(w)
   await run(w)
   assert.equal(w.calls.create.length, 1)
+})
+// #4936: a NON-rolling epic whose own text lists 4 steps, with 1 closed sub-issue, waits too.
+const BODY_STEPS = '## Steps (in this order; each ticket is written just before it starts)\n1. a\n2. b\n3. c\n4. d\n\n## Decisions log\n- 2026-12-07 — x\n'
+const textEpic = (w, body) => { w.github.rest.issues.get = async () => ({ data: { title: 'Epic: T', body, labels: [{ name: 'epic' }] } }) }
+test('#4936 T12: a non-rolling epic whose text lists 4 steps with 1 closed sub-issue never opens the epic→main PR', async () => {
+  const w = world({ issue: child, subIssues: [{ number: 1, state: 'closed', title: 'a' }] })
+  textEpic(w, BODY_STEPS)
+  await run(w)
+  assert.equal(w.calls.create.length, 0)
+  // control: the same epic without a steps heading opens it
+  const c = world({ issue: child, subIssues: [{ number: 1, state: 'closed', title: 'a' }] })
+  textEpic(c, '## Hypothesis\n1. x\n')
+  await run(c)
+  assert.equal(c.calls.create.length, 1)
 })
 
 // #4163: when a step becomes ready (blockers closed, no ticket yet) the epic gets one note.
@@ -109,6 +142,31 @@ test('closed child with block → opens PR and requests owner review', async () 
   assert.equal(w.calls.create[0].head, 'epic/7-x')
   assert.equal(w.calls.create[0].base, 'main')
   assert.deepEqual(w.calls.review[0].reviewers, ['pmcp'])
+})
+// #5000: the epic PR body opens with the workflow files the epic branch changes against main.
+test('#5000: epic changes workflow files → body starts with the "Workflow files changed" list', async () => {
+  const w = world({ issue: child, cmpFiles: [{ filename: '.github/workflows/a.yml' }, { filename: 'scripts/x.mjs' }, { filename: '.github/workflows/b.yml' }] })
+  await run(w)
+  const body = w.calls.create[0].body
+  assert.ok(body.startsWith('## ⚙️ Workflow files changed\n'), body)
+  assert.ok(body.includes('- `.github/workflows/a.yml`\n- `.github/workflows/b.yml`'))
+  assert.ok(!body.includes('scripts/x.mjs'))
+  assert.ok(body.indexOf('Workflow files changed') < body.indexOf('Assembles epic #7'))
+})
+test('#5000: epic changes no workflow files → no section, body starts as before', async () => {
+  const w = world({ issue: child })
+  await run(w)
+  const body = w.calls.create[0].body
+  assert.ok(!body.includes('Workflow files changed'))
+  assert.ok(body.startsWith('Assembles epic #7'), body)
+})
+test('#5000: the file list cannot be read in full → the section says so', async () => {
+  const cmpFiles = Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}` }))
+  const w = world({ issue: child, cmpFiles })
+  await run(w)
+  const body = w.calls.create[0].body
+  assert.ok(body.startsWith('## ⚙️ Workflow files changed\n'), body)
+  assert.match(body, /Could not read the full list of changed files \(GitHub lists only the first 300 changed files\)/)
 })
 test('no branch in block → matching-refs; none found → skip', async () => {
   const w = world({ issue: { number: 1, body: '<!-- pipeline: epic=7 -->' } })
@@ -204,4 +262,89 @@ test('the same epic with changed files opens it', async () => {
   const w = world({ issue: child, changed: 2 })
   await run(w)
   assert.equal(w.calls.create.length, 1)
+})
+
+// ── #4828: a closed ticket whose pipeline line names no epic finds it through GitHub's parent link ──
+const ref = (b) => [{ ref: `refs/heads/${b}` }]
+const parentReqs = (w) => w.calls.request.filter(p => /\/parent$/.test(p))
+const resolve = (w) => resolveEpicAndBranch(w, {})
+
+test('E1. the 2 Dec replay: no epic in the line, open parent epic with a branch → that parent', async () => {
+  const w = world({
+    issue: { number: 4786, body: '<!-- pipeline: dispatch=work-this -->' },
+    parents: { 4786: { number: 4638, state: 'open' } },
+    refsByPrefix: { 'epic/4638-': ref('epic/4638-github-limit-wait') },
+  })
+  const r = await resolve(w)
+  assert.equal(r.skip, undefined)
+  assert.equal(r.epicNumber, 4638)
+  assert.equal(r.epicBranch, 'epic/4638-github-limit-wait')
+  assert.equal(r.closedIssueNumber, 4786)
+  assert.ok(w.log.includes('epic from parent link: #4638 (epic/4638-github-limit-wait)'), w.log.join('\n'))
+})
+test('E2. the line names an epic → it wins, no parent call', async () => {
+  const w = world({ issue: { number: 1, body: BLOCK(100, 'epic/100-x') }, parents: { 1: { number: 4638, state: 'open' } }, refsByPrefix: { 'epic/4638-': ref('epic/4638-y') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 100)
+  assert.equal(r.epicBranch, 'epic/100-x')
+  assert.equal(parentReqs(w).length, 0)
+})
+test('E3. solo leaf, parent lookup 404 → today\'s result, no failure logged', async () => {
+  const w = world({ issue: { number: 50, body: '' } })
+  const r = await resolve(w)
+  assert.deepEqual(r, { skip: 'no epic branch' })
+  assert.equal(parentReqs(w).length, 1)
+  assert.ok(!w.log.some(m => /parent link not used|parent read failed/.test(m)), w.log.join('\n'))
+  assert.equal(w.warns.length, 0)
+  const w2 = world({ issue: { number: 50, body: '' }, refsByPrefix: { 'epic/50-': ref('epic/50-own') } })
+  const r2 = await resolve(w2)
+  assert.equal(r2.epicNumber, 50)
+  assert.equal(r2.epicBranch, 'epic/50-own')
+})
+test('E4. closed parent with no grandparent → today\'s result for the own number', async () => {
+  const w = world({ issue: { number: 50, body: '' }, parents: { 50: { number: 4638, state: 'closed' } }, refsByPrefix: { 'epic/4638-': ref('epic/4638-y'), 'epic/50-': ref('epic/50-own') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 50)
+  assert.equal(r.epicBranch, 'epic/50-own')
+})
+test('E5. parent read fails with 500 → today\'s result, reason logged; no-status error has no "HTTP undefined"', async () => {
+  const w = world({ issue: { number: 50, body: '' }, requestFail: { 50: Object.assign(new Error('Server Error'), { status: 500 }) }, refsByPrefix: { 'epic/50-': ref('epic/50-own') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 50)
+  assert.equal(r.epicBranch, 'epic/50-own')
+  assert.ok(w.log.some(m => /parent link not used: parent read failed: HTTP 500 Server Error/.test(m)), w.log.join('\n'))
+  const w2 = world({ issue: { number: 50, body: '' }, requestFail: { 50: new Error('socket hang up') } })
+  await resolve(w2)
+  const line = w2.log.find(m => /parent link not used/.test(m)) || ''
+  assert.match(line, /socket hang up/)
+  assert.ok(!line.includes('HTTP undefined'))
+})
+test('E6. workflow_dispatch path is unchanged and makes no parent call', async () => {
+  const w = world({ event: 'workflow_dispatch', parents: { 4786: { number: 4638, state: 'open' } } })
+  const r = await resolveEpicAndBranch(w, { dispatchBranch: 'epic/4638-github-limit-wait' })
+  assert.deepEqual(r, { epicNumber: 4638, epicBranch: 'epic/4638-github-limit-wait', closedIssueNumber: null, blockEpicNumber: null })
+  assert.equal(w.calls.request.length, 0)
+})
+test('E7. legacy branch-only line → today\'s result, no parent call', async () => {
+  const w = world({ issue: { number: 60, body: 'pipeline: epic_branch=epic/50-x' }, parents: { 60: { number: 4638, state: 'open' } }, refsByPrefix: { 'epic/4638-': ref('epic/4638-y') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 60)
+  assert.equal(r.epicBranch, 'epic/50-x')
+  assert.equal(parentReqs(w).length, 0)
+})
+test('E8. a closed sub-epic (label epic) → today\'s result, no parent call', async () => {
+  const w = world({ issue: { number: 70, body: '', labels: [{ name: 'epic' }] }, parents: { 70: { number: 4638, state: 'open' } }, refsByPrefix: { 'epic/4638-': ref('epic/4638-y'), 'epic/70-': ref('epic/70-sub') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 70)
+  assert.equal(r.epicBranch, 'epic/70-sub')
+  assert.equal(parentReqs(w).length, 0)
+  const w2 = world({ issue: { number: 70, body: '', labels: ['epic'] }, parents: { 70: { number: 4638, state: 'open' } } })
+  await resolve(w2)
+  assert.equal(parentReqs(w2).length, 0)
+})
+test('E9. a line with only base=main → today\'s result, no parent call', async () => {
+  const w = world({ issue: { number: 80, body: '<!-- pipeline: base=main -->' }, parents: { 80: { number: 4638, state: 'open' } }, refsByPrefix: { 'epic/4638-': ref('epic/4638-y') } })
+  const r = await resolve(w)
+  assert.deepEqual(r, { skip: 'no epic branch' })
+  assert.equal(parentReqs(w).length, 0)
 })

@@ -9,7 +9,7 @@
  *  - the marker and every section are present and non-empty
  *  - `Reproduced` opens with yes/no; "no" needs a concrete reason after it → the run is
  *    labelled `plan:unverified`
- *  - `Needs owner` opens with yes/no
+ *  - `Needs owner` opens with yes/no, and must not say the plan review collects the owner's ok nor cite an ok on an earlier plan (#5087)
  *  - `Test` (#3194) is a checklist (plan-checklist.mjs), one line per check:
  *      `- [ ] T<n> — <what> — Run: \`cmd\`` or `- [ ] T<n> — <what> — Manual: <why>`
  *    IDs are unique; a plan with nothing runnable writes the single line
@@ -176,7 +176,23 @@ function parseReproduced(text, errors) {
 function parseNeedsOwner(text, errors) {
   const m = text.match(/^\W*(yes|no)\b/i)
   if (!m) { errors.push('Needs owner must open with yes or no'); return null }
+  errors.push(...needsOwnerClaimErrors(text))
   return m[1].toLowerCase() === 'yes'
+}
+
+// #5087 — two false claims a re-plan made on #2599: "the plan review still collects the owner's ok"
+// (on go the build starts at once) and leaning on an ok given to an EARLIER plan. Narrow on purpose:
+// a corpus scan of 1,449 plans hit only #2599 and #2957; a broad "already approved" rule hit 128 valid lines.
+const REVIEW_COLLECTS = /\b(plan review|review|pipeline)\b[^.\n]{0,60}\b(collects?|waits? for|holds? for|asks? for|gets?)\b[^.\n]{0,20}\b(the )?owner(?:'s|’s)?\s+[`"*]*(ok|approval|sign-?off|go)\b/i
+const OLD_PLAN_OK = /\b(approved|ok'?d|signed off(?: on)?)\b[^.\n]{0,15}\b(this|the|an? earlier|the previous|an older)\s+plan\b(?!\s*review)|\bowner(?:'s|’s)\s+[`"]?ok[`"]?[^.\n]{0,80}\bstill applies\b/i
+
+export function needsOwnerClaimErrors(text) {
+  const errors = []
+  for (const sentence of String(text || '').split(/(?<=[.;])\s+/)) {
+    if (REVIEW_COLLECTS.test(sentence)) errors.push("Needs owner: never say the plan review or the pipeline collects the owner's ok — on go the build starts at once (#5087)")
+    if (!/Decisions/.test(sentence) && OLD_PLAN_OK.test(sentence)) errors.push('Needs owner: an ok on an earlier plan does not count — cite a ## Decisions line or decide on the merits (#5087)')
+  }
+  return errors
 }
 
 // `- <ticket item> — Covered: <where in this plan>` or `— Not covered: <reason>`

@@ -67,7 +67,8 @@ describe('the daily booking email timer is scheduled only on the Cloudflare prod
     }, 60_000)
   }
 
-  it('T9: Wrangler resolves velo production to the scheduled crons and staging to none', async () => {
+  // covers: T1
+  it('T9: Wrangler resolves velo production and staging to the same scheduled crons', async () => {
     const wrangler = createRequire(join(pkgDir, 'package.json'))('wrangler')
     const { rawConfig } = wrangler.experimental_readRawConfig({ config: join(VELO, 'wrangler.jsonc') })
     // Stand-in for Nitro's build output: top-level keys copied, env dropped (nitro#3429)
@@ -86,6 +87,7 @@ describe('the daily booking email timer is scheduled only on the Cloudflare prod
     const scheduled = loadConfig('apps/velo', { NODE_ENV: 'production', NITRO_PRESET: 'cloudflare_module' }).scheduledTasks
     expect(prodCrons).toEqual(Object.keys(scheduled ?? {}))
     expect(prodCrons).toEqual(['0 7 * * *'])
-    expect(stagingCrons).toEqual([])
+    expect(stagingCrons).toEqual(['0 7 * * *'])
+    expect(stagingCrons).toEqual(prodCrons)
   }, 60_000)
 })

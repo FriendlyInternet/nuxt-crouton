@@ -1,0 +1,9 @@
+{
+  "auth": {
+    "consent": {
+      "scopes": {
+        "logs": "read the browser console logs of preview builds"
+      }
+    }
+  }
+}

@@ -30,12 +30,6 @@ export default defineCroutonManifest({
     },
   ],
 
-  // Registers as 'assets' app — detectable via useCroutonApps().hasApp('assets')
-  croutonApp: {
-    id: 'assets',
-    adminRoutes: [{ path: '/media', label: 'assets.admin.media', icon: 'i-lucide-image' }],
-  },
-
   provides: {
     composables: ['useAssetUpload'],
     components: [
@@ -51,9 +45,6 @@ export default defineCroutonManifest({
     ],
     apiRoutes: [
       '/api/assets/generate-alt-text',
-    ],
-    pages: [
-      '/admin/[team]/media',
     ],
   },
 

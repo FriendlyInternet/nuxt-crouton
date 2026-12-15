@@ -24,14 +24,6 @@ export default defineMcpTool({
         method: 'DELETE'
       })
 
-      trackMcpMutation({
-        event,
-        teamId,
-        operation: 'delete',
-        collection,
-        itemId
-      }).catch(() => {})
-
       return jsonResult({ success: true, message: `Deleted item "${itemId}" from "${collection}".` })
     }
     catch (error: any) {

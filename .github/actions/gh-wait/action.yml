@@ -1,12 +1,17 @@
 name: gh-wait
 description: >-
   Put a `gh` stand-in first on the PATH that waits out GitHub's rate limit and tries again (#4639).
-  Copied to $RUNNER_TEMP so a job that replaces or edits the work tree keeps it. No network call.
+  Copied to $RUNNER_TEMP so a job that replaces or edits the work tree keeps it. The setup makes no
+  network call; with report-key set, each later wait sends one signed report to the status app (#4920).
 inputs:
   max-minutes:
     description: Longest a single gh call may wait for the limit to reset
     required: false
     default: '20'
+  report-key:
+    description: Webhook secret; only a key derived from it is stored, and it is used to sign wait reports to the status app
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -14,6 +19,7 @@ runs:
       shell: bash
       env:
         MAX_MIN: ${{ inputs.max-minutes }}
+        REPORT_KEY: ${{ inputs.report-key }}
       run: |
         set -euo pipefail
         DEST="$RUNNER_TEMP/gh-wait"
@@ -24,3 +30,8 @@ runs:
         echo "GH_WAIT_REAL=$(command -v gh)" >> "$GITHUB_ENV"
         echo "GH_WAIT_MAX_MIN=${MAX_MIN}" >> "$GITHUB_ENV"
         echo "$RUNNER_TEMP/gh-wait/gh-wait" >> "$GITHUB_PATH"
+        if [ -n "${REPORT_KEY:-}" ]; then
+          REPORT_KEY="$REPORT_KEY" node --input-type=module -e "const m = await import(process.argv[1]); m.writeReportKey(process.argv[2], process.env.REPORT_KEY)" "$DEST/lib/gh-wait.mjs" "$DEST/report.key"
+          echo "GH_WAIT_REPORT_FILE=$DEST/report.key" >> "$GITHUB_ENV"
+          [ -n "${GH_WAIT_LEG:-}" ] || echo "GH_WAIT_LEG=$(node -e "process.stdout.write(require('crypto').randomBytes(8).toString('hex'))")" >> "$GITHUB_ENV"
+        fi

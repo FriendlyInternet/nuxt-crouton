@@ -1,7 +1,7 @@
 ---
 name: issue-dedup
 layer: method
-description: Before creating a GitHub issue or epic, search for an existing related one and force a reuse / replace / new decision — so the issue-first flow can't silently mint a duplicate. The create-time half of the dedup gate (the pickup-time half is /issue-sanity-check). Use whenever you're about to open an issue/epic, or run /issue-dedup. Backed by a hard PreToolUse hook on issue_write create.
+description: Before creating a GitHub issue or epic, search for a related one and decide reuse / replace / new so no duplicate is minted (backed by a hook). Use whenever you are about to open an issue, or run /issue-dedup.
 allowed-tools: mcp__github__search_issues, mcp__github__list_issues, mcp__github__issue_read, mcp__github__issue_write, mcp__github__add_issue_comment, Read, Grep
 ---
 
@@ -19,6 +19,8 @@ skippable step. **This skill makes it a gate**, and a PreToolUse hook
 > Both are sub-issues of epic #297.
 
 ## When this fires
+
+The create-time half of the dedup gate (the pickup-time half is /issue-sanity-check), backed by a hard PreToolUse hook on issue_write create.
 
 Any time you're about to call `mcp__github__issue_write` with `method: create` — a new
 epic, sub-issue, or standalone issue. Run the procedure below *first*.

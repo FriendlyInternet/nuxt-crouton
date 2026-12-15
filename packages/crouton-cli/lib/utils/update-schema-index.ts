@@ -5,13 +5,43 @@ import { readFile, writeFile, access, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { parseModule, generateCode } from 'magicast'
 
+// The value exports of @fyit/crouton-auth/server/database/schema/auth. Listed by hand
+// so the app schema can re-export them by name; a drift test compares this list with
+// the crouton-auth source (#5101).
+export const AUTH_SCHEMA_EXPORTS: readonly string[] = [
+  'user', 'userProfile', 'userProfileRelations',
+  'session', 'account', 'verification', 'rateLimit',
+  'organization', 'member', 'invitation', 'organizationRole',
+  'passkey', 'twoFactor', 'jwks',
+  'oauthClient', 'oauthResource', 'oauthClientResource', 'oauthRefreshToken',
+  'oauthAccessToken', 'oauthConsent', 'oauthClientAssertion',
+  'subscription', 'domain', 'scopedAccessToken', 'scopedAccessGrant', 'authEmailLog',
+  'userRelations', 'sessionRelations', 'accountRelations', 'organizationRelations',
+  'memberRelations', 'invitationRelations', 'passkeyRelations', 'twoFactorRelations',
+  'domainRelations', 'scopedAccessTokenRelations', 'authEmailLogRelations',
+  'teamSettings', 'teamSettingsRelations',
+]
+
+/**
+ * The auth part of an app's server/db/schema.ts: a namespace import of the
+ * crouton-auth schema plus one named re-assignment per export.
+ */
+export function authSchemaBlock(): string {
+  const lines = AUTH_SCHEMA_EXPORTS.map(name => `export const ${name} = auth.${name}`)
+  return `// Export auth schema from crouton-auth package (includes teamSettings, userProfile)
+// Named, not \`export *\`: NuxtHub 0.10.8 writes a helper chunk for \`export *\` of a package
+// the app depends on, and never copies it into node_modules/@nuxthub/db (#5101, #4081).
+import * as auth from '@fyit/crouton-auth/server/database/schema/auth'
+
+${lines.join('\n')}
+`
+}
+
 // Default content for new schema index files
 const DEFAULT_SCHEMA_CONTENT = `// Database schema exports
 // This file is auto-managed by crouton-generate
 
-// Export auth schema from crouton-auth package
-export * from '@fyit/crouton-auth/server/database/schema/auth'
-`
+${authSchemaBlock()}`
 
 async function pathExists(filePath: string): Promise<boolean> {
   try {

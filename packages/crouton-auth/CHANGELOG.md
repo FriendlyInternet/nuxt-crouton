@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+### Patch Changes
+
+- @fyit/crouton-i18n@0.2.0
+
 All notable changes to `@fyit/crouton-auth` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -17,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 #### Authentication
+
 - Email/password authentication with configurable password requirements
 - OAuth providers support: GitHub, Google, Discord
 - Passkey (WebAuthn) authentication with conditional UI (autofill) support
@@ -26,11 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Password reset flow with email verification
 
 #### Three Operational Modes
+
 - **Multi-tenant mode**: Users can create and join multiple organizations
 - **Single-tenant mode**: One organization with multiple users, auto-created on first boot
 - **Personal mode**: One organization per user, auto-created on signup
 
 #### Teams/Organizations
+
 - Full team management via Better Auth's Organization plugin
 - Team creation, updates, and deletion
 - Member invitation system with configurable expiry
@@ -39,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Organization limits per user (configurable)
 
 #### Billing (Stripe)
+
 - Subscription management via Better Auth's Stripe plugin
 - Checkout flow integration
 - Customer portal access
@@ -48,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Both user-based and organization-based billing modes
 
 #### Composables
+
 - `useAuth()` - Authentication methods and state
 - `useSession()` - Session management and reactive state
 - `useTeam()` - Team management with mode-aware behavior
@@ -56,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `useBilling()` - Subscription and billing management
 
 #### Server Utilities
+
 - `resolveTeamAndCheckMembership()` - Mode-aware team resolution with membership validation
 - `requireTeamMember()` / `requireTeamAdmin()` / `requireTeamOwner()` - Role-based authorization
 - `getTeamById()` / `getTeamBySlug()` - Team lookup utilities
@@ -65,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### UI Components
 
 **Auth Components**
+
 - `AuthLoginForm` - Complete login form with email/password
 - `AuthRegisterForm` - Registration form with validation
 - `AuthForgotPasswordForm` - Password reset request
@@ -74,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AuthTwoFactorForm` - 2FA verification form
 
 **Account Components**
+
 - `AccountSettings` - Combined account settings
 - `AccountProfileForm` - Edit name and avatar
 - `AccountPasswordForm` - Change password
@@ -83,6 +97,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AccountDeleteAccount` - Account deletion with confirmation
 
 **Team Components**
+
 - `TeamSwitcher` - Team selection dropdown
 - `TeamCreateForm` - Create new team
 - `TeamSettings` - Team settings form
@@ -93,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TeamDeleteConfirm` - Delete confirmation modal
 
 **Billing Components**
+
 - `BillingCurrentPlan` - Current subscription display
 - `BillingPlanCard` - Individual plan card
 - `BillingPricingTable` - Pricing comparison table
@@ -101,16 +117,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BillingUsageDisplay` - Usage metrics
 
 **Sidebar Components**
+
 - `SidebarAuthSidebar` - Main dashboard sidebar
 - `SidebarTeamSection` - Team switcher section
 - `SidebarUserMenu` - User dropdown menu
 
 #### Middleware
+
 - `auth` - Requires authentication
 - `guest` - Requires NO authentication
 - `team-context.global` - Resolves team context from URL
 
 #### Pages
+
 - `/auth/login` - Login page
 - `/auth/register` - Registration page
 - `/auth/forgot-password` - Password reset request
@@ -125,12 +144,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/dashboard/settings/billing` - Billing management
 
 #### Database Schema
+
 - Full Drizzle schema for Better Auth tables
 - Extended organization table with `personal`, `isDefault`, and `ownerId` columns
 - Proper indexes for efficient queries
 - SQLite/D1 compatibility for NuxtHub
 
 #### Developer Experience
+
 - Full TypeScript support with exported types
 - Comprehensive documentation
 - Migration scripts (`migrate:status`, `migrate:generate`, `migrate:push`)
@@ -140,6 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security review checklist
 
 #### Error Handling & UX
+
 - Standardized error messages with i18n support
 - Loading states and skeletons
 - FOUC prevention with AuthGuard component
@@ -148,6 +170,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Responsive design utilities
 
 ### Dependencies
+
 - `better-auth` ^1.2.0
 - `@better-auth/passkey` ^1.2.0
 - `@better-auth/stripe` ^1.2.0
@@ -155,6 +178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `defu` ^6.1.4
 
 ### Peer Dependencies
+
 - `nuxt` ^3.14.0 || ^4.0.0
 - `@nuxt/ui` ^3.0.0-alpha.0 (optional)
 

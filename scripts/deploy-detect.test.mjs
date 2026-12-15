@@ -119,7 +119,7 @@ test('#3475: a crouton-sales-only PR previews kassa and no other app', () => {
   assert.deepEqual(pick(realApps, ['packages/crouton-sales/app/x.vue']), ['kassa'])
 })
 test('#3475: the same PR previews only POCs that use crouton-sales', () => {
-  assert.deepEqual(pick(realPocs, ['packages/crouton-sales/app/components/x.vue']), ['gallery'])
+  assert.deepEqual(pick(realPocs, ['packages/crouton-sales/app/components/x.vue']), ['crouton-builder', 'gallery'])
 })
 test('#3475: a crouton-bookings PR previews only bookings consumers', () => {
   assert.deepEqual(pick(realApps, ['packages/crouton-bookings/x.ts']), ['velo'])

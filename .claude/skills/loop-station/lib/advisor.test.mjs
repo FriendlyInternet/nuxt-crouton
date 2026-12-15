@@ -8,7 +8,10 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { analyze, ADVISOR } from '../advisor.mjs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { analyze, ADVISOR, codeUsedSkills, findingsReport } from '../advisor.mjs'
 
 const rec = (over = {}) => ({
   commit: over.commit || 'abc1234',
@@ -151,4 +154,53 @@ test('dead-weight: only skills are judged, agents/claudemd are not', () => {
   hist.artifacts = [artifact('task-worker', 9000, 'agent'), { path: 'CLAUDE.md', kind: 'claudemd', tokens: 19000 }]
   const r = analyze([hist], coveredWindow())
   assert.ok(!r.findings.some((f) => f.dim === 'dead-weight'))
+})
+
+// ── #5237: measurement fixes ──
+
+// (e) A skill named by a workflow is used by code — not dead weight. One named only in a
+// test file is not a use, so it stays a candidate.
+test('dead-weight: a skill named in a workflow is code-used and skipped; one named only in a test is not', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ls-codeused-'))
+  try {
+    mkdirSync(join(root, '.github/workflows'), { recursive: true })
+    mkdirSync(join(root, 'scripts'), { recursive: true })
+    writeFileSync(join(root, '.github/workflows/x.yml'), 'run: node .claude/skills/wf-used/gather.mjs\n')
+    writeFileSync(join(root, 'scripts/y.test.mjs'), "import '../.claude/skills/test-only/x.mjs'\n")
+    const codeUsed = codeUsedSkills(root)
+    assert.ok(codeUsed.has('wf-used'), 'workflow reference picked up')
+    assert.ok(!codeUsed.has('test-only'), 'a test file is not a use')
+
+    const hist = rec()
+    hist.artifacts = [artifact('wf-used', 5000), artifact('test-only', 5000)]
+    const r = analyze([hist], coveredWindow(), { codeUsed })
+    const dw = r.findings.find((f) => f.dim === 'dead-weight')
+    assert.ok(dw, 'dead-weight finding present')
+    assert.deepEqual(dw.evidence.candidates.map((c) => c.name), ['test-only'])
+    assert.deepEqual(dw.evidence.skippedCodeUsed, ['wf-used'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// (f) schema 3 → 4 started counting the description lines: a measurement change, not growth.
+test('growth across schema 3 → 4 (description lines counted) is NOT compared', () => {
+  const prev = { ...rec({ tokens: 16457, tokenizer: 'heuristic' }), schema: 3 }
+  const next = { ...rec({ tokens: 21091, tokenizer: 'heuristic' }), schema: 4 }
+  const r = analyze([prev, next])
+  assert.ok(!r.findings.some((f) => f.dim === 'growth'), 'no growth finding across schemas')
+})
+
+// (g) The advisor prompt reads only advisor-findings.json, so it must carry the counter and why.
+test('findingsReport carries tokenizer and tokenizerNote', () => {
+  const latest = { ...rec({ tokenizer: 'heuristic', lengthBand: 'red' }), tokenizerNote: 'no ANTHROPIC_API_KEY' }
+  const out = findingsReport([latest], [], { now: '2026-12-15T00:00:00.000Z' })
+  assert.equal(out.tokenizer, 'heuristic')
+  assert.equal(out.tokenizerNote, 'no ANTHROPIC_API_KEY')
+  assert.equal(out.generatedAt, '2026-12-15T00:00:00.000Z')
+  assert.equal(out.actionable, true)
+  assert.match(out.findings.find((f) => f.dim === 'length').message, /description lines/)
+
+  const older = findingsReport([rec()], [], { now: 'x' })
+  assert.equal(older.tokenizerNote, null, 'a record without a note gives null, not undefined')
 })

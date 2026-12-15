@@ -19,6 +19,7 @@ import { requireTeamEvent } from '../../../../../../../../utils/team-event'
 import { salesClients } from '../../../../../../../../../collections/clients/server/database/schema'
 import { salesPrinters } from '../../../../../../../../../collections/printers/server/database/schema'
 import { salesEventsettings } from '../../../../../../../../../collections/eventsettings/server/database/schema'
+import { readOrderRow, recordSalesActivity } from '../../../../../../../../utils/order-activity'
 
 export default defineEventHandler(async (event) => {
   const { team, user, db, eventId, salesEvent } = await requireTeamEvent(event)
@@ -132,6 +133,9 @@ export default defineEventHandler(async (event) => {
     .update(salesClients)
     .set({ isActive: false, updatedBy: user.id })
     .where(eq(salesClients.id, clientId))
+
+  const after = await readOrderRow(db, salesClients, clientId, team.id)
+  await recordSalesActivity({ event, teamId: team.id, operation: 'update', collection: 'salesClients', itemId: clientId, before: client, after })
 
   return {
     success: true,

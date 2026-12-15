@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { ORIGIN, freshDb, instance, pluginIds } from './mcp-oauth-harness'
+import { buildMcpOAuthOptions } from '../../../server/lib/auth'
 
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({ hooks: { callHook: vi.fn().mockResolvedValue(undefined) } })
@@ -61,5 +62,13 @@ describe('T1 — buildPlugins and the mcpOAuth flag (#4096)', () => {
     expect(opts.consentPage).toBe('/auth/consent')
     // mcp() maps its `resource` onto the provider's resource list.
     expect(JSON.stringify(opts)).toContain(`${ORIGIN}/mcp`)
+  })
+
+  it('mcpScopes set: the provider offers offline_access + the app\'s scopes, no pages (#4698)', () => {
+    expect(buildMcpOAuthOptions(ORIGIN, ['logs']).scopes).toEqual(['offline_access', 'logs'])
+    const auth = instance(sqlite, true, { mcpScopes: ['logs'] })
+    const provider = (auth.options.plugins as { id: string, options?: ProviderOptions }[])
+      .find(p => p.id === 'oauth-provider')!
+    expect(provider.options!.scopes).toEqual(['offline_access', 'logs'])
   })
 })

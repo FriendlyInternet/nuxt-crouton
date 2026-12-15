@@ -1,9 +1,12 @@
 /**
- * Tool scopes an MCP client (Claude, ChatGPT, …) may ask for (#4096).
+ * Default tool scopes an MCP client (Claude, ChatGPT, …) may ask for (#4096).
  *
- * One scope per tool set. Today only `pages` (crouton-pages' live page tools).
- * A package that adds tools (e.g. bookings) adds its scope here, in the one
- * place `mcp()` reads it from. `offline_access` is added by `auth.ts` on top
- * of this list (it is a sign-in-server scope, not a tool scope).
+ * One scope per tool set. The default is `pages` (crouton-pages' live page
+ * tools). An app that brings its own tools sets `croutonAuth.mcpScopes`
+ * (#4698); `buildPlugins` reads it through `resolveMcpScopes`, falling back to
+ * this list. `offline_access` is added by `auth.ts` on top (it is a
+ * sign-in-server scope, not a tool scope).
  */
-export const mcpScopes: string[] = ['pages']
+import { DEFAULT_MCP_SCOPES } from '../../shared/utils/mcp-scopes'
+
+export const mcpScopes: string[] = DEFAULT_MCP_SCOPES

@@ -1,16 +1,15 @@
 # @fyit/crouton-events
 
-Event tracking and audit trail for Nuxt Crouton collections. Automatically tracks all CREATE, UPDATE, and DELETE operations across your collections.
+Event tracking and audit trail for Nuxt Crouton collections. Server endpoints record every CREATE, UPDATE and DELETE through the `crouton:activity` hook.
 
 ## Features
 
-- **Automatic Tracking**: Hooks into `nuxt-crouton` mutations with zero configuration
+- **Automatic Tracking**: Recorded on the server, so saves from scripts and Claude show too
 - **Smart Diff**: Stores only changed fields to minimize storage
 - **User Attribution**: Captures user ID and username at time of event
 - **Historical Accuracy**: Snapshots user data to preserve audit trail
 - **Configurable Retention**: Auto-cleanup of old events
 - **Standard Collection**: Uses Crouton's scaffolder for consistent UI/API
-- **Error Handling**: Development-friendly error visibility with production safety
 
 ## Installation
 
@@ -45,10 +44,6 @@ export default defineNuxtConfig({
       croutonEvents: {
         enabled: true,                    // Enable/disable tracking
         snapshotUserName: true,           // Store username for audit trail
-        errorHandling: {
-          mode: 'toast',                  // 'silent' | 'toast' | 'throw'
-          logToConsole: true              // Log errors to console
-        },
         retention: {
           enabled: true,                  // Auto-cleanup old events
           days: 90,                       // Keep events for 90 days
@@ -142,11 +137,10 @@ The package generates a standard Crouton collection with List component:
 
 ### How It Works
 
-1. **Core Hooks**: `nuxt-crouton` emits `crouton:mutation` hooks after successful CRUD operations
-2. **Event Listener**: This package subscribes to those hooks via a Nuxt plugin
+1. **Save endpoint**: a create/update/delete endpoint calls the `crouton:activity` Nitro hook
+2. **Listener**: the `activity-listener` server plugin writes the row after the reply (`event.waitUntil`)
 3. **Smart Diff**: Calculates field-level changes (old value → new value)
-4. **Async Tracking**: Events are tracked in the background without blocking user operations
-5. **Storage**: Events stored in same database as collections (NuxtHub D1/SQLite)
+4. **Storage**: Events stored in same database as collections (NuxtHub D1/SQLite)
 
 ### Performance
 
@@ -160,31 +154,6 @@ Storage estimate:
 - UPDATE: ~200-400 bytes (changed fields only)
 - DELETE: ~150 bytes (minimal data)
 - **10,000 events ≈ 3-5 MB**
-
-## Development
-
-### Error Visibility
-
-In development mode, failed tracking shows toast notifications:
-
-```
-⚠️ Event tracking failed
-Description: Network error or validation failure
-```
-
-In production, errors are silently logged to console without disrupting user experience.
-
-### Health Monitoring
-
-Check tracking health:
-
-```typescript
-const { data: health } = useCroutonEventsHealth()
-
-// health.total = 1000
-// health.failed = 5
-// health.lastError = "Network timeout"
-```
 
 ## License
 

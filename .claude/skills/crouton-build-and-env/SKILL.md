@@ -1,7 +1,7 @@
 ---
 name: crouton-build-and-env
 layer: stack
-description: Recreate the nuxt-crouton dev environment from scratch and survive its install/build traps — the pnpm toolchain, the cold-start sequence (why packages must build before apps prepare), the version catalog and workaround pins, the per-app typecheck rule, required env vars, and the known environment traps. Use when setting up a fresh clone/worktree, when "pnpm install" or "nuxt prepare" fails, when an app won't boot after install, when typecheck output looks insane, or when a tool "isn't available". Trigger phrases: "set up the repo from scratch", "why does typecheck show thousands of errors", "playwright install fails", "what pnpm/node version". (Exact error strings — "Could not load '@fyit/crouton-*'", "Cannot find module '@vue/compiler-sfc'" — route via crouton-diagnostics-index first; it points back here for depth.)
+description: Set up the dev environment from scratch and survive its install/build traps — pnpm toolchain, cold-start order, catalog pins, env vars. Use for a fresh clone, a failed pnpm install or nuxt prepare, or thousands of typecheck errors.
 ---
 
 # crouton-build-and-env
@@ -9,6 +9,8 @@ description: Recreate the nuxt-crouton dev environment from scratch and survive 
 Recreate this monorepo's dev environment from zero, and don't lose an hour to any of its known install/build traps.
 
 ## When to use / when NOT to use
+
+Use when setting up a fresh clone/worktree, when "pnpm install" or "nuxt prepare" fails, when an app won't boot after install, when typecheck output looks insane, or when a tool "isn't available". Trigger phrases: "set up the repo from scratch", "why does typecheck show thousands of errors", "playwright install fails", "what pnpm/node version". (Exact error strings — "Could not load '@fyit/crouton-*'", "Cannot find module '@vue/compiler-sfc'" — route via `crouton-diagnostics-index` first; it points back here for depth.)
 
 | You want | Go to |
 |---|---|
@@ -75,7 +77,7 @@ pnpm typecheck              # = pnpm -r --filter './apps/*' typecheck  (each app
 pnpm typecheck:fixtures     # same for fixtures/*
 ```
 
-**Why per-app and never from root:** each app's `tsconfig.json` points at the config Nuxt *generates* into `.nuxt/` — either the legacy single `{"extends": "./.nuxt/tsconfig.json"}` (app code only), or the Nuxt 4 shape `"files": []` + references to `.nuxt/tsconfig.{app,server,shared,node}.json` (kassa, #4728), which makes `nuxt typecheck` run `vue-tsc -b` and check server code too — with that app's aliases and auto-imports. `npx nuxt typecheck` from the repo root has no app context, so every auto-import and `#`-alias is unresolved → **thousands of false positives** (missing `defineNuxtConfig`, unresolvable `#imports`, etc.). The rule itself is root CLAUDE.md's; the mechanics above are the why.
+**Why per-app and never from root:** each app's `tsconfig.json` points at the config Nuxt *generates* into `.nuxt/` — either the legacy single `{"extends": "./.nuxt/tsconfig.json"}` (app code only), or the Nuxt 4 shape `"files": []` + references to `.nuxt/tsconfig.{app,server,shared,node}.json` (kassa #4728, velo #5144), which makes `nuxt typecheck` run `vue-tsc -b` and check server code too — with that app's aliases and auto-imports. `npx nuxt typecheck` from the repo root has no app context, so every auto-import and `#`-alias is unresolved → **thousands of false positives** (missing `defineNuxtConfig`, unresolvable `#imports`, etc.). The rule itself is root CLAUDE.md's; the mechanics above are the why.
 
 Known deltas:
 

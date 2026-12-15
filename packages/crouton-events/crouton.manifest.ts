@@ -9,4 +9,9 @@ export default defineCroutonManifest({
   category: 'addon',
   aiHint: 'use when app needs audit trail or event tracking',
   dependencies: [],
+  provides: {
+    components: [
+      { name: 'CroutonActivityItemHistory', description: "One item's change history: the activity log filtered to a single record" },
+    ],
+  },
 })

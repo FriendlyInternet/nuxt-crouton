@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Editor, Node } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
 import { Schema } from '@tiptap/pm/model'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import {
   buildInserterGroups,
-  chooseInserterItem,
+  insertBlockFromList,
   insertTargetTransaction,
   shouldShowInsertButton,
+  type BlockHandlers,
   type BlockSuggestionItem
 } from '../../app/utils/block-inserter'
 
@@ -78,18 +81,6 @@ describe('T2 buildInserterGroups', () => {
   })
 })
 
-describe('T3 chooseInserterItem', () => {
-  it('prepares, runs the item command exactly once, then closes', () => {
-    const log: string[] = []
-    chooseInserterItem(items[1]!, {
-      prepare: () => log.push('prepare'),
-      execute: cmd => log.push(`execute:${cmd}`),
-      close: () => log.push('close')
-    })
-    expect(log).toEqual(['prepare', 'execute:insertImageBlock', 'close'])
-  })
-})
-
 describe('T4 insertTargetTransaction', () => {
   it('returns null when the cursor is already in an empty paragraph', () => {
     expect(insertTargetTransaction(stateWith(['Hello', ''], 8))).toBeNull()
@@ -103,5 +94,76 @@ describe('T4 insertTargetTransaction', () => {
     expect(tr.doc.child(2).textContent).toBe('World')
     expect(tr.selection.empty).toBe(true)
     expect(tr.selection.$from.parent).toBe(tr.doc.child(1))
+  })
+})
+
+// E1 (#5060) — the one insert path (phone sheet + workspace Blocks panel), on a real TipTap editor.
+// A stand-in block node: the real blocks (Card Grid…) live in crouton-pages.
+const TestBlock = Node.create({
+  name: 'testBlock',
+  group: 'block',
+  atom: true,
+  parseHTML: () => [{ tag: 'div[data-test-block]' }],
+  renderHTML: () => ['div', { 'data-test-block': '' }],
+  addCommands() {
+    return {
+      insertTestBlock: () => ({ commands }: any) => commands.insertContent({ type: 'testBlock' })
+    } as any
+  }
+})
+
+const testBlock: BlockSuggestionItem = { type: 'testBlock', label: 'Test block', category: 'Content', command: 'insertTestBlock' }
+const testHandlers: BlockHandlers = {
+  insertTestBlock: { execute: (editor: Editor) => (editor.commands as any).insertTestBlock() }
+}
+
+describe('E1 insertBlockFromList', () => {
+  let editor: Editor | null = null
+  afterEach(() => {
+    editor?.destroy()
+    editor = null
+  })
+
+  function threeParagraphs(): Editor {
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const ed = new Editor({
+      element: el,
+      extensions: [StarterKit, TestBlock],
+      content: '<p>One</p><p>Two</p><p>Three</p>'
+    })
+    // Cursor inside « Two » (doc: <p>One</p> = 0..5, « Two » starts at 6), then blur
+    ed.commands.setTextSelection(7)
+    ed.commands.blur()
+    return ed
+  }
+
+  it('puts the block right after the paragraph holding the cursor, paragraphs unchanged', () => {
+    editor = threeParagraphs()
+    expect(editor.state.selection.$from.parent.textContent).toBe('Two')
+
+    expect(insertBlockFromList(editor, testBlock, testHandlers)).toBe(true)
+
+    const nodes = editor.state.doc.content.content
+    expect(nodes[2]!.type.name).toBe('testBlock')
+    const paragraphs = nodes.filter(n => n.type.name === 'paragraph' && n.textContent).map(n => n.textContent)
+    expect(paragraphs).toEqual(['One', 'Two', 'Three'])
+    expect(nodes.filter(n => n.type.name === 'testBlock')).toHaveLength(1)
+  })
+
+  it('inserts nothing and returns false when the editor is read-only', () => {
+    editor = threeParagraphs()
+    editor.setEditable(false)
+    const before = editor.state.doc.toJSON()
+
+    expect(insertBlockFromList(editor, testBlock, testHandlers)).toBe(false)
+    expect(editor.state.doc.toJSON()).toEqual(before)
+  })
+
+  it('inserts nothing when the item has no handler', () => {
+    editor = threeParagraphs()
+    const before = editor.state.doc.toJSON()
+    expect(insertBlockFromList(editor, testBlock, {})).toBe(false)
+    expect(editor.state.doc.toJSON()).toEqual(before)
   })
 })

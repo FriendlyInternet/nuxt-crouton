@@ -2,6 +2,7 @@ import { createCroutonRedirect } from '../../../../database/queries/redirects'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { validateRedirectInput } from '../../../../utils/redirectValidation'
 import { invalidateRedirectCache } from '../../../../utils/redirectCache'
+import { recordRedirectActivity } from '../../../../utils/redirectActivity'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
@@ -25,6 +26,9 @@ export default defineEventHandler(async (event) => {
   dbTimer.end()
 
   invalidateRedirectCache()
+
+  // One Activité entry (#4831); never fails the save.
+  await recordRedirectActivity({ event, teamId: team.id, operation: 'create', itemId: result.id, after: result as Record<string, unknown> })
 
   return result
 })

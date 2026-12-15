@@ -23,7 +23,8 @@ export { CI_FIX_MARKER }
  * @param {{ comments: Array<{user?: {login?: string, type?: string}, body?: string, created_at: string}>,
  *           commits: Array<{parents?: unknown[], files?: Array<string | {filename: string}>, commit?: {committer?: {date?: string}, author?: {date?: string}}}>,
  *           owner: string }} input
- * @returns {{ go: boolean, reason: string, approvedAt?: string, mergeSince?: boolean }} — `mergeSince`: a merge commit landed after the ok (#3467)
+ * @returns {{ go: boolean, reason: string, approvedAt?: string, mergeSince?: boolean, code?: 'revised', commit?: string }} — `mergeSince`: a merge commit landed after the ok (#3467);
+ *   `code: 'revised'` + `commit`: the ok was voided by a later commit, `commit` = the first voiding commit's sha (#4815)
  */
 export function ownerMergeGo({ comments = [], commits = [], owner }) {
   const mine = comments
@@ -39,13 +40,14 @@ export function ownerMergeGo({ comments = [], commits = [], owner }) {
   if (!verdict.yes) return { go: false, reason: 'owner replied not ok (or asked for a change) after the last approval' }
 
   const approvedAt = new Date(verdict.at)
-  const revised = commits.some(k => {
+  // `find`, not `some`: the first voiding commit (listCommits is oldest first) names the note (#4815)
+  const revised = commits.find(k => {
     if ((k.parents || []).length > 1) return false // a merge commit (main/epic into branch)
     if (isCiFixCommit(k)) return false // fix-bot commit after a red check keeps the ok
     const d = k.commit?.committer?.date || k.commit?.author?.date
     return d && new Date(d) > approvedAt
   })
-  if (revised) return { go: false, reason: 'a commit landed after the approval — needs a fresh ok', approvedAt: verdict.at }
+  if (revised) return { go: false, code: 'revised', reason: 'a commit landed after the approval — needs a fresh ok', approvedAt: verdict.at, commit: revised.sha }
   // A merge commit keeps the ok, but it may have resolved conflicts (new code the owner never saw), so
   // the caller makes the PR wait for a build review of the new head (#3467).
   const mergeSince = commits.some(k => {
@@ -55,4 +57,24 @@ export function ownerMergeGo({ comments = [], commits = [], owner }) {
   })
   if (mergeSince) return { go: true, reason: 'owner approved; a base merge landed since', approvedAt: verdict.at, mergeSince: true }
   return { go: true, reason: 'owner approved and nothing changed since', approvedAt: verdict.at, mergeSince: false }
+}
+
+// Plain words for why an epic-PR `ok` did nothing (#5109): ownerMergeGo().reason and the
+// ignoreReason texts in epic-merge-decision.mjs. The ok-receipt job posts them to the owner.
+const PLAIN_GO_REASONS = {
+  'no owner approval': "I couldn't find your `ok` on this PR yet (GitHub may not list it yet) — send `ok` again in a minute",
+  'owner replied not ok (or asked for a change) after the last approval': 'a later reply of yours asks for a change, so this PR waits for a fresh `ok`',
+  'a commit landed after the approval — needs a fresh ok': 'a commit landed after your `ok` — send `ok` again to approve the new code',
+  'comment is from a bot': 'the comment came from a bot',
+  'not from the owner': 'the comment is not from the owner',
+  'not an approval': "the comment isn't an approval",
+  'PR is not open': 'this PR is closed',
+  'base is not main': "this PR doesn't merge into main",
+  'head is not an epic/* branch': "this PR isn't an epic PR",
+  'PR is a draft (approve-draft-pr releases it first)': 'this PR is still a draft',
+}
+
+/** A go / ignore reason in plain words; unknown text passes through unchanged. */
+export function plainGoReason(reason) {
+  return Object.hasOwn(PLAIN_GO_REASONS, reason) ? PLAIN_GO_REASONS[reason] : reason
 }

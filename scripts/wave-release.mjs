@@ -4,6 +4,7 @@
 //
 // Every function takes the github-script globals: `{ github, context, core }`.
 import * as gate from './wave-gate.mjs'
+import { formatNote } from './can-start.mjs'
 import { handoffGuard } from './handoff-exec.mjs'
 import { ownerMergeGo } from './lib/owner-merge-go.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
@@ -47,21 +48,67 @@ async function postHoldOnce({ github, context }, it, ref, doneNumber) {
     body: gate.formatHoldComment({ issueNumber: it.number, branch: ref, doneNumber }) })
 }
 
-/** Decide one dependent and act on it: hold (red branch), skip, or release. */
+/** #5203: the one-time "a blocker was closed as not planned — still go ahead?" question on a dependent. */
+export const ASK_MARKER = '<!-- can-start:blocker-not-planned -->'
+async function postAskOnce({ github, context }, it, decision) {
+  const { owner, repo } = context.repo
+  const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: it.number, per_page: 100 })
+  if (comments.some(c => (c.body || '').includes(ASK_MARKER))) return
+  await github.rest.issues.createComment({ owner, repo, issue_number: it.number, body: formatNote(decision) })
+}
+
+/**
+ * #5203: state AND state_reason (a blocker closed as not planned asks first); a 404 is `missing`,
+ * which never holds — an unreadable blocker must not park its dependents forever.
+ */
+async function readBlockerFacts({ github, context }, blockers) {
+  const { owner, repo } = context.repo
+  const blockerFacts = []
+  for (const b of blockers) {
+    try {
+      const bi = await github.rest.issues.get({ owner, repo, issue_number: b })
+      blockerFacts.push({ number: b, state: bi.data.state, stateReason: bi.data.state_reason ?? null })
+    } catch (e) {
+      if (e?.status !== 404) throw e
+      blockerFacts.push({ number: b, state: 'missing' })
+    }
+  }
+  return blockerFacts
+}
+
+/**
+ * #4662: an issue that already has sub-issues was split — releasing it would re-dispatch an epic.
+ * A failed lookup counts as no sub-issues (warned).
+ */
+async function hasSubIssuesOf({ github, context, core }, issue_number) {
+  const { owner, repo } = context.repo
+  try {
+    const { data } = await github.request('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { owner, repo, issue_number, per_page: 1 })
+    return Array.isArray(data) && data.length > 0
+  } catch (e) {
+    core.warning(`sub-issues lookup failed for #${issue_number}: ${e.message}`)
+    return false
+  }
+}
+
+/**
+ * Retry path only. #3879: a CI-green on one epic only re-checks that epic's tickets — never a ticket that
+ * belongs to another epic (that released parked #2886 off epic/2561's green CI). → true when out of scope.
+ */
+async function isOtherEpic(ctx, it, blockers, branch) {
+  if (!branch) return false
+  const own = parsePipelineBlock(it.body).epic_branch || await epicBranchOf(ctx, blockers[blockers.length - 1])
+  if (own === branch) return false
+  ctx.core.info(`#${it.number}: other-epic (${own || 'no epic branch'})`)
+  return true
+}
+
+/** Decide one dependent and act on it: hold (red branch), ask (blocker not planned), skip, or release. */
 async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
   const { github, context, core } = ctx
   const { owner, repo } = context.repo
-  if (branch) {
-    // Retry path only. #3879: a CI-green on one epic only re-checks that epic's tickets — never a ticket that
-    // belongs to another epic (that released parked #2886 off epic/2561's green CI).
-    const own = parsePipelineBlock(it.body).epic_branch || await epicBranchOf(ctx, blockers[blockers.length - 1])
-    if (own !== branch) { core.info(`#${it.number}: other-epic (${own || 'no epic branch'})`); return }
-  }
-  const blockerStates = []
-  for (const b of blockers) {
-    const bi = await github.rest.issues.get({ owner, repo, issue_number: b })
-    blockerStates.push(bi.data.state)
-  }
+  if (await isOtherEpic(ctx, it, blockers, branch)) return
+  const blockerFacts = await readBlockerFacts(ctx, blockers)
 
   // Which branch does this work land on? On the retry path we already know.
   const ref = branch ?? await epicBranchOf(ctx, blockers[blockers.length - 1])
@@ -70,16 +117,12 @@ async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
 
   // `body` feeds releaseLabel (#1923): a child the decomposer created records the trigger label
   // it would have been dispatched with, so a blocked LEAF goes straight to its worker.
-  // #4662: an issue that already has sub-issues was split — releasing it would re-dispatch an epic.
-  let hasSubIssues = false
-  try {
-    const { data } = await github.request('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { owner, repo, issue_number: it.number, per_page: 1 })
-    hasSubIssues = Array.isArray(data) && data.length > 0
-  } catch (e) { core.warning(`sub-issues lookup failed for #${it.number}: ${e.message}`) }
-  const decision = gate.shouldRelease({ blockerStates, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues })
+  const hasSubIssues = await hasSubIssuesOf(ctx, it.number)
+  const decision = gate.shouldRelease({ blockers: blockerFacts, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues })
   if (!decision.release) {
     core.info(`#${it.number}: ${decision.reason}`)
     if (decision.reason === 'branch-red') await postHoldOnce(ctx, it, ref, doneNumber)
+    if (decision.ask) await postAskOnce(ctx, it, decision)
     return
   }
 

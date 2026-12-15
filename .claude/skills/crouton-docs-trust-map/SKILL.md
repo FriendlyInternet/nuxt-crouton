@@ -1,7 +1,7 @@
 ---
 name: crouton-docs-trust-map
 layer: stack
-description: Which docs in nuxt-crouton to trust and how to resolve contradictions between them. Use when two docs disagree, when a doc's claim doesn't match the code ("the README says packages/nuxt-crouton but that dir doesn't exist"), when deciding whether a guide/writeup is authoritative before following it, or when asked "is this doc current", "which doc wins", "why does CLAUDE.md say X but the code says Y". Also the reference for the supersession-banner practice.
+description: Which docs to trust and how to settle contradictions between them, plus the supersession-banner practice. Use when two docs disagree, a doc doesn't match the code, or for "is this doc current", "which doc wins".
 ---
 
 # crouton-docs-trust-map
@@ -9,6 +9,8 @@ description: Which docs in nuxt-crouton to trust and how to resolve contradictio
 One-line purpose: the trust order that resolves conflicts between this repo's documents, and the hygiene patterns for handling a doc caught lying.
 
 ## When to use / when NOT to use
+
+Use when a doc's claim doesn't match the code ("the README says packages/nuxt-crouton but that dir doesn't exist"), when deciding whether a guide/writeup is authoritative before following it, or when asked "why does CLAUDE.md say X but the code says Y".
 
 | Situation | Use |
 |---|---|
@@ -77,7 +79,7 @@ Do not learn these from examples in stale docs; the canonical statements are:
 | 👤 humans-first / 🤖 agents-second two-audience split (issues, PRs, commit bodies) | `AGENTS.md` § "Issues — the unit of work" |
 | `## 🧪 How to test` on every closeable issue/PR | `AGENTS.md` § "Issues — the unit of work" |
 | `Considered & rejected` notes | `AGENTS.md` § "Issues — the unit of work" |
-| Commit format, scopes, merge policy | `AGENTS.md` § "Commits"; scopes list in root CLAUDE.md § "Commit Format"; `/commit` skill enforces |
+| Commit format, scopes, merge policy | `AGENTS.md` § "Commits"; scopes list in the `/commit` skill (§ "Scopes"); `/commit` skill enforces |
 | 🤖 provenance header on agent-posted comments (two variants by posting account) | Root `CLAUDE.md` § "GitHub Issue Tracking" (two provenance strings) |
 
 ## 7. Where a new CLAUDE.md is warranted

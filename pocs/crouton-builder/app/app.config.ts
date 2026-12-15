@@ -12,8 +12,9 @@ import {builderBookingsConfig} from '../layers/builder/collections/bookings/app/
 // defaults (collection-list / entity-form / stats). Real-collection blocks bind a
 // package component to a generated collection by name (the `real-collections` spec
 // Add — the builder composes REAL data). Sizing (#986, typed) drives intrinsic
-// sizing: every offered block (except Spacer) declares `sizing.height` + `minHeight`
-// (#3815): Top bar, Bottom nav and Stats `hug`; lists/forms `fill`. `deriveSizing`
+// sizing: every offered block declares `sizing.height` (#3815). Top bar, Bottom nav, Stats
+// and the Artists form are Fit (`hug`, as tall as what they show) with no `minHeight`; the
+// lists are Fill with a `minHeight` floor; Spacer is Fill with none (#5154). `deriveSizing`
 // folds these bottom-up for the floor readout.
 // The demo `Gigs · List` options — see the `bookings-list` entry below for why
 // they're held in a function.
@@ -67,10 +68,9 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'data',
     minWidth: 320,
-    // Heading + ~3 fields + submit (same as `entity-form`, #3815).
-    minHeight: 320,
+    // Fit (same as `entity-form`, #5154): the form shows in full; the page scrolls.
     defaultSize: 50,
-    sizing: { width: 'fill', height: 'fill' },
+    sizing: { width: 'fill', height: 'hug' },
     defaultConfig: { collection: 'builderArtists', heading: 'Artist' },
     configSchema: [
       { name: 'collection', type: 'text', label: 'Collection', default: 'builderArtists' },
@@ -114,6 +114,13 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   // offered in the row (see palette-blocks.ts), so it keeps its own name.
   'bookings-calendar-only': { name: 'Bookings · Calendar' } as CroutonLayoutBlockRegistry[string],
   'bookings-locations': { name: 'Bookings · Locations' } as CroutonLayoutBlockRegistry[string],
+  'bookings-create': { name: 'Bookings · New booking' } as CroutonLayoutBlockRegistry[string],
+  // ── @fyit/crouton-sales till blocks (#2599) ──
+  // Same split as bookings: plain names in the package, "Sales · …" here so the
+  // block row groups them under Sales. Fed by the `sales` store (the package declares `source`).
+  'sales-products': { name: 'Sales · Products' } as CroutonLayoutBlockRegistry[string],
+  'sales-order': { name: 'Sales · Order' } as CroutonLayoutBlockRegistry[string],
+  'sales-offline': { name: 'Sales · Offline banner' } as CroutonLayoutBlockRegistry[string],
   'bookings-package-list': {
     id: 'bookings-package-list',
     name: 'Bookings · Bookings list',
@@ -127,8 +134,9 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     minHeight: 240,
     defaultSize: 40,
     sizing: { width: 'fill', height: 'fill' },
-    // No options: the list takes no `scope` since #3651 — the builder seeds
-    // `source: 'bookings'` on it (utils/block-sources.ts).
+    // No options: the list takes no `scope` since #3651 — it declares
+    // `source: 'bookings'`, which a placed leaf reads (#5206).
+    source: 'bookings',
   },
   // Artists · Stats — KPI cards, Fit height (as tall as one row of cards).
   'artists-stats': {
@@ -140,13 +148,12 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'data',
     minWidth: 200,
-    minHeight: 96,
     defaultSize: 40,
     sizing: { width: 'fill', height: 'hug' },
   },
   // ── Chrome / layout primitives ──
   // Top bar — declares `height: 'hug'` so it renders as a SHORT pill (intrinsic
-  // sizing), no per-instance size UI; `minHeight` 56 matches its `h-14` (#3815).
+  // sizing), no per-instance size UI; as tall as its `h-14`, no layout minimum (#5154).
   'app-toolbar': {
     id: 'app-toolbar',
     name: 'Top bar',
@@ -156,11 +163,10 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'chrome',
     minWidth: 200,
-    minHeight: 56,
     defaultSize: 100,
     sizing: { width: 'fill', height: 'hug' },
   },
-  // Bottom nav — also hug-height; `minHeight` 64 matches its `h-16` (#3815).
+  // Bottom nav — also hug-height; as tall as its `h-16`, no layout minimum (#5154).
   'app-nav': {
     id: 'app-nav',
     name: 'Bottom nav',
@@ -170,7 +176,6 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'chrome',
     minWidth: 200,
-    minHeight: 64,
     defaultSize: 100,
     sizing: { width: 'fill', height: 'hug' },
   },

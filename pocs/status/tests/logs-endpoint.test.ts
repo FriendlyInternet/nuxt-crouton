@@ -73,6 +73,14 @@ describe('GET /api/status/logs', () => {
     expect(JSON.stringify(r.body)).not.toContain(TOKEN)
   })
 
+  // covers: T2 (#4764 case 9)
+  it('no token AND key=main → the "token is not set" answer (200), not 400; Cloudflare never asked', async () => {
+    const r = await run({ token: '', query: { app: 'velo', key: 'main' } })
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ data: null, error: 'Cloudflare logs token is not set on this Worker' })
+    expect(r.fetchSpy).not.toHaveBeenCalled()
+  })
+
   it('bad parameters → 400 without asking Cloudflare', async () => {
     const r = await run({ query: { app: 'velo', key: 'main' } })
     expect(r.status).toBe(400)

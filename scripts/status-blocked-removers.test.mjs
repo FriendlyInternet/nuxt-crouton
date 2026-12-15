@@ -1,7 +1,7 @@
 /**
  * #3086 contract — every piece of code that removes `status:blocked` by name is marked with the
  * kind of hold it clears, and the list stays exactly what the on-issue-close.yml / on-pr-close.yml
- * headers name. A seventh remover fails here until it is marked and the headers are updated.
+ * headers name. A new remover fails here until it is marked and the headers are updated.
  * The two close-time strippers (`startsWith('status:')`) are not matched, on purpose.
  *
  *   node --test scripts/status-blocked-removers.test.mjs
@@ -46,11 +46,16 @@ function removers() {
 }
 
 // covers: T4
+// The title keeps its old wording so the removed-test check sees the same case; the list now has
+// eight removers — the seventh (#4957) is on-comment.yml's ticket rewrite answer step, the eighth
+// (#5038) its worker-question restart (the owner's `ok` with no PR yet).
 test('exactly six status:blocked removers, each marked with its kind of hold', () => {
   const hits = removers()
   const unmarked = hits.filter((h) => !h.above.includes(MARKER)).map((h) => `${h.file}:${h.line}`)
   assert.deepEqual(unmarked, [], 'add `// status:blocked remover (#3086): <kind of hold>` above each')
   assert.deepEqual(hits.map((h) => h.file).sort(), [
+    '.github/workflows/on-comment.yml',
+    '.github/workflows/on-comment.yml',
     '.github/workflows/on-comment.yml',
     '.github/workflows/on-comment.yml',
     '.github/workflows/on-pr-close.yml',

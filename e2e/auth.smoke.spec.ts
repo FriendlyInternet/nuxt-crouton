@@ -56,6 +56,7 @@ test.describe(`fixture "${FIXTURE}" auth`, () => {
     }
   })
 
+  // covers: T3
   test('a logged-out visitor cannot reach a protected admin route', async ({ browser, baseURL }) => {
     const base = baseURL || 'http://localhost:3000'
     // Fresh context with NO saved session — a genuine anonymous visitor.
@@ -64,15 +65,22 @@ test.describe(`fixture "${FIXTURE}" auth`, () => {
     try {
       expect(await isAuthenticated(page, base)).toBe(false)
 
-      await page.goto(collectionUrl(base, slug, firstCollection.key), { waitUntil: 'domcontentloaded' })
+      // A fixture with no collections (with-mcp-oauth) guards the team admin
+      // root instead — still a protected admin route.
+      const target = firstCollection
+        ? collectionUrl(base, slug, firstCollection.key)
+        : `${base}/admin/${slug}`
+      await page.goto(target, { waitUntil: 'domcontentloaded' })
       await page.waitForLoadState('networkidle').catch(() => {})
 
       // The security-relevant invariant: the protected collection content is
       // never shown to an anonymous visitor (crouton-auth bounces them to the
       // login modal), and no session is silently established.
       await expect(page.getByRole('table')).toHaveCount(0, { timeout: 180000 })
-      await expect(page.getByRole('heading', { name: new RegExp(firstCollection.heading, 'i') }))
-        .toHaveCount(0)
+      if (firstCollection) {
+        await expect(page.getByRole('heading', { name: new RegExp(firstCollection.heading, 'i') }))
+          .toHaveCount(0)
+      }
       expect(await isAuthenticated(page, base)).toBe(false)
     } finally {
       await context.close()

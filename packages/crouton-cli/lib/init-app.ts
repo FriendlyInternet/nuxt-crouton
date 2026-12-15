@@ -16,9 +16,55 @@ interface InitAppOptions {
   domain?: string
   /** Small public site (#4263): one team, one locale with plain addresses; adds `@fyit/crouton-pages`. */
   site?: boolean
+  /** `--site` owner e-mail (#5192): only it can sign up without an invitation, and it becomes owner. Asked in a terminal when omitted. */
+  ownerEmail?: string
   dryRun?: boolean
   /** Target directory for the app. Defaults to `apps/<name>` inside the crouton monorepo, `./<name>` elsewhere; pass `pocs/<name>` for a POC. */
   out?: string
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * The `--site` owner e-mail (#5192). Not a site or a dry run → whatever was
+ * passed. A flag value is checked (the pattern also keeps newlines out of
+ * `.env`). With no flag: asked in a terminal, otherwise refused — a CI run
+ * with no owner would make a site nobody can sign up to.
+ */
+export async function resolveOwnerEmail({ site, ownerEmail, dryRun, interactive }: {
+  site?: boolean
+  ownerEmail?: string
+  dryRun?: boolean
+  /** Defaults to: stdout is a terminal and not CI. */
+  interactive?: boolean
+}): Promise<string | undefined> {
+  if (!site || dryRun) return ownerEmail
+  if (ownerEmail !== undefined) return checkOwnerEmail(ownerEmail)
+  return promptOwnerEmail(interactive)
+}
+
+function isInteractiveTerminal(): boolean {
+  return !!process.stdout.isTTY && !process.env.CI
+}
+
+function isEmail(value: unknown): boolean {
+  return EMAIL_RE.test(String(value).trim())
+}
+
+function checkOwnerEmail(ownerEmail: string): string {
+  if (!isEmail(ownerEmail)) throw new Error(`Invalid --owner-email "${ownerEmail}"`)
+  return String(ownerEmail).trim()
+}
+
+async function promptOwnerEmail(interactive = isInteractiveTerminal()): Promise<string> {
+  if (!interactive) throw new Error('--site needs the owner\'s e-mail: pass --owner-email <address>')
+  const { text, isCancel } = await import('@clack/prompts')
+  const answer = await text({
+    message: 'Owner e-mail (this address becomes the site\'s owner):',
+    validate: v => (isEmail(v) ? undefined : 'Enter a valid e-mail address')
+  })
+  if (isCancel(answer)) throw new Error('Cancelled — no files written')
+  return String(answer).trim()
 }
 
 /**
@@ -30,13 +76,12 @@ export function initFeatures(features: string[] = [], layout = true): string[] {
 }
 
 /**
- * What init's step 2 (generate) and step 3 (migrations) report (#4377). "No collections"
- * is said only when the config really has none; a thrown error is reported as a failure.
+ * What init's step 2 (generate) and step 3 (migrations) report (#4377). A thrown error is
+ * always reported as a failure — checked first, so an error on an empty config is never
+ * hidden as "no collections" (#4950). "No collections" is said only when the config really
+ * has none and generate did not throw.
  */
 export function describeGenerateStep({ collectionCount, error }: { collectionCount: number, error?: unknown }): { generated: boolean, step2: string, step3: string } {
-  if (collectionCount === 0) {
-    return { generated: false, step2: 'Step 2/4 — Generate skipped (no collections in config yet)', step3: 'Step 3/4 — No collections generated, skipping migrations' }
-  }
   if (error) {
     const message = error instanceof Error ? error.message : String(error)
     return {
@@ -44,6 +89,9 @@ export function describeGenerateStep({ collectionCount, error }: { collectionCou
       step2: `Step 2/4 — Generate failed (${collectionCount} collections): ${message}`,
       step3: 'Step 3/4 — Generate failed — skipping migrations (fix the error above, then run `crouton config` and `pnpm db:generate`)'
     }
+  }
+  if (collectionCount === 0) {
+    return { generated: false, step2: 'Step 2/4 — Generate skipped (no collections in config yet)', step3: 'Step 3/4 — No collections generated, skipping migrations' }
   }
   return { generated: true, step2: 'Step 2/4 — Collections generated', step3: '' }
 }
@@ -53,6 +101,9 @@ export function describeGenerateStep({ collectionCount, error }: { collectionCou
  */
 export async function initApp(name: string, options: InitAppOptions = {}): Promise<void> {
   const { features = [], layout = true, theme, dialect = 'sqlite', cf, domain, site, dryRun = false, out } = options
+
+  // Before Step 1, so a refusal or a cancelled prompt writes no files (#5192).
+  const ownerEmail = await resolveOwnerEmail({ site, ownerEmail: options.ownerEmail, dryRun })
 
   console.log(`\n  crouton init — creating ${name}${out ? ` in ${out}` : ''}\n`)
 
@@ -73,7 +124,7 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
         addLayout = false
       }
     }
-    const result = await scaffoldApp(name, { features: initFeatures(features, addLayout), theme, dialect, cf, domain, site, dryRun, outDir: out })
+    const result = await scaffoldApp(name, { features: initFeatures(features, addLayout), theme, dialect, cf, domain, site, ownerEmail, dryRun, outDir: out })
     appDir = result.appDir
     resolvedCf = result.cf
   } catch (error) {
@@ -131,7 +182,7 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
   }
 
   // ── Summary ───────────────────────────────────────────────────────────
-  printSummary(name, appDir, resolvedCf, needsManualMigrations)
+  printSummary(name, appDir, resolvedCf, needsManualMigrations, site, ownerEmail)
 }
 
 /**
@@ -172,7 +223,7 @@ async function runConfigInApp(appPath: string, configPath: string): Promise<unkn
   }
 }
 
-function printSummary(name: string, appDir: string, cf: boolean, needsManualMigrations = false): void {
+export function printSummary(name: string, appDir: string, cf: boolean, needsManualMigrations = false, site?: boolean, ownerEmail?: string): void {
   console.log('  ─────────────────────────────────────')
   console.log(`  ${name} is ready!\n`)
   console.log('  Next steps:\n')
@@ -194,5 +245,18 @@ function printSummary(name: string, appDir: string, cf: boolean, needsManualMigr
   } else {
     console.log('       configure your own deploy target')
   }
+  printSiteOwnerLines(site, cf, ownerEmail)
   console.log()
+}
+
+/**
+ * `--site` only (#5192): printed below `Deploy:`, so the clean room's step comparison
+ * ignores them. Invite-only hides the sign-up form unless the URL carries ?email=.
+ */
+function printSiteOwnerLines(site: boolean | undefined, cf: boolean, ownerEmail?: string): void {
+  if (!site) return
+  if (ownerEmail) console.log(`       Sign up: open http://localhost:3000/auth/register?email=${encodeURIComponent(ownerEmail)}`)
+  console.log(cf
+    ? '       Owner: set CROUTON_OWNER_EMAIL on the deployed app too (npx wrangler secret put CROUTON_OWNER_EMAIL)'
+    : '       Owner: set CROUTON_OWNER_EMAIL in your host\'s environment')
 }

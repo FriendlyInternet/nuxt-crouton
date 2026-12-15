@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { markRaw } from 'vue'
+import { computed, markRaw, provide, ref, watch } from 'vue'
 import type * as Y from 'yjs'
+import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
+import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
+import { useLayoutTouchDrag } from '@fyit/crouton-layout/app/composables/useLayoutTouchDrag'
 import { PageBlocks } from '../../editor/extensions/page-blocks'
 /**
  * Page Block Editor with Preview
@@ -202,6 +205,33 @@ function getInsertCommand(type: string): string {
   return `insert${type.charAt(0).toUpperCase()}${type.slice(1)}`
 }
 
+// Phone « + » sheet (#5092): while a layout block is selected, the sheet lists that
+// layout's blocks and a tap adds one. CroutonEditorBlocks ignores this at `lg`+.
+const layoutInserter = useActiveLayoutInserter()
+// Holding a sheet tile hands the finger to a drag into the layout (#5188)
+const touchDrag = useLayoutTouchDrag()
+const inserterOverride = computed(() => layoutInserter.active.value
+  ? {
+      items: layoutInserter.items.value.map(i => ({
+        type: i.id,
+        command: i.id,
+        label: i.name,
+        icon: i.icon,
+        description: i.description,
+        category: t('pages.workspace.blocksPanel.layoutBlocks')
+      })),
+      subtitle: t('pages.workspace.blocksPanel.addingToLayout'),
+      choose: (item: BlockSuggestionItem) => { layoutInserter.add(item.command) },
+      startDrag: (item: BlockSuggestionItem, e: PointerEvent) =>
+        touchDrag.start(item.command, item.label, item.icon ?? 'i-lucide-square', e)
+    }
+  : null)
+
+// Below `lg` the sheet above adds layout blocks, so a layout block drawn in this
+// editor hides its inner strip (PaneBlockView injects this string key, #5092).
+const sheetCanAddLayoutBlocks = useBreakpoints(breakpointsTailwind).smaller('lg')
+provide('croutonPagesSheetAddsLayoutBlocks', sheetCanAddLayoutBlocks)
+
 // Editor ref
 const editorBlocksRef = ref()
 
@@ -308,6 +338,7 @@ defineExpose({
             :editable="editable"
             :extensions="pageBlockExtensions"
             :suggestion-items="blockSuggestionItems"
+            :inserter-override="inserterOverride"
             :inserter-labels="{ insert: t('pages.editor.insertBlock'), search: t('pages.editor.searchBlocks'), empty: t('pages.editor.noBlocksFound') }"
             :yxml-fragment="yxmlFragment"
             :collab-provider="collabProvider"

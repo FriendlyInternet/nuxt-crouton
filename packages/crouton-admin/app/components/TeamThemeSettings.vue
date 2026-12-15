@@ -7,6 +7,9 @@
  *
  * Shows the preset list only when this app ships more than one preset (or the
  * team saved one) — see utils/theme-picker.ts.
+ *
+ * `hideHeader` hides the title and the unsaved pill notice — the page bar then
+ * carries Undo + Save through the exposed `save()`/`undo()`/`canSave` (#4982).
  */
 import type {
   THEME_PRESETS } from '../composables/useTeamTheme'
@@ -19,6 +22,12 @@ import {
   type TeamThemeSettings
 } from '../composables/useTeamTheme'
 import { showPresetPicker, colorLabel, radiusLabel } from '../utils/theme-picker'
+
+const props = withDefaults(defineProps<{
+  hideHeader?: boolean
+}>(), {
+  hideHeader: false
+})
 
 const emit = defineEmits<{
   saved: [settings: TeamThemeSettings]
@@ -99,7 +108,8 @@ async function handleSave() {
       preset: localTheme.preset,
       primary: localTheme.primary,
       neutral: localTheme.neutral,
-      radius: localTheme.radius
+      radius: localTheme.radius,
+      allowUserThemes: localTheme.allowUserThemes
     })
 
     notify.success(t('themeSettings.saved'), { icon: 'i-lucide-palette' })
@@ -160,15 +170,26 @@ function presetTitle(key: ThemePreset, preset: (typeof THEME_PRESETS)['custom'])
 function presetDescription(key: ThemePreset, preset: (typeof THEME_PRESETS)['custom']): string {
   return key === 'custom' ? t('themeSettings.presetCustomDescription') : preset.description
 }
+
+// The page bar's Opslaan is lit only for a real, saveable change (#4982)
+const canSave = computed(() => hasChanges.value && isAdmin.value && !isLoading.value && !error.value)
+
+defineExpose({ save: handleSave, undo: revertChanges, hasChanges, saving: isSaving, canSave })
 </script>
 
 <template>
   <div class="@container space-y-6">
     <div>
-      <h3 class="text-lg font-semibold">
+      <h3
+        v-if="!props.hideHeader"
+        class="text-lg font-semibold"
+      >
         {{ $t('themeSettings.title') }}
       </h3>
-      <p class="text-sm text-muted mt-1">
+      <p
+        class="text-sm text-muted"
+        :class="{ 'mt-1': !props.hideHeader }"
+      >
         {{ $t('themeSettings.description') }}
       </p>
     </div>
@@ -366,14 +387,16 @@ function presetDescription(key: ThemePreset, preset: (typeof THEME_PRESETS)['cus
       </div>
 
       <!-- Unsaved changes: shown in the user pill while something differs from the saved theme (#4612) -->
-      <CroutonPillNotice
-        v-if="hasChanges"
-        color="warning"
-        icon="i-lucide-circle-alert"
-        :title="t('themeSettings.unsavedChanges')"
-        :actions="unsavedActions"
-        :menu-items="unsavedMenuItems"
-      />
+      <template v-if="!props.hideHeader">
+        <CroutonPillNotice
+          v-if="hasChanges"
+          color="warning"
+          icon="i-lucide-circle-alert"
+          :title="t('themeSettings.unsavedChanges')"
+          :actions="unsavedActions"
+          :menu-items="unsavedMenuItems"
+        />
+      </template>
 
       <!-- Admin Warning -->
       <UAlert

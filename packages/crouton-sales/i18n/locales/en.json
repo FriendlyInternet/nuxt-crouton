@@ -655,7 +655,6 @@
       "outstandingFilterClear": "Show all orders"
     },
     "helpers": {
-      "title": "Active Helpers",
       "description": "Helpers currently logged in across all events for this team.",
       "helper": "Helper",
       "event": "Event",

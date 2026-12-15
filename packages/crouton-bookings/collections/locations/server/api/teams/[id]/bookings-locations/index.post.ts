@@ -1,6 +1,7 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The requireCan utility handles team resolution and auth
 import { z } from 'zod'
+import { useNitroApp } from 'nitropack/runtime'
 import { assertBookingsLocationReferences, createBookingsLocation } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { ensureLocationProducts } from '../../../../../../../server/utils/location-products'
@@ -56,5 +57,15 @@ export default defineEventHandler(async (event) => {
   } as Parameters<typeof createBookingsLocation>[0])
 
   // Saved without products → the location gets one product of its own (#4044)
-  return (await ensureLocationProducts(useDB(), team.id, location.id)) ?? location
+  const result = (await ensureLocationProducts(useDB(), team.id, location.id)) ?? location
+
+  // One Activité `create`; awaited and guarded: a hook failure never fails the save (#4689)
+  try {
+    await useNitroApp().hooks.callHook('crouton:activity', {
+      event, teamId: team.id, operation: 'create', collection: 'bookingsLocations',
+      itemId: result.id, after: result as Record<string, unknown>, source: 'crouton-bookings',
+    })
+  }
+  catch (err) { console.error('[bookings-locations] Activity hook failed:', err) }
+  return result
 })

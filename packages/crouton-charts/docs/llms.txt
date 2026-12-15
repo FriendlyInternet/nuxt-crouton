@@ -9,10 +9,13 @@ AI hint: use when app needs data visualization, graphs, charts, analytics dashbo
 
 - `CroutonChartsBlocksChartBlockRender`: Read-only public renderer for a chart editor block
 - `CroutonChartsBlocksChartBlockView`: Editor node view for a chart block
+- `CroutonChartsBlocksChartFiltersBlockRender`: Page filter bar (period + choice filters) that every preset chart on the page follows
+- `CroutonChartsBlocksChartFiltersBlockView`: Editor node view (placeholder card) for the chart filter bar
 - `CroutonChartsWidget`: Collection-driven chart component (bar, line, area, donut)
 
 Props, events and slots: [components.md](components.md)
 
 ## Composables
 
+- `useChartFilters`
 - `useCollectionChart`

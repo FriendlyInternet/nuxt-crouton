@@ -14,8 +14,9 @@ import { ghFetch, type GhSource } from './github'
 import { ghGetAll } from './gh-paged'
 import {
   EPIC_SYNC_TEXT, PIPELINE_LABELS, SIGNOFF_PREVIEW_MARKER, cardKey, collectAsks, epicSyncBranch, epicSyncComment,
-  goneCandidates, isPipelineBot, planSync, stuckCounts,
-  type Ask, type EpicSyncItem, type ExistingCard, type GhComment, type GhCommit, type GhEvent, type GhFile, type GhUser, type QuizItem, type SyncItem
+  goneCandidates, isOwnerUser, isPipelineBot, planSync, readyKind, stuckCounts,
+  type Ask, type EpicSyncItem, type ExistingCard, type GhCheckRun, type GhComment, type GhCommit, type GhEvent, type GhFile, type GhStatus,
+  type GhUser, type GhWorkflowRun, type PrChecks, type QuizItem, type SyncItem
 } from './cards-sync-core'
 import { MAX_HOPS, activeClaim, applyClaims, claimsByTicket, type CardClaim } from './claim-core'
 
@@ -26,7 +27,7 @@ const QUIZ_DAYS = 14
 
 interface GhLabel { name?: string }
 interface GhIssue { number: number, title: string, body: string | null, html_url: string, state?: string, user?: GhUser, labels?: GhLabel[], pull_request?: { merged_at?: string | null } | null, updated_at?: string }
-interface GhPull extends GhIssue { head?: { sha?: string }, base?: { ref?: string }, draft?: boolean }
+interface GhPull extends GhIssue { head?: { sha?: string, ref?: string, repo?: { full_name?: string } | null }, base?: { ref?: string }, draft?: boolean }
 type Note = (e: string | null | undefined) => void
 
 export const NO_STUCK = { quiet: 0, draft: 0, epicSync: 0 }
@@ -63,6 +64,52 @@ async function readEpicPr(gh: GhSource, n: number) {
 const closedIssue = async (gh: GhSource, n: number | null | undefined) =>
   n ? ghFetch<GhIssue>(gh, `/repos/${REPO}/issues/${n}`, { fresh: true }) : { data: null, error: null }
 
+/** The number in an `epic/<n>-…` branch, else null. */
+const epicNumber = (ref: string | undefined) => {
+  const m = /^epic\/(\d+)/.exec(ref ?? '')
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * #5007: what a ready card needs that the open-PR list lacks — `mergeable_state`, and the head's check
+ * runs, workflow runs and statuses (the merge check's reads). Objects, not arrays, so one page each:
+ * more rows than one page counts as a failed read. A `mergeable_state` GitHub hasn't computed yet is
+ * not an error: the PR is "not known yet" — no new ready card, a stored one stays — and the next sync reads it again.
+ */
+type Page<K extends string, T> = { total_count?: number } & { [k in K]?: T[] }
+
+/** One page of a `{ total_count, <key>: [] }` list; more rows than the page holds is an error, not a partial list. */
+async function onePage<K extends string, T>(gh: GhSource, path: string, key: K): Promise<{ rows: T[], error: string | null }> {
+  const r = await ghFetch<Page<K, T>>(gh, path, { fresh: true })
+  if (r.error) return { rows: [], error: r.error }
+  const rows = (r.data?.[key] ?? []) as T[]
+  const total = r.data?.total_count
+  if (typeof total === 'number' && total > rows.length) return { rows: [], error: `${path}: more rows than one page` }
+  return { rows, error: null }
+}
+
+/** `mergeable_state` of PR `n`; one GitHub hasn't computed yet (null / `unknown`) is `pending`, not an error. */
+async function mergeState(gh: GhSource, n: number): Promise<{ state: string, pending: boolean, error: string | null }> {
+  const r = await ghFetch<{ mergeable_state?: string | null }>(gh, `/repos/${REPO}/pulls/${n}`, { fresh: true })
+  if (r.error) return { state: '', pending: false, error: r.error }
+  const state = r.data?.mergeable_state ?? ''
+  if (!state || state === 'unknown') return { state: '', pending: true, error: null }
+  return { state, pending: false, error: null }
+}
+
+async function readReady(gh: GhSource, n: number, sha: string): Promise<{ data: { mergeableState: string, checks: PrChecks } | null, pending?: boolean, error: string | null }> {
+  const [pr, cr, wr, st] = await Promise.all([
+    mergeState(gh, n),
+    onePage<'check_runs', GhCheckRun>(gh, `/repos/${REPO}/commits/${sha}/check-runs?per_page=100`, 'check_runs'),
+    onePage<'workflow_runs', GhWorkflowRun>(gh, `/repos/${REPO}/actions/runs?head_sha=${sha}&per_page=100`, 'workflow_runs'),
+    onePage<'statuses', GhStatus>(gh, `/repos/${REPO}/commits/${sha}/status?per_page=100`, 'statuses')
+  ])
+  const error = [pr, cr, wr, st].map(x => x.error).find(Boolean)
+  if (error) return { data: null, error }
+  if (pr.pending) return { data: null, pending: true, error: null }
+  return { data: { mergeableState: pr.state, checks: { runs: cr.rows, workflowRuns: wr.rows, statuses: st.rows } }, error: null }
+}
+
 /** Every list the sync reads. `complete` is false when any of them failed (then no card is staled). */
 async function readLists(gh: GhSource, note: Note) {
   const [blocked, toTest, pulls, ...pipeline] = await Promise.all([
@@ -91,32 +138,71 @@ async function readLists(gh: GhSource, note: Note) {
   }
 }
 
-/** Open PR: comments for every one (the build-review state lives there); events + commits only for PRs a rule could claim. */
+/**
+ * Open PR: comments for every one (the build-review state lives there); events + commits + files +
+ * the closed (or epic) issue only for PRs a rule could claim; checks + merge state only for a PR that
+ * could get a ready card (#5007).
+ */
 async function readPr(gh: GhSource, p: GhPull, note: Note): Promise<SyncItem> {
-  const labels = labelNames(p.labels)
-  const item: SyncItem = {
-    number: p.number, isPr: true, title: p.title, html_url: p.html_url, labels, user: p.user, body: p.body,
-    state: p.state, comments: [], events: [], commits: [], headSha: p.head?.sha, closesIssue: closesIssue(p.body),
-    updatedAt: p.updated_at, draft: p.draft === true
-  }
+  const item = prItem(p)
   const c = await comments(gh, p.number)
-  if (c.error) { note(c.error); item.readError = true; return item }
+  if (c.error) return failed(item, note, c.error)
   item.comments = c.data ?? []
-  const signoff = isPipelineBot(p) && (p.body ?? '').includes(SIGNOFF_PREVIEW_MARKER)
-  const reviewed = item.comments.some(x => isPipelineBot(x) && /<!-- build-review-/.test(x.body ?? ''))
-  const held = labels.includes('status:needs-merge') || labels.includes('status:blocked')
-  if (!(signoff || reviewed || held)) return item
-  const [e, k, f, ci] = await Promise.all([
-    events(gh, p.number), commits(gh, p.number), files(gh, p.number), closedIssue(gh, item.closesIssue)
-  ])
-  if (e.error || k.error || f.error || ci.error) {
-    note(e.error); note(k.error); note(f.error); note(ci.error); item.readError = true; return item
+  if (!needsDetail(p, item)) return item
+  const detailError = await readDetail(gh, item)
+  if (detailError) return failed(item, note, detailError)
+  if (!readyKind(item) || !item.headSha) return item
+  const r = await readReady(gh, p.number, item.headSha)
+  // Merge state not computed yet: skip the PR this sync like a failed read, but with no error line.
+  if (r.pending) { item.readError = true; return item }
+  if (!r.data) return failed(item, note, r.error)
+  item.mergeableState = r.data.mergeableState
+  item.checks = r.data.checks
+  return item
+}
+
+/** The PR's fields from the open-PR list. */
+function prItem(p: GhPull): SyncItem {
+  const head = p.head ?? {}
+  return {
+    number: p.number, isPr: true, title: p.title, html_url: p.html_url, labels: labelNames(p.labels), user: p.user, body: p.body,
+    state: p.state, comments: [], events: [], commits: [], headSha: head.sha, closesIssue: closesIssue(p.body),
+    updatedAt: p.updated_at, draft: p.draft === true,
+    headRef: head.ref, baseRef: p.base?.ref, headRepo: head.repo?.full_name ?? null, epicIssue: epicNumber(head.ref)
   }
+}
+
+function failed(item: SyncItem, note: Note, error: string | null | undefined): SyncItem {
+  note(error)
+  item.readError = true
+  return item
+}
+
+/** #5007: an open epic PR into main by a pipeline bot or the owner (it gets no build review). */
+const isEpicPrIntoMain = (p: GhPull, item: SyncItem) =>
+  (p.state ?? 'open') === 'open' && !!item.epicIssue && item.baseRef === 'main' && (isPipelineBot(p) || isOwnerUser(p.user))
+
+/** A PR a rule could claim: sign-off, build-reviewed, held, or an epic PR into main. */
+function needsDetail(p: GhPull, item: SyncItem): boolean {
+  if (isPipelineBot(p) && (p.body ?? '').includes(SIGNOFF_PREVIEW_MARKER)) return true
+  if (item.comments.some(x => isPipelineBot(x) && /<!-- build-review-/.test(x.body ?? ''))) return true
+  if (item.labels.includes('status:needs-merge') || item.labels.includes('status:blocked')) return true
+  return isEpicPrIntoMain(p, item)
+}
+
+/** Events, commits, files and the closed (or epic) issue body onto `item`; the first error, or null. */
+async function readDetail(gh: GhSource, item: SyncItem): Promise<string | null> {
+  const n = item.number
+  const [e, k, f, ci] = await Promise.all([
+    events(gh, n), commits(gh, n), files(gh, n), closedIssue(gh, item.closesIssue ?? item.epicIssue)
+  ])
+  const error = [e, k, f, ci].map(x => x.error).find(Boolean)
+  if (error) return error
   item.events = e.data ?? []
   item.commits = k.data ?? []
   item.files = f.data ?? []
   item.closedIssueBody = ci.data?.body ?? null
-  return item
+  return null
 }
 
 const issueItem = (i: GhIssue): SyncItem => ({
@@ -239,7 +325,8 @@ async function collectFromGitHub(gh: GhSource, note: Note): Promise<{
     Promise.all(lists.epics.map(i => readEpic(gh, i, note)))
   ])
   const { asks, unreadable } = collectAsks({ items: [...prItems, ...issueItems, ...quietItems], quizItems, epicItems, now: Date.now() })
-  const prTicket = Object.fromEntries(prItems.map(p => [p.number, p.closesIssue]))
+  // an epic PR names no `Closes #N`: its branch number stands in (claim badge, "waits on you")
+  const prTicket = Object.fromEntries(prItems.map(p => [p.number, p.closesIssue ?? p.epicIssue]))
   return { asks, unreadable, complete: lists.complete, prTicket, lists, prItems }
 }
 

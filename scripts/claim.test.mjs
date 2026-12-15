@@ -17,7 +17,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   activeClaim, claimMarker, confirmLabelChange, decideAdoptGuard, decideClaimGuard, describeClaim,
-  detectAdopts, detectGuardedAction, issueNodeId, releaseMarker, shortChatId, ticketFromPr,
+  detectAdopts, detectGuardedAction, detectGuardedActions, issueNodeId, releaseMarker, shortChatId, ticketFromPr,
 } from './lib/chat-claim.mjs'
 import { reservationLine } from './lib/chat-color.mjs'
 import { main as claimMain } from './claim.mjs'
@@ -748,4 +748,73 @@ test('K10 a failing #3999 PATCH leaves the claim at exit 0 with a note on stderr
   assert.equal(fake.issue.comments.length, 1, 'claim comment posted')
   assert.match(r.err, /note: #3999 list not updated \(HTTP 403: Resource not accessible\)/)
   assert.equal(fake.body, BOARD_BODY)
+})
+
+// ── #4521: every ticket in the command is checked ──
+const bashActions = (command) => detectGuardedActions('Bash', { command })
+
+test('#4521 T1 a flag value is never the ticket, and shell redirects are not tickets', () => {
+  assert.deepEqual(bashActions('gh issue edit --parent 4455 4375 --add-label work-this'), [{ kind: 'add-work-this', number: 4375 }])
+  for (const tail of ['2>&1', '> /dev/null', '2>/dev/null']) {
+    assert.deepEqual(bashActions(`gh issue edit 4375 --add-label work-this ${tail}`), [{ kind: 'add-work-this', number: 4375 }], tail)
+  }
+})
+
+test('#4521 T2 several tickets in one gh issue edit are each an action', () => {
+  assert.deepEqual(bashActions('gh issue edit 4375 4376 --add-label work-this'),
+    [{ kind: 'add-work-this', number: 4375 }, { kind: 'add-work-this', number: 4376 }])
+  assert.deepEqual(bashActions('gh issue edit 4375 --remove-label status:blocked'), [{ kind: 'unblock', number: 4375 }])
+})
+
+test('#4521 T3 several commands joined with && are each checked', () => {
+  assert.deepEqual(bashActions('gh issue edit 4380 --add-label work-this && gh issue edit 4376 --add-label work-this'),
+    [{ kind: 'add-work-this', number: 4380 }, { kind: 'add-work-this', number: 4376 }])
+})
+
+test('#4521 T4 a ticket that is not written out still refuses the whole edit', () => {
+  const mixed = bashActions('gh issue edit 4375 $n --add-label work-this')
+  assert.equal(mixed.length, 1)
+  assert.equal(mixed[0].unresolved, '$n')
+  const only = bashActions('gh issue edit $n --add-label work-this')
+  assert.equal(only.length, 1)
+  assert.equal(only[0].unresolved, '$n')
+})
+
+test('#4521 T5 xargs stays unresolved; bash -c yields every ticket; detectGuardedAction keeps the first', () => {
+  const x = bashActions('ls | xargs -n1 gh issue edit --add-label work-this')
+  assert.equal(x.length, 1)
+  assert.ok(x[0].unresolved)
+  const inner = 'bash -c "gh issue edit 4375 4376 --add-label work-this"'
+  assert.deepEqual(bashActions(inner), [{ kind: 'add-work-this', number: 4375 }, { kind: 'add-work-this', number: 4376 }])
+  assert.deepEqual(detectGuardedAction('Bash', { command: inner }), { kind: 'add-work-this', number: 4375 })
+})
+
+const openTicket = () => ({ state: 'OPEN', body: '', labels: [], comments: [], parent: null })
+const claimedTicket = () => ({ ...openTicket(), comments: [{ body: claimMarker(epicClaim), createdAt: hoursAgo(1) }] })
+
+test('#4521 T6 real hook refuses when the second ticket of one edit is claimed by another chat', () => {
+  const command = 'gh issue edit 4375 4376 --add-label work-this'
+  const claimed = fixture({ 4375: openTicket(), 4376: claimedTicket() })
+  const r = runHook(HOOK, { session_id: B_SESSION, tool_name: 'Bash', tool_input: { command } }, { CLAIM_FACTS_FILE: claimed.file })
+  assert.equal(r.status, 2, r.stderr)
+  assert.match(r.stderr, /#4376 is claimed by c7f3a1/)
+  assert.doesNotMatch(r.stderr, /lookup failed/)
+  const free = fixture({ 4375: openTicket(), 4376: openTicket() })
+  const ok = runHook(HOOK, { session_id: B_SESSION, tool_name: 'Bash', tool_input: { command } }, { CLAIM_FACTS_FILE: free.file })
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.doesNotMatch(ok.stderr, /lookup failed/)
+})
+
+test('#4521 T7 real hook refuses when the second command names a claimed ticket', () => {
+  const { file } = fixture({ 4380: openTicket(), 4376: claimedTicket() })
+  const command = 'gh issue edit 4380 --add-label work-this && gh issue edit 4376 --add-label work-this'
+  const r = runHook(HOOK, { session_id: B_SESSION, tool_name: 'Bash', tool_input: { command } }, { CLAIM_FACTS_FILE: file })
+  assert.equal(r.status, 2, r.stderr)
+  assert.match(r.stderr, /#4376 is claimed by c7f3a1/)
+  assert.doesNotMatch(r.stderr, /lookup failed/)
+})
+
+test('#4521 T8 the adopt guard no longer reads a redirect as a ticket', () => {
+  assert.deepEqual(detectAdopts('Bash', { command: 'gh issue edit 4375 --parent 4455 > /dev/null' }),
+    [{ kind: 'adopt', epic: 4455, children: [{ number: 4375 }] }])
 })

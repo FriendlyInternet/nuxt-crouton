@@ -50,7 +50,8 @@ Object.assign(globalThis, {
     collectionsByKind: computed(() => [
       { kind: 'content', label: 'Content', icon: 'i-lucide-file', items: [{ name: 'mainItems', label: 'Main Items', icon: 'i-lucide-box', order: 0 }] },
       { kind: 'media', label: 'Media', icon: 'i-lucide-image', items: [{ name: 'images', label: 'Images', icon: 'i-lucide-image', order: 0 }] }
-    ])
+    ]),
+    topLevelCollections: computed(() => [])
   }),
   // Real list + real "answers still loading → nothing" rule, from crouton-admin.
   useTeamAdminPages: () => computed(() => teamAdminPages(TEAM, () => canAnswersLoaded.value)),

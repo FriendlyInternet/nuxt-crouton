@@ -9,11 +9,6 @@ export default defineCroutonManifest({
   category: 'addon',
   aiHint: 'use when a package needs to print receipts/tickets/labels to thermal or browser printers; provides enqueuePrintJob() over a shared print-job queue',
 
-  // Registers as 'printing' app — detectable via useCroutonApps().hasApp('printing')
-  croutonApp: {
-    id: 'printing',
-  },
-
   provides: {
     components: [
       { name: 'CroutonPrintingTransportPicker', description: 'Per-event picker for which transport delivers thermal print jobs' },

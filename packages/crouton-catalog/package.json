@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-catalog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shared team product list for nuxt-crouton: what a team offers, used by bookings (stock) and later sales (price)",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -17,7 +17,7 @@
     "./collections/*/server/database/queries": "./collections/*/server/database/queries.ts"
   },
   "scripts": {
-    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit",
+    "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -59,7 +59,8 @@
   },
   "peerDependencies": {
     "nuxt": "^4.0.0",
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "zod": "^3.0.0"
   },
   "devDependencies": {

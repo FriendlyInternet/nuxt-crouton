@@ -38,7 +38,7 @@ export default defineMcpResource({
 **Solution**: Crouton only supports these types:
 - \`string\`, \`text\`, \`number\`, \`decimal\`, \`boolean\`, \`date\`, \`json\`, \`repeater\`, \`array\`
 
-For select/dropdown fields, use \`string\` type and handle options in the form component.
+For select/dropdown fields, use \`string\` type with \`meta.options\` and \`meta.displayAs: "optionsSelect"\` — without \`displayAs\` the field renders as a plain text input.
 
 ---
 
@@ -107,9 +107,10 @@ For select/dropdown fields, use \`string\` type and handle options in the form c
 **Problem**: Drizzle migration fails
 
 **Solution**:
-1. Check dialect matches your database (\`--dialect=pg\` or \`--dialect=sqlite\`)
-2. Review generated schema in \`server/database/schema.ts\`
-3. Run \`npx drizzle-kit generate:pg\` (or sqlite) to see migration
+1. Only sqlite is supported — keep \`dialect: 'sqlite'\` in crouton.config.js or leave it out
+2. \`crouton config\` writes the migration file itself; if it printed *Migration deferred*, run \`pnpm install\` then \`pnpm db:generate\`
+3. Then apply it — the dev server applies migrations when it starts
+4. Review the generated table in \`layers/<layer>/collections/<name>/server/database/schema.ts\`
 
 ---
 

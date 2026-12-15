@@ -10,7 +10,18 @@
  *
  * Better Auth only lets you give a role actions you hold yourself, so actions
  * you lack are shown disabled, and a role holding one opens read-only.
+ *
+ * `hideHeader` (#4836): the page draws its own CroutonPageHeader with the
+ * "New role" button, so only the description stays; the page calls the
+ * exposed `openCreate()`.
  */
+withDefaults(defineProps<{
+  /** Hide the title + "New role" row; the description stays */
+  hideHeader?: boolean
+}>(), {
+  hideHeader: false
+})
+
 const { t } = useT()
 const notify = useNotify()
 const appConfig = useAppConfig() as { croutonActions?: Record<string, { label?: string } | undefined> }
@@ -205,11 +216,23 @@ async function confirmDelete() {
   }
   notify.success(tr('teams.rolesScreen.deleted', 'Role deleted'))
 }
+
+// The page's CroutonPageHeader button opens the new-role form (#4836)
+defineExpose({ openCreate })
 </script>
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-start justify-between gap-3">
+    <p
+      v-if="hideHeader"
+      class="text-sm text-muted"
+    >
+      {{ tr('teams.rolesScreen.description', 'Who may do what in this team.') }}
+    </p>
+    <div
+      v-else
+      class="flex flex-wrap items-start justify-between gap-3"
+    >
       <div>
         <h2 class="text-lg font-semibold">
           {{ tr('teams.rolesScreen.title', 'Roles') }}

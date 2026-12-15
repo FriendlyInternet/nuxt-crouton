@@ -1,7 +1,7 @@
 ---
 name: spec
 layer: stack
-description: Capture a POC's signed-off behaviour into its spec ledger (`<poc>/spec.json`) — the structured, walkable behaviour contract graduation freezes as authoritative. Run at the moment a behaviour gets signed off ("ok, this works"), while it's fresh — the same trigger as the HANDOFF.md update, but capturing the *behaviour as a testable entry* rather than the *decision as prose*. Use when a POC behaviour is approved, or asked to "capture this spec", "write the spec entry", "log this to the ledger".
+description: Capture a POC behaviour into its spec ledger (<poc>/spec.json) the moment it is signed off, as a testable entry graduation freezes. Use when a POC behaviour is approved, or for "capture this spec", "write the spec entry".
 argument-hint: "<poc-path> [behaviour summary]"
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
@@ -18,6 +18,8 @@ as authoritative** and the **side-by-side comparison gate walks** (`/graduate` A
 of truth for the field list. This skill is the *capture mechanic*; it does not redefine the schema.
 
 ## When to run
+
+At the moment a behaviour gets signed off ("ok, this works"), while it's fresh — the same trigger as the HANDOFF.md update, but capturing the *behaviour as a testable entry* rather than the *decision as prose*. On ask: "capture this spec", "write the spec entry", "log this to the ledger".
 
 **The trigger is a sign-off:** a behaviour gets approved ("ok, this works") → capture it **now,
 while it's fresh**, not at the end and not at graduation. Same moment you'd update `HANDOFF.md` — do

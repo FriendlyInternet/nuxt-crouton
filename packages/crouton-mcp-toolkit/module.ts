@@ -23,6 +23,7 @@ import {
   pageTypeMessages,
   readLayerLocaleFiles,
   resolveToolkitSetup,
+  toolkitAuthInputs,
   type ToolkitSetupPlan
 } from './lib/pages-handler'
 import { resolveAiReady, type AiReadyConfig } from './lib/ai-ready'
@@ -34,7 +35,8 @@ const defaults: CroutonMcpToolkitConfig = {
   name: 'crouton',
   enabled: undefined, // auto-detect
   genericTools: true,
-  pages: false
+  pages: false,
+  appTools: undefined
 }
 
 interface McpDefinitionPaths {
@@ -75,12 +77,9 @@ export default defineNuxtModule<CroutonMcpToolkitConfig>({
       name: config.name
     })
 
-    if (plan.pagesAtRoot) {
-      registerPagesHandler(nuxt)
-      registerPageCatalog(nuxt)
-    }
+    registerServedHandlers(nuxt, plan)
 
-    // 404 for the toolkit's routes under /mcp; /mcp itself passes only when it serves the page tools
+    // 404 for the toolkit's routes under /mcp; /mcp itself passes only when it serves the page tools or the app's tools
     if (!plan.genericTools) {
       addServerHandler({
         middleware: true,
@@ -112,32 +111,46 @@ export default defineNuxtModule<CroutonMcpToolkitConfig>({
  * Pages handler (#3982): opt-in, and refused without crouton-pages + crouton-collab —
  * decided before anything is installed so a misconfigured app fails the build.
  * Served at /mcp only with crouton-auth's sign-in on (`croutonAuth.mcpOAuth`, #4097).
- * Prints the plan's warnings and, when enabled, sets `runtimeConfig.croutonMcpToolkit.pagesAtRoot`.
+ * App tools (#4698): the app's own handler folder, checked against `croutonAuth.mcpScopes`.
+ * Prints the plan's warnings and, when enabled, sets `runtimeConfig.croutonMcpToolkit`
+ * `{ pagesAtRoot, appToolsAtRoot }`.
  */
 function planSetup(config: CroutonMcpToolkitConfig, nuxt: Nuxt): ToolkitSetupPlan {
-  const mcpOAuth = (nuxt.options as { croutonAuth?: { mcpOAuth?: boolean } }).croutonAuth?.mcpOAuth === true
+  const { mcpOAuth, mcpScopes } = toolkitAuthInputs((nuxt.options as { croutonAuth?: { mcpOAuth?: unknown, mcpScopes?: unknown } }).croutonAuth)
   const plan = resolveToolkitSetup(config, nuxt.options.dev, () =>
-    layerPackageNames(getLayerDirectories(nuxt).map(d => d.root)), mcpOAuth
+    layerPackageNames(getLayerDirectories(nuxt).map(d => d.root)), mcpOAuth, mcpScopes
   )
   for (const warning of plan.warnings) console.warn(`🍞 crouton:mcp-toolkit ⚠ ${warning}`)
   if (!plan.enabled) return plan
   // Always set (even false): the /mcp gate reads it to decide whether /mcp itself passes
   nuxt.options.runtimeConfig.croutonMcpToolkit = defu(
-    { pagesAtRoot: plan.pagesAtRoot },
+    { pagesAtRoot: plan.pagesAtRoot, appToolsAtRoot: plan.appToolsAtRoot },
     nuxt.options.runtimeConfig.croutonMcpToolkit as Record<string, unknown> | undefined
   )
   return plan
 }
 
+/** The handler served at /mcp: the page tools (plus their catalog) or the app's own folder. */
+function registerServedHandlers(nuxt: Nuxt, plan: ToolkitSetupPlan): void {
+  if (plan.pagesAtRoot) {
+    registerHandlerDir(nuxt, PAGES_MCP_DIR)
+    registerPageCatalog(nuxt)
+  }
+  // Non-null only when served at /mcp (appToolsAtRoot)
+  if (plan.appTools) registerHandlerDir(nuxt, plan.appTools.dir)
+}
+
 /**
- * The pages handler sits outside server/mcp/ so the toolkit's scan never finds it on
- * its own; add its folder (relative — see PAGES_MCP_DIR) before definitions load. Its
- * unnamed `index.ts` becomes the default handler, served at /mcp.
+ * The pages handler (and an app's `appTools.dir`) sits outside server/mcp/ so the
+ * toolkit's scan never finds it on its own; add its folder (relative to a layer's
+ * `server/` — see PAGES_MCP_DIR) before definitions load. Its unnamed `index.ts`
+ * becomes the default handler, served at /mcp. The toolkit looks for that index in
+ * every layer's `server/`, the app first, so a folder only the app has works too.
  */
-function registerPagesHandler(nuxt: Nuxt): void {
+function registerHandlerDir(nuxt: Nuxt, dir: string): void {
   const hook = nuxt.hook as unknown as (name: 'mcp:definitions:paths', fn: (paths: McpDefinitionPaths) => void) => void
   hook('mcp:definitions:paths', (paths) => {
-    paths.handlers = [...(paths.handlers ?? []), PAGES_MCP_DIR]
+    paths.handlers = [...(paths.handlers ?? []), dir]
   })
 }
 
@@ -158,11 +171,15 @@ function registerPageCatalog(nuxt: Nuxt): void {
 }
 
 function logEndpoints(dev: boolean, plan: ToolkitSetupPlan): void {
-  const lines = [
-    plan.genericTools && '🍞 crouton:mcp-toolkit ✓ MCP endpoint available at /mcp',
-    plan.pagesAtRoot && '🍞 crouton:mcp-toolkit ✓ Pages tools available at /mcp'
-  ].filter(line => dev && line)
-  for (const line of lines) console.log(line)
+  if (!dev) return
+  const lines: Array<[boolean, string]> = [
+    [plan.genericTools, '🍞 crouton:mcp-toolkit ✓ MCP endpoint available at /mcp'],
+    [plan.pagesAtRoot, '🍞 crouton:mcp-toolkit ✓ Pages tools available at /mcp'],
+    [plan.appToolsAtRoot, '🍞 crouton:mcp-toolkit ✓ App tools available at /mcp']
+  ]
+  for (const [on, line] of lines) {
+    if (on) console.log(line)
+  }
 }
 
 export type { CroutonMcpToolkitConfig } from './types'

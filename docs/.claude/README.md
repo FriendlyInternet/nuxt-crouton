@@ -18,7 +18,7 @@ This documentation app is part of the nuxt-crouton monorepo at `apps/docs/`.
 - `crouton-auth` - Authentication utilities
 
 **AI tooling** (in root `.claude/`):
-- `settings.json` - MCP server configuration (crouton)
+- `settings.json` - hooks (project MCP servers live in the root `.mcp.json`)
 - `skills/crouton.md` - Collection generation skill
 - `agents/sync-checker.md` - Documentation sync verification
 

@@ -12,6 +12,7 @@ import {
   isLimitRefusal, parseLimitHeaders, pickCounter, decideWait, limitLine, runGhWait, readStdinIfNeeded,
   waitOnLimit, giveUpLine, counterFromHeaders,
   fingerprint, recordCall, ghArgsCounter, callsArtifactName, saveCalls,
+  recordRefusal, probeView, limitWording, cmdFromArgs, cmdFromRequest,
 } from './lib/gh-wait.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -196,6 +197,10 @@ function runStandin(args, { env = {}, stdin = null, keepStdinOpen = false, ignor
   return new Promise((resolve, reject) => {
     const e = { ...process.env, ...env }
     if (env.GH_WAIT_REAL === undefined) delete e.GH_WAIT_REAL
+    // #5178: a job's own RUNNER_TEMP/step summary never receive a test's fake calls or warnings
+    if (env.RUNNER_TEMP === undefined) delete e.RUNNER_TEMP
+    if (env.GITHUB_STEP_SUMMARY === undefined) delete e.GITHUB_STEP_SUMMARY
+    delete e.GH_WAIT_REPORT_FILE // #4920: a test never reports a wait to the status app
     const child = spawn(process.execPath, [STANDIN, ...args], { env: e, stdio: ['pipe', 'pipe', ignoreStderr ? 'ignore' : 'pipe'] })
     const out = []; const err = []
     child.stdout.on('data', (c) => out.push(c))
@@ -250,15 +255,54 @@ test('W10 the retry gets the same stdin bytes when - / @- is present; stdin is n
   assert.equal(piped.stdout.toString(), 'got:{"body":"x"}')
 })
 
-test('W11 + real retry: warning lines go to stderr and the step summary, never stdout', async () => {
-  // fake gh: first real call refused; probes refused with a reset already past → the wait is ~0.
-  const f = fakeGh(`
+// fake gh: first real call refused; probes refused with a reset already past → the wait is ~0.
+// Shared by W11 and L1/L2 so the two don't drift.
+const refusingOnceGh = () => fakeGh(`
 const fs = require('fs'), path = require('path'); const a = process.argv.slice(2)
 const reset = Math.floor(Date.now() / 1000) - 30
 if (a[1] === '-i') { process.stdout.write('HTTP/2.0 403 Forbidden\\nX-Ratelimit-Limit: 5000\\nX-Ratelimit-Remaining: 0\\nX-Ratelimit-Used: 5000\\nX-Ratelimit-Reset: ' + reset + '\\nX-Ratelimit-Resource: core\\n\\n{}'); process.exit(1) }
 const n = path.join(__dirname, 'n'); const k = fs.existsSync(n) ? Number(fs.readFileSync(n, 'utf8')) : 0; fs.writeFileSync(n, String(k + 1))
 if (k === 0) { process.stdout.write('{"message":"API rate limit exceeded"}'); process.stderr.write(${JSON.stringify(REAL_REFUSAL)} + '\\n'); process.exit(1) }
 process.stdout.write('second')`)
+
+// Sets process.env keys for the length of fn, then restores them (delete when unset before).
+async function withProcessEnv(vars, fn) {
+  const before = {}
+  for (const k of Object.keys(vars)) { before[k] = Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined; process.env[k] = vars[k] }
+  try { return await fn() } finally {
+    for (const k of Object.keys(vars)) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k] }
+  }
+}
+
+// covers: T1
+test('L1 a job\'s RUNNER_TEMP and GITHUB_STEP_SUMMARY are not inherited by the stand-in', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'gh-wait-job-'))
+  mkdirSync(join(tmp, 'gh-wait'))
+  const summary = join(tmp, 'job-summary.md')
+  writeFileSync(summary, '')
+  const f = refusingOnceGh()
+  await withProcessEnv({ RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: summary }, async () => {
+    const r = await runStandin(['issue', 'view', '1'], { env: { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r' } })
+    assert.equal(r.stdout.toString(), 'second')
+  })
+  assert.ok(!existsSync(join(tmp, 'gh-wait/calls.log')), 'the job\'s calls.log must not get test lines')
+  assert.equal(readFileSync(summary, 'utf8'), '')
+})
+
+// covers: T1
+test('L2 an explicit RUNNER_TEMP still records the refusal', async () => {
+  const tmp2 = mkdtempSync(join(tmpdir(), 'gh-wait-explicit-'))
+  mkdirSync(join(tmp2, 'gh-wait'))
+  const f = refusingOnceGh()
+  const r = await runStandin(['issue', 'view', '1'], { env: { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r', RUNNER_TEMP: tmp2 } })
+  assert.equal(r.stdout.toString(), 'second')
+  const log = join(tmp2, 'gh-wait/calls.log')
+  assert.ok(existsSync(log))
+  assert.ok(readFileSync(log, 'utf8').split('\n').filter(Boolean).some((l) => JSON.parse(l).r === 1))
+})
+
+test('W11 + real retry: warning lines go to stderr and the step summary, never stdout', async () => {
+  const f = refusingOnceGh()
   const summary = join(f.dir, 'summary.md')
   writeFileSync(summary, '')
   const env = { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r', GITHUB_STEP_SUMMARY: summary }
@@ -713,6 +757,14 @@ test('C2 a refused try, its two probes, then success — four lines in order; ou
     { c: 'core', t: fp, n: 1, p: 0, r: 1 },
     { c: 'core', t: fp, n: 1, p: 0, r: 0 },
     { c: 'graphql', t: fp, n: 1, p: 0, r: 0 },
+    {
+      x: 1, cmd: 'api', why: 'rate limit exceeded', k: 'hourly', res: 'core',
+      probes: {
+        core: { status: 403, left: 0, limit: 5000, reset },
+        graphql: { status: 200, left: 4000, limit: 5000, reset: Math.floor(NOW0 / 1000) + 3000 },
+      },
+      d: 'wait', s: 65,
+    },
     { c: 'core', t: fp, n: 1, p: 0, r: 0 },
   ])
 })
@@ -755,7 +807,11 @@ test('C4 waitOnLimit: one line per HTTP try, counter from x-ratelimit-resource, 
   g.client.auth = async () => ({ token: TOKEN })
   waitOnLimit(g.client, g.deps)
   assert.equal(await g.send({ method: 'POST', url: '/graphql' }), good)
-  assert.deepEqual(d2.log(), [{ c: 'graphql', t: fp, n: 1, p: 0, r: 1 }, { c: 'graphql', t: fp, n: 1, p: 0, r: 0 }])
+  assert.deepEqual(d2.log(), [
+    { c: 'graphql', t: fp, n: 1, p: 0, r: 1 },
+    { x: 1, cmd: 'POST /graphql', why: 'RATE_LIMITED', k: 'hourly', res: 'graphql', probes: { graphql: { status: 200, left: 0, limit: null, reset: BASE + 60 } }, d: 'wait', s: 65 },
+    { c: 'graphql', t: fp, n: 1, p: 0, r: 0 },
+  ])
 
   // no auth on the client, and a request that throws without a response → 'none', other; error unchanged
   const d3 = countDir()
@@ -867,4 +923,159 @@ test('C13 the save action: pinned upload, 3-day retention, ignore missing file, 
   const stdout = execFileSync('bash', ['-c', run.map((l) => l.trim()).join('\n')], { env, cwd: tmp }).toString()
   assert.match(stdout, /^::notice::GitHub calls this job \(App\): core 0, graphql 0, search 1, other 0/)
   assert.match(readFileSync(join(tmp, 'out'), 'utf8'), /^name=gh-calls_pipeline-metrics_plan-review-x_a2_c0_g0_s1_o0_p0_r0_w0_x[0-9a-f]{8}\n$/)
+})
+
+// ── R: refusal lines (#4966) — every try that waited or gave up leaves one line the save step prints ──────────────────
+const xLines = (d) => d.log().filter((l) => l.x)
+const at = (sec) => new Date(sec * 1000).toISOString().slice(11, 19)
+const saveOut = (env) => { const out = []; saveCalls(env, { rand: () => 'deadbeef', writeOut: (s) => out.push(s) }); return out }
+
+test('R1 stand-in: a refused gh api with the core probe at 0 left → one hourly/core/wait line, printed after the unchanged totals line', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 300
+  const d = countDir()
+  const env = SAVE_ENV(d.tmp, { GH_TOKEN: TOKEN })
+  const h = harness({ main: refusedOnce(), rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset }), stderr: REST_REFUSAL }), env })
+  assert.equal(await h.run(), 0)
+  const x = xLines(d)
+  assert.equal(x.length, 1)
+  assert.equal(x[0].k, 'hourly'); assert.equal(x[0].res, 'core'); assert.equal(x[0].d, 'wait'); assert.equal(x[0].cmd, 'api')
+  assert.equal(x[0].probes.core.left, 0)
+  const out = saveOut(env)
+  assert.equal(out[0], "::notice::GitHub calls this job (App): core 3, graphql 1, search 0, other 0 (paged 0, refused 1); with the job's own token: 0\n")
+  assert.equal(out[1], `gh-wait refused: gh api — hourly limit (rate limit exceeded), core 0/5000 left reset ${at(reset)} UTC (HTTP 403), graphql 4000/5000 left reset ${at(Math.floor(NOW0 / 1000) + 3000)} UTC → waited 305 s\n`)
+  assert.equal(out.length, 2)
+})
+
+test('R2 a refused gh issue view while both probes say 200 and 4600 left → res null, both numbers kept and printed', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 3000
+  const d = countDir()
+  const env = SAVE_ENV(d.tmp, { GH_TOKEN: TOKEN })
+  const h = harness({
+    args: ['issue', 'view', '12'],
+    main: refusedOnce(),
+    rest: () => ({ code: 0, stdout: hdr({ remaining: 4600, reset }), stderr: '' }),
+    gql: () => ({ code: 0, stdout: hdr({ remaining: 4600, reset, resource: 'graphql' }), stderr: '' }),
+    env,
+  })
+  assert.equal(await h.run(), 0)
+  const [x, more] = xLines(d)
+  assert.equal(more, undefined)
+  assert.equal(x.cmd, 'issue view')
+  assert.equal(x.res, null)
+  assert.equal(x.probes.core.left, 4600)
+  assert.equal(x.probes.graphql.left, 4600)
+  assert.equal(x.s, 60)
+  assert.equal(saveOut(env)[1], `gh-wait refused: gh issue view — hourly limit (rate limit exceeded), core 4600/5000 left reset ${at(reset)} UTC, graphql 4600/5000 left reset ${at(reset)} UTC → waited 60 s\n`)
+})
+
+test('R3 a secondary limit → k secondary, s 60, why secondary', async () => {
+  const d = countDir()
+  const h = harness({ main: (n) => (n === 0 ? { code: 1, stdout: '', stderr: SECONDARY } : { code: 0, stdout: 'ok', stderr: '' }), env: { RUNNER_TEMP: d.tmp } })
+  assert.equal(await h.run(), 0)
+  const x = xLines(d)
+  assert.equal(x.length, 1)
+  assert.equal(x[0].k, 'secondary'); assert.equal(x[0].s, 60); assert.equal(x[0].why, 'secondary'); assert.equal(x[0].d, 'wait')
+})
+
+test('R4 a reset beyond the budget → d give-up, s null, printed → gave up', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 3600
+  const d = countDir()
+  const env = SAVE_ENV(d.tmp)
+  const h = harness({
+    main: () => ({ code: 4, stdout: '', stderr: REST_REFUSAL }),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset }), stderr: REST_REFUSAL }),
+    env,
+  })
+  assert.equal(await h.run(), 4)
+  const x = xLines(d)
+  assert.equal(x.length, 1)
+  assert.equal(x[0].d, 'give-up'); assert.equal(x[0].s, null)
+  assert.match(saveOut(env)[1], /→ gave up\n$/)
+})
+
+test('R5 (hook half) waitOnLimit: a GraphQL RATE_LIMITED answer and a REST limit 403 → one line each, counter from the headers, no digits in cmd', async () => {
+  const d = countDir()
+  const limited = { status: 200, headers: { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(BASE + 120), 'x-ratelimit-resource': 'graphql' }, data: { errors: [{ type: 'RATE_LIMITED', message: 'API rate limit already exceeded for installation ID 1' }] } }
+  const rest403 = httpError(403, 'API rate limit exceeded for installation ID 1', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(BASE + 60), 'x-ratelimit-resource': 'core' })
+  const h = octo([limited, OK, rest403, OK], { env: { RUNNER_TEMP: d.tmp } })
+  waitOnLimit(h.client, h.deps)
+  await h.send({ method: 'POST', url: '/graphql' })
+  await h.send({ method: 'post', url: '/repos/o/r/pulls/123/merge?x=1' })
+  const x = xLines(d)
+  assert.equal(x.length, 2)
+  assert.deepEqual(x[0], { x: 1, cmd: 'POST /graphql', why: 'RATE_LIMITED', k: 'hourly', res: 'graphql', probes: { graphql: { status: 200, left: 0, limit: 5000, reset: BASE + 120 } }, d: 'wait', s: 125 })
+  assert.equal(x[1].cmd, 'POST /repos/o/r/pulls/N/merge')
+  assert.doesNotMatch(x[1].cmd, /\d/)
+  assert.equal(x[1].why, 'rate limit exceeded')
+  assert.equal(x[1].res, 'core')
+  assert.equal(x[1].probes.core.left, 0)
+})
+
+test('R6 (hook half) a non-limit 403 through waitOnLimit leaves no refusal line', async () => {
+  const d = countDir()
+  const e = httpError(403, 'Resource not accessible by integration')
+  const h = octo([e], { env: { RUNNER_TEMP: d.tmp } })
+  waitOnLimit(h.client, h.deps)
+  await assert.rejects(h.send({ url: '/x' }), (got) => got === e)
+  assert.equal(d.log().length, 1)
+  assert.deepEqual(xLines(d), [])
+})
+
+test('R7 21 refusals → 20 lines + … and 1 more; no log dir or no env → no throw, nothing written', () => {
+  const d = countDir()
+  const env = SAVE_ENV(d.tmp)
+  for (let i = 0; i < 21; i++) recordRefusal(env, { cmd: `api`, why: 'rate limit exceeded', k: 'hourly', res: null, probes: {}, d: 'wait', s: i })
+  const out = saveOut(env)
+  assert.equal(out.length, 22)
+  assert.equal(out[1], 'gh-wait refused: gh api — hourly limit (rate limit exceeded), no counter → waited 0 s\n')
+  assert.equal(out[20], 'gh-wait refused: gh api — hourly limit (rate limit exceeded), no counter → waited 19 s\n')
+  assert.equal(out[21], '… and 1 more\n')
+  const bare = mkdtempSync(join(tmpdir(), 'ghw-norefusal-'))
+  assert.doesNotThrow(() => recordRefusal({ RUNNER_TEMP: bare }, { d: 'wait' }))
+  assert.deepEqual(readdirSync(bare), [])
+  assert.doesNotThrow(() => recordRefusal({}, { d: 'wait' }))
+  assert.doesNotThrow(() => recordRefusal(undefined, { d: 'wait' }))
+})
+
+test('R8 totals and the artifact name ignore refusal lines; a refusal line has no count key', () => {
+  const a = countDir(); const b = countDir()
+  const ea = SAVE_ENV(a.tmp); const eb = SAVE_ENV(b.tmp)
+  for (const env of [ea, eb]) {
+    recordCall(env, { counter: 'core', token: TOKEN, refused: true })
+    recordCall(env, { counter: 'graphql', token: TOKEN })
+  }
+  recordRefusal(ea, { cmd: 'api', why: 'rate limit exceeded', k: 'hourly', res: 'core', probes: { core: probeView({ status: 403, remaining: 0, limit: 5000, reset: BASE }) }, d: 'wait', s: 5 })
+  recordRefusal(ea, { cmd: 'GET /x', k: 'secondary', d: 'give-up' })
+  const ra = saveCalls(ea, { rand: () => 'deadbeef', writeOut: () => {} })
+  const rb = saveCalls(eb, { rand: () => 'deadbeef', writeOut: () => {} })
+  assert.deepEqual(ra.totals, rb.totals)
+  assert.equal(ra.name, rb.name)
+  const x = xLines(a)
+  assert.equal(x.length, 2)
+  for (const l of x) for (const key of ['n', 'c', 't', 'p', 'r']) assert.ok(!(key in l), `refusal line has ${key}`)
+})
+
+test('R9 the stand-in: stdout, stderr and exit code byte-identical with and without refusal logging; exactly one refusal line', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 60
+  const mk = (env) => harness({ args: ['issue', 'view', '7'], main: refusedOnce('{"ok":9}'), rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset }), stderr: REST_REFUSAL }), env })
+  const d = countDir()
+  const counted = mk({ RUNNER_TEMP: d.tmp, GH_TOKEN: TOKEN })
+  const plain = mk({})
+  assert.equal(await counted.run(), await plain.run())
+  assert.equal(counted.out(), plain.out())
+  assert.equal(counted.err(), plain.err())
+  assert.equal(xLines(d).length, 1)
+})
+
+test('limitWording / cmdFromArgs / cmdFromRequest: GitHub wording only, secondary first; words only; no digits or query', () => {
+  assert.equal(limitWording(SECONDARY + ' API rate limit exceeded'), 'secondary')
+  assert.equal(limitWording(GRAPHQL_REFUSAL), 'already exceeded')
+  assert.equal(limitWording('RATE_LIMITED x'), 'RATE_LIMITED')
+  assert.equal(limitWording(REAL_REFUSAL), 'rate limit exceeded')
+  assert.equal(limitWording('Too many (HTTP 429)'), 'HTTP 429')
+  assert.equal(limitWording('Not Found (HTTP 404)'), null)
+  assert.equal(cmdFromArgs(['api', '-i', 'repos/o/r']), 'api')
+  assert.equal(cmdFromArgs(['issue', 'view', '12', '--json', 'state']), 'issue view')
+  assert.equal(cmdFromArgs(['pr', 'list', '--state', 'open']), 'pr list')
+  assert.equal(cmdFromRequest(undefined, '/repos/o/r/issues/123?per_page=5'), 'GET /repos/o/r/issues/N')
 })

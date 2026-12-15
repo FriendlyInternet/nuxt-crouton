@@ -48,6 +48,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -69,6 +70,12 @@ jobs:
           LOOP_STATION_PR: ${{ steps.pr.outputs.number }}
           LOOP_STATION_COMMIT: ${{ github.sha }}
         run: node .claude/skills/loop-station/gather.mjs > loop-station.record.json
+
+      # Say out loud when the real counter was not used, and why (#5237) — the estimate
+      # reads ~26% high, and until now the reason was only logged with LOOP_STATION_DEBUG.
+      - name: Warn when the estimate counter was used
+        run: |
+          node -e 'const r = JSON.parse(require("fs").readFileSync("loop-station.record.json", "utf8")); if (r.tokenizer === "heuristic") console.log("::warning title=Loop Station used the estimate counter::" + (r.tokenizerNote || "no reason recorded"))'
 
       - name: Branch for the data PR (#3490)
         run: |

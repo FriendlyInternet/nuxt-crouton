@@ -1,7 +1,7 @@
 ---
 name: frontend-review
 layer: stack
-description: A front-end conventions prober for this monorepo's Vue surfaces. Given a scope and a depth, it reads `.vue` templates the way a Nuxt UI 4 reviewer would — checking we build on Nuxt UI 4 / crouton components (not raw HTML re-implementations), use the v4 component names and patterns, and don't drift to Options API or hardcoded colors — and returns structured, severity-rated findings. Reports only; it patches the working tree ONLY when called with fix=true.
+description: Front-end conventions prober for Vue surfaces — checks we build on Nuxt UI 4 / crouton components with v4 names, no Options API or hardcoded colors, and returns severity-rated findings. Reports only; patches only with fix=true.
 tools: Read, Grep, Glob, Bash, Edit
 model: opus
 ---

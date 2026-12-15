@@ -18,6 +18,7 @@
  * ```
  *
  * ## Registered Collections
+ * - mainArticles (main/articles)
  * - mainItems (main/items)
  */
 
@@ -26,6 +27,14 @@ export const queryRegistry: Record<string, {
   getByIds: () => Promise<(teamId: string, ids: string[]) => Promise<any[]>>
   access?: () => Promise<any>
 }> = {
+  mainArticles: {
+    getAll: () => import('~~/layers/main/collections/articles/server/database/queries')
+      .then(m => m.getAllMainArticles),
+    getByIds: () => import('~~/layers/main/collections/articles/server/database/queries')
+      .then(m => m.getMainArticlesByIds),
+    access: () => import('~~/layers/main/collections/articles/server/database/queries')
+      .then((m: any) => m.MainArticlesAccess),
+  },
   mainItems: {
     getAll: () => import('~~/layers/main/collections/items/server/database/queries')
       .then(m => m.getAllMainItems),

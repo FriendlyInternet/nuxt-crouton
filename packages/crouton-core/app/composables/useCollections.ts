@@ -43,6 +43,8 @@ interface CollectionConfig {
    * 'inline' renders an editor panel beside the collection layout (split-view).
    */
   container?: 'slideover' | 'modal' | 'dialog' | 'inline'
+  /** `false` hides the History button in the edit form. Default: shown when Activité is installed. */
+  history?: boolean
   apiPath?: string
   displayName?: string
   defaultPagination?: {
@@ -101,7 +103,8 @@ interface CollectionConfig {
    *   enabled: true,           // Show in admin sidebar (default: true)
    *   icon: 'i-lucide-users',  // Lucide icon class
    *   label: 'Users',          // Override display name
-   *   order: 10                // Sort order in navigation
+   *   order: 10,               // Sort order in navigation
+   *   topLevel: true           // own entry in the app area, next to Pages/Media
    * }
    */
   adminNav?: {
@@ -109,7 +112,18 @@ interface CollectionConfig {
     icon?: string
     label?: string
     order?: number
+    /**
+     * Show as its own entry in the app area of the admin sidebar and the Manage site menu
+     * (after the collection groups, next to Pages/Media), instead of inside its
+     * Content/Media/Collections group. Default: false.
+     */
+    topLevel?: boolean
   }
+  /**
+   * i18n key for the singular name used in form titles and the save button;
+   * falls back to the English name from the key (#4768).
+   */
+  labelSingular?: string
   /**
    * Display config: maps display roles (title, image, badge, etc.) to field names.
    * Used by useDisplayConfig() and display components (Card, Detail, CardMini).

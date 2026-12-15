@@ -271,7 +271,8 @@ export class CollabRoom implements DurableObject {
     if (url.pathname === '/ws') {
       // WebSocket upgrade
       const pair = new WebSocketPair()
-      const [client, server] = Object.values(pair)
+      const client = pair[0]
+      const server = pair[1]
 
       await this.handleSession(server, userId, teamId)
 

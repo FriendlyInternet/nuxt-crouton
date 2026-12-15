@@ -7,6 +7,7 @@
     "collapse": "Samenvouwen naar zijbalk",
     "expand": "Uitbreiden naar volledig scherm",
     "close": "Sluiten",
+    "history": "Geschiedenis",
     "dragToReorder": "Slepen om te herordenen",
     "metaSettings": "Meta-instellingen",
     "sendingUpdate": "Wijziging versturen...",
@@ -295,5 +296,10 @@
   "collab": {
     "editingCount": "{count} bewerken",
     "currentlyEditing": "Nu aan het bewerken:"
+  },
+  "filters": {
+    "label": "Filters",
+    "activeLabel": "Filters, {count} actief",
+    "clearAll": "Filters wissen"
   }
 }

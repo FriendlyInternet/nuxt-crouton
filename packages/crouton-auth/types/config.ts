@@ -340,6 +340,8 @@ export interface UIConfig {
   showSocialLogin?: boolean
   /**
    * Show the "Go home" escape button in the auth modal (default: true).
+   * Over a crouton-pages public site page it goes to that site's home
+   * (`/<team>/<locale>` or `/<team>`); anywhere else to '/'.
    * Set to false for apps with no public landing page, where '/' just
    * bounces signed-out users back to login (the button would otherwise
    * strand them on a redirect loop).
@@ -417,6 +419,15 @@ export interface CroutonAuthConfig {
   mcpOAuth?: boolean
 
   /**
+   * Tool scopes Claude may ask for, read only when `mcpOAuth` is on (#4698).
+   * Default `['pages']`. An app that brings its own tools names its scope here
+   * and ships `auth.consent.scopes.<scope>` in its own locale files.
+   *
+   * @default ['pages']
+   */
+  mcpScopes?: string[]
+
+  /**
    * Application name
    *
    * Used for auto-created team names and display purposes.
@@ -434,6 +445,12 @@ export interface CroutonAuthConfig {
    *   first sign-in). Enforced on the server in a `user.create.before` hook;
    *   the UI also hides the "Create account" links. The site admin can still
    *   create users (server-side `auth.api` calls are trusted).
+   *
+   * Site owner (#5192): `CROUTON_OWNER_EMAIL` is a server-only environment
+   * variable, NOT a config key. It is read at run time (per request). With
+   * `signup: 'invite'`, that e-mail can sign up without an invitation. In a
+   * `teams.defaultTeamSlug` app it becomes the team's owner instead of
+   * "whoever joins first". It never reaches the browser.
    *
    * @default 'open'
    */

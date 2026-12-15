@@ -20,6 +20,7 @@ import { organization, twoFactor, magicLink, admin, haveIBeenPwned, jwt, type Tw
 import { i18n } from '@better-auth/i18n'
 import { mcp } from '@better-auth/mcp'
 import { mcpScopes } from './mcp-scopes'
+import { resolveMcpScopes } from '../../shared/utils/mcp-scopes'
 import { mcpClientCleanup } from './mcp-oauth'
 import { passkey } from '@better-auth/passkey'
 import { sql } from 'drizzle-orm'
@@ -28,6 +29,7 @@ import { isSuperAdminUser } from '../../shared/utils/auth'
 import { resolveInitialOrgId, getOrgBySlug } from './session-org'
 import { buildAccessControl, setAccessControl, type CroutonAccessControl } from './access'
 import { buildAuthHooks, seedTeamAdminRole } from './team-admin-role'
+import { getOwnerEmail, isOwnerEmail, defaultTeamRole, mayWarnNoOwner, markWarnedNoOwner } from './owner-email'
 import type { BetterAuthOptions } from 'better-auth'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type {
@@ -476,8 +478,12 @@ function buildSessionConfig(sessionConfig?: SessionConfig): BetterAuthOptions['s
  * - No `ctx.request` → allowed: a trusted server-side `auth.api.*` call that
  *   didn't come through the HTTP handler (e.g. crouton-admin's super-admin
  *   "create user" route calls `auth.api.signUpEmail` with no headers).
+ * - The site owner's e-mail (`CROUTON_OWNER_EMAIL`, server-only env, read per
+ *   request — #5192) → allowed without an invitation.
  * - Otherwise the email must have a pending, unexpired invitation, else
- *   403 `SIGNUP_INVITE_ONLY`.
+ *   403 `SIGNUP_INVITE_ONLY`. On that refusal, when no owner e-mail is set and
+ *   the default team has no owner yet, a one-time warning says nobody can
+ *   create the first account.
  *
  * The lookup goes through better-auth's adapter (not raw SQL) because
  * `invitation.expiresAt` is stored in unix SECONDS; the adapter hands back a
@@ -489,28 +495,78 @@ function buildSessionConfig(sessionConfig?: SessionConfig): BetterAuthOptions['s
  * crouton-email installed (e-mail verification on, #3141) that pre-registered
  * account can't sign in until the mailbox owner verifies it.
  */
-export function signupGate(config: Pick<CroutonAuthConfig, 'signup'>) {
+export function signupGate(config: Pick<CroutonAuthConfig, 'signup' | 'teams'>) {
   return async (user: { email: string }, ctx?: any): Promise<void> => {
-    if (config.signup !== 'invite') return
-    if (!ctx?.request) return
+    if (!gateApplies(config, ctx)) return
 
-    const email = String(user.email ?? '').toLowerCase()
-    const rows: Array<{ expiresAt: Date | string | number }> = await ctx.context.adapter.findMany({
-      model: 'invitation',
-      where: [
-        { field: 'email', value: email },
-        { field: 'status', value: 'pending' }
-      ]
+    const email = normalizeEmail(user.email)
+    const ownerEmail = getOwnerEmail()
+    if (await mayCreateAccount(email, ownerEmail, ctx)) return
+
+    await warnIfNoOwner(config, ctx, ownerEmail)
+    throw new APIError('FORBIDDEN', {
+      message: 'Sign-up is by invitation only',
+      code: 'SIGNUP_INVITE_ONLY'
     })
-    const now = new Date()
-    const hasValidInvite = rows.some(r => new Date(r.expiresAt) > now)
-    if (!hasValidInvite) {
-      throw new APIError('FORBIDDEN', {
-        message: 'Sign-up is by invitation only',
-        code: 'SIGNUP_INVITE_ONLY'
-      })
-    }
   }
+}
+
+/** Invite-only, and the creation came through the HTTP handler (not a trusted server call). */
+function gateApplies(config: Pick<CroutonAuthConfig, 'signup'>, ctx?: any): boolean {
+  return config.signup === 'invite' && !!ctx?.request
+}
+
+function normalizeEmail(email: unknown): string {
+  return String(email ?? '').toLowerCase()
+}
+
+/** The owner e-mail (#5192), or an e-mail with a pending, unexpired invitation. */
+async function mayCreateAccount(email: string, ownerEmail: string | undefined, ctx: any): Promise<boolean> {
+  return isOwnerEmail(email, ownerEmail) || await hasValidInvitation(email, ctx)
+}
+
+async function hasValidInvitation(email: string, ctx: any): Promise<boolean> {
+  const rows: Array<{ expiresAt: Date | string | number }> = await ctx.context.adapter.findMany({
+    model: 'invitation',
+    where: [
+      { field: 'email', value: email },
+      { field: 'status', value: 'pending' }
+    ]
+  })
+  const now = new Date()
+  return rows.some(r => new Date(r.expiresAt) > now)
+}
+
+/**
+ * Invite-only + default team + no owner yet + no CROUTON_OWNER_EMAIL → nobody
+ * can ever create the first account. Say so once (#5192). Runs only on the
+ * refusal path, so the normal sign-up path pays nothing.
+ */
+async function warnIfNoOwner(config: Pick<CroutonAuthConfig, 'teams'>, ctx: any, ownerEmail: string | undefined): Promise<void> {
+  const slug = config.teams?.defaultTeamSlug
+  if (!mayWarnNoOwner(ownerEmail, slug)) return
+  // A diagnostic must never change the refusal itself — a failed lookup counts as "has an owner"
+  const hasOwner = await teamHasOwner(ctx, slug!).catch(() => true)
+  if (hasOwner) return
+  markWarnedNoOwner()
+  console.warn('[crouton/auth] CROUTON_OWNER_EMAIL is not set: nobody can create the first account')
+}
+
+/** The team with this slug exists and has an `owner` member (a missing team has none). */
+async function teamHasOwner(ctx: any, slug: string): Promise<boolean> {
+  const org = await ctx.context.adapter.findOne({
+    model: 'organization',
+    where: [{ field: 'slug', value: slug }]
+  })
+  if (!org) return false
+  const owners: unknown[] = await ctx.context.adapter.findMany({
+    model: 'member',
+    where: [
+      { field: 'organizationId', value: org.id },
+      { field: 'role', value: 'owner' }
+    ]
+  })
+  return owners.length > 0
 }
 
 function buildDatabaseHooks(
@@ -649,11 +705,15 @@ async function ensureDefaultOrgExists(
  * Creates a member record for the user in the default organization.
  * Idempotent - checks if membership already exists before inserting.
  *
+ * Role: when `CROUTON_OWNER_EMAIL` is set (server-only env, read per call —
+ * #5192), only that e-mail becomes `owner` and everyone else `member`. When it
+ * is not set, the first member of the team becomes `owner` (the old rule).
+ *
  * @param db - Drizzle database instance
  * @param userId - User ID to add
  * @param slug - Default team slug from config
  */
-async function addUserToDefaultOrg(
+export async function addUserToDefaultOrg(
   db: DrizzleD1Database<Record<string, unknown>>,
   userId: string,
   slug: string
@@ -671,12 +731,7 @@ async function addUserToDefaultOrg(
   `)
 
   if (existing.length === 0) {
-    // First user to join the default org becomes owner; everyone after is member
-    const memberCount = await db.all<{ count: number }>(sql`
-      SELECT COUNT(*) as count FROM member WHERE organizationId = ${org.id}
-    `)
-    const isFirstUser = (memberCount[0]?.count ?? 0) === 0
-    const role = isFirstUser ? 'owner' : 'member'
+    const role = await defaultTeamJoinRole(db, org.id, userId)
     const memberId = crypto.randomUUID()
     const now = new Date().toISOString()
     await db.run(sql`
@@ -684,6 +739,28 @@ async function addUserToDefaultOrg(
       VALUES (${memberId}, ${org.id}, ${userId}, ${role}, ${now})
     `)
   }
+}
+
+/** Owner e-mail set → only it becomes owner; otherwise the first joiner does (#5192). */
+async function defaultTeamJoinRole(
+  db: DrizzleD1Database<Record<string, unknown>>,
+  orgId: string,
+  userId: string
+): Promise<'owner' | 'member'> {
+  const memberCount = await db.all<{ count: number }>(sql`
+    SELECT COUNT(*) as count FROM member WHERE organizationId = ${orgId}
+  `)
+  const ownerEmail = getOwnerEmail()
+  // Only queried when an owner e-mail is set, so the no-owner path is unchanged
+  const email = ownerEmail ? await userEmail(db, userId) : undefined
+  return defaultTeamRole({ email, ownerEmail, memberCount: memberCount[0]?.count ?? 0 })
+}
+
+async function userEmail(db: DrizzleD1Database<Record<string, unknown>>, userId: string): Promise<string | undefined> {
+  const rows = await db.all<{ email: string }>(sql`
+    SELECT email FROM "user" WHERE id = ${userId}
+  `)
+  return rows[0]?.email
 }
 
 // ============================================================================
@@ -878,7 +955,7 @@ function buildPlugins(
   if (config.mcpOAuth) {
     plugins.push(
       jwt(),
-      mcp(buildMcpOAuthOptions(baseURL)),
+      mcp(buildMcpOAuthOptions(baseURL, resolveMcpScopes(config.mcpScopes))),
       mcpClientCleanup()
     )
   }
@@ -889,7 +966,7 @@ function buildPlugins(
 /**
  * Options for the `mcp()` sign-in provider (#4096). Exported for tests.
  */
-export function buildMcpOAuthOptions(baseURL: string) {
+export function buildMcpOAuthOptions(baseURL: string, scopes: string[] = mcpScopes) {
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
   return {
     resource: `${base}/mcp`,
@@ -897,7 +974,7 @@ export function buildMcpOAuthOptions(baseURL: string) {
     consentPage: '/auth/consent',
     // Replaces the library defaults. offline_access is needed for a refresh
     // token (without it the connection dies after the 1-hour access token).
-    scopes: ['offline_access', ...mcpScopes],
+    scopes: ['offline_access', ...scopes],
     allowDynamicClientRegistration: true,
     // Claude is a public client: it registers without a login.
     allowUnauthenticatedClientRegistration: true,

@@ -239,6 +239,13 @@ export interface LayoutTree {
    * creates a copy. On a clash with a nested sub-layout's map, the outer level wins.
    */
   sources?: Record<string, LayoutSourceSettings>
+  /**
+   * Where a folded pane opens when its tab is tapped (#5015). `'page'` = in the
+   * page-level `CroutonPanel` (full height over the whole page) on a published / view
+   * renderer; absent = inside the layout's own box (the in-box drawer, the default).
+   * The editor frame always opens folds inside the layout.
+   */
+  foldedOpen?: 'page'
 }
 
 /** Settings for one store copy in `LayoutTree.sources` (#3650). */

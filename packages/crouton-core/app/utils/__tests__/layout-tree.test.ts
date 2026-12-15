@@ -296,6 +296,27 @@ describe('sanitizeLayoutTree — keeps store wiring (#3650)', () => {
   })
 })
 
+describe('sanitizeLayoutTree — where folded panes open (#5015)', () => {
+  const root = { type: 'leaf', blockId: 'a' } as const
+
+  it('(S1) keeps `foldedOpen: \'page\'`', () => {
+    expect(sanitizeLayoutTree({ renderer: 'panes', root, foldedOpen: 'page' })).toEqual({ renderer: 'panes', root, foldedOpen: 'page' })
+  })
+
+  it('(S1) drops any other `foldedOpen` value', () => {
+    for (const foldedOpen of ['x', 'layout', true, 1, null, { page: true }]) {
+      const clean = sanitizeLayoutTree({ renderer: 'panes', root, foldedOpen })
+      expect(clean).toEqual({ renderer: 'panes', root })
+      expect(clean).not.toHaveProperty('foldedOpen')
+    }
+  })
+
+  it('(S1) keeps it on a nested sub-layout too', () => {
+    const clean = sanitizeLayoutTree({ root: { type: 'nested', layout: { root, foldedOpen: 'page' } } })
+    expect(clean?.root.type === 'nested' ? clean.root.layout.foldedOpen : undefined).toBe('page')
+  })
+})
+
 describe('sanitizeLayoutTree — retired auto layout fields (#3919)', () => {
   it('drops auto and every size (leaf, split, nested, breakpoint root) but keeps defaultSize', () => {
     const clean = sanitizeLayoutTree({

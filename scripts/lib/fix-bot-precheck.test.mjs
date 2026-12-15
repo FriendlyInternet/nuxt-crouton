@@ -58,6 +58,64 @@ test('packagesAllowedFor: pkg:* labels unlock those names; an epic head or no is
   assert.match(warned[0], /pkg-label check #5: boom/)
 })
 
+// ── #4908: a Packages-approved: line (no pkg:* label) unlocks the approved packages the PR changes ──
+/** Mock client: `issues.get` → { body, labels }; `paginate` over `pulls.listFiles` → `files` (or throws). */
+const pkgGh = ({ body = '', labels = [], files = [] } = {}) => {
+  const calls = { listFiles: 0 }
+  const github = {
+    rest: { issues: { get: async () => ({ data: { body, labels } }) }, pulls: { listFiles: function listFiles () {} } },
+    paginate: async (fn, args) => {
+      if (fn !== github.rest.pulls.listFiles) return []
+      calls.listFiles++
+      calls.args = args
+      if (files instanceof Error) throw files
+      return files.map(filename => ({ filename }))
+    },
+  }
+  return { github, calls }
+}
+const LINE_4728 = 'Packages-approved: owner yes 1 Dec 21:32 (mint chat) — crouton-auth, crouton-sales, crouton-i18n, crouton-core (type fixes for kassa\'s server check)'
+const at = (github, extra = {}) => packagesAllowedFor({ github, owner: 'o', repo: 'r', issueNumber: 5, prNumber: 9, head: 'work-5', ...extra })
+
+test('#4908 T1: pkg:* labels win and no file list is read', async () => {
+  const { github, calls } = pkgGh({ body: LINE_4728, labels: [{ name: 'pkg:auth' }, 'pkg:i18n'], files: ['packages/crouton-core/a.ts'] })
+  assert.deepEqual(await at(github), { allowed: 'true', names: 'auth i18n' })
+  assert.equal(calls.listFiles, 0)
+})
+
+test('#4908 T2: #4728\'s line with no labels unlocks the changed packages', async () => {
+  const { github, calls } = pkgGh({ body: `## Scope\n\n${LINE_4728}\n`, files: ['packages/crouton-auth/a.ts', 'packages/crouton-core/b.ts', 'apps/kassa/c.ts'] })
+  assert.deepEqual(await at(github), { allowed: 'true', names: 'crouton-auth crouton-core' })
+  assert.deepEqual(calls.args, { owner: 'o', repo: 'r', pull_number: 9, per_page: 100 })
+})
+
+test('#4908 T3: a line scoped to pkg:crouton-i18n unlocks only that package (partial)', async () => {
+  const { github } = pkgGh({ body: 'Packages-approved: ok for pkg:crouton-i18n', files: ['packages/crouton-i18n/a.ts', 'packages/crouton-core/b.ts'] })
+  assert.deepEqual(await at(github), { allowed: 'true', names: 'crouton-i18n' })
+})
+
+test('#4908 T4: no line, or a line only inside a code block → false', async () => {
+  const files = ['packages/crouton-core/b.ts']
+  assert.deepEqual(await at(pkgGh({ body: 'no approval here', files }).github), { allowed: 'false', names: '' })
+  const fenced = 'Example:\n```\nPackages-approved: ok for pkg:crouton-core\n```\n'
+  assert.deepEqual(await at(pkgGh({ body: fenced, files }).github), { allowed: 'false', names: '' })
+})
+
+test('#4908 T5: a line but no packages/ change → false; an epic head with a line → false', async () => {
+  assert.deepEqual(await at(pkgGh({ body: LINE_4728, files: ['apps/kassa/c.ts'] }).github), { allowed: 'false', names: '' })
+  const { github, calls } = pkgGh({ body: LINE_4728, files: ['packages/crouton-core/b.ts'] })
+  assert.deepEqual(await at(github, { head: 'epic/5-x' }), { allowed: 'false', names: '' })
+  assert.equal(calls.listFiles, 0)
+})
+
+test('#4908 T6: the file list cannot be read → false plus one warning', async () => {
+  const warned = []
+  const { github } = pkgGh({ body: LINE_4728, files: new Error('403') })
+  assert.deepEqual(await at(github, { warn: (m) => warned.push(m) }), { allowed: 'false', names: '' })
+  assert.equal(warned.length, 1)
+  assert.match(warned[0], /pkg-line check #5 \(PR #9\): 403/)
+})
+
 // ── T2: rule 6, one exact code per exit path ──
 const go = (fixOutputs, { fixResult = 'success', fixbot = {} } = {}) => ({
   fixbot: { result: 'success', outputs: { proceed: 'true', mode: 'fix', ...fixbot } },

@@ -40,7 +40,23 @@ export const gh = {
   /** #4349: the in-memory `pipeline_items` table (see `boardQueries`). */
   board: [] as any[],
   /** #4349: board writes made by the sync, in order. */
-  boardWrites: [] as Array<{ op: 'create' | 'update' | 'delete', id?: string, data?: any }>
+  boardWrites: [] as Array<{ op: 'create' | 'update' | 'delete', id?: string, data?: any }>,
+  /** #5007: open PRs served after the two sign-off PRs. */
+  extraPulls: [] as any[],
+  /** #5007: issue/PR number → its comments (checked before the 500 switch). */
+  comments: {} as Record<number, unknown[]>,
+  /** #5007: issue number → its body (`GET /issues/{n}`); unset → the default For-humans body. */
+  issueBodies: {} as Record<number, string>,
+  /** #5007: PR number → `mergeable_state` of `GET /pulls/{n}` (default 'blocked'). */
+  mergeable: {} as Record<number, string | null>,
+  /** #5007: head sha → its check runs (default: CI Gate + E2E Gate green). */
+  checkRuns: {} as Record<string, unknown[]>,
+  /** #5007: which ready read answers 500. */
+  failReady: null as null | 'pull' | 'check-runs' | 'actions' | 'status',
+  /** #5007: sub-issues of an issue (the claim walk). */
+  subIssues: {} as Record<number, unknown[]>,
+  /** #5007: PR number → the sha of its one commit (default `sha<n>`; the build-review marker needs hex). */
+  commitSha: {} as Record<number, string>
 }
 
 /**
@@ -92,6 +108,14 @@ export function resetGh() {
   gh.failEpicSearch = false
   gh.board = []
   gh.boardWrites = []
+  gh.extraPulls = []
+  gh.comments = {}
+  gh.issueBodies = {}
+  gh.mergeable = {}
+  gh.checkRuns = {}
+  gh.failReady = null
+  gh.subIssues = {}
+  gh.commitSha = {}
   for (const f of Object.values(boardQueries)) f.mockClear()
   fetchSpy.mockClear()
 }
@@ -119,8 +143,21 @@ function searchRoute(url: URL) {
   return json({ items: epicSearch && gh.epicBehind !== undefined ? [EPIC_ISSUE] : [] })
 }
 function pullsRoute(url: URL) {
-  if (!gh.pagedPulls) return json(signoffPulls())
-  return json(url.searchParams.get('page') === '1' ? draftPulls() : signoffPulls())
+  if (!gh.pagedPulls) return json([...signoffPulls(), ...gh.extraPulls])
+  return json(url.searchParams.get('page') === '1' ? draftPulls() : [...signoffPulls(), ...gh.extraPulls])
+}
+const GREEN_RUNS = [
+  { name: 'CI Gate', status: 'completed', conclusion: 'success', started_at: '2026-11-01T10:00:00Z', completed_at: '2026-11-01T10:10:00Z' },
+  { name: 'E2E Gate', status: 'completed', conclusion: 'success', started_at: '2026-11-01T10:00:00Z', completed_at: '2026-11-01T10:10:00Z' },
+  { name: 'Merge decision', status: 'in_progress', conclusion: null, started_at: '2026-11-01T10:00:00Z', completed_at: null }
+]
+const boom = () => json({ message: 'boom' }, 500)
+const pullRoute = (n: number) =>
+  gh.failReady === 'pull' ? boom() : json({ number: n, mergeable_state: n in gh.mergeable ? gh.mergeable[n] : 'blocked' })
+function checkRunsRoute(sha: string) {
+  if (gh.failReady === 'check-runs') return boom()
+  const runs = gh.checkRuns[sha] ?? GREEN_RUNS
+  return json({ total_count: runs.length, check_runs: runs })
 }
 const mainCommitsRoute = (url: URL) => json(url.searchParams.get('until') === EPIC_COMMENT_AT ? [{ sha: MAIN_SHA }] : [])
 function compareRoute(url: URL) {
@@ -130,13 +167,14 @@ function compareRoute(url: URL) {
 function commentsRoute(n: number) {
   if (n === 900) return json([EPIC_CONFLICT])
   if (gh.quizComments[n]) return json(gh.quizComments[n])
+  if (gh.comments[n]) return json(gh.comments[n])
   return n === gh.failComments ? json({ message: 'boom' }, 500) : json([])
 }
 function prFilesRoute(url: URL, n: number) {
   const page = Number(url.searchParams.get('page') ?? 1)
   return json((gh.prFiles[n] ?? []).slice((page - 1) * 100, page * 100))
 }
-const prCommitsRoute = (n: string) => json([{ sha: `sha${n}`, parents: [{}], commit: { message: 'feat', committer: { name: 'x', date: '2026-11-01T09:00:00Z' } } }])
+const prCommitsRoute = (n: string) => json([{ sha: gh.commitSha[Number(n)] ?? `sha${n}`, parents: [{}], commit: { message: 'feat', committer: { name: 'x', date: '2026-11-01T09:00:00Z' } } }])
 
 /** Path matcher → response; first match wins. */
 const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response]> = [
@@ -146,13 +184,18 @@ const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response]> = [
     return label === gh.failList ? json({ message: 'boom' }, 500) : json(gh.labelled[label] ?? [])
   }],
   [/\/pulls$/, url => pullsRoute(url)],
+  [/\/pulls\/(\d+)$/, (_u, m) => pullRoute(Number(m[1]))],
+  [/\/commits\/([^/]+)\/check-runs$/, (_u, m) => checkRunsRoute(m[1]!)],
+  [/\/commits\/([^/]+)\/status$/, () => (gh.failReady === 'status' ? boom() : json({ state: 'pending', total_count: 0, statuses: [] }))],
+  [/\/actions\/runs$/, () => (gh.failReady === 'actions' ? boom() : json({ total_count: 0, workflow_runs: [] }))],
+  [/\/issues\/(\d+)\/sub_issues$/, (_u, m) => json(gh.subIssues[Number(m[1])] ?? [])],
   [/\/repos\/[^/]+\/[^/]+\/commits$/, url => mainCommitsRoute(url)],
   [/\/compare\//, url => compareRoute(url)],
   [/\/issues\/(\d+)\/comments$/, (_u, m) => commentsRoute(Number(m[1]))],
   [/\/issues\/(\d+)\/events$/, (_u, m) => json(gh.events[Number(m[1])] ?? [])],
   [/\/pulls\/(\d+)\/commits$/, (_u, m) => prCommitsRoute(m[1]!)],
   [/\/pulls\/(\d+)\/files$/, (url, m) => prFilesRoute(url, Number(m[1]))],
-  [/\/issues\/\d+$/, () => json({ body: '## 👤 For humans\nAdds a field to the core.\n\n## 🤖 For agents\n- x' })]
+  [/\/issues\/(\d+)$/, (_u, m) => json({ body: gh.issueBodies[Number(m[1])] ?? '## 👤 For humans\nAdds a field to the core.\n\n## 🤖 For agents\n- x' })]
 ]
 
 /** Fake GitHub as a global `fetch`: answers from ROUTES, 404 otherwise. */

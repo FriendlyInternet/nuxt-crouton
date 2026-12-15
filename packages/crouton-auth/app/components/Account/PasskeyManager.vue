@@ -57,7 +57,7 @@ async function loadPasskeys() {
     passkeys.value = await listPasskeys()
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.passkey.failedToLoadPasskeys')
-    notify.error(t('errors.generic'), { description: message })
+    notify.error(t('errors.generic'), { description: message, target: 'toast' })
   } finally {
     listLoading.value = false
   }
@@ -71,13 +71,13 @@ async function handleAddPasskey() {
       name: t('account.passkey.defaultName', { number: passkeys.value.length + 1 })
     })
 
-    notify.success(t('account.passkey.passkeyAdded'), { description: t('account.passkey.passkeyAddedDescription') })
+    notify.success(t('account.passkey.passkeyAdded'), { description: t('account.passkey.passkeyAddedDescription'), target: 'toast' })
 
     // Reload list
     await loadPasskeys()
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.passkey.failedToAddPasskey')
-    notify.error(t('errors.generic'), { description: message })
+    notify.error(t('errors.generic'), { description: message, target: 'toast' })
   } finally {
     addLoading.value = false
   }
@@ -89,13 +89,13 @@ async function handleDeletePasskey(id: string) {
   try {
     await deletePasskey(id)
 
-    notify.success(t('account.passkey.passkeyRemoved'), { description: t('account.passkey.passkeyRemovedDescription') })
+    notify.success(t('account.passkey.passkeyRemoved'), { description: t('account.passkey.passkeyRemovedDescription'), target: 'toast' })
 
     // Remove from local list
     passkeys.value = passkeys.value.filter(p => p.id !== id)
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.passkey.failedToDeletePasskey')
-    notify.error(t('errors.generic'), { description: message })
+    notify.error(t('errors.generic'), { description: message, target: 'toast' })
   } finally {
     deleteLoading.value = null
   }

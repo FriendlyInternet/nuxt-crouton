@@ -3,7 +3,7 @@ import { eq, and, desc, asc, inArray, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import * as tables from './schema'
 import type { PagesPage, NewPagesPage } from '../../types'
-import { user } from '~~/server/db/schema'
+import { user } from '@fyit/crouton-auth/server/database/schema/auth'
 
 // Overload order matters: the paginated signature (required `limit`) must come
 // first so non-paginated calls fall through to the array overload.

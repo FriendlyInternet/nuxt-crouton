@@ -9,6 +9,11 @@
  * 3. Add domain form
  * 4. DNS instructions for pending domains
  */
+withDefaults(defineProps<{
+  /** Hide the title (the page draws its own CroutonPageHeader); the description stays (#4929) */
+  hideHeader?: boolean
+}>(), { hideHeader: false })
+
 const { teamSlug, teamId } = useTeamContext()
 // Managing custom domains is the `team:domains` action (#4105)
 const isAdmin = useCan('team:domains')
@@ -193,10 +198,16 @@ fetchDomains()
   <div class="space-y-6">
     <!-- Header -->
     <div>
-      <h3 class="text-lg font-semibold">
+      <h3
+        v-if="!hideHeader"
+        class="text-lg font-semibold"
+      >
         {{ t('teams.domains.title') || 'Domains' }}
       </h3>
-      <p class="text-sm text-muted mt-1">
+      <p
+        class="text-sm text-muted"
+        :class="{ 'mt-1': !hideHeader }"
+      >
         {{ t('teams.domains.description') || 'Manage custom domains and public site settings for your team.' }}
       </p>
     </div>

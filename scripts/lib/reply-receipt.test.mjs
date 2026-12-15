@@ -21,6 +21,8 @@ test('T1 receiptLine: every starts/kind in the ticket table, in fixed plain word
     [{ kind: 'resume', starts: 'replan-with-yes' }, 'read as **yes** → re-planning with your yes'],
     [{ kind: 'resume', starts: 'replan-with-feedback' }, 'read as **a comment** → passed to the planner'],
     [{ kind: 'resume', starts: 'answer-worker' }, 'read as **your answer** → passed to the worker'],
+    // covers: T8 (#4957)
+    [{ kind: 'resume', starts: 'answer-ticket-revise' }, 'read as **your answer** → rewriting the ticket with it'],
     [{ kind: 'approve-plan' }, 'read as **ok with a reason** → plan approved, building'],
     [{ kind: 'plan-needs-reason' }, 'read as **ok without a reason** → asked you for the reason'],
     [{ kind: 'resume' }, 'read as **a reply** → the paused work picks it up'],

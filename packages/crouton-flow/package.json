@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-flow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Vue Flow integration for nuxt-crouton - graph/DAG visualization for collections",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -22,15 +22,15 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
-    "typecheck": "nuxt typecheck",
+    "typecheck": "nuxt prepare --extends ../crouton-auth --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.x",
-    "@fyit/crouton-core": "workspace:0.x",
-    "@fyit/crouton-collab": "workspace:0.x",
+    "@fyit/crouton-auth": "workspace:0.2.0",
+    "@fyit/crouton-core": "workspace:0.2.0",
+    "@fyit/crouton-collab": "workspace:0.2.0",
     "nuxt": "^3.0.0 || ^4.0.0"
   },
   "dependencies": {

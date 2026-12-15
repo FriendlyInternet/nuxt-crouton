@@ -7,6 +7,7 @@
 
 import { fileMatchesAny } from './deploy-detect.mjs'
 import { closesNumbers } from './epic-ready.mjs'
+import { okAsk } from './lib/ok-ask.mjs'
 
 /** Hidden marker that makes the card idempotent — one card per epic, plus one re-test card per landed `not ok` fix (#4039). */
 export const CARD_MARKER = '<!-- test-card -->'
@@ -231,7 +232,7 @@ export function buildCard({ epicNumber, title = '', app = '', stagingUrl = '', r
     ...list.map(c => `- Check: ${c}`),
     ...(app && crudChecked === false ? ['', NOT_CHECKED_LINE] : []),
     '',
-    'Reply `ok`, or `not ok: <what is wrong>`.'
+    `${okAsk('marks the test passed and closes the step', { notOk: '<what is wrong>' })}.`
   ].join('\n')
 }
 

@@ -11,7 +11,7 @@
  * </script>
  * ```
  */
-import { requireAuthClient } from '../../types/auth-client'
+import { requireAuthClient } from '../utils/authClient'
 
 export function usePasswordReset() {
   const { t } = useT()

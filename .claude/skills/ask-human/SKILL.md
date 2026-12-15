@@ -1,7 +1,7 @@
 ---
 name: ask-human
 layer: method
-description: Emit a blocking question the owner can read in ~10 seconds and answer in one reply — the scannable, recommendation-first handoff every agent posts when it hits a fork it can't own. Leads with the one decision + a recommendation, carries the 🤖 provenance header, doubles as the #639 resume brief. Use the moment you decide (via the AGENTS.md decide-vs-ask test) that a fork is genuinely the human's, or when asked to "ask the human", "post a blocking question", "hand this off", run /ask-human.
+description: Post a blocking question the owner can answer in one reply — one decision, a recommendation, the provenance header. Use when a fork is genuinely the human's, or for "ask the human", "post a blocking question", /ask-human.
 allowed-tools: Bash, Read, Grep
 ---
 
@@ -16,6 +16,12 @@ If it *is* ask-worthy, this skill is how you ask **well**. The owner may be hold
 async threads on their phone: the comment must be graspable in **~10 seconds**,
 **self-contained** (a fresh session resumes from it with zero memory — #639), and it must
 **always propose an answer**. Never post a naked "what do you want?".
+
+## When to use
+
+- The moment you decide (via the AGENTS.md decide-vs-ask test) that a fork is genuinely the human's.
+- On ask: "ask the human", "post a blocking question", "hand this off", or /ask-human.
+- The question is readable in ~10 seconds and doubles as the resume brief (#639) for the next session.
 
 ## The template
 

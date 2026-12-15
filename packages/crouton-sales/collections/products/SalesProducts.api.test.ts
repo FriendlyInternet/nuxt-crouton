@@ -53,6 +53,8 @@ vi.mock('./server/database/queries', () => ({
 vi.mock('../../server/utils/config-capture', () => ({
   captureConfigWrite: vi.fn(),
 }))
+// Hand edit (#4813): writes ask for an Activité entry through the Nitro hook; not under test here
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: async () => {} } }) }))
 
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import {

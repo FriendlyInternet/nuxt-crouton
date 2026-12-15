@@ -175,3 +175,55 @@ describe('usePageRecord — remove()', () => {
     expect(deps.deleteItems).not.toHaveBeenCalled()
   })
 })
+
+describe('usePageRecord — settings unsaved (#5009)', () => {
+  it('T9 — a title edit is unsaved until saved; the made-up slug in the sent data does not count', async () => {
+    const deps = makeDeps({
+      fetchPage: vi.fn(async (id: string) => ({ id, pageType: 'pages:regular', translations: { en: { title: 'Old', slug: '' } } })),
+    })
+    const { record } = make('p1', deps)
+    await record.load('p1')
+    expect(record.isSettingsUnsaved.value).toBe(false)
+
+    record.state.value.translations.en.title = 'New title'
+    expect(record.isSettingsUnsaved.value).toBe(true)
+
+    const r = await record.save({ showBlockEditor: false, isRegularPage: true, collabContent: null })
+    expect(r.ok).toBe(true)
+    // The sent data carries a slug made from the title; the state does not.
+    expect((deps.update.mock.calls[0]![1] as any).translations.en.slug).toBe('new-title')
+    expect(record.isSettingsUnsaved.value).toBe(false)
+  })
+
+  it('an edit made while the save is in flight still reads as unsaved', async () => {
+    let release!: (v: any) => void
+    const deps = makeDeps({ update: vi.fn(() => new Promise(r => { release = r })) })
+    const { record } = make('p1', deps)
+    await record.load('p1')
+    const pending = record.save({ showBlockEditor: false, isRegularPage: true, collabContent: null })
+    record.state.value.status = 'draft'
+    release({ id: 'p1' })
+    await pending
+    expect(record.isSettingsUnsaved.value).toBe(true)
+  })
+
+  it('T11 — restoreSettings() puts the loaded SEO description back; reset() leaves no baseline', async () => {
+    const deps = makeDeps({
+      fetchPage: vi.fn(async (id: string) => ({ id, translations: { en: { title: 'T', slug: 't', seoDescription: 'Loaded desc' } } })),
+    })
+    const { record } = make('p1', deps)
+    await record.load('p1')
+    record.state.value.translations.en.seoDescription = 'Edited desc'
+    expect(record.isSettingsUnsaved.value).toBe(true)
+
+    record.restoreSettings()
+    expect(record.isSettingsUnsaved.value).toBe(false)
+    expect(record.state.value.translations.en.seoDescription).toBe('Loaded desc')
+
+    record.reset()
+    record.state.value.translations = { en: { title: 'Typed' } }
+    expect(record.isSettingsUnsaved.value).toBe(false)
+    record.restoreSettings() // no baseline: does nothing
+    expect(record.state.value.translations.en.title).toBe('Typed')
+  })
+})

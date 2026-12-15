@@ -12,7 +12,9 @@
 //   scripts/lib/signoff-route.mjs (isHoldComment/ownerQuestionKind)
 //   scripts/traffic-control.mjs (PIPELINE_LABELS, WAITING_LABEL)
 //   scripts/sync-epic-branch.sh (epic-sync conflict marker + comment text)
-//   scripts/lib/pr-merge-gate.mjs (changedPaths)
+//   scripts/lib/pr-merge-gate.mjs (changedPaths, MERGE_DECISION/withoutMergeDecision, isIncubatorOnly → pocs/ prefix)
+//   scripts/lib/required-check-state.mjs (isDone/requiredCheckState/liveCheckRuns/RED_CONCLUSIONS)
+//   scripts/epic-merge-decision.mjs (REQUIRED_GATES)
 //   scripts/packages-guard.mjs (collectApprovalLines → approvalLine)
 //
 // Read-failure rule: an item whose GitHub read failed (`readError`) makes no ask and its existing
@@ -47,6 +49,13 @@ export const DRAFT_BOT = 'nuxt-harness[bot]'
 export const QUIET_MS = 3 * 3_600_000
 export const DRAFT_MS = 3_600_000
 const EPIC_SYNC_BRANCH_RE = /merge `main` into `([^`]+)`/
+// Ready cards (#5007)
+export const REPO_FULL_NAME = 'FriendlyInternet/nuxt-crouton'
+export const READY_KEY_PREFIX = 'ready:'
+export const READY_TICKET_ASK = 'The build review said go. Reply ok and it goes to main.'
+export const READY_EPIC_ASK = 'This epic is ready for main. Reply ok and all of it goes live on staging.'
+/** How many of an epic's tickets the card lists before "and N more". */
+export const EPIC_CHILDREN_SHOWN = 5
 
 // ---------------------------------------------------------------- GitHub shapes
 
@@ -64,6 +73,18 @@ export interface GhCommit {
   parents?: unknown[]
   commit?: { message?: string, committer?: { name?: string, date?: string } | null, author?: { date?: string } | null }
 }
+export interface GhCheckRun {
+  name?: string
+  status?: string | null
+  conclusion?: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  check_suite?: { id?: number } | null
+}
+export interface GhWorkflowRun { id: number, workflow_id?: number, event?: string, run_started_at?: string | null, created_at?: string | null, check_suite_id?: number }
+export interface GhStatus { context?: string, state?: string }
+/** The head commit's checks, as the merge check reads them (#5007). */
+export interface PrChecks { runs: GhCheckRun[], workflowRuns: GhWorkflowRun[], statuses: GhStatus[] }
 
 export interface SyncItem {
   number: number
@@ -89,6 +110,16 @@ export interface SyncItem {
   closedIssueBody?: string | null
   /** Delivery epic only: its newest merged "Epic #N:" PR into main; undefined = not looked up or none found. */
   epicPr?: { number: number, files: GhFile[], count: number }
+  /** PR only (#5007): head branch, base branch, the head's repo (`head.repo.full_name`; null = deleted fork). */
+  headRef?: string
+  baseRef?: string
+  headRepo?: string | null
+  /** PR only: the number in an `epic/<n>-…` head branch, else null. */
+  epicIssue?: number | null
+  /** PR only: GitHub `mergeable_state` from `GET /pulls/{n}` (`dirty` = conflict); undefined = not read. */
+  mergeableState?: string | null
+  /** PR only: the head's check runs, workflow runs and statuses; undefined = not read. */
+  checks?: PrChecks
   readError?: boolean
 }
 
@@ -205,6 +236,11 @@ export function isNotOk(body: string | null | undefined): boolean {
   return /^\s*not ok\b/i.test(stripNonCommandRegions(body))
 }
 
+/** The owner's own account (not a bot). */
+export function isOwnerUser(u: GhUser | null | undefined): boolean {
+  return lower(u?.login) === OWNER_LOGIN && u?.type !== 'Bot'
+}
+
 /** A real comment typed by the owner (not a bot, not an agent posting from the owner's account). */
 export function isOwnerReply(c: GhComment): boolean {
   return lower(c.user?.login) === OWNER_LOGIN && c.user?.type !== 'Bot' && !isAgentComment(c.body)
@@ -303,6 +339,81 @@ export function isQuizReply(body: string | null | undefined = ''): boolean {
   return s.replace(QUIZ_TOKEN, '').replace(/[\s,;.]/g, '') === '' && [...s.matchAll(QUIZ_TOKEN)].length > 0
 }
 
+// ---------------------------------------------------------------- merge-check copies (#5007)
+
+/** Conclusions that make a finished check-run red (or cancelled). */
+export const RED_CONCLUSIONS = ['failure', 'cancelled', 'timed_out', 'action_required', 'stale']
+/** The checks an epic merge into main needs (epic-merge-decision.mjs). */
+export const REQUIRED_GATES = ['CI Gate', 'E2E Gate']
+/** The required check that stays running while it waits for the owner's ok. */
+export const MERGE_DECISION = 'Merge decision'
+
+/** A run is done if completed, or it already has a verdict and a completion time. */
+export function isDone(run: GhCheckRun): boolean {
+  return run.status === 'completed' || Boolean(run.conclusion && run.completed_at)
+}
+
+/** 'success' | 'pending' | 'missing' for the newest run named `name`. */
+export function requiredCheckState(runs: GhCheckRun[], name: string): 'success' | 'pending' | 'missing' {
+  const mine = runs.filter(r => r.name === name)
+  if (!mine.length) return 'missing'
+  mine.sort((a, b) => new Date(b.started_at || 0).getTime() - new Date(a.started_at || 0).getTime())
+  const latest = mine[0]!
+  if (!isDone(latest)) return 'pending'
+  return latest.conclusion === 'success' ? 'success' : 'pending'
+}
+
+/** Drop check-runs of a workflow run a newer run replaced (#2950); no workflow runs → unchanged. */
+export function liveCheckRuns(checkRuns: GhCheckRun[], workflowRuns: GhWorkflowRun[]): GhCheckRun[] {
+  if (!Array.isArray(checkRuns)) return checkRuns
+  if (!Array.isArray(workflowRuns) || !workflowRuns.length) return checkRuns
+  const newest = new Map<string, GhWorkflowRun>()
+  const t = (r: GhWorkflowRun) => new Date(r.run_started_at || r.created_at || 0).getTime()
+  const newer = (a: GhWorkflowRun, b: GhWorkflowRun) => t(a) > t(b) || (t(a) === t(b) && a.id > b.id)
+  for (const w of workflowRuns) {
+    const k = `${w.workflow_id}:${w.event}`
+    const cur = newest.get(k)
+    if (!cur || newer(w, cur)) newest.set(k, w)
+  }
+  const live = new Set([...newest.values()].map(w => w.id))
+  const superseded = new Set(workflowRuns.filter(w => !live.has(w.id)).map(w => w.check_suite_id))
+  return checkRuns.filter(c => !superseded.has(c.check_suite?.id))
+}
+
+/** The check's own run never counts (it would wait on itself). */
+export const withoutMergeDecision = (runs: GhCheckRun[] = []) => runs.filter(r => r.name !== MERGE_DECISION)
+
+/**
+ * Every file (new AND old name of a move) under `pocs/` — such a PR merges by itself (#3757). The real
+ * rule (`isIncubatorOnly`) goes by the stage in `harness.config.mjs`; the Worker can't import `scripts/`.
+ * An unread or empty list never counts.
+ */
+export const INCUBATOR_PREFIX = 'pocs/'
+export function isPocsOnly(files: GhFile[] | undefined): boolean {
+  return Array.isArray(files) && files.length > 0 && changedPaths(files).every(p => p.startsWith(INCUBATOR_PREFIX))
+}
+
+const liveRuns = (checks: PrChecks) => withoutMergeDecision(liveCheckRuns(checks.runs ?? [], checks.workflowRuns ?? []))
+
+/**
+ * A ticket PR's checks (the merge check's rule): red when any finished run is red or any status is
+ * failure/error; else green only when every gate finished green; else pending. Running checks other
+ * than the gates never block; the combined status `.state` is never read (pending with 0 statuses).
+ */
+export function checksVerdict(checks: PrChecks, gates: string[] = REQUIRED_GATES): 'green' | 'red' | 'pending' {
+  const runs = liveRuns(checks)
+  const red = runs.some(r => isDone(r) && RED_CONCLUSIONS.includes(String(r.conclusion)))
+    || (checks.statuses ?? []).some(s => s.state === 'failure' || s.state === 'error')
+  if (red) return 'red'
+  return gates.every(g => requiredCheckState(runs, g) === 'success') ? 'green' : 'pending'
+}
+
+/** The checks an epic merge into main needs are green — today only the two gates (epic #4910 step 4 widens this). */
+export function epicChecksGreen(checks: PrChecks): boolean {
+  const runs = liveRuns(checks)
+  return REQUIRED_GATES.every(g => requiredCheckState(runs, g) === 'success')
+}
+
 // ---------------------------------------------------------------- small readers
 
 const commitDate = (k: GhCommit) => k.commit?.committer?.date || k.commit?.author?.date || ''
@@ -368,6 +479,25 @@ export function parseQuizQuestions(body: string | null | undefined): Array<{ sta
 }
 
 const after = (iso: string | null | undefined, since: string) => !!iso && new Date(iso).getTime() > new Date(since).getTime()
+
+/** The owner typed something himself (ok, not ok, a question …) after `date`. 🤖 chat comments don't count. */
+export function ownerSpokeSince(i: { comments: GhComment[] }, date: string): boolean {
+  return i.comments.some(c => isOwnerReply(c) && after(c.created_at, date))
+}
+
+/** The epic's tickets from an epic PR body's `**Children (N):**` list; none readable → null. */
+export function epicChildren(body: string | null | undefined): { total: number, items: Array<{ number: number, title: string }> } | null {
+  const lines = String(body ?? '').split(/\r?\n/)
+  const start = lines.findIndex(l => /^\s*(?:\*\*)?Children \(\d+\):(?:\*\*)?\s*$/.test(l))
+  if (start < 0) return null
+  const items: Array<{ number: number, title: string }> = []
+  for (const l of lines.slice(start + 1)) {
+    const m = /^\s*-\s+#(\d+)\s+(.*\S)\s*$/.exec(l)
+    if (!m) break
+    items.push({ number: Number(m[1]), title: m[2]! })
+  }
+  return items.length ? { total: items.length, items } : null
+}
 
 function appFromLabels(labels: string[]): string | null {
   for (const l of labels) {
@@ -727,17 +857,84 @@ const planRule: Rule = (i) => {
   return { ask: { ...base(i), kind: 'review', sourceCommentId: String(verdict.id), ask: 'The plan review needs your call — reply ok or not ok.', link: verdict.html_url || i.html_url, payload: {}, askedAt: verdict.created_at } }
 }
 
-const PR_RULES: Rule[] = [signoffRule, buildReviewRule, needsMergeRule]
-const BLOCKED_RULES: Rule[] = [designHoldRule, planRule]
+/**
+ * Which ready card this PR could get (#5007), before its checks and merge state are read: open, not
+ * draft, into main, branch in this repo, and the owner said nothing since the newest counted commit.
+ * Ticket = `work-<n>` by a pipeline bot with a build-review go on the head, not only `pocs/` files.
+ * Epic = `epic/<n>-…` by a pipeline bot or the owner. Exported: the sync uses it to pick the extra reads.
+ */
+export function readyKind(i: SyncItem): 'ticket' | 'epic' | null {
+  if (!i.isPr || i.state !== 'open' || i.draft === true || i.baseRef !== 'main' || i.headRepo !== REPO_FULL_NAME) return null
+  const c = newestCountedCommit(i.commits)
+  if (!c || ownerSpokeSince(i, c.date)) return null
+  const head = i.headRef ?? ''
+  if (/^work-\d+$/.test(head)) {
+    if (!isPipelineBot(i) || isPocsOnly(i.files)) return null
+    return reviewState({ comments: i.comments, headSha: i.headSha }).kind === 'other' ? 'ticket' : null
+  }
+  if (/^epic\/\d+/.test(head) && (isPipelineBot(i) || isOwnerUser(i.user))) return 'epic'
+  return null
+}
 
-/** Hold rules 1–5 in order; the first that applies claims the item. */
+/** 3b. ready for main — a finished ticket or epic that only waits for the owner's ok (#5007). */
+const readyRule: Rule = (i) => {
+  const kind = readyKind(i)
+  if (!kind || !i.checks || i.mergeableState === 'dirty') return null // `blocked` is normal while Merge decision waits
+  if (kind === 'ticket' ? checksVerdict(i.checks) !== 'green' : !epicChecksGreen(i.checks)) return null
+  const c = newestCountedCommit(i.commits)!
+  const payload: Record<string, unknown> = { ready: kind }
+  let askedAt = c.date
+  if (kind === 'ticket') askedAt = laterOf(c.date, reviewState({ comments: i.comments, headSha: i.headSha }).at ?? '')
+  else {
+    const ch = epicChildren(i.body)
+    if (ch) payload.children = { total: ch.total, items: ch.items.slice(0, EPIC_CHILDREN_SHOWN) }
+  }
+  return { ask: { ...base(i), kind: 'review', sourceCommentId: `${READY_KEY_PREFIX}${c.sha}`, ask: kind === 'ticket' ? READY_TICKET_ASK : READY_EPIC_ASK, payload, askedAt } }
+}
+
+/** The newest owner ok / not ok, or ''. */
+function newestOwnerVerdict(comments: GhComment[]): string {
+  let best = ''
+  for (const c of comments) {
+    if (isOwnerReply(c) && isVerdict(c.body) && (!best || after(c.created_at, best))) best = c.created_at
+  }
+  return best
+}
+
+/**
+ * 2 after a claim with nothing waiting (a preview ok): the build-review question only counts when it
+ * is newer than every owner verdict; askedAt is the question's time, so the earlier ok doesn't swallow the tap.
+ */
+const buildReviewAfterClaim: Rule = (i) => {
+  const hit = buildReviewRule(i)
+  if (!hit?.ask) return hit
+  const rs = reviewState({ comments: i.comments, headSha: i.headSha })
+  const v = newestOwnerVerdict(i.comments)
+  if (v && !after(rs.at, v)) return null
+  return { ask: { ...hit.ask, askedAt: laterOf(hit.ask.askedAt, rs.at ?? '') } }
+}
+
+const PR_RULES: Rule[] = [signoffRule, buildReviewRule, needsMergeRule, readyRule]
+const BLOCKED_RULES: Rule[] = [designHoldRule, planRule]
+/** Rules still run after a `{ ask: null }` claim (#5007); every other rule is skipped then. */
+const AFTER_CLAIM = new Map<Rule, Rule>([[buildReviewRule, buildReviewAfterClaim], [readyRule, readyRule]])
+
+/**
+ * Hold rules 1–5 in order; the first with an ask claims the item. A `{ ask: null }` claim (nothing
+ * waiting) skips the rest except the build-review question and the ready card; it is returned when
+ * nothing later has an ask.
+ */
 function holdRules(i: SyncItem): Hit {
   const rules = [...(i.isPr ? PR_RULES : []), ...(isBlocked(i) ? BLOCKED_RULES : [])]
+  let claimed: Hit = null
   for (const rule of rules) {
-    const hit = rule(i)
-    if (hit) return hit
+    const run: Rule | undefined = claimed ? AFTER_CLAIM.get(rule) : rule
+    const hit: Hit = run ? run(i) : null
+    if (!hit) continue
+    if (hit.ask) return hit
+    claimed ??= hit
   }
-  return null
+  return claimed
 }
 
 /** 6. link card — keyed on when `status:blocked` was added. */
@@ -803,7 +1000,7 @@ export interface CardPatch {
   link?: string
   payload?: Record<string, unknown>
   askedAt?: Date
-  state?: 'answered' | 'stale'
+  state?: 'answered' | 'stale' | 'waiting'
   answer?: string
   answeredVia?: 'github'
   answerUrl?: string
@@ -869,6 +1066,10 @@ export function planSync({ asks, unreadable = [], existing, gone = {}, listsComp
       counts.created++
     } else if (card.state === 'waiting' && askDiffers(card, a)) { // answered or stale: left as it is
       update.push({ id: card.id, patch: { kind: a.kind, title: a.title, ask: a.ask, link: a.link, payload: a.payload, askedAt: new Date(a.askedAt) } })
+      counts.updated++
+    } else if (card.state === 'stale' && a.sourceCommentId.startsWith(READY_KEY_PREFIX)) {
+      // #5007: a ready card whose ask is back (a check went red, then green) waits again; every other stale card stays stale
+      update.push({ id: card.id, patch: { state: 'waiting', kind: a.kind, title: a.title, ask: a.ask, link: a.link, payload: a.payload, askedAt: new Date(a.askedAt) } })
       counts.updated++
     }
   }

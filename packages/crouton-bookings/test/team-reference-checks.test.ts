@@ -14,12 +14,17 @@ vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
   resolveTeamAndCheckMembership: async () => ({ team: { id: 't1' }, user: { id: 'u1' }, membership: { role: 'member' } }),
 }))
 // can() (#4108): a member has no action with no site config
+// The patch route records Activité through the Nitro hook (#4690)
+vi.mock('nitropack/runtime', () => ({ useNitroApp: () => ({ hooks: { callHook: () => Promise.resolve() } }) }))
 vi.mock('@fyit/crouton-auth/server/utils/team-auth', async () => (await import('./stubs/team-auth')).teamAuthStub(() => ({ team: { id: 't1' }, user: { id: 'u1' }, membership: { role: 'member' } })).module)
 vi.mock('../server/utils/booking-capacity', async orig => ({ ...(await orig() as object), patchBookingGuarded: (...a: any[]) => h.patch(...a) }))
 
 // Only the columns the checks read (id, teamId); drizzle selects nothing else.
+// Except bookings_bookings: the patch route reads the full row (#4690), so it
+// gets every column, all nullable, so the 3-column insert below still works.
+const BOOKINGS_COLS = 'owner text, "order" integer, location text, date integer, slot text, "group" text, quantity integer, status text, createdAt integer, updatedAt integer, createdBy text, updatedBy text, product text'
 const DDL = ['bookings_locations', 'bookings_bookings', 'bookings_emailtemplates', 'catalog_products']
-  .map(t => `CREATE TABLE ${t} (id text primary key, teamId text not null${t === 'bookings_bookings' ? ', owner text' : ''});`).join('\n')
+  .map(t => `CREATE TABLE ${t} (id text primary key, teamId text not null${t === 'bookings_bookings' ? `, ${BOOKINGS_COLS}` : ''});`).join('\n')
 
 const client = new Database(':memory:')
 client.exec(DDL)

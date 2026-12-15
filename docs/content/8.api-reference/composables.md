@@ -50,6 +50,16 @@ useCollectionExport(collection: string): UseCollectionExportReturn
 
 _Source: `packages/crouton-core/app/composables/useCollectionExport.ts`_
 
+## useCollectionFormLabel
+
+Form labels in the site's language (#4768).
+
+```ts
+useCollectionFormLabel()
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionFormLabel.ts`_
+
 ## useCollectionImport
 
 Collection import composable
@@ -69,6 +79,16 @@ useCollectionItem(collection: string, id: string | Ref<string> | (() => string))
 ```
 
 _Source: `packages/crouton-core/app/composables/useCollectionItem.ts`_
+
+## useCollectionLabel
+
+The label a collection is shown with everywhere in the admin (menu, page header, workspace): adminNav.label || displayName, translated; else the name without its layer prefix.
+
+```ts
+useCollectionLabel()
+```
+
+_Source: `packages/crouton-core/app/composables/useCollectionLabel.ts`_
 
 ## useCollectionMutation
 
@@ -269,8 +289,9 @@ _Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
 
 ## useCroutonPillHost
 
-The pill calls this once: while `when()` is true (and only in the browser) it
-counts as a host, so page notices show in it instead of in place.
+Each host calls this once (the status bar on admin pages, the pill elsewhere):
+while `when()` is true (and only in the browser) it counts as a host, so page
+notices show in it instead of in place. Only one host is active at a time.
 
 ```ts
 useCroutonPillHost(when: () => boolean)

@@ -1,7 +1,7 @@
 ---
 name: crouton-generation-reference
 layer: stack
-description: Verified lookup pack for crouton's schema→CRUD generation domain — the fieldsFile JSON format, the complete field-type catalog with aliases, the naming contract, the exact artifact list one generate run produces, the seed/default-layout pipeline, dialect defaults, and rollback semantics. Use when writing or reviewing a collection schema, when asking "what field types exist / what does `crouton config` actually generate / where did this file name come from / why did I get a pg schema", when a generated file's name or path doesn't match the docs, or when removing/regenerating a collection. Trigger phrases — "what field types are supported", "schema JSON format", "what files does crouton generate", "naming convention for collections", "rollback a collection", "dialect default". The generation WORKFLOW (steps + sign-off gates) lives in the `crouton` skill — this is the reference it doesn't carry.
+description: Reference for schema-to-CRUD generation — fieldsFile JSON format, field-type catalog, naming contract, generated artifacts, seeds, dialects, rollback. Use for "what field types exist", "what does crouton config generate".
 ---
 
 # Crouton Generation Reference
@@ -9,6 +9,8 @@ description: Verified lookup pack for crouton's schema→CRUD generation domain 
 The drift-corrected lookup tables for the generation domain: what a schema file is, what one generate run produces, and exactly how everything is named. Every command/path/line here was verified against the repo on 2026-07-02; where the shipped docs are wrong, this file says so explicitly.
 
 ## When to use / when NOT to use
+
+Use when writing or reviewing a collection schema, when asking "what field types exist / what does `crouton config` actually generate / where did this file name come from / why did I get a pg schema", when a generated file's name or path doesn't match the docs, or when removing/regenerating a collection. Trigger phrases — "what field types are supported", "schema JSON format", "what files does crouton generate", "naming convention for collections", "rollback a collection", "dialect default". The generation WORKFLOW (steps + sign-off gates) lives in the `crouton` skill — this is the reference it doesn't carry.
 
 | You need | Go to |
 |---|---|
@@ -200,9 +202,7 @@ Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer /
 
 **Rollback does NOT touch the database**: no migration is reverted, no table dropped, no rows deleted. Clean those up separately (a follow-up migration, or accept the orphan table on throwaway POCs).
 
-**Regeneration**: re-running `crouton config` / `crouton <layer> <collection>` **overwrites every generated file unconditionally** — `writeScaffold` has no file-existence guard (`fsp.writeFile` loop at `generate-collection.ts:1074-1078`; code-derived, not reproduced end-to-end). Two consequences:
-- The generated file headers saying "regeneration requires --force flag" are stale; `--force` actually means (a) proceed despite missing package dependencies (`:747-754`) and (b) override schema-index export conflicts (`:373-384`).
-- **Hand edits inside generated files are lost on regeneration — including the "editable" `seed.json`** (it is in the unconditional write list, `:1042-1049`). Edit `seed.json` only if you won't regenerate, or re-apply edits after. If you customize a Form, put your own `<Layer><Plural>Form.vue` in the app's `app/components` (it wins) rather than editing the generated one.
+**Regeneration**: since #1260, re-running `crouton config` / `crouton <layer> <collection>` without `--force` **keeps existing scaffold files** (`⏭ preserved N existing file(s)`) and only writes missing ones. The run stops before writing anything when a new file needs something a kept file lacks (#4439), or when the schema's field names differ from the kept `types.ts` `Fields:` line (#5172 — `crouton config` checks every targeted collection first). `--force` rewrites every scaffold file — **including hand edits and `seed.json`** — lists changed files as `↻ rewrote <file>` and warns `⚠ had uncommitted edits, now overwritten: …`. So: commit, run with `--force`, restore edits via `git diff`. To keep a custom Form across `--force`, eject it — put your own `<Layer><Plural>Form.vue` in the app's `app/components` (it wins) rather than editing the generated one.
 
 ## 9. Doc drift in this domain
 

@@ -14,7 +14,8 @@
  *   packages      JSON list of changed packages/*
  *   pocs          JSON list of changed pocs/*
  *   mcp           'true' when packages/crouton-mcp changed (or infra)
- *   workflows     'true' when .github/(workflows|actions) changed, or the generated pipeline map (#3730)
+ *   workflows     'true' when .github/(workflows|actions) or .github/labels.yml changed, or docs/pipeline/,
+ *                 .claude/, .pi/ (#3730, #4975) — so the pipeline-rules test runs
  *   docs          'true' when docs/** or packages/** changed — the doc checks (#3166) run then, even
  *                 on a docs-only PR whose stage is 'none'
  *   scripts       'true' when the scripts/*.test.mjs suites must run: code changes, or any CI-file
@@ -63,7 +64,7 @@ export function detect({ files = [], event = '', apps = [], readPkg = () => null
   const stage = files.map(f => stageOf(f, model)).reduce((hi, s) => RANK[s] > RANK[hi] ? s : hi, 'none')
   const packages = topNames(files, 'packages/')
 
-  const workflows = files.some(f => /^\.github\/(workflows|actions)\//.test(f) || f === 'docs/pipeline/how-it-works.md')
+  const workflows = files.some(f => /^\.github\/(workflows|actions)\//.test(f) || f === '.github/labels.yml' || /^(docs\/pipeline|\.claude|\.pi)\//.test(f))
   return {
     stage,
     apps: affectedApps({ files, stage, event, apps, readPkg }),

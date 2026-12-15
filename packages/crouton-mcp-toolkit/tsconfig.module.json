@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["module.ts", "crouton.manifest.ts", "lib/**/*.ts", "types/**/*.ts"]
+}

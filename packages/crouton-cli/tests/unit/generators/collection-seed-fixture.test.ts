@@ -70,3 +70,39 @@ describe('generateSeedFixture (#298)', () => {
     expect(rows[1].status).toBe('draft')
   })
 })
+
+// #5103 — a required ref column is NOT NULL, but the fixture left it out, so the seed failed.
+describe('generateSeedFixture required refs (#5103)', () => {
+  // covers: T1
+  it('records a required team ref in refFields and still leaves it out of rows', () => {
+    const fields = withManifest([
+      { name: 'number', type: 'string', meta: { required: true } },
+      { name: 'clientId', type: 'string', meta: { required: true }, refTarget: 'clients' },
+    ])
+    const fixture = generateSeedFixture({ layer: 'crm', plural: 'invoices', fields })!
+    expect(fixture.refFields).toEqual({ clientId: 'clients' })
+    for (const r of fixture.rows) expect(r).not.toHaveProperty('clientId')
+  })
+
+  // covers: T2
+  it('records only required single-value team refs; optional-only refs add no key', () => {
+    const fields = withManifest([
+      { name: 'number', type: 'string', meta: { required: true } },
+      { name: 'clientId', type: 'string', meta: { required: true }, refTarget: 'clients' },
+      { name: 'projectId', type: 'string', meta: {}, refTarget: 'projects' },
+      { name: 'tagIds', type: 'array', meta: { required: true }, refTarget: 'tags' },
+      { name: 'ownerId', type: 'string', meta: { required: true }, refTarget: 'users', refScope: 'external' },
+    ])
+    const fixture = generateSeedFixture({ layer: 'crm', plural: 'invoices', fields })!
+    expect(fixture.refFields).toEqual({ clientId: 'clients' })
+    expect(fixture.personFields).toEqual(['ownerId'])
+
+    const optionalOnly = withManifest([
+      { name: 'number', type: 'string', meta: {} },
+      { name: 'projectId', type: 'string', meta: {}, refTarget: 'projects' },
+    ])
+    const plain = generateSeedFixture({ layer: 'crm', plural: 'invoices', fields: optionalOnly })!
+    expect(plain).not.toHaveProperty('refFields')
+    expect(Object.keys(plain)).toEqual(['table', 'key', 'rows'])
+  })
+})

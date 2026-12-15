@@ -36,3 +36,33 @@ describe('page editor tabs (#4608)', () => {
     expect(src).toContain('activeTab.value = defaultEditorTab(id)')
   })
 })
+
+// #5139: the editor's Content / Settings / SEO strip is the shared CroutonTabs,
+// bare (:bar="false"), with its look from app config — not hand-built buttons.
+describe('page editor tab strip (#5139)', () => {
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+  const editor = read('../app/components/Workspace/Editor.vue')
+  const toolbar = read('../app/components/Editor/Toolbar.vue')
+  const openTag = editor.match(/<CroutonTabs\b[^>]*>/)?.[0] ?? ''
+
+  it('uses CroutonTabs with :bar="false" bound to activeTab', () => {
+    expect(openTag).not.toBe('')
+    expect(openTag).toContain(':bar="false"')
+    expect(openTag).toMatch(/activeTab/)
+  })
+
+  it('keeps data-review="editor-tab-<id>" on each label and drops the hand-built buttons', () => {
+    expect(editor).toContain(':data-review="`editor-tab-${item.value}`"')
+    expect(editor).not.toMatch(/<UButton[^>]*editor-tab-/)
+    expect(editor).not.toContain('border-b-2')
+  })
+
+  it('rule: the strip passes no variant, :ui or class, and its items map from editorTabs', () => {
+    expect(openTag).not.toMatch(/\s(:?variant|:ui|ui|:?class)=/)
+    expect(editor).toContain('editorTabs.value.map(')
+  })
+
+  it('the toolbar slot wrapper lets the underline reach the bar border', () => {
+    expect(toolbar).toContain('-my-1.5 self-stretch flex items-end')
+  })
+})

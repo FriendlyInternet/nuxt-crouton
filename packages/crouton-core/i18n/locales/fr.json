@@ -7,6 +7,7 @@
     "collapse": "Réduire dans la barre latérale",
     "expand": "Agrandir en plein écran",
     "close": "Fermer",
+    "history": "Historique",
     "dragToReorder": "Glisser pour réorganiser",
     "metaSettings": "Paramètres méta",
     "sendingUpdate": "Envoi de la mise à jour...",
@@ -295,5 +296,10 @@
   "collab": {
     "editingCount": "{count} en cours d'édition",
     "currentlyEditing": "En cours d'édition :"
+  },
+  "filters": {
+    "label": "Filtres",
+    "activeLabel": "Filtres, {count} actif(s)",
+    "clearAll": "Effacer les filtres"
   }
 }

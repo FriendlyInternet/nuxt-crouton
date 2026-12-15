@@ -8,6 +8,7 @@ AI hint: use when app has content/articles/posts/rich text
 ## Components
 
 - `CroutonEditorBlocks`: Block-based editor with NodeView blocks and property panel slot
+- `CroutonEditorInserterList`: Grouped, searchable list of insertable blocks; used by the block editor inserter and the pages Blocks tab
 - `CroutonEditorPreview`: Live preview with variable interpolation
 - `CroutonEditorSimple`: Full-featured TipTap editor wrapper with image upload and AI translation support
 - `CroutonEditorVariables`: Variable insertion menu triggered by {{ — for email templates and dynamic content

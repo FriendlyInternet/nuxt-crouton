@@ -9,6 +9,8 @@
  */
 import type { SalesDevice, SalesSyncDevice } from '../../types'
 
+withDefaults(defineProps<{ hideHeader?: boolean }>(), { hideHeader: false })
+
 const { t } = useT()
 const { teamSlug } = useTeamContext()
 
@@ -23,13 +25,16 @@ const { data: sync, refresh: refreshSync } = await useFetch<{ devices?: SalesSyn
   { default: () => ({ devices: [], serverNow: Date.now() }) }
 )
 
-const panel = useTemplateRef<{ pair: () => Promise<void> }>('panel')
+const panel = useTemplateRef<{ pair: () => Promise<void>, pairing: boolean }>('panel')
 const reload = () => Promise.all([refresh(), refreshSync()])
+
+// `hideHeader` (#5041): the page bar holds the "Link a till" button and calls these.
+defineExpose({ pair: () => panel.value?.pair(), pairing: computed(() => panel.value?.pairing ?? false) })
 </script>
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div v-if="!hideHeader" class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="text-lg font-semibold">{{ t('sales.devices.title') }}</h2>
       <SalesSyncPairingPanel ref="panel" @closed="reload" />
     </div>
@@ -43,5 +48,6 @@ const reload = () => Promise.all([refresh(), refreshSync()])
       @pair="panel?.pair()"
       @unlinked="refresh()"
     />
+    <SalesSyncPairingPanel v-if="hideHeader" ref="panel" hide-button @closed="reload" />
   </div>
 </template>

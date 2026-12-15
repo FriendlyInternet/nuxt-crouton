@@ -64,6 +64,42 @@ export interface GeneratedCollection {
   layer: string
 }
 
+/**
+ * Every collection the config generates, in config order (#5104) — not just the
+ * ones this run touched. `--only X` must not shrink the layout to one pane, so
+ * `_onlyCollection` is ignored on purpose. Mirrors `generateConfigEntry`: a
+ * collection with no `fieldsFile` is never generated, so it stays out.
+ */
+export function layoutCollectionsFromConfig(config: Record<string, any>): GeneratedCollection[] {
+  const { targets, collections } = config ?? {}
+  if (!Array.isArray(targets) || !Array.isArray(collections)) return []
+
+  const withFields = new Set<string>(collections.filter(c => c?.fieldsFile).map(c => c.name))
+  const candidates = targets.flatMap(targetEntries).filter(c => withFields.has(c.name))
+  return dedupeByLayerName(candidates)
+}
+
+/** One target's collections as `{ name, layer }` (malformed targets yield nothing). */
+function targetEntries({ layer, collections }: { layer?: string; collections?: unknown }): GeneratedCollection[] {
+  if (!layer || !Array.isArray(collections)) return []
+  return collections.filter(isString).map(name => ({ name, layer }))
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string'
+}
+
+/** Keep the first occurrence of each `layer/name`, preserving order. */
+function dedupeByLayerName(list: GeneratedCollection[]): GeneratedCollection[] {
+  const seen = new Set<string>()
+  return list.filter((c) => {
+    const key = `${c.layer}/${c.name}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 export interface WriteDefaultLayoutOptions {
   /** The collections just generated (name + layer). */
   allCollections: GeneratedCollection[]

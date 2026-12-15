@@ -2,7 +2,7 @@
 
 ## Package Purpose
 
-Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks into `crouton:mutation` events to log all CREATE, UPDATE, DELETE operations with smart diff and user attribution.
+Audit trail for Nuxt Crouton collections. Server endpoints record every create/update/delete with `recordActivity` or the `crouton:activity` Nitro hook; the browser sends no entries (#4831).
 
 ## Key Files
 
@@ -11,15 +11,18 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 | `app/composables/useCroutonEvents.ts` | Query enriched events with user data |
 | `app/composables/useCroutonEventsExport.ts` | Export events as CSV/JSON |
 | `app/components/CroutonActivityLog.vue` | Activity log (filters, UTimeline, pagination, export via the page navbar) |
-| `app/components/CroutonActivityTimeline.vue` | UTimeline list, one item per event (label · title, who, relative time) |
+| `app/components/CroutonActivityTimeline.vue` | UTimeline list, one item per event (label · title, who (+ "· ✧ via <app>" when `metadata.mutationSource === 'claude'`, #5100), relative time); `show-locales` adds a badge per `metadata.locales` entry (e.g. FR); optional scoped slot `item-actions` (`{ event }`) renders under each line's who-text, wrapped in `@click.stop` so it doesn't open the detail (#5070) |
+| `app/components/CroutonActivityItemHistory.vue` | One item's changes (`collectionName`, `itemId`): timeline + detail on tap; 403 → "can't see" empty state, not an error (no-op stub in crouton-core); used by Pages and core's edit-form History panel (#5037); passes the timeline's `item-actions` slot through (Pages uses it for « Restaurer cette version », #5070) |
 | `app/components/CroutonActivityFilters.vue` | Filter controls (collection, operation, person: USelectMenu; period: UTabs). Below `sm` the selects live in a bottom drawer (exposed `openDrawer()`, `activeFilterCount`) |
 | `app/components/CroutonActivityHeaderActions.vue` | Phone header button group for the Activité page: Actualiser · Filtres (count badge) · Exporter |
-| `app/utils/event-display.ts` | Display helpers: record title, collection label, relative time, event query |
-| `app/components/CroutonEventDetail.vue` | Event detail modal |
+| `app/utils/event-display.ts` | Display helpers: record title, collection label, relative time, event query, `agentLabel` (the AI app's name for a Claude-saved row: `metadata.agent.name`, else `events.log.aiApp`; null otherwise, #5100), logged-value rule (`toEventValue`: `undefined` → `null`, JSON over 1,000 chars → `LONG_VALUE_MARKER`) |
+| `app/components/CroutonEventDetail.vue` | Event detail modal; the Who line adds "· ✧ via <app>" for a Claude-saved row (#5100) |
 | `app/components/CroutonEventChangesTable.vue` | Before/after diff table |
 | `server/database/schema.ts` | Internal Drizzle schema for crouton_events table |
 | `server/database/migrations/` | SQL migrations bundled with the package |
-| `server/api/teams/[id]/crouton-collection-events/index.post.ts` | Write endpoint (called by tracker) |
+| `server/utils/record-activity.ts` | Server-side write: `recordActivity(event, input)`, never throws |
+| `server/utils/activity-changes.ts` | Field diff + value rule for server writes (`buildActivityChanges`, `toEventValue`) |
+| `server/plugins/activity-listener.ts` | `crouton:activity` hook → recordActivity; with a request the write finishes after the reply (`event.waitUntil`), without one it is awaited |
 | `server/api/teams/[id]/crouton-events/index.get.ts` | Query endpoint (called by useCroutonEvents) |
 | `server/api/teams/[id]/crouton-events/export.get.ts` | Export API endpoint |
 | `events-schema.json` | Event collection schema |
@@ -27,16 +30,40 @@ Automatic event tracking and audit trail for Nuxt Crouton collections. Hooks int
 ## How It Works
 
 ```
-User Action → nuxt-crouton mutation → crouton:mutation hook
-                                            ↓
-                                    Event Listener Plugin
-                                            ↓
-                                    Smart Diff (old → new)
-                                            ↓
-                                    Async Tracking (non-blocking)
-                                            ↓
-                                    crouton_events table
+save endpoint → crouton:activity hook → activity-listener plugin → recordActivity → crouton_events
 ```
+
+Every logged value goes through `toEventValue`: empty (`undefined`) becomes `null`, and a value whose JSON is over 1,000 characters is stored as a short marker, shown on the Activité page as « contenu long modifié ». Change detection still compares the full values.
+
+Guard: `scripts/lib/activity-guard.test.mjs` fails when a package list endpoint saves without recording (5 log/state tables allowlisted).
+
+## Server-side recording
+
+Saves that never pass through the browser (guest bookings, kassa orders, MCP tools, nightly tasks) write their Activité row on the server:
+
+```typescript
+import { recordActivity } from '@fyit/crouton-events/server/utils/record-activity'
+
+await recordActivity(event /* or null */, {
+  teamId, operation: 'create' | 'update' | 'delete', collection, itemId,
+  before, after,          // records; the diff is built for you
+  actor: { userId, name }, // optional: who did it when nobody is signed in
+  source: 'kassa',         // optional: stored as metadata.mutationSource (default 'server')
+  metadata: { locales: ['nl'] } // optional: extra details stored next to mutationSource (never overrides it)
+})
+
+// or, without importing the package:
+await useNitroApp().hooks.callHook('crouton:activity', { event, teamId, operation, collection, itemId, before, after, source, metadata })
+```
+
+`metadata.agent = { consentId, clientId, name? }` is set by crouton-mcp-toolkit on rows an AI connection saved (`source: 'claude'`); the timeline and detail show it as "via <name>" (#5100).
+
+- **Who did it**, in order: the signed-in user of `event` (then `actor` is ignored) → `actor` (`userId ?? ''`, `name ?? source ?? ''`) → `source` (`userId ''`, name `source ?? ''`). `userId ''` means "no account".
+- `userName` for a session user follows `snapshotUserName` (name, email, `'Unknown User'`, or `''` when off).
+- Diff: create logs every field (oldValue null), update only changed fields, delete every field (newValue null); `id`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`, `teamId`, `owner` are skipped. Values over 1000 JSON characters are stored as the long-content marker.
+- `croutonEvents.enabled === false` writes nothing. Failures are logged with `console.error('[CroutonEvents] recordActivity failed', err)` and never thrown.
+- Called with `event`, the hook returns before the row is written: the write is handed to `event.waitUntil`, so a save never waits for Activité (#4766). Generated create/update/delete endpoints call this hook (crouton-cli).
+- The `crouton:activity` hook is declared in `server/crouton-hooks.d.ts`; a calling package adds its own local declaration (as for `crouton:operation`).
 
 ## Configuration
 
@@ -52,10 +79,6 @@ export default defineNuxtConfig({
       croutonEvents: {
         enabled: true,
         snapshotUserName: true,
-        errorHandling: {
-          mode: 'toast',        // 'silent' | 'toast' | 'throw'
-          logToConsole: true
-        },
         retention: {
           enabled: true,
           days: 90,
@@ -85,6 +108,8 @@ interface CroutonEvent {
     newValue: string | null
   }[]
   metadata?: {
+    mutationSource: string      // 'server' by default; 'claude' for an AI connection's write
+    agent?: { consentId: string, clientId: string, name?: string } // the AI app (#5100)
     ipAddress?: string
     userAgent?: string
     duration?: number
@@ -100,6 +125,7 @@ const { data: enriched } = useCroutonEvents({
   filters: { collectionName: 'users', operation: 'update' },
   pagination: { page: 1, pageSize: 50 }
 })
+// filters.itemId narrows to one item's changes (e.g. one page's history)
 
 ```
 
@@ -118,7 +144,10 @@ Ready-to-use components for building an activity/audit interface:
 <CroutonActivityFilters v-model="filters" :collections="collections" />
 
 <!-- Event detail modal -->
-<CroutonEventDetail v-model:open="isOpen" :event="selectedEvent" />
+<CroutonEventDetail v-model="isOpen" :event="selectedEvent" />
+
+<!-- One record's history (e.g. the page editor's History panel) -->
+<CroutonActivityItemHistory collection-name="pagesPages" :item-id="page.id" />
 
 <!-- Before/after changes table -->
 <CroutonEventChangesTable :changes="event.changes" :before-data="event.beforeData" />
@@ -138,10 +167,10 @@ await exportToJSON({ filters })
 ## Common Tasks
 
 ### Disable tracking for specific collection
-Modify the event listener plugin to filter by collection name.
+Don't call `crouton:activity` from that collection's endpoints (and add it to the guard's allowlist with a reason).
 
 ### Add custom metadata
-Extend the event schema to include additional fields.
+Pass `metadata` to `recordActivity` / the `crouton:activity` hook; it is stored next to `mutationSource`, which always wins.
 
 ### Export audit trail
 Query events with filters and export as JSON/CSV.

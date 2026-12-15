@@ -6,14 +6,22 @@ const props = withDefaults(defineProps<{
   events: CroutonEvent[]
   loading?: boolean
   emptyMessage?: string
+  /** Show a badge per `metadata.locales` entry on each line (e.g. "FR") */
+  showLocales?: boolean
 }>(), {
   events: () => [],
   loading: false,
-  emptyMessage: undefined
+  emptyMessage: undefined,
+  showLocales: false
 })
 
 const emit = defineEmits<{
   eventClick: [event: CroutonEvent]
+}>()
+
+defineSlots<{
+  /** Rendered under each line's who-text (#5070); clicks inside it don't open the detail */
+  'item-actions'?: (props: { event: CroutonEvent }) => any
 }>()
 
 const { t, locale } = useI18n()
@@ -36,13 +44,19 @@ const items = computed(() => [...(props.events || [])]
     const itemTitle = eventItemTitle(event)
     const action = t(`events.operation.${event.operation}`)
     const who = t('events.log.byUser', { action, name: event.userName || t('events.log.unknownUser') })
+    // #5100: a row an AI connection saved names the app
+    const agent = agentLabel(event, t)
+    const whoText = agent ? `${who} · ✧ ${t('events.log.viaAgent', { name: agent })}` : who
     const fieldCount = event.operation === 'update' ? (event.changes?.length || 0) : 0
+    const rawLocales = event.metadata?.locales
+    const locales = Array.isArray(rawLocales) ? rawLocales.map(l => String(l).toUpperCase()) : []
     return {
       value: event.id,
       event,
+      locales,
       icon: style.icon,
       title: itemTitle ? `${label} · ${itemTitle}` : label,
-      description: fieldCount ? `${who} · ${t('events.log.fieldsChanged', fieldCount)}` : who,
+      description: fieldCount ? `${whoText} · ${t('events.log.fieldsChanged', fieldCount)}` : whoText,
       relative: formatRelativeTime(event.timestamp, now.value, locale.value),
       full: new Date(event.timestamp).toLocaleString(locale.value),
       class: 'cursor-pointer',
@@ -87,6 +101,29 @@ function onSelect(_e: Event, item: { event?: CroutonEvent }) {
       size="sm"
       @select="onSelect"
     >
+      <template #title="{ item }">
+        <span class="inline-flex flex-wrap items-center gap-1">
+          <span>{{ item.title }}</span>
+          <template v-if="showLocales">
+            <UBadge
+              v-for="code in item.locales"
+              :key="code"
+              :label="code"
+              size="xs"
+              variant="subtle"
+              color="neutral"
+              data-locale-badge
+            />
+          </template>
+        </span>
+      </template>
+      <template v-if="$slots['item-actions']" #description="{ item }">
+        <span>{{ item.description }}</span>
+        <!-- UTimeline selects on a plain click per line: stop it so an action doesn't also open the detail -->
+        <div data-item-actions class="mt-1" @click.stop>
+          <slot name="item-actions" :event="item.event" />
+        </div>
+      </template>
       <template #date="{ item }">
         <UTooltip :text="item.full">
           <span>{{ item.relative }}</span>

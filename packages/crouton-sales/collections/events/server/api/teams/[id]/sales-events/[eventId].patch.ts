@@ -1,6 +1,8 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { updateSalesEvent } from '../../../../database/queries'
+import { salesEvents } from '../../../../database/schema'
+import { readOrderRow, recordSalesActivity } from '../../../../../../../server/utils/order-activity'
 import { captureConfigWrite } from '../../../../../../../server/utils/config-capture'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
@@ -44,9 +46,11 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const before = await readOrderRow(useDB(), salesEvents, eventId, team.id)
   const dbTimer = timing.start('db')
   const result = await updateSalesEvent(eventId, team.id, user.id, updates, { seesAll: await can(team.id, user.id, 'collections:manage', event) })
   dbTimer.end()
   await captureConfigWrite(useDB(), { entityType: 'event', operation: 'update', entityId: eventId, teamId: team.id, data: updates, eventId: result?.eventId })
+  await recordSalesActivity({ event, teamId: team.id, operation: 'update', collection: 'salesEvents', itemId: eventId, before, after: result })
   return result
 })

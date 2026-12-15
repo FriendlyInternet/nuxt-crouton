@@ -155,6 +155,26 @@ function sanitizeBreakpoints(input: unknown, depth: number): LayoutBreakpoint[] 
   return out.length ? out : undefined
 }
 
+/** The tree-level options beside `root`; each is omitted when empty or unknown. */
+function sanitizeTreeExtras(input: Record<string, unknown>, depth: number): Partial<LayoutTree> {
+  const out: Partial<LayoutTree> = {}
+  const breakpoints = sanitizeBreakpoints(input.breakpoints, depth + 1)
+  if (breakpoints) out.breakpoints = breakpoints
+  const sources = sanitizeSources(input.sources)
+  if (sources) out.sources = sources
+  // Where folded panes open (#5015): only the one known value survives.
+  if (input.foldedOpen === 'page') out.foldedOpen = 'page'
+  return out
+}
+
+/** The full `{ renderer: 'panes', root, … }` form, or `null` when unusable. */
+function sanitizeFullTree(input: Record<string, unknown>, depth: number): LayoutTree | null {
+  if (input.renderer !== undefined && input.renderer !== 'panes') return null
+  const root = sanitizeNode(input.root, depth)
+  if (!root) return null
+  return { renderer: 'panes', root, ...sanitizeTreeExtras(input, depth) }
+}
+
 /**
  * Validate + normalize an untrusted value into a `LayoutTree` at a given depth,
  * threading depth through nesting so the recursion cap holds across sub-layouts.
@@ -164,19 +184,7 @@ function sanitizeTreeAtDepth(input: unknown, depth: number): LayoutTree | null {
   if (!isRecord(input)) return null
 
   // Full tree form.
-  if ('root' in input) {
-    if (input.renderer !== undefined && input.renderer !== 'panes') return null
-    const root = sanitizeNode(input.root, depth)
-    if (!root) return null
-    const breakpoints = sanitizeBreakpoints(input.breakpoints, depth + 1)
-    const sources = sanitizeSources(input.sources)
-    return {
-      renderer: 'panes',
-      root,
-      ...(breakpoints ? { breakpoints } : {}),
-      ...(sources ? { sources } : {}),
-    }
-  }
+  if ('root' in input) return sanitizeFullTree(input, depth)
 
   // Bare root-node form.
   const root = sanitizeNode(input, depth)

@@ -24,6 +24,7 @@ export default defineCroutonManifest({
       { name: 'CroutonEditorVariables', description: 'Variable insertion menu triggered by {{ — for email templates and dynamic content' },
       { name: 'CroutonEditorPreview', description: 'Live preview with variable interpolation' },
       { name: 'CroutonEditorWithPreview', description: 'Editor and preview side-by-side with responsive layout (tabs on mobile)' },
+      { name: 'CroutonEditorInserterList', description: 'Grouped, searchable list of insertable blocks; used by the block editor inserter and the pages Blocks tab' },
     ],
   },
 

@@ -371,7 +371,7 @@ const columns = computed<TableColumn<MemberRow>[]>(() => {
           }),
           h('span', { class: 'font-medium' }, displayName),
           ...(member.userId === user.value?.id
-            ? [h('span', { class: 'text-xs text-muted ml-1' }, `(${t('teams.you')})`)]
+            ? [h('span', { class: 'text-xs text-muted ml-1' }, t('teams.you'))]
             : [])
         ]
 
@@ -554,7 +554,7 @@ const columns = computed<TableColumn<MemberRow>[]>(() => {
           />
           <div class="font-medium truncate max-w-full">
             {{ (member as any).user?.name || (member as any).user?.email || t('teams.unknownMember') }}
-            <span v-if="member.userId === user?.id" class="text-xs text-muted">({{ t('teams.you') }})</span>
+            <span v-if="member.userId === user?.id" class="text-xs text-muted">{{ t('teams.you') }}</span>
           </div>
           <div class="text-sm text-muted truncate max-w-full">
             {{ (member as any).user?.email }}

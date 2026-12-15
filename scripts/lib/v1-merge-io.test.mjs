@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { runV1, v1OffSwitch } from './v1-merge-io.mjs'
+import { runV1, v1OffSwitch, publishMergeDecision } from './v1-merge-io.mjs'
 
 const mk = (over = {}) => {
   const calls = { graphql: [], create: [], update: [], merge: [], comments: [], labels: [], info: [] }
@@ -40,12 +40,13 @@ test('clean status refusal + canMergeNow: merges once', async () => {
     assert.equal(a.merge, true)
     assert.equal(m.calls.merge.length, 1)
   })
-test('shared-code: announces the hold', async () => {
+test('#5000: workflow file + build:approved → merge answer, no hold label, no hold note', async () => {
     const m = mk({ files: [{ filename: '.github/workflows/x.yml' }] })
     const a = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
-    assert.equal(a.code, 'shared-code')
-    assert.deepEqual(m.calls.labels[0].labels, ['status:needs-merge'])
-    assert.match(m.calls.comments[0].body, /Held for a human/)
+    assert.equal(a.code, 'merge')
+    assert.equal(m.calls.create[0].conclusion, 'success')
+    assert.equal(m.calls.labels.length, 0)
+    assert.equal(m.calls.comments.length, 0)
 })
 
 // #3845: the real REST `auto_merge` shape (enabled_by + merge_method, no timestamp)
@@ -98,4 +99,18 @@ test('owner ok before a final hold → owner-held + ok-again note once', async (
   assert.equal(m.calls.create[0].output.title, 'held: waiting for your ok')
   assert.equal(m.calls.comments.length, 1)
   assert.match(m.calls.comments[0].body ?? String(m.calls.comments[0]), /build-ok-waiting:ok-again:abc/)
+})
+
+// #4880 S14: GitHub returns `conclusion: null` for a held run; the payload has none — that is still the same answer.
+test('an unchanged held Merge decision is not rewritten; a different title is', async () => {
+  const held = { id: 9, name: 'Merge decision', app: { slug: 'app' }, status: 'in_progress', conclusion: null, output: { title: 'held: waiting for your ok' } }
+  const answer = { merge: false, code: 'owner-held', reason: 'held for the owner' }
+  const m = mk()
+  const same = await publishMergeDecision({ github: m.github, owner: 'o', repo: 'r', pr: pr(), rawRuns: [held], appSlug: 'app', answer })
+  assert.equal(same, 'same')
+  assert.equal(m.calls.update.length + m.calls.create.length, 0)
+  const n = mk()
+  const upd = await publishMergeDecision({ github: n.github, owner: 'o', repo: 'r', pr: pr(), rawRuns: [{ ...held, output: { title: 'waiting: no-review' } }], appSlug: 'app', answer })
+  assert.equal(upd, 'updated')
+  assert.equal(n.calls.update.length, 1)
 })

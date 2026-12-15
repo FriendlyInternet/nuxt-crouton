@@ -17,7 +17,9 @@
       "exportJson": "Exporteren als JSON",
       "byUser": "{action} door {name}",
       "unknownUser": "Onbekende gebruiker",
-      "fieldsChanged": "{n} veld | {n} velden"
+      "fieldsChanged": "{n} veld | {n} velden",
+      "viaAgent": "via {name}",
+      "aiApp": "AI-app"
     },
     "operation": {
       "create": "Aangemaakt",
@@ -58,7 +60,12 @@
       "before": "Voor",
       "after": "Na",
       "value": "Waarde",
-      "empty": "Geen wijzigingen vastgelegd"
+      "empty": "Geen wijzigingen vastgelegd",
+      "longContent": "lange inhoud gewijzigd"
+    },
+    "history": {
+      "empty": "Nog geen wijzigingen",
+      "forbidden": "Je kunt de geschiedenis van dit item niet zien"
     }
   }
 }

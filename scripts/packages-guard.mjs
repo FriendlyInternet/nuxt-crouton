@@ -28,6 +28,9 @@ export const APPROVED_LABEL = 'packages:approved'
 // A body attestation line, mirroring the `Dedup-checked:` / provenance-header hook patterns.
 export const ATTESTATION_RE = /^\s*Packages-approved:/im
 export const COMMENT_MARKER = '<!-- packages-guard -->'
+// The changesets "Version Packages" PR head (#3395) and the only files it may touch under packages/.
+export const RELEASE_HEAD = 'changeset-release/main'
+const RELEASE_FILES = new Set(['package.json', 'CHANGELOG.md'])
 
 /** The changed files that live under `packages/` — the blast radius. */
 export function packagesTouched(changedFiles = []) {
@@ -46,7 +49,9 @@ export function blastRadius(changedFiles = []) {
 
 /**
  * The decision. Pure — the caller resolves and passes in the impure data.
- * @param {{changedFiles?: string[], prLabels?: string[], body?: string, linkedIssueLabels?: string[]}} input
+ * `headRef` (#3395): the PR's head branch, only when it lives in this repo (else ''). The release PR
+ * (`changeset-release/main`) touching nothing but package.json / CHANGELOG.md is declared via `release`.
+ * @param {{changedFiles?: string[], prLabels?: string[], body?: string, linkedIssueLabels?: string[], headRef?: string}} input
  * @returns {{touched: string[], packages: string[], declared: boolean, signal: string|null, reason: string}}
  */
 export function evaluatePackagesGuard({
@@ -54,6 +59,7 @@ export function evaluatePackagesGuard({
   prLabels = [],
   body = '',
   linkedIssueLabels = [],
+  headRef = '',
 } = {}) {
   const touched = packagesTouched(changedFiles)
   if (touched.length === 0) {
@@ -63,8 +69,9 @@ export function evaluatePackagesGuard({
   const hasLabel = prLabels.includes(APPROVED_LABEL)
   const hasAttestation = ATTESTATION_RE.test(body)
   const hasPkgIssue = linkedIssueLabels.some(l => typeof l === 'string' && l.startsWith('pkg:'))
-  const declared = hasLabel || hasAttestation || hasPkgIssue
-  const signal = hasLabel ? 'label' : hasAttestation ? 'attestation' : hasPkgIssue ? 'pkg-issue' : null
+  const isRelease = headRef === RELEASE_HEAD && touched.every(f => RELEASE_FILES.has(f.split('/').pop()))
+  const declared = hasLabel || hasAttestation || hasPkgIssue || isRelease
+  const signal = hasLabel ? 'label' : hasAttestation ? 'attestation' : hasPkgIssue ? 'pkg-issue' : isRelease ? 'release' : null
 
   return {
     touched,
@@ -177,7 +184,7 @@ export function formatComment(changedFiles = []) {
 
 // ── CLI ────────────────────────────────────────────────────────────────────────
 // `node scripts/packages-guard.mjs <input.json> [<output.json>]`
-// input.json:  { changedFiles, prLabels, body, linkedIssueLabels }
+// input.json:  { changedFiles, prLabels, body, linkedIssueLabels, headRef }
 // output.json: { ...evaluate(), commentBody }  (also printed to stdout)
 function main(argv) {
   const [inPath, outPath] = argv

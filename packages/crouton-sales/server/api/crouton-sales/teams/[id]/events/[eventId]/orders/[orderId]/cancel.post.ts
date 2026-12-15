@@ -17,6 +17,7 @@
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 import { salesOrders } from '../../../../../../../../../collections/orders/server/database/schema'
 import { actorLabel, cancelOrder } from '../../../../../../../../utils/cancel-order'
+import { readOrderRow, recordCancelActivity } from '../../../../../../../../utils/order-activity'
 
 export default defineEventHandler(async (event) => {
   const { team, user } = await requireCan(event, 'sales:manage')
@@ -26,6 +27,9 @@ export default defineEventHandler(async (event) => {
   if (!eventId || !orderId) {
     throw createError({ status: 400, statusText: 'Event ID and Order ID are required' })
   }
+
+  // Full row for the Activité entry (#4767) — a failed read never fails the cancel.
+  const before = await readOrderRow(useDB(), salesOrders, orderId, team.id)
 
   const { outcome } = await cancelOrder(useDB(), {
     table: salesOrders,
@@ -41,6 +45,9 @@ export default defineEventHandler(async (event) => {
   if (outcome === 'not-found') {
     throw createError({ status: 404, statusText: 'Order not found' })
   }
+
+  // Only a real change is recorded; `already-cancelled` records nothing (#4767).
+  await recordCancelActivity(useDB(), salesOrders, { event, teamId: team.id, orderId, before, outcome })
 
   // `already-cancelled` is a success: the second tap of a double-tap wanted
   // exactly the state the first one produced.

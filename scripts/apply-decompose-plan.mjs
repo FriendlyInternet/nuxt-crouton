@@ -39,7 +39,10 @@ import { execFileSync } from 'node:child_process'
 import { basename } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { classifyHandoffError } from './lib/handoff.mjs'
-import { writePipelineBlock } from './pipeline-context.mjs'
+import { okAsk } from './lib/ok-ask.mjs'
+import { writePipelineBlock, parsePipelineBlock } from './pipeline-context.mjs'
+import { splitterContext, walkAncestors, readEpicBranch } from './epic-base.mjs'
+import { epicBranchName } from './lib/pipeline-version.mjs'
 import { shouldReview, APPROVED_LABEL } from './lib/ticket-verdict.mjs'
 import { SIGNOFF_MARKER, HOLD_HEADING, signoffRoute } from './lib/signoff-route.mjs'
 import { diagramEditUrl, DIAGRAM_BRANCH } from './lib/diagram-edit-link.mjs'
@@ -174,20 +177,11 @@ export function sanitizeLabels(labels = [], known = []) {
  * This is NOT a new convention: `schedule-waves.yml` has released dependent waves off this exact
  * line since #283, and `wave-gate.mjs`'s `parseBlockers` is its reader. The gap was only that the
  * DECOMPOSER never emitted it — a human hand-wrote the edges (as on the #1713 tree) or they did
- * not exist. So we write the shape the existing scheduler already consumes; `parseBlockedBy` here
- * exists to round-trip-test our own writer, not to become a second parser.
+ * not exist. So we write the shape the existing scheduler already consumes. `wave-gate.mjs`'s
+ * `parseBlockers` is the one reader; the round-trip test uses it.
  */
 export function formatBlockedBy(numbers) {
   return `Blocked-by: ${numbers.map(n => `#${n}`).join(', ')}`
-}
-
-/** Pull every issue number off a body's `Blocked-by:` lines. Tolerant of case/spacing/multiples. */
-export function parseBlockedBy(body = '') {
-  const out = new Set()
-  for (const m of String(body).matchAll(/^\s*blocked[-\s]?by\s*:(.+)$/gim)) {
-    for (const n of m[1].matchAll(/#(\d+)/g)) out.add(Number(n[1]))
-  }
-  return [...out].sort((a, b) => a - b)
 }
 
 /** The child's final body = its markdown + the WS2 pipeline block at childDepth. Pure. */
@@ -506,7 +500,8 @@ export function renderSignoffHoldBody({ signoff, art, rawBase, editUrl = null })
   // @mention the owner: a hold is an ASK — it needs action, so it must notify (#1745). Without
   // this the comment + status:blocked land silently and the hold waits on someone noticing it.
   // Per CLAUDE.md an @mention is a request for action, which is exactly what this is.
-  lines.push('@pmcp — reply **`lgtm`** / **`approve`** to proceed to build, or answer the forks above and I\'ll revise. Holding on `status:blocked`.')
+  // #5073: the one ask line says what the `ok` does (lgtm/approve are still accepted by approval.mjs).
+  lines.push(`@pmcp — ${okAsk('builds it from this design')}, or answer the forks above and I'll revise. Holding on \`status:blocked\`.`)
   return lines.join('\n')
 }
 
@@ -674,7 +669,7 @@ export function applySignoffFallback(plan, { text = '', comments = [] } = {}) {
   return {
     signoff: {
       summary: 'This ticket asks for a design sign-off first, but the decomposer returned a single ticket with no mockup.',
-      questions: ['Reply `ok` to build without a mockup, or reply asking for one.'],
+      questions: [`${okAsk('builds without a mockup')}, or reply asking for one.`],
       schema: null,
       diagram: null,
       ui: null,
@@ -694,7 +689,51 @@ function withSignoffFallback(plan, args) {
   }
 }
 
-function main(argv) {
+/** Same slug as the old bash `sed` (#4877): lowercase, non-alphanumerics → '-', trimmed, cut to 40. */
+export function titleSlug(title = '') {
+  return `${title}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').replace(/-+$/, '').slice(0, 40).replace(/-+$/, '')
+}
+
+/**
+ * #4877: create the epic branch splitterContext asked for (only when ctx.createBranch). Returns
+ * { epic_branch, created, warning }. A failed create warns and falls back to main — never throws.
+ */
+export function ensureEpicBranch({ repo, target, title = '', ctx, exec = realExec }) {
+  if (!ctx.createBranch) return { epic_branch: ctx.epic_branch || '', created: false, warning: '' }
+  try {
+    let version = ''
+    try { version = `${exec('node', ['scripts/epic-version.mjs', String(target)]) || ''}`.trim() } catch { version = '' }
+    const name = epicBranchName({ epic: target, slug: titleSlug(title), version })
+    const sha = `${exec('gh', ['api', `repos/${repo}/git/ref/heads/main`, '-q', '.object.sha'])}`.trim()
+    exec('gh', ['api', '--method', 'POST', `repos/${repo}/git/refs`, '-f', `ref=refs/heads/${name}`, '-f', `sha=${sha}`])
+    return { epic_branch: name, created: true, warning: '' }
+  } catch (e) {
+    return { epic_branch: '', created: false, warning: `epic branch create failed: ${`${e.stderr || e.message || e}`.trim().split('\n')[0]} — using main` }
+  }
+}
+
+/** #4877: read the target and decide epic / epic_branch / depth (splitterContext), creating a branch if asked. */
+async function resolveContext(plan, args, target) {
+  let issue = { body: '', title: '' }
+  try {
+    issue = JSON.parse(realExec('gh', ['issue', 'view', String(target), '--repo', args.repo, '--json', 'body,title'])) // gh-graphql-ok: main() runs only in CI
+  } catch (e) {
+    console.error(`::warning::could not read #${target}: ${e.message}`)
+  }
+  const block = parsePipelineBlock(issue.body || '')
+  let ancestors = []
+  let readError = ''
+  if (!block.epic_branch && !block.base) ({ ancestors, readError } = await walkAncestors(target, args.repo))
+  const kind = plan.signoff ? 'signoff' : plan.leaf ? 'leaf' : 'split'
+  const api = (path) => JSON.parse(realExec('gh', ['api', path]) || 'null')
+  const own = await readEpicBranch(api, args.repo, target)
+  const r = splitterContext({ issue: target, block, ancestors, readError, plan: kind, ownBranch: own.branch || '' })
+  const made = ensureEpicBranch({ repo: args.repo, target, title: issue.title || '', ctx: r })
+  if (made.created) console.error(`created epic branch ${made.epic_branch}`)
+  return { r, block, epic_branch: made.epic_branch, warnings: [r.warning, made.warning].filter(Boolean) }
+}
+
+async function main(argv) {
   const args = parseArgs(argv)
   if (args._[0] !== 'apply' || !args._[1]) {
     console.error('usage: node scripts/apply-decompose-plan.mjs apply <plan.json> --repo O/R --target N [--epic N --epic-branch B --depth D]')
@@ -702,13 +741,18 @@ function main(argv) {
   }
   const plan = withSignoffFallback(parsePlan(readFileSync(args._[1], 'utf8')), args)
   const target = Number(args.target)
+  const { r, block, epic_branch, warnings } = await resolveContext(plan, args, target)
   const ctx = {
     target,
-    epic: Number(args.epic || target),
-    depth: args.depth != null ? Number(args.depth) : 0,
-    epic_branch: args['epic-branch'] || '',
+    // --epic / --epic-branch / --depth stay as optional overrides for old invocations.
+    epic: Number(args.epic || r.epic || target),
+    depth: Number(args.depth ?? block.depth ?? 0),
+    epic_branch: args['epic-branch'] != null ? args['epic-branch'] : epic_branch,
     knownLabels: knownLabelsFromFile(),
   }
+  for (const w of warnings) console.error(`::warning::${w}`)
+  console.error(`context: epic=${ctx.epic} depth=${ctx.depth} epic_branch=${ctx.epic_branch} source=${r.source} createBranch=${r.createBranch}`)
+  console.log(`EPIC_BRANCH ${ctx.epic_branch}`)
   ctx.reviewTickets = needsTicketReview(plan, ctx, { hasLabel: (n, l) => hasLabel(args.repo, n, l), hasChildren: (n) => hasChildren(args.repo, n) }) === true
   const actions = planToActions(plan, ctx)
   const summary = runActions(actions, { repo: args.repo })
@@ -739,5 +783,5 @@ function applyFailure(plan, summary) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  main(process.argv.slice(2))
+  main(process.argv.slice(2)).catch((e) => { console.error(e); process.exit(1) })
 }

@@ -50,7 +50,7 @@ import { parsePipelineBlock } from './pipeline-context.mjs'
 import { PIPELINE_LABELS } from './traffic-control.mjs'
 import { checkTitle } from './lib/title-rule.mjs'
 import { parseBlockers } from './wave-gate.mjs'
-import { gateRelease } from './ticket-review-gate.mjs'
+import { gateRelease, reallyRunning } from './ticket-review-gate.mjs'
 import {
   ROLLING_LABEL, STEPS_APPROVED_LABEL, PLAN_GO_MARKER, countRounds, splitVerdict, nextAction, planWrongOnRecord, stepOf,
   verdictCommentsFor, readSteps,
@@ -78,12 +78,11 @@ export function legacyActions({ epic, decision, comments, tickets }) {
 }
 
 /** PURE. The epic's state after this review, in the shape nextAction() reads. */
-export function rollingState({ subject = '', labels = [], decision, comments = [], subIssues = [], steps = null }) {
+export function rollingState({ subject = '', labels = [], decision, comments = [], subIssues = [], steps = null, blockerStates = {} }) {
   const plan = rollingPlanState({ subject, labels, decision, comments, steps })
   const per = new Map((decision?.tickets || []).map((t) => [t.number, t]))
-  const runnable = new Set(releasable(subIssues.filter((s) => s.state !== 'closed')).map((r) => r.number))
   const tickets = {}
-  for (const s of subIssues) tickets[s.number] = rollingTicketState(s, per.get(s.number), { comments, runnable })
+  for (const s of subIssues) tickets[s.number] = rollingTicketState(s, per.get(s.number), { comments, blockerStates })
   return { rolling: true, plan, steps, tickets }
 }
 
@@ -109,15 +108,18 @@ function rollingPlanState({ subject, labels, decision, comments, steps }) {
 }
 
 /** One sub-issue's row. `t` = this review's verdict for it (undefined if it was not graded). */
-function rollingTicketState(s, t, { comments, runnable }) {
+function rollingTicketState(s, t, { comments, blockerStates = {} }) {
   const started = names(s.labels).some((l) => PIPELINE_LABELS.includes(l))
   // Only tickets this review graded carry a verdict; others are reported, never touched.
   return {
     state: s.state === 'closed' ? 'closed' : 'open',
     verdict: t ? t.verdict : (started ? 'go' : null),
     round: countRounds(comments, String(s.number)),
-    // A ticket still Blocked-by an earlier one is released by the wave scheduler, not here.
-    started: started || (t?.verdict === 'go' && !runnable.has(s.number)),
+    // A go ticket waits for the wave release only while a Blocked-by number is open or unknown;
+    // a leftover delegate / delegate-pi is not running (#4882). Ungraded siblings keep `started`.
+    started: t?.verdict === 'go'
+      ? (reallyRunning(s.labels) || parseBlockers(s.body).some((b) => blockerStates[b] !== 'closed'))
+      : started,
     label: parsePipelineBlock(s.body || '').dispatch || 'work-this',
     step: stepOf(s.body),
   }
@@ -167,9 +169,9 @@ function gateTicketActions(args) {
   return [...lines, ...gateRelease({ ticket, verdict, blockerStates: args.blockerStates || {} })]
 }
 
-function perTicketActions({ epic, subject = '', labels = [], decision, comments = [], tickets = [], subIssues = [], steps = null }) {
+function perTicketActions({ epic, subject = '', labels = [], decision, comments = [], tickets = [], subIssues = [], steps = null, blockerStates = {} }) {
   const subs = subIssues.length ? subIssues : tickets
-  const state = rollingState({ subject, labels, decision, comments, subIssues: subs, steps })
+  const state = rollingState({ subject, labels, decision, comments, subIssues: subs, steps, blockerStates })
   const out = []
   if (subject === 'plan' && decision?.plan?.verdict === 'go') out.push({ kind: 'label', issue: epic, label: STEPS_APPROVED_LABEL })
   const ctx = {

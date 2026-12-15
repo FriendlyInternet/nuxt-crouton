@@ -93,7 +93,8 @@ async function targetLabel(epic) {
   const kids = await subIssues(epic.number)
   const comments = await epicComments(epic.number)
   // #3846: a rolling epic with pending steps is not "all closed" — its later tickets don't exist yet.
-  const pending = stepsPending({ labels: labelNames(epic), comments, subIssues: kids })
+  // #4936: nor is an epic whose own text lists more steps than it has sub-issues (search items carry the body).
+  const pending = stepsPending({ labels: labelNames(epic), comments, subIssues: kids, body: epic.body || '' })
   if (kids.length > 0 && pending === 0 && kids.every((k) => k.state === 'closed')) {
     return hasPostmortem(comments) ? READY : NEEDS
   }

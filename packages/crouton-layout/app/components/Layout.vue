@@ -17,7 +17,7 @@
  * untrusted on the way back in — leaves are allowlisted by the registry and
  * config is sanitized at render.
  */
-import { computed, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import type { LayoutTree, LayoutNode } from '@fyit/crouton-core/app/types/layout'
 import {
   dropBlock,
@@ -35,6 +35,12 @@ import {
   parsePathKey,
   type LayoutEditApi,
 } from '../composables/useCroutonLayoutEdit'
+import {
+  registerLayoutInserter,
+  unregisterLayoutInserter,
+  layoutAddTarget,
+} from '../composables/useActiveLayoutInserter'
+import { touchDragGhost } from '../composables/useLayoutTouchDrag'
 
 const props = withDefaults(
   defineProps<{
@@ -44,29 +50,40 @@ const props = withDefaults(
     editable?: boolean
     /** Container widths the viability badge checks against (px). */
     targetWidths?: number[]
+    /** Show the inner block list. False where an outside Blocks panel takes over (#5091). */
+    palette?: boolean
+    /** While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). */
+    inserterActive?: boolean
   }>(),
-  { modelValue: null, editable: true, targetWidths: () => [1280, 768, 375] },
+  { modelValue: null, editable: true, targetWidths: () => [1280, 768, 375], palette: true, inserterActive: false },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [LayoutTree | null] }>()
 
 const { blocksList, getBlock, checkViability } = useCroutonLayoutBlocks()
+const { t } = useT()
 
 // Local working copy of the root; synced from v-model, emitted on every edit.
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
 // The tree's store options (#3650) ride along untouched, so an edit never drops them.
 const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
+// …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints.
+const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
+// …and where its folded panes open (#5015).
+const foldedOpen = ref<LayoutTree['foldedOpen']>(props.modelValue?.foldedOpen)
 watch(
   () => props.modelValue,
   (v) => {
     root.value = v?.root ?? null
     sources.value = v?.sources
+    breakpoints.value = v?.breakpoints
+    foldedOpen.value = v?.foldedOpen
   },
 )
 
 function apply(next: LayoutNode | null) {
   root.value = next
-  emit('update:modelValue', next ? withTreeExtras(next, sources.value) : null)
+  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
 }
 
 // ---- Edit API (provided to every editor pane) -----------------------------
@@ -91,6 +108,36 @@ const editApi: LayoutEditApi = {
   },
 }
 provide(LAYOUT_EDIT_KEY, editApi)
+
+// ---- Outside inserter (#5091) ---------------------------------------------
+const inserterId = Symbol('layout-inserter')
+watch(
+  () => props.editable && props.inserterActive,
+  (on) => {
+    if (!on) {
+      unregisterLayoutInserter(inserterId)
+      return
+    }
+    registerLayoutInserter({
+      id: inserterId,
+      items: () => blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
+      add: (blockId) => {
+        const tgt = layoutAddTarget(
+          root.value,
+          selectedPath.value === null ? null : parsePathKey(selectedPath.value),
+        )
+        editApi.drop(tgt.path, blockId, tgt.edge)
+      },
+      // A finger drag from the phone sheet lands where it was let go (#5188)
+      drop: (path, blockId, edge) => editApi.drop(path, blockId, edge),
+      setDragging: (v) => {
+        dragging.value = v
+      },
+    })
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => unregisterLayoutInserter(inserterId))
 
 // ---- Palette drag ----------------------------------------------------------
 const DROP_MIME = 'application/x-crouton-block'
@@ -156,7 +203,7 @@ function clearLayout() {
   <div v-if="!editable" class="h-full w-full">
     <CroutonLayoutRenderer v-if="root" :node="root" />
     <div v-else class="h-full w-full flex items-center justify-center text-sm text-muted">
-      Empty layout
+      {{ t('layout.block.empty') }}
     </div>
   </div>
 
@@ -169,7 +216,7 @@ function clearLayout() {
         variant="subtle"
         :icon="viability.viable ? 'i-lucide-check' : 'i-lucide-triangle-alert'"
       >
-        {{ viability.viable ? 'Viable' : `${viability.violations.length} too narrow` }}
+        {{ viability.viable ? t('layout.block.viable') : t('layout.block.tooNarrow', { count: viability.violations.length }) }}
       </UBadge>
       <div class="flex-1" />
       <UButton
@@ -178,7 +225,7 @@ function clearLayout() {
         :icon="previewing ? 'i-lucide-pencil' : 'i-lucide-eye'"
         @click="previewing = !previewing"
       >
-        {{ previewing ? 'Edit' : 'Preview' }}
+        {{ previewing ? t('layout.block.edit') : t('layout.block.preview') }}
       </UButton>
       <UButton
         size="xs"
@@ -188,7 +235,7 @@ function clearLayout() {
         :disabled="!root"
         @click="clearLayout"
       >
-        Clear
+        {{ t('layout.block.clear') }}
       </UButton>
     </div>
 
@@ -197,11 +244,11 @@ function clearLayout() {
     <div class="relative flex min-h-0 flex-1 flex-col @2xl:flex-row">
       <!-- Palette -->
       <aside
-        v-if="!previewing"
+        v-if="!previewing && palette"
         class="shrink-0 border-b border-default p-2 @2xl:w-52 @2xl:overflow-auto @2xl:border-b-0 @2xl:border-r"
       >
         <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-          Blocks
+          {{ t('layout.block.blocks') }}
         </p>
         <ul class="flex flex-row gap-1 overflow-x-auto @2xl:flex-col @2xl:overflow-x-visible">
           <li
@@ -219,7 +266,7 @@ function clearLayout() {
           </li>
         </ul>
         <p v-if="!blocksList.length" class="px-1 text-xs text-muted">
-          No blocks registered.
+          {{ t('layout.block.noBlocks') }}
         </p>
       </aside>
 
@@ -241,7 +288,7 @@ function clearLayout() {
             :class="dragging ? 'border-primary bg-primary/5 text-primary' : ''"
           >
             <UIcon name="i-lucide-layout-template" class="size-8" />
-            <span>Drag a block here to start</span>
+            <span>{{ t('layout.block.dropHere') }}</span>
           </div>
         </div>
 
@@ -270,7 +317,7 @@ function clearLayout() {
             variant="ghost"
             color="neutral"
             icon="i-lucide-x"
-            aria-label="Close config"
+            :aria-label="t('layout.block.closeConfig')"
             @click="selectedPath = null"
           />
         </div>
@@ -309,10 +356,31 @@ function clearLayout() {
           </UFormField>
         </div>
         <p v-else class="text-xs text-muted">
-          This block has no configurable options.
+          {{ t('layout.block.noOptions') }}
         </p>
         </aside>
       </Transition>
     </div>
+
+    <!-- The copy that follows a finger dragging a block in from the phone sheet (#5188) -->
+    <Teleport to="body">
+      <div
+        v-if="touchDragGhost && inserterActive"
+        data-testid="touch-drag-ghost"
+        class="pointer-events-none fixed z-[100] flex items-center gap-2 rounded-md border border-primary bg-default px-2 py-1.5 text-sm shadow-lg"
+        :style="{ left: touchDragGhost.x + 'px', top: touchDragGhost.y + 'px', transform: 'translate(-50%, -130%)' }"
+      >
+        <UIcon :name="touchDragGhost.icon" class="size-4" />
+        {{ touchDragGhost.label }}
+      </div>
+    </Teleport>
   </div>
 </template>
+
+<style scoped>
+/* The drop zone under the finger during a touch drag (#5188): the zone's hover look */
+.crouton-layout :deep([data-touch-over]) {
+  border-color: var(--ui-primary);
+  background-color: color-mix(in oklab, var(--ui-primary) 25%, transparent);
+}
+</style>

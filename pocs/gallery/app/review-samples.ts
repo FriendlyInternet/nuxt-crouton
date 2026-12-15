@@ -18,5 +18,7 @@ export const reviewSamples: Record<string, Record<string, unknown>> = {
   // Tabbed admin section shell (#4636): a title and four tabs, so the bar looks like itself.
   // Page bar (#4749): four actions, so a narrow window shows 2 icons + the ⋯ menu.
   CroutonPageHeader: { title: 'Members', meta: '3 members', section: 'Team', actions: [{ label: 'Invite', icon: 'i-lucide-user-plus', color: 'primary', onClick: () => {} }, { label: 'Import', icon: 'i-lucide-upload', onClick: () => {} }, { label: 'Export', icon: 'i-lucide-download', onClick: () => {} }, { label: 'Settings', icon: 'i-lucide-settings', onClick: () => {} }] },
+  // Layout editor in the four sizes (#4853): two panes, the form folded at Narrow, opened at 800px (the Wide mark).
+  CroutonLayoutBreakpointAuthor: { initialWidth: 800, modelValue: { renderer: 'panes', root: { type: 'split', direction: 'horizontal', children: [{ type: 'leaf', blockId: 'collection-list', id: 'list', defaultSize: 60 }, { type: 'leaf', blockId: 'entity-form', id: 'form', defaultSize: 40 }] }, breakpoints: [{ minWidth: 0, collapsed: ['form'] }] } },
   CroutonTabsPanel: { title: 'Team', tabs: [{ label: 'Members', icon: 'i-lucide-users', to: '/' }, { label: 'Domains', icon: 'i-lucide-globe' }, { label: 'Redirects', icon: 'i-lucide-arrow-left-right' }, { label: 'Translations', icon: 'i-lucide-languages' }] },
 }

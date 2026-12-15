@@ -57,7 +57,7 @@ export default defineNuxtConfig({
           teams: {
             autoCreateOnSignup: false,
             defaultTeamSlug: undefined,
-            allowCreate: true,
+            // allowCreate: default lives in module.ts (true); a literal here clashes with apps that set 'superAdmin' (#5144)
             limit: 0, // 0 = unlimited
             memberLimit: 100,
             showSwitcher: true,

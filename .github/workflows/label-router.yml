@@ -6,6 +6,8 @@ name: Label router (work-this · delegate · plan:approved)
 # right pipeline workflow (all three are now `workflow_dispatch`-only):
 #   • `work-this`            (human or Harness App) → epic ⇒ decompose-on-issue-pidev.yml;
 #                            plan-first route ⇒ work-issue-pidev.yml mode=plan; else ⇒ build.
+#                            Already `plan:approved` ⇒ handoff plan-build with orPlain: the same
+#                            approved plan, or a plain build if none / reopened after it (#4953).
 #   • `delegate`/`delegate-pi` (Harness App ONLY)   → decompose-on-issue-pidev.yml.
 #   • `plan:approved`        (Harness App ONLY)     → build from the approved plan (handoff plan-build).
 # Routing rules are unchanged: scripts/epic-route.mjs, scripts/lib/plan-route.mjs, .claude/plan-routing.json.
@@ -13,6 +15,7 @@ name: Label router (work-this · delegate · plan:approved)
 # starts that one review and holds it (#4456); the review's go puts `work-this` back and routes as today.
 #
 # Workflow-change: merge three labeled-event workflows into one router (#3312).
+# Workflow-change: readiness check before dispatch (#5203).
 
 on:
   issues:
@@ -49,6 +52,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -62,8 +66,17 @@ jobs:
           HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/ticket-review-gate.mjs "$ISSUE"
+      - name: Readiness
+        # #5203: an open blocker, a blocker closed as not planned, or `parked` holds the ticket:
+        # work-this comes off, one note, held=true. Fails open like the gate.
+        id: ready
+        if: env.LABEL == 'work-this' && steps.gate.outputs.held != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/can-start.mjs start "$ISSUE"
       - name: Dispatch
-        if: steps.gate.outputs.held != 'true'
+        if: steps.gate.outputs.held != 'true' && steps.ready.outputs.held != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
@@ -89,8 +102,8 @@ jobs:
               gh issue view "$ISSUE" --repo "$REPO" --json title,body --jq '.title + "\n" + .body' > "$RUNNER_TEMP/route-issue.txt"
               LABELS="$(gh issue view "$ISSUE" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')"
               if echo ",$LABELS," | grep -q ',plan:approved,'; then
-                echo "issue #$ISSUE already carries plan:approved → build"
-                dispatch work-issue-pidev.yml "$(jq -nc --arg i "$ISSUE" '{issue:$i}')"
+                echo "issue #$ISSUE already carries plan:approved → build from the approved plan (#4953)"
+                node scripts/handoff-exec.mjs plan-build "$(jq -nc --argjson i "$ISSUE" '{issue:$i,orPlain:true,from_label:"true"}')"
                 exit 0
               fi
               # #3208: a big (epic) issue is split, not built; #3238: so is one asking for a design sign-off (mockup hold first).

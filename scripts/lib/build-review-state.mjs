@@ -10,6 +10,7 @@
 //   other   — go
 //   pending — no state comment for this SHA yet
 import { markerValue } from './marker.mjs'
+import { isCiFixCommit } from './ci-fix-commit.mjs'
 export const FINAL_MARKER = '<!-- build-review-final -->'
 const SHA_RE = /<!-- build-review-sha:([0-9a-f]+) -->/
 const FAILED_RE = /<!-- build-review-failed-sha:([0-9a-f]+) -->/
@@ -49,4 +50,20 @@ export function reviewState({ comments = [], headSha, bots = [] }) {
   // Latest wins; on equal timestamps the later comment in the list wins.
   const best = mine.reduce((a, b) => (new Date(b.c.created_at) < new Date(a.c.created_at) ? a : b))
   return { kind: kindOf(best.c, best.failed), at: best.c.created_at }
+}
+
+/** Newest commit that is neither a merge (>1 parent) nor a CI fix — the only kind that voids an ok (owner-merge-go.mjs). `commits` is oldest first (listCommits). */
+export function newestCountedSha(commits = []) {
+  for (let i = commits.length - 1; i >= 0; i--) {
+    const k = commits[i]
+    if ((k?.parents || []).length > 1 || isCiFixCommit(k)) continue
+    return k?.sha || null
+  }
+  return null
+}
+
+/** reviewState for the newest commit that can void an ok (#5002); no such commit → pending. */
+export function countedReviewState({ comments = [], commits = [], bots = [] }) {
+  const sha = newestCountedSha(commits)
+  return sha ? reviewState({ comments, headSha: sha, bots }) : { kind: 'pending' }
 }

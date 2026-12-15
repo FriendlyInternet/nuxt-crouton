@@ -19,6 +19,7 @@ const claim = computed(() => claimBadge(props.card))
       <p class="text-sm">{{ card.ask }}</p>
       <CardsPackages :card="card" />
       <CardsChanges :card="card" />
+      <CardsChildren :card="card" />
       <p v-if="card.recommendation" class="text-sm text-muted">
         <span class="font-semibold">Recommended:</span> {{ card.recommendation }}
       </p>

@@ -14,8 +14,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
   parsePlan, PlanError, sanitizeLabels, buildChildBody, planToActions, runActions,
-  formatBlockedBy, parseBlockedBy, isGitIgnored, missingMockupReason, needsTicketReview,
+  formatBlockedBy, isGitIgnored, missingMockupReason, needsTicketReview,
 } from './apply-decompose-plan.mjs'
+import { parseBlockers } from './wave-gate.mjs'
 import { nextAction, parseSteps, PlanError as LibPlanError } from './lib/epic-steps.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
 import { WORKER_TRIGGER, MAX_DEPTH } from './pipeline-loop-guard.mjs'
@@ -208,7 +209,8 @@ test('runActions on a signoff hold comments the forks + blocks the epic, never c
   // the comment carries the forks + the hold instruction
   assert.match(commentBody, /equal vs weighted\?/)
   assert.match(commentBody, /matrix vs list\?/)
-  assert.match(commentBody, /lgtm/i)
+  // covers: T6 (#5073) — the hold asks for `ok` and says what it does
+  assert.match(commentBody, /Reply `ok` → builds it from this design/)
 })
 
 test('runActions on a leaf edits the target body and labels it (mock exec)', () => {
@@ -308,10 +310,9 @@ test('genuinely independent leaves still fan out in parallel (no accidental seri
 
 test('Blocked-by round-trips through format → parse', () => {
   assert.equal(formatBlockedBy([1738]), 'Blocked-by: #1738')
-  assert.deepEqual(parseBlockedBy(formatBlockedBy([1738, 1740])), [1738, 1740])
-  // tolerant of the shapes a human might hand-write (the #1713 tree was sequenced by hand)
-  assert.deepEqual(parseBlockedBy('blocked by: #12\nsome prose #99 here'), [12])
-  assert.deepEqual(parseBlockedBy('no dependency here'), [])
+  // wave-gate.mjs's parseBlockers is the one reader (#5179) — our writer must round-trip through it.
+  assert.deepEqual(parseBlockers(formatBlockedBy([1738, 1740])), [1738, 1740])
+  assert.deepEqual(parseBlockers('no dependency here'), [])
 })
 
 // ── #1933: never link an image the repo will silently refuse to commit ───────────────
@@ -566,4 +567,49 @@ test('runActions puts its progress on a thrown error: e.summary.created has the 
   assert.ok(err, 'runActions threw')
   assert.equal(err.summary.created.length, 1)
   assert.equal(err.summary.created[0].number, 777)
+})
+
+// ── #4877: ensureEpicBranch — the only place the splitter creates an epic branch ──
+import { ensureEpicBranch, titleSlug } from './apply-decompose-plan.mjs'
+
+const branchExec = ({ failPost = false, version = '' } = {}) => {
+  const calls = []
+  const exec = (file, args) => {
+    calls.push([file, ...args])
+    if (file === 'node') return version
+    if (args.includes('repos/o/r/git/ref/heads/main')) return 'abc123'
+    if (args.includes('POST')) { if (failPost) throw new Error('HTTP 403 Resource not accessible'); return '{}' }
+    throw new Error('unexpected ' + args.join(' '))
+  }
+  return { exec, calls }
+}
+
+test('T10 ensureEpicBranch: createBranch false makes no git/refs call', () => {
+  const { exec, calls } = branchExec()
+  const r = ensureEpicBranch({ repo: 'o/r', target: 20, title: 'X', ctx: { createBranch: false, epic_branch: 'epic/12-x' }, exec })
+  assert.equal(r.epic_branch, 'epic/12-x')
+  assert.equal(calls.length, 0)
+})
+
+test('T10 ensureEpicBranch: createBranch true POSTs refs/heads/epic/<n>-<slug> at main', () => {
+  const { exec, calls } = branchExec()
+  const r = ensureEpicBranch({ repo: 'o/r', target: 9, title: 'Make The Thing!', ctx: { createBranch: true, epic_branch: '' }, exec })
+  assert.equal(r.epic_branch, 'epic/9-make-the-thing')
+  assert.equal(r.created, true)
+  const post = calls.find((c) => c.includes('POST'))
+  assert.ok(post.includes('ref=refs/heads/epic/9-make-the-thing'))
+  assert.ok(post.includes('sha=abc123'))
+  const v1 = ensureEpicBranch({ repo: 'o/r', target: 9, title: 'x', ctx: { createBranch: true }, exec: branchExec({ version: 'v1' }).exec })
+  assert.equal(v1.epic_branch, 'epic/9--v1-x')
+})
+
+test('T10 ensureEpicBranch: a failed POST falls back to main without throwing', () => {
+  const r = ensureEpicBranch({ repo: 'o/r', target: 9, title: 'x', ctx: { createBranch: true }, exec: branchExec({ failPost: true }).exec })
+  assert.equal(r.epic_branch, '')
+  assert.match(r.warning, /403/)
+})
+
+test('titleSlug matches the old bash sed (cut to 40, no trailing dash)', () => {
+  assert.equal(titleSlug('V1: the layout editor works in the four layouts'), 'v1-the-layout-editor-works-in-the-four-l')
+  assert.equal(titleSlug('--Hello, World--'), 'hello-world')
 })

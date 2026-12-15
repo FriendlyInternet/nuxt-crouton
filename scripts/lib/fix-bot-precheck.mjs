@@ -1,11 +1,13 @@
-// Fix-bot precheck + "why no commit" (#4317). Pure decisions, node built-ins only; the workflow
-// (fix-ci-on-failure.yml, step `gate`) only calls them.
+// Fix-bot precheck + "why no commit" (#4317). Pure decisions, node built-ins plus packages-guard.mjs
+// (#4908); the workflow (fix-ci-on-failure.yml, step `gate`) only calls them.
 //
 // A. Still red? Before any model runs: if the PR head moved past the failed commit, or the failed
 //    run has since gone green on the same commit (the owner pressed "Re-run failed jobs"), there is
 //    nothing to fix. Any doubt (the jobs can't be read) fails OPEN — the fixer runs as before.
 // B. One reason per run that pushed no fix, from the jobs' `needs` (result + declared outputs), so a
 //    run record says WHY it produced nothing instead of only `nothing`.
+
+import { packagesApprovalFor } from '../packages-guard.mjs'
 
 /**
  * @param {{ failedSha?: string|null, headSha?: string|null, checks: {name?:string, conclusion:string|null}[]|null }} input
@@ -34,19 +36,40 @@ export async function stillRed({ github, owner, repo, run, headSha }) {
 }
 
 /**
- * #2163: a `pkg:*` leaf issue unlocks packages/ for exactly those packages; an epic head never does.
+ * #2163 + #4908: pkg:* labels, else the builder's `packagesApprovalFor` on the PR's changed files.
+ * A `pkg:*` leaf issue unlocks packages/ for exactly those packages; with no pkg:* label, a
+ * Packages-approved: line unlocks the packages the PR changes that it approves (#4908). An epic
+ * head never does. Any read error fails closed (#4908 T6).
  * @returns {Promise<{ allowed: 'true'|'false', names: string }>}
  */
-export async function packagesAllowedFor({ github, owner, repo, issueNumber, head, warn = () => {} }) {
-  if (!issueNumber || /^epic\//.test(String(head || ''))) return { allowed: 'false', names: '' }
+export async function packagesAllowedFor({ github, owner, repo, issueNumber, prNumber, head, warn = () => {} }) {
+  const no = { allowed: 'false', names: '' }
+  if (!issueNumber || /^epic\//.test(String(head || ''))) return no
+  let iss
+  let labels
   try {
-    const iss = (await github.rest.issues.get({ owner, repo, issue_number: issueNumber })).data
-    const pkgs = (iss.labels || [])
-      .map(l => (typeof l === 'string' ? l : l.name))
-      .filter(n => /^pkg:/.test(n)).map(n => n.slice(4))
+    iss = (await github.rest.issues.get({ owner, repo, issue_number: issueNumber })).data
+    labels = (iss.labels || []).map(l => (typeof l === 'string' ? l : l?.name)).filter(Boolean)
+    const pkgs = labels.filter(n => /^pkg:/.test(n)).map(n => n.slice(4))
     if (pkgs.length) return { allowed: 'true', names: pkgs.join(' ') }
-  } catch (e) { warn(`pkg-label check #${issueNumber}: ${e.message}`) }
-  return { allowed: 'false', names: '' }
+  } catch (e) {
+    warn(`pkg-label check #${issueNumber}: ${e.message}`)
+    return no
+  }
+  if (!prNumber) return no
+  let files
+  try {
+    files = (await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: prNumber, per_page: 100 }))
+      .map(f => f.filename)
+  } catch (e) {
+    warn(`pkg-line check #${issueNumber} (PR #${prNumber}): ${e.message}`)
+    return no
+  }
+  const r = packagesApprovalFor({ changedFiles: files, ticketBody: iss.body || '', ticketLabels: labels })
+  if ((r.status === 'approved' || r.status === 'partial') && r.approved.length) {
+    return { allowed: 'true', names: r.approved.join(' ') }
+  }
+  return no
 }
 
 /** Every reason a fixer run can end with no fix pushed. The gate codes are fixBotWillTry's (fix-bot-dispatch.mjs). */

@@ -12,7 +12,7 @@
  * </script>
  * ```
  */
-import { useAuthClientSafe } from '../../types/auth-client'
+import { useAuthClientSafe } from '../utils/authClient'
 
 export function useAdmin() {
   const authClient = useAuthClientSafe()

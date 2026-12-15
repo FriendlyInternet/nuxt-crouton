@@ -11,6 +11,10 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 | `app/composables/useT.ts` | Translation function with team override support |
 | `app/composables/useEntityTranslations.ts` | Entity-specific translation helpers |
 | `app/composables/useTranslationsUi.ts` | Translations collection config |
+| `app/composables/uiTranslationRows.ts` | Pure helpers behind the admin Translations list (#4641): `buildTranslationRows` (merge locale-file keys with DB/team overrides; `id` = keyPath), `translationCategories`, `filterByCategory`, `rowDisplayText`. Import explicitly |
+| `server/utils/defaultTexts.ts` | `loadDefaultTexts(event, locale)` → flat `{ keyPath: text }` of the merged locale files for that one language, over `@nuxtjs/i18n`'s `event.context.nuxtI18n.loadMessages` (marked `@internal` in 10.6; throws on a missing context or changed shape; a 10.6.x version guard in `server/__tests__/defaultTexts.test.ts` fails CI on upgrade) (#5085) |
+| `app/collection-components/UiList.vue` | `TranslationsUiList` — admin Translations list, rendered through `CroutonCollection` (`layout="table"`) + `CroutonTableHeader`; category funnel filter in the header's `extraButtons`, own actions column, keeps the edit/override modal (#4641) |
+| `app/collection-components/UiCard.vue` | `TranslationsUiCard` — one translation as a compact phone row (key, text, "overridden" badge, edit); shown below `lg` (#4641) |
 | `app/components/Input.vue` | Multi-language input component |
 | `app/components/Display.vue` | Translated content display |
 | `cli/seed.ts` | Translation seeding CLI |
@@ -25,6 +29,8 @@ useT() lookup:
 3. JSON Locale Files → current language, then the app's default language (`i18n/i18n.config.ts` fallbackLocale)
 4. Key as fallback → Returns [keyPath] only when the default language lacks it too
 ```
+
+Team overrides are read by `getSystemTranslationsWithTeamOverrides`; an override is returned even when no default (teamId IS NULL) row exists — defaults normally come from the locale JSON — with `systemValues: {}`, and the admin list fills those from the locale files. An override of a locked (`isOverrideable: false`) default row stays hidden (#5051).
 
 ## Composables
 
@@ -86,6 +92,7 @@ const { schema, columns, config } = useTranslationsUi()
 | `fieldType` | `string` | - | Field type context for AI (e.g., 'product', 'email') |
 | `activeLocale` | `string` | - | **Externally-controlled editing locale** (tabs layout). When set, this input edits that single locale and follows the value — so several inputs can share ONE language selector. Used by the pages editor's language bar (#307). |
 | `hideLocaleSwitcher` | `boolean` | `false` | Hide the built-in EN/NL/FR locale strip. Pair with `activeLocale` + an external selector so switching lives in one place. |
+| `requiredFields` | `string[]` | - | Fields that get the ✱ (and error highlight) in the main language. Omit = every field (default). The location form passes `['title']` (#5080). Rule: `app/composables/translationFieldRequired.ts`. |
 
 ### AI Translation
 
@@ -111,6 +118,10 @@ All components auto-import with `CroutonI18n` prefix:
 - `Input.vue` → `<CroutonI18nInput />`
 - `Display.vue` → `<CroutonI18nDisplay />`
 - `LanguageSwitcher.vue` → `<CroutonI18nLanguageSwitcher />`
+
+Collection components (`app/collection-components/`) register with the collection prefix instead:
+- `UiList.vue` → `<TranslationsUiList />`
+- `UiCard.vue` → `<TranslationsUiCard />` (the `translationsUi` card)
 
 ## Database Schema
 
@@ -180,6 +191,9 @@ defaultLocale: 'nl',
 - If `locales` is set, you get **exactly** that set across every layer. Adding a
   locale code that a layer ships no `{code}.json` for is fine: `getLayerLocales()`
   declares it with `files: []`, so that layer's texts fall back to the default locale.
+- Each locale also carries a `language` (default: its code) — the value `<html lang>`
+  and `og:locale` are built from (via @nuxtjs/seo's site config, #4417). Set
+  `{ code: 'nl', language: 'nl-BE' }` for a region-specific `lang` and an `og:locale`.
 - The **base/required locale** in translation inputs (`CroutonI18nInput`,
   `FormTranslatableOptionItem`, etc.) — the tab marked `*`, the fallback source,
   and the value mirrored to a collection's root field — follows the configured

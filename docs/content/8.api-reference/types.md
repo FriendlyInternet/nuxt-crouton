@@ -275,7 +275,8 @@ declared data. Per axis: `fill` stretches to the pane, `hug` sizes to its own
 content (a Top bar declares `height: 'hug'` → a short bar wherever it lands,
 with no per-instance size UI). Qualitative intent, distinct from the px contract
 (`minWidth` etc.) on the definition below; the renderer + `deriveSizing` read it.
-Absent ⇒ `DEFAULT_BLOCK_SIZING` (fully `fill`).
+Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`, height `hug` — Fit unless a block
+says Fill, #5154).
 
 ```ts
 type LayoutAxisSizing = 'fill' | 'hug'
@@ -312,8 +313,9 @@ _Source: `packages/crouton-core/app/types/layout-block.ts`_
 | `aspect` | `number` | no | Width/height ratio, used when `resize: 'aspect'`. |
 | `resize` | `'free' \| 'fixed' \| 'aspect'` | no | How the pane may resize the block. Default `'free'`. |
 | `density` | `'compact' \| 'comfortable' \| 'spacious'` | no | Information density hint for the block's own layout. |
-| `sizing` | `LayoutBlockSizing` | no | Fill/hug intent per axis (#986) — declared sizing the renderer + the composite `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (fully `fill`). |
+| `sizing` | `LayoutBlockSizing` | no | Fill/hug intent per axis (#986) — declared sizing the renderer + the composite `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`, height `hug`, #5154). |
 | `variants` | `string[]` | no | Bounded display-variant option list (#986) — the same closed set the `configSchema` `variant` select carries, surfaced as a first-class field an agent (or `resolveVariant`) reads directly without parsing `configSchema`. |
+| `source` | `string` | no | Layout store source (`'id'` or `'id#copy'`) a leaf of this block reads when the leaf names none (#5206). Filled in by crouton-layout's `makeLeaf` (on place) and `withDefaultSources` (on show). Data stores come from `defineCroutonLayoutStore`; this is not `useCroutonLayoutStore`. |
 
 _Source: `packages/crouton-core/app/types/layout-block.ts`_
 
@@ -465,6 +467,7 @@ _Source: `packages/crouton-core/app/types/layout.ts`_
 | `root` | `LayoutNode` | yes |  |
 | `breakpoints` | `LayoutBreakpoint[]` | no | Authored responsive breakpoints (WS5, #874), the *explicit* layer over the *intrinsic* (container-query) reflow. Optional; absent = no authored breakpoints (the intrinsic layer still reflows every region to its own width). A nested sub-layout is its own `LayoutTree`, so it carries its own breakpoints — responsiveness recurses with the layout. |
 | `sources` | `Record<string, LayoutSourceSettings>` | no | Per-source options for the layout's store copies (#3650), keyed by the source string a leaf names (`'bookings'`, `'bookings#mine'`). A key with no leaf still creates a copy. On a clash with a nested sub-layout's map, the outer level wins. |
+| `foldedOpen` | `'page'` | no | Where a folded pane opens when its tab is tapped (#5015). `'page'` = in the page-level `CroutonPanel` (full height over the whole page) on a published / view renderer; absent = inside the layout's own box (the in-box drawer, the default). The editor frame always opens folds inside the layout. |
 
 _Source: `packages/crouton-core/app/types/layout.ts`_
 
@@ -591,7 +594,7 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 ## LayoutType
 
 ```ts
-type LayoutType = 'table' | 'list' | 'grid' | 'tree' | 'kanban' | 'workspace'
+type LayoutType = 'table' | 'list' | 'grid' | 'cards' | 'tree' | 'kanban' | 'workspace'
 ```
 
 _Source: `packages/crouton-core/app/types/table.ts`_
@@ -764,3 +767,14 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 _Source: `packages/crouton-core/app/types/table.ts`_
 
 **Also exported from `packages/crouton-core/app/types/table.ts`:** `CROUTON_ITEM_ACTION_KEY`, `CROUTON_VIEWER_HEADER_KEY`, `CROUTON_TABS_PANEL_KEY`, `layoutPresets`
+
+## CroutonTabsVariant
+
+The look of every `CroutonTabs` strip (#5058). Set once in app config as
+`croutonTabs.variant`; no screen passes its own.
+
+```ts
+type CroutonTabsVariant = 'link' | 'pill'
+```
+
+_Source: `packages/crouton-core/app/types/tabs.ts`_

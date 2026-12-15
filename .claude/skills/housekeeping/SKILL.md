@@ -1,7 +1,7 @@
 ---
 name: housekeeping
 layer: method
-description: Generate the weekly "🧹 Housekeeping" digest — a render-only report of repo drift that needs a human eye (stale unmerged branches, mislabeled issues, stuck in-progress tickets, epics ready to close, idle PRs, label-coverage gaps). Reports only, never mutates. Use when asked for a "housekeeping report", "repo drift", "what's stale", or to run the weekly sweep by hand.
+description: Generate the weekly Housekeeping digest — a report-only list of repo drift (stale branches, mislabeled issues, stuck tickets, epics ready to close, idle PRs). Use for "housekeeping report", "repo drift", "what's stale".
 ---
 
 # Housekeeping digest
@@ -11,6 +11,11 @@ periodic backstop behind epic #633. It posts one rolling comment to a standing
 "🧹 Housekeeping" issue listing everything that needs judgment but is too risky to auto-fix.
 **It never deletes a branch, changes a label, or edits an issue** — the digest issue body is
 the only thing it writes.
+
+## When to use
+
+- On ask: "housekeeping report", "repo drift", "what's stale", or to run the weekly sweep by hand.
+- Reports only, never mutates.
 
 ## What it reports (each section omitted when empty)
 

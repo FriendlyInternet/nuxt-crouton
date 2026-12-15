@@ -21,7 +21,7 @@
  * ```
  */
 import type { User } from '../../types'
-import { useAuthClient, requireAuthClient } from '../../types/auth-client'
+import { useAuthClient, requireAuthClient } from '../utils/authClient'
 import { AuthError, AUTH_ERROR_CODES } from '../utils/errors'
 import { magicLinkCallbackURL } from '../utils/magicLinkCallback'
 import { sanitizeRedirectUrl } from '../utils/security'

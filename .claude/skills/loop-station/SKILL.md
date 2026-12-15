@@ -1,7 +1,7 @@
 ---
 name: loop-station
 layer: method
-description: Observe the harness itself — (WS1) measure context budget as a deterministic, trendable inventory (tokens per CLAUDE.md / skill / agent, lexical redundancy, per-CI cold-write totals; committed history.jsonl), (WS2) reconstruct the real invocation trace (which skills/agents/tools fired and how they nested) from session transcripts, and (WS-A) roll the per-run CI traces up into a committed weekly usage record (per-skill invocation counts; usage.jsonl) — the usage side of the dead-weight join. Use for "context budget", "how big is CLAUDE.md / our skills", "is the harness bloating", "how do our agent loops actually run", "which skills actually get used", "trace this session", "loop station".
+description: Observe the harness itself — measure context budget (tokens per CLAUDE.md, skill, agent), trace which skills and agents fired, roll up weekly skill usage. Use for "context budget", "trace this session", "loop station".
 ---
 
 # Loop Station — harness observatory (WS1 inventory + WS2 trace)
@@ -22,14 +22,23 @@ clean and reproducible.
 > (`pocs/loop-station`); the runtime invocation trace is WS2. Compute stays
 > here in the scripts — the view only renders.
 
+## When to use
+
+- (WS1) context budget as a deterministic, trendable inventory — tokens per CLAUDE.md / skill / agent, lexical redundancy, per-CI cold-write totals; committed `history.jsonl`.
+- (WS2) the real invocation trace (which skills/agents/tools fired and how they nested) from session transcripts.
+- (WS-A) per-run CI traces rolled into a committed weekly usage record (per-skill invocation counts; `usage.jsonl`) — the usage side of the dead-weight join.
+- Trigger phrases: "context budget", "how big is CLAUDE.md / our skills", "is the harness bloating", "how do our agent loops actually run", "which skills actually get used", "trace this session", "loop station".
+
 ## What it measures
 
 Walking root `CLAUDE.md` **plus every file it `@imports`** (`AGENTS.md` — Claude Code inlines those into every session, so they are always-on too, #2387) + every skill (`.claude/skills/**`) + every agent
-(`.claude/agents/**`) + each LLM CI workflow's `prompt:` block:
+(`.claude/agents/**`) + each LLM CI workflow's `prompt:` block, plus one `descriptions` row: every skill/agent `description:` line, which loads on every run (#5237). It counts in always-on only, not in totals, redundancy or the oversized list:
 
 - **tokens per artifact** — via Anthropic `count_tokens` when `ANTHROPIC_API_KEY`
-  is set (free, deterministic), else a deterministic lexical heuristic. The
-  record carries `tokenizer` so a trend is never silently compared across rulers.
+  is set (free, deterministic), else a deterministic lexical heuristic; the record's
+  `tokenizerNote` says why the real counter was not used. The
+  record carries `tokenizer` and, for the real counter, `tokenizerModel` (the model sent to
+  `count_tokens`, default `claude-haiku-4-5-20251001`, override `LOOP_STATION_COUNT_MODEL`) so a trend is never silently compared across rulers.
 - **lexical redundancy** — shingle-containment (8-word shingles). Corpus % of
   duplicated shingle occurrences (intra- *and* cross-file restatement), each
   file's self-redundancy, and the top restated artifact pairs (e.g. the
@@ -37,9 +46,11 @@ Walking root `CLAUDE.md` **plus every file it `@imports`** (`AGENTS.md` — Clau
   trendable — escalate to embeddings only if real paraphrase slips through.
 - **threshold scorecard** — `length` / `redundancy` / `drift-risk` graded
   green/amber/red by fixed **formulas** in `lib/scorecard.mjs` (not LLM
-  judgments). Tune the bands in one place there.
+  judgments). Tune the bands in one place there. On the `heuristic` counter the
+  always-on bands are multiplied by `HEURISTIC_RATIO` (1.26); the record keeps the raw numbers.
 - **cold-write totals** — for each CI workflow that runs `claude-code-action`,
-  what it cold-writes per run (always-on `CLAUDE.md` + its own `prompt:` block).
+  what it cold-writes per run (the always-on total — CLAUDE.md, its imports and the
+  description lines — plus its own `prompt:` block).
 - **budget by harness layer** — `totals.byLayer` rolls each skill/agent's tokens up
   by its `layer:` tag (`method` / `stage` / `stack`; epic #952), with untagged
   artifacts (CLAUDE.md, an un-tagged new skill) bucketed as `unlayered` so the
@@ -201,7 +212,9 @@ issue assigned to the maintainer with concrete recommendations.
 | file | role |
 |------|------|
 | `advisor.mjs` | **deterministic gate** — reads `history.jsonl` + `usage.jsonl`, surfaces candidate findings (scorecard reds, sharp always-on growth, redundancy jumps, dead-weight skills), decides `actionable`. No LLM, no issue. Importable `analyze()` / `usageCoverage()`. |
-| `lib/advisor.test.mjs` | findings logic (reds flag, growth flags, cross-tokenizer deltas are NOT compared, dead-weight coverage gates, deterministic) |
+| `lib/advisor.test.mjs` | findings logic (reds flag, growth flags, cross-tokenizer deltas are NOT compared, dead-weight coverage gates, deterministic, code-used skills skipped, findings carry tokenizerNote) |
+| `lib/gather.test.mjs` | `gather({ root, env })` on a fixture: the `descriptions` row counts in `alwaysOnTokens` only (#5237) |
+| `lib/tokens.test.mjs` | `makeCounter`'s `fallbackReason`: no key, forced, a failing probe (redacted, ≤ 200 chars), a healthy probe (#5237) |
 | `.github/workflows/weekly.yml` (`advisor` job) | weekly: run the gate → **only if actionable** invoke `claude-code-action` to open/update ONE `loop-station-advisor` issue assigned to `pmcp` |
 
 ### Dead-weight rule (#1066)
@@ -213,13 +226,16 @@ usage rollup covers **≥ 60 cumulative days AND ≥ 5 observed runs** (tune in
 `ADVISOR`); anything thinner stays silent with `usage.why` naming the reason,
 because "no data" must never read as "dead". Evidence carries
 `scope: 'pipeline'` — 0 means *never fired in CI*, not never used (#1067).
+A skill whose path is named in `.claude/hooks`, `.github/workflows`, `scripts` (not tests)
+or `.pi/extensions` is used by code and is never a candidate (`skippedCodeUsed`, #5237).
 
 ## Why the gate is deterministic
 
 The cheap deterministic pass decides *whether to bother the human* (and whether to
 spend an LLM call) — so the model runs only on a real signal, never on a quiet
 week, and the trend numbers stay LLM-free. Deltas are compared **only within the
-same tokenizer** (a heuristic→anthropic switch isn't real growth).
+same tokenizer and record schema** (the advisor and the housekeeping line both) — a
+heuristic→anthropic switch or a schema bump isn't real growth.
 
 ## Run by hand
 

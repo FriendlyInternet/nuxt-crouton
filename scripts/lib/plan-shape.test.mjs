@@ -299,3 +299,33 @@ test('Test checklist: duplicate ID exits 1', () => {
   assert.equal(r.status, 1)
   assert.ok(r.verdict.errors.some((e) => /Test: .*duplicate id T1/.test(e)))
 })
+
+// covers: T1
+test('#5087 Needs owner: an ok on an earlier plan, or "the review collects the owner\'s ok", is rejected', () => {
+  const COLLECTS = /plan review or the pipeline collects the owner's ok.*#5087/
+  const OLD_OK = /ok on an earlier plan does not count.*#5087/
+  // (a) the #2599 plan of 9 Dec, verbatim
+  const a = parsePlan(plan({ 'Needs owner': 'no — the owner already approved the plan direction (`ok`, 2026-11-20), chose offline option A (2026-12-09), and Packages-approved is on the ticket. Everything else (labels, sizes, the newest event as "first", no success toast) is reversible and derived from the bookings pattern and kassa\'s behaviour. The pipeline\'s normal plan review still collects the owner\'s ok before building.' }))
+  assert.equal(a.ok, false)
+  assert.equal(a.errors.length, 2, a.errors.join('\n'))
+  assert.ok(a.errors.some((e) => COLLECTS.test(e)))
+  assert.ok(a.errors.some((e) => OLD_OK.test(e)))
+  // (b) and (c)
+  const b = parsePlan(plan({ 'Needs owner': 'no — the owner already approved this plan (`ok`, 2026-10-28) and the packages edit.' }))
+  assert.equal(b.ok, false)
+  assert.ok(b.errors.some((e) => OLD_OK.test(e)))
+  const c = parsePlan(plan({ 'Needs owner': "no — the owner's ok on the first plan still applies." }))
+  assert.equal(c.ok, false)
+  assert.ok(c.errors.some((e) => OLD_OK.test(e)))
+  // (d)–(g) valid phrasings stay accepted
+  for (const ok of [
+    'no — the build PR touches .github/workflows/**, so it waits for the owner\'s `ok` to merge.',
+    'no — the owner answered yes (`ok`, 2026-12-02) to the plan review\'s question about the deploy workflow.',
+    'no — the owner already approved the package edit (Packages-approved line on the ticket).',
+    'no — per the ticket\'s ## Decisions line of 10 Dec, the owner approved the plan direction.',
+  ]) {
+    const r = parsePlan(plan({ 'Needs owner': ok }))
+    assert.deepEqual(r.errors, [], ok)
+    assert.equal(r.ok, true)
+  }
+})

@@ -150,6 +150,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 10
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # ── CLAIM GUARD (#1890) — is someone already on this issue? ──────────────────────
       # Five workflows stamped `status:in-progress` and NOTHING read it, so two runners could
@@ -412,7 +413,7 @@ jobs:
       # REAL issues via scripts/apply-decompose-plan.mjs, which shells out to `gh` with execFile
       # ARRAY ARGS — the body never touches a shell parser, so the #1001/#1706 `$(cat <<EOF)` break
       # is impossible, and because CODE creates the issues there is nothing for pi to fabricate.
-      # It resolves the epic branch here (git), injects the WS2 block, sanitizes labels against
+      # It resolves the epic branch (splitterContext in scripts/epic-base.mjs, #4877), injects the WS2 block, sanitizes labels against
       # .github/labels.yml, creates + links (sub-issues API) + labels each child. A missing/empty
       # plan is a loud, honest failure the artifact-gate then reports.
       - name: Apply decompose plan
@@ -430,31 +431,13 @@ jobs:
             exit 0
           fi
           echo "── decompose-plan.json ──"; cat decompose-plan.json; echo
-          # Resolve pipeline context off the target's WS2 block (epic/depth/epic_branch).
-          BODY="$(gh issue view "$ISSUE" --repo "$REPO" --json body -q .body)"
-          EPIC="$(printf '%s' "$BODY" | node scripts/pipeline-context.mjs read epic)"
-          DEPTH="$(printf '%s' "$BODY" | node scripts/pipeline-context.mjs read depth)"
-          EPIC_BRANCH="$(printf '%s' "$BODY" | node scripts/pipeline-context.mjs read epic_branch)"
-          EPIC="${EPIC:-$ISSUE}"; DEPTH="${DEPTH:-0}"
-          # No epic_branch on the issue → this is a top-level epic; resolve/create epic/<EPIC>-<slug>.
-          if [ -z "$EPIC_BRANCH" ]; then
-            git fetch origin main --quiet
-            EPIC_BRANCH="$(git ls-remote --heads origin "refs/heads/epic/${EPIC}-*" | sed 's#.*refs/heads/##' | head -n1)"
-            if [ -z "$EPIC_BRANCH" ]; then
-              SLUG="$(gh issue view "$ISSUE" --repo "$REPO" --json title -q .title \
-                | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')"
-              EPIC_BRANCH="$(node --input-type=module -e "import { epicBranchName } from './scripts/lib/pipeline-version.mjs'; console.log(epicBranchName({ epic: process.argv[1], slug: process.argv[2], version: process.argv[3] }))" "$EPIC" "$SLUG" "$(node scripts/epic-version.mjs "$ISSUE")")" # #3501/#3462: pipeline:v1 label or PIPELINE_DEFAULT=v1 -> epic/<n>--v1-<slug>
-              git push origin "origin/main:refs/heads/${EPIC_BRANCH}" && echo "created epic branch ${EPIC_BRANCH}"
-            else
-              echo "reusing epic branch ${EPIC_BRANCH}"
-            fi
-          fi
-          case "$EPIC_BRANCH" in epic/*--v1-*) echo "epic branch version: v1 (${EPIC_BRANCH})";; *) echo "epic branch version: today (${EPIC_BRANCH})";; esac # #3501
-          echo "context: epic=${EPIC} depth=${DEPTH} epic_branch=${EPIC_BRANCH}"
+          # #4877: the script picks the epic + branch (ticket block, else GitHub parent —
+          # splitterContext in scripts/epic-base.mjs) and creates `epic/<n>-*` only for a ticket
+          # with no open parent epic that it splits or holds. It prints `EPIC_BRANCH <name>`.
           APPLY_OUT="$RUNNER_TEMP/apply-out.txt"
-          node scripts/apply-decompose-plan.mjs apply decompose-plan.json \
-            --repo "$REPO" --target "$ISSUE" --epic "$EPIC" --epic-branch "$EPIC_BRANCH" --depth "$DEPTH" \
-            | tee "$APPLY_OUT"
+          node scripts/apply-decompose-plan.mjs apply decompose-plan.json --repo "$REPO" --target "$ISSUE" | tee "$APPLY_OUT"
+          # why the true-fallback below: a failed apply prints no EPIC_BRANCH line; grep's exit 1 must not abort the step (empty = main).
+          EPIC_BRANCH="$(grep '^EPIC_BRANCH ' "$APPLY_OUT" | head -1 | cut -d' ' -f2- || true)"
 
           # A design sign-off hold (#1821) renders artifacts (schema table / diagram / mockup) into
           # writeups/**; commit them to the epic branch so the raw URLs referenced in the posted
@@ -463,7 +446,7 @@ jobs:
           # pipefail + the GHA `bash -e` shell that would abort the step AFTER the children were
           # already created, reddening every non-signoff decompose run (#1821 regression).
           ARTIFACTS="$(grep '^SIGNOFF_ARTIFACTS ' "$APPLY_OUT" | head -1 | cut -d' ' -f2- || true)"
-          if [ -n "$ARTIFACTS" ]; then
+          if [ -n "$ARTIFACTS" ] && [ -n "$EPIC_BRANCH" ]; then
             echo "committing signoff artifacts to ${EPIC_BRANCH}: $ARTIFACTS"
             # BEST-EFFORT — the sign-off hold (comment + status:blocked + the inline schema table) is
             # ALREADY posted; committing the PNGs only makes the comment's raw-URL images resolve. So
@@ -616,6 +599,7 @@ jobs:
         uses: ./.github/actions/gh-wait
         with:
           max-minutes: 2
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
       - name: Write the run record (never fails the run)
         continue-on-error: true
         env:

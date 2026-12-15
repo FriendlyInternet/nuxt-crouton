@@ -414,3 +414,37 @@ test('buildRecord: a non-fix-ci stage writes neither no_commit_reason nor preche
   assert.ok(!('no_commit_reason' in rec))
   assert.ok(!('precheck' in rec))
 })
+
+// ── #5122: a ticket rewrite counts as an edit, not "nothing" ──
+const rewrite = (id, nums = '5013,5014') => ({
+  id, created_at: at, user: { login: 'nuxt-harness[bot]' },
+  body: `${NOTE_MARKER}\n<!-- ticket-rewrite:${nums} -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n🔁 Rewrote #5013, #5014 from the review; checking again.`,
+})
+
+test('#5122 T1 a rewrite note → produced edit, its tickets in produced_refs, its id in produced_ids', () => {
+  assert.equal(classifyComment(rewrite(5)), 'edit')
+  const r = classify({ comments: [note(1, 'run note'), rewrite(5)] }, win)
+  assert.deepEqual(r.produced, ['edit'])
+  assert.deepEqual(r.produced_refs, ['#5013', '#5014'])
+  assert.deepEqual(r.produced_ids, [5])
+})
+
+test('#5122 T2 a plain pipeline note (no rewrite marker) → nothing, produced_refs []', () => {
+  const r = classify({ comments: [note(1, '🔁 Rewrote #5013 from the review; checking again.')] }, win)
+  assert.deepEqual(r.produced, ['nothing'])
+  assert.deepEqual(r.produced_refs, [])
+})
+
+test('#5122 T3 buildRecord with a rewrite note on the epic writes produced edit + produced_refs', async () => {
+  const env = { REPO: 'o/r', RUN_ID: '9', RUN_ATTEMPT: '1', WORKFLOW_FILE: 'ticket-revise.yml', STAGE: 'ticket-revise', ISSUE: '4605', NEEDS_JSON: '{}' }
+  const api = async (p) => {
+    if (p.includes('/actions/runs/9')) return { run_started_at: '2026-11-03T10:00:00Z' }
+    if (p.includes('/pulls?')) return []
+    if (p.includes('/issues/4605/comments')) return [rewrite(88, '5013')]
+    return []
+  }
+  const rec = await buildRecord({ env, api, listRecords: async () => [], rlEnd: { remaining: 3700, reset: 5 }, now: new Date('2026-11-03T10:30:00Z') })
+  assert.deepEqual(rec.produced, ['edit'])
+  assert.deepEqual(rec.produced_refs, ['#5013'])
+  assert.deepEqual(rec.produced_ids, [88])
+})

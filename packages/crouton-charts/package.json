@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-charts",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Chart visualizations for nuxt-crouton - collection-driven charts powered by nuxt-charts",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -9,13 +9,14 @@
   },
   "files": [
     "app",
+    "i18n",
     "nuxt.config.ts",
     "crouton.manifest.ts",
     "docs/llms.txt",
     "docs/components.md"
   ],
   "scripts": {
-    "typecheck": "npx nuxt typecheck",
+    "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
@@ -24,7 +25,7 @@
     "nuxt-charts": "^2.2.3"
   },
   "peerDependencies": {
-    "@fyit/crouton-core": "workspace:0.x",
+    "@fyit/crouton-core": "workspace:0.2.0",
     "nuxt": "^3.0.0 || ^4.0.0",
     "@nuxt/ui": "^3.0.0"
   },

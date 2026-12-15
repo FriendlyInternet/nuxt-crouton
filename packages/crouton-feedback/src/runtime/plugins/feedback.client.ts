@@ -1,4 +1,7 @@
+import { computed } from 'vue'
 import { defineNuxtPlugin, useRuntimeConfig } from 'nuxt/app'
+import { useFeedbackTools } from '../composables/useFeedbackTools'
+import { buildDeveloperMenuItem } from '../overlay/developerMenu'
 import FeedbackLauncher from '../components/FeedbackLauncher.vue'
 import { mountOverlayInBody } from '../overlay/mount'
 import { installModalPassthrough } from '../overlay/modalPassthrough'
@@ -19,6 +22,15 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   const enabled = import.meta.dev || useRuntimeConfig().public.croutonFeedback
   if (!enabled) return
+
+  // The "Developer" row in crouton-auth's initials menu (#4686). Provided at the top level
+  // (not in `app:mounted`): the UserPill renders before the app mounts. Tools register in
+  // their own plugins, possibly later — `tools` is reactive, so the computed fills in.
+  const { tools, isActive, toggle } = useFeedbackTools()
+  nuxtApp.provide('croutonUserPillExtras', computed(() => {
+    const item = buildDeveloperMenuItem(tools.value, isActive, toggle)
+    return item ? [[item]] : []
+  }))
 
   nuxtApp.hook('app:mounted', () => {
     mountOverlayInBody(FeedbackLauncher, nuxtApp.vueApp._context, '__feedback_launcher_root')
