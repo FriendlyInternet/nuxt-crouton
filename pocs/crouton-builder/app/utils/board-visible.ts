@@ -33,14 +33,17 @@ export function boardStackThreshold(
 
 /**
  * A side-by-side / stacked pane's height floor on the board (#3865): its block's minimum
- * height, from the visible tree — the same number the page's `viewChildStyle` uses.
+ * height, from the visible tree — the same number the page's `viewChildStyle` uses. A Fit
+ * (`height: 'hug'`) pane gets no floor, exactly like the page (#5154).
  */
 export function boardFloorStyle(
   child: LayoutNode,
   hidden: Set<string>,
   registry: CroutonLayoutBlockRegistry,
-): { minHeight: string } {
-  return { minHeight: `${Math.round(deriveSizing(visibleSubtree(child, hidden) ?? child, registry).minHeight)}px` }
+): { minHeight?: string } {
+  const d = deriveSizing(visibleSubtree(child, hidden) ?? child, registry)
+  if (d.height === 'hug') return {}
+  return { minHeight: `${Math.round(d.minHeight)}px` }
 }
 
 /** The visible children's default sizes, scaled to add up to 100 (render-only). */

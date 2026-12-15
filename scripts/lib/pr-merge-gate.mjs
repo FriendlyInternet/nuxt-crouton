@@ -1,5 +1,6 @@
 import { decideSharedCodeHold } from '../shared-code-hold.mjs'
 import { isV1Base } from './pipeline-version.mjs'
+import { okAsk } from './ok-ask.mjs'
 import { stageForPath } from '../harness-stages.mjs'
 import { stages, unstaged } from '../../harness.config.mjs'
 // The leaf merge rules for a PR the automerge workflow is about to merge (#3103) live in THIS FILE (#3491, #3461):
@@ -202,7 +203,7 @@ export function checksHeldNote(issue_number, skips = []) {
     + '> 🤖 **pi.dev harness** · agent pipeline (CI) · _merge on approval held by checks_\n\n'
     + `⏸️ **Not merged yet — your \`ok\` is kept.** The gate PR for #${issue_number} has checks that are not green:\n\n`
     + skips.map((s) => `- ${s}`).join('\n') + '\n\n'
-    + '`status:blocked` stays on — reply `ok` again once the checks are green.'
+    + '`status:blocked` stays on — ' + okAsk('merges once the checks are green') + '.'
 }
 
 export function mergeDecisionCheck(answer) {

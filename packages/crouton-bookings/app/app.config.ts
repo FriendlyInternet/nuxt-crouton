@@ -21,8 +21,9 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 // crouton-charts) and show a hint without it; the chart counts what the list shows
 // (the store's filters go to the chart endpoint as its query).
 
-// Sizing (#3815): every block writes `sizing.height` out (Filters, New booking and
-// Calendar (only) `hug`, the rest `fill`) plus a `minHeight` floor picked from what the block draws.
+// Sizing (#3815, #5154): every block writes `sizing.height` out. Fit (`hug`) blocks — Calendar
+// (only), Filters, Locations, New booking, Map, Chart — are as tall as what they show and declare
+// no `minHeight`. Only the Fill blocks (the full Calendar panel and the List) carry a `minHeight` floor.
 const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': {
     id: 'bookings-calendar',
@@ -48,8 +49,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'bookings',
     minWidth: 460,
-    // Fit (#5099): as tall as the week or month it shows; the floor is one week row with its header (140) + padding.
-    minHeight: 160,
+    // Fit (#5099, #5154): as tall as the week or month it shows; no layout minimum.
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 60,
     defaultConfig: { dateTap: 'auto', view: 'month', allowViewSwitch: true },
@@ -104,9 +104,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'bookings',
     minWidth: 220,
-    // A few location chips/rows.
-    minHeight: 160,
-    sizing: { width: 'fill', height: 'fill' },
+    // Fit (#5154): as tall as its location rows.
+    sizing: { width: 'fill', height: 'hug' },
     defaultSize: 25,
   },
   // Atomic: the filter controls (location / cancelled → the bookings store).
@@ -120,7 +119,6 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     category: 'bookings',
     minWidth: 240,
     // Fit height: one row of filter controls (`p-2`/`@md:p-3` + PanelFilters).
-    minHeight: 56,
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 25,
   },
@@ -135,7 +133,6 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     category: 'bookings',
     minWidth: 300,
     // Fit height: the day-picker button + heading, or the one-line read-only note.
-    minHeight: 120,
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 30,
   },
@@ -149,8 +146,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'bookings',
     minWidth: 260,
-    minHeight: 200,
-    sizing: { width: 'fill', height: 'fill' },
+    // Fit (#5154): the map draws at the Panel's own map height.
+    sizing: { width: 'fill', height: 'hug' },
     defaultSize: 30,
   },
   // Atomic: a bookings chart (#2604) that follows the store's filters; needs @fyit/crouton-charts.
@@ -163,9 +160,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'bookings',
     minWidth: 280,
-    // Title + a 300px chart.
-    minHeight: 340,
-    sizing: { width: 'fill', height: 'fill' },
+    // Fit (#5154): title + a 300px chart.
+    sizing: { width: 'fill', height: 'hug' },
     defaultSize: 30,
     defaultConfig: { preset: 'bookings:by-date' },
     configSchema: [

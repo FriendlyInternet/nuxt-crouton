@@ -86,6 +86,19 @@ await run('crouton://cli-commands', async () => {
   const t = await readResource('crouton://cli-commands')
   check('crouton://cli-commands serves the CLI pages, no pg', t.includes('/generation/working-with-the-cli') && !/\bpg\b/.test(t), t)
 })
+// covers: T5 — section 4 (Patterns) of #3168 / #5155: one Forms and lists page replaces forms, tables
+// and list-layouts, and drizzle is folded into relations.
+await run('get_page patterns/forms', async () => {
+  const r = await call('get_page', { path: '/patterns/forms' })
+  check('get_page /patterns/forms', !r.isError && r.text.includes('gridSize') && r.text.includes('Forms and lists') && !r.text.includes('Page not found'), r.text)
+})
+// covers: T5 — built from parts so the repo-wide dead-link grep (T2) finds no literal link to the deleted pages.
+for (const gone of ['tables', 'list-layouts', 'drizzle'].map(p => `/patterns/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

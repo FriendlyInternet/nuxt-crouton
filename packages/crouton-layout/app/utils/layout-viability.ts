@@ -133,18 +133,20 @@ export function subtreeMinWidth(node: LayoutNode, minWidthFor: MinWidthResolver)
 
 // ─── Typed component contract: fill/hug + composite derivation (#986) ─────────
 
-/** Narrow an arbitrary value to a `LayoutAxisSizing` (default `fill`) — robust to
- *  widened/tampered registry data (app.config literals widen to `string`). */
-const asAxisSizing = (v: unknown): LayoutAxisSizing => (v === 'hug' ? 'hug' : 'fill')
+/** Narrow an arbitrary value to a `LayoutAxisSizing` per axis — robust to
+ *  widened/tampered registry data (app.config literals widen to `string`). Width
+ *  defaults to `fill`; height defaults to `hug` (Fit unless a block says Fill, #5154). */
+const asWidthSizing = (v: unknown): LayoutAxisSizing => (v === 'hug' ? 'hug' : 'fill')
+const asHeightSizing = (v: unknown): LayoutAxisSizing => (v === 'fill' ? 'fill' : 'hug')
 
-/** A block's declared fill/hug descriptor (default fully `fill`). */
+/** A block's declared fill/hug descriptor (default width `fill`, height `hug` — #5154). */
 export type SizingResolver = (blockId: string) => LayoutBlockSizing
 
 /** Build a `SizingResolver` from a layout-block registry. */
 export function sizingResolver(registry: CroutonLayoutBlockRegistry): SizingResolver {
   return (id: string) => {
     const s = registry[id]?.sizing
-    return { width: asAxisSizing(s?.width), height: asAxisSizing(s?.height) }
+    return { width: asWidthSizing(s?.width), height: asHeightSizing(s?.height) }
   }
 }
 

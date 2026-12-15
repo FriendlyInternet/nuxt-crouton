@@ -103,3 +103,82 @@ export function findHalfNewConflicts(
     .filter(file => !exists(file.path)) // only newly written files can be half-new
     .flatMap(file => conflictsForNewFile(file, byPath, exists, readFile))
 }
+
+// ── Field-drift guard (#5172) ────────────────────────────────────────────────
+// A regeneration WITHOUT --force keeps every existing file (#1260). When the
+// schema's field names changed, keeping the files silently drops that change.
+// The generated `types.ts` header carries `* - Fields: <names>`, written from the
+// same fields the generator receives and independent of generator version, so it
+// is the stable record of what the kept files were generated for.
+
+export interface FieldDrift {
+  /** In the schema, not in the kept files. */
+  added: string[]
+  /** In the kept files, no longer in the schema. */
+  removed: string[]
+}
+
+/** The field names from a generated `types.ts` `* - Fields:` header line, or null. */
+export function parseTypesFieldsLine(content: string): string[] | null {
+  const m = content.match(/^\s*\*\s*-\s*Fields:(.*)$/m)
+  if (!m) return null
+  return m[1]!.split(',').map(n => n.trim()).filter(Boolean)
+}
+
+/**
+ * Compare the schema's field names with the kept `types.ts` header (as sets).
+ * Null when `types.ts` is missing, has no `Fields:` line, or the names match.
+ */
+export function findFieldDrift(
+  typesPath: string,
+  schemaFieldNames: string[],
+  exists: (p: string) => boolean,
+  readFile: (p: string) => string
+): FieldDrift | null {
+  const onDisk = exists(typesPath) ? parseTypesFieldsLine(readFile(typesPath)) : null
+  return onDisk ? setDiff(new Set(schemaFieldNames), new Set(onDisk)) : null
+}
+
+/** `{ added, removed }` between two name sets, or null when they are equal. */
+function setDiff(schema: Set<string>, disk: Set<string>): FieldDrift | null {
+  const added = [...schema].filter(n => !disk.has(n))
+  const removed = [...disk].filter(n => !schema.has(n))
+  return added.length + removed.length > 0 ? { added, removed } : null
+}
+
+/** The stop message: one block per drifted collection. */
+export function formatFieldDriftError(drifts: Array<FieldDrift & { layer: string; collection: string }>): string {
+  return drifts.map((d) => {
+    const parts: string[] = []
+    if (d.added.length) parts.push(`has fields its files don't have (added: ${d.added.join(', ')})`)
+    if (d.removed.length) parts.push(`its files have fields the schema no longer has (removed: ${d.removed.join(', ')})`)
+    return `The schema for ${d.layer}/${d.collection} ${parts.join(', and ')},\n`
+      + 'so nothing was applied (no form field, no column, no migration).\n'
+      + `To apply it: commit your work, run \`crouton config --only ${d.collection} --force\`,\n`
+      + 'then use `git diff` to put back any hand edits. To keep a custom form or list across\n'
+      + 'regenerations, eject it: /customization/eject'
+  }).join('\n\n')
+}
+
+/**
+ * Which of `paths` have uncommitted changes, via `git status --porcelain -- <paths>`.
+ * `run` executes git with the given args and returns stdout. Null when it throws
+ * (git missing or not a repo).
+ */
+export function gitDirtyPaths(paths: string[], run: (args: string[]) => string): string[] | null {
+  let out: string
+  try {
+    out = run(['status', '--porcelain', '--', ...paths])
+  } catch {
+    return null
+  }
+  return out
+    .split('\n')
+    .filter(line => line.trim().length > 0)
+    .map((line) => {
+      let p = line.slice(3).trim()
+      if (p.includes(' -> ')) p = p.split(' -> ').pop()!.trim()
+      if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1)
+      return p
+    })
+}

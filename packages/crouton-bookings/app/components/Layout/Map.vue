@@ -3,7 +3,8 @@
  * CroutonBookingsLayoutMap — the locations map as an atomic layout block
  * (`bookings-map`, #4948), fed by the `bookings` layout store.
  *
- * A thin wrapper around `CroutonBookingsPanelMap` (`fill` + `fitAll`), so there is
+ * A thin wrapper around `CroutonBookingsPanelMap` (`fitAll`, at the Panel's own map
+ * height — #5154), so there is
  * one map component. Props in, events out, like Locations.vue: a pin tap emits
  * `toggle-location` → the store's one-location filter the list and calendar follow.
  * Without the crouton-maps layer, or without coordinates, it shows a hint instead.
@@ -31,7 +32,7 @@ const canShow = computed(() => canShowLocationMap(props.locations, mapsInstalled
 </script>
 
 <template>
-  <div class="@container h-full min-h-52 p-2">
+  <div class="@container p-2">
     <p v-if="!mapsInstalled" class="text-sm text-muted text-center p-4">
       {{ t('bookings.map.needsMaps') }}
     </p>
@@ -40,7 +41,6 @@ const canShow = computed(() => canShowLocationMap(props.locations, mapsInstalled
     </p>
     <CroutonBookingsPanelMap
       v-else
-      fill
       fit-all
       :locations="locations"
       :selected-locations="selectedLocations"

@@ -49,7 +49,7 @@ test('#4038 T4: #3942 replay (CI Gate + Actionlint failed) → no merge, no labe
   assert.equal(f.calls.removeLabel.length, 0)
   assert.equal(f.calls.createComment.length, 1)
   assert.match(f.calls.createComment[0].body, /CI Gate/)
-  assert.match(f.calls.createComment[0].body, /reply `ok` again/)
+  assert.match(f.calls.createComment[0].body, /Reply `ok` → merges once the checks are green/)
   assert.match(r.skipped.join('\n'), /Actionlint workflows is failure/)
 })
 
