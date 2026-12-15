@@ -46,6 +46,8 @@ async function loadSfc(rel: string) {
 }
 
 const Toolbar = await loadSfc('../app/components/Editor/Toolbar.vue')
+// The sheet's menu screen is its own component (fallow template complexity); mount the real one.
+const MoreSheetMenu = await loadSfc('../app/components/Editor/MoreSheetMenu.vue')
 
 const UButton = defineComponent({
   name: 'UButton',
@@ -114,7 +116,8 @@ const components = {
   UDrawer,
   UFieldGroup: passthrough('UFieldGroup', 'data-field-group'),
   UIcon: passthrough('UIcon', 'data-uicon'),
-  CroutonPagesEditorSaveSplitButton: passthrough('SaveSplitButton', 'data-split-button')
+  CroutonPagesEditorSaveSplitButton: passthrough('SaveSplitButton', 'data-split-button'),
+  CroutonPagesEditorMoreSheetMenu: MoreSheetMenu
 }
 
 beforeEach(() => {

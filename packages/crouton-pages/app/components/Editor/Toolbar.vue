@@ -500,70 +500,15 @@ const languageItems = computed(() => [
           </div>
         </template>
 
-        <template v-else>
-          <!-- Status — the line below follows the choice -->
-          <div class="flex flex-col gap-1.5">
-            <p class="text-xs font-medium text-muted">{{ t('pages.moreSheet.status') }}</p>
-            <UFieldGroup class="w-full">
-              <UButton
-                v-for="b in sheetStatusButtons"
-                :key="b.key"
-                class="flex-1 justify-center"
-                size="sm"
-                :variant="b.variant"
-                :color="b.color"
-                :icon="b.icon"
-                :data-review="`editor-more-status-${b.key}`"
-                @click="pick(b)"
-              >
-                {{ b.label }}
-              </UButton>
-            </UFieldGroup>
-            <p class="text-xs text-muted" data-review="editor-more-status-hint">{{ t(`pages.statusHint.${status}`) }}</p>
-          </div>
-
-          <!-- Visibility — each option with who sees it -->
-          <div class="flex flex-col gap-0.5">
-            <p class="text-xs font-medium text-muted">{{ t('pages.moreSheet.visibility') }}</p>
-            <UButton
-              v-for="row in sheetVisibilityRows"
-              :key="row.key"
-              block
-              class="justify-start"
-              :variant="row.variant"
-              :color="row.color"
-              :icon="row.icon"
-              :trailing-icon="row.trailingIcon"
-              :data-review="`editor-more-${row.key}`"
-              @click="pick(row)"
-            >
-              <span class="flex min-w-0 flex-1 flex-col items-start text-left">
-                <span>{{ row.label }}</span>
-                <span class="text-xs font-normal text-muted" :data-review="`editor-more-${row.key}-hint`">{{ row.hint }}</span>
-              </span>
-            </UButton>
-          </div>
-
-          <!-- Actions · delete (the first Delete tap only asks) -->
-          <div class="flex flex-col gap-0.5">
-            <p class="text-xs font-medium text-muted">{{ t('pages.moreSheet.actions') }}</p>
-            <UButton
-              v-for="row in sheetActionRows"
-              :key="row.key"
-              block
-              :class="['justify-start', row.class]"
-              :variant="row.variant"
-              :color="row.color"
-              :icon="row.icon"
-              :trailing-icon="row.trailingIcon"
-              :disabled="row.disabled"
-              :data-review="`editor-more-${row.key}`"
-              @click="pick(row)"
-            >
-              {{ row.label }}
-            </UButton>
-          </div>
-        </template>
+        <!-- Menu screen: status · visibility · actions · delete -->
+        <CroutonPagesEditorMoreSheetMenu
+          v-else
+          :status="status"
+          :status-buttons="sheetStatusButtons"
+          :visibility-rows="sheetVisibilityRows"
+          :action-rows="sheetActionRows"
+          @pick="pick"
+        />
       </template>
     </UDrawer>
   </div>
