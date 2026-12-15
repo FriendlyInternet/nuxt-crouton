@@ -41,6 +41,7 @@
 - `CroutonQrCode`: Renders any string (typically a URL) as a scannable QR code
 - `CroutonRedirectsCard`: One team URL redirect as a compact row (from → to, status, active) for the list layout
 - `CroutonRedirectsList`: List of team URL redirects
+- `CroutonStatusBar`: Timed messages and page notices in a small bar at the bottom-left of admin pages
 - `CroutonSubBar`: Thin secondary bar under a primary toolbar or header
 - `CroutonTableHeader`: Header bar for a collection table
 - `CroutonTabs`: The one tab strip: underline or pill tabs (app config croutonTabs.variant) on a sticky bar that slides away on scroll
