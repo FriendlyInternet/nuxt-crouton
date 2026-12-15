@@ -10,12 +10,12 @@
  * ```vue
  * <CroutonUserPill />
  * <CroutonUserPill placement="inline" :extra-items="[{ label: 'Manage site', to: '/admin' }]" />
- * <CroutonUserPill placement="fixed" on-top :floating-status="false" /> <!-- admin layouts, next to <CroutonStatusBar /> -->
+ * <CroutonUserPill placement="inline" menu-side="top" :floating-status="false" /> <!-- admin sidebar footer (#5194) -->
  * ```
  *
  * `floatingStatus` (default true): false turns off only the pill's own message display, its
  * page-notice hosting and the notice menu group — the unread dot, badge and Récent stay. The
- * admin layouts pass false and show messages in crouton-core's `CroutonStatusBar` (#5193).
+ * admin sidebar footer passes false; messages show in crouton-core's `CroutonStatusBar` (#5193).
  */
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -32,6 +32,8 @@ interface Props {
   onTop?: boolean
   /** Show messages and page notices in the pill itself; false when a CroutonStatusBar shows them (admin layouts, #5193) */
   floatingStatus?: boolean
+  /** Which way the menus open; default: up for fixed, down for inline */
+  menuSide?: 'top' | 'bottom'
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -71,6 +73,13 @@ async function logoutScopedSession() {
   await (useNuxtApp().hooks as any).callHook('crouton:scoped-session:logout')
   reloadNuxtApp({ force: true })
 }
+
+// Menus open up for a fixed pill and down for an inline one, unless menuSide says otherwise
+// (the admin sidebar footer opens up, #5194)
+const menuContent = computed(() => {
+  const side = props.menuSide ?? (props.placement === 'fixed' ? 'top' : 'bottom')
+  return side === 'top' ? { align: 'start' as const, side: 'top' as const } : { align: 'end' as const, side: 'bottom' as const }
+})
 
 // Relative time, refreshed while the menu is open
 const now = ref(Date.now())
@@ -249,7 +258,7 @@ function onOpenChange(open: boolean) {
     <UDropdownMenu
       v-if="showGuest"
       :items="guestMenuItems"
-      :content="placement === 'fixed' ? { align: 'start', side: 'top' } : { align: 'end', side: 'bottom' }"
+      :content="menuContent"
       :ui="{ content: 'w-64 z-[60]' }"
     >
       <UButton
@@ -291,7 +300,7 @@ function onOpenChange(open: boolean) {
 
       <UDropdownMenu
         :items="menuItems"
-        :content="placement === 'fixed' ? { align: 'start', side: 'top' } : { align: 'end', side: 'bottom' }"
+        :content="menuContent"
         :ui="{ content: 'w-72 sm:w-80 z-[60]' }"
         @update:open="onOpenChange"
       >

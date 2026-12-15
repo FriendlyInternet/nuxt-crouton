@@ -7,7 +7,8 @@
  * (panel navbar, or a `data-crouton-sticky-top` row) sticks to the top.
  *
  *   T1 — collection list at 390×844 scrolls the page, CollectionViewer's header
- *        row stays at the top, the last row ends at/above the user pill; the
+ *        row stays at the top, the last row ends on screen (no pill floats
+ *        over admin pages since #5194); the
  *        layout builder (opted out with `data-crouton-fill`) keeps the fixed
  *        group; at 1280×844 the group stays fixed and the page does not scroll.
  *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
@@ -52,15 +53,9 @@ async function teamId(page: Page, base: string, slug: string): Promise<string> {
   return id
 }
 
-/** Top of the fixed user pill (`fixed left-3 bottom-…`). */
-async function pillTop(page: Page): Promise<number> {
-  const top = await page.evaluate(() => {
-    const el = [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-      .find(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0)
-    return el ? el.getBoundingClientRect().top : null
-  })
-  expect(top, 'the floating user pill is on the page').not.toBeNull()
-  return top as number
+/** The bottom of the screen: the last item ends on screen; nothing floats over it (#5194). */
+function screenBottom(page: Page): number {
+  return page.viewportSize()!.height
 }
 
 /** Make the fixture team the session's active team, and check it took (see pill-space spec). */
@@ -76,7 +71,7 @@ async function activateFixtureTeam(page: Page, base: string): Promise<void> {
  * Re-auth, make the fixture team active (auth.smoke's "create a second team"
  * leaves another team active, and Uiterlijk then hard-loads as "Access
  * Restricted" — #4601), refuse the login page loudly, then wait for the admin
- * layout's pill (see pill-space spec).
+ * sidebar's pill to be attached (on a phone it sits in the closed ☰ menu, #5194).
  */
 async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
   await ensureAuthed(page, base)
@@ -84,8 +79,7 @@ async function openAdminPage(page: Page, base: string, url: string): Promise<voi
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
-  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
+  await expect(page.getByTestId('user-pill').first()).toBeAttached({ timeout: 120000 })
 }
 
 const metrics = (page: Page) => page.evaluate(() => ({
@@ -270,7 +264,7 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
       const rows = document.querySelectorAll('.crouton-collection li')
       return rows[rows.length - 1]!.getBoundingClientRect().bottom
     })
-    expect(lastRow).toBeLessThanOrEqual(await pillTop(page))
+    expect(lastRow).toBeLessThanOrEqual(screenBottom(page))
 
     // The layout builder opts out (data-crouton-fill): the group stays fixed.
     await page.goto(`${base}/admin/${slug}/layout`, { waitUntil: 'domcontentloaded' })

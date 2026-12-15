@@ -85,9 +85,44 @@ const NavigationMenuStub = defineComponent({
   }
 })
 
+// Collapsed state handed to every slot, like UDashboardSidebar does
+const collapsedRef = ref(false)
+const DashboardSidebarStub = defineComponent({
+  setup(_, { slots }) {
+    return () => h('aside', [
+      slots.header?.({ collapsed: collapsedRef.value }),
+      slots.default?.({ collapsed: collapsedRef.value }),
+      h('footer', { 'data-slot': 'footer' }, slots.footer?.({ collapsed: collapsedRef.value }))
+    ])
+  }
+})
+
+// Captures the props the sidebar hands the user pill (#5194)
+const UserPillStub = defineComponent({
+  name: 'CroutonUserPill',
+  props: {
+    placement: String,
+    menuSide: String,
+    floatingStatus: { type: Boolean, default: undefined },
+    compact: String,
+    onTop: { type: Boolean, default: undefined }
+  },
+  setup(props) {
+    return () => h('div', {
+      'data-testid': 'pill-stub',
+      'data-placement': props.placement,
+      'data-menu-side': props.menuSide,
+      'data-floating-status': String(props.floatingStatus),
+      'data-compact': props.compact,
+      'data-on-top': String(props.onTop)
+    })
+  }
+})
+
 const stubs = {
-  UDashboardSidebar: { template: '<aside><slot name="header" :collapsed="false" /><slot :collapsed="false" /></aside>' },
+  UDashboardSidebar: DashboardSidebarStub,
   UNavigationMenu: NavigationMenuStub,
+  CroutonUserPill: UserPillStub,
   UIcon: true
 }
 
@@ -102,6 +137,28 @@ function isFolded(link: Element | null): boolean {
   }
   return false
 }
+
+describe('AdminSidebar footer user pill (#5194)', () => {
+  it('renders the inline pill in the footer, menu opening up, no floating status, name shown when expanded', async () => {
+    collapsedRef.value = false
+    const w = await mountSidebar()
+    const pill = w.element.querySelector('[data-slot="footer"] [data-testid="pill-stub"]')
+    expect(pill).not.toBeNull()
+    expect(pill!.getAttribute('data-placement')).toBe('inline')
+    expect(pill!.getAttribute('data-menu-side')).toBe('top')
+    expect(pill!.getAttribute('data-floating-status')).toBe('false')
+    expect(pill!.getAttribute('data-compact')).toBe('never')
+    expect(pill!.getAttribute('data-on-top')).not.toBe('true')
+  })
+
+  it('shows the avatar only when the sidebar is collapsed', async () => {
+    collapsedRef.value = true
+    const w = await mountSidebar()
+    const pill = w.element.querySelector('[data-slot="footer"] [data-testid="pill-stub"]')
+    expect(pill!.getAttribute('data-compact')).toBe('always')
+    collapsedRef.value = false
+  })
+})
 
 describe('AdminSidebar open groups (#4394)', () => {
   it('keeps Bookings → Locations visible after the Team group loads in', async () => {

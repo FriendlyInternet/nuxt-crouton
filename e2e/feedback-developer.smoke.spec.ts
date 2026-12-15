@@ -7,7 +7,9 @@
  *   (c) while a pop-up blocks the page → the floating button comes back and works
  *       without closing the pop-up (#4616), then hides again when the pop-up closes;
  *   (d) the Developer slide-out is marked as our own UI in the real page, so
- *       Annotate turns on AND off from its row (not swallowed as an annotation).
+ *       Annotate turns on AND off from its row (not swallowed as an annotation);
+ *   (e) on a phone the admin pill sits in the closed ☰ menu (#5194): still no floating
+ *       button (the hidden sidebar copy counts as the host), and ☰ → initials → Developer works.
  *
  * Registered only on with-devtools (it loads crouton-feedback), like pill-space.smoke.spec.ts.
  */
@@ -29,12 +31,19 @@ async function openMainItems(page: Page, base: string) {
   await ensureAuthed(page, base)
   await page.goto(collectionUrl(base, teamSlug(), 'mainItems'), { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
-  await expect(page.getByTestId('user-pill')).toBeVisible({ timeout: 180000 })
+  // attached, not visible: on a phone the pill sits in the closed ☰ menu (#5194)
+  await expect(page.getByTestId('user-pill').first()).toBeAttached({ timeout: 180000 })
 }
+
+/** The ☰ that opens the admin menu (Nuxt UI's sidebar toggle; its label in en/nl/fr), as in document-scroll. */
+const menuToggle = (page: Page) => page
+  .getByRole('button', { name: /^(Open sidebar|Zijbalk openen|Ouvrir la barre latérale)$/ })
+  .filter({ visible: true })
+  .first()
 
 /** Initials → Developer → the slide-out is open. */
 async function openDeveloperMenu(page: Page) {
-  await page.getByTestId('user-pill').click()
+  await page.getByTestId('user-pill').filter({ visible: true }).first().click()
   const developer = page.getByRole('menuitem', { name: 'Developer' })
   await expect(developer).toBeVisible({ timeout: 30000 })
   await developer.click()
@@ -51,6 +60,23 @@ if (FIXTURE === 'with-devtools') test.describe('feedback tools in the initials m
 
     await openDeveloperMenu(page)
     await expect(glasses(page)).toBeHidden()
+  })
+
+  // covers: T6 (#5194)
+  test('phone: no floating button with ☰ closed; ☰ → initials → Developer → Console', async ({ page, baseURL }) => {
+    test.setTimeout(240000)
+    const base = baseURL || 'http://localhost:3000'
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openMainItems(page, base)
+    await expect(page.getByTestId('user-pill').filter({ visible: true })).toHaveCount(0)
+    await expect(glasses(page)).toBeHidden()
+
+    await expect(async () => {
+      await menuToggle(page).click()
+      await expect(page.getByTestId('user-pill').filter({ visible: true }).first()).toBeVisible({ timeout: 3000 })
+    }).toPass({ timeout: 60000 })
+    // (the open ☰ slide-over blocks the page, so the floating button may come back here, per (c))
+    await openDeveloperMenu(page)
   })
 
   // covers: T3 (b)
