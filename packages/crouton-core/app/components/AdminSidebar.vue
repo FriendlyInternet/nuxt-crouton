@@ -400,5 +400,17 @@ watch(() => navItems.value[0]!, (items) => {
         :external-icon="false"
       />
     </template>
+
+    <!-- The user pill sits here, not floating over the page (#5194): expanded shows avatar + first name,
+         collapsed the avatar only; its menu opens upward. On a phone this copy stays mounted (CSS-hidden)
+         while ☰ is closed, so it still counts as the extras host and the floating 👓 stays hidden -->
+    <template #footer="{ collapsed }">
+      <CroutonUserPill
+        placement="inline"
+        menu-side="top"
+        :floating-status="false"
+        :compact="collapsed ? 'always' : 'never'"
+      />
+    </template>
   </UDashboardSidebar>
 </template>

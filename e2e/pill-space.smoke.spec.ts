@@ -1,11 +1,12 @@
 /**
- * Pill-space smoke (#4571, keeps #2745 fixed). Below `lg` the admin layouts set
- * `--crouton-pill-space` and use it as END padding on the page-level content —
- * not as padding on the layout's outer box, which left an empty band under
- * every page. Since #4594 admin pages scroll the PAGE itself below `lg` (so iOS
- * Safari can run content behind its bottom bar): at 390×844 the page must
- * scroll, and after scrolling it to the end the last item must sit clear of the
- * floating user pill. Opted-out tools (`data-crouton-fill`, e.g. the pages
+ * Pill-space smoke (#4571, keeps #2745 fixed). Below `lg` the admin layouts read
+ * `--crouton-pill-space` as END padding on the page-level content — not as
+ * padding on the layout's outer box, which left an empty band under every page.
+ * Since #5194 no pill floats over admin pages (it sits in the sidebar footer), so
+ * the variable is unset there and resolves to 0. Since #4594 admin pages scroll
+ * the PAGE itself below `lg` (so iOS Safari can run content behind its bottom
+ * bar): at 390×844 the page must scroll, and after scrolling it to the end the
+ * last item must end on screen; nothing floats over it. Opted-out tools (`data-crouton-fill`, e.g. the pages
  * workspace) keep their own scroller, so T6 still scrolls that.
  *
  *   minimal     — T1 collection list (list + grid; a layout-pane collection gets
@@ -63,15 +64,9 @@ async function activateFixtureTeam(page: Page, base: string): Promise<void> {
   expect(session?.session?.activeOrganizationId, 'fixture team is the active team').toBe(id)
 }
 
-/** Top of the fixed user pill (`fixed left-3 bottom-…`), 788 at an 844px viewport. */
-async function pillTop(page: Page): Promise<number> {
-  const top = await page.evaluate(() => {
-    const el = [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-      .find(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0)
-    return el ? el.getBoundingClientRect().top : null
-  })
-  expect(top, 'the floating user pill is on the page').not.toBeNull()
-  return top as number
+/** The bottom of the screen: the last item ends on screen; nothing floats over it (#5194). */
+function screenBottom(page: Page): number {
+  return page.viewportSize()!.height
 }
 
 /**
@@ -79,7 +74,8 @@ async function pillTop(page: Page): Promise<number> {
  * selector. CI's first failures (#4590) all sat 120 s on a selector while the
  * page showed the login dialog (the saved session had been signed out by
  * auth.smoke), so: re-auth, refuse the login page loudly, then wait for the
- * admin layout's floating user pill, which renders with or without rows.
+ * admin sidebar's user pill, which renders with or without rows (attached, not
+ * visible: on a phone it sits in the closed ☰ menu, #5194).
  *
  * Also make the fixture team the ACTIVE team first (#4601): auth.smoke's
  * "create a second team" leaves the newest team active for the user's later
@@ -93,8 +89,7 @@ async function openAdminPage(page: Page, base: string, url: string): Promise<voi
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
-  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
+  await expect(page.getByTestId('user-pill').first()).toBeAttached({ timeout: 120000 })
 }
 
 async function wheelOver(page: Page, loc: Locator, turns = 40): Promise<void> {
@@ -176,7 +171,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
       const last = items.length ? items[items.length - 1]! : el.lastElementChild!
       return last.getBoundingClientRect().bottom
     })
-    expect(lastRow).toBeLessThanOrEqual(await pillTop(page))
+    expect(lastRow).toBeLessThanOrEqual(screenBottom(page))
 
     // Grid layout, picked from the phone layout menu
     await page.getByRole('button', { name: 'Change layout' }).first().click()
@@ -189,7 +184,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
       const g = el.querySelector('.grid') || el
       return g.lastElementChild!.getBoundingClientRect().bottom
     })
-    expect(lastCard).toBeLessThanOrEqual(await pillTop(page))
+    expect(lastCard).toBeLessThanOrEqual(screenBottom(page))
 
     // A collection embedded in a layout pane gets no end space
     const layoutUrl = `${base}/api/teams/${tid}/crouton-layouts/default`
@@ -236,7 +231,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
     const body = page.locator('[data-slot=body]:has([data-testid=team-theme-controls])').last()
     await expectPageScrolls(page)
     await scrollPageToEnd(page)
-    expect(await lastChildBottom(body)).toBeLessThanOrEqual(await pillTop(page))
+    expect(await lastChildBottom(body)).toBeLessThanOrEqual(screenBottom(page))
   })
 
   // covers: T3
@@ -252,7 +247,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
       await expect(scroller.locator(':scope > *').first()).toBeAttached({ timeout: 60000 })
       await expectPageScrolls(page)
       await scrollPageToEnd(page)
-      expect(await lastChildBottom(scroller)).toBeLessThanOrEqual(await pillTop(page))
+      expect(await lastChildBottom(scroller)).toBeLessThanOrEqual(screenBottom(page))
     }
     finally {
       await db.execute({ sql: 'update user set superAdmin = 0 where email = ?', args: [config.testUser.email] })
@@ -310,7 +305,7 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
     await expect(lastTile).toBeAttached({ timeout: 60000 })
     await expectPageScrolls(page)
     await scrollPageToEnd(page)
-    expect(await bottom(lastTile)).toBeLessThanOrEqual(await pillTop(page))
+    expect(await bottom(lastTile)).toBeLessThanOrEqual(screenBottom(page))
 
     await page.setViewportSize(DESKTOP)
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -363,7 +358,7 @@ if (FIXTURE === 'with-pages') test.describe('pill space (with-pages)', () => {
     expect(Math.abs(await bottom(list) - PHONE.height)).toBeLessThanOrEqual(1)
     await wheelOver(page, list)
     const contentEnd = await list.evaluate(el => el.firstElementChild!.getBoundingClientRect().bottom)
-    expect(contentEnd).toBeLessThanOrEqual(await pillTop(page))
+    expect(contentEnd).toBeLessThanOrEqual(screenBottom(page))
 
     await page.setViewportSize(DESKTOP)
     await page.reload({ waitUntil: 'domcontentloaded' })

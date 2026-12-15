@@ -8,14 +8,13 @@
  * pill (crouton-auth as a layer, `hasStatusPill`); there it is the page-notice host, so the
  * pill on admin pages runs with `:floating-status="false"`. Errors get a close button.
  *
- * The admin layouts mount it in `#teleports` after the pill, so it draws on top of every
- * slide-over and modal (#5077) — except while the account sheet is open
+ * The admin layouts mount it alone in `#teleports` (the pill is in the sidebar footer, #5194),
+ * so it draws on top of every slide-over and modal (#5077) — except while the account sheet is open
  * (`useState('crouton-account-sheet-open')`, mirrored by the pill).
  *
  * @example
  * ```vue
  * <Teleport to="#teleports">
- *   <CroutonUserPill placement="fixed" on-top :floating-status="false" />
  *   <CroutonStatusBar />
  * </Teleport>
  * ```
