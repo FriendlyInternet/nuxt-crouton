@@ -19,11 +19,10 @@ function teamSlug(): string {
   return JSON.parse(readFileSync(TEAM_FILE, 'utf8')).slug
 }
 
-// `includeHidden`: while a Reka menu or dialog is open, Reka sets aria-hidden on everything
-// else in <body> — our launcher root included — so a plain role lookup would miss a button
-// that is on screen and tappable. The hidden checks stay strict: not rendered at all.
-const glasses = (page: Page) => page.getByRole('button', { name: 'Feedback tools', includeHidden: true })
-const chipFor = (page: Page, tool: string) => page.getByRole('button', { name: `Turn off ${tool}`, includeHidden: true })
+// Our launcher root carries aria-live="off", which Reka's aria-hidden sweep skips (#4733),
+// so a plain role lookup finds the 👓 and chips even over a pop-up.
+const glasses = (page: Page) => page.getByRole('button', { name: 'Feedback tools' })
+const chipFor = (page: Page, tool: string) => page.getByRole('button', { name: `Turn off ${tool}` })
 
 async function openMainItems(page: Page, base: string) {
   await ensureAuthed(page, base)
