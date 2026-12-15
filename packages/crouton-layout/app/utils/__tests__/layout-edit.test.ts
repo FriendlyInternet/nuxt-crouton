@@ -64,6 +64,16 @@ describe('makeLeaf', () => {
   it('omits defaultSize when the block declares none', () => {
     expect(makeLeaf('bare')).toEqual({ type: 'leaf', blockId: 'bare' })
   })
+  // covers: T1 (#5206)
+  it('seeds the block\'s declared store source', () => {
+    expect(makeLeaf('x', { id: 'x', name: 'X', description: '', icon: '', component: 'X', source: 's' }))
+      .toEqual({ type: 'leaf', blockId: 'x', source: 's' })
+  })
+  // covers: T1 (#5206)
+  it('adds no source key when the block declares none', () => {
+    const leaf = makeLeaf('list', listDef)
+    expect('source' in leaf).toBe(false)
+  })
 })
 
 describe('dropBlock — seeding an empty tree', () => {

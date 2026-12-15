@@ -48,6 +48,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutCalendarOnly',
     kind: 'atomic',
     category: 'bookings',
+    source: 'bookings',
     minWidth: 460,
     // Fit (#5099, #5154): as tall as the week or month it shows; no layout minimum.
     sizing: { width: 'fill', height: 'hug' },
@@ -103,6 +104,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutLocations',
     kind: 'atomic',
     category: 'bookings',
+    source: 'bookings',
     minWidth: 220,
     // Fit (#5154): as tall as its location rows.
     sizing: { width: 'fill', height: 'hug' },
@@ -117,6 +119,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutFilters',
     kind: 'atomic',
     category: 'bookings',
+    source: 'bookings',
     minWidth: 240,
     // Fit height: one row of filter controls (`p-2`/`@md:p-3` + PanelFilters).
     sizing: { width: 'fill', height: 'hug' },
@@ -131,6 +134,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutCreate',
     kind: 'atomic',
     category: 'bookings',
+    source: 'bookings',
     minWidth: 300,
     // Fit height: the day-picker button + heading, or the one-line read-only note.
     sizing: { width: 'fill', height: 'hug' },

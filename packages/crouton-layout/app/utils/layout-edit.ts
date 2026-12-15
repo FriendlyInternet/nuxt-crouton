@@ -28,7 +28,7 @@ export function getNode(root: LayoutNode | null, path: NodePath): LayoutNode | n
   return node
 }
 
-/** Build a fresh leaf for `blockId`, seeding size from the block's contract. */
+/** Build a fresh leaf for `blockId`, seeding size and store source from the block's contract (#5206). */
 export function makeLeaf(
   blockId: string,
   def?: CroutonLayoutBlockDefinition,
@@ -37,6 +37,7 @@ export function makeLeaf(
     type: 'leaf',
     blockId,
     ...(def?.defaultSize !== undefined ? { defaultSize: def.defaultSize } : {}),
+    ...(def?.source ? { source: def.source } : {}),
   }
 }
 
