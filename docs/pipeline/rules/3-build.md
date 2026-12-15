@@ -73,6 +73,7 @@ Every run gets a shared contract, a role text and shared checks. The rules in th
 - **Follow the design boards when the epic has them.** They beat the ticket text. Why: no reason found. (_worker-checks.md)
 - **Do not commit screenshots.** Why: they had grown to about 15 MB in the repo. ([#3351](https://github.com/FriendlyInternet/nuxt-crouton/issues/3351), _worker-checks.md)
 - **Test each rule through the code that really runs, and never delete a test to get green.** A removed test needs a line in the PR. Why for the first part: no reason found. ([#3538](https://github.com/FriendlyInternet/nuxt-crouton/issues/3538), ci.yml)
+- **The worker can look up Nuxt UI components.** The official Nuxt UI server is in `.mcp.json`, limited to 5 lookup tools (`nuxt-ui_search-components`, `nuxt-ui_get-component-metadata`, `nuxt-ui_get-component`, `nuxt-ui_search-composables`, `nuxt-ui_get-example`). Why: workers guessed props and used v3 names; a 2-week trial checks whether `.vue` PRs get fewer frontend-review findings. ([#5220](https://github.com/FriendlyInternet/nuxt-crouton/issues/5220), .mcp.json)
 
 ## What happens while the worker works?
 

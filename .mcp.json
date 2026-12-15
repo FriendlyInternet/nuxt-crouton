@@ -8,6 +8,13 @@
     "fallow-mcp": {
       "command": "node_modules/.bin/fallow-mcp",
       "lifecycle": "lazy"
+    },
+    "nuxt-ui": {
+      "type": "http",
+      "url": "https://ui.nuxt.com/mcp",
+      "headers": { "X-MCP-Tools": "search-components,get-component-metadata,get-component,search-composables,get-example" },
+      "lifecycle": "lazy",
+      "directTools": true
     }
   }
 }

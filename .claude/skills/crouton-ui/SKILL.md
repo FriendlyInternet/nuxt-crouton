@@ -28,6 +28,7 @@ Where they are:
 2. **Read each package's `docs/llms.txt`.** It is short. Pick the component whose line matches what you need. A package without a `docs/llms.txt` has no index; skip it.
 3. **Read only that component's section in `docs/components.md`** for its props, events and slots. Do not open the component's source to learn its props.
 4. **Before you build a control by hand, look in two places:** those component lists, and Nuxt UI (the `U…` components). Use what exists. Build by hand only when neither has it, and say in your summary what you looked for.
+   When the Nuxt UI tools are available (`nuxt-ui_*`, in pipeline runs), check a Nuxt UI component's props, slots and events with `nuxt-ui_get-component-metadata` before using it. It answers for the newest Nuxt UI (4.13.x); the repo is on 4.11.3, so a prop missing from `node_modules/@nuxt/ui` is newer than us.
 5. **A new layout block:** follow the `block-authoring` skill.
 
 ## When you add or change a component in a package
