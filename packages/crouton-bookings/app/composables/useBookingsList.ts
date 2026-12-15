@@ -21,7 +21,7 @@ export function useBookingsList(options?: { scope?: 'personal' | 'team' }) {
   // request already running. Manual refresh() below forces fresh data with 'cancel'.
   const {
     data: bookingsData,
-    pending: bookingsLoading,
+    status: bookingsStatus,
     error: bookingsError,
     refresh: refreshBookings,
   } = useFetch<Booking[]>(
@@ -32,14 +32,16 @@ export function useBookingsList(options?: { scope?: 'personal' | 'team' }) {
       key: () => `crouton-booking-sidebar-${bookingsEndpoint}-${currentTeam.value?.id ?? 'none'}`,
       dedupe: 'defer',
       default: () => [],
-      server: false, // Avoid SSR hydration mismatch - team context is client-side
+      // Client-only: team context is client-side. `loading` counts 'idle' (not fetched yet) as
+      // loading, so the server draws the same placeholder as the phone's first render (#5243).
+      server: false,
     },
   )
 
   // Fetch settings (client-only, depends on auth context)
   const {
     data: settingsData,
-    pending: settingsLoading,
+    status: settingsStatus,
     error: settingsError,
     refresh: refreshSettings,
   } = useFetch<SettingsData[]>(
@@ -50,14 +52,15 @@ export function useBookingsList(options?: { scope?: 'personal' | 'team' }) {
       key: () => `crouton-booking-list-settings-${scope}-${currentTeam.value?.id ?? 'none'}`,
       dedupe: 'defer',
       default: () => [],
-      server: false, // Avoid SSR hydration mismatch - team context is client-side
+      // Client-only (team context is client-side); 'idle' counts as loading (#5243).
+      server: false,
     },
   )
 
   // Fetch locations (for calendar indicators and filters)
   const {
     data: locationsData,
-    pending: locationsLoading,
+    status: locationsStatus,
     error: locationsError,
     refresh: refreshLocations,
   } = useFetch<LocationData[]>(
@@ -68,7 +71,8 @@ export function useBookingsList(options?: { scope?: 'personal' | 'team' }) {
       key: () => `crouton-booking-list-locations-${scope}-${currentTeam.value?.id ?? 'none'}`,
       dedupe: 'defer',
       default: () => [],
-      server: false, // Avoid SSR hydration mismatch - team context is client-side
+      // Client-only (team context is client-side); 'idle' counts as loading (#5243).
+      server: false,
     },
   )
 
@@ -94,7 +98,11 @@ export function useBookingsList(options?: { scope?: 'personal' | 'team' }) {
   }
 
   // Combined loading state (also loading if team not ready yet)
-  const loading = computed(() => !currentTeam.value?.id || bookingsLoading.value || settingsLoading.value || locationsLoading.value)
+  // "No answer yet" counts as loading: these fetches are `server: false`, so on the server they
+  // stay 'idle' (pending false) while the hydrating client already sees them 'pending'. Using
+  // `pending` alone drew "no bookings yet" on the server and the skeleton on the phone (#5243).
+  const notAnswered = (s: string) => s === 'idle' || s === 'pending'
+  const loading = computed(() => !currentTeam.value?.id || notAnswered(bookingsStatus.value) || notAnswered(settingsStatus.value) || notAnswered(locationsStatus.value))
 
   // Combined error state (only show errors if team is ready)
   const error = computed(() => currentTeam.value?.id ? (bookingsError.value || settingsError.value || locationsError.value) : null)

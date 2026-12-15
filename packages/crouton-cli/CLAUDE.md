@@ -104,6 +104,16 @@ seeded row of the target's fixture by its stable id, and leaves out a collection
 whose required target has no fixture (with a warning) instead of failing the
 whole fixture chunk (#5103). Optional refs stay unseeded.
 
+**Plus app pages (`crouton.pages.json`, #5265):** an app that extends
+`@fyit/crouton-pages` may list sample pages (`slug`, optional `parent`,
+`pageType`, `config`, `order`, `showInNavigation`, `status`/`visibility`,
+`translations: { <locale>: { title, slug, content? } }`) under a `pages` array.
+The runner parses it (`readAppPagesFile`) and hands it to crouton-pages'
+`setAppPages`; those pages replace the Welkom demo page. Bad entries (unknown
+parent, parent loop, child of a skipped page, duplicate slug) are skipped with a
+warning; an unparseable file is skipped like `crouton.layout.json`; apps without
+the file seed as before. Contract: `tests/unit/seed-app-pages.test.ts`.
+
 ## Add Command (Module Installation)
 
 Add Crouton modules with automatic configuration:
@@ -438,7 +448,7 @@ Contract tests: `tests/integration/regenerate-preserve.test.ts`,
 | `bin/crouton-generate.js` | CLI entry point (citty with 12 subcommands) |
 | `lib/utils/prune-dangling-collections.ts` | `pruneDanglingCollectionRefs` — removes barrel/app.config/`extends` entries whose collection or layer folder is gone; runs at the start of `config` and `generate` |
 | `bin/crouton-seed.mjs` | `crouton-seed` entry — app DB seeding (citty) |
-| `lib/seed-app.ts` | Seed runner: discover providers, order, collect SQL, run wrangler. Also seeds the **default layout** (`crouton.layout.json` → `layout_configs[default]`, #709) |
+| `lib/seed-app.ts` | Seed runner: discover providers, order, collect SQL, run wrangler. Also seeds the **default layout** (`crouton.layout.json` → `layout_configs[default]`, #709) and the app's sample pages (`crouton.pages.json` → crouton-pages `setAppPages`, #5265) |
 | `lib/compose-layout.ts` | **Deterministic default-layout step** (#709) — after generation, runs `@fyit/crouton-layout`'s `composeDefaultLayout` (moved out of crouton-core, #751) over the generated collections and writes `crouton.layout.json` (a `layout_configs` tree the POC boots with). `registryKeyFor(layer, collection)` mirrors the generated registry key; mirrors the core + bookings block sizing contracts (no live `app.config` at generate time) |
 | `lib/generate-collection.ts` | Main orchestrator (~74KB) |
 | `lib/init-app.ts` | Init pipeline (scaffold → generate → doctor) |

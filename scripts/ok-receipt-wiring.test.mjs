@@ -37,25 +37,49 @@ function scriptLines(text) {
 }
 
 // covers: T6
-test('T6 ok-receipt needs route + the 5 handler jobs', () => {
+test('T6 ok-receipt needs route + the 6 handler jobs (#5129: + automerge-go)', () => {
   const j = job('ok-receipt')
   const needs = j.match(/\n    needs: \[([^\]]+)\]/)
   assert.ok(needs, 'needs is a list')
   const list = needs[1].split(',').map((s) => s.trim())
-  for (const n of ['route', 'resume', 'test-card', 'approve-epic', 'approve-draft', 'explain-skipped-approval']) {
+  for (const n of ['route', 'resume', 'test-card', 'approve-epic', 'approve-draft', 'explain-skipped-approval', 'automerge-go']) {
     assert.ok(list.includes(n), `needs ${n}`)
   }
 })
 
 // covers: T6
-test('T6 ok-receipt if: always(), the owner login, the handled kinds, never automerge-go', () => {
+test('T6 ok-receipt if: always(), the owner login, the handled kinds incl. automerge-go (#5129)', () => {
   const j = job('ok-receipt')
   const cond = j.slice(j.indexOf('\n    if:'), j.indexOf('\n    concurrency:'))
   assert.match(cond, /always\(\)/)
   assert.match(cond, /needs\.route\.result == 'success'/)
   assert.ok(cond.includes("(vars.PIPELINE_OWNER || 'pmcp')"))
-  assert.ok(cond.includes('["resume","test-card","approve-epic","approve-draft","none"]'))
-  assert.doesNotMatch(cond, /automerge-go/)
+  assert.ok(cond.includes('["resume","test-card","approve-epic","approve-draft","automerge-go","none"]'))
+})
+
+// #5129: the merge sweep hands its answer up: answer step → automerge job output → workflow_call output.
+const wf = readFileSync(new URL('../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
+
+test('#5129 automerge-go is a uses: job with no outputs: key (GitHub refuses one there)', () => {
+  const j = job('automerge-go')
+  assert.match(j, /\n    uses: \.\/\.github\/workflows\/automerge-epic-subpr\.yml\n/)
+  assert.doesNotMatch(j, /\n    outputs:/)
+})
+
+test('#5129 automerge-epic-subpr.yml: workflow_call.outputs.outcome ← jobs.automerge.outputs.outcome ← steps.answer', () => {
+  assert.match(wf, /\n  workflow_call:\n(?:    #[^\n]*\n)*    outputs:\n      outcome:\n        value: \$\{\{ jobs\.automerge\.outputs\.outcome \}\}\n/)
+  const automerge = wf.slice(wf.indexOf('\n  automerge:\n'), wf.indexOf('\n    steps:\n', wf.indexOf('\n  automerge:\n')))
+  assert.match(automerge, /\n    outputs:\n      outcome: \$\{\{ steps\.answer\.outputs\.outcome \}\}$/)
+})
+
+test('#5129 the answer step runs on issue_comment only, after merge, with the facts through env', () => {
+  const s = wf.split(/\n      - /).find((x) => /^id: answer\n/.test(x))
+  assert.ok(s, 'an answer step')
+  assert.match(s, /\n        if: github\.event_name == 'issue_comment'\n/)
+  assert.match(s, /\n        env:\n          FACTS: \$\{\{ steps\.merge\.outputs\.facts \}\}\n/)
+  assert.match(s, /\n        run: node scripts\/ok-sweep-answer\.mjs/)
+  assert.ok(wf.indexOf('- id: merge') < wf.indexOf('- id: answer'), 'after the merge step')
+  assert.match(wf, /\n           \} finally \{\n            core\.setOutput\('facts', JSON\.stringify\(facts\)\)\n           \}\n/)
 })
 
 // covers: T6

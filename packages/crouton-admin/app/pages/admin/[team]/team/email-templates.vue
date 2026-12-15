@@ -193,6 +193,9 @@ async function save() {
   }
 }
 
+// Leaving with unsaved templates asks first (#5244)
+useLeaveGuard({ hasChanges, save, label: title })
+
 function resetType() {
   delete settings.value[activeType.value]
   settings.value = { ...settings.value }

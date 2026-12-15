@@ -22,7 +22,8 @@ import { isApproval } from '../approval.mjs'
 export const ANSWER_BOTS = [...PIPELINE_BOTS, 'claude[bot]']
 
 /** The handler jobs, in the order their outcome is read. */
-export const HANDLERS = ['approve-epic', 'approve-draft', 'explain-skipped-approval', 'test-card']
+// #5129: `automerge-go` (the merge sweep) also answers `did:<clause>` and `note:<sentence>` (scripts/lib/ok-sweep-answer.mjs).
+export const HANDLERS = ['approve-epic', 'approve-draft', 'explain-skipped-approval', 'test-card', 'automerge-go']
 /** Every job that can handle an owner `ok` (its result counts for the "went wrong" line). */
 export const ALL_HANDLERS = ['resume', ...HANDLERS]
 
@@ -47,6 +48,8 @@ export function okReceiptLine({ body, userLogin, userType, owner, kind, routeRea
   for (const job of HANDLERS) {
     const outcome = String(needs?.[job]?.outputs?.outcome || '')
     if (outcome.startsWith('skipped:')) return say(outcome.slice('skipped:'.length))
+    if (outcome.startsWith('did:')) return `${HEAD}Your \`ok\` ${outcome.slice('did:'.length)}.`
+    if (outcome.startsWith('note:')) return `${HEAD}${outcome.slice('note:'.length)}`
   }
   if (kind === 'none') return Object.hasOwn(NONE_REASONS, routeReason) ? say(NONE_REASONS[routeReason]) : null
   const results = ALL_HANDLERS.map((j) => needs?.[j]?.result)

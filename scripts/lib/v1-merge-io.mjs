@@ -127,30 +127,34 @@ function logArmedNextStep({ core, pr, pull_number, answer }) {
     : `#${pull_number} auto-merge armed; waits on Merge decision (${answer?.code}).`)
 }
 
+// #5129: reports what it did — 'none' (already armed, or an owner PR) | 'armed' | 'merged' | 'merge-failed' | { notEnabled: <message> }.
 async function enableAutoOrMerge({ github, core, pr, pull_number, answer, checkState, red, mergeWithRetry }) {
   if (!shouldEnableAuto({ answer, autoMergeOn: !!pr.auto_merge })) {
     logArmedNextStep({ core, pr, pull_number, answer })
-    return
+    return 'none'
   }
   try {
     await setAutoMerge(github, pr, 'enable')
     core.info(`#${pull_number} v1 auto-merge enabled.`)
+    return 'armed'
   } catch (e) {
     if (isRateLimit(e)) throw e
     core.info(`#${pull_number} enablePullRequestAutoMerge refused: ${e.message}`)
     // Already clean: GitHub refuses auto-merge. Merge here ONLY when every fact says merge (the App bypasses the ruleset).
-    if (/clean status|already.*mergeable/i.test(e.message || '') && canMergeNow({ answer, ciGate: checkState, red })) await mergeWithRetry(pr, pull_number, false)
-    else core.warning(`#${pull_number}: auto-merge not enabled: ${e.message}`)
+    if (/clean status|already.*mergeable/i.test(e.message || '') && canMergeNow({ answer, ciGate: checkState, red })) return (await mergeWithRetry(pr, pull_number, false)) ? 'merged' : 'merge-failed'
+    core.warning(`#${pull_number}: auto-merge not enabled: ${e.message}`)
+    return { notEnabled: e.message }
   }
 }
 
+/** @returns {Promise<{ answer: object, auto: string | { notEnabled: string }, reviewSt: object }>} — `auto`: what enableAutoOrMerge did (#5129) */
 export async function runV1({ github, core, owner, repo, env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState }) {
   const { mergeWithRetry, okReplyNote } = makeMergeIo({ github, core, owner, repo, env })
   const { answer, reviewSt } = await decideV1Answer({ github, owner, repo, env, pr, pull_number, go, prComments, red, BOTS, reviewState })
   core.info(`#${pull_number} v1 answer: ${answer.code} — ${answer.reason}`)
   const wrote = await publishMergeDecision({ github, owner, repo, pr, rawRuns, appSlug: env.APP_SLUG, answer })
   core.info(`#${pull_number} 'Merge decision' ${wrote}.`)
-  await enableAutoOrMerge({ github, core, pr, pull_number, answer, checkState, red, mergeWithRetry })
+  const auto = await enableAutoOrMerge({ github, core, pr, pull_number, answer, checkState, red, mergeWithRetry })
   if (['no-review', 'owner-held'].includes(answer.code) && go.go) await okReplyNote({ pull_number, pr, go, reviewSt, prComments })
-  return answer
+  return { answer, auto, reviewSt }
 }

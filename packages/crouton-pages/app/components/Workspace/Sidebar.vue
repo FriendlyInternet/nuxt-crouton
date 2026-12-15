@@ -11,9 +11,9 @@
  *   @create="handleCreate"
  * />
  */
-import { type Component } from 'vue'
+import { ref, computed, watch, type Component } from 'vue'
 import CroutonPagesCardDirect from '../Card.vue'
-import { defaultPageFilters, countActivePageFilters, matchesPageFilters, type PageFilters } from '../../utils/page-filters'
+import { defaultPageFilters, countActivePageFilters, countPagesByValue, matchesPageFilters, type PageFilters } from '../../utils/page-filters'
 import { comparePageOrder } from '../../utils/page-order'
 
 interface Props {
@@ -49,6 +49,18 @@ const visibilityKeys = ['public', 'members', 'admin', 'scoped', 'hidden'] as con
 const statusKeys = ['draft', 'published'] as const
 const statusItems = computed(() => statusKeys.map(key => ({ label: t(`pages.status.${key}`), value: key })))
 const visibilityItems = computed(() => visibilityKeys.map(key => ({ label: t(`pages.visibility.${key}`), value: key })))
+// Row icons/dots (#5242) — same as Card.vue; never `icon` on the items, it replaces the tick
+const visibilityIcons: Record<typeof visibilityKeys[number], string> = {
+  public: 'i-lucide-globe',
+  members: 'i-lucide-users',
+  admin: 'i-lucide-shield',
+  scoped: 'i-lucide-key-round',
+  hidden: 'i-lucide-eye-off'
+}
+const statusDots: Record<typeof statusKeys[number], string> = {
+  draft: 'bg-warning',
+  published: 'bg-success'
+}
 // The groups read/write the boolean records, so page-filters.ts stays as is
 const statusSelected = computed<Array<typeof statusKeys[number]>>({
   get: () => statusKeys.filter(k => filters.value.status[k]),
@@ -81,6 +93,17 @@ watch(ghostPage, (ghost) => {
 
 // Fetch pages data
 const { items: pages, pending, refresh } = await useCollectionQuery('pagesPages') as any
+
+// Per-option counts (#5242): from the server list, never narrowed by other filters
+const pageCounts = computed(() => countPagesByValue(pages.value ?? []))
+const nonArchivedCount = computed(() => (pages.value ?? []).filter((p: any) => p.status !== 'archived').length)
+
+function clearFilters() {
+  filters.value = defaultPageFilters()
+}
+
+// Bumped after a refused drop so the tree redraws from the page data (#5242)
+const treeKey = ref(0)
 
 // Tree mutation for reordering
 const { moveNode, reorderSiblings } = useTreeMutation('pagesPages')
@@ -141,12 +164,22 @@ const getLocalizedTitle = (page: any): string => {
     || t('pages.untitled')
 }
 
-// Filter pages for the main tree (archived never shows; status per the Filters button)
-const filteredPages = computed(() => {
+// Pages the Filters keep (archived never shows), before the search
+const filterKept = computed(() => {
   const source = reorderMode.isActive.value ? reorderMode.localPages.value : pages.value
   if (!source) return []
+  return source.filter((page: any) => matchesPageFilters(page, filters.value))
+})
 
-  let result = source.filter((page: any) => matchesPageFilters(page, filters.value))
+// "{shown} van {total} pagina's" (#5242) — search not applied
+const resultLine = computed(() => t('pages.sidebar.resultLine', {
+  shown: filterKept.value.length,
+  total: nonArchivedCount.value
+}))
+
+// Filter pages for the main tree: the Filters, then the search
+const filteredPages = computed(() => {
+  let result = filterKept.value
 
   if (searchQuery.value.trim()) {
     const query = searchQuery.value.toLowerCase()
@@ -223,8 +256,24 @@ const pageTree = computed(() => {
       children: []
     }))
   }
-  return buildTree(items)
+  // While a filter is changed, a kept page under a filtered-out parent shows as a root (#5242)
+  return buildTree(items, null, activeFilterCount.value > 0)
 })
+
+// Which empty state the list shows, if any (#5242): search, filters hide all, or no pages
+const emptyState = computed<'search' | 'filters' | 'none' | null>(() => {
+  if (pageTree.value.length) return null
+  if (searchQuery.value) return 'search'
+  return nonArchivedCount.value > 0 ? 'filters' : 'none'
+})
+
+// Reorder toggle: off + a filter changed = blocked (#5242); once on it can always be switched off
+const reorderBlockedByFilters = computed(() => !reorderMode.isActive.value && activeFilterCount.value > 0)
+const reorderDisabled = computed(() => pending.value || reorderBlockedByFilters.value)
+// ACTIVE state is variant-less so the theme's defaultVariants reach it (#1407)
+const reorderButtonLook = computed(() => reorderMode.isActive.value
+  ? { color: undefined, variant: undefined }
+  : { color: 'neutral' as const, variant: 'ghost' as const })
 
 // Hierarchy config for tree - enable nesting
 const hierarchyConfig = {
@@ -242,6 +291,13 @@ function handleSelect(page: any) {
 
 // Handle drag-drop reorder
 async function handleMove(id: string, newParentId: string | null, newOrder: number) {
+  // No moving while a filter is changed (#5242): a page shown as a root only because
+  // its parent is filtered out must not lose that parent. Redraw puts the row back.
+  if (activeFilterCount.value > 0) {
+    useNotify().warning(t('pages.sidebar.clearFiltersToMove'))
+    treeKey.value++
+    return
+  }
   // In reorder mode, apply locally without API calls
   if (reorderMode.isActive.value) {
     reorderMode.applyLocalMove(id, newParentId, newOrder)
@@ -307,13 +363,39 @@ defineExpose({
           :items="statusItems"
           :legend="t('pages.fields.status')"
           size="sm"
-        />
+          :ui="{ wrapper: 'flex-1', label: 'w-full' }"
+        >
+          <template #label="{ item }">
+            <span
+              class="flex items-center gap-2 w-full"
+              :class="{ 'text-muted line-through': !statusSelected.includes((item as any).value) }"
+              :data-status-row="(item as any).value"
+            >
+              <span class="size-2 rounded-full shrink-0" :class="statusDots[(item as any).value as keyof typeof statusDots]" />
+              <span>{{ (item as any).label }}</span>
+              <span class="ms-auto tabular-nums" data-count>{{ pageCounts.status[(item as any).value as keyof typeof pageCounts.status] }}</span>
+            </span>
+          </template>
+        </UCheckboxGroup>
         <UCheckboxGroup
           v-model="visibilitySelected"
           :items="visibilityItems"
           :legend="t('pages.fields.visibility')"
           size="sm"
-        />
+          :ui="{ wrapper: 'flex-1', label: 'w-full' }"
+        >
+          <template #label="{ item }">
+            <span
+              class="flex items-center gap-2 w-full"
+              :class="{ 'text-muted line-through': !visibilitySelected.includes((item as any).value) }"
+              :data-visibility-row="(item as any).value"
+            >
+              <UIcon :name="visibilityIcons[(item as any).value as keyof typeof visibilityIcons]" class="size-4 shrink-0" />
+              <span>{{ (item as any).label }}</span>
+              <span class="ms-auto tabular-nums" data-count>{{ pageCounts.visibility[(item as any).value as keyof typeof pageCounts.visibility] }}</span>
+            </span>
+          </template>
+        </UCheckboxGroup>
         <fieldset
           v-if="siteLocales.length > 1"
           class="flex flex-col gap-2"
@@ -328,6 +410,9 @@ defineExpose({
             :aria-label="t('pages.sidebar.language')"
           />
         </fieldset>
+        <p class="text-xs text-muted" data-result-line>
+          {{ resultLine }}
+        </p>
         <template #actions>
           <UButton
             color="neutral"
@@ -336,22 +421,28 @@ defineExpose({
             icon="i-lucide-x"
             :label="t('filters.clearAll')"
             :disabled="activeFilterCount === 0"
-            @click="filters = defaultPageFilters()"
+            @click="clearFilters"
           />
         </template>
       </CroutonFilterButton>
       <!-- Reorder toggle (#1407): the ACTIVE state is variant-less so the
            theme's defaultVariants reach it; inactive stays quiet ghost. -->
-      <UButton
-        size="xs"
-        :color="reorderMode.isActive.value ? undefined : 'neutral'"
-        :variant="reorderMode.isActive.value ? undefined : 'ghost'"
-        icon="i-lucide-arrow-up-down"
-        :disabled="pending"
-        :aria-label="t('pages.sidebar.reorder')"
-        :aria-pressed="reorderMode.isActive.value"
-        @click="toggleReorderMode"
-      />
+      <UTooltip
+        :text="t('pages.sidebar.clearFiltersToMove')"
+        :disabled="!reorderBlockedByFilters"
+      >
+        <UButton
+          size="xs"
+          :color="reorderButtonLook.color"
+          :variant="reorderButtonLook.variant"
+          icon="i-lucide-arrow-up-down"
+          :disabled="reorderDisabled"
+          :aria-label="t('pages.sidebar.reorder')"
+          :aria-pressed="reorderMode.isActive.value"
+          data-reorder-toggle
+          @click="toggleReorderMode"
+        />
+      </UTooltip>
     </div>
 
     <!-- Tree/List -->
@@ -363,21 +454,55 @@ defineExpose({
         <USkeleton class="h-8 w-full" />
       </div>
 
-      <!-- Empty state -->
+      <!-- Empty state: search with no results -->
       <div
-        v-else-if="!pageTree.length"
+        v-else-if="emptyState === 'search'"
         class="p-6 text-center text-muted"
       >
         <UIcon name="i-lucide-file-text" class="size-8 mb-2 opacity-50" />
         <p class="text-sm">
-          {{ searchQuery ? t('pages.sidebar.noResults') : t('pages.empty') }}
+          {{ t('pages.sidebar.noResults') }}
+        </p>
+      </div>
+
+      <!-- Empty state: pages exist but the filters keep none (#5242) -->
+      <div
+        v-else-if="emptyState === 'filters'"
+        class="p-6 text-center text-muted"
+        data-filter-empty
+      >
+        <UIcon name="i-lucide-filter-x" class="size-8 mb-2 opacity-50" />
+        <p class="text-sm">
+          {{ t('pages.sidebar.noFilterMatch') }}
         </p>
         <UButton
-          v-if="!searchQuery"
+          size="sm"
+          color="neutral"
+          variant="soft"
+          class="mt-3"
+          data-clear-filters
+          @click="clearFilters"
+        >
+          {{ t('filters.clearAll') }}
+        </UButton>
+      </div>
+
+      <!-- Empty state: no pages yet -->
+      <div
+        v-else-if="emptyState === 'none'"
+        class="p-6 text-center text-muted"
+        data-pages-empty
+      >
+        <UIcon name="i-lucide-file-text" class="size-8 mb-2 opacity-50" />
+        <p class="text-sm">
+          {{ t('pages.empty') }}
+        </p>
+        <UButton
           size="sm"
           color="primary"
           variant="soft"
           class="mt-3"
+          data-create-first
           @click="handleCreate()"
         >
           {{ t('pages.sidebar.createFirst') }}
@@ -385,8 +510,10 @@ defineExpose({
       </div>
 
       <!-- Page tree with drag-drop -->
+      <!-- runtime-cost-ok: treeKey changes only after a drop is refused while a filter is on (#5242 3c); the rebuild puts the dropped row back, which TreeView does not do itself -->
       <CroutonTreeView
         v-else
+        :key="treeKey"
         :items="pageTree"
         collection="pagesPages"
         :hierarchy="hierarchyConfig"

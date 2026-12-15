@@ -102,6 +102,13 @@ async function save() {
   }
 }
 
+// Leaving with unsaved site info asks first (#5244); the form unmounts, so no discard
+useLeaveGuard({
+  hasChanges,
+  save,
+  label: () => t('teams.siteInfo.title') || 'Site Information'
+})
+
 onMounted(loadSettings)
 
 defineExpose({ save, saving: isSaving, canSave })

@@ -13,7 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, type Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { pillSpaceCss } from '../../../app/utils/pillSpace'
-import { buildRecentMenuItem } from '../../../app/utils/userPillRecent'
+import { buildRecentMenuItem, buildSeeAllItem } from '../../../app/utils/userPillRecent'
 import { insertPillExtras } from '../../../app/utils/userPillExtras'
 import { pillNoticeSurface } from '../../../../crouton-core/app/utils/pill-notice'
 
@@ -62,6 +62,7 @@ vi.stubGlobal('useHead', () => {})
 vi.stubGlobal('reloadNuxtApp', () => {})
 vi.stubGlobal('pillSpaceCss', pillSpaceCss)
 vi.stubGlobal('buildRecentMenuItem', buildRecentMenuItem)
+vi.stubGlobal('buildSeeAllItem', buildSeeAllItem)
 vi.stubGlobal('insertPillExtras', insertPillExtras)
 vi.stubGlobal('pillNoticeSurface', pillNoticeSurface)
 
@@ -81,7 +82,7 @@ const stubs = {
 }
 
 function mountPill(props: Record<string, unknown> = {}) {
-  return mount(UserPill, { props: { placement: 'fixed', onTop: true, ...props }, global: { stubs } })
+  return mount(UserPill, { props: { placement: 'fixed', ...props }, global: { stubs } })
 }
 
 function menuLabels(w: ReturnType<typeof mount>): string[] {

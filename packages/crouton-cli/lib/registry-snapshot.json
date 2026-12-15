@@ -662,7 +662,8 @@
         "useCollectionImport",
         "useCroutonApps",
         "useDisplayConfig",
-        "useTeamContext"
+        "useTeamContext",
+        "useLeaveGuard"
       ],
       "components": [
         "CroutonCollection",
@@ -670,6 +671,7 @@
         "CroutonFormLayout",
         "CroutonDefaultCard",
         "CroutonPanel",
+        "CroutonLeaveConfirm",
         "CroutonPillNotice",
         "CroutonStatusBar",
         "CroutonImageUpload",
