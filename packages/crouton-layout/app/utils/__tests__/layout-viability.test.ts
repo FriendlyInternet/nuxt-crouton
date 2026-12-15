@@ -270,7 +270,7 @@ describe('pageRowTracks — a vertical split\'s page rows', () => {
     const split: LayoutNode = { type: 'split', direction: 'horizontal', children: [leaf('fit'), leaf('fill')] }
     expect(pageRowTracks([leaf('fit'), leaf('fill'), split], reg)).toBe('auto minmax(240px, auto) minmax(240px, auto)')
   })
-  it('gives an unknown block a zero floor', () => {
-    expect(pageRowTracks([leaf('nope')], reg)).toBe('minmax(0px, auto)')
+  it('gives an unknown block no floor (Fit by default, #5154)', () => {
+    expect(pageRowTracks([leaf('nope')], reg)).toBe('auto')
   })
 })

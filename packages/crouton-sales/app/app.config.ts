@@ -476,7 +476,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     kind: 'atomic',
     category: 'sales',
     minWidth: 200,
-    minHeight: 40,
+    // Fit (#5154): as tall as the banner; no layout minimum.
     sizing: { width: 'fill', height: 'hug' },
   },
 }

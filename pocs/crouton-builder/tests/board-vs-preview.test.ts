@@ -281,7 +281,7 @@ describe('editor rows flow like the page (#3865)', () => {
     expect(previewW.findAll('[data-ctx]')).toHaveLength(2)
   })
 
-  it('4 · side-by-side [List | Stats]: top-aligned on both sides, handle spans the row, panes floored at the same min-height', async () => {
+  it('4 · side-by-side [List | Stats]: top-aligned on both sides, handle spans the row, Fill floored and Fit unfloored the same on both', async () => {
     const node = row([leaf('artists-list'), leaf('artists-stats')])
     const board = mountBoard(node)
     await nextTick()
@@ -294,7 +294,8 @@ describe('editor rows flow like the page (#3865)', () => {
     const boardMins = Array.from(group.element.querySelectorAll<HTMLElement>(':scope > [data-panel]'))
       .map(p => (p.firstElementChild as HTMLElement).style.minHeight)
     const previewMins = Array.from(preview.querySelectorAll<HTMLElement>(':scope > [data-crouton-pane]')).map(p => p.style.minHeight)
-    expect(previewMins).toEqual(['240px', '96px'])
+    // #5154: the Fit Stats pane gets no floor (its fixture still declares 96 — ignored).
+    expect(previewMins).toEqual(['240px', ''])
     expect(boardMins).toEqual(previewMins)
   })
 
@@ -312,7 +313,8 @@ describe('editor rows flow like the page (#3865)', () => {
     const panes = Array.from(stack.element.querySelectorAll<HTMLElement>(':scope > div'))
     panes.forEach(p => expect(p.classList.contains('min-h-72')).toBe(false))
     const previewMins = Array.from(previewGrids(previewW)[0]!.querySelectorAll<HTMLElement>(':scope > [data-crouton-pane]')).map(p => p.style.minHeight)
-    expect(previewMins[0]).toBe('96px')
+    // #5154: a Fit pane gets no floor, on the page and on the board alike.
+    expect(previewMins[0]).toBe('')
     expect(panes.map(p => p.style.minHeight)).toEqual(previewMins)
   })
 

@@ -33,9 +33,12 @@ describe('#986 sizingResolver — a block declares fill/hug (default fill)', () 
   it('returns the declared descriptor', () => {
     expect(sizingResolver(registry)('topbar')).toEqual({ width: 'fill', height: 'hug' })
   })
-  it('defaults an undeclared block to fully fill', () => {
+  it('defaults an undeclared block to width fill, height hug (Fit by default, #5154)', () => {
     expect(sizingResolver(registry)('stat')).toEqual(DEFAULT_BLOCK_SIZING)
-    expect(DEFAULT_BLOCK_SIZING).toEqual({ width: 'fill', height: 'fill' })
+    expect(DEFAULT_BLOCK_SIZING).toEqual({ width: 'fill', height: 'hug' })
+  })
+  it('deriveSizing of a leaf whose block declares no sizing is height hug, width fill (#5154)', () => {
+    expect(deriveSizing(leaf('stat'), registry)).toMatchObject({ width: 'fill', height: 'hug' })
   })
   it('narrows a widened/tampered value to the enum (default fill)', () => {
     const dirty = { x: { id: 'x', name: '', description: '', icon: '', component: 'X', sizing: { width: 'WAT', height: 'hug' } } } as unknown as CroutonLayoutBlockRegistry
