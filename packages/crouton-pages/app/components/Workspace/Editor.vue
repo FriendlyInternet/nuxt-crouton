@@ -566,9 +566,10 @@ defineExpose({ state })
       class="flex flex-col h-full"
       @submit="handleSubmit"
     >
-      <!-- Consolidated bar: back · status · visibility · name · ⋯ · save -->
+      <!-- Consolidated bar (#5196): back · name · language · ⋯ · save -->
       <CroutonPagesEditorToolbar
         :action="action"
+        :title="currentTitle"
         v-model:status="state.status"
         v-model:visibility="state.visibility"
         :is-regular-page="isRegularPage"
