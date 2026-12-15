@@ -46,6 +46,7 @@ test('gather adds one descriptions row that counts in alwaysOnTokens only', asyn
     assert.equal(r.schema, 4)
     assert.equal(r.tokenizer, 'heuristic')
     assert.equal(r.tokenizerNote, 'LOOP_STATION_FORCE_HEURISTIC set')
+    assert.equal(r.tokenizerModel, null)
 
     const rows = r.artifacts.filter((a) => a.kind === 'descriptions')
     assert.equal(rows.length, 1, 'exactly one descriptions row')
