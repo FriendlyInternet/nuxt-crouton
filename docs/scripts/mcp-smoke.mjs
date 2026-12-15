@@ -99,6 +99,19 @@ for (const gone of ['tables', 'list-layouts', 'drizzle'].map(p => `/patterns/${p
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T2 — section 5 (Customization) of #3168 / #5208: one Custom components and columns page
+// replaces custom-columns and layouts.
+await run('get_page customization/custom-components', async () => {
+  const r = await call('get_page', { path: '/customization/custom-components' })
+  check('get_page /customization/custom-components', !r.isError && r.text.includes('Custom components and columns') && r.text.includes('-cell') && !r.text.includes('Page not found'), r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T3) finds no literal link to the deleted pages.
+for (const gone of ['custom-columns', 'layouts'].map(p => `/customization/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)
