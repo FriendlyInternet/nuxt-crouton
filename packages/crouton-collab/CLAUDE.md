@@ -26,6 +26,7 @@ Real-time collaboration infrastructure for Nuxt Crouton using Yjs CRDTs. This pa
 | `app/composables/useCollectionSyncSignal.ts` | Real-time collection cache sync across clients |
 | `app/composables/useCollabLocalizedContent.ts` | Per-locale Yjs content; `setContentJson` fills an empty room once (identical concurrent fills merge into one copy) |
 | `app/plugins/collection-sync.client.ts` | Auto-hooks mutations for cross-client refresh |
+| `app/composables/collabGate.ts` | yjs-free opt-in (`isCollabEnabled`) + signed-in (`useCollabSignedIn`) checks the plugins import statically (#4429) |
 | `app/components/CollabStatus.vue` | Connection status indicator (dot + label) |
 | `app/components/CollabPresence.vue` | Stacked user avatars with overflow |
 | `app/components/CollabCursors.vue` | Remote cursor overlay rendering |
@@ -153,12 +154,13 @@ CollabRoom (broadcast)  ---------->  Lists auto-update
 ### Automatic Setup
 
 The plugin `collection-sync.client.ts` automatically:
+0. Waits for a signed-in user (`useSession().isAuthenticated`, read on `app:mounted`); only then loads its Yjs code; signing out leaves the room (#4429). `form-collab.client.ts` waits the same way before loading form presence.
 1. Follows the team context (`useTeamContext`) and acts once the team has stayed the same for 300 ms — a quick flicker on load never leaves the room; a real team switch moves it to the new team's room, and signing out leaves it (#4746, #4777)
 2. Connects to a team-scoped sync room: `team:{teamId}:sync`
 3. Hooks into `crouton:mutation` to signal changes
 4. Refreshes collection caches when remote changes are detected
 
-**One setting required** — `"collab": true` in `deploy.config.json` (→ `collabWorkerUrl`). Without it the plugin does nothing in a production build; local dev connects to the same host (#3810).
+**One setting required** — `"collab": true` in `deploy.config.json` (→ `collabWorkerUrl`). Without it the plugin does nothing in a production build; local dev connects to the same host (#3810); visitors without a session never load the live-sync code or connect, even when opted in (#4429).
 
 ### Manual Usage (Optional)
 

@@ -62,7 +62,7 @@ export default defineNuxtConfig({
 | `app/composables/useCollectionExport.ts` | CSV/JSON export for collection data |
 | `app/composables/useCollectionImport.ts` | CSV/JSON import with column mapping, validation, and batched POST; columns match a field's name or label (#4511) |
 | `app/composables/useDisplayConfig.ts` | Resolves display config (title/subtitle/image/badge/description) with auto-inference |
-| `app/app.vue` | Root app; `titleTemplate` = "<page> \| <site.name>" from `useSiteConfig()` (bare page title when no `site.name`; never the team slug, #4421) |
+| `app/app.vue` | Root app; `titleTemplate` = "<page> \| <site.name>" from `useSiteConfig()` (bare page title when no `site.name`; never the team slug, #4421); mounts `LazyCroutonForm` only while `croutonStates` is non-empty, so visitors never download the form container (#4429) |
 | `app/components/Collection.vue` | Multi-layout display (table, list, grid, tree, kanban) |
 | `app/components/Kanban.vue` | `CroutonKanban` — kanban layout (one `CroutonKanbanColumn` per group, SortableJS drag). `readonly` (default off, #4348): no dragging, no `move`, no Edit/Delete on default cards; clicks still emit `select` |
 | `app/components/FormRepeater.vue` | `CroutonFormRepeater` — repeatable rows (SortableJS drag). Each row has a ⋮ menu with Move up / Move down / Remove; drag and menu share one `moveItem`, focus returns to the moved row's menu, and a hidden `aria-live` line announces the new position (#4470) |

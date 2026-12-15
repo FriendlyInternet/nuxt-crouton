@@ -215,7 +215,7 @@ const mainClasses = computed(() => {
         <div class="flex h-full">
           <!-- Tree (desktop only) -->
           <div v-if="isDesktop" class="w-72 shrink-0 overflow-y-auto border-r border-default">
-            <CroutonPagesWorkspaceSidebar
+            <LazyCroutonPagesWorkspaceSidebar
               :model-value="editingPageId"
               @update:model-value="editingPageId = $event"
               @select="onTreeSelect"
@@ -226,7 +226,7 @@ const mainClasses = computed(() => {
           <!-- Editor -->
           <div class="flex-1 min-w-0 overflow-y-auto">
             <!-- runtime-cost-ok: the key changes when the selected page changes; the editor must rebuild so it never shows or saves the previous page's text (#4906) -->
-            <CroutonPagesInlineEditor
+            <LazyCroutonPagesInlineEditor
               v-if="editingPageId || isCreating"
               :key="editingPageId ?? 'create'"
               :page-id="editingPageId"
