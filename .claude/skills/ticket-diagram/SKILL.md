@@ -1,7 +1,7 @@
 ---
 name: ticket-diagram
 layer: method
-description: Attach a self-contained Excalidraw status diagram to a GitHub epic — read the epic + its sub-issue tree, render boxes-coloured-by-status with dependency arrows to a committed PNG that (a) renders on the GitHub mobile app and (b) has the editable Excalidraw scene embedded inside it, post it as a sticky comment, and round-trip human edits back in from a comment. Use when asked to "diagram an epic", "draw the ticket tree", "show the epic on mobile", "add a status graph to #NN", or to keep an epic's diagram current as its children change.
+description: Attach an Excalidraw status diagram to a GitHub epic — sub-issues coloured by status with dependency arrows, as a mobile-legible PNG with the editable scene inside. Use for "diagram an epic", "draw the ticket tree".
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
@@ -22,6 +22,11 @@ use): generate → post on the PR → iterate on feedback → approve.
 > A committed PNG renders everywhere, including mobile, with no stall. The scene is **embedded in
 > the PNG** (Excalidraw's own "Embed scene" format), so the image is *also* the editable source —
 > no separate verbose `.excalidraw` file in the repo.
+
+## When to use
+
+- On ask: "diagram an epic", "draw the ticket tree", "show the epic on mobile", "add a status graph to #NN".
+- To keep an epic's diagram current as its children change. It posts as a sticky comment and round-trips human edits back in from a comment.
 
 ## Artifacts (what gets committed)
 

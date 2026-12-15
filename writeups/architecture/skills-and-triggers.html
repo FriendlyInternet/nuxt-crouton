@@ -208,7 +208,7 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/block-authoring</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Author a placeable layout block that looks right at ANY pane size. The one hard rule — size to the PANE with container queries (@container), never the viewport — plus list/form playbooks and the sizing contract (minWidth etc.) the viability metric reads. Use when adding/converting a croutonLayoutBlocks block, or when a block overflows/breaks in a narrow pane.</p>
+        <p class="what">Author a layout block that fits ANY pane size — size to the pane with container queries, never the viewport, and declare the sizing contract (minWidth). Use when adding a croutonLayoutBlocks block or one overflows a narrow pane.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton</span><span class="badges"><span class="b ask">on ask</span></span></div>
@@ -216,35 +216,35 @@
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-ui</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Build or change UI in a crouton app or package. Read the package's generated docs/llms.txt and docs/components.md to find an existing component and its props, events and slots before building anything by hand. Use for any page, block, form, list or control in crouton.</p>
+        <p class="what">Build or change UI in a crouton app or package — first find an existing component and its props, events and slots in the package's docs/llms.txt. Use for any page, block, form, list or control.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/graduate</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Turn a proven POC into a real, crouton-native, documented package(s) + a consuming app — the deliberate "step back and rebuild" checkpoint. SPEC-DRIVEN — the POC discovers a behaviour spec (captured at each sign-off), graduation freezes it as authoritative, the app is rebuilt the crouton way to satisfy it, and nothing is done until it's checked + signed off against two gates (experience + crouton-conformance). Use when a `pocs/*` app is proven and "done", or asked to "graduate this poc", "make it a real app", "extract the package".</p>
+        <p class="what">Turn a proven POC into crouton-native packages plus a consuming app, rebuilt to its frozen behaviour spec and signed off on experience + conformance. Use for "graduate this poc", "make it a real app", "extract the package".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/provider-swap</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Swap the external provider/library that backs a crouton package (e.g. the map renderer, geocoder, editor engine, storage SDK) while keeping the package's public API stable so consuming apps need no changes. Use when asked to "change the X provider", "replace library Y in package Z", "switch from &lt;vendor A&gt; to &lt;vendor B&gt;" inside packages/. Encodes the keep-the-API-stable playbook + the gotchas (dist .d.ts over docs, generator templates, fixtures, dup-dep type clashes).</p>
+        <p class="what">Swap the external library behind a crouton package (map renderer, geocoder, editor, storage SDK) while keeping its public API stable. Use for "change the X provider", "replace library Y in package Z".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/schema-review</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">Render a crouton collection schema (the field-definition JSON) into a human-readable field table + relationships sketch (HTML + PNG + a terse Markdown table), so a human can sign off on the DATA MODEL before any code is generated. Use when an agent drafts or changes a collection schema (before `crouton config` / `generate_collection`), or when asked to "review a schema", "show the data model", "check these fields".</p>
+        <p class="what">Render a collection schema as a field table + relationships sketch so a human signs off on the data model before generating code. Use when drafting a schema, or for "review a schema", "show the data model", "check these fields".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/spec</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">Capture a POC's signed-off behaviour into its spec ledger (`&lt;poc&gt;/spec.json`) — the structured, walkable behaviour contract graduation freezes as authoritative. Run at the moment a behaviour gets signed off ("ok, this works"), while it's fresh — the same trigger as the HANDOFF.md update, but capturing the *behaviour as a testable entry* rather than the *decision as prose*. Use when a POC behaviour is approved, or asked to "capture this spec", "write the spec entry", "log this to the ledger".</p>
+        <p class="what">Capture a POC behaviour into its spec ledger (&lt;poc&gt;/spec.json) the moment it is signed off, as a testable entry graduation freezes. Use when a POC behaviour is approved, or for "capture this spec", "write the spec entry".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/task-decompose</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Turn one task into a tree of GitHub issues worked by agents. Creates (or reuses) an epic issue, then launches the recursive orchestrator → decomposer → worker pipeline. Use when asked to "decompose a task", "break this down into issues and work it", "spawn agents to build X", or run via /task-decompose.</p>
+        <p class="what">Turn one task into a tree of GitHub issues worked by agents — creates or reuses an epic, then runs the orchestrator → decomposer → worker pipeline. Use for "decompose a task", "break this down into issues and work it".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/test-review</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">Propose the test(s) FIRST and get a human to sign off on the behaviour before writing the code — the test analog of /schema-review and /ui-proposal. For hand-written LOGIC in packages/* (apps opt-in, pocs exempt). Renders the proposed failing test as a reviewable contract, holds for lgtm/approve, then you write the code to make it green. Use when an agent is about to implement packages/* logic, or when asked to "write the test first", "TDD this", "agree on the test", run /test-review.</p>
+        <p class="what">Propose the failing test first and get the behaviour signed off before writing packages/* logic (apps opt-in, pocs exempt). Use before implementing package logic, or for "write the test first", "TDD this", /test-review.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/ui-proposal</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">Propose a UI change for human sign-off before building it. The default path deploys a rough live staging preview (with NUXT_PUBLIC_CROUTON_REVIEW=true) so the reviewer pins comments on the real running page. Use --static for the offline HTML/CSS mockup fallback (no deploy available, or speed over fidelity). Invoke for any task that adds/changes a .vue component, a layout, a page, or a theme.</p>
+        <p class="what">Propose a UI change for sign-off before building — a live staging preview with the review overlay, or --static for an HTML mockup. Use for any task that adds or changes a .vue component, layout, page or theme.</p>
       </div>
     </div>
   </section>
@@ -255,35 +255,35 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/ecosystem-check</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Before building new infrastructure or a non-trivial capability, check whether the Nuxt ecosystem, UnJS, Vite, or other OSS already solves it — within our constraints (Nuxt, OSS, self-hostable, no mandatory SaaS). Use when weighing build-vs-adopt or starting new infra/tooling.</p>
+        <p class="what">Before building new infra or a non-trivial capability, check whether Nuxt, UnJS, Vite or other OSS already solves it within our constraints (OSS, self-hostable, no SaaS). Use for build-vs-adopt or new tooling.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/epic-digest</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Generate a daily "where are we?" digest from this repo's GitHub epics — a render-only HTML + plain-text email summarising the last 24h of activity plus a progress snapshot of every open epic. Use when asked for a "daily digest", "epic report", "status rapport", "what moved this week", or "where are we on the epics".</p>
+        <p class="what">Generate the daily "where are we?" digest from GitHub epics — last 24h of activity plus a progress snapshot per open epic. Use for "daily digest", "epic report", "status rapport", "where are we on the epics".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/github-tasks</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Track work as GitHub issues in this monorepo — create epics + child/sub-issues, label them consistently by package/app, and tie them into the commit workflow. Use when planning a feature, breaking work into tasks, or asked to "track this in GitHub", "make issues", "set up tracking".</p>
+        <p class="what">Track work as GitHub issues — epics and sub-issues, consistent package/app labels, tied into the commit workflow. Use when planning a feature or for "track this in GitHub", "make issues", "set up tracking".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/housekeeping</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Generate the weekly "🧹 Housekeeping" digest — a render-only report of repo drift that needs a human eye (stale unmerged branches, mislabeled issues, stuck in-progress tickets, epics ready to close, idle PRs, label-coverage gaps). Reports only, never mutates. Use when asked for a "housekeeping report", "repo drift", "what's stale", or to run the weekly sweep by hand.</p>
+        <p class="what">Generate the weekly Housekeeping digest — a report-only list of repo drift (stale branches, mislabeled issues, stuck tickets, epics ready to close, idle PRs). Use for "housekeeping report", "repo drift", "what's stale".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/issue-dedup</span><span class="badges"><span class="b auto">auto</span><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Before creating a GitHub issue or epic, search for an existing related one and force a reuse / replace / new decision — so the issue-first flow can't silently mint a duplicate. The create-time half of the dedup gate (the pickup-time half is /issue-sanity-check). Use whenever you're about to open an issue/epic, or run /issue-dedup. Backed by a hard PreToolUse hook on issue_write create.</p>
+        <p class="what">Before creating a GitHub issue or epic, search for a related one and decide reuse / replace / new so no duplicate is minted (backed by a hook). Use whenever you are about to open an issue, or run /issue-dedup.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/issue-sanity-check</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">A pessimistic go/no-go the moment you pick up a GitHub issue — read it skeptically and hunt for reasons NOT to do it (already done? obsolete? duplicate? premise wrong? cheaper way? net-negative?), returning proceed / reshape / drop with one-line evidence. The pickup-time half of the dedup gate (the create-time half is /issue-dedup). Use as step 1 of the Task Execution Workflow, or run /issue-sanity-check #NN.</p>
+        <p class="what">Pessimistic go/no-go when picking up an issue — hunt for reasons not to do it (done, obsolete, duplicate, wrong premise, cheaper way) and return proceed / reshape / drop. Use as step 1 of a task, or /issue-sanity-check.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/skills-digest</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Generate a monthly digest of the skills in this repo's flow system — a render-only HTML + plain-text email listing every skill grouped by job, plus a "what was added / updated / removed since last digest" band computed from git history. Use when asked for a "skills digest", "what skills do we have", "skills report", "what skills changed", or to keep the skill surface from sprawling.</p>
+        <p class="what">Generate the monthly skills digest — every skill grouped by job, plus what was added, updated or removed since last time. Use for "skills digest", "what skills do we have", "what skills changed".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/ticket-diagram</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">Attach a self-contained Excalidraw status diagram to a GitHub epic — read the epic + its sub-issue tree, render boxes-coloured-by-status with dependency arrows to a committed PNG that (a) renders on the GitHub mobile app and (b) has the editable Excalidraw scene embedded inside it, post it as a sticky comment, and round-trip human edits back in from a comment. Use when asked to "diagram an epic", "draw the ticket tree", "show the epic on mobile", "add a status graph to #NN", or to keep an epic's diagram current as its children change.</p>
+        <p class="what">Attach an Excalidraw status diagram to a GitHub epic — sub-issues coloured by status with dependency arrows, as a mobile-legible PNG with the editable scene inside. Use for "diagram an epic", "draw the ticket tree".</p>
       </div>
     </div>
   </section>
@@ -313,7 +313,7 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/a11y</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Accessibility review for Vue surfaces — the code-cleaning analog of /code-review and /simplify, pointed at WCAG/ARIA. Reviews just your diff (or a package/file), rates findings by severity, and either comments inline on the PR (--comment) or applies the safe fixes for you (--fix). Steers the depth-aware `a11y` subagent. Use when asked to "check accessibility", "a11y this", "audit ARIA/keyboard", or run /a11y.</p>
+        <p class="what">Accessibility review (WCAG/ARIA, keyboard) of your Vue diff or a package — rates findings by severity, comments on the PR (--comment) or applies safe fixes (--fix). Use for "check accessibility", "a11y this", /a11y.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/audit</span><span class="badges"><span class="b ask">on ask</span></span></div>
@@ -321,15 +321,15 @@
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/bug-archaeology</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">When a bug or regression is reported, the FIRST step — before fixing — is to research how and when it was introduced (git archaeology), then record that finding on the tracking issue/PR. Use the moment a bug, error, broken build, or "this used to work" is reported, before writing a fix. Produces a first-bad-commit (or "not a code regression") note you paste onto the issue.</p>
+        <p class="what">Before fixing a bug, find how and when it was introduced (git log -S, blame, bisect) and record the first bad commit on the issue. Use when a bug, regression, broken build or "this used to work" is reported.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/demo-video</span><span class="badges"><span class="b ask">on ask</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Record a WebM demo video of a UI flow with shot-scraper video — a YAML storyboard drives the browser (click, type, scroll, wait) with an animated cursor overlay, so a reviewer can watch the feature instead of driving it. Use to attach motion evidence to a UI sign-off (#307), to turn an issue's "How to test" steps into a watchable clip, or when asked to "record a demo", "make a video of this flow", "show me it working".</p>
+        <p class="what">Record a WebM demo of a UI flow with shot-scraper video — a YAML storyboard drives the browser with a cursor overlay. Use for UI sign-off evidence, or "record a demo", "make a video of this flow", "show me it working".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/frontend-review</span><span class="badges"><span class="b ask">on ask</span><span class="b auto">auto</span></span></div>
-        <p class="what">Front-end conventions review for Vue surfaces — the component-usage analog of /a11y, pointed at Nuxt UI 4 + crouton conventions instead of WCAG. Reviews just your diff (or a package/file) for v3 component names, the v4 overlay pattern, Options API, raw-HTML re-implementations, and hardcoded colors; rates findings by severity; and either comments inline on the PR (--comment) or applies the safe fixes for you (--fix). Steers the depth-aware `frontend-review` subagent. Use when asked to "check the frontend", "are we using Nuxt UI right", "review component usage", "frontend-review this", or run /frontend-review.</p>
+        <p class="what">Front-end conventions review of your Vue diff or a package — Nuxt UI 4 names and overlays, no Options API, raw HTML or hardcoded colors. Comments (--comment) or fixes (--fix). Use for "check the frontend", /frontend-review.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/i18n-audit</span><span class="badges"><span class="b ask">on ask</span></span></div>
@@ -337,11 +337,11 @@
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/postmortem</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">At the close of an epic (or a difficult issue), post a postmortem roundup comment — what went well, what was hard (backed by evidence), and 1–3 concrete proposals to improve the skills/flows — then offer to turn accepted proposals into their own `workflow`-labeled tasks, and end with a `🔭 Next` handoff (a paste-ready next-session prompt + the next epic to start). Use at epic close, after the "verify the whole thing" rollup, or when asked to "do a retro", "postmortem this epic", "what did we learn", "how do we improve the workflow".</p>
+        <p class="what">At epic close, post a postmortem — what went well, what was hard (with evidence), 1–3 proposals — then a next-session handoff. Use after the verify rollup, or for "postmortem this epic", "do a retro", "what did we learn".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/red-team</span><span class="badges"><span class="b ask">on ask</span><span class="b auto">auto</span></span></div>
-        <p class="what">Adversarially probe this monorepo for security flaws at the right depth. Steers the red-team subagent — picks quick/standard/deep from the request, spawns it (fanning out for a wide deep sweep), collates findings into a dated report, and files security/sec:* issues for confirmed high/critical findings. Use when asked to "red-team", "try to hack this", "find security holes", "pentest this package/app", or as the brain behind the CI + daily security runs.</p>
+        <p class="what">Adversarially probe the monorepo for security flaws at a chosen depth — runs the red-team subagent, writes a dated report, files issues for high/critical findings. Use for "red-team", "pentest this package", "find security holes".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/review</span><span class="badges"><span class="b ask">on ask</span></span></div>
@@ -356,19 +356,19 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/deploy</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Deploy a crouton app to Cloudflare Workers STAGING (auto-provisioning) — the DEFAULT deploy, staging only, never production. Handles the staging bootstrap (auto-creates D1+KV, syncs ids, migrates), wiring CI, routine staging deploys, and Pages→Workers migration. For production use the separate /deploy-production skill. Use when deploying any app in apps/.</p>
+        <p class="what">Deploy a crouton app to Cloudflare Workers STAGING (never production) — auto-provisions D1+KV, migrates, wires CI. Use for "deploy to staging", "deploy velo", any app in apps/. Production uses /deploy-production.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/deploy-production</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Deploy a crouton app to Cloudflare Workers PRODUCTION (&lt;app&gt;.friendlyinter.net). A deliberate, human-initiated action — separate from the default staging /deploy skill. Use ONLY when explicitly asked to ship/release to production. Never run as part of routine work or an automated flow.</p>
+        <p class="what">Deploy a crouton app to Cloudflare Workers PRODUCTION (&lt;app&gt;.friendlyinter.net) — deliberate and human-initiated. Use ONLY when explicitly asked to ship or release to production; never in routine or automated work.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/poc-deploy</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Give a pocs/ app a Cloudflare Workers preview deploy so a PR returns a testable staging URL (auth-working). Use when wiring a POC for previews, or when "build X as a poc" needs to end at a clickable link. For launched apps/ apps use the /deploy skill instead.</p>
+        <p class="what">Give a pocs/ app a Cloudflare Workers preview deploy so a PR returns a testable URL with auth working. Use when wiring a POC for previews. For launched apps/ apps use /deploy instead.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/remove-app</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Cleanly tear down a crouton poc/app — the inverse of /deploy. Removes the code, the Cloudflare Worker + D1 + KV (both env scopes), the app's stray branches, and closes its epic/sub-issues — with a --dry-run first and a typed confirm for anything destructive. Use when asked to "remove an app", "tear down a poc", "delete app X and its resources", or to clean up after an abandoned proof-of-concept. Counterpart to /deploy, /poc-deploy, crouton init.</p>
+        <p class="what">Cleanly tear down a poc/app — code, Cloudflare Worker + D1 + KV, stray branches, epic — with a dry run first and a typed confirm. Use for "remove an app", "tear down a poc", "delete app X and its resources".</p>
       </div>
     </div>
   </section>
@@ -379,23 +379,23 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/conformance</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">The crouton-conformance gate — the SECOND acceptance axis of graduation (the first is the experience side-by-side, /graduate stage C1). Checks a graduated app is a REAL crouton app — CLI-scaffolded, real collections, consumes the correct packages without reinventing them — by composing the existing probes (frontend-review, a11y, e2e-smoke, typecheck) plus crouton-structural checks, then renders a required, signed-off checklist on the graduation PR. Use at /graduate stage C2, or when asked "is this app crouton-native", "run the conformance gate", "check graduation conformance".</p>
+        <p class="what">The crouton-conformance gate (graduation C2) — checks a graduated app is a real crouton app (CLI-scaffolded, real collections, right packages) and renders a signed-off checklist. Use for "is this app crouton-native", "run the conformance gate".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/db-clone</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Copy one Cloudflare D1 database into another of the same app's environments — refresh STAGING from prod, seed a PREVIEW from staging, or (guarded) push staging up to prod. Full mirror via scripts/db-clone.mjs. Use when asked to "clone a db", "refresh staging from prod", "copy prod data to staging", "seed a preview db", or to reconstitute a wiped staging DB. NOT for per-collection seeding (use the app's seedData/seed endpoints) or for schema migrations (use db-migrations).</p>
+        <p class="what">Mirror one app's D1 database into another environment — refresh staging from prod, seed a preview from staging, or (guarded) push to prod. Use for "clone a db", "refresh staging from prod". Not for seeding or migrations.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/db-migrations</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">The migration step and the package-owned-table exception — NOT the normal collection flow. For app collections use the crouton CLI/skill (schema JSON → `crouton config`); reach here when you then need to generate/apply the Drizzle migration and hit the schema.mjs-only-after-build gotcha ("No schema files found"), or when adding a package-owned infra table (the crouton-flow pattern) that does NOT go through `crouton config`.</p>
+        <p class="what">Generate and apply Drizzle migrations after crouton config, fix "No schema files found", and add package-owned infra tables outside the collection flow. Use for migration steps, not normal collections (use crouton).</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/dependency-sweep</span><span class="badges"><span class="b ask">on ask</span><span class="b auto">auto</span></span></div>
-        <p class="what">Run the "get dependencies current" flow for this monorepo — sweep for available updates, triage into safe / deliberate / wait buckets, bump the pnpm catalog, and prove it with the typecheck + e2e gate. Use when asked to "update dependencies", "are we on the latest", "do the quarterly sweep", "bump deps", or when the recurring sweep ticket comes due. We run NO update bot on purpose (#141) — this skill IS the update process.</p>
+        <p class="what">The dependency-update process (no update bot) — sweep for updates, triage into safe/deliberate/wait, bump the pnpm catalog, prove it with typecheck + e2e. Use for "update dependencies", "bump deps", "are we on the latest".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/e2e-smoke</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Run the Playwright fixture smoke harness to prove a real generated crouton app still boots, authenticates, and does CRUD after a dependency bump or package change. Use when asked to "smoke test", "run e2e", "verify against a fixture", or to check that a packages/ change doesn't break consuming apps.</p>
+        <p class="what">Run the Playwright fixture smoke harness to prove a generated crouton app still boots, signs in and does CRUD after a dependency bump or package change. Use for "smoke test", "run e2e", "verify against a fixture".</p>
       </div>
     </div>
   </section>
@@ -406,15 +406,15 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/ask-human</span><span class="badges"><span class="b flow">in flow</span><span class="b ask">on ask</span></span></div>
-        <p class="what">Emit a blocking question the owner can read in ~10 seconds and answer in one reply — the scannable, recommendation-first handoff every agent posts when it hits a fork it can't own. Leads with the one decision + a recommendation, carries the 🤖 provenance header, doubles as the #639 resume brief. Use the moment you decide (via the AGENTS.md decide-vs-ask test) that a fork is genuinely the human's, or when asked to "ask the human", "post a blocking question", "hand this off", run /ask-human.</p>
+        <p class="what">Post a blocking question the owner can answer in one reply — one decision, a recommendation, the provenance header. Use when a fork is genuinely the human's, or for "ask the human", "post a blocking question", /ask-human.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/loop-station</span><span class="badges"><span class="b ask">on ask</span><span class="b auto">auto</span></span></div>
-        <p class="what">Observe the harness itself — (WS1) measure context budget as a deterministic, trendable inventory (tokens per CLAUDE.md / skill / agent, lexical redundancy, per-CI cold-write totals; committed history.jsonl), (WS2) reconstruct the real invocation trace (which skills/agents/tools fired and how they nested) from session transcripts, and (WS-A) roll the per-run CI traces up into a committed weekly usage record (per-skill invocation counts; usage.jsonl) — the usage side of the dead-weight join. Use for "context budget", "how big is CLAUDE.md / our skills", "is the harness bloating", "how do our agent loops actually run", "which skills actually get used", "trace this session", "loop station".</p>
+        <p class="what">Observe the harness itself — measure context budget (tokens per CLAUDE.md, skill, agent), trace which skills and agents fired, roll up weekly skill usage. Use for "context budget", "trace this session", "loop station".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/owner-brief</span><span class="badges"><span class="b auto">auto</span><span class="b flow">in flow</span></span></div>
-        <p class="what">Shape every agent comment as a short typed brief the owner can triage in seconds — 🔴 issue · 💡 proposal · ✅ done · 🔀 choice · 🛠 action · 👀 review — with all the depth collapsed behind it. Enforced by the require-owner-brief hook. Use before posting ANY GitHub comment as an agent, or when asked to "make this shorter", "brief me", "just tell me what I need to do".</p>
+        <p class="what">Shape every agent comment as a short typed brief (issue, proposal, done, choice, action, review) with the depth collapsed. Use before posting any GitHub comment as an agent, or for "make this shorter", "brief me".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/think-aloud</span><span class="badges"><span class="b ask">on ask</span></span></div>
@@ -429,55 +429,55 @@
     <div class="grid">
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-architecture-contract</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">The crouton mental model for someone who has never seen this repo — what "layer" means (two different things), the two-halves rule, the three app.config registries, team-scoped multi-tenancy, manifest-driven field types, the numbered invariants with the incidents behind them, and the known-weak points. Use when orienting in this codebase for the first time, when a question is shaped like "how does crouton work / why is it built this way / where does X live", when deciding whether a change belongs in a package or a generated layer, when confused by an extends chain or by croutonApps/croutonCollections/croutonLayoutBlocks, or before proposing any structural change. Trigger phrases: "what is a crouton layer", "package vs generated layer", "how does multi-tenancy work here", "why is there a stub component", "where do field types come from", "what invariants must hold".</p>
+        <p class="what">The crouton mental model — layers, the two-halves rule, app.config registries, team multi-tenancy, field types, invariants. Use when new to the repo, asking "how does crouton work", or before a structural change.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-build-and-env</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Recreate the nuxt-crouton dev environment from scratch and survive its install/build traps — the pnpm toolchain, the cold-start sequence (why packages must build before apps prepare), the version catalog and workaround pins, the per-app typecheck rule, required env vars, and the known environment traps. Use when setting up a fresh clone/worktree, when "pnpm install" or "nuxt prepare" fails, when an app won't boot after install, when typecheck output looks insane, or when a tool "isn't available". Trigger phrases: "set up the repo from scratch", "why does typecheck show thousands of errors", "playwright install fails", "what pnpm/node version". (Exact error strings — "Could not load '@fyit/crouton-*'", "Cannot find module '@vue/compiler-sfc'" — route via crouton-diagnostics-index first; it points back here for depth.)</p>
+        <p class="what">Set up the dev environment from scratch and survive its install/build traps — pnpm toolchain, cold-start order, catalog pins, env vars. Use for a fresh clone, a failed pnpm install or nuxt prepare, or thousands of typecheck errors.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-change-control</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">The router for how a change legally happens in this repo — which sign-off gate fires for which kind of change, what counts as approval, how the packages-edit guard works, and how work is allowed to reach main. Use when starting ANY change and unsure which rules apply, when an Edit to packages/* gets BLOCKED, when a pipeline issue sits on status:blocked and you need to know what unblocks it, or when asked "do I need sign-off for this", "how do I get this merged", "can I deploy this", "who approves X", "why won't my approval label/reaction do anything".</p>
+        <p class="what">Router for how a change legally happens here — which sign-off gate fires, what counts as approval, the packages-edit guard, how work reaches main. Use for "do I need sign-off", "how do I get this merged", a BLOCKED packages edit.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-ci-and-deploy-map</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">The map of nuxt-crouton's GitHub workflows and the deploy-pipeline anatomy — what each workflow gates, how a merge reaches Cloudflare, which secrets/tokens exist where, and how the agent-pipeline workflows chain. Use when a CI check fails and you need to know what it is, when asked "which workflow deploys X / why did staging update / what does this check gate / where is that secret / why didn't my label trigger anything", when wiring a new app into CI, or when debugging a deploy that never fired. Trigger phrases: "what runs on merge to main", "map of the workflows", "WORKER_SECRETS_JSON", "why is the daily sweep not running", "deploy-apps vs deploy-app", "which token does this workflow use".</p>
+        <p class="what">Map of the GitHub workflows and deploy pipeline — what each check gates, how a merge reaches Cloudflare, where secrets live, how agent workflows chain. Use when a CI check fails, "what runs on merge", or a deploy never fired.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-config-registry</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">The catalog of every config-as-data surface in nuxt-crouton — which file controls what, who actually reads it, its drift hazards, and how to change it safely. Use when asking "where is X configured", "who reads this file", "what happens if I edit harness.config.mjs / routing.json / digests.yml / labels.yml / a deploy.config.json / an e2e.manifest.json", when a setting change had no effect (silent no-op), when adding a new config surface, or when a gen-*.mjs --check fails. Trigger phrases: "where do I configure", "what reads this config", "config drift", "the setting didn't do anything", "stale generated doc", "add a new config-as-data surface".</p>
+        <p class="what">Catalog of every config-as-data file — what it controls, who reads it, drift hazards, how to change it safely. Use for "where is X configured", "the setting didn't do anything", or a failing gen-*.mjs --check.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-diagnostics-index</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Symptom → root-cause lookup table for nuxt-crouton's recurring failure modes — exact error strings mapped to their known cause, fix, and evidence issue. Use when you hit an error you don't recognize in this repo, before debugging from first principles. Trigger phrases and symptoms: "Cannot resolve entry module .nuxt/hub/db/schema.entry.ts", "Could not load '@fyit/crouton-*'", "No migrations present", "No schema files found", "$setup.t is not a function", "does not provide an export named 'Map'", "no such table: translations_ui", "collection pages 500 in production", "the build was green but the app is broken", "is this a known issue?".</p>
+        <p class="what">Symptom-to-cause lookup for this repo's recurring errors — exact error strings mapped to cause, fix and evidence issue. Use when you hit an unfamiliar error, before debugging from scratch, or ask "is this a known issue?".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-docs-trust-map</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Which docs in nuxt-crouton to trust and how to resolve contradictions between them. Use when two docs disagree, when a doc's claim doesn't match the code ("the README says packages/nuxt-crouton but that dir doesn't exist"), when deciding whether a guide/writeup is authoritative before following it, or when asked "is this doc current", "which doc wins", "why does CLAUDE.md say X but the code says Y". Also the reference for the supersession-banner practice.</p>
+        <p class="what">Which docs to trust and how to settle contradictions between them, plus the supersession-banner practice. Use when two docs disagree, a doc doesn't match the code, or for "is this doc current", "which doc wins".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-failure-archaeology</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">The case-law chronicle of this repo's major failures — symptom, root cause, evidence, status, and the rule each battle minted — so nobody re-fights a settled battle or re-proposes a rejected fix. Use when a bug/incident looks familiar ("didn't this happen before?"), when you're about to propose an approach that may have been tried and rejected (e.g. shipping a migration from a package), when someone asks "why does rule X exist" / "why is done-by-lgtm a thing" / "what was incident 988", or when a bug-archaeology run hits the shallow-clone wall and needs the pre-June-2026 history. Trigger phrases: "has this broken before", "why can't packages ship migrations", "why did graduation fail", "why is the green-build lesson a rule", "what did we learn from incident NN". (For a live "build is green but the app is broken" symptom, start at crouton-diagnostics-index. NB keep this description free of any space-then-hash sequence — an unquoted YAML scalar treats space-hash as a comment start and silently truncates.)</p>
+        <p class="what">Case law of this repo's major failures — symptom, cause, evidence and the rule each minted — so nobody re-fights a settled battle. Use for "has this broken before", "why does rule X exist", or history past the shallow clone.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-generation-reference</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Verified lookup pack for crouton's schema→CRUD generation domain — the fieldsFile JSON format, the complete field-type catalog with aliases, the naming contract, the exact artifact list one generate run produces, the seed/default-layout pipeline, dialect defaults, and rollback semantics. Use when writing or reviewing a collection schema, when asking "what field types exist / what does `crouton config` actually generate / where did this file name come from / why did I get a pg schema", when a generated file's name or path doesn't match the docs, or when removing/regenerating a collection. Trigger phrases — "what field types are supported", "schema JSON format", "what files does crouton generate", "naming convention for collections", "rollback a collection", "dialect default". The generation WORKFLOW (steps + sign-off gates) lives in the `crouton` skill — this is the reference it doesn't carry.</p>
+        <p class="what">Reference for schema-to-CRUD generation — fieldsFile JSON format, field-type catalog, naming contract, generated artifacts, seeds, dialects, rollback. Use for "what field types exist", "what does crouton config generate".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-harness-observability</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">How to MEASURE this repo instead of eyeballing it — interpret the loop-station context-budget trend (history.jsonl, thresholds, the tokenizer-switch gotcha), read a session trace, use the eval ledger (cost-per-success), and pick the right evidence tool (app-shots, smoke-deployed, db-counts, --check modes). Use when asked "is the harness bloating", "how big is CLAUDE.md really", "did this agent run actually succeed", "prove this works", "what evidence do we have", or when tempted to declare a capability (browser, tool) unavailable. For RUNNING the loop-station scripts, defer to the loop-station skill — this skill is interpretation + the wider evidence toolkit.</p>
+        <p class="what">How to measure the harness, not eyeball it — context-budget trend, session traces, eval ledger, evidence tools (app-shots, smoke, db-counts). Use for "is the harness bloating", "prove this works", "did this run succeed".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-layout-reference</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">System reference for the crouton layout engine (@fyit/crouton-layout) — the LayoutTree/layout_configs data model, the croutonLayoutBlocks registry and sizing contract, the viability metric, the deterministic placer (#709), and how layouts persist and seed. Use when reasoning about WHY a layout renders/composes/persists the way it does, when a question is shaped like "what is a LayoutTree / where do layouts live / why did the placer pick this arrangement / why won't this pane shrink / where does minWidth get read", or when a generated POC boots with the wrong (or no) default layout. Trigger phrases: "layout tree", "layout_configs", "viability check", "composeDefaultLayout", "block sizing contract", "why is my layout not viable". For authoring a block component, use the block-authoring skill instead.</p>
+        <p class="what">Theory of the crouton layout engine — LayoutTree/layout_configs, block registry and sizing contract, viability metric, the placer, persistence and seeding. Use for "why is my layout not viable", "layout tree", a wrong default layout.</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-run-and-operate</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">Day-to-day operation runbook for nuxt-crouton apps — boot any app/POC locally with auth working, seed and inspect the local database (including the miniflare-vs-.data split that makes seeded data "disappear"), turn on the review overlay / eruda, observe deployed staging (tail, smoke, row counts), read a PR preview's browser console, and capture screenshots. Use when asked to "run the app", "boot velo/fanfare/a poc locally", "why can't I log in locally", "seed the database", "the seed data doesn't show up", "look at the local db", "check what's on staging", "the preview looks broken", "what did the preview's console say", "screenshot the app", or "where do the artifacts land".</p>
+        <p class="what">Runbook to boot any app or POC locally with auth, seed and inspect the local DB, watch staging, read a preview's console, take screenshots. Use for "run the app", "seed the database", "why can't I log in locally".</p>
       </div>
       <div class="skill">
         <div class="skill-head"><span class="name">/crouton-validation-reality</span><span class="badges"><span class="b ask">on ask</span></span></div>
-        <p class="what">How to actually run every kind of test in nuxt-crouton (unit/e2e/typecheck/lint, verified commands) plus the HONEST coverage picture — which packages have real tests vs zero, the dormant skipped/todo cases behind three mocking walls, and what CI truly gates vs what CLAUDE.md claims. Use when asked "how do I run the tests", "is X covered by tests", "what does CI actually check", "why is this suite skipped", "where do I add a test", or before trusting a green build as evidence that something works.</p>
+        <p class="what">How to run every kind of test here (unit, e2e, typecheck, lint) and the honest coverage picture — what is tested, skipped, and truly gated by CI. Use for "how do I run the tests", "is X covered", before trusting a green build.</p>
       </div>
     </div>
   </section>

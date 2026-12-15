@@ -22,7 +22,7 @@ describe('chartQuery (#2604)', () => {
 
 describe('bookings-chart registration (#2604)', () => {
   // covers: T5
-  it('is an atomic CroutonBookingsLayoutChart that fills, with size floors and the 5 registered presets', async () => {
+  it('is an atomic CroutonBookingsLayoutChart that is Fit with no minHeight, a width floor and the 5 registered presets', async () => {
     const block = ((await import('../app/app.config')).default.croutonLayoutBlocks as any)['bookings-chart']
     expect(block).toMatchObject({
       id: 'bookings-chart',
@@ -31,8 +31,9 @@ describe('bookings-chart registration (#2604)', () => {
       category: 'bookings',
       defaultConfig: { preset: 'bookings:by-date' },
     })
-    expect(block.sizing.height).toBe('fill')
-    expect(block.minHeight).toBeGreaterThan(0)
+    // #5154: Fit (the widget draws at 300px) — only Fill blocks carry a minHeight.
+    expect(block.sizing.height).toBe('hug')
+    expect(block.minHeight).toBeUndefined()
     expect(block.minWidth).toBeGreaterThan(0)
 
     // The ids the charts plugin really registers (run it with a stub registry).

@@ -1,7 +1,7 @@
 ---
 name: crouton-diagnostics-index
 layer: stack
-description: Symptom → root-cause lookup table for nuxt-crouton's recurring failure modes — exact error strings mapped to their known cause, fix, and evidence issue. Use when you hit an error you don't recognize in this repo, before debugging from first principles. Trigger phrases and symptoms: "Cannot resolve entry module .nuxt/hub/db/schema.entry.ts", "Could not load '@fyit/crouton-*'", "No migrations present", "No schema files found", "$setup.t is not a function", "does not provide an export named 'Map'", "no such table: translations_ui", "collection pages 500 in production", "the build was green but the app is broken", "is this a known issue?".
+description: Symptom-to-cause lookup for this repo's recurring errors — exact error strings mapped to cause, fix and evidence issue. Use when you hit an unfamiliar error, before debugging from scratch, or ask "is this a known issue?".
 ---
 
 # crouton-diagnostics-index
@@ -11,6 +11,8 @@ One lookup table: exact symptom → known root cause → fix → evidence. Check
 Context for readers new to the repo: **crouton** is this monorepo's code-generation framework (schema JSON → full CRUD Nuxt layers); apps in `apps/`/`pocs/` consume `packages/@fyit/crouton-*` as Nuxt layers, some of them **dist-consumed** (must be built before use). Storage is NuxtHub → Cloudflare D1/KV/R2; deploys go to Cloudflare Workers.
 
 ## When to use / when NOT to use
+
+Trigger phrases and symptoms: "Cannot resolve entry module .nuxt/hub/db/schema.entry.ts", "Could not load '@fyit/crouton-*'", "No migrations present", "No schema files found", "$setup.t is not a function", "does not provide an export named 'Map'", "no such table: translations_ui", "collection pages 500 in production", "the build was green but the app is broken", "is this a known issue?".
 
 | You want | Go to |
 |---|---|

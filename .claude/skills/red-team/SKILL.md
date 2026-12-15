@@ -1,7 +1,7 @@
 ---
 name: red-team
 layer: method
-description: Adversarially probe this monorepo for security flaws at the right depth. Steers the red-team subagent — picks quick/standard/deep from the request, spawns it (fanning out for a wide deep sweep), collates findings into a dated report, and files security/sec:* issues for confirmed high/critical findings. Use when asked to "red-team", "try to hack this", "find security holes", "pentest this package/app", or as the brain behind the CI + daily security runs.
+description: Adversarially probe the monorepo for security flaws at a chosen depth — runs the red-team subagent, writes a dated report, files issues for high/critical findings. Use for "red-team", "pentest this package", "find security holes".
 argument-hint: "[quick|standard|deep] [scope: a path | diff | repo]"
 allowed-tools: Read, Grep, Glob, Bash, Agent, mcp__github__issue_write, mcp__github__search_issues, mcp__github__get_label
 ---
@@ -12,6 +12,11 @@ You drive the adversarial security probe. The actual analysis lives in the
 **`red-team` subagent** (`.claude/agents/red-team.md`) — this skill decides *how deep* to
 go, *spawns* the agent, *collates* what it finds, and *files* the serious stuff as GitHub
 issues. Keep the attack logic in the agent; keep orchestration here.
+
+## When to use
+
+- On ask: "red-team", "try to hack this", "find security holes", "pentest this package/app".
+- As the brain behind the CI + daily security runs. Picks quick/standard/deep, fans out for a wide deep sweep, and files `security`/`sec:*` issues for confirmed high/critical findings.
 
 ## 1. Resolve `{ depth, scope }` from the request
 

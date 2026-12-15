@@ -59,7 +59,9 @@ describe('sales blocks in the Builder block row (#2599)', () => {
       expect(block.component).toBe(want.component)
       expect(block.kind).toBe('atomic')
       expect(block.sizing?.height, `${id} declares a height`).toBeDefined()
-      expect(block.minHeight, `${id} declares a minHeight`).toBeGreaterThan(0)
+      // #5154: only a Fill block declares a minHeight; a Fit one (the offline banner) has none.
+      if (block.sizing?.height === 'fill') expect(block.minHeight, `${id} declares a minHeight`).toBeGreaterThan(0)
+      else expect(block.minHeight, `${id} is Fit, no minHeight`).toBeUndefined()
       expect(existsSync(componentFile(want.component)), `${want.component} exists in crouton-sales`).toBe(true)
     }
   })

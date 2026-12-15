@@ -275,7 +275,8 @@ declared data. Per axis: `fill` stretches to the pane, `hug` sizes to its own
 content (a Top bar declares `height: 'hug'` → a short bar wherever it lands,
 with no per-instance size UI). Qualitative intent, distinct from the px contract
 (`minWidth` etc.) on the definition below; the renderer + `deriveSizing` read it.
-Absent ⇒ `DEFAULT_BLOCK_SIZING` (fully `fill`).
+Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`, height `hug` — Fit unless a block
+says Fill, #5154).
 
 ```ts
 type LayoutAxisSizing = 'fill' | 'hug'
@@ -312,7 +313,7 @@ _Source: `packages/crouton-core/app/types/layout-block.ts`_
 | `aspect` | `number` | no | Width/height ratio, used when `resize: 'aspect'`. |
 | `resize` | `'free' \| 'fixed' \| 'aspect'` | no | How the pane may resize the block. Default `'free'`. |
 | `density` | `'compact' \| 'comfortable' \| 'spacious'` | no | Information density hint for the block's own layout. |
-| `sizing` | `LayoutBlockSizing` | no | Fill/hug intent per axis (#986) — declared sizing the renderer + the composite `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (fully `fill`). |
+| `sizing` | `LayoutBlockSizing` | no | Fill/hug intent per axis (#986) — declared sizing the renderer + the composite `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`, height `hug`, #5154). |
 | `variants` | `string[]` | no | Bounded display-variant option list (#986) — the same closed set the `configSchema` `variant` select carries, surfaced as a first-class field an agent (or `resolveVariant`) reads directly without parsing `configSchema`. |
 
 _Source: `packages/crouton-core/app/types/layout-block.ts`_

@@ -22,9 +22,10 @@
 import { pathToFileURL } from 'node:url'
 import { appendFileSync, readFileSync } from 'node:fs'
 // Both are already the tested source of truth for these two facts — the trigger label the
-// worker fires on, and the `Blocked-by: #NN` body format. Importing beats restating them.
+// worker fires on (pipeline-loop-guard.mjs), and how a `Blocked-by: #NN` line is read
+// (wave-gate.mjs, the same reader the scheduler uses — #5179). Importing beats restating them.
 import { WORKER_TRIGGER } from './pipeline-loop-guard.mjs'
-import { parseBlockedBy } from './apply-decompose-plan.mjs'
+import { parseBlockers } from './wave-gate.mjs'
 import { stepOf } from './lib/epic-steps.mjs'
 import { PIPELINE_LABELS } from './traffic-control.mjs'
 
@@ -71,7 +72,7 @@ export function planResume(children = []) {
   const review = []
   for (const c of open) {
     if (awaitingReview(c)) { review.push(c.number); continue }
-    const blockers = parseBlockedBy(c.body || '')
+    const blockers = parseBlockers(c.body || '')
     // Only a blocker that is still OPEN holds a child back. A blocker outside this tree
     // (or already gone) must not wedge it — an unresolvable reference would otherwise
     // park the child forever with nothing to close it.

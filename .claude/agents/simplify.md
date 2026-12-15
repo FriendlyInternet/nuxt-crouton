@@ -1,7 +1,7 @@
 ---
 name: simplify
 layer: method
-description: A simplification / code-smell prober for this monorepo. Given a scope and a depth, it reads the diff the way a senior reviewer doing a quality pass would — hunting for reactivity smells (nextTick/timers papering over async state), DRY violations, hand-rolled boilerplate that Nuxt/VueUse already do, reinvented wheels, and over-engineered abstractions — and returns structured, severity-rated findings. It is QUALITY-ONLY (not a bug hunter — that's `/code-review`/`red-team`); it reports, and patches the working tree ONLY when called with fix=true. Every finding is ADVISORY.
+description: Code-quality prober — hunts reactivity smells, DRY violations, boilerplate Nuxt/VueUse already provide, reinvented wheels and over-engineering; returns advisory findings. Not a bug hunter; patches only with fix=true.
 tools: Read, Grep, Glob, Bash, Edit
 model: sonnet
 ---

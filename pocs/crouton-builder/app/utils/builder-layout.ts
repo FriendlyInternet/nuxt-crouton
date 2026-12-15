@@ -80,17 +80,19 @@ export function collectLeaves(
  */
 export type BuilderSizing = 'fill' | 'hug'
 export interface BuilderBlockSizing { width: BuilderSizing, height: BuilderSizing }
-export const BUILDER_DEFAULT_SIZING: BuilderBlockSizing = { width: 'fill', height: 'fill' }
+export const BUILDER_DEFAULT_SIZING: BuilderBlockSizing = { width: 'fill', height: 'hug' }
 
 /** A registry shape carrying the optional sizing descriptor (the app.config entries), read loosely. */
 type SizedRegistry = Record<string, { sizing?: { width?: string, height?: string }, minWidth?: number } | undefined>
 
-const asSizing = (v: unknown): BuilderSizing => (v === 'hug' ? 'hug' : 'fill')
+// Width defaults to `fill`; height defaults to `hug` — Fit unless a block says Fill (#5154).
+const asWidthSizing = (v: unknown): BuilderSizing => (v === 'hug' ? 'hug' : 'fill')
+const asHeightSizing = (v: unknown): BuilderSizing => (v === 'fill' ? 'fill' : 'hug')
 
-/** The sizing a block declares (defaults to fully `fill`). Reads the descriptor off the registry. */
+/** The sizing a block declares (defaults to width `fill`, height `hug` — #5154). Reads the descriptor off the registry. */
 export function blockSizing(blockId: string, registry: SizedRegistry): BuilderBlockSizing {
   const s = registry[blockId]?.sizing
-  return { width: asSizing(s?.width), height: asSizing(s?.height) }
+  return { width: asWidthSizing(s?.width), height: asHeightSizing(s?.height) }
 }
 
 /**

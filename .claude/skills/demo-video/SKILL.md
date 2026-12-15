@@ -1,7 +1,7 @@
 ---
 name: demo-video
 layer: stack
-description: Record a WebM demo video of a UI flow with shot-scraper video — a YAML storyboard drives the browser (click, type, scroll, wait) with an animated cursor overlay, so a reviewer can watch the feature instead of driving it. Use to attach motion evidence to a UI sign-off (#307), to turn an issue's "How to test" steps into a watchable clip, or when asked to "record a demo", "make a video of this flow", "show me it working".
+description: Record a WebM demo of a UI flow with shot-scraper video — a YAML storyboard drives the browser with a cursor overlay. Use for UI sign-off evidence, or "record a demo", "make a video of this flow", "show me it working".
 allowed-tools: Bash, Read, Write, Grep, Glob, SendUserFile
 ---
 
@@ -27,7 +27,8 @@ the *test-run* recordings. This skill is for *narratable* demos a reviewer watch
 - **`## 🧪 How to test`**: a storyboard is an executable version of those
   numbered steps; the video is the before/after evidence.
 - **POC demos**: show a `pocs/*` feature working without deploying.
-- On ask: "record a demo", "video of this flow", "show me it working".
+- On ask: "record a demo", "video of this flow", "make a video of this flow",
+  "show me it working".
 
 ## Setup (once per session)
 

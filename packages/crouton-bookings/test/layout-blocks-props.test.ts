@@ -61,7 +61,7 @@ const PickerStub = defineComponent({
 })
 const PanelMapStub = defineComponent({
   name: 'CroutonBookingsPanelMap',
-  props: { locations: null, selectedLocations: null, fill: Boolean, fitAll: Boolean },
+  props: { locations: null, selectedLocations: null, fitAll: Boolean },
   emits: ['toggle-location'],
   setup: () => () => h('div', { 'data-stub': 'panel-map' }),
 })
@@ -453,12 +453,13 @@ describe('the Map block wraps PanelMap (#4948)', () => {
   })
 
   // covers: T2
-  it('otherwise renders PanelMap with fill + fitAll + the locations, and re-emits toggle-location', () => {
+  it('otherwise renders PanelMap with fitAll + the locations, and re-emits toggle-location', () => {
     setMaps(true)
     const w = mount(LayoutMap, { props: { locations: withCoords, selectedLocations: ['a'] }, global: { stubs } })
     const map = w.findComponent(PanelMapStub)
     expect(map.exists()).toBe(true)
-    expect(map.props('fill')).toBe(true)
+    // #5154: the map draws at the Panel's own height — no `fill` is passed.
+    expect(map.attributes('fill')).toBeUndefined()
     expect(map.props('fitAll')).toBe(true)
     expect(map.props('locations')).toEqual(withCoords)
     expect(map.props('selectedLocations')).toEqual(['a'])

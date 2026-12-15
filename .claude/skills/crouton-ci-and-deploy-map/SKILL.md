@@ -1,7 +1,7 @@
 ---
 name: crouton-ci-and-deploy-map
 layer: stack
-description: The map of nuxt-crouton's GitHub workflows and the deploy-pipeline anatomy — what each workflow gates, how a merge reaches Cloudflare, which secrets/tokens exist where, and how the agent-pipeline workflows chain. Use when a CI check fails and you need to know what it is, when asked "which workflow deploys X / why did staging update / what does this check gate / where is that secret / why didn't my label trigger anything", when wiring a new app into CI, or when debugging a deploy that never fired. Trigger phrases: "what runs on merge to main", "map of the workflows", "WORKER_SECRETS_JSON", "why is the daily sweep not running", "deploy-apps vs deploy-app", "which token does this workflow use".
+description: Map of the GitHub workflows and deploy pipeline — what each check gates, how a merge reaches Cloudflare, where secrets live, how agent workflows chain. Use when a CI check fails, "what runs on merge", or a deploy never fired.
 ---
 
 # CI & Deploy Map
@@ -11,6 +11,8 @@ One-line purpose: the ground-truth inventory of `.github/workflows/` (count it: 
 Context for newcomers: this monorepo deploys Nuxt apps to **Cloudflare Workers** (never Pages — older docs lie). Trunk is `main`; merging to `main` auto-deploys **staging** (`<app>.pmcp.dev`); **production** (`<app>.friendlyinter.net`) is reachable only via a deliberate `workflow_dispatch` (#318). Much of CI is an agent pipeline: GitHub-issue-driven Claude runs that decompose epics, work leaves, and gate PRs.
 
 ## When to use / when NOT to use
+
+Use when a CI check fails and you need to know what it is; when asked "which workflow deploys X / why did staging update / what does this check gate / where is that secret / why didn't my label trigger anything"; when wiring a new app into CI; or when debugging a deploy that never fired. Trigger phrases: "what runs on merge to main", "map of the workflows", "WORKER_SECRETS_JSON", "why is the daily sweep not running", "deploy-apps vs deploy-app", "which token does this workflow use".
 
 | You want to... | Use instead |
 |---|---|

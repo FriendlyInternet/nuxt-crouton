@@ -1,7 +1,7 @@
 ---
 name: crouton-validation-reality
 layer: stack
-description: How to actually run every kind of test in nuxt-crouton (unit/e2e/typecheck/lint, verified commands) plus the HONEST coverage picture — which packages have real tests vs zero, the dormant skipped/todo cases behind three mocking walls, and what CI truly gates vs what CLAUDE.md claims. Use when asked "how do I run the tests", "is X covered by tests", "what does CI actually check", "why is this suite skipped", "where do I add a test", or before trusting a green build as evidence that something works.
+description: How to run every kind of test here (unit, e2e, typecheck, lint) and the honest coverage picture — what is tested, skipped, and truly gated by CI. Use for "how do I run the tests", "is X covered", before trusting a green build.
 ---
 
 # Validation Reality — what counts as evidence in nuxt-crouton
@@ -9,6 +9,8 @@ description: How to actually run every kind of test in nuxt-crouton (unit/e2e/ty
 One-line purpose: the verified test-running commands, the honest coverage map, and the gap between claimed and actual gating — so you know what a green check does and does not prove.
 
 ## When to use / when NOT to use
+
+Covers which packages have real tests vs zero, the dormant skipped/todo cases behind three mocking walls, and what CI truly gates vs what CLAUDE.md claims. Trigger phrases: "how do I run the tests", "is X covered by tests", "what does CI actually check", "why is this suite skipped", "where do I add a test".
 
 | You want | Go to |
 |---|---|

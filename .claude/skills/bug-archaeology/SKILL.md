@@ -1,7 +1,7 @@
 ---
 name: bug-archaeology
 layer: method
-description: When a bug or regression is reported, the FIRST step — before fixing — is to research how and when it was introduced (git archaeology), then record that finding on the tracking issue/PR. Use the moment a bug, error, broken build, or "this used to work" is reported, before writing a fix. Produces a first-bad-commit (or "not a code regression") note you paste onto the issue.
+description: Before fixing a bug, find how and when it was introduced (git log -S, blame, bisect) and record the first bad commit on the issue. Use when a bug, regression, broken build or "this used to work" is reported.
 allowed-tools: Bash, Read, Grep, Glob
 ---
 
@@ -22,6 +22,8 @@ write that down where the next person (or agent doing `git blame`/`git bisect`)
 will find it.
 
 ## When to use
+- Produces a first-bad-commit (or "not a code regression") note you paste
+  onto the tracking issue/PR.
 - **Default / first step** the moment a bug, crash, error, failed build, broken
   test, or "this used to work" is reported — *before* writing a fix.
 - On ask: "when was this introduced", "find the regression", "root-cause this".

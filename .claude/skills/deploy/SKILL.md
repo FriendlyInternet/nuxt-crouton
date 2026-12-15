@@ -1,7 +1,7 @@
 ---
 name: deploy
 layer: stack
-description: Deploy a crouton app to Cloudflare Workers STAGING (auto-provisioning) — the DEFAULT deploy, staging only, never production. Handles the staging bootstrap (auto-creates D1+KV, syncs ids, migrates), wiring CI, routine staging deploys, and Pages→Workers migration. For production use the separate /deploy-production skill. Use when deploying any app in apps/.
+description: Deploy a crouton app to Cloudflare Workers STAGING (never production) — auto-provisions D1+KV, migrates, wires CI. Use for "deploy to staging", "deploy velo", any app in apps/. Production uses /deploy-production.
 allowed-tools: Bash, Read, Grep, Glob, Edit, Agent, AskUserQuestion
 ---
 
@@ -18,6 +18,12 @@ first deploy, so there's no manual resource/project creation, no id-juggling.
 > **Not Cloudflare Pages.** We do NOT use `wrangler pages …`, `pages_build_output_dir`,
 > or the Pages "strip env" step anymore. If you find those, the app is on the old
 > Pages path — see **Migrating a Pages app → Workers** below.
+
+## When to use
+
+- Deploying any app in `apps/` — the DEFAULT deploy, staging only. On ask: "deploy to staging", "deploy velo to staging".
+- Covers the staging bootstrap (auto-creates D1+KV, syncs ids, migrates), wiring CI, routine staging deploys, and Pages→Workers migration.
+- For production use the separate `/deploy-production` skill.
 
 ## Environment & domain convention (#133)
 

@@ -1,7 +1,7 @@
 ---
 name: test-review
 layer: stage
-description: Propose the test(s) FIRST and get a human to sign off on the behaviour before writing the code — the test analog of /schema-review and /ui-proposal. For hand-written LOGIC in packages/* (apps opt-in, pocs exempt). Renders the proposed failing test as a reviewable contract, holds for lgtm/approve, then you write the code to make it green. Use when an agent is about to implement packages/* logic, or when asked to "write the test first", "TDD this", "agree on the test", run /test-review.
+description: Propose the failing test first and get the behaviour signed off before writing packages/* logic (apps opt-in, pocs exempt). Use before implementing package logic, or for "write the test first", "TDD this", /test-review.
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
@@ -21,6 +21,12 @@ loop and signal as the other two (#310/#572).
 > after the code is built around the wrong assumption. Agreeing on the cases first ("no
 > double-booking; adjacent slots OK; buffer respected") means the code has one job — go green —
 > instead of being a moving target.
+
+## When to use
+
+- An agent is about to implement hand-written `packages/*` logic — the test analog of /schema-review and /ui-proposal.
+- On ask: "write the test first", "TDD this", "agree on the test", or /test-review.
+- Renders the proposed failing test as a reviewable contract, holds for lgtm/approve, then you write the code to make it green.
 
 ## Step 0 — Self-scope (skip when out of scope). This gate is deliberately narrow.
 
