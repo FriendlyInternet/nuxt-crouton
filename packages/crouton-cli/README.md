@@ -32,12 +32,17 @@ Outside the crouton monorepo, `init` creates `./<name>` with `^<cli version>` fo
 `@fyit/*` package and local SQLite (add `--cf` for Cloudflare Workers config):
 
 ```bash
-npx -y @fyit/crouton-cli init my-site --site
+npx -y @fyit/crouton-cli init my-site --site --owner-email you@example.com
 cd my-site
 pnpm install
 pnpm db:generate
 pnpm dev
 ```
+
+A `--site` app is invite-only: only the `--owner-email` address can make the first
+account, and it becomes the site's owner. Without the flag, `init` asks for it in a
+terminal (and stops in CI). Sign up at
+`http://localhost:3000/auth/register?email=you@example.com`.
 
 Full walkthrough: https://docs.friendlyinter.net/getting-started/quick-start
 
