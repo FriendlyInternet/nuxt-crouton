@@ -45,7 +45,7 @@ test('UserPill: steps under its own account sheet and sets the pill space via pi
 test('admin and super-admin layouts mount the pill on-top in #teleports and no longer set --crouton-pill-space', () => {
   for (const f of ['packages/crouton-core/app/layouts/admin.vue', 'packages/crouton-core/app/layouts/super-admin.vue']) {
     const src = read(f)
-    assert.match(src, /<Teleport to="#teleports">\s*<CroutonUserPill placement="fixed" on-top \/>\s*<\/Teleport>/, f)
+    assert.match(src, /<Teleport to="#teleports">\s*<CroutonUserPill placement="fixed" on-top :floating-status="false" \/>\s*<CroutonStatusBar \/>\s*<\/Teleport>/, f)
     assert.doesNotMatch(src, /--crouton-pill-space:/, f)
   }
 })
