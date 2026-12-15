@@ -36,6 +36,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { OUTSIDE_REVIEW_WAIT_MIN } from './outside-review.mjs'
+import { okAsk } from './ok-ask.mjs'
 
 export const REVIEW_MARKER = '<!-- build-review:v1 -->'
 export const MAX_ROUNDS = 2
@@ -205,7 +206,10 @@ export function outsideLine(o = NO_OUTSIDE) {
 
 /** PURE. The typed-brief comment (plain language, depth collapsed). */
 // #4164: `needsOk` — the PR still needs the owner's `ok` to merge (needsOwnerOk), so a `go` says so instead of "Next: none".
-export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk = false } = {}) {
+// #5073: `base` — the PR's base branch, so the one ask line names where an `ok` merges it ('' → just "merges").
+export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk = false, base = '' } = {}) {
+  const effect = base === 'main' ? 'merges into main' : base ? 'merges into the epic branch' : 'merges'
+  const asIs = `**Needs:** answer — ${okAsk(`${effect} as is`)}, or reply with how this should change.`
   const final = d.verdict === 'no-go' && round >= MAX_ROUNDS
   const o = d.outside || NO_OUTSIDE
   const answered = Object.entries(o.answers || {}).map(([id, a]) => `- ✅ **${id}** — ${a}`)
@@ -215,11 +219,11 @@ export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk 
   ].join('\n')
   const reasons = d.failed.map((id) => `- ${ITEMS.find((r) => r.id === id).name.split(' (')[0]}: ${d.items[id].evidence}`).join('\n')
   const head = {
-    go: '✅ **Build checked against its ticket** — nothing wrong found, safe to merge.\n**Next:** ' + (needsOk ? 'reply `ok` to merge.' : 'none.'),
+    go: '✅ **Build checked against its ticket** — nothing wrong found, safe to merge.\n**Next:** ' + (needsOk ? `${okAsk(effect)}.` : 'none.'),
     'no-go': final
-      ? `🔴 **Build rejected twice** — ${d.failed.length} problem(s) remain. Held for you.\n**Needs:** answer — reply \`ok\` to merge as is, or reply with how this should change.${okAgain ? `\n${okAgain}` : ''}`
+      ? `🔴 **Build rejected twice** — ${d.failed.length} problem(s) remain. Held for you.\n${asIs}${okAgain ? `\n${okAgain}` : ''}`
       : `🔴 **Build sent back** (round ${round} of ${MAX_ROUNDS}) — ${d.failed.length} problem(s) found.\n**Worker:** fix these, then push again:\n${reasons}`,
-    'needs-owner': `🔀 **Needs your call** — ${d.question}\n**Needs:** answer — reply \`ok\` to merge as is, or reply with how this should change.`,
+    'needs-owner': `🔀 **Needs your call** — ${d.question}\n${asIs}`,
   }[d.verdict]
   return `${REVIEW_MARKER}\n${final ? `${FINAL_MARKER}\n` : ''}<!-- build-review-verdict:${d.verdict} -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review${model ? ` on \`${model}\`` : ''}_\n\n${head}\n${outsideLine(o)}\n\n<details><summary>Review checklist</summary>\n\n${lines}\n\n</details>\n`
 }
@@ -261,6 +265,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const outsideFile = oi >= 0 ? args.splice(oi, 2)[1] : ''
   const ni = args.indexOf('--needs-ok')
   const needsOk = ni >= 0 && Boolean(args.splice(ni, 1).length)
+  const bi = args.indexOf('--base')
+  const base = bi >= 0 ? (args.splice(bi, 2)[1] || '') : ''
   let outside = NO_OUTSIDE
   if (outsideFile) {
     try { outside = JSON.parse(readFileSync(outsideFile, 'utf8')) } catch (e) { console.error(`--outside unreadable, treated as none: ${e.message}`) }
@@ -275,6 +281,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try { d = decide(readFileSync(diffFile, 'utf8'), readFileSync(ticketFile, 'utf8'), readFileSync(verdictFile, 'utf8'), outside) }
   catch (e) { console.error(e.message); process.exit(1) }
   if (!d.ok) console.error(d.errors.join('\n'))
-  console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '', okAgain: okAgain || '', needsOk }) : JSON.stringify(d))
+  console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '', okAgain: okAgain || '', needsOk, base }) : JSON.stringify(d))
   process.exit(d.ok ? 0 : 1)
 }

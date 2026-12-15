@@ -321,6 +321,9 @@ crouton config
 crouton {layer} {collection} --fields-file=./schemas/{collection}.json --dialect=sqlite
 ```
 
+To change an existing collection's schema: commit, then `crouton config --only <name> --force` —
+without `--force` the run stops and names the fields it could not apply (#5172).
+
 ### Step 5: Post-Generation
 
 1. Export schema in `server/database/schema/index.ts`:

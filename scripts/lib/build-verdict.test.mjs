@@ -84,10 +84,11 @@ test('a clean PR is go', () => {
 })
 
 // #4164 T4: a `go` on a PR that still needs the owner's ok says so, not "Next: none".
+// covers: T2 (#5073) — the ask is the okAsk line
 test('a go that still needs the owner ok says reply ok to merge', () => {
   const d = decide(cleanDiff, TICKET, verdict('go', {}))
   const yes = renderComment(d, { needsOk: true })
-  assert.ok(yes.includes('**Next:** reply `ok` to merge.'))
+  assert.ok(yes.includes('**Next:** Reply `ok` → merges.'))
   assert.ok(!yes.includes('Next:** none'))
   assert.ok(renderComment(d, { needsOk: false }).includes('**Next:** none.'))
   assert.ok(renderComment(d).includes('**Next:** none.'))
@@ -217,21 +218,37 @@ test('#4143 guard: new files into a scope without its own new package.json are n
   assert.equal(r['2'].pass, false)
 })
 
+// covers: T2 (#5073)
 test('#3173: only the final hold carries the final marker, the ok wording and the optional ok-again line', () => {
   const d = decide(copiedDiff, TICKET, verdict('go', {}))
   const final = renderComment(d, { round: 2, okAgain: 'AGAIN-LINE' })
   assert.match(final, /<!-- build-review-final -->/)
-  assert.match(final, /reply `ok` to merge as is/)
+  assert.match(final, /\*\*Needs:\*\* answer — Reply `ok` → merges as is, or reply with how this should change\./)
   assert.match(final, /^AGAIN-LINE$/m)
   assert.doesNotMatch(renderComment(d, { round: 2 }), /AGAIN-LINE/)
   const first = renderComment(d, { round: 1, okAgain: 'AGAIN-LINE' })
   assert.doesNotMatch(first, /build-review-final|AGAIN-LINE/)
 })
 
+// covers: T2 (#5073)
 test('3428: a needs-owner comment says ok merges', () => {
   const d = decide(cleanDiff, TICKET, verdict('needs-owner', {}))
   assert.equal(d.verdict, 'needs-owner')
-  assert.match(renderComment(d), /reply `ok` to merge as is/)
+  assert.match(renderComment(d), /Reply `ok` → merges as is, or reply with how this should change/)
+})
+
+// covers: T2 (#5073) — the ask names where the `ok` merges, from the PR's base branch
+test('#5073: base main → merges into main; base epic/x → merges into the epic branch; no base → merges', () => {
+  const go = decide(cleanDiff, TICKET, verdict('go', {}))
+  const owner = decide(cleanDiff, TICKET, verdict('needs-owner', {}))
+  const nogo = decide(copiedDiff, TICKET, verdict('go', {}))
+  assert.equal(nogo.verdict, 'no-go')
+  assert.ok(renderComment(go, { needsOk: true, base: 'main' }).includes('**Next:** Reply `ok` → merges into main.'))
+  assert.ok(renderComment(go, { needsOk: true, base: 'epic/x' }).includes('**Next:** Reply `ok` → merges into the epic branch.'))
+  assert.ok(renderComment(go, { needsOk: true }).includes('**Next:** Reply `ok` → merges.'))
+  assert.ok(renderComment(owner, { base: 'main' }).includes('Reply `ok` → merges into main as is'))
+  assert.ok(renderComment(nogo, { round: 2, base: 'epic/5068-x' }).includes('Reply `ok` → merges into the epic branch as is'))
+  assert.ok(renderComment(go, { needsOk: false, base: 'main' }).includes('**Next:** none.'))
 })
 
 const SK = (k) => ['it', k].join('.')

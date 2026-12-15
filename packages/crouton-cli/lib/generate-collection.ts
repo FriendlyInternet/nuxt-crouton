@@ -3,7 +3,7 @@
 
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { execSync } from 'node:child_process'
+import { execSync, execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { loadConfig } from 'c12'
 
@@ -17,7 +17,7 @@ import { addToNuxtConfigExtends, addRuntimeConfig } from './utils/update-nuxt-co
 import { resolveExtendedPackages } from './utils/extended-packages.ts'
 import { addNamedSchemaExport, getSchemaPath } from './utils/update-schema-index.ts'
 import { validateRefTargets } from './utils/validate-ref-targets.ts'
-import { findHalfNewConflicts } from './utils/regenerate-guard.ts'
+import { findHalfNewConflicts, findFieldDrift, formatFieldDriftError, gitDirtyPaths } from './utils/regenerate-guard.ts'
 import { schemaDefaultLiteral } from './utils/field-default.ts'
 import { assertNoOwnedCollections, ownedRefTargets, ownedRefTargetNames, type OwnedRefTarget } from './utils/owned-collections.ts'
 import { resolveRefCollectionKey } from './utils/ref-collection.ts'
@@ -659,6 +659,84 @@ function assertNoHalfNewSet(files: GeneratedFile[], ctx: { base: string; layer: 
     + `${lines.join('\n')}\n`
     + 'The kept file was generated before this change. Re-run with --force to regenerate the whole collection (#4439).'
   )
+}
+
+// Field-name drift between the schema and a collection's kept files (#5172), or null.
+function collectionFieldDrift(layer: string, collection: string, fields: Field[]) {
+  const typesPath = path.resolve('layers', layer, 'collections', toCase(collection).plural, 'types.ts')
+  const drift = findFieldDrift(typesPath, fields.map(f => f.name), existsSync, p => readFileSync(p, 'utf8'))
+  return drift ? { layer, collection, ...drift } : null
+}
+
+// Stop (without --force) when the schema's field names differ from the kept files (#5172).
+function assertNoFieldDrift(layer: string, collection: string, fields: Field[], force: boolean): void {
+  const drift = force ? null : collectionFieldDrift(layer, collection, fields)
+  if (drift) throw new Error(formatFieldDriftError([drift]))
+}
+
+// The #1260 write loop: keep existing files unless --force; under --force list changed
+// existing files as `↻ rewrote` and warn about overwritten uncommitted edits (#5172).
+// Returns how many files were written.
+async function writeScaffoldFiles(files: GeneratedFile[], base: string, force: boolean): Promise<number> {
+  const rewritten = new Set(force ? changedExistingFiles(files) : [])
+  const dirtyBeforeWrite = uncommittedAmong([...rewritten])
+  const toWrite = force ? files : files.filter(f => !existsSync(f.path))
+  const preserved = files.filter(f => !toWrite.includes(f)).map(f => f.path)
+  for (const file of toWrite) {
+    await fsp.writeFile(file.path, file.content, 'utf8')
+    console.log(`  ${rewritten.has(file.path) ? '↻ rewrote' : '✓'} ${path.relative(base, file.path)}`)
+  }
+  reportPreserved(preserved, base)
+  warnAboutRewrittenEdits(dirtyBeforeWrite, base)
+  return toWrite.length
+}
+
+// Non-fatal — a history recording failure should not block generation.
+function recordScaffoldHistory(collection: string, fields: Field[], layer: string): void {
+  try {
+    recordGenerationHistory({
+      collection,
+      fields: fields.filter(f => f.name !== 'id').map(f => f.name),
+      generator: 'crouton-cli',
+      timestamp: new Date().toISOString(),
+      layer,
+    })
+  } catch {
+    // ignore
+  }
+}
+
+function changedExistingFiles(files: GeneratedFile[]): string[] {
+  return files.filter(f => existsSync(f.path) && readFileSync(f.path, 'utf8') !== f.content).map(f => f.path)
+}
+
+function reportPreserved(preserved: string[], base: string): void {
+  if (preserved.length === 0) return
+  console.log(`  ⏭ preserved ${preserved.length} existing file(s) — use --force to overwrite:`)
+  for (const p of preserved) console.log(`     · ${path.relative(base, p)}`)
+}
+
+const runGit = (args: string[]): string => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' })
+
+// Under --force, BEFORE writing: which files about to be rewritten have uncommitted edits.
+// Null when git is unavailable (#5172).
+function uncommittedAmong(rewritten: string[]): string[] | null {
+  if (rewritten.length === 0) return []
+  const dirty = gitDirtyPaths(rewritten, runGit)
+  if (dirty === null) return null
+  // porcelain paths are relative to the repo root; match them back to the absolute paths
+  return rewritten.filter(abs => dirty.some(d => abs === d || abs.endsWith(`/${d}`)))
+}
+
+// After writing: warn about overwritten uncommitted edits, or that there is no git to restore from.
+function warnAboutRewrittenEdits(hit: string[] | null, base: string): void {
+  if (hit === null) {
+    console.log('  ⚠ not in a git repo (or git missing) — the rewritten files cannot be restored')
+    return
+  }
+  if (hit.length > 0) {
+    console.log(`  ⚠ had uncommitted edits, now overwritten: ${hit.map(p => path.relative(base, p)).join(', ')}`)
+  }
 }
 
 // Resolve the structural options (hierarchy / sortable / collab) from the
@@ -1358,6 +1436,11 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   const cases = toCase(collection)
   const base = path.resolve('layers', layer, 'collections', cases.plural)
 
+  // STOP when the schema's field names no longer match the kept files (#5172): without
+  // --force those files are kept, so the change would be dropped while reporting success.
+  // Before the dry-run branch so a dry run reports it too, and before anything is written.
+  assertNoFieldDrift(layer, collection, fields, force)
+
   // Detect structural options (hierarchy / sortable / collab)
   const { hierarchy, sortable, collab } = resolveStructureConfig(collectionConfig, hierarchyFlag)
 
@@ -1407,19 +1490,7 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // a half-new set would not build. A plainly deleted file still comes back as before.
   assertNoHalfNewSet(files, { base, layer, collection, force })
 
-  const preserved: string[] = []
-  for (const file of files) {
-    if (!force && existsSync(file.path)) {
-      preserved.push(file.path)
-      continue
-    }
-    await fsp.writeFile(file.path, file.content, 'utf8')
-    console.log(`  ✓ ${path.relative(base, file.path)}`)
-  }
-  if (preserved.length > 0) {
-    console.log(`  ⏭ preserved ${preserved.length} existing file(s) — use --force to overwrite:`)
-    for (const p of preserved) console.log(`     · ${path.relative(base, p)}`)
-  }
+  const written = await writeScaffoldFiles(files, base, force)
 
   // Note: team-auth utility is provided by @fyit/crouton-auth (bundled via crouton-core)
   // No need to generate it per-layer
@@ -1436,18 +1507,9 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   // Update collection registry
   await registerCollectionInAppConfig({ layer, cases, layerPascalCase, layerCamelCase })
 
-  // Record generation history for DevTools Generators tab
-  try {
-    recordGenerationHistory({
-      collection: cases.plural,
-      fields: fields.filter(f => f.name !== 'id').map(f => f.name),
-      generator: 'crouton-cli',
-      timestamp: new Date().toISOString(),
-      layer,
-    })
-  } catch {
-    // Non-fatal — history recording failure should not block generation
-  }
+  // Record generation history for DevTools Generators tab — only when a scaffold file was
+  // written: a run that kept every file generated nothing (#5172).
+  if (written > 0) recordScaffoldHistory(cases.plural, fields, layer)
 
   console.log(`\n✓ Successfully generated collection '${cases.plural}' in layer '${layer}'`)
   return migration
@@ -1779,6 +1841,49 @@ export function formatClosingSummary(outcome: MigrationOutcome | null): string[]
   ]
 }
 
+// Load a config collection's fields (fieldsFile resolved relative to the config directory).
+async function resolveEntryFields(collectionConfig: Record<string, any>, config: Record<string, any>, typeMapping: any): Promise<Field[]> {
+  const resolvedFieldsFile = config._configDir && !path.isAbsolute(collectionConfig.fieldsFile)
+    ? path.resolve(config._configDir, collectionConfig.fieldsFile)
+    : collectionConfig.fieldsFile
+  return loadFields(resolvedFieldsFile, typeMapping)
+}
+
+// The collections this config run targets (honouring --only), in write order.
+function targetedConfigEntries(config: Record<string, any>): Array<{ layer: string; collectionName: string }> {
+  const out: Array<{ layer: string; collectionName: string }> = []
+  for (const target of config.targets) {
+    for (const collectionName of target.collections) {
+      if (config._onlyCollection && collectionName !== config._onlyCollection) continue
+      out.push({ layer: target.layer, collectionName })
+    }
+  }
+  return out
+}
+
+// Pre-pass (#5172): load every targeted collection's fields once, and — without --force —
+// stop before ANY write when a collection's schema field names differ from its kept files,
+// so a mismatch on collection 2 can't leave collection 1 written.
+async function preloadConfigFields(
+  config: Record<string, any>,
+  collectionConfigMap: Record<string, any>,
+  typeMapping: any
+): Promise<Map<string, Field[]>> {
+  const loaded = new Map<string, Field[]>()
+  const drifts: NonNullable<ReturnType<typeof collectionFieldDrift>>[] = []
+  for (const { layer, collectionName } of targetedConfigEntries(config)) {
+    const collectionConfig = collectionConfigMap[collectionName]
+    if (!collectionConfig?.fieldsFile) continue
+    const fields = await resolveEntryFields(collectionConfig, config, typeMapping)
+    loaded.set(`${layer}/${collectionName}`, fields)
+    if (config.flags?.force) continue
+    const drift = collectionFieldDrift(layer, collectionName, fields)
+    if (drift) drifts.push(drift)
+  }
+  if (drifts.length > 0) throw new Error(formatFieldDriftError(drifts))
+  return loaded
+}
+
 // Generate one collection entry from the enhanced config format. Returns the
 // entry to track for the batch db:generate, or null when the collection has no
 // fields file.
@@ -1788,6 +1893,8 @@ async function generateConfigEntry(params: {
   collectionConfig: Record<string, any> | undefined
   config: Record<string, any>
   typeMapping: any
+  /** Fields already loaded by the pre-pass (#5172); loaded here when absent. */
+  fields?: Field[]
 }): Promise<{ name: string; layer: string; fields: Field[] } | null> {
   const { layer, collectionName, collectionConfig, config, typeMapping } = params
 
@@ -1804,11 +1911,7 @@ async function generateConfigEntry(params: {
     console.log(`Hierarchy: enabled`)
   }
 
-  // Resolve fieldsFile path relative to config directory if needed
-  const resolvedFieldsFile = config._configDir && !path.isAbsolute(collectionConfig.fieldsFile)
-    ? path.resolve(config._configDir, collectionConfig.fieldsFile)
-    : collectionConfig.fieldsFile
-  const fields = await loadFields(resolvedFieldsFile, typeMapping)
+  const fields = params.fields ?? await resolveEntryFields(collectionConfig, config, typeMapping)
 
   // Check if this collection has translations
   // Generate files but skip database creation (we'll do it in batch at the end)
@@ -1854,6 +1957,9 @@ async function runEnhancedConfigFormat(config: Record<string, any>, typeMapping:
   // Track all collections for batch db:generate
   const allCollections: Array<{ name: string; layer: string; fields: Field[] }> = []
 
+  // Field-drift stop before anything is touched (#5172) — also loads each schema once.
+  const preloaded = await preloadConfigFields(config, collectionConfigMap, typeMapping)
+
   // Drop references to collection folders that were deleted (#226) — the stale
   // barrel would otherwise crash the migration step below.
   await pruneDanglingCollectionRefs({ dryRun: config.flags?.dryRun || false })
@@ -1872,24 +1978,18 @@ async function runEnhancedConfigFormat(config: Record<string, any>, typeMapping:
     }
   }
 
-  // Process each target
-  for (const target of config.targets) {
-    for (const collectionName of target.collections) {
-      // Skip if --only flag is set and this isn't the target collection
-      if (config._onlyCollection && collectionName !== config._onlyCollection) {
-        continue
-      }
-
-      const generated = await generateConfigEntry({
-        layer: target.layer,
-        collectionName,
-        collectionConfig: collectionConfigMap[collectionName],
-        config,
-        typeMapping
-      })
-      if (generated) {
-        allCollections.push(generated)
-      }
+  // Process each targeted collection (--only honoured by targetedConfigEntries)
+  for (const { layer, collectionName } of targetedConfigEntries(config)) {
+    const generated = await generateConfigEntry({
+      layer,
+      collectionName,
+      collectionConfig: collectionConfigMap[collectionName],
+      config,
+      typeMapping,
+      fields: preloaded.get(`${layer}/${collectionName}`)
+    })
+    if (generated) {
+      allCollections.push(generated)
     }
   }
 

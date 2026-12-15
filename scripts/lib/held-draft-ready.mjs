@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { hasCaptureEvidence } from './review-captures.mjs'
+import { okAsk } from './ok-ask.mjs'
 
 // Same string as scripts/signoff-surface.mjs.
 export const FULL_WATCH = '<!-- deploy-preview: full-watch -->'
@@ -28,7 +29,7 @@ export function draftReadyNote({ isDraft, body, ciGate, hasCapture, sha, comment
   if (!sha) return null
   const marker = readyMarker(sha)
   if ((comments || []).some((c) => String(c?.body || '').includes(marker))) return null
-  return `<!-- pipeline-note -->\n${marker}\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review_\n\n👀 **Ready for your ok** — checks are green and the screenshots are in. Reply \`ok\` to release it, or \`not ok: …\`.`
+  return `<!-- pipeline-note -->\n${marker}\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review_\n\n👀 **Ready for your ok** — checks are green and the screenshots are in. ${okAsk('releases the draft PR (does not merge)', { notOk: '…' })}.`
 }
 
 /** PURE. Composes draftReadyNote from the gh shapes; only for a pipeline `work-<N>` head. */
