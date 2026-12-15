@@ -51,6 +51,7 @@ export default defineCroutonManifest({
       { name: 'CroutonDefaultCard', description: 'Display-aware card' },
       { name: 'CroutonPanel', description: 'Shared side panel: slides in from any side, stacks by open order, expands to full width' },
       { name: 'CroutonPillNotice', description: 'Notice that slides out of the user pill and stays while mounted; falls back to an alert in place' },
+      { name: 'CroutonStatusBar', description: 'Timed messages and page notices in a small bar at the bottom-left of admin pages' },
       { name: 'CroutonImageUpload', description: 'File picker with optional crop support' },
       { name: 'CroutonBlockFrame', description: 'Shared chrome for editor-block node views: selected border, label row, edit and delete buttons' },
       { name: 'CroutonBoolean', description: 'Check or cross icon for a boolean value' },

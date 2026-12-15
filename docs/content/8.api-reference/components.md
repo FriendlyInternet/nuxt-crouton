@@ -467,7 +467,7 @@ CroutonPageHeader — the one page bar for admin pages (#4749): sidebar button, 
 
 ## CroutonPillNotice
 
-CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the pill shows it, with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the pill menu. With no pill showing (signed out, hideAuthControls, no crouton-auth) it renders a UAlert in place, so its actions never disappear
+CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page mounts it (`v-if` decides how long); while mounted the host shows it (the status bar on admin pages, the pill elsewhere), with no timer. Timed status messages show over it for their normal life. Its `menuItems` are the first group of the host's menu. With no host (no crouton-auth; off admin pages also signed out or hideAuthC
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -476,7 +476,7 @@ CroutonPillNotice — a notice in the user pill's slide-out (#4612). A page moun
 | `color` | `PillNoticeColor` | no |  |
 | `actions` | `ButtonProps[]` | no | Buttons, same shape as UAlert actions |
 | `menuItems` | `DropdownMenuItem[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
-| `hosted` | `boolean` | no | Set by the pill, not by pages: render the notice's content only |
+| `hosted` | `boolean` | no | Set by the host, not by pages: render the notice's content only |
 
 ## CroutonQrCode
 
@@ -795,5 +795,6 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 
 - `CroutonForm`
 - `CroutonLoading`
+- `CroutonStatusBar`
 - `CroutonAuthRouteModal`
 - `CroutonActivityItemHistory`
