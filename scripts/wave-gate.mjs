@@ -19,33 +19,14 @@
 
 import { parsePipelineBlock } from './pipeline-context.mjs'
 import { canStart } from './can-start.mjs'
+import { parseBlockers } from './lib/parse-blockers.mjs'
+
+// parseBlockers lives in lib/parse-blockers.mjs so can-start.mjs can use it without importing this
+// file (which imports can-start — an import cycle). Re-exported here for existing callers.
+export { parseBlockers }
 
 /** Dedupe marker so a held wave is explained once, not on every re-check. */
 export const HOLD_MARKER = '<!-- wave-gate:held -->'
-
-/**
- * `Blocked-by: #454` / `Blocked-by: #275, #276` → [454] / [275, 276] (#4662).
- *
- * Only a line that STARTS with `Blocked-by:` (optionally after a `- * +` bullet) counts, and
- * only its leading run of `#N` references. Every such line is read. Lines inside a code fence
- * or inside a `## Steps` section (up to the next `#`/`##` heading; `###` stays inside) are
- * ignored — a step list describing an order is not a wait.
- */
-export function parseBlockers(body) {
-  const out = []
-  let inFence = false
-  let inSteps = false
-  for (const line of String(body || '').split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue }
-    if (inFence) continue
-    const h = line.match(/^(#{1,2})\s+(.*)$/)
-    if (h) { inSteps = h[1].length === 2 && /^steps\b/i.test(h[2].trim()); continue }
-    if (inSteps) continue
-    const m = line.match(/^\s*(?:[-*+]\s+)?blocked-by\s*:\s*((?:#\d+[\s,]*)+)/i)
-    if (m) out.push(...(m[1].match(/\d+/g) || []).map(Number))
-  }
-  return [...new Set(out)]
-}
 
 /**
  * Already dispatched or being worked — never re-release.

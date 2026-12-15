@@ -24,7 +24,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { botActorAllowed } from './pipeline-loop-guard.mjs'
-import { parseBlockers } from './wave-gate.mjs'
+import { parseBlockers } from './lib/parse-blockers.mjs'
 import { ticketOutcome } from './lib/epic-steps.mjs'
 
 export const TRIGGER = 'work-this'
@@ -77,6 +77,49 @@ export function formatNote(decision) {
 const is404 = (e) => /HTTP 404|Not Found/.test(String(e?.stderr || '') + String(e?.message || ''))
 const firstLine = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0]
 
+/** Read each `Blocked-by:` issue's state + state_reason; a 404 becomes `missing` (never holds). */
+function readBlockers(gh, repo, body) {
+  const blockers = []
+  for (const b of parseBlockers(body)) {
+    try {
+      const bi = JSON.parse(gh(['api', `repos/${repo}/issues/${b}`, '--jq', '{state, stateReason: .state_reason}']))
+      blockers.push({ number: b, state: bi.state, stateReason: bi.stateReason ?? null })
+    } catch (e) {
+      if (!is404(e)) throw e
+      blockers.push({ number: b, state: 'missing' })
+    }
+  }
+  return blockers
+}
+
+/** Decide for issue n. → the canStart decision. Throws on any read error (the caller fails open). */
+function decide(gh, repo, n) {
+  const raw = JSON.parse(gh(['api', `repos/${repo}/issues/${n}`, '--jq', '{body, labels: [.labels[].name]}']))
+  const body = raw.body || ''
+  const blockers = readBlockers(gh, repo, body)
+  return canStart({ labels: raw.labels, body, blockers, path: 'start' })
+}
+
+/** Take `work-this` off. → true when this run took it, false when another run already had (404). */
+function takeTriggerOff(gh, repo, n) {
+  try {
+    gh(['api', '-X', 'DELETE', `repos/${repo}/issues/${n}/labels/${TRIGGER}`])
+    return true
+  } catch (e) {
+    if (!is404(e)) throw e
+    return false
+  }
+}
+
+/** Post the note, unless the newest comment already is that note. */
+function postNoteOnce(gh, repo, n, d) {
+  const out = String(gh(['api', '--paginate', `repos/${repo}/issues/${n}/comments?per_page=100`, '--jq', '.[] | {body}']))
+  const last = out.split('\n').map((l) => l.trim()).filter(Boolean).at(-1)
+  const newest = last ? (JSON.parse(last).body || '') : ''
+  const text = formatNote(d)
+  if (newest.trim() !== text.trim()) gh(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '-f', `body=${text}`])
+}
+
 /** CLI core. `deps` = { gh(args) → stdout (throws with .stderr), output(line), log(msg), env }. */
 export async function runStart(issue, deps) {
   const { gh, env } = deps
@@ -87,44 +130,27 @@ export async function runStart(issue, deps) {
     return { action: 'skip', reason: 'actor-not-allowed', exitCode: 0 }
   }
   let d
+  let tookIt
   try {
-    const raw = JSON.parse(gh(['api', `repos/${repo}/issues/${n}`, '--jq', '{body, labels: [.labels[].name]}']))
-    const body = raw.body || ''
-    const blockers = []
-    for (const b of parseBlockers(body)) {
-      try {
-        const bi = JSON.parse(gh(['api', `repos/${repo}/issues/${b}`, '--jq', '{state, stateReason: .state_reason}']))
-        blockers.push({ number: b, state: bi.state, stateReason: bi.stateReason ?? null })
-      } catch (e) {
-        if (!is404(e)) throw e
-        blockers.push({ number: b, state: 'missing' })
-      }
-    }
-    d = canStart({ labels: raw.labels, body, blockers, path: 'start' })
+    d = decide(gh, repo, n)
     if (d.action === 'start') {
       deps.log(`can-start #${n}: start (${d.reason})`)
       return { ...d, exitCode: 0 }
     }
-    try {
-      gh(['api', '-X', 'DELETE', `repos/${repo}/issues/${n}/labels/${TRIGGER}`])
-    } catch (e) {
-      if (!is404(e)) throw e
-      // Another run already took it: that run posts the note.
-      deps.output('held=true')
-      deps.log(`can-start #${n}: ${d.action} (${d.reason}) — work-this already gone, no note`)
-      return { ...d, exitCode: 0 }
-    }
+    tookIt = takeTriggerOff(gh, repo, n)
   } catch (e) {
     deps.log(`::warning::can-start #${n}: error before work-this was taken off, the ticket starts as usual — ${firstLine(e)}`)
     deps.log(`can-start #${n}: start (check-error)`)
     return { action: 'start', reason: 'check-error', exitCode: 0 }
   }
+  if (!tookIt) {
+    // Another run already took it: that run posts the note.
+    deps.output('held=true')
+    deps.log(`can-start #${n}: ${d.action} (${d.reason}) — work-this already gone, no note`)
+    return { ...d, exitCode: 0 }
+  }
   try {
-    const out = String(gh(['api', '--paginate', `repos/${repo}/issues/${n}/comments?per_page=100`, '--jq', '.[] | {body}']))
-    const last = out.split('\n').map((l) => l.trim()).filter(Boolean).at(-1)
-    const newest = last ? (JSON.parse(last).body || '') : ''
-    const text = formatNote(d)
-    if (newest.trim() !== text.trim()) gh(['api', '-X', 'POST', `repos/${repo}/issues/${n}/comments`, '-f', `body=${text}`])
+    postNoteOnce(gh, repo, n, d)
   } catch (e) {
     deps.log(`::warning::can-start #${n}: work-this is off but the note failed — ${firstLine(e)}`)
   }
