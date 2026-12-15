@@ -14,8 +14,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
   parsePlan, PlanError, sanitizeLabels, buildChildBody, planToActions, runActions,
-  formatBlockedBy, parseBlockedBy, isGitIgnored, missingMockupReason, needsTicketReview,
+  formatBlockedBy, isGitIgnored, missingMockupReason, needsTicketReview,
 } from './apply-decompose-plan.mjs'
+import { parseBlockers } from './wave-gate.mjs'
 import { nextAction, parseSteps, PlanError as LibPlanError } from './lib/epic-steps.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
 import { WORKER_TRIGGER, MAX_DEPTH } from './pipeline-loop-guard.mjs'
@@ -309,10 +310,9 @@ test('genuinely independent leaves still fan out in parallel (no accidental seri
 
 test('Blocked-by round-trips through format → parse', () => {
   assert.equal(formatBlockedBy([1738]), 'Blocked-by: #1738')
-  assert.deepEqual(parseBlockedBy(formatBlockedBy([1738, 1740])), [1738, 1740])
-  // tolerant of the shapes a human might hand-write (the #1713 tree was sequenced by hand)
-  assert.deepEqual(parseBlockedBy('blocked by: #12\nsome prose #99 here'), [12])
-  assert.deepEqual(parseBlockedBy('no dependency here'), [])
+  // wave-gate.mjs's parseBlockers is the one reader (#5179) — our writer must round-trip through it.
+  assert.deepEqual(parseBlockers(formatBlockedBy([1738, 1740])), [1738, 1740])
+  assert.deepEqual(parseBlockers('no dependency here'), [])
 })
 
 // ── #1933: never link an image the repo will silently refuse to commit ───────────────
