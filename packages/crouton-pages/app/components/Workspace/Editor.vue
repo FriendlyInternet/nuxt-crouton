@@ -3,6 +3,7 @@ import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecor
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
+import { livePagePreview } from '../../utils/page-preview'
 import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
  * Workspace Editor - Inline Page Editor
@@ -100,7 +101,7 @@ let collabLocalizedContent: any = null
 // Set up localized content sync
 try {
   // @ts-ignore - useCollabLocalizedContent only exists when crouton-collab is
-  // installed (e.g. triage). Apps without it (e.g. velo) can't resolve the name,
+  // installed (e.g. velo, triage). Apps without it can't resolve the name,
   // so the runtime typeof-guard is suppressed here. @ts-expect-error can't be used:
   // it would be flagged as unused in apps where collab IS present.
   if (typeof useCollabLocalizedContent === 'function') {
@@ -500,41 +501,9 @@ function confirmRestore() {
 const { hasApp } = useCroutonApps()
 const hasAI = hasApp('ai')
 
-// Build a preview page object from current form state
-const previewPage = computed(() => {
-  const translations = { ...state.value.translations } as Record<string, { title?: string; slug?: string; content?: string }>
-
-  // In collab mode, pull live content from Yjs fragments
-  if (collabLocalizedContent && showBlockEditor.value) {
-    const activeFragments = collabLocalizedContent.getActiveFragments?.() || []
-    for (const { locale: loc } of activeFragments) {
-      const contentJson = collabLocalizedContent.getContentJson(loc)
-      if (!translations[loc]) {
-        translations[loc] = {}
-      }
-      translations[loc] = {
-        ...translations[loc],
-        content: JSON.stringify(contentJson)
-      }
-    }
-  }
-
-  return {
-    id: state.value.id || 'preview',
-    teamId: '',
-    title: '',
-    slug: '',
-    pageType: state.value.pageType,
-    config: state.value.config,
-    layout: state.value.layout,
-    status: state.value.status,
-    visibility: state.value.visibility,
-    showInNavigation: state.value.showInNavigation,
-    parentId: state.value.parentId,
-    order: state.value.order || 0,
-    translations
-  }
-})
+// Build a preview page object from current form state + live (unsaved) Yjs content.
+// Re-reads on drawer open and on every live change while open (#5198).
+const previewPage = livePagePreview({ state, collab: collabLocalizedContent, showBlockEditor, showPreview, liveTick })
 
 // Build public URL for the current page (used by "Open in public" button).
 // Resolves the canonical nested path (/{team}/{locale}/{parent}/{child}) via

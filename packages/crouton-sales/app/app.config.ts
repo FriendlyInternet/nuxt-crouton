@@ -447,6 +447,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'SalesLayoutProducts',
     kind: 'atomic',
     category: 'sales',
+    source: 'sales',
     minWidth: 320,
     // Tabs row + a couple of product rows.
     minHeight: 320,
@@ -461,6 +462,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'SalesLayoutOrder',
     kind: 'atomic',
     category: 'sales',
+    source: 'sales',
     minWidth: 280,
     // Name row + a few lines + the order button.
     minHeight: 360,
@@ -475,6 +477,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'SalesLayoutOffline',
     kind: 'atomic',
     category: 'sales',
+    source: 'sales',
     minWidth: 200,
     // Fit (#5154): as tall as the banner; no layout minimum.
     sizing: { width: 'fill', height: 'hug' },
