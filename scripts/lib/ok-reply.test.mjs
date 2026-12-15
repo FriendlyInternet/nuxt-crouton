@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chooseOkReply, okRevisedText, okVoidedNote } from './ok-reply.mjs'
+import { chooseOkReply, okRevisedText, okVoidedNote, okWaitingReply, okWaitingNote, okReviewWaitText } from './ok-reply.mjs'
 
 const r = (kind, o = {}) => chooseOkReply({ state: { kind }, ownerOk: true, ...o })
 
@@ -68,4 +68,37 @@ test('okVoidedNote posts once per approval and voiding commit, only when the ok 
   assert.equal(okVoidedNote({ go: { go: false, reason: 'no owner approval' }, needsOk: true }), null)
   const fresh = okVoidedNote({ go: { ...go, approvedAt: '2026-12-01T13:09:01Z' }, needsOk: true, comments: [{ body: marker }] })
   assert.ok(fresh && fresh.marker !== marker)
+})
+
+// #5129: okWaitingReply is the inline note the automerge workflow picked (WF:373-375), moved here unchanged.
+const GO = { go: true, approvedAt: '2026-12-10T10:00:00Z' }
+test('#5129 okWaitingReply: no-review / ok-waiting pick what the workflow picked; merge and !go.go → null', () => {
+  assert.deepEqual(okWaitingReply({ gate: { merge: false, code: 'no-review' }, go: GO, reviewSt: { kind: 'round1' } }), chooseOkReply({ state: { kind: 'round1' }, ownerOk: true }))
+  assert.deepEqual(okWaitingReply({ gate: { merge: false, code: 'ok-waiting', review: 'pending' }, go: GO, reviewSt: { kind: 'other' } }),
+    chooseOkReply({ state: { kind: 'pending' }, ownerOk: true, main: true }))
+  const final = { kind: 'final', at: '2026-12-10T11:00:00Z' }
+  assert.equal(okWaitingReply({ gate: { merge: false, code: 'no-review' }, go: GO, reviewSt: final }).reason, 'ok-again')
+  assert.equal(okWaitingReply({ gate: { merge: false, code: 'no-review' }, go: { ...GO, approvedAt: '2026-12-10T12:00:00Z' }, reviewSt: final }), null)
+  assert.equal(okWaitingReply({ gate: { merge: true, code: 'merge' }, go: GO, reviewSt: { kind: 'pending' } }), null)
+  assert.equal(okWaitingReply({ gate: { merge: false, code: 'no-review' }, go: { go: false }, reviewSt: { kind: 'pending' } }), null)
+  assert.equal(okWaitingReply({ gate: { merge: false, code: 'red' }, go: GO, reviewSt: { kind: 'pending' } }), null)
+})
+
+test('#5129 okWaitingNote: same text and marker as the workflow note; null once the marker is posted', () => {
+  const args = { gate: { merge: false, code: 'no-review' }, go: GO, reviewSt: { kind: 'pending' }, headSha: 'abc' }
+  const note = okWaitingNote({ ...args, comments: [] })
+  assert.equal(note.marker, '<!-- build-ok-waiting:pending:abc -->')
+  assert.ok(note.body.startsWith('<!-- pipeline-note -->'))
+  assert.ok(note.body.includes(note.marker))
+  assert.ok(note.body.includes(chooseOkReply({ state: { kind: 'pending' }, ownerOk: true }).text))
+  assert.ok(note.body.endsWith('<sub>🤖 agent pipeline (CI) · auto-merge (#3173)</sub>'))
+  assert.equal(okWaitingNote({ ...args, comments: [{ body: `x ${note.marker}` }] }), null)
+  assert.equal(okWaitingNote({ ...args, gate: { merge: true, code: 'merge' } }), null)
+})
+
+test('#5129 okReviewWaitText: the two review-wait sentences, else null', () => {
+  assert.equal(okReviewWaitText({ code: 'head-unreviewed', n: 7 }), "Your `ok` is kept: the newest commit isn't reviewed yet; #7 merges once the build review says go on it.")
+  assert.equal(okReviewWaitText({ code: 'needs-approved', n: 7 }), "Your `ok` is noted; #7 merges once it carries `build:approved` (the build review's go on this commit).")
+  assert.equal(okReviewWaitText({ code: 'no-review', n: 7 }), null)
+  assert.equal(okReviewWaitText({ code: 'toString', n: 7 }), null)
 })

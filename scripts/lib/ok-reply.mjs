@@ -36,6 +36,41 @@ export function chooseOkReply({ state, ownerOk, okBeforeFinal = false, main = fa
   return null
 }
 
+// #5129: the two review waits with no chooseOkReply text (the head isn't reviewed yet / reviewed go, no label yet).
+const REVIEW_WAIT = {
+  'head-unreviewed': (n) => `Your \`ok\` is kept: the newest commit isn't reviewed yet; #${n} merges once the build review says go on it.`,
+  'needs-approved': (n) => `Your \`ok\` is noted; #${n} merges once it carries \`build:approved\` (the build review's go on this commit).`,
+}
+
+/** #5129: the review-wait sentence for `code` ('head-unreviewed' | 'needs-approved'), else null. */
+export function okReviewWaitText({ code, n }) {
+  return Object.hasOwn(REVIEW_WAIT, String(code)) ? REVIEW_WAIT[code](n) : null
+}
+
+/**
+ * #5129 (moved from automerge-epic-subpr.yml): the owner said ok but it cannot count yet — the reply that says why.
+ * Only for a hold on the review (`no-review`, or `ok-waiting` on a work PR into main, #5002) with a standing ok.
+ * @param {{ gate?: { merge?: boolean, code?: string, review?: string }, go?: { go?: boolean, approvedAt?: string }, reviewSt?: { kind?: string, at?: string } }} input
+ * @returns {{ reason: string, text: string, note?: string } | null}
+ */
+export function okWaitingReply({ gate, go, reviewSt }) {
+  if (gate?.merge || !['no-review', 'ok-waiting'].includes(gate?.code) || !go?.go) return null
+  const okBeforeFinal = ['final', 'needs-owner'].includes(reviewSt?.kind) && !(new Date(go.approvedAt) > new Date(reviewSt.at))
+  return chooseOkReply({ state: gate.review ? { kind: gate.review } : reviewSt, ownerOk: true, okBeforeFinal, main: gate.code === 'ok-waiting' })
+}
+
+/**
+ * #5129: the PR note for okWaitingReply — once per reason and commit (marker), never silent.
+ * @returns {{ marker: string, body: string } | null} null when there is no reply or the marker is already posted
+ */
+export function okWaitingNote({ gate, go, reviewSt, headSha, comments = [] }) {
+  const reply = okWaitingReply({ gate, go, reviewSt })
+  if (!reply) return null
+  const marker = `<!-- build-ok-waiting:${reply.reason}:${headSha} -->`
+  if (comments.some((c) => (c?.body || '').includes(marker))) return null
+  return { marker, body: `<!-- pipeline-note -->\n${marker}\n${reply.text}\n\n<sub>🤖 agent pipeline (CI) · auto-merge (#3173)</sub>` }
+}
+
 /** #4815: the `revised` reply — a later commit voided the owner's ok. Not in TEXT: it names a time and a commit. */
 export function okRevisedText({ approvedAt, commit }) {
   return `Your \`ok\` from ${brusselsTime(approvedAt)} was before commit ${String(commit || '').slice(0, 7)}. ${okAsk('merges')}`
