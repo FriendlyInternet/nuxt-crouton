@@ -23,7 +23,6 @@ const { t } = useT()
 const {
   currentTeam,
   teams,
-  switchTeam,
   canCreateTeam,
   loading
 } = useTeam()
@@ -36,8 +35,8 @@ const showCreateModal = ref(false)
 async function handleSwitch(team: Team) {
   if (team.id === currentTeam.value?.id) return
 
-  await switchTeam(team.id)
-  // Navigate to new team's dashboard
+  // Navigate only: the page's leave guard answers first, then the global
+  // team-context middleware makes the URL's team active (#5244)
   const dashboardUrl = buildDashboardUrl(team.slug, '')
   await navigateTo(dashboardUrl)
 }

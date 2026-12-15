@@ -43,13 +43,14 @@ export default defineCroutonManifest({
   ],
 
   provides: {
-    composables: ['useCollections', 'useCollectionImport', 'useCroutonApps', 'useDisplayConfig', 'useTeamContext'],
+    composables: ['useCollections', 'useCollectionImport', 'useCroutonApps', 'useDisplayConfig', 'useTeamContext', 'useLeaveGuard'],
     components: [
       { name: 'CroutonCollection', description: 'Full CRUD table with multi-layout support' },
       { name: 'CroutonDetail', description: 'Generic detail view using display config' },
       { name: 'CroutonFormLayout', description: 'Form layout with slots' },
       { name: 'CroutonDefaultCard', description: 'Display-aware card' },
       { name: 'CroutonPanel', description: 'Shared side panel: slides in from any side, stacks by open order, expands to full width' },
+      { name: 'CroutonLeaveConfirm', description: 'Asks before leaving a screen with unsaved changes: save and continue, leave without saving, or stay (sheet on phone, modal on desktop)' },
       { name: 'CroutonPillNotice', description: 'Notice that slides out of the user pill and stays while mounted; falls back to an alert in place' },
       { name: 'CroutonStatusBar', description: 'Timed messages and page notices in a small bar at the bottom-left of admin pages' },
       { name: 'CroutonImageUpload', description: 'File picker with optional crop support' },
