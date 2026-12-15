@@ -14,8 +14,12 @@ const panel = read('Panel.vue')
 const filters = read('PanelFilters.vue')
 
 describe('viewToggles', () => {
-  it('Filters block turns the view toggles off', () => {
-    expect(block).toMatch(/<CroutonBookingsPanelFilters[\s\S]*?:view-toggles="false"/)
+  // covers: T2 — #5256: the Filters block became Options: no PanelFilters, ListToggles + a settings popover
+  it('Options block uses no PanelFilters, renders ListToggles + a settings popover', () => {
+    expect(block).not.toMatch(/CroutonBookingsPanelFilters/)
+    expect(block).toMatch(/<CroutonBookingsListToggles/)
+    expect(block).toMatch(/<UPopover/)
+    expect(block).toMatch(/icon="i-lucide-settings"/)
   })
 
   it('Panel keeps the default (never sets view-toggles)', () => {

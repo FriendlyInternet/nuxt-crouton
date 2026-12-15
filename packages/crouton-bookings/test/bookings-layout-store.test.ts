@@ -163,19 +163,21 @@ describe('bookings layout store (#3651)', () => {
     expect(warnings).toEqual(['bookings.notifications.noLocations'])
   })
 
-  // covers: T4
-  it('filters feed: props in, update:filters replaces the filters, location add/edit open the form', () => {
+  // covers: T12 — #5256: Options props are filters + locations + showMap; add/edit moved to Locations
+  it('options feed: props in, update:filters replaces the filters; locations feed: add/edit open the form', () => {
     const s = copy('bookings')
     expect(props('bookings-filters', s)).toEqual({
       filters: { statuses: [], locations: [], showCancelled: false },
       locations: locationsData.value,
-      canManageLocations: true,
+      showMap: false,
     })
     fire('bookings-filters', 'update:filters', s, { statuses: [], locations: [], showCancelled: true })
     expect(s.filters.value.showCancelled).toBe(true)
     expect((props('bookings-list', s).bookings as any[]).map(b => b.id)).toEqual(['b1', 'b2'])
-    fire('bookings-filters', 'add-location', s)
-    fire('bookings-filters', 'edit-location', s, { id: 'a' })
+    expect(feed('bookings-filters').events!['add-location']).toBeUndefined()
+    expect(props('bookings-locations', s).canManageLocations).toBe(true)
+    fire('bookings-locations', 'add-location', s)
+    fire('bookings-locations', 'edit-location', s, { id: 'a' })
     expect(opened).toEqual([
       ['create', 'bookingsLocations', [], 'slideover'],
       ['update', 'bookingsLocations', ['a'], 'slideover'],
@@ -198,7 +200,9 @@ describe('bookings layout store (#3651)', () => {
     const blocks = (await import('../app/app.config')).default.croutonLayoutBlocks as any
     expect(blocks['bookings-list'].configSchema).toBeUndefined()
     expect(blocks['bookings-filters'].configSchema).toBeUndefined()
-    expect(blocks['bookings-locations'].configSchema).toBeUndefined()
+    // #5256: Locations offers one setting, `look` (list | tabs)
+    expect(blocks['bookings-locations'].configSchema.map((f: any) => f.name)).toEqual(['look'])
+    expect(blocks['bookings-locations'].configSchema[0].default).toBe('list')
     const cal = blocks['bookings-calendar-only']
     expect(cal.configSchema.map((f: any) => f.name)).toEqual(['dateTap', 'view', 'allowViewSwitch'])
     expect(cal.configSchema.map((f: any) => f.default)).toEqual(['auto', 'month', true])
@@ -707,7 +711,7 @@ describe('bookings layout store: the map block and the picker dots (#4948)', () 
   // covers: T3
   it('bookings-map feed passes locations + selectedLocations; a pin tap sets the one-location filter the list follows', () => {
     const s = copy('bookings')
-    expect(props('bookings-map', s)).toEqual({ locations: s.locations.value, selectedLocations: [] })
+    expect(props('bookings-map', s)).toEqual({ locations: s.locations.value, selectedLocations: [], followShowMap: false, showMap: false })
     fire('bookings-map', 'toggle-location', s, 'a')
     expect(props('bookings-map', s).selectedLocations).toEqual(['a'])
     expect(props('bookings-list', s).activeLocationFilter).toEqual(['a'])
@@ -753,5 +757,90 @@ describe('bookings layout store: the chart block (#2604)', () => {
 
     const mine = copy('bookings#mine', { scope: 'personal' })
     expect(props('bookings-chart', mine).scope).toBe('personal')
+  })
+})
+
+describe('bookings layout store: Options, « Carte », Locations tabs and the composed Calendar (#5256)', () => {
+  // covers: T1
+  it('showMap starts false; Options update:showMap sets it; the Map follows it only while an Options block is attached', () => {
+    const s = copy('bookings')
+    expect(s.showMap.value).toBe(false)
+    expect(props('bookings-map', s)).toMatchObject({ followShowMap: false, showMap: false })
+    fire('bookings-filters', 'update:showMap', s, true)
+    expect(s.showMap.value).toBe(true)
+    expect(props('bookings-filters', s).showMap).toBe(true)
+    expect(props('bookings-map', s)).toMatchObject({ followShowMap: false, showMap: true })
+    fire('bookings-filters', 'attach', s)
+    expect(props('bookings-map', s).followShowMap).toBe(true)
+    fire('bookings-filters', 'update:showMap', s, false)
+    expect(props('bookings-map', s)).toMatchObject({ followShowMap: true, showMap: false })
+    fire('bookings-filters', 'detach', s)
+    fire('bookings-filters', 'detach', s)
+    expect(s.optionsReaders.value).toBe(0)
+    expect(props('bookings-map', s).followShowMap).toBe(false)
+    // « Carte » is store state, not a filter
+    expect(s.filters.value).toEqual({ statuses: [], locations: [], showCancelled: false })
+  })
+
+  // covers: T4
+  it('locations feed update:locations: a tab id picks that location, « Tous » / null clears it', () => {
+    const s = copy('bookings')
+    s.filters.value = { ...s.filters.value, showCancelled: true }
+    fire('bookings-locations', 'update:locations', s, 'b')
+    expect(s.filters.value).toEqual({ statuses: [], locations: ['b'], showCancelled: true })
+    expect(props('bookings-list', s).activeLocationFilter).toEqual(['b'])
+    fire('bookings-locations', 'update:locations', s, '__all__')
+    expect(s.filters.value.locations).toEqual([])
+    fire('bookings-locations', 'update:locations', s, 'a')
+    fire('bookings-locations', 'update:locations', s, null)
+    expect(s.filters.value.locations).toEqual([])
+  })
+
+  // covers: T12
+  it('registry: Locations declares `look` (default list); Options keeps its id under the name Options', async () => {
+    ;(globalThis as any).defineAppConfig = (c: unknown) => c
+    const blocks = (await import('../app/app.config')).default.croutonLayoutBlocks as any
+    const loc = blocks['bookings-locations']
+    expect(loc.defaultConfig).toEqual({ look: 'list' })
+    expect(loc.configSchema.map((f: any) => f.name)).toEqual(['look'])
+    expect(loc.configSchema[0].default).toBe('list')
+    expect(loc.configSchema[0].options.map((o: any) => o.value)).toEqual(['list', 'tabs'])
+    expect(blocks['bookings-filters']).toMatchObject({ id: 'bookings-filters', name: 'Options', component: 'CroutonBookingsLayoutFilters', source: 'bookings', minWidth: 40 })
+    expect(blocks['bookings-calendar']).toMatchObject({ source: 'bookings', kind: 'compound', minWidth: 520, minHeight: 480 })
+    expect(blocks['bookings-map'].source).toBe('bookings')
+  })
+
+  // covers: T7
+  it('bookings-calendar feed on a bookings#mine copy: every part gets that copy\'s props; part routes events to it', () => {
+    const team = copy('bookings')
+    const mine = copy('bookings#mine', { scope: 'personal' })
+    expect(listCalls).toEqual([{ scope: 'team' }, { scope: 'personal' }])
+    fire('bookings-locations', 'toggle-location', mine, 'a')
+    const parts = props('bookings-calendar', mine).parts as Record<string, Record<string, unknown>>
+    expect(Object.keys(parts)).toEqual(['bookings-locations', 'bookings-filters', 'bookings-calendar-only', 'bookings-map', 'bookings-list'])
+    for (const id of Object.keys(parts)) {
+      // same keys and values as the part's own feed on that copy (functions compared by identity)
+      expect(Object.keys(parts[id]!)).toEqual(Object.keys(props(id, mine)))
+    }
+    expect(parts['bookings-filters']!.filters).toEqual({ statuses: [], locations: ['a'], showCancelled: false })
+    expect(parts['bookings-locations']!.selectedLocations).toEqual(['a'])
+    expect(parts['bookings-calendar-only']!.filters).toEqual(mine.filters.value)
+    expect(parts['bookings-list']!.activeLocationFilter).toEqual(['a'])
+
+    fire('bookings-calendar', 'part', mine, 'bookings-filters', 'update:filters', { statuses: [], locations: ['a'], showCancelled: true })
+    expect(mine.filters.value.showCancelled).toBe(true)
+    expect(team.filters.value.showCancelled).toBe(false)
+    fire('bookings-calendar', 'part', mine, 'bookings-list', 'attach')
+    expect(mine.listReaders.value).toBe(1)
+    expect(team.listReaders.value).toBe(0)
+    fire('bookings-calendar', 'part', mine, 'bookings-filters', 'attach')
+    expect(props('bookings-calendar', mine).parts).toMatchObject({ 'bookings-map': { followShowMap: true, showMap: false } })
+    fire('bookings-calendar', 'part', mine, 'bookings-filters', 'update:showMap', true)
+    expect(mine.showMap.value).toBe(true)
+    // an unknown block or event does nothing
+    expect(() => fire('bookings-calendar', 'part', mine, 'nope', 'x')).not.toThrow()
+    expect(() => fire('bookings-calendar', 'part', mine, 'bookings-map', 'nope')).not.toThrow()
+    // one fetch per copy, not one per part
+    expect(listCalls).toHaveLength(2)
   })
 })

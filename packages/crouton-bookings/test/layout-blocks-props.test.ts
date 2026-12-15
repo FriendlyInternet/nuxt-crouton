@@ -31,7 +31,36 @@ const ListStub = defineComponent({
 const FiltersStub = defineComponent({
   name: 'CroutonBookingsPanelFilters',
   props: ['locations', 'selectedLocations', 'showCancelled', 'canManageLocations', 'viewToggles'],
+  emits: ['add-location'],
   setup: () => () => h('div', { 'data-stub': 'filters' }),
+})
+const ListTogglesStub = defineComponent({
+  name: 'CroutonBookingsListToggles',
+  props: ['showCancelled', 'showMap', 'canShowMap'],
+  emits: ['update:showCancelled', 'update:showMap'],
+  setup: () => () => h('div', { 'data-stub': 'list-toggles' }),
+})
+const LocationTabsStub = defineComponent({
+  name: 'CroutonBookingsLocationTabs',
+  props: { locations: null, modelValue: null, showAll: Boolean, canAdd: Boolean },
+  emits: ['update:modelValue', 'add', 'edit'],
+  setup: () => () => h('div', { 'data-stub': 'location-tabs' }),
+})
+// UPopover / USwitch: render their content inline so a test can reach the switches
+const PopoverStub = defineComponent({
+  name: 'UPopover',
+  setup: (_, { slots }) => () => h('div', { 'data-stub': 'popover' }, [slots.default?.(), slots.content?.()]),
+})
+const SwitchStub = defineComponent({
+  name: 'USwitch',
+  props: ['modelValue', 'label', 'size'],
+  emits: ['update:modelValue'],
+  setup: props => () => h('div', { 'data-stub': 'switch', 'data-label': props.label }),
+})
+const ButtonStub = defineComponent({
+  name: 'UButton',
+  props: ['icon', 'size', 'color', 'variant'],
+  setup: props => () => h('button', { 'data-icon': props.icon }),
 })
 const CalendarStub = defineComponent({
   name: 'CroutonBookingsCalendar',
@@ -82,6 +111,11 @@ const ModalStub = defineComponent({
 const stubs = {
   CroutonBookingsList: ListStub,
   CroutonBookingsPanelFilters: FiltersStub,
+  CroutonBookingsListToggles: ListTogglesStub,
+  CroutonBookingsLocationTabs: LocationTabsStub,
+  UPopover: PopoverStub,
+  USwitch: SwitchStub,
+  UButton: ButtonStub,
   CroutonBookingsCalendar: CalendarStub,
   CroutonBookingsCalendarFoldHandle: FoldHandleStub,
   CroutonBookingsBookingCreateCard: CreateCardStub,
@@ -151,29 +185,74 @@ describe('layout blocks are fed by props (#3651)', () => {
     expect(w.emitted('cancel')).toHaveLength(1)
   })
 
-  // covers: T1
-  it('Filters emits update:filters with the new showCancelled / locations', () => {
+  // covers: T2 — #5256: the Filters block is now Options; the location emits moved to Locations `tabs`
+  it('Options emits update:filters with showCancelled flipped and update:showMap; no PanelFilters', () => {
+    ;(globalThis as any).useAppConfig = () => ({})
     const filters = { statuses: [], locations: ['a'], showCancelled: false }
     const w = mount(LayoutFilters, {
-      props: { filters, locations: [{ id: 'a' }, { id: 'b' }] as any, canManageLocations: true },
+      props: { filters, locations: [{ id: 'a' }, { id: 'b' }] as any, showMap: false },
       global: { stubs },
     })
-    const f = w.findComponent(FiltersStub)
-    const passed = f.props() as Record<string, unknown>
-    expect(passed.selectedLocations).toEqual(['a'])
-    expect(passed.showCancelled).toBe(false)
-    expect(passed.canManageLocations).toBe(true)
-    expect(passed.viewToggles).toBe(false)
-    f.vm.$emit('update:show-cancelled', true)
-    f.vm.$emit('update:selected-locations', ['a', 'b'])
-    f.vm.$emit('add-location')
-    f.vm.$emit('edit-location', { id: 'a' })
-    expect(w.emitted('update:filters')).toEqual([
-      [{ statuses: [], locations: ['a'], showCancelled: true }],
-      [{ statuses: [], locations: ['a', 'b'], showCancelled: false }],
-    ])
+    expect(w.findComponent(FiltersStub).exists()).toBe(false)
+    const toggles = w.findComponent(ListTogglesStub)
+    expect(toggles.props('showCancelled')).toBe(false)
+    expect(toggles.props('showMap')).toBe(false)
+    toggles.vm.$emit('update:showCancelled', true)
+    toggles.vm.$emit('update:showMap', true)
+    expect(w.emitted('update:filters')).toEqual([[{ statuses: [], locations: ['a'], showCancelled: true }]])
+    expect(w.emitted('update:showMap')).toEqual([[true]])
+    expect(w.emitted('add-location')).toBeUndefined()
+  })
+
+  // covers: T4
+  it('Locations look=tabs renders LocationTabs (show-all, tab value from the filter) and emits update:locations / add / edit', () => {
+    const locs = [{ id: 'a', title: 'Hall A' }, { id: 'b', title: 'Hall B' }] as any
+    const w = mount(LayoutLocations, {
+      props: { locations: locs, selectedLocations: ['b'], look: 'tabs', canManageLocations: true },
+      global: { stubs },
+    })
+    expect(w.findAll('button')).toHaveLength(0)
+    const tabs = w.findComponent(LocationTabsStub)
+    expect(tabs.props('showAll')).toBe(true)
+    expect(tabs.props('modelValue')).toBe('b')
+    expect(tabs.props('canAdd')).toBe(true)
+    expect(tabs.props('locations')).toEqual(locs)
+    tabs.vm.$emit('update:modelValue', 'a')
+    // LocationTabs turns « Tous » into null before it emits
+    tabs.vm.$emit('update:modelValue', null)
+    tabs.vm.$emit('add')
+    tabs.vm.$emit('edit', locs[0])
+    expect(w.emitted('update:locations')).toEqual([['a'], [null]])
     expect(w.emitted('add-location')).toHaveLength(1)
-    expect(w.emitted('edit-location')).toEqual([[{ id: 'a' }]])
+    expect(w.emitted('edit-location')).toEqual([[locs[0]]])
+    expect(w.findComponent(FiltersStub).exists()).toBe(false)
+  })
+
+  // covers: T4
+  it('Locations look=tabs: no tab value with no filter; a non-admin gets no ⋯; no locations + admin shows the prompt', () => {
+    const locs = [{ id: 'a' }, { id: 'b' }] as any
+    const plain = mount(LayoutLocations, { props: { locations: locs, look: 'tabs' }, global: { stubs } })
+    expect(plain.findComponent(LocationTabsStub).props('modelValue')).toBeNull()
+    expect(plain.findComponent(LocationTabsStub).props('canAdd')).toBe(false)
+
+    const admin = mount(LayoutLocations, { props: { locations: [], look: 'tabs', canManageLocations: true }, global: { stubs } })
+    expect(admin.findComponent(LocationTabsStub).exists()).toBe(false)
+    const prompt = admin.findComponent(FiltersStub)
+    expect(prompt.exists()).toBe(true)
+    expect(prompt.props('canManageLocations')).toBe(true)
+    prompt.vm.$emit('add-location')
+    expect(admin.emitted('add-location')).toHaveLength(1)
+
+    const visitor = mount(LayoutLocations, { props: { locations: [], look: 'tabs' }, global: { stubs } })
+    expect(visitor.findComponent(FiltersStub).exists()).toBe(false)
+    expect(visitor.findComponent(LocationTabsStub).exists()).toBe(false)
+  })
+
+  // covers: T4
+  it('Locations default look is the list: no tabs', () => {
+    const w = mount(LayoutLocations, { props: { locations: [{ id: 'a', title: 'A' }] as any }, global: { stubs } })
+    expect(w.findComponent(LocationTabsStub).exists()).toBe(false)
+    expect(w.findAll('button')).toHaveLength(1)
   })
 
   // covers: T1
@@ -452,6 +531,19 @@ describe('the Map block wraps PanelMap (#4948)', () => {
     expect(w.text()).toBe('bookings.map.noCoordinates')
   })
 
+  // covers: T3 — #5256: with an Options block on the copy the map follows « Carte »
+  it('followShowMap + showMap=false renders nothing; showMap=true renders PanelMap; followShowMap=false shows as before', async () => {
+    setMaps(true)
+    const w = mount(LayoutMap, { props: { locations: withCoords, followShowMap: true, showMap: false }, global: { stubs } })
+    expect(w.findComponent(PanelMapStub).exists()).toBe(false)
+    expect(w.text()).toBe('')
+    expect(w.find('div').exists()).toBe(false)
+    await w.setProps({ showMap: true })
+    expect(w.findComponent(PanelMapStub).exists()).toBe(true)
+    await w.setProps({ followShowMap: false, showMap: false })
+    expect(w.findComponent(PanelMapStub).exists()).toBe(true)
+  })
+
   // covers: T2
   it('otherwise renders PanelMap with fitAll + the locations, and re-emits toggle-location', () => {
     setMaps(true)
@@ -469,6 +561,20 @@ describe('the Map block wraps PanelMap (#4948)', () => {
 })
 
 describe('List tells the store it is there; no block loads data (#3652)', () => {
+  // covers: T9 — #5256: a given scrollRoot is passed down and the block stops scrolling itself
+  it('List with a scrollRoot passes it on and drops its own h-full overflow-auto; without one it scrolls its own box', async () => {
+    const own = mount(LayoutList, { global: { stubs } })
+    await own.vm.$nextTick()
+    expect(own.classes()).toEqual(expect.arrayContaining(['h-full', 'overflow-auto']))
+    expect(own.findComponent(ListStub).props('scrollRoot')).toBe(own.element)
+
+    const root = document.createElement('div')
+    const inner = mount(LayoutList, { props: { scrollRoot: root }, global: { stubs } })
+    expect(inner.classes()).not.toContain('overflow-auto')
+    expect(inner.classes()).not.toContain('h-full')
+    expect(inner.findComponent(ListStub).props('scrollRoot')).toBe(root)
+  })
+
   // covers: T2
   it('List emits attach on mount and detach on unmount', () => {
     const calls: string[] = []

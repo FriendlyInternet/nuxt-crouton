@@ -68,7 +68,9 @@ describe('bookings blocks in the Builder block row (#2559)', () => {
     expect(fields.map(f => f.name)).toEqual(['dateTap', 'view', 'allowViewSwitch'])
     expect(fields.map(f => f.default)).toEqual(['auto', 'month', true])
     expect(registry['bookings-calendar-only']!.defaultConfig).toEqual({ dateTap: 'auto', view: 'month', allowViewSwitch: true })
-    expect(registry['bookings-locations']!.configSchema).toBeUndefined()
+    // covers: T6 — #5256: Locations offers one setting, `look` (list | tabs)
+    expect((registry['bookings-locations']!.configSchema ?? []).map(f => f.name)).toEqual(['look'])
+    expect((registry['bookings-locations']!.configSchema ?? []).map(f => f.default)).toEqual(['list'])
     expect(registry['bookings-package-list']!.configSchema).toBeUndefined()
     // covers: T4 (#2562) — the New booking card has no options
     expect(registry['bookings-create']!.configSchema).toBeUndefined()

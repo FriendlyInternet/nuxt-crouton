@@ -14,12 +14,17 @@
  * to them (#3651, #3652, #2562, #4948). One new-booking form shows per copy, where it was opened (list or card);
  * a calendar `create` tap: card, else list, else pop-up (#4879). The calendar's
  * week/month view is the block's own state, not `calendarView` (owner, 2 Dec, #3652).
+ *
+ * The « Calendar » block (`LayoutCalendar.vue`, #5256) composes five of those blocks;
+ * its `bookings-calendar` feed hands it each part's feed props and routes each part's
+ * events back through a `part(blockId, event, ...args)` event.
  */
 import { inject, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { CroutonLayoutStoreDefinition } from '@fyit/crouton-core/app/types/layout'
 import type { Booking, LocationData, SettingsData } from '../types/booking'
 import { createBookingsStore, type BookingsFilterState, type BookingsStore, type StartCreateResult } from '../composables/useBookingsStore'
 import { useBookingsList } from '../composables/useBookingsList'
+import { locationsFor } from './location-tabs'
 
 export interface BookingsLayoutStore extends BookingsStore {
   scope: 'team' | 'personal'
@@ -32,6 +37,10 @@ export interface BookingsLayoutStore extends BookingsStore {
   blockedReason: (date: Date) => string | null
   /** How many list blocks on this copy are mounted — a calendar's Automatic date tap reads it. */
   listReaders: Ref<number>
+  /** « Carte » (#5256): the Options block writes it; the Map block follows it while an Options block is mounted. */
+  showMap: Ref<boolean>
+  /** How many Options blocks on this copy are mounted — the Map block follows `showMap` only then. */
+  optionsReaders: Ref<number>
   /** Preview mode: new bookings can't be made. */
   readOnly: Ref<boolean>
   /** How many New booking blocks on this copy are mounted. */
@@ -116,6 +125,9 @@ export function tapDay(s: BookingsLayoutStore, date: Date | null | undefined, mo
   if (date) TAP_ACTIONS[resolveDateTap(mode, s.listReaders.value > 0)](s, date, origin)
 }
 
+/** The blocks the « Calendar » block composes (#5256), top to bottom. */
+const CALENDAR_PARTS = ['bookings-locations', 'bookings-filters', 'bookings-calendar-only', 'bookings-map', 'bookings-list'] as const
+
 export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutStore> = {
   id: 'bookings',
   setup(ctx) {
@@ -139,6 +151,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
 
     const listReaders = ref(0)
     const createReaders = ref(0)
+    const showMap = ref(false)
+    const optionsReaders = ref(0)
     const createOrigin = ref<string | null>(null)
 
     function newBooking(date: Date, origin?: string): StartCreateResult {
@@ -200,6 +214,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       settings: list.settings,
       blockedReason,
       listReaders,
+      showMap,
+      optionsReaders,
       readOnly,
       createReaders,
       saved,
@@ -295,25 +311,33 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         detach: s => { s.createReaders.value = Math.max(0, s.createReaders.value - 1) },
       },
     },
+    // The Options block (#5256, id kept from Filters): Show cancelled + « Carte ».
     'bookings-filters': {
       props: s => ({
         filters: s.filters.value,
         locations: s.locations.value,
-        canManageLocations: s.canManageLocations.value,
+        showMap: s.showMap.value,
       }),
       events: {
         'update:filters': (s, f: BookingsFilterState) => { s.filters.value = { ...f } },
-        'add-location': s => s.addLocation(),
-        'edit-location': (s, loc: { id: string }) => s.editLocation(loc),
+        'update:showMap': (s, v: boolean) => { s.showMap.value = !!v },
+        // an Options block mounted / unmounted on this copy: the Map follows `showMap` only then
+        attach: s => { s.optionsReaders.value++ },
+        detach: s => { s.optionsReaders.value = Math.max(0, s.optionsReaders.value - 1) },
       },
     },
     'bookings-locations': {
       props: s => ({
         locations: s.locations.value,
         selectedLocations: s.filters.value.locations,
+        canManageLocations: s.canManageLocations.value,
       }),
       events: {
         'toggle-location': (s, id: string) => s.toggleLocation(id),
+        // the `tabs` look (#5256): a tab picks one location, « Tous » clears it
+        'update:locations': (s, v: string | null) => { s.filters.value = { ...s.filters.value, locations: locationsFor(v) } },
+        'add-location': s => s.addLocation(),
+        'edit-location': (s, loc: { id: string }) => s.editLocation(loc),
       },
     },
     // The chart (#2604): the filters go to the chart endpoint as its query, and the
@@ -329,9 +353,23 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
       props: s => ({
         locations: s.locations.value,
         selectedLocations: s.filters.value.locations,
+        // #5256: with an Options block on this copy the map follows « Carte »; alone it always shows
+        followShowMap: s.optionsReaders.value > 0,
+        showMap: s.showMap.value,
       }),
       events: {
         'toggle-location': (s, id: string) => s.toggleLocation(id),
+      },
+    },
+    // The « Calendar » block (#5256): one props object per part, built from that part's own
+    // feed on the same copy, and one `part` event routing each child event to that feed.
+    'bookings-calendar': {
+      props: s => ({
+        parts: Object.fromEntries(CALENDAR_PARTS.map(id => [id, bookingsLayoutStore.feeds[id]!.props?.(s) ?? {}])),
+      }),
+      events: {
+        part: (s, blockId: string, event: string, ...args: unknown[]) =>
+          bookingsLayoutStore.feeds[blockId]?.events?.[event]?.(s, ...args),
       },
     },
   },
