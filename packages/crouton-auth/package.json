@@ -39,6 +39,10 @@
       "import": "./server/utils/database.ts",
       "types": "./server/utils/database.ts"
     },
+    "./server/utils/email-problem": {
+      "import": "./server/utils/email-problem.ts",
+      "types": "./server/utils/email-problem.ts"
+    },
     "./server/utils/scoped-access": {
       "import": "./server/utils/scoped-access.ts",
       "types": "./server/utils/scoped-access.ts"
