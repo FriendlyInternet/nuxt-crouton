@@ -57,13 +57,23 @@ describe('on the committed history', () => {
   const history = readFileSync(new URL('../../../writeups/loop-station/history.jsonl', import.meta.url), 'utf8')
     .split('\n').filter(Boolean).map((l) => JSON.parse(l))
 
+  // covers: T1
   it('shows the Aug→Oct idle stretch as empty weeks, and the two tokenizers never share a step', () => {
     const rows = weeklyRows(history)
     const idle = rows.filter((r) => r.week >= '2026-08-17' && r.week <= '2026-10-05')
     expect(idle.length).toBeGreaterThanOrEqual(7)
     expect(idle.every((r) => r.anthropic === undefined && r.heuristic === undefined)).toBe(true)
     const d = latestDelta(history)!
-    expect(d.tokenizer).toBe('anthropic')
+    // follow the data, not a hard-coded ruler: the newest record may come from either
+    // counter (the real one, or the estimate when the token-count API fails, #5239)
+    const last = history[history.length - 1]
+    expect(d.tokenizer).toBe(last.tokenizer || 'unknown')
+    expect(d.tokens).toBe(last.totals.alwaysOnTokens)
+    // like with like: a non-null delta must point at an earlier record with the same tokenizer AND schema
+    if (d.delta != null) {
+      const prev = history.slice(0, -1).reverse().find((r: any) => (r.tokenizer || 'unknown') === d.tokenizer && (r.schema ?? 2) === (last.schema ?? 2))
+      expect(prev?.totals.alwaysOnTokens).toBe(d.tokens - d.delta)
+    }
     // the latest point is compared only to one measured the same way (tokenizer + schema),
     // so neither the tokenizer switches nor the schema-3 import step (#2387) show as a jump
     expect(d.delta == null || Math.abs(d.delta) < 1500).toBe(true)
