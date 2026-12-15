@@ -176,20 +176,11 @@ export function sanitizeLabels(labels = [], known = []) {
  * This is NOT a new convention: `schedule-waves.yml` has released dependent waves off this exact
  * line since #283, and `wave-gate.mjs`'s `parseBlockers` is its reader. The gap was only that the
  * DECOMPOSER never emitted it — a human hand-wrote the edges (as on the #1713 tree) or they did
- * not exist. So we write the shape the existing scheduler already consumes; `parseBlockedBy` here
- * exists to round-trip-test our own writer, not to become a second parser.
+ * not exist. So we write the shape the existing scheduler already consumes. `wave-gate.mjs`'s
+ * `parseBlockers` is the one reader; the round-trip test uses it.
  */
 export function formatBlockedBy(numbers) {
   return `Blocked-by: ${numbers.map(n => `#${n}`).join(', ')}`
-}
-
-/** Pull every issue number off a body's `Blocked-by:` lines. Tolerant of case/spacing/multiples. */
-export function parseBlockedBy(body = '') {
-  const out = new Set()
-  for (const m of String(body).matchAll(/^\s*blocked[-\s]?by\s*:(.+)$/gim)) {
-    for (const n of m[1].matchAll(/#(\d+)/g)) out.add(Number(n[1]))
-  }
-  return [...out].sort((a, b) => a - b)
 }
 
 /** The child's final body = its markdown + the WS2 pipeline block at childDepth. Pure. */
