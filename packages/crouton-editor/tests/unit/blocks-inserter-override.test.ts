@@ -58,13 +58,18 @@ const UDrawerStub = defineComponent({
   }
 })
 
+/** A row per item; a click chooses, a `hold` event on the row (the test fires it) holds. */
 const InserterListStub = defineComponent({
   name: 'CroutonEditorInserterList',
-  props: { groups: { type: Array, default: () => [] }, emptyLabel: { type: String, default: '' } },
-  emits: ['choose'],
+  props: { groups: { type: Array, default: () => [] }, emptyLabel: { type: String, default: '' }, holdable: { type: Boolean, default: false } },
+  emits: ['choose', 'hold'],
   setup(props, { emit }) {
-    return () => h('div', {}, (props.groups as { items: any[] }[]).flatMap(g => g.items).map(item =>
-      h('button', { 'data-row': item.label, 'onClick': () => emit('choose', item) }, item.label)))
+    return () => h('div', { 'data-list': '', 'data-holdable': String(props.holdable) }, (props.groups as { items: any[] }[]).flatMap(g => g.items).map(item =>
+      h('button', {
+        'data-row': item.label,
+        'onClick': () => emit('choose', item),
+        'onHold': (e: CustomEvent) => emit('hold', item, e.detail)
+      }, item.label)))
   }
 })
 
@@ -167,6 +172,47 @@ describe('CroutonEditorBlocks inserterOverride on a phone (#5092)', () => {
     setViewport(true)
     const w = await mountBlocks({ suggestionItems: [] })
     expect(plusButton(w).exists()).toBe(false)
+  })
+})
+
+describe('CroutonEditorBlocks inserterOverride.startDrag on a phone (#5188)', () => {
+  // covers: T4
+  it('E1 — with startDrag the list is holdable; a hold calls startDrag(item, event), not choose, and closes the sheet', async () => {
+    setViewport(true)
+    const choose = vi.fn()
+    const startDrag = vi.fn()
+    const w = await mountBlocks({ suggestionItems: pageBlocks, inserterOverride: { items: layoutBlocks, choose, startDrag } })
+    await plusButton(w).trigger('click')
+    expect(w.find('[data-list]').attributes('data-holdable')).toBe('true')
+
+    const evt = new PointerEvent('pointerdown', { pointerId: 1 })
+    w.find('[data-row="Calendar"]').element.dispatchEvent(new CustomEvent('hold', { detail: evt }))
+    await flushPromises()
+    expect(startDrag).toHaveBeenCalledTimes(1)
+    expect(startDrag.mock.calls[0]![0]).toMatchObject({ command: 'calendar' })
+    expect(startDrag.mock.calls[0]![1]).toBe(evt)
+    expect(choose).not.toHaveBeenCalled()
+    expect(w.find('[data-sheet]').exists()).toBe(false)
+  })
+
+  // covers: T4
+  it('E1 — with startDrag a short tap still chooses', async () => {
+    setViewport(true)
+    const choose = vi.fn()
+    const startDrag = vi.fn()
+    const w = await mountBlocks({ suggestionItems: pageBlocks, inserterOverride: { items: layoutBlocks, choose, startDrag } })
+    await plusButton(w).trigger('click')
+    await w.find('[data-row="Calendar"]').trigger('click')
+    expect(choose).toHaveBeenCalledTimes(1)
+    expect(startDrag).not.toHaveBeenCalled()
+  })
+
+  // covers: T4
+  it('E1 — an override without startDrag is not holdable', async () => {
+    setViewport(true)
+    const w = await mountBlocks({ suggestionItems: pageBlocks, inserterOverride: { items: layoutBlocks, choose: vi.fn() } })
+    await plusButton(w).trigger('click')
+    expect(w.find('[data-list]').attributes('data-holdable')).toBe('false')
   })
 })
 

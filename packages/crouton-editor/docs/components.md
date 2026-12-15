@@ -47,10 +47,12 @@ File: `app/components/InserterList.vue`
 | --- | --- | --- | --- | --- |
 | `groups` | `BlockInserterGroup[]` | - | yes |  |
 | `emptyLabel` | `string` | - | yes |  |
+| `holdable` | `boolean` | - | no |  |
 
 | Event | Payload |
 | --- | --- |
 | `choose` | `[item: BlockSuggestionItem]` |
+| `hold` | `[item: BlockSuggestionItem, event: PointerEvent]` |
 
 ## CroutonEditorPreview
 
