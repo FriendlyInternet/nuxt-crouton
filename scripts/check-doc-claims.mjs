@@ -16,7 +16,7 @@
  *                  are names an app really registers (a package's own nuxt.config `components` prefix +
  *                  file name, or Nuxt UI) and every `useX()` call names a package composable (the
  *                  generator's reader over packages/*\/app/composables) or one from an outside source
- *                  read from the install (Vue, Nuxt `#imports`, VueUse, Nuxt UI); props passed to a crouton-core component exist on it; a package config key referenced as
+ *                  read from the install (Vue, Nuxt `#imports`, Nitro, VueUse, Nuxt UI); props passed to a crouton-core component exist on it; a package config key referenced as
  *                  `features.<alias>.<key>` or `<runtimeConfigKey>.<key>` (also after
  *                  `runtimeConfig.` / `runtimeConfig.public.`) is one of that package's
  *                  manifest `configuration` keys (or a prefix of one, e.g. `croutonBookings.email`)
@@ -151,6 +151,8 @@ export const OUTSIDE_SOURCES = {
   // Nuxt's `#imports` auto-imports: every `imports: [...]` preset in its build (app, router, head, scripts, vue)
   nuxt: () => [...readFileSync(join(pkgDir('nuxt'), 'dist/index.mjs'), 'utf8').matchAll(/imports:\s*\[([^\]]*)\]/g)]
     .flatMap(m => [...m[1].matchAll(/["'](use[A-Z]\w*)["']/g)].map(n => n[1])),
+  // Nitro's runtime composables (useNitroApp, useRuntimeConfig, useStorage, …), auto-imported in server code (#5234)
+  nitro: () => [...declaredUses(join(pkgDir('nitropack'), 'dist/runtime'))],
   vueuse: () => Object.keys(coreRequire('@vueuse/core')).filter(isUse),
   // Nuxt UI's runtime composables (its module auto-imports that dir)
   'nuxt-ui': () => [...declaredUses(join(root, 'packages/crouton-core/node_modules/@nuxt/ui/dist/runtime/composables'))],
@@ -185,7 +187,7 @@ export function checkSymbols(file, md, facts) {
   md.split('\n').forEach((text, i) => {
     for (const m of text.matchAll(/<((?:Crouton|U(?=[A-Z]))[A-Za-z0-9]+)|\b(use[A-Z][A-Za-z0-9]*)\s*\(/g)) {
       if (m[1] && !facts.registered.has(m[1])) hits.push({ file, line: i + 1, check: 'names', msg: `component \`${m[1]}\` is not a registered component name (package prefix + file name, or Nuxt UI)` })
-      if (m[2] && !defined.has(m[2]) && !facts.composables.has(m[2])) hits.push({ file, line: i + 1, check: 'names', msg: `composable \`${m[2]}\` is not a package composable or a Vue / Nuxt / VueUse / Nuxt UI one` })
+      if (m[2] && !defined.has(m[2]) && !facts.composables.has(m[2])) hits.push({ file, line: i + 1, check: 'names', msg: `composable \`${m[2]}\` is not a package composable or a Vue / Nuxt / Nitro / VueUse / Nuxt UI one` })
     }
   })
   return hits
