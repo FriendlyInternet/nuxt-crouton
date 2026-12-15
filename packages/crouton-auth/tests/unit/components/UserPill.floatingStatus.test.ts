@@ -15,6 +15,7 @@ import { mount } from '@vue/test-utils'
 import { pillSpaceCss } from '../../../app/utils/pillSpace'
 import { buildRecentMenuItem } from '../../../app/utils/userPillRecent'
 import { insertPillExtras } from '../../../app/utils/userPillExtras'
+import { pillNoticeSurface } from '../../../../crouton-core/app/utils/pill-notice'
 
 let states: Map<string, Ref<any>>
 let hostGetter: (() => boolean) | undefined
@@ -62,6 +63,7 @@ vi.stubGlobal('reloadNuxtApp', () => {})
 vi.stubGlobal('pillSpaceCss', pillSpaceCss)
 vi.stubGlobal('buildRecentMenuItem', buildRecentMenuItem)
 vi.stubGlobal('insertPillExtras', insertPillExtras)
+vi.stubGlobal('pillNoticeSurface', pillNoticeSurface)
 
 const UserPill = (await import('../../../app/components/Crouton/UserPill.vue')).default
 const { t } = (globalThis as any).useT()

@@ -24,21 +24,30 @@ function hostCount() {
 }
 
 export interface PillNoticeOptions {
-  /** Label + handler for the retry action on an error message (the pill passes these) */
-  retry?: { label: string, onClick: () => void }
+  /** Label for the retry action on an error message; `onClick` defaults to retry-then-dismiss the current message */
+  retry?: { label: string, onClick?: () => void }
 }
 
 export function useCroutonPillNotice(options: PillNoticeOptions = {}) {
   const entries = noticeEntries()
   const hosts = hostCount()
-  const { current } = useCroutonStatus()
+  const { current, dismiss } = useCroutonStatus()
+
+  /** Run the current message's retry, then remove the message (shared by the pill and the status bar). */
+  function retryCurrent() {
+    const s = current.value
+    if (!s) return
+    s.retry?.()
+    dismiss(s.id)
+  }
+  const retry = options.retry ? { label: options.retry.label, onClick: options.retry.onClick ?? retryCurrent } : undefined
 
   /** Mounted page notices, oldest first. Getters keep props (loading/disabled) live. */
   const pageNotices = computed<PillNoticeData[]>(() => entries.value.map(e => e.get()))
   const hostActive = computed(() => hosts.value > 0)
   const menuGroups = computed(() => pillNoticeMenuGroups(pageNotices.value))
   const shown = computed<PillNoticeData | undefined>(() => pickPillNotice(
-    current.value ? statusToNotice(current.value, options.retry) : undefined,
+    current.value ? statusToNotice(current.value, retry) : undefined,
     pageNotices.value
   ))
 

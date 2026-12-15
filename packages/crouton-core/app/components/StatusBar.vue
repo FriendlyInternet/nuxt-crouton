@@ -21,14 +21,14 @@
  * ```
  */
 import { computed } from 'vue'
-import type { PillNoticeAction } from '../utils/pill-notice'
+import { pillNoticeSurface, type PillNoticeAction } from '../utils/pill-notice'
 import { useCroutonPillNotice, useCroutonPillHost } from '../composables/useCroutonPillNotice'
 import { useCroutonStatus } from '../composables/useCroutonStatus'
 import { hasStatusPill } from '../composables/useNotify'
 
 const { t } = useT()
 const { current, dismiss } = useCroutonStatus()
-const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('common.retry'), onClick: retry } })
+const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('common.retry') } })
 
 // Only apps with the pill route messages to the feed; elsewhere notices stay in place (UAlert)
 const pill = hasStatusPill(useAppConfig() as { crouton?: { status?: string } })
@@ -37,17 +37,7 @@ useCroutonPillHost(() => pill)
 // The pill mirrors the account sheet's open state here: the bar then steps under the sheet (#5077)
 const accountSheetOpen = useState<boolean>('crouton-account-sheet-open', () => false)
 
-const TYPE_SURFACE: Record<string, string> = {
-  success: 'bg-default bg-linear-to-r from-success/10 to-success/10 border-success/30 text-success',
-  info: 'bg-default bg-linear-to-r from-info/10 to-info/10 border-info/30 text-info',
-  // Warning text in yellow is unreadable on the pale tint (#4612): only the border/tint is yellow
-  warning: 'bg-default bg-linear-to-r from-warning/15 to-warning/15 border-warning text-highlighted',
-  error: 'bg-default bg-linear-to-r from-error/10 to-error/10 border-error/30 text-error',
-  primary: 'bg-default bg-linear-to-r from-primary/10 to-primary/10 border-primary/30 text-primary',
-  neutral: 'bg-muted border-default text-default'
-}
-
-const surface = computed(() => TYPE_SURFACE[shown.value?.color ?? 'neutral'])
+const surface = computed(() => pillNoticeSurface(shown.value?.color))
 // A page notice (not a timed message) is showing: on a phone the bar spans the width (#4612)
 const pageNoticeOpen = computed(() => !!shown.value && !current.value)
 const layer = computed(() => (accountSheetOpen.value ? 'pointer-events-auto' : 'z-50 pointer-events-auto'))
@@ -67,13 +57,6 @@ const actions = computed<PillNoticeAction[]>(() => {
     onClick: () => dismiss(msg.id)
   } as PillNoticeAction]
 })
-
-function retry() {
-  const s = current.value
-  if (!s) return
-  s.retry?.()
-  dismiss(s.id)
-}
 </script>
 
 <template>
