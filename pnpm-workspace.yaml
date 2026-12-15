@@ -27,7 +27,7 @@ catalog:
   '@libsql/client': ^0.17.4
   drizzle-orm: ^0.45.4
   drizzle-kit: ^0.31.11
-  '@nuxt/ui': ^4.11.3
+  '@nuxt/ui': ^4.13.2
   vitest: ^4.1.11
   '@vitest/coverage-v8': ^4.1.11
   '@vitest/ui': ^4.1.11
