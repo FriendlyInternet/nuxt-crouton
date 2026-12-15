@@ -483,7 +483,7 @@ export default defineNuxtConfig({
 ```typescript
 // Key types from app/types/table.ts
 type ContainerType = 'slideover' | 'modal' | 'dialog' | 'inline'
-type LayoutType = 'table' | 'list' | 'grid' | 'tree' | 'kanban' | 'workspace'
+type LayoutType = 'table' | 'list' | 'grid' | 'cards' | 'tree' | 'kanban' | 'workspace' // 'cards' = grid + spacious
 type GridSize = 'compact' | 'comfortable' | 'spacious'
 type CroutonItemAction = (action: 'create' | 'update' | 'delete' | 'view', ids?: string[], initialData?: any) => void
 interface PaginationData { currentPage, pageSize, totalItems, sortBy, sortDirection }
