@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   defaultPageFilters,
   countActivePageFilters,
+  countPagesByValue,
   matchesPageFilters,
   type PageFilters,
   type PageVisibility
@@ -183,5 +184,39 @@ describe('page filters — Clear all', () => {
     expect(defaultPageFilters().visibility.hidden).toBe(true)
     expect(defaultPageFilters().language).toBe('all')
     expect(defaultPageFilters()).not.toBe(defaultPageFilters())
+  })
+})
+
+// #5242 — Rule: every count equals the number of non-archived pages with that value.
+describe('countPagesByValue — Filters panel row counts', () => {
+  // covers: T1
+  it("kassa's two pages + an archived draft: published 2, public 1, scoped 1, archived never counted", () => {
+    const counts = countPagesByValue([
+      { status: 'published', visibility: 'public' }, // Welkom
+      { status: 'published', visibility: 'scoped' }, // Vlaamse Kermis
+      { status: 'archived', visibility: 'members' }
+    ])
+    expect(counts.status).toEqual({ draft: 0, published: 2 })
+    expect(counts.visibility).toEqual({ public: 1, members: 0, admin: 0, scoped: 1, hidden: 0 })
+  })
+
+  // covers: T1
+  it('empty or unknown visibility counts as public', () => {
+    const counts = countPagesByValue([
+      { status: 'draft', visibility: '' },
+      { status: 'draft', visibility: null },
+      { status: 'draft' },
+      { status: 'draft', visibility: 'weird' }
+    ])
+    expect(counts.visibility.public).toBe(4)
+    expect(counts.status.draft).toBe(4)
+  })
+
+  // covers: T1
+  it('no pages gives all zeros', () => {
+    expect(countPagesByValue([])).toEqual({
+      status: { draft: 0, published: 0 },
+      visibility: { public: 0, members: 0, admin: 0, scoped: 0, hidden: 0 }
+    })
   })
 })
