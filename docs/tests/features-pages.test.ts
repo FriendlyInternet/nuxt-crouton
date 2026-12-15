@@ -3,6 +3,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+// covers: T2
 // #5219 (section 6 of #3168, part 1): the Features overview links every feature page, every
 // /features/<slug>#anchor in the docs lands on a heading, and the four rewritten pages stay short
 // and free of names the packages don't have.
