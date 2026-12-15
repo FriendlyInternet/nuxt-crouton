@@ -696,6 +696,7 @@
         "CroutonItemButtonsMini",
         "CroutonItemCardMini",
         "CroutonPageHeader",
+        "CroutonFullscreenHeader",
         "CroutonOptionsFieldCardMini",
         "CroutonQrCode",
         "CroutonRedirectsCard",
