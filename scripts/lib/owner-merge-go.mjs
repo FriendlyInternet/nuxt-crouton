@@ -58,3 +58,23 @@ export function ownerMergeGo({ comments = [], commits = [], owner }) {
   if (mergeSince) return { go: true, reason: 'owner approved; a base merge landed since', approvedAt: verdict.at, mergeSince: true }
   return { go: true, reason: 'owner approved and nothing changed since', approvedAt: verdict.at, mergeSince: false }
 }
+
+// Plain words for why an epic-PR `ok` did nothing (#5109): ownerMergeGo().reason and the
+// ignoreReason texts in epic-merge-decision.mjs. The ok-receipt job posts them to the owner.
+const PLAIN_GO_REASONS = {
+  'no owner approval': "I couldn't find your `ok` on this PR yet (GitHub may not list it yet) — send `ok` again in a minute",
+  'owner replied not ok (or asked for a change) after the last approval': 'a later reply of yours asks for a change, so this PR waits for a fresh `ok`',
+  'a commit landed after the approval — needs a fresh ok': 'a commit landed after your `ok` — send `ok` again to approve the new code',
+  'comment is from a bot': 'the comment came from a bot',
+  'not from the owner': 'the comment is not from the owner',
+  'not an approval': "the comment isn't an approval",
+  'PR is not open': 'this PR is closed',
+  'base is not main': "this PR doesn't merge into main",
+  'head is not an epic/* branch': "this PR isn't an epic PR",
+  'PR is a draft (approve-draft-pr releases it first)': 'this PR is still a draft',
+}
+
+/** A go / ignore reason in plain words; unknown text passes through unchanged. */
+export function plainGoReason(reason) {
+  return Object.hasOwn(PLAIN_GO_REASONS, reason) ? PLAIN_GO_REASONS[reason] : reason
+}

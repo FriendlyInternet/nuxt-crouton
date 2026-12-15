@@ -56,3 +56,46 @@ test('runSkippedApproval on a plain issue with no PRs posts exactly one note (ru
   assert.equal(posted.length, 1)
   assert.match(posted[0].body, /nothing on this issue waits for a reply/)
 })
+
+// covers: T4 (#5109) — every quiet return tells the ok-receipt job why; the posting path stays silent.
+const fakeRun = ({ timeline = async () => [], comments = async () => [], labels = async () => ({ data: { labels: [] } }) } = {}) => {
+  const posted = [], outputs = []
+  const github = {
+    rest: {
+      issues: { listEventsForTimeline: 'timeline', listComments: 'comments', get: labels, createComment: async (a) => { posted.push(a) } },
+      pulls: { get: async () => { throw new Error('no PRs expected') } },
+    },
+    paginate: async (fn) => (fn === 'timeline' ? timeline() : fn === 'comments' ? comments() : Promise.reject(new Error(fn))),
+  }
+  const core = { info() {}, warning() {}, setOutput: (k, v) => outputs.push([k, v]) }
+  const context = { repo: { owner: 'o', repo: 'r' }, payload: { issue: { number: 5 } } }
+  return { run: () => runSkippedApproval({ github, context, core }), posted, outputs }
+}
+
+test('T4 dedupe: the note is already just above → outcome skipped, nothing posted', async () => {
+  const f = fakeRun({ comments: async () => [{ body: NOTICE }] })
+  await f.run()
+  assert.equal(f.posted.length, 0)
+  assert.deepEqual(f.outputs, [['outcome', 'skipped:the same explanation is already just above']])
+})
+
+test('T4 probe fails → outcome skipped (could not read), nothing posted', async () => {
+  const f = fakeRun({ timeline: async () => { throw new Error('502') } })
+  await f.run()
+  assert.equal(f.posted.length, 0)
+  assert.deepEqual(f.outputs, [['outcome', "skipped:I couldn't read this issue to explain; see the run log"]])
+})
+
+test('T4 comments read fails → outcome skipped (could not read), nothing posted', async () => {
+  const f = fakeRun({ comments: async () => { throw new Error('502') } })
+  await f.run()
+  assert.equal(f.posted.length, 0)
+  assert.deepEqual(f.outputs, [['outcome', "skipped:I couldn't read this issue to explain; see the run log"]])
+})
+
+test('T4 posting path never sets an outcome', async () => {
+  const f = fakeRun()
+  await f.run()
+  assert.equal(f.posted.length, 1)
+  assert.deepEqual(f.outputs, [])
+})

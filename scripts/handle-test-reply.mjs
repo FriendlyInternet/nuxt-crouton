@@ -30,6 +30,19 @@ export function decideTestReply({ labels = [], body = '', association = '' } = {
   return { act: true, result, note }
 }
 
+// Why a skipped reply did nothing, for the ok-receipt job (#5109): `skipped:<plain words>`, or null
+// when there is nothing to tell (it acted, or the commenter is not someone we answer).
+const SKIP_WORDS = {
+  'not awaiting a test': "this ticket isn't waiting for a test result any more",
+  'comment is not an ok / not ok reply': "I couldn't read your reply as `ok` or `not ok`",
+}
+/** @param {{ act: boolean, reason?: string }} d decideTestReply()'s result @returns {string|null} */
+export function skipOutcome(d) {
+  if (!d || d.act) return null
+  if (d.reason === 'commenter is not the owner/a collaborator') return null
+  return `skipped:${SKIP_WORDS[d.reason] ?? d.reason}`
+}
+
 /** Body of the follow-up sub-issue created from a `not ok` note. */
 export function buildFailureIssue({ epicNumber, note }) {
   const what = note || '(no detail given — owner replied `not ok`; ask what is wrong)'
@@ -187,6 +200,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   })
   if (!d.act) {
     console.log(`handle-test-reply: skip #${number} — ${d.reason}`)
+    const outcome = skipOutcome(d)
+    if (outcome && process.env.GITHUB_OUTPUT) (await import('node:fs')).appendFileSync(process.env.GITHUB_OUTPUT, `outcome=${outcome}\n`)
     process.exit(0)
   }
   const next = d.result === 'ok' ? 'status:verified' : 'status:failed'
