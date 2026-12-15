@@ -18,10 +18,12 @@
  *        `html` and `body` have the admin frame's colour and exactly the colour
  *        the screen paints (light and dark), so whatever stops above the bar,
  *        the area under it matches the screen; Safari's bottom-edge pick finds
- *        that one colour on the fixed layout builder; the ☰ menu and the page
- *        editor slide-overs run past the bottom and the pick finds their own
- *        colour, not the overlay's, while their last item can still end on
- *        screen; a laptop keeps `html` untouched. minimal: layout builder,
+ *        that one colour on the fixed layout builder; the page editor
+ *        slide-over runs past the bottom and the pick finds its own colour,
+ *        not the overlay's, while its last item can still end on screen; the
+ *        ☰ menu is exactly the screen's height, its list scrolls and its
+ *        footer (the initials button, #5194) stays fully on screen and pads
+ *        its end for the bar; a laptop keeps `html` untouched. minimal: layout builder,
  *        collection list, Members, ☰ menu; with-pages: Pages workspace + page
  *        editor; with-bookings: Bookings.
  *
@@ -194,12 +196,46 @@ async function expectDialogReachesBottom(page: Page, label: string): Promise<voi
   expect(m.dialogBottom, `${info} — the slide-over runs past the bottom`).toBeGreaterThanOrEqual(m.innerHeight + 127)
   expect(m.containerIsDialog, `${info} — the bottom edge is the slide-over`).toBe(true)
   expect(m.colors, `${info} — the bottom edge shows the slide-over's colour`).toContain(m.dialogBg)
-  // ☰ list: its scroller runs to the panel's bottom (under the bar); either way the content can end on screen
-  // with a footer (the user pill, #5194) the list ends above it and the footer carries the under-bar length
-  if (m.scrollerBottom >= 0) expect(m.scrollerBottom, `${info} — the list scrolls under the bar`).toBeGreaterThanOrEqual((m.footerTop >= 0 ? m.footerTop : m.dialogBottom) - 1)
-  if (m.footerTop >= 0) expect(m.footerBottom, `${info} — the footer runs under the bar`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
+  // a scroller of its own runs to the panel's bottom (under the bar); either way the content can end on screen
+  if (m.scrollerBottom >= 0) expect(m.scrollerBottom, `${info} — the list scrolls under the bar`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
   expect(m.contentEnd, `${info} — the content has an end`).toBeGreaterThan(0)
   expect(m.contentEnd, `${info} — the last item can be scrolled clear of the bar`).toBeLessThanOrEqual(m.innerHeight + 1)
+}
+
+/**
+ * The ☰ menu (#5194, #5086): exactly as tall as the screen, its footer (the user pill) is the panel's last
+ * box, fully on screen, and carries the space under Safari's bar as bottom padding; the bottom edge shows
+ * the panel's colour, not the overlay's.
+ */
+async function expectMenuFitsScreen(page: Page, label: string): Promise<void> {
+  const m = await behindBar(page)
+  const info = `${label}: ${JSON.stringify(m)}`
+  expect(m.dialogBg, `${info} — the panel has a solid colour`).not.toBe('rgba(0, 0, 0, 0)')
+  expect(Math.abs(m.dialogBottom - m.innerHeight), `${info} — the panel is exactly as tall as the screen`).toBeLessThanOrEqual(1)
+  expect(m.containerIsDialog, `${info} — the bottom edge is the panel`).toBe(true)
+  expect(m.colors, `${info} — the bottom edge shows the panel's colour`).toContain(m.dialogBg)
+  expect(m.footerTop, `${info} — the panel has a footer`).toBeGreaterThan(0)
+  expect(m.footerBottom, `${info} — the footer is the panel's last box`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
+  expect(m.scrollerBottom, `${info} — the list ends above the footer`).toBeLessThanOrEqual(m.footerTop + 1)
+  expect(m.contentEnd, `${info} — the last item can be scrolled clear of the footer`).toBeLessThanOrEqual(m.footerTop + 1)
+  const footerPad = await page.locator(`${DIALOG_SELECTOR} > [data-slot=footer]`).last()
+    .evaluate(el => parseFloat(getComputedStyle(el).paddingBottom))
+  expect(footerPad, `${info} — the footer pads its end (the space under Safari's bar)`).toBeGreaterThanOrEqual(11)
+}
+
+/** The initials button in the ☰ footer is fully on screen. */
+async function expectMenuPillOnScreen(page: Page, label: string): Promise<void> {
+  const pill = page.locator(`${DIALOG_SELECTOR} > [data-slot=footer] [data-testid="user-pill"]`).last()
+  await expect(pill, `${label}: the initials button is in the ☰ footer`).toBeVisible()
+  const r = await pill.evaluate((el) => {
+    const b = el.getBoundingClientRect()
+    return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, innerHeight, innerWidth }
+  })
+  const info = `${label}: ${JSON.stringify(r)}`
+  expect(r.top, `${info} — top on screen`).toBeGreaterThanOrEqual(0)
+  expect(r.left, `${info} — left on screen`).toBeGreaterThanOrEqual(0)
+  expect(r.bottom, `${info} — bottom on screen`).toBeLessThanOrEqual(r.innerHeight)
+  expect(r.right, `${info} — right on screen`).toBeLessThanOrEqual(r.innerWidth)
 }
 
 /** The ☰ that opens the admin menu (Nuxt UI's sidebar toggle; its label in en/nl/fr). */
@@ -347,8 +383,39 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     await menuToggle(page).click()
     await expect(page.locator('[data-slot=content][role=dialog]').last()).toBeVisible({ timeout: 30000 })
     await page.waitForTimeout(500) // slide-in animation
-    await expectDialogReachesBottom(page, '☰ menu slide-over')
+    await expectMenuFitsScreen(page, '☰ menu slide-over')
     await expectPageColourBehindBar(page, 'under the ☰ menu')
+  })
+
+  // covers: T8
+  test('390×844: the ☰ initials button is fully on screen and a long menu list scrolls (#5194)', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, collectionUrl(base, teamSlug(), 'mainItems'))
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+    await menuToggle(page).click()
+    await expect(page.locator(DIALOG_SELECTOR).last()).toBeVisible({ timeout: 30000 })
+    await page.waitForTimeout(500) // slide-in animation
+    await expectMenuPillOnScreen(page, 'short menu')
+
+    // a menu longer than the screen: grow the list (the fixture's menu fits) and check it scrolls
+    const list = page.locator(`${DIALOG_SELECTOR} > [data-slot=body]`).last()
+    await list.evaluate((el) => {
+      const filler = document.createElement('div')
+      filler.setAttribute('data-test-filler', '')
+      filler.style.height = '2000px'
+      filler.style.flexShrink = '0'
+      el.appendChild(filler)
+    })
+    const s = await list.evaluate((el) => {
+      const before = el.scrollTop
+      el.scrollTop = el.scrollHeight
+      return { before, after: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+    })
+    expect(s.scrollHeight, `long menu: ${JSON.stringify(s)} — the list is taller than its box`).toBeGreaterThan(s.clientHeight)
+    expect(s.after, `long menu: ${JSON.stringify(s)} — the list scrolls`).toBeGreaterThan(s.before)
+    await expectMenuFitsScreen(page, 'long menu')
+    await expectMenuPillOnScreen(page, 'long menu')
   })
 
   // covers: T2

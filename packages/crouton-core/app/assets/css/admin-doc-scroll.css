@@ -26,6 +26,10 @@
  * scroller runs under the bar and pads its end by the same length, so the last
  * item can still be scrolled clear of the bar; otherwise (the page editor) the
  * panel pads its own end. Where there is no bar the extra length is off screen.
+ * The ☰ menu is the exception (#5194): it has a footer (the user pill), so it
+ * is exactly the screen's height (`100dvh`) — its list scrolls and the footer
+ * always stays on screen, padding its end by `env(safe-area-inset-bottom)` so
+ * the strip under the bar keeps the panel's colour.
  *
  * Plain CSS outside any @layer on purpose: it must beat the Tailwind utilities
  * (`h-full`, `overflow-hidden`, `fixed`) Nuxt UI puts on these elements.
@@ -54,9 +58,22 @@
   body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=body] {
     padding-bottom: calc(0.5rem + var(--crouton-under-bar));
   }
-  /* a footer (the sidebar's user pill, #5194) is the panel's last box: it carries the under-bar length so the pill stays on screen; the list no longer needs it */
-  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=body]:has(+ [data-slot=footer]) { padding-bottom: 0.5rem; }
+  /* the ☰ menu (a slide-over with a footer: the sidebar's user pill, #5194) is exactly the screen's height: the list scrolls, the footer stays on screen and carries the space under Safari's bar */
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0):has(> [data-slot=footer]) {
+    bottom: auto;
+    height: 100dvh;
+    padding-bottom: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0):has(> [data-slot=footer]) > [data-slot=body] {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 0.5rem;
+  }
   body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=footer] {
-    padding-bottom: calc(0.75rem + var(--crouton-under-bar));
+    flex-shrink: 0;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
   }
 }
