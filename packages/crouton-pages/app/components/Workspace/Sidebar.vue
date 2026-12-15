@@ -510,6 +510,7 @@ defineExpose({
       </div>
 
       <!-- Page tree with drag-drop -->
+      <!-- runtime-cost-ok: treeKey changes only after a drop is refused while a filter is on (#5242 3c); the rebuild puts the dropped row back, which TreeView does not do itself -->
       <CroutonTreeView
         v-else
         :key="treeKey"
