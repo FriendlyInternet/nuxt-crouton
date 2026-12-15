@@ -34,6 +34,7 @@
 - `CroutonItemCardMini`: Compact card that fetches and shows a referenced item
 - `CroutonKanban`: Kanban board grouping collection items into drag-and-drop columns; optional read-only mode
 - `CroutonKanbanColumn`: One kanban column of draggable item cards
+- `CroutonLeaveConfirm`: Asks before leaving a screen with unsaved changes: save and continue, leave without saving, or stay (sheet on phone, modal on desktop)
 - `CroutonOptionsFieldCardMini`: Shows options field values resolved from a settings collection
 - `CroutonPageHeader`: The one page bar for admin pages: sidebar button, page name, and the page's buttons (icons on a phone, a menu past three)
 - `CroutonPanel`: Shared side panel: slides in from any side, stacks by open order, expands to full width
@@ -60,4 +61,5 @@ Props, events and slots: [components.md](components.md)
 - `useCollections`
 - `useCroutonApps`
 - `useDisplayConfig`
+- `useLeaveGuard`
 - `useTeamContext`

@@ -1,6 +1,6 @@
 /**
- * #5077 — the admin user pill stays on top of every panel, and only the pill sets
- * --crouton-pill-space. Text checks on the real component/layout files (the
+ * #5077 — the user pill's layer, and only the pill sets --crouton-pill-space (#5194 removed onTop).
+ * #5194 — on admin pages the pill sits in the sidebar footer; the layouts mount only the status bar. Text checks on the real component/layout files (the
  * browser behaviour is e2e/pill-on-top.smoke.spec.ts).
  *   node --test scripts/user-pill-layer.test.mjs
  */
@@ -16,14 +16,10 @@ const PILL = 'packages/crouton-auth/app/components/Crouton/UserPill.vue'
 const PILL_SPACE = 'packages/crouton-auth/app/utils/pillSpace.ts'
 
 // covers: T3
-test('UserPill: onTop (fixed) gives z-50 + pointer-events-auto and taps stop at the pill', () => {
+test('UserPill: a fixed pill is z-50 and has no onTop prop (#5194)', () => {
   const src = read(PILL)
-  assert.match(src, /onTop\?: boolean/)
-  assert.match(src, /const teleported = computed\(\(\) => props\.onTop && props\.placement === 'fixed'\)/)
-  assert.match(src, /'z-50 pointer-events-auto'/)
-  // stopPropagation on pointerdown, only while on top
-  assert.match(src, /@pointerdown="onRootPointerdown"/)
-  assert.match(src, /if \(teleported\.value\) e\.stopPropagation\(\)/)
+  assert.doesNotMatch(src, /onTop|onRootPointerdown/)
+  assert.match(src, /\? \['fixed', 'z-50', /)
 })
 
 // covers: T3
@@ -34,20 +30,26 @@ test('UserPill: both menus open above the editor (z-[60] on ui.content)', () => 
 })
 
 // covers: T3
-test('UserPill: steps under its own account sheet and sets the pill space via pillSpaceCss', () => {
+test('UserPill: sets the pill space via pillSpaceCss', () => {
   const src = read(PILL)
-  assert.match(src, /isOpen: accountPanelOpen \} = useAccountSettingsModal\(\)/)
-  assert.match(src, /accountPanelOpen\.value \? 'pointer-events-auto' : 'z-50 pointer-events-auto'/)
   assert.match(src, /pillSpaceCss\(visible\.value \? 'shown' : 'hidden'\)/)
 })
 
-// covers: T3
-test('admin and super-admin layouts mount the pill on-top in #teleports and no longer set --crouton-pill-space', () => {
+// covers: T1 (#5194)
+test('admin and super-admin layouts mount no user pill, only the status bar in #teleports; the pill is in the AdminSidebar footer', () => {
   for (const f of ['packages/crouton-core/app/layouts/admin.vue', 'packages/crouton-core/app/layouts/super-admin.vue']) {
     const src = read(f)
-    assert.match(src, /<Teleport to="#teleports">\s*<CroutonUserPill placement="fixed" on-top :floating-status="false" \/>\s*<CroutonStatusBar \/>\s*<\/Teleport>/, f)
+    assert.doesNotMatch(src, /<CroutonUserPill/, f)
+    assert.match(src, /<Teleport to="#teleports">\s*<CroutonStatusBar \/>\s*<\/Teleport>/, f)
+    assert.match(src, /<CroutonAdminSidebar /, f)
     assert.doesNotMatch(src, /--crouton-pill-space:/, f)
   }
+  const sidebar = read('packages/crouton-core/app/components/AdminSidebar.vue')
+  const footer = sidebar.match(/<template #footer="\{ collapsed \}">([\s\S]*?)<\/template>/)
+  assert.ok(footer, 'AdminSidebar has a #footer slot')
+  assert.match(footer[1], /<CroutonUserPill[\s\S]*placement="inline"/)
+  assert.match(footer[1], /menu-side="top"/)
+  assert.match(footer[1], /:floating-status="false"/)
 })
 
 const SKIP = new Set(['node_modules', 'dist', '.nuxt', '.output', '.data', '.wrangler'])

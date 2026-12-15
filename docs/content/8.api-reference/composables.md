@@ -382,6 +382,14 @@ detectGroupableFields(items: T[], exclude: string[] = ['id', 'teamId', 'owner', 
 
 _Source: `packages/crouton-core/app/composables/useKanban.ts`_
 
+## useLeaveGuard
+
+```ts
+useLeaveGuard(options: LeaveGuardOptions)
+```
+
+_Source: `packages/crouton-core/app/composables/useLeaveGuard.ts`_
+
 ## useMutationListener
 
 Listen to the `crouton:mutation` hook (a record was created/updated/deleted/

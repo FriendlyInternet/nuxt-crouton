@@ -81,7 +81,7 @@ const stubs = {
 }
 
 function mountPill(props: Record<string, unknown> = {}) {
-  return mount(UserPill, { props: { placement: 'fixed', onTop: true, ...props }, global: { stubs } })
+  return mount(UserPill, { props: { placement: 'fixed', ...props }, global: { stubs } })
 }
 
 function menuLabels(w: ReturnType<typeof mount>): string[] {

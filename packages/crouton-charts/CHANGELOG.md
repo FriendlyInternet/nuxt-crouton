@@ -1,5 +1,11 @@
 # @fyit/crouton-charts
 
+## 0.2.1
+
+### Patch Changes
+
+- @fyit/crouton-core@0.2.1
+
 ## 0.2.0
 
 ### Patch Changes

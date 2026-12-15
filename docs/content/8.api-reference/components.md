@@ -435,6 +435,14 @@ Icon Picker Searchable icon picker using the Iconify public API. Supports collec
 | `showCollabPresence` | `boolean \| CollabPresenceConfig` | no | Show collaboration presence badges on cards |
 | `readonly` | `boolean` | no | Cards can't be dragged; no Edit/Delete buttons on the default card |
 
+## CroutonLeaveConfirm
+
+CroutonLeaveConfirm — "you have unsaved changes" before leaving a screen (#5244). Opened only by `useLeaveGuard()` through Nuxt UI's `useOverlay()`, never mounted by hand. A bottom sheet below `lg`, a centred modal at `lg`+. Answers through `close`: 'save' (save and continue), 'discard' (leave without saving), 'stay'. No `open` prop / `update:open` emit is declared, so OverlayProvider's `v-model:o
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `label` | `string` | yes | The screen being left, shown above the question |
+
 ## CroutonOptionsFieldCardMini
 
 | Prop | Type | Required | Description |
@@ -789,7 +797,8 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 | `compact` | `"auto" \| "always" \| "never"` | no |  |
 | `placement` | `"fixed" \| "inline"` | no |  |
 | `extraItems` | `unknown[]` | no |  |
-| `onTop` | `boolean` | no |  |
+| `floatingStatus` | `boolean` | no |  |
+| `menuSide` | `"top" \| "bottom"` | no |  |
 
 ## Components without props
 

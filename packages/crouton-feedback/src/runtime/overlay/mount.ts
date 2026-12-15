@@ -20,6 +20,10 @@ export function mountOverlayInBody(component: Component, appContext: unknown, id
   // A modal layer sets body pointer-events:none, which our overlays would inherit (#4616).
   container.style.pointerEvents = 'auto'
   container.setAttribute('data-crouton-ui', '')
+  // Reka hides everything outside a modal layer with aria-hidden's `hideOthers`, which skips
+  // `[aria-live]` elements — so this keeps our overlay reachable by screen readers over a
+  // pop-up (#4733). `off` is the non-live default: nothing new is announced.
+  container.setAttribute('aria-live', 'off')
   document.body.appendChild(container)
 
   const vnode = createVNode(component)

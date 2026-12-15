@@ -9,6 +9,10 @@
  * Driven by the active fixture's manifest `accountOverlay` block (omit it and
  * this file registers no tests). Scroll position, the public-nav pill and
  * super-admin stay manual checks (#3207 Decisions).
+ *
+ * Since #5194 the admin pill sits in the sidebar footer: below `lg` it is inside
+ * the ☰ menu, so the phone check opens ☰ first. The account sheet is found by
+ * its title, since the ☰ slide-over is a dialog too.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -19,15 +23,40 @@ const spec = fixtureManifest().accountOverlay
 // Locale-tolerant: i18n.smoke may leave the session on NL.
 const MENU_ITEM = /account settings|accountinstellingen|paramètres du compte/i
 
+/** The pill you can see: in the sidebar footer, or in the open ☰ menu on a phone (#5194). */
+const visiblePill = (page: Page) => page.getByTestId('user-pill').filter({ visible: true }).first()
+
+/** The ☰ that opens the admin menu (Nuxt UI's sidebar toggle; its label in en/nl/fr), as in document-scroll. */
+const menuToggle = (page: Page) => page
+  .getByRole('button', { name: /^(Open sidebar|Zijbalk openen|Ouvrir la barre latérale)$/ })
+  .filter({ visible: true })
+  .first()
+
+/** The account settings sheet/modal, by its title (the ☰ slide-over is a dialog too). */
+const accountDialog = (page: Page) => page.getByRole('dialog', { name: MENU_ITEM })
+
+/** Below `lg` the pill is in the ☰ menu: open it when the pill is not on screen. */
+async function showPill(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) >= 1024) return
+  if (await visiblePill(page).isVisible()) return
+  await expect(async () => {
+    await menuToggle(page).click()
+    await expect(visiblePill(page)).toBeVisible({ timeout: 3000 })
+  }).toPass({ timeout: 60000 })
+}
+
 async function openFromPill(page: Page): Promise<Locator> {
   const item = page.getByRole('menuitem', { name: MENU_ITEM })
   // A click before hydration opens nothing — retry the pill until its menu shows.
   await expect(async () => {
-    if (!(await item.isVisible())) await page.getByTestId('user-pill').click()
+    if (!(await item.isVisible())) {
+      await showPill(page)
+      await visiblePill(page).click()
+    }
     await expect(item).toBeVisible({ timeout: 3000 })
   }).toPass({ timeout: 60000 })
   await item.click()
-  const dialog = page.locator('[role="dialog"]')
+  const dialog = accountDialog(page)
   await expect(dialog).toBeVisible({ timeout: 30000 })
   return dialog
 }
@@ -72,20 +101,20 @@ if (spec) test.describe(`fixture "${FIXTURE}" account overlay`, () => {
     await ensureAuthed(page, base)
     await page.goto(surfaceUrl(base, slug, spec!.path), { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => {})
-    // Generous timeout: the dev server compiles the route on first hit.
-    await expect(page.getByTestId('user-pill')).toBeVisible({ timeout: 180000 })
+    // Generous timeout: the dev server compiles the route on first hit (attached: hidden in ☰ on a phone).
+    await expect(page.getByTestId('user-pill').first()).toBeAttached({ timeout: 180000 })
     const before = page.url()
 
     const dialog = await openFromPill(page)
     expect(page.url()).toBe(before)
-    await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+    await expect(accountDialog(page)).toHaveCount(1)
     await expectLabelsUnclipped(dialog)
 
-    // Close + reopen: the single overlay is reused, not stacked.
+    // Close + reopen: the single overlay is reused, not stacked (openFromPill re-opens ☰ if Escape closed it).
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden({ timeout: 30000 })
     const reopened = await openFromPill(page)
-    await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+    await expect(accountDialog(page)).toHaveCount(1)
     expect(page.url()).toBe(before)
     return reopened
   }
