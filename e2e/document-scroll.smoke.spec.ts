@@ -140,17 +140,18 @@ const bottomEdge = (page: Page) => page.evaluate(({ none, selector }) => {
 const dialogBox = (page: Page) => page.evaluate((selector) => {
   const boxes = document.querySelectorAll(selector)
   const dialog = boxes[boxes.length - 1]
-  if (!dialog) return { dialogBottom: -1, dialogBg: '', contentEnd: -1, scrollerBottom: -1 }
+  if (!dialog) return { dialogBottom: -1, dialogBg: '', contentEnd: -1, scrollerBottom: -1, footerTop: -1, footerBottom: -1 }
   const base = { dialogBottom: dialog.getBoundingClientRect().bottom, dialogBg: getComputedStyle(dialog).backgroundColor }
   // where the slide-over's content ends: its own scroller scrolled to the end (☰ list), else its inner box
   const scroller = dialog.querySelector<HTMLElement>(':scope > [data-slot=body]')
   if (!scroller) {
     const inner = dialog.querySelector(':scope > div')
-    return { ...base, contentEnd: inner ? inner.getBoundingClientRect().bottom : -1, scrollerBottom: -1 }
+    return { ...base, contentEnd: inner ? inner.getBoundingClientRect().bottom : -1, scrollerBottom: -1, footerTop: -1, footerBottom: -1 }
   }
   scroller.scrollTop = scroller.scrollHeight
   const last = scroller.lastElementChild
-  return { ...base, contentEnd: last ? last.getBoundingClientRect().bottom : -1, scrollerBottom: scroller.getBoundingClientRect().bottom }
+  const footer = dialog.querySelector(':scope > [data-slot=footer]')?.getBoundingClientRect()
+  return { ...base, contentEnd: last ? last.getBoundingClientRect().bottom : -1, scrollerBottom: scroller.getBoundingClientRect().bottom, footerTop: footer ? footer.top : -1, footerBottom: footer ? footer.bottom : -1 }
 }, DIALOG_SELECTOR)
 
 /**
@@ -194,7 +195,9 @@ async function expectDialogReachesBottom(page: Page, label: string): Promise<voi
   expect(m.containerIsDialog, `${info} — the bottom edge is the slide-over`).toBe(true)
   expect(m.colors, `${info} — the bottom edge shows the slide-over's colour`).toContain(m.dialogBg)
   // ☰ list: its scroller runs to the panel's bottom (under the bar); either way the content can end on screen
-  if (m.scrollerBottom >= 0) expect(m.scrollerBottom, `${info} — the list scrolls under the bar`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
+  // with a footer (the user pill, #5194) the list ends above it and the footer carries the under-bar length
+  if (m.scrollerBottom >= 0) expect(m.scrollerBottom, `${info} — the list scrolls under the bar`).toBeGreaterThanOrEqual((m.footerTop >= 0 ? m.footerTop : m.dialogBottom) - 1)
+  if (m.footerTop >= 0) expect(m.footerBottom, `${info} — the footer runs under the bar`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
   expect(m.contentEnd, `${info} — the content has an end`).toBeGreaterThan(0)
   expect(m.contentEnd, `${info} — the last item can be scrolled clear of the bar`).toBeLessThanOrEqual(m.innerHeight + 1)
 }

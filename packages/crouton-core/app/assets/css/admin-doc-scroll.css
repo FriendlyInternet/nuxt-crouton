@@ -54,4 +54,9 @@
   body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=body] {
     padding-bottom: calc(0.5rem + var(--crouton-under-bar));
   }
+  /* a footer (the sidebar's user pill, #5194) is the panel's last box: it carries the under-bar length so the pill stays on screen; the list no longer needs it */
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=body]:has(+ [data-slot=footer]) { padding-bottom: 0.5rem; }
+  body:has(.crouton-doc-scroll) [data-slot=content][role=dialog]:is(.inset-y-0, .inset-0) > [data-slot=footer] {
+    padding-bottom: calc(0.75rem + var(--crouton-under-bar));
+  }
 }
