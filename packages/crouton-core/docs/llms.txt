@@ -16,6 +16,7 @@
 - `CroutonDeleteButton`: Themed delete button
 - `CroutonDependentFieldCardMini`: Shows dependent field values, resolving ID references from the parent item
 - `CroutonDetail`: Generic detail view using display config
+- `CroutonFilterButton`: Filters button with an active-count badge that opens a popover (wide) or right slide-out (narrow); owns no filter logic
 - `CroutonFormActionButton`: Submit button for a collection form action (create, update, delete)
 - `CroutonFormColorPicker`: Color picker with preset swatches and a custom picker
 - `CroutonFormDependentFieldLoader`: Loads the custom or default input for a dependent form field
