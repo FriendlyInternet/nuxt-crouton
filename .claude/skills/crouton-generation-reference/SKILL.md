@@ -200,9 +200,7 @@ Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer /
 
 **Rollback does NOT touch the database**: no migration is reverted, no table dropped, no rows deleted. Clean those up separately (a follow-up migration, or accept the orphan table on throwaway POCs).
 
-**Regeneration**: re-running `crouton config` / `crouton <layer> <collection>` **overwrites every generated file unconditionally** — `writeScaffold` has no file-existence guard (`fsp.writeFile` loop at `generate-collection.ts:1074-1078`; code-derived, not reproduced end-to-end). Two consequences:
-- The generated file headers saying "regeneration requires --force flag" are stale; `--force` actually means (a) proceed despite missing package dependencies (`:747-754`) and (b) override schema-index export conflicts (`:373-384`).
-- **Hand edits inside generated files are lost on regeneration — including the "editable" `seed.json`** (it is in the unconditional write list, `:1042-1049`). Edit `seed.json` only if you won't regenerate, or re-apply edits after. If you customize a Form, put your own `<Layer><Plural>Form.vue` in the app's `app/components` (it wins) rather than editing the generated one.
+**Regeneration**: since #1260, re-running `crouton config` / `crouton <layer> <collection>` without `--force` **keeps existing scaffold files** (`⏭ preserved N existing file(s)`) and only writes missing ones. The run stops before writing anything when a new file needs something a kept file lacks (#4439), or when the schema's field names differ from the kept `types.ts` `Fields:` line (#5172 — `crouton config` checks every targeted collection first). `--force` rewrites every scaffold file — **including hand edits and `seed.json`** — lists changed files as `↻ rewrote <file>` and warns `⚠ had uncommitted edits, now overwritten: …`. So: commit, run with `--force`, restore edits via `git diff`. To keep a custom Form across `--force`, eject it — put your own `<Layer><Plural>Form.vue` in the app's `app/components` (it wins) rather than editing the generated one.
 
 ## 9. Doc drift in this domain
 
