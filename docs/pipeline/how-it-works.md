@@ -134,7 +134,7 @@ exact word they reply.
 
 A blocked run is resumed only by the owner's reply (the owner is a login, #4168; others' replies resume nothing) on the issue (the `resume` job in `on-comment.yml`). Each reply to an open question also gets one plain line at the end of that question saying how it was read (for example "read as **yes** → re-planning with your yes", or "read as **your answer** → rewriting the ticket with it" on a ticket rewrite's question); a newer reply replaces it (the `receipt` job, `scripts/lib/reply-receipt.mjs`, #4207).
 
-**Stale epic branch.** The owner comments `/fresh-branch` on the epic; the `fresh-branch` job in `on-comment.yml` (`scripts/fresh-epic-branch.mjs`) renames the branch to `archive/<name>` and lists what was left on it, and the next worker run recreates it from main (`scripts/sync-epic-branch.sh`). It refuses a branch whose name does not start with `epic/<N>-` (a child epic is pointed to its parent) and refuses when it cannot list what the branch holds.
+**Stale epic branch.** The owner comments `/fresh-branch` on the epic; the `fresh-branch` job in `on-comment.yml` (`scripts/fresh-epic-branch.mjs`) copies the branch to `archive/<name>` and deletes the old name (rolling the copy back if the delete is refused), finds the branch by its `epic/<N>-` name when no open ticket names it, and lists what was left on it, and the next worker run recreates it from main (`scripts/sync-epic-branch.sh`). It refuses a branch whose name does not start with `epic/<N>-` (a child epic is pointed to its parent) and refuses when it cannot list what the branch holds.
 
 ## Every workflow, by line
 
