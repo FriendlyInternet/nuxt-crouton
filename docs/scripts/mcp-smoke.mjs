@@ -119,6 +119,15 @@ await run('get_page features/assets', async () => {
   const r = await call('get_page', { path: '/features/assets' })
   check('get_page /features/assets', !r.isError && r.text.includes('empty stub') && !r.text.includes('useCroutonAssets') && !r.text.includes('Page not found'), r.text)
 })
+// covers: T3 — section 6 (Features, part 3) of #3168 / #5254: the rewritten bookings page is
+// served. It names the real locations route; the old page sent readers to a dashboard route that
+// no package ships.
+await run('get_page features/bookings', async () => {
+  const r = await call('get_page', { path: '/features/bookings' })
+  const ok = !r.isError && r.text.includes('/bookings/locations')
+    && !r.text.includes('/dashboard/[team]/settings/email-templates') && !r.text.includes('Page not found')
+  check('get_page /features/bookings', ok, r.text)
+})
 // covers: T4 — section 6 (Features, part 2) of #3168 / #5234: the rewritten collaboration page is
 // served. The real build-time env var is named; the stale app-side Durable Object binding is not.
 await run('get_page features/collaboration', async () => {

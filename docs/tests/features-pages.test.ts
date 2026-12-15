@@ -15,13 +15,23 @@ const SLUGS = ['internationalization', 'rich-text', 'assets', 'events', 'maps', 
   'admin', 'export', 'collaboration', 'email', 'pages', 'bookings', 'sales']
 const REWRITTEN = ['1.internationalization.md', '6.rich-text.md', '7.assets.md', '10.maps.md',
   // #5234 (part 2): events, export, collaboration, email
-  '9.events.md', '15.export.md', '16.collaboration.md', '17.email.md']
+  '9.events.md', '15.export.md', '16.collaboration.md', '17.email.md',
+  // #5254 (part 3): pages, bookings, sales, admin
+  '18.pages.md', '19.bookings.md', '20.sales.md', '14.admin.md']
 const BANNED = ['seed-translations', 'useI18n(', 'useCroutonAssets(',
   // #5234: the email templates are plain Vue SFCs; the collab binding is set by the deploy;
   // record-activity is not in crouton-events' exports
-  'Vue Email', 'COLLAB_ROOMS', 'server/utils/record-activity']
-/** A bare EMAIL_FROM (the real env var is NUXT_EMAIL_FROM). */
-const BANNED_PATTERNS = [/(?<!NUXT_)EMAIL_FROM/]
+  'Vue Email', 'COLLAB_ROOMS', 'server/utils/record-activity',
+  // #5254: usePageBlocks doesn't exist; the bookings templates live under /admin/<team>/bookings;
+  // sales ships its collections and routes (no ./layers/sales, no /api/sales/); crouton-admin's
+  // components have no prefix and nothing reads crouton.admin.routePrefix
+  'usePageBlocks', '/dashboard/[team]/settings/email-templates', './layers/sales', '/api/sales/',
+  '<AdminDashboard', '<AdminUserList', 'routePrefix']
+/**
+ * A bare EMAIL_FROM (the real env var is NUXT_EMAIL_FROM).
+ * #5254: an admin pages route (the page editor is /workspace; /pages-preview stays allowed).
+ */
+const BANNED_PATTERNS = [/(?<!NUXT_)EMAIL_FROM/, /\/admin\/(?:\[team\]|<team>)\/pages(?![\w-])/]
 
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -91,6 +101,7 @@ describe('Features pages (#5219)', () => {
   })
 
   // covers: T1
+  // #5254 (part 3) extends REWRITTEN, BANNED and BANNED_PATTERNS for pages, bookings, sales, admin.
   for (const file of REWRITTEN) {
     it(`${file} is at most 1,100 words of prose and names nothing banned`, () => {
       const md = readFileSync(join(featuresDir, file), 'utf8')

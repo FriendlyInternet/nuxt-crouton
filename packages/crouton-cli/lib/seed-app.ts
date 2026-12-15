@@ -37,6 +37,8 @@ export interface SeedAppOptions {
 interface LoadedProviders {
   providers: Array<{ id: string, dependsOn?: string[], seed: Function }>
   createPageWithBlocks?: Function
+  /** crouton-pages' switch for the app's `crouton.pages.json` (#5265). */
+  setAppPages?: Function
 }
 
 /**
@@ -146,6 +148,7 @@ async function discoverProviders(
 ): Promise<LoadedProviders> {
   const providers: LoadedProviders['providers'] = []
   let createPageWithBlocks: Function | undefined
+  let setAppPages: Function | undefined
 
   for (const name of croutonDeps) {
     let mod: any
@@ -163,9 +166,12 @@ async function discoverProviders(
     if (typeof mod?.createPageWithBlocks === 'function') {
       createPageWithBlocks = mod.createPageWithBlocks
     }
+    if (typeof mod?.setAppPages === 'function') {
+      setAppPages = mod.setAppPages
+    }
   }
 
-  return { providers, createPageWithBlocks }
+  return { providers, createPageWithBlocks, setAppPages }
 }
 
 /**
@@ -354,6 +360,47 @@ export function collectDefaultLayoutSql(appDir: string, core: any, teamId: strin
   return core.buildUpsert('layout_configs', { teamId, id }, values, { immutable: ['createdAt'] })
 }
 
+/**
+ * Read the app's sample pages (`crouton.pages.json`, #5265) for crouton-pages'
+ * `setAppPages`. `null` when there is no file, when the app does not extend
+ * `@fyit/crouton-pages` (no `pages_pages` table), or when the file is unparseable
+ * or has no `pages` array — the pages provider then seeds its Welkom page as before.
+ * Per-entry checks (parents, loops, duplicate slugs) live in crouton-pages.
+ */
+export function readAppPagesFile(appDir: string): any[] | null {
+  const pagesPath = join(appDir, 'crouton.pages.json')
+  if (!existsSync(pagesPath)) return null
+  if (!resolveExtendedPackages(appDir).includes('crouton-pages')) {
+    consola.info('Skipping crouton.pages.json — the app does not extend @fyit/crouton-pages, so there is no pages_pages table')
+    return null
+  }
+  const pages = parsePagesList(pagesPath)
+  if (pages) consola.info(`Discovered ${pages.length} app page(s) in crouton.pages.json — they replace the Welkom demo page`)
+  return pages
+}
+
+function tryParseJson(text: string): any {
+  try {
+    return JSON.parse(text)
+  }
+  catch {
+    return null
+  }
+}
+
+/** The file's `pages` array, or null (with a warning) when it is unparseable or has none. */
+function parsePagesList(pagesPath: string): any[] | null {
+  const pages = tryParseJson(readFileSync(pagesPath, 'utf8'))?.pages
+  if (Array.isArray(pages)) return pages
+  consola.warn('Skipping unparseable crouton.pages.json')
+  return null
+}
+
+/** Always hand crouton-pages the file (or `null`) so a cached module never keeps old pages. */
+function handAppPages(setAppPages: Function | undefined, appDir: string): void {
+  setAppPages?.(readAppPagesFile(appDir), { warn: (m: string) => consola.warn(m) })
+}
+
 /** Where a LOCAL seed must land: the sqlite file `nuxt dev` (`hub: { db: 'sqlite' }`) reads. */
 export function localSeedDbPath(appDir: string): string {
   return join(appDir, '.data', 'db', 'sqlite.db')
@@ -411,17 +458,19 @@ export function runLocalSeed(appDir: string, sql: string): void {
  * isn't in this app (e.g. bookings, pulled in transitively but never extended) warns + is
  * skipped rather than sinking the auth team + the app's own rows.
  */
-async function buildSeedChunks(opts: {
+export async function buildSeedChunks(opts: {
   core: any
   providers: LoadedProviders['providers']
   createPageWithBlocks?: Function
+  setAppPages?: Function
   appDir: string
   teamSlug: string
   teamId: string
   locale: string
 }): Promise<Array<{ label: string, sql: string }>> {
-  const { core, providers, createPageWithBlocks, appDir, teamSlug, teamId, locale } = opts
+  const { core, providers, createPageWithBlocks, setAppPages, appDir, teamSlug, teamId, locale } = opts
   const chunks: Array<{ label: string, sql: string }> = []
+  handAppPages(setAppPages, appDir) // #5265
   for (const provider of providers) {
     const psql: string = await core.collectSeedSql({
       providers: [provider], teamSlug, teamId, locale, createPageWithBlocks,
@@ -515,7 +564,7 @@ export async function seedApp(options: SeedAppOptions): Promise<string> {
   })
 
   const croutonDeps = discoverCroutonPackageNames(appDir)
-  const { providers, createPageWithBlocks } = await discoverProviders(jiti, croutonDeps)
+  const { providers, createPageWithBlocks, setAppPages } = await discoverProviders(jiti, croutonDeps)
 
   const core: any = await tsImport(jiti, '@fyit/crouton-core/shared/seed')
   const teamId = core.seedOrgId(teamSlug)
@@ -523,7 +572,7 @@ export async function seedApp(options: SeedAppOptions): Promise<string> {
   // Independent chunks (#1370) — see buildSeedChunks: a provider whose table isn't in this app
   // warns + is skipped instead of sinking the whole seed.
   const chunks = await buildSeedChunks({
-    core, providers, createPageWithBlocks, appDir,
+    core, providers, createPageWithBlocks, setAppPages, appDir,
     teamSlug, teamId, locale,
   })
 
