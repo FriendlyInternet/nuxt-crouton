@@ -46,7 +46,8 @@ const { t } = useT()
 const route = useRoute()
 const { user, userInitials, dropdownItems, preferenceItems } = useUserMenuItems()
 const { currentTeam, currentRole } = useTeam()
-// "See all" activity opens the activity page: `activity:view` (#4105); browser-only (cached public pages)
+// "See all" activity: `activity:view` (#4105); browser-only (cached public pages). It opens the
+// activity sheet when crouton-events provides one, else the page (#5195)
 const canViewActivity = useCan('activity:view', { server: false })
 const { current, recent, unread, markAllSeen, dismiss, refreshTeamEvents } = useCroutonStatus()
 // Timed messages + page notices (`<CroutonPillNotice>`, #4612); retry is the error message's action
@@ -143,6 +144,8 @@ if (props.placement === 'fixed') {
 // Extra groups from another package (crouton-feedback's "Developer" row on test builds, #4686).
 // While they show, count this pill so the floating glasses button can step aside; browser-only.
 const pillExtras = useNuxtApp().$croutonUserPillExtras
+// The activity sheet opener from crouton-events (#5195); absent → "See all" links to the page
+const activitySheet = useNuxtApp().$croutonActivitySheet
 const extrasHosts = useState<number>('crouton-user-pill-extras-hosts', () => 0)
 let extrasHeld = false
 let stopExtrasWatch: (() => void) | undefined
@@ -201,9 +204,12 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       } as DropdownMenuItem))
     : []
 
-  const seeAll: DropdownMenuItem | null = hasApp('events') && teamSlug.value && canViewActivity.value
-    ? { label: t('userPill.seeAll'), icon: 'i-lucide-list', to: `/admin/${teamSlug.value}/activity` } as DropdownMenuItem
-    : null
+  const seeAll = buildSeeAllItem({
+    label: t('userPill.seeAll'),
+    teamSlug: teamSlug.value,
+    allowed: hasApp('events') && !!canViewActivity.value,
+    open: activitySheet?.open
+  })
 
   // Recent entries + "See all" live in one slide-out, like "Langue" (#3986)
   const recentItem = buildRecentMenuItem({ label: t('userPill.recent'), entries: recentEntries, seeAll })
