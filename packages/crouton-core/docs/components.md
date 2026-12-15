@@ -371,6 +371,24 @@ File: `app/components/FormRepeater.vue`
 | --- | --- |
 | `update:modelValue` | `[value: any[]]` |
 
+## CroutonFullscreenHeader
+
+Top row of a full-screen pop-up: a back arrow, the title, and optional buttons at the right
+
+File: `app/components/FullscreenHeader.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `title` | `string` | - | yes | The title shown next to the back arrow (truncated when too long) |
+
+| Event | Payload |
+| --- | --- |
+| `back` | `[]` |
+
+| Slot | Props |
+| --- | --- |
+| `actions` | `any` |
+
 ## CroutonIconPicker
 
 Searchable icon picker using the Iconify public API

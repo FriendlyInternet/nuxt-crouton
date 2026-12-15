@@ -290,7 +290,7 @@ defineExpose({
           />
         </div>
 
-        <!-- Calendar: its label row sits under the location tabs; the month ↔ week toggle at its left end, #toolbar-end (the close X) at its right end (#4516) -->
+        <!-- Calendar: its label row sits under the location tabs; the month ↔ week toggle at its left end (#4516); the full-screen ← lives in the modal's CroutonFullscreenHeader (#5197) -->
         <div class="px-2 pb-2">
           <CroutonBookingsCalendar
             v-model:filters="filterState"
@@ -310,9 +310,6 @@ defineExpose({
           >
             <template #header-start>
               <CroutonBookingsCalendarFoldHandle v-model="calendarView" />
-            </template>
-            <template v-if="$slots['toolbar-end']" #header-end>
-              <slot name="toolbar-end" />
             </template>
           </CroutonBookingsCalendar>
         </div>

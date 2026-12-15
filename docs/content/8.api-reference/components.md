@@ -314,6 +314,14 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 | --- | --- | --- | --- |
 | `modelValue` | `OptionItemData` | yes |  |
 
+## CroutonFullscreenHeader
+
+The top row of a full-screen pop-up (#5197): a fixed ← back arrow, the title, and optional buttons at the right end. No border (the UModal content's divide-y draws the line) and no safe-area padding (the modal content owns it).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | The title shown next to the back arrow (truncated when too long) |
+
 ## CroutonIconPicker
 
 Icon Picker Searchable icon picker using the Iconify public API. Supports collection filtering and manual input fallback.

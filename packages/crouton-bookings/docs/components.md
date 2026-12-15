@@ -192,10 +192,6 @@ File: `app/components/Panel.vue`
 | `updated` | `[]` |
 | `emailSent` | `[]` |
 
-| Slot | Props |
-| --- | --- |
-| `toolbar-end` | `{}` |
-
 ## CroutonBookingsSlotIndicator
 
 Visual slot availability indicator

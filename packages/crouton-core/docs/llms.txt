@@ -24,6 +24,7 @@
 - `CroutonFormOptionsSelect`: Select menu for options from a settings collection
 - `CroutonFormReferenceSelect`: Single or multiple select for references to another collection
 - `CroutonFormRepeater`: Repeatable list of form items with drag-to-reorder
+- `CroutonFullscreenHeader`: Top row of a full-screen pop-up: a back arrow, the title, and optional buttons at the right
 - `CroutonIconPicker`: Searchable icon picker using the Iconify public API
 - `CroutonImageCropper`: Image crop area with a rotate toolbar
 - `CroutonImageUpload`: File picker with optional crop support

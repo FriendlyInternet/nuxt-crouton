@@ -1,7 +1,8 @@
 /**
  * #4516 — the panel's top row is the location tab row; under it the calendar's own
- * month/week label row, with the full-screen close (`#toolbar-end`) at its right end
- * and the month ↔ week toggle at its left end (`#header-start`); no row under the
+ * month/week label row, with nothing at its right end (the full-screen ← lives in the
+ * modal's `CroutonFullscreenHeader`, #5197) and the month ↔ week toggle at its left
+ * end (`#header-start`); no row under the
  * calendar, whose bottom is the fixed block's one divider. Reads the real .vue
  * templates (the SFCs need the Nuxt UI runtime to mount), same style as
  * location-tabs-template.test.ts.
@@ -57,14 +58,14 @@ describe('panel header row + fold handle (#4516)', () => {
     expect(calendar.source).toMatch(/'today':\s*\[\]/)
   })
 
-  it('Panel has no showCalendar; toolbar-end goes onto the calendar label row; the label runs goToToday', () => {
+  // covers: T4
+  it('Panel has no showCalendar; no toolbar-end on the calendar row (#5197); the label runs goToToday', () => {
     expect(panel.source).not.toMatch(/showCalendar/)
     const [cal] = find(panel.ast, 'CroutonBookingsCalendar')
     expect(cal).toBeTruthy()
     expect(directive(cal, 'on', 'today')).toBe('onGoToToday')
-    const tpl = slotTemplate(cal, 'header-end')
-    expect(tpl).toBeTruthy()
-    expect(find(tpl, 'slot').some(s => (s.props ?? []).some((p: Node) => p.name === 'name' && p.value?.content === 'toolbar-end'))).toBe(true)
+    expect(slotTemplate(cal, 'header-end')).toBeUndefined()
+    expect(panel.source).not.toMatch(/toolbar-end/)
     // the calendar always renders (no fold-away v-if any more)
     expect(directive(cal, 'if')).toBeUndefined()
     expect(panel.source).toMatch(/const onGoToToday = store\.goToToday/)
@@ -95,9 +96,11 @@ describe('panel header row + fold handle (#4516)', () => {
     expect(find(block, 'CroutonBookingsLocationTabs')).toHaveLength(1)
   })
 
-  it('the handle label exists in every locale', () => {
+  // covers: T4
+  it('the handle label exists in every locale; the orphaned closeFullScreen key is gone (#5197)', () => {
     for (const lang of ['en', 'nl', 'fr']) {
       const json = JSON.parse(readFileSync(resolve(__dirname, `../i18n/locales/${lang}.json`), 'utf8'))
+      expect(json.bookings.admin.closeFullScreen, lang).toBeUndefined()
       expect(typeof json.bookings.panel.calendarHandle).toBe('string')
       expect(json.bookings.panel.calendarHandle.length).toBeGreaterThan(0)
     }
