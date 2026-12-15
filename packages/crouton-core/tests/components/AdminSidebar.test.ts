@@ -104,8 +104,7 @@ const UserPillStub = defineComponent({
     placement: String,
     menuSide: String,
     floatingStatus: { type: Boolean, default: undefined },
-    compact: String,
-    onTop: { type: Boolean, default: undefined }
+    compact: String
   },
   setup(props) {
     return () => h('div', {
@@ -113,8 +112,7 @@ const UserPillStub = defineComponent({
       'data-placement': props.placement,
       'data-menu-side': props.menuSide,
       'data-floating-status': String(props.floatingStatus),
-      'data-compact': props.compact,
-      'data-on-top': String(props.onTop)
+      'data-compact': props.compact
     })
   }
 })
@@ -148,7 +146,6 @@ describe('AdminSidebar footer user pill (#5194)', () => {
     expect(pill!.getAttribute('data-menu-side')).toBe('top')
     expect(pill!.getAttribute('data-floating-status')).toBe('false')
     expect(pill!.getAttribute('data-compact')).toBe('never')
-    expect(pill!.getAttribute('data-on-top')).not.toBe('true')
   })
 
   it('shows the avatar only when the sidebar is collapsed', async () => {

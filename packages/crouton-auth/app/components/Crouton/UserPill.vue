@@ -28,8 +28,6 @@ interface Props {
   placement?: 'fixed' | 'inline'
   /** Extra menu items (e.g. "Manage site"), rendered above sign out */
   extraItems?: DropdownMenuItem[]
-  /** fixed only, mounted in #teleports: draw above every slide-over, drawer and modal */
-  onTop?: boolean
   /** Show messages and page notices in the pill itself; false when a CroutonStatusBar shows them (admin layouts, #5193) */
   floatingStatus?: boolean
   /** Which way the menus open; default: up for fixed, down for inline */
@@ -41,7 +39,6 @@ const props = withDefaults(defineProps<Props>(), {
   compact: 'auto',
   placement: 'fixed',
   extraItems: () => [],
-  onTop: false,
   floatingStatus: true
 })
 
@@ -56,7 +53,6 @@ const { current, recent, unread, markAllSeen, dismiss, refreshTeamEvents } = use
 const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('userPill.retry') } })
 const { hasApp } = useCroutonApps()
 const { teamSlug } = useTeamContext()
-// While the account panel is open the pill drops its z-50 and sits under that sheet (#5077)
 const { isOpen: accountPanelOpen } = useAccountSettingsModal()
 // Mirrored for crouton-core's CroutonStatusBar, which can't read the crouton-auth modal (#5193); browser-only
 const accountSheetOpen = useState<boolean>('crouton-account-sheet-open', () => false)
@@ -135,20 +131,6 @@ const visible = computed(() => (isMember.value && showControls.value) || isVisit
 // Page notices show here only while the slide-out exists (never the guest button) and the pill
 // shows messages itself (not with floatingStatus=false, #5193); browser-only
 useCroutonPillHost(() => visible.value && !showGuest.value && props.showStatus && props.floatingStatus)
-
-// onTop: the parent mounts the pill in #teleports (admin layouts), where z-50 competes at the
-// page's top level, above every Nuxt UI overlay (they carry no z-index) — inside UDashboardGroup
-// (fixed) z-50 was capped (#5077)
-const teleported = computed(() => props.onTop && props.placement === 'fixed')
-const pillLayer = computed(() => {
-  if (!teleported.value) return 'z-50'
-  // pointer-events-auto undoes a modal's body{pointer-events:none}
-  return accountPanelOpen.value ? 'pointer-events-auto' : 'z-50 pointer-events-auto'
-})
-// Stop the tap reaching an open slide-over/modal's outside-click handler, so it stays open
-function onRootPointerdown(e: PointerEvent) {
-  if (teleported.value) e.stopPropagation()
-}
 
 // A fixed pill sets --crouton-pill-space on :root (fixed values per state, utils/pillSpace.ts),
 // so page panels and body-level slide-overs can end above it; server-rendered, no jump
@@ -250,9 +232,8 @@ function onOpenChange(open: boolean) {
   <!-- Bottom gap: the home-indicator inset minus 20px still clears the indicator bar. Phones (below sm) get no floor of our own — Safari's floating bar already adds its gap; sm and up keep the 12px floor. The pill's space comes from pillSpaceCss (utils/pillSpace.ts); keep its numbers in step with the bottom offsets here (#4612, #4571, #5077) -->
   <!-- fallow-ignore-next-line complexity -->
   <div v-if="visible"
-    @pointerdown="onRootPointerdown"
     :class="placement === 'fixed'
-      ? ['fixed', pillLayer, 'left-3 bottom-[max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem))] sm:bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_1.25rem))]', widePill ? 'max-sm:right-3' : '']
+      ? ['fixed', 'z-50', 'left-3 bottom-[max(0px,calc(env(safe-area-inset-bottom)_-_1.25rem))] sm:bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_1.25rem))]', widePill ? 'max-sm:right-3' : '']
       : 'relative shrink-0'"
   >
     <UDropdownMenu
