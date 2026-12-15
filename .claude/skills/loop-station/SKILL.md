@@ -37,7 +37,8 @@ Walking root `CLAUDE.md` **plus every file it `@imports`** (`AGENTS.md` — Clau
 - **tokens per artifact** — via Anthropic `count_tokens` when `ANTHROPIC_API_KEY`
   is set (free, deterministic), else a deterministic lexical heuristic; the record's
   `tokenizerNote` says why the real counter was not used. The
-  record carries `tokenizer` so a trend is never silently compared across rulers.
+  record carries `tokenizer` and, for the real counter, `tokenizerModel` (the model sent to
+  `count_tokens`, default `claude-haiku-4-5-20251001`, override `LOOP_STATION_COUNT_MODEL`) so a trend is never silently compared across rulers.
 - **lexical redundancy** — shingle-containment (8-word shingles). Corpus % of
   duplicated shingle occurrences (intra- *and* cross-file restatement), each
   file's self-redundancy, and the top restated artifact pairs (e.g. the

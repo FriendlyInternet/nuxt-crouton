@@ -17,9 +17,14 @@
 
 const ENDPOINT = 'https://api.anthropic.com/v1/messages/count_tokens'
 const ANTHROPIC_VERSION = '2023-06-01'
-// count_tokens needs a model; the count is stable across the modern Claude
-// family for our purposes. Overridable for when the default is retired.
-const MODEL = process.env.LOOP_STATION_COUNT_MODEL || 'claude-sonnet-4-5'
+// count_tokens needs a model. The name is pinned on purpose, and it is the same
+// name scripts/provider-key-canary.mjs sends — so the daily key canary proves
+// the name is still live (the old default, retired upstream, 404'd silently into
+// the heuristic, #5246). If the canary's model changes, change this one too.
+// Not read from .claude/pipeline-models.json: those names are for Claude Code on
+// the subscription token, and a pipeline model change would silently change the
+// counts under the same `anthropic` label. Override: LOOP_STATION_COUNT_MODEL.
+export const DEFAULT_COUNT_MODEL = 'claude-haiku-4-5-20251001'
 
 /**
  * Deterministic lexical token estimate — a stand-in when the API is unavailable.
@@ -42,7 +47,7 @@ export function redactReason(text, apiKey) {
   return out.length > 200 ? out.slice(0, 200) : out
 }
 
-async function apiCountTokens(text, apiKey, fetchImpl = globalThis.fetch) {
+async function apiCountTokens(text, apiKey, model, fetchImpl = globalThis.fetch) {
   const res = await fetchImpl(ENDPOINT, {
     method: 'POST',
     headers: {
@@ -51,7 +56,7 @@ async function apiCountTokens(text, apiKey, fetchImpl = globalThis.fetch) {
       'content-type': 'application/json'
     },
     body: JSON.stringify({
-      model: MODEL,
+      model,
       // A single user message of the raw text — we're measuring the artifact's
       // own token weight, not a full prompt envelope.
       messages: [{ role: 'user', content: text || ' ' }]
@@ -78,9 +83,11 @@ async function apiCountTokens(text, apiKey, fetchImpl = globalThis.fetch) {
 /**
  * Build a counter bound to one tokenizer for the whole run. Probes the API once
  * (a tiny call) and, if it works, uses it for every artifact; otherwise every
- * artifact is counted heuristically. Returns `{ tokenizer, count, fallbackReason }`
- * where `count(text) -> Promise<number>` and `fallbackReason` says why the real
- * counter was not used (`null` when it was) — redacted, at most 200 characters (#5237).
+ * artifact is counted heuristically. Returns `{ tokenizer, model, count, fallbackReason }`
+ * where `count(text) -> Promise<number>`, `model` is the model sent to count_tokens
+ * (`null` on the heuristic — no model counted, #5246) and `fallbackReason` says why
+ * the real counter was not used (`null` when it was) — redacted, at most 200
+ * characters (#5237).
  *
  * `env` lets a caller (or a test) pass its own environment, so the result never
  * depends on whether the machine has a key exported.
@@ -93,20 +100,27 @@ export async function makeCounter({
 } = {}) {
   const heuristic = (fallbackReason) => ({
     tokenizer: 'heuristic',
+    model: null,
     count: async (t) => heuristicTokens(t),
     fallbackReason
   })
+  const model = env.LOOP_STATION_COUNT_MODEL || DEFAULT_COUNT_MODEL
   if (force === 'heuristic') return heuristic('LOOP_STATION_FORCE_HEURISTIC set')
   if (!apiKey) return heuristic('no ANTHROPIC_API_KEY')
   // Probe: if the key/endpoint is healthy, commit to the API for the run; if the
   // probe fails (bad key, no credit, egress blocked) fall back rather than abort the
   // gather — and keep the reason so the report can say why.
   try {
-    await apiCountTokens('probe', apiKey, fetchImpl)
+    await apiCountTokens('probe', apiKey, model, fetchImpl)
   } catch (err) {
     const reason = redactReason(err?.message || String(err), apiKey)
     env.LOOP_STATION_DEBUG && console.error(`[loop-station] count_tokens probe failed, using heuristic: ${reason}`)
     return heuristic(reason)
   }
-  return { tokenizer: 'anthropic', count: async (t) => apiCountTokens(t, apiKey, fetchImpl), fallbackReason: null }
+  return {
+    tokenizer: 'anthropic',
+    model,
+    count: async (t) => apiCountTokens(t, apiKey, model, fetchImpl),
+    fallbackReason: null
+  }
 }
