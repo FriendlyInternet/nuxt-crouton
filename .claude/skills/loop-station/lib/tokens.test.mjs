@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeCounter, redactReason } from './tokens.mjs'
+import { makeCounter, redactReason, DEFAULT_COUNT_MODEL } from './tokens.mjs'
 
 const KEY = 'sk-ant-test-KEY'
 
@@ -61,6 +61,44 @@ test('a healthy probe → anthropic, fallbackReason null, counts through the inj
   assert.equal(c.tokenizer, 'anthropic')
   assert.equal(c.fallbackReason, null)
   assert.equal(await c.count('anything'), 3)
+})
+
+// #5246 — the model actually sent to count_tokens, captured from the request body.
+const capturingFetch = (sent) => async (url, init) => {
+  sent.push(JSON.parse(init.body).model)
+  return {
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ input_tokens: 3 }),
+    json: async () => ({ input_tokens: 3 })
+  }
+}
+
+// T1
+test('no override → probe and count send claude-haiku-4-5-20251001, and it is returned as model', async () => {
+  assert.equal(DEFAULT_COUNT_MODEL, 'claude-haiku-4-5-20251001')
+  const sent = []
+  const c = await makeCounter({ apiKey: KEY, env: {}, fetch: capturingFetch(sent) })
+  await c.count('anything')
+  assert.equal(c.tokenizer, 'anthropic')
+  assert.equal(c.model, 'claude-haiku-4-5-20251001')
+  assert.deepEqual(sent, ['claude-haiku-4-5-20251001', 'claude-haiku-4-5-20251001'])
+})
+
+// T2
+test('LOOP_STATION_COUNT_MODEL in the injected env is sent and returned; heuristic returns model null', async () => {
+  const sent = []
+  const c = await makeCounter({ apiKey: KEY, env: { LOOP_STATION_COUNT_MODEL: 'x' }, fetch: capturingFetch(sent) })
+  await c.count('anything')
+  assert.equal(c.model, 'x')
+  assert.deepEqual(sent, ['x', 'x'])
+
+  const h = await makeCounter({ apiKey: undefined, env: { LOOP_STATION_COUNT_MODEL: 'x' } })
+  assert.equal(h.tokenizer, 'heuristic')
+  assert.equal(h.model, null)
+  const f = await makeCounter({ apiKey: KEY, env: {}, fetch: stubFetch(404, { error: { message: 'model: x' } }) })
+  assert.equal(f.tokenizer, 'heuristic')
+  assert.equal(f.model, null)
 })
 
 test('redactReason removes any sk-ant- token, not only the configured key', () => {

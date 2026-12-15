@@ -197,7 +197,7 @@ export async function gather({ root = ROOT, env = process.env } = {}) {
   const artifacts = collectArtifacts(root)
   const workflows = collectWorkflows(root)
 
-  const { tokenizer, count, fallbackReason } = await makeCounter({
+  const { tokenizer, model, count, fallbackReason } = await makeCounter({
     env,
     force: env.LOOP_STATION_FORCE_HEURISTIC ? 'heuristic' : undefined
   })
@@ -271,6 +271,7 @@ export async function gather({ root = ROOT, env = process.env } = {}) {
     commit: gitSha(root, env),
     pr: env.LOOP_STATION_PR ? Number(env.LOOP_STATION_PR) : null,
     tokenizer,
+    tokenizerModel: model ?? null,
     tokenizerNote: fallbackReason ?? null,
     totals: {
       tokens: totalTokens,
@@ -299,6 +300,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.stderr.write(
     `\n── Loop Station inventory ──────────────────────────────\n` +
       `tokenizer      ${record.tokenizer}\n` +
+      (record.tokenizerModel ? `model          ${record.tokenizerModel}\n` : '') +
       (record.tokenizerNote ? `note           ${record.tokenizerNote}\n` : '') +
       `always-on      ${k(record.totals.alwaysOnTokens)} tok  [${c.length.score}]\n` +
       (desc ? `descriptions   ${k(desc.tokens)} tok\n` : '') +
