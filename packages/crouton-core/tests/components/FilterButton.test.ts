@@ -29,9 +29,10 @@ const stubs = {
   },
   UBadge: { props: ['label'], template: '<span class="badge">{{ label }}</span>' },
   UPopover: { template: '<div class="popover"><slot /><div class="content"><slot name="content" /></div></div>' },
-  USlideover: {
-    props: ['ui'],
-    template: '<div class="slideover" :class="ui?.content"><slot /><slot name="body" /><slot name="footer" /></div>'
+  // Only the default (trigger) and #body slots render: a #footer slot would be pinned to the screen bottom
+  UDrawer: {
+    props: ['ui', 'direction', 'title'],
+    template: '<div class="drawer" :class="ui?.content" :data-direction="direction" :data-title="title"><slot /><div class="body"><slot name="body" /></div></div>'
   }
 }
 
@@ -89,7 +90,7 @@ describe('CroutonFilterButton — narrow (phone)', () => {
   it('the button shows no label text; its aria-label keeps the label and the count', async () => {
     mq.wide = false
     const w = await mountShell({ activeCount: 2 })
-    expect(w.find('.slideover').exists()).toBe(true)
+    expect(w.find('.drawer').exists()).toBe(true)
     expect(w.find('button').text()).toBe('2')
     expect(w.find('button').text()).not.toContain('filters.label')
     const aria = w.find('button').attributes('aria-label')!
@@ -109,8 +110,23 @@ describe('CroutonFilterButton — narrow (phone)', () => {
   it('the slide-out content ends above the user pill', async () => {
     mq.wide = false
     const w = await mountShell({ activeCount: 0 }, { footer: '<p class="clear">Clear all</p>' })
-    expect(w.find('.slideover').classes()).toContain('pb-(--crouton-pill-space)')
-    expect(w.find('.slideover .clear').exists()).toBe(true)
+    expect(w.find('.drawer').classes()).toContain('pb-(--crouton-pill-space)')
+    expect(w.find('.drawer .clear').exists()).toBe(true)
+  })
+
+  // covers: T2
+  it('opens a bottom drawer titled Filters with Clear all in the body directly under the filters', async () => {
+    mq.wide = false
+    const w = await mountShell(
+      { activeCount: 1 },
+      { default: '<p class="controls">Status</p>', footer: '<p class="clear">Clear all</p>' }
+    )
+    const drawer = w.find('.drawer')
+    expect(drawer.attributes('data-direction')).toBe('bottom')
+    expect(drawer.attributes('data-title')).toBe('filters.label')
+    const body = w.find('.drawer .body').html()
+    expect(body).toContain('class="controls"')
+    expect(body.indexOf('class="controls"')).toBeLessThan(body.indexOf('class="clear"'))
   })
 
   // covers: T2

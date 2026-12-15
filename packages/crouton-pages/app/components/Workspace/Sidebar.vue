@@ -46,6 +46,30 @@ const searchInputRef = ref<HTMLInputElement | null>(null)
 const filters = ref<PageFilters>(defaultPageFilters())
 const activeFilterCount = computed(() => countActivePageFilters(filters.value))
 const visibilityKeys = ['public', 'members', 'admin', 'scoped', 'hidden'] as const
+// Tile groups (#5211): icons as the pages list (Card.vue) + key-round for scoped
+const visibilityIcons: Record<typeof visibilityKeys[number], string> = {
+  public: 'i-lucide-globe',
+  members: 'i-lucide-users',
+  admin: 'i-lucide-shield',
+  scoped: 'i-lucide-key-round',
+  hidden: 'i-lucide-eye-off'
+}
+const statusKeys = ['draft', 'published'] as const
+const statusItems = computed(() => statusKeys.map(key => ({ label: t(`pages.status.${key}`), value: key })))
+const visibilityItems = computed(() => visibilityKeys.map(key => ({
+  label: t(`pages.visibility.${key}`),
+  value: key,
+  icon: visibilityIcons[key]
+})))
+// The groups read/write the boolean records, so page-filters.ts stays as is
+const statusSelected = computed<Array<typeof statusKeys[number]>>({
+  get: () => statusKeys.filter(k => filters.value.status[k]),
+  set: (keys) => { for (const k of statusKeys) filters.value.status[k] = keys.includes(k) }
+})
+const visibilitySelected = computed<Array<typeof visibilityKeys[number]>>({
+  get: () => visibilityKeys.filter(k => filters.value.visibility[k]),
+  set: (keys) => { for (const k of visibilityKeys) filters.value.visibility[k] = keys.includes(k) }
+})
 // Site languages (as Editor.vue); the Language picker only shows with more than one
 const siteLocales = computed(() =>
   (locales.value as Array<{ code: string, name?: string }>).map(l => ({ code: l.code, name: l.name }))
@@ -290,33 +314,24 @@ defineExpose({
         :active-count="activeFilterCount"
         class="shrink-0"
       >
-        <fieldset class="flex flex-col gap-2">
-          <legend class="text-xs font-medium text-muted mb-1">
-            {{ t('pages.fields.status') }}
-          </legend>
-          <UCheckbox
-            v-model="filters.status.draft"
-            :label="t('pages.status.draft')"
-            size="sm"
-          />
-          <UCheckbox
-            v-model="filters.status.published"
-            :label="t('pages.status.published')"
-            size="sm"
-          />
-        </fieldset>
-        <fieldset class="flex flex-col gap-2">
-          <legend class="text-xs font-medium text-muted mb-1">
-            {{ t('pages.fields.visibility') }}
-          </legend>
-          <UCheckbox
-            v-for="key in visibilityKeys"
-            :key="key"
-            v-model="filters.visibility[key]"
-            :label="t(`pages.visibility.${key}`)"
-            size="sm"
-          />
-        </fieldset>
+        <UCheckboxGroup
+          v-model="statusSelected"
+          :items="statusItems"
+          :legend="t('pages.fields.status')"
+          variant="card"
+          orientation="horizontal"
+          indicator="hidden"
+          size="sm"
+        />
+        <UCheckboxGroup
+          v-model="visibilitySelected"
+          :items="visibilityItems"
+          :legend="t('pages.fields.visibility')"
+          variant="card"
+          orientation="horizontal"
+          indicator="hidden"
+          size="sm"
+        />
         <fieldset
           v-if="siteLocales.length > 1"
           class="flex flex-col gap-2"
