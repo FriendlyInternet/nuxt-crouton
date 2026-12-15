@@ -1,0 +1,6 @@
+{
+  "title": { "type": "string", "meta": { "required": true, "maxLength": 200, "translatable": true, "label": "Title" } },
+  "summary": { "type": "text", "meta": { "translatable": true, "label": "Summary" } },
+  "topic": { "type": "string", "refTarget": "topics", "meta": { "required": true, "label": "Topic" } },
+  "position": { "type": "number", "meta": { "label": "Position" } }
+}

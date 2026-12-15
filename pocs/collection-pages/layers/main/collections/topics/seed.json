@@ -1,0 +1,16 @@
+{
+  "table": "main_topics",
+  "key": "title",
+  "rows": [
+    {
+      "title": "Nature",
+      "position": 1,
+      "translations": { "fr": { "title": "Nature" } }
+    },
+    {
+      "title": "Cities",
+      "position": 2,
+      "translations": { "fr": { "title": "Villes" } }
+    }
+  ]
+}
