@@ -183,7 +183,9 @@
     "deleteConfirm": "Êtes-vous sûr de vouloir supprimer ceci ?",
     "leaveConfirm": "Êtes-vous sûr de vouloir partir ?",
     "unsavedChanges": "Vous avez des modifications non enregistrées",
-    "discardChanges": "Annuler les modifications ?",
+    "saveAndContinue": "Enregistrer et continuer",
+    "leaveWithoutSaving": "Quitter sans enregistrer",
+    "stay": "Rester",
     "cannotUndo": "Cette action ne peut pas être annulée"
   },
   "time": {
