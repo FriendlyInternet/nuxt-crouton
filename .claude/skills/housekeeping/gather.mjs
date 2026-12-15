@@ -26,6 +26,7 @@ import { staleWorkThisLabels as collectStaleWorkThis } from '../../../scripts/li
 import { epicNoCi, okButConflicting } from '../../../scripts/lib/stuck-prs.mjs'
 import { fetchAllPages } from '../../../scripts/lib/gh-paginate.mjs'
 import { readDriftReport } from '../../../scripts/app-collection-drift.mjs'
+import { loopStationReadout } from '../../../scripts/lib/loop-station-budget.mjs'
 
 const REPO = process.env.DIGEST_REPO || 'FriendlyInternet/nuxt-crouton'
 const [OWNER, NAME] = REPO.split('/')
@@ -177,16 +178,8 @@ function loopStationBudget() {
     .filter(Boolean)
   const latest = recs[recs.length - 1]
   const prev = recs.length > 1 ? recs[recs.length - 2] : null
-  if (!latest) return null
-  const tok = (r) => r?.totals?.alwaysOnTokens ?? null
-  return {
-    alwaysOnTokens: tok(latest),
-    redundancyPct: latest.redundancy?.pct ?? null,
-    scorecard: latest.scorecard?.overall ?? null,
-    tokenizer: latest.tokenizer ?? null,
-    commit: latest.commit ?? null,
-    deltaTokens: prev && tok(latest) != null && tok(prev) != null ? tok(latest) - tok(prev) : null
-  }
+  // deltaTokens is null across a schema or tokenizer change (#5237).
+  return loopStationReadout(latest, prev)
 }
 
 // ── App collection drift (#3407) ──────────────────────────────────────────────
