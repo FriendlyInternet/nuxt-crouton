@@ -446,6 +446,12 @@ export interface CroutonAuthConfig {
    *   the UI also hides the "Create account" links. The site admin can still
    *   create users (server-side `auth.api` calls are trusted).
    *
+   * Site owner (#5192): `CROUTON_OWNER_EMAIL` is a server-only environment
+   * variable, NOT a config key. It is read at run time (per request). With
+   * `signup: 'invite'`, that e-mail can sign up without an invitation. In a
+   * `teams.defaultTeamSlug` app it becomes the team's owner instead of
+   * "whoever joins first". It never reaches the browser.
+   *
    * @default 'open'
    */
   signup?: 'open' | 'invite'
