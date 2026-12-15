@@ -23,6 +23,8 @@ interface TestStore { source: string, key: string, count: Ref<number>, bump: () 
 
 const blocks: CroutonLayoutBlockRegistry = {
   counter: { id: 'counter', name: 'Counter', description: '', icon: '', component: 'TestCounter' },
+  // Declares its own store source (#5206): a leaf of it with no `source` reads `test`.
+  'counter-default': { id: 'counter-default', name: 'Counter (default source)', description: '', icon: '', component: 'TestCounter', source: 'test' },
 }
 
 let setups: LayoutStoreContext[] = []
@@ -53,6 +55,9 @@ beforeEach(() => {
       counter: {
         props: (s: TestStore) => ({ count: s.count.value, label: s.source }),
         events: { bump: (s: TestStore) => s.bump() },
+      },
+      'counter-default': {
+        props: (s: TestStore) => ({ count: s.count.value, label: s.source }),
       },
     },
   })
@@ -162,6 +167,13 @@ describe('CroutonLayoutStoreScope', () => {
     expect(setups).toHaveLength(1)
     await w.findAll('.counter')[0]!.trigger('click')
     expect(w.findAll('.counter').map(b => b.text())).toEqual(['test: 1', 'test: 1'])
+  })
+
+  // covers: T3 (#5206)
+  it('(i) a renderer with no scope binds a leaf with no source to its block\'s declared store', () => {
+    const w = mount(LayoutRenderer, { props: { node: { type: 'leaf', blockId: 'counter-default' }, interactive: false }, global })
+    expect(w.find('.counter').attributes('data-label')).toBe('test')
+    expect(setups).toHaveLength(1)
   })
 
   it('(h) an edit in CroutonLayout emits a tree that still carries `sources`', () => {

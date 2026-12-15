@@ -27,7 +27,7 @@ import { BOARD_HIDDEN_KEY, isPaneHidden, type HiddenItem } from '~/utils/board-h
 import { useBoardDrag, type BoardDragPayload } from '~/utils/board-drag'
 import { placeBlock, movePaneToTarget, type BoardTarget } from '~/utils/board-target'
 import { paletteBlocksOf } from '~/utils/palette-blocks'
-import { withBlockSources, boardLayoutStores } from '~/utils/block-sources'
+import { boardLayoutStores } from '~/utils/block-sources'
 import { usePaletteMenu } from '~/utils/palette-menu'
 import type { BuilderPage } from '~~/layers/builder/collections/pages/types'
 
@@ -104,7 +104,7 @@ const boardKey = computed(() => `${currentId.value}:${activeBp.value ?? 'base'}`
 // Every store copy the whole tree needs, held above all panes (#2599), so blocks on
 // one page (Products + Order) read the same copy — one cart. BoardStoreScope updates
 // in place as blocks are added or removed, so the copies that stay keep their cart.
-const stores = computed(() => boardLayoutStores(tree.value))
+const stores = computed(() => boardLayoutStores(tree.value, blocks.value))
 
 // ── Hidden blocks → triggers ──────────────────────────────────────────────────
 const { hiddenSet, hiddenItems, navItems, allHidden, toggleHidden, setRecipe }
@@ -151,8 +151,8 @@ function ungroupSelected() {
 function newLeaf(blockId: string): LayoutLeaf {
   const def = blocks.value[blockId]
   const leaf: LayoutLeaf = { ...makeLeaf(blockId, def), id: Math.random().toString(36).slice(2, 8) }
-  // A bookings block is fed by the `bookings` layout store (#3651): seed its source.
-  return withBlockSources(def?.defaultConfig ? { ...leaf, config: { ...def.defaultConfig } } : leaf) as LayoutLeaf
+  // `makeLeaf` seeds the block's declared store `source` (#5206).
+  return def?.defaultConfig ? { ...leaf, config: { ...def.defaultConfig } } : leaf
 }
 
 function onDrop(at: NodePath, edge: DropEdge, payload: BoardDragPayload, target: BoardTarget) {
@@ -162,7 +162,7 @@ function onDrop(at: NodePath, edge: DropEdge, payload: BoardDragPayload, target:
     // Centre on a leaf swaps the block; an edge lands beside (flattening into a
     // parallel split, wrapping otherwise); the page's / a group's edge lands beside
     // the whole page / group (#3916).
-    if (target.scope === 'pane' && edge === 'center') return writeRoot(withBlockSources(dropBlock(r, at, payload.blockId, 'center', blocks.value[payload.blockId])))
+    if (target.scope === 'pane' && edge === 'center') return writeRoot(dropBlock(r, at, payload.blockId, 'center', blocks.value[payload.blockId]))
     return writeRoot(placeBlock(r, target, newLeaf(payload.blockId)))
   }
   // Moving a pane: beside the target, or — a centre drop — grouped with it; a move

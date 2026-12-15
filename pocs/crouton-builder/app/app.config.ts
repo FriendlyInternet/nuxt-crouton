@@ -117,7 +117,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'bookings-create': { name: 'Bookings · New booking' } as CroutonLayoutBlockRegistry[string],
   // ── @fyit/crouton-sales till blocks (#2599) ──
   // Same split as bookings: plain names in the package, "Sales · …" here so the
-  // block row groups them under Sales. Fed by the `sales` store (utils/block-sources.ts).
+  // block row groups them under Sales. Fed by the `sales` store (the package declares `source`).
   'sales-products': { name: 'Sales · Products' } as CroutonLayoutBlockRegistry[string],
   'sales-order': { name: 'Sales · Order' } as CroutonLayoutBlockRegistry[string],
   'sales-offline': { name: 'Sales · Offline banner' } as CroutonLayoutBlockRegistry[string],
@@ -134,8 +134,9 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     minHeight: 240,
     defaultSize: 40,
     sizing: { width: 'fill', height: 'fill' },
-    // No options: the list takes no `scope` since #3651 — the builder seeds
-    // `source: 'bookings'` on it (utils/block-sources.ts).
+    // No options: the list takes no `scope` since #3651 — it declares
+    // `source: 'bookings'`, which a placed leaf reads (#5206).
+    source: 'bookings',
   },
   // Artists · Stats — KPI cards, Fit height (as tall as one row of cards).
   'artists-stats': {

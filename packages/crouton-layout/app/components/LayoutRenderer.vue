@@ -32,7 +32,6 @@ import {
   onMounted,
   provide,
   ref,
-  toRef,
   watch,
   type ComponentPublicInstance,
   type CSSProperties,
@@ -66,6 +65,7 @@ import {
 } from '../composables/useCroutonLayoutResponsive'
 import { LAYOUT_RENDER_CONTEXT_KEY, type LayoutRenderContext } from '../composables/useCroutonLayoutRenderContext'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import { withDefaultSource } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 
@@ -125,10 +125,13 @@ const { blocks, resolveComponentName, sanitizeConfig } = useCroutonLayoutBlocks(
 // Layout stores (#3650): an outermost renderer with no `CroutonLayoutStoreScope`
 // above it creates one from its node's leaf sources (no options — a node carries no
 // `sources` map). Nested renderers always find the parent's scope, so they never
-// create one. Every leaf is then fed through the one binding helper.
+// create one. Every leaf is then fed through the one binding helper. Both read the node
+// with its blocks' default sources filled in (#5206), so a leaf with no `source` still
+// gets the store its block declares.
+const filledNode = computed(() => withDefaultSource(props.node, blocks.value))
 const outerScope = injectLayoutStoreScope()
-const storeScope = outerScope ?? provideLayoutStoreScope(collectLayoutStores({ renderer: 'panes', root: props.node }))
-const binding = useLayoutLeafBinding(toRef(props, 'node'), storeScope)
+const storeScope = outerScope ?? provideLayoutStoreScope(collectLayoutStores({ renderer: 'panes', root: filledNode.value }))
+const binding = useLayoutLeafBinding(filledNode, storeScope)
 
 // Allowlisted: only ids registered in croutonLayoutBlocks resolve to a component.
 const componentName = computed<string | null>(() =>

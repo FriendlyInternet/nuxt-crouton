@@ -9,12 +9,12 @@
  * showed in Products and Order still said "Your cart is empty".
  *
  * The fix: the builder page wraps the board in one `BoardStoreScope` built from
- * `boardLayoutStores(tree)`. It updates in place (no `:key`), so adding a block keeps
+ * `boardLayoutStores(tree, blocks)`. It updates in place (no `:key`), so adding a block keeps
  * the copies that stay — and their cart (owner option B on PR #5046). This test mounts
  * that exact stack with the REAL
  * components — the scope, `BoardTree`, `BoardPane`, the package's `LayoutRenderer` and
- * its leaf binding — on a tree placed the way the builder places blocks (`makeLeaf`
- * + `withBlockSources`, then `applyPaneDrop` like a chip tap on a phone).
+ * its leaf binding — on a tree placed the way the builder places blocks (`makeLeaf`,
+ * which seeds each block's declared `source` (#5206), then `applyPaneDrop` like a chip tap on a phone).
  *
  * The `sales` store is a small stand-in with the same feed shape (Products emits
  * `add`, Order reads the lines). The real store needs a Nuxt app (useFetch, auth,
@@ -33,12 +33,12 @@ import LayoutRenderer from '../../../packages/crouton-layout/app/components/Layo
 import { LAYOUT_STORE_SCOPE_KEY, layoutStoreId } from '../../../packages/crouton-layout/app/composables/useLayoutStoreScope'
 import BoardStoreScope from '../app/components/board/BoardStoreScope.vue'
 import BoardTree from '../app/components/board/BoardTree.vue'
-import { withBlockSources, boardLayoutStores } from '../app/utils/block-sources'
+import { boardLayoutStores } from '../app/utils/block-sources'
 
 const registry = {
-  'sales-products': { id: 'sales-products', name: 'Products', description: '', icon: '', component: 'ProductsBlock', minWidth: 200 },
-  'sales-order': { id: 'sales-order', name: 'Order', description: '', icon: '', component: 'OrderBlock', minWidth: 200 },
-  'bookings-locations': { id: 'bookings-locations', name: 'Locations', description: '', icon: '', component: 'LocationsBlock', minWidth: 200 },
+  'sales-products': { id: 'sales-products', name: 'Products', description: '', icon: '', component: 'ProductsBlock', minWidth: 200, source: 'sales' },
+  'sales-order': { id: 'sales-order', name: 'Order', description: '', icon: '', component: 'OrderBlock', minWidth: 200, source: 'sales' },
+  'bookings-locations': { id: 'bookings-locations', name: 'Locations', description: '', icon: '', component: 'LocationsBlock', minWidth: 200, source: 'bookings' },
 } as any
 
 // Stand-in `sales` store: one cart + a name per copy; counts how many copies exist.
@@ -124,7 +124,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 /** Placed the way the builder's `newLeaf` + chip tap on a phone place blocks. */
 function placedTree(): LayoutTree {
-  const newLeaf = (blockId: string) => withBlockSources(makeLeaf(blockId, registry[blockId])) as LayoutNode
+  const newLeaf = (blockId: string): LayoutNode => makeLeaf(blockId, registry[blockId])
   const root = applyPaneDrop(newLeaf('sales-products'), { path: [], edge: 'bottom' }, newLeaf('sales-order'))
   return { renderer: 'panes', root }
 }
@@ -144,7 +144,7 @@ function mountBuilderBoard(tree: LayoutTree | Ref<LayoutTree>, withScope = true)
   const page = ref(tree) as Ref<LayoutTree>
   const board = () => h(BoardTree, { node: page.value.root })
   const Page = defineComponent({
-    render: () => (withScope ? h(BoardStoreScope, { stores: boardLayoutStores(page.value) }, { default: board }) : board()),
+    render: () => (withScope ? h(BoardStoreScope, { stores: boardLayoutStores(page.value, registry) }, { default: board }) : board()),
   })
   return mount(Page, {
     attachTo: document.body,
@@ -157,7 +157,7 @@ describe('builder board: blocks on one page share one store copy (#2599)', () =>
     const tree = placedTree()
     const leaves = (tree.root as any).children ?? [tree.root]
     expect(leaves.map((l: any) => [l.blockId, l.source])).toEqual([['sales-products', 'sales'], ['sales-order', 'sales']])
-    expect(boardLayoutStores(tree)).toEqual([{ source: 'sales' }])
+    expect(boardLayoutStores(tree, registry)).toEqual([{ source: 'sales' }])
   })
 
   it('a tap on a product in Products shows up in Order, and Order turns on once a name is set', async () => {
@@ -195,12 +195,12 @@ describe('builder board: blocks on one page share one store copy (#2599)', () =>
 
     // Place a block with another source, the way the builder places blocks — the
     // list of store copies changes, which used to re-mount the scope and empty the cart.
-    const added = withBlockSources(makeLeaf('bookings-locations', registry['bookings-locations'])) as LayoutNode
+    const added: LayoutNode = makeLeaf('bookings-locations', registry['bookings-locations'])
     tree.value = { ...tree.value, root: applyPaneDrop(tree.value.root, { path: [], edge: 'right' }, added) }
     await nextTick()
     await nextTick()
 
-    expect(boardLayoutStores(tree.value).map(s => s.source)).toEqual(['bookings', 'sales'])
+    expect(boardLayoutStores(tree.value, registry).map(s => s.source)).toEqual(['bookings', 'sales'])
     expect(w.find('[data-locations]').text()).toBe('Locations')
     expect(bookingsCopies).toBe(1)
     expect(copies).toBe(1)
@@ -211,7 +211,7 @@ describe('builder board: blocks on one page share one store copy (#2599)', () =>
 
   it('the builder page wraps the board and the hidden-blocks layer in one scope from boardLayoutStores', () => {
     const page = readFileSync(resolve(__dirname, '../app/pages/builder/[pageId].vue'), 'utf8')
-    expect(page).toMatch(/const stores = computed\(\(\) => boardLayoutStores\(tree\.value\)\)/)
+    expect(page).toMatch(/const stores = computed\(\(\) => boardLayoutStores\(tree\.value, blocks\.value\)\)/)
     // No `:key`: a re-mount would throw every copy away, and the cart with it.
     const open = page.indexOf('<BoardStoreScope :stores="stores">')
     const close = page.indexOf('</BoardStoreScope>')
