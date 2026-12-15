@@ -57,6 +57,14 @@ const barActions = computed(() => [
 
 const actions = computed(() => canManage.value ? barActions.value : [])
 
+// Leaving with unsaved settings asks first (#5244); an invalid form keeps
+// hasChanges true after save, so the guard stays
+useLeaveGuard({
+  hasChanges: () => settings.value?.hasChanges === true,
+  save: async () => { await settings.value?.save() },
+  label: title
+})
+
 // Show delete confirmation modal
 const showDeleteModal = ref(false)
 

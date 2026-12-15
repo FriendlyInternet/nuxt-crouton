@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach } from 'vitest'
 import { defineComponent } from 'vue'
+import { hideOthers } from 'aria-hidden'
 import { isFeedbackUiTarget, installModalPassthrough } from '../src/runtime/overlay/modalPassthrough'
 import { mountOverlayInBody } from '../src/runtime/overlay/mount'
 
@@ -102,5 +103,26 @@ describe('mountOverlayInBody container (T5)', () => {
     const c = document.getElementById('__t5_root')!
     expect(c.style.pointerEvents).toBe('auto')
     expect(c.hasAttribute('data-crouton-ui')).toBe(true)
+  })
+})
+
+describe('mountOverlayInBody container stays in the a11y tree over a modal (T1)', () => {
+  it('is skipped by hideOthers (Reka\'s aria-hidden sweep) while a plain sibling is hidden', () => {
+    mountOverlayInBody(defineComponent({ render: () => null }), null, '__t1_root')
+    const c = document.getElementById('__t1_root')!
+    const sibling = document.createElement('div')
+    sibling.id = 'page'
+    document.body.appendChild(sibling)
+    const modal = document.createElement('div')
+    modal.id = 'modal'
+    document.body.appendChild(modal)
+    const undo = hideOthers(modal)
+    try {
+      expect(c.getAttribute('aria-hidden'), 'our overlay stays reachable').toBeNull()
+      expect(sibling.getAttribute('aria-hidden'), 'the page is still hidden').toBe('true')
+      expect(c.getAttribute('aria-live')).toBe('off')
+    } finally {
+      undo()
+    }
   })
 })

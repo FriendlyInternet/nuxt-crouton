@@ -45,7 +45,6 @@ const config = useAuthConfig()
 const {
   currentTeam,
   teams,
-  switchTeam,
   canCreateTeam,
   loading
 } = useTeam()
@@ -97,15 +96,14 @@ const selectedTeamId = computed({
       return
     }
 
-    // Switch team
+    // Switch team by navigating only: the page's leave guard answers first,
+    // then the global team-context middleware makes the URL's team active (#5244).
+    // A cancelled leave keeps the current team (the select follows currentTeam).
     const team = teams.value.find(t => t.id === value)
     if (team && team.id !== currentTeam.value?.id) {
-      await switchTeam(team.id)
-      emit('switch', team)
-
-      // Navigate to new team's context (dashboard or admin)
       const targetUrl = `${props.routePrefix}/${team.slug}`
-      await navigateTo(targetUrl)
+      const failure = await navigateTo(targetUrl)
+      if (!failure) emit('switch', team)
     }
   }
 })
@@ -113,11 +111,10 @@ const selectedTeamId = computed({
 // Handle team created - switch to it
 async function handleTeamCreated(team: Team) {
   showCreateModal.value = false
-  await switchTeam(team.id)
-  emit('switch', team)
-
+  // createTeam already made the new team active; just go there (#5244)
   const targetUrl = `${props.routePrefix}/${team.slug}`
-  await navigateTo(targetUrl)
+  const failure = await navigateTo(targetUrl)
+  if (!failure) emit('switch', team)
 }
 </script>
 

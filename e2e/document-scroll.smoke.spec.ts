@@ -7,7 +7,8 @@
  * (panel navbar, or a `data-crouton-sticky-top` row) sticks to the top.
  *
  *   T1 — collection list at 390×844 scrolls the page, CollectionViewer's header
- *        row stays at the top, the last row ends at/above the user pill; the
+ *        row stays at the top, the last row ends on screen (no pill floats
+ *        over admin pages since #5194); the
  *        layout builder (opted out with `data-crouton-fill`) keeps the fixed
  *        group; at 1280×844 the group stays fixed and the page does not scroll.
  *   T2 — Team › Uiterlijk scrolls the page with the TabsPanel navbar pinned.
@@ -17,10 +18,12 @@
  *        `html` and `body` have the admin frame's colour and exactly the colour
  *        the screen paints (light and dark), so whatever stops above the bar,
  *        the area under it matches the screen; Safari's bottom-edge pick finds
- *        that one colour on the fixed layout builder; the ☰ menu and the page
- *        editor slide-overs run past the bottom and the pick finds their own
- *        colour, not the overlay's, while their last item can still end on
- *        screen; a laptop keeps `html` untouched. minimal: layout builder,
+ *        that one colour on the fixed layout builder; the page editor
+ *        slide-over runs past the bottom and the pick finds its own colour,
+ *        not the overlay's, while its last item can still end on screen; the
+ *        ☰ menu is exactly the screen's height, its list scrolls and its
+ *        footer (the initials button, #5194) stays fully on screen and pads
+ *        its end for the bar; a laptop keeps `html` untouched. minimal: layout builder,
  *        collection list, Members, ☰ menu; with-pages: Pages workspace + page
  *        editor; with-bookings: Bookings.
  *
@@ -52,15 +55,9 @@ async function teamId(page: Page, base: string, slug: string): Promise<string> {
   return id
 }
 
-/** Top of the fixed user pill (`fixed left-3 bottom-…`). */
-async function pillTop(page: Page): Promise<number> {
-  const top = await page.evaluate(() => {
-    const el = [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-      .find(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0)
-    return el ? el.getBoundingClientRect().top : null
-  })
-  expect(top, 'the floating user pill is on the page').not.toBeNull()
-  return top as number
+/** The bottom of the screen: the last item ends on screen; nothing floats over it (#5194). */
+function screenBottom(page: Page): number {
+  return page.viewportSize()!.height
 }
 
 /** Make the fixture team the session's active team, and check it took (see pill-space spec). */
@@ -76,7 +73,7 @@ async function activateFixtureTeam(page: Page, base: string): Promise<void> {
  * Re-auth, make the fixture team active (auth.smoke's "create a second team"
  * leaves another team active, and Uiterlijk then hard-loads as "Access
  * Restricted" — #4601), refuse the login page loudly, then wait for the admin
- * layout's pill (see pill-space spec).
+ * sidebar's pill to be attached (on a phone it sits in the closed ☰ menu, #5194).
  */
 async function openAdminPage(page: Page, base: string, url: string): Promise<void> {
   await ensureAuthed(page, base)
@@ -84,8 +81,7 @@ async function openAdminPage(page: Page, base: string, url: string): Promise<voi
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
   await expect(page.getByRole('dialog', { name: 'Welcome back!' }), `landed on the login page at ${url}`).toBeHidden({ timeout: 5000 })
-  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[class*="left-3"][class*="bottom-"]')]
-    .some(e => getComputedStyle(e).position === 'fixed' && e.getBoundingClientRect().height > 0), null, { timeout: 120000 })
+  await expect(page.getByTestId('user-pill').first()).toBeAttached({ timeout: 120000 })
 }
 
 const metrics = (page: Page) => page.evaluate(() => ({
@@ -146,17 +142,18 @@ const bottomEdge = (page: Page) => page.evaluate(({ none, selector }) => {
 const dialogBox = (page: Page) => page.evaluate((selector) => {
   const boxes = document.querySelectorAll(selector)
   const dialog = boxes[boxes.length - 1]
-  if (!dialog) return { dialogBottom: -1, dialogBg: '', contentEnd: -1, scrollerBottom: -1 }
+  if (!dialog) return { dialogBottom: -1, dialogBg: '', contentEnd: -1, scrollerBottom: -1, footerTop: -1, footerBottom: -1 }
   const base = { dialogBottom: dialog.getBoundingClientRect().bottom, dialogBg: getComputedStyle(dialog).backgroundColor }
   // where the slide-over's content ends: its own scroller scrolled to the end (☰ list), else its inner box
   const scroller = dialog.querySelector<HTMLElement>(':scope > [data-slot=body]')
   if (!scroller) {
     const inner = dialog.querySelector(':scope > div')
-    return { ...base, contentEnd: inner ? inner.getBoundingClientRect().bottom : -1, scrollerBottom: -1 }
+    return { ...base, contentEnd: inner ? inner.getBoundingClientRect().bottom : -1, scrollerBottom: -1, footerTop: -1, footerBottom: -1 }
   }
   scroller.scrollTop = scroller.scrollHeight
   const last = scroller.lastElementChild
-  return { ...base, contentEnd: last ? last.getBoundingClientRect().bottom : -1, scrollerBottom: scroller.getBoundingClientRect().bottom }
+  const footer = dialog.querySelector(':scope > [data-slot=footer]')?.getBoundingClientRect()
+  return { ...base, contentEnd: last ? last.getBoundingClientRect().bottom : -1, scrollerBottom: scroller.getBoundingClientRect().bottom, footerTop: footer ? footer.top : -1, footerBottom: footer ? footer.bottom : -1 }
 }, DIALOG_SELECTOR)
 
 /**
@@ -199,10 +196,46 @@ async function expectDialogReachesBottom(page: Page, label: string): Promise<voi
   expect(m.dialogBottom, `${info} — the slide-over runs past the bottom`).toBeGreaterThanOrEqual(m.innerHeight + 127)
   expect(m.containerIsDialog, `${info} — the bottom edge is the slide-over`).toBe(true)
   expect(m.colors, `${info} — the bottom edge shows the slide-over's colour`).toContain(m.dialogBg)
-  // ☰ list: its scroller runs to the panel's bottom (under the bar); either way the content can end on screen
+  // a scroller of its own runs to the panel's bottom (under the bar); either way the content can end on screen
   if (m.scrollerBottom >= 0) expect(m.scrollerBottom, `${info} — the list scrolls under the bar`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
   expect(m.contentEnd, `${info} — the content has an end`).toBeGreaterThan(0)
   expect(m.contentEnd, `${info} — the last item can be scrolled clear of the bar`).toBeLessThanOrEqual(m.innerHeight + 1)
+}
+
+/**
+ * The ☰ menu (#5194, #5086): exactly as tall as the screen, its footer (the user pill) is the panel's last
+ * box, fully on screen, and carries the space under Safari's bar as bottom padding; the bottom edge shows
+ * the panel's colour, not the overlay's.
+ */
+async function expectMenuFitsScreen(page: Page, label: string): Promise<void> {
+  const m = await behindBar(page)
+  const info = `${label}: ${JSON.stringify(m)}`
+  expect(m.dialogBg, `${info} — the panel has a solid colour`).not.toBe('rgba(0, 0, 0, 0)')
+  expect(Math.abs(m.dialogBottom - m.innerHeight), `${info} — the panel is exactly as tall as the screen`).toBeLessThanOrEqual(1)
+  expect(m.containerIsDialog, `${info} — the bottom edge is the panel`).toBe(true)
+  expect(m.colors, `${info} — the bottom edge shows the panel's colour`).toContain(m.dialogBg)
+  expect(m.footerTop, `${info} — the panel has a footer`).toBeGreaterThan(0)
+  expect(m.footerBottom, `${info} — the footer is the panel's last box`).toBeGreaterThanOrEqual(m.dialogBottom - 1)
+  expect(m.scrollerBottom, `${info} — the list ends above the footer`).toBeLessThanOrEqual(m.footerTop + 1)
+  expect(m.contentEnd, `${info} — the last item can be scrolled clear of the footer`).toBeLessThanOrEqual(m.footerTop + 1)
+  const footerPad = await page.locator(`${DIALOG_SELECTOR} > [data-slot=footer]`).last()
+    .evaluate(el => parseFloat(getComputedStyle(el).paddingBottom))
+  expect(footerPad, `${info} — the footer pads its end (the space under Safari's bar)`).toBeGreaterThanOrEqual(11)
+}
+
+/** The initials button in the ☰ footer is fully on screen. */
+async function expectMenuPillOnScreen(page: Page, label: string): Promise<void> {
+  const pill = page.locator(`${DIALOG_SELECTOR} > [data-slot=footer] [data-testid="user-pill"]`).last()
+  await expect(pill, `${label}: the initials button is in the ☰ footer`).toBeVisible()
+  const r = await pill.evaluate((el) => {
+    const b = el.getBoundingClientRect()
+    return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, innerHeight, innerWidth }
+  })
+  const info = `${label}: ${JSON.stringify(r)}`
+  expect(r.top, `${info} — top on screen`).toBeGreaterThanOrEqual(0)
+  expect(r.left, `${info} — left on screen`).toBeGreaterThanOrEqual(0)
+  expect(r.bottom, `${info} — bottom on screen`).toBeLessThanOrEqual(r.innerHeight)
+  expect(r.right, `${info} — right on screen`).toBeLessThanOrEqual(r.innerWidth)
 }
 
 /** The ☰ that opens the admin menu (Nuxt UI's sidebar toggle; its label in en/nl/fr). */
@@ -270,7 +303,7 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
       const rows = document.querySelectorAll('.crouton-collection li')
       return rows[rows.length - 1]!.getBoundingClientRect().bottom
     })
-    expect(lastRow).toBeLessThanOrEqual(await pillTop(page))
+    expect(lastRow).toBeLessThanOrEqual(screenBottom(page))
 
     // The layout builder opts out (data-crouton-fill): the group stays fixed.
     await page.goto(`${base}/admin/${slug}/layout`, { waitUntil: 'domcontentloaded' })
@@ -350,8 +383,39 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
     await menuToggle(page).click()
     await expect(page.locator('[data-slot=content][role=dialog]').last()).toBeVisible({ timeout: 30000 })
     await page.waitForTimeout(500) // slide-in animation
-    await expectDialogReachesBottom(page, '☰ menu slide-over')
+    await expectMenuFitsScreen(page, '☰ menu slide-over')
     await expectPageColourBehindBar(page, 'under the ☰ menu')
+  })
+
+  // covers: T8
+  test('390×844: the ☰ initials button is fully on screen and a long menu list scrolls (#5194)', async ({ page }) => {
+    test.setTimeout(240000)
+    await page.setViewportSize(PHONE)
+    await openAdminPage(page, base, collectionUrl(base, teamSlug(), 'mainItems'))
+    await expect(page.locator('.crouton-collection li').first()).toBeVisible({ timeout: 60000 })
+    await menuToggle(page).click()
+    await expect(page.locator(DIALOG_SELECTOR).last()).toBeVisible({ timeout: 30000 })
+    await page.waitForTimeout(500) // slide-in animation
+    await expectMenuPillOnScreen(page, 'short menu')
+
+    // a menu longer than the screen: grow the list (the fixture's menu fits) and check it scrolls
+    const list = page.locator(`${DIALOG_SELECTOR} > [data-slot=body]`).last()
+    await list.evaluate((el) => {
+      const filler = document.createElement('div')
+      filler.setAttribute('data-test-filler', '')
+      filler.style.height = '2000px'
+      filler.style.flexShrink = '0'
+      el.appendChild(filler)
+    })
+    const s = await list.evaluate((el) => {
+      const before = el.scrollTop
+      el.scrollTop = el.scrollHeight
+      return { before, after: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+    })
+    expect(s.scrollHeight, `long menu: ${JSON.stringify(s)} — the list is taller than its box`).toBeGreaterThan(s.clientHeight)
+    expect(s.after, `long menu: ${JSON.stringify(s)} — the list scrolls`).toBeGreaterThan(s.before)
+    await expectMenuFitsScreen(page, 'long menu')
+    await expectMenuPillOnScreen(page, 'long menu')
   })
 
   // covers: T2
