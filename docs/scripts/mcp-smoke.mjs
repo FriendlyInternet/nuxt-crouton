@@ -128,6 +128,14 @@ await run('get_page features/bookings', async () => {
     && !r.text.includes('/dashboard/[team]/settings/email-templates') && !r.text.includes('Page not found')
   check('get_page /features/bookings', ok, r.text)
 })
+// covers: T3 — section 6 (Features, part 4) of #3168 / #5277: the rewritten ai page is served. It
+// names a route the package ships; the old page taught a system-prompt prop that never reaches the server.
+await run('get_page features/ai', async () => {
+  const r = await call('get_page', { path: '/features/ai' })
+  const ok = !r.isError && r.text.includes('generate-seo')
+    && !r.text.includes('system-prompt') && !r.text.includes('Page not found')
+  check('get_page /features/ai', ok, r.text)
+})
 // covers: T4 — section 6 (Features, part 2) of #3168 / #5234: the rewritten collaboration page is
 // served. The real build-time env var is named; the stale app-side Durable Object binding is not.
 await run('get_page features/collaboration', async () => {
