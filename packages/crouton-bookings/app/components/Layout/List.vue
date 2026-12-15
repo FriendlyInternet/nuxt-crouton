@@ -30,7 +30,7 @@ const props = withDefaults(defineProps<{
   activeLocationFilter?: string[]
   creatingAt?: Date | null
   isDayFullyBooked?: (date: Date) => boolean
-  /** Scroll container the list lives in; when unset the block scrolls its own box */
+  /** Scroll container the list lives in; `'page'` = no scroll of its own, the page scrolls; when unset the block scrolls its own box */
   scrollRoot?: HTMLElement | 'page' | null
 }>(), {
   bookings: () => [],
