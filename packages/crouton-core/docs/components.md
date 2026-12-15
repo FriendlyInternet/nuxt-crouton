@@ -602,7 +602,7 @@ File: `app/components/PillNotice.vue`
 | `color` | `PillNoticeColor` | `"neutral"` | no |  |
 | `actions` | `ButtonProps[]` | `[]` | no | Buttons, same shape as UAlert actions |
 | `menuItems` | `DropdownMenuItem[]` | `[]` | no | Pill menu items, same shape as UDropdownMenu items; shown first while mounted |
-| `hosted` | `boolean` | `false` | no | Set by the pill, not by pages: render the notice's content only |
+| `hosted` | `boolean` | `false` | no | Set by the host, not by pages: render the notice's content only |
 
 | Slot | Props |
 | --- | --- |
@@ -643,6 +643,14 @@ File: `app/components/RedirectsList.vue`
 | --- | --- | --- | --- | --- |
 | `layout` | `any` | `"mobile-friendly"` | no |  |
 | `hideHeader` | `boolean` | `false` | no | Drop the list's own CroutonTableHeader when the page draws a CroutonPageHeader (#4836) |
+
+## CroutonStatusBar
+
+Timed messages and page notices in a small bar at the bottom-left of admin pages
+
+File: `app/components/StatusBar.vue`
+
+No props, events or slots.
 
 ## CroutonSubBar
 

@@ -43,6 +43,7 @@ File: `app/components/Crouton/UserPill.vue`
 | `placement` | `"fixed" \| "inline"` | `"fixed"` | no | fixed = bottom-left overlay; inline = sits in the parent's flex row |
 | `extraItems` | `DropdownMenuItem[]` | `[]` | no | Extra menu items (e.g. "Manage site"), rendered above sign out |
 | `onTop` | `boolean` | `false` | no | fixed only, mounted in #teleports: draw above every slide-over, drawer and modal |
+| `floatingStatus` | `boolean` | `true` | no | Show messages and page notices in the pill itself; false when a CroutonStatusBar shows them (admin layouts, #5193) |
 
 ## TeamCreateForm
 
