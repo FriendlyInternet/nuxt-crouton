@@ -68,10 +68,12 @@ const height = computed<number>(() => {
     :style="{ height: `${height}px` }"
   >
     <!-- View mode: a published page is served, not authored — render at the
-         breakpoint-resolved sizes with no draggable dividers (#937, #4762). -->
+         breakpoint-resolved sizes with no draggable dividers (#937, #4762).
+         Bounded (#5222): this box has a fixed height, so the layout fills it and
+         each pane's block scrolls inside its pane instead of being cut off. -->
     <!-- runtime-cost-ok: the key changes only when the set of store sources changes, and the scope reads its stores once at setup so it must rebuild -->
     <CroutonLayoutStoreScope :key="storesKey" :stores="stores">
-      <CroutonLayoutResponsiveRenderer :tree="tree" :interactive="false" />
+      <CroutonLayoutResponsiveRenderer :tree="tree" :interactive="false" bounded />
     </CroutonLayoutStoreScope>
   </div>
 
