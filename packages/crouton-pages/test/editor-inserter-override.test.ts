@@ -33,6 +33,11 @@ vi.mock('@fyit/crouton-layout/app/composables/useActiveLayoutInserter', () => ({
   })
 }))
 
+const touchStart = vi.fn()
+vi.mock('@fyit/crouton-layout/app/composables/useLayoutTouchDrag', () => ({
+  useLayoutTouchDrag: () => ({ start: touchStart, dragging: ref(null) })
+}))
+
 vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
 vi.stubGlobal('useBlockI18n', () => ({ blockName: (d: any) => d.name, blockDescription: (d: any) => d.description }))
 vi.stubGlobal('useCroutonBlocks', () => ({ blocksList: ref([]) }))
@@ -76,6 +81,7 @@ beforeEach(() => {
   smallerThanLg.value = false
   layoutActive.value = false
   add.mockClear()
+  touchStart.mockClear()
   seen.override = undefined
 })
 
@@ -94,6 +100,19 @@ describe('P1 BlockEditorWithPreview feeds the phone « + » sheet (#5092)', () =
     expect(o.subtitle).toBe('pages.workspace.blocksPanel.addingToLayout')
     o.choose({ command: 'calendar' })
     expect(add).toHaveBeenCalledWith('calendar')
+    w.unmount()
+  })
+
+  // covers: T5 (#5188)
+  it('a layout block active → startDrag hands the item to useLayoutTouchDrag().start', async () => {
+    layoutActive.value = true
+    const w = mountEditor()
+    await nextTick()
+    const evt = new PointerEvent('pointerdown', { pointerId: 1 })
+    seen.override.startDrag({ command: 'calendar', label: 'Calendar', icon: 'i-lucide-calendar' }, evt)
+    expect(touchStart).toHaveBeenCalledTimes(1)
+    expect(touchStart).toHaveBeenCalledWith('calendar', 'Calendar', 'i-lucide-calendar', evt)
+    expect(add).not.toHaveBeenCalled()
     w.unmount()
   })
 

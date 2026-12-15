@@ -40,6 +40,7 @@ import {
   unregisterLayoutInserter,
   layoutAddTarget,
 } from '../composables/useActiveLayoutInserter'
+import { touchDragGhost } from '../composables/useLayoutTouchDrag'
 
 const props = withDefaults(
   defineProps<{
@@ -127,6 +128,8 @@ watch(
         )
         editApi.drop(tgt.path, blockId, tgt.edge)
       },
+      // A finger drag from the phone sheet lands where it was let go (#5188)
+      drop: (path, blockId, edge) => editApi.drop(path, blockId, edge),
       setDragging: (v) => {
         dragging.value = v
       },
@@ -358,5 +361,26 @@ function clearLayout() {
         </aside>
       </Transition>
     </div>
+
+    <!-- The copy that follows a finger dragging a block in from the phone sheet (#5188) -->
+    <Teleport to="body">
+      <div
+        v-if="touchDragGhost && inserterActive"
+        data-testid="touch-drag-ghost"
+        class="pointer-events-none fixed z-[100] flex items-center gap-2 rounded-md border border-primary bg-default px-2 py-1.5 text-sm shadow-lg"
+        :style="{ left: touchDragGhost.x + 'px', top: touchDragGhost.y + 'px', transform: 'translate(-50%, -130%)' }"
+      >
+        <UIcon :name="touchDragGhost.icon" class="size-4" />
+        {{ touchDragGhost.label }}
+      </div>
+    </Teleport>
   </div>
 </template>
+
+<style scoped>
+/* The drop zone under the finger during a touch drag (#5188): the zone's hover look */
+.crouton-layout :deep([data-touch-over]) {
+  border-color: var(--ui-primary);
+  background-color: color-mix(in oklab, var(--ui-primary) 25%, transparent);
+}
+</style>

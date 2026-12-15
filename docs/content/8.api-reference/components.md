@@ -101,7 +101,7 @@ CroutonCollectionSkeleton Layout-aware loading placeholder for the collection vi
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `collectionName` | `string` | yes |  |
-| `defaultLayout` | `"list" \| "grid" \| "table" \| "tree" \| "kanban" \| "workspace" \| "cards"` | no |  |
+| `defaultLayout` | `"list" \| "grid" \| "table" \| "cards" \| "tree" \| "kanban" \| "workspace"` | no |  |
 
 ## CroutonConfirmButton
 

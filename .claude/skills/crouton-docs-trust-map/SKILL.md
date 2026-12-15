@@ -79,7 +79,7 @@ Do not learn these from examples in stale docs; the canonical statements are:
 | 👤 humans-first / 🤖 agents-second two-audience split (issues, PRs, commit bodies) | `AGENTS.md` § "Issues — the unit of work" |
 | `## 🧪 How to test` on every closeable issue/PR | `AGENTS.md` § "Issues — the unit of work" |
 | `Considered & rejected` notes | `AGENTS.md` § "Issues — the unit of work" |
-| Commit format, scopes, merge policy | `AGENTS.md` § "Commits"; scopes list in root CLAUDE.md § "Commit Format"; `/commit` skill enforces |
+| Commit format, scopes, merge policy | `AGENTS.md` § "Commits"; scopes list in the `/commit` skill (§ "Scopes"); `/commit` skill enforces |
 | 🤖 provenance header on agent-posted comments (two variants by posting account) | Root `CLAUDE.md` § "GitHub Issue Tracking" (two provenance strings) |
 
 ## 7. Where a new CLAUDE.md is warranted
