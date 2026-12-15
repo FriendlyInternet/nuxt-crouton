@@ -89,7 +89,7 @@ describe('every scaffold can run `pnpm db:generate` (#4751)', () => {
       vi.spyOn(consola, level).mockImplementation(() => {})
     }
     const { initApp } = await import('../../lib/init-app.ts')
-    await initApp('my-site', { site: true })
+    await initApp('my-site', { site: true, ownerEmail: 'owner@example.com' })
 
     const out = log.mock.calls.map(c => c.map(String).join(' ')).join('\n')
     const printed = [...out.matchAll(/\bpnpm\s+([a-z][\w:-]*)/g)].map(m => m[1]!).filter(n => n !== 'install')

@@ -2,7 +2,7 @@
 //   node --test scripts/handle-test-reply.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideTestReply, buildFailureIssue, verifiedNote, handOffEpic, applyTestReply } from './handle-test-reply.mjs'
+import { decideTestReply, buildFailureIssue, verifiedNote, handOffEpic, applyTestReply, skipOutcome } from './handle-test-reply.mjs'
 
 const base = { labels: ['epic', 'status:to-test'], association: 'OWNER' }
 
@@ -226,3 +226,19 @@ test('a read throws → no note, postmortem.yml still dispatched', async () => {
 
 // The epic-close decision moved to decideAutoClose in epic-auto-close.mjs (#3012); its cases live in
 // epic-auto-close.test.mjs.
+
+// covers: T3 (#5109) — a skipped test-card reply tells the ok-receipt job why, in plain words.
+test('T3 skipOutcome: not awaiting a test → skipped with plain words', () => {
+  const d = decideTestReply({ ...base, labels: ['epic'], body: 'ok' })
+  assert.equal(skipOutcome(d), "skipped:this ticket isn't waiting for a test result any more")
+})
+test('T3 skipOutcome: acted → null', () => {
+  assert.equal(skipOutcome(decideTestReply({ ...base, body: 'ok' })), null)
+})
+test('T3 skipOutcome: commenter not the owner/a collaborator → null', () => {
+  assert.equal(skipOutcome(decideTestReply({ ...base, association: 'NONE', body: 'ok' })), null)
+})
+test('T3 skipOutcome: unreadable reply → skipped with plain words; unknown reason passes through', () => {
+  assert.equal(skipOutcome({ act: false, reason: 'comment is not an ok / not ok reply' }), "skipped:I couldn't read your reply as `ok` or `not ok`")
+  assert.equal(skipOutcome({ act: false, reason: 'something else' }), 'skipped:something else')
+})
