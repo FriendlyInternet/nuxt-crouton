@@ -1,7 +1,7 @@
 ---
 name: loop-station
 layer: method
-description: Observe the harness itself — (WS1) measure context budget as a deterministic, trendable inventory (tokens per CLAUDE.md / skill / agent, lexical redundancy, per-CI cold-write totals; committed history.jsonl), (WS2) reconstruct the real invocation trace (which skills/agents/tools fired and how they nested) from session transcripts, and (WS-A) roll the per-run CI traces up into a committed weekly usage record (per-skill invocation counts; usage.jsonl) — the usage side of the dead-weight join. Use for "context budget", "how big is CLAUDE.md / our skills", "is the harness bloating", "how do our agent loops actually run", "which skills actually get used", "trace this session", "loop station".
+description: Observe the harness itself — measure context budget (tokens per CLAUDE.md, skill, agent), trace which skills and agents fired, roll up weekly skill usage. Use for "context budget", "trace this session", "loop station".
 ---
 
 # Loop Station — harness observatory (WS1 inventory + WS2 trace)
@@ -21,6 +21,13 @@ clean and reproducible.
 > (housekeeping digest reads the latest record); the rendered view is WS3
 > (`pocs/loop-station`); the runtime invocation trace is WS2. Compute stays
 > here in the scripts — the view only renders.
+
+## When to use
+
+- (WS1) context budget as a deterministic, trendable inventory — tokens per CLAUDE.md / skill / agent, lexical redundancy, per-CI cold-write totals; committed `history.jsonl`.
+- (WS2) the real invocation trace (which skills/agents/tools fired and how they nested) from session transcripts.
+- (WS-A) per-run CI traces rolled into a committed weekly usage record (per-skill invocation counts; `usage.jsonl`) — the usage side of the dead-weight join.
+- Trigger phrases: "context budget", "how big is CLAUDE.md / our skills", "is the harness bloating", "how do our agent loops actually run", "which skills actually get used", "trace this session", "loop station".
 
 ## What it measures
 

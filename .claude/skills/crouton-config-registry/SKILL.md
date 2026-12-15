@@ -1,7 +1,7 @@
 ---
 name: crouton-config-registry
 layer: stack
-description: The catalog of every config-as-data surface in nuxt-crouton — which file controls what, who actually reads it, its drift hazards, and how to change it safely. Use when asking "where is X configured", "who reads this file", "what happens if I edit harness.config.mjs / routing.json / digests.yml / labels.yml / a deploy.config.json / an e2e.manifest.json", when a setting change had no effect (silent no-op), when adding a new config surface, or when a gen-*.mjs --check fails. Trigger phrases: "where do I configure", "what reads this config", "config drift", "the setting didn't do anything", "stale generated doc", "add a new config-as-data surface".
+description: Catalog of every config-as-data file — what it controls, who reads it, drift hazards, how to change it safely. Use for "where is X configured", "the setting didn't do anything", or a failing gen-*.mjs --check.
 ---
 
 # crouton-config-registry
@@ -11,6 +11,8 @@ One-line purpose: the master index of every configuration axis in this monorepo 
 Background for a fresh session: this repo deliberately prefers **config-as-data** (versioned, PR-reviewed files read by deterministic scripts) over hosted settings UIs or workflow-embedded constants. That means the answer to "where is X configured" is always a file — but some files have *no live reader* (silent no-ops, tracked in [#1098](https://github.com/FriendlyInternet/nuxt-crouton/issues/1098)), and several generated artifacts drift unless their `--check` mode is run. This skill is the map.
 
 ## When to use / when NOT to use
+
+Trigger phrases: "where is X configured", "who reads this file", "what happens if I edit harness.config.mjs / routing.json / digests.yml / labels.yml / a deploy.config.json / an e2e.manifest.json", "where do I configure", "what reads this config", "config drift", "the setting didn't do anything" (silent no-op), "stale generated doc", "add a new config-as-data surface", or a failing gen-*.mjs --check.
 
 Use this skill to locate a config surface, find out who consumes it, or check whether an edit will actually take effect.
 
