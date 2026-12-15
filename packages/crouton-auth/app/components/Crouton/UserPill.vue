@@ -10,7 +10,12 @@
  * ```vue
  * <CroutonUserPill />
  * <CroutonUserPill placement="inline" :extra-items="[{ label: 'Manage site', to: '/admin' }]" />
+ * <CroutonUserPill placement="fixed" on-top :floating-status="false" /> <!-- admin layouts, next to <CroutonStatusBar /> -->
  * ```
+ *
+ * `floatingStatus` (default true): false turns off only the pill's own message display, its
+ * page-notice hosting and the notice menu group — the unread dot, badge and Récent stay. The
+ * admin layouts pass false and show messages in crouton-core's `CroutonStatusBar` (#5193).
  */
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -25,6 +30,8 @@ interface Props {
   extraItems?: DropdownMenuItem[]
   /** fixed only, mounted in #teleports: draw above every slide-over, drawer and modal */
   onTop?: boolean
+  /** Show messages and page notices in the pill itself; false when a CroutonStatusBar shows them (admin layouts, #5193) */
+  floatingStatus?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -32,7 +39,8 @@ const props = withDefaults(defineProps<Props>(), {
   compact: 'auto',
   placement: 'fixed',
   extraItems: () => [],
-  onTop: false
+  onTop: false,
+  floatingStatus: true
 })
 
 const { t } = useT()
@@ -43,11 +51,16 @@ const { currentTeam, currentRole } = useTeam()
 const canViewActivity = useCan('activity:view', { server: false })
 const { current, recent, unread, markAllSeen, dismiss, refreshTeamEvents } = useCroutonStatus()
 // Timed messages + page notices (`<CroutonPillNotice>`, #4612); retry is the error message's action
-const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('userPill.retry'), onClick: retry } })
+const { shown, menuGroups } = useCroutonPillNotice({ retry: { label: t('userPill.retry') } })
 const { hasApp } = useCroutonApps()
 const { teamSlug } = useTeamContext()
 // While the account panel is open the pill drops its z-50 and sits under that sheet (#5077)
 const { isOpen: accountPanelOpen } = useAccountSettingsModal()
+// Mirrored for crouton-core's CroutonStatusBar, which can't read the crouton-auth modal (#5193); browser-only
+const accountSheetOpen = useState<boolean>('crouton-account-sheet-open', () => false)
+onMounted(() => {
+  watch(accountPanelOpen, (v) => { accountSheetOpen.value = !!v }, { immediate: true })
+})
 
 const pageChrome = useState<{ hideNav?: boolean, hideAuthControls?: boolean }>('pageChrome', () => ({}))
 const scopedSession = useState<{ displayName: string } | null>('crouton:scoped-session', () => null)
@@ -81,16 +94,6 @@ const TYPE_ICON_COLOR: Record<string, string> = {
   error: 'text-error'
 }
 
-const TYPE_SURFACE: Record<string, string> = {
-  success: 'bg-default bg-linear-to-r from-success/10 to-success/10 border-success/30 text-success',
-  info: 'bg-default bg-linear-to-r from-info/10 to-info/10 border-info/30 text-info',
-  // Warning text in yellow is unreadable on the pale tint (#4612): only the border/tint is yellow
-  warning: 'bg-default bg-linear-to-r from-warning/15 to-warning/15 border-warning text-highlighted',
-  error: 'bg-default bg-linear-to-r from-error/10 to-error/10 border-error/30 text-error',
-  primary: 'bg-default bg-linear-to-r from-primary/10 to-primary/10 border-primary/30 text-primary',
-  neutral: 'bg-muted border-default text-default'
-}
-
 const TYPE_DOT: Record<string, string> = {
   success: 'bg-success',
   info: 'bg-info',
@@ -100,11 +103,13 @@ const TYPE_DOT: Record<string, string> = {
   neutral: 'bg-primary'
 }
 
-const status = computed(() => (props.showStatus ? shown.value : undefined))
+const status = computed(() => (props.showStatus && props.floatingStatus ? shown.value : undefined))
+// Page notice menu items (e.g. Undo) only when this pill shows the notice, so they never show twice
+const noticeGroups = computed(() => (props.floatingStatus ? menuGroups.value : []))
 // A page notice (not a timed message) is showing: on a phone the fixed pill then spans the width (#4612)
 const pageNoticeOpen = computed(() => !!status.value && !current.value)
 const widePill = computed(() => pageNoticeOpen.value && props.placement === 'fixed')
-const surface = computed(() => (status.value ? TYPE_SURFACE[status.value.color ?? 'neutral'] : 'bg-muted border-default text-default'))
+const surface = computed(() => pillNoticeSurface(status.value?.color))
 const dotClass = computed(() => {
   if (status.value) return TYPE_DOT[status.value.color ?? 'neutral']
   if (props.showStatus && unread.value > 0) return 'bg-warning'
@@ -118,8 +123,9 @@ const isVisitor = computed(() => !isMember.value && !!scopedSession.value)
 // round settings button: language + dark mode (+ theme), plus Sign in when allowed.
 const showGuest = computed(() => !isVisitor.value && (!isMember.value || !showControls.value))
 const visible = computed(() => (isMember.value && showControls.value) || isVisitor.value || showGuest.value)
-// Page notices show here only while the slide-out exists (never the guest button); browser-only
-useCroutonPillHost(() => visible.value && !showGuest.value && props.showStatus)
+// Page notices show here only while the slide-out exists (never the guest button) and the pill
+// shows messages itself (not with floatingStatus=false, #5193); browser-only
+useCroutonPillHost(() => visible.value && !showGuest.value && props.showStatus && props.floatingStatus)
 
 // onTop: the parent mounts the pill in #teleports (admin layouts), where z-50 competes at the
 // page's top level, above every Nuxt UI overlay (they carry no z-index) — inside UDashboardGroup
@@ -179,7 +185,7 @@ const guestMenuItems = computed<DropdownMenuItem[][]>(() => [
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (isVisitor.value) {
     return insertPillExtras([
-      ...menuGroups.value,
+      ...noticeGroups.value,
       [{ label: `${displayName.value} · ${t('userPill.helper')}`, avatar: { text: initial.value, alt: displayName.value }, type: 'label' }],
       preferenceItems.value,
       [{ label: t('userPill.signOutHelper'), icon: 'i-lucide-log-out', color: 'error', onSelect: logoutScopedSession }]
@@ -215,7 +221,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   const [, ...rest] = dropdownItems.value
   const withExtras = props.extraItems.length ? [rest[0] ?? [], props.extraItems, ...rest.slice(1)] : rest
   // Page notice items (e.g. Undo) go first (#4612)
-  return insertPillExtras([...menuGroups.value, header, ...(recentItem ? [[recentItem]] : []), ...withExtras], pillExtras?.value)
+  return insertPillExtras([...noticeGroups.value, header, ...(recentItem ? [[recentItem]] : []), ...withExtras], pillExtras?.value)
 })
 
 // Opening marks everything seen, so the in-menu badge shows the count from just before opening
@@ -227,13 +233,6 @@ function onOpenChange(open: boolean) {
   unreadAtOpen.value = unread.value
   markAllSeen()
   if (current.value?.type === 'error') dismiss(current.value.id)
-}
-
-function retry() {
-  const s = current.value
-  if (!s) return
-  s.retry?.()
-  dismiss(s.id)
 }
 </script>
 

@@ -2,7 +2,7 @@
  * Page notices for the user pill's slide-out (#4612).
  *
  * A page mounts `<CroutonPillNotice>`; while mounted it is registered here and the
- * pill shows it (no timer). Timed status messages show over it for their normal
+ * host shows it (no timer) — the status bar on admin pages, the pill elsewhere. Timed status messages show over it for their normal
  * life, then it comes back. Registration and hosting happen in the browser only
  * (`onMounted`), so nothing leaks from the server render into the payload.
  */
@@ -24,21 +24,30 @@ function hostCount() {
 }
 
 export interface PillNoticeOptions {
-  /** Label + handler for the retry action on an error message (the pill passes these) */
-  retry?: { label: string, onClick: () => void }
+  /** Label for the retry action on an error message; `onClick` defaults to retry-then-dismiss the current message */
+  retry?: { label: string, onClick?: () => void }
 }
 
 export function useCroutonPillNotice(options: PillNoticeOptions = {}) {
   const entries = noticeEntries()
   const hosts = hostCount()
-  const { current } = useCroutonStatus()
+  const { current, dismiss } = useCroutonStatus()
+
+  /** Run the current message's retry, then remove the message (shared by the pill and the status bar). */
+  function retryCurrent() {
+    const s = current.value
+    if (!s) return
+    s.retry?.()
+    dismiss(s.id)
+  }
+  const retry = options.retry ? { label: options.retry.label, onClick: options.retry.onClick ?? retryCurrent } : undefined
 
   /** Mounted page notices, oldest first. Getters keep props (loading/disabled) live. */
   const pageNotices = computed<PillNoticeData[]>(() => entries.value.map(e => e.get()))
   const hostActive = computed(() => hosts.value > 0)
   const menuGroups = computed(() => pillNoticeMenuGroups(pageNotices.value))
   const shown = computed<PillNoticeData | undefined>(() => pickPillNotice(
-    current.value ? statusToNotice(current.value, options.retry) : undefined,
+    current.value ? statusToNotice(current.value, retry) : undefined,
     pageNotices.value
   ))
 
@@ -52,8 +61,9 @@ export function useCroutonPillNotice(options: PillNoticeOptions = {}) {
 }
 
 /**
- * The pill calls this once: while `when()` is true (and only in the browser) it
- * counts as a host, so page notices show in it instead of in place.
+ * Each host calls this once (the status bar on admin pages, the pill elsewhere):
+ * while `when()` is true (and only in the browser) it counts as a host, so page
+ * notices show in it instead of in place. Only one host is active at a time.
  */
 export function useCroutonPillHost(when: () => boolean) {
   const hosts = hostCount()

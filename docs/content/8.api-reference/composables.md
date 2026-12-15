@@ -289,8 +289,9 @@ _Source: `packages/crouton-core/app/composables/useCroutonPillNotice.ts`_
 
 ## useCroutonPillHost
 
-The pill calls this once: while `when()` is true (and only in the browser) it
-counts as a host, so page notices show in it instead of in place.
+Each host calls this once (the status bar on admin pages, the pill elsewhere):
+while `when()` is true (and only in the browser) it counts as a host, so page
+notices show in it instead of in place. Only one host is active at a time.
 
 ```ts
 useCroutonPillHost(when: () => boolean)
