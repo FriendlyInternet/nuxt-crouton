@@ -11,12 +11,15 @@
  * A `UModal fullscreen` (not a hand-built overlay): Reka handles Esc, focus and
  * stacking, so it layers correctly even when the page editor itself is in its own
  * fullscreen modal. The editor sits inside a `CroutonLayoutStoreScope` built from
- * the tree's sources, re-keyed when that list changes (the scope reads `stores`
+ * the tree's sources (block defaults filled in, `withDefaultSources`, #5206),
+ * re-keyed when that list changes (the scope reads `stores`
  * once), so it shows the same data as the published page.
  */
 import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
 import { isSameLayout, seedPaneLayout } from '../../../utils/pane-layout-edit'
 
 const props = defineProps<{
@@ -42,7 +45,12 @@ watch(open, (isOpen) => {
   localTree.value = seed.value ? structuredClone(toRaw(seed.value)) : null
 })
 
-const stores = computed(() => (localTree.value ? collectLayoutStores(localTree.value) : []))
+// The layout block registry (the slice `useCroutonLayoutBlocks` reads), so a leaf with
+// no `source` counts as its block's declared one (#5206).
+const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }
+const stores = computed(() => (localTree.value
+  ? collectLayoutStores(withDefaultSources(localTree.value, appConfig.croutonLayoutBlocks ?? {}))
+  : []))
 const storesKey = computed(() => stores.value.map(s => s.source).join('|'))
 
 function done(close: () => void) {

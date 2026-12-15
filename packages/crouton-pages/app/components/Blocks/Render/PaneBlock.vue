@@ -10,9 +10,10 @@
  * and applies the tree's authored `breakpoints` (#4762). With no `width` prop it
  * takes the server-drawn container-query path (#4772): each breakpoint follows
  * the block's own width, straight from the server, with no jump on load. It sits
- * in a `CroutonLayoutStoreScope` built from the tree's `sources` (store options),
- * re-keyed when the source list changes so the editor's live preview never keeps
- * stale stores.
+ * in a `CroutonLayoutStoreScope` built from the tree's `sources` (store options)
+ * and its leaves' sources with block defaults filled in (`withDefaultSources`,
+ * #5206), re-keyed when the source list changes so the editor's live preview
+ * never keeps stale stores.
  *
  * This is what makes "a pane can live inside a page" true without a new page type
  * or a new persistence path — the pane tree serializes into the page's existing
@@ -26,6 +27,8 @@
  */
 import { computed } from 'vue'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
 
 interface Props {
   /** Block attrs from the TipTap doc — carries `layout` (LayoutTree) + optional `height`. */
@@ -38,8 +41,16 @@ const props = defineProps<Props>()
 // shape guard; its return type (LayoutTree | null) is inferred via auto-import.
 const tree = computed(() => sanitizeLayoutTree(props.attrs?.layout))
 
-// One store copy per source the tree names, with its `sources` options (#3650).
-const stores = computed(() => (tree.value ? collectLayoutStores(tree.value) : []))
+// The layout block registry (the same slice `useCroutonLayoutBlocks` reads; that
+// composable is not auto-imported in this package's own build).
+const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }
+
+// One store copy per source the tree names, with its `sources` options (#3650). A
+// leaf with no `source` counts as its block's declared one (#5206), so a Calendar
+// placed without a source still gets the bookings store.
+const stores = computed(() => (tree.value
+  ? collectLayoutStores(withDefaultSources(tree.value, appConfig.croutonLayoutBlocks ?? {}))
+  : []))
 const storesKey = computed(() => stores.value.map(s => s.source).join('|'))
 
 // Pane layouts need an explicit height in document flow (Splitter panes are

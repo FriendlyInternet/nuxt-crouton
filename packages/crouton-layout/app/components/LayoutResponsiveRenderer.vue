@@ -35,6 +35,7 @@ import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTre
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { ALL_TIERS, findPlanPath, foldedLeaves, hideClasses, isSubtreeCollapsed, normalizeCollapseStyle, planLayoutTiers, snapTier } from '../utils/layout-responsive'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
@@ -276,15 +277,19 @@ const messageClass = computed(() => (cssPath ? hideClasses(ALL_TIERS.filter(t =>
 
 // Store scope (#3650): reuse one above, else provide our own from the whole tree (so the
 // tree's `sources` options apply) — the `CroutonLayoutRenderer` below then finds it, and
-// the drawer's leaf binds to the same store copy as the panes.
-const storeScope = injectLayoutStoreScope() ?? provideLayoutStoreScope(collectLayoutStores(props.tree))
-const EMPTY_LEAF: LayoutLeaf = { type: 'leaf', blockId: '' }
-const binding = useLayoutLeafBinding(computed<LayoutNode>(() => openLeaf.value ?? EMPTY_LEAF), storeScope)
-
+// the drawer's leaf binds to the same store copy as the panes. Leaves with no `source` read
+// their block's declared default (#5206), both in the store list and the drawer's binding.
 // Render the peeked block DIRECTLY (not via CroutonLayoutRenderer) so it shows its real
 // content: the in-place collapse context provided above would otherwise leak in and draw
 // the collapsed *handle* again inside the drawer.
-const { resolveComponentName: resolveOverlayComponent, sanitizeConfig: sanitizeOverlayConfig, getBlock } = useCroutonLayoutBlocks()
+const { blocks: overlayBlocks, resolveComponentName: resolveOverlayComponent, sanitizeConfig: sanitizeOverlayConfig, getBlock } = useCroutonLayoutBlocks()
+const storeScope = injectLayoutStoreScope() ?? provideLayoutStoreScope(collectLayoutStores(withDefaultSources(props.tree, overlayBlocks.value)))
+const EMPTY_LEAF: LayoutLeaf = { type: 'leaf', blockId: '' }
+const binding = useLayoutLeafBinding(
+  computed<LayoutNode>(() => (openLeaf.value ? withDefaultSource(openLeaf.value, overlayBlocks.value) : EMPTY_LEAF)),
+  storeScope,
+)
+
 /** A block's registry name, else its id (the page panel's title). */
 function blockName(blockId: string): string {
   return getBlock?.(blockId)?.name || blockId
