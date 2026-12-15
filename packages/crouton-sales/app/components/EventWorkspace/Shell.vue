@@ -475,14 +475,7 @@ const kassaHeightStyle = computed(() =>
             >
               <SalesEventWorkspaceSettingsSaveButton :dirty="settingsDirty" :saving="settingsSaving" @save="settingsTab?.save()" />
             </SalesEventWorkspacePaneHeader>
-            <div class="flex-1 min-h-0">
-              <Suspense>
-                <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
-                <template #fallback>
-                  <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
-                </template>
-              </Suspense>
-            </div>
+            <SalesEventWorkspaceSettingsPaneBody :event="event" @register="settingsTab = $event" />
         </template>
       </USplitter>
 
@@ -702,14 +695,7 @@ const kassaHeightStyle = computed(() =>
           >
             <SalesEventWorkspaceSettingsSaveButton :dirty="settingsDirty" :saving="settingsSaving" @save="settingsTab?.save()" />
           </SalesEventWorkspacePaneHeader>
-          <div class="flex-1 min-h-0">
-            <Suspense>
-              <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
-              <template #fallback>
-                <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
-              </template>
-            </Suspense>
-          </div>
+          <SalesEventWorkspaceSettingsPaneBody :event="event" @register="settingsTab = $event" />
         </div>
       </template>
     </USlideover>

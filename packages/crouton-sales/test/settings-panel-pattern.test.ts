@@ -83,6 +83,10 @@ describe('Hosts — no footer save bar (#5175)', () => {
       expect(b).toContain('SalesEventWorkspaceSettingsSaveButton')
       expect(b).not.toMatch(/\sicon=/)
     }
+    // Every settings host mounts the one shared body (no copy-pasted Suspense blocks).
+    for (const f of ['Shell.vue', 'PaneHost.vue'])
+      expect(src(f), f).not.toContain('<SalesEventWorkspaceSettingsTab')
+    expect(src('Shell.vue').match(/<SalesEventWorkspaceSettingsPaneBody\b/g)).toHaveLength(2)
   })
 
   // covers: T5
@@ -94,9 +98,10 @@ describe('Hosts — no footer save bar (#5175)', () => {
     expect(header[0]).toMatch(/<SalesEventWorkspaceSettingsSaveButton\s+v-else-if="pane === 'settings'"/)
 
     // The settings body sits in its own unpadded wrapper, outside the padded scroll div.
-    const body = code.match(/<div v-if="pane === 'settings'" class="([^"]*)">\s*<Suspense>\s*<SalesEventWorkspaceSettingsTab\b/)
-    expect(body).not.toBeNull()
-    expect(body![1]).not.toMatch(/\bp-\d/)
+    expect(code).toMatch(/<SalesEventWorkspaceSettingsPaneBody v-if="pane === 'settings'"[^>]*@register="settingsTab = \$event"/)
+    const wrapper = src('SettingsPaneBody.vue').match(/<div class="([^"]*)">\s*<Suspense>\s*<SalesEventWorkspaceSettingsTab\b[^>]*\btabbed\b/)
+    expect(wrapper).not.toBeNull()
+    expect(wrapper![1]).not.toMatch(/\bp-\d/)
     const padded = code.match(/<div v-else class="flex-1 overflow-y-auto p-4 pt-2">([\s\S]*?)<\/template>/)
     expect(padded).not.toBeNull()
     expect(padded![1]).not.toContain('SettingsTab')

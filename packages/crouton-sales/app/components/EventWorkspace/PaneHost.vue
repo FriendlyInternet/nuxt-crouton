@@ -51,6 +51,12 @@ const ordersFilterCount = ref(0)
 const dataFiltersOpen = ref(false)
 const dataFilterCount = ref(0)
 
+// The header's filter chip — one chip, bound to whichever pane has filters.
+const filter = computed(() => ({
+  orders: { open: ordersFiltersOpen, count: ordersFilterCount },
+  data: { open: dataFiltersOpen, count: dataFilterCount }
+}[props.pane as 'orders' | 'data'] ?? null))
+
 // Settings save API — handed up by SettingsTab once its async setup resolves
 // (#1321). The Save lives in the pane header, before the close ✕.
 const settingsTab = shallowRef<{ save: () => Promise<void>, dirty: Ref<boolean>, saving: Ref<boolean> } | null>(null)
@@ -68,9 +74,9 @@ const settingsSaving = computed(() => settingsTab.value?.saving.value ?? false)
     <template v-else>
       <SalesEventWorkspacePaneHeader :icon="meta.icon" :title="meta.title" @close="emit('close')">
         <UChip
-          v-if="pane === 'orders'"
-          :show="ordersFilterCount > 0"
-          :text="ordersFilterCount"
+          v-if="filter"
+          :show="filter.count.value > 0"
+          :text="filter.count.value"
           size="xl"
           inset
         >
@@ -78,25 +84,9 @@ const settingsSaving = computed(() => settingsTab.value?.saving.value ?? false)
             icon="i-lucide-filter"
             size="xs"
             color="neutral"
-            :variant="ordersFiltersOpen ? 'soft' : 'ghost'"
+            :variant="filter.open.value ? 'soft' : 'ghost'"
             :aria-label="t('sales.workspace.filters')"
-            @click="ordersFiltersOpen = !ordersFiltersOpen"
-          />
-        </UChip>
-        <UChip
-          v-else-if="pane === 'data'"
-          :show="dataFilterCount > 0"
-          :text="dataFilterCount"
-          size="xl"
-          inset
-        >
-          <UButton
-            icon="i-lucide-filter"
-            size="xs"
-            color="neutral"
-            :variant="dataFiltersOpen ? 'soft' : 'ghost'"
-            :aria-label="t('sales.workspace.filters')"
-            @click="dataFiltersOpen = !dataFiltersOpen"
+            @click="filter.open.value = !filter.open.value"
           />
         </UChip>
         <SalesEventWorkspaceSettingsSaveButton
@@ -109,14 +99,7 @@ const settingsSaving = computed(() => settingsTab.value?.saving.value ?? false)
 
       <!-- Settings: no outer padding — SettingsTab's tabbed scroll box brings
            its own padding + --crouton-panel-pad so the tab strip bleeds. -->
-      <div v-if="pane === 'settings'" class="flex-1 min-h-0">
-        <Suspense>
-          <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
-          <template #fallback>
-            <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
-          </template>
-        </Suspense>
-      </div>
+      <SalesEventWorkspaceSettingsPaneBody v-if="pane === 'settings'" :event="event" @register="settingsTab = $event" />
 
       <div v-else class="flex-1 overflow-y-auto p-4 pt-2">
         <SalesEventWorkspaceOrdersPaneBody
