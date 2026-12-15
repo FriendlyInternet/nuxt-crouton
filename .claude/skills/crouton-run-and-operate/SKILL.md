@@ -1,7 +1,7 @@
 ---
 name: crouton-run-and-operate
 layer: stack
-description: Day-to-day operation runbook for nuxt-crouton apps — boot any app/POC locally with auth working, seed and inspect the local database (including the miniflare-vs-.data split that makes seeded data "disappear"), turn on the review overlay / eruda, observe deployed staging (tail, smoke, row counts), read a PR preview's browser console, and capture screenshots. Use when asked to "run the app", "boot velo/fanfare/a poc locally", "why can't I log in locally", "seed the database", "the seed data doesn't show up", "look at the local db", "check what's on staging", "the preview looks broken", "what did the preview's console say", "screenshot the app", or "where do the artifacts land".
+description: Runbook to boot any app or POC locally with auth, seed and inspect the local DB, watch staging, read a preview's console, take screenshots. Use for "run the app", "seed the database", "why can't I log in locally".
 ---
 
 # crouton-run-and-operate
@@ -9,6 +9,8 @@ description: Day-to-day operation runbook for nuxt-crouton apps — boot any app
 Operate a running crouton app — locally or on deployed staging — from cold boot to evidence capture. ("crouton" = this monorepo's schema-driven CRUD framework: `@fyit/crouton-*` packages that generated Nuxt apps extend as layers.)
 
 ## When to use / when NOT to use
+
+Also covers the miniflare-vs-.data split that makes seeded data "disappear" and the review overlay / eruda. Trigger phrases: "run the app", "boot velo/fanfare/a poc locally", "why can't I log in locally", "seed the database", "the seed data doesn't show up", "look at the local db", "check what's on staging", "the preview looks broken", "what did the preview's console say", "screenshot the app", "where do the artifacts land".
 
 | You want to… | Use |
 |---|---|

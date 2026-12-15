@@ -1,7 +1,7 @@
 ---
 name: e2e-smoke
 layer: stack
-description: Run the Playwright fixture smoke harness to prove a real generated crouton app still boots, authenticates, and does CRUD after a dependency bump or package change. Use when asked to "smoke test", "run e2e", "verify against a fixture", or to check that a packages/ change doesn't break consuming apps.
+description: Run the Playwright fixture smoke harness to prove a generated crouton app still boots, signs in and does CRUD after a dependency bump or package change. Use for "smoke test", "run e2e", "verify against a fixture".
 allowed-tools: Bash, Read, Grep, Glob, AskUserQuestion
 ---
 
@@ -20,7 +20,8 @@ consuming app" check.
 ## When to use
 - After changing anything in `packages/` (especially `crouton-core`, `crouton-cli`, `crouton-pages`, `crouton-bookings`, `crouton-auth`).
 - After a dependency bump / `pnpm.overrides` change (this is exactly what it's for — e.g. the tiptap 3.20 bump).
-- When the user says "smoke test", "run the e2e", "check the fixtures", "verify nothing broke".
+- When the user says "smoke test", "run the e2e", "check the fixtures", "verify against a fixture", "verify nothing broke".
+- To check that a `packages/` change doesn't break consuming apps.
 
 ## Step 1 — Pick the fixture that exercises the change
 

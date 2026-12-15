@@ -1,7 +1,7 @@
 ---
 name: crouton-build-and-env
 layer: stack
-description: Recreate the nuxt-crouton dev environment from scratch and survive its install/build traps — the pnpm toolchain, the cold-start sequence (why packages must build before apps prepare), the version catalog and workaround pins, the per-app typecheck rule, required env vars, and the known environment traps. Use when setting up a fresh clone/worktree, when "pnpm install" or "nuxt prepare" fails, when an app won't boot after install, when typecheck output looks insane, or when a tool "isn't available". Trigger phrases: "set up the repo from scratch", "why does typecheck show thousands of errors", "playwright install fails", "what pnpm/node version". (Exact error strings — "Could not load '@fyit/crouton-*'", "Cannot find module '@vue/compiler-sfc'" — route via crouton-diagnostics-index first; it points back here for depth.)
+description: Set up the dev environment from scratch and survive its install/build traps — pnpm toolchain, cold-start order, catalog pins, env vars. Use for a fresh clone, a failed pnpm install or nuxt prepare, or thousands of typecheck errors.
 ---
 
 # crouton-build-and-env
@@ -9,6 +9,8 @@ description: Recreate the nuxt-crouton dev environment from scratch and survive 
 Recreate this monorepo's dev environment from zero, and don't lose an hour to any of its known install/build traps.
 
 ## When to use / when NOT to use
+
+Use when setting up a fresh clone/worktree, when "pnpm install" or "nuxt prepare" fails, when an app won't boot after install, when typecheck output looks insane, or when a tool "isn't available". Trigger phrases: "set up the repo from scratch", "why does typecheck show thousands of errors", "playwright install fails", "what pnpm/node version". (Exact error strings — "Could not load '@fyit/crouton-*'", "Cannot find module '@vue/compiler-sfc'" — route via `crouton-diagnostics-index` first; it points back here for depth.)
 
 | You want | Go to |
 |---|---|

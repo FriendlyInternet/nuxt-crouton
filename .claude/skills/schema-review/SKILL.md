@@ -1,7 +1,7 @@
 ---
 name: schema-review
 layer: stage
-description: Render a crouton collection schema (the field-definition JSON) into a human-readable field table + relationships sketch (HTML + PNG + a terse Markdown table), so a human can sign off on the DATA MODEL before any code is generated. Use when an agent drafts or changes a collection schema (before `crouton config` / `generate_collection`), or when asked to "review a schema", "show the data model", "check these fields".
+description: Render a collection schema as a field table + relationships sketch so a human signs off on the data model before generating code. Use when drafting a schema, or for "review a schema", "show the data model", "check these fields".
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
@@ -24,7 +24,8 @@ is cheap and fixing it after is not.
 ## When to use
 - An agent has drafted/changed a **collection schema** (the `fieldsFile` JSON, or MCP
   `design_schema` output) and is about to run `crouton config` / `generate_collection`.
-- The user asks to "review the schema", "show the data model", "check these fields".
+- The user asks to "review the schema", "review a schema", "show the data model", "check these fields",
+  "check this schema before generating". Output: HTML + PNG + a terse Markdown table.
 - **Skip** for non-schema work (no collection / field defs involved).
 
 **Review the `crouton.config.js` alongside the fields.** The schema is the *data model*;

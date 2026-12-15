@@ -1,7 +1,7 @@
 ---
 name: deploy-production
 layer: stack
-description: Deploy a crouton app to Cloudflare Workers PRODUCTION (<app>.friendlyinter.net). A deliberate, human-initiated action — separate from the default staging /deploy skill. Use ONLY when explicitly asked to ship/release to production. Never run as part of routine work or an automated flow.
+description: Deploy a crouton app to Cloudflare Workers PRODUCTION (<app>.friendlyinter.net) — deliberate and human-initiated. Use ONLY when explicitly asked to ship or release to production; never in routine or automated work.
 allowed-tools: Bash, Read, Grep, Glob, AskUserQuestion
 ---
 
@@ -15,6 +15,11 @@ happen by accident or as a side effect of an agent flow.
 > ("ship X to prod", "release to production", "promote to prod"). If the ask is just
 > "deploy", that means **staging** → use `/deploy`. Before running anything, confirm:
 > (1) which app, and (2) that production is genuinely intended. When in doubt, ask.
+
+## When to use
+
+- ONLY when explicitly asked to ship/release to production. Separate from the default staging `/deploy` skill.
+- Never as part of routine work or an automated flow.
 
 ## Target
 

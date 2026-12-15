@@ -1,7 +1,7 @@
 ---
 name: a11y
 layer: method
-description: Accessibility review for Vue surfaces — the code-cleaning analog of /code-review and /simplify, pointed at WCAG/ARIA. Reviews just your diff (or a package/file), rates findings by severity, and either comments inline on the PR (--comment) or applies the safe fixes for you (--fix). Steers the depth-aware `a11y` subagent. Use when asked to "check accessibility", "a11y this", "audit ARIA/keyboard", or run /a11y.
+description: Accessibility review (WCAG/ARIA, keyboard) of your Vue diff or a package — rates findings by severity, comments on the PR (--comment) or applies safe fixes (--fix). Use for "check accessibility", "a11y this", /a11y.
 argument-hint: "[quick|standard|deep] [last N | --scope <pkg> | --file <path>] [--comment] [--fix]"
 allowed-tools: Bash, Read, Grep, Glob, Edit, Agent, mcp__github__add_comment_to_pending_review, mcp__github__pull_request_review_write, mcp__github__pull_request_read, mcp__github__add_issue_comment
 ---
@@ -18,6 +18,11 @@ This is the accessibility member of the code-cleaning family. It deliberately
 **mirrors `.claude/skills/review/SKILL.md`** (diff-scoped, 3-level severity, the same
 report format, an offer-to-fix step) and the **`red-team` skill/agent split**
 (depth ladder, spawn-and-collate) — just for a11y instead of bugs or exploits.
+
+## When to use
+
+- The code-cleaning analog of /code-review and /simplify, pointed at WCAG/ARIA; steers the depth-aware `a11y` subagent.
+- On ask: "check accessibility", "a11y this", "audit ARIA/keyboard", or /a11y.
 
 ## Why a separate skill (not folded into /review)
 

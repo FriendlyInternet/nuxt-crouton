@@ -1,7 +1,7 @@
 ---
 name: epic-digest
 layer: method
-description: Generate a daily "where are we?" digest from this repo's GitHub epics — a render-only HTML + plain-text email summarising the last 24h of activity plus a progress snapshot of every open epic. Use when asked for a "daily digest", "epic report", "status rapport", "what moved this week", or "where are we on the epics".
+description: Generate the daily "where are we?" digest from GitHub epics — last 24h of activity plus a progress snapshot per open epic. Use for "daily digest", "epic report", "status rapport", "where are we on the epics".
 allowed-tools: mcp__github__search_issues, mcp__github__list_issues, mcp__github__issue_read, Read, Write, Bash
 ---
 
@@ -21,6 +21,8 @@ plain text under `writeups/reports/`) and shows you where it landed. The
 
 ## When to use
 - A daily/weekly "where are we?" check, a status rapport, or "what moved".
+- On ask: "daily digest", "epic report", "what moved this week", "where are we on the epics".
+  Output is a render-only HTML + plain-text email.
 - Before a planning session, to see which epics are close to done or blocked.
 - **Skip** if you just need one issue's detail — open the issue directly.
 

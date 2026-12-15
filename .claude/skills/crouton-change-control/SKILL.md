@@ -1,7 +1,7 @@
 ---
 name: crouton-change-control
 layer: stack
-description: The router for how a change legally happens in this repo — which sign-off gate fires for which kind of change, what counts as approval, how the packages-edit guard works, and how work is allowed to reach main. Use when starting ANY change and unsure which rules apply, when an Edit to packages/* gets BLOCKED, when a pipeline issue sits on status:blocked and you need to know what unblocks it, or when asked "do I need sign-off for this", "how do I get this merged", "can I deploy this", "who approves X", "why won't my approval label/reaction do anything".
+description: Router for how a change legally happens here — which sign-off gate fires, what counts as approval, the packages-edit guard, how work reaches main. Use for "do I need sign-off", "how do I get this merged", a BLOCKED packages edit.
 ---
 
 # Crouton Change Control — the router
@@ -9,6 +9,8 @@ description: The router for how a change legally happens in this repo — which 
 One-line purpose: given "I want to change X", tell you which gates fire, which skill runs them, what approval looks like, and the legal path to `main` — **an index with rationale, never the mechanics** (those live in `AGENTS.md`, root `CLAUDE.md`, and the gate skills cited below).
 
 ## When to use / when NOT to use
+
+Use when starting ANY change and unsure which rules apply, when an Edit to packages/* gets BLOCKED, when a pipeline issue sits on status:blocked and you need to know what unblocks it. Trigger phrases: "do I need sign-off for this", "how do I get this merged", "can I deploy this", "who approves X", "why won't my approval label/reaction do anything".
 
 | Situation | Go to |
 |---|---|
