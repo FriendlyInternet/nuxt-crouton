@@ -63,6 +63,7 @@ fluid (`minWidth` 0).
 | `resize` | `'free'` (default) · `'fixed'` · `'aspect'`. |
 | `aspect` | width/height ratio when `resize: 'aspect'`. |
 | `density` | `'compact' \| 'comfortable' \| 'spacious'` hint for the block's own layout. |
+| `source` | Layout store a newly placed block reads (e.g. `'bookings'`), when the block takes props from a store. Leaves that name their own source keep it (#5206). |
 
 Pick `minWidth` *after* you've authored the narrowest container state — it's the
 point past which even the collapsed layout stops working, not the desktop width.
