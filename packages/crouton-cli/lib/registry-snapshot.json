@@ -671,6 +671,7 @@
         "CroutonDefaultCard",
         "CroutonPanel",
         "CroutonPillNotice",
+        "CroutonStatusBar",
         "CroutonImageUpload",
         "CroutonBlockFrame",
         "CroutonBoolean",
