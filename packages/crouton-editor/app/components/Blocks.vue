@@ -48,6 +48,17 @@ import type { ContentCheck } from '../utils/content-check'
 /** A block offered by the « / » menu and the « + » insert buttons (see utils/block-inserter). */
 type BlockSuggestionItem = InserterItem
 
+/**
+ * Phone-only replacement for the « + » sheet's list (#5092): the sheet lists `items`
+ * with `subtitle` under the title, and choosing calls `choose(item)` instead of
+ * inserting into the editor. Ignored at `lg`+.
+ */
+interface InserterOverride {
+  items: BlockSuggestionItem[]
+  subtitle?: string
+  choose: (item: BlockSuggestionItem) => void
+}
+
 /** TipTap JSON document structure */
 type TipTapDoc = { type: 'doc', content: unknown[] }
 
@@ -72,6 +83,11 @@ interface Props {
    */
   inserterLabels?: { insert?: string, search?: string, empty?: string }
   /**
+   * Below `lg` only: replaces the « + » sheet's list (#5092). « + » shows even with
+   * no `suggestionItems`, and choosing calls `choose(item)` instead of inserting.
+   */
+  inserterOverride?: InserterOverride | null
+  /**
    * Y.XmlFragment for real-time collaboration.
    * When provided, editor syncs to Yjs instead of using modelValue.
    * Content is stored in the Y.XmlFragment and synced via WebSocket.
@@ -94,7 +110,8 @@ const props = withDefaults(defineProps<Props>(), {
   editable: true,
   showToolbar: true,
   showBubbleToolbar: true,
-  suggestionItems: () => []
+  suggestionItems: () => [],
+  inserterOverride: null
 })
 
 // Dynamically load Collaboration extension if yxmlFragment is provided
@@ -654,7 +671,9 @@ onUnmounted(() => detachInsertListeners?.())
 
 const drawerOpen = ref(false)
 const inserterQuery = ref('')
-const inserterGroups = computed(() => buildInserterGroups(props.suggestionItems || [], inserterQuery.value))
+// The phone-only override (#5092): null at `lg`+ or when unset, so today's sheet applies
+const override = computed(() => isSmallScreen.value && props.inserterOverride ? props.inserterOverride : null)
+const inserterGroups = computed(() => buildInserterGroups(override.value?.items ?? props.suggestionItems ?? [], inserterQuery.value))
 watch(drawerOpen, (open) => {
   if (!open) inserterQuery.value = ''
 })
@@ -662,7 +681,13 @@ watch(drawerOpen, (open) => {
 /** Shared by both « + » buttons. */
 function openInserter() {
   const editor = editorInstance.value as Editor | null
-  if (!editor || !props.suggestionItems?.length) return
+  if (!editor) return
+  if (override.value) {
+    editor.commands.blur()
+    drawerOpen.value = true
+    return
+  }
+  if (!props.suggestionItems?.length) return
   if (isSmallScreen.value) {
     // Close the keyboard; the selection stays in editor.state. The target line is only
     // made when a row is chosen, so closing the sheet leaves the document untouched.
@@ -678,8 +703,12 @@ function openInserter() {
 
 function chooseFromSheet(item: BlockSuggestionItem) {
   const editor = editorInstance.value as Editor | null
-  if (!editor) return
-  insertBlockFromList(editor, item, blockHandlers.value)
+  if (override.value) {
+    override.value.choose(item)
+  } else {
+    if (!editor) return
+    insertBlockFromList(editor, item, blockHandlers.value)
+  }
   drawerOpen.value = false
   inserterQuery.value = ''
 }
@@ -691,7 +720,7 @@ const toolbarItems = computed<EditorToolbarItem[][]>(() => {
   const items: EditorToolbarItem[][] = []
 
   // « + » insert button leads the bar when there are blocks to insert (#4614)
-  if (props.editable && props.suggestionItems?.length) {
+  if (props.editable && (props.suggestionItems?.length || override.value)) {
     items.push([{
       'icon': 'i-lucide-plus',
       'tooltip': { text: labels.value.insert },
@@ -872,6 +901,12 @@ defineExpose({
       :ui="{ content: 'max-h-[85dvh]', body: 'flex flex-col gap-3 min-h-0 overflow-y-auto' }"
     >
       <template #body>
+        <p
+          v-if="override?.subtitle"
+          class="text-sm text-muted"
+        >
+          {{ override.subtitle }}
+        </p>
         <UInput
           v-model="inserterQuery"
           icon="i-lucide-search"

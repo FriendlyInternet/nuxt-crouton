@@ -20,7 +20,8 @@
  * editor (`PaneLayoutFullscreen`); its Done writes the whole tree back to
  * `attrs.layout`. Disabled until the block holds a valid layout.
  */
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
+import type { Ref } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { PaneBlockAttrs } from '../../../types/blocks'
@@ -36,8 +37,11 @@ const props = defineProps<{
 }>()
 
 const { t } = useT()
-// The workspace Blocks panel (#5091) takes over the inner list where it exists.
+// The workspace Blocks panel (#5091) takes over the inner list where it exists, and so
+// does the page editor's phone « + » sheet below `lg` (#5092): BlockEditorWithPreview
+// provides this flag; any other editor (BlockEditor.vue) provides nothing → false.
 const { panelPresent } = useActiveLayoutInserter()
+const sheetCanAddLayoutBlocks = inject<Ref<boolean>>('croutonPagesSheetAddsLayoutBlocks', ref(false))
 
 const height = computed<number>(() => {
   const h = Number(props.node.attrs.height)
@@ -114,7 +118,7 @@ function saveLayout(tree: LayoutTree) {
       <div :style="{ height: `${height}px` }">
         <CroutonLayout
           v-model="layout"
-          :palette="!panelPresent"
+          :palette="!(panelPresent || sheetCanAddLayoutBlocks)"
           :inserter-active="selected"
         />
       </div>
