@@ -87,7 +87,7 @@ function stub(nRuns, { remainingAfter = {} } = {}) {
   }
   return { fetchImpl, calls }
 }
-const opts = (data, fetchImpl, extra = {}) => ({ data, repo: 'o/r', fetchImpl, nowMs: NOW, days: 0, log: () => {}, ...extra })
+const opts = (data, fetchImpl, extra = {}) => ({ data, repo: 'o/r', fetchImpl, nowMs: NOW, days: 0, log: () => {}, env: {}, ...extra })
 const lines = (data) => readFileSync(join(data, 'metrics/jobs/2026-11-10.jsonl'), 'utf8').split('\n').filter(Boolean)
 
 test('collect stops at the reserve and keeps what it fetched; a second collect resumes', async () => {
@@ -115,6 +115,22 @@ test('C14 collect adds its own calls used to the job\'s GitHub call count; write
   const bare = mkdtempSync(join(tmpdir(), 'collect-nofolder-'))
   await collect(opts(mkdtempSync(join(tmpdir(), 'collect-')), stub(2).fetchImpl, { token: 'collectTok', env: { RUNNER_TEMP: bare } }))
   assert.deepEqual(readdirSync(bare), [])
+})
+
+// covers: T2
+test('L3 collect() in tests does not record into the job\'s RUNNER_TEMP', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'collect-job-'))
+  mkdirSync(join(tmp, 'gh-wait'))
+  const had = Object.prototype.hasOwnProperty.call(process.env, 'RUNNER_TEMP')
+  const before = process.env.RUNNER_TEMP
+  process.env.RUNNER_TEMP = tmp
+  try {
+    await collect(opts(mkdtempSync(join(tmpdir(), 'collect-')), stub(2).fetchImpl))
+  } finally {
+    if (had) process.env.RUNNER_TEMP = before
+    else delete process.env.RUNNER_TEMP
+  }
+  assert.ok(!existsSync(join(tmp, 'gh-wait/calls.log')))
 })
 
 test('parseCrons reads cron lines and skips comments', () => {

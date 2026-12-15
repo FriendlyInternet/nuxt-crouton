@@ -197,6 +197,9 @@ function runStandin(args, { env = {}, stdin = null, keepStdinOpen = false, ignor
   return new Promise((resolve, reject) => {
     const e = { ...process.env, ...env }
     if (env.GH_WAIT_REAL === undefined) delete e.GH_WAIT_REAL
+    // #5178: a job's own RUNNER_TEMP/step summary never receive a test's fake calls or warnings
+    if (env.RUNNER_TEMP === undefined) delete e.RUNNER_TEMP
+    if (env.GITHUB_STEP_SUMMARY === undefined) delete e.GITHUB_STEP_SUMMARY
     delete e.GH_WAIT_REPORT_FILE // #4920: a test never reports a wait to the status app
     const child = spawn(process.execPath, [STANDIN, ...args], { env: e, stdio: ['pipe', 'pipe', ignoreStderr ? 'ignore' : 'pipe'] })
     const out = []; const err = []
@@ -252,15 +255,54 @@ test('W10 the retry gets the same stdin bytes when - / @- is present; stdin is n
   assert.equal(piped.stdout.toString(), 'got:{"body":"x"}')
 })
 
-test('W11 + real retry: warning lines go to stderr and the step summary, never stdout', async () => {
-  // fake gh: first real call refused; probes refused with a reset already past → the wait is ~0.
-  const f = fakeGh(`
+// fake gh: first real call refused; probes refused with a reset already past → the wait is ~0.
+// Shared by W11 and L1/L2 so the two don't drift.
+const refusingOnceGh = () => fakeGh(`
 const fs = require('fs'), path = require('path'); const a = process.argv.slice(2)
 const reset = Math.floor(Date.now() / 1000) - 30
 if (a[1] === '-i') { process.stdout.write('HTTP/2.0 403 Forbidden\\nX-Ratelimit-Limit: 5000\\nX-Ratelimit-Remaining: 0\\nX-Ratelimit-Used: 5000\\nX-Ratelimit-Reset: ' + reset + '\\nX-Ratelimit-Resource: core\\n\\n{}'); process.exit(1) }
 const n = path.join(__dirname, 'n'); const k = fs.existsSync(n) ? Number(fs.readFileSync(n, 'utf8')) : 0; fs.writeFileSync(n, String(k + 1))
 if (k === 0) { process.stdout.write('{"message":"API rate limit exceeded"}'); process.stderr.write(${JSON.stringify(REAL_REFUSAL)} + '\\n'); process.exit(1) }
 process.stdout.write('second')`)
+
+// Sets process.env keys for the length of fn, then restores them (delete when unset before).
+async function withProcessEnv(vars, fn) {
+  const before = {}
+  for (const k of Object.keys(vars)) { before[k] = Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined; process.env[k] = vars[k] }
+  try { return await fn() } finally {
+    for (const k of Object.keys(vars)) { if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k] }
+  }
+}
+
+// covers: T1
+test('L1 a job\'s RUNNER_TEMP and GITHUB_STEP_SUMMARY are not inherited by the stand-in', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'gh-wait-job-'))
+  mkdirSync(join(tmp, 'gh-wait'))
+  const summary = join(tmp, 'job-summary.md')
+  writeFileSync(summary, '')
+  const f = refusingOnceGh()
+  await withProcessEnv({ RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: summary }, async () => {
+    const r = await runStandin(['issue', 'view', '1'], { env: { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r' } })
+    assert.equal(r.stdout.toString(), 'second')
+  })
+  assert.ok(!existsSync(join(tmp, 'gh-wait/calls.log')), 'the job\'s calls.log must not get test lines')
+  assert.equal(readFileSync(summary, 'utf8'), '')
+})
+
+// covers: T1
+test('L2 an explicit RUNNER_TEMP still records the refusal', async () => {
+  const tmp2 = mkdtempSync(join(tmpdir(), 'gh-wait-explicit-'))
+  mkdirSync(join(tmp2, 'gh-wait'))
+  const f = refusingOnceGh()
+  const r = await runStandin(['issue', 'view', '1'], { env: { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r', RUNNER_TEMP: tmp2 } })
+  assert.equal(r.stdout.toString(), 'second')
+  const log = join(tmp2, 'gh-wait/calls.log')
+  assert.ok(existsSync(log))
+  assert.ok(readFileSync(log, 'utf8').split('\n').filter(Boolean).some((l) => JSON.parse(l).r === 1))
+})
+
+test('W11 + real retry: warning lines go to stderr and the step summary, never stdout', async () => {
+  const f = refusingOnceGh()
   const summary = join(f.dir, 'summary.md')
   writeFileSync(summary, '')
   const env = { GH_WAIT_REAL: f.path, GH_WAIT_MAX_MIN: '1', GITHUB_REPOSITORY: 'o/r', GITHUB_STEP_SUMMARY: summary }
