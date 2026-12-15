@@ -593,7 +593,7 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 ## LayoutType
 
 ```ts
-type LayoutType = 'table' | 'list' | 'grid' | 'tree' | 'kanban' | 'workspace'
+type LayoutType = 'table' | 'list' | 'grid' | 'cards' | 'tree' | 'kanban' | 'workspace'
 ```
 
 _Source: `packages/crouton-core/app/types/table.ts`_

@@ -10,7 +10,7 @@
  *   ### Verdict
  *   go | no-go | needs-owner
  *   ### Rubric
- *   - 1: PASS|FAIL — one line of evidence        (ids 1..7)
+ *   - 1: PASS|FAIL — one line of evidence, or a list indented under it        (ids 1..7)
  *   ### Question          (only for needs-owner: ONE yes/no question)
  *   ### Outside review    (only when the outside reviewer has High findings, #4318)
  *   - Q1: fixed in <commit> — … | - Q1: not a problem because …
@@ -28,12 +28,15 @@
  *    finding of an answered outside review without an answer is rewritten to no-go (#4318).
  *
  *   node scripts/lib/build-verdict.mjs <diff-file> <ticket-file> <verdict-file> → JSON decision
- *   (both modes take an optional `--outside <outside.json>` anywhere in argv)
+ *   (both modes take an optional `--outside <outside.json>` and `--errors-file <path>` anywhere in argv;
+ *    `--errors-file` gets the parser's reasons when the verdict is malformed, #5185)
  *   node scripts/lib/build-verdict.mjs render <diff-file> <ticket-file> <verdict-file> <round> <model>
  *   node scripts/lib/build-verdict.mjs stop-line <log-file>   → " — it stopped at: `<line>`" (#3696)
+ *   node scripts/lib/build-verdict.mjs malformed <verdict-file> <errors-file> <details-out> → job-log block + <details> file (#5185)
  *   exit 1 when the verdict is malformed (the workflow then fails loudly instead of approving).
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { OUTSIDE_REVIEW_WAIT_MIN } from './outside-review.mjs'
 import { okAsk } from './ok-ask.mjs'
@@ -77,17 +80,41 @@ const section = (body, name) => {
   return m ? m[1].trim() : ''
 }
 
+const RUBRIC_LINE = /^\s*(?:[-*]\s+)?\**([1-7])\**[.:)]?\s*[^\n]*?\b(PASS|FAIL)\b\W*(.*)$/i
+
+/**
+ * PURE. #5185: a rubric line is a RUBRIC_LINE match no deeper than the first one; any other line after it
+ * (an indented step list, or a list at column 0) is more evidence for that item, never a new item.
+ */
+function parseRubric(text) {
+  const items = {}
+  let base = -1
+  let cur = null
+  for (const line of text.split('\n')) {
+    const indent = line.match(/^\s*/)[0].length
+    const m = line.match(RUBRIC_LINE)
+    if (m && (base < 0 || indent <= base)) {
+      base = base < 0 ? indent : base
+      cur = items[m[1]] = { pass: m[2].toUpperCase() === 'PASS', evidence: m[3].replace(/\*\*/g, '').trim() }
+    } else if (cur) {
+      cur.evidence = joinEvidence(cur.evidence, line)
+    }
+  }
+  return items
+}
+
+const joinEvidence = (evidence, line) => {
+  const text = line.trim().replace(/^[-*]\s+/, '').replace(/\*\*/g, '').trim()
+  return [evidence, text].filter(Boolean).join('; ')
+}
+
 /** PURE. Parse the reviewer's verdict file. */
 export function parseVerdict(body) {
   const errors = []
   if (!body.includes(REVIEW_MARKER)) errors.push(`missing marker ${REVIEW_MARKER}`)
   const stated = section(body, 'Verdict').toLowerCase().replace(/[^a-z-]/g, ' ').trim().split(/\s+/)[0] || ''
   if (!['go', 'no-go', 'needs-owner'].includes(stated)) errors.push('Verdict must be go, no-go or needs-owner')
-  const items = {}
-  for (const line of section(body, 'Rubric').split('\n')) {
-    const m = line.match(/^\s*(?:[-*]\s+)?\**([1-7])\**[.:)]?\s*[^\n]*?\b(PASS|FAIL)\b\W*(.*)$/i)
-    if (m) items[m[1]] = { pass: m[2].toUpperCase() === 'PASS', evidence: m[3].replace(/\*\*/g, '').trim() }
-  }
+  const items = parseRubric(section(body, 'Rubric'))
   for (const id of IDS) {
     if (!items[id]) errors.push(`rubric item ${id} missing a PASS/FAIL line`)
     else if (!items[id].evidence) errors.push(`rubric item ${id} has no evidence`)
@@ -254,6 +281,30 @@ export function stopLineSuffix(logFile) {
   return line ? ` — it stopped at: \`${line}\`` : ' — pi printed nothing'
 }
 
+/**
+ * #5185 PURE. An unreadable verdict, for the job log and the 🔴 note. `log` prints the verdict inside a
+ * `::group::` with workflow commands stopped by `token`, so a `::error::` line the model wrote cannot act;
+ * `details` holds the parser's reasons (our own fixed strings) in a <details> block, or '' when none.
+ */
+export function malformedReport(verdictText, errorsText, token) {
+  const errs = String(errorsText ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const log = ['::group::Unparsed build-review verdict', `::stop-commands::${token}`, String(verdictText ?? ''), `::${token}::`, '::endgroup::', ...errs].join('\n')
+  const details = errs.length
+    ? `\n\n<details><summary>What the reader could not parse</summary>\n\n\`\`\`\n${errs.map((l) => l.replace(/`/g, "'")).join('\n')}\n\`\`\`\n</details>`
+    : ''
+  return { log, details }
+}
+
+const readOr = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'malformed') {
+  const [verdictFile, errorsFile, detailsOut] = process.argv.slice(3)
+  const r = malformedReport(readOr(verdictFile), readOr(errorsFile), randomBytes(16).toString('hex'))
+  process.stdout.write(`${r.log}\n`)
+  if (detailsOut) { try { writeFileSync(detailsOut, r.details) } catch (e) { console.error(e.message) } }
+  process.exit(0)
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'stop-line') {
   process.stdout.write(stopLineSuffix(process.argv[3]))
   process.exit(0)
@@ -267,6 +318,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const needsOk = ni >= 0 && Boolean(args.splice(ni, 1).length)
   const bi = args.indexOf('--base')
   const base = bi >= 0 ? (args.splice(bi, 2)[1] || '') : ''
+  const ei = args.indexOf('--errors-file')
+  const errorsFile = ei >= 0 ? (args.splice(ei, 2)[1] || '') : ''
+  const writeErrors = (text) => { if (errorsFile) { try { writeFileSync(errorsFile, text) } catch (e) { console.error(e.message) } } }
   let outside = NO_OUTSIDE
   if (outsideFile) {
     try { outside = JSON.parse(readFileSync(outsideFile, 'utf8')) } catch (e) { console.error(`--outside unreadable, treated as none: ${e.message}`) }
@@ -279,8 +333,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   let d
   try { d = decide(readFileSync(diffFile, 'utf8'), readFileSync(ticketFile, 'utf8'), readFileSync(verdictFile, 'utf8'), outside) }
-  catch (e) { console.error(e.message); process.exit(1) }
-  if (!d.ok) console.error(d.errors.join('\n'))
+  catch (e) { console.error(e.message); writeErrors(e.message); process.exit(1) }
+  if (!d.ok) { console.error(d.errors.join('\n')); writeErrors(d.errors.join('\n')) }
   console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '', okAgain: okAgain || '', needsOk, base }) : JSON.stringify(d))
   process.exit(d.ok ? 0 : 1)
 }

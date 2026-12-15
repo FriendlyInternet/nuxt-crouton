@@ -129,7 +129,7 @@
   </UDashboardPanel>
 
   <!-- Grid Layout (with size variants: compact, comfortable, spacious) -->
-  <div v-else-if="activeLayout === 'grid'">
+  <div v-else-if="activeLayout === 'grid' || activeLayout === 'cards'">
     <slot name="header">
       <div
         v-if="create"
@@ -295,7 +295,6 @@ const props = withDefaults(defineProps<ListProps>(), {
   cardComponent: undefined,
   stateless: false,
   showCollabPresence: false,
-  gridSize: 'comfortable',
   hideDefaultColumns: () => ({
     select: false,
     createdAt: false,
@@ -345,9 +344,10 @@ const customCardComponent = computed(() => {
 })
 
 // Grid size configuration
-// Supports backward compat: 'cards' layout maps to 'spacious', regular 'grid' defaults to 'comfortable'
+// 'cards' is an alias for 'grid' with gridSize 'spacious' (an explicit gridSize wins).
+// It is kept because the viewer's switcher and saved page blocks use it.
 const effectiveGridSize = computed<GridSize>(() => {
-  return props.gridSize || 'comfortable'
+  return props.gridSize ?? (activeLayout.value === 'cards' ? 'spacious' : 'comfortable')
 })
 
 // Grid container classes based on size

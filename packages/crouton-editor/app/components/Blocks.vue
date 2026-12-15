@@ -52,11 +52,14 @@ type BlockSuggestionItem = InserterItem
  * Phone-only replacement for the « + » sheet's list (#5092): the sheet lists `items`
  * with `subtitle` under the title, and choosing calls `choose(item)` instead of
  * inserting into the editor. Ignored at `lg`+.
+ * With `startDrag` (#5188), a long press on a tile closes the sheet and calls
+ * `startDrag(item, pointerEvent)` so the finger can drag the block somewhere.
  */
 interface InserterOverride {
   items: BlockSuggestionItem[]
   subtitle?: string
   choose: (item: BlockSuggestionItem) => void
+  startDrag?: (item: BlockSuggestionItem, event: PointerEvent) => void
 }
 
 /** TipTap JSON document structure */
@@ -713,6 +716,13 @@ function chooseFromSheet(item: BlockSuggestionItem) {
   inserterQuery.value = ''
 }
 
+// A long press on a sheet tile (#5188): close the sheet, hand the finger to the drag
+function holdFromSheet(item: BlockSuggestionItem, event: PointerEvent) {
+  drawerOpen.value = false
+  inserterQuery.value = ''
+  override.value?.startDrag?.(item, event)
+}
+
 // Base toolbar items - computed to conditionally include undo/redo
 // In collab mode, undo/redo is handled by y-prosemirror which doesn't
 // register the same commands, so we hide the buttons to avoid errors
@@ -917,7 +927,9 @@ defineExpose({
         <CroutonEditorInserterList
           :groups="inserterGroups"
           :empty-label="labels.empty"
+          :holdable="!!override?.startDrag"
           @choose="chooseFromSheet"
+          @hold="holdFromSheet"
         />
       </template>
     </UDrawer>
