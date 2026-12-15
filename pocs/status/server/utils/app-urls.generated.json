@@ -18,6 +18,9 @@
   "gallery": {
     "stagingUrl": "https://gallery-staging.pmcp.dev"
   },
+  "kdm": {
+    "stagingUrl": "https://kdm.pmcp.dev"
+  },
   "loop-station": {
     "stagingUrl": "https://loop-station.pmcp.dev",
     "reviewLogin": false
