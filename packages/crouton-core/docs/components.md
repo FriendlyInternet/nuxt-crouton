@@ -94,7 +94,7 @@ File: `app/components/Collection.vue`
 | `card` | `string` | `undefined` | no |  |
 | `cardComponent` | `any` | `undefined` | no | Direct card component (skips name resolution, for stateless mode) |
 | `sortable` | `boolean \| SortableOptions` | - | no | Enable drag-and-drop row reordering (table layout only) |
-| `gridSize` | `GridSize` | `"comfortable"` | no | Grid size for grid layout - compact: 4 columns, tight spacing (old 'grid' layout) - comfortable: 3 columns, medium spacing (default) - spacious: 2 columns, generous spacing (old 'cards' layout) |
+| `gridSize` | `GridSize` | - | no | Grid size for grid layout - compact: 4 columns, tight spacing (old 'grid' layout) - comfortable: 3 columns, medium spacing (default) - spacious: 2 columns, generous spacing (old 'cards' layout) |
 | `hideDefaultColumns` | `{ select?: boolean \| undefined; createdAt?: boolean \| undefined; updatedAt?: boolean \| undefined; createdBy?: boolean \| undefined; updatedBy?: boolean \| undefined; presence?: boolean \| undefined; acti…` | `{ select: false, createdAt: false, updatedAt: false, createdBy: false, updatedBy: false, presence: false, actions: false }` | no |  |
 | `stateless` | `boolean` | `false` | no | Stateless mode: no config lookup, no mutations, just renders data |
 | `showCollabPresence` | `boolean \| CollabPresenceConfig` | `false` | no | Show collaboration presence badges per row Requires |
@@ -121,7 +121,7 @@ File: `app/components/CollectionViewer.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `collectionName` | `string` | - | yes |  |
-| `defaultLayout` | `"table" \| "list" \| "grid" \| "tree" \| "kanban" \| "workspace" \| "cards"` | `"table"` | no |  |
+| `defaultLayout` | `"table" \| "list" \| "grid" \| "cards" \| "tree" \| "kanban" \| "workspace"` | `"table"` | no |  |
 
 | Slot | Props |
 | --- | --- |
