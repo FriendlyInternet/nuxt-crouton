@@ -8,11 +8,29 @@
  * stubbed as identity; the block registry comes from a stubbed `useAppConfig` (the
  * Nuxt auto-import PaneBlock reads `croutonLayoutBlocks` from); the scope is a stand-in
  * that captures the `stores` prop it receives.
+ *
+ * The package's vitest config stubs every .vue it does not list, so this test compiles
+ * the real PaneBlock.vue itself (vue/compiler-sfc, template inlined) into a temporary
+ * module next to it and imports that — same code, no change to the shared test config.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
+import { readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parse, compileScript } from 'vue/compiler-sfc'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
-import PaneBlock from '../app/components/Blocks/Render/PaneBlock.vue'
+import { defineComponent, h, type Component } from 'vue'
+
+const file = resolve(__dirname, '../app/components/Blocks/Render/PaneBlock.vue')
+const compiled = resolve(__dirname, `../app/components/Blocks/Render/.PaneBlock.compiled.${process.pid}.ts`)
+let PaneBlock: Component
+
+beforeAll(async () => {
+  const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
+  const { content } = compileScript(descriptor, { id: 'pane-block', inlineTemplate: true })
+  writeFileSync(compiled, content)
+  PaneBlock = (await import(/* @vite-ignore */ compiled)).default
+})
+afterAll(() => rmSync(compiled, { force: true }))
 
 let captured: unknown[] | null = null
 
