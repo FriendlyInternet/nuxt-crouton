@@ -856,7 +856,17 @@ Part of the composable seeding system (epic #82, contract in
   onto `ctx.createPageWithBlocks`, so a block package (e.g. crouton-sales) can seed
   a demo page only when crouton-pages is present.
 - `provider` (id `pages`, `dependsOn: ['auth']`) — seeds crouton-pages' own demo
-  page (a plain content page) and materializes any `registerDemoPage(...)` builders.
+  page (Welkom) — or, when the runner passed the app's `crouton.pages.json` via
+  `setAppPages(entries)`, those pages instead (nested via `parent`, all locales in
+  `translations`, stable `seed:page:<team>:<slug>` ids) — and materializes any
+  `registerDemoPage(...)` builders.
+- `setAppPages(entries | null, { warn })` — the switch the seed runner always calls
+  before the providers run (#5265): entries replace Welkom, `null` seeds Welkom.
+- `seedAppPages(ctx, entries, warn)` — upserts the app pages parents-first
+  (`parentId`/`path`/`depth` like the create endpoint), base title/slug/content from
+  `translations[ctx.locale]` (else the first locale, with a warning). Skips with a
+  warning: no slug/translations, duplicate slug, unknown parent, parent loop, child
+  of a skipped page, a default-language slug another page already uses.
 
 ## Dependencies
 

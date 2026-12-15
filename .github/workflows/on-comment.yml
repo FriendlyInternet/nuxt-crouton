@@ -1388,11 +1388,11 @@ jobs:
   # happened, or why it did nothing (each handler's `outcome` output). Advisory: never blocks the
   # handlers' real work. The decision lives in scripts/lib/ok-receipt.mjs; every value via env.
   ok-receipt:
-    needs: [route, resume, test-card, approve-epic, approve-draft, explain-skipped-approval]
+    needs: [route, resume, test-card, approve-epic, approve-draft, explain-skipped-approval, automerge-go]
     if: >-
       always() && needs.route.result == 'success' &&
       github.event.comment.user.login == (vars.PIPELINE_OWNER || 'pmcp') &&
-      contains(fromJSON('["resume","test-card","approve-epic","approve-draft","none"]'), needs.route.outputs.kind)
+      contains(fromJSON('["resume","test-card","approve-epic","approve-draft","automerge-go","none"]'), needs.route.outputs.kind)
     concurrency:
       group: ok-receipt-${{ github.event.comment.id }}
       cancel-in-progress: false
