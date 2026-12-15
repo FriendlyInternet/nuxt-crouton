@@ -8,9 +8,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { Suspense, computed, defineComponent, h, readonly, ref, toRaw } from 'vue'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { compileScript, parse } from 'vue/compiler-sfc'
 import { useReorderMode as realUseReorderMode } from '../app/composables/useReorderMode'
 
-const Sidebar = (await import('../app/components/Workspace/Sidebar.vue')).default
+// vitest.config.ts stubs every .vue outside its MOUNTED_VUE list, so compile the real
+// Sidebar.vue here (script + inline template) into a cached .ts module and import that.
+async function loadRealSfc(rel: string) {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const file = resolve(here, rel)
+  const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
+  const { content } = compileScript(descriptor, { id: 'sidebar-5242', inlineTemplate: true })
+  // relative imports point back at the source folder; .vue ones stay stubbed by the config
+  const code = content.replace(/from '(\.{1,2}\/[^']+)'/g, (_m, p: string) => `from '${resolve(dirname(file), p)}'`)
+  const out = resolve(here, '../node_modules/.cache/sfc-5242/Sidebar.ts')
+  mkdirSync(dirname(out), { recursive: true })
+  writeFileSync(out, code)
+  return (await import(/* @vite-ignore */ out)).default
+}
+
+const Sidebar = await loadRealSfc('../app/components/Workspace/Sidebar.vue')
 
 // ── data + composable stubs ─────────────────────────────────────────────
 const pagesList = ref<any[]>([])
