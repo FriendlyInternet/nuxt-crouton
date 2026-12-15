@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { build } from 'vite'
 import { normalizeViteManifest } from 'vue-bundle-renderer'
 import { createRendererContext, renderResourceHints } from 'vue-bundle-renderer/runtime'
-import { editorChunkCollector, isEditorModule, stopEditorPrefetch } from '../modules/editor-no-prefetch'
+import { EDITOR_MODULE_RE, editorChunkCollector, isEditorModule, stopEditorPrefetch } from '../modules/editor-no-prefetch'
 
 const YJS = fileURLToPath(import.meta.resolve('yjs'))
 
@@ -102,6 +102,9 @@ describe('visitors do not prefetch the editor / live-sync chunks (#4429)', () =>
 
   // covers: T6
   it('recognises editor and live-sync module ids, and nothing else', () => {
+    // A shared global/sticky regex keeps lastIndex between .test() calls and
+    // would skip every other module id — the pattern must stay stateless.
+    expect(EDITOR_MODULE_RE.global || EDITOR_MODULE_RE.sticky).toBe(false)
     for (const id of [
       '/repo/node_modules/.pnpm/yjs@13.6.29/node_modules/yjs/dist/yjs.mjs',
       '/repo/node_modules/.pnpm/y-prosemirror@1/node_modules/y-prosemirror/src/lib.js',
@@ -116,5 +119,8 @@ describe('visitors do not prefetch the editor / live-sync chunks (#4429)', () =>
       '/repo/packages/crouton-pages/app/layouts/public.vue',
       '/repo/node_modules/@nuxt/ui/dist/runtime/components/Button.vue'
     ]) expect(isEditorModule(id), id).toBe(false)
+    // Same id twice in a row: stateless, so both match.
+    const yjs = '/repo/node_modules/yjs/dist/yjs.mjs'
+    expect([EDITOR_MODULE_RE.test(yjs), EDITOR_MODULE_RE.test(yjs)]).toEqual([true, true])
   })
 })
