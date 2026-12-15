@@ -21,6 +21,9 @@ import {
   HOLD_MARKER,
 } from './wave-gate.mjs'
 
+// #5203: shouldRelease takes blocker objects ({ number, state, stateReason }), not bare states.
+const bs = (...states) => states.map((state, i) => ({ number: i + 1, state }))
+
 test('parseBlockers reads one and many blockers', () => {
   assert.deepEqual(parseBlockers('Blocked-by: #454'), [454])
   assert.deepEqual(parseBlockers('Blocked-by: #275, #276'), [275, 276])
@@ -77,8 +80,8 @@ test('W9 a ### sub-heading stays inside ## Steps', () => {
 })
 
 test('S1 an issue that already has sub-issues is never released', () => {
-  assert.deepEqual(shouldRelease({ blockerStates: ['closed'], labels: [], hasSubIssues: true }), { release: false, reason: 'already-split' })
-  assert.equal(shouldRelease({ blockerStates: ['closed'], labels: [], hasSubIssues: false }).release, true)
+  assert.deepEqual(shouldRelease({ blockers: bs('closed'), labels: [], hasSubIssues: true }), { release: false, reason: 'already-split' })
+  assert.equal(shouldRelease({ blockers: bs('closed'), labels: [], hasSubIssues: false }).release, true)
 })
 
 test('isDispatched catches every in-flight label, in either shape', () => {
@@ -138,26 +141,26 @@ test('no checks at all → unknown (must not hard-block a repo with no CI for th
 
 // ── shouldRelease ────────────────────────────────────────────────────────────
 
-const CLOSED = ['closed', 'closed']
+const CLOSED = bs('closed', 'closed')
 
 test('THE #1652 CASE: blockers closed but branch red → held', () => {
-  const d = shouldRelease({ blockerStates: ['closed'], branchStatus: 'failure' })
+  const d = shouldRelease({ blockers: bs('closed'), branchStatus: 'failure' })
   assert.equal(d.release, false)
   assert.equal(d.reason, 'branch-red')
 })
 
 test('blockers closed and branch green → released', () => {
-  const d = shouldRelease({ blockerStates: CLOSED, branchStatus: 'success' })
+  const d = shouldRelease({ blockers: CLOSED, branchStatus: 'success' })
   assert.equal(d.release, true)
   assert.equal(d.reason, 'green')
 })
 
 test('an open blocker holds regardless of branch colour', () => {
-  assert.equal(shouldRelease({ blockerStates: ['closed', 'open'], branchStatus: 'success' }).reason, 'blockers-open')
+  assert.equal(shouldRelease({ blockers: [{ number: 1, state: 'closed' }, { number: 2, state: 'open' }], branchStatus: 'success' }).reason, 'blockers-open')
 })
 
 test('an already-dispatched issue is never re-released', () => {
-  const d = shouldRelease({ blockerStates: CLOSED, labels: ['delegate'], branchStatus: 'success' })
+  const d = shouldRelease({ blockers: CLOSED, labels: ['delegate'], branchStatus: 'success' })
   assert.equal(d.release, false)
   assert.equal(d.reason, 'already-dispatched')
 })
@@ -165,17 +168,47 @@ test('an already-dispatched issue is never re-released', () => {
 test('pending and unknown still RELEASE — the gate stops silent-bad, not slow', () => {
   // Deliberate: holding on pending/unknown would deadlock any chain whose ref has no CI,
   // and this workflow has no timer to rescue it.
-  assert.equal(shouldRelease({ blockerStates: CLOSED, branchStatus: 'pending' }).release, true)
-  assert.equal(shouldRelease({ blockerStates: CLOSED, branchStatus: 'unknown' }).release, true)
-  assert.equal(shouldRelease({ blockerStates: CLOSED, branchStatus: 'unknown' }).reason, 'ungated-unknown')
+  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'pending' }).release, true)
+  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'unknown' }).release, true)
+  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'unknown' }).reason, 'ungated-unknown')
 })
 
 test('no blockers → nothing to release', () => {
-  assert.equal(shouldRelease({ blockerStates: [], branchStatus: 'success' }).reason, 'no-blockers')
+  assert.equal(shouldRelease({ blockers: [], branchStatus: 'success' }).reason, 'no-blockers')
 })
 
 test('defaults are safe when called with nothing', () => {
   assert.equal(shouldRelease().release, false)
+})
+
+// ── #5203: the release asks canStart first ──
+// covers: T3
+test('R1 a blocker closed as not planned → not released, ask the owner (how #3671 started on 10 Dec)', () => {
+  const d = shouldRelease({ blockers: [{ number: 10, state: 'closed', stateReason: 'not_planned' }], labels: [], branchStatus: 'success', body: 'Blocked-by: #10' })
+  assert.equal(d.release, false)
+  assert.equal(d.reason, 'blocker-not-planned')
+  assert.equal(d.ask, true)
+  assert.match(d.whatMustChange, /#10/)
+})
+// covers: T3
+test('R2 status:blocked with its blocker completed → on-hold, no ask', () => {
+  const d = shouldRelease({ blockers: [{ number: 10, state: 'closed', stateReason: 'completed' }], labels: [{ name: 'status:blocked' }], branchStatus: 'success' })
+  assert.equal(d.release, false)
+  assert.equal(d.reason, 'on-hold')
+  assert.equal(d.ask, false)
+})
+// covers: T3
+test('R3 blocker completed and work-this on → already-dispatched, as today', () => {
+  assert.deepEqual(shouldRelease({ blockers: [{ number: 10, state: 'closed', stateReason: 'completed' }], labels: ['work-this'] }), { release: false, reason: 'already-dispatched' })
+})
+// covers: T3
+test('R4 blocker completed, branch red → branch-red, as today', () => {
+  assert.deepEqual(shouldRelease({ blockers: [{ number: 10, state: 'closed', stateReason: 'completed' }], branchStatus: 'failure' }), { release: false, reason: 'branch-red' })
+})
+// covers: T3
+test('R5 a missing (404) blocker never holds the release; parked does', () => {
+  assert.equal(shouldRelease({ blockers: [{ number: 10, state: 'missing' }] }).release, true)
+  assert.equal(shouldRelease({ blockers: [{ number: 10, state: 'closed' }], labels: ['parked'] }).reason, 'parked')
 })
 
 // ── comments ─────────────────────────────────────────────────────────────────
@@ -216,14 +249,14 @@ test('an unrecognised dispatch value is NOT applied as a label', () => {
 
 test('shouldRelease carries the label through, and the comment names it', () => {
   const d = shouldRelease({
-    blockerStates: ['closed'], labels: [], branchStatus: 'success',
+    blockers: bs('closed'), labels: [], branchStatus: 'success',
     body: '<!-- pipeline: epic=1 depth=1 dispatch=work-this -->',
   })
   assert.equal(d.release, true)
   assert.equal(d.label, 'work-this')
   assert.match(formatReleaseComment({ doneNumber: 5, branchStatus: 'success', label: d.label }), /applied `work-this`/)
   // a held decision carries no label — nothing is applied
-  assert.equal(shouldRelease({ blockerStates: ['open'], body: '<!-- pipeline: dispatch=work-this -->' }).label, undefined)
+  assert.equal(shouldRelease({ blockers: bs('open'), body: '<!-- pipeline: dispatch=work-this -->' }).label, undefined)
   // and the comment's default keeps the old wording for callers that pass nothing
   assert.match(formatReleaseComment({ doneNumber: 5, branchStatus: 'success' }), /applied `delegate`/)
 })

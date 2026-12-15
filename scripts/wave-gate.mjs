@@ -9,6 +9,7 @@
  * hour. Nothing surfaced it — it was caught only because wave 2 went to call the parser.
  *
  * So the release also asks: **is the branch this work lands on actually green?**
+ * And since #5203 it first asks can-start.mjs `canStart` — the same readiness check `work-this` runs.
  *
  * The decision lives here, pure and unit-tested, because the workflow it gates is the thing
  * that releases every workstream in the repo — a bug here stalls or mis-starts all of them.
@@ -17,33 +18,15 @@
  */
 
 import { parsePipelineBlock } from './pipeline-context.mjs'
+import { canStart } from './can-start.mjs'
+import { parseBlockers } from './lib/parse-blockers.mjs'
+
+// parseBlockers lives in lib/parse-blockers.mjs so can-start.mjs can use it without importing this
+// file (which imports can-start — an import cycle). Re-exported here for existing callers.
+export { parseBlockers }
 
 /** Dedupe marker so a held wave is explained once, not on every re-check. */
 export const HOLD_MARKER = '<!-- wave-gate:held -->'
-
-/**
- * `Blocked-by: #454` / `Blocked-by: #275, #276` → [454] / [275, 276] (#4662).
- *
- * Only a line that STARTS with `Blocked-by:` (optionally after a `- * +` bullet) counts, and
- * only its leading run of `#N` references. Every such line is read. Lines inside a code fence
- * or inside a `## Steps` section (up to the next `#`/`##` heading; `###` stays inside) are
- * ignored — a step list describing an order is not a wait.
- */
-export function parseBlockers(body) {
-  const out = []
-  let inFence = false
-  let inSteps = false
-  for (const line of String(body || '').split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue }
-    if (inFence) continue
-    const h = line.match(/^(#{1,2})\s+(.*)$/)
-    if (h) { inSteps = h[1].length === 2 && /^steps\b/i.test(h[2].trim()); continue }
-    if (inSteps) continue
-    const m = line.match(/^\s*(?:[-*+]\s+)?blocked-by\s*:\s*((?:#\d+[\s,]*)+)/i)
-    if (m) out.push(...(m[1].match(/\d+/g) || []).map(Number))
-  }
-  return [...new Set(out)]
-}
 
 /**
  * Already dispatched or being worked — never re-release.
@@ -79,6 +62,8 @@ export function summarizeChecks(checkRuns = []) {
 /**
  * Should this dependent be released?
  *
+ * `blockers` = [{ number, state: 'open'|'closed'|'missing', stateReason }] (#5203, was `blockerStates`).
+ *
  * `branchStatus` is `summarizeChecks` over the epic branch head, or `unknown` when the work
  * did not land on an `epic/*` branch at all (nothing to gate on).
  *
@@ -87,12 +72,15 @@ export function summarizeChecks(checkRuns = []) {
  * and this workflow has no timer to rescue it — the failure mode we are fixing is a SILENT
  * bad release, not a slow one.
  */
-export function shouldRelease({ blockerStates = [], labels = [], branchStatus = 'unknown', body = '', hasSubIssues = false } = {}) {
+export function shouldRelease({ blockers = [], labels = [], branchStatus = 'unknown', body = '', hasSubIssues = false } = {}) {
   if (isDispatched(labels)) return { release: false, reason: 'already-dispatched' }
   // #4662: an issue already split into sub-issues is an epic, not a leaf — never re-release it.
   if (hasSubIssues) return { release: false, reason: 'already-split' }
-  if (!blockerStates.length) return { release: false, reason: 'no-blockers' }
-  if (blockerStates.some(s => s !== 'closed')) return { release: false, reason: 'blockers-open' }
+  if (!blockers.length) return { release: false, reason: 'no-blockers' }
+  // #5203: the same readiness check the `work-this` start runs — open blockers wait, a blocker closed
+  // as not planned / duplicate asks the owner, `parked` and `status:blocked` hold.
+  const c = canStart({ labels, body, blockers, path: 'release' })
+  if (c.action !== 'start') return { release: false, reason: c.reason, ask: c.action === 'ask', whatMustChange: c.whatMustChange }
   if (branchStatus === 'failure') return { release: false, reason: 'branch-red' }
   return {
     release: true,
