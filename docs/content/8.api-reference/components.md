@@ -188,7 +188,7 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 
 ## CroutonFilterButton
 
-CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640). Wide screens (≥768px) open a UPopover under the button; narrow screens open a USlideover from the right. The shell owns NO filter logic: the parent passes `activeCount` and fills the default slot (the controls) and the optional `#footer` slot (e.g. Clear all).
+CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640). Wide screens (≥768px) open a UPopover under the button; narrow screens open a bottom UDrawer (as CroutonActivityFilters). The optional `#actions` slot sits top right on the "Filters" title row: the drawer header (narrow) or the popover's title row (wide). Narrow: icon + count only (aria-label keeps the text);
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |

@@ -243,7 +243,9 @@
       "changes": "{count} wijziging | {count} wijzigingen",
       "discard": "Verwerpen",
       "publish": "Publiceren",
-      "reorder": "Pagina’s herschikken"
+      "reorder": "Pagina’s herschikken",
+      "language": "Taal",
+      "allLanguages": "Alle talen"
     },
     "seo": {
       "pageTitle": "Paginatitel",

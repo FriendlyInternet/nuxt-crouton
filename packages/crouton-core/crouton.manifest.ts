@@ -60,7 +60,7 @@ export default defineCroutonManifest({
       { name: 'CroutonDate', description: 'Formatted date display' },
       { name: 'CroutonDeleteButton', description: 'Themed delete button' },
       { name: 'CroutonDependentFieldCardMini', description: 'Shows dependent field values, resolving ID references from the parent item' },
-      { name: 'CroutonFilterButton', description: 'Filters button with an active-count badge that opens a popover (wide) or right slide-out (narrow); owns no filter logic' },
+      { name: 'CroutonFilterButton', description: 'Filters button with an active-count badge that opens a popover (wide) or bottom drawer (narrow); optional #actions slot top right on the Filters title row; on narrow screens the button is icon + count only; owns no filter logic' },
       { name: 'CroutonFormActionButton', description: 'Submit button for a collection form action (create, update, delete)' },
       { name: 'CroutonFormColorPicker', description: 'Color picker with preset swatches and a custom picker' },
       { name: 'CroutonFormDependentFieldLoader', description: 'Loads the custom or default input for a dependent form field' },

@@ -216,7 +216,7 @@ File: `app/components/Detail.vue`
 
 ## CroutonFilterButton
 
-Filters button with an active-count badge that opens a popover (wide) or right slide-out (narrow); owns no filter logic
+Filters button with an active-count badge that opens a popover (wide) or bottom drawer (narrow); optional #actions slot top right on the Filters title row; on narrow screens the button is icon + count only; owns no filter logic
 
 File: `app/components/FilterButton.vue`
 
@@ -227,8 +227,8 @@ File: `app/components/FilterButton.vue`
 
 | Slot | Props |
 | --- | --- |
+| `actions` | `{}` |
 | `default` | `{}` |
-| `footer` | `{}` |
 
 ## CroutonFormActionButton
 

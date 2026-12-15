@@ -32,7 +32,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useT()
-const { locale } = useI18n()
+const { locale, locales } = useI18n()
 const { getSlugForLocale } = useLocalizedSlug()
 
 // Card component for tree rendering (always available — same package)
@@ -45,6 +45,28 @@ const searchInputRef = ref<HTMLInputElement | null>(null)
 // List filters (Filters button, #4640) — plain ref, resets on each visit
 const filters = ref<PageFilters>(defaultPageFilters())
 const activeFilterCount = computed(() => countActivePageFilters(filters.value))
+const visibilityKeys = ['public', 'members', 'admin', 'scoped', 'hidden'] as const
+const statusKeys = ['draft', 'published'] as const
+const statusItems = computed(() => statusKeys.map(key => ({ label: t(`pages.status.${key}`), value: key })))
+const visibilityItems = computed(() => visibilityKeys.map(key => ({ label: t(`pages.visibility.${key}`), value: key })))
+// The groups read/write the boolean records, so page-filters.ts stays as is
+const statusSelected = computed<Array<typeof statusKeys[number]>>({
+  get: () => statusKeys.filter(k => filters.value.status[k]),
+  set: (keys) => { for (const k of statusKeys) filters.value.status[k] = keys.includes(k) }
+})
+const visibilitySelected = computed<Array<typeof visibilityKeys[number]>>({
+  get: () => visibilityKeys.filter(k => filters.value.visibility[k]),
+  set: (keys) => { for (const k of visibilityKeys) filters.value.visibility[k] = keys.includes(k) }
+})
+// Site languages (as Editor.vue); the Language picker only shows with more than one
+const siteLocales = computed(() =>
+  (locales.value as Array<{ code: string, name?: string }>).map(l => ({ code: l.code, name: l.name }))
+)
+// 'all' (never ''): Reka's SelectItem throws on an empty value
+const languageItems = computed(() => [
+  { label: t('pages.sidebar.allLanguages'), value: 'all' },
+  ...siteLocales.value.map(l => ({ label: l.name || l.code, value: l.code }))
+])
 
 // Ghost page state from shared composable
 const { ghost: ghostPage } = useGhostPage()
@@ -280,22 +302,33 @@ defineExpose({
         :active-count="activeFilterCount"
         class="shrink-0"
       >
-        <fieldset class="flex flex-col gap-2">
+        <UCheckboxGroup
+          v-model="statusSelected"
+          :items="statusItems"
+          :legend="t('pages.fields.status')"
+          size="sm"
+        />
+        <UCheckboxGroup
+          v-model="visibilitySelected"
+          :items="visibilityItems"
+          :legend="t('pages.fields.visibility')"
+          size="sm"
+        />
+        <fieldset
+          v-if="siteLocales.length > 1"
+          class="flex flex-col gap-2"
+        >
           <legend class="text-xs font-medium text-muted mb-1">
-            {{ t('pages.fields.status') }}
+            {{ t('pages.sidebar.language') }}
           </legend>
-          <UCheckbox
-            v-model="filters.status.draft"
-            :label="t('pages.status.draft')"
+          <USelect
+            v-model="filters.language"
+            :items="languageItems"
             size="sm"
-          />
-          <UCheckbox
-            v-model="filters.status.published"
-            :label="t('pages.status.published')"
-            size="sm"
+            :aria-label="t('pages.sidebar.language')"
           />
         </fieldset>
-        <template #footer>
+        <template #actions>
           <UButton
             color="neutral"
             variant="ghost"
@@ -303,7 +336,6 @@ defineExpose({
             icon="i-lucide-x"
             :label="t('filters.clearAll')"
             :disabled="activeFilterCount === 0"
-            block
             @click="filters = defaultPageFilters()"
           />
         </template>

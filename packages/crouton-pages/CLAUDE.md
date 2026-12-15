@@ -20,7 +20,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/plugins/route-locale.ts` | Sets the i18n locale from the address's `[locale]` param during startup (server-only `i18n:beforeLocaleSwitch`, once per request), so `<html lang>`, the menu and labels are in that language in the server HTML; a global middleware does the same on client navigation (#4417). Decided by `app/utils/route-locale.ts` (`localeFromRoute`), tested in `test/route-locale.test.ts` and `e2e/public-locale.smoke.spec.ts` |
 | `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
-| `app/utils/page-filters.ts` | Workspace sidebar list filters (#4640): `defaultPageFilters`, `countActivePageFilters` (filter groups changed from the default), `matchesPageFilters` (archived never shows). Feeds `CroutonFilterButton`. |
+| `app/utils/page-filters.ts` | Workspace sidebar list filters (#4640): `defaultPageFilters`, `countActivePageFilters` (filter groups changed from the default), `matchesPageFilters` (archived never shows; groups: status, visibility — empty/unknown counts as public —, language `'all'` or a locale with a title). Feeds `CroutonFilterButton`. |
 | `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per `adminNav.topLevel` collection · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
