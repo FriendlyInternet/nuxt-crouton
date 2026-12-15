@@ -214,6 +214,22 @@ File: `app/components/Detail.vue`
 | `fields` | `FieldMeta[]` | `undefined` | no | Override: pass fields directly instead of reading from config |
 | `exclude` | `string[]` | `[]` | no | Fields to hide |
 
+## CroutonFilterButton
+
+Filters button with an active-count badge that opens a popover (wide) or bottom drawer (narrow); optional #actions slot top right on the Filters title row; on narrow screens the button is icon + count only; owns no filter logic
+
+File: `app/components/FilterButton.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `activeCount` | `number` | - | yes | How many filter groups differ from their default; 0 hides the badge |
+| `label` | `string` | - | no | Button label; defaults to the translated "Filters" |
+
+| Slot | Props |
+| --- | --- |
+| `actions` | `{}` |
+| `default` | `{}` |
+
 ## CroutonFormActionButton
 
 Submit button for a collection form action (create, update, delete)

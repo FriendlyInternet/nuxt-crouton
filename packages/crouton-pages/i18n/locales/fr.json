@@ -238,13 +238,14 @@
       "anonymous": "Anonyme"
     },
     "sidebar": {
-      "drafts": "Brouillons",
       "noResults": "Aucune page ne correspond à votre recherche",
       "createFirst": "Créer la première page",
       "changes": "{count} modification | {count} modifications",
       "discard": "Annuler",
       "publish": "Publier",
-      "reorder": "Réorganiser les pages"
+      "reorder": "Réorganiser les pages",
+      "language": "Langue",
+      "allLanguages": "Toutes les langues"
     },
     "seo": {
       "pageTitle": "Titre de la page",
