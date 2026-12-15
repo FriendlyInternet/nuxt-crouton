@@ -1,7 +1,7 @@
 ---
 name: postmortem
 layer: method
-description: At the close of an epic (or a difficult issue), post a postmortem roundup comment — what went well, what was hard (backed by evidence), and 1–3 concrete proposals to improve the skills/flows — then offer to turn accepted proposals into their own `workflow`-labeled tasks, and end with a `🔭 Next` handoff (a paste-ready next-session prompt + the next epic to start). Use at epic close, after the "verify the whole thing" rollup, or when asked to "do a retro", "postmortem this epic", "what did we learn", "how do we improve the workflow".
+description: At epic close, post a postmortem — what went well, what was hard (with evidence), 1–3 proposals — then a next-session handoff. Use after the verify rollup, or for "postmortem this epic", "do a retro", "what did we learn".
 allowed-tools: mcp__github__issue_read, mcp__github__add_issue_comment, mcp__github__issue_write, mcp__github__sub_issue_write, mcp__github__list_issues, mcp__github__search_issues, mcp__github__list_commits, Read, Bash
 ---
 
@@ -20,7 +20,10 @@ This runs **after** the `github-tasks` "## 🧪 Verify the whole thing" rollup
 ## When to use
 - **Default:** at epic close, once all sub-issues have merged.
 - A single **difficult issue** worth a retro on its own (lots of blocks, re-work).
-- On ask: "do a retro / postmortem on #NN", "what did we learn".
+- On ask: "do a retro / postmortem on #NN", "postmortem this epic", "what did we learn",
+  "how do we improve the workflow".
+- After the "verify the whole thing" rollup. Accepted proposals become their own
+  `workflow`-labeled tasks; the comment ends with a `🔭 Next` handoff.
 - **Skip** for a trivial chore — not every issue needs a retro.
 
 ## What it produces

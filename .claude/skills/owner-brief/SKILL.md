@@ -1,7 +1,7 @@
 ---
 name: owner-brief
 layer: method
-description: Shape every agent comment as a short typed brief the owner can triage in seconds — 🔴 issue · 💡 proposal · ✅ done · 🔀 choice · 🛠 action · 👀 review — with all the depth collapsed behind it. Enforced by the require-owner-brief hook. Use before posting ANY GitHub comment as an agent, or when asked to "make this shorter", "brief me", "just tell me what I need to do".
+description: Shape every agent comment as a short typed brief (issue, proposal, done, choice, action, review) with the depth collapsed. Use before posting any GitHub comment as an agent, or for "make this shorter", "brief me".
 allowed-tools: Bash, Read, Grep
 ---
 
@@ -12,6 +12,11 @@ and is never cut** — the problem is that it arrives *as* the notification, so 
 a full read.
 
 So: **lead with a typed brief, collapse the rest.** Same comment, same content, different order.
+
+## When to use
+
+- Before posting ANY GitHub comment as an agent (enforced by the require-owner-brief hook).
+- On ask: "make this shorter", "brief me", "just tell me what I need to do".
 
 ## The six types
 

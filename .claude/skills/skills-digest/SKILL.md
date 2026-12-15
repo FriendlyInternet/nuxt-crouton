@@ -1,7 +1,7 @@
 ---
 name: skills-digest
 layer: method
-description: Generate a monthly digest of the skills in this repo's flow system — a render-only HTML + plain-text email listing every skill grouped by job, plus a "what was added / updated / removed since last digest" band computed from git history. Use when asked for a "skills digest", "what skills do we have", "skills report", "what skills changed", or to keep the skill surface from sprawling.
+description: Generate the monthly skills digest — every skill grouped by job, plus what was added, updated or removed since last time. Use for "skills digest", "what skills do we have", "what skills changed".
 allowed-tools: Read, Write, Bash
 ---
 
@@ -24,6 +24,11 @@ A skill missing from `META` lands under "⚠️ Uncategorised" — same contract
 subject under `writeups/reports/`) and shows you where it landed. The **scheduled** job is what
 delivers — by **email** via Resend (mirrors `epic-digest`; email-only, no standing-issue rail, to
 avoid the duplicate GitHub-notification mail).
+
+## When to use
+
+- On ask: "skills digest", "what skills do we have", "skills report", "what skills changed", or to keep the skill surface from sprawling.
+- Output is a render-only HTML + plain-text email; the changes band is computed from git history.
 
 ## Pipeline (mirrors epic-digest / housekeeping)
 

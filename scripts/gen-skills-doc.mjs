@@ -248,7 +248,9 @@ const CI_FLOW = `  <section class="cif-wrap">
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-function parseFrontmatter(text) {
+export const hasFrontmatter = (text) => /^---\n[\s\S]*?\n---/.test(text)
+
+export function parseFrontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---/)
   const fm = {}
   if (m) for (const line of m[1].split('\n')) {

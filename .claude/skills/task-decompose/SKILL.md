@@ -1,7 +1,7 @@
 ---
 name: task-decompose
 layer: method
-description: Turn one task into a tree of GitHub issues worked by agents. Creates (or reuses) an epic issue, then launches the recursive orchestrator → decomposer → worker pipeline. Use when asked to "decompose a task", "break this down into issues and work it", "spawn agents to build X", or run via /task-decompose.
+description: Turn one task into a tree of GitHub issues worked by agents — creates or reuses an epic, then runs the orchestrator → decomposer → worker pipeline. Use for "decompose a task", "break this down into issues and work it".
 allowed-tools: mcp__github__issue_read, mcp__github__issue_write, mcp__github__sub_issue_write, mcp__github__list_issues, mcp__github__search_issues, mcp__github__get_label, Read, Grep, Bash, Agent
 ---
 
@@ -20,6 +20,10 @@ flowchart TD
     Q -->|too big| D2[task-decomposer · depth+1]
     D2 --> Q
 ```
+
+## When to use
+
+- On ask: "decompose a task", "break this down into issues and work it", "spawn agents to build X", or /task-decompose.
 
 ## The three agents
 

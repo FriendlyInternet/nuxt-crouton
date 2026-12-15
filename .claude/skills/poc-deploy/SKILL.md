@@ -1,7 +1,7 @@
 ---
 name: poc-deploy
 layer: stack
-description: Give a pocs/ app a Cloudflare Workers preview deploy so a PR returns a testable staging URL (auth-working). Use when wiring a POC for previews, or when "build X as a poc" needs to end at a clickable link. For launched apps/ apps use the /deploy skill instead.
+description: Give a pocs/ app a Cloudflare Workers preview deploy so a PR returns a testable URL with auth working. Use when wiring a POC for previews. For launched apps/ apps use /deploy instead.
 allowed-tools: Bash, Read, Edit, Write, Grep, Glob
 ---
 
@@ -10,6 +10,11 @@ allowed-tools: Bash, Read, Edit, Write, Grep, Glob
 Makes the **endpoint of a POC a live, testable Cloudflare Workers preview URL** — the goal of epic #265. A POC lives in `pocs/<name>` (safe-to-break incubator; see root `CLAUDE.md`). This skill gives it a deploy workflow so **every PR that touches the POC deploys an isolated, auto-provisioned staging env and posts the preview URL on the PR**.
 
 For **launched `apps/` apps** (production counterpart, two-domain deploy) use the **`/deploy`** skill instead — this one is the lighter, staging-only POC path.
+
+## When to use
+
+- Wiring a POC for previews, or when "build X as a poc" needs to end at a clickable link.
+- For launched `apps/` apps use the `/deploy` skill instead.
 
 ## How it works
 

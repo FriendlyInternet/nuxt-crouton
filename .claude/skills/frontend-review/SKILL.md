@@ -1,7 +1,7 @@
 ---
 name: frontend-review
 layer: stack
-description: Front-end conventions review for Vue surfaces — the component-usage analog of /a11y, pointed at Nuxt UI 4 + crouton conventions instead of WCAG. Reviews just your diff (or a package/file) for v3 component names, the v4 overlay pattern, Options API, raw-HTML re-implementations, and hardcoded colors; rates findings by severity; and either comments inline on the PR (--comment) or applies the safe fixes for you (--fix). Steers the depth-aware `frontend-review` subagent. Use when asked to "check the frontend", "are we using Nuxt UI right", "review component usage", "frontend-review this", or run /frontend-review.
+description: Front-end conventions review of your Vue diff or a package — Nuxt UI 4 names and overlays, no Options API, raw HTML or hardcoded colors. Comments (--comment) or fixes (--fix). Use for "check the frontend", /frontend-review.
 argument-hint: "[quick|standard|deep] [last N | --scope <pkg> | --file <path>] [--comment] [--fix]"
 allowed-tools: Bash, Read, Grep, Glob, Edit, Agent, mcp__github__add_comment_to_pending_review, mcp__github__pull_request_review_write, mcp__github__pull_request_read, mcp__github__add_issue_comment
 ---
@@ -20,6 +20,11 @@ This is the front-end-conventions member of the code-cleaning family. It deliber
 report format, an offer-to-fix step) and the **`red-team` skill/agent split** (depth
 ladder, spawn-and-collate) — just for Nuxt UI 4 / crouton component conventions
 instead of accessibility or bugs.
+
+## When to use
+
+- The component-usage analog of /a11y, pointed at Nuxt UI 4 + crouton conventions; steers the depth-aware `frontend-review` subagent.
+- On ask: "check the frontend", "are we using Nuxt UI right", "review component usage", "frontend-review this", or /frontend-review.
 
 ## Why a separate skill (not folded into /review)
 

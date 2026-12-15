@@ -1,7 +1,7 @@
 ---
 name: crouton-failure-archaeology
 layer: stack
-description: The case-law chronicle of this repo's major failures — symptom, root cause, evidence, status, and the rule each battle minted — so nobody re-fights a settled battle or re-proposes a rejected fix. Use when a bug/incident looks familiar ("didn't this happen before?"), when you're about to propose an approach that may have been tried and rejected (e.g. shipping a migration from a package), when someone asks "why does rule X exist" / "why is done-by-lgtm a thing" / "what was incident 988", or when a bug-archaeology run hits the shallow-clone wall and needs the pre-June-2026 history. Trigger phrases: "has this broken before", "why can't packages ship migrations", "why did graduation fail", "why is the green-build lesson a rule", "what did we learn from incident NN". (For a live "build is green but the app is broken" symptom, start at crouton-diagnostics-index. NB keep this description free of any space-then-hash sequence — an unquoted YAML scalar treats space-hash as a comment start and silently truncates.)
+description: Case law of this repo's major failures — symptom, cause, evidence and the rule each minted — so nobody re-fights a settled battle. Use for "has this broken before", "why does rule X exist", or history past the shallow clone.
 ---
 
 # Crouton Failure Archaeology — the settled battles, as case law
@@ -9,6 +9,8 @@ description: The case-law chronicle of this repo's major failures — symptom, r
 The chronicle of every major incident in this repo, so a fresh session cites precedent instead of re-deriving it and never re-proposes a rejected fix. This file owns the **stories and the why**; the symptom → fix mechanics for each incident live in sibling `crouton-diagnostics-index` — narratives here link there, never restate.
 
 ## When to use / when NOT to use
+
+Use when a bug/incident looks familiar ("didn't this happen before?"), when you're about to propose an approach that may have been tried and rejected (e.g. shipping a migration from a package), when someone asks "why does rule X exist" / "why is done-by-lgtm a thing" / "what was incident 988", or when a bug-archaeology run hits the shallow-clone wall and needs the pre-June-2026 history. Trigger phrases: "has this broken before", "why can't packages ship migrations", "why did graduation fail", "why is the green-build lesson a rule", "what did we learn from incident NN". For a live "build is green but the app is broken" symptom, start at `crouton-diagnostics-index`.
 
 | Situation | Go to |
 |---|---|

@@ -1,7 +1,7 @@
 ---
 name: crouton-ui
 layer: stack
-description: Build or change UI in a crouton app or package. Read the package's generated docs/llms.txt and docs/components.md to find an existing component and its props, events and slots before building anything by hand. Use for any page, block, form, list or control in crouton.
+description: Build or change UI in a crouton app or package — first find an existing component and its props, events and slots in the package's docs/llms.txt. Use for any page, block, form, list or control.
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
@@ -16,6 +16,11 @@ Where they are:
 
 - in this repo: `packages/<package>/docs/`
 - in an app that installed crouton: `node_modules/@fyit/<package>/docs/`
+
+## When to use
+
+- Any page, block, form, list or control in a crouton app or package.
+- Read the package's generated `docs/llms.txt` and `docs/components.md` before building anything by hand.
 
 ## Steps
 

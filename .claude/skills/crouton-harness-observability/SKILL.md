@@ -1,7 +1,7 @@
 ---
 name: crouton-harness-observability
 layer: stack
-description: How to MEASURE this repo instead of eyeballing it — interpret the loop-station context-budget trend (history.jsonl, thresholds, the tokenizer-switch gotcha), read a session trace, use the eval ledger (cost-per-success), and pick the right evidence tool (app-shots, smoke-deployed, db-counts, --check modes). Use when asked "is the harness bloating", "how big is CLAUDE.md really", "did this agent run actually succeed", "prove this works", "what evidence do we have", or when tempted to declare a capability (browser, tool) unavailable. For RUNNING the loop-station scripts, defer to the loop-station skill — this skill is interpretation + the wider evidence toolkit.
+description: How to measure the harness, not eyeball it — context-budget trend, session traces, eval ledger, evidence tools (app-shots, smoke, db-counts). Use for "is the harness bloating", "prove this works", "did this run succeed".
 ---
 
 # crouton-harness-observability
@@ -11,6 +11,8 @@ One line: the repo's proof toolkit — where the measurements live, how to read 
 "The harness" = this repo's agent-operating layer: root `CLAUDE.md` + `AGENTS.md` + `.claude/skills/**` + `.claude/agents/**` + the LLM CI workflows. It is treated as a system worth measuring (AGENTS.md "Observe the harness").
 
 ## When to use / when NOT to use
+
+Covers the loop-station context-budget trend (history.jsonl, thresholds, the tokenizer-switch gotcha), session traces, the eval ledger (cost-per-success) and the evidence tools (app-shots, smoke-deployed, db-counts, --check modes). Trigger phrases: "is the harness bloating", "how big is CLAUDE.md really", "did this agent run actually succeed", "prove this works", "what evidence do we have", or when tempted to declare a capability (browser, tool) unavailable.
 
 | You want to… | Use |
 |---|---|

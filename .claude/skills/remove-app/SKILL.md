@@ -1,7 +1,7 @@
 ---
 name: remove-app
 layer: stack
-description: Cleanly tear down a crouton poc/app — the inverse of /deploy. Removes the code, the Cloudflare Worker + D1 + KV (both env scopes), the app's stray branches, and closes its epic/sub-issues — with a --dry-run first and a typed confirm for anything destructive. Use when asked to "remove an app", "tear down a poc", "delete app X and its resources", or to clean up after an abandoned proof-of-concept. Counterpart to /deploy, /poc-deploy, crouton init.
+description: Cleanly tear down a poc/app — code, Cloudflare Worker + D1 + KV, stray branches, epic — with a dry run first and a typed confirm. Use for "remove an app", "tear down a poc", "delete app X and its resources".
 allowed-tools: Bash, Read, Grep, Glob, Edit, AskUserQuestion
 ---
 
@@ -24,6 +24,11 @@ branches, and the tracking epic/sub-issues**.
 > **Always `--dry-run` first.** Every destructive step has a dry-run that lists
 > exactly what it would remove and touches nothing. Only run the real teardown
 > after the dry-run output looks right.
+
+## When to use
+
+- On ask: "remove an app", "tear down a poc", "delete app X and its resources", or to clean up after an abandoned proof-of-concept.
+- The inverse of /deploy (counterpart to /deploy, /poc-deploy, crouton init): removes both env scopes and closes the epic/sub-issues.
 
 ## Why a CI workflow exists (the whole reason for this skill)
 

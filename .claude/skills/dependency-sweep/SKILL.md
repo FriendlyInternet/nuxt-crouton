@@ -1,7 +1,7 @@
 ---
 name: dependency-sweep
 layer: method
-description: Run the "get dependencies current" flow for this monorepo — sweep for available updates, triage into safe / deliberate / wait buckets, bump the pnpm catalog, and prove it with the typecheck + e2e gate. Use when asked to "update dependencies", "are we on the latest", "do the quarterly sweep", "bump deps", or when the recurring sweep ticket comes due. We run NO update bot on purpose (#141) — this skill IS the update process.
+description: The dependency-update process (no update bot) — sweep for updates, triage into safe/deliberate/wait, bump the pnpm catalog, prove it with typecheck + e2e. Use for "update dependencies", "bump deps", "are we on the latest".
 allowed-tools: Bash, Read, Edit, Grep, Glob, AskUserQuestion, mcp__github__issue_write, mcp__github__sub_issue_write, mcp__github__issue_read, mcp__github__search_issues
 ---
 
@@ -15,6 +15,11 @@ small package-side type fix first (precedent: nuxt 4.4 → #241, vue 3.5.38 → 
 
 > Why no Renovate/Dependabot: decided in #141/#143 — PR firehose, not help, for a
 > solo dev. On-demand `taze` + this skill replaces it.
+
+## When to use
+
+- On ask: "update dependencies", "are we on the latest", "do the quarterly sweep", "bump deps".
+- When the recurring sweep ticket comes due. We run NO update bot on purpose (#141) — this skill IS the update process.
 
 ## Step 1 — Sweep: what's available?
 
