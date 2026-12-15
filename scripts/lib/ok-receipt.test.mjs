@@ -24,6 +24,28 @@ test('T1 approve-epic skipped:<plain go reason> → that line', () => {
   assert.ok(b.endsWith(`Your \`ok\` did nothing here: ${why}`))
 })
 
+// #5129: the merge sweep's answer (automerge-go) — did:<clause>, note:<sentence>, skipped:<why>.
+test('#5129 automerge-go did:x → "Your `ok` x."', () => {
+  const b = okReceiptLine({ ...ok, kind: 'automerge-go', needs: { ...allSkipped, 'automerge-go': job('success', 'did:merged #7 into `epic/9-x`') } })
+  assert.ok(b.startsWith('<!-- pipeline-note -->'))
+  assert.ok(b.endsWith('Your `ok` merged #7 into `epic/9-x`.'))
+})
+
+test('#5129 automerge-go note:Y → Y as is', () => {
+  const b = okReceiptLine({ ...ok, kind: 'automerge-go', needs: { ...allSkipped, 'automerge-go': job('success', 'note:The checks are still running. Your `ok` is kept.') } })
+  assert.ok(b.endsWith('\n\nThe checks are still running. Your `ok` is kept.'))
+})
+
+test('#5129 automerge-go skipped:z → today\'s "did nothing here: z"', () => {
+  const b = okReceiptLine({ ...ok, kind: 'automerge-go', needs: { ...allSkipped, 'automerge-go': job('success', 'skipped:this PR is closed') } })
+  assert.ok(b.endsWith('Your `ok` did nothing here: this PR is closed'))
+})
+
+test('#5129 automerge-go failed with no outcome → the "went wrong" line', () => {
+  const b = okReceiptLine({ ...ok, kind: 'automerge-go', needs: { ...allSkipped, 'automerge-go': job('failure') } })
+  assert.match(b, /something went wrong while handling it/)
+})
+
 test('T1 kind none + "PR is not open" → this PR is closed', () => {
   const b = okReceiptLine({ ...ok, kind: 'none', routeReason: 'PR is not open', needs: allSkipped })
   assert.ok(b.endsWith('Your `ok` did nothing here: this PR is closed'))

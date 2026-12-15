@@ -22,27 +22,41 @@ const base = (m, p, extra = {}) => ({ github: m.github, core: m.core, owner: 'o'
 
 test('approved: writes the check and enables auto-merge', async () => {
     const m = mk()
-    const a = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
+    const { answer: a, auto } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
     assert.equal(a.code, 'merge')
     assert.equal(m.calls.create[0].conclusion, 'success')
     assert.match(m.calls.graphql[0], /enablePullRequestAutoMerge/)
+    assert.equal(auto, 'armed')
   })
 test('no-review: check in_progress, no auto-merge call needed to merge', async () => {
     const m = mk()
-    const a = await runV1(base(m, pr()))
+    const { answer: a } = await runV1(base(m, pr()))
     assert.equal(a.code, 'no-review')
     assert.equal(m.calls.create[0].status, 'in_progress')
     assert.equal(m.calls.merge.length, 0)
   })
 test('clean status refusal + canMergeNow: merges once', async () => {
     const m = mk({ graphqlError: new Error('Pull request is in clean status') })
-    const a = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
+    const { answer: a, auto } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
     assert.equal(a.merge, true)
     assert.equal(m.calls.merge.length, 1)
+    assert.equal(auto, 'merged')
+  })
+test('#5129: a non-clean refusal reports { notEnabled: <message> }; a failed clean merge reports merge-failed', async () => {
+    const m = mk({ graphqlError: new Error('Auto merge is not allowed for this repository') })
+    const { answer: a, auto, reviewSt } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
+    assert.equal(a.merge, true)
+    assert.deepEqual(auto, { notEnabled: 'Auto merge is not allowed for this repository' })
+    assert.deepEqual(reviewSt, { kind: 'other' })
+    assert.equal(m.calls.merge.length, 0)
+    const f = mk({ graphqlError: new Error('Pull request is in clean status') })
+    f.github.rest.pulls.merge = async () => { throw Object.assign(new Error('Merge conflict'), { status: 409 }) }
+    const r = await runV1(base(f, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
+    assert.equal(r.auto, 'merge-failed')
   })
 test('#5000: workflow file + build:approved → merge answer, no hold label, no hold note', async () => {
     const m = mk({ files: [{ filename: '.github/workflows/x.yml' }] })
-    const a = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
+    const { answer: a } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
     assert.equal(a.code, 'merge')
     assert.equal(m.calls.create[0].conclusion, 'success')
     assert.equal(m.calls.labels.length, 0)
@@ -54,8 +68,9 @@ const ARMED = { enabled_by: { login: 'nuxt-harness[bot]' }, merge_method: 'merge
 
 test('armed + merge answer: no graphql/merge call, logs auto-merge already armed', async () => {
   const m = mk()
-  const a = await runV1(base(m, pr({ auto_merge: ARMED, labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
+  const { answer: a, auto } = await runV1(base(m, pr({ auto_merge: ARMED, labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }) }))
   assert.equal(a.code, 'merge')
+  assert.equal(auto, 'none')
   assert.equal(m.calls.graphql.length, 0)
   assert.equal(m.calls.merge.length, 0)
   assert.ok(m.calls.info.some(s => /already armed \(by nuxt-harness\[bot\]\).*GitHub merges/.test(s)), m.calls.info.join('\n'))
@@ -63,7 +78,7 @@ test('armed + merge answer: no graphql/merge call, logs auto-merge already armed
 
 test('armed + owner ok after final hold → merge answer, nothing extra', async () => {
   const m = mk()
-  const a = await runV1(base(m, pr({ auto_merge: ARMED }), { go: { go: true, approvedAt: '2026-01-02' }, reviewState: () => ({ kind: 'final', at: '2026-01-01' }) }))
+  const { answer: a } = await runV1(base(m, pr({ auto_merge: ARMED }), { go: { go: true, approvedAt: '2026-01-02' }, reviewState: () => ({ kind: 'final', at: '2026-01-01' }) }))
   assert.equal(a.code, 'merge')
   assert.equal(a.reason, 'owner ok after final hold')
   assert.equal(m.calls.create[0].conclusion, 'success')
@@ -74,8 +89,9 @@ test('armed + owner ok after final hold → merge answer, nothing extra', async 
 
 test('armed + hold (no-review): logs waiting, no graphql', async () => {
   const m = mk()
-  const a = await runV1(base(m, pr({ auto_merge: ARMED })))
+  const { answer: a, auto } = await runV1(base(m, pr({ auto_merge: ARMED })))
   assert.equal(a.code, 'no-review')
+  assert.equal(auto, 'none')
   assert.equal(m.calls.graphql.length, 0)
   assert.ok(m.calls.info.some(s => /auto-merge armed; waits on Merge decision \(no-review\)/.test(s)), m.calls.info.join('\n'))
 })
@@ -94,7 +110,7 @@ test('disables auto-merge', async () => {
 
 test('owner ok before a final hold → owner-held + ok-again note once', async () => {
   const m = mk()
-  const a = await runV1(base(m, pr(), { go: { go: true, approvedAt: '2026-11-07T11:00:00Z' }, reviewState: () => ({ kind: 'final', at: '2026-11-07T12:00:53Z' }) }))
+  const { answer: a } = await runV1(base(m, pr(), { go: { go: true, approvedAt: '2026-11-07T11:00:00Z' }, reviewState: () => ({ kind: 'final', at: '2026-11-07T12:00:53Z' }) }))
   assert.equal(a.code, 'owner-held')
   assert.equal(m.calls.create[0].output.title, 'held: waiting for your ok')
   assert.equal(m.calls.comments.length, 1)
