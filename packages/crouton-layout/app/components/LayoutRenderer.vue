@@ -95,10 +95,15 @@ const props = withDefaults(
 
 // A leaf/nested wrapper fills its pane when authoring (`interactive`) or bounded (#5222).
 const fill = computed(() => props.interactive || props.bounded)
+// Bounded (#5222): `overscroll-contain` stops scroll chaining — a finger on a pane that is
+// already at its top or end keeps the gesture in the pane instead of handing it to the
+// page (iOS Safari: after the page had scrolled once, the list stopped scrolling).
 /** The leaf wrapper: bounded view also scrolls, so a block that drops the class still scrolls (#5222). */
-const leafWrapperClass = computed(() => (props.interactive ? 'h-full' : props.bounded ? 'h-full min-h-0 overflow-auto' : ''))
+const leafWrapperClass = computed(() => (props.interactive ? 'h-full' : props.bounded ? 'h-full min-h-0 overflow-auto overscroll-contain' : ''))
 /** The block itself: fills + scrolls when authoring or bounded; page-flow otherwise (#983). */
-const leafBlockClass = computed(() => (fill.value ? 'h-full w-full overflow-auto' : 'w-full'))
+const leafBlockClass = computed(() => (
+  props.interactive ? 'h-full w-full overflow-auto' : props.bounded ? 'h-full w-full overflow-auto overscroll-contain' : 'w-full'
+))
 
 // Per-block widget variant overrides for the authored breakpoint in view (WS5
 // #874), provided by CroutonLayoutResponsiveRenderer. Absent (plain renderer) →

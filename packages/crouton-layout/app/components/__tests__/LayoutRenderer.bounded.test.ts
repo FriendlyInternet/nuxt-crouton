@@ -89,6 +89,22 @@ describe('L1 bounded leaf fills and scrolls (#5222)', () => {
     const wrapper = block.parentElement!
     expect(wrapper.className.split(/\s+/)).toEqual(expect.arrayContaining(['croutonpane', 'h-full', 'min-h-0', 'overflow-auto']))
   })
+
+  // covers: T8 — iOS phone test: after the page scrolled, a finger on the list scrolled the page
+  it('bounded: both leaf scrollers contain overscroll, so a gesture at the pane\'s top/end stays in the pane', async () => {
+    const { el } = await ssr(bareApp(leaf('a'), true))
+    const block = el.querySelector('[data-tag="a"]')!
+    expect(block.className.split(/\s+/)).toContain('overscroll-contain')
+    expect(block.parentElement!.className.split(/\s+/)).toContain('overscroll-contain')
+  })
+
+  // covers: T8
+  it('not bounded: no overscroll-contain (page-flow and authoring are unchanged)', async () => {
+    const { el } = await ssr(bareApp(leaf('a')))
+    expect(el.innerHTML).not.toContain('overscroll-contain')
+    const { el: authoring } = await ssr(register(createSSRApp(defineComponent({ render: () => h(LayoutRenderer, { node: leaf('a'), interactive: true }) }))))
+    expect(authoring.innerHTML).not.toContain('overscroll-contain')
+  })
 })
 
 describe('L2 bounded vertical rows share the box at every size (#5222)', () => {

@@ -37,7 +37,7 @@ const TestShort = defineComponent({
 })
 
 const CSS = '.h-full{height:100%}.w-full{width:100%}.overflow-auto{overflow:auto}.overflow-hidden{overflow:hidden}'
-  + '.min-h-0{min-height:0}.min-w-0{min-width:0}.croutonpane{container-type:inline-size}*{box-sizing:border-box}body{margin:0}'
+  + '.overscroll-contain{overscroll-behavior:contain}.min-h-0{min-height:0}.min-w-0{min-width:0}.croutonpane{container-type:inline-size}*{box-sizing:border-box}body{margin:0}'
 
 let browser: Browser
 
@@ -147,6 +147,60 @@ describe('T7 bounded layout rule in real Chrome (#5222)', () => {
     expect(m.row[0]).toBeGreaterThan(m.row[1])
     expect(m.tall).not.toBeNull()
     expect(lastVisible(m.tall!)).toBe(true)
+  }, 30_000)
+
+  // covers: T8 — the owner's iPhone test: once the page had scrolled, a finger on the list
+  // scrolled the whole page. A wheel over a pane already at its end (or top) must not move
+  // the page; a wheel outside the box still does.
+  it('(d) a pane at its end or top keeps the gesture; outside the box the page scrolls', async () => {
+    const html = await render(sideBySide)
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
+    try {
+      await page.setContent(`<!doctype html><html><head><style>${CSS}</style></head><body>`
+        + `<div style="height:100px"></div>`
+        + `<div id="box" style="width:900px;height:480px;overflow:hidden">${html}</div>`
+        + `<div id="after" style="height:3000px"></div></body></html>`)
+      const short = page.locator('[data-test="short"]')
+      const box = (await short.boundingBox())!
+      const cx = box.x + box.width / 2
+      const cy = box.y + Math.min(box.height, 300) / 2
+      const settle = () => page.waitForTimeout(250)
+      const scrollY = () => page.evaluate(() => window.scrollY)
+
+      // At its end: a further wheel down stays in the pane.
+      await short.evaluate((e) => { e.scrollTop = e.scrollHeight })
+      await page.mouse.move(cx, cy)
+      await page.mouse.wheel(0, 400)
+      await settle()
+      expect(await scrollY()).toBe(0)
+
+      // Page scrolled a bit (the "after the page scrolled once" case), pane at its top:
+      // a wheel up over the pane stays in the pane, the page does not move.
+      await page.evaluate(() => window.scrollTo(0, 60))
+      await short.evaluate((e) => { e.scrollTop = 0 })
+      const y0 = await scrollY()
+      expect(y0).toBeGreaterThan(0)
+      const pos = (await short.boundingBox())!
+      await page.mouse.move(pos.x + pos.width / 2, pos.y + 40)
+      await page.mouse.wheel(0, -400)
+      await settle()
+      expect(await scrollY()).toBe(y0)
+
+      // And the pane still scrolls itself.
+      await page.mouse.wheel(0, 300)
+      await settle()
+      expect(await short.evaluate(e => e.scrollTop)).toBeGreaterThan(0)
+
+      // Outside the box the page still scrolls.
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.mouse.move(cx, 50)
+      await page.mouse.wheel(0, 400)
+      await settle()
+      expect(await scrollY()).toBeGreaterThan(0)
+    }
+    finally {
+      await page.close()
+    }
   }, 30_000)
 
   // covers: T7
