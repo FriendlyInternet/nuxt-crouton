@@ -17,7 +17,9 @@ const REWRITTEN = ['1.internationalization.md', '6.rich-text.md', '7.assets.md',
   // #5234 (part 2): events, export, collaboration, email
   '9.events.md', '15.export.md', '16.collaboration.md', '17.email.md',
   // #5254 (part 3): pages, bookings, sales, admin
-  '18.pages.md', '19.bookings.md', '20.sales.md', '14.admin.md']
+  '18.pages.md', '19.bookings.md', '20.sales.md', '14.admin.md',
+  // #5277 (part 4): devtools, flow, ai
+  '11.devtools.md', '12.flow.md', '13.ai.md']
 const BANNED = ['seed-translations', 'useI18n(', 'useCroutonAssets(',
   // #5234: the email templates are plain Vue SFCs; the collab binding is set by the deploy;
   // record-activity is not in crouton-events' exports
@@ -26,7 +28,10 @@ const BANNED = ['seed-translations', 'useI18n(', 'useCroutonAssets(',
   // sales ships its collections and routes (no ./layers/sales, no /api/sales/); crouton-admin's
   // components have no prefix and nothing reads crouton.admin.routePrefix
   'usePageBlocks', '/dashboard/[team]/settings/email-templates', './layers/sales', '/api/sales/',
-  '<AdminDashboard', '<AdminUserList', 'routePrefix']
+  '<AdminDashboard', '<AdminUserList', 'routePrefix',
+  // #5277: devtools has no such Vue components and is a module (the CLI's `add` would put it in
+  // extends); AIChatbox never sends a system prompt; crouton-ai ships no completion route
+  'CollectionDetailModal', 'CollectionCard', 'crouton add devtools', 'system-prompt', '/api/ai/completion']
 /**
  * A bare EMAIL_FROM (the real env var is NUXT_EMAIL_FROM).
  * #5254: an admin pages route (the page editor is /workspace; /pages-preview stays allowed).
@@ -102,6 +107,7 @@ describe('Features pages (#5219)', () => {
 
   // covers: T1
   // #5254 (part 3) extends REWRITTEN, BANNED and BANNED_PATTERNS for pages, bookings, sales, admin.
+  // #5277 (part 4) extends REWRITTEN and BANNED for devtools, flow, ai.
   for (const file of REWRITTEN) {
     it(`${file} is at most 1,100 words of prose and names nothing banned`, () => {
       const md = readFileSync(join(featuresDir, file), 'utf8')

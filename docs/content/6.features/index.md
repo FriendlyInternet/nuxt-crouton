@@ -9,7 +9,7 @@ Each feature comes from a crouton package. Some come with `@fyit/crouton-core` (
 - [Maps](/features/maps) — maps, markers and address lookup, no API key (`@fyit/crouton-maps`)
 - [DevTools](/features/devtools) — inspect collections in Nuxt DevTools (`@fyit/crouton-devtools`)
 - [Flow](/features/flow) — show a collection as a graph (`@fyit/crouton-flow`)
-- [AI](/features/ai) — chat and completion with several providers (`@fyit/crouton-ai`)
+- [AI](/features/ai) — OpenAI and Anthropic through the AI SDK: translation, page and SEO drafts, and a chat box you wire to your own route (`@fyit/crouton-ai`)
 - [Admin](/features/admin) — user, team admin and super admin dashboards (`@fyit/crouton-admin`, comes with core)
 - [Export](/features/export) — download collection rows as CSV or JSON (`@fyit/crouton-core`)
 - [Collaboration](/features/collaboration) — live presence and shared editing (`@fyit/crouton-collab`)
