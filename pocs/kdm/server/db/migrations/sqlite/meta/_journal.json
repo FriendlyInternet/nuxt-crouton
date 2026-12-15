@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795606932386,
+      "tag": "0000_petite_joystick",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795644773923,
+      "tag": "0001_kdm_no_demo_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796000000000,
+      "tag": "0002_kdm_site_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797333336665,
+      "tag": "0003_bumpy_galactus",
+      "breakpoints": true
+    }
+  ]
+}
