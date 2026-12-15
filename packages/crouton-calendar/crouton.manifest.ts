@@ -3,7 +3,7 @@ import { defineCroutonManifest } from '@fyit/crouton-core/shared/manifest'
 export default defineCroutonManifest({
   id: 'crouton-calendar',
   name: 'Calendar',
-  description: 'Swipeable week/month calendar views',
+  description: 'Swipeable week/month calendar views.',
   icon: 'i-lucide-calendar-days',
   version: '1.0.0',
   category: 'addon',
