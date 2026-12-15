@@ -81,9 +81,24 @@ const props = withDefaults(
      * this gates only the handles. Threaded through the recursion. (#937)
      */
     interactive?: boolean
+    /**
+     * BOUNDED view (#5222): the host is a fixed-height box (crouton-pages `PaneBlock`),
+     * so instead of page-flow (content-height, #983) the render fills its host: the
+     * grid is `height:100%`, rows share it as `fr`, side-by-side panes are capped at the
+     * box height, and each leaf scrolls inside its pane. Threaded through the recursion
+     * like `interactive`. Default `false` → today's page-flow render, byte-for-byte.
+     */
+    bounded?: boolean
   }>(),
-  { interactive: true },
+  { interactive: true, bounded: false },
 )
+
+// A leaf/nested wrapper fills its pane when authoring (`interactive`) or bounded (#5222).
+const fill = computed(() => props.interactive || props.bounded)
+/** The leaf wrapper: bounded view also scrolls, so a block that drops the class still scrolls (#5222). */
+const leafWrapperClass = computed(() => (props.interactive ? 'h-full' : props.bounded ? 'h-full min-h-0 overflow-auto' : ''))
+/** The block itself: fills + scrolls when authoring or bounded; page-flow otherwise (#983). */
+const leafBlockClass = computed(() => (fill.value ? 'h-full w-full overflow-auto' : 'w-full'))
 
 // Per-block widget variant overrides for the authored breakpoint in view (WS5
 // #874), provided by CroutonLayoutResponsiveRenderer. Absent (plain renderer) →
@@ -264,33 +279,75 @@ const planSizes = computed<Record<LayoutTier, number[]> | null>(() => {
 })
 const usePlan = computed(() => planSizes.value != null)
 
-const viewGridStyle = computed<CSSProperties>(() => {
-  // `minHeight:100%` (not a fixed `height`) so a short page still fills its frame
-  // but a tall one grows past it and the frame scrolls as one — no nested scrollbars. (#983)
-  const base: CSSProperties = { gap: '1px', minHeight: '100%', width: '100%' }
-  if (props.node.type !== 'split') return { ...base, display: 'grid' }
-  const node = props.node
-  const plan = usePlan.value ? tierCtx.value!.plan : null
-  if (viewHorizontal.value) {
-    // Top-aligned (#3865, owner rule): the row is as tall as its tallest pane; a shorter pane
-    // keeps its own height at the top instead of stretching. `alignContent` keeps wrapped
-    // (stacked) lines packed at the top inside a fixed-height box (crouton-pages PaneBlock).
-    const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', alignContent: 'flex-start' }
-    if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
-    const vars: Record<string, string> = {}
-    for (const t of ALL_TIERS) {
-      const kids = tierVisibleChildren(node, plan.collapsed[t])
-      vars[`--s-${t}`] = kids.length ? `${Math.round(deriveSizing({ ...node, children: kids }, blocks.value).softMinWidth)}px` : '0px'
-    }
-    return { ...flex, ...vars }
-  }
-  if (!plan) return { ...base, display: 'grid', gridTemplateRows: pageRowTracks(node.children, blocks.value) }
+/** Bounded rows (#5222): the rows share the box by their sizes — no `auto` growth. */
+function boundedRows(sizes: number[]): string {
+  return sizes.map(s => `minmax(0, ${s}fr)`).join(' ')
+}
+
+type TierPlan = LayoutTierPlanContext['plan']
+
+/** A horizontal split's row: a wrapping flex row (+ per-tier stack thresholds under a plan). */
+function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSSProperties): CSSProperties {
+  // Top-aligned (#3865, owner rule): the row is as tall as its tallest pane; a shorter pane
+  // keeps its own height at the top instead of stretching. `alignContent` keeps wrapped
+  // (stacked) lines packed at the top inside a fixed-height box (crouton-pages PaneBlock).
+  // Bounded (#5222): panes stretch to the box (each capped by `viewChildStyle`), and a
+  // stacked split scrolls as one inside the box.
+  const align: CSSProperties = props.bounded
+    ? { alignItems: 'stretch', alignContent: 'stretch', overflowY: 'auto' }
+    : { alignItems: 'flex-start', alignContent: 'flex-start' }
+  const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', ...align }
+  if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
   const vars: Record<string, string> = {}
   for (const t of ALL_TIERS) {
     const kids = tierVisibleChildren(node, plan.collapsed[t])
+    vars[`--s-${t}`] = kids.length ? `${Math.round(deriveSizing({ ...node, children: kids }, blocks.value).softMinWidth)}px` : '0px'
+  }
+  return { ...flex, ...vars }
+}
+
+/** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus folded children. */
+function boundedTierRows(node: LayoutSplit, plan: TierPlan, t: LayoutTier): string {
+  const n = node.children.length
+  const set = new Set(plan.collapsed[t])
+  // `planSizes[t]` is indexed by the original child position, folded children included.
+  const shown = node.children.map((c, i) => ({ c, i })).filter(({ c }) => !isSubtreeCollapsed(c, set))
+  if (!shown.length) return 'none'
+  return boundedRows(shown.map(({ c, i }) => planSizes.value?.[t]?.[i] ?? c.defaultSize ?? 100 / n))
+}
+
+/** A vertical split's row tracks: bounded `fr` shares (#5222) or page-flow tracks (#983). */
+function verticalGridStyle(node: LayoutSplit, plan: TierPlan | null): CSSProperties {
+  if (!plan) {
+    const n = node.children.length
+    const rows = props.bounded
+      ? boundedRows(node.children.map(c => c.defaultSize ?? 100 / n))
+      : pageRowTracks(node.children, blocks.value)
+    return { gridTemplateRows: rows }
+  }
+  const vars: Record<string, string> = {}
+  for (const t of ALL_TIERS) {
+    if (props.bounded) {
+      vars[`--r-${t}`] = boundedTierRows(node, plan, t)
+      continue
+    }
+    const kids = tierVisibleChildren(node, plan.collapsed[t])
     vars[`--r-${t}`] = kids.length ? pageRowTracks(kids, blocks.value) : 'none'
   }
-  return { ...base, display: 'grid', ...vars }
+  return vars
+}
+
+const viewGridStyle = computed<CSSProperties>(() => {
+  // `minHeight:100%` (not a fixed `height`) so a short page still fills its frame
+  // but a tall one grows past it and the frame scrolls as one — no nested scrollbars. (#983)
+  // Bounded (#5222): a fixed `height:100%` — the box keeps its height, panes scroll inside.
+  const base: CSSProperties = props.bounded
+    ? { gap: '1px', height: '100%', width: '100%' }
+    : { gap: '1px', minHeight: '100%', width: '100%' }
+  if (props.node.type !== 'split') return { ...base, display: 'grid' }
+  const plan = usePlan.value ? tierCtx.value!.plan : null
+  if (viewHorizontal.value) return horizontalGridStyle(props.node, plan, base)
+  return { ...base, display: 'grid', ...verticalGridStyle(props.node, plan) }
 })
 /** The grid's per-tier class: stack threshold (horizontal) or row tracks (vertical). */
 const viewGridClass = computed(() => (usePlan.value ? (viewHorizontal.value ? TIER_STACK_CLASS : TIER_ROWS_CLASS) : ''))
@@ -301,7 +358,10 @@ function viewChildStyle(i: number): CSSProperties {
   // same floor the vertical grid uses. A Fit (`height: 'hug'`) pane gets no floor: it is as
   // tall as what it shows (#5154).
   const fit = childSizings.value[i]!.height === 'hug'
-  const floorStyle: CSSProperties = fit ? {} : { minHeight: `${Math.round(childSizings.value[i]!.minHeight)}px` }
+  // Bounded (#5222): cap each pane at the box height. The row wraps, so it is multi-line and a
+  // line is as tall as its tallest pane — without the cap a tall block grows the line past the box.
+  const cap: CSSProperties = props.bounded ? { maxHeight: '100%' } : {}
+  const floorStyle: CSSProperties = fit ? { ...cap } : { minHeight: `${Math.round(childSizings.value[i]!.minHeight)}px`, ...cap }
   // A hug pane keeps its content width (no block declares width-hug today).
   if (hugAlongAxis.value[i]) return { flex: '0 0 auto', ...floorStyle }
   const child = props.node.children[i]!
@@ -416,7 +476,7 @@ const PaneCollapseSync = defineComponent({
   <div
     v-if="node.type === 'leaf'"
     class="croutonpane w-full"
-    :class="interactive ? 'h-full' : ''"
+    :class="leafWrapperClass"
   >
     <!-- Collapsed in place (WS6 #875): the block becomes its style's resting handle,
          in its own pane slot, click-to-expand. -->
@@ -429,12 +489,13 @@ const PaneCollapseSync = defineComponent({
     />
     <!-- Admin (`interactive`): fill the pane + scroll internally. Page
          (`!interactive`, #983): content-height, no internal scrollbar — the block
-         sizes to its content so the page flows and the frame scrolls as one. -->
+         sizes to its content so the page flows and the frame scrolls as one.
+         Bounded (#5222): fill the pane + scroll, like admin. -->
     <component
       :is="componentName"
       v-else-if="componentName"
       v-bind="{ ...safeConfig, ...binding.props, ...binding.on }"
-      :class="interactive ? 'h-full w-full overflow-auto' : 'w-full'"
+      :class="leafBlockClass"
     />
     <div
       v-else
@@ -450,11 +511,12 @@ const PaneCollapseSync = defineComponent({
   <div
     v-else-if="node.type === 'nested'"
     class="croutonpane w-full"
-    :class="interactive ? 'h-full' : ''"
+    :class="fill ? 'h-full' : ''"
   >
     <CroutonLayoutRenderer
       :node="node.layout.root"
       :interactive="interactive"
+      :bounded="bounded"
     />
   </div>
 
@@ -489,6 +551,7 @@ const PaneCollapseSync = defineComponent({
         v-if="!hiddenNow(i)"
         :node="child"
         :interactive="false"
+        :bounded="bounded"
         @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
       />
     </div>
@@ -522,6 +585,7 @@ const PaneCollapseSync = defineComponent({
         <CroutonLayoutRenderer
           :node="child"
           :interactive="interactive"
+          :bounded="bounded"
           @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
         />
       </div>
@@ -547,6 +611,7 @@ const PaneCollapseSync = defineComponent({
         <CroutonLayoutRenderer
           :node="child"
           :interactive="interactive"
+          :bounded="bounded"
           @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
         />
       </div>
@@ -575,6 +640,7 @@ const PaneCollapseSync = defineComponent({
         <CroutonLayoutRenderer
           :node="node.children[index]!"
           :interactive="interactive"
+          :bounded="bounded"
           @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
         />
       </template>
