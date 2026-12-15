@@ -11,6 +11,7 @@
  *
  * Async setup (event lookup) — hosts wrap it in <Suspense>.
  */
+import type { Ref } from 'vue'
 import type { SalesEvent } from '../../../collections/events/types'
 
 const props = defineProps<{
@@ -34,8 +35,9 @@ const event = computed(() =>
 const meta = computed(() => ({
   orders: { icon: 'i-lucide-clipboard-list', title: t('sales.orders.title') },
   clients: { icon: 'i-lucide-users', title: t('sales.workspace.clientsPanel.title') },
-  data: { icon: 'i-lucide-chart-line', title: t('sales.workspace.dataPanel.title') }
-}[props.pane as Exclude<typeof props.pane, 'settings'>]))
+  data: { icon: 'i-lucide-chart-line', title: t('sales.workspace.dataPanel.title') },
+  settings: { title: t('sales.events.settings') }
+}[props.pane]))
 
 // Orders filters — same state lift as the Shell (toggle in the header,
 // selects inside OrdersTab, count feeds the chip).
@@ -49,15 +51,12 @@ const ordersFilterCount = ref(0)
 const dataFiltersOpen = ref(false)
 const dataFilterCount = ref(0)
 
-// The header filter toggle for whichever pane has one (orders, data).
-const filter = computed(() => {
-  if (props.pane === 'orders') return { open: ordersFiltersOpen, count: ordersFilterCount }
-  if (props.pane === 'data') return { open: dataFiltersOpen, count: dataFilterCount }
-  return null
-})
-function toggleFilters() {
-  if (filter.value) filter.value.open.value = !filter.value.open.value
-}
+// Settings save API — handed up by SettingsTab once its async setup resolves
+// (#1321). The Save lives in the pane header, before the close ✕.
+const settingsTab = shallowRef<{ save: () => Promise<void>, dirty: Ref<boolean>, saving: Ref<boolean> } | null>(null)
+const settingsDirty = computed(() => settingsTab.value?.dirty.value ?? false)
+const settingsSaving = computed(() => settingsTab.value?.saving.value ?? false)
+
 </script>
 
 <template>
@@ -66,16 +65,12 @@ function toggleFilters() {
       {{ t('sales.events.eventNotFound') }}
     </div>
 
-    <!-- Settings: the shared SettingsPane (header with Save + tabbed body,
-         which brings its own padded scroll box). -->
-    <SalesEventWorkspaceSettingsPane v-else-if="pane === 'settings'" :event="event" @close="emit('close')" />
-
     <template v-else>
       <SalesEventWorkspacePaneHeader :icon="meta.icon" :title="meta.title" @close="emit('close')">
         <UChip
-          v-if="filter"
-          :show="filter.count.value > 0"
-          :text="filter.count.value"
+          v-if="pane === 'orders'"
+          :show="ordersFilterCount > 0"
+          :text="ordersFilterCount"
           size="xl"
           inset
         >
@@ -83,14 +78,47 @@ function toggleFilters() {
             icon="i-lucide-filter"
             size="xs"
             color="neutral"
-            :variant="filter.open.value ? 'soft' : 'ghost'"
+            :variant="ordersFiltersOpen ? 'soft' : 'ghost'"
             :aria-label="t('sales.workspace.filters')"
-            @click="toggleFilters"
+            @click="ordersFiltersOpen = !ordersFiltersOpen"
           />
         </UChip>
+        <UChip
+          v-else-if="pane === 'data'"
+          :show="dataFilterCount > 0"
+          :text="dataFilterCount"
+          size="xl"
+          inset
+        >
+          <UButton
+            icon="i-lucide-filter"
+            size="xs"
+            color="neutral"
+            :variant="dataFiltersOpen ? 'soft' : 'ghost'"
+            :aria-label="t('sales.workspace.filters')"
+            @click="dataFiltersOpen = !dataFiltersOpen"
+          />
+        </UChip>
+        <SalesEventWorkspaceSettingsSaveButton
+          v-else-if="pane === 'settings'"
+          :dirty="settingsDirty"
+          :saving="settingsSaving"
+          @save="settingsTab?.save()"
+        />
       </SalesEventWorkspacePaneHeader>
 
-      <div class="flex-1 overflow-y-auto p-4 pt-2">
+      <!-- Settings: no outer padding — SettingsTab's tabbed scroll box brings
+           its own padding + --crouton-panel-pad so the tab strip bleeds. -->
+      <div v-if="pane === 'settings'" class="flex-1 min-h-0">
+        <Suspense>
+          <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
+          <template #fallback>
+            <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
+          </template>
+        </Suspense>
+      </div>
+
+      <div v-else class="flex-1 overflow-y-auto p-4 pt-2">
         <SalesEventWorkspaceOrdersPaneBody
           v-if="pane === 'orders'"
           v-model:filters-open="ordersFiltersOpen"

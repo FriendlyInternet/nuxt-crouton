@@ -204,8 +204,8 @@ app/pages/admin/[team]/sales/
 The seven admin collections carry `adminNav.label` (the menu keys), so their name shows in Dutch in the bar and under Collecties.
 
 Event workspace tabs are extracted into reusable components under `app/components/EventWorkspace/`:
-`OrdersTab.vue`, `SettingsTab.vue` (+ `SettingsListCard.vue`, `SettingsSaveButton.vue`, and
-`SettingsPane.vue` — the header + tabbed body all three settings hosts mount), auto-imported as
+`OrdersTab.vue`, `SettingsTab.vue` (+ `SettingsListCard.vue` and `SettingsSaveButton.vue` — the
+header Save the settings hosts put in their `PaneHeader`), auto-imported as
 `SalesEventWorkspaceOrdersTab`, etc. `ProductsTab.vue` and `PrintersTab.vue` still exist but are
 **no longer mounted anywhere** — products are managed inside the editable POS, printers inside
 SettingsTab.

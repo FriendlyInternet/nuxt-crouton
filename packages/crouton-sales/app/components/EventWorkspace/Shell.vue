@@ -11,7 +11,7 @@
  *  - "Klanten" (recurring-clients mode only) — client end-receipts (ClientsPanel)
  *  - "Data" (admin sessions only — PIN helpers never see it) — sales numbers
  *  - "Instellingen" (admin sessions only) — the tabbed SettingsTab, same
- *    sectioned design as the narrow slideover; Opslaan in a fixed footer below the pane's scroll
+ *    sectioned design as the narrow slideover; Opslaan in the pane header before ✕
  *
  * Any combination can be open at once, side by side.
  *
@@ -27,6 +27,7 @@
 // UDashboardPanel itself needs a top-level UDashboardGroup, which can't be
 // embedded mid-page — so the panes use USplitter instead.
 import type { SplitterItem } from '@nuxt/ui'
+import type { Ref } from 'vue'
 import type { SalesEvent } from '../../../collections/events/types'
 
 const props = withDefaults(defineProps<{
@@ -132,6 +133,14 @@ const unhookMutation = useNuxtApp().hook('crouton:mutation', (payload: any) => {
   }
 })
 onUnmounted(unhookMutation)
+
+// SettingsTab's save API — Save lives in the pane header (desktop pane +
+// narrow slideover), before the close ✕. Handed up via the
+// child's `register` emit: a template ref binds before an async-setup
+// component's exposed object attaches (#1321).
+const settingsTab = shallowRef<{ save: () => Promise<void>, dirty: Ref<boolean>, saving: Ref<boolean> } | null>(null)
+const settingsDirty = computed(() => settingsTab.value?.dirty.value ?? false)
+const settingsSaving = computed(() => settingsTab.value?.saving.value ?? false)
 
 // Side panes beside the POS: orders, clients (end-of-tab receipts —
 // recurring-clients mode only), and data (sales numbers — admins only).
@@ -456,10 +465,24 @@ const kassaHeightStyle = computed(() =>
               />
             </div>
         </template>
-        <!-- Settings pane (SettingsPane: header with Save + tabbed SettingsTab).
-             The narrow slideover is gated on isNarrow so only one instance mounts. -->
+        <!-- Settings pane hosts the tabbed SettingsTab; Save lives in the pane
+             header (registered save API). The narrow
+             slideover is gated on isNarrow so only one instance mounts. -->
         <template #settings>
-            <SalesEventWorkspaceSettingsPane :event="event" @close="settingsOpen = false" />
+            <SalesEventWorkspacePaneHeader
+              :title="t('sales.events.settings')"
+              @close="settingsOpen = false"
+            >
+              <SalesEventWorkspaceSettingsSaveButton :dirty="settingsDirty" :saving="settingsSaving" @save="settingsTab?.save()" />
+            </SalesEventWorkspacePaneHeader>
+            <div class="flex-1 min-h-0">
+              <Suspense>
+                <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
+                <template #fallback>
+                  <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
+                </template>
+              </Suspense>
+            </div>
         </template>
       </USplitter>
 
@@ -663,8 +686,8 @@ const kassaHeightStyle = computed(() =>
       </template>
     </USlideover>
 
-    <!-- Narrow-mode settings: same surface as the panes. Save lives in a fixed
-         footer below the scroll area — only one SettingsTab instance ever
+    <!-- Narrow-mode settings: same surface as the panes. Save lives in the
+         pane header — only one SettingsTab instance ever
          mounts (the collapsible is gated on !isNarrow). -->
     <USlideover
       v-if="isNarrow"
@@ -673,7 +696,20 @@ const kassaHeightStyle = computed(() =>
     >
       <template #content>
         <div class="flex flex-col h-full min-h-0 touch-manipulation">
-          <SalesEventWorkspaceSettingsPane :event="event" @close="settingsSlideoverOpen = false" />
+          <SalesEventWorkspacePaneHeader
+            :title="t('sales.events.settings')"
+            @close="settingsSlideoverOpen = false"
+          >
+            <SalesEventWorkspaceSettingsSaveButton :dirty="settingsDirty" :saving="settingsSaving" @save="settingsTab?.save()" />
+          </SalesEventWorkspacePaneHeader>
+          <div class="flex-1 min-h-0">
+            <Suspense>
+              <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
+              <template #fallback>
+                <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
+              </template>
+            </Suspense>
+          </div>
         </div>
       </template>
     </USlideover>

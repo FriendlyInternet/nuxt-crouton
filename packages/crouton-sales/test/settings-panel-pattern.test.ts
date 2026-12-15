@@ -75,38 +75,37 @@ describe('Hosts — no footer save bar (#5175)', () => {
   })
 
   // covers: T4
-  it('the settings PaneHeader (SettingsPane) carries the Save button and no icon; both Shell hosts use it', () => {
-    const settings = paneHeaderBlocks(src('SettingsPane.vue'))
-    expect(settings).toHaveLength(1)
-    expect(settings[0]).toContain(`:title="t('sales.events.settings')"`)
-    expect(settings[0]).toContain('SalesEventWorkspaceSettingsSaveButton')
-    expect(settings[0]).not.toMatch(/\sicon=/)
-
-    const shell = src('Shell.vue')
-    expect(shell.match(/<SalesEventWorkspaceSettingsPane\b/g)).toHaveLength(2)
-    expect(shell).not.toContain('<SalesEventWorkspaceSettingsTab')
-    expect(paneHeaderBlocks(shell).some(b => b.includes(`t('sales.events.settings')`))).toBe(false)
+  it('both settings PaneHeaders in Shell.vue carry the Save button and no icon', () => {
+    const settings = paneHeaderBlocks(src('Shell.vue'))
+      .filter(b => b.includes(`:title="t('sales.events.settings')"`))
+    expect(settings).toHaveLength(2)
+    for (const b of settings) {
+      expect(b).toContain('SalesEventWorkspaceSettingsSaveButton')
+      expect(b).not.toMatch(/\sicon=/)
+    }
   })
 
   // covers: T5
   it('PaneHost: Save in the header for settings, settings body outside the padded scroll div, no settings icon', () => {
     const code = src('PaneHost.vue')
-    // Settings renders the shared SettingsPane (header with Save), not inside the padded div.
-    expect(code).toMatch(/<SalesEventWorkspaceSettingsPane\s+v-else-if="pane === 'settings'"/)
-    expect(code).not.toContain('<SalesEventWorkspaceSettingsTab')
-    const padded = code.match(/<div class="flex-1 overflow-y-auto p-4 pt-2">([\s\S]*?)<\/template>/)
-    expect(padded).not.toBeNull()
-    expect(padded![1]).not.toContain('Settings')
+    // The header slot renders the Save button under pane === 'settings'.
+    const header = paneHeaderBlocks(code)
+    expect(header).toHaveLength(1)
+    expect(header[0]).toMatch(/<SalesEventWorkspaceSettingsSaveButton\s+v-else-if="pane === 'settings'"/)
 
-    // SettingsPane's body wrapper is unpadded (SettingsTab brings its own padding).
-    const body = src('SettingsPane.vue').match(/<div class="([^"]*)">\s*<Suspense>/)
+    // The settings body sits in its own unpadded wrapper, outside the padded scroll div.
+    const body = code.match(/<div v-if="pane === 'settings'" class="([^"]*)">\s*<Suspense>\s*<SalesEventWorkspaceSettingsTab\b/)
     expect(body).not.toBeNull()
     expect(body![1]).not.toMatch(/\bp-\d/)
+    const padded = code.match(/<div v-else class="flex-1 overflow-y-auto p-4 pt-2">([\s\S]*?)<\/template>/)
+    expect(padded).not.toBeNull()
+    expect(padded![1]).not.toContain('SettingsTab')
 
     const meta = code.match(/const meta = computed\(\(\) => \(\{([\s\S]*?)\}\[props\.pane/)
     expect(meta).not.toBeNull()
     const line = (k: string) => meta![1].split('\n').find(l => l.trim().startsWith(`${k}:`))
-    expect(line('settings')).toBeUndefined()
+    expect(line('settings')).toBeDefined()
+    expect(line('settings')).not.toContain('icon:')
     for (const k of ['orders', 'clients', 'data'])
       expect(line(k)).toContain('icon:')
   })
