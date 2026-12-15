@@ -21,5 +21,7 @@ declare module '#app' {
      * another package without crouton-auth importing it (#4686).
      */
     $croutonUserPillExtras?: ComputedRef<DropdownMenuItem[][]>
+    /** Opens the activity list over the page; provided by crouton-events (#5195). Absent → "See all" is a link. */
+    $croutonActivitySheet?: { open: () => void, isOpen: ComputedRef<boolean> }
   }
 }
