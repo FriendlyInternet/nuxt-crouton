@@ -9,6 +9,8 @@
  * The record always carries which counter was used (`tokenizer:
  * 'anthropic' | 'heuristic'`) so a trend isn't silently compared across two
  * different rulers — the WS3 view / WS4 reporter can flag a tokenizer switch.
+ * When the heuristic is used, `fallbackReason` says why (#5237); gather.mjs
+ * writes it into the record as `tokenizerNote`.
  *
  * No deps. Pure ESM.
  */
@@ -32,8 +34,16 @@ export function heuristicTokens(text) {
   return Math.round(units.length * 1.33)
 }
 
-async function apiCountTokens(text, apiKey) {
-  const res = await fetch(ENDPOINT, {
+/** Cut a probe error to a safe, short reason: no key material, at most 200 characters. */
+export function redactReason(text, apiKey) {
+  let out = String(text ?? '')
+  if (apiKey) out = out.split(apiKey).join('[redacted]')
+  out = out.replace(/sk-ant-[\w-]+/g, '[redacted]')
+  return out.length > 200 ? out.slice(0, 200) : out
+}
+
+async function apiCountTokens(text, apiKey, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(ENDPOINT, {
     method: 'POST',
     headers: {
       'x-api-key': apiKey,
@@ -47,7 +57,17 @@ async function apiCountTokens(text, apiKey) {
       messages: [{ role: 'user', content: text || ' ' }]
     })
   })
-  if (!res.ok) throw new Error(`count_tokens ${res.status}: ${await res.text()}`)
+  if (!res.ok) {
+    // Prefer the API's own error.message (e.g. "Your credit balance is too low…"),
+    // else the raw body — the reason reaches the record as `tokenizerNote` (#5237).
+    const raw = await res.text()
+    let msg = raw
+    try {
+      const j = JSON.parse(raw)
+      if (j && j.error && typeof j.error.message === 'string') msg = j.error.message
+    } catch {}
+    throw new Error(`count_tokens ${res.status}: ${msg}`)
+  }
   const json = await res.json()
   if (typeof json.input_tokens !== 'number') {
     throw new Error(`count_tokens: unexpected response ${JSON.stringify(json)}`)
@@ -58,21 +78,35 @@ async function apiCountTokens(text, apiKey) {
 /**
  * Build a counter bound to one tokenizer for the whole run. Probes the API once
  * (a tiny call) and, if it works, uses it for every artifact; otherwise every
- * artifact is counted heuristically. Returns `{ tokenizer, count }` where
- * `count(text) -> Promise<number>`.
+ * artifact is counted heuristically. Returns `{ tokenizer, count, fallbackReason }`
+ * where `count(text) -> Promise<number>` and `fallbackReason` says why the real
+ * counter was not used (`null` when it was) — redacted, at most 200 characters (#5237).
+ *
+ * `env` lets a caller (or a test) pass its own environment, so the result never
+ * depends on whether the machine has a key exported.
  */
-export async function makeCounter({ apiKey = process.env.ANTHROPIC_API_KEY, force } = {}) {
-  if (force === 'heuristic' || !apiKey) {
-    return { tokenizer: 'heuristic', count: async (t) => heuristicTokens(t) }
-  }
+export async function makeCounter({
+  env = process.env,
+  apiKey = env.ANTHROPIC_API_KEY,
+  force,
+  fetch: fetchImpl = globalThis.fetch
+} = {}) {
+  const heuristic = (fallbackReason) => ({
+    tokenizer: 'heuristic',
+    count: async (t) => heuristicTokens(t),
+    fallbackReason
+  })
+  if (force === 'heuristic') return heuristic('LOOP_STATION_FORCE_HEURISTIC set')
+  if (!apiKey) return heuristic('no ANTHROPIC_API_KEY')
   // Probe: if the key/endpoint is healthy, commit to the API for the run; if the
-  // probe fails (bad key, egress blocked) fall back rather than abort the gather.
+  // probe fails (bad key, no credit, egress blocked) fall back rather than abort the
+  // gather — and keep the reason so the report can say why.
   try {
-    await apiCountTokens('probe', apiKey)
+    await apiCountTokens('probe', apiKey, fetchImpl)
   } catch (err) {
-    process.env.LOOP_STATION_DEBUG &&
-      console.error(`[loop-station] count_tokens probe failed, using heuristic: ${err.message}`)
-    return { tokenizer: 'heuristic', count: async (t) => heuristicTokens(t) }
+    const reason = redactReason(err?.message || String(err), apiKey)
+    env.LOOP_STATION_DEBUG && console.error(`[loop-station] count_tokens probe failed, using heuristic: ${reason}`)
+    return heuristic(reason)
   }
-  return { tokenizer: 'anthropic', count: async (t) => apiCountTokens(t, apiKey) }
+  return { tokenizer: 'anthropic', count: async (t) => apiCountTokens(t, apiKey, fetchImpl), fallbackReason: null }
 }

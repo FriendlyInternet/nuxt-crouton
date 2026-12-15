@@ -25,9 +25,9 @@
  * No deps. Pure ESM. Also importable: `import { analyze } from './advisor.mjs'`.
  */
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { THRESHOLDS } from './lib/scorecard.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -51,12 +51,49 @@ function tok(r) {
   return r?.totals?.alwaysOnTokens ?? null
 }
 
+// Where code (not a model) uses a skill by path: hooks, workflows, scripts and pi
+// extensions. A skill named there is used even if the usage rollup never sees it fire.
+const CODE_DIRS = ['.claude/hooks', '.github/workflows', 'scripts', '.pi/extensions']
+const SKILL_PATH = /\.claude\/skills\/([\w-]+)(?:\/|\.md)/g
+
+/**
+ * Skills whose path (`.claude/skills/<name>/` or `.claude/skills/<name>.md`) is named
+ * in `.claude/hooks`, `.github/workflows`, `scripts` or `.pi/extensions` (#5237).
+ * Test files (`*.test.*`) and `node_modules` are skipped — a test naming a skill is
+ * not a use of it.
+ * @param {string} root repo root
+ * @returns {Set<string>}
+ */
+export function codeUsedSkills(root = ROOT) {
+  const names = new Set()
+  const walk = (dir) => {
+    if (!existsSync(dir)) return
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === 'node_modules' || ent.name.includes('.test.')) continue
+      const p = join(dir, ent.name)
+      if (ent.isDirectory()) walk(p)
+      else if (ent.isFile()) {
+        let text
+        try {
+          text = readFileSync(p, 'utf8')
+        } catch {
+          continue
+        }
+        for (const m of text.matchAll(SKILL_PATH)) names.add(m[1])
+      }
+    }
+  }
+  for (const d of CODE_DIRS) walk(join(root, d))
+  return names
+}
+
 /**
  * @param {object[]} records  parsed history.jsonl records, oldest→newest
  * @param {object[]} [usageRecords]  parsed usage.jsonl records (WS-A, #1064), oldest→newest
+ * @param {{codeUsed?:Set<string>}} [opts]  skills used by code — never dead weight (#5237)
  * @returns {{actionable:boolean, tokenizer:string|null, latest:object|null, findings:object[], usage:object}}
  */
-export function analyze(records, usageRecords = []) {
+export function analyze(records, usageRecords = [], { codeUsed = new Set() } = {}) {
   const recs = (records || []).filter(Boolean)
   const latest = recs[recs.length - 1] || null
   const prev = recs.length > 1 ? recs[recs.length - 2] : null
@@ -69,7 +106,7 @@ export function analyze(records, usageRecords = []) {
 
   // Absolute scorecard reds (the deterministic bands from WS1).
   if (card.length?.score === 'red') {
-    push('length', 'high', 'Always-on context (CLAUDE.md) is in the red band.', {
+    push('length', 'high', 'Always-on context (CLAUDE.md, AGENTS.md and the skill/agent description lines) is in the red band.', {
       alwaysOnTokens: card.length.alwaysOnTokens ?? tok(latest),
       oversized: (card.length.oversized || []).slice(0, 5)
     })
@@ -118,8 +155,13 @@ export function analyze(records, usageRecords = []) {
   if (usage.judged) {
     const fired = new Set()
     for (const u of usageRecords) for (const name of Object.keys(u?.byName || {})) fired.add(name)
-    const candidates = (latest.artifacts || [])
-      .filter((a) => a.kind === 'skill' && a.tokens >= THRESHOLDS.artifact.amber && a.name && !fired.has(a.name))
+    const unfired = (latest.artifacts || []).filter(
+      (a) => a.kind === 'skill' && a.tokens >= THRESHOLDS.artifact.amber && a.name && !fired.has(a.name)
+    )
+    // A skill named by a hook/workflow/script is used by code, not idle (#5237).
+    const skippedCodeUsed = unfired.filter((a) => codeUsed.has(a.name)).map((a) => a.name).sort()
+    const candidates = unfired
+      .filter((a) => !codeUsed.has(a.name))
       .map((a) => ({ name: a.name, tokens: a.tokens, invocations: 0 }))
       .sort((x, y) => y.tokens - x.tokens)
     if (candidates.length > 0) {
@@ -131,7 +173,8 @@ export function analyze(records, usageRecords = []) {
           scope: 'pipeline', // 0 = never fired IN CI — interactive sessions aren't covered (#1067)
           coverageDays: usage.coverageDays,
           runs: usage.runs,
-          candidates: candidates.slice(0, 8)
+          candidates: candidates.slice(0, 8),
+          skippedCodeUsed
         }
       )
     }
@@ -185,20 +228,37 @@ export function readUsage(file = USAGE) {
   return readJsonl(file)
 }
 
-// ── CLI ───────────────────────────────────────────────────────────────────────
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const records = readHistory()
-  const result = analyze(records, readUsage())
-  const out = {
+/**
+ * The `advisor-findings.json` shape the weekly advisor prompt reads — the only file
+ * it reads, so the counter and why it fell back travel here (#5237).
+ * @param {object[]} records
+ * @param {object[]} usageRecords
+ * @param {{codeUsed?:Set<string>, now?:string}} [opts]
+ */
+export function findingsReport(records, usageRecords = [], { codeUsed, now } = {}) {
+  const result = analyze(records, usageRecords, { codeUsed })
+  const latest = result.latest
+  return {
     actionable: result.actionable,
-    generatedAt: process.env.LOOP_STATION_NOW || new Date().toISOString(),
+    generatedAt: now || new Date().toISOString(),
     tokenizer: result.tokenizer,
-    latest: result.latest
-      ? { commit: result.latest.commit, pr: result.latest.pr, alwaysOnTokens: tok(result.latest), scorecard: result.latest.scorecard?.overall }
+    tokenizerNote: latest?.tokenizerNote ?? null,
+    latest: latest
+      ? { commit: latest.commit, pr: latest.pr, alwaysOnTokens: tok(latest), scorecard: latest.scorecard?.overall }
       : null,
     usage: result.usage,
     findings: result.findings
   }
+}
+
+// ── CLI ───────────────────────────────────────────────────────────────────────
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const records = readHistory()
+  const out = findingsReport(records, readUsage(), {
+    codeUsed: codeUsedSkills(ROOT),
+    now: process.env.LOOP_STATION_NOW
+  })
+  const result = out
   process.stdout.write(JSON.stringify(out, null, 2) + '\n')
 
   // Step output for the workflow gate (only invoke the LLM when actionable).
@@ -212,7 +272,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.stderr.write(
       `\n── Loop Station advisor ────────────────────────────────\n` +
         `points        ${records.length}\n` +
-        `tokenizer     ${result.tokenizer}\n` +
+        `tokenizer     ${result.tokenizer}${result.tokenizerNote ? ` (${result.tokenizerNote})` : ''}\n` +
         `usage         ${u.judged ? `${u.coverageDays}d · ${u.runs} runs · pipeline scope` : `not judged — ${u.why}`}\n` +
         `actionable    ${result.actionable ? 'YES' : 'no — nothing to report'}\n` +
         result.findings.map((f) => `  • [${f.severity}] ${f.dim}: ${f.message}`).join('\n') +

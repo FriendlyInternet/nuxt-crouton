@@ -33,7 +33,7 @@ Covers the loop-station context-budget trend (history.jsonl, thresholds, the tok
 
 ### The tokenizer discontinuity — the #1 misread
 
-Every record carries `tokenizer`. **Never compare numbers across two tokenizers.** The heuristic overcounts vs Anthropic `count_tokens` by roughly 20–25% here. Two real traps in the committed history:
+Every record carries `tokenizer`. **Never compare numbers across two tokenizers.** The heuristic overcounts vs Anthropic `count_tokens` by about 26% (AGENTS.md, same bytes: 7,210 vs 5,703); the scorecard scales its always-on bands by `HEURISTIC_RATIO` for this. Two real traps in the committed history:
 
 - The apparent budget "drop" at the heuristic→anthropic switch is the ruler changing, **not a diet**. (The API tokenizer landed in PR #958; the switch *shows up* at the first record where CI actually ran with `ANTHROPIC_API_KEY` — a later PR — so the step and the code change don't share a commit.)
 - A record can silently **revert to `heuristic`** when CI runs without the key (it happened; the point reads red). That is missing-secret noise, **not a regression** — check the surrounding anthropic-era points before ticketing.
