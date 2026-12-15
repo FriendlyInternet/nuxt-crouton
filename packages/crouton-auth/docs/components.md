@@ -44,6 +44,7 @@ File: `app/components/Crouton/UserPill.vue`
 | `extraItems` | `DropdownMenuItem[]` | `[]` | no | Extra menu items (e.g. "Manage site"), rendered above sign out |
 | `onTop` | `boolean` | `false` | no | fixed only, mounted in #teleports: draw above every slide-over, drawer and modal |
 | `floatingStatus` | `boolean` | `true` | no | Show messages and page notices in the pill itself; false when a CroutonStatusBar shows them (admin layouts, #5193) |
+| `menuSide` | `"top" \| "bottom"` | - | no | Which way the menus open; default: up for fixed, down for inline |
 
 ## TeamCreateForm
 

@@ -790,6 +790,8 @@ CroutonUserPill Stub Fallback when @fyit/crouton-auth is not installed. Renders 
 | `placement` | `"fixed" \| "inline"` | no |  |
 | `extraItems` | `unknown[]` | no |  |
 | `onTop` | `boolean` | no |  |
+| `floatingStatus` | `boolean` | no |  |
+| `menuSide` | `"top" \| "bottom"` | no |  |
 
 ## Components without props
 
