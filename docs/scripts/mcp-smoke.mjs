@@ -112,6 +112,19 @@ for (const gone of ['custom-columns', 'layouts'].map(p => `/customization/${p}`)
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T3 — section 6 (Features, part 1) of #3168 / #5219: the rewritten assets and i18n pages
+// are served. "empty stub" only appears on the new assets page; the old ones taught names that
+// don't exist (useCroutonAssets, the removed seed-translations command).
+await run('get_page features/assets', async () => {
+  const r = await call('get_page', { path: '/features/assets' })
+  check('get_page /features/assets', !r.isError && r.text.includes('empty stub') && !r.text.includes('useCroutonAssets') && !r.text.includes('Page not found'), r.text)
+})
+await run('get_page features/internationalization', async () => {
+  const r = await call('get_page', { path: '/features/internationalization' })
+  const ok = !r.isError && r.text.includes('"meta": { "required": true, "translatable": true }')
+    && !r.text.includes('seed-translations') && !r.text.includes('Page not found')
+  check('get_page /features/internationalization', ok, r.text)
+})
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

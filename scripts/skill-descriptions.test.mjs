@@ -6,14 +6,11 @@
 // Run: node --test scripts/skill-descriptions.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
-import { join, relative, dirname } from 'node:path'
+import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseFrontmatter, hasFrontmatter } from './gen-skills-doc.mjs'
+import { parseFrontmatter, hasFrontmatter, descriptionFiles } from './gen-skills-doc.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SKILLS = join(ROOT, '.claude/skills')
-const AGENTS = join(ROOT, '.claude/agents')
 
 const MAX_LEN = 250
 const MAX_TOTAL = 16000
@@ -29,19 +26,9 @@ const NO_FRONTMATTER = [
   '.claude/agents/pi-operating-contract.md',
 ]
 
+// One file set, shared with the Loop Station's descriptions row (#5237).
 function inScopeFiles() {
-  const out = []
-  for (const entry of readdirSync(SKILLS)) {
-    const p = join(SKILLS, entry)
-    if (statSync(p).isDirectory()) {
-      const f = join(p, 'SKILL.md')
-      if (existsSync(f)) out.push(f)
-    } else if (entry.endsWith('.md')) out.push(p)
-  }
-  for (const entry of readdirSync(AGENTS)) {
-    if (entry.endsWith('.md')) out.push(join(AGENTS, entry))
-  }
-  return out.map(f => ({ path: relative(ROOT, f), text: readFileSync(f, 'utf8') }))
+  return descriptionFiles(ROOT)
 }
 
 const files = inScopeFiles()

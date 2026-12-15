@@ -186,6 +186,15 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 | `color` | `any` | no | Button color |
 | `disabled` | `boolean` | no | Disable the button |
 
+## CroutonFilterButton
+
+CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640). Wide screens (≥768px) open a UPopover under the button; narrow screens open a bottom UDrawer (as CroutonActivityFilters). The optional `#actions` slot sits top right on the "Filters" title row: the drawer header (narrow) or the popover's title row (wide). Narrow: icon + count only (aria-label keeps the text);
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `activeCount` | `number` | yes | How many filter groups differ from their default; 0 hides the badge |
+| `label` | `string` | no | Button label; defaults to the translated "Filters" |
+
 ## CroutonFormActionButton
 
 | Prop | Type | Required | Description |
@@ -313,6 +322,14 @@ Two-click inline confirmation button. First click shows a confirm state ("Sure?"
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
 | `modelValue` | `OptionItemData` | yes |  |
+
+## CroutonFullscreenHeader
+
+The top row of a full-screen pop-up (#5197): a fixed ← back arrow, the title, and optional buttons at the right end. No border (the UModal content's divide-y draws the line) and no safe-area padding (the modal content owns it).
+
+| Prop | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | yes | The title shown next to the back arrow (truncated when too long) |
 
 ## CroutonIconPicker
 

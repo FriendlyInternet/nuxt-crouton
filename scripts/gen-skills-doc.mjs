@@ -12,7 +12,7 @@
  * (sync-docs does this before /commit; CI enforces it).
  */
 import { readdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -258,6 +258,36 @@ export function parseFrontmatter(text) {
     if (mm) fm[mm[1]] = mm[2].replace(/^["']|["']$/g, '').trim()
   }
   return fm
+}
+
+/**
+ * The files whose `description:` lines load on every run: `.claude/skills/<dir>/SKILL.md`,
+ * `.claude/skills/*.md` and top-level `.claude/agents/*.md`. One file set, shared by
+ * scripts/skill-descriptions.test.mjs and the Loop Station's descriptions row (#5237).
+ * Returns `{ path, text }` with `path` relative to `root`, forward slashes.
+ */
+export function descriptionFiles(root = ROOT) {
+  const out = [...skillEntryFiles(join(root, '.claude/skills')), ...agentFiles(join(root, '.claude/agents'))]
+  return out.map(f => ({ path: relative(root, f).split('\\').join('/'), text: readFileSync(f, 'utf8') }))
+}
+
+const listDir = (dir) => (existsSync(dir) ? readdirSync(dir).map(entry => join(dir, entry)) : [])
+
+/** A skill's entry doc: `<dir>/SKILL.md` for a dir, the file itself for a top-level `*.md`. */
+function skillEntry(p) {
+  if (statSync(p).isDirectory()) {
+    const f = join(p, 'SKILL.md')
+    return existsSync(f) ? f : null
+  }
+  return p.endsWith('.md') ? p : null
+}
+
+function skillEntryFiles(dir) {
+  return listDir(dir).map(skillEntry).filter(Boolean)
+}
+
+function agentFiles(dir) {
+  return listDir(dir).filter(p => p.endsWith('.md'))
 }
 
 function firstParagraph(text) {
