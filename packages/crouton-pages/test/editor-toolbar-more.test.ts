@@ -8,8 +8,12 @@
  * - Back replaces the ×: with `showClose` it shows at every width and emits `close`;
  *   with only `showBack` it is phone-only (@lg:hidden) and emits `back`.
  * - ⋯ is a bottom sheet below `lg` (status ×3, visibility ×5, Preview, History, Open,
- *   Generate, Delete-asks-first) that closes after each action, and a dropdown menu
- *   from `lg` (status + visibility sub-menus, then the actions, then delete).
+ *   Generate, Delete-asks-first), and a dropdown menu from `lg` (status + visibility
+ *   sub-menus, then the actions, then delete).
+ * - In the sheet, status and visibility update in place (the sheet stays open), with a
+ *   status line that follows the choice and a grey line under each visibility option;
+ *   History and Preview open inside it as a second screen with ← back to the menu;
+ *   Open / Generate / Delete close it.
  *
  * Mounts the real Toolbar.vue (compiled here with vue/compiler-sfc, like
  * save-menu-history.test.ts); Nuxt UI children are stubbed. `isPhone` stands in for
@@ -133,8 +137,13 @@ const base = {
   localeOptions: [{ value: 'fr', label: 'Français' }, { value: 'nl', label: 'Nederlands' }],
   editingLocale: 'fr'
 }
-const mountToolbar = (extra: Record<string, unknown> = {}) =>
-  mount(Toolbar, { props: { ...base, ...extra }, global: { components } })
+const mountToolbar = (extra: Record<string, unknown> = {}, slots: Record<string, () => any> = {}) =>
+  mount(Toolbar, { props: { ...base, ...extra }, slots, global: { components } })
+// The editor's #history / #preview fills, as Workspace/Editor.vue passes them
+const panelSlots = {
+  history: () => h('div', { 'data-test-history': '' }, 'history list'),
+  preview: () => h('div', { 'data-test-preview': '' }, 'preview frame')
+}
 
 const drawerOpen = (w: ReturnType<typeof mountToolbar>) => w.find('[data-drawer]').attributes('data-open')
 const tapMore = async (w: ReturnType<typeof mountToolbar>) => {
@@ -230,17 +239,18 @@ describe('⋯ on a phone is a bottom sheet (#5196)', () => {
   // covers: T8
   it('the sheet closes after every action and stays open on the first Delete tap', async () => {
     isPhone.value = true
-    const w = mountToolbar()
+    const w = mountToolbar({ status: 'published' })
 
     await tapMore(w)
-    await w.find('[data-review="editor-more-status-archived"]').trigger('click')
+    await w.find('[data-review="editor-more-open"]').trigger('click')
     expect(drawerOpen(w)).toBe('false')
 
     await tapMore(w)
-    await w.find('[data-review="editor-more-visibility-scoped"]').trigger('click')
-    expect(w.emitted('update:visibility')).toEqual([['scoped']])
+    await w.find('[data-review="editor-more-generate"]').trigger('click')
+    expect(w.emitted('show-ai-generator')).toHaveLength(1)
     expect(drawerOpen(w)).toBe('false')
 
+    // no #preview slot from the host: Preview falls back to the emit and closes
     await tapMore(w)
     await w.find('[data-review="editor-more-preview"]').trigger('click')
     expect(w.emitted('show-preview')).toHaveLength(1)
@@ -256,6 +266,87 @@ describe('⋯ on a phone is a bottom sheet (#5196)', () => {
     // the "sure?" step resets once the sheet closes
     await tapMore(w)
     expect(w.find('[data-review="editor-more-delete-confirm"]').exists()).toBe(false)
+  })
+})
+
+describe('the phone sheet explains and stays put (#5196 revision)', () => {
+  it('choosing a status or a visibility leaves the sheet open', async () => {
+    isPhone.value = true
+    const w = mountToolbar()
+    await tapMore(w)
+
+    await w.find('[data-review="editor-more-status-archived"]').trigger('click')
+    expect(w.emitted('update:status')).toEqual([['archived']])
+    expect(drawerOpen(w)).toBe('true')
+
+    await w.find('[data-review="editor-more-visibility-scoped"]').trigger('click')
+    expect(w.emitted('update:visibility')).toEqual([['scoped']])
+    expect(drawerOpen(w)).toBe('true')
+  })
+
+  it('the status line follows the choice', async () => {
+    isPhone.value = true
+    const w = mountToolbar({
+      'onUpdate:status': (s: string) => w.setProps({ status: s })
+    })
+    await tapMore(w)
+    const hint = () => w.find('[data-review="editor-more-status-hint"]').text()
+    expect(hint()).toBe('pages.statusHint.draft')
+
+    await w.find('[data-review="editor-more-status-published"]').trigger('click')
+    expect(hint()).toBe('pages.statusHint.published')
+    await w.find('[data-review="editor-more-status-archived"]').trigger('click')
+    expect(hint()).toBe('pages.statusHint.archived')
+  })
+
+  it('every visibility option has its description, and the sheet has its three headings', async () => {
+    isPhone.value = true
+    const w = mountToolbar()
+    await tapMore(w)
+    for (const v of ['public', 'members', 'admin', 'scoped', 'hidden']) {
+      expect(w.find(`[data-review="editor-more-visibility-${v}-hint"]`).text()).toBe(`pages.visibilityHint.${v}`)
+    }
+    const text = w.find('[data-drawer]').text()
+    for (const heading of ['pages.moreSheet.status', 'pages.moreSheet.visibility', 'pages.moreSheet.actions']) {
+      expect(text).toContain(heading)
+    }
+  })
+
+  it('History and Preview open inside the sheet with a back button that returns to the menu', async () => {
+    isPhone.value = true
+    const w = mountToolbar({}, panelSlots)
+    await tapMore(w)
+
+    await w.find('[data-review="editor-more-history"]').trigger('click')
+    expect(w.emitted('show-history')).toBeUndefined()
+    expect(drawerOpen(w)).toBe('true')
+    expect(w.find('[data-review="editor-more-panel-history"] [data-test-history]').exists()).toBe(true)
+    expect(w.find('[data-review="editor-more-status-draft"]').exists()).toBe(false)
+    const back = w.find('button[data-review="editor-more-back"]')
+    expect(back.text()).toBe('pages.editor.history')
+    expect(w.emitted('update:sheet')!.at(-1)).toEqual(['history'])
+
+    await back.trigger('click')
+    expect(drawerOpen(w)).toBe('true')
+    expect(w.find('[data-test-history]').exists()).toBe(false)
+    expect(w.find('[data-review="editor-more-status-draft"]').exists()).toBe(true)
+
+    await w.find('[data-review="editor-more-preview"]').trigger('click')
+    expect(w.emitted('show-preview')).toBeUndefined()
+    expect(w.find('[data-review="editor-more-panel-preview"] [data-test-preview]').exists()).toBe(true)
+    expect(w.find('button[data-review="editor-more-back"]').text()).toBe('pages.editor.draftPreview')
+
+    await w.find('button[data-review="editor-more-back"]').trigger('click')
+    expect(w.find('[data-test-preview]').exists()).toBe(false)
+    expect(drawerOpen(w)).toBe('true')
+  })
+
+  it('the Preview screen of a published page says Aperçu de la page', async () => {
+    isPhone.value = true
+    const w = mountToolbar({ status: 'published' }, panelSlots)
+    await tapMore(w)
+    await w.find('[data-review="editor-more-preview"]').trigger('click')
+    expect(w.find('button[data-review="editor-more-back"]').text()).toBe('pages.editor.pagePreview')
   })
 })
 

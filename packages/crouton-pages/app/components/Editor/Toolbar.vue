@@ -12,8 +12,11 @@
  *   (the workspace slideover: emits `back`). There is no separate ×.
  * - ⋯ holds status, visibility, Preview, History (with Activité), Open
  *   (published only), Generate (AI) and Delete (asks first). Below `lg` it is a
- *   bottom sheet that closes after each action; from `lg` it is a dropdown menu
- *   with status / visibility sub-menus.
+ *   bottom sheet: status and visibility update in place (each with a line saying
+ *   what it means), History and Preview open inside the sheet as a second screen
+ *   (the host fills the `#history` / `#preview` slots; ← returns to the menu), and
+ *   Open / Generate / Delete close it. From `lg` it is a dropdown menu with
+ *   status / visibility sub-menus, and History / Preview emit to the host's panels.
  * - Save carries the one "not saved yet" dot.
  *
  * @example
@@ -36,7 +39,7 @@
  *   @close="emit('close')"
  * />
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, useSlots } from 'vue'
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 
 interface StatusConfigEntry {
@@ -101,6 +104,16 @@ const props = withDefaults(defineProps<Props>(), {
 /** The locale all translatable fields follow (v-model:editing-locale) */
 const editingLocale = defineModel<string>('editingLocale', { default: '' })
 
+/**
+ * The phone ⋯ sheet: closed, the menu, or one of its second screens (History /
+ * Preview). A model so the host can close it (e.g. after restoring a version) and
+ * keep its live preview running while the Preview screen shows.
+ */
+type MoreSheet = 'closed' | 'menu' | 'history' | 'preview'
+const sheet = defineModel<MoreSheet>('sheet', { default: 'closed' })
+
+const slots = useSlots()
+
 const emit = defineEmits<{
   'update:status': [value: string]
   'update:visibility': [value: string]
@@ -164,7 +177,8 @@ function openPublic() {
   }
 }
 
-// The ⋯ actions, shared by the laptop menu and the phone sheet.
+// The ⋯ actions, shared by the laptop menu and the phone sheet (where Preview /
+// History open a second screen instead, see sheetActionRows).
 const actionItems = computed<ActionItem[]>(() => {
   const items: ActionItem[] = [
     { key: 'preview', label: t('pages.editor.preview'), icon: 'i-lucide-eye', onSelect: () => emit('show-preview') },
@@ -213,12 +227,25 @@ const overflowItems = computed(() => {
   return groups
 })
 
-// Phone ⋯ sheet: closes after each action; the first Delete tap only asks.
-const moreOpen = ref(false)
+// Phone ⋯ sheet: status / visibility update in place; History / Preview open a
+// second screen; Open / Generate / Delete close it; the first Delete tap only asks.
+const moreOpen = computed({
+  get: () => sheet.value !== 'closed',
+  set: (open: boolean) => { sheet.value = open ? 'menu' : 'closed' }
+})
 const confirmDelete = ref(false)
 watch(moreOpen, (o) => {
   if (!o) confirmDelete.value = false
 })
+/** History or Preview showing inside the sheet: it grows to almost full height. */
+const sheetPanel = computed(() => (sheet.value === 'history' || sheet.value === 'preview') ? sheet.value : null)
+const sheetPanelTitle = computed(() => {
+  if (sheetPanel.value === 'history') return t('pages.editor.history')
+  return props.status === 'draft' ? t('pages.editor.draftPreview') : t('pages.editor.pagePreview')
+})
+const drawerUi = computed(() => sheetPanel.value
+  ? { content: 'h-[95dvh] max-h-[95dvh]', body: 'flex flex-col flex-1 min-h-0 gap-3' }
+  : { content: 'max-h-[85dvh]', body: 'flex flex-col gap-4 min-h-0 overflow-y-auto' })
 
 interface SheetRow {
   key: string
@@ -243,30 +270,38 @@ const sheetStatusButtons = computed(() => statusKeys.map((s) => {
     icon: statusConfig[s]!.icon,
     variant: active ? 'solid' as const : 'outline' as const,
     color: (active ? statusConfig[s]!.color : 'neutral') as any,
+    closes: false,
     onSelect: () => emit('update:status', s),
   }
 }))
 
-const SEPARATOR = 'mt-2 border-t border-default pt-3'
+// Visibility: each option with its one grey line; picking keeps the sheet open
+const sheetVisibilityRows = computed<Array<SheetRow & { hint: string }>>(() => visibilityKeys.map(v => ({
+  key: `visibility-${v}`,
+  label: visibilityConfig[v]!.label,
+  hint: t(`pages.visibilityHint.${v}`),
+  icon: visibilityConfig[v]!.icon,
+  color: 'neutral',
+  variant: 'ghost',
+  trailingIcon: v === props.visibility ? 'i-lucide-check' : undefined,
+  closes: false,
+  onSelect: () => emit('update:visibility', v),
+})))
 
-// Visibility · actions · delete (+ confirm once asked), one list under the status row
-const sheetRows = computed<SheetRow[]>(() => {
-  const visibility: SheetRow[] = visibilityKeys.map(v => ({
-    key: `visibility-${v}`,
-    label: visibilityConfig[v]!.label,
-    icon: visibilityConfig[v]!.icon,
-    color: 'neutral',
-    variant: 'ghost',
-    trailingIcon: v === props.visibility ? 'i-lucide-check' : undefined,
-    onSelect: () => emit('update:visibility', v),
-  }))
-  const actions: SheetRow[] = actionItems.value.map((item, i) => ({
-    ...item,
-    color: 'neutral',
-    variant: 'ghost',
-    class: i === 0 ? SEPARATOR : undefined,
-  }))
-  return [...visibility, ...actions, ...deleteRows.value]
+// Actions · delete (+ confirm once asked). Preview / History open their second
+// screen when the host fills the slot; otherwise they emit like the laptop menu.
+const sheetActionRows = computed<SheetRow[]>(() => {
+  const actions: SheetRow[] = actionItems.value.map((item) => {
+    const row: SheetRow = { ...item, color: 'neutral', variant: 'ghost' }
+    if ((item.key === 'history' || item.key === 'preview') && slots[item.key]) {
+      const panel = item.key
+      row.closes = false
+      row.trailingIcon = 'i-lucide-chevron-right'
+      row.onSelect = () => { sheet.value = panel }
+    }
+    return row
+  })
+  return [...actions, ...deleteRows.value]
 })
 
 const deleteRows = computed<SheetRow[]>(() => {
@@ -277,7 +312,7 @@ const deleteRows = computed<SheetRow[]>(() => {
     icon: 'i-lucide-trash-2',
     color: 'error',
     variant: 'ghost',
-    class: SEPARATOR,
+    class: 'mt-2 border-t border-default pt-3',
     closes: false,
     onSelect: () => { confirmDelete.value = true },
   }]
@@ -436,50 +471,99 @@ const languageItems = computed(() => [
       @reset-to-save="emit('reset-to-save')"
     />
 
-    <!-- Phone ⋯ sheet: closes after each action -->
+    <!-- Phone ⋯ sheet: status / visibility in place; History / Preview as a second screen -->
     <UDrawer
       v-if="isPhone"
       v-model:open="moreOpen"
       direction="bottom"
       :title="t('common.more', 'More')"
-      :ui="{ content: 'max-h-[85dvh]', body: 'flex flex-col gap-4 min-h-0 overflow-y-auto' }"
+      :ui="drawerUi"
     >
       <template #body>
-        <!-- Status -->
-        <UFieldGroup class="w-full">
-          <UButton
-            v-for="b in sheetStatusButtons"
-            :key="b.key"
-            class="flex-1 justify-center"
-            size="sm"
-            :variant="b.variant"
-            :color="b.color"
-            :icon="b.icon"
-            :data-review="`editor-more-status-${b.key}`"
-            @click="pick(b)"
-          >
-            {{ b.label }}
-          </UButton>
-        </UFieldGroup>
+        <!-- Second screen: ← back to the menu, then the host's History / Preview -->
+        <template v-if="sheetPanel">
+          <div class="flex items-center gap-1 shrink-0">
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              icon="i-lucide-arrow-left"
+              data-review="editor-more-back"
+              @click="sheet = 'menu'"
+            >
+              {{ sheetPanelTitle }}
+            </UButton>
+          </div>
+          <div class="flex flex-col flex-1 min-h-0 overflow-y-auto" :data-review="`editor-more-panel-${sheetPanel}`">
+            <slot v-if="sheetPanel === 'history'" name="history" />
+            <slot v-else name="preview" />
+          </div>
+        </template>
 
-        <!-- Visibility · actions · delete (the first Delete tap only asks) -->
-        <div class="flex flex-col gap-0.5">
-          <UButton
-            v-for="row in sheetRows"
-            :key="row.key"
-            block
-            :class="['justify-start', row.class]"
-            :variant="row.variant"
-            :color="row.color"
-            :icon="row.icon"
-            :trailing-icon="row.trailingIcon"
-            :disabled="row.disabled"
-            :data-review="`editor-more-${row.key}`"
-            @click="pick(row)"
-          >
-            {{ row.label }}
-          </UButton>
-        </div>
+        <template v-else>
+          <!-- Status — the line below follows the choice -->
+          <div class="flex flex-col gap-1.5">
+            <p class="text-xs font-medium text-muted">{{ t('pages.moreSheet.status') }}</p>
+            <UFieldGroup class="w-full">
+              <UButton
+                v-for="b in sheetStatusButtons"
+                :key="b.key"
+                class="flex-1 justify-center"
+                size="sm"
+                :variant="b.variant"
+                :color="b.color"
+                :icon="b.icon"
+                :data-review="`editor-more-status-${b.key}`"
+                @click="pick(b)"
+              >
+                {{ b.label }}
+              </UButton>
+            </UFieldGroup>
+            <p class="text-xs text-muted" data-review="editor-more-status-hint">{{ t(`pages.statusHint.${status}`) }}</p>
+          </div>
+
+          <!-- Visibility — each option with who sees it -->
+          <div class="flex flex-col gap-0.5">
+            <p class="text-xs font-medium text-muted">{{ t('pages.moreSheet.visibility') }}</p>
+            <UButton
+              v-for="row in sheetVisibilityRows"
+              :key="row.key"
+              block
+              class="justify-start"
+              :variant="row.variant"
+              :color="row.color"
+              :icon="row.icon"
+              :trailing-icon="row.trailingIcon"
+              :data-review="`editor-more-${row.key}`"
+              @click="pick(row)"
+            >
+              <span class="flex min-w-0 flex-1 flex-col items-start text-left">
+                <span>{{ row.label }}</span>
+                <span class="text-xs font-normal text-muted" :data-review="`editor-more-${row.key}-hint`">{{ row.hint }}</span>
+              </span>
+            </UButton>
+          </div>
+
+          <!-- Actions · delete (the first Delete tap only asks) -->
+          <div class="flex flex-col gap-0.5">
+            <p class="text-xs font-medium text-muted">{{ t('pages.moreSheet.actions') }}</p>
+            <UButton
+              v-for="row in sheetActionRows"
+              :key="row.key"
+              block
+              :class="['justify-start', row.class]"
+              :variant="row.variant"
+              :color="row.color"
+              :icon="row.icon"
+              :trailing-icon="row.trailingIcon"
+              :disabled="row.disabled"
+              :data-review="`editor-more-${row.key}`"
+              @click="pick(row)"
+            >
+              {{ row.label }}
+            </UButton>
+          </div>
+        </template>
       </template>
     </UDrawer>
   </div>
