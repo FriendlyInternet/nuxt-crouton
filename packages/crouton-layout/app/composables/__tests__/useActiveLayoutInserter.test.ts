@@ -123,6 +123,17 @@ describe('L1 — add goes into the active layout and never replaces a block', ()
     expect(useActiveLayoutInserter().active.value).toBe(false)
     expect(useActiveLayoutInserter().add('calendar')).toBe(false)
   })
+
+  it('drop with no active layout returns false (#5188)', () => {
+    expect(useActiveLayoutInserter().drop([0], 'calendar', 'right')).toBe(false)
+  })
+
+  it('drop(path, blockId, edge) places the block where a laptop drop on that zone would (#5188)', () => {
+    const two: LayoutNode = { type: 'split', direction: 'horizontal', children: [leaf('calendar'), leaf('list')] } as LayoutNode
+    const { wrapper } = mountLayout({ modelValue: tree(two), inserterActive: true })
+    expect(useActiveLayoutInserter().drop([0], 'filters', 'right')).toBe(true)
+    expect(leaves(lastEmitted(wrapper)?.root)).toEqual(['calendar', 'filters', 'list'])
+  })
 })
 
 describe('L2 — which layout is active', () => {
@@ -168,7 +179,7 @@ describe('L2 — which layout is active', () => {
 
   it('unregister with a stale id leaves the current registration', () => {
     const id = Symbol('x')
-    registerLayoutInserter({ id, items: () => [], add: () => {}, setDragging: () => {} })
+    registerLayoutInserter({ id, items: () => [], add: () => {}, drop: () => {}, setDragging: () => {} })
     unregisterLayoutInserter(Symbol('other'))
     expect(useActiveLayoutInserter().active.value).toBe(true)
     unregisterLayoutInserter(id)

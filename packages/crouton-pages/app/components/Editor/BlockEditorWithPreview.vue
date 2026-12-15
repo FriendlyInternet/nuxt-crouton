@@ -3,6 +3,7 @@ import { computed, markRaw, provide, ref, watch } from 'vue'
 import type * as Y from 'yjs'
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
+import { useLayoutTouchDrag } from '@fyit/crouton-layout/app/composables/useLayoutTouchDrag'
 import { PageBlocks } from '../../editor/extensions/page-blocks'
 /**
  * Page Block Editor with Preview
@@ -207,6 +208,8 @@ function getInsertCommand(type: string): string {
 // Phone « + » sheet (#5092): while a layout block is selected, the sheet lists that
 // layout's blocks and a tap adds one. CroutonEditorBlocks ignores this at `lg`+.
 const layoutInserter = useActiveLayoutInserter()
+// Holding a sheet tile hands the finger to a drag into the layout (#5188)
+const touchDrag = useLayoutTouchDrag()
 const inserterOverride = computed(() => layoutInserter.active.value
   ? {
       items: layoutInserter.items.value.map(i => ({
@@ -218,7 +221,9 @@ const inserterOverride = computed(() => layoutInserter.active.value
         category: t('pages.workspace.blocksPanel.layoutBlocks')
       })),
       subtitle: t('pages.workspace.blocksPanel.addingToLayout'),
-      choose: (item: BlockSuggestionItem) => { layoutInserter.add(item.command) }
+      choose: (item: BlockSuggestionItem) => { layoutInserter.add(item.command) },
+      startDrag: (item: BlockSuggestionItem, e: PointerEvent) =>
+        touchDrag.start(item.command, item.label, item.icon ?? 'i-lucide-square', e)
     }
   : null)
 

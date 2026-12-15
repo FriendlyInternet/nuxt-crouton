@@ -26,6 +26,8 @@ export interface LayoutInserterRegistration {
   id: symbol
   items: () => LayoutInserterItem[]
   add: (blockId: string) => void
+  /** Place `blockId` at `path`/`edge` — exactly what a laptop drop on that zone does (#5188). */
+  drop: (path: NodePath, blockId: string, edge: DropEdge) => void
   setDragging: (on: boolean) => void
 }
 
@@ -74,10 +76,18 @@ export function useActiveLayoutInserter() {
     return true
   }
 
+  /** Drop `blockId` at `path`/`edge` in the active layout. False when there is none. */
+  function drop(path: NodePath, blockId: string, edge: DropEdge): boolean {
+    const reg = current.value
+    if (!reg) return false
+    reg.drop(path, blockId, edge)
+    return true
+  }
+
   /** Show/hide the active layout's pane drop zones for a drag started outside it. */
   function setDragging(on: boolean): void {
     current.value?.setDragging(on)
   }
 
-  return { active, items, add, setDragging, panelPresent: readonly(panelPresent) }
+  return { active, items, add, drop, setDragging, panelPresent: readonly(panelPresent) }
 }
