@@ -10,17 +10,24 @@ import type { Plugin } from 'vite'
  * page, and browsers download prefetch links once the page is idle — so a
  * signed-out visitor still pulled every Yjs and TipTap file (#5269 review).
  *
- * This module finds the client chunks that contain editor or live-sync code
+ * This module finds the client chunks that contain editor, page-editor or live-sync code
  * (by the modules inside them, while the bundle is written) and turns their
  * prefetch hint off in the build manifest. Preload is untouched: a chunk the
  * page really needs right away is still preloaded, and the editor still loads
  * on demand the moment someone opens it.
  */
 
-/** Module ids of editor (TipTap/ProseMirror) and live-sync (Yjs) code. */
+/**
+ * Module ids of editor (TipTap/ProseMirror) and live-sync (Yjs) code, and of
+ * the page editor and workspace components the public layout loads lazily
+ * (crouton-pages `InlineEditor.vue`, `Editor/`, `Workspace/`,
+ * `Blocks/Properties/`; crouton-core `Workspace*.vue`).
+ */
 export const EDITOR_MODULE_RE = new RegExp([
   String.raw`[\\/]node_modules[\\/](?:yjs|y-protocols|y-prosemirror|y-indexeddb|lib0|@tiptap[\\/][^\\/]+|prosemirror-[^\\/]+|@hocuspocus[\\/][^\\/]+)[\\/]`,
   String.raw`[\\/]crouton-(?:editor|collab)[\\/]`,
+  String.raw`[\\/]crouton-pages[\\/]app[\\/]components[\\/](?:InlineEditor\.vue|Editor[\\/]|Workspace[\\/]|Blocks[\\/]Properties[\\/])`,
+  String.raw`[\\/]crouton-core[\\/]app[\\/]components[\\/]Workspace[^\\/]*\.vue`,
   String.raw`[\\/]@nuxt[\\/]ui[\\/].*[\\/]components[\\/]Editor[^\\/]*\.vue`
 ].join('|'))
 

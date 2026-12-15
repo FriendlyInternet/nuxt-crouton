@@ -9,7 +9,7 @@
 // a normal lazy chunk, the module's chunk collector, the same manifest
 // normalisation Nuxt does, the module's build:manifest step, and the renderer
 // Nuxt uses to write the page's resource hints.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,7 @@ import { createRendererContext, renderResourceHints } from 'vue-bundle-renderer/
 import { EDITOR_MODULE_RE, editorChunkCollector, isEditorModule, stopEditorPrefetch } from '../modules/editor-no-prefetch'
 
 const YJS = fileURLToPath(import.meta.resolve('yjs'))
+const PAGES_TOOLBAR = 'packages/crouton-pages/app/components/Editor/Toolbar.js'
 
 let dir: string
 let editorFiles: Set<string>
@@ -48,9 +49,15 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'editor-no-prefetch-'))
   writeFileSync(join(dir, 'main.js'), [
     `globalThis.openEditor = () => import('yjs')`,
-    `globalThis.openOther = () => import('./other.js')`
+    `globalThis.openOther = () => import('./other.js')`,
+    `globalThis.openPageEditor = () => import('./${PAGES_TOOLBAR}')`
   ].join('\n'))
   writeFileSync(join(dir, 'other.js'), `export const other = 'a normal lazy page'\n`)
+  // Stands in for a crouton-pages editor component the public layout loads
+  // lazily (CroutonPagesEditorToolbar): same source path shape, plain JS so
+  // the build needs no Vue plugin.
+  mkdirSync(join(dir, PAGES_TOOLBAR, '..'), { recursive: true })
+  writeFileSync(join(dir, PAGES_TOOLBAR), `export const toolbar = 'page editor toolbar'\n`)
 
   editorFiles = new Set()
   await build({
@@ -93,6 +100,22 @@ describe('visitors do not prefetch the editor / live-sync chunks (#4429)', () =>
   })
 
   // covers: T6
+  it('without the module the page prefetches the page-editor chunk (the bug)', () => {
+    const manifest = nuxtManifest()
+    const toolbarFile = fileFor(manifest, k => k.endsWith(PAGES_TOOLBAR))
+    expect(prefetchedFiles(manifest)).toContain(toolbarFile)
+  })
+
+  // covers: T6
+  it('with the module the page no longer prefetches the crouton-pages editor chunk', () => {
+    const manifest = nuxtManifest()
+    const changed = stopEditorPrefetch(manifest, editorFiles)
+    const toolbarFile = fileFor(manifest, k => k.endsWith(PAGES_TOOLBAR))
+    expect(changed).toContain(toolbarFile)
+    expect(prefetchedFiles(manifest)).not.toContain(toolbarFile)
+  })
+
+  // covers: T6
   it('a normal lazy chunk is still prefetched', () => {
     const manifest = nuxtManifest()
     stopEditorPrefetch(manifest, editorFiles)
@@ -112,11 +135,19 @@ describe('visitors do not prefetch the editor / live-sync chunks (#4429)', () =>
       '/repo/node_modules/.pnpm/prosemirror-view@1/node_modules/prosemirror-view/dist/index.js',
       '/repo/packages/crouton-editor/app/components/Simple.vue',
       '/repo/packages/crouton-collab/app/composables/useCollabConnection.ts',
-      '/repo/node_modules/@nuxt/ui/dist/runtime/components/Editor.vue'
+      '/repo/node_modules/@nuxt/ui/dist/runtime/components/Editor.vue',
+      '/repo/packages/crouton-pages/app/components/InlineEditor.vue',
+      '/repo/packages/crouton-pages/app/components/Editor/SettingsPanel.vue',
+      '/repo/packages/crouton-pages/app/components/Workspace/Sidebar.vue?vue&type=script&setup=true&lang.ts',
+      '/repo/packages/crouton-pages/app/components/Blocks/Properties/ImageEditor.vue',
+      '/repo/node_modules/@fyit/crouton-core/app/components/WorkspaceEditor.vue'
     ]) expect(isEditorModule(id), id).toBe(true)
     for (const id of [
       '/repo/node_modules/vue/dist/vue.runtime.esm-bundler.js',
       '/repo/packages/crouton-pages/app/layouts/public.vue',
+      '/repo/packages/crouton-pages/app/components/Renderer.vue',
+      '/repo/packages/crouton-pages/app/components/Blocks/Render/HeroBlock.vue',
+      '/repo/packages/crouton-core/app/components/Form.vue',
       '/repo/node_modules/@nuxt/ui/dist/runtime/components/Button.vue'
     ]) expect(isEditorModule(id), id).toBe(false)
     // Same id twice in a row: stateless, so both match.
