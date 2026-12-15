@@ -58,7 +58,7 @@ function useFetchStub(url: () => string | null, opts: { default?: () => unknown 
           : u?.endsWith('/customer-locations') ? LOCATIONS
             : opts.default?.() ?? null,
   )
-  return { data, pending: ref(false), error: ref(null), refresh: async () => {} }
+  return { data, pending: ref(false), error: ref(null), status: ref('success'), refresh: async () => {} }
 }
 
 const CalendarStub = defineComponent({

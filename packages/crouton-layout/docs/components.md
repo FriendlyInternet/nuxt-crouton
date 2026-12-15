@@ -69,6 +69,7 @@ File: `app/components/LayoutRenderer.vue`
 | --- | --- | --- | --- | --- |
 | `node` | `LayoutNode` | - | yes |  |
 | `interactive` | `boolean` | `true` | no | Whether the splitter is draggable. `true` (default) is the authoring affordance — the editor / breakpoint-author / compose paths keep their resize handles. `false` is VIEW mode: a served layout renders at its breakpoint-resolved sizes with no draggable dividers (the end user doesn't redefine the layout). Stacking/min-width logic is unaffected either way — this gates only the handles. Threaded through the recursion. (#937) |
+| `bounded` | `boolean` | `false` | no | BOUNDED view (#5222): the host is a fixed-height box (crouton-pages `PaneBlock`), so instead of page-flow (content-height, #983) the render fills its host: the grid is `height:100%`, rows share it as `fr`, side-by-side panes are capped at the box height, and each leaf scrolls inside its pane. Threaded through the recursion like `interactive`. Default `false` → today's page-flow render, byte-for-byte. |
 
 | Event | Payload |
 | --- | --- |
@@ -85,6 +86,7 @@ File: `app/components/LayoutResponsiveRenderer.vue`
 | `tree` | `LayoutTree` | - | yes |  |
 | `width` | `number` | - | no | Simulate a container width (px) instead of measuring — for the device frame. |
 | `interactive` | `boolean` | `true` | no | Forwarded to `CroutonLayoutRenderer`: `false` = VIEW mode (no draggable splitter — a served layout, not an authoring surface). Default `true` keeps the breakpoint-author / editor behaviour. (#937) |
+| `bounded` | `boolean` | `false` | no | Forwarded to `CroutonLayoutRenderer` (#5222): the host is a fixed-height box (crouton-pages `PaneBlock`), so the view render fills it and each pane's block scrolls inside its pane instead of growing past the box. Default `false`. |
 
 | Event | Payload |
 | --- | --- |

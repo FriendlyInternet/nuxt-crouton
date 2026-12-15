@@ -52,8 +52,14 @@ const props = withDefaults(
      * keeps the breakpoint-author / editor behaviour. (#937)
      */
     interactive?: boolean
+    /**
+     * Forwarded to `CroutonLayoutRenderer` (#5222): the host is a fixed-height box
+     * (crouton-pages `PaneBlock`), so the view render fills it and each pane's block
+     * scrolls inside its pane instead of growing past the box. Default `false`.
+     */
+    bounded?: boolean
   }>(),
-  { interactive: true },
+  { interactive: true, bounded: false },
 )
 
 const emit = defineEmits<{
@@ -419,6 +425,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
       <CroutonLayoutRenderer
         :node="resolved.root"
         :interactive="interactive"
+        :bounded="bounded"
         class="min-w-0 flex-1"
         @layout-change="onInnerLayout"
       />
@@ -447,6 +454,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
                 v-if="!contentHidden"
                 :node="plan.root"
                 :interactive="false"
+                :bounded="bounded"
               />
             </div>
             <!-- measured path: the survivors, reflowed -->
@@ -454,6 +462,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
               v-else-if="visibleRoot"
               :node="visibleRoot"
               :interactive="interactive"
+              :bounded="bounded"
               @layout-change="onInnerLayout"
             />
             <div
