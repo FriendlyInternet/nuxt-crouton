@@ -18,6 +18,7 @@ import { writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { okAsk } from './ok-ask.mjs'
 
 export const JOB_LIMIT = 45
 export const RESERVE = 5
@@ -52,7 +53,7 @@ export function ranOutOfTime({ outcome, deadline, now = Date.now() / 1000 } = {}
 }
 
 export function timeoutNote(minutes) {
-  return `${TIMEOUT_MARK}⏱️ The worker ran out of time after ${minutes} minutes. This is unfinished work — reply \`**Worker:** continue\` to finish it. It stays a draft until you reply \`ok\`.`
+  return `${TIMEOUT_MARK}⏱️ The worker ran out of time after ${minutes} minutes. This is unfinished work — reply \`**Worker:** continue\` to finish it. ${okAsk('releases the draft PR (does not merge)')}.`
 }
 
 /** Today's draft rule (red acceptance, missing test, sign-off hold) plus a timeout. */

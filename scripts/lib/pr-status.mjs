@@ -3,6 +3,7 @@
 // workflow script; scripts/lib/pr-status-io.test.mjs pins the rendered bodies.
 import { logTail, failingLines, stoppedAtBlock } from './log-tail.mjs'
 import { expectedRunConclusion } from './fix-bot-dispatch.mjs'
+import { okAsk } from './ok-ask.mjs'
 
 export const PR_STICKY = '<!-- crouton-pipeline-status -->'
 export const EPIC_ROLLUP = '<!-- crouton-epic-rollup -->'
@@ -145,8 +146,8 @@ export function renderRedPing({ marker, hd, why, tails, pr }) {
 export function signoffPingBody({ epicNumber, owner, title }) {
   return `<!-- signoff-ping:${epicNumber} -->\n` +
     `🎨 **@${owner} — this needs your sign-off** (${title}).\n\n` +
-    `A draft PR is waiting on your reply (\`ok\`, or \`not ok: what's wrong\`) before it can build or ` +
-    `merge — open this issue's latest comment (or its PR) to see what changed.\n\n` +
+    `A draft PR is waiting on you — ${okAsk('releases the draft PR (does not merge)', { notOk: "what's wrong" })}. ` +
+    `Open this issue's latest comment (or its PR) to see what changed.\n\n` +
     `<sub>🤖 agent pipeline (CI) · sign-off notify (#1815/#2135)</sub>`
 }
 

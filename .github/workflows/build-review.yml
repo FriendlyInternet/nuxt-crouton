@@ -262,6 +262,7 @@ jobs:
           BODY_KEY: ${{ steps.pr.outputs.body_key }}
           REASON: ${{ github.event.inputs.reason }}
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
+          BASE: ${{ steps.pr.outputs.base }}
         run: |
           set -uo pipefail
           D="$RUNNER_TEMP/build-review"
@@ -294,7 +295,7 @@ jobs:
               const comments = readFileSync(process.env.CF, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
               const okBeforeFinal = earlierOwnerOk({ comments, owner: process.env.OWNER_LOGIN, since: lastVerdictAt(comments) })
               const r = chooseOkReply({ state: { kind: "final" }, ownerOk: okBeforeFinal, okBeforeFinal })
-              if (r) process.stdout.write(r.text)
+              if (r) process.stdout.write(r.note ?? r.text)
             ' 2>/dev/null)" || OKAGAIN=""
           fi
           # #4164: a go that still needs the owner's ok says "reply ok to merge" (needsOwnerOk, trusted copy). Any failure → today's "Next: none".
@@ -305,7 +306,7 @@ jobs:
             const go = ownerMergeGo({ comments: flat("comments"), commits: flat("commits"), owner: e.OWNER_LOGIN })
             if (needsOwnerOk({ baseRef: pr.baseRefName, headRef: pr.headRefName, labels: [...pr.labels.map((l) => l.name), "build:approved"], files: changedPaths(flat("files")), headReview: { kind: "other" }, go })) process.stdout.write("1")')"; } || { NEEDS_OK=""; echo "::warning::needs-ok check failed — Next: none"; }; fi
           { printf '<!-- build-review-sha:%s -->\n' "$SHA"; [ -n "$BODY_KEY" ] && printf '<!-- build-review-body:%s:%s -->\n' "$SHA" "$BODY_KEY"; [ "$REASON" = "outside" ] && printf '<!-- build-review-outside:%s -->\n' "$SHA"
-            node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" render "$D/diff.patch" "$D/issue.md" "$D/verdict.md" "$ROUND" "$MODEL" "$OKAGAIN" --outside "$D/outside.json" ${NEEDS_OK:+--needs-ok}; } > "$D/comment.md"
+            node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" render "$D/diff.patch" "$D/issue.md" "$D/verdict.md" "$ROUND" "$MODEL" "$OKAGAIN" --outside "$D/outside.json" --base "$BASE" ${NEEDS_OK:+--needs-ok}; } > "$D/comment.md"
           # remove-then-add: re-adding a label the PR already carries fires no event.
           gh pr edit "$PR" --remove-label "build:approved" 2>/dev/null || true
           COMMENT_URL="$(gh pr comment "$PR" --body-file "$D/comment.md")"

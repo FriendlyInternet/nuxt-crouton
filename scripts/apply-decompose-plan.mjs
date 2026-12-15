@@ -39,6 +39,7 @@ import { execFileSync } from 'node:child_process'
 import { basename } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { classifyHandoffError } from './lib/handoff.mjs'
+import { okAsk } from './lib/ok-ask.mjs'
 import { writePipelineBlock, parsePipelineBlock } from './pipeline-context.mjs'
 import { splitterContext, walkAncestors, readEpicBranch } from './epic-base.mjs'
 import { epicBranchName } from './lib/pipeline-version.mjs'
@@ -508,7 +509,8 @@ export function renderSignoffHoldBody({ signoff, art, rawBase, editUrl = null })
   // @mention the owner: a hold is an ASK — it needs action, so it must notify (#1745). Without
   // this the comment + status:blocked land silently and the hold waits on someone noticing it.
   // Per CLAUDE.md an @mention is a request for action, which is exactly what this is.
-  lines.push('@pmcp — reply **`lgtm`** / **`approve`** to proceed to build, or answer the forks above and I\'ll revise. Holding on `status:blocked`.')
+  // #5073: the one ask line says what the `ok` does (lgtm/approve are still accepted by approval.mjs).
+  lines.push(`@pmcp — ${okAsk('builds it from this design')}, or answer the forks above and I'll revise. Holding on \`status:blocked\`.`)
   return lines.join('\n')
 }
 
@@ -676,7 +678,7 @@ export function applySignoffFallback(plan, { text = '', comments = [] } = {}) {
   return {
     signoff: {
       summary: 'This ticket asks for a design sign-off first, but the decomposer returned a single ticket with no mockup.',
-      questions: ['Reply `ok` to build without a mockup, or reply asking for one.'],
+      questions: [`${okAsk('builds without a mockup')}, or reply asking for one.`],
       schema: null,
       diagram: null,
       ui: null,
