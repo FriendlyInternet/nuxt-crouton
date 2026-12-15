@@ -11,7 +11,7 @@ import { buildScript, compareIntegrities, compareSteps, lockIntegrities, pageCom
 
 const PAGE_URL = new URL('../docs/content/1.getting-started/2.quick-start.md', import.meta.url)
 const PAGE = fileURLToPath(PAGE_URL)
-const RUN = ['npx -y @fyit/crouton-cli init my-site --site', 'cd my-site', 'pnpm install', 'pnpm db:generate']
+const RUN = ['npx -y @fyit/crouton-cli init my-site --site --owner-email you@example.com', 'cd my-site', 'pnpm install', 'pnpm db:generate']
 
 const LOCK = `lockfileVersion: '9.0'
 
@@ -126,7 +126,7 @@ test('CLI script: the real page gives a script with the init line and no pnpm de
   const r = await runCli(['script', PAGE, out])
   assert.equal(r.code, 0, r.err)
   const s = readFileSync(out, 'utf8')
-  assert.ok(s.includes('\nnpx -y @fyit/crouton-cli init my-site --site\n'))
+  assert.ok(s.includes('\nnpx -y @fyit/crouton-cli init my-site --site --owner-email you@example.com\n'))
   assert.ok(!s.split('\n').some(l => /^pnpm dev\b/.test(l)), 'pnpm dev must not be run by the script')
 })
 
@@ -437,6 +437,39 @@ async function withAuthServer({ signup, site }, fn) {
     server.close()
   }
 }
+
+// covers: T3
+test('CLI signup: an e-mail argument is the address it signs up with (#5192)', async () => {
+  await withAuthServer({ signup: [200, '{"user":{"id":"u1"},"token":"t"}'], site: [404, 'not found'] }, async (base, seen) => {
+    const r = await runCli(['signup', base, '5', 'you@example.com'])
+    assert.equal(r.code, 0, r.err)
+    assert.equal(JSON.parse(seen.signup.body).email, 'you@example.com')
+  })
+})
+
+/** The address after `--owner-email` on the quick-start's clean-room init line. */
+function pageOwnerEmail() {
+  const init = pageCommands(readFileSync(PAGE, 'utf8')).find(c => /@fyit\/crouton-cli\b.*\binit\b/.test(c))
+  const m = init && init.match(/--owner-email\s+(\S+)/)
+  assert.ok(m, `the quick-start init line passes --owner-email: ${init}`)
+  return m[1]
+}
+
+// covers: T3
+test('the workflow signs up with the same owner e-mail the quick-start passes to --owner-email (#5192)', () => {
+  const owner = pageOwnerEmail()
+  const wf = readFileSync(new URL('../.github/workflows/clean-room.yml', import.meta.url), 'utf8')
+  const line = wf.split('\n').find(l => l.includes('node scripts/clean-room.mjs signup http://localhost:3000'))
+  assert.ok(line, 'the workflow has a signup line')
+  assert.equal(line.trim().split(/\s+/).at(-1), owner)
+})
+
+// covers: T3
+test('the quick-start sends the owner to the register form with the --owner-email address (#5192)', () => {
+  const owner = pageOwnerEmail()
+  const page = readFileSync(PAGE, 'utf8')
+  assert.ok(page.includes(`/auth/register?email=${owner}`), 'the page links /auth/register?email=<owner>')
+})
 
 // covers: T8
 test('CLI signup: exits 0 when sign-up gives a user and team settings answers 404; sends Origin + JSON', async () => {

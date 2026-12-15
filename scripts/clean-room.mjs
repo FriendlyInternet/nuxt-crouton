@@ -16,7 +16,7 @@
 //   node scripts/clean-room.mjs verify <appDir> <manifest> → registry + store + per-package integrity
 //   node scripts/clean-room.mjs page <url> <code> <text> [timeoutSec]
 //   node scripts/clean-room.mjs steps <initLog> <page.md>  → init's printed Next steps match the page's marked block
-//   node scripts/clean-room.mjs signup <baseUrl> [timeoutSec] → one user signs up; team settings not 500
+//   node scripts/clean-room.mjs signup <baseUrl> [timeoutSec] [email] → one user signs up (the --site owner's e-mail on an invite-only site, #5192); team settings not 500
 // Pure functions are exported for scripts/clean-room.test.mjs; main() only runs from the CLI
 // (the test also drives `verify` and `page` through the CLI, the way the job runs them).
 
@@ -280,10 +280,11 @@ function cookieHeader(res) {
   return list.map(c => c.split(';')[0]).join('; ')
 }
 
-async function cmdSignup(baseUrl, timeoutSec = '120') {
+async function cmdSignup(baseUrl, timeoutSec = '120', email) {
   const base = slash(baseUrl)
   const origin = new URL(base).origin
-  const email = `clean-room-${Date.now()}@example.com`
+  // An invite-only --site lets only its owner e-mail make the first account (#5192).
+  email = email || `clean-room-${Date.now()}@example.com`
   const body = JSON.stringify({ name: 'Clean Room', email, password: randomBytes(12).toString('hex') })
   const deadline = Date.now() + Number(timeoutSec) * 1000
   let res
@@ -329,7 +330,7 @@ async function main() {
   if (cmd === 'page' && args[2]) return cmdPage(...args)
   if (cmd === 'steps' && args[1]) return cmdSteps(args[0], args[1])
   if (cmd === 'signup' && args[0]) return cmdSignup(...args)
-  console.error('usage: clean-room.mjs pack <outDir> | script <page.md> <out> | verify <appDir> <manifest> | page <url> <code> <text> [timeoutSec] | steps <initLog> <page.md> | signup <baseUrl> [timeoutSec]')
+  console.error('usage: clean-room.mjs pack <outDir> | script <page.md> <out> | verify <appDir> <manifest> | page <url> <code> <text> [timeoutSec] | steps <initLog> <page.md> | signup <baseUrl> [timeoutSec] [email]')
   process.exit(2)
 }
 
