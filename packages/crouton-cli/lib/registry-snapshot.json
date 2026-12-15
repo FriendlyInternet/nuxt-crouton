@@ -680,6 +680,7 @@
         "CroutonDate",
         "CroutonDeleteButton",
         "CroutonDependentFieldCardMini",
+        "CroutonFilterButton",
         "CroutonFormActionButton",
         "CroutonFormColorPicker",
         "CroutonFormDependentFieldLoader",
