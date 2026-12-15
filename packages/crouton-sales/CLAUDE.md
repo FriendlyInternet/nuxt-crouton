@@ -204,7 +204,8 @@ app/pages/admin/[team]/sales/
 The seven admin collections carry `adminNav.label` (the menu keys), so their name shows in Dutch in the bar and under Collecties.
 
 Event workspace tabs are extracted into reusable components under `app/components/EventWorkspace/`:
-`OrdersTab.vue`, `SettingsTab.vue` (+ `SettingsListCard.vue`), auto-imported as
+`OrdersTab.vue`, `SettingsTab.vue` (+ `SettingsListCard.vue` and `SettingsSaveButton.vue` — the
+header Save the settings hosts put in their `PaneHeader`), auto-imported as
 `SalesEventWorkspaceOrdersTab`, etc. `ProductsTab.vue` and `PrintersTab.vue` still exist but are
 **no longer mounted anywhere** — products are managed inside the editable POS, printers inside
 SettingsTab.
@@ -216,7 +217,8 @@ is a **pane** (Bestellingen / Klanten / Data / Instellingen) toggled from vertic
 gutter, whose top also hosts a compact icon-only **event switcher** (create-event in its
 `#content-top`, same pattern as `CroutonFormReferenceSelect`). **Instellingen** (admin only) is the
 tabbed `SettingsTab`, opened as a splitter pane on desktop and a `USlideover` on narrow; its
-panel-wide **Opslaan** is Shell-hosted in a **fixed footer below the scroll area**, driven by the
+panel-wide **Opslaan** (`SettingsSaveButton`) sits in the settings pane header before ✕ (grey until
+dirty, green once dirty, disabled only while saving), driven by the
 `{ save, dirty, saving }` API SettingsTab hands up via a `register` emit (a template ref can't carry
 it — the ref binds before an async-setup component's exposed object attaches, #1321). Duplicate/Delete
 are explained rows in the Event Details card; the full event form (incl. slug) isn't reachable here.
@@ -237,15 +239,15 @@ create-event `#content-top`), the **Instellingen gear** and the
 **kassa edit-mode pencil** — lifted out of the kassa's category-tabs row via
 the `editMode` defineModel that OrderInterface and PosPanel expose (`hide-edit-toggle` hides the
 inline pencil so there's never two). **Settings follow suit on narrow**: Instellingen
-opens a `USlideover` instead of the desktop splitter pane (Opslaan in the same fixed footer, driven
+opens a `USlideover` instead of the desktop splitter pane (Opslaan in the same pane header, driven
 by the same registered save API) — only one `SettingsTab` instance ever mounts
 (`settingsPaneOpen && !isNarrow` vs `isNarrow`). In
 the slideover SettingsTab gets its `tabbed` prop: the three cards (Eventgegevens / Printers /
-Actieve helpers) render behind a section-tab strip — a **sticky `CroutonSubBar`** styled like the
-pages editor's tabs (underline-active; #307) — one at a time via `v-show` (all stay mounted so the
+Actieve helpers) render behind the shared `CroutonTabs` strip (`flush`, sticky + auto-hide), inside a scroll box
+padded `p-3 sm:p-4` with the matching `--crouton-panel-pad` — one at a time via `v-show` (all stay mounted so the
 panel-wide dirty/save covers fields on every tab). The slideover open state is ephemeral (`ref`s, not the
 persisted localStorage flags): an overlay auto-opening on page load would trap a phone user. An
-open pane's tab hides — the pane header (icon + title, mirroring the tab) carries the close ✕:
+open pane's tab hides — the pane header (optional icon + title; the settings pane has no icon) carries the close ✕:
 - **"Bestellingen"** opens `OrdersTab`; its pane header also carries the orders filter toggle
   (chip = active-filter count; state lifted into Shell, selects live in OrdersTab). The POS
   itself is `@container`-responsive: squeezed below `@2xl` it flips to mobile mode (cart drawer
@@ -395,13 +397,12 @@ receipt — so the transport re-drains and reprints exactly what the order first
 button only shows while the Printers tab does (i.e. the event has printers).
 
 `SettingsTab.vue` edits the event's **core fields inline** (title, currency, client switch,
-helper PIN) **plus the receipt text settings** behind **one panel-wide Save button** (disabled
-until dirty, with an "unsaved changes" hint). When a host mounts it with `hide-save-bar` the host
-renders the Save in a **fixed footer below the scroll area** (`flex-none` bar under the
-`flex-1 overflow-y-auto` content), driven by the `{ save, dirty, saving }` API SettingsTab hands
-up via its `register` emit — the fields scroll cleanly above it, unlike a sticky-in-scroll bar
-which floats over content mid-scroll. Standalone (no `hide-save-bar`) it's SettingsTab's own
-top-right row. There are no per-card
+helper PIN) **plus the receipt text settings** behind **one panel-wide Save button**. When a host mounts it with `hide-save-bar` the host
+renders `SettingsSaveButton` in its `PaneHeader` (grey until dirty, green once dirty, spinner
+while saving, never disabled when idle; label hidden on a phone), driven by the
+`{ save, dirty, saving }` API SettingsTab hands up via its `register` emit. Standalone (no
+`hide-save-bar`) it's SettingsTab's own top-right row (disabled until dirty, with an "unsaved
+changes" hint). There are no per-card
 save buttons and the client switch no longer auto-saves on toggle — everything commits together:
 one `useCollectionMutation('salesEvents').update` for the dirty event fields and one PUT to
 `receipt-settings` when the receipt text changed (parallel; `helperPin` is a `salesEvents`

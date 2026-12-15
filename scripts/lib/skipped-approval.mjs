@@ -42,6 +42,10 @@ export function skippedApprovalNote({ isEpic = false, labels = [], openPrs = [],
 
 const labelNames = (ls) => (ls || []).map((l) => (typeof l === 'string' ? l : l.name))
 
+// Every quiet return sets the job's `outcome` output (#5109) so the ok-receipt job can tell the
+// owner why their `ok` got no note; the posting path sets nothing (the note is the answer).
+const READ_FAILED = "skipped:I couldn't read this issue to explain; see the run log"
+
 /** Read the issue's PRs/labels (and the epic's waits), post the note once. */
 export async function runSkippedApproval({ github, context, core }) {
   const issue_number = context.payload.issue.number
@@ -53,7 +57,7 @@ export async function runSkippedApproval({ github, context, core }) {
       if (pr.state === 'open' && !pr.merged) openPrs.push(pr)
     }
     labels = labelNames((await github.rest.issues.get({ ...context.repo, issue_number })).data.labels)
-  } catch (e) { core.warning(`skipped-approval probe failed: ${e.message}`); return }
+  } catch (e) { core.warning(`skipped-approval probe failed: ${e.message}`); core.setOutput('outcome', READ_FAILED); return }
   const isEpic = labels.includes('epic')
   let epicWaiting = []
   if (isEpic) {
@@ -65,9 +69,13 @@ export async function runSkippedApproval({ github, context, core }) {
   let recentComments = []
   try {
     recentComments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number, per_page: 100 })
-  } catch (e) { core.warning(`comments read failed: ${e.message}`); return }
+  } catch (e) { core.warning(`comments read failed: ${e.message}`); core.setOutput('outcome', READ_FAILED); return }
   const body = skippedApprovalNote({ isEpic, labels, openPrs, epicWaiting, recentComments })
-  if (!body) { core.info('Already explained recently — staying quiet.'); return }
+  if (!body) {
+    core.info('Already explained recently — staying quiet.')
+    core.setOutput('outcome', 'skipped:the same explanation is already just above')
+    return
+  }
   await github.rest.issues.createComment({ ...context.repo, issue_number, body })
   core.info(`Explained the skipped approval on #${issue_number}.`)
 }

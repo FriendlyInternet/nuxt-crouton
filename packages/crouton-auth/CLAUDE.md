@@ -13,14 +13,14 @@ URLs always include `[team]` param (industry standard: Linear, Notion, Vercel, G
 | Team Creation | `teams: { allowCreate: true, showSwitcher: true }` | SaaS platforms |
 | Default Team | `teams: { defaultTeamSlug: 'acme', allowCreate: false, showSwitcher: false }` | Company apps |
 | Personal Workspace | `teams: { autoCreateOnSignup: true, allowCreate: false, showSwitcher: false }` | Personal apps |
-| Invite-only | `signup: 'invite'` | Closed apps (Velo) — sign-up refused on every path (password, magic link, OAuth) unless the email has a pending invitation (403 `SIGNUP_INVITE_ONLY`, `signupGate` in `server/lib/auth.ts`); server-side `auth.api` calls (admin create-user) still allowed; `RouteModal` hides the "Create account" links |
+| Invite-only | `signup: 'invite'` | Closed apps (Velo) — sign-up refused on every path (password, magic link, OAuth) unless the email has a pending invitation or is `CROUTON_OWNER_EMAIL` (server-only env, read per request; that e-mail also becomes the default team's owner instead of the first joiner — `server/lib/owner-email.ts`, #5192) (403 `SIGNUP_INVITE_ONLY`, `signupGate` in `server/lib/auth.ts`; with no owner e-mail and an ownerless default team it warns once that nobody can create the first account); server-side `auth.api` calls (admin create-user) still allowed; `RouteModal` hides the "Create account" links |
 
 ### TeamsConfig Flags
 
 | Flag | Purpose | Default |
 |------|---------|---------|
 | `autoCreateOnSignup` | Auto-create personal workspace on signup | false |
-| `defaultTeamSlug` | Everyone joins this team on sign-up and on every sign-in, so accounts made before the setting join too (first member → `owner`, rest → `member`) | undefined |
+| `defaultTeamSlug` | Everyone joins this team on sign-up and on every sign-in, so accounts made before the setting join too (first member → `owner`, rest → `member` — unless `CROUTON_OWNER_EMAIL` is set: then only that e-mail becomes `owner`) | undefined |
 | `allowCreate` | Can users create additional teams. `true`, `false`, or `'superAdmin'` (only `role: 'admin'` or `superAdmin: true` users; rule: `isSuperAdminUser` in `shared/utils/auth.ts`, used by Better Auth and `useTeam().canCreateTeam`) | true |
 | `showSwitcher` | Show team switcher UI | true |
 | `showManagement` | Show team management UI | true |

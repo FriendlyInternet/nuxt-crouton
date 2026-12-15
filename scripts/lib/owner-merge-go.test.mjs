@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ownerMergeGo } from './owner-merge-go.mjs'
+import { ownerMergeGo, plainGoReason } from './owner-merge-go.mjs'
 
 const owner = 'pmcp'
 const c = (login, body, at, type = 'User') => ({ user: { login, type }, body, created_at: at })
@@ -112,4 +112,32 @@ test('a voided ok says code revised, the approval time and the first voiding com
   const kept = ownerMergeGo({ owner, comments, commits: [merge, ciFix] })
   assert.equal(kept.go, true)
   assert.equal(kept.code, undefined)
+})
+
+// covers: T5 (#5109) — every go / ignore reason gets plain words; unknown text passes through.
+test('T5 plainGoReason maps the 3 go reasons and the 7 ignore reasons, passes unknown text through', () => {
+  const cases = {
+    'no owner approval': "I couldn't find your `ok` on this PR yet (GitHub may not list it yet) — send `ok` again in a minute",
+    'owner replied not ok (or asked for a change) after the last approval': 'a later reply of yours asks for a change, so this PR waits for a fresh `ok`',
+    'a commit landed after the approval — needs a fresh ok': 'a commit landed after your `ok` — send `ok` again to approve the new code',
+    'comment is from a bot': 'the comment came from a bot',
+    'not from the owner': 'the comment is not from the owner',
+    'not an approval': "the comment isn't an approval",
+    'PR is not open': 'this PR is closed',
+    'base is not main': "this PR doesn't merge into main",
+    'head is not an epic/* branch': "this PR isn't an epic PR",
+    'PR is a draft (approve-draft-pr releases it first)': 'this PR is still a draft',
+  }
+  for (const [reason, plain] of Object.entries(cases)) assert.equal(plainGoReason(reason), plain, reason)
+  assert.equal(plainGoReason('something new'), 'something new')
+})
+
+test('T5 the real go reasons from ownerMergeGo all have plain words', () => {
+  const none = ownerMergeGo({ owner, comments: [], commits: [] })
+  const notOk = ownerMergeGo({ owner, comments: [c('pmcp', 'ok', '2026-10-27T10:00:00Z'), c('pmcp', 'not ok', '2026-10-27T11:00:00Z')], commits: [] })
+  const revised = ownerMergeGo({ owner, comments: [c('pmcp', 'ok', '2026-10-27T10:00:00Z')], commits: [k('2026-10-27T11:00:00Z')] })
+  for (const r of [none, notOk, revised]) {
+    assert.equal(r.go, false)
+    assert.notEqual(plainGoReason(r.reason), r.reason, r.reason)
+  }
 })

@@ -105,7 +105,7 @@ jobs:
           (cd "$app" && nohup pnpm dev --port 3000 > "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
           node scripts/clean-room.mjs page http://localhost:3000/ 200 'friendlyintern.net' 300
           node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
-          node scripts/clean-room.mjs signup http://localhost:3000
+          node scripts/clean-room.mjs signup http://localhost:3000 120 you@example.com
 
       - name: Upload the dev log
         if: failure()

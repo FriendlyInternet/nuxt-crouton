@@ -264,9 +264,9 @@ onUnmounted(() => emit('register', null))
 
 // Tabbed mode (narrow slideover): which card is showing.
 const sections = computed(() => [
-  { key: 'event', label: t('sales.workspace.settingsTabData'), icon: 'i-lucide-ticket' },
-  { key: 'printers', label: t('sales.workspace.settingsTabPrinters'), icon: 'i-lucide-printer' },
-  { key: 'helpers', label: t('sales.workspace.settingsTabHelpers'), icon: 'i-lucide-users' }
+  { key: 'event', value: 'event', label: t('sales.workspace.settingsTabData'), icon: 'i-lucide-ticket' },
+  { key: 'printers', value: 'printers', label: t('sales.workspace.settingsTabPrinters'), icon: 'i-lucide-printer' },
+  { key: 'helpers', value: 'helpers', label: t('sales.workspace.settingsTabHelpers'), icon: 'i-lucide-users' }
 ])
 const activeSection = ref('event')
 
@@ -518,9 +518,8 @@ function helperExpiry(value: string): string {
 <template>
   <div :class="tabbed ? 'flex flex-col h-full min-h-0' : 'space-y-4'">
     <!-- Standalone usage keeps a top Save row. When a host owns the panel
-         (hideSaveBar) it renders the Save as a fixed FOOTER below the scroll
-         area (via the `register` API), so a long tab scrolls cleanly above it —
-         a sticky bar inside the scroll floats over content mid-scroll. -->
+         (hideSaveBar) it renders the Save in its pane HEADER (before the ✕),
+         driven by the `register` API — the same spot record forms put theirs. -->
     <div v-if="!hideSaveBar" class="flex items-center justify-end gap-3">
       <span v-if="dirty" class="text-sm text-muted">{{ t('sales.workspace.unsavedChanges') }}</span>
       <UButton
@@ -537,28 +536,12 @@ function helperExpiry(value: string): string {
     <!-- Scroll container (tabbed): hosts BOTH the sticky, auto-hiding section
          strip and the cards, so the strip hides on scroll-down and reveals on
          scroll-up. Standalone (non-tabbed) is a plain pass-through wrapper. -->
-    <div :class="tabbed ? 'flex-1 overflow-y-auto min-h-0' : ''">
-      <!-- Section picker on a shared CroutonSubBar (#307), styled like the
-           pages editor's tabs — underline active, sticky + auto-hide. `flush`
-           bleeds it out of the container's px-4 so the strip spans full width
-           while the tabs line up with the padded cards below. -->
-      <CroutonSubBar v-if="tabbed" sticky auto-hide flush>
-      <nav class="flex w-full items-center">
-        <UButton
-          v-for="s in sections"
-          :key="s.key"
-          :icon="s.icon"
-          size="sm"
-          :color="activeSection === s.key ? 'primary' : 'neutral'"
-          :variant="activeSection === s.key ? 'soft' : 'ghost'"
-          class="flex-1 justify-center whitespace-nowrap rounded-none border-b-2"
-          :class="activeSection === s.key ? 'border-primary' : 'border-transparent'"
-          @click="activeSection = s.key"
-        >
-          {{ s.label }}
-        </UButton>
-      </nav>
-    </CroutonSubBar>
+    <div :class="tabbed ? 'flex-1 overflow-y-auto min-h-0 p-3 sm:p-4 [--crouton-panel-pad:0.75rem] sm:[--crouton-panel-pad:1rem]' : ''">
+      <!-- Section picker: the shared CroutonTabs strip (sticky + auto-hide).
+           The scroll box carries the same padding and --crouton-panel-pad as
+           CroutonPanel, so `flush` bleeds the strip exactly to the pane edges
+           while the tabs line up with the inset fields below. -->
+      <CroutonTabs v-if="tabbed" v-model="activeSection" :items="sections" flush />
 
     <!-- One row, three blocks: event (name + currency + client switch),
          printers (incl. receipt text), helpers (incl. PIN). Tabbed mode shows
