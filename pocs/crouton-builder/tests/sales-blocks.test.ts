@@ -4,7 +4,7 @@
  * Runs the REAL merge Nuxt does at build time (`defuFn(app, core, layout, bookings,
  * sales)`, highest layer first — same as bookings-blocks.test.ts), then reads the
  * result through the same `paletteBlocksOf` + `groupPaletteBlocks` the block row
- * uses. Placing a block goes through `withBlockSources`, which seeds the source.
+ * uses. Showing a block goes through `withDefaultSources`, which fills its declared source (#5206).
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { defuFn } from 'defu'
@@ -14,7 +14,7 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
 import { paletteBlocksOf } from '../app/utils/palette-blocks'
 import { groupPaletteBlocks } from '../app/utils/palette-groups'
-import { withBlockSources } from '../app/utils/block-sources'
+import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
 
 const salesPkg = resolve(__dirname, '../../../packages/crouton-sales')
 
@@ -73,7 +73,7 @@ describe('sales blocks in the Builder block row (#2599)', () => {
       direction: 'row',
       children: Object.keys(SALES_BLOCKS).map(blockId => ({ type: 'leaf', blockId })),
     } as LayoutNode
-    const seeded = withBlockSources(tree) as { children: Array<{ blockId: string, source?: string }> }
+    const seeded = withDefaultSources({ renderer: 'panes', root: tree }, registry).root as unknown as { children: Array<{ blockId: string, source?: string }> }
     expect(seeded.children.map(c => c.source)).toEqual(['sales', 'sales', 'sales'])
   })
 })

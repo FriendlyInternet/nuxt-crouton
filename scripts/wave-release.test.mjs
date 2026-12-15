@@ -5,16 +5,24 @@ import { releaseReady, retryOnCiFinished, closeLinkedIssues, mayCloseHeldIssue }
 const lbl = names => names.map(name => ({ name }))
 
 // A fake github-script world: `issues` maps number → { state, labels }, `found` is the search hit list.
-function world({ found = [], issues = {} } = {}) {
+// An unknown issue number answers like the REST API: a 404. `comments` maps number → its comments.
+function world({ found = [], issues = {}, comments = {} } = {}) {
   const calls = { addLabels: [], comments: [], updates: [] }
   const github = {
-    paginate: async fn => (fn === github.rest.search.issuesAndPullRequests ? found : []),
+    paginate: async (fn, args) => {
+      if (fn === github.rest.search.issuesAndPullRequests) return found
+      if (fn === github.rest.issues.listComments) return [...(comments[args.issue_number] || []), ...calls.comments.filter(c => c.issue_number === args.issue_number)]
+      return []
+    },
     request: async () => ({ data: [] }),
     rest: {
       search: { issuesAndPullRequests: () => {} },
       checks: { listForRef: () => {} },
       issues: {
-        get: async ({ issue_number }) => ({ data: issues[issue_number] }),
+        get: async ({ issue_number }) => {
+          if (!issues[issue_number]) throw Object.assign(new Error('Not Found'), { status: 404 })
+          return { data: issues[issue_number] }
+        },
         addLabels: async a => calls.addLabels.push(a),
         createComment: async a => calls.comments.push(a),
         update: async a => calls.updates.push(a),
@@ -102,6 +110,33 @@ test('onlyBlockedBy skips dependents that do not list that blocker', async () =>
   })
   await releaseReady(w, { onlyBlockedBy: 99 })
   assert.equal(w.calls.addLabels.length, 0)
+})
+
+// ── #5203: a blocker closed as not planned asks first; a 404 blocker never holds ──
+// covers: T4
+test('a blocker closed as not planned → one question to the owner, no start label', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1', labels: [] }], issues: { 1: { state: 'closed', state_reason: 'not_planned' } } })
+  await releaseReady(w)
+  assert.equal(w.calls.addLabels.length, 0)
+  assert.equal(w.calls.comments.length, 1)
+  assert.equal(w.calls.comments[0].issue_number, 10)
+  assert.match(w.calls.comments[0].body, /^<!-- can-start:blocker-not-planned -->/)
+  assert.match(w.calls.comments[0].body, /@\S+ ❓ #1 was closed as not planned/)
+  assert.ok(w.log.some(m => m.includes('#10: blocker-not-planned')))
+})
+// covers: T4
+test('a second release run on the same not-planned ticket posts no second question', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1', labels: [] }], issues: { 1: { state: 'closed', state_reason: 'duplicate' } } })
+  await releaseReady(w)
+  await releaseReady(w)
+  assert.equal(w.calls.comments.length, 1)
+  assert.equal(w.calls.addLabels.length, 0)
+})
+// covers: T4
+test('a blocker that 404s is missing and never holds → released', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1, #2', labels: [] }], issues: { 1: { state: 'closed', state_reason: 'completed' } } })
+  await releaseReady(w)
+  assert.deepEqual(w.calls.addLabels.map(a => a.labels), [['delegate']])
 })
 
 test('issue with no Blocked-by is ignored', async () => {

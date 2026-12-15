@@ -1,53 +1,73 @@
 /**
- * #3651 — the builder seeds `source: 'bookings'` on the bookings blocks it places
- * (they take props only and are fed by the `bookings` layout store), and the
- * served page fills it in for older saved pages.
+ * #5206 (T5) — each bookings / sales block declares its own layout store `source`
+ * in its `croutonLayoutBlocks` definition, so the Builder no longer keeps its own map
+ * (was `BLOCK_SOURCES`, #3651 / #2599).
+ *
+ * Runs the REAL merge Nuxt does at build time (`defuFn(app, core, layout, bookings,
+ * sales)`, highest layer first — same as sales-blocks.test.ts), then checks the
+ * declared sources and that `withDefaultSources` fills every one of them in.
  */
-import { describe, expect, it } from 'vitest'
-import type { LayoutLeaf, LayoutNode } from '@fyit/crouton-core/app/types/layout'
-import { withBlockSources } from '../app/utils/block-sources'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { defuFn } from 'defu'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import type { LayoutLeaf, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
+import { boardLayoutStores } from '../app/utils/block-sources'
 
-const leaf = (blockId: string, source?: string): LayoutLeaf => ({ type: 'leaf', blockId, ...(source ? { source } : {}) })
+let registry: CroutonLayoutBlockRegistry
 
-describe('withBlockSources (#3651)', () => {
-  // covers: T10
-  it('gives a bookings block at the root its source', () => {
-    expect(withBlockSources(leaf('bookings-package-list'))).toEqual({ type: 'leaf', blockId: 'bookings-package-list', source: 'bookings' })
+beforeAll(async () => {
+  // app.config files call the Nuxt auto-import `defineAppConfig` (identity at runtime).
+  ;(globalThis as any).defineAppConfig = (c: unknown) => c
+  const layers = await Promise.all([
+    import('../app/app.config'),
+    import('../../../packages/crouton-core/app/app.config'),
+    import('../../../packages/crouton-layout/app/app.config'),
+    import('../../../packages/crouton-bookings/app/app.config'),
+    import('../../../packages/crouton-sales/app/app.config'),
+  ])
+  const merged = defuFn(...(layers.map(m => m.default) as [object, ...object[]])) as {
+    croutonLayoutBlocks: CroutonLayoutBlockRegistry
+  }
+  registry = merged.croutonLayoutBlocks
+})
+
+const EXPECTED: Record<string, string> = {
+  'bookings-locations': 'bookings',
+  'bookings-filters': 'bookings',
+  'bookings-package-list': 'bookings',
+  'bookings-calendar-only': 'bookings',
+  'bookings-create': 'bookings',
+  'sales-products': 'sales',
+  'sales-order': 'sales',
+  'sales-offline': 'sales',
+}
+
+describe('blocks declare their own store source (#5206)', () => {
+  // covers: T5
+  it('the merged Builder registry declares bookings/sales on exactly the eight blocks', () => {
+    const declared = Object.fromEntries(
+      Object.entries(registry).filter(([, def]) => def.source).map(([id, def]) => [id, def.source]),
+    )
+    expect(declared).toEqual(EXPECTED)
   })
 
-  // covers: T4 (#3652)
-  it('gives a placed calendar block the `bookings` source', () => {
-    expect(withBlockSources(leaf('bookings-calendar-only'))).toEqual({ type: 'leaf', blockId: 'bookings-calendar-only', source: 'bookings' })
+  // covers: T5
+  it('the Builder\'s own bookings-list (Gigs · List) declares no source', () => {
+    expect(registry['bookings-list']).toBeDefined()
+    expect(registry['bookings-list']!.source).toBeUndefined()
   })
 
-  // covers: T4 (#2562)
-  it('gives a placed New booking block the `bookings` source', () => {
-    expect(withBlockSources(leaf('bookings-create'))).toEqual({ type: 'leaf', blockId: 'bookings-create', source: 'bookings' })
-  })
-
-  // covers: T10
-  it('fills sources inside a split and inside a nested layout', () => {
-    const tree: LayoutNode = {
-      type: 'split',
-      direction: 'horizontal',
-      children: [
-        leaf('bookings-locations'),
-        {
-          type: 'nested',
-          layout: { renderer: 'panes', root: { type: 'split', direction: 'vertical', children: [leaf('bookings-filters'), leaf('bookings-package-list')] } },
-        },
-      ],
+  // covers: T5
+  it('withDefaultSources fills every one of the eight leaves, and the board needs both stores', () => {
+    const ids = Object.keys(EXPECTED)
+    const tree: LayoutTree = {
+      renderer: 'panes',
+      root: { type: 'split', direction: 'horizontal', children: ids.map(blockId => ({ type: 'leaf', blockId })) },
     }
-    const out = withBlockSources(tree) as any
-    expect(out.children[0].source).toBe('bookings')
-    expect(out.children[1].layout.root.children.map((c: LayoutLeaf) => c.source)).toEqual(['bookings', 'bookings'])
-  })
-
-  // covers: T10
-  it('keeps an existing source and leaves other blocks without one', () => {
-    const out = withBlockSources({ type: 'split', direction: 'horizontal', children: [leaf('bookings-package-list', 'bookings#mine'), leaf('artists-list')] }) as any
-    expect(out.children[0].source).toBe('bookings#mine')
-    expect(out.children[1]).toEqual({ type: 'leaf', blockId: 'artists-list' })
-    expect('source' in out.children[1]).toBe(false)
+    const filled = withDefaultSources(tree, registry)
+    const leaves = (filled.root as { children: LayoutLeaf[] }).children
+    expect(leaves.map(l => [l.blockId, l.source])).toEqual(ids.map(id => [id, EXPECTED[id]]))
+    expect(boardLayoutStores(tree, registry)).toEqual([{ source: 'bookings' }, { source: 'sales' }])
   })
 })

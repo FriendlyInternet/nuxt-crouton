@@ -92,6 +92,13 @@ export interface CroutonLayoutBlockDefinition {
    * agent (or `resolveVariant`) reads directly without parsing `configSchema`.
    */
   variants?: string[]
+  /**
+   * Layout store source (`'id'` or `'id#copy'`) a leaf of this block reads when
+   * the leaf names none (#5206). Filled in by crouton-layout's `makeLeaf` (on
+   * place) and `withDefaultSources` (on show). Data stores come from
+   * `defineCroutonLayoutStore`; this is not `useCroutonLayoutStore`.
+   */
+  source?: string
 }
 
 export type CroutonLayoutBlockRegistry = Record<string, CroutonLayoutBlockDefinition>
