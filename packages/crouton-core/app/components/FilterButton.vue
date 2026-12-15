@@ -3,8 +3,8 @@
  * CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640).
  *
  * Wide screens (≥768px) open a UPopover under the button; narrow screens open a
- * USlideover from the right.
- * Narrow: icon + count only (aria-label keeps the text); slide-out ends above the user pill (--crouton-pill-space, #5077).
+ * bottom UDrawer (as CroutonActivityFilters) with the footer directly under the filters.
+ * Narrow: icon + count only (aria-label keeps the text); the drawer keeps clear of the user pill (--crouton-pill-space, #5077).
  * The shell owns NO filter logic: the parent passes
  * `activeCount` and fills the default slot (the controls) and the optional
  * `#footer` slot (e.g. Clear all).
@@ -44,10 +44,10 @@ const open = ref(false)
 </script>
 
 <template>
-  <USlideover
+  <UDrawer
     v-if="isNarrow"
     v-model:open="open"
-    side="right"
+    direction="bottom"
     :title="labelText"
     :ui="{ content: 'pb-(--crouton-pill-space)' }"
   >
@@ -72,15 +72,15 @@ const open = ref(false)
     <template #body>
       <div class="flex flex-col gap-3">
         <slot />
+        <div
+          v-if="$slots.footer"
+          class="border-t border-default pt-2"
+        >
+          <slot name="footer" />
+        </div>
       </div>
     </template>
-    <template
-      v-if="$slots.footer"
-      #footer
-    >
-      <slot name="footer" />
-    </template>
-  </USlideover>
+  </UDrawer>
 
   <UPopover
     v-else
