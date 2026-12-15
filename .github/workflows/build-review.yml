@@ -274,11 +274,11 @@ jobs:
           PRIOR="$(cat "$D/prior" 2>/dev/null || echo 0)"; ROUND=$((PRIOR + 1))
           fail() {
             echo "::error::$1"
-            gh pr comment "$PR" --body "$(printf '<!-- pipeline-note -->\n<!-- build-review-failed -->\n<!-- build-review-failed-sha:%s -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review (#2777)_\n\n🔴 **Build review %s** — nothing was approved.\n**Needs:** action — re-run [the review](%s).' "$SHA" "$1" "$RUN_URL")" || true
+            gh pr comment "$PR" --body "$(printf '<!-- pipeline-note -->\n<!-- build-review-failed -->\n<!-- build-review-failed-sha:%s -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review (#2777)_\n\n🔴 **Build review %s** — nothing was approved.\n**Needs:** action — re-run [the review](%s).%s' "$SHA" "$1" "$RUN_URL" "${2:-}")" || true  # why: a failed note post must not hide the ::error:: above or skip exit 1
             exit 1
           }
           [ -s "$D/verdict.md" ] || fail "produced no verdict$(node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" stop-line "$D/pi.log")"
-          DECISION="$(node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" "$D/diff.patch" "$D/issue.md" "$D/verdict.md" --outside "$D/outside.json")" || fail "verdict was malformed"
+          DECISION="$(node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" "$D/diff.patch" "$D/issue.md" "$D/verdict.md" --outside "$D/outside.json" --errors-file "$D/verdict-errors.txt")" || { node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" malformed "$D/verdict.md" "$D/verdict-errors.txt" "$D/verdict-details.md"; fail "verdict was malformed" "$(cat "$D/verdict-details.md" 2>/dev/null)"; }
           VERDICT="$(echo "$DECISION" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).verdict)')"
           # #3173: on the final hold, tell the owner if their earlier `ok` came too early. Trusted default-branch
           # copies only (the whole tree copied above, so ../approval.mjs resolves); any failure just means no extra line.
