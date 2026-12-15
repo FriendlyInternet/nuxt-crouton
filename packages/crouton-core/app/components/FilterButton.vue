@@ -3,7 +3,9 @@
  * CroutonFilterButton — presentational Filters button + active-count badge + panel (#4640).
  *
  * Wide screens (≥768px) open a UPopover under the button; narrow screens open a
- * USlideover from the right. The shell owns NO filter logic: the parent passes
+ * USlideover from the right.
+ * Narrow: icon + count only (aria-label keeps the text); slide-out ends above the user pill (--crouton-pill-space, #5077).
+ * The shell owns NO filter logic: the parent passes
  * `activeCount` and fills the default slot (the controls) and the optional
  * `#footer` slot (e.g. Clear all).
  *
@@ -47,13 +49,13 @@ const open = ref(false)
     v-model:open="open"
     side="right"
     :title="labelText"
+    :ui="{ content: 'pb-(--crouton-pill-space)' }"
   >
     <UButton
       color="neutral"
       variant="ghost"
       size="sm"
       icon="i-lucide-filter"
-      :label="labelText"
       :aria-label="ariaLabel"
       v-bind="$attrs"
     >

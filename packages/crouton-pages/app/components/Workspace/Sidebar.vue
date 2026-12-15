@@ -32,7 +32,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useT()
-const { locale } = useI18n()
+const { locale, locales } = useI18n()
 const { getSlugForLocale } = useLocalizedSlug()
 
 // Card component for tree rendering (always available — same package)
@@ -45,6 +45,16 @@ const searchInputRef = ref<HTMLInputElement | null>(null)
 // List filters (Filters button, #4640) — plain ref, resets on each visit
 const filters = ref<PageFilters>(defaultPageFilters())
 const activeFilterCount = computed(() => countActivePageFilters(filters.value))
+const visibilityKeys = ['public', 'members', 'admin', 'scoped', 'hidden'] as const
+// Site languages (as Editor.vue); the Language picker only shows with more than one
+const siteLocales = computed(() =>
+  (locales.value as Array<{ code: string, name?: string }>).map(l => ({ code: l.code, name: l.name }))
+)
+// 'all' (never ''): Reka's SelectItem throws on an empty value
+const languageItems = computed(() => [
+  { label: t('pages.sidebar.allLanguages'), value: 'all' },
+  ...siteLocales.value.map(l => ({ label: l.name || l.code, value: l.code }))
+])
 
 // Ghost page state from shared composable
 const { ghost: ghostPage } = useGhostPage()
@@ -293,6 +303,32 @@ defineExpose({
             v-model="filters.status.published"
             :label="t('pages.status.published')"
             size="sm"
+          />
+        </fieldset>
+        <fieldset class="flex flex-col gap-2">
+          <legend class="text-xs font-medium text-muted mb-1">
+            {{ t('pages.fields.visibility') }}
+          </legend>
+          <UCheckbox
+            v-for="key in visibilityKeys"
+            :key="key"
+            v-model="filters.visibility[key]"
+            :label="t(`pages.visibility.${key}`)"
+            size="sm"
+          />
+        </fieldset>
+        <fieldset
+          v-if="siteLocales.length > 1"
+          class="flex flex-col gap-2"
+        >
+          <legend class="text-xs font-medium text-muted mb-1">
+            {{ t('pages.sidebar.language') }}
+          </legend>
+          <USelect
+            v-model="filters.language"
+            :items="languageItems"
+            size="sm"
+            :aria-label="t('pages.sidebar.language')"
           />
         </fieldset>
         <template #footer>

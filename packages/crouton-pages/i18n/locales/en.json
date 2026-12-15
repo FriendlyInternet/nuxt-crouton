@@ -243,7 +243,9 @@
       "changes": "{count} change | {count} changes",
       "discard": "Discard",
       "publish": "Publish",
-      "reorder": "Reorder pages"
+      "reorder": "Reorder pages",
+      "language": "Language",
+      "allLanguages": "All languages"
     },
     "seo": {
       "pageTitle": "Page Title",
