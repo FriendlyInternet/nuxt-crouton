@@ -566,6 +566,20 @@ File: `app/components/KanbanColumn.vue`
 | `dragStart` | `[itemId: string]` |
 | `dragEnd` | `[]` |
 
+## CroutonLeaveConfirm
+
+Asks before leaving a screen with unsaved changes: save and continue, leave without saving, or stay (sheet on phone, modal on desktop)
+
+File: `app/components/LeaveConfirm.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `label` | `string` | - | yes | The screen being left, shown above the question |
+
+| Event | Payload |
+| --- | --- |
+| `close` | `[answer: LeaveAnswer]` |
+
 ## CroutonOptionsFieldCardMini
 
 Shows options field values resolved from a settings collection
