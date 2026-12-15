@@ -245,7 +245,10 @@
       "publish": "Publier",
       "reorder": "Réorganiser les pages",
       "language": "Langue",
-      "allLanguages": "Toutes les langues"
+      "allLanguages": "Toutes les langues",
+      "resultLine": "{shown} sur {total} pages",
+      "noFilterMatch": "Aucune page pour ces filtres",
+      "clearFiltersToMove": "Effacez les filtres pour déplacer des pages"
     },
     "seo": {
       "pageTitle": "Titre de la page",

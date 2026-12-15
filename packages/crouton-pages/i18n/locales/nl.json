@@ -245,7 +245,10 @@
       "publish": "Publiceren",
       "reorder": "Pagina’s herschikken",
       "language": "Taal",
-      "allLanguages": "Alle talen"
+      "allLanguages": "Alle talen",
+      "resultLine": "{shown} van {total} pagina's",
+      "noFilterMatch": "Geen pagina's voor deze filters",
+      "clearFiltersToMove": "Wis de filters om pagina's te verplaatsen"
     },
     "seo": {
       "pageTitle": "Paginatitel",
