@@ -413,8 +413,22 @@ existing scaffold files (this is what the generated files' *"regeneration requir
 note refers to). Only the per-collection scaffold files are guarded this way; derived
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
-(`lib/generate-collection.ts`); contract tests: `tests/integration/regenerate-preserve.test.ts`,
-`tests/integration/regenerate-half-new.test.ts`.
+(`lib/generate-collection.ts`).
+
+**Field-name stop (#5172).** Without `--force`, a run stops before writing anything when the
+schema's field names differ from the kept files — read from the `* - Fields:` line of the kept
+`types.ts` (`findFieldDrift` in `lib/utils/regenerate-guard.ts`; version-stable, so files merely
+behind the generator don't stop). It names the added/removed fields and tells you to commit and
+re-run with `--force`; a dry run stops too. `crouton config` checks every targeted collection in a
+pre-pass before any collection is written. Generation history is only recorded when a scaffold
+file was written. With `--force`, existing files whose content changes print as `↻ rewrote <file>`,
+and `⚠ had uncommitted edits, now overwritten: …` names those that had uncommitted git changes
+(checked before writing; `gitDirtyPaths`). Changes that keep the names (type, `required`) are not
+detected.
+
+Contract tests: `tests/integration/regenerate-preserve.test.ts`,
+`tests/integration/regenerate-half-new.test.ts`, `tests/integration/regenerate-field-drift-config.test.ts`,
+`tests/unit/utils/regenerate-guard.test.ts`.
 
 ## Key Files
 

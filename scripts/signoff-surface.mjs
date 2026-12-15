@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { computeMatrix, loadApps } from './deploy-detect.mjs'
+import { okAsk } from './lib/ok-ask.mjs'
+
+const RELEASE_ASK = okAsk('releases the draft PR (does not merge)', { notOk: 'what is wrong' })
 
 const LINE = /^[ \t>*-]*👁\s*\*{0,2}What to look at:?\*{0,2}:?\s*(.+)$/mu
 const STATUS = 'https://status.pmcp.dev/api/status/login'
@@ -64,7 +67,7 @@ export function decideSignoff({ uiTouched, planText = '', issueBody = '', previe
   const link = `${STATUS}/${lookAt.app}?key=pr{{PR}}&to=${encodeURIComponent(lookAt.path)}`
   return {
     hold: true, lookAt, link, reason: 'named',
-    note: `\n\n👁 **What to look at:** [${lookAt.app} ${lookAt.path}](${link}) — you should see ${lookAt.sight}\n\nHeld for your sign-off: reply \`ok\` to release it, or \`not ok: what is wrong\`.\n\n${MARKER}`
+    note: `\n\n👁 **What to look at:** [${lookAt.app} ${lookAt.path}](${link}) — you should see ${lookAt.sight}\n\nHeld for your sign-off: ${RELEASE_ASK}.\n\n${MARKER}`
   }
 }
 
@@ -111,7 +114,7 @@ function main() {
     if (line) console.log(`SURFACE=${line}`)
   } catch (e) {
     console.error(`signoff-surface failed: ${e.message}`)
-    const note = `\n\n👁 **Visual change — held for sign-off.** This PR touches a surface you have to LOOK at, so it opens as a draft. Reply \`ok\` to release it, or \`not ok: what is wrong\`.\n\n${MARKER}`
+    const note = `\n\n👁 **Visual change — held for sign-off.** This PR touches a surface you have to LOOK at, so it opens as a draft. ${RELEASE_ASK}.\n\n${MARKER}`
     console.log('HOLD=1')
     console.log('REASON=error')
     console.log(`NOTE_B64=${Buffer.from(note).toString('base64')}`)

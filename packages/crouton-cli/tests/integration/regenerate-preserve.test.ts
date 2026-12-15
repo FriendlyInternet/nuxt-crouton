@@ -14,7 +14,7 @@
  * Subprocess-driven, mirroring tests/integration/commands.test.ts.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { resolve, join } from 'node:path'
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
@@ -122,5 +122,73 @@ describe('regeneration preserves hand-edits (#1260)', () => {
     await editHandler()
     await generate(['--force'])
     expect(await handlerHasEdit()).toBe(false) // --force opts back into overwrite
+  })
+})
+
+// ── #5172: a schema change the kept files don't have must not report success ──
+const BASE = 'layers/shop/collections/widgets'
+const WATCHED = ['app/components/_Form.vue', 'server/database/schema.ts', 'types.ts']
+const SCHEMA_PLUS_PHONE = JSON.stringify({
+  ...JSON.parse(SCHEMA),
+  phone: { type: 'string' }
+})
+
+async function historyCount(): Promise<number> {
+  const p = join(dir, '.crouton-generation-history.json')
+  return existsSync(p) ? JSON.parse(await readFile(p, 'utf8')).length : 0
+}
+const snapshot = () => Promise.all(WATCHED.map(f => readFile(join(dir, BASE, f), 'utf8')))
+
+describe('field drift stops a regeneration without --force (#5172)', () => {
+  it('(a) added field, no --force → non-zero exit naming the collection, nothing written, no history entry', async () => {
+    const before = await snapshot()
+    const historyBefore = await historyCount()
+    await writeFile(join(dir, 'widget-schema.json'), SCHEMA_PLUS_PHONE, 'utf8')
+    const res = await generate()
+    const out = res.stdout + res.stderr
+    expect(res.exitCode, out).not.toBe(0)
+    expect(out).toContain('shop/widgets')
+    expect(out).toContain('added: phone')
+    expect(out).toContain('--force')
+    expect(out).not.toMatch(/Successfully generated/)
+    expect(await snapshot()).toEqual(before)
+    expect(await historyCount()).toBe(historyBefore)
+  })
+
+  it('(b) hand edit, unchanged schema, no --force → exit 0, edit kept, preserved, no history entry', async () => {
+    await editHandler()
+    const historyBefore = await historyCount()
+    const res = await generate()
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(await handlerHasEdit()).toBe(true)
+    expect(res.stdout).toContain('⏭ preserved')
+    expect(await historyCount()).toBe(historyBefore)
+  })
+
+  it('(c) added field with --force → field in schema.ts, changed files listed as ↻ rewrote', async () => {
+    await writeFile(join(dir, 'widget-schema.json'), SCHEMA_PLUS_PHONE, 'utf8')
+    const res = await generate(['--force'])
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(await readFile(join(dir, BASE, 'server/database/schema.ts'), 'utf8')).toContain('phone')
+    expect(res.stdout).toContain('↻ rewrote server/database/schema.ts')
+    expect(res.stdout).toContain('↻ rewrote types.ts')
+  })
+
+  it('(g) --force over an uncommitted hand edit → warns naming _Form.vue', async () => {
+    const git = (...args: string[]) => execFileSync(
+      'git',
+      ['-c', 'user.email=test@example.com', '-c', 'user.name=test', ...args],
+      { cwd: dir, stdio: 'pipe' }
+    )
+    git('init', '-q')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'baseline')
+    const form = join(dir, BASE, 'app/components/_Form.vue')
+    await writeFile(form, `<!-- hand edit -->\n${await readFile(form, 'utf8')}`, 'utf8')
+    await writeFile(join(dir, 'widget-schema.json'), SCHEMA_PLUS_PHONE, 'utf8')
+    const res = await generate(['--force'])
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(res.stdout).toMatch(/⚠ had uncommitted edits, now overwritten: .*app\/components\/_Form\.vue/)
+    expect(res.stdout).not.toMatch(/had uncommitted edits, now overwritten: .*types\.ts/)
   })
 })
