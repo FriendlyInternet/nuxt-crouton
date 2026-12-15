@@ -29,6 +29,7 @@ import { computed } from 'vue'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
+import { paneBlockHeightStyle } from '../../../utils/pane-block-height'
 
 interface Props {
   /** Block attrs from the TipTap doc — carries `layout` (LayoutTree) + optional `height`. */
@@ -54,18 +55,17 @@ const stores = computed(() => (tree.value
 const storesKey = computed(() => stores.value.map(s => s.source).join('|'))
 
 // Pane layouts need an explicit height in document flow (Splitter panes are
-// height-driven). Clamp the authored value to a sane range; default to 480px.
-const height = computed<number>(() => {
-  const h = Number(props.attrs?.height)
-  return Number.isFinite(h) && h >= 160 && h <= 2000 ? h : 480
-})
+// height-driven). Px is clamped to 160–2000, `'screen'` follows the screen height;
+// one rule shared with the editor (`paneBlockHeightStyle`, #5286).
+const heightStyle = computed(() => paneBlockHeightStyle(props.attrs?.height))
 </script>
 
 <template>
   <div
     v-if="tree"
     class="pane-block rounded-xl border border-default overflow-hidden"
-    :style="{ height: `${height}px` }"
+    :style="{ height: heightStyle }"
+    :data-pane-height="heightStyle"
   >
     <!-- View mode: a published page is served, not authored — render at the
          breakpoint-resolved sizes with no draggable dividers (#937, #4762).

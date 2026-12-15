@@ -1158,7 +1158,10 @@
       "editLayout": "Modifier la mise en page",
       "editingLayout": "Modification de la mise en page",
       "discard": "Annuler et fermer",
-      "placeBlockFirst": "Placez d'abord un bloc"
+      "placeBlockFirst": "Placez d'abord un bloc",
+      "height": "Hauteur",
+      "heightStandard": "Standard",
+      "heightScreen": "Hauteur de l’écran"
     },
     "blockViews": {
       "moreCount": "+{count} de plus",
