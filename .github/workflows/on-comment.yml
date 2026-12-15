@@ -214,6 +214,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      outcome: ${{ steps.draft.outputs.outcome }} # #5109: why an `ok` did nothing, for ok-receipt
     steps:
       # An App token so the ready-for-review event CASCADES into the downstream CI/
       # auto-merge workflows — a GITHUB_TOKEN action does not re-trigger them (#572).
@@ -234,7 +236,8 @@ jobs:
           max-minutes: 10
           report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - id: draft
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
@@ -252,7 +255,7 @@ jobs:
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number })
             if (!pr.draft) {
-              core.info(`#${pull_number} is not a draft — nothing to release.`)
+              core.setOutput('outcome', 'skipped:this PR is not a draft any more, so there was nothing to release')
               return
             }
 
@@ -304,6 +307,8 @@ jobs:
       issues: write # #4202: HANDOFF_FALLBACK_TOKEN must be able to save a put-off hand-off
       # #3105: start the CI fix-bot (workflow_dispatch) when the PR is red.
       actions: write
+    outputs:
+      outcome: ${{ steps.epic.outputs.outcome }} # #5109: why an `ok` did nothing, for ok-receipt
     steps:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
@@ -321,7 +326,8 @@ jobs:
           max-minutes: 7
           report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - id: epic
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -334,7 +340,7 @@ jobs:
             const pull_number = context.payload.issue.number
             const { decideEpicMerge, readEpicChecks, reportLine, epicRedReply } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
-            const { ownerMergeGo } = await import(
+            const { ownerMergeGo, plainGoReason } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/lib/owner-merge-go.mjs`)
 
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number })
@@ -356,8 +362,8 @@ jobs:
             const say = body => github.rest.issues.createComment({ owner, repo, issue_number: pull_number,
               body: '<!-- pipeline-note -->\n' + `${body}\n\n<sub>🤖 agent pipeline (CI) · approve-epic-pr #2819</sub>` })
 
-            if (d.action === 'ignore') return
-            if (!go.go || await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)).replyIfConflicting({ github, owner, repo, pull_number, say })) return // only while the ok stands; a conflicting PR gets the resolver, not a wait (#3227)
+            if (d.action === 'ignore') return core.setOutput('outcome', 'skipped:' + plainGoReason(d.reason))
+            if ((!go.go && (core.setOutput('outcome', 'skipped:' + plainGoReason(go.reason)), true)) || await (await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/epic-conflict-resolver.mjs`)).replyIfConflicting({ github, owner, repo, pull_number, say })) return // only while the ok stands; a conflicting PR gets the resolver, not a wait (#3227)
             if (d.action === 'red') {
               const r = epicRedReply(d.failing); if (!r.startFix) { await say(r.note); return } // #5008: the fix bot only finds failed CI/E2E runs
               try {
@@ -442,7 +448,7 @@ jobs:
       issues: write
       pull-requests: read
     steps:
-      # The Harness App token: a branch rename needs contents write, which GITHUB_TOKEN is not given here.
+      # The Harness App token: creating and deleting branch refs needs contents write, which GITHUB_TOKEN is not given here.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
         with:
@@ -464,7 +470,7 @@ jobs:
           report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # Logic in scripts/fresh-epic-branch.mjs (#3881): push-access check, one branch across the
-      # tree, no open PRs on it, rename to archive/<branch>, confirm, reply. Creates nothing.
+      # tree (or by name, #5214), no open PRs on it, copy to archive/<branch> + delete the old name, confirm, reply.
       - name: Set the epic branch aside
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -1262,13 +1268,16 @@ jobs:
       contents: read
       issues: write
       pull-requests: read
+    outputs:
+      outcome: ${{ steps.explain.outputs.outcome }} # #5109: why an `ok` did nothing, for ok-receipt
     steps:
       # Needed so the script can import the unit-tested matcher (scripts/approval.mjs) —
       # same pattern as approve-draft-pr.yml (#2051/#2094).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - id: explain
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const issue_number = context.payload.issue.number
@@ -1354,6 +1363,8 @@ jobs:
       # (#3425) a verified epic with no postmortem starts postmortem.yml (workflow_dispatch is the
       # one event a GITHUB_TOKEN may still trigger).
       actions: write
+    outputs:
+      outcome: ${{ steps.reply.outputs.outcome }} # #5109: why an `ok` did nothing, for ok-receipt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1362,6 +1373,7 @@ jobs:
         with:
           node-version: 22
       - name: Handle test reply
+        id: reply
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1371,6 +1383,63 @@ jobs:
           COMMENT_AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}
           APPLY: 'true'
         run: node scripts/handle-test-reply.mjs
+
+  # The ok receipt (#5109): an owner `ok` that no pipeline comment answered gets one line — what
+  # happened, or why it did nothing (each handler's `outcome` output). Advisory: never blocks the
+  # handlers' real work. The decision lives in scripts/lib/ok-receipt.mjs; every value via env.
+  ok-receipt:
+    needs: [route, resume, test-card, approve-epic, approve-draft, explain-skipped-approval]
+    if: >-
+      always() && needs.route.result == 'success' &&
+      github.event.comment.user.login == (vars.PIPELINE_OWNER || 'pmcp') &&
+      contains(fromJSON('["resume","test-card","approve-epic","approve-draft","none"]'), needs.route.outputs.kind)
+    concurrency:
+      group: ok-receipt-${{ github.event.comment.id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app-token
+        continue-on-error: true # the receipt is advisory (#5109): a failed token must never block anything
+        with:
+          app-id: ${{ secrets.HARNESS_APP_ID }}
+          private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          owner: FriendlyInternet
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts
+            .github/actions/gh-wait
+      - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
+        uses: ./.github/actions/gh-wait
+        with:
+          max-minutes: 1
+          report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
+      - name: Answer the ok when nothing else did
+        continue-on-error: true # the receipt is advisory (#5109)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_USER_TYPE: ${{ github.event.comment.user.type }}
+          COMMENT_AT: ${{ github.event.comment.created_at }}
+          KIND: ${{ needs.route.outputs.kind }}
+          ROUTE_REASON: ${{ needs.route.outputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node scripts/ok-receipt.mjs
+      - name: Save GitHub call count
+        if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
+        continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
+        uses: ./.github/actions/gh-wait/save
 
   # (#3715) The owner's reply to an epic quiz: `1B 2A 3C` → a result comment; `2 code` → a dated
   # line in the epic's `## Decisions`. Never resumes, approves or re-plans; changes no label.

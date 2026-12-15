@@ -34,12 +34,8 @@ Nuxt Crouton is a code generator and composable library that generates working C
 ## Customization
 
 - Overview: /customization
-- Custom Fields: /customization/custom-fields
-- Custom Components: /customization/custom-components
-- Custom Table Columns: /customization/custom-columns
-- Responsive Layouts: /customization/responsive-layouts
-- Table Configuration: /customization/table-configuration
-- List Layout Options: /customization/list-layout
+- Replace a form or list: /customization/eject
+- Custom components and columns: /customization/custom-components
 
 ## Advanced Topics
 

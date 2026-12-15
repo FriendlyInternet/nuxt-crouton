@@ -121,6 +121,8 @@ interface ScaffoldVars {
   blob: boolean
   /** `--site` (#4263): one team (`test1`), one locale (`en`) with plain addresses. */
   site: boolean
+  /** `--site` owner (#5192): written to `.env` as `CROUTON_OWNER_EMAIL`. */
+  ownerEmail?: string
   /** A preserved config's collection sets `seed` — the generated seed.ts imports drizzle-seed (#4377). */
   needsDrizzleSeed?: boolean
   modules: Record<string, any>
@@ -249,6 +251,8 @@ const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
   // --site (#4263): both fragments are '' without it, so a plain scaffold is unchanged.
   const teamsBlock = vars.site
     ? `,
+    // Invite-only: only CROUTON_OWNER_EMAIL can sign up without an invitation.
+    signup: 'invite',
     // One site, one team. \`test1\` is the team every preview deploy seeds and
     // attaches the review login to (scripts/seed-review-login.mjs), so the
     // app's single team must be that same team. The slug never shows publicly.
@@ -457,11 +461,14 @@ export default defineConfig({
 `
 }
 
-function tmplEnvExample(): string {
+function tmplEnvExample(site = false): string {
+  const owner = site
+    ? `\n# Site owner: this e-mail may sign up without an invitation and becomes owner\n# CROUTON_OWNER_EMAIL=you@example.com\n`
+    : ''
   return `# Authentication (required)
 BETTER_AUTH_SECRET=your-secret-at-least-32-characters-long
 BETTER_AUTH_URL=http://localhost:3000
-
+${owner}
 # OAuth (optional)
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
@@ -477,11 +484,14 @@ BETTER_AUTH_URL=http://localhost:3000
 `
 }
 
-function tmplEnv(secret: string): string {
+function tmplEnv(secret: string, ownerEmail?: string): string {
+  const owner = ownerEmail
+    ? `\n# Site owner: this e-mail may sign up without an invitation and becomes owner\nCROUTON_OWNER_EMAIL=${ownerEmail}\n`
+    : ''
   return `# Authentication (required)
 BETTER_AUTH_SECRET=${secret}
 BETTER_AUTH_URL=http://localhost:3000
-
+${owner}
 # OAuth (optional)
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
@@ -642,7 +652,7 @@ export const passkeyClient = () => ({
 
 export async function scaffoldApp(
   name: string,
-  options: { features?: string[], theme?: string, dialect?: string, cf?: boolean, domain?: string, site?: boolean, dryRun?: boolean, outDir?: string, cwd?: string } = {}
+  options: { features?: string[], theme?: string, dialect?: string, cf?: boolean, domain?: string, site?: boolean, ownerEmail?: string, dryRun?: boolean, outDir?: string, cwd?: string } = {}
 ): Promise<{ files: ScaffoldFile[], appDir: string, cf: boolean, standalone: boolean }> {
   const { dryRun = false, outDir, cwd = process.cwd() } = options
   // Outside the crouton monorepo the app installs from npm (#3392): `./<name>`,
@@ -670,9 +680,9 @@ interface ScaffoldContext { vars: ScaffoldVars, frameworkPackages: string[], fea
 // fallow-ignore-next-line complexity — linear setup (features/extends/theme/i18n); untested helper inflates CRAP
 async function resolveScaffoldContext(
   name: string,
-  options: { features?: string[], theme?: string, dialect?: string, cf: boolean, depVersion: string, domain?: string, site?: boolean, outDir?: string, appDir?: string }
+  options: { features?: string[], theme?: string, dialect?: string, cf: boolean, depVersion: string, domain?: string, site?: boolean, ownerEmail?: string, outDir?: string, appDir?: string }
 ): Promise<ScaffoldContext> {
-  const { features: requested = [], theme, dialect = 'sqlite', cf, depVersion, domain, site, outDir, appDir } = options
+  const { features: requested = [], theme, dialect = 'sqlite', cf, depVersion, domain, site, ownerEmail, outDir, appDir } = options
   if (!/^[a-z][a-z0-9-]*$/.test(name)) {
     throw new Error(`Invalid app name "${name}". Use lowercase letters, numbers, and hyphens.`)
   }
@@ -703,7 +713,7 @@ async function resolveScaffoldContext(
   }
   const poc = (outDir || '').startsWith('pocs/')
   const blob = features.includes('assets')
-  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
+  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
   return { vars, frameworkPackages, features, authSecret: randomBytes(32).toString('hex') }
 }
 
@@ -721,8 +731,8 @@ export async function buildScaffoldFiles(ctx: ScaffoldContext, outDir: string | 
     { path: 'nuxt.config.ts', content: tmplNuxtConfig(vars) },
     { path: 'crouton.config.js', content: tmplCroutonConfig(vars) },
     { path: '.crouton.json', content: identifier },
-    { path: '.env', content: tmplEnv(authSecret) },
-    { path: '.env.example', content: tmplEnvExample() },
+    { path: '.env', content: tmplEnv(authSecret, vars.ownerEmail) },
+    { path: '.env.example', content: tmplEnvExample(vars.site) },
     { path: '.gitignore', content: tmplGitignore() },
     { path: 'app/app.config.ts', content: tmplAppConfig() },
     { path: 'app/assets/css/main.css', content: tmplMainCss() },
