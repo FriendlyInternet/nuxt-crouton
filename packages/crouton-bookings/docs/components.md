@@ -77,8 +77,12 @@ File: `app/components/LayoutCalendar.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `collection` | `string` | - | no | Carried for registry symmetry with the data blocks; the panel is team-scoped here. |
-| `scope` | `"team" \| "personal"` | `"team"` | no |  |
+| `parts` | `Partial<Record<PartId, Record<string, unknown>>>` | `{}` | no | Each part block's feed props, keyed by block id (from the bookings-calendar feed) |
+| `collection` | `string` | `undefined` | no | Carried for registry symmetry with the data blocks. |
+
+| Event | Payload |
+| --- | --- |
+| `part` | `[blockId: string, event: string, ...args: unknown[]]` |
 
 ## CroutonBookingsLayoutList
 
@@ -98,6 +102,7 @@ File: `app/components/Layout/List.vue`
 | `activeLocationFilter` | `string[]` | `[]` | no |  |
 | `creatingAt` | `Date \| null` | `null` | no |  |
 | `isDayFullyBooked` | `((date: Date) => boolean)` | `undefined` | no |  |
+| `scrollRoot` | `HTMLElement \| null` | `null` | no | Scroll container the list lives in; when unset the block scrolls its own box |
 
 | Event | Payload |
 | --- | --- |
@@ -182,7 +187,7 @@ File: `app/components/Panel.vue`
 | `initialFilters` | `Partial<FilterState>` | `{}` | no | Initial filter state |
 | `title` | `string` | `undefined` | no | Title shown in the header. Set to empty string to hide header. |
 | `emptyMessage` | `string` | `undefined` | no | Empty state message when no bookings |
-| `scope` | `"team" \| "personal"` | `"personal"` | no | Booking scope: 'personal' shows only the user's bookings, 'team' shows all team bookings |
+| `scope` | `"personal" \| "team"` | `"personal"` | no | Booking scope: 'personal' shows only the user's bookings, 'team' shows all team bookings |
 | `store` | `{ filters: Ref<{ statuses: string[]; locations: string[]; showCancelled: boolean; }, BookingsFilterState \| { statuses: string[]; locations: string[]; showCancelled: boolean; }>; hasActiveFilters: Comp…` | `undefined` | no | Share one screen's state between several Panels (e.g. inline + full screen). |
 
 | Event | Payload |
