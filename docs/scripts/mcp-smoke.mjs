@@ -119,6 +119,14 @@ await run('get_page features/assets', async () => {
   const r = await call('get_page', { path: '/features/assets' })
   check('get_page /features/assets', !r.isError && r.text.includes('empty stub') && !r.text.includes('useCroutonAssets') && !r.text.includes('Page not found'), r.text)
 })
+// covers: T4 — section 6 (Features, part 2) of #3168 / #5234: the rewritten collaboration page is
+// served. The real build-time env var is named; the stale app-side Durable Object binding is not.
+await run('get_page features/collaboration', async () => {
+  const r = await call('get_page', { path: '/features/collaboration' })
+  const ok = !r.isError && r.text.includes('NUXT_PUBLIC_COLLAB_WORKER_URL')
+    && !r.text.includes('COLLAB_ROOMS') && !r.text.includes('Page not found')
+  check('get_page /features/collaboration', ok, r.text)
+})
 await run('get_page features/internationalization', async () => {
   const r = await call('get_page', { path: '/features/internationalization' })
   const ok = !r.isError && r.text.includes('"meta": { "required": true, "translatable": true }')
