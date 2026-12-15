@@ -27,7 +27,6 @@
 // UDashboardPanel itself needs a top-level UDashboardGroup, which can't be
 // embedded mid-page — so the panes use USplitter instead.
 import type { SplitterItem } from '@nuxt/ui'
-import type { Ref } from 'vue'
 import type { SalesEvent } from '../../../collections/events/types'
 
 const props = withDefaults(defineProps<{
@@ -133,14 +132,6 @@ const unhookMutation = useNuxtApp().hook('crouton:mutation', (payload: any) => {
   }
 })
 onUnmounted(unhookMutation)
-
-// SettingsTab's save API — the Save button lives in a fixed FOOTER below the
-// settings scroll area (desktop pane + narrow slideover). Handed up via the
-// child's `register` emit: a template ref binds before an async-setup
-// component's exposed object attaches (#1321).
-const settingsTab = shallowRef<{ save: () => Promise<void>, dirty: Ref<boolean>, saving: Ref<boolean> } | null>(null)
-const settingsDirty = computed(() => settingsTab.value?.dirty.value ?? false)
-const settingsSaving = computed(() => settingsTab.value?.saving.value ?? false)
 
 // Side panes beside the POS: orders, clients (end-of-tab receipts —
 // recurring-clients mode only), and data (sales numbers — admins only).
@@ -465,29 +456,10 @@ const kassaHeightStyle = computed(() =>
               />
             </div>
         </template>
-        <!-- Settings pane hosts the tabbed SettingsTab; Save lives in the fixed
-             footer below the scroll area (registered save API). The narrow
-             slideover is gated on isNarrow so only one instance mounts. -->
+        <!-- Settings pane (SettingsPane: header with Save + tabbed SettingsTab).
+             The narrow slideover is gated on isNarrow so only one instance mounts. -->
         <template #settings>
-            <SalesEventWorkspacePaneHeader
-              icon="i-lucide-settings"
-              :title="t('sales.events.settings')"
-              @close="settingsOpen = false"
-            />
-            <div class="flex-1 min-h-0">
-              <Suspense>
-                <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
-                <template #fallback>
-                  <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
-                </template>
-              </Suspense>
-            </div>
-            <SalesEventWorkspaceSettingsSaveBar
-              class="px-3"
-              :dirty="settingsDirty"
-              :saving="settingsSaving"
-              @save="settingsTab?.save()"
-            />
+            <SalesEventWorkspaceSettingsPane :event="event" @close="settingsOpen = false" />
         </template>
       </USplitter>
 
@@ -589,6 +561,7 @@ const kassaHeightStyle = computed(() =>
         class="flex-col items-center gap-1.5 px-1.5 py-3 rounded-none rounded-e-md
                border border-l-0 border-default bg-elevated/60 hover:bg-elevated
                text-muted hover:text-highlighted"
+        data-review="settings-toggle"
         :aria-label="t('sales.events.settings')"
         @click="settingsOpen = true"
       >
@@ -700,25 +673,7 @@ const kassaHeightStyle = computed(() =>
     >
       <template #content>
         <div class="flex flex-col h-full min-h-0 touch-manipulation">
-          <SalesEventWorkspacePaneHeader
-            icon="i-lucide-settings"
-            :title="t('sales.events.settings')"
-            @close="settingsSlideoverOpen = false"
-          />
-          <div class="flex-1 min-h-0">
-            <Suspense>
-              <SalesEventWorkspaceSettingsTab :event="event" hide-save-bar tabbed @register="settingsTab = $event" />
-              <template #fallback>
-                <div class="p-6 text-center text-muted">{{ t('sales.common.loading') }}</div>
-              </template>
-            </Suspense>
-          </div>
-          <SalesEventWorkspaceSettingsSaveBar
-            class="px-3"
-            :dirty="settingsDirty"
-            :saving="settingsSaving"
-            @save="settingsTab?.save()"
-          />
+          <SalesEventWorkspaceSettingsPane :event="event" @close="settingsSlideoverOpen = false" />
         </div>
       </template>
     </USlideover>
