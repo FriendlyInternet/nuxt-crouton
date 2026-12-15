@@ -6,14 +6,11 @@ interface Props {
   locations: LocationData[]
   /** Selected location IDs for filtering */
   selectedLocations: string[]
-  /** Fill the parent's height instead of the fixed Panel height (the `bookings-map` block, #4948) */
-  fill?: boolean
   /** On load, zoom to fit every pin (#4948) */
   fitAll?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  fill: false,
   fitAll: false,
 })
 
@@ -79,7 +76,7 @@ function onMapLoad(rawMap: unknown) {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg" :class="fill ? 'h-full min-h-48' : 'h-[180px] md:h-[250px]'">
+  <div class="overflow-hidden rounded-lg h-[180px] md:h-[250px]">
     <!-- h-full: the map's own wrapper has no height, so its height="100%" resolved to 0 px (blank map, #4948) -->
     <CroutonMapsMap
       class="h-full"

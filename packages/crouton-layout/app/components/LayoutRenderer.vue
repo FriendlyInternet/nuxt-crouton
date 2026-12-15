@@ -294,11 +294,13 @@ const viewGridClass = computed(() => (usePlan.value ? (viewHorizontal.value ? TI
 
 function viewChildStyle(i: number): CSSProperties {
   if (props.node.type !== 'split' || !viewHorizontal.value) return {}
-  // No longer stretched (#3865), so floor each pane at its block's minimum height — the
-  // same floor the vertical grid uses.
-  const minHeight = `${Math.round(childSizings.value[i]!.minHeight)}px`
+  // No longer stretched (#3865), so floor each Fill pane at its block's minimum height — the
+  // same floor the vertical grid uses. A Fit (`height: 'hug'`) pane gets no floor: it is as
+  // tall as what it shows (#5154).
+  const fit = childSizings.value[i]!.height === 'hug'
+  const floorStyle: CSSProperties = fit ? {} : { minHeight: `${Math.round(childSizings.value[i]!.minHeight)}px` }
   // A hug pane keeps its content width (no block declares width-hug today).
-  if (hugAlongAxis.value[i]) return { flex: '0 0 auto', minHeight }
+  if (hugAlongAxis.value[i]) return { flex: '0 0 auto', ...floorStyle }
   const child = props.node.children[i]!
   const size = child.defaultSize ?? (100 / props.node.children.length)
   const floor = Math.round(childSizings.value[i]!.hardMinWidth)
@@ -306,7 +308,7 @@ function viewChildStyle(i: number): CSSProperties {
     flexShrink: '1',
     flexBasis: 'calc((var(--stack-at) - 100%) * 999)',
     minWidth: `min(${floor}px, 100%)`,
-    minHeight,
+    ...floorStyle,
   }
   const sizes = planSizes.value
   if (!sizes) return { flexGrow: String(size), ...rest }

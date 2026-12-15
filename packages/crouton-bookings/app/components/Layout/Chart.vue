@@ -44,7 +44,7 @@ const query = computed(() => chartQuery(props.filters, props.scope))
 </script>
 
 <template>
-  <div class="@container h-full p-2">
+  <div class="@container p-2">
     <p v-if="!chartsInstalled" class="text-sm text-muted text-center p-4">
       {{ t('bookings.charts.needsCharts') }}
     </p>

@@ -7,8 +7,9 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 // the deterministic layout pass (`composeDefaultLayout`). Package blocks (e.g. the
 // bookings calendar) register the same way through this registry; each layer can
 // contribute its own `croutonLayoutBlocks` entries (defu-merged across layers).
-// Sizing (#3815): every block writes `sizing.height` out (List/Form `fill`, Stats
-// `hug`) plus a `minHeight` floor picked from what the block draws.
+// Sizing (#3815, #5154): every block writes `sizing.height` out. The List is Fill with a
+// `minHeight` floor; Form and Stats are Fit (as tall as what they show) with no `minHeight` —
+// only Fill blocks carry one.
 const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'collection-list': {
     id: 'collection-list',
@@ -66,9 +67,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     category: 'data',
     // A form drops to a single column under ~480px; below ~320px fields crush.
     minWidth: 320,
-    // Heading + ~3 fields + submit.
-    minHeight: 320,
-    sizing: { width: 'fill', height: 'fill' },
+    // Fit (#5154): the form shows in full; the page scrolls, not the form.
+    sizing: { width: 'fill', height: 'hug' },
     defaultSize: 50,
     configSchema: [
       { name: 'collection', type: 'text', label: 'Collection', default: '' },
@@ -86,7 +86,6 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     // KPI cards reflow to one column gracefully (modest width floor); Fit height —
     // as tall as one row of cards (`p-4` + one UCard).
     minWidth: 200,
-    minHeight: 96,
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 40,
   },

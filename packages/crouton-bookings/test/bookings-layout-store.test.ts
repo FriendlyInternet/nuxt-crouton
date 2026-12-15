@@ -720,7 +720,7 @@ describe('bookings layout store: the map block and the picker dots (#4948)', () 
   })
 
   // covers: T3
-  it('app.config registers bookings-map as an atomic CroutonBookingsLayoutMap with fill sizing and no settings', async () => {
+  it('app.config registers bookings-map as an atomic CroutonBookingsLayoutMap with Fit height and no settings', async () => {
     ;(globalThis as any).defineAppConfig = (c: unknown) => c
     const block = ((await import('../app/app.config')).default.croutonLayoutBlocks as any)['bookings-map']
     expect(block).toMatchObject({
@@ -729,10 +729,11 @@ describe('bookings layout store: the map block and the picker dots (#4948)', () 
       kind: 'atomic',
       category: 'bookings',
       minWidth: 260,
-      minHeight: 200,
-      sizing: { width: 'fill', height: 'fill' },
+      sizing: { width: 'fill', height: 'hug' },
       defaultSize: 30,
     })
+    // #5154: a Fit block declares no minHeight.
+    expect(block.minHeight).toBeUndefined()
     expect(block.configSchema).toBeUndefined()
   })
 })
