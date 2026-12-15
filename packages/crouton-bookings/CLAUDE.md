@@ -294,6 +294,11 @@ aborts the others' requests (#3789). Manual refreshes pass `{ dedupe: 'cancel' }
 still gets fresh data. Don't add a `watch:` to paper over a fixed key. Covered by
 `test/team-keyed-fetch.test.ts`.
 
+`loading` in `useBookingsList` means no answer yet (`status` idle or pending), not `pending`
+alone: the fetches are `server: false`, so the server must draw the same loading placeholder
+the phone draws while it hydrates — otherwise the server drew "no bookings yet" and the phone
+the skeleton, a hydration mismatch (#5243). Covered by `test/bookings-list-ssr-loading.test.ts`.
+
 ## Testing
 
 Test app at `apps/test-bookings/`:
