@@ -15,6 +15,7 @@ name: Label router (work-this · delegate · plan:approved)
 # starts that one review and holds it (#4456); the review's go puts `work-this` back and routes as today.
 #
 # Workflow-change: merge three labeled-event workflows into one router (#3312).
+# Workflow-change: readiness check before dispatch (#5203).
 
 on:
   issues:
@@ -65,8 +66,17 @@ jobs:
           HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/ticket-review-gate.mjs "$ISSUE"
+      - name: Readiness
+        # #5203: an open blocker, a blocker closed as not planned, or `parked` holds the ticket:
+        # work-this comes off, one note, held=true. Fails open like the gate.
+        id: ready
+        if: env.LABEL == 'work-this' && steps.gate.outputs.held != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/can-start.mjs start "$ISSUE"
       - name: Dispatch
-        if: steps.gate.outputs.held != 'true'
+        if: steps.gate.outputs.held != 'true' && steps.ready.outputs.held != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HANDOFF_FALLBACK_TOKEN: ${{ github.token }}
