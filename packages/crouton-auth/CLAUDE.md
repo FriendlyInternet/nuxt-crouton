@@ -370,8 +370,8 @@ E-mail verification is required **iff** the app can send e-mail: `runtimeConfig.
 
 | Endpoint | Method | Auth | Purpose |
 |----------|--------|------|---------|
-| `/api/teams/[id]/email-logs` | GET | Admin | List email logs (filter by `type`, `status`; paginate with `limit`, `offset`) |
-| `/api/teams/[id]/email-logs/stats` | GET | Admin | Aggregate stats (total, sent, failed, pending, by type) |
+| `/api/teams/[id]/email-logs` | GET | Admin | List email logs (filter by `type`, `status`, `problem=true`; paginate with `limit`, `offset`; each item carries `problem` + `problemReason`; 'no answer' is judged only when `NUXT_EMAIL_RESEND_WEBHOOK_SECRET` is set) |
+| `/api/teams/[id]/email-logs/stats` | GET | Admin | Aggregate stats (total, sent, failed, pending, delivered, bounced, delayed, complained, problem, by type) |
 
 Both endpoints scope with `teamEmailLogScope()` (`server/utils/email-log-scope.ts`, #3546): a team sees rows with its own `organizationId` (invitations, even to non-members), never another team's, and team-less rows (verification, password reset, magic link, pre-#3546 rows) only when the recipient is a current member. The `auth-email-logger` Nitro plugin automatically records every `crouton:auth:email` hook emission, storing `organizationId` for invitations (both send sites pass it: `lib/auth.ts` and the resend endpoint).
 

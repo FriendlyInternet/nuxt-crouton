@@ -6,13 +6,18 @@
  *
  * Query params:
  * - type: filter by email type (verification, password-reset, invitation, magic-link)
- * - status: filter by status (pending, sent, failed)
+ * - status: filter by status (pending, sent, failed, delivered, bounced, delayed, complained)
+ * - problem: `true` → only rows isEmailProblem flags (see server/utils/email-problem.ts;
+ *   'no answer' only when the Resend webhook secret is set)
  * - limit: max results (default 50, max 200)
  * - offset: pagination offset (default 0)
+ *
+ * Each item carries `problem` (boolean) and `problemReason` (reason or null).
  */
 import { requireCan } from '../../../../utils/permissions'
 import { useDB, tables, eq, and, desc, count } from '../../../../utils/database'
 import { teamEmailLogScope } from '../../../../utils/email-log-scope'
+import { deliveryCallbacksConfigured, emailProblemCondition, isEmailProblem } from '../../../../utils/email-problem'
 
 export default defineEventHandler(async (event) => {
   const { team } = await requireCan(event, 'team:manage')
@@ -22,6 +27,11 @@ export default defineEventHandler(async (event) => {
   const status = query.status as string | undefined
   const limit = Math.min(Number(query.limit) || 50, 200)
   const offset = Number(query.offset) || 0
+  const onlyProblems = query.problem === 'true'
+
+  // One clock + one guard per request, so the filter and the per-item flag agree
+  const now = new Date()
+  const judgeNoAnswer = deliveryCallbacksConfigured(useRuntimeConfig(event))
 
   const db = useDB()
 
@@ -34,6 +44,9 @@ export default defineEventHandler(async (event) => {
   if (status) {
     conditions.push(eq(tables.authEmailLog.status, status))
   }
+  if (onlyProblems) {
+    conditions.push(emailProblemCondition(now, undefined, judgeNoAnswer))
+  }
 
   const whereClause = conditions.length > 1 ? and(...conditions) : conditions[0]
 
@@ -43,14 +56,19 @@ export default defineEventHandler(async (event) => {
     .from(tables.authEmailLog)
     .where(whereClause)
 
-  // Get paginated results
-  const items = await db
+  // Get paginated results (flagged per row below)
+  const rows = await db
     .select()
     .from(tables.authEmailLog)
     .where(whereClause)
     .orderBy(desc(tables.authEmailLog.createdAt))
     .limit(limit)
     .offset(offset)
+
+  const items = rows.map((row: any) => {
+    const { problem, reason } = isEmailProblem(row, now, undefined, judgeNoAnswer)
+    return { ...row, problem, problemReason: reason ?? null }
+  })
 
   return {
     items,
