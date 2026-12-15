@@ -1,4 +1,4 @@
-import { darkFallbackFor, nudgeFixedFrame, syncThemeColor } from '../utils/theme-color'
+import { darkFallbackFor, nudgeFixedFrame, themeColorFor } from '../utils/theme-color'
 
 /**
  * Keep Safari's bar tint in step with the colour mode (#5199).
@@ -28,15 +28,14 @@ export default defineNuxtPlugin(() => {
     first = false
     nextTick(() => {
       requestAnimationFrame(() => {
-        const sync = syncThemeColor(document)
-        if (!sync) return
+        const sync = themeColorFor(document, colorMode.value, dark)
         entry?.patch({
           meta: [
             { key: 'theme-color-light', name: 'theme-color', content: sync.themeColor },
             { key: 'color-scheme', name: 'color-scheme', content: sync.colorScheme }
           ]
         })
-        if (!initial) nudgeFixedFrame(document)
+        if (!initial) nudgeFixedFrame(document, cb => requestAnimationFrame(cb), sync.themeColor)
       })
     })
   }, { immediate: true })
