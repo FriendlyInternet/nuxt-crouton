@@ -840,7 +840,7 @@ jobs:
           #    MINUS the shared junk denylist. Both are committed — as two commits, so history stays
           #    granular (blame→schema, bisect→generator). `-uall` expands untracked DIRECTORIES to
           #    files, or the generated collection would be an invisible collapsed `dir/` entry.
-          git status --porcelain -uall 2>/dev/null | sed 's/^...//; s/^.* -> //' | sort -u > "$RUNNER_TEMP/changed.txt" || true
+          git status --porcelain -uall 2>/dev/null | node "$RUNNER_TEMP/scripts/lib/porcelain-paths.mjs" changed > "$RUNNER_TEMP/changed.txt" || true
           # `--out` has the (unit-tested) splitter write both bucket files itself, CORRECTLY
           # TERMINATED. The old inline `node -e` serialised with a bare `.join("\n")`, leaving the
           # last path unterminated — and the `while IFS= read` loops below skip a final unterminated
@@ -866,8 +866,8 @@ jobs:
           done
 
           # Paths pi DELETED (git rm / rm) — they have no content to copy, so record them now and
-          # replay the deletion after the checkout below (#2446; the copy loop alone dropped them).
-          git status --porcelain -uall 2>/dev/null | grep -E '^( D|D )' | sed 's/^...//' > "$RUNNER_TEMP/deleted.txt" || true
+          # replay the deletion after the checkout below (#2446) + the old side of a rename (#5290).
+          git status --porcelain -uall 2>/dev/null | node "$RUNNER_TEMP/scripts/lib/porcelain-paths.mjs" deleted > "$RUNNER_TEMP/deleted.txt" || true
 
           if [ -n "${REV_START:-}" ] && [ "${REV_CONFLICT:-}" = 1 ] && [ -z "${REV_BASE:-}" ]; then
             # The resolution never became a merge commit; stacking on the old head pushes a flat copy (#2914).
