@@ -2,7 +2,7 @@
  * Page notices for the user pill's slide-out (#4612).
  *
  * A page mounts `<CroutonPillNotice>`; while mounted it is registered here and the
- * pill shows it (no timer). Timed status messages show over it for their normal
+ * host shows it (no timer) — the status bar on admin pages, the pill elsewhere. Timed status messages show over it for their normal
  * life, then it comes back. Registration and hosting happen in the browser only
  * (`onMounted`), so nothing leaks from the server render into the payload.
  */
@@ -52,8 +52,9 @@ export function useCroutonPillNotice(options: PillNoticeOptions = {}) {
 }
 
 /**
- * The pill calls this once: while `when()` is true (and only in the browser) it
- * counts as a host, so page notices show in it instead of in place.
+ * Each host calls this once (the status bar on admin pages, the pill elsewhere):
+ * while `when()` is true (and only in the browser) it counts as a host, so page
+ * notices show in it instead of in place. Only one host is active at a time.
  */
 export function useCroutonPillHost(when: () => boolean) {
   const hosts = hostCount()
