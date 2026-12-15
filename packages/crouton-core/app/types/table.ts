@@ -58,7 +58,8 @@ export interface PageHeaderAction {
 }
 
 // Layout types
-export type LayoutType = 'table' | 'list' | 'grid' | 'tree' | 'kanban' | 'workspace'
+// 'cards' = 'grid' with gridSize 'spacious' (kept: the viewer's switcher and saved page blocks use it)
+export type LayoutType = 'table' | 'list' | 'grid' | 'cards' | 'tree' | 'kanban' | 'workspace'
 
 // Grid size options (replaces separate grid/cards layouts)
 export type GridSize = 'compact' | 'comfortable' | 'spacious'

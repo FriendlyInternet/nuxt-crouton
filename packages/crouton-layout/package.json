@@ -16,7 +16,8 @@
     "./app/utils/layout-compose-bridge": "./app/utils/layout-compose-bridge.ts",
     "./app/utils/layout-snap": "./app/utils/layout-snap.ts",
     "./app/composables/useCroutonComposeGestures": "./app/composables/useCroutonComposeGestures.ts",
-    "./app/composables/useActiveLayoutInserter": "./app/composables/useActiveLayoutInserter.ts"
+    "./app/composables/useActiveLayoutInserter": "./app/composables/useActiveLayoutInserter.ts",
+    "./app/composables/useLayoutTouchDrag": "./app/composables/useLayoutTouchDrag.ts"
   },
   "scripts": {
     "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
