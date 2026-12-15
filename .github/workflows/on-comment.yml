@@ -448,7 +448,7 @@ jobs:
       issues: write
       pull-requests: read
     steps:
-      # The Harness App token: a branch rename needs contents write, which GITHUB_TOKEN is not given here.
+      # The Harness App token: creating and deleting branch refs needs contents write, which GITHUB_TOKEN is not given here.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
         with:
@@ -470,7 +470,7 @@ jobs:
           report-key: ${{ secrets.STATUS_WEBHOOK_SECRET }}
 
       # Logic in scripts/fresh-epic-branch.mjs (#3881): push-access check, one branch across the
-      # tree, no open PRs on it, rename to archive/<branch>, confirm, reply. Creates nothing.
+      # tree (or by name, #5214), no open PRs on it, copy to archive/<branch> + delete the old name, confirm, reply.
       - name: Set the epic branch aside
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
