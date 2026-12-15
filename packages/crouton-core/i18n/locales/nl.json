@@ -300,6 +300,6 @@
   "filters": {
     "label": "Filters",
     "activeLabel": "Filters, {count} actief",
-    "clearAll": "Alles wissen"
+    "clearAll": "Filters wissen"
   }
 }

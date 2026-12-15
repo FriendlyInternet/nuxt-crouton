@@ -46,21 +46,9 @@ const searchInputRef = ref<HTMLInputElement | null>(null)
 const filters = ref<PageFilters>(defaultPageFilters())
 const activeFilterCount = computed(() => countActivePageFilters(filters.value))
 const visibilityKeys = ['public', 'members', 'admin', 'scoped', 'hidden'] as const
-// Tile groups (#5211): icons as the pages list (Card.vue) + key-round for scoped
-const visibilityIcons: Record<typeof visibilityKeys[number], string> = {
-  public: 'i-lucide-globe',
-  members: 'i-lucide-users',
-  admin: 'i-lucide-shield',
-  scoped: 'i-lucide-key-round',
-  hidden: 'i-lucide-eye-off'
-}
 const statusKeys = ['draft', 'published'] as const
 const statusItems = computed(() => statusKeys.map(key => ({ label: t(`pages.status.${key}`), value: key })))
-const visibilityItems = computed(() => visibilityKeys.map(key => ({
-  label: t(`pages.visibility.${key}`),
-  value: key,
-  icon: visibilityIcons[key]
-})))
+const visibilityItems = computed(() => visibilityKeys.map(key => ({ label: t(`pages.visibility.${key}`), value: key })))
 // The groups read/write the boolean records, so page-filters.ts stays as is
 const statusSelected = computed<Array<typeof statusKeys[number]>>({
   get: () => statusKeys.filter(k => filters.value.status[k]),
@@ -318,18 +306,12 @@ defineExpose({
           v-model="statusSelected"
           :items="statusItems"
           :legend="t('pages.fields.status')"
-          variant="card"
-          orientation="horizontal"
-          indicator="hidden"
           size="sm"
         />
         <UCheckboxGroup
           v-model="visibilitySelected"
           :items="visibilityItems"
           :legend="t('pages.fields.visibility')"
-          variant="card"
-          orientation="horizontal"
-          indicator="hidden"
           size="sm"
         />
         <fieldset
@@ -346,7 +328,7 @@ defineExpose({
             :aria-label="t('pages.sidebar.language')"
           />
         </fieldset>
-        <template #footer>
+        <template #actions>
           <UButton
             color="neutral"
             variant="ghost"
@@ -354,7 +336,6 @@ defineExpose({
             icon="i-lucide-x"
             :label="t('filters.clearAll')"
             :disabled="activeFilterCount === 0"
-            block
             @click="filters = defaultPageFilters()"
           />
         </template>

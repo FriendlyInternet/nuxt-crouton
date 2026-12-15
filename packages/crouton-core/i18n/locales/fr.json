@@ -300,6 +300,6 @@
   "filters": {
     "label": "Filtres",
     "activeLabel": "Filtres, {count} actif(s)",
-    "clearAll": "Tout effacer"
+    "clearAll": "Effacer les filtres"
   }
 }

@@ -29,10 +29,10 @@ const stubs = {
   },
   UBadge: { props: ['label'], template: '<span class="badge">{{ label }}</span>' },
   UPopover: { template: '<div class="popover"><slot /><div class="content"><slot name="content" /></div></div>' },
-  // Only the default (trigger) and #body slots render: a #footer slot would be pinned to the screen bottom
+  // As UDrawer: the header row holds the title and #actions (top right), then #body
   UDrawer: {
     props: ['ui', 'direction', 'title'],
-    template: '<div class="drawer" :class="ui?.content" :data-direction="direction" :data-title="title"><slot /><div class="body"><slot name="body" /></div></div>'
+    template: '<div class="drawer" :class="ui?.content" :data-direction="direction" :data-title="title"><slot /><div class="header"><span class="title">{{ title }}</span><div class="actions"><slot name="actions" /></div></div><div class="body"><slot name="body" /></div></div>'
   }
 }
 
@@ -68,13 +68,27 @@ describe('CroutonFilterButton', () => {
   })
 
   // covers: T2
-  it('renders the default and footer slot content in the panel', async () => {
+  it('renders the default slot in the panel and the actions slot top right on the Filters title row', async () => {
     const w = await mountShell(
       { activeCount: 1 },
-      { default: '<p class="controls">Status</p>', footer: '<p class="clear">Clear all</p>' }
+      { default: '<p class="controls">Status</p>', actions: '<p class="clear">Clear filters</p>' }
     )
     expect(w.find('.content .controls').exists()).toBe(true)
-    expect(w.find('.content .clear').exists()).toBe(true)
+    const clear = w.find('.content .clear')
+    expect(clear.exists()).toBe(true)
+    // Same row as the title, before the controls
+    const titleRow = clear.element.parentElement!.parentElement!
+    expect(titleRow.textContent).toContain('filters.label')
+    expect(titleRow.contains(w.find('.content .controls').element)).toBe(false)
+    const html = w.find('.content').html()
+    expect(html.indexOf('class="clear"')).toBeLessThan(html.indexOf('class="controls"'))
+  })
+
+  // covers: T2
+  it('the popover shows no actions wrapper when the actions slot is empty', async () => {
+    const w = await mountShell({ activeCount: 0 }, { default: '<p class="controls">Status</p>' })
+    expect(w.find('.content').text()).toContain('filters.label')
+    expect(w.find('.content .ms-auto').exists()).toBe(false)
   })
 
   // covers: T2
@@ -109,24 +123,24 @@ describe('CroutonFilterButton — narrow (phone)', () => {
   // covers: T2
   it('the slide-out content ends above the user pill', async () => {
     mq.wide = false
-    const w = await mountShell({ activeCount: 0 }, { footer: '<p class="clear">Clear all</p>' })
+    const w = await mountShell({ activeCount: 0 }, { actions: '<p class="clear">Clear filters</p>' })
     expect(w.find('.drawer').classes()).toContain('pb-(--crouton-pill-space)')
     expect(w.find('.drawer .clear').exists()).toBe(true)
   })
 
   // covers: T2
-  it('opens a bottom drawer titled Filters with Clear all in the body directly under the filters', async () => {
+  it('opens a bottom drawer titled Filters with the actions slot in the header, top right', async () => {
     mq.wide = false
     const w = await mountShell(
       { activeCount: 1 },
-      { default: '<p class="controls">Status</p>', footer: '<p class="clear">Clear all</p>' }
+      { default: '<p class="controls">Status</p>', actions: '<p class="clear">Clear filters</p>' }
     )
     const drawer = w.find('.drawer')
     expect(drawer.attributes('data-direction')).toBe('bottom')
     expect(drawer.attributes('data-title')).toBe('filters.label')
-    const body = w.find('.drawer .body').html()
-    expect(body).toContain('class="controls"')
-    expect(body.indexOf('class="controls"')).toBeLessThan(body.indexOf('class="clear"'))
+    expect(w.find('.drawer .header .actions .clear').exists()).toBe(true)
+    expect(w.find('.drawer .body .controls').exists()).toBe(true)
+    expect(w.find('.drawer .body .clear').exists()).toBe(false)
   })
 
   // covers: T2
