@@ -39,6 +39,7 @@ File: `app/components/Calendar.vue`
 | `isDateUnavailable` | `((date: Date) => boolean) \| null` | `null` | no | Function to check if a date is unavailable by schedule rules |
 | `getBlockedReason` | `((date: Date) => string \| null) \| null` | `null` | no | Function to get blocked reason for tooltip |
 | `flatMonth` | `boolean` | `false` | no | Month view as loose rows (#5256): this root and the month render as `contents`, the month's title row sticks at `--bookings-sticky-top` (with the background) and the weekday row + grid flow on, so a parent scroll area scrolls the grid away while the title stays. Only the « Calendar » block sets it. |
+| `loading` | `boolean` | `false` | no | Bookings still loading (#5256): each day cell shows a skeleton dot instead of no indicators. |
 | `date` | `Date` | `new Date()` | no |  |
 
 | Event | Payload |

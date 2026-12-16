@@ -15,6 +15,9 @@
  *
  * `cooperativeGestures` (#5256, set by the « Calendar » block only): the map takes no
  * one-finger drags — two fingers pan (MapLibre shows its hint), so the page still scrolls.
+ *
+ * `loading` (#5256): while the store still loads the locations, a skeleton box at the
+ * map's height instead of the no-coordinates hint.
  */
 import { computed } from 'vue'
 import type { LocationData } from '../../types/booking'
@@ -29,12 +32,15 @@ const props = withDefaults(defineProps<{
   showMap?: boolean
   /** MapLibre cooperative gestures: one finger scrolls the page, two pan the map. */
   cooperativeGestures?: boolean
+  /** The store is still loading: a skeleton box instead of the hint. */
+  loading?: boolean
 }>(), {
   locations: () => [],
   selectedLocations: () => [],
   followShowMap: false,
   showMap: false,
   cooperativeGestures: false,
+  loading: false,
 })
 
 const emit = defineEmits<{
@@ -53,6 +59,7 @@ const hidden = computed(() => props.followShowMap && !props.showMap)
     <p v-if="!mapsInstalled" class="text-sm text-muted text-center p-4">
       {{ t('bookings.map.needsMaps') }}
     </p>
+    <USkeleton v-else-if="loading && !locations.length" class="h-[180px] md:h-[250px] w-full rounded-lg" data-loading />
     <p v-else-if="!canShow" class="text-sm text-muted text-center p-4">
       {{ t('bookings.map.noCoordinates') }}
     </p>

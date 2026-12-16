@@ -22,6 +22,10 @@
  * survives as a standalone pane. The list is the robust atomic equivalent. The
  * map version is `bookings-map` (`Layout/Map.vue`, #4948): it shares this
  * block's `toggle-location` wiring.
+ *
+ * `loading` (#5256, owner 16 Dec "for all things loading"): while the store still loads,
+ * both looks show 3 skeletons (pill tabs / rows) — never the empty prompt, which only
+ * shows once loading finished with zero locations.
  */
 import { computed } from 'vue'
 import type { LocationData } from '../../types/booking'
@@ -34,11 +38,14 @@ const props = withDefaults(defineProps<{
   look?: 'list' | 'tabs' | string
   /** May manage locations: the tabs' ⋯ menu and the no-locations prompt. */
   canManageLocations?: boolean
+  /** The store is still loading: skeletons instead of the empty state. */
+  loading?: boolean
 }>(), {
   locations: () => [],
   selectedLocations: () => [],
   look: 'list',
   canManageLocations: false,
+  loading: false,
 })
 
 const emit = defineEmits<{
@@ -73,14 +80,19 @@ const rowClass = (id: string) => isSelected(id)
 const tabsView = computed(() => {
   if (props.look !== 'tabs') return null
   if (props.locations.length) return 'tabs'
+  if (props.loading) return 'loading'
   return props.canManageLocations ? 'prompt' : 'empty'
 })
 </script>
 
 <template>
   <div v-if="tabsView" class="@container min-w-0">
+    <!-- Still loading: 3 pill tabs, never the empty prompt (#5256) -->
+    <div v-if="tabsView === 'loading'" class="flex items-center gap-2 py-1" data-loading>
+      <USkeleton v-for="i in 3" :key="i" class="h-7 w-20 rounded-full" />
+    </div>
     <CroutonBookingsLocationTabs
-      v-if="tabsView === 'tabs'"
+      v-else-if="tabsView === 'tabs'"
       :locations="locations"
       :model-value="tabValueFor(selectedLocations)"
       show-all
@@ -100,8 +112,12 @@ const tabsView = computed(() => {
     />
   </div>
   <div v-else class="@container h-full overflow-auto p-2 @md:p-3 space-y-1.5">
+    <!-- Still loading: 3 skeleton rows, never "no locations" (#5256) -->
+    <template v-if="loading && !locations.length">
+      <USkeleton v-for="i in 3" :key="i" class="h-9 w-full rounded-lg" data-loading />
+    </template>
     <p
-      v-if="!locations.length"
+      v-else-if="!locations.length"
       class="text-sm text-muted text-center p-4"
     >
       {{ t('bookings.panel.noLocations') }}

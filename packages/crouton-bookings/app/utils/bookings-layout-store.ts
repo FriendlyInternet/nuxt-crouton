@@ -277,6 +277,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
           createOrigin: s.createOrigin.value,
         }),
         activeLocationFilter: s.filters.value.locations,
+        // still loading: skeleton dots, not empty days (#5256)
+        loading: s.loading.value,
       }),
       events: {
         select: (s, d: Date | null, mode: unknown, id: unknown) => tapDay(s, d, mode, id as string),
@@ -331,6 +333,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         locations: s.locations.value,
         selectedLocations: s.filters.value.locations,
         canManageLocations: s.canManageLocations.value,
+        // still loading: skeleton tabs/rows, never the no-locations prompt (#5256)
+        loading: s.loading.value,
       }),
       events: {
         'toggle-location': (s, id: string) => s.toggleLocation(id),
@@ -356,6 +360,8 @@ export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutSto
         // #5256: with an Options block on this copy the map follows « Carte »; alone it always shows
         followShowMap: s.optionsReaders.value > 0,
         showMap: s.showMap.value,
+        // still loading: a skeleton box, not the no-coordinates hint (#5256)
+        loading: s.loading.value,
       }),
       events: {
         'toggle-location': (s, id: string) => s.toggleLocation(id),

@@ -16,6 +16,8 @@ const listCalls: Array<{ scope?: string }> = []
 let refresh = vi.fn(async () => {})
 const bookingsData = ref<any[]>([])
 const locationsData = ref<any[]>([])
+/** The list's combined loading flag (#5256 loading state) — false unless a test sets it. */
+const loadingData = ref(false)
 
 vi.mock('../app/composables/useBookingsList', () => ({
   useBookingsList: (opts: { scope?: string } = {}) => {
@@ -26,7 +28,7 @@ vi.mock('../app/composables/useBookingsList', () => ({
       calendarBookings: bookings,
       locations: computed(() => locationsData.value),
       settings: computed(() => null),
-      loading: computed(() => false),
+      loading: computed(() => loadingData.value),
       error: computed(() => null),
       refresh,
     }
@@ -49,6 +51,7 @@ beforeEach(() => {
     { id: 'b2', date: '2026-11-21', status: 'cancelled', location: 'b' },
   ]
   locationsData.value = [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }]
+  loadingData.value = false
   const g = globalThis as any
   g.useNotify = () => ({ warning: (m: string) => warnings.push(m), success: (m: string) => successes.push(m) })
   g.useT = () => ({
@@ -711,7 +714,7 @@ describe('bookings layout store: the map block and the picker dots (#4948)', () 
   // covers: T3
   it('bookings-map feed passes locations + selectedLocations; a pin tap sets the one-location filter the list follows', () => {
     const s = copy('bookings')
-    expect(props('bookings-map', s)).toEqual({ locations: s.locations.value, selectedLocations: [], followShowMap: false, showMap: false })
+    expect(props('bookings-map', s)).toEqual({ locations: s.locations.value, selectedLocations: [], followShowMap: false, showMap: false, loading: false })
     fire('bookings-map', 'toggle-location', s, 'a')
     expect(props('bookings-map', s).selectedLocations).toEqual(['a'])
     expect(props('bookings-list', s).activeLocationFilter).toEqual(['a'])
@@ -842,5 +845,27 @@ describe('bookings layout store: Options, « Carte », Locations tabs and the co
     expect(() => fire('bookings-calendar', 'part', mine, 'bookings-map', 'nope')).not.toThrow()
     // one fetch per copy, not one per part
     expect(listCalls).toHaveLength(2)
+  })
+
+  // #5256 loading state (owner 16 Dec "for all things loading"): the store's own loading flag
+  // reaches every part of the « Calendar » block that shows data; Options gets none.
+  it('bookings-calendar feed: while the store loads, Locations / Calendar / Map / List get loading=true; after, false', () => {
+    loadingData.value = true
+    locationsData.value = []
+    bookingsData.value = []
+    const s = copy('bookings')
+    let parts = props('bookings-calendar', s).parts as Record<string, Record<string, unknown>>
+    for (const id of ['bookings-locations', 'bookings-calendar-only', 'bookings-map', 'bookings-list']) {
+      expect(parts[id]!.loading, id).toBe(true)
+    }
+    expect(parts['bookings-filters']).not.toHaveProperty('loading')
+
+    loadingData.value = false
+    parts = props('bookings-calendar', s).parts as Record<string, Record<string, unknown>>
+    for (const id of ['bookings-locations', 'bookings-calendar-only', 'bookings-map', 'bookings-list']) {
+      expect(parts[id]!.loading, id).toBe(false)
+    }
+    // one fetch: the flag is read, nothing new is loaded
+    expect(listCalls).toHaveLength(1)
   })
 })

@@ -46,6 +46,8 @@ const props = withDefaults(defineProps<{
   activeLocationFilter?: string[]
   /** Natural height with no scroll of its own (inside the « Calendar » arrangement, #5256); placed alone it fills and scrolls its box. */
   natural?: boolean
+  /** The store is still loading: skeleton dots in the day cells, not empty days (#5256). */
+  loading?: boolean
 }>(), {
   bookings: () => [],
   locations: () => [],
@@ -62,6 +64,7 @@ const props = withDefaults(defineProps<{
   createPopupFor: null,
   activeLocationFilter: () => [],
   natural: false,
+  loading: false,
 })
 
 const emit = defineEmits<{
@@ -115,6 +118,7 @@ const popupOpen = computed({
       :get-blocked-reason="getBlockedReason"
       :view="currentView"
       :flat-month="flat"
+      :loading="loading"
       :date="date ?? undefined"
       @select="onSelect"
       @day-click="emit('dayClick', $event, dateTap, id)"

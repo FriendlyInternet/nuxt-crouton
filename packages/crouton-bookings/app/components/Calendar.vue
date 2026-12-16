@@ -34,6 +34,8 @@ interface Props {
    * title stays. Only the « Calendar » block sets it.
    */
   flatMonth?: boolean
+  /** Bookings still loading (#5256): each day cell shows a skeleton dot instead of no indicators. */
+  loading?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -47,6 +49,7 @@ const props = withDefaults(defineProps<Props>(), {
   isDateUnavailable: null,
   getBlockedReason: null,
   flatMonth: false,
+  loading: false,
 })
 
 /** The month's rows (title, weekdays, grid) as the parent's own rows; the title row sticks. */
@@ -303,6 +306,8 @@ onBeforeUnmount(card.close)
 
       <template #day="{ jsDate }">
         <div class="flex flex-col gap-1 mt-1 min-h-[12px] w-fit mx-auto">
+          <!-- Still loading: a skeleton dot, not an empty day (#5256) -->
+          <USkeleton v-if="loading" class="h-2 w-6 rounded-full" data-loading />
           <!-- Hovering opens the ONE shared location card below (#3895) -->
           <div
             v-for="indicator in getIndicatorsForDate(jsDate)"
@@ -397,6 +402,8 @@ onBeforeUnmount(card.close)
 
             <!-- Slot indicators (all locations) -->
             <div class="flex flex-col gap-0.5 mt-0.5 w-fit mx-auto">
+              <!-- Still loading: a skeleton dot, not an empty day (#5256) -->
+              <USkeleton v-if="loading" class="h-1.5 w-4 rounded-full" data-loading />
               <div
                 v-for="indicator in getIndicatorsForDate(jsDate)"
                 :key="indicator.locationId"
