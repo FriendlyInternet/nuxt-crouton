@@ -16,6 +16,11 @@ describe('workerNameFor', () => {
     expect(workerNameFor('velo', 'pr')).toBeNull()
     expect(workerNameFor('velo', 'pr12;x')).toBeNull()
   })
+  // covers: T2 (#5334)
+  it('names the staging Worker; main stays null', () => {
+    expect(workerNameFor('velo', 'staging')).toBe('velo-staging')
+    expect(workerNameFor('velo', 'main')).toBeNull()
+  })
 })
 
 describe('parseLogsParams', () => {
@@ -33,6 +38,10 @@ describe('parseLogsParams', () => {
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: '0' }).data?.minutes).toBe(1)
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: 'abc' }).data?.minutes).toBe(60)
     expect(parseLogsParams({ app: 'velo', key: 'pr1', level: 'error' }).data?.level).toBe('error')
+  })
+  // covers: T2 (#5334)
+  it('stays PR-only: staging is refused even though workerNameFor names it', () => {
+    expect(parseLogsParams({ app: 'velo', key: 'staging' }).error).toBe('Only PR previews (key=pr<N>) keep browser logs')
   })
 })
 
@@ -58,6 +67,13 @@ describe('buildLogsQuery', () => {
   it('leaves the level filter out when no level is asked', () => {
     const body = buildLogsQuery({ worker: 'velo-pr4650', from: 1, to: 2 })
     expect(body.parameters.filters.map(f => f.key)).toEqual(['$metadata.service', 'src'])
+  })
+  // covers: T2 (#5334)
+  it('adds a session filter last when a session is asked', () => {
+    const body = buildLogsQuery({ worker: 'velo-staging', level: 'warn', session: 'ab12cd34', from: 1, to: 2 })
+    expect(body.parameters.filters.map(f => f.key)).toEqual(['$metadata.service', 'src', 'level', 'session'])
+    expect(body.parameters.filters.at(-1)).toEqual({ key: 'session', operation: 'eq', type: 'string', value: 'ab12cd34' })
+    expect(buildLogsQuery({ worker: 'velo-staging', level: 'warn', from: 1, to: 2 }).parameters.filters.map(f => f.key)).toEqual(['$metadata.service', 'src', 'level'])
   })
 })
 

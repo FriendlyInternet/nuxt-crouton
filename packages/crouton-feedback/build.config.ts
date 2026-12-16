@@ -52,6 +52,14 @@ export default defineBuildConfig({
       pattern: ['**/*.vue', '!**/__tests__/**', '!**/*.test.ts', '!**/*.spec.ts'],
       loaders: ['vue', 'js']
     },
+    // Log line (#5334): plain .mjs so bare node (scripts/check-log.mjs) can import it from source too
+    {
+      input: 'src/runtime/shared',
+      outDir: 'dist/runtime/shared',
+      builder: 'mkdist',
+      pattern: ['**/*.mjs'],
+      loaders: ['js']
+    },
     // Shared overlay mount helper
     {
       input: 'src/runtime/overlay',

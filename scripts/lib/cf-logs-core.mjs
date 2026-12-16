@@ -1,7 +1,8 @@
-// Pure helpers that read a PR preview's browser-console entries live from Cloudflare's Workers Observability query
-// endpoint (#4682). One home for two callers (#4855): the status Worker (GET /api/status/logs and the
-// `read_console_logs` Claude tool, which bundle this file — proven by a cloudflare_module build in #4855's plan run)
-// and scripts/preview-console.mjs, which the fix bot runs before a diagnosis. Plain JS + JSDoc so bare node can load
+// Pure helpers that read a PR preview's (or, by session, a staging visit's) browser-console entries live from
+// Cloudflare's Workers Observability query endpoint (#4682). One home for three callers (#4855): the status Worker
+// (GET /api/status/logs and the `read_console_logs` Claude tool, which bundle this file — proven by a
+// cloudflare_module build in #4855's plan run), scripts/preview-console.mjs, which the fix bot runs before a
+// diagnosis, and scripts/check-log.mjs (#5334), which comments one visit's errors on a ticket. Plain JS + JSDoc so bare node can load
 // it; no Nitro globals, no dependencies. Unit-tested in pocs/status/tests/cf-logs-core.test.ts.
 // Step 1 (crouton-feedback) writes each browser entry as console.log({ src: 'browser-console', level, msg, path, t,
 // session, repeat?, ua }), so Cloudflare files every entry under its own level `log`; the browser's level lives only
@@ -17,13 +18,14 @@ export const MAX_MINUTES = 10080 // 7 days, what Cloudflare keeps
 const LEVELS = ['log', 'info', 'warn', 'error']
 
 /**
- * `<app>-pr<N>` for a PR preview key; anything else (including `main`) keeps no browser logs → null.
+ * `<app>-pr<N>` for a PR key, `<app>-staging` for `staging`; anything else (including `main`) → null.
+ * parseLogsParams stays PR-only (#5334).
  * @param {string} app
  * @param {string} key
  * @returns {string | null}
  */
 export function workerNameFor(app, key) {
-  return /^pr\d+$/.test(key) ? `${app}-${key}` : null
+  return /^pr\d+$/.test(key) || key === 'staging' ? `${app}-${key}` : null
 }
 
 /**
@@ -34,7 +36,7 @@ export function parseLogsParams(query) {
   const app = query.app
   if (typeof app !== 'string' || !/^[a-z0-9-]+$/.test(app)) return { data: null, error: 'Invalid app' }
   const key = typeof query.key === 'string' ? query.key : ''
-  if (!workerNameFor(app, key)) return { data: null, error: 'Only PR previews (key=pr<N>) keep browser logs' }
+  if (!/^pr\d+$/.test(key)) return { data: null, error: 'Only PR previews (key=pr<N>) keep browser logs' }
   /** @type {LogLevel | undefined} */
   let level
   if (query.level !== undefined && query.level !== '') {
@@ -48,16 +50,17 @@ export function parseLogsParams(query) {
 
 /**
  * Request body for POST /accounts/<id>/workers/observability/telemetry/query. Cloudflare cannot sort raw events,
- * so newest-first happens in mapLogsResponse.
- * @param {{ worker: string, level?: string, from: number, to: number, limit?: number }} opts
+ * so newest-first happens in mapLogsResponse. `session` narrows it to one browser visit (#5334).
+ * @param {{ worker: string, level?: string, session?: string, from: number, to: number, limit?: number }} opts
  */
-export function buildLogsQuery({ worker, level, from, to, limit = LOGS_LIMIT }) {
+export function buildLogsQuery({ worker, level, session, from, to, limit = LOGS_LIMIT }) {
   /** @type {Array<{ key: string, operation: string, type: string, value: string }>} */
   const filters = [
     { key: '$metadata.service', operation: 'eq', type: 'string', value: worker },
     { key: 'src', operation: 'eq', type: 'string', value: 'browser-console' }
   ]
   if (level) filters.push({ key: 'level', operation: 'eq', type: 'string', value: level })
+  if (session) filters.push({ key: 'session', operation: 'eq', type: 'string', value: session })
   return {
     queryId: 'status-browser-logs',
     view: 'events',

@@ -95,6 +95,21 @@ with `stagingReviewTools` (velo: `observability` in `env.staging` of its wrangle
 #5295); production keeps its committed log settings. The route is POST-only on review builds, so it is
 not in any app's `smoke.reads`. Filter on `src = browser-console` in the Worker's Logs.
 
+### Log line (#5334)
+
+`src/runtime/shared/logLine.mjs` (plain JS + JSDoc, no imports, so bare node can import it from
+source; shipped as `dist/runtime/shared/logLine.mjs` by its own mkdist entry) points a ticket at
+one visit's console entries:
+
+- `formatLogLine({ app, key, session, from, to })` → ``Console log: `velo` · `staging` · visit `ab12cd34` · 10:02–10:14 UTC``
+  plus a hidden `<!-- crouton-log {"app","key","session","from","to"} -->` marker. Throws on invalid input.
+- `parseLogLine(body)` → `{ data, error }`; reads only the marker (the last one in the text wins).
+  Rules: `app` `[a-z0-9-]+`, `key` `staging` or `pr<N>`, `session` `[a-z0-9]{1,16}`, `from < to`
+  (integer ms). Errors: `No log line`, `Bad log line`, `Invalid app|key|session|window`.
+
+`scripts/check-log.mjs` (run by the label router for the `check-log` label) reads it and comments
+that visit's counts and its error and warning lines on the ticket.
+
 ## Feedback flow (Annotate → sink)
 
 ```
