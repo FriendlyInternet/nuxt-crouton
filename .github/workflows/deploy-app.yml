@@ -375,6 +375,8 @@ jobs:
           # STAGING REVIEW GUARD (#5295) — build-time only (no NUXT_ prefix, so the Worker's
           # runtime env cannot switch it off). Never on a run with review-pr set.
           CROUTON_FEEDBACK_STAGING_REVIEW: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && 'true' || '' }}
+          # The app name for a staging note's issue: its `app:` label and log line (#5350).
+          CROUTON_FEEDBACK_APP_NAME: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && inputs.app || '' }}
           # SEARCH ENGINES (#2244) — only production may be indexed. Read by nuxt-site-config
           # at build; non-indexable makes @nuxtjs/robots serve `Disallow: /` (staging + PR previews).
           NUXT_SITE_ENV: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
@@ -776,7 +778,8 @@ jobs:
 
       # ── Staging review tools (#5295) — opted-in app, NON-PR staging deploy only ───
       # The same App creds as the PR-tied steps above, the owner as the sole reviewer, and
-      # NO PR number (so the GitHub sink keeps refusing until epic #5159 step 4). Separate
+      # NO PR number: on this build the GitHub sink opens a new issue per note and never
+      # reads a PR (#5350). Separate
       # steps so a PR run can never take this branch. If these are skipped or fail, the
       # guard still refuses everyone: `stagingReview` was baked into the build above.
       - name: Mint Harness App installation id (staging review tools)
@@ -824,7 +827,8 @@ jobs:
           npx wrangler secret bulk "$RUNNER_TEMP/staging-review-secrets.json" --env staging
           rm -f "$RUNNER_TEMP/staging-review-secrets.json"
           # A manual dispatch with review_pr writes the PR number to this shared Worker;
-          # clear it so the GitHub sink keeps refusing (no PR on staging, #5295).
+          # clear it: staging never comments on a PR, and the sink ignores it anyway in
+          # issue mode (#5295, #5350).
           if npx wrangler secret list --env staging --format json | jq -e 'any(.[]; .name == "NUXT_CROUTON_REVIEW_PR")' >/dev/null; then
             npx wrangler secret delete NUXT_CROUTON_REVIEW_PR --env staging
           fi

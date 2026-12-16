@@ -7,6 +7,11 @@ export interface FeedbackServerConfig {
   sink?: string
   /** Generic webhook destination (the `webhook` sink). */
   webhookUrl?: string
+  /**
+   * The app's name (#5350) — build-time only (`CROUTON_FEEDBACK_APP_NAME`). On a staging
+   * review build it is the new issue's `app:` label and the log line's app.
+   */
+  appName?: string
   // Slack/Discord/GitHub routing fields are added by #964/#965.
   /** Staging review build (#5295): both feedback routes require a verified reviewer. Build-time only. */
   stagingReview?: boolean

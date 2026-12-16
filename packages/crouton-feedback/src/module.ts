@@ -298,7 +298,10 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       // Staging review build (#5295): both feedback routes then require a verified
       // reviewer. Build-time only — read from process.env here, with NO `NUXT_` prefix,
       // so the deploy step bakes it in and the Worker's runtime env does not set it.
-      stagingReview: process.env.CROUTON_FEEDBACK_STAGING_REVIEW === 'true'
+      stagingReview: process.env.CROUTON_FEEDBACK_STAGING_REVIEW === 'true',
+      // The app's name for a staging review issue's `app:` label and log line (#5350).
+      // Build-time only, no `NUXT_` prefix, server config only (never in `public`).
+      appName: process.env.CROUTON_FEEDBACK_APP_NAME || ''
     }
     // The reviewer guard reaches crouton-auth through this alias (#4895). Pointing it
     // at a throwing stub when crouton-auth is absent keeps crouton-auth (and its

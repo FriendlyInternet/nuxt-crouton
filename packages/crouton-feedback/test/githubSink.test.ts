@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { githubSink } from '../src/runtime/server/sinks/github'
 import type { Annotation } from '../src/runtime/overlay/capture'
 import type { SinkContext } from '../src/runtime/server/sinks/types'
+import { parseLogLine } from '../src/runtime/shared/logLine.mjs'
 
 const annotation: Annotation = {
   route: '/x', cssSelector: '#b', componentFile: 'app/X.vue',
@@ -74,6 +75,72 @@ describe('github sink', () => {
     }))
     const [, opts] = (g.$fetch as ReturnType<typeof vi.fn>).mock.calls[0]
     expect(opts.headers.Authorization).toBe('Bearer minted-tok')
+  })
+
+  // covers: T1 — staging review build opens a new issue per note (#5350).
+  describe('staging review mode (issue per note)', () => {
+    const staging = (extra: Record<string, unknown> = {}) => ctx({
+      stagingReview: true, githubToken: 'pat', githubRepository: 'o/r', appName: 'velo', ...extra
+    })
+    const visitAnn: Annotation = { ...annotation, route: '/admin/x', commentText: 'Button is cut off', visit: { session: '8vpxq0yg', start: Date.now() - 60_000 } }
+    const calls = () => (g.$fetch as ReturnType<typeof vi.fn>).mock.calls
+    beforeEach(() => {
+      g.$fetch = vi.fn(async () => ({ html_url: 'https://github.com/o/r/issues/77', number: 77 }))
+    })
+
+    it('ignores a stale PR number: one POST to /issues, none to /issues/5/comments', async () => {
+      const res = await githubSink(visitAnn, '# md', staging({ githubPr: '5' }))
+      expect(res.ok).toBe(true)
+      expect(calls()).toHaveLength(1)
+      expect(calls()[0][0]).toBe('https://api.github.com/repos/o/r/issues')
+      expect(calls().some(c => String(c[0]).includes('/issues/5/comments'))).toBe(false)
+    })
+
+    it('is not refused without a PR, and answers { issueUrl, issueNumber }', async () => {
+      const res = await githubSink(visitAnn, '# md\npage /admin/x', staging())
+      expect(res).toEqual({ ok: true, data: { issueUrl: 'https://github.com/o/r/issues/77', issueNumber: 77 } })
+      const [url, opts] = calls()[0]
+      expect(url).toBe('https://api.github.com/repos/o/r/issues')
+      expect(opts.method).toBe('POST')
+      expect(opts.headers.Authorization).toBe('Bearer pat')
+      expect(opts.body.title).toBe('Button is cut off')
+      expect(opts.body.body).toContain('# md\npage /admin/x')
+      expect(opts.body.labels).toEqual(['app:velo', 'needs-triage', 'check-log'])
+      const parsed = parseLogLine(opts.body.body)
+      expect(parsed.error).toBeNull()
+      expect(parsed.data).toMatchObject({ app: 'velo', key: 'staging', session: '8vpxq0yg' })
+    })
+
+    it('cuts the title at 80 chars from the first non-empty line, else uses the page', async () => {
+      await githubSink({ ...visitAnn, commentText: `\n   ${'x'.repeat(120)}  \nsecond` }, '# md', staging())
+      expect(calls()[0][1].body.title).toBe('x'.repeat(80))
+      await githubSink({ ...visitAnn, commentText: '  \n ' }, '# md', staging())
+      expect(calls()[1][1].body.title).toBe('Feedback from /admin/x')
+    })
+
+    it('no visit → no log line', async () => {
+      const { visit: _v, ...noVisit } = visitAnn
+      await githubSink(noVisit as Annotation, '# md', staging())
+      expect(calls()[0][1].body.body).toBe('# md')
+    })
+
+    it('an invalid session still opens the issue, without a log line', async () => {
+      const res = await githubSink({ ...visitAnn, visit: { session: 'AB 12', start: Date.now() - 1000 } }, '# md', staging())
+      expect(res.ok).toBe(true)
+      expect(calls()[0][1].body.body).toBe('# md')
+    })
+
+    it('no appName → no log line and no app: label', async () => {
+      await githubSink(visitAnn, '# md', staging({ appName: '' }))
+      expect(calls()[0][1].body.body).toBe('# md')
+      expect(calls()[0][1].body.labels).toEqual(['needs-triage', 'check-log'])
+    })
+
+    it('still refuses without credentials or repository', async () => {
+      expect((await githubSink(visitAnn, '# md', ctx({ stagingReview: true, githubRepository: 'o/r' }))).ok).toBe(false)
+      expect((await githubSink(visitAnn, '# md', ctx({ stagingReview: true, githubToken: 'pat' }))).ok).toBe(false)
+      expect(g.$fetch).not.toHaveBeenCalled()
+    })
   })
 
   it('never echoes the token in a failure message', async () => {
