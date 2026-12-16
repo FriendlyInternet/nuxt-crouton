@@ -208,7 +208,8 @@
       "map": "Kaart",
       "cancelled": "Geannuleerde tonen",
       "addLocation": "Locatie Toevoegen",
-      "locationMenu": "Locatie-opties"
+      "locationMenu": "Locatie-opties",
+      "options": "Opties"
     },
     "locationForm": {
       "locationDetails": "Locatiegegevens",

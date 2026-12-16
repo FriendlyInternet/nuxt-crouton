@@ -27,6 +27,15 @@ interface Props {
   isDateUnavailable?: ((date: Date) => boolean) | null
   /** Function to get blocked reason for tooltip */
   getBlockedReason?: ((date: Date) => string | null) | null
+  /**
+   * Month view as loose rows (#5256): this root and the month render as `contents`, the
+   * month's title row sticks at `--bookings-sticky-top` (with the background) and the
+   * weekday row + grid flow on, so a parent scroll area scrolls the grid away while the
+   * title stays. Only the « Calendar » block sets it.
+   */
+  flatMonth?: boolean
+  /** Bookings still loading (#5256): each day cell shows a skeleton dot instead of no indicators. */
+  loading?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -39,7 +48,13 @@ const props = withDefaults(defineProps<Props>(), {
   creatingAtDate: null,
   isDateUnavailable: null,
   getBlockedReason: null,
+  flatMonth: false,
+  loading: false,
 })
+
+/** The month's rows (title, weekdays, grid) as the parent's own rows; the title row sticks. */
+const FLAT_MONTH = 'contents [&>*]:shrink-0 [&>:not(:first-child)]:mx-2 @md:[&>:not(:first-child)]:mx-3 [&>:last-child]:mb-2 [&>:first-child]:sticky [&>:first-child]:top-[var(--bookings-sticky-top,0px)] [&>:first-child]:z-10 [&>:first-child]:bg-default [&>:first-child]:px-2 @md:[&>:first-child]:px-3 [&>:first-child]:pt-2'
+
 
 const emit = defineEmits<{
   'select': [value: Date | null]
@@ -244,7 +259,7 @@ onBeforeUnmount(card.close)
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div :class="flatMonth && currentView === 'month' ? 'contents' : 'flex flex-col gap-3'">
     <!-- Week View -->
     <CroutonCalendarWeek
       v-if="currentView === 'week'"
@@ -291,6 +306,8 @@ onBeforeUnmount(card.close)
 
       <template #day="{ jsDate }">
         <div class="flex flex-col gap-1 mt-1 min-h-[12px] w-fit mx-auto">
+          <!-- Still loading: a skeleton dot, not an empty day (#5256) -->
+          <USkeleton v-if="loading" class="h-2 w-6 rounded-full" data-loading />
           <!-- Hovering opens the ONE shared location card below (#3895) -->
           <div
             v-for="indicator in getIndicatorsForDate(jsDate)"
@@ -316,7 +333,15 @@ onBeforeUnmount(card.close)
 
     <!-- Month View -->
     <!-- hold-key: picking a location tab shrinks the cells, so the strip's held height is measured again (#4516) -->
-    <CroutonCalendarMonth v-else v-model:date="date" :hold-key="maxIndicatorCount" @select="onMonthSelect" @today="emit('today')">
+    <CroutonCalendarMonth
+      v-else
+      v-model:date="date"
+      :class="flatMonth ? FLAT_MONTH : undefined"
+      :data-flat-month="flatMonth ? '' : undefined"
+      :hold-key="maxIndicatorCount"
+      @select="onMonthSelect"
+      @today="emit('today')"
+    >
       <template v-if="$slots['header-start']" #header-start>
         <slot name="header-start" />
       </template>
@@ -377,6 +402,8 @@ onBeforeUnmount(card.close)
 
             <!-- Slot indicators (all locations) -->
             <div class="flex flex-col gap-0.5 mt-0.5 w-fit mx-auto">
+              <!-- Still loading: a skeleton dot, not an empty day (#5256) -->
+              <USkeleton v-if="loading" class="h-1.5 w-4 rounded-full" data-loading />
               <div
                 v-for="indicator in getIndicatorsForDate(jsDate)"
                 :key="indicator.locationId"

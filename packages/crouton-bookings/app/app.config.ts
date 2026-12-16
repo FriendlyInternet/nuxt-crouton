@@ -28,11 +28,13 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': {
     id: 'bookings-calendar',
     name: 'Calendar',
-    description: 'Bookings calendar + availability',
+    description: 'Location tabs, options, calendar, map and list',
     icon: 'i-lucide-calendar',
     component: 'CroutonBookingsLayoutCalendar',
     kind: 'compound',
     category: 'bookings',
+    // #5256: composes the small blocks, fed by one `bookings` copy (the `bookings-calendar` feed)
+    source: 'bookings',
     minWidth: 520,
     // Calendar + list panel; a month grid needs roughly this.
     minHeight: 480,
@@ -109,19 +111,35 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     // Fit (#5154): as tall as its location rows.
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 25,
+    // #5256: `look` — not `style` (Vue parses it as CSS) nor `variant` (the renderer sets it).
+    // Declared here so the renderer's config sanitizer keeps a saved value.
+    defaultConfig: { look: 'list' },
+    configSchema: [
+      {
+        name: 'look',
+        type: 'select',
+        label: 'Style',
+        default: 'list',
+        options: [
+          { label: 'List', value: 'list' },
+          { label: 'Tabs', value: 'tabs' },
+        ],
+      },
+    ],
   },
-  // Atomic: the filter controls (location / cancelled → the bookings store).
+  // Atomic: the Options block (#5256; was Filters, id kept) — Show cancelled + « Carte ».
   'bookings-filters': {
     id: 'bookings-filters',
-    name: 'Filters',
-    description: 'Status / location / cancelled filter controls',
-    icon: 'i-lucide-filter',
+    name: 'Options',
+    description: 'Show cancelled / Map options',
+    icon: 'i-lucide-settings-2',
     component: 'CroutonBookingsLayoutFilters',
     kind: 'atomic',
     category: 'bookings',
     source: 'bookings',
-    minWidth: 240,
-    // Fit height: one row of filter controls (`p-2`/`@md:p-3` + PanelFilters).
+    // The folded ⚙︎ button + padding (block-authoring: minWidth = the narrowest useful form).
+    minWidth: 40,
+    // Fit height: one row — the buttons, or the ⚙︎.
     sizing: { width: 'fill', height: 'hug' },
     defaultSize: 25,
   },
@@ -149,6 +167,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutMap',
     kind: 'atomic',
     category: 'bookings',
+    source: 'bookings',
     minWidth: 260,
     // Fit (#5154): the map draws at the Panel's own map height.
     sizing: { width: 'fill', height: 'hug' },
