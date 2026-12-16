@@ -14,7 +14,8 @@
  * and in month view inside a 480 px-high box the last list item can still be
  * scrolled into view. Owner's phone round (16 Dec): in month view the month title row
  * sticks under the tabs row while the month grid (in no sticky box) scrolls away; and
- * with 8+ locations at 360 px only whole tabs show, the rest in the ⋯ menu.
+ * with 8+ locations at 360 px the tabs are one sideways-scrolling row (as on main) and the
+ * ⋯ menu holds only the manage items (owner's phone test, 16 Dec 18:11).
  *
  * The saved tree is put back afterwards (the PUT rejects `tree: null`, so with
  * nothing saved before, the one-leaf tree stays — as in pill-space.smoke.spec.ts).
@@ -159,8 +160,9 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
     }
   })
 
-  // phone round (16 Dec): « Tous · Centrumplein · Parkzijde · ● » — the third tab was cut to its dot
-  test('at 360 px only whole location tabs show; the rest are in the ⋯ menu', async ({ page, baseURL }) => {
+  // owner phone test (16 Dec 18:11 Bangkok): locations that don't fit stay in one sideways row
+  // (as on main, #4471) — not in the ⋯ menu, which holds only the manage items
+  test('at 360 px the location tabs are one sideways-scrolling row; the ⋯ menu only manages', async ({ page, baseURL }) => {
     test.setTimeout(300000)
     const base = baseURL || 'http://localhost:3000'
     await ensureAuthed(page, base)
@@ -189,34 +191,47 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
       await page.setViewportSize(PHONE)
       const top = await openPreview(page, base, slug)
       const cell = top.locator(':scope > :first-child')
-      // the tabs shown (not the invisible measuring copy) — at least « Tous » and one location
-      const tabs = cell.locator('[role="tab"]:visible')
-      await expect.poll(() => tabs.count(), { timeout: 60000 }).toBeGreaterThanOrEqual(2)
-      // « Tous » + 8 or more locations never fit 360 px: the ⋯ menu shows and holds the rest
-      const total = await cell.locator('[data-measure] [role="tab"]').count()
-      expect(total).toBeGreaterThanOrEqual(9)
-      await expect(cell.getByRole('button', { name: 'Location options' })).toBeVisible()
-      await expect.poll(() => tabs.count()).toBeLessThan(total)
+      // every location is a tab in the one row: « All » + 8 or more locations
+      const tabs = cell.getByRole('tab')
+      await expect.poll(() => tabs.count(), { timeout: 60000 }).toBeGreaterThanOrEqual(9)
+      const total = await tabs.count()
 
-      // every tab shown lies wholly inside the tabs cell, left of the ⋯ — no part tab
-      const fit = await cell.evaluate((c) => {
+      // they don't fit 360 px, so the row scrolls sideways — and never up or down
+      const row = await tabs.first().evaluateHandle(e => e.closest('.overflow-x-auto'))
+      expect(row.asElement(), 'scrolling row').toBeTruthy()
+      const m = await row.evaluate((e: any) => ({ oy: getComputedStyle(e).overflowY, sw: e.scrollWidth, cw: e.clientWidth }))
+      expect(m.oy, 'computed overflow-y').toBe('hidden')
+      expect(m.sw, 'more tabs than fit, so it scrolls sideways').toBeGreaterThan(m.cw)
+
+      // the row ends before the ⋯ and inside the tabs cell: no tab drawn past it, no stray bar
+      const menuButton = cell.getByRole('button', { name: 'Location options' })
+      await expect(menuButton).toBeVisible()
+      const edges = await cell.evaluate((c) => {
         const box = c.getBoundingClientRect()
-        const menu = c.querySelector('[aria-label="Location options"]')?.getBoundingClientRect()
-        const right = Math.min(box.right, menu?.left ?? box.right)
-        return [...c.querySelectorAll('[role="tab"]')]
-          .filter(t => !t.closest('[data-measure]'))
-          .map((t) => {
-            const r = t.getBoundingClientRect()
-            return { left: r.left, right: r.right, inside: r.left >= box.left - 0.5 && r.right <= right + 0.5 }
-          })
+        const list = c.querySelector('.overflow-x-auto')!.getBoundingClientRect()
+        const menu = c.querySelector('[aria-label="Location options"]')!.getBoundingClientRect()
+        return { cellLeft: box.left, cellRight: box.right, rowLeft: list.left, rowRight: list.right, menuLeft: menu.left }
       })
-      expect(fit.length).toBeGreaterThanOrEqual(2)
-      expect(fit.filter(t => !t.inside), JSON.stringify({ fit })).toEqual([])
-      // the tabs that did not fit are in the ⋯ menu (plus the admin's edit lines and Add)
-      const shown = await tabs.count()
-      await cell.getByRole('button', { name: 'Location options' }).click()
-      await expect(page.getByRole('menuitem').first()).toBeVisible()
-      expect(await page.getByRole('menuitem').count()).toBeGreaterThanOrEqual(total - shown)
+      expect(edges.rowLeft, JSON.stringify(edges)).toBeGreaterThanOrEqual(edges.cellLeft - 0.5)
+      expect(edges.rowRight, JSON.stringify(edges)).toBeLessThanOrEqual(edges.menuLeft + 0.5)
+      expect(edges.menuLeft, JSON.stringify(edges)).toBeLessThanOrEqual(edges.cellRight)
+
+      // picking the last location selects it, and it sits wholly inside the row
+      await tabs.last().click()
+      await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
+      await expect.poll(() => tabs.last().evaluate((t) => {
+        const r = t.getBoundingClientRect()
+        const list = t.closest('.overflow-x-auto')!.getBoundingClientRect()
+        return r.left >= list.left - 0.5 && r.right <= list.right + 0.5
+      })).toBe(true)
+
+      // the ⋯ menu holds only the manage items: one edit line per location, then « Add Location »
+      await menuButton.click()
+      const items = page.getByRole('menuitem')
+      await expect(items.first()).toBeVisible()
+      expect(await items.count()).toBe(total)
+      await expect(items.last()).toHaveText(/Add Location/)
+      await expect(page.getByRole('menuitem', { name: 'All', exact: true })).toHaveCount(0)
     }
     finally {
       if (saved) await page.request.put(layoutUrl, { headers, data: { tree: saved } }).catch(() => {})
