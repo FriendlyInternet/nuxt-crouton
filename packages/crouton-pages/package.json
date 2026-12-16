@@ -59,6 +59,7 @@
     "@fyit/crouton-layout": "workspace:0.2.1",
     "@vitejs/plugin-vue": "^6.0.0",
     "unimport-7": "npm:unimport@^7.0.3",
+    "vue-router": "catalog:",
     "yjs": "^13.6.0"
   },
   "peerDependencies": {
