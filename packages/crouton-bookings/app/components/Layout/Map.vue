@@ -12,6 +12,9 @@
  * « Carte » (#5256): while an Options block is mounted on the same store copy
  * (`followShowMap`), it follows the store's `showMap` and renders nothing when it
  * is off, so its pane hugs to 0. Placed alone it shows as before.
+ *
+ * `cooperativeGestures` (#5256, set by the « Calendar » block only): the map takes no
+ * one-finger drags — two fingers pan (MapLibre shows its hint), so the page still scrolls.
  */
 import { computed } from 'vue'
 import type { LocationData } from '../../types/booking'
@@ -24,11 +27,14 @@ const props = withDefaults(defineProps<{
   followShowMap?: boolean
   /** « Carte »: the store's shared map switch. */
   showMap?: boolean
+  /** MapLibre cooperative gestures: one finger scrolls the page, two pan the map. */
+  cooperativeGestures?: boolean
 }>(), {
   locations: () => [],
   selectedLocations: () => [],
   followShowMap: false,
   showMap: false,
+  cooperativeGestures: false,
 })
 
 const emit = defineEmits<{
@@ -53,6 +59,7 @@ const hidden = computed(() => props.followShowMap && !props.showMap)
     <CroutonBookingsPanelMap
       v-else
       fit-all
+      :cooperative-gestures="cooperativeGestures"
       :locations="locations"
       :selected-locations="selectedLocations"
       @toggle-location="(id: string) => emit('toggle-location', id)"

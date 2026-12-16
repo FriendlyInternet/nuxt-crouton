@@ -82,6 +82,12 @@ const currentView = ref<'week' | 'month'>(toView(props.view))
 watch(() => props.view, (v) => { currentView.value = toView(v) })
 // Read (not emitted) by the « Calendar » block, which sticks its calendar row only in week view (#5256).
 defineExpose({ view: currentView })
+/**
+ * Natural + month view (the « Calendar » block, #5256 phone round 16 Dec): this block and
+ * the calendar render as `contents`, so the month's title row can stick under the block's
+ * tabs row while the month grid scrolls away with the list.
+ */
+const flat = computed(() => props.natural && currentView.value === 'month')
 
 const id = useId()
 const { t } = useT()
@@ -97,7 +103,7 @@ const popupOpen = computed({
 </script>
 
 <template>
-  <div class="@container p-2 @md:p-3" :class="natural ? '' : 'h-full overflow-auto'">
+  <div :class="flat ? 'contents' : ['@container p-2 @md:p-3', natural ? '' : 'h-full overflow-auto']" data-calendar-only>
     <CroutonBookingsCalendar
       :bookings="bookings"
       :locations="locations"
@@ -108,6 +114,7 @@ const popupOpen = computed({
       :is-date-unavailable="isDateUnavailable"
       :get-blocked-reason="getBlockedReason"
       :view="currentView"
+      :flat-month="flat"
       :date="date ?? undefined"
       @select="onSelect"
       @day-click="emit('dayClick', $event, dateTap, id)"

@@ -190,10 +190,12 @@ describe('the « Calendar » block composes the small blocks (#5256)', () => {
     shownView.value = 'month'
     await w.vm.$nextTick()
     expect(w.find('[data-part="top"]').classes()).toEqual(expect.arrayContaining(['sticky', 'top-0']))
-    // the Map + List area never collapses to zero under a tall month grid
+    // month view (phone round 16 Dec): the Map + List area has no scroll of its own, so it
+    // never collapses under a tall month grid — the block root scrolls grid + list as one
     const scroll = w.find('[data-part="scroll"]')
-    expect(scroll.classes()).toContain('min-h-48')
-    expect(scroll.classes()).not.toContain('min-h-0')
+    expect(scroll.classes()).toContain('shrink-0')
+    expect(scroll.classes().some(c => /^(overflow-|flex-1|min-h-0)/.test(c))).toBe(false)
+    expect(w.findComponent(List).props('scrollRoot')).toBe(w.find('[data-part-root]').element)
   })
 })
 
@@ -244,5 +246,68 @@ describe('the « Calendar » block keeps its top on screen with sticky', () => {
     const scroll = w.find('[data-part="scroll"]')
     expect(scroll.classes()).toEqual(expect.arrayContaining(['flex-1', 'min-h-48', 'overflow-y-auto']))
     expect(w.findComponent(List).props('scrollRoot')).toBe(scroll.element)
+  })
+})
+
+// #5256 phone round (owner, 16 Dec 12:21 Bangkok): month view sticks the tabs row + the
+// month title row; the month grid scrolls away with the list. The title row's own
+// stickiness lives in Calendar.vue (`flatMonth`) — checked below from its source and,
+// in a real browser, in e2e/bookings-calendar-block.smoke.spec.ts.
+describe('month view: tabs row + month title stay, the month grid scrolls away (#5256)', () => {
+  const calendarSrc = readFileSync(resolve(__dirname, '../app/components/Calendar.vue'), 'utf8')
+  const calendarOnlySrc = readFileSync(resolve(__dirname, '../app/components/Layout/CalendarOnly.vue'), 'utf8')
+  const flatMonth = (calendarSrc.match(/const FLAT_MONTH = '([^']+)'/)?.[1] ?? '').split(/\s+/)
+
+  it('in month view the calendar row is not in a sticky box: the wrapper and the calendar row are `contents`', async () => {
+    const w = mountBound()
+    await w.vm.$nextTick()
+    shownView.value = 'month'
+    await w.vm.$nextTick()
+    expect(w.find('[data-part="sticky"]').classes()).toEqual(['contents'])
+    const row = w.find('[data-part="calendar"]')
+    expect(row.classes()).toEqual(['contents'])
+    expect(row.classes()).not.toContain('sticky')
+    // the tabs row is the sticky part, and it tells the month title where to stick
+    expect(w.find('[data-part="top"]').classes()).toEqual(expect.arrayContaining(['sticky', 'top-0']))
+    expect((w.find('[data-part-root]').element as HTMLElement).style.getPropertyValue('--bookings-sticky-top')).toMatch(/^\d+px$/)
+    // the grid flows with the list: one scroll (the block root), not a fixed grid over a scrolling list
+    expect(w.find('[data-part="scroll"]').classes()).not.toContain('overflow-y-auto')
+    expect(w.findComponent(List).props('scrollRoot')).toBe(w.find('[data-part-root]').element)
+    // back to week: the week strip sticks with the tabs again, list in its own scroll area
+    shownView.value = 'week'
+    await w.vm.$nextTick()
+    expect(w.find('[data-part="calendar"]').classes()).toEqual(['shrink-0'])
+    expect(w.find('[data-part="scroll"]').classes()).toContain('overflow-y-auto')
+  })
+
+  it('the month title row is sticky right under the tabs row; the weekday row and grid are not', () => {
+    // the title row is the month's first child
+    expect(flatMonth).toEqual(expect.arrayContaining([
+      'contents',
+      '[&>:first-child]:sticky',
+      '[&>:first-child]:top-[var(--bookings-sticky-top,0px)]',
+      '[&>:first-child]:z-10',
+      '[&>:first-child]:bg-default',
+    ]))
+    // nothing else in the month sticks (the grid scrolls away)
+    expect(flatMonth.filter(c => c.includes('sticky') && !c.startsWith('[&>:first-child]'))).toEqual([])
+    // the month gets it only when flat; Calendar's own root then is `contents` too
+    expect(calendarSrc).toContain(`:class="flatMonth ? FLAT_MONTH : undefined"`)
+    expect(calendarSrc).toContain(`:class="flatMonth && currentView === 'month' ? 'contents' : 'flex flex-col gap-3'"`)
+    // CalendarOnly goes flat only in natural + month view (placed alone it is unchanged)
+    expect(calendarOnlySrc).toMatch(/const flat = computed\(\(\) => props\.natural && currentView\.value === 'month'\)/)
+    expect(calendarOnlySrc).toContain(':flat-month="flat"')
+  })
+
+  it('the Options cell is vertically centred with the tabs (items-center, not items-start)', () => {
+    const w = mount(LayoutCalendar, { global: { stubs } })
+    const top = w.find('[data-part="top"]').classes()
+    expect(top).toContain('items-center')
+    expect(top).not.toContain('items-start')
+  })
+
+  it('the map in this block takes no one-finger drags: cooperative gestures on', () => {
+    const w = mount(LayoutCalendar, { global: { stubs: { ...stubs, CroutonBookingsLayoutMap: partStub('CroutonBookingsLayoutMap', ['locations', 'selectedLocations', 'followShowMap', 'showMap', 'cooperativeGestures']) } } })
+    expect(w.findComponent({ name: 'CroutonBookingsLayoutMap' }).props('cooperativeGestures')).toBe(true)
   })
 })

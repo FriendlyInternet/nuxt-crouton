@@ -56,7 +56,9 @@ const card = load('BookingCreateCard.vue')
 describe('CroutonBookingsLocationTabs (#4471)', () => {
   // covers: T4
   it('(a) one UTabs that scrolls sideways and never squeezes a tab', () => {
-    const hits = find(tabs.ast, 'UTabs')
+    // the other UTabs is the invisible measuring copy for `overflow: 'menu'` (#5256)
+    const isMeasure = (n: Node) => propsOf(n).some(p => isAttr(p, 'data-measure'))
+    const hits = find(tabs.ast, 'UTabs').filter(h => !h.anc.some(isMeasure))
     expect(hits).toHaveLength(1)
     const ui = directive(hits[0]!.node, 'bind', 'ui') ?? ''
     expect(ui).toContain('SCROLL_ROW_X')
@@ -77,8 +79,11 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
     const menu = find(tabs.ast, 'UDropdownMenu')
     expect(menu).toHaveLength(1)
     expect(menu[0]!.anc.some((a: Node) => a.tag === 'UTabs')).toBe(false)
-    // the rule: canAdd false → no menu button at all
-    expect(directive(menu[0]!.node, 'if')).toContain('canAdd')
+    // the rule: canAdd false → no menu button at all, unless `overflow: 'menu'` hid tabs into it (#5256)
+    expect(directive(menu[0]!.node, 'if')).toBe('showMenu')
+    expect(tabs.source).toMatch(/const showMenu = computed\(\(\) => props\.canAdd \|\| hiddenItems\.value\.length > 0\)/)
+    // hidden tabs only exist once `overflow: 'menu'` measured (the default `scroll` never sets `fitting`)
+    expect(tabs.source).toMatch(/if \(props\.overflow !== 'menu'[^)]*\) return/)
     expect(tabs.source).not.toContain('/bookings/locations')
     expect(tabs.source).not.toContain('/crouton/bookingsLocations')
   })

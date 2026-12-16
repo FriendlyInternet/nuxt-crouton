@@ -12,7 +12,9 @@
  * At phone width it also checks the owner's phone round: the tabs take the free width
  * (Options is only the ⚙︎ column), the week calendar row has no scroll of its own,
  * and in month view inside a 480 px-high box the last list item can still be
- * scrolled into view.
+ * scrolled into view. Owner's phone round (16 Dec): in month view the month title row
+ * sticks under the tabs row while the month grid (in no sticky box) scrolls away; and
+ * with 8+ locations at 360 px only whole tabs show, the rest in the ⋯ menu.
  *
  * The saved tree is put back afterwards (the PUT rejects `tree: null`, so with
  * nothing saved before, the one-leaf tree stays — as in pill-space.smoke.spec.ts).
@@ -122,13 +124,90 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
       await calendarRow.getByRole('button', { name: 'Switch between week and month' }).first().click()
       await expect(calendarRow.getByRole('button', { name: 'Switch between week and month' }).first()).toHaveAttribute('aria-expanded', 'true')
       const scroll = root.locator(':scope > [data-part="scroll"]')
-      expect((await scroll.boundingBox())?.height ?? 0).toBeGreaterThan(100)
       const lastItem = scroll.locator('*:visible').last()
       await lastItem.scrollIntoViewIfNeeded()
       await expect(lastItem).toBeInViewport()
       // the tabs row stays on top while the block scrolls
       const [rootTop, topTop] = await Promise.all([root.evaluate(e => e.getBoundingClientRect().top), top.evaluate(e => e.getBoundingClientRect().top)])
       expect(topTop).toBeGreaterThanOrEqual(rootTop - 1)
+
+      // phone round (16 Dec): in month view the month title row (« décembre 2026 » + arrows)
+      // sticks under the tabs row; the month grid is in no sticky box and scrolls away with the list
+      const titleRow = root.getByRole('button', { name: 'Previous month' }).first().locator('xpath=../..')
+      const grid = root.locator('[data-flat-month] table').first()
+      expect(await titleRow.evaluate(e => getComputedStyle(e).position)).toBe('sticky')
+      expect(await grid.evaluate((el) => {
+        for (let e: Element | null = el; e && !e.hasAttribute('data-part-root'); e = e.parentElement) {
+          if (getComputedStyle(e).position === 'sticky') return true
+        }
+        return false
+      })).toBe(false)
+      // one scroll for grid + list: the Map + List area has none of its own in month view
+      expect(await scroll.evaluate(e => getComputedStyle(e).overflowY)).not.toMatch(/auto|scroll/)
+      // scroll the block: the title stays right under the tabs row, the grid moves up
+      await root.evaluate((el) => { (el as HTMLElement).style.height = '300px'; el.scrollTop = 0 })
+      const rect = (l: Locator) => l.evaluate(e => ({ top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom }))
+      const gridBefore = await rect(grid)
+      const scrolled = await root.evaluate((el) => { el.scrollTop = 150; return el.scrollTop })
+      expect(scrolled).toBeGreaterThan(0)
+      await expect.poll(async () => (await rect(grid)).top).toBeLessThan(gridBefore.top - scrolled + 2)
+      const [topRect, titleRect] = await Promise.all([rect(top), rect(titleRow)])
+      expect(Math.abs(titleRect.top - topRect.bottom)).toBeLessThanOrEqual(2)
+    }
+    finally {
+      if (saved) await page.request.put(layoutUrl, { headers, data: { tree: saved } }).catch(() => {})
+    }
+  })
+
+  // phone round (16 Dec): « Tous · Centrumplein · Parkzijde · ● » — the third tab was cut to its dot
+  test('at 360 px only whole location tabs show; the rest are in the ⋯ menu', async ({ page, baseURL }) => {
+    test.setTimeout(300000)
+    const base = baseURL || 'http://localhost:3000'
+    await ensureBookingLocations(page, base, 8)
+    await ensureAuthed(page, base)
+    const { teamId, slug, headers } = await team(page, base)
+
+    const layoutUrl = `${base}/api/teams/${teamId}/crouton-layouts/default`
+    const before = await page.request.get(layoutUrl, { headers })
+    const saved = before.ok() ? (await before.json().catch(() => null))?.tree ?? null : null
+    try {
+      const put = await page.request.put(layoutUrl, {
+        headers,
+        data: { tree: { renderer: 'panes', root: { type: 'leaf', blockId: 'bookings-calendar' } } },
+      })
+      expect(put.ok(), `layout PUT failed: ${put.status()} ${await put.text()}`).toBeTruthy()
+
+      await page.setViewportSize(PHONE)
+      const top = await openPreview(page, base, slug)
+      const cell = top.locator(':scope > :first-child')
+      // the tabs shown (not the invisible measuring copy) — at least « Tous » and one location
+      const tabs = cell.locator('[role="tab"]:visible')
+      await expect.poll(() => tabs.count(), { timeout: 60000 }).toBeGreaterThanOrEqual(2)
+      // « Tous » + 8 or more locations never fit 360 px: the ⋯ menu shows and holds the rest
+      const total = await cell.locator('[data-measure] [role="tab"]').count()
+      expect(total).toBeGreaterThanOrEqual(9)
+      await expect(cell.getByRole('button', { name: 'Location options' })).toBeVisible()
+      await expect.poll(() => tabs.count()).toBeLessThan(total)
+
+      // every tab shown lies wholly inside the tabs cell, left of the ⋯ — no part tab
+      const fit = await cell.evaluate((c) => {
+        const box = c.getBoundingClientRect()
+        const menu = c.querySelector('[aria-label="Location options"]')?.getBoundingClientRect()
+        const right = Math.min(box.right, menu?.left ?? box.right)
+        return [...c.querySelectorAll('[role="tab"]')]
+          .filter(t => !t.closest('[data-measure]'))
+          .map((t) => {
+            const r = t.getBoundingClientRect()
+            return { left: r.left, right: r.right, inside: r.left >= box.left - 0.5 && r.right <= right + 0.5 }
+          })
+      })
+      expect(fit.length).toBeGreaterThanOrEqual(2)
+      expect(fit.filter(t => !t.inside), JSON.stringify({ fit })).toEqual([])
+      // the tabs that did not fit are in the ⋯ menu (plus the admin's edit lines and Add)
+      const shown = await tabs.count()
+      await cell.getByRole('button', { name: 'Location options' }).click()
+      await expect(page.getByRole('menuitem').first()).toBeVisible()
+      expect(await page.getByRole('menuitem').count()).toBeGreaterThanOrEqual(total - shown)
     }
     finally {
       if (saved) await page.request.put(layoutUrl, { headers, data: { tree: saved } }).catch(() => {})

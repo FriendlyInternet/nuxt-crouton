@@ -15,22 +15,29 @@
  *   3. Map (only while « Carte » is on) + List, in one scroll area handed to the
  *      List as its `scrollRoot`; it keeps at least 12rem
  *
- * Sticky top (#5256 fix round, owner 15 Dec): the top row and, in week view, the calendar
- * row sit in one `sticky top-0` wrapper with the block's background, so they stay on
- * screen while the list scrolls by. In month view the wrapper becomes `contents` and
- * only the top row sticks; the month grid scrolls away with the list. (Keeping the
- * same wrapper in both views means switching never remounts the calendar.)
+ * Sticky top (#5256 fix rounds, owner 15 + 16 Dec): the top row and, in week view, the
+ * calendar row sit in one `sticky top-0` wrapper with the block's background, so they
+ * stay on screen while the list scrolls by. In month view the wrapper becomes `contents`
+ * and so does the calendar (`natural` CalendarOnly → `flatMonth` Calendar): the month's
+ * title row (« décembre 2026 » + arrows + fold handle) sticks right under the top row
+ * (`--bookings-sticky-top` = the top row's measured height) and the month grid scrolls
+ * away with the list. (Keeping the same wrapper in both views means switching never
+ * remounts the calendar.)
  *
  * Height-bound or not: the layout box makes the block root a scroll container
  * (`overflow-auto`) only when the box has a fixed height (Standard / Screen height,
- * or the editor). Read once on mount from the root's computed `overflow-y` — no
- * width/height reading:
- *   - bound → Map + List scroll in their own area (the List's `scrollRoot`, min 12rem);
- *     when the fixed rows don't fit (month view in a short box) the whole block
- *     scrolls as one with the sticky part on top, so the list is never out of reach.
+ * or the editor). Read once on mount from the root's computed `overflow-y`:
+ *   - bound, week view → Map + List scroll in their own area (the List's `scrollRoot`,
+ *     min 12rem) under the sticky week strip.
+ *   - bound, month view → the whole block scrolls as one (the root is the List's
+ *     `scrollRoot`), so the month grid scrolls away with the list under the sticky
+ *     tabs + month title.
  *   - not bound (a box that grows with its content, #5286) → Map + List keep their
  *     natural height with no scroll of their own; the page scroll is the List's
  *     scroll root (`'page'`), and the sticky part sticks to the page.
+ *
+ * The map here takes no one-finger drags (owner phone test, 16 Dec): MapLibre's
+ * cooperative gestures (two fingers to pan, with its hint), so the block still scrolls.
  *
  * Props in, events out, like every block: the `bookings-calendar` feed hands it each
  * part's feed props in `parts` (keyed by block id), and every child event re-emits
@@ -42,6 +49,7 @@
  * must not depend on the layout package.
  */
 import { computed, onMounted, ref } from 'vue'
+import { useElementSize } from '@vueuse/core'
 
 type PartId = 'bookings-locations' | 'bookings-filters' | 'bookings-calendar-only' | 'bookings-map' | 'bookings-list'
 
@@ -66,6 +74,14 @@ const calendar = ref<{ view?: 'week' | 'month' } | null>(null)
 const view = computed(() => (calendar.value?.view === 'month' ? 'month' : 'week'))
 /** Whether the box gives the block a fixed height (it then makes the root a scroll container). */
 const bound = ref(true)
+/** The top row's height: the month title row sticks right under it. */
+const topRow = ref<HTMLElement | null>(null)
+const { height: topHeight } = useElementSize(topRow, undefined, { box: 'border-box' })
+const rootStyle = computed(() => ({ '--bookings-sticky-top': `${Math.round(topHeight.value)}px` }))
+/** Week view in a bound box: Map + List scroll in their own area; otherwise they flow with the block. */
+const ownScroll = computed(() => bound.value && view.value === 'week')
+/** The List's scroll root: its own area, the block root (bound month view) or the page. */
+const listScrollRoot = computed(() => (!bound.value ? 'page' : ownScroll.value ? scrollArea.value : root.value))
 onMounted(() => {
   const y = root.value ? getComputedStyle(root.value).overflowY : ''
   bound.value = y === 'auto' || y === 'scroll' || y === 'hidden' || y === 'clip'
@@ -84,9 +100,9 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
 </script>
 
 <template>
-  <div ref="root" class="@container flex h-full min-h-0 flex-col" data-part-root>
+  <div ref="root" class="@container flex h-full min-h-0 flex-col" :style="rootStyle" data-part-root>
     <div :class="view === 'week' ? 'sticky top-0 z-10 shrink-0 bg-default' : 'contents'" data-part="sticky">
-      <div class="shrink-0 bg-default grid grid-cols-[minmax(0,1fr)_2.5rem] @xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)] items-start gap-2 px-2 pt-2" :class="view === 'week' ? '' : 'sticky top-0 z-10'" data-part="top">
+      <div ref="topRow" class="shrink-0 bg-default grid grid-cols-[minmax(0,1fr)_2.5rem] @xl:grid-cols-[minmax(0,1fr)_minmax(16rem,40%)] items-center gap-2 px-2 pt-2" :class="view === 'week' ? '' : 'sticky top-0 z-10'" data-part="top">
         <CroutonBookingsLayoutLocations
           v-bind="{ ...parts['bookings-locations'], look: 'tabs' }"
           v-on="on('bookings-locations', LOCATIONS_EVENTS)"
@@ -96,7 +112,7 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
           v-on="on('bookings-filters', OPTIONS_EVENTS)"
         />
       </div>
-      <div class="shrink-0" data-part="calendar">
+      <div :class="view === 'week' ? 'shrink-0' : 'contents'" data-part="calendar">
         <CroutonBookingsLayoutCalendarOnly
           ref="calendar"
           v-bind="{ ...parts['bookings-calendar-only'], dateTap: 'auto', view: 'week', allowViewSwitch: true, natural: true }"
@@ -104,14 +120,14 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
         />
       </div>
     </div>
-    <div ref="scrollArea" :class="bound ? 'flex-1 min-h-48 overflow-y-auto' : ''" data-part="scroll">
+    <div ref="scrollArea" :class="ownScroll ? 'flex-1 min-h-48 overflow-y-auto' : 'shrink-0'" data-part="scroll">
       <CroutonBookingsLayoutMap
-        v-bind="parts['bookings-map']"
+        v-bind="{ ...parts['bookings-map'], cooperativeGestures: true }"
         v-on="on('bookings-map', MAP_EVENTS)"
       />
       <CroutonBookingsLayoutList
         v-bind="parts['bookings-list']"
-        :scroll-root="bound ? scrollArea : 'page'"
+        :scroll-root="listScrollRoot"
         v-on="on('bookings-list', LIST_EVENTS)"
       />
     </div>
