@@ -60,7 +60,8 @@ const SwitchStub = defineComponent({
 const ButtonStub = defineComponent({
   name: 'UButton',
   props: ['icon', 'size', 'color', 'variant'],
-  setup: props => () => h('button', { 'data-icon': props.icon }),
+  // renders its default slot like the real UButton, so a row's label is readable
+  setup: (props, { slots }) => () => h('button', { 'data-icon': props.icon }, slots.default?.()),
 })
 const CalendarStub = defineComponent({
   name: 'CroutonBookingsCalendar',
