@@ -377,6 +377,9 @@ jobs:
           CROUTON_FEEDBACK_STAGING_REVIEW: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && 'true' || '' }}
           # The app name for a staging note's issue: its `app:` label and log line (#5350).
           CROUTON_FEEDBACK_APP_NAME: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && inputs.app || '' }}
+          # The commit a feedback note's `Build:` line links to (#5359) — the PR head, not the
+          # merge commit checkout builds. Same gate as NUXT_PUBLIC_CROUTON_REVIEW above.
+          CROUTON_FEEDBACK_BUILD_SHA: ${{ (inputs.environment == 'staging' && (inputs['review-pr'] != '' || (inputs['staging-review-tools'] && inputs['review-pr'] == ''))) && (github.event.pull_request.head.sha || github.sha) || '' }}
           # SEARCH ENGINES (#2244) — only production may be indexed. Read by nuxt-site-config
           # at build; non-indexable makes @nuxtjs/robots serve `Disallow: /` (staging + PR previews).
           NUXT_SITE_ENV: ${{ inputs.environment == 'production' && 'production' || 'staging' }}

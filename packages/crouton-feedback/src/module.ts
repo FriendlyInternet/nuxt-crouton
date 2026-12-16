@@ -301,7 +301,11 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       stagingReview: process.env.CROUTON_FEEDBACK_STAGING_REVIEW === 'true',
       // The app's name for a staging review issue's `app:` label and log line (#5350).
       // Build-time only, no `NUXT_` prefix, server config only (never in `public`).
-      appName: process.env.CROUTON_FEEDBACK_APP_NAME || ''
+      appName: process.env.CROUTON_FEEDBACK_APP_NAME || '',
+      // The commit this build came from, for the note's `Build:` line (#5359). The deploy
+      // sets CROUTON_FEEDBACK_BUILD_SHA to the PR head (checkout builds the merge commit);
+      // otherwise git HEAD. Build-time only, server config only.
+      buildSha: process.env.CROUTON_FEEDBACK_BUILD_SHA || readGitCommit(nuxt.options.rootDir)
     }
     // The reviewer guard reaches crouton-auth through this alias (#4895). Pointing it
     // at a throwing stub when crouton-auth is absent keeps crouton-auth (and its

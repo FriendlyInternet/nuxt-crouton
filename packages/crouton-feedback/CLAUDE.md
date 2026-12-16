@@ -118,7 +118,7 @@ log line with `key: 'staging'` (#5350).
 ```
 Annotate tool → click element → useAnnotate.buildAnnotation()  (capture.ts, pure)
   → POST /api/_feedback         (server/api/feedback.post.ts — the dispatcher)
-    → formatAnnotationMarkdown() + resolveSink(config.sink)
+    → safeUrl(body.url) → formatAnnotationMarkdown(annotation, { buildSha, githubRepository }) + resolveSink(config.sink)
       → one of: webhook | slack | discord | github   (server/sinks/*)
 ```
 
@@ -139,6 +139,12 @@ built-in flag at runtime — don't set one.
 On a staging review build the `github` sink opens one new issue per Send and ignores any
 `githubPr` left on the Worker (#5350). The app name for its `app:` label and log line is baked
 at build from `CROUTON_FEEDBACK_APP_NAME` into server `runtimeConfig.croutonFeedback.appName`.
+
+Every note also carries `URL:` (the full address, cleaned server-side by `safeUrl`: hash
+dropped, values of token/key/code/secret-like params shown as `[removed]`, before the note or
+any sink sees it) and `Build:` (server `croutonFeedback.buildSha`, from
+`CROUTON_FEEDBACK_BUILD_SHA`, which the deploy sets to the PR head commit, else
+`git rev-parse --short HEAD`) (#5359).
 
 A click resolves to its source file via the nearest `data-feedback-src` ancestor,
 stamped at build time by the compiler transform (`transform/sourceStamp.ts`). The
@@ -285,7 +291,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/plugins/tools/specwalk.client.ts` | Registers the Spec-walk tool + body-mounts its panel (`mountOverlayInBody`, the #1039 lesson). |
 | `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. Never annotates our own UI: `[data-crouton-ui]`, `#eruda`, and `.crouton-ui` (the Developer menu inside the initials menu) — `isOurs`. Sends the console visit; an answer with `issueUrl` shows a linked "Ticket #N créé" toast that stays until tapped or closed (`toastLink`, `dismissToast`, #5350). |
 | `src/runtime/components/AnnotateOverlay.vue` | Annotate overlay — highlight + Nuxt UI comment panel. |
-| `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` (selector / source-file / Markdown). Unit-tested. |
+| `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` + `safeUrl` (selector / source-file / Markdown / address cleaning). Unit-tested. |
 | `src/runtime/transform/sourceStamp.ts` | Build-time `data-feedback-src` stamper (compiler transform). Unit-tested. |
 | `src/runtime/server/api/feedback.post.ts` | `POST /api/_feedback` → validates + dispatches to the configured sink. |
 | `src/runtime/server/api/feedback-logs.post.ts` | `POST /api/_feedback/logs` → browser console batches → one `console.log` per entry (Workers Logs), 204. Logic in `server/utils/browserLogs.ts` (`parseBrowserLogs`, `isOwnOrigin`). Tested through real h3 (#4620). |

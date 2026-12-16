@@ -73,6 +73,17 @@ test('CROUTON_FEEDBACK_APP_NAME comes from inputs.app, SOR-gated, on the same bu
   assert.match(build, /^\s+CROUTON_FEEDBACK_APP_NAME:/m)
 })
 
+// covers: T5 (#5359) — the note's Build line names the PR head, under the overlay flag's gate.
+test('CROUTON_FEEDBACK_BUILD_SHA is the PR head sha, gated like NUXT_PUBLIC_CROUTON_REVIEW, on the build step', () => {
+  const sha = lines.filter(l => /^\s+CROUTON_FEEDBACK_BUILD_SHA:/.test(l))
+  assert.equal(sha.length, 1)
+  const overlay = lines.find(l => /^\s+NUXT_PUBLIC_CROUTON_REVIEW:/.test(l))
+  const gate = overlay.match(/\$\{\{ (\(.*\)) && 'true' \|\| '' \}\}/)[1]
+  assert.ok(sha[0].includes(`\${{ ${gate} && (github.event.pull_request.head.sha || github.sha) || '' }}`), sha[0].trim())
+  const build = step("Deploy (build → migrate/deploy in the app's order; PR previews deploy then migrate)")
+  assert.match(build, /^\s+CROUTON_FEEDBACK_BUILD_SHA:/m)
+})
+
 // covers: T3
 test('the PR-tied bridge steps are unchanged', () => {
   const mint = step('Mint Harness App installation id (for review bridge)')

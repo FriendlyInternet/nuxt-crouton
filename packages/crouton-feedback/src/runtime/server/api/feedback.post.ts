@@ -1,6 +1,6 @@
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
-import { formatAnnotationMarkdown, type Annotation } from '../../overlay/capture'
+import { formatAnnotationMarkdown, safeUrl, type Annotation } from '../../overlay/capture'
 import { resolveSink, registeredSinks } from '../sinks'
 import type { FeedbackServerConfig } from '../sinks/types'
 import { reviewerGuard } from '../utils/reviewerGuard'
@@ -18,6 +18,16 @@ import { reviewerGuard } from '../utils/reviewerGuard'
  * token or secret.
  */
 type FeedbackBody = Partial<Annotation>
+
+/**
+ * Clean the page address once (#5359) so neither the note nor any sink sees a secret.
+ * An unusable address is dropped, never passed through raw.
+ */
+function withSafeUrl(body: FeedbackBody): Annotation {
+  const { url, ...rest } = body
+  const clean = safeUrl(url)
+  return (clean ? { ...rest, url: clean } : rest) as Annotation
+}
 
 export default defineEventHandler(async (event) => {
   // Cast at the boundary: the monorepo resolves two h3 versions, so the H3Event
@@ -56,10 +66,11 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const markdown = formatAnnotationMarkdown(body as Annotation)
+  const annotation = withSafeUrl(body)
+  const markdown = formatAnnotationMarkdown(annotation, { sha: config.buildSha, repo: config.githubRepository })
 
   try {
-    const result = await sink(body as Annotation, markdown, { config, event })
+    const result = await sink(annotation, markdown, { config, event })
     return result.ok
       ? { data: { ok: true, ...(result.data ?? {}) }, error: null }
       : { data: null, error: result.error || 'Feedback was not sent' }

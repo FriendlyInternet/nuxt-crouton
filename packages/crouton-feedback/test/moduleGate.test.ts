@@ -15,33 +15,55 @@ vi.mock('@nuxt/kit', async () => {
   }
 })
 
-const run = async (opts: Record<string, unknown>, dev: boolean) => {
+const run = async (opts: Record<string, unknown>, dev: boolean, rootDir = '/tmp/none') => {
   const mod: any = (await import('../src/module')).default
   const nuxt = {
     hook: vi.fn(),
-    options: { dev, rootDir: '/tmp/none', srcDir: '/tmp/none', runtimeConfig: { public: {} } as Record<string, any>, vite: {} }
+    options: { dev, rootDir, srcDir: '/tmp/none', runtimeConfig: { public: {} } as Record<string, any>, vite: {} }
   }
   mod.setup(opts, nuxt)
   return nuxt
 }
 
 describe('module gate for /api/_feedback/logs', () => {
-  const saved = process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
-  const savedStaging = process.env.CROUTON_FEEDBACK_STAGING_REVIEW
-  const savedApp = process.env.CROUTON_FEEDBACK_APP_NAME
+  const ENV_KEYS = [
+    'NUXT_PUBLIC_CROUTON_FEEDBACK',
+    'CROUTON_FEEDBACK_STAGING_REVIEW',
+    'CROUTON_FEEDBACK_APP_NAME',
+    'CROUTON_FEEDBACK_BUILD_SHA'
+  ]
+  const saved = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
+  const restore = (k: string) => {
+    if (saved[k] === undefined) delete process.env[k]
+    else process.env[k] = saved[k]
+  }
   beforeEach(() => {
     addServerHandler.mockClear()
-    delete process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
-    delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
-    delete process.env.CROUTON_FEEDBACK_APP_NAME
+    for (const k of ENV_KEYS) delete process.env[k]
   })
   afterEach(() => {
-    if (saved === undefined) delete process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
-    else process.env.NUXT_PUBLIC_CROUTON_FEEDBACK = saved
-    if (savedStaging === undefined) delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
-    else process.env.CROUTON_FEEDBACK_STAGING_REVIEW = savedStaging
-    if (savedApp === undefined) delete process.env.CROUTON_FEEDBACK_APP_NAME
-    else process.env.CROUTON_FEEDBACK_APP_NAME = savedApp
+    ENV_KEYS.forEach(restore)
+  })
+
+  // covers: T4 (#5359) — the deploy's PR head sha wins, server config only.
+  it('CROUTON_FEEDBACK_BUILD_SHA at build sets the server buildSha, never public', async () => {
+    process.env.CROUTON_FEEDBACK_BUILD_SHA = 'abc1234def5678'
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.buildSha).toBe('abc1234def5678')
+    expect(JSON.stringify(nuxt.options.runtimeConfig.public)).not.toContain('buildSha')
+    expect(JSON.stringify(nuxt.options.runtimeConfig.public)).not.toContain('abc1234def5678')
+  })
+
+  // covers: T4
+  it('without CROUTON_FEEDBACK_BUILD_SHA the buildSha falls back to git HEAD of rootDir', async () => {
+    const nuxt = await run({ enabled: true }, false, process.cwd())
+    expect(nuxt.options.runtimeConfig.croutonFeedback.buildSha).toMatch(/^[0-9a-f]{7,}$/)
+  })
+
+  // covers: T4
+  it('without the env var and without git the buildSha is empty', async () => {
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.buildSha).toBe('')
   })
 
   // covers: T3 (#5350) — the app name is baked at build, server config only.

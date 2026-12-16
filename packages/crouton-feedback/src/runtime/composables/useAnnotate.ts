@@ -173,7 +173,7 @@ async function send(text: string): Promise<void> {
   try {
     const res = await $fetch<FeedbackAnswer>('/api/_feedback', {
       method: 'POST',
-      body: { ...buildAnnotation(p.el, trimmed, window.location.pathname, readEnvProfile()), ...visit }
+      body: { ...buildAnnotation(p.el, trimmed, window.location.pathname, readEnvProfile(), window.location.origin + window.location.pathname + window.location.search), ...visit }
     })
     toastForAnswer(res)
   }
