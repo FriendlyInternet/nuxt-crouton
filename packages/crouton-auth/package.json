@@ -115,7 +115,8 @@
     "typescript": "catalog:",
     "unbuild": "^2.0.0",
     "vitest": "catalog:",
-    "vue": "catalog:"
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "peerDependencies": {
     "@nuxt/ui": "^4.3.0",
