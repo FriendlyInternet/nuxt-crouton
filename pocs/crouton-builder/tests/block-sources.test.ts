@@ -33,6 +33,9 @@ beforeAll(async () => {
 })
 
 const EXPECTED: Record<string, string> = {
+  // #5256: the composed « Calendar » block and the Map read the bookings store too
+  'bookings-calendar': 'bookings',
+  'bookings-map': 'bookings',
   'bookings-locations': 'bookings',
   'bookings-filters': 'bookings',
   'bookings-package-list': 'bookings',
@@ -44,8 +47,8 @@ const EXPECTED: Record<string, string> = {
 }
 
 describe('blocks declare their own store source (#5206)', () => {
-  // covers: T5
-  it('the merged Builder registry declares bookings/sales on exactly the eight blocks', () => {
+  // covers: T5, T6 (#5256 adds bookings-calendar and bookings-map)
+  it('the merged Builder registry declares bookings/sales on exactly the ten blocks', () => {
     const declared = Object.fromEntries(
       Object.entries(registry).filter(([, def]) => def.source).map(([id, def]) => [id, def.source]),
     )

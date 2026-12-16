@@ -208,7 +208,8 @@
       "map": "Carte",
       "cancelled": "Afficher les annulés",
       "addLocation": "Ajouter un Lieu",
-      "locationMenu": "Options des lieux"
+      "locationMenu": "Options des lieux",
+      "options": "Options"
     },
     "locationForm": {
       "locationDetails": "Détails du lieu",

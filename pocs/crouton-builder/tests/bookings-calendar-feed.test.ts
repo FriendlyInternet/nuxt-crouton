@@ -110,6 +110,7 @@ beforeEach(() => {
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useFetch', useFetchStub)
   vi.stubGlobal('useTeam', () => ({ currentTeam: ref({ id: TEAM }) }))
+  vi.stubGlobal('useTeamState', () => ({ teamId: ref(null) }))
   vi.stubGlobal('useCan', () => ref(true))
   vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   vi.stubGlobal('useNotify', () => ({ warning: () => {} }))

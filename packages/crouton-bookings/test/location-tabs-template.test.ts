@@ -174,3 +174,35 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
     }
   })
 })
+
+// #5256 phone round (owner, 16 Dec): the « Calendar » block's location tabs are the sideways
+// row from main (#4471) — not « the tabs that don't fit go into the ⋯ menu ».
+describe('« Calendar » block location tabs: one sideways row, the ⋯ only manages (#5256)', () => {
+  const locations = load('Layout/Locations.vue')
+
+  it('the tabs look renders the shared row with no overflow mode', () => {
+    const hits = find(locations.ast, 'CroutonBookingsLocationTabs')
+    expect(hits).toHaveLength(1)
+    expect(hasProp(hits[0]!.node, 'overflow')).toBe(false)
+    expect(hasProp(hits[0]!.node, 'show-all')).toBe(true)
+  })
+
+  it('LocationTabs has no overflow prop and no hidden-tab picks: every tab in one scrolling row, the selected one scrolled into view', () => {
+    expect(tabs.source).not.toMatch(/overflow\?:/)
+    expect(tabs.source).not.toContain('pick-leading')
+    const hits = find(tabs.ast, 'UTabs')
+    expect(hits).toHaveLength(1)
+    expect(directive(hits[0]!.node, 'bind', 'items')).toBe('items')
+    expect(directive(hits[0]!.node, 'bind', 'ui')).toContain('SCROLL_ROW_X')
+    expect(tabs.source).toMatch(/scrollIntoView\(\{ inline: 'nearest'/)
+  })
+
+  it('the tab row takes the free width; the ⋯ menu holds only the manage items', () => {
+    const wrap = find(tabs.ast, 'div').find(h => h.node.props.some((p: Node) => isAttr(p, 'ref') && p.value?.content === 'tabsWrap'))!
+    const cls = propsOf(wrap.node).find(p => isAttr(p, 'class'))?.value?.content ?? ''
+    expect(cls.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
+    const menu = find(tabs.ast, 'UDropdownMenu')[0]!
+    expect(directive(menu.node, 'bind', 'items')).toBe('menuItems')
+    expect(tabs.source).toMatch(/const menuItems = computed\(\(\) => locationMenuItems\(/)
+  })
+})
