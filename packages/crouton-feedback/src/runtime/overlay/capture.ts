@@ -32,6 +32,8 @@ export interface Annotation {
   env: EnvProfile | null
   /** ISO timestamp. */
   createdAt: string
+  /** The console visit it was sent from (#5350) — set by Annotate on dev/review builds only. */
+  visit?: { session: string, start: number }
 }
 
 /** Build-time source-stamp attribute (see transform/sourceStamp.ts). */

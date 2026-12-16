@@ -63,6 +63,16 @@ test('the build-time guard flag is SOR-gated; the overlay flag still turns on fo
   assert.match(overlay[0], SOR)
 })
 
+// covers: T4 (#5350) — the app name is baked only on the staging-only build, next to the guard flag.
+test('CROUTON_FEEDBACK_APP_NAME comes from inputs.app, SOR-gated, on the same build step as the guard flag', () => {
+  const name = lines.filter(l => /^\s+CROUTON_FEEDBACK_APP_NAME:/.test(l))
+  assert.equal(name.length, 1)
+  assert.match(name[0], new RegExp(`inputs.environment == 'staging' && ${SOR.source}\\) && inputs\\.app \\|\\| ''`))
+  const build = step("Deploy (build → migrate/deploy in the app's order; PR previews deploy then migrate)")
+  assert.match(build, /^\s+CROUTON_FEEDBACK_STAGING_REVIEW:/m)
+  assert.match(build, /^\s+CROUTON_FEEDBACK_APP_NAME:/m)
+})
+
 // covers: T3
 test('the PR-tied bridge steps are unchanged', () => {
   const mint = step('Mint Harness App installation id (for review bridge)')

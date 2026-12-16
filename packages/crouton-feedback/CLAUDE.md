@@ -109,6 +109,9 @@ one visit's console entries:
 
 `scripts/check-log.mjs` (run by the label router for the `check-log` label) reads it and comments
 that visit's counts and its error and warning lines on the ticket.
+The visit's session and page-load time live in `tools/console-visit.ts` (set by the console plugin).
+Annotate calls its `flush()` before Send and sends `visit: { session, start }`; the sink writes the
+log line with `key: 'staging'` (#5350).
 
 ## Feedback flow (Annotate → sink)
 
@@ -133,6 +136,10 @@ while `/api/_feedback/logs` stays open (#4620). Caveat: a Worker var
 `NUXT_CROUTON_FEEDBACK_STAGING_REVIEW` set by hand in Cloudflare could still override the
 built-in flag at runtime — don't set one.
 
+On a staging review build the `github` sink opens one new issue per Send and ignores any
+`githubPr` left on the Worker (#5350). The app name for its `app:` label and log line is baked
+at build from `CROUTON_FEEDBACK_APP_NAME` into server `runtimeConfig.croutonFeedback.appName`.
+
 A click resolves to its source file via the nearest `data-feedback-src` ancestor,
 stamped at build time by the compiler transform (`transform/sourceStamp.ts`). The
 sink is chosen by `croutonFeedback.sink` (env `NUXT_CROUTON_FEEDBACK_SINK`):
@@ -142,7 +149,7 @@ sink is chosen by `croutonFeedback.sink` (env `NUXT_CROUTON_FEEDBACK_SINK`):
 | `webhook` | generic JSON `POST {annotation, markdown}` | `NUXT_CROUTON_FEEDBACK_WEBHOOK_URL` |
 | `slack` | Slack incoming webhook (Block Kit) | `NUXT_CROUTON_FEEDBACK_SLACK_URL` |
 | `discord` | Discord webhook (embed) | `NUXT_CROUTON_FEEDBACK_DISCORD_URL` |
-| `github` | issue/PR comment (App token, PAT fallback) | `NUXT_CROUTON_FEEDBACK_GITHUB_*` |
+| `github` | PR comment; on a staging review build (`stagingReview`) a new issue labelled `app:<app>`, `needs-triage`, `check-log`, with the visit's log line (App token, PAT fallback) | `NUXT_CROUTON_FEEDBACK_GITHUB_*` |
 
 Credentials/URLs stay in **server** `runtimeConfig.croutonFeedback`, never the
 client bundle. Configure via the `croutonFeedback.feedback` module option or env:
@@ -276,7 +283,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/components/SpecWalkOverlay.vue` | The non-blocking walk panel — a **stock Nuxt UI `UDrawer` in non-modal mode** (`:modal="false" :overlay="false"`, `direction="bottom"`): no backdrop, so the app stays interactive while you perform each gesture (the reason it isn't a `USlideover`/`UModal`, which trap the page). Content in the `#body` slot; steps, `data-handoff` outline tracker (rAF), verdicts, `lgtm <id>` Export. **Minimize + dismiss via the native handle (#1180):** the drawer's own snap points (`[0.4, 0.92]`) — drag the grab handle down to a peek, up for the full walk, or all the way down to **dismiss** (`open→false`). **No ✕** on the drawer; when dismissed a floating **re-entry pill** (`started && !open`, bottom-centre) re-opens it without the Plan → walk round-trip, and the pill's own ✕ (`end()`) fully leaves the session. State (idx/verdicts/notes/scope) is module-singleton + localStorage, so snapping/dismissing loses nothing. Readable walk text (base-size behaviour, un-muted steps). Standard-utility styling only (no arbitrary Tailwind — see the gotcha). |
 | `src/runtime/overlay/envProfile.ts` | **Environment profile (#1181)** — a dependency-free `readEnvProfile(win?, nav?)` → `{ device, os, browser, viewportW/H, dpr, touch, orientation, ua }` (UA heuristic; `null` on server) + `formatEnv` one-liner. Stamped onto the Spec-walk sign-off export (`specwalk-data.exportText`'s new `env` arg, via `useSpecWalk`) and the Annotate payload (`capture.ts` `Annotation.env` / `buildAnnotation`, via `useAnnotate`), so every sign-off / feedback says WHERE it was checked. Pure + testable. |
 | `src/runtime/plugins/tools/specwalk.client.ts` | Registers the Spec-walk tool + body-mounts its panel (`mountOverlayInBody`, the #1039 lesson). |
-| `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. Never annotates our own UI: `[data-crouton-ui]`, `#eruda`, and `.crouton-ui` (the Developer menu inside the initials menu) — `isOurs`. |
+| `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. Never annotates our own UI: `[data-crouton-ui]`, `#eruda`, and `.crouton-ui` (the Developer menu inside the initials menu) — `isOurs`. Sends the console visit; an answer with `issueUrl` shows a linked "Ticket #N créé" toast that stays until tapped or closed (`toastLink`, `dismissToast`, #5350). |
 | `src/runtime/components/AnnotateOverlay.vue` | Annotate overlay — highlight + Nuxt UI comment panel. |
 | `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` (selector / source-file / Markdown). Unit-tested. |
 | `src/runtime/transform/sourceStamp.ts` | Build-time `data-feedback-src` stamper (compiler transform). Unit-tested. |
@@ -284,6 +291,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/server/api/feedback-logs.post.ts` | `POST /api/_feedback/logs` → browser console batches → one `console.log` per entry (Workers Logs), 204. Logic in `server/utils/browserLogs.ts` (`parseBrowserLogs`, `isOwnOrigin`). Tested through real h3 (#4620). |
 | `src/runtime/tools/console-capture.ts` | Early capture buffer (#1080), replayed into eruda; wall-clock `t` + `onRecord` hook (#4620). |
 | `src/runtime/tools/console-serialize.ts` | Pure `serializeConsoleArgs` / `redactLogText` / `capBytes` — the redaction boundary for shipped logs (#4620). |
+| `src/runtime/tools/console-visit.ts` | The current visit's `{ session, start, flush }` — `setConsoleVisit` (console plugin) / `getConsoleVisit` (Annotate) / `resetConsoleVisit` (tests); `null` on builds without the console plugin (#5350). |
 | `src/runtime/tools/console-ship.ts` | Pure `createConsoleShipper` (queue/limit/repeat) + `packBatches` (≤50 entries, ≤48 KB bodies) + `createLogSend` (sendBeacon on hide, else fetch) + `wrapFetchForLogs` (failed fetch → entry) (#4620). |
 | `src/runtime/server/sinks/` | `types.ts` (`FeedbackSink`), `webhook.ts` · `slack.ts` · `discord.ts` · `github.ts` (the four sinks), `index.ts` (`resolveSink`). |
 | `src/runtime/server/utils/githubApp.ts` | Dependency-free WebCrypto App-token mint used by the `github` sink. Unit-tested. |

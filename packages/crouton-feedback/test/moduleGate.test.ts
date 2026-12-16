@@ -28,16 +28,34 @@ const run = async (opts: Record<string, unknown>, dev: boolean) => {
 describe('module gate for /api/_feedback/logs', () => {
   const saved = process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
   const savedStaging = process.env.CROUTON_FEEDBACK_STAGING_REVIEW
+  const savedApp = process.env.CROUTON_FEEDBACK_APP_NAME
   beforeEach(() => {
     addServerHandler.mockClear()
     delete process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
     delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
+    delete process.env.CROUTON_FEEDBACK_APP_NAME
   })
   afterEach(() => {
     if (saved === undefined) delete process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
     else process.env.NUXT_PUBLIC_CROUTON_FEEDBACK = saved
     if (savedStaging === undefined) delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
     else process.env.CROUTON_FEEDBACK_STAGING_REVIEW = savedStaging
+    if (savedApp === undefined) delete process.env.CROUTON_FEEDBACK_APP_NAME
+    else process.env.CROUTON_FEEDBACK_APP_NAME = savedApp
+  })
+
+  // covers: T3 (#5350) — the app name is baked at build, server config only.
+  it('CROUTON_FEEDBACK_APP_NAME=velo at build sets the server appName, never public', async () => {
+    process.env.CROUTON_FEEDBACK_APP_NAME = 'velo'
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.appName).toBe('velo')
+    expect(JSON.stringify(nuxt.options.runtimeConfig.public)).not.toContain('appName')
+  })
+
+  // covers: T3
+  it('without CROUTON_FEEDBACK_APP_NAME the appName is empty', async () => {
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.appName).toBe('')
   })
 
   // covers: T5 — the staging review flag is baked in at build (#5295).

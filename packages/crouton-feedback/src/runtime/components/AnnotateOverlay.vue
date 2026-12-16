@@ -8,7 +8,7 @@ import { useAnnotate } from '../composables/useAnnotate'
  * (overlay/capture.ts) are reused unchanged. Mounted into the host app's context
  * by `plugins/tools/annotate.client.ts`.
  */
-const { selecting, hover, panel, sending, toast, closePanel, send } = useAnnotate()
+const { selecting, hover, panel, sending, toast, toastLink, closePanel, send, dismissToast } = useAnnotate()
 
 const text = ref('')
 watch(panel, (p) => { if (p) text.value = '' })
@@ -62,7 +62,28 @@ function onSend(): void {
       class="fixed bottom-16 left-1/2 -translate-x-1/2 rounded-lg bg-inverted px-3.5 py-2 text-sm text-inverted shadow-lg"
       style="z-index: 2147483647"
     >
-      {{ toast }}
+      <!-- a ticket Send opened (#5350): a link that stays until tapped or closed -->
+      <div v-if="toastLink" class="flex items-center gap-2">
+        <ULink
+          :to="toastLink"
+          target="_blank"
+          external
+          class="text-inverted underline"
+          @click="dismissToast"
+        >
+          {{ toast }}
+        </ULink>
+        <UButton
+          icon="i-lucide-x"
+          variant="ghost"
+          size="xs"
+          aria-label="Close"
+          @click="dismissToast"
+        />
+      </div>
+      <template v-else>
+        {{ toast }}
+      </template>
     </div>
   </div>
 </template>
