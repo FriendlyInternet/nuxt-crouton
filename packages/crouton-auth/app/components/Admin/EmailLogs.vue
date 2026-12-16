@@ -3,6 +3,7 @@
  * Admin Email Logs Component
  *
  * Shows auth email log history with stats, filtering, and error details.
+ * On a phone each email is an AdminEmailLogCard; from lg it is a table (#5339).
  * Scoped to the current team's member emails.
  *
  * @example
@@ -12,6 +13,18 @@
  * <AdminEmailLogs ref="logs" hide-header />
  * ```
  */
+import { provide } from 'vue'
+import EmailLogCard, {
+  EMAIL_LOG_SHOW_ERROR,
+  STATUS_ORDER,
+  formatDate,
+  reasonKey,
+  statusConfig,
+  statusOf,
+  typeOf,
+  type EmailLogRow
+} from './EmailLogCard.vue'
+
 interface Props {
   /** Hide the heading + refresh row (the page draws its own CroutonPageHeader); the description stays (#4929) */
   hideHeader?: boolean
@@ -24,25 +37,12 @@ withDefaults(defineProps<Props>(), {
 const { t } = useT()
 const { teamSlug } = useTeamContext()
 
-interface EmailLogRow {
-  emailType: string
-  recipientEmail: string
-  status: string
-  sentAt: string | null
-  createdAt: string | null
-  error?: string | null
-  /** Server-derived problem flag (#3508) */
-  problem?: boolean
-  problemReason?: 'failed' | 'bounced' | 'complained' | 'no-answer' | null
-}
-
 interface EmailLogStats {
   total: number
-  sent: number
-  pending: number
-  failed: number
+  /** Accepted by the receiving mail server — never a problem (#3508) */
+  delivered: number
   /** Rows the server flags as a problem (#3508) */
-  problem?: number
+  problem: number
 }
 
 // Filters
@@ -97,60 +97,16 @@ function refresh() {
 
 defineExpose({ refresh, pending })
 
-// Status config
-// (#3509) all seven delivery statuses; `sent` is blue = sent, waiting for the provider
-const STATUS_ORDER = ['sent', 'delivered', 'delayed', 'pending', 'failed', 'bounced', 'complained']
-
-const statusConfig: Record<string, { color: string, icon: string, label: string }> = {
-  sent: { color: 'info', icon: 'i-lucide-send', label: 'emailLogs.statusSent' },
-  delivered: { color: 'success', icon: 'i-lucide-check-circle', label: 'emailLogs.statusDelivered' },
-  delayed: { color: 'warning', icon: 'i-lucide-hourglass', label: 'emailLogs.statusDelayed' },
-  pending: { color: 'warning', icon: 'i-lucide-clock', label: 'emailLogs.statusPending' },
-  failed: { color: 'error', icon: 'i-lucide-x-circle', label: 'emailLogs.statusFailed' },
-  bounced: { color: 'error', icon: 'i-lucide-mail-x', label: 'emailLogs.statusBounced' },
-  complained: { color: 'error', icon: 'i-lucide-flag', label: 'emailLogs.statusComplained' }
-}
-
-// Problem reason → label. A problem row always shows a reason (never shown as healthy).
-const reasonKeys: Record<string, string> = {
-  'no-answer': 'emailLogs.reasonNoAnswer',
-  'bounced': 'emailLogs.reasonBounced',
-  'complained': 'emailLogs.reasonComplained',
-  'failed': 'emailLogs.reasonFailed'
-}
-
-// Display helpers — keep fallback logic out of the template
-const unknownStatus = { color: 'neutral', icon: 'i-lucide-circle', label: 'emailLogs.statusUnknown' }
-const unknownType = { icon: 'i-lucide-mail', label: 'emailLogs.typeUnknown' }
-
-function statusOf(row: EmailLogRow) {
-  return statusConfig[row.status] ?? unknownStatus
-}
-
-function typeOf(row: EmailLogRow) {
-  return typeConfig[row.emailType] ?? unknownType
-}
-
 const problemCount = computed(() => stats.value?.problem ?? 0)
 
-function reasonKey(row: EmailLogRow) {
-  return reasonKeys[row.problemReason ?? ''] ?? 'emailLogs.reasonFailed'
-}
+// Cards add up (#5339): Totaal = Afgeleverd + Onderweg + Problemen — `delivered` is never a problem
+const inTransit = computed(() => Math.max(0, (stats.value?.total ?? 0) - (stats.value?.delivered ?? 0) - (stats.value?.problem ?? 0)))
 
-// Highlight problem rows: soft red background + 3px red left edge (inset, no width shift)
-const tableMeta = {
-  class: {
-    tr: (row: { original: EmailLogRow }) =>
-      row.original.problem ? 'bg-error/5 shadow-[inset_3px_0_0_var(--ui-error)]' : ''
-  }
-}
-
-// Email type config
-const typeConfig: Record<string, { icon: string, label: string }> = {
-  'verification': { icon: 'i-lucide-mail-check', label: 'emailLogs.typeVerification' },
-  'password-reset': { icon: 'i-lucide-key-round', label: 'emailLogs.typePasswordReset' },
-  'invitation': { icon: 'i-lucide-user-plus', label: 'emailLogs.typeInvitation' },
-  'magic-link': { icon: 'i-lucide-wand-2', label: 'emailLogs.typeMagicLink' }
+// Highlight problem rows in the table: CroutonTable passes no row `meta` to UTable,
+// so each cell tints itself; the first cell also draws the 3px red left edge (inset, no width shift)
+function problemCellClass(row: EmailLogRow, first = false) {
+  if (!row.problem) return ''
+  return first ? 'bg-error/5 -m-4 p-4 shadow-[inset_3px_0_0_var(--ui-error)]' : 'bg-error/5 -m-4 p-4'
 }
 
 const typeOptions = [
@@ -176,15 +132,16 @@ const columns = [
   { accessorKey: 'createdAt', header: t('emailLogs.createdAt') }
 ]
 
-function formatDate(date: string | Date | null) {
-  if (!date) return '—'
-  return new Date(date).toLocaleString()
-}
+// The collection list (phone) hides every default column it would otherwise add
+const hideDefaultColumns = { select: true, createdAt: true, updatedAt: true, createdBy: true, updatedBy: true, presence: true, actions: true }
 
 function showError(error: string | null | undefined) {
   selectedError.value = error ?? ''
   showErrorModal.value = true
 }
+
+// The phone cards' ⚠ button opens the same modal (#5339)
+provide(EMAIL_LOG_SHOW_ERROR, showError)
 </script>
 
 <template>
@@ -226,48 +183,60 @@ function showError(error: string | null | undefined) {
       />
     </div>
 
-    <!-- Stats Cards -->
+    <!-- Stats Cards: Totaal = Afgeleverd + Onderweg + Problemen (#5339) -->
     <div
       v-if="stats"
       class="grid grid-cols-2 gap-4 sm:grid-cols-4"
     >
       <UCard>
         <div class="text-center">
-          <p class="text-2xl font-bold">
+          <p
+            data-stat="total"
+            class="text-2xl font-bold"
+          >
             {{ stats.total }}
           </p>
           <p class="text-sm text-muted">
-            {{ t('emailLogs.totalEmails') }}
+            {{ t('emailLogs.cardTotal') }}
           </p>
         </div>
       </UCard>
       <UCard>
         <div class="text-center">
-          <p class="text-2xl font-bold text-success">
-            {{ stats.sent }}
+          <p
+            data-stat="delivered"
+            class="text-2xl font-bold text-success"
+          >
+            {{ stats.delivered ?? 0 }}
           </p>
           <p class="text-sm text-muted">
-            {{ t('emailLogs.statusSent') }}
+            {{ t('emailLogs.statusDelivered') }}
           </p>
         </div>
       </UCard>
       <UCard>
         <div class="text-center">
-          <p class="text-2xl font-bold text-warning">
-            {{ stats.pending }}
+          <p
+            data-stat="inTransit"
+            class="text-2xl font-bold text-info"
+          >
+            {{ inTransit }}
           </p>
           <p class="text-sm text-muted">
-            {{ t('emailLogs.statusPending') }}
+            {{ t('emailLogs.cardInTransit') }}
           </p>
         </div>
       </UCard>
       <UCard>
         <div class="text-center">
-          <p class="text-2xl font-bold text-error">
-            {{ stats.failed }}
+          <p
+            data-stat="problem"
+            class="text-2xl font-bold text-error"
+          >
+            {{ problemCount }}
           </p>
           <p class="text-sm text-muted">
-            {{ t('emailLogs.statusFailed') }}
+            {{ t('emailLogs.cardProblems') }}
           </p>
         </div>
       </UCard>
@@ -289,29 +258,46 @@ function showError(error: string | null | undefined) {
       />
     </div>
 
-    <!-- Logs Table -->
-    <UTable
-      :data="logs"
+    <!-- Logs: cards on a phone, a table from lg (#5339) -->
+    <CroutonCollection
+      v-if="logs.length > 0"
+      stateless
+      collection=""
+      layout="mobile-friendly"
+      :rows="logs"
       :columns="columns"
-      :loading="pending"
-      :meta="tableMeta"
+      :card-component="EmailLogCard"
+      :hide-default-columns="hideDefaultColumns"
     >
       <template #emailType-cell="{ row }">
-        <div class="flex items-center gap-2">
+        <div
+          data-problem-cell
+          class="flex items-center gap-2"
+          :class="problemCellClass(row.original, true)"
+        >
           <UIcon
             :name="typeOf(row.original).icon"
-            class="size-4 text-muted-foreground"
+            class="size-4 text-muted"
           />
           <span>{{ t(typeOf(row.original).label) }}</span>
         </div>
       </template>
 
       <template #recipientEmail-cell="{ row }">
-        <span class="font-mono text-sm">{{ row.original.recipientEmail }}</span>
+        <div
+          data-problem-cell
+          :class="problemCellClass(row.original)"
+        >
+          <span class="font-mono text-sm">{{ row.original.recipientEmail }}</span>
+        </div>
       </template>
 
       <template #status-cell="{ row }">
-        <div class="flex flex-col gap-1">
+        <div
+          data-problem-cell
+          class="flex flex-col gap-1"
+          :class="problemCellClass(row.original)"
+        >
           <div class="flex items-center gap-2">
             <UBadge
               :color="(statusOf(row.original).color as any)"
@@ -329,6 +315,7 @@ function showError(error: string | null | undefined) {
               variant="ghost"
               color="error"
               size="xs"
+              :aria-label="t('emailLogs.errorDetails')"
               @click="showError(row.original.error)"
             />
           </div>
@@ -343,13 +330,23 @@ function showError(error: string | null | undefined) {
       </template>
 
       <template #sentAt-cell="{ row }">
-        <span class="text-sm text-muted">{{ formatDate(row.original.sentAt) }}</span>
+        <div
+          data-problem-cell
+          :class="problemCellClass(row.original)"
+        >
+          <span class="text-sm text-muted">{{ formatDate(row.original.sentAt) }}</span>
+        </div>
       </template>
 
       <template #createdAt-cell="{ row }">
-        <span class="text-sm text-muted">{{ formatDate(row.original.createdAt) }}</span>
+        <div
+          data-problem-cell
+          :class="problemCellClass(row.original)"
+        >
+          <span class="text-sm text-muted">{{ formatDate(row.original.createdAt) }}</span>
+        </div>
       </template>
-    </UTable>
+    </CroutonCollection>
 
     <!-- Empty State -->
     <div

@@ -299,7 +299,9 @@
   "emailLogs": {
     "title": "Email Logs",
     "description": "View all authentication emails sent to team members.",
-    "totalEmails": "Total emails",
+    "cardTotal": "Total",
+    "cardInTransit": "In transit",
+    "cardProblems": "Problems",
     "type": "Type",
     "recipient": "Recipient",
     "status": "Status",

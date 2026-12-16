@@ -299,7 +299,9 @@
   "emailLogs": {
     "title": "E-mail logs",
     "description": "Bekijk alle authenticatie-e-mails verstuurd naar teamleden.",
-    "totalEmails": "Totaal e-mails",
+    "cardTotal": "Totaal",
+    "cardInTransit": "Onderweg",
+    "cardProblems": "Problemen",
     "type": "Type",
     "recipient": "Ontvanger",
     "status": "Status",
