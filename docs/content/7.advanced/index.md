@@ -1,33 +1,29 @@
 ---
 title: Advanced Topics
-description: Advanced patterns and techniques for complex Nuxt Crouton implementations
+description: Team scoping, conditional fields, bulk actions and rate limiting in a crouton app
 icon: i-lucide-settings
 ---
 
 # Advanced Topics
 
-This section covers advanced patterns and techniques for more complex use cases with Nuxt Crouton.
+What crouton does for you beyond a single collection, and how to build on it.
 
 ## What's Covered
 
 ::card-group
   ::card{title="Team-Based Auth" to="/advanced/team-based-auth" icon="i-lucide-users"}
-  Implement multi-tenant applications with team scoping on all queries and mutations.
+  How each team's data stays separate, how team switching works, and how roles limit access.
   ::
 
   ::card{title="Conditional Fields" to="/advanced/conditional-fields" icon="i-lucide-sliders-horizontal"}
-  Show or hide form fields based on other field values or user permissions.
+  Show a form field only when another field has a value.
   ::
 
-  ::card{title="Bulk Operations" to="/advanced/bulk-operations" icon="i-lucide-layout-grid"}
-  Handle batch updates, deletes, and other operations on multiple records.
-  ::
-
-  ::card{title="Optimistic Updates" to="/advanced/optimistic-updates" icon="i-lucide-zap"}
-  Update the UI immediately while mutations are in progress for a snappier experience.
+  ::card{title="Bulk Actions" to="/advanced/bulk-operations" icon="i-lucide-layout-grid"}
+  Delete many rows from the table, update many from your own code — and why there are no optimistic updates.
   ::
 
   ::card{title="Rate Limiting" to="/advanced/rate-limiting" icon="i-lucide-shield-check"}
-  Protect authentication endpoints from abuse with configurable rate limits.
+  The sign-in rate limit crouton-auth always turns on.
   ::
 ::
