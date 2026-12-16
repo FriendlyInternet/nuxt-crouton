@@ -64,9 +64,21 @@ async function setTeam(id: string | undefined) {
   await vi.advanceTimersByTimeAsync(50)
 }
 
-function startPlugin() {
-  const nuxtApp = { hook: vi.fn(), callHook: vi.fn(), payload: { data: {} } }
+/**
+ * Run the plugin as Nuxt does: setup, then `app:mounted` (where it reads the session,
+ * #4429), then wait for its dynamic import of the sync code.
+ */
+async function startPlugin() {
+  const hooks: Record<string, Array<() => unknown>> = {}
+  const nuxtApp = {
+    hook: vi.fn((name: string, fn: () => unknown) => { (hooks[name] ||= []).push(fn) }),
+    callHook: vi.fn(),
+    payload: { data: {} },
+    runWithContext: (fn: () => unknown) => fn()
+  }
   ;(collectionSyncPlugin as any)(nuxtApp)
+  for (const fn of hooks['app:mounted'] ?? []) fn()
+  await vi.dynamicImportSettled()
   return nuxtApp
 }
 
@@ -79,6 +91,7 @@ beforeEach(() => {
   vi.stubGlobal('$fetch', vi.fn(async (_url: string, opts: { query: { teamId: string } }) => ({ token: 'tok', teamId: opts.query.teamId })))
   vi.stubGlobal('WebSocket', FakeWebSocket)
   vi.stubGlobal('useTeamContext', () => ({ teamId: teamRef }))
+  vi.stubGlobal('useSession', () => ({ isAuthenticated: ref(true) }))
 })
 
 afterEach(() => {
@@ -90,7 +103,7 @@ afterEach(() => {
 describe('collection-sync plugin follows a settled team (#4777)', () => {
   // covers: T1
   it('a team that appears after load with no navigation joins its room once', async () => {
-    startPlugin()
+    await startPlugin()
     await settle()
     expect(sockets).toHaveLength(0)
 
@@ -104,7 +117,7 @@ describe('collection-sync plugin follows a settled team (#4777)', () => {
   // covers: T2
   it('T → undefined → T within the settle time stays connected', async () => {
     teamRef.value = 'T'
-    startPlugin()
+    await startPlugin()
     await settle()
     expect(sockets).toHaveLength(1)
     sockets[0]!.readyState = FakeWebSocket.OPEN
@@ -120,7 +133,7 @@ describe('collection-sync plugin follows a settled team (#4777)', () => {
   // covers: T3
   it('a real switch T1 → T2 leaves T1\'s room and joins T2\'s', async () => {
     teamRef.value = 'T1'
-    startPlugin()
+    await startPlugin()
     await settle()
     expect(sockets).toHaveLength(1)
     sockets[0]!.readyState = FakeWebSocket.OPEN
@@ -136,7 +149,7 @@ describe('collection-sync plugin follows a settled team (#4777)', () => {
   // covers: T4
   it('the load flicker T → X → T keeps the single T socket and never joins X', async () => {
     teamRef.value = 'T'
-    startPlugin()
+    await startPlugin()
     await setTeam('X')
     await setTeam('T')
     await settle()
@@ -149,7 +162,7 @@ describe('collection-sync plugin follows a settled team (#4777)', () => {
   // covers: T7
   it('sign-out: a team that stays empty past the settle time leaves the room', async () => {
     teamRef.value = 'T'
-    startPlugin()
+    await startPlugin()
     await settle()
     expect(sockets).toHaveLength(1)
     sockets[0]!.readyState = FakeWebSocket.OPEN

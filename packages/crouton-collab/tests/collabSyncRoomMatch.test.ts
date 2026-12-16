@@ -72,9 +72,21 @@ async function flush() {
   await new Promise(r => setTimeout(r, COLLECTION_SYNC_SETTLE_MS + 50))
 }
 
-function startPlugin() {
-  const nuxtApp = { hook: vi.fn(), callHook: vi.fn(), payload: { data: {} } }
+/**
+ * Run the plugin as Nuxt does: setup, then `app:mounted` (where it reads the session,
+ * #4429), then wait for its dynamic import of the sync code.
+ */
+async function startPlugin() {
+  const hooks: Record<string, Array<() => unknown>> = {}
+  const nuxtApp = {
+    hook: vi.fn((name: string, fn: () => unknown) => { (hooks[name] ||= []).push(fn) }),
+    callHook: vi.fn(),
+    payload: { data: {} },
+    runWithContext: (fn: () => unknown) => fn()
+  }
   ;(collectionSyncPlugin as any)(nuxtApp)
+  for (const fn of hooks['app:mounted'] ?? []) fn()
+  await vi.dynamicImportSettled()
   return nuxtApp
 }
 
@@ -93,6 +105,7 @@ beforeEach(() => {
   vi.stubGlobal('$fetch', vi.fn(async (_url: string, opts: { query: { teamId: string } }) => ({ token: 'tok', teamId: opts.query.teamId })))
   vi.stubGlobal('WebSocket', FakeWebSocket)
   vi.stubGlobal('useTeamContext', () => ({ teamId: teamRef }))
+  vi.stubGlobal('useSession', () => ({ isAuthenticated: ref(true) }))
   vi.stubGlobal('useRouter', () => ({ afterEach: (cb: () => void) => afterEachCallbacks.push(cb) }))
 })
 
@@ -105,7 +118,7 @@ describe('server signal ↔ browser sync room (#4746)', () => {
   // covers: T5
   it('the room the real plugin joins is the room the server signals', async () => {
     teamRef.value = 'seed:org:test1'
-    startPlugin()
+    await startPlugin()
     await flush()
     expect(sockets).toHaveLength(1)
 
@@ -120,7 +133,7 @@ describe('server signal ↔ browser sync room (#4746)', () => {
   // covers: T6
   it('a signal for team B never reaches team A\'s room (worker mode)', async () => {
     teamRef.value = 'seed:org:test1'
-    startPlugin()
+    await startPlugin()
     await flush()
 
     const fetchSpy = fakeWorkerFetch()
@@ -147,7 +160,7 @@ describe('server signal ↔ browser sync room (#4746)', () => {
   // covers: T7
   it('the browser room follows the team: a wrong first id, then each team switch, moves it', async () => {
     teamRef.value = 'admin'
-    startPlugin()
+    await startPlugin()
     await flush()
     expect(sockets).toHaveLength(1)
     expect(socketRoomKey(sockets[0]!)).toBe('admin:sync:team:admin:sync')
@@ -167,7 +180,7 @@ describe('server signal ↔ browser sync room (#4746)', () => {
 
   it('a navigation that keeps the same team opens no new socket', async () => {
     teamRef.value = 'seed:org:test1'
-    startPlugin()
+    await startPlugin()
     await flush()
     navigate('seed:org:test1')
     await flush()
@@ -176,7 +189,7 @@ describe('server signal ↔ browser sync room (#4746)', () => {
 
   it('a remote versions bump in the joined room fires crouton:remoteChange', async () => {
     teamRef.value = 'seed:org:test1'
-    const nuxtApp = startPlugin()
+    const nuxtApp = await startPlugin()
     await flush()
     const socket = sockets[0]!
     socket.readyState = FakeWebSocket.OPEN
