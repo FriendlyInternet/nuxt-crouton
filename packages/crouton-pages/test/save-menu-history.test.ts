@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * #5025 (was #4935) — the editor toolbar's History icon and Save.
+ * #5025 (was #4935), #5196 — the editor toolbar's History and Save.
  *
  * Rule: "not saved yet" shows in exactly one place in the top bar. With Activité
- * (crouton-events) that is a dot on the History icon, next to one plain Save (no chip, no
- * arrow). Without Activité there is no History; Save keeps the dot and an arrow whose menu
+ * (crouton-events) that is a dot on one plain Save (no arrow), and History is an item in
+ * the ⋯ menu (#5196). Without Activité there is no History; Save keeps the dot and an arrow whose menu
  * holds only "Reset to last save". A new page shows a plain Create button.
  *
  * Mounts the real SaveSplitButton.vue and Toolbar.vue: vitest.config.ts stubs every .vue it
@@ -21,6 +21,9 @@ import { resolve } from 'node:path'
 import { parse, compileScript } from 'vue/compiler-sfc'
 import { transformWithEsbuild } from 'vite'
 
+// Toolbar reads the viewport via @vueuse/core (#5196); laptop width here (⋯ is a menu).
+const isPhone = ref(false)
+
 // Compile a real SFC (script setup + inlined template) into a component, resolving its
 // `vue` imports to the runtime this test uses. Auto-imports (useT, …) come from globals.
 async function loadSfc(rel: string) {
@@ -32,6 +35,7 @@ async function loadSfc(rel: string) {
   const load = new Function('require', 'module', 'exports', code)
   load((id: string) => {
     if (id === 'vue') return Vue
+    if (id === '@vueuse/core') return { useBreakpoints: () => ({ smaller: () => isPhone }), breakpointsTailwind: {} }
     throw new Error(`unexpected import ${id} in ${rel}`)
   }, module, module.exports)
   return module.exports.default
@@ -101,40 +105,40 @@ const mountToolbar = (extra: Record<string, unknown>) =>
   mount(Toolbar, { props: { ...toolbarProps, action: 'update', pageId: 'p1', ...extra }, global: { components } })
 
 describe('Toolbar History icon and Save (#5025 T2)', () => {
-  // covers: T2
-  it('with Activité and unsaved: the dot wraps the History icon, Save has no chip, and there is no Save menu', () => {
+  // covers: T2, #5196 T6
+  it('with Activité and unsaved: the one dot wraps Save, there is no History icon in the bar, and no Save menu', () => {
     eventsInstalled = true
     const wrapper = mountToolbar({ unsaved: true })
 
     const dots = wrapper.findAll('[data-review="editor-not-saved"]')
     expect(dots).toHaveLength(1)
     expect(dots[0]!.attributes('data-show')).toBe('true')
-    expect(dots[0]!.find('button[data-icon="i-lucide-history"]').exists()).toBe(true)
+    expect(dots[0]!.find('button[type="submit"]').exists()).toBe(true)
 
     const save = wrapper.findAll('button[type="submit"]')
     expect(save).toHaveLength(1)
     expect(save[0]!.attributes('data-icon')).toBe('i-lucide-save')
-    expect(save[0]!.element.closest('[data-chip]')).toBeNull()
 
+    expect(wrapper.find('button[data-icon="i-lucide-history"]').exists()).toBe(false)
     expect(wrapper.find('[data-review="editor-save-menu"]').exists()).toBe(false)
     expect(wrapper.find('[data-split-button]').exists()).toBe(false)
   })
 
-  // covers: T2
-  it('with Activité and nothing unsaved: no visible dot anywhere in the toolbar', () => {
+  // covers: T2, #5196 T6
+  it('with Activité and nothing unsaved: no visible dot anywhere in the toolbar; History is a ⋯ item', () => {
     eventsInstalled = true
     const wrapper = mountToolbar({ unsaved: false })
 
-    expect(wrapper.find('button[data-icon="i-lucide-history"]').exists()).toBe(true)
+    expect(wrapper.find('[data-menu-item][data-icon="i-lucide-history"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-chip]').filter(c => c.attributes('data-show') === 'true')).toHaveLength(0)
   })
 
-  // covers: T2
-  it('with Activité: clicking the History icon makes the toolbar emit show-history', async () => {
+  // covers: T2, #5196 T6
+  it('with Activité: picking History in ⋯ makes the toolbar emit show-history', async () => {
     eventsInstalled = true
     const wrapper = mountToolbar({ unsaved: false })
 
-    await wrapper.find('button[data-icon="i-lucide-history"]').trigger('click')
+    await wrapper.find('[data-menu-item][data-icon="i-lucide-history"]').trigger('click')
     expect(wrapper.emitted('show-history')).toHaveLength(1)
   })
 

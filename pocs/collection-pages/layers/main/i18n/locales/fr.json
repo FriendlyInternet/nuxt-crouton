@@ -1,0 +1,12 @@
+{
+  "main": {
+    "collections": {
+      "topics": {
+        "title": "Topics"
+      },
+      "articles": {
+        "title": "Articles"
+      }
+    }
+  }
+}

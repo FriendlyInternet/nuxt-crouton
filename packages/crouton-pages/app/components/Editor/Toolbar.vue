@@ -2,41 +2,45 @@
 /**
  * PageEditor Toolbar
  *
- * The action bar at the top of the workspace editor. Deliberately slim: the
- * left side holds only the two controls you flip often — Status and Visibility
- * — plus a single Settings button that opens the roomy SettingsPanel slideover
- * (page type, parent, layout, navigation/chrome toggles and the scoped access
- * code all live there now, not inline). The right side keeps the action group:
- * AI generator, preview, open-in-public, delete/cancel and save.
+ * One bar at the top of the page editor (#5196):
+ *   back · page name · language · ⋯ · Save
+ * with the Content / Settings / SEO tabs (default slot) on their own row on a
+ * phone and sharing the row from @2xl.
+ *
+ * - Back shows at every width when the host can close (`showClose`, the public
+ *   edit drawer: emits `close`); otherwise only below @lg with `showBack`
+ *   (the workspace slideover: emits `back`). There is no separate ×.
+ * - ⋯ holds status, visibility, Preview, History (with Activité), Open
+ *   (published only), Generate (AI) and Delete (asks first). Below `lg` it is a
+ *   bottom sheet: status and visibility update in place (each with a line saying
+ *   what it means), History and Preview open inside the sheet as a second screen
+ *   (the host fills the `#history` / `#preview` slots; ← returns to the menu), and
+ *   Open / Generate / Delete close it. From `lg` it is a dropdown menu with
+ *   status / visibility sub-menus, and History / Preview emit to the host's panels.
+ * - Save carries the one "not saved yet" dot.
  *
  * @example
  * <CroutonPagesEditorToolbar
- *   v-model:status="state.status"
- *   v-model:visibility="state.visibility"
  *   :action="action"
+ *   :title="currentTitle"
  *   v-model:status="state.status"
  *   v-model:visibility="state.visibility"
  *   :is-regular-page="isRegularPage"
  *   :is-saving="isSaving"
+ *   :unsaved="isUnsaved"
  *   :show-close="showClose"
  *   :page-id="state.id"
  *   :public-url="publicUrl"
- *   :status="state.status"
- *   @show-settings="showSettings = true"
  *   @show-ai-generator="showAiGenerator = true"
  *   @show-preview="showPreview = true"
+ *   @show-history="showHistory = true"
  *   @cancel="emit('cancel')"
  *   @delete="handleDelete"
  *   @close="emit('close')"
  * />
  */
-
-interface DropdownItem {
-  label: string
-  icon?: string
-  slot?: string
-  onSelect?: () => void
-}
+import { ref, computed, watch, useSlots } from 'vue'
+import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 
 interface StatusConfigEntry {
   color: string
@@ -49,34 +53,45 @@ interface VisibilityConfigEntry {
   label: string
 }
 
+interface ActionItem {
+  key: 'preview' | 'history' | 'open' | 'generate'
+  label: string
+  icon: string
+  disabled?: boolean
+  onSelect: () => void
+}
+
 interface Props {
   /** 'create' or 'update' */
   action: 'create' | 'update'
+  /** The page name in the editing locale, shown truncated in the bar (#5196) */
+  title?: string
   /** Current page status */
   status: string
   /** Current page visibility */
   visibility: string
-  /** Whether to show the AI generator button (regular pages only) */
+  /** Whether to show the AI generator action (regular pages only) */
   isRegularPage: boolean
   /** Whether AI package is available */
   hasAi?: boolean
   /** Whether the save action is in progress */
   isSaving: boolean
-  /** Something is unsaved: a loud Save, plus the dot on the History icon (or on Save without Activité) (#4743, #5025) */
+  /** Something is unsaved: a loud Save carrying the one "not saved yet" dot (#4743, #5196) */
   unsaved?: boolean
-  /** Whether to show the X close button (used by InlineEditor) */
+  /** The host can close the editor (InlineEditor): back shows at every width and emits `close` */
   showClose?: boolean
-  /** Whether to show the leading back arrow (mobile workspace slideover) */
+  /** Whether to show the leading back arrow below @lg (mobile workspace slideover) */
   showBack?: boolean
   /** Current page ID (used for delete check) */
   pageId?: string | null
-  /** Public URL for the open-in-public button */
+  /** Public URL for the open-in-public action */
   publicUrl?: string | null
   /** Locales the page can be edited in; the language menu shows only when there are 2+ */
   localeOptions?: Array<{ value: string, label: string }>
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  title: '',
   showClose: false,
   showBack: false,
   pageId: null,
@@ -88,6 +103,16 @@ const props = withDefaults(defineProps<Props>(), {
 
 /** The locale all translatable fields follow (v-model:editing-locale) */
 const editingLocale = defineModel<string>('editingLocale', { default: '' })
+
+/**
+ * The phone ⋯ sheet: closed, the menu, or one of its second screens (History /
+ * Preview). A model so the host can close it (e.g. after restoring a version) and
+ * keep its live preview running while the Preview screen shows.
+ */
+type MoreSheet = 'closed' | 'menu' | 'history' | 'preview'
+const sheet = defineModel<MoreSheet>('sheet', { default: 'closed' })
+
+const slots = useSlots()
 
 const emit = defineEmits<{
   'update:status': [value: string]
@@ -104,23 +129,19 @@ const emit = defineEmits<{
 
 const { t } = useT()
 
-// History reads the Activité log, so the History icon only shows when that app is installed (#5025)
+// History reads the Activité log, so the History action only shows when that app is installed (#5025)
 const hasHistory = useCroutonApps().hasApp('events')
 
-// The status / visibility menus (#2326): the toolbar owns their labels, icons and
-// items; picking one emits the new value, the editor writes it into the record.
+// Phone vs laptop (#5196): ⋯ is a bottom sheet below `lg`, a dropdown menu from `lg`.
+const isPhone = useBreakpoints(breakpointsTailwind).smaller('lg')
+
+// The status / visibility choices (#2326): the toolbar owns their labels and
+// icons; picking one emits the new value, the editor writes it into the record.
 const statusConfig: Record<string, StatusConfigEntry> = {
   draft: { color: 'warning', icon: 'i-lucide-pencil', label: t('pages.status.draft') },
   published: { color: 'success', icon: 'i-lucide-check', label: t('pages.status.published') },
   archived: { color: 'error', icon: 'i-lucide-archive', label: t('pages.status.archived') },
 }
-const statusDropdownItems = computed<DropdownItem[][]>(() => [
-  Object.entries(statusConfig).map(([status, config]) => ({
-    label: config.label,
-    slot: status,
-    onSelect: () => emit('update:status', status),
-  })),
-])
 const visibilityConfig: Record<string, VisibilityConfigEntry> = {
   public: { icon: 'i-lucide-globe', label: t('pages.visibility.public') },
   members: { icon: 'i-lucide-users', label: t('pages.visibility.members') },
@@ -128,19 +149,23 @@ const visibilityConfig: Record<string, VisibilityConfigEntry> = {
   scoped: { icon: 'i-lucide-key-round', label: t('pages.visibility.scoped') },
   hidden: { icon: 'i-lucide-eye-off', label: t('pages.visibility.hidden') },
 }
-const visibilityDropdownItems = computed<DropdownItem[][]>(() => [
-  Object.entries(visibilityConfig).map(([visibility, config]) => ({
-    label: config.label,
-    slot: visibility,
-    onSelect: () => emit('update:visibility', visibility),
-  })),
-])
+const statusKeys = Object.keys(statusConfig)
+const visibilityKeys = Object.keys(visibilityConfig)
 
-// Mobile overflow menu (shown below @lg): the secondary actions that are
-// individual buttons on wide screens collapse into a single "⋯" dropdown so the
-// toolbar stays one clean row on a phone. Status + Save + Close stay visible.
-// Derived bits are hoisted into their own small computeds so the item-builder
-// below stays a flat, low-branch assembler.
+const statusItems = computed(() => statusKeys.map(s => ({
+  label: statusConfig[s]!.label,
+  type: 'checkbox' as const,
+  checked: s === props.status,
+  onSelect: () => emit('update:status', s),
+})))
+const visibilityItems = computed(() => visibilityKeys.map(v => ({
+  label: visibilityConfig[v]!.label,
+  icon: visibilityConfig[v]!.icon,
+  type: 'checkbox' as const,
+  checked: v === props.visibility,
+  onSelect: () => emit('update:visibility', v),
+})))
+
 const showAiAction = computed(() => props.isRegularPage && props.hasAi)
 const canDelete = computed(() => props.action === 'update' && !!props.pageId)
 // Open the published public page in a new tab. Handled via onSelect + window.open
@@ -152,8 +177,25 @@ function openPublic() {
   }
 }
 
-// Delete keeps a guard: a nested "Delete? → confirm" step, mirroring the
-// two-click CroutonConfirmButton used on wide screens.
+// The ⋯ actions, shared by the laptop menu and the phone sheet (where Preview /
+// History open a second screen instead, see sheetActionRows).
+const actionItems = computed<ActionItem[]>(() => {
+  const items: ActionItem[] = [
+    { key: 'preview', label: t('pages.editor.preview'), icon: 'i-lucide-eye', onSelect: () => emit('show-preview') },
+  ]
+  if (hasHistory && props.action === 'update') {
+    items.push({ key: 'history', label: t('pages.editor.history'), icon: 'i-lucide-history', onSelect: () => emit('show-history') })
+  }
+  if (props.publicUrl) {
+    items.push({ key: 'open', label: t('pages.editor.open'), icon: 'i-lucide-external-link', disabled: props.status !== 'published', onSelect: openPublic })
+  }
+  if (showAiAction.value) {
+    items.push({ key: 'generate', label: t('pages.editor.generate'), icon: 'i-lucide-sparkles', onSelect: () => emit('show-ai-generator') })
+  }
+  return items
+})
+
+// Delete keeps a guard: a nested "Delete? → confirm" step.
 const deleteGroup = computed(() => [{
   label: t('common.delete'),
   icon: 'i-lucide-trash-2',
@@ -166,6 +208,144 @@ const deleteGroup = computed(() => [{
   }]
 }])
 
+// Laptop ⋯ menu: status + visibility sub-menus · actions · delete
+const overflowItems = computed(() => {
+  const current = [
+    {
+      label: statusConfig[props.status]?.label ?? props.status,
+      icon: statusConfig[props.status]?.icon,
+      children: statusItems.value,
+    },
+    {
+      label: visibilityConfig[props.visibility]?.label ?? props.visibility,
+      icon: visibilityConfig[props.visibility]?.icon,
+      children: visibilityItems.value,
+    },
+  ]
+  const groups: any[][] = [current, actionItems.value]
+  if (canDelete.value) groups.push(deleteGroup.value)
+  return groups
+})
+
+// Phone ⋯ sheet: status / visibility update in place; History / Preview open a
+// second screen; Open / Generate / Delete close it; the first Delete tap only asks.
+const moreOpen = computed({
+  get: () => sheet.value !== 'closed',
+  set: (open: boolean) => { sheet.value = open ? 'menu' : 'closed' }
+})
+const confirmDelete = ref(false)
+watch(moreOpen, (o) => {
+  if (!o) confirmDelete.value = false
+})
+/** History or Preview showing inside the sheet: it grows to almost full height. */
+const sheetPanel = computed(() => (sheet.value === 'history' || sheet.value === 'preview') ? sheet.value : null)
+const sheetPanelTitle = computed(() => {
+  if (sheetPanel.value === 'history') return t('pages.editor.history')
+  return props.status === 'draft' ? t('pages.editor.draftPreview') : t('pages.editor.pagePreview')
+})
+const drawerUi = computed(() => sheetPanel.value
+  ? { content: 'h-[95dvh] max-h-[95dvh]', body: 'flex flex-col flex-1 min-h-0 gap-3' }
+  : { content: 'max-h-[85dvh]', body: 'flex flex-col gap-4 min-h-0 overflow-y-auto' })
+
+interface SheetRow {
+  key: string
+  label: string
+  icon: string
+  color: 'neutral' | 'error'
+  variant: 'ghost' | 'solid'
+  class?: string
+  trailingIcon?: string
+  disabled?: boolean
+  /** false: the tap keeps the sheet open (the first Delete tap only asks) */
+  closes?: boolean
+  onSelect: () => void
+}
+
+// Status row: the active one solid in its colour, the others outline neutral
+const sheetStatusButtons = computed(() => statusKeys.map((s) => {
+  const active = s === props.status
+  return {
+    key: s,
+    label: statusConfig[s]!.label,
+    icon: statusConfig[s]!.icon,
+    variant: active ? 'solid' as const : 'outline' as const,
+    color: (active ? statusConfig[s]!.color : 'neutral') as any,
+    closes: false,
+    onSelect: () => emit('update:status', s),
+  }
+}))
+
+// Visibility: each option with its one grey line; picking keeps the sheet open
+const sheetVisibilityRows = computed<Array<SheetRow & { hint: string }>>(() => visibilityKeys.map(v => ({
+  key: `visibility-${v}`,
+  label: visibilityConfig[v]!.label,
+  hint: t(`pages.visibilityHint.${v}`),
+  icon: visibilityConfig[v]!.icon,
+  color: 'neutral',
+  variant: 'ghost',
+  trailingIcon: v === props.visibility ? 'i-lucide-check' : undefined,
+  closes: false,
+  onSelect: () => emit('update:visibility', v),
+})))
+
+// Actions · delete (+ confirm once asked). Preview / History open their second
+// screen when the host fills the slot; otherwise they emit like the laptop menu.
+const sheetActionRows = computed<SheetRow[]>(() => {
+  const actions: SheetRow[] = actionItems.value.map((item) => {
+    const row: SheetRow = { ...item, color: 'neutral', variant: 'ghost' }
+    if ((item.key === 'history' || item.key === 'preview') && slots[item.key]) {
+      const panel = item.key
+      row.closes = false
+      row.trailingIcon = 'i-lucide-chevron-right'
+      row.onSelect = () => { sheet.value = panel }
+    }
+    return row
+  })
+  return [...actions, ...deleteRows.value]
+})
+
+const deleteRows = computed<SheetRow[]>(() => {
+  if (!canDelete.value) return []
+  const rows: SheetRow[] = [{
+    key: 'delete',
+    label: t('common.delete'),
+    icon: 'i-lucide-trash-2',
+    color: 'error',
+    variant: 'ghost',
+    class: 'mt-2 border-t border-default pt-3',
+    closes: false,
+    onSelect: () => { confirmDelete.value = true },
+  }]
+  if (confirmDelete.value) {
+    rows.push({
+      key: 'delete-confirm',
+      label: t('pages.editor.confirmDelete'),
+      icon: 'i-lucide-trash-2',
+      color: 'error',
+      variant: 'solid',
+      onSelect: () => emit('delete'),
+    })
+  }
+  return rows
+})
+
+function pick(row: { onSelect: () => void, closes?: boolean }) {
+  row.onSelect()
+  if (row.closes !== false) moreOpen.value = false
+}
+
+// Save: loud while unsaved
+const saveVariant = computed(() => (props.unsaved ? 'solid' : 'outline'))
+const saveColor = computed(() => (props.unsaved ? 'primary' : 'neutral'))
+
+// Back: at every width when the host can close (emits close), else below @lg only (emits back)
+const showBackButton = computed(() => props.showBack || props.showClose)
+const backClass = computed(() => (props.showClose ? 'shrink-0' : 'shrink-0 @lg:hidden'))
+function onBack() {
+  if (props.showClose) emit('close')
+  else emit('back')
+}
+
 // Language menu: short code on the trigger, full name as the aria-label.
 const showLanguage = computed(() => props.localeOptions.length > 1)
 const currentLocale = computed(() => props.localeOptions.find(o => o.value === editingLocale.value))
@@ -177,127 +357,32 @@ const languageItems = computed(() => [
     onSelect: () => { editingLocale.value = o.value }
   }))
 ])
-
-// Secondary actions (open / AI). Status, visibility and settings are
-// NOT here anymore: status + visibility are their own always-visible icon
-// dropdowns in the bar, and settings is a tab in the editor body.
-const overflowItems = computed(() => {
-  const main: any[] = []
-  if (props.publicUrl) {
-    main.push({ label: t('pages.editor.open'), icon: 'i-lucide-external-link', disabled: props.status !== 'published', onSelect: openPublic })
-  }
-  if (showAiAction.value) {
-    main.push({ label: t('pages.editor.generate'), icon: 'i-lucide-sparkles', onSelect: () => emit('show-ai-generator') })
-  }
-  return canDelete.value ? [main, deleteGroup.value] : [main]
-})
 </script>
 
 <template>
-  <!-- One consolidated bar: back · status · visibility · tabs · language · preview · ⋯ · save -->
+  <!-- One bar (#5196): back · title · language · ⋯ · save; tabs below on a phone -->
   <div class="@container flex flex-wrap @2xl:flex-nowrap items-center gap-1 min-h-11 px-2 py-1.5 border-b border-default bg-elevated/30">
-    <!-- Back (mobile workspace slideover only — desktop keeps the sidebar visible) -->
+    <!-- Back — replaces the ×: every width when the host can close, else mobile workspace only -->
     <UButton
-      v-if="showBack"
-      class="@lg:hidden shrink-0"
+      v-if="showBackButton"
+      :class="backClass"
       variant="ghost"
       color="neutral"
       icon="i-lucide-arrow-left"
       size="sm"
       :aria-label="t('common.back')"
-      @click="emit('back')"
+      data-review="editor-back"
+      @click="onBack"
     />
 
-    <!-- Status — colored LED, label appears when there's room -->
-    <UDropdownMenu :items="statusDropdownItems" :content="{ align: 'start' }">
-      <UButton
-        variant="ghost"
-        color="neutral"
-        size="xs"
-        class="shrink-0 px-1.5 @2xl:px-2"
-        :aria-label="statusConfig[status]?.label"
-      >
-        <span
-          :class="[
-            'block size-3 rounded-full',
-            `bg-${statusConfig[status]?.color || 'warning'}`
-          ]"
-        />
-        <span class="hidden @2xl:inline">{{ statusConfig[status]?.label }}</span>
-      </UButton>
-
-      <template #draft="{ item }">
-        <span class="flex items-center gap-2">
-          <span class="block size-2.5 rounded-full bg-warning" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-      <template #published="{ item }">
-        <span class="flex items-center gap-2">
-          <span class="block size-2.5 rounded-full bg-success" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-      <template #archived="{ item }">
-        <span class="flex items-center gap-2">
-          <span class="block size-2.5 rounded-full bg-error" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-    </UDropdownMenu>
-
-    <!-- Visibility — single icon dropdown, always visible, sitting by status -->
-    <UDropdownMenu :items="visibilityDropdownItems" :content="{ align: 'start' }">
-      <UButton
-        variant="ghost"
-        color="neutral"
-        size="xs"
-        class="shrink-0 px-1.5"
-        :icon="visibilityConfig[visibility]?.icon || 'i-lucide-globe'"
-        :aria-label="visibilityConfig[visibility]?.label"
-      />
-
-      <template #public="{ item }">
-        <span class="flex items-center gap-2">
-          <UIcon name="i-lucide-globe" class="size-4 text-muted" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-      <template #members="{ item }">
-        <span class="flex items-center gap-2">
-          <UIcon name="i-lucide-users" class="size-4 text-muted" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-      <template #admin="{ item }">
-        <span class="flex items-center gap-2">
-          <UIcon name="i-lucide-shield" class="size-4 text-muted" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-      <template #scoped="{ item }">
-        <span class="flex items-center gap-2">
-          <UIcon name="i-lucide-key-round" class="size-4 text-muted" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-      <template #hidden="{ item }">
-        <span class="flex items-center gap-2">
-          <UIcon name="i-lucide-eye-off" class="size-4 text-muted" />
-          {{ (item as any).label }}
-        </span>
-      </template>
-    </UDropdownMenu>
+    <!-- Page name in the editing locale -->
+    <span class="min-w-0 flex-1 truncate text-sm font-medium @2xl:flex-none @2xl:max-w-48" data-review="editor-title">{{ title }}</span>
 
     <!-- Tabs (#2114) — share the row with the controls from @2xl up; on a phone
          the slot drops to its own full-width row below (order-last + basis-full); -my-1.5 + items-end lets its underline sit on the bar's border-b (#5139). -->
     <div class="order-last basis-full min-w-0 @2xl:order-none @2xl:basis-0 @2xl:flex-1 overflow-x-auto -my-1.5 self-stretch flex items-end">
       <slot />
     </div>
-
-    <!-- Spacer: pushes language · preview · ⋯ · save to the right edge on a phone
-         (from @2xl the tabs slot is the flex-1 spacer). -->
-    <div class="flex-1 @2xl:hidden" aria-hidden="true" />
 
     <!-- Language — icon + short code; multi-locale apps only -->
     <UDropdownMenu v-if="showLanguage" :items="languageItems" :content="{ align: 'end' }">
@@ -313,20 +398,19 @@ const overflowItems = computed(() => {
       </UButton>
     </UDropdownMenu>
 
-    <!-- Preview -->
+    <!-- ⋯ — a bottom sheet on a phone, a menu from lg -->
     <UButton
+      v-if="isPhone"
       class="shrink-0"
       variant="ghost"
       color="neutral"
+      icon="i-lucide-ellipsis-vertical"
       size="xs"
-      icon="i-lucide-eye"
-      :aria-label="t('pages.editor.preview')"
-      @click="emit('show-preview')"
+      :aria-label="t('common.more', 'More')"
+      data-review="editor-more"
+      @click="moreOpen = true"
     />
-
-    <!-- Trailing actions: ⋯ overflow · cancel(create) · save · close -->
-    <!-- Overflow (preview / open / AI / delete) — one clean icon menu -->
-    <UDropdownMenu :items="overflowItems" :content="{ align: 'end' }">
+    <UDropdownMenu v-else :items="overflowItems" :content="{ align: 'end' }">
       <UButton
         class="shrink-0"
         variant="ghost"
@@ -334,54 +418,42 @@ const overflowItems = computed(() => {
         icon="i-lucide-ellipsis-vertical"
         size="xs"
         :aria-label="t('common.more', 'More')"
+        data-review="editor-more"
       />
     </UDropdownMenu>
 
-    <!-- Cancel (create mode) -->
-    <UButton
-      v-if="action === 'create'"
-      class="shrink-0"
-      color="error"
-      variant="ghost"
-      icon="i-lucide-x"
-      size="xs"
-      :aria-label="t('common.cancel')"
-      @click="emit('cancel')"
-    />
-
-    <!-- Save — the bar's primary action (solid) -->
-    <UButton
-      v-if="action === 'create'"
-      type="submit"
-      class="shrink-0"
-      variant="solid"
-      color="primary"
-      size="xs"
-      icon="i-lucide-save"
-      :loading="isSaving"
-    >
-      <span class="hidden @md:inline">{{ t('common.create') }}</span>
-    </UButton>
-
-    <!-- With Activité (#5025): a History icon — carrying the one "not saved yet" dot —
-         left of one plain Save. Reset to last save lives in History's unsaved card. -->
-    <template v-else-if="hasHistory">
-      <UChip :show="unsaved" color="warning" size="sm" inset class="shrink-0" data-review="editor-not-saved">
-        <UButton
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          icon="i-lucide-history"
-          :aria-label="t('pages.editor.history')"
-          data-review="editor-history"
-          @click="emit('show-history')"
-        />
-      </UChip>
+    <!-- Create mode: Cancel + Create -->
+    <template v-if="action === 'create'">
+      <UButton
+        class="shrink-0"
+        color="error"
+        variant="ghost"
+        icon="i-lucide-x"
+        size="xs"
+        :aria-label="t('common.cancel')"
+        @click="emit('cancel')"
+      />
       <UButton
         type="submit"
         class="shrink-0"
-        :variant="unsaved ? 'solid' : 'outline'"
-        :color="unsaved ? 'primary' : 'neutral'"
+        variant="solid"
+        color="primary"
+        size="xs"
+        icon="i-lucide-save"
+        :loading="isSaving"
+      >
+        <span class="hidden @md:inline">{{ t('common.create') }}</span>
+      </UButton>
+    </template>
+
+    <!-- With Activité (#5025, #5196): one plain Save carrying the "not saved yet" dot;
+         History is a ⋯ item and Reset to last save lives in History's unsaved card. -->
+    <UChip v-else-if="hasHistory" :show="unsaved" color="warning" size="sm" inset class="shrink-0" data-review="editor-not-saved">
+      <UButton
+        type="submit"
+        class="shrink-0"
+        :variant="saveVariant"
+        :color="saveColor"
         size="xs"
         icon="i-lucide-save"
         :loading="isSaving"
@@ -389,7 +461,7 @@ const overflowItems = computed(() => {
       >
         <span class="hidden @md:inline">{{ t('common.save') }}</span>
       </UButton>
-    </template>
+    </UChip>
 
     <!-- Without Activité: Save split button (#4743) — dot on Save + an arrow with only Reset to last save -->
     <CroutonPagesEditorSaveSplitButton
@@ -399,16 +471,45 @@ const overflowItems = computed(() => {
       @reset-to-save="emit('reset-to-save')"
     />
 
-    <!-- Close (inline editor context) -->
-    <UButton
-      v-if="showClose"
-      class="shrink-0"
-      variant="ghost"
-      color="neutral"
-      icon="i-lucide-x"
-      size="xs"
-      :aria-label="t('common.close')"
-      @click="emit('close')"
-    />
+    <!-- Phone ⋯ sheet: status / visibility in place; History / Preview as a second screen -->
+    <UDrawer
+      v-if="isPhone"
+      v-model:open="moreOpen"
+      direction="bottom"
+      :title="t('common.more', 'More')"
+      :ui="drawerUi"
+    >
+      <template #body>
+        <!-- Second screen: ← back to the menu, then the host's History / Preview -->
+        <template v-if="sheetPanel">
+          <div class="flex items-center gap-1 shrink-0">
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              icon="i-lucide-arrow-left"
+              data-review="editor-more-back"
+              @click="sheet = 'menu'"
+            >
+              {{ sheetPanelTitle }}
+            </UButton>
+          </div>
+          <div class="flex flex-col flex-1 min-h-0 overflow-y-auto" :data-review="`editor-more-panel-${sheetPanel}`">
+            <slot v-if="sheetPanel === 'history'" name="history" />
+            <slot v-else name="preview" />
+          </div>
+        </template>
+
+        <!-- Menu screen: status · visibility · actions · delete -->
+        <CroutonPagesEditorMoreSheetMenu
+          v-else
+          :status="status"
+          :status-buttons="sheetStatusButtons"
+          :visibility-rows="sheetVisibilityRows"
+          :action-rows="sheetActionRows"
+          @pick="pick"
+        />
+      </template>
+    </UDrawer>
   </div>
 </template>

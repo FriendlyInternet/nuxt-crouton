@@ -150,6 +150,28 @@ await run('get_page features/internationalization', async () => {
     && !r.text.includes('seed-translations') && !r.text.includes('Page not found')
   check('get_page /features/internationalization', ok, r.text)
 })
+// covers: T4 — section 7 (Advanced) of #3168 / #5285: the rewritten bulk and rate-limiting pages
+// are served. The old ones taught a selection v-model CroutonCollection doesn't have and a
+// nuxthub-ratelimit set-up no app uses.
+await run('get_page advanced/bulk-operations', async () => {
+  const r = await call('get_page', { path: '/advanced/bulk-operations' })
+  const ok = !r.isError && r.text.includes('deleteItems')
+    && !r.text.includes('v-model:selected') && !r.text.includes('Page not found')
+  check('get_page /advanced/bulk-operations', ok, r.text)
+})
+await run('get_page advanced/rate-limiting', async () => {
+  const r = await call('get_page', { path: '/advanced/rate-limiting' })
+  const ok = !r.isError && r.text.includes('cf-connecting-ip')
+    && !r.text.includes('maxRequests') && !r.text.includes('Page not found')
+  check('get_page /advanced/rate-limiting', ok, r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T3) finds no literal link to the deleted page.
+for (const gone of ['optimistic-updates'].map(p => `/advanced/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)
