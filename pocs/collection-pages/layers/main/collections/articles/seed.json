@@ -1,0 +1,45 @@
+{
+  "table": "main_articles",
+  "key": "title",
+  "rows": [
+    {
+      "title": "Forest walks",
+      "summary": "A short guide to quiet paths through old woods.",
+      "position": 1,
+      "translations": { "fr": { "title": "Promenades en forêt", "summary": "Un petit guide des sentiers calmes à travers les vieux bois." } }
+    },
+    {
+      "title": "City parks",
+      "summary": "Green places to rest in the middle of town.",
+      "position": 1,
+      "translations": { "fr": { "title": "Parcs urbains", "summary": "Des coins verts pour se reposer au cœur de la ville." } }
+    },
+    {
+      "title": "Birds by the river",
+      "summary": "Which birds you can spot along the water in spring.",
+      "position": 2,
+      "translations": { "fr": { "title": "Oiseaux au bord de la rivière", "summary": "Les oiseaux à observer le long de l'eau au printemps." } }
+    },
+    {
+      "title": "Old bridges",
+      "summary": "Stone bridges that have stood for centuries.",
+      "position": 2,
+      "translations": { "fr": { "title": "Vieux ponts", "summary": "Des ponts de pierre debout depuis des siècles." } }
+    },
+    {
+      "title": "Mountain lakes",
+      "summary": "Cold, clear water high above the valleys.",
+      "position": 3,
+      "translations": { "fr": { "title": "Lacs de montagne", "summary": "Une eau froide et claire bien au-dessus des vallées." } }
+    },
+    {
+      "title": "Night markets",
+      "summary": "Food and music after dark in the town square.",
+      "position": 3,
+      "translations": { "fr": { "title": "Marchés de nuit", "summary": "Cuisine et musique à la tombée de la nuit sur la grand-place." } }
+    }
+  ],
+  "refFields": {
+    "topic": "topics"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "pages": [
+    {
+      "slug": "home",
+      "pageType": "pages:regular",
+      "order": 0,
+      "showInNavigation": false,
+      "status": "published",
+      "visibility": "public",
+      "translations": {
+        "en": { "title": "Home", "slug": "home", "content": "<p>A small four-language test site for the collection binder pages. Open Topics or Library → Articles from the menu.</p>" },
+        "fr": { "title": "Accueil", "slug": "home" },
+        "es": { "title": "Inicio", "slug": "home" },
+        "it": { "title": "Home", "slug": "home" }
+      }
+    },
+    {
+      "slug": "topics",
+      "pageType": "pages:collection-binder",
+      "config": { "collection": "mainTopics", "sortField": "position" },
+      "order": 1,
+      "showInNavigation": true,
+      "status": "published",
+      "visibility": "public",
+      "translations": {
+        "en": { "title": "Topics", "slug": "topics" },
+        "fr": { "title": "Thèmes", "slug": "topics" },
+        "es": { "title": "Temas", "slug": "topics" },
+        "it": { "title": "Argomenti", "slug": "topics" }
+      }
+    },
+    {
+      "slug": "library",
+      "pageType": "pages:regular",
+      "order": 2,
+      "showInNavigation": true,
+      "status": "published",
+      "visibility": "public",
+      "translations": {
+        "en": { "title": "Library", "slug": "library" },
+        "fr": { "title": "Bibliothèque", "slug": "library" },
+        "es": { "title": "Biblioteca", "slug": "library" },
+        "it": { "title": "Biblioteca", "slug": "library" }
+      }
+    },
+    {
+      "slug": "articles",
+      "parent": "library",
+      "pageType": "pages:collection-binder",
+      "config": { "collection": "mainArticles", "groupBy": "topic", "sortField": "position" },
+      "order": 0,
+      "showInNavigation": true,
+      "status": "published",
+      "visibility": "public",
+      "translations": {
+        "en": { "title": "Articles", "slug": "articles" },
+        "fr": { "title": "Articles", "slug": "articles" },
+        "es": { "title": "Artículos", "slug": "articles" },
+        "it": { "title": "Articoli", "slug": "articles" }
+      }
+    }
+  ]
+}

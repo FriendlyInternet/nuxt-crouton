@@ -1,0 +1,46 @@
+{
+  "name": "collection-pages",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck",
+    "test": "vitest run",
+    "postinstall": "nuxt prepare 2>/dev/null || true",
+    "cf:deploy": "NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node ../../scripts/deploy-order.mjs --deploy \"npx wrangler --cwd .output deploy\" --resync \"node scripts/sync-wrangler-ids.mjs\" --migrate \"npx wrangler d1 migrations apply collection-pages-db --remote\"",
+    "cf:staging": "NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs && node ../../scripts/deploy-order.mjs --env staging --deploy \"npx wrangler deploy --config .output/server/wrangler.json --env staging\" --resync \"node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs\" --migrate \"npx wrangler d1 migrations apply collection-pages-staging-db --env staging --remote\"",
+    "cf:version": "NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/inject-wrangler-env.mjs && npx wrangler versions upload --config .output/server/wrangler.json --env staging",
+    "sync:ids": "node scripts/sync-wrangler-ids.mjs",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "npx wrangler d1 migrations apply collection-pages-db --local",
+    "db:migrate:prod": "npx wrangler d1 migrations apply collection-pages-db --remote",
+    "db:migrate:staging": "npx wrangler d1 migrations apply collection-pages-staging-db --env staging --remote",
+    "db:seed": "crouton-seed --db collection-pages-db",
+    "db:seed:staging": "crouton-seed --db collection-pages-staging-db --remote"
+  },
+  "dependencies": {
+    "@fyit/crouton-core": "workspace:*",
+    "@fyit/crouton-auth": "workspace:*",
+    "@fyit/crouton-i18n": "workspace:*",
+    "@nuxthub/core": "^0.10.0",
+    "drizzle-orm": "catalog:",
+    "nanoid": "^5.0.0",
+    "nuxt": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:",
+    "@fyit/crouton-editor": "workspace:*",
+    "@fyit/crouton-pages": "workspace:*",
+    "@fyit/crouton-layout": "workspace:*"
+  },
+  "devDependencies": {
+    "@fyit/crouton-cli": "workspace:*",
+    "@fyit/crouton-devtools": "workspace:*",
+    "drizzle-kit": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}
