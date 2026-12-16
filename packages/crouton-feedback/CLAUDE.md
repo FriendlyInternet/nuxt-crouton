@@ -89,9 +89,10 @@ Redaction order (the security boundary, `console-serialize.ts`): sensitive KEYS
 any case) → `[redacted]` while serializing; then on the text: Authorization header →
 JWT (`eyJ…`) `[token]` → email `m***@domain` → query string dropped → 32+ char run with a
 digit and a letter `[key]`; then the 2 KB cut. Known gap: an all-letter secret is not
-caught by the run rule. Workers Logs is switched on ONLY for PR previews, by
-`toPrPreview` in `scripts/lib/pr-preview-wrangler.mjs` — production and plain staging
-keep their committed log settings. The route is POST-only on review builds, so it is
+caught by the run rule. Workers Logs is switched on for PR previews (by `toPrPreview` in
+`scripts/lib/pr-preview-wrangler.mjs`) and for the staging Worker of an app that opts in
+with `stagingReviewTools` (velo: `observability` in `env.staging` of its wrangler.jsonc,
+#5295); production keeps its committed log settings. The route is POST-only on review builds, so it is
 not in any app's `smoke.reads`. Filter on `src = browser-console` in the Worker's Logs.
 
 ## Feedback flow (Annotate → sink)
@@ -102,6 +103,20 @@ Annotate tool → click element → useAnnotate.buildAnnotation()  (capture.ts, 
     → formatAnnotationMarkdown() + resolveSink(config.sink)
       → one of: webhook | slack | discord | github   (server/sinks/*)
 ```
+
+### Staging review tools (#5295)
+
+An app can carry the review tools on its ordinary (non-PR) staging deploy by setting
+`"stagingReviewTools": true` in its `deploy.config.json` (velo only). The deploy then
+builds with `CROUTON_FEEDBACK_STAGING_REVIEW=true`, which `setup()` bakes into
+`runtimeConfig.croutonFeedback.stagingReview` (build-time only, no `NUXT_` prefix). With
+it set, BOTH `/api/_feedback` and `/api/_feedback/logs` run `reviewerGuard`
+(`server/utils/reviewerGuard.ts`): only a signed-in user whose email is on
+`reviewerEmails` and verified may post; any missing piece refuses with 401 (fail closed).
+On a PR preview `/api/_feedback` runs the same guard because `githubPr` is set (#3162),
+while `/api/_feedback/logs` stays open (#4620). Caveat: a Worker var
+`NUXT_CROUTON_FEEDBACK_STAGING_REVIEW` set by hand in Cloudflare could still override the
+built-in flag at runtime — don't set one.
 
 A click resolves to its source file via the nearest `data-feedback-src` ancestor,
 stamped at build time by the compiler transform (`transform/sourceStamp.ts`). The
@@ -257,6 +272,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/tools/console-ship.ts` | Pure `createConsoleShipper` (queue/limit/repeat) + `packBatches` (≤50 entries, ≤48 KB bodies) + `createLogSend` (sendBeacon on hide, else fetch) + `wrapFetchForLogs` (failed fetch → entry) (#4620). |
 | `src/runtime/server/sinks/` | `types.ts` (`FeedbackSink`), `webhook.ts` · `slack.ts` · `discord.ts` · `github.ts` (the four sinks), `index.ts` (`resolveSink`). |
 | `src/runtime/server/utils/githubApp.ts` | Dependency-free WebCrypto App-token mint used by the `github` sink. Unit-tested. |
+| `src/runtime/server/utils/reviewerGuard.ts` | `reviewerGuard(event, config)` — verified reviewer email or refuse. Used by `/api/_feedback` (when `githubPr` or `stagingReview` is set) and `/api/_feedback/logs` (when `stagingReview` is set) (#3162, #5295). Tested via `feedbackAuth.test.ts` / `feedbackLogs.test.ts`. |
 | `src/runtime/plugins/feedback.client.ts` | Mounts the launcher into the host app's `<body>` context and installs the modal passthrough guard. |
 | `src/runtime/plugins/tools/console.client.ts` · `annotate.client.ts` | Register the two tools (Annotate also mounts its overlay). The Console plugin is also the ONLY place the log sender is created (#4620). |
 | `module.mjs` | Build-less dev entry (re-exports `src/module.ts`). |

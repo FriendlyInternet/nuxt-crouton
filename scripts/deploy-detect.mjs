@@ -48,7 +48,9 @@ export function fileMatchesAny(file, patterns = []) {
 
 /**
  * Compute the deploy matrix. PURE — no git, no fs. `apps` is the list of opted-in apps
- * (each: { app, stagingUrl, productionUrl, layerPackages, requireWorkerSecrets, watchPaths }).
+ * (each: { app, stagingUrl, productionUrl, layerPackages, requireWorkerSecrets,
+ * stagingReviewTools, watchPaths }). `stagingReviewTools` (#5295) is the app's opt-in to
+ * review tools on a non-PR staging deploy; deploy-app.yml ignores it on any PR-tied run.
  *
  * - workflow_dispatch: the single named app, at the requested env (only the explicit
  *   "production" choice reaches production; anything else → staging — the #318 whitelist).
@@ -66,7 +68,8 @@ function toEntry(a, environment) {
     stagingUrl: a.stagingUrl || '',
     productionUrl: a.productionUrl || '',
     layerPackages: a.layerPackages || '',
-    requireWorkerSecrets: a.requireWorkerSecrets ?? false
+    requireWorkerSecrets: a.requireWorkerSecrets ?? false,
+    stagingReviewTools: a.stagingReviewTools ?? false
   }
 }
 
@@ -240,6 +243,7 @@ export function loadApps(root = 'apps') {
       productionUrl: cfg.productionUrl || '',
       layerPackages: cfg.layerPackages || '',
       requireWorkerSecrets: cfg.secrets?.required ?? false,
+      stagingReviewTools: cfg.stagingReviewTools === true,
       watchPaths: deriveWatchPaths({
         app: name,
         root,

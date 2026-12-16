@@ -17,21 +17,40 @@ vi.mock('@nuxt/kit', async () => {
 
 const run = async (opts: Record<string, unknown>, dev: boolean) => {
   const mod: any = (await import('../src/module')).default
-  mod.setup(opts, {
+  const nuxt = {
     hook: vi.fn(),
-    options: { dev, rootDir: '/tmp/none', srcDir: '/tmp/none', runtimeConfig: { public: {} }, vite: {} }
-  })
+    options: { dev, rootDir: '/tmp/none', srcDir: '/tmp/none', runtimeConfig: { public: {} } as Record<string, any>, vite: {} }
+  }
+  mod.setup(opts, nuxt)
+  return nuxt
 }
 
 describe('module gate for /api/_feedback/logs', () => {
   const saved = process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
+  const savedStaging = process.env.CROUTON_FEEDBACK_STAGING_REVIEW
   beforeEach(() => {
     addServerHandler.mockClear()
     delete process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
+    delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
   })
   afterEach(() => {
     if (saved === undefined) delete process.env.NUXT_PUBLIC_CROUTON_FEEDBACK
     else process.env.NUXT_PUBLIC_CROUTON_FEEDBACK = saved
+    if (savedStaging === undefined) delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
+    else process.env.CROUTON_FEEDBACK_STAGING_REVIEW = savedStaging
+  })
+
+  // covers: T5 — the staging review flag is baked in at build (#5295).
+  it('CROUTON_FEEDBACK_STAGING_REVIEW=true at build sets runtimeConfig stagingReview', async () => {
+    process.env.CROUTON_FEEDBACK_STAGING_REVIEW = 'true'
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.stagingReview).toBe(true)
+  })
+
+  // covers: T5
+  it('without the build flag stagingReview is false', async () => {
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.stagingReview).toBe(false)
   })
 
   it('disabled and not dev: addServerHandler is never called', async () => {
