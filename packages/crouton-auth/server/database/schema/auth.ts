@@ -614,7 +614,7 @@ export const authEmailLog = sqliteTable('auth_email_log', {
   /** Recipient email address */
   recipientEmail: text('recipientEmail').notNull(),
   /** Delivery status */
-  status: text('status').notNull().default('pending'), // pending, sent, failed
+  status: text('status').notNull().default('pending'), // pending, sent, failed, delivered, bounced, delayed, complained (problem rule: server/utils/email-problem.ts)
   /** Error message if delivery failed */
   error: text('error'),
   /** When the email was actually sent */
