@@ -243,18 +243,18 @@ provide(EMAIL_LOG_SHOW_ERROR, showError)
     </div>
 
     <!-- Filters -->
-    <div class="flex flex-wrap gap-3">
+    <div class="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
       <USelectMenu
         v-model="selectedType"
         :items="typeOptions"
         value-key="value"
-        class="w-48"
+        class="w-full sm:w-48"
       />
       <USelectMenu
         v-model="selectedStatus"
         :items="statusOptions"
         value-key="value"
-        class="w-48"
+        class="w-full sm:w-48"
       />
     </div>
 
