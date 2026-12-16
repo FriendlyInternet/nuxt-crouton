@@ -1,8 +1,9 @@
 /**
  * Layout box height (#5286) — the one rule the published page (`Blocks/Render/PaneBlock.vue`)
  * and the editor (`Blocks/Views/PaneBlockView.vue`) share. A box's `attrs.height` is either
- * a pixel height (160–2000, default 480) or `'screen'`: 90 % of the visible screen, at
- * least 320 px.
+ * a pixel height (160–2000, default 480), `'screen'`: 90 % of the visible screen, at
+ * least 320 px, or `'content'`: no fixed height — the box grows with its content and the
+ * page itself scrolls.
  */
 export const PANE_HEIGHT_DEFAULT = 480
 export const PANE_HEIGHT_SCREEN = 'max(320px, 90svh)'
@@ -24,8 +25,17 @@ export function paneBlockPx(height: unknown): number | null {
   return h === Math.min(Math.max(h, PX_MIN), PX_MAX) ? h : null
 }
 
-/** CSS height for a layout box — the one rule the published page and the editor share. */
-export function paneBlockHeightStyle(height: unknown): string {
+/** A box on « Grow with content » (`'content'`) has no fixed height. */
+export function paneBlockGrows(height: unknown): boolean {
+  return height === 'content'
+}
+
+/**
+ * CSS height for a layout box — the one rule the published page and the editor share.
+ * `undefined` for `'content'`: no fixed height (the editor keeps its own editing height).
+ */
+export function paneBlockHeightStyle(height: unknown): string | undefined {
+  if (paneBlockGrows(height)) return undefined
   if (height === 'screen') return PANE_HEIGHT_SCREEN
   return `${paneBlockPx(height) ?? PANE_HEIGHT_DEFAULT}px`
 }

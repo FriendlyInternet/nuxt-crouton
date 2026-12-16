@@ -1178,7 +1178,8 @@
       "placeBlockFirst": "Plaats eerst een blok",
       "height": "Hoogte",
       "heightStandard": "Standaard",
-      "heightScreen": "Schermhoogte"
+      "heightScreen": "Schermhoogte",
+      "heightContent": "Meegroeien met inhoud"
     },
     "blockViews": {
       "moreCount": "+{count} meer",

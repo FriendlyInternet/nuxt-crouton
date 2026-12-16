@@ -1178,7 +1178,8 @@
       "placeBlockFirst": "Placez d'abord un bloc",
       "height": "Hauteur",
       "heightStandard": "Standard",
-      "heightScreen": "Hauteur de l’écran"
+      "heightScreen": "Hauteur de l’écran",
+      "heightContent": "S’adapter au contenu"
     },
     "blockViews": {
       "moreCount": "+{count} de plus",

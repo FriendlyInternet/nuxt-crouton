@@ -114,6 +114,17 @@ describe('H3 the layout box Height control (#5286)', () => {
   })
 
   // covers: T2
+  it('choosing Grow with content saves "content" and the composer keeps 480 px to edit in', async () => {
+    await mountHost()
+    const item = document.querySelector('[data-item="content"]') as HTMLButtonElement
+    expect(item.getAttribute('data-label')).toBe('pages.paneBlock.heightContent')
+    await pick('content')
+    expect(savedHeight()).toBe('content')
+    expect(selected()).toBe('content')
+    expect(composerHeight()).toBe('480px')
+  })
+
+  // covers: T2
   it('a box saved at 600 shows a read-only « 600 px » item and keeps 600', async () => {
     await mountHost(600)
     expect(selected()).toBe('600')

@@ -33,6 +33,12 @@ describe('H1 paneBlockHeightStyle (#5286)', () => {
   })
 
   // covers: T1
+  it('content (Grow with content) → no fixed height', () => {
+    expect(paneBlockHeightStyle('content')).toBeUndefined()
+    expect(paneBlockPx('content')).toBeNull()
+  })
+
+  // covers: T1
   it('paneBlockPx gives null for screen and invalid values', () => {
     expect(paneBlockPx('screen')).toBeNull()
     expect(paneBlockPx(null)).toBeNull()
@@ -56,7 +62,7 @@ afterAll(() => rmSync(compiled, { force: true }))
 const Renderer = defineComponent({
   name: 'CroutonLayoutResponsiveRenderer',
   props: { tree: { type: Object, default: null }, interactive: Boolean, bounded: Boolean },
-  setup: () => () => h('div', { 'data-renderer': '' })
+  setup: props => () => h('div', { 'data-renderer': '', 'data-bounded': String(props.bounded) })
 })
 const StoreScope = defineComponent({
   name: 'CroutonLayoutStoreScope',
@@ -95,5 +101,23 @@ describe('H2/H4 the published layout box height (#5286)', () => {
   // covers: T1
   it('a saved custom px height keeps its value', () => {
     expect(box(600).attributes('style')).toContain('height: 600px')
+  })
+
+  // covers: T1
+  it('content → no fixed height, no overflow-hidden, renderer not bounded', () => {
+    const el = box('content')
+    expect(el.attributes('style') ?? '').not.toContain('height')
+    expect(el.classes()).not.toContain('overflow-hidden')
+    expect(el.attributes('data-pane-height')).toBe('content')
+    expect(el.find('[data-renderer]').attributes('data-bounded')).toBe('false')
+  })
+
+  // covers: T1
+  it('standard and screen stay bounded with overflow-hidden', () => {
+    for (const h of [480, 'screen']) {
+      const el = box(h)
+      expect(el.classes()).toContain('overflow-hidden')
+      expect(el.find('[data-renderer]').attributes('data-bounded')).toBe('true')
+    }
   })
 })

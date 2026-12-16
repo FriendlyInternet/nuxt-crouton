@@ -44,20 +44,26 @@ const { t } = useT()
 const { panelPresent } = useActiveLayoutInserter()
 const sheetCanAddLayoutBlocks = inject<Ref<boolean>>('croutonPagesSheetAddsLayoutBlocks', ref(false))
 
-// Box height (#5286): one rule shared with the published box.
-const heightStyle = computed(() => paneBlockHeightStyle(props.node.attrs.height))
+// Box height (#5286): one rule shared with the published box. « Grow with content »
+// has no fixed height on the page; the composer keeps a usable 480 px to edit in.
+const heightStyle = computed(() =>
+  paneBlockHeightStyle(props.node.attrs.height) ?? `${PANE_HEIGHT_DEFAULT}px`)
 
-// The header's Height choice: Standard (480) or Screen height. Any other saved px
-// shows as itself (read-only) so it is never silently changed.
-const heightValue = computed<number | 'screen'>(() =>
-  props.node.attrs.height === 'screen'
-    ? 'screen'
-    : paneBlockPx(props.node.attrs.height) ?? PANE_HEIGHT_DEFAULT)
+type HeightChoice = number | 'screen' | 'content'
+
+// The header's Height choice: Standard (480), Screen height or Grow with content. Any
+// other saved px shows as itself (read-only) so it is never silently changed.
+const heightValue = computed<HeightChoice>(() => {
+  const h = props.node.attrs.height
+  if (h === 'screen' || h === 'content') return h
+  return paneBlockPx(h) ?? PANE_HEIGHT_DEFAULT
+})
 
 const heightItems = computed(() => {
-  const items: { label: string, value: number | 'screen', disabled?: boolean }[] = [
+  const items: { label: string, value: HeightChoice, disabled?: boolean }[] = [
     { label: t('pages.paneBlock.heightStandard'), value: PANE_HEIGHT_DEFAULT },
-    { label: t('pages.paneBlock.heightScreen'), value: 'screen' }
+    { label: t('pages.paneBlock.heightScreen'), value: 'screen' },
+    { label: t('pages.paneBlock.heightContent'), value: 'content' }
   ]
   const v = heightValue.value
   if (typeof v === 'number' && v !== PANE_HEIGHT_DEFAULT) {
@@ -68,7 +74,7 @@ const heightItems = computed(() => {
 
 function setHeight(v: unknown) {
   if (v === heightValue.value) return
-  props.updateAttributes({ height: v === 'screen' ? 'screen' : PANE_HEIGHT_DEFAULT })
+  props.updateAttributes({ height: v === 'screen' || v === 'content' ? v : PANE_HEIGHT_DEFAULT })
 }
 
 // Bridge the node attribute to CroutonLayout's v-model.

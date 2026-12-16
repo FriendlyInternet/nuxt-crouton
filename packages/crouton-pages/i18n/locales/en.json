@@ -1178,7 +1178,8 @@
       "placeBlockFirst": "Place a block first",
       "height": "Height",
       "heightStandard": "Standard",
-      "heightScreen": "Screen height"
+      "heightScreen": "Screen height",
+      "heightContent": "Grow with content"
     },
     "blockViews": {
       "moreCount": "+{count} more",
