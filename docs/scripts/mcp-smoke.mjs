@@ -192,6 +192,25 @@ for (const gone of ['glossary'].map(p => `/reference/${p}`)) {
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T3 — section 10 (Guides, part 1) of #3168 / #5314: the five dropped guides are gone and
+// their true parts are served from the pages that own each topic.
+for (const [path, phrase] of [
+  ['/fundamentals/data-operations', '@update:page'],
+  ['/patterns/relations', '.global.vue'],
+  ['/features/assets', '/images/']
+]) {
+  await run(`get_page ${path} moved text`, async () => {
+    const r = await call('get_page', { path })
+    check(`get_page ${path} has ${phrase}`, !r.isError && r.text.includes(phrase) && !r.text.includes('Page not found'), r.text)
+  })
+}
+// Built from parts so the repo-wide dead-link grep (T2) finds no literal link to the deleted pages.
+for (const gone of ['best-practices', 'pagination', 'asset-management', 'future-roadmap', 'custom-cardmini'].map(p => `/guides/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)
