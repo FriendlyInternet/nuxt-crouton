@@ -65,7 +65,7 @@ Generated code is organized into Nuxt layers for modularity. Each layer contains
 - **Features**: i18n, assets, maps, flow, AI integration
 - **Advanced**: Team auth, conditional fields, bulk operations
 - **API Reference**: Composables, components, types
-- **Guides**: Best practices, troubleshooting, migration
+- **Guides**: Troubleshooting, upgrading, rollback, deployment
 `
       }]
     }

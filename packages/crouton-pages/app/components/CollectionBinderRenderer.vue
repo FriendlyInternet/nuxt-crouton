@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
-import { buildBinderBasePath } from '../utils/page-path'
+import { buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
 /**
  * Collection Binder Renderer
@@ -344,7 +344,7 @@ if (isItemView.value) {
               <NuxtLink
                 v-for="item in group.items"
                 :key="item.id"
-                :to="`${binderBasePath}/${item.id}`"
+                :to="buildBinderItemPath(binderBasePath, item)"
                 class="group block rounded-xl border border-default bg-background hover:bg-elevated transition-colors overflow-hidden"
               >
                 <div
@@ -378,7 +378,7 @@ if (isItemView.value) {
           <NuxtLink
             v-for="item in listItems"
             :key="item.id"
-            :to="`${binderBasePath}/${item.id}`"
+            :to="buildBinderItemPath(binderBasePath, item)"
             class="group block rounded-xl border border-default bg-background hover:bg-elevated transition-colors overflow-hidden"
           >
             <!-- Image -->

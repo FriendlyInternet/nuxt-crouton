@@ -222,6 +222,18 @@ await run('crouton://troubleshooting', async () => {
   const ok = t.includes('Collection not found:') && !t.includes('PostgreSQL') && !t.includes('[layer]-[collection]')
   check('crouton://troubleshooting serves the page', ok, t)
 })
+// covers: T3
+// #5332: upgrading, rollback and deployment are rewritten from the code.
+for (const [path, has, hasNot] of [
+  ['/guides/migration', 'changelogs start at', 'useTeamUtility'],
+  ['/guides/rollback', 'Collection not found at', 'rollback-interactive'],
+  ['/guides/deployment', 'inject-wrangler-env', 'PlanetScale']
+]) {
+  await run(`get_page ${path}`, async () => {
+    const r = await call('get_page', { path })
+    check(`get_page ${path} is the rewritten page`, !r.isError && r.text.includes(has) && !r.text.includes(hasNot), r.text)
+  })
+}
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

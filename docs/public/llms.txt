@@ -55,9 +55,9 @@ Nuxt Crouton is a code generator and composable library that generates working C
 ## Common Guides
 
 - Troubleshooting: /guides/troubleshooting
-- Migration Guide: /guides/migration
-- Rollback Strategies: /guides/rollback
-- Deployment: /guides/deployment
+- Upgrading: /guides/migration
+- Rollback (remove a collection): /guides/rollback
+- Deployment (Cloudflare Workers): /guides/deployment
 
 ## Key Features
 

@@ -19,7 +19,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/useNavigation.ts` | Build navigation from published pages (nested slug paths) |
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/plugins/route-locale.ts` | Sets the i18n locale from the address's `[locale]` param during startup (server-only `i18n:beforeLocaleSwitch`, once per request), so `<html lang>`, the menu and labels are in that language in the server HTML; a global middleware does the same on client navigation (#4417). Decided by `app/utils/route-locale.ts` (`localeFromRoute`), tested in `test/route-locale.test.ts` and `e2e/public-locale.smoke.spec.ts` |
-| `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`) — single source of truth |
+| `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`, `buildBinderBasePath`, `buildBinderItemPath`) — single source of truth |
 | `app/utils/page-filters.ts` | Workspace sidebar list filters (#4640): `defaultPageFilters`, `countActivePageFilters` (filter groups changed from the default), `matchesPageFilters` (archived never shows; groups: status, visibility — empty/unknown counts as public —, language `'all'` or a locale with a title); `countPagesByValue` (per-option page counts over non-archived pages, never narrowed by other filters — the Filters panel row counts, #5242). Feeds `CroutonFilterButton`. |
 | `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per `adminNav.topLevel` collection · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
@@ -463,13 +463,20 @@ Components auto-import with `CroutonPages` prefix:
   nanoids, so they never collide with human slugs). The tab title is the item's
   `title` role and the meta/og/twitter description its `description` role (else
   `subtitle`), both in the page's language (`app/utils/item-seo.ts`); no
-  description tag when both are empty (#4421).
+  description tag when both are empty (#4421). The item must exist and be readable by
+  this visitor the way the renderer fetches it (public binder: the public item endpoint's
+  rules; any other visibility: a team-member session, own rows only for `list: 'own'`),
+  otherwise the page answers 404 — after the page's own 401/403 checks (#5296,
+  `server/utils/binder-item.ts` `findBinderItem`). On a non-public binder over a
+  collection the server query list doesn't hold, the item is not checked (the page
+  answers as before).
 - **Admin**: `/admin/[team]/workspace` (the Finder-style pages workspace)
 - **Homepage**: `/[team]/[locale]/` (first published root page, lowest `order`, ties broken by page id (same rule as the Workspace list, `comparePageOrder`); Claude's `set_home_page` / `setHomePageForMcp` in `server/utils/page-live-source.ts` moves a page to order 0; `move_page` (`movePageForMcp`) at the top level with order 0 does the same; `update_page_settings` writes settings via `updatePageSettingsForMcp`)
 
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
-URLs from the team **slug** (`publicTeamSegment`: route param → slug → id), never the bare team id).
+URLs from the team **slug** (`publicTeamSegment`: route param → slug → id), never the bare team id;
+binder links use `buildBinderBasePath` + `buildBinderItemPath(basePath, item)`).
 The lookup endpoint returns `meta.fullPath` (canonical nested path) for SEO. Used by
 `useNavigation`, `usePageLink`, the public render route, and the admin "open in
 public" button — keep them all on these helpers so the format never drifts.
@@ -839,9 +846,9 @@ Collection-binder pages with `visibility: 'public'` and `status: 'published'` au
 - Strip internal fields via `server/utils/strip-internal-fields.ts`: audit ids (`createdBy`, `updatedBy`, `owner`, `userId`) and every joined user object (`ownerUser`, `createdByUser`, …), recursively through hydrated FK rows and arrays — the registry functions are the admin queries, which join staff emails. Only the public-safe collections of each package are registered at all (see each package's `server/query-registry.ts`)
 - Cache responses with SWR (5 min)
 
-- Refuse (404, before any query) a collection whose generated `<X>Access` declares `list: 'own'` (members see only their own rows) — the public handlers cannot scope by user, so such a collection is never served publicly. Collections with no access info behave as before
+- Refuse (404, before any query) a collection whose generated `<X>Access` declares `list: 'own'` (members see only their own rows) — the public handlers cannot scope by user, so such a collection is never served publicly. Collections with no access info behave as before. The item endpoint's rules live in `server/utils/binder-item.ts` (`findBinderItem`, shared with the binder item page route, #5296)
 
-The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`.
+The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404.
 
 ## Demo Seeding (`@fyit/crouton-pages/seed`)
 

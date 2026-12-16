@@ -331,7 +331,7 @@ Documentation Sections
   [Guides](/guides)
 
   #description
-  Best practices, troubleshooting, migration guides, rollback strategies, and asset management.
+  Troubleshooting, upgrading, removing a collection, and deploying to Cloudflare.
   :::
 
   :::u-page-feature
@@ -353,8 +353,8 @@ Documentation Sections
     - label: Get Started
       to: '/getting-started'
       trailingIcon: i-lucide-arrow-right
-    - label: View Examples
-      to: '/guides/troubleshooting'
+    - label: Your first collection
+      to: '/getting-started/first-collection'
       variant: subtle
       icon: i-lucide-book-open
   title: Ready to ship faster?
