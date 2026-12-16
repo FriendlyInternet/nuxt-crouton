@@ -4,6 +4,8 @@ import {
   classifyArea,
   classifyKind,
   countComments,
+  countFinalReviews,
+  finalReviewOf,
   isRevertSubject,
   parseArgs,
   scanWorkflows,
@@ -119,4 +121,44 @@ test('scan: fail-open gate', () => {
   const r = scanWorkflows([bad]).failOpenGates
   assert.equal(r.length, 1)
   assert.equal(r[0].step, 'Review verdict')
+})
+
+// #5305 — the build review's state on the merged head, counted by code.
+const bot = { type: 'Bot', login: 'nuxt-harness[bot]' }
+const go = (sha, at = '2026-12-10T00:00:00Z') => ({ user: bot, created_at: at, body: `<!-- build-review-sha:${sha} -->\n✅ go` })
+const work = (sha) => ({ head: { ref: 'work-42', sha } })
+
+test('R1 finalReviewOf: a go on the head sha is other', () => {
+  assert.equal(finalReviewOf(work('abc'), [go('abc')]), 'other')
+})
+
+test('R2 finalReviewOf: a review of an older sha only is pending', () => {
+  assert.equal(finalReviewOf(work('abc'), [go('def')]), 'pending')
+})
+
+test('R3 finalReviewOf: a human comment with the marker does not count', () => {
+  const human = { ...go('abc'), user: { type: 'User', login: 'someone' } }
+  assert.equal(finalReviewOf(work('abc'), [human]), 'pending')
+})
+
+test('R4 finalReviewOf: no-go with the final marker is final', () => {
+  const c = { user: bot, created_at: '2026-12-10T00:00:00Z', body: '<!-- build-review-sha:abc -->\n<!-- build-review-verdict:no-go -->\n<!-- build-review-final -->\n🔴 rejected' }
+  assert.equal(finalReviewOf(work('abc'), [c]), 'final')
+})
+
+test('R5 finalReviewOf: a non work-N head is null', () => {
+  assert.equal(finalReviewOf({ head: { ref: 'epic/12-x', sha: 'abc' } }, [go('abc')]), null)
+  assert.equal(finalReviewOf({ head: { ref: 'fix/thing', sha: 'abc' } }, []), null)
+})
+
+test('R6 countFinalReviews: all six kinds, null rows skipped', () => {
+  const rows = [
+    { finalReview: finalReviewOf(work('abc'), [go('abc')]) },
+    { finalReview: finalReviewOf(work('abc'), [go('def')]) },
+    { finalReview: finalReviewOf(work('abc'), [{ ...go('abc'), user: { type: 'User', login: 'someone' } }]) },
+    { finalReview: finalReviewOf(work('abc'), [{ user: bot, created_at: '2026-12-10T00:00:00Z', body: '<!-- build-review-sha:abc -->\n<!-- build-review-verdict:no-go -->\n<!-- build-review-final -->' }]) },
+    { finalReview: finalReviewOf({ head: { ref: 'epic/12-x', sha: 'abc' } }, [go('abc')]) }
+  ]
+  assert.deepEqual(countFinalReviews(rows), { other: 1, round1: 0, final: 1, failed: 0, 'needs-owner': 0, pending: 2 })
+  assert.deepEqual(countFinalReviews([]), { other: 0, round1: 0, final: 0, failed: 0, 'needs-owner': 0, pending: 0 })
 })
