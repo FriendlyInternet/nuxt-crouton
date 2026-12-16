@@ -181,6 +181,10 @@
         "expectStatus": [200, 404]
       },
       {
+        "path": "/api/teams/{teamId}/pages/smoke-none/smoke-item",
+        "expectStatus": [404]
+      },
+      {
         "path": "/api/collab/token?teamId={teamId}&room={teamId}:pagesPages:smoke",
         "expectIncludes": "token"
       },
