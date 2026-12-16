@@ -51,6 +51,10 @@
       "vars": {
         "NUXT_PUBLIC_CROUTON_EMAIL_BRAND_URL": "https://velo.pmcp.dev"
       },
+      // Workers Logs for the staging review tools (#5295): the browser console that
+      // reviewers send to /api/_feedback/logs lands here. Staging only — production
+      // keeps its committed log settings.
+      "observability": { "enabled": true },
       "d1_databases": [
         {
           "binding": "DB",

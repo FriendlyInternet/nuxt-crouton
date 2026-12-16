@@ -8,6 +8,10 @@ export interface FeedbackServerConfig {
   /** Generic webhook destination (the `webhook` sink). */
   webhookUrl?: string
   // Slack/Discord/GitHub routing fields are added by #964/#965.
+  /** Staging review build (#5295): both feedback routes require a verified reviewer. Build-time only. */
+  stagingReview?: boolean
+  /** Comma list of emails allowed to post when the reviewer guard runs (#3162, #5295). */
+  reviewerEmails?: string
   [key: string]: unknown
 }
 

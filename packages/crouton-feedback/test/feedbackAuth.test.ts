@@ -90,6 +90,28 @@ describe('feedback post — PR preview reviewer guard', () => {
     expect(console.warn).toHaveBeenCalled()
   })
 
+  // covers: T6 — staging review build (#5295): no PR, guard still runs.
+  it('staging review, no PR and no reviewer secrets: anonymous refused, sink not called', async () => {
+    state.config = { sink: 'test', stagingReview: true }
+    expect((await call()).error).toBe('Not authorised')
+    state.session = { user: { email: 'owner@x.com', emailVerified: true } }
+    expect((await call()).error).toBe('Not authorised')
+    expect(state.sink).not.toHaveBeenCalled()
+  })
+
+  // covers: T6
+  it('staging review with reviewers: stranger and unverified refused, verified reviewer accepted', async () => {
+    state.config = { sink: 'test', stagingReview: true, reviewerEmails: 'owner@x.com' }
+    state.session = { user: { email: 'other@x.com', emailVerified: true } }
+    expect((await call()).error).toBe('Not authorised')
+    state.session = { user: { email: 'owner@x.com', emailVerified: false } }
+    expect((await call()).error).toBe('Not authorised')
+    expect(state.sink).not.toHaveBeenCalled()
+    state.session = { user: { email: 'owner@x.com', emailVerified: true } }
+    expect((await call()).error).toBeNull()
+    expect(state.sink).toHaveBeenCalledTimes(1)
+  })
+
   it('non-PR sink is unchanged — no session needed', async () => {
     state.config = { sink: 'test', githubPr: '' }
     expect((await call()).error).toBeNull()

@@ -1,8 +1,19 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createApp, eventHandler, toWebHandler } from 'h3'
+
+// Runtime config + the auth alias are Nuxt build artefacts, so they are stubbed
+// (as feedbackAuth.test.ts does); h3 and the route itself stay real. With the
+// default `config: {}` the route behaves as on a PR preview (#4620).
+const state = vi.hoisted(() => ({
+  config: {} as Record<string, unknown>,
+  session: null as null | { user: { email?: string, emailVerified?: boolean } }
+}))
+vi.mock('nitropack/runtime', () => ({ useRuntimeConfig: () => ({ croutonFeedback: state.config }) }))
+vi.mock('#crouton-feedback/server-auth', () => ({ getServerSession: async () => state.session }))
+
 import handler from '../src/runtime/server/api/feedback-logs.post'
 
-// The real route through real h3 (no mocks): POST /api/_feedback/logs (#4620).
+// The real route through real h3: POST /api/_feedback/logs (#4620).
 const app = createApp()
 app.use('/api/_feedback/logs', eventHandler(handler as any))
 const web = toWebHandler(app)
@@ -17,7 +28,43 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
 const ok = { session: 'abc', entries: [{ level: 'error', msg: 'test from phone maarten@example.com', path: '/app?x=1', t: 1, repeat: 3 }] }
 
 describe('POST /api/_feedback/logs', () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    state.config = {}
+    state.session = null
+  })
+
+  // covers: T7 — staging review build (#5295): only a verified reviewer may post.
+  it('staging review: anonymous with no reviewer secrets gets 401, nothing logged', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.config = { stagingReview: true }
+    expect((await post(ok)).status).toBe(401)
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  // covers: T7
+  it('staging review: non-reviewer and unverified reviewer get 401; verified reviewer gets 204', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.config = { stagingReview: true, reviewerEmails: 'owner@x.com' }
+    state.session = { user: { email: 'other@x.com', emailVerified: true } }
+    expect((await post(ok)).status).toBe(401)
+    state.session = { user: { email: 'owner@x.com', emailVerified: false } }
+    expect((await post(ok)).status).toBe(401)
+    expect(log).not.toHaveBeenCalled()
+    state.session = { user: { email: 'owner@x.com', emailVerified: true } }
+    expect((await post(ok)).status).toBe(204)
+    expect(log).toHaveBeenCalledTimes(1)
+  })
+
+  // covers: T7 — PR-preview behaviour unchanged.
+  it('without stagingReview an anonymous valid post still gets 204', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    state.config = { githubPr: '12', reviewerEmails: 'review+velo-pr12@example.com' }
+    expect((await post(ok)).status).toBe(204)
+    expect(log).toHaveBeenCalledTimes(1)
+  })
 
   it('writes one console.log per entry (redacted again) and answers 204', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})

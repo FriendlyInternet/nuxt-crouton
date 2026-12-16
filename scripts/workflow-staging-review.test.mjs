@@ -1,0 +1,112 @@
+// Staging review tools (#5295): velo's NON-PR staging deploy carries the review tools,
+// reviewers only; any run with `review-pr` set (a PR preview, a manual review_pr dispatch)
+// keeps today's behaviour. Reads the real workflow files and velo's wrangler.jsonc —
+// plain text slicing like workflow-preview-migrate.test.mjs, no YAML dependency.
+//   node --test scripts/workflow-staging-review.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const read = p => readFileSync(join(root, p), 'utf8')
+const app = read('.github/workflows/deploy-app.yml')
+const apps = read('.github/workflows/deploy-apps.yml')
+const pocs = read('.github/workflows/deploy-pocs.yml')
+const lines = app.split('\n')
+
+// The "staging-only review" condition, as written in every gated expression.
+const SOR = /inputs\['staging-review-tools'\] && inputs\['review-pr'\] == ''/
+
+/** The text of one step, from its `- name:` line to the next step at the same indent. */
+function step(name) {
+  const start = lines.findIndex(l => l.trim() === `- name: ${name}`)
+  assert.ok(start >= 0, `step "${name}" exists`)
+  const indent = lines[start].match(/^\s*/)[0]
+  const end = lines.findIndex((l, i) => i > start && (l.startsWith(`${indent}- `) || (l.trim() && !l.startsWith(indent))))
+  return lines.slice(start, end < 0 ? undefined : end).join('\n')
+}
+
+// Same comment stripping as scripts/lib/inject-wrangler-env.mjs parseJsonc.
+function parseJsonc(text) {
+  const noComments = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_m, str) => str ?? '')
+  return JSON.parse(noComments.replace(/,(\s*[}\]])/g, '$1'))
+}
+
+// covers: T2
+test('deploy-app.yml declares staging-review-tools as an optional boolean defaulting to false', () => {
+  const at = lines.findIndex(l => /^ {6}staging-review-tools:\s*$/.test(l))
+  assert.ok(at >= 0, 'input declared')
+  const block = lines.slice(at, at + 12).join('\n')
+  assert.match(block, /type: boolean/)
+  assert.match(block, /default: false/)
+  assert.match(block, /required: false/)
+})
+
+// covers: T2
+test('every line that reads the staging-review-tools input also requires review-pr to be empty', () => {
+  const readers = lines.filter(l => /inputs(\.staging-review-tools|\['staging-review-tools'\])/.test(l))
+  assert.ok(readers.length >= 5, `expected several readers, got ${readers.length}`)
+  for (const l of readers) assert.match(l, SOR, `not gated on review-pr == '': ${l.trim()}`)
+  assert.doesNotMatch(app, /inputs\.staging-review-tools/, 'use the bracket form, one spelling to check')
+})
+
+// covers: T2
+test('the build-time guard flag is SOR-gated; the overlay flag still turns on for review-pr', () => {
+  const guard = lines.filter(l => /^\s+CROUTON_FEEDBACK_STAGING_REVIEW:/.test(l))
+  assert.equal(guard.length, 1)
+  assert.match(guard[0], new RegExp(`inputs.environment == 'staging' && ${SOR.source}\\) && 'true' \\|\\| ''`))
+  const overlay = lines.filter(l => /^\s+NUXT_PUBLIC_CROUTON_REVIEW:/.test(l))
+  assert.equal(overlay.length, 1)
+  assert.match(overlay[0], /inputs\['review-pr'\] != '' \|\|/)
+  assert.match(overlay[0], SOR)
+})
+
+// covers: T3
+test('the PR-tied bridge steps are unchanged', () => {
+  const mint = step('Mint Harness App installation id (for review bridge)')
+  assert.match(mint, /if: \$\{\{ inputs\.environment == 'staging' && inputs\.review-pr != '' \}\}/)
+  const wire = step('Wire preview-review bridge config (staging, PR-tied)')
+  assert.match(wire, /if: \$\{\{ inputs\.environment == 'staging' && inputs\.review-pr != '' && steps\.review-app-token\.outputs\.installation-id != '' \}\}/)
+  assert.match(wire, /REVIEWERS="review\+\$\{APP\}-pr\$\{PR\}@example\.com"/)
+  assert.doesNotMatch(mint + wire, /staging-review-tools/)
+})
+
+// covers: T3
+test('the staging wire step never writes a PR number and clears a leftover one', () => {
+  const mint = step('Mint Harness App installation id (staging review tools)')
+  assert.match(mint, /id: staging-review-app-token/)
+  // the mint step is soft-fail AND says why on the line before (# why comment)
+  assert.match(mint, /# why: [^\n]+\n\s+continue-on-error:\s*true/)
+  assert.match(mint, SOR)
+  const wire = step('Wire staging review tools config (staging, no PR)')
+  assert.match(wire, SOR)
+  assert.match(wire, /steps\.staging-review-app-token\.outputs\.installation-id != ''/)
+  assert.doesNotMatch(wire, /NUXT_CROUTON_REVIEW_PR:/, 'no PR number in the pushed secrets')
+  assert.doesNotMatch(wire, /inputs\.review-pr \}\}|inputs\['review-pr'\] \}\}/, 'never reads the PR input as a value')
+  assert.match(wire, /NUXT_CROUTON_FEEDBACK_REVIEWER_EMAILS: \$reviewers/)
+  assert.match(wire, /--arg reviewers "\$OWNER_EMAIL"/)
+  assert.match(wire, /npx wrangler secret delete NUXT_CROUTON_REVIEW_PR --env staging/)
+  assert.match(wire, /npx wrangler secret bulk "\$RUNNER_TEMP\/staging-review-secrets\.json" --env staging/)
+})
+
+// covers: T3
+test('deploy-apps.yml passes the matrix flag; deploy-pocs.yml never does', () => {
+  assert.match(apps, /staging-review-tools: \$\{\{ matrix\.stagingReviewTools \|\| false \}\}/)
+  assert.doesNotMatch(pocs, /staging-review-tools|stagingReviewTools/)
+})
+
+// covers: T2 — the verify step also runs for a staging review build.
+test('the overlay verify step runs on a PR-tied run or a SOR run', () => {
+  const verify = step('Verify the review overlay is live')
+  assert.match(verify, /inputs\['review-pr'\] != '' \|\| \(/)
+  assert.match(verify, SOR)
+})
+
+// covers: T4
+test('velo wrangler.jsonc enables Workers Logs on staging only', () => {
+  const cfg = parseJsonc(read('apps/velo/wrangler.jsonc'))
+  assert.equal(cfg.env?.staging?.observability?.enabled, true)
+  assert.equal(cfg.observability, undefined, 'production keeps its committed log settings')
+})
