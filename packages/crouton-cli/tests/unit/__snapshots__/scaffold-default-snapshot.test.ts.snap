@@ -31,20 +31,20 @@ exports[`scaffoldApp default output is unchanged by --site (#4263) > app scaffol
     "@fyit/crouton-core": "workspace:*",
     "@fyit/crouton-auth": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
-    "@libsql/client": "^0.17.0",
+    "@libsql/client": "catalog:",
     "@nuxthub/core": "^0.10.0",
-    "drizzle-orm": "^0.45.1",
+    "drizzle-orm": "catalog:",
     "nanoid": "^5.0.0",
-    "nuxt": "^4.2.2",
-    "vue": "^3.5.26",
-    "vue-router": "^4.6.4"
+    "nuxt": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
-    "drizzle-kit": "^0.31.0",
+    "drizzle-kit": "catalog:",
     "vitest": "^2.1.0",
-    "wrangler": "^4.64.0"
+    "wrangler": "catalog:"
   }
 }
 ",
@@ -476,20 +476,20 @@ exports[`scaffoldApp default output is unchanged by --site (#4263) > poc scaffol
     "@fyit/crouton-core": "workspace:*",
     "@fyit/crouton-auth": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
-    "@libsql/client": "^0.17.0",
+    "@libsql/client": "catalog:",
     "@nuxthub/core": "^0.10.0",
-    "drizzle-orm": "^0.45.1",
+    "drizzle-orm": "catalog:",
     "nanoid": "^5.0.0",
-    "nuxt": "^4.2.2",
-    "vue": "^3.5.26",
-    "vue-router": "^4.6.4"
+    "nuxt": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
-    "drizzle-kit": "^0.31.0",
+    "drizzle-kit": "catalog:",
     "vitest": "^2.1.0",
-    "wrangler": "^4.64.0"
+    "wrangler": "catalog:"
   }
 }
 ",

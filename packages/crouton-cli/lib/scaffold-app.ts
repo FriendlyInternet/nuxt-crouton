@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import consola from 'consola'
+import { readCatalogVersions } from './catalog-versions.ts'
 import { findModuleKey, loadModules } from './module-registry.ts'
 import { isCroutonMonorepo } from './utils/manifest-loader.ts'
 import { inspectPreservedConfig } from './utils/preserved-config.ts'
@@ -72,24 +73,36 @@ function resolveFeatures(featureNames: string[], modules: Record<string, any>): 
 }
 
 /**
+ * Range for a framework dep that the repo catalog owns (#5316): `catalog:` in the
+ * monorepo, the catalog's range (shipped in lib/catalog-versions.json) standalone.
+ */
+function frameworkRange(name: string, depVersion: string): string {
+  if (depVersion === 'workspace:*') return 'catalog:'
+  const range = readCatalogVersions()[name]
+  if (!range) throw new Error(`catalog-versions.json has no range for ${name}`)
+  return range
+}
+
+/**
  * Build workspace dependencies for package.json based on resolved features.
  * Bundled modules (auth, i18n, admin) are included via @fyit/crouton-core.
  */
 function buildDependencies(features: string[], modules: Record<string, any>, depVersion: string): Record<string, string> {
+  const fw = (name: string) => frameworkRange(name, depVersion)
   const deps: Record<string, string> = {
     '@fyit/crouton-core': depVersion,
     // server/db/schema.ts re-exports the auth tables from here (#4751) — declared, not hoisted.
     '@fyit/crouton-auth': depVersion,
     '@fyit/crouton-i18n': depVersion,
-    '@libsql/client': '^0.17.0',
+    '@libsql/client': fw('@libsql/client'),
     // NuxtHub writes node_modules/@nuxthub/* shims into the app that import it (#4797) — declared, not hoisted.
     '@nuxthub/core': '^0.10.0',
-    'drizzle-orm': '^0.45.1',
+    'drizzle-orm': fw('drizzle-orm'),
     // server/db/translations-ui.ts imports it (#4751); same range as crouton-sales/printing.
     'nanoid': '^5.0.0',
-    'nuxt': '^4.2.2',
-    'vue': '^3.5.26',
-    'vue-router': '^4.6.4'
+    'nuxt': fw('nuxt'),
+    'vue': fw('vue'),
+    'vue-router': fw('vue-router')
   }
 
   for (const name of features) {
@@ -140,13 +153,14 @@ function tmplPackageJson(vars: ScaffoldVars): string {
   const devDeps = {
     '@fyit/crouton-cli': vars.depVersion,
     '@fyit/crouton-devtools': vars.depVersion,
-    'drizzle-kit': '^0.31.0',
+    'drizzle-kit': frameworkRange('drizzle-kit', vars.depVersion),
     // Runs the schema-smoke tests the generator emits next to each collection
-    // (#785). Not cataloged by design (#141); matches @fyit/crouton-cli.
+    // (#785). Generated apps keep vitest ^2.1.0 on purpose until moving them to
+    // vitest 4 is checked (the repo catalog has vitest since #2291).
     'vitest': '^2.1.0'
   }
   if (vars.cf) {
-    devDeps['wrangler'] = '^4.64.0'
+    devDeps['wrangler'] = frameworkRange('wrangler', vars.depVersion)
   }
   if (vars.needsDrizzleSeed) {
     // Same range as the other seeding apps (pocs/sintlukas, pocs/alexdeforce) (#4377).
