@@ -129,10 +129,12 @@ const rootClass = computed(() => props.look === 'tabs'
       {{ t('bookings.panel.noLocations') }}
     </p>
     <template v-else-if="view === 'rows'">
-      <button
+      <UButton
         v-for="loc in locations"
         :key="loc.id"
         type="button"
+        variant="ghost"
+        color="neutral"
         :aria-pressed="isSelected(loc.id)"
         class="w-full flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
         :class="rowClass(loc.id)"
@@ -145,7 +147,7 @@ const rootClass = computed(() => props.look === 'tabs'
           name="i-lucide-check"
           class="size-4 shrink-0 ms-auto text-primary"
         />
-      </button>
+      </UButton>
     </template>
   </div>
 </template>
