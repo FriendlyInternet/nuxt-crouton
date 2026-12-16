@@ -6,7 +6,8 @@
  * source exactly as Nitro would.
  *
  * The bare `queryRegistry` lookup lives in server/lib/app-query-registry.js
- * (untyped .js, so no `declare` and no TypeScript suppression comment); both endpoints call it.
+ * (untyped .js, so no `declare` and no TypeScript suppression comment); the list endpoint and
+ * the binder-item helper (server/utils/binder-item.ts, used by the item endpoint, #5296) call it.
  */
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -22,8 +23,10 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const LOOKUP = '../server/lib/app-query-registry.js'
 const ENDPOINTS = [
   '../server/api/public/[team]/[collection].get.ts',
-  '../server/api/public/[team]/[collection]/[itemId].get.ts'
+  // covers: T5 — the item endpoint's registry lookup moved into the helper (#5296)
+  '../server/utils/binder-item.ts'
 ]
+const ITEM_ENDPOINT = '../server/api/public/[team]/[collection]/[itemId].get.ts'
 
 const IMPORT_RE = /import \{ queryRegistry \} from/
 const STATIC_REGISTRY_IMPORT_RE = /from ['"][^'"]*crouton-query-registry['"]/
@@ -64,4 +67,12 @@ describe('public endpoints under unimport 7', () => {
       expect(source).not.toMatch(STATIC_REGISTRY_IMPORT_RE)
     })
   }
+
+  // covers: T5
+  it(`${ITEM_ENDPOINT}: reaches the registry through findBinderItem`, () => {
+    const source = read(ITEM_ENDPOINT)
+    expect(source).toMatch(/import \{ findBinderItem \} from ['"][./]+utils\/binder-item['"]/)
+    expect(source).not.toMatch(/^declare\s/m)
+    expect(source).not.toMatch(STATIC_REGISTRY_IMPORT_RE)
+  })
 })

@@ -5,13 +5,13 @@
  * collection-binder page with visibility: 'public'.
  *
  * No authentication required — data is cached with SWR for 5 minutes.
+ * The item rules live in server/utils/binder-item.ts (shared with the page route, #5296).
  *
  * GET /api/public/[team]/[collection]/[itemId]
  */
 import { eq, and, or } from 'drizzle-orm'
-import { resolveQueryRegistry } from '@fyit/crouton-core/shared/utils/query-registry'
 import { stripInternalFields } from '../../../../utils/strip-internal-fields'
-import { appQueryRegistry } from '../../../../lib/app-query-registry.js'
+import { findBinderItem } from '../../../../utils/binder-item'
 
 export default defineCachedEventHandler(async (event) => {
   const teamParam = getRouterParam(event, 'team')
@@ -73,34 +73,11 @@ export default defineCachedEventHandler(async (event) => {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 
-    // ── 3. Get item from the query registry ──
-    // Package-owned collections (#2309) + the app's generated registry, app winning on a clash.
-    // appQueryRegistry() returns null for apps that haven't generated a registry yet (#4845).
-    const registry = resolveQueryRegistry(appQueryRegistry())
-
-    const collectionQueries = registry[collectionParam]
-    if (!collectionQueries?.getByIds) {
-      throw createError({ status: 404, statusText: 'Not found' })
-    }
-
-    // Members-only rows must never be served anonymously (#3380) — refuse before any query
-    const access = await collectionQueries.access?.()
-    if (access?.list === 'own') {
-      throw createError({ status: 404, statusText: 'Not found' })
-    }
-
-    // ── 4. Fetch item by ID ──
-    const getByIdsFn = await collectionQueries.getByIds()
-    const items = await getByIdsFn(team.id, [itemId])
-
-    if (!Array.isArray(items) || items.length === 0) {
-      throw createError({ status: 404, statusText: 'Not found' })
-    }
-
-    const item = items[0]
-
-    // ── 5. Check published status (if collection has a status field) ──
-    if ('status' in item && item.status !== 'published') {
+    // ── 3–5. Item must exist, not be members-only (#3380), and be published ──
+    // Shared with the binder item page route (#5296): server/utils/binder-item.ts
+    const item = await findBinderItem({ event, database, authSchema, teamId: team.id, collection: collectionParam, itemId, isPublic: true })
+    // isPublic: true never returns null; narrowed for the type only
+    if (!item) {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 
