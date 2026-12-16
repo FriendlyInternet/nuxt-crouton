@@ -109,7 +109,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 - `Invitations` (props `showTeamInvitations`, `showUserInvitations`, `hideHeader` — hides the heading + refresh row, keeps the description, #4836; emits `update:count`; exposes `refresh()`, `isLoading`), `DeleteConfirm`
 
 ### Admin Components
-- `EmailLogs` — Auth email log viewer with stats, filtering, and error details (prop `hideHeader` — hides the heading + ↻ row, keeps the description, #4929; exposes `refresh()`, `pending`)
+- `EmailLogs` — Auth email log viewer with stats, filtering, and error details (prop `hideHeader` — hides the heading + ↻ row, keeps the description, #4929; exposes `refresh()`, `pending`); colours all 7 delivery statuses, highlights `problem` rows with their reason, shows a problem-count pill (taps to the 'problems only' filter, `?problem=true`), #3509
 
 ### Sidebar Components
 - `AuthSidebar`, `TeamSection`
