@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { buildPagePath, buildEditorFallbackPath, buildBinderBasePath } from '../app/utils/page-path'
+import { buildPagePath, buildEditorFallbackPath, buildBinderBasePath, buildBinderItemPath } from '../app/utils/page-path'
 
 // #4191 — the one-language setting (hideLocaleInUrl).
 
@@ -51,5 +53,20 @@ describe('hand-built links keep their exact strings (T5)', () => {
   it('binder base path, setting on: no locale', () => {
     expect(buildBinderBasePath({ hideTeamInUrl: false, hideLocaleInUrl: true, team: 'acme', locale: 'en', slug: 'locations' })).toBe('/acme/locations')
     expect(buildBinderBasePath({ hideTeamInUrl: true, hideLocaleInUrl: true, team: 'acme', locale: 'en', slug: 'locations' })).toBe('/locations')
+  })
+})
+
+// #5296 case 12 — one shared builder for binder item links, same href as before
+describe('buildBinderItemPath', () => {
+  // covers: T3
+  it('appends the item id to the binder base path', () => {
+    expect(buildBinderItemPath('/acme/en/articles', { id: 'x' })).toBe('/acme/en/articles/x')
+  })
+
+  // covers: T3
+  it('CollectionBinderRenderer uses it in both list layouts, no inline item href left', () => {
+    const source = readFileSync(resolve(__dirname, '../app/components/CollectionBinderRenderer.vue'), 'utf8')
+    expect(source.match(/buildBinderItemPath\(binderBasePath, item\)/g)).toHaveLength(2)
+    expect(source).not.toContain('`${binderBasePath}/${item.id}`')
   })
 })
