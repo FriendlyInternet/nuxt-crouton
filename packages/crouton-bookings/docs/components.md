@@ -38,6 +38,7 @@ File: `app/components/Calendar.vue`
 | `creatingAtDate` | `Date \| null` | `null` | no | Date currently being used for booking creation |
 | `isDateUnavailable` | `((date: Date) => boolean) \| null` | `null` | no | Function to check if a date is unavailable by schedule rules |
 | `getBlockedReason` | `((date: Date) => string \| null) \| null` | `null` | no | Function to get blocked reason for tooltip |
+| `flatMonth` | `boolean` | `false` | no | Month view as loose rows (#5256): this root and the month render as `contents`, the month's title row sticks at `--bookings-sticky-top` (with the background) and the weekday row + grid flow on, so a parent scroll area scrolls the grid away while the title stays. Only the « Calendar » block sets it. |
 | `date` | `Date` | `new Date()` | no |  |
 
 | Event | Payload |
@@ -164,6 +165,7 @@ File: `app/components/LocationTabs.vue`
 | `showAll` | `boolean` | `false` | no | Put an "All" tab first (value `null`) |
 | `canAdd` | `boolean` | `false` | no | May manage locations: show the "⋯" menu after the row (emits `edit` / `add`) |
 | `isDisabled` | `((id: string) => boolean)` | `undefined` | no | Locations that can't be picked (dimmed, disabled) |
+| `overflow` | `"scroll" \| "menu"` | `"scroll"` | no | Too many tabs: `scroll` sideways, or `menu` — whole tabs only, the rest in the "⋯" menu |
 
 | Event | Payload |
 | --- | --- |
