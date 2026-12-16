@@ -6,7 +6,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
     schema: {
       name: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Product Name', sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Product Name' }
       },
       description: {
         type: 'text',
@@ -14,7 +14,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       },
       price: {
         type: 'decimal',
-        meta: { required: true, precision: 10, scale: 2, min: 0, sortable: true }
+        meta: { required: true, precision: 10, scale: 2, min: 0 }
       },
       inStock: {
         type: 'boolean',
@@ -40,7 +40,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
     schema: {
       title: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Task Title', sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Task Title' }
       },
       description: {
         type: 'text',
@@ -56,11 +56,12 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       },
       dueDate: {
         type: 'date',
-        meta: { label: 'Due Date', sortable: true }
+        meta: { label: 'Due Date' }
       },
       assigneeId: {
         type: 'string',
         refTarget: 'users',
+        refScope: 'external',
         meta: { label: 'Assignee' }
       },
       tags: {
@@ -74,7 +75,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
     schema: {
       title: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Title', sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Title' }
       },
       slug: {
         type: 'string',
@@ -94,11 +95,12 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       },
       publishedAt: {
         type: 'date',
-        meta: { label: 'Published Date', sortable: true }
+        meta: { label: 'Published Date' }
       },
       authorId: {
         type: 'string',
         refTarget: 'users',
+        refScope: 'external',
         meta: { required: true, label: 'Author' }
       },
       categoryId: {
@@ -107,8 +109,8 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
         meta: { label: 'Category' }
       },
       featuredImage: {
-        type: 'string',
-        meta: { label: 'Featured Image URL' }
+        type: 'image',
+        meta: { label: 'Featured image' }
       }
     }
   },
@@ -130,7 +132,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       },
       issueDate: {
         type: 'date',
-        meta: { required: true, label: 'Issue Date', sortable: true }
+        meta: { required: true, label: 'Issue Date' }
       },
       dueDate: {
         type: 'date',
@@ -162,7 +164,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
     schema: {
       title: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Event Title', sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Event Title' }
       },
       description: {
         type: 'text',
@@ -170,7 +172,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       },
       startDate: {
         type: 'date',
-        meta: { required: true, label: 'Start Date', sortable: true }
+        meta: { required: true, label: 'Start Date' }
       },
       endDate: {
         type: 'date',
@@ -191,6 +193,7 @@ export const EXAMPLE_SCHEMAS: Record<string, { description: string, schema: Reco
       organizerId: {
         type: 'string',
         refTarget: 'users',
+        refScope: 'external',
         meta: { label: 'Organizer' }
       },
       metadata: {
