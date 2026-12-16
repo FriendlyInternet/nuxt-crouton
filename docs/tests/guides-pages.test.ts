@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -61,4 +61,40 @@ describe('Guides pages (#5314)', () => {
       for (const name of BANNED) expect(md, name).not.toContain(name)
     })
   }
+})
+
+// #5326 (section 10 of #3168, part 2): the troubleshooting page is rewritten from the code — short,
+// none of the old page's false fixes, and every deep link into it lands on a heading.
+const TROUBLESHOOTING_BANNED = ['useMetadata', 'Duplicate key', 'Duplicate Key', 'send is not a function',
+  'refreshNuxtData((key)', 'collection:shopProducts:{', 'useCollectionQuery<', '~/layers/shop/types',
+  '/admin/[team]/collections', '/admin/myteam/collections', '/dashboard/[team]', '/admin/[team]/members',
+  'TODO: Add your fields here', 'components/Slot.vue', '.limit(limit)', 'limit = 50', 'node_modules/@fyit/**',
+  'optimizeDeps', 'Query Locale Binding', '@fyit/crouton-i18n` is included']
+
+const slug = (h: string) => h.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-')
+
+// covers: T1
+describe('Troubleshooting (#5326)', () => {
+  const page = readFileSync(join(guidesDir, '1.troubleshooting.md'), 'utf8')
+
+  it('is at most 650 words of prose and names nothing banned', () => {
+    const words = prose(page).split(/\s+/).filter(Boolean).length
+    expect(words).toBeLessThanOrEqual(650)
+    for (const name of TROUBLESHOOTING_BANNED) expect(page, name).not.toContain(name)
+  })
+
+  it('every /guides/troubleshooting#<id> link in docs/content matches a heading of the page', () => {
+    const ids = new Set(prose(page).split('\n')
+      .map(l => l.match(/^#{2,3}\s+(.+?)\s*$/)?.[1])
+      .filter((h): h is string => !!h)
+      .map(slug))
+    const files = (readdirSync(contentDir, { recursive: true }) as string[]).filter(f => f.endsWith('.md'))
+    const links: string[] = []
+    for (const file of files) {
+      const md = readFileSync(join(contentDir, file), 'utf8')
+      for (const m of md.matchAll(/\/guides\/troubleshooting#([\w-]+)/g)) links.push(`${file}#${m[1]}`)
+    }
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) expect(ids, link).toContain(link.split('#')[1])
+  })
 })

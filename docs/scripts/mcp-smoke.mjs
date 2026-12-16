@@ -211,6 +211,17 @@ for (const gone of ['best-practices', 'pagination', 'asset-management', 'future-
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T2
+// #5326: the troubleshooting page is rewritten from the code, and the resource is served from it.
+await run('get_page /guides/troubleshooting', async () => {
+  const r = await call('get_page', { path: '/guides/troubleshooting' })
+  check('get_page /guides/troubleshooting is the rewritten page', !r.isError && r.text.includes('Collection not found:') && !r.text.includes('useMetadata'), r.text)
+})
+await run('crouton://troubleshooting', async () => {
+  const t = await readResource('crouton://troubleshooting')
+  const ok = t.includes('Collection not found:') && !t.includes('PostgreSQL') && !t.includes('[layer]-[collection]')
+  check('crouton://troubleshooting serves the page', ok, t)
+})
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)
