@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -129,29 +129,83 @@ test('T9 CLI: RESEND_PROD_KEY_SET=1 → exit 0; staging RESEND_API_KEY alone →
   assert.ok(!stagingOnly.stdout.includes('re_x'))
 })
 
-// covers: #5302 — the before step gets the flag from the production secret
-test('T10 wiring: before step sets RESEND_PROD_KEY_SET from secrets.RESEND_API_KEY_PRODUCTION', () => {
+const PER_APP_LOOKUP = "secrets[format('RESEND_API_KEY_PRODUCTION_{0}', inputs.app)]"
+const LITERAL_PER_APP = /RESEND_API_KEY_PRODUCTION_(KASSA|KDM|VELO)\b/
+const SHARED_SECRET_READ = /secrets\.RESEND_API_KEY_PRODUCTION\b/
+
+// covers: T5 — #5351: the before step gets the flag from the site's own secret, looked up per app
+test('T10 wiring: before step sets RESEND_PROD_KEY_SET from RESEND_API_KEY_PRODUCTION_<APP>', () => {
   const blk = stepBlock('Require email key for production (before deploy)')
-  assert.ok(blk.includes("RESEND_PROD_KEY_SET: ${{ secrets.RESEND_API_KEY_PRODUCTION != '' && '1' || '' }}"))
+  assert.ok(blk.includes(`RESEND_PROD_KEY_SET: \${{ ${PER_APP_LOOKUP} != '' && '1' || '' }}`))
+  assert.ok(!LITERAL_PER_APP.test(blk), 'no hard-coded per-app secret name')
+  assert.ok(!SHARED_SECRET_READ.test(blk), 'never reads the shared secret')
 })
 
-// covers: #5302 — the push step: production only, before Confirm, production secret only, value never echoed
-test('T11 wiring: push step pushes RESEND_API_KEY_PRODUCTION before the Confirm step', () => {
-  const name = 'Push production email key (from RESEND_API_KEY_PRODUCTION)'
+// covers: T5 — #5351: the push step: production only, before Confirm, per-app secret only, value never echoed
+test('T11 wiring: push step pushes RESEND_API_KEY_PRODUCTION_<APP> before the Confirm step', () => {
+  const name = 'Push production email key (from RESEND_API_KEY_PRODUCTION_<APP>)'
   const blk = stepBlock(name)
   assert.ok(wf.indexOf(`- name: ${name}`) < wf.indexOf('- name: Confirm email key on the production Worker'), 'sits before Confirm')
   assert.ok(blk.includes("if: ${{ inputs.environment == 'production' }}"), 'production only')
   assert.ok(blk.includes('email-probe.mjs" detect deploy.config.json'), 'detects the email app inline')
-  assert.ok(blk.includes('RESEND_API_KEY_PRODUCTION: ${{ secrets.RESEND_API_KEY_PRODUCTION }}'), 'reads the production secret')
+  assert.ok(blk.includes(`PROD_EMAIL_KEY: \${{ ${PER_APP_LOOKUP} }}`), 'reads the per-app production secret')
+  assert.match(blk, /\n {10}APP: \$\{\{ inputs\.app \}\}/, 'APP in env')
+  assert.ok(!LITERAL_PER_APP.test(blk), 'no hard-coded per-app secret name')
+  assert.ok(!SHARED_SECRET_READ.test(blk), 'never reads the shared secret')
   assert.ok(!/secrets\.RESEND_API_KEY\b(?!_)/.test(blk), 'never reads staging RESEND_API_KEY')
   const run = blk.slice(blk.indexOf('run: |'))
   assert.ok(!run.includes('${{'), 'no expression inside run')
   assert.ok(!run.includes('--env'), 'top-level (production) Worker')
-  assert.ok(!/echo [^\n]*"\$RESEND_API_KEY_PRODUCTION"/.test(run), 'never echoes the key')
-  assert.ok(run.includes(`printf '%s' "$RESEND_API_KEY_PRODUCTION" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY`))
+  assert.ok(!/echo [^\n]*\$PROD_EMAIL_KEY/.test(run), 'never echoes the key')
+  assert.ok(run.includes(`printf '%s' "$PROD_EMAIL_KEY" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY`))
 })
 
-// covers: #5302 — the reusable workflow declares the optional production secret
-test('T12 wiring: workflow_call declares RESEND_API_KEY_PRODUCTION (required: false)', () => {
-  assert.match(wf, /\n {6}RESEND_API_KEY_PRODUCTION:\n {8}required: false\n/)
+// covers: T6 — #5351: no workflow reads or declares the shared RESEND_API_KEY_PRODUCTION secret
+test('T12 wiring: no workflow reads or declares the shared RESEND_API_KEY_PRODUCTION', () => {
+  const dir = new URL('../.github/workflows/', import.meta.url)
+  const files = readdirSync(dir).filter(f => /\.ya?ml$/.test(f))
+  assert.ok(files.includes('deploy-app.yml'), 'scanned the workflows folder')
+  for (const f of files) {
+    const text = readFileSync(new URL(f, dir), 'utf8')
+    assert.ok(!/secrets\.RESEND_API_KEY_PRODUCTION(?!_)/.test(text), `${f}: reads the shared secret`)
+    assert.ok(!/^\s*RESEND_API_KEY_PRODUCTION:/m.test(text), `${f}: declares the shared secret`)
+  }
+})
+
+// covers: T1 — #5351: before phase, prodKeySet for kdm → pass naming kdm's own secret
+test('T13 before: kdm + prodKeySet → pass naming RESEND_API_KEY_PRODUCTION_KDM', () => {
+  const r = d({ app: 'kdm', phase: 'before', bundleJson: '{}', workerListJson: '[]', prodKeySet: true })
+  assert.equal(r.result, 'pass')
+  assert.ok(r.message.includes('RESEND_API_KEY_PRODUCTION_KDM'))
+})
+
+// covers: T2 — #5351: before phase, no key for kdm → stop naming kdm's secret and the bundle remedy
+test('T14 before: kdm, no key anywhere → stop naming RESEND_API_KEY_PRODUCTION_KDM and WORKER_SECRETS_JSON', () => {
+  const r = d({ app: 'kdm', phase: 'before', bundleJson: '{}', workerListJson: '[]' })
+  assert.equal(r.result, 'stop')
+  assert.ok(r.message.includes('RESEND_API_KEY_PRODUCTION_KDM'))
+  assert.ok(r.message.includes('WORKER_SECRETS_JSON'))
+})
+
+// covers: T3 — #5351: after phase, no key on kdm's Worker → stop naming kdm's secret
+test('T15 after: kdm, no key on the Worker → stop naming RESEND_API_KEY_PRODUCTION_KDM', () => {
+  const r = d({ app: 'kdm', phase: 'after', workerListJson: '[]' })
+  assert.equal(r.result, 'stop')
+  assert.ok(r.message.includes('RESEND_API_KEY_PRODUCTION_KDM'))
+})
+
+// covers: T4 — #5351: no message names the bare shared secret; the CLI names the per-app one
+test('T16 messages never name the shared secret; CLI with APP=kdm names RESEND_API_KEY_PRODUCTION_KDM', () => {
+  const shared = /RESEND_API_KEY_PRODUCTION(?!_)/
+  for (const app of ['kdm', 'velo']) {
+    for (const phase of ['before', 'after']) {
+      for (const prodKeySet of [true, false]) {
+        const r = d({ app, phase, bundleJson: '{}', workerListJson: '[]', prodKeySet })
+        assert.ok(!shared.test(r.message), `${app}/${phase}/${prodKeySet}: ${r.message}`)
+      }
+    }
+  }
+  const ok = run(['before', '<cfg>'], { stdin: '[]', secrets: '{}', env: { APP: 'kdm', RESEND_PROD_KEY_SET: '1' } })
+  assert.equal(ok.status, 0)
+  assert.ok(ok.stdout.includes('RESEND_API_KEY_PRODUCTION_KDM'))
 })

@@ -114,10 +114,8 @@ on:
         required: false
       # Read by steps below but never declared (actionlint, #2970): declare every secret a
       # reusable workflow reads rather than relying on it arriving undeclared.
+      # Exception (#5351): the production email key is read per app via secrets[format('RESEND_API_KEY_PRODUCTION_{0}', inputs.app)], so it is on purpose not declared; the caller passes it with `secrets: inherit` (deploy-apps.yml).
       RESEND_API_KEY:
-        required: false
-      # Production-only Resend key (#5302); never staging's.
-      RESEND_API_KEY_PRODUCTION:
         required: false
       # Repository-level, keyed by app name: Resend gives each webhook endpoint its own secret (#3554).
       RESEND_WEBHOOK_SECRETS_JSON:
@@ -331,15 +329,16 @@ jobs:
 
       # Production email key (#3437, #5302): the decision lives in scripts/email-key-check.mjs (#3441).
       # Before the deploy it passes if the key is in WORKER_SECRETS_JSON, already on the Worker, or
-      # RESEND_API_KEY_PRODUCTION is set (pushed by the step before "Confirm email key on the
-      # production Worker", which re-checks after the sync). Never staging's RESEND_API_KEY. Names only.
+      # the site's own RESEND_API_KEY_PRODUCTION_<APP> secret (e.g. _KDM; one per site, #5351) is set
+      # (pushed by the step before "Confirm email key on the production Worker", which re-checks after
+      # the sync). Never staging's RESEND_API_KEY. Names only.
       - name: Require email key for production (before deploy)
         if: ${{ inputs.environment == 'production' }}
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
           SECRETS_JSON: ${{ secrets.WORKER_SECRETS_JSON }}
           APP: ${{ inputs.app }}
-          RESEND_PROD_KEY_SET: ${{ secrets.RESEND_API_KEY_PRODUCTION != '' && '1' || '' }}
+          RESEND_PROD_KEY_SET: ${{ secrets[format('RESEND_API_KEY_PRODUCTION_{0}', inputs.app)] != '' && '1' || '' }}
         run: |
           LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
           echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-key-check.mjs" before deploy.config.json
@@ -544,21 +543,24 @@ jobs:
           printf '%s' "$VALUE" | npx wrangler secret put NUXT_EMAIL_RESEND_WEBHOOK_SECRET --env staging
           echo "✓ Resend webhook secret set on $APP (staging)"
 
-      # #5302: a production email app with no key on its Worker gets it from the production-only
-      # RESEND_API_KEY_PRODUCTION repo secret (never staging's). The next step stays the hard gate.
-      - name: Push production email key (from RESEND_API_KEY_PRODUCTION)
+      # #5302/#5351: a production email app with no key on its Worker gets it from its own
+      # RESEND_API_KEY_PRODUCTION_<APP> repo secret (never staging's). The next step stays the hard gate.
+      # An app name with `-` can't form a GitHub secret name: the lookup comes back empty and the check stops safely.
+      - name: Push production email key (from RESEND_API_KEY_PRODUCTION_<APP>)
         if: ${{ inputs.environment == 'production' }}
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
-          RESEND_API_KEY_PRODUCTION: ${{ secrets.RESEND_API_KEY_PRODUCTION }}
+          PROD_EMAIL_KEY: ${{ secrets[format('RESEND_API_KEY_PRODUCTION_{0}', inputs.app)] }}
+          APP: ${{ inputs.app }}
         run: |
+          SECRET_NAME="RESEND_API_KEY_PRODUCTION_$(printf '%s' "$APP" | tr '[:lower:]' '[:upper:]')"
           node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" detect deploy.config.json | grep -qx 'is_email=true' || { echo "not an email app — skipping"; exit 0; }
           # why: a failed list (new Worker, API blip) must read as "no key" so we push it; has-key exits 1 on empty input
           LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
           if echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" has-key; then echo "✓ email key already on the production Worker"; exit 0; fi
-          if [ -z "$RESEND_API_KEY_PRODUCTION" ]; then echo "No RESEND_API_KEY_PRODUCTION — nothing to push (the next step decides)."; exit 0; fi
-          echo "::notice::No email key on the production Worker — pushing NUXT_EMAIL_RESEND_API_KEY from the RESEND_API_KEY_PRODUCTION repo secret."
-          printf '%s' "$RESEND_API_KEY_PRODUCTION" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY
+          if [ -z "$PROD_EMAIL_KEY" ]; then echo "No $SECRET_NAME — nothing to push (the next step decides)."; exit 0; fi
+          echo "::notice::No email key on the production Worker — pushing NUXT_EMAIL_RESEND_API_KEY from the $SECRET_NAME repo secret."
+          printf '%s' "$PROD_EMAIL_KEY" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY
           for _ in 1 2 3 4 5; do
             # why: a failed list just means retry; the Confirm step after this is the hard gate
             LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
