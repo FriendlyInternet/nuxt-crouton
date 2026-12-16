@@ -12,6 +12,7 @@ import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import LayoutCalendar from '../app/components/LayoutCalendar.vue'
+import RealLayoutMap from '../app/components/Layout/Map.vue'
 
 const src = readFileSync(resolve(__dirname, '../app/components/LayoutCalendar.vue'), 'utf8')
 // the file without its comments (the header explains what it no longer renders)
@@ -304,6 +305,24 @@ describe('month view: tabs row + month title stay, the month grid scrolls away (
     const top = w.find('[data-part="top"]').classes()
     expect(top).toContain('items-center')
     expect(top).not.toContain('items-start')
+  })
+
+  // owner phone test, 16 Dec 17:29 Bangkok: "when loading it visibly loads the map"
+  it('with « Carte » off and no Options `attach` yet (server render / before mount), the real Map renders no map and no skeleton', () => {
+    ;(globalThis as any).useT = () => ({ t: (k: string) => k })
+    ;(globalThis as any).useAppConfig = () => ({ croutonApps: { maps: {} } })
+    const PanelMap = partStub('CroutonBookingsPanelMap', ['locations', 'selectedLocations', 'fitAll', 'cooperativeGestures'])
+    const Skeleton = defineComponent({ name: 'USkeleton', setup: () => () => h('div', { 'data-skeleton': '' }) })
+    // the store's feed before any Options block mounted: followShowMap false, still loading
+    const parts = { 'bookings-map': { locations: [], followShowMap: false, showMap: false, loading: true } }
+    const w = mount(LayoutCalendar, {
+      props: { parts },
+      global: { stubs: { ...stubs, CroutonBookingsLayoutMap: RealLayoutMap, CroutonBookingsPanelMap: PanelMap, USkeleton: Skeleton } },
+    })
+    expect(w.findComponent(RealLayoutMap).props('followShowMap')).toBe(true)
+    expect(w.findComponent(PanelMap).exists()).toBe(false)
+    expect(w.find('[data-skeleton]').exists()).toBe(false)
+    expect(w.find('[data-part="scroll"]').findAll('[data-block]').map(e => e.attributes('data-block'))).toEqual(['CroutonBookingsLayoutList'])
   })
 
   it('the map in this block takes no one-finger drags: cooperative gestures on', () => {

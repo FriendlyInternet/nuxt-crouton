@@ -38,6 +38,9 @@
  *
  * The map here takes no one-finger drags (owner phone test, 16 Dec): MapLibre's
  * cooperative gestures (two fingers to pan, with its hint), so the block still scrolls.
+ * It always follows « Carte » (`followShowMap: true`): this arrangement always holds the
+ * Options part, so the map stays hidden from the server render on while « Carte » is off
+ * (owner phone test, 16 Dec — the store's count of mounted Options is 0 until mount).
  *
  * Props in, events out, like every block: the `bookings-calendar` feed hands it each
  * part's feed props in `parts` (keyed by block id), and every child event re-emits
@@ -122,7 +125,7 @@ const LIST_EVENTS = ['dateClick', 'newBooking', 'created', 'cancel', 'updated', 
     </div>
     <div ref="scrollArea" :class="ownScroll ? 'flex-1 min-h-48 overflow-y-auto' : 'shrink-0'" data-part="scroll">
       <CroutonBookingsLayoutMap
-        v-bind="{ ...parts['bookings-map'], cooperativeGestures: true }"
+        v-bind="{ ...parts['bookings-map'], cooperativeGestures: true, followShowMap: true }"
         v-on="on('bookings-map', MAP_EVENTS)"
       />
       <CroutonBookingsLayoutList
