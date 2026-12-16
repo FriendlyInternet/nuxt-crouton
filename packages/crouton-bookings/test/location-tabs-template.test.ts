@@ -69,7 +69,9 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
   it('(b) no tabs with one location', () => {
     const { node, anc } = find(tabs.ast, 'UTabs')[0]!
     const conds = [node, ...anc].map((n: Node) => directive(n, 'if') ?? '')
-    expect(conds.some(c => c.includes('locations.length > 1'))).toBe(true)
+    // the rule lives in `showTabs` (a flat template keeps fallow's complexity gate green, #5256)
+    expect(conds).toContain('showTabs')
+    expect(tabs.source).toMatch(/const showTabs = computed\(\(\) => props\.locations\.length > 1\)/)
   })
 
   // covers: T4

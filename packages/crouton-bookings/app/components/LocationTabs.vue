@@ -105,6 +105,10 @@ const menuItems = computed(() => {
   return picks.length ? [picks, ...admin] : admin
 })
 const showMenu = computed(() => props.canAdd || hiddenItems.value.length > 0)
+// With one location no tabs show (only the "⋯" when `canAdd`); the measuring copy only for `overflow: 'menu'`
+const showTabs = computed(() => props.locations.length > 1)
+const showRow = computed(() => showTabs.value || props.canAdd)
+const showMeasure = computed(() => props.overflow === 'menu' && showTabs.value)
 
 // Nuxt UI types a named item slot's `item` as `never` (our `slot` isn't in its generic), so read the dot through the known item shape
 function dotOf(item: unknown): string | undefined {
@@ -162,8 +166,8 @@ if (props.overflow === 'menu') {
 </script>
 
 <template>
-  <div v-if="locations.length > 1 || canAdd" ref="row" class="relative flex items-center gap-1">
-    <div v-if="locations.length > 1" ref="tabsWrap" class="min-w-0 flex-1">
+  <div v-if="showRow" ref="row" class="relative flex items-center gap-1">
+    <div v-if="showTabs" ref="tabsWrap" class="min-w-0 flex-1">
       <UTabs
         :items="shownItems"
         :model-value="boundValue"
@@ -184,7 +188,7 @@ if (props.overflow === 'menu') {
     </div>
     <!-- overflow: 'menu' — an invisible copy of the full row, only to measure each tab's width -->
     <div
-      v-if="overflow === 'menu' && locations.length > 1"
+      v-if="showMeasure"
       ref="measureRow"
       class="invisible absolute start-0 top-0 h-0 w-max overflow-hidden pointer-events-none"
       aria-hidden="true"
@@ -216,10 +220,10 @@ if (props.overflow === 'menu') {
         class="shrink-0 ms-auto"
         :aria-label="t('bookings.filters.locationMenu')"
       />
+      <!-- a hidden tab's dot (« All » has none, so its dot stays transparent) -->
       <template #pick-leading="{ item }">
         <span class="size-5 shrink-0 flex items-center justify-center">
           <span
-            v-if="dotOf(item)"
             class="w-2 h-2 rounded-full"
             :style="{ backgroundColor: dotOf(item) }"
           />

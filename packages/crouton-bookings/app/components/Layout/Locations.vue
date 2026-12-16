@@ -76,23 +76,36 @@ const rowClass = (id: string) => isSelected(id)
   ? 'bg-primary/10 border-primary text-highlighted'
   : 'border-default hover:bg-elevated/60'
 
-/** `tabs` look: the tab row when there are locations, else (admins only) the add prompt. */
-const tabsView = computed(() => {
-  if (props.look !== 'tabs') return null
-  if (props.locations.length) return 'tabs'
-  if (props.loading) return 'loading'
-  return props.canManageLocations ? 'prompt' : 'empty'
+/**
+ * What the block shows — one flat choice, so the template stays a single branch list:
+ * `tabs` look → `tabs-loading` (3 pill skeletons) / `tabs` / `prompt` (admins) / `none`;
+ * `list` look → `list-loading` (3 skeleton rows) / `list-empty` / `rows`.
+ * Skeletons only while loading with no locations yet — never the empty state (#5256).
+ */
+const view = computed(() => {
+  const has = props.locations.length > 0
+  if (props.look === 'tabs') {
+    if (has) return 'tabs'
+    if (props.loading) return 'tabs-loading'
+    return props.canManageLocations ? 'prompt' : 'none'
+  }
+  if (has) return 'rows'
+  return props.loading ? 'list-loading' : 'list-empty'
 })
+/** The wrapper: a bare container for the tab row, a scrolling padded column for the list. */
+const rootClass = computed(() => props.look === 'tabs'
+  ? '@container min-w-0'
+  : '@container h-full overflow-auto p-2 @md:p-3 space-y-1.5')
 </script>
 
 <template>
-  <div v-if="tabsView" class="@container min-w-0">
+  <div :class="rootClass">
     <!-- Still loading: 3 pill tabs, never the empty prompt (#5256) -->
-    <div v-if="tabsView === 'loading'" class="flex items-center gap-2 py-1" data-loading>
+    <div v-if="view === 'tabs-loading'" class="flex items-center gap-2 py-1" data-loading>
       <USkeleton v-for="i in 3" :key="i" class="h-7 w-20 rounded-full" />
     </div>
     <CroutonBookingsLocationTabs
-      v-else-if="tabsView === 'tabs'"
+      v-else-if="view === 'tabs'"
       :locations="locations"
       :model-value="tabValueFor(selectedLocations)"
       show-all
@@ -104,40 +117,37 @@ const tabsView = computed(() => {
     />
     <!-- Admin "no locations yet" prompt, as the Panel shows it (#4516) -->
     <CroutonBookingsPanelFilters
-      v-else-if="tabsView === 'prompt'"
+      v-else-if="view === 'prompt'"
       :locations="locations"
       :selected-locations="[]"
       :can-manage-locations="true"
       @add-location="emit('add-location')"
     />
-  </div>
-  <div v-else class="@container h-full overflow-auto p-2 @md:p-3 space-y-1.5">
     <!-- Still loading: 3 skeleton rows, never "no locations" (#5256) -->
-    <template v-if="loading && !locations.length">
+    <template v-else-if="view === 'list-loading'">
       <USkeleton v-for="i in 3" :key="i" class="h-9 w-full rounded-lg" data-loading />
     </template>
-    <p
-      v-else-if="!locations.length"
-      class="text-sm text-muted text-center p-4"
-    >
+    <p v-else-if="view === 'list-empty'" class="text-sm text-muted text-center p-4">
       {{ t('bookings.panel.noLocations') }}
     </p>
-    <button
-      v-for="loc in locations"
-      :key="loc.id"
-      type="button"
-      :aria-pressed="isSelected(loc.id)"
-      class="w-full flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
-      :class="rowClass(loc.id)"
-      @click="emit('toggle-location', loc.id)"
-    >
-      <UIcon name="i-lucide-map-pin" class="size-4 shrink-0 text-muted" />
-      <span class="text-sm font-medium truncate">{{ locName(loc) }}</span>
-      <UIcon
-        v-if="isSelected(loc.id)"
-        name="i-lucide-check"
-        class="size-4 shrink-0 ms-auto text-primary"
-      />
-    </button>
+    <template v-else-if="view === 'rows'">
+      <button
+        v-for="loc in locations"
+        :key="loc.id"
+        type="button"
+        :aria-pressed="isSelected(loc.id)"
+        class="w-full flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
+        :class="rowClass(loc.id)"
+        @click="emit('toggle-location', loc.id)"
+      >
+        <UIcon name="i-lucide-map-pin" class="size-4 shrink-0 text-muted" />
+        <span class="text-sm font-medium truncate">{{ locName(loc) }}</span>
+        <UIcon
+          v-if="isSelected(loc.id)"
+          name="i-lucide-check"
+          class="size-4 shrink-0 ms-auto text-primary"
+        />
+      </button>
+    </template>
   </div>
 </template>
