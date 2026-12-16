@@ -309,7 +309,7 @@ Documentation Sections
   [Advanced](/advanced)
 
   #description
-  Team-based auth, conditional fields, bulk operations, and optimistic updates.
+  Team-based auth, conditional fields, bulk actions and rate limiting.
   :::
 
   :::u-page-feature

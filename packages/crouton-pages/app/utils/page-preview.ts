@@ -54,7 +54,7 @@ export function livePagePreview(opts: {
   state: Readonly<Ref<PreviewState>>
   collab: PreviewCollab | null
   showBlockEditor: Ref<boolean>
-  showPreview: Ref<boolean>
+  showPreview: Readonly<Ref<boolean>>
   liveTick: Ref<number>
 }): ComputedRef<ReturnType<typeof buildPagePreview>> {
   return computed(() => {

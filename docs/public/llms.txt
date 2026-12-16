@@ -39,11 +39,11 @@ Nuxt Crouton is a code generator and composable library that generates working C
 
 ## Advanced Topics
 
-- Performance Optimization: /advanced/performance
-- Testing Generated Code: /advanced/testing
-- TypeScript Configuration: /advanced/typescript
-- Migration Strategies: /advanced/migrations
-- Security Best Practices: /advanced/security
+- Overview: /advanced
+- Team-based auth: /advanced/team-based-auth
+- Conditional fields: /advanced/conditional-fields
+- Bulk actions: /advanced/bulk-operations
+- Rate limiting: /advanced/rate-limiting
 
 ## API Reference
 

@@ -76,7 +76,8 @@ point past which even the collapsed layout stops working, not the desktop width.
   cards (`@container` variant) — never a broken horizontal scrollbar.
 - **Min column widths** so columns don't crush; **sticky header** on scroll.
 - **Empty / loading / error states** all sized for the pane (no fixed-px blocks
-  that overflow a narrow column).
+  that overflow a narrow column) — and loading is never shown as empty (see
+  [Data, loading and touch](#data-loading-and-touch)).
 
 ## Form playbook
 
@@ -96,6 +97,34 @@ point past which even the collapsed layout stops working, not the desktop width.
 - SSR-safe: no `window`/measurement on first render (container queries are pure
   CSS, so they work in SSR — that's another reason to prefer them).
 
+## Data, loading and touch
+
+- **Loading ≠ empty:** while data is pending show a loading state sized for the
+  pane (`USkeleton` placeholders); show the empty state only after loading
+  finished with no results. (#5303)
+
+  ```vue
+  <script setup lang="ts">
+  const loading = computed(() => status.value === 'pending' || status.value === 'idle')
+  </script>
+  <template>
+    <USkeleton v-if="loading" class="h-12 w-full" />
+    <UEmpty v-else-if="!rows.length" … />
+    <!-- the list -->
+  </template>
+  ```
+
+  (pattern from `apps/velo/app/pages/admin/[team]/assistants.vue`: `idle`
+  counts as loading → `USkeleton` → empty state.)
+- **Load on the server too:** data a block draws on first paint should load on
+  the server. If a fetch must stay client-only (`server: false`), its
+  not-fetched-yet state counts as loading, so the server page shows the loading
+  state too, never the empty state. Otherwise the page flashes and logs a
+  hydration mismatch. (#5243; moving bookings to the server: #5253)
+- **Don't trap the finger:** on touch, a one-finger swipe over a block that pans
+  or zooms (a map) scrolls the page; panning takes two fingers or a held
+  gesture. (owner report 16 Dec; #5256 / PR #5276)
+
 ## Check your work
 
 1. Drop the block into a wide pane, then drag it narrow — it should reflow
@@ -105,3 +134,6 @@ point past which even the collapsed layout stops working, not the desktop width.
 3. Run the viability metric over a layout that puts the block in a too-small
    pane — `useCroutonLayoutBlocks().checkViability(tree, [1280, 768, 375])` (or
    the pure `checkLayoutViability`) should flag it. See `crouton-core` CLAUDE.md.
+4. Reload the page with a slow network (DevTools throttling, or Playwright
+   `page.route` delaying `/api/**`) — the block shows its loading state, never
+   its empty state.

@@ -39,7 +39,9 @@ interface ClientTabLine {
 
 const search = ref('')
 const clients = ref<ClientTabSummary[]>([])
-const pending = ref(false)
+// Starts true: the first paint is before onMounted's fetch, and must say
+// "loading", not "no clients" (#5317)
+const pending = ref(true)
 // Two-step print: first click arms the row, second click confirms.
 const armedId = ref<string | null>(null)
 const printingId = ref<string | null>(null)

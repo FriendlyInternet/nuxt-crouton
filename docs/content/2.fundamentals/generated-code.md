@@ -22,7 +22,7 @@ For collection `products` in layer `shop`, in `layers/shop/collections/products/
 | `server/api/teams/[id]/shop-products/[productId].delete.ts` | delete |
 | `server/database/schema.ts` | the Drizzle table `shop_products` |
 | `server/database/queries.ts` | `getAllShopProducts`, `getShopProductsByIds`, `createShopProduct`, `updateShopProduct`, `deleteShopProduct` |
-| `types.ts` | the record type and `ShopProductsFormProps` |
+| `types.ts` | the record type and `ShopProductFormProps` |
 | `seed.json` | sample rows you can edit |
 | `nuxt.config.ts`, `README.md` | the collection's layer config and a short description |
 

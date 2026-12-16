@@ -72,6 +72,23 @@
       "scoped": "Avec code d'accès",
       "hidden": "Caché"
     },
+    "statusHint": {
+      "draft": "Pas encore en ligne, seule l'équipe la voit.",
+      "published": "En ligne, selon la visibilité ci-dessous.",
+      "archived": "Retirée du site, gardée ici."
+    },
+    "visibilityHint": {
+      "public": "Tout le monde",
+      "members": "Les membres connectés de l'équipe",
+      "admin": "Seulement les admins",
+      "scoped": "Quiconque a le code",
+      "hidden": "Pas dans le menu, mais ouvert à qui a le lien"
+    },
+    "moreSheet": {
+      "status": "Statut",
+      "visibility": "Visibilité · qui peut la voir une fois publiée",
+      "actions": "Actions"
+    },
     "layout": {
       "default": "Par défaut",
       "fullHeight": "Pleine hauteur",
@@ -1158,7 +1175,11 @@
       "editLayout": "Modifier la mise en page",
       "editingLayout": "Modification de la mise en page",
       "discard": "Annuler et fermer",
-      "placeBlockFirst": "Placez d'abord un bloc"
+      "placeBlockFirst": "Placez d'abord un bloc",
+      "height": "Hauteur",
+      "heightStandard": "Standard",
+      "heightScreen": "Hauteur de l’écran",
+      "heightContent": "S’adapter au contenu"
     },
     "blockViews": {
       "moreCount": "+{count} de plus",

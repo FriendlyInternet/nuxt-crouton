@@ -51,14 +51,14 @@ test('T5 non-email app → skip in both phases, even with no key anywhere', () =
 })
 
 const CLI = new URL('./email-key-check.mjs', import.meta.url).pathname
-function run(args, { stdin = '[]', secrets = '', email = true } = {}) {
+function run(args, { stdin = '[]', secrets = '', email = true, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'email-key-check-'))
   const cfg = join(dir, 'deploy.config.json')
   writeFileSync(cfg, JSON.stringify({ layerPackages: email ? '@fyit/crouton-core @fyit/crouton-email' : '@fyit/crouton-core' }))
   return spawnSync(process.execPath, [CLI, ...args.map(a => (a === '<cfg>' ? cfg : a))], {
     input: stdin,
     encoding: 'utf8',
-    env: { ...process.env, SECRETS_JSON: secrets, APP: 'velo' },
+    env: { ...process.env, RESEND_PROD_KEY_SET: '', SECRETS_JSON: secrets, APP: 'velo', ...env },
   })
 }
 
@@ -98,4 +98,60 @@ test('T7 wiring: both production steps call the script, APP in env, no ${{ in ru
   }
   assert.ok(stepBlock('Require email key for production (before deploy)').includes('SECRETS_JSON: ${{ secrets.WORKER_SECRETS_JSON }}'))
   assert.ok(!wf.includes('bundle-has-key'), 'orphaned bundle-has-key CLI no longer called')
+})
+
+// covers: #5302 — before phase passes when RESEND_API_KEY_PRODUCTION will be pushed; after phase unchanged
+test('T8 before: neither key + prodKeySet → pass; without it → stop naming both remedies; after unchanged', () => {
+  const pushed = d({ phase: 'before', bundleJson: '{}', workerListJson: '[]', prodKeySet: true })
+  assert.equal(pushed.result, 'pass')
+  assert.match(pushed.message, /RESEND_API_KEY_PRODUCTION/)
+  const stop = d({ phase: 'before', bundleJson: '{}', workerListJson: '[]', prodKeySet: false })
+  assert.equal(stop.result, 'stop')
+  assert.match(stop.message, /RESEND_API_KEY_PRODUCTION/)
+  assert.match(stop.message, /WORKER_SECRETS_JSON/)
+  assert.ok(stop.message.includes('Deploy stopped.'))
+  assert.equal(d({ phase: 'before', bundleJson: BUNDLE_KEY, workerListJson: '[]', prodKeySet: false }).result, 'pass')
+  assert.equal(d({ phase: 'before', bundleJson: '', workerListJson: WORKER_KEY, prodKeySet: false }).result, 'pass')
+  assert.equal(d({ phase: 'before', isEmail: false, prodKeySet: true }).result, 'skip')
+  assert.equal(d({ phase: 'after', workerListJson: WORKER_KEY, prodKeySet: true }).result, 'pass')
+  const afterMiss = d({ phase: 'after', workerListJson: '[]', prodKeySet: true })
+  assert.equal(afterMiss.result, 'stop')
+  assert.match(afterMiss.message, /RESEND_API_KEY_PRODUCTION/)
+})
+
+// covers: #5302 — the CLI reads only the RESEND_PROD_KEY_SET flag, never staging's RESEND_API_KEY
+test('T9 CLI: RESEND_PROD_KEY_SET=1 → exit 0; staging RESEND_API_KEY alone → exit 1', () => {
+  const ok = run(['before', '<cfg>'], { stdin: '[]', secrets: '{}', env: { RESEND_PROD_KEY_SET: '1' } })
+  assert.equal(ok.status, 0)
+  assert.match(ok.stdout, /RESEND_API_KEY_PRODUCTION/)
+  const stagingOnly = run(['before', '<cfg>'], { stdin: '[]', secrets: '{}', env: { RESEND_PROD_KEY_SET: '', RESEND_API_KEY: 're_x' } })
+  assert.equal(stagingOnly.status, 1)
+  assert.ok(!stagingOnly.stdout.includes('re_x'))
+})
+
+// covers: #5302 — the before step gets the flag from the production secret
+test('T10 wiring: before step sets RESEND_PROD_KEY_SET from secrets.RESEND_API_KEY_PRODUCTION', () => {
+  const blk = stepBlock('Require email key for production (before deploy)')
+  assert.ok(blk.includes("RESEND_PROD_KEY_SET: ${{ secrets.RESEND_API_KEY_PRODUCTION != '' && '1' || '' }}"))
+})
+
+// covers: #5302 — the push step: production only, before Confirm, production secret only, value never echoed
+test('T11 wiring: push step pushes RESEND_API_KEY_PRODUCTION before the Confirm step', () => {
+  const name = 'Push production email key (from RESEND_API_KEY_PRODUCTION)'
+  const blk = stepBlock(name)
+  assert.ok(wf.indexOf(`- name: ${name}`) < wf.indexOf('- name: Confirm email key on the production Worker'), 'sits before Confirm')
+  assert.ok(blk.includes("if: ${{ inputs.environment == 'production' }}"), 'production only')
+  assert.ok(blk.includes('email-probe.mjs" detect deploy.config.json'), 'detects the email app inline')
+  assert.ok(blk.includes('RESEND_API_KEY_PRODUCTION: ${{ secrets.RESEND_API_KEY_PRODUCTION }}'), 'reads the production secret')
+  assert.ok(!/secrets\.RESEND_API_KEY\b(?!_)/.test(blk), 'never reads staging RESEND_API_KEY')
+  const run = blk.slice(blk.indexOf('run: |'))
+  assert.ok(!run.includes('${{'), 'no expression inside run')
+  assert.ok(!run.includes('--env'), 'top-level (production) Worker')
+  assert.ok(!/echo [^\n]*"\$RESEND_API_KEY_PRODUCTION"/.test(run), 'never echoes the key')
+  assert.ok(run.includes(`printf '%s' "$RESEND_API_KEY_PRODUCTION" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY`))
+})
+
+// covers: #5302 — the reusable workflow declares the optional production secret
+test('T12 wiring: workflow_call declares RESEND_API_KEY_PRODUCTION (required: false)', () => {
+  assert.match(wf, /\n {6}RESEND_API_KEY_PRODUCTION:\n {8}required: false\n/)
 })

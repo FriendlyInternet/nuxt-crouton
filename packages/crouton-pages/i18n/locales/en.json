@@ -72,6 +72,23 @@
       "scoped": "Access Code Holders",
       "hidden": "Hidden"
     },
+    "statusHint": {
+      "draft": "Not online yet, only the team can see it.",
+      "published": "Online, per the visibility below.",
+      "archived": "Taken off the site, kept here."
+    },
+    "visibilityHint": {
+      "public": "Everyone",
+      "members": "Signed-in team members",
+      "admin": "Admins only",
+      "scoped": "Anyone with the code",
+      "hidden": "Not in the menu, but open to anyone with the link"
+    },
+    "moreSheet": {
+      "status": "Status",
+      "visibility": "Visibility · who can see it once published",
+      "actions": "Actions"
+    },
     "layout": {
       "default": "Default",
       "fullHeight": "Full Height",
@@ -1158,7 +1175,11 @@
       "editLayout": "Edit layout",
       "editingLayout": "Editing layout",
       "discard": "Discard and close",
-      "placeBlockFirst": "Place a block first"
+      "placeBlockFirst": "Place a block first",
+      "height": "Height",
+      "heightStandard": "Standard",
+      "heightScreen": "Screen height",
+      "heightContent": "Grow with content"
     },
     "blockViews": {
       "moreCount": "+{count} more",

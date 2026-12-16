@@ -2,11 +2,17 @@
   "kassa": {
     "stagingUrl": "https://kassa.pmcp.dev"
   },
+  "kdm": {
+    "stagingUrl": "https://kdm.pmcp.dev"
+  },
   "velo": {
     "stagingUrl": "https://velo.pmcp.dev"
   },
   "booking-demo": {
     "stagingUrl": "https://booking-demo.pmcp.dev"
+  },
+  "collection-pages": {
+    "stagingUrl": "https://collection-pages.pmcp.dev"
   },
   "crate": {
     "stagingUrl": "https://crate-staging.pmcp.dev"
@@ -14,12 +20,8 @@
   "crouton-builder": {
     "stagingUrl": "https://crouton-builder.pmcp.dev"
   },
-  "devframe-spike": {},
   "gallery": {
     "stagingUrl": "https://gallery-staging.pmcp.dev"
-  },
-  "kdm": {
-    "stagingUrl": "https://kdm.pmcp.dev"
   },
   "loop-station": {
     "stagingUrl": "https://loop-station.pmcp.dev",

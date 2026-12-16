@@ -20,6 +20,7 @@ beforeEach(() => {
   const g = globalThis as any
   g.computed = computed; g.reactive = reactive; g.watch = watch; g.ref = ref
   g.useTeam = () => ({ currentTeam })
+  g.useTeamState = () => ({ teamId: computed(() => null) })
   g.useFetch = (url: () => string | null, opts: any = {}) => {
     const status = statusFor(String(url() ?? ''))
     return {

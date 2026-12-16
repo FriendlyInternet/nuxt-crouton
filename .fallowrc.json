@@ -70,6 +70,7 @@
     // Package test harnesses incl. mocks wired via vitest config aliases
     "packages/*/tests/**",
     "pocs/*/scripts/**",
+    "apps/kdm/scripts/check-*.mjs",
     // Nuxt `#alias` targets (nuxt.config alias maps) — invisible to import analysis (#1239):
     // '#crouton/types' → collections.ts (crouton-core/nuxt.config.ts:175), consumed by
     // useCollectionQuery/Mutation + every generated crouton-collections.d.ts;

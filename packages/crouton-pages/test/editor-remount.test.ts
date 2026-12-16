@@ -29,8 +29,9 @@ function template(src: string): string {
 
 // Each opening tag of `name` in the template. Attributes may span lines and
 // hold `>` inside quotes (e.g. `@save="(i) => …"`), so quoted values are skipped whole.
+// Nuxt's `Lazy` prefix mounts the same component, so `<LazyName` counts too (#4429).
 function tags(src: string, name: string): string[] {
-  return template(src).match(new RegExp(`<${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, 'g')) ?? []
+  return template(src).match(new RegExp(`<(?:Lazy)?${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, 'g')) ?? []
 }
 
 const files = vueFiles(APP).map(path => ({ path: relative(APP, path), src: readFileSync(path, 'utf8') }))

@@ -5,7 +5,8 @@
  * automatically establishes WebSocket presence when users are editing items.
  *
  * It is auto-initialized via the form-collab.client.ts plugin when
- * crouton-collab is installed and the app opted in; it connects only in local dev
+ * crouton-collab is installed, the app opted in and a user is signed in (code loaded
+ * on sign-in, #4429); it connects only in local dev
  * (same-host route, #3810).
  *
  * @example
@@ -17,7 +18,7 @@ import { tryOnScopeDispose } from '@vueuse/core'
 import type { CollabAwarenessState } from '../types/collab'
 import { generateUserColor } from '../utils/avatar'
 import { useCollabTeamId } from './useCollabTeamId'
-import { isCollabEnabled } from './useCollabConnection'
+import { isCollabEnabled } from './collabGate'
 
 export interface FormCollabConnection {
   stateId: string

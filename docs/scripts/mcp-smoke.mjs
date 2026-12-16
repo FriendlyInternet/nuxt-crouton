@@ -150,6 +150,48 @@ await run('get_page features/internationalization', async () => {
     && !r.text.includes('seed-translations') && !r.text.includes('Page not found')
   check('get_page /features/internationalization', ok, r.text)
 })
+// covers: T4 — section 7 (Advanced) of #3168 / #5285: the rewritten bulk and rate-limiting pages
+// are served. The old ones taught a selection v-model CroutonCollection doesn't have and a
+// nuxthub-ratelimit set-up no app uses.
+await run('get_page advanced/bulk-operations', async () => {
+  const r = await call('get_page', { path: '/advanced/bulk-operations' })
+  const ok = !r.isError && r.text.includes('deleteItems')
+    && !r.text.includes('v-model:selected') && !r.text.includes('Page not found')
+  check('get_page /advanced/bulk-operations', ok, r.text)
+})
+await run('get_page advanced/rate-limiting', async () => {
+  const r = await call('get_page', { path: '/advanced/rate-limiting' })
+  const ok = !r.isError && r.text.includes('cf-connecting-ip')
+    && !r.text.includes('maxRequests') && !r.text.includes('Page not found')
+  check('get_page /advanced/rate-limiting', ok, r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T3) finds no literal link to the deleted page.
+for (const gone of ['optimistic-updates'].map(p => `/advanced/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
+// covers: T3 — section 9 (Reference) of #3168 / #5294: the intro (with the term list) is found by
+// a phrase only it has, the rewritten FAQ uses registered keys and no invented flag, and the
+// glossary page is gone.
+await run('search_docs reference intro', async () => {
+  const r = await call('search_docs', { query: 'Each term below is one line with a link' })
+  check('search_docs reference intro', !r.isError && r.text.includes('**Path:** /reference\n'), r.text)
+})
+await run('get_page reference/faq', async () => {
+  const r = await call('get_page', { path: '/reference/faq' })
+  const ok = !r.isError && r.text.includes('shopProducts')
+    && !r.text.includes('useMetadata') && !r.text.includes('Page not found')
+  check('get_page /reference/faq', ok, r.text)
+})
+// Built from parts so the repo-wide dead-link grep (T2) finds no literal link to the deleted page.
+for (const gone of ['glossary'].map(p => `/reference/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

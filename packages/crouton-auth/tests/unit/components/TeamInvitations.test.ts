@@ -37,13 +37,18 @@ vi.stubGlobal('useTeam', () => ({
 const Invitations = (await import('../../../app/components/Team/Invitations.vue')).default
 
 const stubs = {
-  UTable: { props: ['data', 'columns', 'loading'], template: '<div class="table"><slot name="empty" /></div>' },
+  // Rows → rows; loading with a #loading slot → that slot; otherwise #empty (#5317)
+  UTable: {
+    props: ['data', 'columns', 'loading'],
+    template: '<div class="table" :data-loading="String(loading)"><template v-if="data.length">rows</template><slot v-else-if="loading && $slots.loading" name="loading"/><slot v-else name="empty"/></div>'
+  },
+  USkeleton: { template: '<div class="skeleton" />' },
   UButton: { template: '<button><slot /></button>' },
   UBadge: { template: '<span><slot /></span>' },
   UIcon: true,
   UCard: { template: '<div><slot /></div>' },
   UAlert: true,
-  UEmpty: true
+  UEmpty: { props: ['title'], template: '<p class="empty">{{ title }}</p>' }
 }
 
 describe('Team/Invitations reloads only on a team id change (#4720)', () => {
@@ -69,6 +74,48 @@ describe('Team/Invitations reloads only on a team id change (#4720)', () => {
     id.value = 'team-2'
     await flushPromises()
     expect(getPendingInvitations).toHaveBeenCalledTimes(2)
+  })
+})
+
+/*
+ * Rule (#5317): before the first fetch answers the list shows a loading row, never
+ * "no pending invitations"; after an empty answer it shows the empty text; and with
+ * team invitations hidden it does not stay loading forever.
+ */
+describe('Team/Invitations loading state (#5317)', () => {
+  const emptyText = 'No pending invitations'
+
+  beforeEach(() => {
+    id.value = 'team-1'
+    bump.value = 0
+    getPendingInvitations.mockReset()
+  })
+
+  // covers: T1
+  it('(a) while the fetch is pending: skeleton, no empty text', async () => {
+    getPendingInvitations.mockImplementation(() => new Promise(() => {}))
+    const w = mount(Invitations as any, { global: { stubs } })
+    expect(w.find('.empty').exists()).toBe(false)
+    expect(w.find('.skeleton').exists()).toBe(true)
+    await flushPromises()
+    expect(w.find('.empty').exists()).toBe(false)
+    expect(w.find('.skeleton').exists()).toBe(true)
+  })
+
+  // covers: T1
+  it('(b) after an empty answer: the empty text, not loading', async () => {
+    getPendingInvitations.mockImplementation(async () => [])
+    const w = mount(Invitations as any, { global: { stubs } })
+    await flushPromises()
+    expect(w.find('.empty').text()).toBe(emptyText)
+    expect(w.find('.table').attributes('data-loading')).toBe('false')
+  })
+
+  // covers: T1
+  it('(c) team invitations hidden: not stuck loading', async () => {
+    const w = mount(Invitations as any, { props: { showTeamInvitations: false }, global: { stubs } })
+    await flushPromises()
+    expect(w.find('.table').attributes('data-loading')).toBe('false')
   })
 })
 

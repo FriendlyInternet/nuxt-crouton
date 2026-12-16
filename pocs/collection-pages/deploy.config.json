@@ -1,0 +1,4 @@
+{
+  "stagingUrl": "https://collection-pages.pmcp.dev",
+  "layerPackages": "@fyit/crouton-core @fyit/crouton-i18n @fyit/crouton-editor @fyit/crouton-pages @fyit/crouton-layout"
+}

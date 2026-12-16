@@ -72,6 +72,23 @@
       "scoped": "Met toegangscode",
       "hidden": "Verborgen"
     },
+    "statusHint": {
+      "draft": "Nog niet online, alleen het team ziet hem.",
+      "published": "Online, volgens de zichtbaarheid hieronder.",
+      "archived": "Van de site gehaald, hier bewaard."
+    },
+    "visibilityHint": {
+      "public": "Iedereen",
+      "members": "Ingelogde teamleden",
+      "admin": "Alleen beheerders",
+      "scoped": "Iedereen met de code",
+      "hidden": "Niet in het menu, maar open voor wie de link heeft"
+    },
+    "moreSheet": {
+      "status": "Status",
+      "visibility": "Zichtbaarheid · wie hem ziet zodra hij gepubliceerd is",
+      "actions": "Acties"
+    },
     "layout": {
       "default": "Standaard",
       "fullHeight": "Volledige hoogte",
@@ -1158,7 +1175,11 @@
       "editLayout": "Indeling bewerken",
       "editingLayout": "Indeling bewerken",
       "discard": "Weggooien en sluiten",
-      "placeBlockFirst": "Plaats eerst een blok"
+      "placeBlockFirst": "Plaats eerst een blok",
+      "height": "Hoogte",
+      "heightStandard": "Standaard",
+      "heightScreen": "Schermhoogte",
+      "heightContent": "Meegroeien met inhoud"
     },
     "blockViews": {
       "moreCount": "+{count} meer",
