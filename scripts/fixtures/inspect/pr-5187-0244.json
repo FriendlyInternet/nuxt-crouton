@@ -1,0 +1,45 @@
+{
+  "_note": "PR #5187 as readFacts would have read it on 15 Dec 02:44 UTC (#5330 case 1). Cut from the real GitHub data; comment bodies trimmed to their markers and first line.",
+  "n": 5187,
+  "ticket": 5175,
+  "issue": {
+    "number": 5175,
+    "title": "Kassa settings follows the panel rules: no gear, Save in the header (grey until changed), and the shared tab strip",
+    "state": "open",
+    "state_reason": null,
+    "closed_at": null,
+    "labels": ["pkg:crouton-sales", "type:feat", "work-this", "plan:approved", "claimed"],
+    "body": ""
+  },
+  "claims": [{ "issue": 5175, "claim": null }],
+  "blockers": [],
+  "pr": {
+    "number": 5187,
+    "title": "Kassa settings follows the panel rules: no gear, Save in the header (grey until changed), and the shared tab strip",
+    "state": "open",
+    "merged_at": null,
+    "draft": false,
+    "head": { "ref": "work-5175", "sha": "953e8b2cae6eafab1638387c75a10fb59744ffca" }
+  },
+  "comments": [
+    { "id": 7720277312, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T01:44:21Z", "body": "<!-- pipeline-note -->" },
+    { "id": 7720859399, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T02:14:03Z", "body": "<!-- review-capture:pr5187 -->" },
+    { "id": 7721305337, "user": { "login": "pmcp", "type": "User" }, "created_at": "2026-12-15T02:35:22Z", "body": "ok" },
+    { "id": 7721393913, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T02:40:02Z", "body": "<!-- ok-released:953e8b2cae6eafab1638387c75a10fb59744ffca -->" },
+    { "id": 7721402987, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T02:40:30Z", "body": "<!-- build-review-sweep:953e8b2cae6eafab1638387c75a10fb59744ffca -->" },
+    { "id": 7721470042, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T02:43:57Z", "body": "<!-- build-review-sha:953e8b2cae6eafab1638387c75a10fb59744ffca -->\n<!-- build-review:v1 -->\n<!-- build-review-verdict:no-go -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review_\n\n🔴 **Build sent back** (round 1 of 2) — 2 problem(s) found." }
+  ],
+  "commits": [
+    { "sha": "d5daae8c7de472e6d5c4528f86eea0c3aa8e33cf", "parents": [{ "sha": "parent-1" }], "commit": { "committer": { "date": "2026-12-15T01:42:21Z" } } },
+    { "sha": "953e8b2cae6eafab1638387c75a10fb59744ffca", "parents": [{ "sha": "parent-1" }, { "sha": "parent-2" }], "commit": { "committer": { "date": "2026-12-15T01:42:21Z" } } }
+  ],
+  "checkRuns": [
+    { "name": "CI Gate", "status": "completed", "conclusion": "success", "started_at": "2026-12-15T02:15:06Z", "completed_at": "2026-12-15T02:15:10Z", "check_suite": { "id": 133649596015 } },
+    { "name": "E2E Gate", "status": "completed", "conclusion": "success", "started_at": "2026-12-15T02:02:15Z", "completed_at": "2026-12-15T02:02:17Z", "check_suite": { "id": 133649596070 } }
+  ],
+  "workflowRuns": [
+    { "id": 49440809522, "name": "CI", "workflow_id": 216772909, "event": "pull_request", "status": "completed", "created_at": "2026-12-15T01:44:17Z", "run_started_at": "2026-12-15T01:44:17Z", "check_suite_id": 133649596015 },
+    { "id": 49440809535, "name": "E2E", "workflow_id": 296356037, "event": "pull_request", "status": "completed", "created_at": "2026-12-15T01:44:17Z", "run_started_at": "2026-12-15T01:44:17Z", "check_suite_id": 133649596070 }
+  ],
+  "errors": {}
+}

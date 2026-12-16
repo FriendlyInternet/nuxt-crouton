@@ -1,0 +1,38 @@
+{
+  "_note": "PR #5182 as readFacts would have read it on 15 Dec 01:33:30 UTC (#5330 case 2): CI and E2E had started 25 s earlier, no gate check run yet. Cut from the real GitHub data.",
+  "n": 5182,
+  "ticket": 5179,
+  "issue": {
+    "number": 5179,
+    "title": "A resumed epic waits for the same blockers as the scheduler: one Blocked-by: reader for every caller",
+    "state": "open",
+    "state_reason": null,
+    "closed_at": null,
+    "labels": ["type:fix", "meta:agents", "workflow", "work-this", "plan:approved", "claimed"],
+    "body": ""
+  },
+  "claims": [{ "issue": 5179, "claim": null }],
+  "blockers": [],
+  "pr": {
+    "number": 5182,
+    "title": "A resumed epic waits for the same blockers as the scheduler: one Blocked-by: reader for every caller",
+    "state": "open",
+    "merged_at": null,
+    "draft": false,
+    "head": { "ref": "work-5179", "sha": "224c8cf6cad56a5166b9106b75f9561c4f42bc17" }
+  },
+  "comments": [
+    { "id": 7720049651, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T01:33:07Z", "body": "<!-- pipeline-note -->" },
+    { "id": 7720054439, "user": { "login": "nuxt-harness[bot]", "type": "Bot" }, "created_at": "2026-12-15T01:33:21Z", "body": "<!-- automerge-ci-missing -->" }
+  ],
+  "commits": [
+    { "sha": "224c8cf6cad56a5166b9106b75f9561c4f42bc17", "parents": [{ "sha": "parent-1" }], "commit": { "committer": { "date": "2026-12-15T01:32:56Z" } } }
+  ],
+  "checkRuns": [],
+  "workflowRuns": [
+    { "id": 49439222345, "name": "CI", "workflow_id": 216772909, "event": "pull_request", "status": "in_progress", "created_at": "2026-12-15T01:33:05Z", "run_started_at": "2026-12-15T01:33:05Z", "check_suite_id": 133645468630 },
+    { "id": 49439222287, "name": "E2E", "workflow_id": 296356037, "event": "pull_request", "status": "in_progress", "created_at": "2026-12-15T01:33:05Z", "run_started_at": "2026-12-15T01:33:05Z", "check_suite_id": 133645468528 },
+    { "id": 49439222518, "name": "Auto-merge epic sub-PRs", "workflow_id": 299777213, "event": "pull_request", "status": "completed", "created_at": "2026-12-15T01:33:05Z", "run_started_at": "2026-12-15T01:33:05Z", "check_suite_id": 133645469036 }
+  ],
+  "errors": {}
+}

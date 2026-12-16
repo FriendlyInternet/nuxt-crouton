@@ -1,0 +1,22 @@
+{
+  "_note": "#4638 as readFacts reads it after 10 Dec 05:16:30 UTC (#5330 case 3): closed as completed, no work-4638 PR. Cut from the real GitHub data.",
+  "n": 4638,
+  "ticket": 4638,
+  "issue": {
+    "number": 4638,
+    "title": "When GitHub's hourly limit runs out, pipeline jobs wait for the reset and carry on instead of failing",
+    "state": "closed",
+    "state_reason": "completed",
+    "closed_at": "2026-12-10T05:16:30Z",
+    "labels": ["type:fix", "epic", "workflow", "tickets:approved", "claimed"],
+    "body": ""
+  },
+  "claims": [{ "issue": 4638, "claim": null }],
+  "blockers": [],
+  "pr": null,
+  "comments": [],
+  "commits": [],
+  "checkRuns": [],
+  "workflowRuns": [],
+  "errors": {}
+}
