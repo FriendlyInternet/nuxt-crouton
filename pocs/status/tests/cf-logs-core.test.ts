@@ -31,7 +31,8 @@ describe('parseLogsParams', () => {
   // covers: T1 (case 4)
   it('rejects a bad app, key or level and clamps minutes', () => {
     expect(parseLogsParams({ app: '../x', key: 'pr1' }).error).toBe('Invalid app')
-    expect(parseLogsParams({ app: 'velo', key: 'main' }).error).toBe('Only PR previews (key=pr<N>) keep browser logs')
+    expect(parseLogsParams({ app: 'velo', key: 'main' }).error).toBe('Only PR previews (key=pr<N>) and staging (key=staging) keep browser logs')
+    expect(parseLogsParams({ app: 'velo', key: '' }).error).toBe('Only PR previews (key=pr<N>) and staging (key=staging) keep browser logs')
     expect(parseLogsParams({ app: 'velo', key: 'pr1', level: 'debug' }).error).toBe('Invalid level')
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: '999999' }).data?.minutes).toBe(MAX_MINUTES)
     expect(MAX_MINUTES).toBe(10080)
@@ -39,9 +40,20 @@ describe('parseLogsParams', () => {
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: 'abc' }).data?.minutes).toBe(60)
     expect(parseLogsParams({ app: 'velo', key: 'pr1', level: 'error' }).data?.level).toBe('error')
   })
-  // covers: T2 (#5334)
-  it('stays PR-only: staging is refused even though workerNameFor names it', () => {
-    expect(parseLogsParams({ app: 'velo', key: 'staging' }).error).toBe('Only PR previews (key=pr<N>) keep browser logs')
+  // covers: T1 (#5341)
+  it('accepts staging and keeps a valid session; a session read looks back 7 days unless told otherwise', () => {
+    expect(parseLogsParams({ app: 'velo', key: 'staging', session: 'ab12cd34' }))
+      .toEqual({ data: { app: 'velo', key: 'staging', session: 'ab12cd34', minutes: MAX_MINUTES }, error: null })
+    expect(parseLogsParams({ app: 'velo', key: 'staging', session: 'ab12cd34', minutes: '30' }).data?.minutes).toBe(30)
+    expect(parseLogsParams({ app: 'velo', key: 'staging' })).toEqual({ data: { app: 'velo', key: 'staging', minutes: 60 }, error: null })
+    expect(parseLogsParams({ app: 'velo', key: 'pr4650', session: 'qq11' }).data).toEqual({ app: 'velo', key: 'pr4650', session: 'qq11', minutes: MAX_MINUTES })
+    expect(parseLogsParams({ app: 'velo', key: 'staging', session: '' }).data).toEqual({ app: 'velo', key: 'staging', minutes: 60 })
+  })
+  // covers: T1 (#5341)
+  it('refuses a session that is not 1–16 lowercase letters or digits', () => {
+    for (const session of ['AB12', 'a b', 'a'.repeat(17), 42]) {
+      expect(parseLogsParams({ app: 'velo', key: 'staging', session }).error).toBe('Invalid session')
+    }
   })
 })
 

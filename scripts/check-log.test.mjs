@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { LAST_LINE, MARKER, NO_ENTRIES, NO_LOG_LINE, NO_TOKEN, checkLog } from './check-log.mjs'
+import { MARKER, NO_ENTRIES, NO_LOG_LINE, NO_TOKEN, checkLog } from './check-log.mjs'
 import { formatLogLine } from '../packages/crouton-feedback/src/runtime/shared/logLine.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-log.mjs', import.meta.url))
@@ -83,7 +83,8 @@ test('counts per level, error then warn lines in one text fence, no info/log tex
   assert.equal(lines[0], '[error] /dashboard · TypeError: x is undefined')
   assert.ok(lines.includes('[warn] /dashboard · GET /api/teams/x failed (500) (×4)'))
   assert.equal(body.split('```').length, 3, 'exactly one fence')
-  assert.ok(body.trimEnd().endsWith(LAST_LINE))
+  assert.equal(body.trimEnd().split('\n').at(-1), 'Full log: ask a chat for `read_console_logs` — app `velo`, staging, session `ab12cd34`.')
+  assert.doesNotMatch(body, /once it reads staging/)
 
   const cf = w.cfCalls()
   assert.equal(cf.length, 4)
@@ -143,8 +144,9 @@ test('no log line → a note, no Cloudflare call; the script\'s own earlier comm
 
 test('the newest comment\'s log line wins over the issue body', async () => {
   const newer = formatLogLine({ app: 'velo', key: 'pr4650', session: 'qq11', from: FROM, to: TO })
-  const w = world({ comments: [{ id: 1, body: 'older chatter' }, { id: 2, body: newer }] })
-  await run(w)
+  const w = world({ comments: [{ id: 1, body: 'older chatter' }, { id: 2, body: newer }], cf: { error: { body: cfAnswer([ev('error', 'boom')]) } } })
+  const { body } = await run(w)
+  assert.equal(body.trimEnd().split('\n').at(-1), 'Full log: ask a chat for `read_console_logs` — app `velo`, pr: 4650, session `qq11`.')
   assert.ok(w.cfCalls().every(c => c.body.parameters.filters.some(f => f.value === 'velo-pr4650')))
   assert.ok(w.cfCalls().every(c => c.body.parameters.filters.some(f => f.key === 'session' && f.value === 'qq11')))
 })
