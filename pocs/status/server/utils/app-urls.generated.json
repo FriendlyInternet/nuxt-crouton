@@ -30,7 +30,6 @@
   "pins": {
     "stagingUrl": "https://pins.pmcp.dev"
   },
-  "snippets": {},
   "status": {
     "stagingUrl": "https://status.pmcp.dev"
   }

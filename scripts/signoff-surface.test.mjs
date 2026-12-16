@@ -61,7 +61,7 @@ test('named app without a preview is not held and has no link', () => {
 test('preview set matches the deploy rule', () => {
   assert.deepEqual(previewApps(['apps/velo/app/pages/x.vue']), ['velo'])
   const p = previewApps(['packages/crouton-core/app/components/FormRepeater.vue'])
-  assert.ok(p.includes('velo') && p.includes('snippets'))
+  assert.ok(p.includes('velo') && p.includes('pins'))
 })
 
 test('fillPr fills the placeholder', () => {
