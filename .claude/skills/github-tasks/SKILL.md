@@ -47,6 +47,13 @@ Lead with this. Plain language a busy person skims in seconds: *what changed, wh
 ### 🤖 For agents
 A precise, structured block an AI can act on without guessing: scope, exact files/paths and symbols, behaviour changes, acceptance criteria, follow-ups, links to issues/docs.
 
+**What I checked on main (`<sha>`)** — required when the ticket makes a claim about code, data or a tool that already exists (chores and tickets that only add new files skip it). Put it first in 🤖 For agents, one line per claim:
+- about code: `path:line` and the quoted line
+- about data or a tool: the command you ran → the line it printed
+- couldn't check: `not checked: <claim> — <why>`. The worker treats these as questions to check first, not as facts.
+
+Write the steps from these lines. A claim with no line here is an assumption, and ticket review fails it (rubric line 3 in `.claude/agents/ticket-reviewer.md`).
+
 Use explicit headings (`## 👤 For humans` / `## 🤖 For agents`) so both are obvious. Scale to the change — a one-line human summary is fine for something small — but **always include both**.
 
 ## Record what you *didn't* do (Considered & rejected)

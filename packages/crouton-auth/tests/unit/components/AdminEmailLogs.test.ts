@@ -5,6 +5,7 @@
  * component drops its title and ↻ button but keeps the description line.
  * Without it the component looks as before. The page's "Vernieuwen" button
  * calls the exposed `refresh()`, which reloads both stats and the log list.
+ * The list is a CroutonCollection (#5339), stubbed away in this first block.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, computed, watch, nextTick } from 'vue'
@@ -37,7 +38,7 @@ const stubs = {
   UButton: { template: '<button data-refresh />' },
   UCard: true,
   USelectMenu: true,
-  UTable: true,
+  CroutonCollection: true,
   UModal: true,
   UBadge: true,
   UIcon: true
@@ -93,9 +94,14 @@ describe('Admin/EmailLogs.vue (#4929)', () => {
  */
 describe('problem highlight (#3509)', () => {
   const slotStubs = {
-    UTable: {
-      props: ['data', 'columns', 'loading', 'meta'],
-      template: `<table><tr v-for="(r, i) in data" :key="i" data-row :class="meta?.class?.tr?.({ original: r })"><td><slot name="status-cell" :row="{ original: r }" /></td></tr></table>`
+    // renders each row twice, like mobile-friendly does across breakpoints:
+    // the phone card, and a table row with every cell slot (#5339)
+    CroutonCollection: {
+      props: ['rows', 'columns', 'cardComponent'],
+      template: `<div>
+        <ul><li v-for="(r, i) in rows" :key="'c' + i"><component :is="cardComponent" :item="r" layout="list" collection="" /></li></ul>
+        <table><tr v-for="(r, i) in rows" :key="'r' + i" data-row><td v-for="c in columns" :key="c.accessorKey"><slot :name="c.accessorKey + '-cell'" :row="{ original: r }" /></td></tr></table>
+      </div>`
     },
     UBadge: { props: ['color', 'variant'], template: '<span data-badge :data-color="color"><slot /></span>' },
     UButton: { inheritAttrs: false, template: '<button v-bind="$attrs"><slot /></button>' },
@@ -108,6 +114,10 @@ describe('problem highlight (#3509)', () => {
     UIcon: true
   }
 
+  function isProblemRow(r: ReturnType<ReturnType<typeof mount>['find']>) {
+    return r.findAll('[data-problem-cell]').some(c => c.classes().some(k => k.startsWith('bg-error')))
+  }
+
   const STATUSES = ['sent', 'delivered', 'delayed', 'pending', 'failed', 'bounced', 'complained']
 
   function row(status: string, extra: Record<string, unknown> = {}) {
@@ -116,7 +126,7 @@ describe('problem highlight (#3509)', () => {
 
   function mountWith(items: unknown[], stats: Record<string, number>) {
     logsFetch.data.value = { items } as any
-    statsFetch.data.value = { total: items.length, sent: 0, pending: 0, failed: 0, ...stats } as any
+    statsFetch.data.value = { total: items.length, delivered: 0, problem: 0, ...stats } as any
     return mount(EmailLogs as any, { props: { hideHeader: true }, global: { stubs: slotStubs } })
   }
 
@@ -130,17 +140,22 @@ describe('problem highlight (#3509)', () => {
     const w = mountWith(items, { problem: 2 })
 
     expect(w.findAll('[data-row]')).toHaveLength(7)
-    expect(w.findAll('[data-row]').filter(r => r.classes().some(c => c.startsWith('bg-error')))).toHaveLength(2)
+    expect(w.findAll('[data-email-card]')).toHaveLength(7)
+    // table: rows whose cells carry the red tint
+    expect(w.findAll('[data-row]').filter(r => isProblemRow(r))).toHaveLength(2)
+    // phone: cards marked as a problem
+    expect(w.findAll('[data-email-card][data-problem]')).toHaveLength(2)
     expect(w.find('[data-problem-count]').text()).toContain('2')
 
+    // one badge per card + one per table row
     const colors = w.findAll('[data-badge]').map(b => b.attributes('data-color'))
-    expect(colors).toHaveLength(7)
+    expect(colors).toHaveLength(14)
     for (const c of colors) expect(['info', 'success', 'warning', 'error']).toContain(c)
 
     const reasons = w.findAll('[data-problem-reason]').map(r => r.text())
-    expect(reasons).toHaveLength(2)
-    expect(reasons).toContain('emailLogs.reasonBounced')
-    expect(reasons).toContain('emailLogs.reasonNoAnswer')
+    expect(reasons).toHaveLength(4)
+    expect(reasons.filter(r => r === 'emailLogs.reasonBounced')).toHaveLength(2)
+    expect(reasons.filter(r => r === 'emailLogs.reasonNoAnswer')).toHaveLength(2)
   })
 
   // covers: T1
@@ -152,9 +167,10 @@ describe('problem highlight (#3509)', () => {
   // covers: T1
   it('(c) a delivered row flagged problem is still highlighted and shows a reason', () => {
     const w = mountWith([row('delivered', { problem: true, problemReason: null })], { problem: 1 })
-    const tr = w.find('[data-row]')
-    expect(tr.classes().some(c => c.startsWith('bg-error'))).toBe(true)
-    expect(w.find('[data-problem-reason]').text()).toBe('emailLogs.reasonFailed')
+    expect(isProblemRow(w.find('[data-row]'))).toBe(true)
+    expect(w.find('[data-email-card][data-problem]').exists()).toBe(true)
+    const reasons = w.findAll('[data-problem-reason]').map(r => r.text())
+    expect(reasons).toEqual(['emailLogs.reasonFailed', 'emailLogs.reasonFailed'])
   })
 
   // covers: T1
@@ -173,6 +189,151 @@ describe('problem highlight (#3509)', () => {
     const w = mountWith([], { problem: 0 })
     const lists = w.findAll('[data-status-items]')
     const values = lists[1]!.findAll('li').map(li => li.attributes('data-value') ?? '')
-    expect(values).toEqual(['', 'problems', ...STATUSES])
+    expect(values).toEqual(['all', 'problems', ...STATUSES])
+  })
+})
+
+/**
+ * No empty-string filter values (#5339).
+ *
+ * Rule: reka's ComboboxItem (inside USelectMenu, Nuxt UI 4.13) throws on an
+ * item whose value is '' — opening the dropdown broke the page. The "Alle …"
+ * items use 'all', both filters start on 'all', and 'all' is left out of the
+ * query so the default API call stays unfiltered.
+ */
+describe('filter values (#5339)', () => {
+  const selectStubs = {
+    USelectMenu: {
+      props: ['items', 'modelValue', 'valueKey'],
+      emits: ['update:modelValue'],
+      template: '<ul data-select :data-model="modelValue"><li v-for="it in items" :key="it.value" :data-value="it.value" /></ul>'
+    },
+    UButton: { inheritAttrs: false, template: '<button v-bind="$attrs"><slot /></button>' },
+    CroutonCollection: true,
+    UCard: true,
+    UModal: true,
+    UBadge: true,
+    UIcon: true
+  }
+
+  function mountSelects() {
+    statsFetch.data.value = { total: 0, delivered: 0, problem: 0 } as any
+    return mount(EmailLogs as any, { props: { hideHeader: true }, global: { stubs: selectStubs } })
+  }
+
+  // covers: T1
+  it('no item in either dropdown has an empty-string value, and both start on "all"', () => {
+    const w = mountSelects()
+    const selects = w.findAllComponents(selectStubs.USelectMenu as any)
+    expect(selects).toHaveLength(2)
+    for (const s of selects) {
+      const items = s.props('items') as { value: unknown }[]
+      expect(items.length).toBeGreaterThan(1)
+      for (const it of items) {
+        expect(typeof it.value).toBe('string')
+        expect(it.value).not.toBe('')
+      }
+      expect(items[0]!.value).toBe('all')
+      expect(s.props('modelValue')).toBe('all')
+    }
+  })
+
+  // covers: T1
+  it('the default query has no type / status, and picking "all" again drops them', async () => {
+    const w = mountSelects()
+    expect(logsQuery?.value).toEqual({})
+    const [typeSel, statusSel] = w.findAllComponents(selectStubs.USelectMenu as any)
+    typeSel!.vm.$emit('update:modelValue', 'invitation')
+    statusSel!.vm.$emit('update:modelValue', 'bounced')
+    await nextTick()
+    expect(logsQuery?.value).toEqual({ type: 'invitation', status: 'bounced' })
+    typeSel!.vm.$emit('update:modelValue', 'all')
+    statusSel!.vm.$emit('update:modelValue', 'all')
+    await nextTick()
+    expect(logsQuery?.value).toEqual({})
+  })
+})
+
+/**
+ * Phone cards + count cards that add up (#5339).
+ *
+ * Rule: the four count cards read Totaal · Afgeleverd · Onderweg · Problemen,
+ * Onderweg = total − delivered − problem, so they always add up and Problemen
+ * equals the red "N problemen" pill. A `problem` row is marked with its reason
+ * in both the phone card and the table row, whatever its status.
+ */
+describe('phone cards and count cards (#5339)', () => {
+  const collectionStubs = {
+    CroutonCollection: {
+      props: ['rows', 'columns', 'cardComponent'],
+      template: `<div>
+        <ul><li v-for="(r, i) in rows" :key="'c' + i"><component :is="cardComponent" :item="r" layout="list" collection="" /></li></ul>
+        <table><tr v-for="(r, i) in rows" :key="'r' + i" data-row><td v-for="c in columns" :key="c.accessorKey"><slot :name="c.accessorKey + '-cell'" :row="{ original: r }" /></td></tr></table>
+      </div>`
+    },
+    UCard: { template: '<div><slot /></div>' },
+    UBadge: { template: '<span data-badge><slot /></span>' },
+    UButton: { inheritAttrs: false, template: '<button v-bind="$attrs"><slot /></button>' },
+    USelectMenu: true,
+    UModal: true,
+    UIcon: true
+  }
+
+  function mountWith(items: unknown[], stats: Record<string, number>) {
+    logsFetch.data.value = { items } as any
+    statsFetch.data.value = stats as any
+    return mount(EmailLogs as any, { props: { hideHeader: true }, global: { stubs: collectionStubs } })
+  }
+
+  const stat = (w: ReturnType<typeof mountWith>, name: string) => w.find(`[data-stat="${name}"]`).text()
+
+  // covers: T1
+  it('the four cards read 5 / 2 / 1 / 2 and Problemen equals the pill', () => {
+    const w = mountWith([], { total: 5, delivered: 2, problem: 2 })
+    expect(w.findAll('[data-stat]').map(s => s.attributes('data-stat'))).toEqual(['total', 'delivered', 'inTransit', 'problem'])
+    expect(stat(w, 'total')).toBe('5')
+    expect(stat(w, 'delivered')).toBe('2')
+    expect(stat(w, 'inTransit')).toBe('1')
+    expect(stat(w, 'problem')).toBe('2')
+    expect(w.find('[data-problem-count]').text()).toContain(`:${stat(w, 'problem')}`)
+    expect(w.text()).toContain('emailLogs.cardTotal')
+    expect(w.text()).toContain('emailLogs.cardInTransit')
+    expect(w.text()).toContain('emailLogs.cardProblems')
+  })
+
+  // covers: T1
+  it('a delivered row flagged problem is marked with its reason in the card and the table row', () => {
+    const w = mountWith(
+      [{ id: '1', emailType: 'invitation', recipientEmail: 'a.very.long.address@example.test', status: 'delivered', sentAt: null, createdAt: null, problem: true, problemReason: 'complained' }],
+      { total: 1, delivered: 1, problem: 1 }
+    )
+    const card = w.find('[data-email-card][data-problem]')
+    expect(card.exists()).toBe(true)
+    expect(card.classes().some(c => c.startsWith('bg-error'))).toBe(true)
+    expect(card.text()).toContain('a.very.long.address@example.test')
+    expect(card.find('[data-problem-reason]').text()).toBe('emailLogs.reasonComplained')
+
+    const tr = w.find('[data-row]')
+    expect(tr.findAll('[data-problem-cell]').some(c => c.classes().some(k => k.startsWith('bg-error')))).toBe(true)
+    expect(tr.find('[data-problem-reason]').text()).toBe('emailLogs.reasonComplained')
+  })
+
+  // covers: T1
+  it('a healthy row is not marked in either view', () => {
+    const w = mountWith(
+      [{ id: '1', emailType: 'invitation', recipientEmail: 'ok@x.test', status: 'delivered', sentAt: null, createdAt: null, problem: false, problemReason: null }],
+      { total: 1, delivered: 1, problem: 0 }
+    )
+    expect(w.find('[data-email-card]').exists()).toBe(true)
+    expect(w.find('[data-email-card][data-problem]').exists()).toBe(false)
+    expect(w.findAll('[data-problem-cell]').some(c => c.classes().some(k => k.startsWith('bg-error')))).toBe(false)
+    expect(w.find('[data-problem-reason]').exists()).toBe(false)
+  })
+
+  // covers: T1
+  it('no logs → the collection is not rendered, only the own empty state', () => {
+    const w = mountWith([], { total: 0, delivered: 0, problem: 0 })
+    expect(w.find('[data-row]').exists()).toBe(false)
+    expect(w.text()).toContain('emailLogs.noLogs')
   })
 })

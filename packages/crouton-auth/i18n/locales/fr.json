@@ -299,7 +299,9 @@
   "emailLogs": {
     "title": "Journaux d'e-mails",
     "description": "Consultez tous les e-mails d'authentification envoyés aux membres de l'équipe.",
-    "totalEmails": "Total e-mails",
+    "cardTotal": "Total",
+    "cardInTransit": "En cours",
+    "cardProblems": "Problèmes",
     "type": "Type",
     "recipient": "Destinataire",
     "status": "Statut",

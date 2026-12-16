@@ -109,7 +109,8 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 - `Invitations` (props `showTeamInvitations`, `showUserInvitations`, `hideHeader` — hides the heading + refresh row, keeps the description, #4836; emits `update:count`; exposes `refresh()`, `isLoading`), `DeleteConfirm`
 
 ### Admin Components
-- `EmailLogs` — Auth email log viewer with stats, filtering, and error details (prop `hideHeader` — hides the heading + ↻ row, keeps the description, #4929; exposes `refresh()`, `pending`); colours all 7 delivery statuses, highlights `problem` rows with their reason, shows a problem-count pill (taps to the 'problems only' filter, `?problem=true`), #3509
+- `EmailLogs` — Auth email log viewer with stats, filtering, and error details (prop `hideHeader` — hides the heading + ↻ row, keeps the description, #4929; exposes `refresh()`, `pending`); colours all 7 delivery statuses, highlights `problem` rows with their reason, shows a problem-count pill (taps to the 'problems only' filter, `?problem=true`), #3509; list is a `CroutonCollection` (`mobile-friendly`: `AdminEmailLogCard` cards below lg, table from lg), cards are Totaal · Afgeleverd · Onderweg (total − delivered − problem) · Problemen, #5339
+- `EmailLogCard` — one email log row as a phone card (type + time, full address, status badge, problem edge + reason); also exports the shared status/type/reason display config used by `EmailLogs`; its ⚠ button calls the modal opener `EmailLogs` provides, #5339
 
 ### Sidebar Components
 - `AuthSidebar`, `TeamSection`
