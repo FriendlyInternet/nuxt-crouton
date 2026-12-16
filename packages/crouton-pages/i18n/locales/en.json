@@ -1175,7 +1175,11 @@
       "editLayout": "Edit layout",
       "editingLayout": "Editing layout",
       "discard": "Discard and close",
-      "placeBlockFirst": "Place a block first"
+      "placeBlockFirst": "Place a block first",
+      "height": "Height",
+      "heightStandard": "Standard",
+      "heightScreen": "Screen height",
+      "heightContent": "Grow with content"
     },
     "blockViews": {
       "moreCount": "+{count} more",

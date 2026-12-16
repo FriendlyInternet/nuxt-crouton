@@ -294,10 +294,13 @@ aborts the others' requests (#3789). Manual refreshes pass `{ dedupe: 'cancel' }
 still gets fresh data. Don't add a `watch:` to paper over a fixed key. Covered by
 `test/team-keyed-fetch.test.ts`.
 
-`loading` in `useBookingsList` means no answer yet (`status` idle or pending), not `pending`
-alone: the fetches are `server: false`, so the server must draw the same loading placeholder
-the phone draws while it hydrates — otherwise the server drew "no bookings yet" and the phone
-the skeleton, a hydration mismatch (#5243). Covered by `test/bookings-list-ssr-loading.test.ts`.
+`useBookingsList` loads on the server (#5253): the team id comes from crouton-auth's
+`useTeamState()` (set by the team middleware before render, sent to the browser in the
+payload), falling back to `currentTeam`; the browser reuses the server's answer without a
+second request. It used to be `server: false` because the team was thought to be
+browser-only. `loading` still means no answer yet (idle or pending, #5243): signed out there
+is no team id, nothing is fetched on either side, and both draw the placeholder. Covered by
+`test/bookings-list-server-load.test.ts` and `test/bookings-list-ssr-loading.test.ts`.
 
 ## Testing
 

@@ -1175,7 +1175,11 @@
       "editLayout": "Indeling bewerken",
       "editingLayout": "Indeling bewerken",
       "discard": "Weggooien en sluiten",
-      "placeBlockFirst": "Plaats eerst een blok"
+      "placeBlockFirst": "Plaats eerst een blok",
+      "height": "Hoogte",
+      "heightStandard": "Standaard",
+      "heightScreen": "Schermhoogte",
+      "heightContent": "Meegroeien met inhoud"
     },
     "blockViews": {
       "moreCount": "+{count} meer",
