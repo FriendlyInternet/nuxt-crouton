@@ -5,7 +5,8 @@ export default defineConfig({
     projects: [
       'packages/*/vitest.config.ts',
       'packages/crouton-core/tests/nuxt-runtime/vitest.config.ts',
-      'apps/velo/vitest.config.ts'
+      'apps/velo/vitest.config.ts',
+      'apps/kdm/vitest.config.ts'
     ],
     exclude: [
       '**/node_modules/**',

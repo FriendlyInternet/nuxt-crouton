@@ -3,8 +3,8 @@
 // code cannot prove — and case 8 of #4493 (signed in, get-consents answers 200).
 //   --case 5|6|8 runs one.
 //
-//   REVIEW_SEED_SECRET=… node pocs/kdm/scripts/check-browser-cases.mjs <baseUrl> --key pr<N> [--case 5|6]
-//   KDM_REVIEW_EMAIL=… KDM_REVIEW_PASSWORD=… node pocs/kdm/scripts/check-browser-cases.mjs <baseUrl>
+//   REVIEW_SEED_SECRET=… node apps/kdm/scripts/check-browser-cases.mjs <baseUrl> --key pr<N> [--case 5|6]
+//   KDM_REVIEW_EMAIL=… KDM_REVIEW_PASSWORD=… node apps/kdm/scripts/check-browser-cases.mjs <baseUrl>
 //
 // `--key` is the review login's key (`pr<N>` on a PR preview, `main` on staging); the password
 // is derived the same way deploy-app.yml / scripts/staging-get.mjs seed it. Case 6 fails

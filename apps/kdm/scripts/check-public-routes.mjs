@@ -2,9 +2,9 @@
 // Checks kdm's public addresses on crouton's normal team routing (#4526, check cases 1–4),
 // as plain requests against a running, seeded server:
 //
-//   node pocs/kdm/scripts/check-public-routes.mjs https://kdm.pmcp.dev
-//   node pocs/kdm/scripts/check-public-routes.mjs http://localhost:3000
-//   node pocs/kdm/scripts/check-public-routes.mjs <app address> [<connected domain>]
+//   node apps/kdm/scripts/check-public-routes.mjs https://kdm.pmcp.dev
+//   node apps/kdm/scripts/check-public-routes.mjs http://localhost:3000
+//   node apps/kdm/scripts/check-public-routes.mjs <app address> [<connected domain>]
 //
 // Team `kdm` has no demo page: migration 0001 keeps the seed's `welcome` ("Welkom") out (#4559).
 // With a second address (the connected domain, e.g. https://<the client's domain>), cases 9a–9f

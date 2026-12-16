@@ -11,6 +11,10 @@
   "compatibility_date": "2024-09-02",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 
+  // Production custom domain (#5284): bound on `pnpm cf:deploy` — friendlyinter.net
+  // is a Cloudflare zone. Staging stays on kdm.pmcp.dev (env.staging).
+  "routes": [{ "pattern": "kdm.friendlyinter.net", "custom_domain": true }],
+
   "d1_databases": [
     {
       "binding": "DB",

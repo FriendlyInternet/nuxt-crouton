@@ -103,6 +103,9 @@
 - name: "app:kassa"
   color: "0e8a16"
   description: "App: apps/kassa"
+- name: "app:kdm"
+  color: "0e8a16"
+  description: "apps/kdm — Kasper Demeulemeester site"
 - name: "app:fanfare"
   color: "0e8a16"
   description: "App: apps/fanfare"
@@ -165,9 +168,6 @@
 - name: "poc:status"
   color: "fef2c0"
   description: "POC: pocs/status (owner-only status app)"
-- name: "poc:kdm"
-  color: "fef2c0"
-  description: "pocs/kdm — Kasper Demeulemeester site"
 
 # ── Sandboxes (sandboxes/*) — throwaway, human-eyeball test apps (delete-after) ──
 # (none currently — minimal-theme-demo retired in #1306, superseded by

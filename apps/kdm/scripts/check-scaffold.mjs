@@ -2,7 +2,7 @@
 // Checks kdm's "settings and CSS only" rule and its hand-fixed settings (#4526, T1).
 // Reads files only — no server, no network:
 //
-//   node pocs/kdm/scripts/check-scaffold.mjs
+//   node apps/kdm/scripts/check-scaffold.mjs
 //
 // Prints one line per case; exits 1 on any miss.
 
@@ -33,8 +33,8 @@ const cases = [
   ['deploy.config.json reviewTeam === "kdm"', () => deploy.reviewTeam === 'kdm'],
   // covers: T1 — staging-only POC route
   ['deploy.config.json stagingUrl === "https://kdm.pmcp.dev"', () => deploy.stagingUrl === 'https://kdm.pmcp.dev'],
-  // covers: T1 — a POC never ships to production
-  ['deploy.config.json has no productionUrl', () => Object.keys(deploy).length > 0 && !('productionUrl' in deploy)],
+  // covers: T1 — launched app: production address set (#5284; was "a POC never ships to production")
+  ['deploy.config.json productionUrl === "https://kdm.friendlyinter.net"', () => deploy.productionUrl === 'https://kdm.friendlyinter.net'],
   // covers: T1 — guarded postinstall (a failing prepare must not break the workspace install)
   ['postinstall is guarded', () => pkg.scripts?.postinstall === 'nuxt prepare 2>/dev/null || true'],
   // covers: T1 — light mode with its own storage key
@@ -47,8 +47,8 @@ const cases = [
     return !!m && m[1].split(',').map(s => s.trim().replace(/['"]/g, '')).filter(Boolean).join(',') === 'en'
   }],
   // covers: T1 — the app has its label
-  ['.github/labels.yml has poc:kdm', () => {
-    try { return /^- name: "poc:kdm"$/m.test(readFileSync(resolve(root, '.github/labels.yml'), 'utf8')) } catch { return false }
+  ['.github/labels.yml has app:kdm', () => {
+    try { return /^- name: "app:kdm"$/m.test(readFileSync(resolve(root, '.github/labels.yml'), 'utf8')) } catch { return false }
   }]
 ]
 

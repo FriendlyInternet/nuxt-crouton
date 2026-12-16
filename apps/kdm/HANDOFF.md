@@ -5,11 +5,12 @@ himself (through Claude), with no hand-written site code.
 
 - Epic: https://github.com/FriendlyInternet/nuxt-crouton/issues/4125
 - This step: https://github.com/FriendlyInternet/nuxt-crouton/issues/4526 (empty site, team `kdm`, plain look from settings only)
-- Staging (PR previews): https://kdm.pmcp.dev — no production address (POC)
+- Staging (PR previews): https://kdm.pmcp.dev — production: https://kdm.friendlyinter.net (not deployed yet, epic step 3)
 
 ## Decisions that still apply (from the epic)
 
 - **18 Nov** — the site lives in `pocs/` (POC stage: safe-to-fail, preview deploys only).
+- **15 Dec** — moved to apps/kdm for the production launch (#5284).
 - **19 Nov** — normal crouton team routing (`/kdm/<page>`), no hand-written routes. A page's
   title is the first `h1` of its body. Pages are filled through Claude.
 - **24 Nov** — option C: the look comes from settings and CSS only. No `app/pages`,
@@ -41,7 +42,7 @@ TypeScript peers across the whole lockfile, so it was redone lockfile-only).
 - `app/assets/css/main.css` — Kasper's look, aimed only at crouton-pages' own public page
   (`.page-view`, used only by `PublicPage.vue`, so admin screens are unaffected): 56rem
   column, monospace, 65ch text width, 3rem top margin, the title `h1` with 5rem below it.
-- `.github/labels.yml` — `poc:kdm`.
+- `.github/labels.yml` — `app:kdm` (was `poc:kdm` until #5284).
 - `package.json` — `cf:staging` / `cf:deploy` switched to `scripts/deploy-order.mjs`
   (database changes before the new code goes live), copied from `pocs/pins`; the CLI still
   writes the old order (`scripts/deploy-order.test.mjs` T9/T14 refuse it).
@@ -66,8 +67,8 @@ TypeScript peers across the whole lockfile, so it was redone lockfile-only).
 
 | Case | Result | Tool |
 |---|---|---|
-| Settings-and-CSS-only rule, team kdm twice, guarded postinstall, light mode, one locale, label | pass (13/13) | `node pocs/kdm/scripts/check-scaffold.mjs` |
-| Review team resolves to `kdm` | pass | `node scripts/review-team.mjs pocs/kdm` |
+| Settings-and-CSS-only rule, team kdm twice, guarded postinstall, light mode, one locale, label | pass (13/13) | `node apps/kdm/scripts/check-scaffold.mjs` |
+| Review team resolves to `kdm` | pass | `node scripts/review-team.mjs apps/kdm` |
 | 1 `/kdm/welcome` → 404 (demo page kept out of team kdm, #4559) | open — run on the PR preview | `check-public-routes.mjs` |
 | 2 `/kdm/does-not-exist-4526` → 404 | pass | `check-public-routes.mjs` |
 | 3 `/test1/welcome` → 404 | pass | `check-public-routes.mjs` |
@@ -81,15 +82,15 @@ TypeScript peers across the whole lockfile, so it was redone lockfile-only).
 Run them again on the PR preview:
 
 ```
-node pocs/kdm/scripts/check-public-routes.mjs https://kdm-pr<N>.cloudflare-e53.workers.dev
-REVIEW_SEED_SECRET=… node pocs/kdm/scripts/check-browser-cases.mjs https://kdm-pr<N>.cloudflare-e53.workers.dev --key pr<N>
+node apps/kdm/scripts/check-public-routes.mjs https://kdm-pr<N>.cloudflare-e53.workers.dev
+REVIEW_SEED_SECRET=… node apps/kdm/scripts/check-browser-cases.mjs https://kdm-pr<N>.cloudflare-e53.workers.dev --key pr<N>
 ```
 
 On staging (the review login's key is `main` there):
 
 ```
-node pocs/kdm/scripts/check-public-routes.mjs https://kdm.pmcp.dev
-REVIEW_SEED_SECRET=… node pocs/kdm/scripts/check-browser-cases.mjs https://kdm.pmcp.dev --key main
+node apps/kdm/scripts/check-public-routes.mjs https://kdm.pmcp.dev
+REVIEW_SEED_SECRET=… node apps/kdm/scripts/check-browser-cases.mjs https://kdm.pmcp.dev --key main
 ```
 
 ## Demo page kept out (#4559)
