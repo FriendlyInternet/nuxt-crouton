@@ -439,6 +439,8 @@ const showPreview = ref(false)
 
 // History panel (#4935): this page's changes from the Activité log
 const showHistory = ref(false)
+// The phone ⋯ sheet (#5196): History and Preview open inside it as a second screen
+const moreSheet = ref<'closed' | 'menu' | 'history' | 'preview'>('closed')
 // The History list, refreshed after a save (#5025); the core stub exposes nothing
 const historyRef = ref<{ refresh?: () => unknown } | null>(null)
 
@@ -492,6 +494,7 @@ function confirmRestore() {
   showRestoreConfirm.value = false
   if (!version || !collab) return
   showHistory.value = false
+  moreSheet.value = 'closed'
   activeTab.value = 'content'
   const { error } = restorePageVersion({ version, collab, savedContent, editingLocale, restoredVersion })
   if (error) useNotify().error(t('pages.editor.restoreVersionGone'))
@@ -503,7 +506,8 @@ const hasAI = hasApp('ai')
 
 // Build a preview page object from current form state + live (unsaved) Yjs content.
 // Re-reads on drawer open and on every live change while open (#5198).
-const previewPage = livePagePreview({ state, collab: collabLocalizedContent, showBlockEditor, showPreview, liveTick })
+const previewLive = computed(() => showPreview.value || moreSheet.value === 'preview')
+const previewPage = livePagePreview({ state, collab: collabLocalizedContent, showBlockEditor, showPreview: previewLive, liveTick })
 
 // Build public URL for the current page (used by "Open in public" button).
 // Resolves the canonical nested path (/{team}/{locale}/{parent}/{child}) via
@@ -566,9 +570,10 @@ defineExpose({ state })
       class="flex flex-col h-full"
       @submit="handleSubmit"
     >
-      <!-- Consolidated bar: back · status · visibility · name · ⋯ · save -->
+      <!-- Consolidated bar (#5196): back · name · language · ⋯ · save -->
       <CroutonPagesEditorToolbar
         :action="action"
+        :title="currentTitle"
         v-model:status="state.status"
         v-model:visibility="state.visibility"
         :is-regular-page="isRegularPage"
@@ -580,6 +585,7 @@ defineExpose({ state })
         :page-id="state.id"
         :public-url="publicUrl"
         v-model:editing-locale="editingLocale"
+        v-model:sheet="moreSheet"
         :locale-options="showLanguageBar ? localeOptions : []"
         @show-ai-generator="showAiGenerator = true"
         @show-preview="showPreview = true"
@@ -596,6 +602,36 @@ defineExpose({ state })
             <span :data-review="`editor-tab-${item.value}`">{{ item.label }}</span>
           </template>
         </CroutonTabs>
+
+        <!-- Phone ⋯ sheet second screens (#5196): the same History and Preview as the
+             slide-overs below, shown inside the sheet -->
+        <template #history>
+          <CroutonPagesEditorUnsavedCard
+            v-if="isUnsaved"
+            class="mb-4"
+            :changes="unsavedChanges"
+            :is-saving="isSaving"
+            @save="formRef?.submit()"
+            @reset-to-save="showThrowAwayConfirm = true"
+          />
+          <CroutonActivityItemHistory
+            v-if="state.id"
+            ref="historyRef"
+            collection-name="pagesPages"
+            :item-id="state.id"
+          >
+            <template #item-actions="{ event }">
+              <CroutonPagesEditorRestoreVersionButtons
+                v-if="canRestore"
+                :versions="eventVersions(event)"
+                @restore="openRestoreConfirm"
+              />
+            </template>
+          </CroutonActivityItemHistory>
+        </template>
+        <template #preview>
+          <CroutonPagesEditorPreviewFrame class="flex-1 min-h-0" :page="previewPage" :locale="editingLocale" />
+        </template>
       </CroutonPagesEditorToolbar>
 
       <!-- Tab panels — all kept mounted (v-show) so the block editor / i18n

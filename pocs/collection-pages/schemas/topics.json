@@ -1,0 +1,4 @@
+{
+  "title": { "type": "string", "meta": { "required": true, "maxLength": 200, "translatable": true, "label": "Title" } },
+  "position": { "type": "number", "meta": { "label": "Position" } }
+}

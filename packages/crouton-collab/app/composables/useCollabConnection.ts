@@ -2,6 +2,7 @@ import * as Y from 'yjs'
 import { ref, computed, type Ref, type ComputedRef } from 'vue'
 import { tryOnMounted, tryOnUnmounted } from '@vueuse/core'
 import { useCollabTeamId } from './useCollabTeamId'
+import { isCollabEnabled } from './collabGate'
 import type { CollabConnectionState, CollabRoomMessage, CollabAwarenessState } from '../types/collab'
 import { createCollabAwareness, type CollabAwarenessAdapter } from '../utils/collabAwareness'
 
@@ -44,16 +45,6 @@ export interface UseCollabConnectionReturn {
 
   // Yjs
   ydoc: Y.Doc
-}
-
-/**
- * Has this app opted into live sync? (#3810) — only when its built client carries a
- * non-empty `runtimeConfig.public.collabWorkerUrl` (the `"collab": true` deploy flag
- * bakes it in). Local dev is the one exception: it uses the same-host Nitro route.
- * Not opted in → no socket, no token fetch, no presence, no console errors.
- */
-export function isCollabEnabled(workerUrl: unknown, isDev: boolean): boolean {
-  return (typeof workerUrl === 'string' && workerUrl.length > 0) || isDev
 }
 
 /**

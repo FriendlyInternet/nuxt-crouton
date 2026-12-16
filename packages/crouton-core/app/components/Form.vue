@@ -260,8 +260,10 @@ const handleAfterLeave = (stateId: string): void => {
   removeState(stateId)
 }
 
-// Clean up on unmount
+// Clean up on unmount. The container unmounts itself once the last state is gone
+// (app.vue mounts it only while a form is open, #4429); closeAll's delayed
+// `croutonStates = []` would then wipe a form opened within the next 300 ms.
 onBeforeUnmount(() => {
-  closeAll()
+  if (croutonStates.value.length > 0) closeAll()
 })
 </script>
