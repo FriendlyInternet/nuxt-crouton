@@ -20,6 +20,8 @@ export interface CollectionQueries {
    * refuse a collection whose `list` is `'own'` (#3380).
    */
   access?: () => Promise<{ list?: 'team' | 'own', create?: string, reorder?: string } | undefined>
+  /** Find one row by its per-language slug — only collections with a translatable `slug` field (#5346). */
+  getBySlug?: () => Promise<(teamId: string, locale: string, slug: string, ownerId?: string) => Promise<any | null>>
 }
 
 export type QueryRegistry = Record<string, CollectionQueries>
