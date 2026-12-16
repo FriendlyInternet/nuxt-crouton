@@ -132,7 +132,7 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 - **Till bundle release.** By hand or with a `venue-*` tag. Why (code comment): a small till computer cannot build it. ([#804](https://github.com/FriendlyInternet/nuxt-crouton/issues/804))
 - **Clean room.** By hand for now. It installs crouton in an empty folder, the way a newcomer would. Why: a missing file in a package only shows outside this repo. ([#3394](https://github.com/FriendlyInternet/nuxt-crouton/issues/3394), clean-room.yml)
 - **Other deploys.** Sandboxes by hand; docs, themes and the ticket editor on a change or by hand.
-- **Status comment.** One updated comment per pipeline PR, one line on the epic, and the project board. Why: see the state without reading logs. ([#337](https://github.com/FriendlyInternet/nuxt-crouton/issues/337))
+- **Status comment.** One updated comment per pipeline PR and one line on the epic. Why: see the state without reading logs. ([#337](https://github.com/FriendlyInternet/nuxt-crouton/issues/337) · [#5306](https://github.com/FriendlyInternet/nuxt-crouton/issues/5306) dropped the board)
 - **Fix tickets with an evidence line close by themselves.** Only when a real worker run shows that evidence. ([#2657](https://github.com/FriendlyInternet/nuxt-crouton/issues/2657))
 - **Small helpers.** Label sync, model and skills checks, a note when a skill may be outdated, a size count of the agent instructions ([#927](https://github.com/FriendlyInternet/nuxt-crouton/issues/927)).
 
@@ -151,7 +151,7 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 ## Repo settings
 
 - **Repo settings on 8 December 2026.** Public repo, merge commits and rebase allowed, squash off, auto-merge on, branches deleted after merge. Version 1 epic branches have their own rule (CI Gate plus Merge decision), which the pipeline bot may bypass. Four `trial-` rulesets are still on.
-- **Settings kept in repo variables.** `MAX_WORKERS` (most builds at once; empty means no limit), `PIPELINE_V1` (`off` stops version 1), `PIPELINE_DEFAULT` (new epics on version 1), `SECRET_SCAN_ENFORCE` (secret scan may go red), `LABEL_READY_EPICS_APPLY` and `CLEANUP_BRANCHES_APPLY` (real run or dry run), `AGENT_HARNESS` (splitter on or off), `PIPELINE_OWNER` (whose `ok` counts, normally `pmcp`). The others set runners, email addresses and the board name.
+- **Settings kept in repo variables.** `MAX_WORKERS` (most builds at once; empty means no limit), `PIPELINE_V1` (`off` stops version 1), `PIPELINE_DEFAULT` (new epics on version 1), `SECRET_SCAN_ENFORCE` (secret scan may go red), `LABEL_READY_EPICS_APPLY` and `CLEANUP_BRANCHES_APPLY` (real run or dry run), `AGENT_HARNESS` (splitter on or off), `PIPELINE_OWNER` (whose `ok` counts, normally `pmcp`). The others set runners and email addresses.
 
 ## Exists, but nothing uses it
 
