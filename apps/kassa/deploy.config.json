@@ -39,7 +39,7 @@
         "expectStatus": [200]
       },
       {
-        "path": "/api/teams/{teamId}/email-logs",
+        "path": "/api/teams/{teamId}/email-logs?problem=true",
         "expectStatus": [200]
       },
       {

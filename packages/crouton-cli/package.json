@@ -24,7 +24,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "snapshot": "jiti scripts/gen-registry-snapshot.ts"
+    "snapshot": "jiti scripts/gen-registry-snapshot.ts",
+    "catalog-versions": "jiti scripts/catalog-versions.ts"
   },
   "keywords": [
     "nuxt",

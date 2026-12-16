@@ -209,6 +209,7 @@ describe("crouton-auth's routes through the real requireCan()", () => {
   const status = (p: Promise<unknown>) => p.then(() => 200, (e: any) => e?.statusCode ?? e?.status)
   const run = async (file: string, userId: string) => {
     vi.stubGlobal('defineEventHandler', (fn: any) => fn)
+    vi.stubGlobal('useRuntimeConfig', () => ({}))
     session.userId = userId
     const handler = (await import(/* @vite-ignore */ join(PACKAGES, file))).default as (e: unknown) => Promise<unknown>
     return status(handler(event()))

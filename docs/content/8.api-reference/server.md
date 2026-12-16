@@ -339,6 +339,62 @@ teamEmailLogScope(db: any, teamId: string): SQL
 
 _Source: `packages/crouton-auth/server/utils/email-log-scope.ts`_
 
+## deliveryCallbacksConfigured
+
+True only when the app has a Resend webhook secret — the same check the
+receiver (crouton-email `webhooks/resend.post.ts`) uses before answering 503.
+Reads a plain object so it's testable without Nitro; when crouton-email is
+absent `email` is undefined and this is false.
+
+```ts
+deliveryCallbacksConfigured(runtimeConfig: unknown): boolean
+```
+
+_Source: `packages/crouton-auth/server/utils/email-problem.ts`_
+
+## isEmailProblem
+
+Is this email log row a problem, and why? (the rule at the top of this file)
+
+```ts
+isEmailProblem(row: EmailProblemRow, now: Date, thresholdMs: number = EMAIL_PROBLEM_THRESHOLD_MS, judgeNoAnswer = true): { problem: boolean, reason?: EmailProblemReason }
+```
+
+_Source: `packages/crouton-auth/server/utils/email-problem.ts`_
+
+## emailProblemCondition
+
+The same rule as `isEmailProblem`, as a Drizzle condition on `auth_email_log`.
+
+```ts
+emailProblemCondition(now: Date, thresholdMs: number = EMAIL_PROBLEM_THRESHOLD_MS, judgeNoAnswer = true): SQL
+```
+
+_Source: `packages/crouton-auth/server/utils/email-problem.ts`_
+
+### Types in `email-problem.ts`
+
+### EmailProblemReason
+
+```ts
+type EmailProblemReason = 'failed' | 'bounced' | 'complained' | 'no-answer'
+```
+
+_Source: `packages/crouton-auth/server/utils/email-problem.ts`_
+
+### EmailProblemRow
+
+| Member | Type | Required | Description |
+| --- | --- | --- | --- |
+| `status` | `string` | yes |  |
+| `sentAt` | `Date \| null` | yes |  |
+| `createdAt` | `Date` | yes |  |
+| `providerId` | `string \| null` | yes |  |
+
+_Source: `packages/crouton-auth/server/utils/email-problem.ts`_
+
+**Also exported from `packages/crouton-auth/server/utils/email-problem.ts`:** `EMAIL_PROBLEM_THRESHOLD_MS`
+
 ## mintPairingCode
 
 Mint a single-use pairing code for an org.
