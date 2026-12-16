@@ -98,3 +98,39 @@ describe('Troubleshooting (#5326)', () => {
     for (const link of links) expect(ids, link).toContain(link.split('#')[1])
   })
 })
+
+// #5332 (section 10 of #3168, part 3): upgrading, rollback, deployment and the index are rewritten
+// from the code — short, and none of the old pages' false steps.
+const MIGRATION_BANNED = ['useTeamUtility', 'send(', 'v1.x', 'v2.0', 'alias replaced', 'useCollections()',
+  'layers.backup', '@submit="send']
+const ROLLBACK_BANNED = ['rollback-interactive', 'Proceed? (y/n)', 'Continue? (y/n)',
+  'Database data (only schema definitions)', '--fields-file', 'Config entries (nuxt.config.ts)',
+  'Permission denied', 'Config entry not found', '(5 files)']
+const DEPLOYMENT_BANNED = ['Turso', 'PlanetScale', 'Netlify', "preset: 'vercel'", 'PostgreSQL', 'passkeys: false',
+  'Always run migrations before deploying', '`name`/`main`/`assets` are injected', 'GOOGLE_CLIENT_ID',
+  'GITHUB_CLIENT_ID', '30s CPU limit', '~4MB', 'node .output/server/index.mjs']
+
+const CAPS3: Record<string, number> = {
+  '2.migration.md': 200,
+  '7.rollback.md': 400,
+  '9.deployment.md': 600,
+  'index.md': 100
+}
+const BANNED3: Record<string, string[]> = {
+  '2.migration.md': MIGRATION_BANNED,
+  '7.rollback.md': ROLLBACK_BANNED,
+  '9.deployment.md': DEPLOYMENT_BANNED,
+  'index.md': []
+}
+
+// covers: T1
+describe('Guides part 3 (#5332)', () => {
+  for (const [file, cap] of Object.entries(CAPS3)) {
+    it(`${file} is at most ${cap} words of prose and names nothing banned`, () => {
+      const md = readFileSync(join(guidesDir, file), 'utf8')
+      const words = prose(md).split(/\s+/).filter(Boolean).length
+      expect(words).toBeLessThanOrEqual(cap)
+      for (const name of BANNED3[file]!) expect(md, name).not.toContain(name)
+    })
+  }
+})
