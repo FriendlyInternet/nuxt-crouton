@@ -39,7 +39,8 @@ await run('search_docs', async () => {
 })
 await run('get_page', async () => {
   const r = await call('get_page', { path: '/getting-started/installation' })
-  check('get_page', !r.isError && r.text.includes('Nuxt 4') && !r.text.includes('Page not found') && !r.text.includes('Content not available'), r.text)
+  check('get_page', !r.isError && r.text.includes('Nuxt 4') && !r.text.includes('Page not found') && !r.text.includes('Content not available')
+    && r.text.includes('npx -y @fyit/crouton-cli init my-app') && !r.text.includes('cd apps/'), r.text)
 })
 // The resource is read from the Getting started pages (#3168), so it names what those pages
 // name (crouton init, crouton config) and none of the old copy's inventions.
@@ -55,6 +56,7 @@ await run('get_page code blocks', async () => {
   const r = await call('get_page', { path: '/getting-started/first-collection' })
   const ok = !r.isError && r.text.includes('export default {\n  collections: [')
     && !r.text.includes('npxcroutonconfig') && !r.text.includes('pre.shiki')
+    && r.text.includes('/admin/test1/crouton/shopProducts') && !r.text.includes('development version')
   check('get_page code blocks keep whitespace, no Shiki CSS', ok, r.text)
 })
 // Section 2 (Fundamentals) of #3168: the assistant serves the rewritten pages and none of the
