@@ -8,10 +8,13 @@ interface Props {
   selectedLocations: string[]
   /** On load, zoom to fit every pin (#4948) */
   fitAll?: boolean
+  /** MapLibre cooperative gestures (#5256): two fingers to pan on touch, so one finger scrolls the page */
+  cooperativeGestures?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   fitAll: false,
+  cooperativeGestures: false,
 })
 
 const emit = defineEmits<{
@@ -63,10 +66,14 @@ function onMarkerClick(locationId: string) {
   emit('toggle-location', locationId)
 }
 
-type FitBoundsMap = { fitBounds?: (bounds: [[number, number], [number, number]], options?: Record<string, unknown>) => void }
+type FitBoundsMap = {
+  fitBounds?: (bounds: [[number, number], [number, number]], options?: Record<string, unknown>) => void
+  cooperativeGestures?: { enable?: () => void }
+}
 
 function onMapLoad(rawMap: unknown) {
   const map = rawMap as FitBoundsMap | undefined
+  if (props.cooperativeGestures) map?.cooperativeGestures?.enable?.()
   if (props.fitAll && locationsWithCoordinates.value.length >= 2) {
     const bounds = coordinatesBounds(locationsWithCoordinates.value.map(l => l.coordinates))
     if (bounds) map?.fitBounds?.(bounds, { padding: 40, maxZoom: 14 })

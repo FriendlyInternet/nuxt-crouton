@@ -44,6 +44,10 @@ const props = withDefaults(defineProps<{
   /** Id of the calendar that shows the new-booking pop-up, or null. */
   createPopupFor?: string | null
   activeLocationFilter?: string[]
+  /** Natural height with no scroll of its own (inside the « Calendar » arrangement, #5256); placed alone it fills and scrolls its box. */
+  natural?: boolean
+  /** The store is still loading: skeleton dots in the day cells, not empty days (#5256). */
+  loading?: boolean
 }>(), {
   bookings: () => [],
   locations: () => [],
@@ -59,6 +63,8 @@ const props = withDefaults(defineProps<{
   allowViewSwitch: true,
   createPopupFor: null,
   activeLocationFilter: () => [],
+  natural: false,
+  loading: false,
 })
 
 const emit = defineEmits<{
@@ -77,6 +83,14 @@ const toView = (v: unknown): 'week' | 'month' => (v === 'week' ? 'week' : 'month
 const currentView = ref<'week' | 'month'>(toView(props.view))
 // A change to "Start in" made in the Builder applies.
 watch(() => props.view, (v) => { currentView.value = toView(v) })
+// Read (not emitted) by the « Calendar » block, which sticks its calendar row only in week view (#5256).
+defineExpose({ view: currentView })
+/**
+ * Natural + month view (the « Calendar » block, #5256 phone round 16 Dec): this block and
+ * the calendar render as `contents`, so the month's title row can stick under the block's
+ * tabs row while the month grid scrolls away with the list.
+ */
+const flat = computed(() => props.natural && currentView.value === 'month')
 
 const id = useId()
 const { t } = useT()
@@ -92,7 +106,7 @@ const popupOpen = computed({
 </script>
 
 <template>
-  <div class="@container h-full overflow-auto p-2 @md:p-3">
+  <div :class="flat ? 'contents' : ['@container p-2 @md:p-3', natural ? '' : 'h-full overflow-auto']" data-calendar-only>
     <CroutonBookingsCalendar
       :bookings="bookings"
       :locations="locations"
@@ -103,6 +117,8 @@ const popupOpen = computed({
       :is-date-unavailable="isDateUnavailable"
       :get-blocked-reason="getBlockedReason"
       :view="currentView"
+      :flat-month="flat"
+      :loading="loading"
       :date="date ?? undefined"
       @select="onSelect"
       @day-click="emit('dayClick', $event, dateTap, id)"

@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 /**
- * #3651 (owner test of PR #4298) — "show cancelled" in the Filters pane shows the
- * cancelled bookings in the Bookings list pane, through the REAL path a composed
- * page uses:
+ * #3651 (owner test of PR #4298) — "show cancelled" in the Options pane (the Filters
+ * block became Options in #5256) shows the cancelled bookings in the Bookings list
+ * pane, and a location tab in a Locations pane with `look: 'tabs'` narrows it,
+ * through the REAL path a composed page uses:
  *
  *   booking-demo's `/admin/[team]/blocks` tree → `CroutonLayoutStoreScope` → the
  *   package's `LayoutRenderer` → `useLayoutLeafBinding` → the `bookings` layout
  *   store (`bookings-layout-store.ts`, its real `useBookingsList` + real
- *   `createBookingsStore`) → the real `Layout/Filters.vue` + `PanelFilters.vue`
- *   (its own dropdown items) and `Layout/List.vue`.
+ *   `createBookingsStore`) → the real `Layout/Filters.vue` (Options),
+ *   `Layout/Locations.vue` (`look: 'tabs'`, kept by the declared-fields sanitizer)
+ *   and `Layout/List.vue`.
  *
  * Stubbed: the network (`useFetch` answers by URL with the rows the deployed
  * preview's `admin-bookings` returns), and the leaf UI widgets (`UDropdownMenu`
@@ -66,14 +68,14 @@ const tree: LayoutTree = {
     direction: 'vertical',
     children: [
       { type: 'leaf', blockId: 'bookings-filters', source: 'bookings', defaultSize: 30 },
-      { type: 'leaf', blockId: 'bookings-locations', source: 'bookings', defaultSize: 30 },
+      { type: 'leaf', blockId: 'bookings-locations', source: 'bookings', defaultSize: 30, config: { look: 'tabs' } },
       { type: 'leaf', blockId: 'bookings-list', source: 'bookings', defaultSize: 40 },
     ],
   } as any,
   sources: { bookings: { options: { scope: 'team' } } },
 }
 
-let registry: Record<string, { component: string }>
+let registry: Record<string, { component: string, configSchema?: { name: string }[] }>
 const listed = ref<string[] | null>(null)
 
 const ListStub = defineComponent({
@@ -119,8 +121,10 @@ beforeEach(() => {
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useFetch', useFetchStub)
   vi.stubGlobal('useTeam', () => ({ currentTeam: ref({ id: TEAM }) }))
+  vi.stubGlobal('useTeamState', () => ({ teamId: ref(null) }))
   vi.stubGlobal('useCan', () => ref(true))
   vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
+  vi.stubGlobal('useAppConfig', () => ({}))
   vi.stubGlobal('useNotify', () => ({ warning: () => {} }))
   vi.stubGlobal('useCrouton', () => ({ open: () => {} }))
   vi.stubGlobal('useBookingCart', () => ({ lastBookingCreatedAt: ref(0) }))
@@ -128,7 +132,11 @@ beforeEach(() => {
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),
     resolveComponentName: (id: string) => registry[id]?.component ?? null,
-    sanitizeConfig: () => ({}),
+    // Like the real one, only the block's configSchema fields pass (so `look` must be declared, #5256).
+    sanitizeConfig: (id: string, cfg?: Record<string, unknown>) => {
+      const names = new Set((registry[id]?.configSchema ?? []).map(f => f.name))
+      return Object.fromEntries(Object.entries(cfg ?? {}).filter(([k]) => names.has(k)))
+    },
   }))
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -154,6 +162,8 @@ async function mountPage() {
         CroutonBookingsLocationTabs: LocationTabsStub,
         UChip: Pass,
         UButton: Pass,
+        UPopover: Pass,
+        USwitch: Pass,
         UFieldGroup: Pass,
         UIcon: defineComponent({ render: () => h('i') }),
       },
@@ -163,7 +173,7 @@ async function mountPage() {
   return w
 }
 
-describe('composed bookings page: Filters → store → List (#3651)', () => {
+describe('composed bookings page: Options / Locations tabs → store → List (#3651, #5256)', () => {
   // covers: T4
   it('the store loads the team\'s admin-bookings, and the list hides cancelled bookings at first', async () => {
     const w = await mountPage()
@@ -172,8 +182,8 @@ describe('composed bookings page: Filters → store → List (#3651)', () => {
     w.unmount()
   })
 
-  // covers: T4
-  it('switching on "show cancelled" in the Filters pane shows the cancelled booking in the List pane; off hides it again', async () => {
+  // covers: T6 — #5256: Show cancelled now sits in the Options block
+  it('switching on "show cancelled" in the Options pane shows the cancelled booking in the List pane; off hides it again', async () => {
     const w = await mountPage()
     const toggle = w.find('[data-item="bookings.filters.cancelled"]')
     expect(toggle.exists()).toBe(true)
@@ -188,8 +198,8 @@ describe('composed bookings page: Filters → store → List (#3651)', () => {
     w.unmount()
   })
 
-  // covers: T4
-  it('picking a location in the Filters pane narrows the List pane', async () => {
+  // covers: T6 — #5256: the location tabs moved to a Locations pane with `look: 'tabs'`
+  it('picking a location tab in the Locations (look: tabs) pane narrows the List pane', async () => {
     const w = await mountPage()
     await w.find('[data-item="Park Court"]').trigger('click')
     await nextTick()

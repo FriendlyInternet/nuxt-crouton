@@ -38,6 +38,8 @@ File: `app/components/Calendar.vue`
 | `creatingAtDate` | `Date \| null` | `null` | no | Date currently being used for booking creation |
 | `isDateUnavailable` | `((date: Date) => boolean) \| null` | `null` | no | Function to check if a date is unavailable by schedule rules |
 | `getBlockedReason` | `((date: Date) => string \| null) \| null` | `null` | no | Function to get blocked reason for tooltip |
+| `flatMonth` | `boolean` | `false` | no | Month view as loose rows (#5256): this root and the month render as `contents`, the month's title row sticks at `--bookings-sticky-top` (with the background) and the weekday row + grid flow on, so a parent scroll area scrolls the grid away while the title stays. Only the « Calendar » block sets it. |
+| `loading` | `boolean` | `false` | no | Bookings still loading (#5256): each day cell shows a skeleton dot instead of no indicators. |
 | `date` | `Date` | `new Date()` | no |  |
 
 | Event | Payload |
@@ -77,8 +79,12 @@ File: `app/components/LayoutCalendar.vue`
 
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `collection` | `string` | - | no | Carried for registry symmetry with the data blocks; the panel is team-scoped here. |
-| `scope` | `"team" \| "personal"` | `"team"` | no |  |
+| `parts` | `Partial<Record<PartId, Record<string, unknown>>>` | `{}` | no | Each part block's feed props, keyed by block id (from the bookings-calendar feed) |
+| `collection` | `string` | `undefined` | no | Carried for registry symmetry with the data blocks. |
+
+| Event | Payload |
+| --- | --- |
+| `part` | `[blockId: string, event: string, ...args: unknown[]]` |
 
 ## CroutonBookingsLayoutList
 
@@ -98,6 +104,7 @@ File: `app/components/Layout/List.vue`
 | `activeLocationFilter` | `string[]` | `[]` | no |  |
 | `creatingAt` | `Date \| null` | `null` | no |  |
 | `isDayFullyBooked` | `((date: Date) => boolean)` | `undefined` | no |  |
+| `scrollRoot` | `HTMLElement \| "page" \| null` | `null` | no | Scroll container the list lives in; `'page'` = no scroll of its own, the page scrolls; when unset the block scrolls its own box |
 
 | Event | Payload |
 | --- | --- |
@@ -182,7 +189,7 @@ File: `app/components/Panel.vue`
 | `initialFilters` | `Partial<FilterState>` | `{}` | no | Initial filter state |
 | `title` | `string` | `undefined` | no | Title shown in the header. Set to empty string to hide header. |
 | `emptyMessage` | `string` | `undefined` | no | Empty state message when no bookings |
-| `scope` | `"team" \| "personal"` | `"personal"` | no | Booking scope: 'personal' shows only the user's bookings, 'team' shows all team bookings |
+| `scope` | `"personal" \| "team"` | `"personal"` | no | Booking scope: 'personal' shows only the user's bookings, 'team' shows all team bookings |
 | `store` | `{ filters: Ref<{ statuses: string[]; locations: string[]; showCancelled: boolean; }, BookingsFilterState \| { statuses: string[]; locations: string[]; showCancelled: boolean; }>; hasActiveFilters: Comp…` | `undefined` | no | Share one screen's state between several Panels (e.g. inline + full screen). |
 
 | Event | Payload |

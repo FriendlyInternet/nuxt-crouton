@@ -17,13 +17,13 @@
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-printing": "workspace:*",
     "@fyit/crouton-sales": "workspace:*",
-    "drizzle-orm": "^0.45.1",
-    "nuxt": "^4.2.2",
-    "vue": "^3.5.26",
-    "vue-router": "^4.6.4"
+    "drizzle-orm": "catalog:",
+    "nuxt": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",
-    "drizzle-kit": "^0.31.0"
+    "drizzle-kit": "catalog:"
   }
 }
