@@ -3,7 +3,7 @@
  * toggle the map pin and the Locations block share.
  */
 import { describe, it, expect } from 'vitest'
-import { ALL_LOCATIONS, fitTabs, locationMenuItems, locationsFor, pickOne, tabValueFor } from '../app/utils/location-tabs'
+import { ALL_LOCATIONS, locationMenuItems, locationsFor, pickOne, tabValueFor } from '../app/utils/location-tabs'
 import type { LocationData } from '../app/types/booking'
 import fr from '../i18n/locales/fr.json'
 
@@ -68,42 +68,5 @@ describe('location bar menu (#4832)', () => {
   it('no edit or manage strings remain — with no locations only Add shows', () => {
     expect(build([]).items.map(i => i.label)).toEqual(['Ajouter un Lieu'])
     expect(build().items.some(i => /Modifier|Gérer/.test(i.label))).toBe(false)
-  })
-})
-
-// #5256 phone round (owner, 16 Dec): « Tous · Centrumplein · Parkzijde · ● » — the third tab
-// was cut to its dot. With `overflow: 'menu'` only WHOLE tabs show; the rest go in the ⋯ menu.
-describe('fitTabs — whole tabs only, the rest into the ⋯ menu (#5256)', () => {
-  // Tous (40) · Centrumplein (110) · Parkzijde (90) · Zuid (60): right edges 40, 150, 240, 300
-  const values = ['all', 'c', 'p', 'z']
-  const edges = [40, 150, 240, 300]
-  const base = { values, edges, menuWidth: 28 }
-
-  it('all tabs fit → all shown (and no ⋯ room is kept unless the ⋯ shows anyway)', () => {
-    expect(fitTabs({ ...base, width: 300 })).toEqual(values)
-    expect(fitTabs({ ...base, width: 310, alwaysMenu: true })).toEqual(['all', 'c', 'p'])
-    expect(fitTabs({ ...base, width: 330, alwaysMenu: true })).toEqual(values)
-  })
-
-  it('too many → the leading tabs that fit beside the ⋯, never a part tab', () => {
-    // 270 − 28 = 242 of room: Tous + Centrumplein + Parkzijde (240) fit, Zuid does not
-    expect(fitTabs({ ...base, width: 270 })).toEqual(['all', 'c', 'p'])
-    // the 390 px phone shape: room for 230 → Parkzijde (ends at 240) is not drawn half
-    expect(fitTabs({ ...base, width: 258 })).toEqual(['all', 'c'])
-  })
-
-  it('the selected tab always stays in the row, taking the last place when it is further along', () => {
-    expect(fitTabs({ ...base, width: 258, active: 'z' })).toEqual(['all', 'c', 'z'])
-    expect(fitTabs({ ...base, width: 200, active: 'z' })).toEqual(['all', 'z'])
-    expect(fitTabs({ ...base, width: 258, active: 'c' })).toEqual(['all', 'c'])
-  })
-
-  it('stops at the first tab that does not fit (row order kept, no gaps)', () => {
-    // room 172: Tous (40) + Centrumplein (110) = 150; Parkzijde (90) does not fit, Zuid (60) would — still not shown
-    expect(fitTabs({ ...base, width: 200 })).toEqual(['all', 'c'])
-  })
-
-  it('no tabs → nothing', () => {
-    expect(fitTabs({ values: [], edges: [], width: 100, menuWidth: 28 })).toEqual([])
   })
 })

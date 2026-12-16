@@ -56,9 +56,7 @@ const card = load('BookingCreateCard.vue')
 describe('CroutonBookingsLocationTabs (#4471)', () => {
   // covers: T4
   it('(a) one UTabs that scrolls sideways and never squeezes a tab', () => {
-    // the other UTabs is the invisible measuring copy for `overflow: 'menu'` (#5256)
-    const isMeasure = (n: Node) => propsOf(n).some(p => isAttr(p, 'data-measure'))
-    const hits = find(tabs.ast, 'UTabs').filter(h => !h.anc.some(isMeasure))
+    const hits = find(tabs.ast, 'UTabs')
     expect(hits).toHaveLength(1)
     const ui = directive(hits[0]!.node, 'bind', 'ui') ?? ''
     expect(ui).toContain('SCROLL_ROW_X')
@@ -69,9 +67,7 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
   it('(b) no tabs with one location', () => {
     const { node, anc } = find(tabs.ast, 'UTabs')[0]!
     const conds = [node, ...anc].map((n: Node) => directive(n, 'if') ?? '')
-    // the rule lives in `showTabs` (a flat template keeps fallow's complexity gate green, #5256)
-    expect(conds).toContain('showTabs')
-    expect(tabs.source).toMatch(/const showTabs = computed\(\(\) => props\.locations\.length > 1\)/)
+    expect(conds.some(c => c.includes('locations.length > 1'))).toBe(true)
   })
 
   // covers: T4
@@ -81,11 +77,8 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
     const menu = find(tabs.ast, 'UDropdownMenu')
     expect(menu).toHaveLength(1)
     expect(menu[0]!.anc.some((a: Node) => a.tag === 'UTabs')).toBe(false)
-    // the rule: canAdd false → no menu button at all, unless `overflow: 'menu'` hid tabs into it (#5256)
-    expect(directive(menu[0]!.node, 'if')).toBe('showMenu')
-    expect(tabs.source).toMatch(/const showMenu = computed\(\(\) => props\.canAdd \|\| hiddenItems\.value\.length > 0\)/)
-    // hidden tabs only exist once `overflow: 'menu'` measured (the default `scroll` never sets `fitting`)
-    expect(tabs.source).toMatch(/if \(props\.overflow !== 'menu'[^)]*\) return/)
+    // the rule: canAdd false → no menu button at all
+    expect(directive(menu[0]!.node, 'if')).toContain('canAdd')
     expect(tabs.source).not.toContain('/bookings/locations')
     expect(tabs.source).not.toContain('/crouton/bookingsLocations')
   })
@@ -179,5 +172,37 @@ describe('CroutonBookingsLocationTabs (#4471)', () => {
       expect(json.bookings.filters.editLocation).toBeUndefined()
       expect(json.bookings.filters.manageLocations).toBeUndefined()
     }
+  })
+})
+
+// #5256 phone round (owner, 16 Dec): the « Calendar » block's location tabs are the sideways
+// row from main (#4471) — not « the tabs that don't fit go into the ⋯ menu ».
+describe('« Calendar » block location tabs: one sideways row, the ⋯ only manages (#5256)', () => {
+  const locations = load('Layout/Locations.vue')
+
+  it('the tabs look renders the shared row with no overflow mode', () => {
+    const hits = find(locations.ast, 'CroutonBookingsLocationTabs')
+    expect(hits).toHaveLength(1)
+    expect(hasProp(hits[0]!.node, 'overflow')).toBe(false)
+    expect(hasProp(hits[0]!.node, 'show-all')).toBe(true)
+  })
+
+  it('LocationTabs has no overflow prop and no hidden-tab picks: every tab in one scrolling row, the selected one scrolled into view', () => {
+    expect(tabs.source).not.toMatch(/overflow\?:/)
+    expect(tabs.source).not.toContain('pick-leading')
+    const hits = find(tabs.ast, 'UTabs')
+    expect(hits).toHaveLength(1)
+    expect(directive(hits[0]!.node, 'bind', 'items')).toBe('items')
+    expect(directive(hits[0]!.node, 'bind', 'ui')).toContain('SCROLL_ROW_X')
+    expect(tabs.source).toMatch(/scrollIntoView\(\{ inline: 'nearest'/)
+  })
+
+  it('the tab row takes the free width; the ⋯ menu holds only the manage items', () => {
+    const wrap = find(tabs.ast, 'div').find(h => h.node.props.some((p: Node) => isAttr(p, 'ref') && p.value?.content === 'tabsWrap'))!
+    const cls = propsOf(wrap.node).find(p => isAttr(p, 'class'))?.value?.content ?? ''
+    expect(cls.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
+    const menu = find(tabs.ast, 'UDropdownMenu')[0]!
+    expect(directive(menu.node, 'bind', 'items')).toBe('menuItems')
+    expect(tabs.source).toMatch(/const menuItems = computed\(\(\) => locationMenuItems\(/)
   })
 })

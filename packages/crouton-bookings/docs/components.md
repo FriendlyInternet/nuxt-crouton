@@ -166,7 +166,6 @@ File: `app/components/LocationTabs.vue`
 | `showAll` | `boolean` | `false` | no | Put an "All" tab first (value `null`) |
 | `canAdd` | `boolean` | `false` | no | May manage locations: show the "⋯" menu after the row (emits `edit` / `add`) |
 | `isDisabled` | `((id: string) => boolean)` | `undefined` | no | Locations that can't be picked (dimmed, disabled) |
-| `overflow` | `"scroll" \| "menu"` | `"scroll"` | no | Too many tabs: `scroll` sideways, or `menu` — whole tabs only, the rest in the "⋯" menu |
 
 | Event | Payload |
 | --- | --- |

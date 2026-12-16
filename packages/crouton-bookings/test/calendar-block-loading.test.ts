@@ -38,7 +38,7 @@ const PromptStub = defineComponent({
 })
 const TabsStub = defineComponent({
   name: 'CroutonBookingsLocationTabs',
-  props: ['locations', 'modelValue', 'showAll', 'overflow', 'canAdd'],
+  props: ['locations', 'modelValue', 'showAll', 'canAdd'],
   setup: () => () => h('div', { 'data-stub': 'tabs' }),
 })
 const PanelMapStub = defineComponent({

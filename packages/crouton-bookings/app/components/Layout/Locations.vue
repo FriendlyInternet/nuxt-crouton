@@ -11,8 +11,7 @@
  * is the Panel's tab row (`CroutonBookingsLocationTabs`: « Tous » + coloured dots,
  * the ⋯ add/edit menu for admins, the admin no-locations prompt) and emits
  * `update:locations` (tab id, or `null` for « Tous ») / `add-location` /
- * `edit-location`; the tabs that don't fit go into the ⋯ menu (`overflow="menu"`, whole
- * tabs only — #5256 phone round). Not `style` (Vue parses a `style` attribute as CSS) and not
+ * `edit-location`; too many tabs scroll sideways, as on the Panel (#4471). Not `style` (Vue parses a `style` attribute as CSS) and not
  * `variant` (the layout renderer writes its own `variant` into every leaf's config).
  *
  * Deliberately a lightweight selectable LIST rather than the native
@@ -109,7 +108,6 @@ const rootClass = computed(() => props.look === 'tabs'
       :locations="locations"
       :model-value="tabValueFor(selectedLocations)"
       show-all
-      overflow="menu"
       :can-add="canManageLocations"
       @update:model-value="emit('update:locations', $event)"
       @add="emit('add-location')"
