@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { consumeWalkQuery, parseWalkParam, MAX_WALK_PARAM, walkEntries, stepsOf, selectorFor, exportText, type VerdictMap } from '../src/runtime/tools/specwalk-data'
+import { consumeWalkQuery, createWalkGate, parseWalkParam, MAX_WALK_PARAM, walkEntries, stepsOf, selectorFor, exportText, type VerdictMap } from '../src/runtime/tools/specwalk-data'
 import { createSpecWalkTool } from '../src/runtime/tools/specwalk'
 import type { ComposedPlan } from '../src/runtime/tools/plan-data'
 
@@ -170,5 +170,59 @@ describe('consumeWalkQuery (walk arriving via client-side navigation)', () => {
     let dropped = 0
     consumeWalkQuery({ walk: '!!bad!!' }, { start: r => parseWalkParam(r) !== null, drop: () => { dropped++ } })
     expect(dropped).toBe(1)
+  })
+})
+
+// Agreed case T5 on #5307: `?walk=` waits for the staging review rule.
+describe('createWalkGate (#5307)', () => {
+  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+
+  function harness(initiallyAllowed: boolean) {
+    let allowed = initiallyAllowed
+    const raw = enc({ steps: [{ text: 'Open it' }] })
+    let query: Record<string, unknown> = { walk: raw }
+    const started: string[] = []
+    const take = (q: Record<string, unknown> | null | undefined) => consumeWalkQuery(q, {
+      start: (r) => { started.push(r); return parseWalkParam(r) !== null },
+      drop: () => { const { walk: _w, ...rest } = query; query = rest }
+    })
+    const gate = createWalkGate({ allowed: () => allowed, take, currentQuery: () => query })
+    return { gate, started, raw, query: () => query, allow: (v: boolean) => { allowed = v } }
+  }
+
+  // covers: T5
+  it('rule false: onRoute neither starts the walk nor drops the query', () => {
+    const h = harness(false)
+    h.gate.onRoute(h.query())
+    expect(h.started).toEqual([])
+    expect(h.query().walk).toBe(h.raw)
+  })
+
+  // covers: T5
+  it('rule turns true later: onAllowed(true) takes the current query once and the walk starts', () => {
+    const h = harness(false)
+    h.gate.onRoute(h.query())
+    h.allow(true)
+    h.gate.onAllowed(true)
+    expect(h.started).toEqual([h.raw])
+    expect('walk' in h.query()).toBe(false)
+    h.gate.onAllowed(true)
+    expect(h.started).toHaveLength(1)
+  })
+
+  // covers: T5
+  it('onAllowed(false) does nothing', () => {
+    const h = harness(false)
+    h.gate.onAllowed(false)
+    expect(h.started).toEqual([])
+    expect(h.query().walk).toBe(h.raw)
+  })
+
+  // covers: T5 — PR preview / local dev: rule always true, as before.
+  it('rule true: onRoute takes the walk at once', () => {
+    const h = harness(true)
+    h.gate.onRoute(h.query())
+    expect(h.started).toEqual([h.raw])
+    expect('walk' in h.query()).toBe(false)
   })
 })

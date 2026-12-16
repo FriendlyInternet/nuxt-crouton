@@ -198,6 +198,10 @@ export default defineNuxtModule<FeedbackModuleOptions>({
     // which the plugins re-check before mounting/registering anything.
     nuxt.options.runtimeConfig.public ||= {}
     ;(nuxt.options.runtimeConfig.public as Record<string, unknown>).croutonFeedback = true
+    // Staging review build (#5295): build-time only, NO `NUXT_` prefix. Also public
+    // (#5307) so the client gates tools / launcher / log sending on dev mode + reviewer.
+    const stagingReview = process.env.CROUTON_FEEDBACK_STAGING_REVIEW === 'true'
+    ;(nuxt.options.runtimeConfig.public as Record<string, unknown>).croutonFeedbackStagingReview = stagingReview
 
     // The registry composable, auto-imported so a tool can register itself.
     addImports({
@@ -298,7 +302,7 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       // Staging review build (#5295): both feedback routes then require a verified
       // reviewer. Build-time only — read from process.env here, with NO `NUXT_` prefix,
       // so the deploy step bakes it in and the Worker's runtime env does not set it.
-      stagingReview: process.env.CROUTON_FEEDBACK_STAGING_REVIEW === 'true'
+      stagingReview
     }
     // The reviewer guard reaches crouton-auth through this alias (#4895). Pointing it
     // at a throwing stub when crouton-auth is absent keeps crouton-auth (and its
@@ -325,6 +329,13 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       route: '/api/_feedback/logs',
       handler: resolver.resolve('./runtime/server/api/feedback-logs.post'),
       method: 'post'
+    })
+    // "Am I a reviewer?" (#5307): the staging review client asks before it shows the
+    // "Mode développeur" row. Under the enable gate, so production has no route.
+    addServerHandler({
+      route: '/api/_feedback/reviewer',
+      handler: resolver.resolve('./runtime/server/api/feedback-reviewer.get'),
+      method: 'get'
     })
   }
 })

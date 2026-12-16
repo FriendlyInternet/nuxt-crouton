@@ -62,4 +62,23 @@ describe('module gate for /api/_feedback/logs', () => {
     await run({ enabled: true }, false)
     expect(addServerHandler.mock.calls.map(c => c[0].route)).toContain('/api/_feedback/logs')
   })
+
+  // covers: T7 (#5307) — the client learns it is a staging review build.
+  it('CROUTON_FEEDBACK_STAGING_REVIEW=true → public.croutonFeedbackStagingReview true; unset → false', async () => {
+    process.env.CROUTON_FEEDBACK_STAGING_REVIEW = 'true'
+    expect((await run({ enabled: true }, false)).options.runtimeConfig.public.croutonFeedbackStagingReview).toBe(true)
+    delete process.env.CROUTON_FEEDBACK_STAGING_REVIEW
+    expect((await run({ enabled: true }, false)).options.runtimeConfig.public.croutonFeedbackStagingReview).toBe(false)
+  })
+
+  // covers: T7
+  it('enabled: GET /api/_feedback/reviewer is registered; disabled: nothing', async () => {
+    await run({ enabled: true }, false)
+    const reviewer = addServerHandler.mock.calls.map(c => c[0]).find(h => h.route === '/api/_feedback/reviewer')
+    expect(reviewer?.method).toBe('get')
+    expect(reviewer?.handler).toContain('feedback-reviewer.get')
+    addServerHandler.mockClear()
+    await run({}, false)
+    expect(addServerHandler).not.toHaveBeenCalled()
+  })
 })

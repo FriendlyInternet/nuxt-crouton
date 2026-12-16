@@ -147,6 +147,65 @@ export function createConsoleShipper(options: ShipperOptions): Shipper {
   return { push, flush, dispose: () => quietly(() => o.clearInterval(timer)) }
 }
 
+export interface LogGateOptions {
+  /** One id per page load — reused on every start. */
+  session: string
+  makeShipper: (session: string) => Shipper
+  /** Install the failed-request recorder on `window.fetch`. */
+  wrapFetch: () => void
+  /** Remove it again. */
+  unwrapFetch: () => void
+  /** Entries captured so far (sent once, on the first start that asks for it). */
+  backlog: () => ShipEntry[]
+}
+
+export interface LogGate {
+  push: (entry: ShipEntry) => void
+  flush: (beacon?: boolean) => void
+  start: (opts: { sendBacklog: boolean }) => void
+  stop: () => void
+  running: () => boolean
+}
+
+/**
+ * Starts / stops the log sender with the staging review rule (#5307). While stopped
+ * nothing leaves the page and `fetch` is not wrapped. `stop` drops the unsent queue
+ * (no final flush — "off" means nothing more is sent). Pure; unit-tested.
+ */
+export function createLogGate(opts: LogGateOptions): LogGate {
+  let shipper: Shipper | null = null
+  let backlogSent = false
+
+  /** The entries captured so far go out once per page load. */
+  const sendBacklogOnce = (to: Shipper) => {
+    if (backlogSent) return
+    backlogSent = true
+    opts.backlog().forEach(e => to.push(e))
+  }
+
+  const start = ({ sendBacklog }: { sendBacklog: boolean }) => {
+    if (shipper) return
+    shipper = opts.makeShipper(opts.session)
+    opts.wrapFetch()
+    if (sendBacklog) sendBacklogOnce(shipper)
+  }
+
+  const stop = () => {
+    if (!shipper) return
+    shipper.dispose()
+    shipper = null
+    opts.unwrapFetch()
+  }
+
+  return {
+    push: (entry) => { shipper?.push(entry) },
+    flush: (beacon) => { shipper?.flush(beacon) },
+    start,
+    stop,
+    running: () => shipper !== null
+  }
+}
+
 type BeaconNav = { sendBeacon?: (url: string, data: Blob) => boolean } | undefined
 
 /** Hand `body` to `sendBeacon`; false when there is none or it refused the body. */

@@ -85,7 +85,15 @@ export function useFeedbackTools() {
     else await activate(tool)
   }
 
-  return { registerTool, unregisterTool, tools, isActive, activate, deactivate, toggle }
+  /** Turn every active tool off (#5307: dev mode switched off / reviewer status lost). */
+  function deactivateAll(): void {
+    for (const id of [...state.active]) {
+      state.tools.get(id)?.deactivate?.()
+      state.active.delete(id)
+    }
+  }
+
+  return { registerTool, unregisterTool, tools, isActive, activate, deactivate, deactivateAll, toggle }
 }
 
 /** Clear all tools + active state (HMR / test isolation). */

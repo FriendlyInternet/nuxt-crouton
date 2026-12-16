@@ -2,8 +2,9 @@ import { watch } from 'vue'
 import { defineNuxtPlugin, useRuntimeConfig } from 'nuxt/app'
 import { useFeedbackTools } from '../../composables/useFeedbackTools'
 import { useSpecWalk } from '../../composables/useSpecWalk'
+import { useDevMode } from '../../composables/useDevMode'
 import { createSpecWalkTool } from '../../tools/specwalk'
-import { consumeWalkQuery } from '../../tools/specwalk-data'
+import { consumeWalkQuery, createWalkGate } from '../../tools/specwalk-data'
 import { mountOverlayInBody } from '../../overlay/mount'
 import SpecWalkOverlay from '../../components/SpecWalkOverlay.vue'
 
@@ -52,11 +53,20 @@ export default defineNuxtPlugin((nuxtApp) => {
         void router.replace({ query: rest, hash: router.currentRoute.value.hash })
       }
     })
-  router.afterEach(to => { takeWalk(to.query) })
+  // Staging review build (#5307): `?walk=` is read only while dev mode is on for a
+  // verified reviewer; until then it stays in the address and is taken once allowed.
+  const { allowed } = useDevMode()
+  const walkGate = createWalkGate({
+    allowed: () => allowed.value,
+    take: q => takeWalk(q ?? {}),
+    currentQuery: () => router.currentRoute.value.query
+  })
+  router.afterEach(to => { walkGate.onRoute(to.query) })
+  watch(allowed, v => walkGate.onAllowed(v))
 
   nuxtApp.hook('app:mounted', () => {
     // First load: the router may already have settled before this plugin ran.
-    takeWalk(router.currentRoute.value.query)
+    walkGate.onRoute(router.currentRoute.value.query)
     mountOverlayInBody(SpecWalkOverlay, nuxtApp.vueApp._context, '__feedback_specwalk_root')
   })
 })

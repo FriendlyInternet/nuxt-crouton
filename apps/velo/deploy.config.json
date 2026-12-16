@@ -95,6 +95,7 @@
     "required": true,
     "reads": [
       { "path": "/api/teams/{teamId}/bookings-settings" },
+      { "path": "/api/_feedback/reviewer", "expectStatus": [200] },
       {
         "path": "/api/teams/{teamId}/translations-ui/with-system?locale=nl",
         "expectStatus": [200]

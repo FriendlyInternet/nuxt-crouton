@@ -7,7 +7,8 @@
 
 A **drop-in in-page feedback toolkit for any Nuxt + Nuxt UI 4 app** — no
 crouton-core dependency. On pages with crouton-auth's initials menu the tools open
-from its **Developer** row (`$croutonUserPillExtras`, #4686); elsewhere, and while a
+from its **Developer** row (`$croutonUserPillExtras`, #4686; on a staging review build
+only a reviewer with Mode développeur on sees them, #5307); elsewhere, and while a
 pop-up blocks the page, one neutral **glasses** launcher (bottom-right) opens a
 dropdown of toggleable tools:
 
@@ -117,6 +118,19 @@ On a PR preview `/api/_feedback` runs the same guard because `githubPr` is set (
 while `/api/_feedback/logs` stays open (#4620). Caveat: a Worker var
 `NUXT_CROUTON_FEEDBACK_STAGING_REVIEW` set by hand in Cloudflare could still override the
 built-in flag at runtime — don't set one.
+
+**Dev mode (#5307).** The flag is also public as `runtimeConfig.public.croutonFeedbackStagingReview`.
+`GET /api/_feedback/reviewer` answers `{ reviewer }` (always 200) via the same `reviewerGuard`;
+it is in velo's `smoke.reads`. On a staging review build the tools, the launcher (no 👓, no
+chips), console log sending and `?walk=` run only while dev mode is on AND the reviewer
+answer is true (`reviewGate` in `overlay/devMode.ts`). The answer is asked at plugin start
+and on every page change, and kept in memory only (`useDevMode()`). Dev mode itself is
+`localStorage['crouton-dev-mode']`, switched by a "Mode développeur" row at the top of the
+Developer slide-out (only a reviewer gets the row). Switching off (or losing reviewer
+status) closes every open tool (`deactivateAll`), stops sending (unsent entries dropped)
+and restores `fetch`; one console session id per page load; the entries captured before
+the answer go out once only when dev mode was on at page load. `?walk=` stays in the
+address until the rule is true. PR previews and local dev are unchanged (rule always true).
 
 A click resolves to its source file via the nearest `data-feedback-src` ancestor,
 stamped at build time by the compiler transform (`transform/sourceStamp.ts`). The
@@ -234,10 +248,13 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 
 | File | Purpose |
 |------|---------|
-| `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins + the `/api/_feedback` and `/api/_feedback/logs` server routes under the gate. |
+| `src/module.ts` | Nuxt module entry — `configKey: croutonFeedback`; registers the launcher + Console plugins + the `/api/_feedback` and `/api/_feedback/logs` server routes + `GET /api/_feedback/reviewer` under the gate; sets `public.croutonFeedbackStagingReview`. |
 | `src/runtime/composables/useFeedbackTools.ts` | Tool **registry** — `registerTool()` + reactive `tools`/`toggle` the launcher reads. Unit-tested. |
-| `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. Hides the 👓 (keeps the active-tool chips) while `useState('crouton-user-pill-extras-hosts') > 0` (an initials menu with the Developer row is on screen) unless `isPageBlockedByPopup` — a pop-up makes the initials menu untappable, so the 👓 comes back and works over it (#4686, #4616). |
-| `src/runtime/overlay/developerMenu.ts` | `buildDeveloperMenuItem(tools, isActive, toggle)` — the "Developer" slide-out (one tick row per tool, badge in the label) that `feedback.client.ts` provides as `$croutonUserPillExtras` for crouton-auth's `CroutonUserPill`; `CROUTON_UI_CLASS` (`crouton-ui`) marks the row + slide-out as our UI, since Nuxt UI only lets a menu item set a class. Unit-tested. |
+| `src/runtime/components/FeedbackLauncher.vue` | The glasses launcher — Nuxt UI `UPopover` of toggleable tool rows. Hides the 👓 (keeps the active-tool chips) while `useState('crouton-user-pill-extras-hosts') > 0` (an initials menu with the Developer row is on screen) unless `isPageBlockedByPopup` — a pop-up makes the initials menu untappable, so the 👓 comes back and works over it (#4686, #4616). On a staging review build nothing renders (no 👓, no chips) unless `useDevMode().allowed` (#5307). |
+| `src/runtime/overlay/devMode.ts` | Staging review dev mode (#5307) — `readDevMode`/`writeDevMode` (`crouton-dev-mode`, storage failures → off), `reviewGate` (the rule), `fetchReviewer`, `createDevModeState` (latest reviewer answer wins). Unit-tested. |
+| `src/runtime/composables/useDevMode.ts` | Singleton over `createDevModeState`: `initDevMode()` (called once by `feedback.client.ts`), `useDevMode()` (inert, always allowed, before init), `resetDevMode()`. |
+| `src/runtime/server/api/feedback-reviewer.get.ts` | `GET /api/_feedback/reviewer` → `{ reviewer }` via `reviewerGuard`; always 200, never the reason (#5307). Tested through real h3. |
+| `src/runtime/overlay/developerMenu.ts` | `buildDeveloperMenuItem(tools, isActive, toggle, devMode?)` — the "Developer" slide-out (one tick row per tool, badge in the label; with `devMode` (staging review, #5307): null for a non-reviewer, else a "Mode développeur" row first and the tool rows only while it is on) that `feedback.client.ts` provides as `$croutonUserPillExtras` for crouton-auth's `CroutonUserPill`; `CROUTON_UI_CLASS` (`crouton-ui`) marks the row + slide-out as our UI, since Nuxt UI only lets a menu item set a class. Unit-tested. |
 | `src/runtime/overlay/popupBlock.ts` | `isPageBlockedByPopup(doc)` — body `pointer-events:none` **and** an open `[role="dialog"]` that is not our UI (the initials menu is `role="menu"`, so it never counts). Unit-tested. |
 | `src/runtime/overlay/mount.ts` | `mountOverlayInBody()` — appContext-mount helper (launcher + future overlays); the container gets `pointer-events:auto` + `data-crouton-ui` so overlays stay tappable over a modal (#4616), and `aria-live="off"` so Reka's `hideOthers` aria-hidden sweep skips it and screen readers still reach it (#4733); never mounts inside an iframe (`isInsideFrame`, #4701) — a same-origin preview frame re-runs every client plugin, so the launcher/tools would show twice. |
 | `src/runtime/overlay/frame.ts` | `isInsideFrame(win)` — true when `self !== top` or the check throws (#4701). Unit-tested. |
@@ -274,7 +291,7 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/server/utils/githubApp.ts` | Dependency-free WebCrypto App-token mint used by the `github` sink. Unit-tested. |
 | `src/runtime/server/utils/reviewerGuard.ts` | `reviewerGuard(event, config)` — verified reviewer email or refuse. Used by `/api/_feedback` (when `githubPr` or `stagingReview` is set) and `/api/_feedback/logs` (when `stagingReview` is set) (#3162, #5295). Tested via `feedbackAuth.test.ts` / `feedbackLogs.test.ts`. |
 | `src/runtime/plugins/feedback.client.ts` | Mounts the launcher into the host app's `<body>` context and installs the modal passthrough guard. |
-| `src/runtime/plugins/tools/console.client.ts` · `annotate.client.ts` | Register the two tools (Annotate also mounts its overlay). The Console plugin is also the ONLY place the log sender is created (#4620). |
+| `src/runtime/plugins/tools/console.client.ts` · `annotate.client.ts` | Register the two tools (Annotate also mounts its overlay). The Console plugin is also the ONLY place the log sender is created (#4620) — through `createLogGate`, which starts/stops it with the staging rule (#5307). |
 | `module.mjs` | Build-less dev entry (re-exports `src/module.ts`). |
 | `build.config.ts` | unbuild config — module entry + per-dir mkdist runtime entries. |
 | `playground/` | Plain Nuxt UI app (no crouton-core) that installs the module + wires Nuxt UI CSS. |

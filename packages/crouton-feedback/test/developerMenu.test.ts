@@ -42,3 +42,55 @@ describe('buildDeveloperMenuItem', () => {
     expect(buildDeveloperMenuItem([], () => false, () => {})).toBeNull()
   })
 })
+
+// Agreed case T2 on #5307: the staging review build's "Mode développeur" row.
+describe('buildDeveloperMenuItem with devMode (#5307)', () => {
+  const labels = (item: ReturnType<typeof buildDeveloperMenuItem>) =>
+    (item!.children as Array<Record<string, any>>).map(c => c.label)
+
+  // covers: T2
+  it('not a reviewer → null, with dev mode on or off', () => {
+    for (const on of [true, false]) {
+      expect(buildDeveloperMenuItem([consoleTool], () => false, () => {}, { reviewer: false, on, set: () => {} })).toBeNull()
+    }
+  })
+
+  // covers: T2
+  it('reviewer + off → only the "Mode développeur" row', () => {
+    const item = buildDeveloperMenuItem([consoleTool, annotateTool], () => false, () => {}, { reviewer: true, on: false, set: () => {} })
+    expect(labels(item)).toEqual(['Mode développeur'])
+    const row = (item!.children as Array<Record<string, any>>)[0]!
+    expect(row).toMatchObject({ type: 'checkbox', icon: 'i-lucide-code', class: CROUTON_UI_CLASS, checked: false })
+  })
+
+  // covers: T2
+  it('reviewer + on → that row first, then the tool rows', () => {
+    const item = buildDeveloperMenuItem([consoleTool, annotateTool], () => false, () => {}, { reviewer: true, on: true, set: () => {} })
+    expect(labels(item)).toEqual(['Mode développeur', 'Console (28)', 'Annotate'])
+    expect((item!.children as Array<Record<string, any>>)[0]!.checked).toBe(true)
+  })
+
+  // covers: T2
+  it('ticking the row calls set(true) and keeps the menu open', () => {
+    const set = vi.fn()
+    const item = buildDeveloperMenuItem([consoleTool], () => false, () => {}, { reviewer: true, on: false, set })
+    const row = (item!.children as Array<Record<string, any>>)[0]!
+    row.onUpdateChecked(true)
+    expect(set).toHaveBeenCalledWith(true)
+    const e = new Event('select', { cancelable: true })
+    row.onSelect(e)
+    expect(e.defaultPrevented).toBe(true)
+  })
+
+  // covers: T2
+  it('a reviewer with zero tools still gets the row', () => {
+    const item = buildDeveloperMenuItem([], () => false, () => {}, { reviewer: true, on: true, set: () => {} })
+    expect(labels(item)).toEqual(['Mode développeur'])
+  })
+
+  // covers: T2
+  it('no devMode argument → the same output as before', () => {
+    const item = buildDeveloperMenuItem([consoleTool, annotateTool], () => false, () => {}, undefined)
+    expect(labels(item)).toEqual(['Console (28)', 'Annotate'])
+  })
+})

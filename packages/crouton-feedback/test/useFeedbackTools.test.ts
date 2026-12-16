@@ -79,4 +79,25 @@ describe('useFeedbackTools registry', () => {
     expect(tools.value).toHaveLength(0)
     expect(isActive('gone')).toBe(false)
   })
+
+  // covers: T4 (#5307) — switching dev mode off closes every open tool.
+  it('deactivateAll() turns off every active tool and leaves inactive ones alone', async () => {
+    const { registerTool, activate, deactivateAll, isActive } = useFeedbackTools()
+    const offConsole = vi.fn()
+    const offAnnotate = vi.fn()
+    const offPlan = vi.fn()
+    const consoleT = tool({ id: 'console', deactivate: offConsole })
+    const annotateT = tool({ id: 'annotate', deactivate: offAnnotate })
+    registerTool(consoleT)
+    registerTool(annotateT)
+    registerTool(tool({ id: 'plan', deactivate: offPlan }))
+    await activate(consoleT)
+    await activate(annotateT)
+
+    deactivateAll()
+    expect(offConsole).toHaveBeenCalledTimes(1)
+    expect(offAnnotate).toHaveBeenCalledTimes(1)
+    expect(offPlan).not.toHaveBeenCalled()
+    expect(['console', 'annotate', 'plan'].some(id => isActive(id))).toBe(false)
+  })
 })

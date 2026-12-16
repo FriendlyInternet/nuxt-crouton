@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useState } from 'nuxt/app'
 import { useFeedbackTools } from '../composables/useFeedbackTools'
+import { useDevMode } from '../composables/useDevMode'
 import { isPageBlockedByPopup } from '../overlay/popupBlock'
 
 /**
@@ -25,6 +26,9 @@ import { isPageBlockedByPopup } from '../overlay/popupBlock'
  */
 const { tools, isActive, toggle } = useFeedbackTools()
 
+// Staging review build (#5307): nothing renders (no glasses, no chips) unless dev mode
+// is on for a verified reviewer. Always true on PR previews and local dev.
+const { allowed } = useDevMode()
 const hasTools = computed(() => tools.value.length > 0)
 const activeTools = computed(() => tools.value.filter(t => isActive(t.id)))
 
@@ -50,7 +54,7 @@ const showGlasses = computed(() => pillHosts.value === 0 || blocked.value)
   <!-- z above eruda's panel (~1e7): eruda is full-screen, so the active-Console chip must
        float OVER it to stay tappable — otherwise opening the console traps you with no close. -->
   <div
-    v-if="hasTools"
+    v-if="hasTools && allowed"
     class="fixed bottom-4 right-4 flex flex-col items-end gap-2"
     style="z-index: 2147483646"
     data-crouton-ui

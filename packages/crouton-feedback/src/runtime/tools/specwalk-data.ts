@@ -159,6 +159,25 @@ export function parseWalkParam(raw: unknown): AdhocWalk | null {
  * on `/?walk=…` without a page load). Opens the walk if valid, then always calls
  * `drop` so a reload doesn't restart it. Returns true when a `walk` param was present.
  */
+type WalkQuery = Record<string, unknown> | null | undefined
+
+/**
+ * Reads `?walk=` only while the staging review rule allows it (#5307). While not
+ * allowed the query is neither read nor removed from the address; it is taken the
+ * first moment the rule turns true. With the rule always true (PR preview / local
+ * dev), `onRoute` behaves exactly like calling `take` directly.
+ */
+export function createWalkGate(deps: {
+  allowed: () => boolean
+  take: (query: WalkQuery) => void
+  currentQuery: () => WalkQuery
+}): { onRoute: (query: WalkQuery) => void, onAllowed: (v: boolean) => void } {
+  return {
+    onRoute: (query) => { if (deps.allowed()) deps.take(query) },
+    onAllowed: (v) => { if (v) deps.take(deps.currentQuery()) }
+  }
+}
+
 export function consumeWalkQuery(
   query: Record<string, unknown> | null | undefined,
   deps: { start: (raw: string) => boolean, drop: () => void }

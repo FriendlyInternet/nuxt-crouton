@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest'
-import { createConsoleShipper, createLogSend, describeRequest, packBatches, requestPath, wrapFetchForLogs, LIMIT_MESSAGE, type ShipEntry } from '../src/runtime/tools/console-ship'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { createConsoleShipper, createLogGate, createLogSend, describeRequest, packBatches, requestPath, wrapFetchForLogs, LIMIT_MESSAGE, type ShipEntry } from '../src/runtime/tools/console-ship'
 
 // Agreed sender cases on #4620.
 function harness(send?: (body: string) => unknown) {
@@ -166,5 +166,101 @@ describe('failed fetch recording (#4620)', () => {
     await wrapFetchForLogs(async () => ({ status: 200 }), rec)('/ok')
     await wrapFetchForLogs(async () => ({ status: 500 }), rec)('/api/_feedback/logs', { method: 'POST' })
     expect(rec).not.toHaveBeenCalled()
+  })
+})
+
+// Agreed case T3 on #5307: the sender starts / stops with the staging review rule.
+describe('log gate (#5307)', () => {
+  function gateHarness(backlog: ShipEntry[] = []) {
+    vi.useFakeTimers()
+    const bodies: string[] = []
+    const sessions: string[] = []
+    const fetchState = { wrapped: false, wraps: 0, unwraps: 0 }
+    const gate = createLogGate({
+      session: 'page-1',
+      makeShipper: (session) => {
+        sessions.push(session)
+        return createConsoleShipper({ session, send: (body) => { bodies.push(body) } })
+      },
+      wrapFetch: () => { fetchState.wrapped = true; fetchState.wraps++ },
+      unwrapFetch: () => { fetchState.wrapped = false; fetchState.unwraps++ },
+      backlog: () => backlog
+    })
+    const sent = () => bodies.flatMap(b => (JSON.parse(b) as { entries: ShipEntry[] }).entries.map(e => e.msg))
+    return { gate, bodies, sessions, fetchState, sent }
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  // covers: T3
+  it('before start: nothing sent and fetch not wrapped', () => {
+    const h = gateHarness()
+    h.gate.push(entry('early'))
+    h.gate.flush()
+    vi.advanceTimersByTime(20_000)
+    expect(h.bodies).toEqual([])
+    expect(h.fetchState.wrapped).toBe(false)
+    expect(h.gate.running()).toBe(false)
+  })
+
+  // covers: T3
+  it('after start entries are sent and fetch is wrapped; after stop nothing more leaves and fetch is restored', () => {
+    const h = gateHarness()
+    h.gate.start({ sendBacklog: false })
+    expect(h.fetchState.wrapped).toBe(true)
+    h.gate.push(entry('one'))
+    vi.advanceTimersByTime(5000)
+    expect(h.sent()).toEqual(['one'])
+
+    h.gate.push(entry('queued, never sent'))
+    h.gate.stop()
+    vi.advanceTimersByTime(20_000)
+    h.gate.push(entry('after stop'))
+    h.gate.flush(true)
+    vi.advanceTimersByTime(20_000)
+    expect(h.sent()).toEqual(['one'])
+    expect(h.fetchState.wrapped).toBe(false)
+    expect(h.fetchState.unwraps).toBe(1)
+  })
+
+  // covers: T3
+  it('the session id is the same across start → stop → start', () => {
+    const h = gateHarness()
+    h.gate.start({ sendBacklog: false })
+    h.gate.stop()
+    h.gate.start({ sendBacklog: false })
+    h.gate.push(entry('again'))
+    h.gate.flush()
+    expect(h.sessions).toEqual(['page-1', 'page-1'])
+    expect((JSON.parse(h.bodies[0]!) as { session: string }).session).toBe('page-1')
+  })
+
+  // covers: T3
+  it('start({ sendBacklog: true }) sends the backlog once; a later start does not resend it', () => {
+    const h = gateHarness([entry('b1'), entry('b2')])
+    h.gate.start({ sendBacklog: true })
+    h.gate.flush()
+    h.gate.stop()
+    h.gate.start({ sendBacklog: true })
+    h.gate.flush()
+    expect(h.sent()).toEqual(['b1', 'b2'])
+  })
+
+  // covers: T3
+  it('start({ sendBacklog: false }) sends no backlog', () => {
+    const h = gateHarness([entry('b1')])
+    h.gate.start({ sendBacklog: false })
+    h.gate.flush()
+    expect(h.bodies).toEqual([])
+  })
+
+  // covers: T3
+  it('start and stop are idempotent', () => {
+    const h = gateHarness()
+    h.gate.stop()
+    expect(h.fetchState.unwraps).toBe(0)
+    h.gate.start({ sendBacklog: false })
+    h.gate.start({ sendBacklog: false })
+    expect(h.fetchState.wraps).toBe(1)
+    expect(h.sessions).toHaveLength(1)
   })
 })
