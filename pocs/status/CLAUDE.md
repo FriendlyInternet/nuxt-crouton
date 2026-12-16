@@ -72,7 +72,7 @@ The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` l
 Claude connects at `<origin>/mcp` (#4715): `@fyit/crouton-mcp-toolkit` with `appTools: { dir: 'mcp-status', scope: 'logs' }`
 and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['logs']` (no generic tools). The handler is `server/mcp-status/index.ts`
 (`defineSignedInMcpHandler('logs', …)`); two tools: `check_connection` (`tools/check-connection.ts`, reads nothing) and `read_console_logs`
-(`tools/read-console-logs.ts`, #4764: a PR preview's browser-console entries, newest first, `limit` default 50 / max 200
+(`tools/read-console-logs.ts`, #4764/#5341: a PR preview's or staging's browser-console entries (`pr` or `staging: true`, optional `session` = one visit, which looks back 7 days by default), newest first, `limit` default 50 / max 200
 plus `more`; same read as `GET /api/status/logs`, shared in `server/utils/cf-logs-read.ts`).
 Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
 `isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.
@@ -169,10 +169,10 @@ shows a 'Waiting for GitHub until HH:MM · N jobs' banner from it on load and on
 
 ## Browser console logs
 
-`GET /api/status/logs?app=<app>&key=pr<N>&level=<log|info|warn|error>&minutes=<1–10080, default 60>` (#4682) returns
+`GET /api/status/logs?app=<app>&key=pr<N>|staging&level=<log|info|warn|error>&session=<visit>&minutes=<1–10080, default 60, or 10080 with a session>` (#4682, #5341) returns
 `{ data: { worker, entries: [{ t, level, msg, path, session, repeat }] }, error }`, newest first, at most 200 — what that
-PR preview's browser console sent (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
-Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). Only PR previews keep browser
+PR preview's or staging's browser console sent (one visit when `session` is given) (crouton-feedback, `src = browser-console`). Owner-only; it asks Cloudflare's Workers
+Observability query endpoint live each time and stores nothing (Cloudflare keeps 7 days). PR previews and staging keep browser
 logs (`key=main` → 400). Pure logic: `scripts/lib/cf-logs-core.mjs` (shared with `scripts/preview-console.mjs`, which the fix bot runs before a diagnosis, #4855); the Cloudflare call itself: `server/utils/cf-logs-read.ts` (also used by `read_console_logs`). The account id + token are pushed to shared staging
 only, so a PR preview of status answers `Cloudflare logs token is not set on this Worker`.
 Owner step: Cloudflare → My Profile → API Tokens → custom token, Account → **Workers Observability → Read**, scoped to the

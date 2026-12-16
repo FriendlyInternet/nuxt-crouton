@@ -25,7 +25,16 @@ const MARGIN_MS = 60_000
 export const NO_LOG_LINE = 'No log line on this ticket, nothing to fetch.'
 export const NO_TOKEN = 'No Cloudflare logs token on this run, nothing fetched.'
 export const NO_ENTRIES = 'No console entries for that visit (older than 7 days, or nothing logged).'
-export const LAST_LINE = 'Full log: `read_console_logs` (once it reads staging, #5159 step 3b).'
+
+/**
+ * The comment's last line: what to ask a chat for the full log (#5341). app/key/session were validated by parseLogLine
+ * (APP_RE / KEY_RE / SESSION_RE), so no backtick can get in.
+ * @param {{ app: string, key: string, session: string }} line
+ */
+export function lastLine({ app, key, session }) {
+  const where = key === 'staging' ? 'staging' : `pr: ${key.replace(/^pr/, '')}`
+  return `Full log: ask a chat for \`read_console_logs\` — app \`${app}\`, ${where}, session \`${session}\`.`
+}
 
 /** @typedef {import('./lib/cf-logs-core.mjs').LogEntry} LogEntry */
 /** @typedef {{ app: string, key: string, session: string, from: number, to: number }} LogLine */
@@ -89,7 +98,7 @@ export function renderComment(line, byLevel) {
     ''
   ]
   if (lines.length) out.push('```text', ...lines, '```', '')
-  out.push(LAST_LINE)
+  out.push(lastLine(line))
   return out.join('\n')
 }
 

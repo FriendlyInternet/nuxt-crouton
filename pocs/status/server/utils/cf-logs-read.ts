@@ -27,7 +27,7 @@ export async function readCfLogs(conf: LogsConfig, p: LogsParams):
     const json = await $fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/observability/telemetry/query`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
-      body: buildLogsQuery({ worker, level: p.level, from, to })
+      body: buildLogsQuery({ worker, level: p.level, session: p.session, from, to })
     })
     const { entries, error } = mapLogsResponse(json)
     return { data: { worker, entries }, error: scrub(error, token) }

@@ -188,6 +188,30 @@ describe('status /mcp read_console_logs (#4764)', () => {
     expect(JSON.stringify(body)).not.toContain(TOKEN)
   })
 
+  // covers: T3 (#5341)
+  it('staging: true with a session → velo-staging, one visit, a 7-day look-back', async () => {
+    state.input = { app: 'velo', staging: true, session: 'ab12cd34' }
+    const body = await asOwner()
+    expect(body.isError).toBeUndefined()
+    expect(parsed(body).worker).toBe('velo-staging')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const [, opts] = fetchSpy.mock.calls[0] as [string, any]
+    expect(opts.body.parameters.filters).toContainEqual({ key: '$metadata.service', operation: 'eq', type: 'string', value: 'velo-staging' })
+    expect(opts.body.parameters.filters.at(-1)).toEqual({ key: 'session', operation: 'eq', type: 'string', value: 'ab12cd34' })
+    expect(opts.body.timeframe.to - opts.body.timeframe.from).toBe(10080 * 60_000)
+  })
+
+  // covers: T3 (#5341)
+  it('both pr and staging, or neither → "Give a PR number or staging: true", Cloudflare never asked', async () => {
+    for (const input of [{ app: 'velo', pr: 4650, staging: true }, { app: 'velo' }, { app: 'velo', staging: false }]) {
+      state.input = input
+      const body = await asOwner()
+      expect(body.isError).toBe(true)
+      expect(body.content[0]!.text).toBe('Give a PR number or staging: true')
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
   // covers: T1 (ticket case 7)
   it('120 entries → 50 by default plus more: 70; limit 200 → all 120 and more: 0', async () => {
     const events = Array.from({ length: 120 }, (_, i) => ({

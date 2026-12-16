@@ -1,4 +1,4 @@
-// Pure helpers that read a PR preview's (or, by session, a staging visit's) browser-console entries live from
+// Pure helpers that read a PR preview's or staging's (optionally one visit's, by session) browser-console entries live from
 // Cloudflare's Workers Observability query endpoint (#4682). One home for three callers (#4855): the status Worker
 // (GET /api/status/logs and the `read_console_logs` Claude tool, which bundle this file — proven by a
 // cloudflare_module build in #4855's plan run), scripts/preview-console.mjs, which the fix bot runs before a
@@ -10,16 +10,19 @@
 
 /** @typedef {'log'|'info'|'warn'|'error'} LogLevel */
 /** @typedef {{ t: number, level: string, msg: string, path: string, session: string, repeat: number }} LogEntry */
-/** @typedef {{ app: string, key: string, level?: LogLevel, minutes: number }} LogsParams */
+/** @typedef {{ app: string, key: string, level?: LogLevel, session?: string, minutes: number }} LogsParams */
 
 export const LOGS_LIMIT = 200
 export const MAX_MINUTES = 10080 // 7 days, what Cloudflare keeps
 /** @type {readonly LogLevel[]} */
 const LEVELS = ['log', 'info', 'warn', 'error']
+/** One browser visit's id — the same rule as the log line's (packages/crouton-feedback/…/logLine.mjs), copied so
+ * this file keeps no dependencies. */
+const SESSION_RE = /^[a-z0-9]{1,16}$/
 
 /**
  * `<app>-pr<N>` for a PR key, `<app>-staging` for `staging`; anything else (including `main`) → null.
- * parseLogsParams stays PR-only (#5334).
+ * parseLogsParams accepts both, pr<N> and staging (#5341).
  * @param {string} app
  * @param {string} key
  * @returns {string | null}
@@ -36,16 +39,36 @@ export function parseLogsParams(query) {
   const app = query.app
   if (typeof app !== 'string' || !/^[a-z0-9-]+$/.test(app)) return { data: null, error: 'Invalid app' }
   const key = typeof query.key === 'string' ? query.key : ''
-  if (!/^pr\d+$/.test(key)) return { data: null, error: 'Only PR previews (key=pr<N>) keep browser logs' }
-  /** @type {LogLevel | undefined} */
-  let level
-  if (query.level !== undefined && query.level !== '') {
-    if (typeof query.level !== 'string' || !/** @type {readonly string[]} */ (LEVELS).includes(query.level)) return { data: null, error: 'Invalid level' }
-    level = /** @type {LogLevel} */ (query.level)
-  }
-  const n = Number(query.minutes)
-  const minutes = query.minutes === undefined || !Number.isFinite(n) ? 60 : Math.min(MAX_MINUTES, Math.max(1, Math.round(n)))
-  return { data: { app, key, ...(level ? { level } : {}), minutes }, error: null }
+  if (!/^(pr\d+|staging)$/.test(key)) return { data: null, error: 'Only PR previews (key=pr<N>) and staging (key=staging) keep browser logs' }
+  const level = optionalMatch(query.level, v => /** @type {readonly string[]} */ (LEVELS).includes(v))
+  if (level === false) return { data: null, error: 'Invalid level' }
+  const session = optionalMatch(query.session, v => SESSION_RE.test(v))
+  if (session === false) return { data: null, error: 'Invalid session' }
+  // One visit may be days old, so a session read looks back the full 7 days unless told otherwise (#5341).
+  const minutes = minutesOf(query.minutes, session ? MAX_MINUTES : 60)
+  return { data: { app, key, ...(level ? { level: /** @type {LogLevel} */ (level) } : {}), ...(session ? { session } : {}), minutes }, error: null }
+}
+
+/**
+ * An optional string parameter: undefined/'' → undefined, a string passing `ok` → itself, anything else → false.
+ * @param {unknown} v
+ * @param {(s: string) => boolean} ok
+ * @returns {string | undefined | false}
+ */
+function optionalMatch(v, ok) {
+  if (v === undefined || v === '') return undefined
+  return typeof v === 'string' && ok(v) ? v : false
+}
+
+/**
+ * Minutes clamped to 1..MAX_MINUTES; missing or not a number → the fallback.
+ * @param {unknown} v
+ * @param {number} fallback
+ */
+function minutesOf(v, fallback) {
+  const n = Number(v)
+  if (v === undefined || !Number.isFinite(n)) return fallback
+  return Math.min(MAX_MINUTES, Math.max(1, Math.round(n)))
 }
 
 /**
