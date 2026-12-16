@@ -163,9 +163,18 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
   test('at 360 px only whole location tabs show; the rest are in the ⋯ menu', async ({ page, baseURL }) => {
     test.setTimeout(300000)
     const base = baseURL || 'http://localhost:3000'
-    await ensureBookingLocations(page, base, 8)
     await ensureAuthed(page, base)
     const { teamId, slug, headers } = await team(page, base)
+    // The locations this test adds are removed afterwards: specs share the fixture team, and
+    // bookings-fullscreen (next in file order) sizes its phone month view for 3 locations.
+    const locationsUrl = `${base}/api/teams/${teamId}/bookings-locations`
+    const locationIds = async (): Promise<string[]> => {
+      const res = await page.request.get(locationsUrl, { headers })
+      const data = res.ok() ? await res.json().catch(() => []) : []
+      return (Array.isArray(data) ? data : (data?.items ?? [])).map((l: any) => l.id as string)
+    }
+    const hadLocations = new Set(await locationIds())
+    await ensureBookingLocations(page, base, 8)
 
     const layoutUrl = `${base}/api/teams/${teamId}/crouton-layouts/default`
     const before = await page.request.get(layoutUrl, { headers })
@@ -211,6 +220,9 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
     }
     finally {
       if (saved) await page.request.put(layoutUrl, { headers, data: { tree: saved } }).catch(() => {})
+      for (const id of await locationIds().catch(() => [] as string[])) {
+        if (!hadLocations.has(id)) await page.request.delete(`${locationsUrl}/${id}`, { headers }).catch(() => {})
+      }
     }
   })
 })
