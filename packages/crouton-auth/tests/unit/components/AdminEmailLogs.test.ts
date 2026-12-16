@@ -189,7 +189,68 @@ describe('problem highlight (#3509)', () => {
     const w = mountWith([], { problem: 0 })
     const lists = w.findAll('[data-status-items]')
     const values = lists[1]!.findAll('li').map(li => li.attributes('data-value') ?? '')
-    expect(values).toEqual(['', 'problems', ...STATUSES])
+    expect(values).toEqual(['all', 'problems', ...STATUSES])
+  })
+})
+
+/**
+ * No empty-string filter values (#5339).
+ *
+ * Rule: reka's ComboboxItem (inside USelectMenu, Nuxt UI 4.13) throws on an
+ * item whose value is '' — opening the dropdown broke the page. The "Alle …"
+ * items use 'all', both filters start on 'all', and 'all' is left out of the
+ * query so the default API call stays unfiltered.
+ */
+describe('filter values (#5339)', () => {
+  const selectStubs = {
+    USelectMenu: {
+      props: ['items', 'modelValue', 'valueKey'],
+      emits: ['update:modelValue'],
+      template: '<ul data-select :data-model="modelValue"><li v-for="it in items" :key="it.value" :data-value="it.value" /></ul>'
+    },
+    UButton: { inheritAttrs: false, template: '<button v-bind="$attrs"><slot /></button>' },
+    CroutonCollection: true,
+    UCard: true,
+    UModal: true,
+    UBadge: true,
+    UIcon: true
+  }
+
+  function mountSelects() {
+    statsFetch.data.value = { total: 0, delivered: 0, problem: 0 } as any
+    return mount(EmailLogs as any, { props: { hideHeader: true }, global: { stubs: selectStubs } })
+  }
+
+  // covers: T1
+  it('no item in either dropdown has an empty-string value, and both start on "all"', () => {
+    const w = mountSelects()
+    const selects = w.findAllComponents(selectStubs.USelectMenu as any)
+    expect(selects).toHaveLength(2)
+    for (const s of selects) {
+      const items = s.props('items') as { value: unknown }[]
+      expect(items.length).toBeGreaterThan(1)
+      for (const it of items) {
+        expect(typeof it.value).toBe('string')
+        expect(it.value).not.toBe('')
+      }
+      expect(items[0]!.value).toBe('all')
+      expect(s.props('modelValue')).toBe('all')
+    }
+  })
+
+  // covers: T1
+  it('the default query has no type / status, and picking "all" again drops them', async () => {
+    const w = mountSelects()
+    expect(logsQuery?.value).toEqual({})
+    const [typeSel, statusSel] = w.findAllComponents(selectStubs.USelectMenu as any)
+    typeSel!.vm.$emit('update:modelValue', 'invitation')
+    statusSel!.vm.$emit('update:modelValue', 'bounced')
+    await nextTick()
+    expect(logsQuery?.value).toEqual({ type: 'invitation', status: 'bounced' })
+    typeSel!.vm.$emit('update:modelValue', 'all')
+    statusSel!.vm.$emit('update:modelValue', 'all')
+    await nextTick()
+    expect(logsQuery?.value).toEqual({})
   })
 })
 

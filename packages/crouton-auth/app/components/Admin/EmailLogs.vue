@@ -45,20 +45,21 @@ interface EmailLogStats {
   problem: number
 }
 
-// Filters
-const selectedType = ref<string>('')
-const selectedStatus = ref<string>('')
+// Filters — 'all' rather than '': reka's ComboboxItem refuses an empty-string value (#5339)
+const ALL = 'all'
+const selectedType = ref<string>(ALL)
+const selectedStatus = ref<string>(ALL)
 
 // Error detail modal
 const showErrorModal = ref(false)
 const selectedError = ref('')
 
-// Build query params
+// Build query params ('all' is left out, so the default call stays unfiltered)
 const queryParams = computed(() => {
   const params: Record<string, string> = {}
-  if (selectedType.value) params.type = selectedType.value
+  if (selectedType.value && selectedType.value !== ALL) params.type = selectedType.value
   if (selectedStatus.value === 'problems') params.problem = 'true'
-  else if (selectedStatus.value) params.status = selectedStatus.value
+  else if (selectedStatus.value && selectedStatus.value !== ALL) params.status = selectedStatus.value
   return params
 })
 
@@ -110,7 +111,7 @@ function problemCellClass(row: EmailLogRow, first = false) {
 }
 
 const typeOptions = [
-  { label: t('emailLogs.allTypes'), value: '' },
+  { label: t('emailLogs.allTypes'), value: ALL },
   { label: t('emailLogs.typeVerification'), value: 'verification' },
   { label: t('emailLogs.typePasswordReset'), value: 'password-reset' },
   { label: t('emailLogs.typeInvitation'), value: 'invitation' },
@@ -118,7 +119,7 @@ const typeOptions = [
 ]
 
 const statusOptions = [
-  { label: t('emailLogs.allStatuses'), value: '' },
+  { label: t('emailLogs.allStatuses'), value: ALL },
   { label: t('emailLogs.problemsOnly'), value: 'problems', icon: 'i-lucide-alert-triangle' },
   ...STATUS_ORDER.map(s => ({ label: t(statusConfig[s]!.label), value: s }))
 ]
