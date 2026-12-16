@@ -26,6 +26,7 @@ import { NodeViewWrapper } from '@tiptap/vue-3'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { PaneBlockAttrs } from '../../../types/blocks'
 import { seedPaneLayout } from '../../../utils/pane-layout-edit'
+import { PANE_HEIGHT_DEFAULT, paneBlockHeightStyle, paneBlockPx } from '../../../utils/pane-block-height'
 import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
 
 const props = defineProps<{
@@ -43,10 +44,38 @@ const { t } = useT()
 const { panelPresent } = useActiveLayoutInserter()
 const sheetCanAddLayoutBlocks = inject<Ref<boolean>>('croutonPagesSheetAddsLayoutBlocks', ref(false))
 
-const height = computed<number>(() => {
-  const h = Number(props.node.attrs.height)
-  return Number.isFinite(h) && h >= 160 && h <= 2000 ? h : 480
+// Box height (#5286): one rule shared with the published box. « Grow with content »
+// has no fixed height on the page; the composer keeps a usable 480 px to edit in.
+const heightStyle = computed(() =>
+  paneBlockHeightStyle(props.node.attrs.height) ?? `${PANE_HEIGHT_DEFAULT}px`)
+
+type HeightChoice = number | 'screen' | 'content'
+
+// The header's Height choice: Standard (480), Screen height or Grow with content. Any
+// other saved px shows as itself (read-only) so it is never silently changed.
+const heightValue = computed<HeightChoice>(() => {
+  const h = props.node.attrs.height
+  if (h === 'screen' || h === 'content') return h
+  return paneBlockPx(h) ?? PANE_HEIGHT_DEFAULT
 })
+
+const heightItems = computed(() => {
+  const items: { label: string, value: HeightChoice, disabled?: boolean }[] = [
+    { label: t('pages.paneBlock.heightStandard'), value: PANE_HEIGHT_DEFAULT },
+    { label: t('pages.paneBlock.heightScreen'), value: 'screen' },
+    { label: t('pages.paneBlock.heightContent'), value: 'content' }
+  ]
+  const v = heightValue.value
+  if (typeof v === 'number' && v !== PANE_HEIGHT_DEFAULT) {
+    items.push({ label: `${v} px`, value: v, disabled: true })
+  }
+  return items
+})
+
+function setHeight(v: unknown) {
+  if (v === heightValue.value) return
+  props.updateAttributes({ height: v === 'screen' || v === 'content' ? v : PANE_HEIGHT_DEFAULT })
+}
 
 // Bridge the node attribute to CroutonLayout's v-model.
 const layout = computed<LayoutTree | null>({
@@ -88,6 +117,14 @@ function saveLayout(tree: LayoutTree) {
           @pointerdown.stop
           @click.stop
         >
+          <USelect
+            size="xs"
+            :items="heightItems"
+            :model-value="heightValue"
+            :aria-label="t('pages.paneBlock.height')"
+            class="w-36"
+            @update:model-value="setHeight"
+          />
           <!-- Visible hint: the tooltip below is hover-only and never shows on touch -->
           <span v-if="!seed" class="text-xs text-muted">
             {{ t('pages.paneBlock.placeBlockFirst') }}
@@ -115,7 +152,7 @@ function saveLayout(tree: LayoutTree) {
       </div>
 
       <!-- Inline composer -->
-      <div :style="{ height: `${height}px` }">
+      <div :style="{ height: heightStyle }" :data-pane-height="heightStyle">
         <CroutonLayout
           v-model="layout"
           :palette="!(panelPresent || sheetCanAddLayoutBlocks)"
