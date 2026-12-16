@@ -422,6 +422,7 @@ test('T9 the held ticket is released by the real wave release when #12 closes, a
 // ── T3: wiring ──
 const wf = (n) => readFileSync(new URL(`../.github/workflows/${n}`, import.meta.url), 'utf8')
 // covers: T3, T7
+// covers: T7
 test('T3 label-router runs the gate and Readiness before Dispatch; ticket-review posts ticket comments and no longer strips tickets:approved', () => {
   const r = wf('label-router.yml')
   const gate = r.indexOf('- name: Ticket review gate'); const disp = r.indexOf('- name: Dispatch')
@@ -436,7 +437,7 @@ test('T3 label-router runs the gate and Readiness before Dispatch; ticket-review
   assert.match(rs, /id: ready\n/)
   assert.match(rs, /if: env\.LABEL == 'work-this' && steps\.gate\.outputs\.held != 'true'\n/)
   assert.match(rs, /run: node scripts\/can-start\.mjs start "\$ISSUE"/)
-  assert.match(r.slice(disp), /^- name: Dispatch\n\s+if: steps\.gate\.outputs\.held != 'true' && steps\.ready\.outputs\.held != 'true'\n/)
+  assert.match(r.slice(disp), /^- name: Dispatch\n\s+if: env\.LABEL != 'check-log' && steps\.gate\.outputs\.held != 'true' && steps\.ready\.outputs\.held != 'true'\n/)
   const t = wf('ticket-review.yml')
   assert.ok(!t.includes('--remove-label "tickets:approved"'), 'the tickets:approved removal moved into legacyActions')
   assert.match(t, /comment\) gh issue comment "\$N" --body "\$\(printf '<!-- pipeline-note -->\\n%s' "\$\(jq -r \.text <<<"\$A"\)"\)" ;;/)
