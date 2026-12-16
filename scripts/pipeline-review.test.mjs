@@ -376,4 +376,6 @@ test('T6 buildReviewPrompt: names diffs/, grades only the diff, says when cut, n
   assert.match(p, /\/o\/review\.md/)
   assert.match(p, /Top 3 causes/)
   assert.match(p, /cause \| count \| trend vs previous \| ticket/)
+  assert.match(p, /finalReviewCounts\.pending/)
+  assert.match(p, /do not count review verdicts yourself/)
 })

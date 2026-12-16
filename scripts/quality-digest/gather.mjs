@@ -14,6 +14,8 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { reviewState } from '../lib/build-review-state.mjs'
+import { PIPELINE_BOTS } from '../lib/pipeline-author.mjs'
 
 // ── pure helpers (unit-tested) ────────────────────────────────────────────────
 
@@ -55,6 +57,27 @@ export function countComments(bodies) {
     testsMissingDraft: countMatching(bodies, 'tests: MISSING') > 0,
     visualEvidenceMissing: countMatching(bodies, 'visual evidence: MISSING') > 0
   }
+}
+
+/** Every build-review state, so the counts always carry all six keys (#5305). */
+export const REVIEW_KINDS = ['other', 'round1', 'final', 'failed', 'needs-owner', 'pending']
+
+/**
+ * The build review's last state on the PR's merged head SHA (#5305). Only `work-N` heads are
+ * build-reviewed (same match as build-review-pick.mjs), so any other head is `null`.
+ * Head SHA, not countedReviewState: the reviewer marks the head it reviewed, often a merge commit.
+ */
+export function finalReviewOf(pr, comments) {
+  return /^work-\d+$/.test(pr?.head?.ref ?? '')
+    ? reviewState({ comments, headSha: pr.head.sha, bots: PIPELINE_BOTS }).kind
+    : null
+}
+
+/** Rows per `finalReview` kind; `null` rows (not build-reviewed) are not counted. */
+export function countFinalReviews(rows) {
+  const out = Object.fromEntries(REVIEW_KINDS.map((k) => [k, 0]))
+  for (const r of rows) if (r.finalReview) out[r.finalReview]++
+  return out
 }
 
 export const touchesClaudeMd = (paths) => paths.some((p) => p === 'CLAUDE.md' || p.endsWith('/CLAUDE.md'))
@@ -228,6 +251,7 @@ async function main() {
       deletions: pr.deletions,
       files: pr.changed_files,
       ...countComments(comments.map((c) => c.body)),
+      finalReview: finalReviewOf(pr, comments),
       claudeMdTouched: touchesClaudeMd(paths),
       testFilesTouched: touchesTests(paths)
     })
@@ -286,6 +310,7 @@ async function main() {
     generatedAt: new Date().toISOString(),
     window: { since, until },
     prs,
+    finalReviewCounts: countFinalReviews(prs),
     main: { commits: total, byAuthor, revertLike, handAuthoredProductCommits: handAuthored },
     postmortems,
     incidents,

@@ -170,6 +170,7 @@ export function buildReviewPrompt({ bundleDir, outFile }) {
     '  span" in the causes section and do not guess run patterns.',
     `- \`${b}/metrics.json\` — the hourly pipeline metrics (or \`metrics-missing.txt\`).`,
     `- \`${b}/quality.json\` — the deterministic quality numbers (merged PRs, churn, reverts, scans). Cite them.`,
+    '  `finalReviewCounts.pending` is the number of pipeline PRs merged with no build review on their last version, counted by code; the PRs are the `prs[]` entries with `finalReview: "pending"`. Quote the number, link those PRs with their `merged_at`, and do not count review verdicts yourself.',
     `- \`${b}/previous-review.md\` — the last review (may be empty). Use it for the trend column.`,
     `- \`${b}/merged-prs.json\` + \`${b}/diffs/<N>.diff\` — up to 20 PRs merged into main in the window.`,
     '',
