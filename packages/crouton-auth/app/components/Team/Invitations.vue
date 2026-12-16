@@ -66,10 +66,17 @@ const notify = useNotify()
 const invitations = ref<InvitationData[]>([])
 const loadingInvitationId = ref<string | null>(null)
 const isLoading = ref(false)
+// False until the first fetch answers, so the first paint shows a loading row,
+// not "no pending invitations" (#5317)
+const loaded = ref(false)
 
 // Load invitations (also exposed as refresh())
 async function loadInvitations() {
-  if (!props.showTeamInvitations || !currentTeam.value) return
+  if (!props.showTeamInvitations || !currentTeam.value) {
+    // Team invitations hidden: nothing to wait for. No team yet: stay loading.
+    if (!props.showTeamInvitations) loaded.value = true
+    return
+  }
 
   isLoading.value = true
   try {
@@ -83,6 +90,7 @@ async function loadInvitations() {
     invitations.value = []
   } finally {
     isLoading.value = false
+    loaded.value = true
   }
 }
 
@@ -308,8 +316,11 @@ const columns = computed<TableColumn<InvitationData>[]>(() => {
     <UTable
       :data="invitations"
       :columns="columns"
-      :loading="(isLoading || teamLoading) && invitations.length === 0"
+      :loading="!loaded || ((isLoading || teamLoading) && invitations.length === 0)"
     >
+      <template #loading>
+        <USkeleton class="h-8 w-full" />
+      </template>
       <template #empty>
         <UEmpty
           icon="i-lucide-mail-open"

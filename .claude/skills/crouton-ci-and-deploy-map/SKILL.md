@@ -79,7 +79,7 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 | `strip-status-on-close.yml` | issue closed | Strips `status:*` labels (#641) |
 | `cleanup-epic-branches.yml` | PR closed | Deletes `epic/*` head branch only when merged into main (#613) |
 | `weekly.yml` (`cleanup` job) | weekly cron + dispatch | Merged-branch janitor; dry-run unless `vars.CLEANUP_BRANCHES_APPLY=true` |
-| `status.yml` | PR/issue events, CI completions | One run per event: `board` job moves Projects-v2 cards; `pr-comment` job keeps the sticky PR status + epic rollup (logic in `scripts/lib/pr-status-io.mjs`, #3617; merged from project-status + the former pipeline-pr-status, #2891/#2892) |
+| `status.yml` | PR/issue events, CI completions | `pr-comment` job keeps the sticky PR status + epic rollup (logic in `scripts/lib/pr-status-io.mjs`, #3617); the Projects-board job was removed in #5306 |
 | `db-clone.yml` | dispatch | D1 mirror between envs (`db-clone` skill) |
 | `db-counts.yml` | dispatch | Read-only row counts of any app DB — the safe "what's in there" check (#384) |
 | `teardown-app.yml` | dispatch | CF/branch/issue teardown (`remove-app` skill) — runs in CI because the interactive agent has no Cloudflare creds |
@@ -167,7 +167,7 @@ Flow for pins, booking-demo, crate, crouton-builder, gallery, notes, snippets an
 
 ### Actions vars
 
-`AGENT_RUNNER` (only the pi.dev workers: work-issue-pidev, decompose-on-issue-pidev; set to `ubuntu-latest` since #2275 — no self-hosted runner exists, so any other value queues forever) · `HOSTED_RUNNER` (everything else that was on the mac-mini — deploys and the claude-code-action reviews, which run on the subscription via `CLAUDE_CODE_OAUTH_TOKEN` on any machine; default ubuntu-latest, #2275) · `AGENT_HARNESS` (`pi` opt-in) · `CLEANUP_BRANCHES_APPLY` · `LABEL_READY_EPICS_APPLY` (write-gates for otherwise dry-run jobs) · `DIGEST_REPORT_EMAIL` / `RESEND_FROM` / `RED_TEAM_REPORT_EMAIL` (email rails) · `PROJECT_NAME`.
+`AGENT_RUNNER` (only the pi.dev workers: work-issue-pidev, decompose-on-issue-pidev; set to `ubuntu-latest` since #2275 — no self-hosted runner exists, so any other value queues forever) · `HOSTED_RUNNER` (everything else that was on the mac-mini — deploys and the claude-code-action reviews, which run on the subscription via `CLAUDE_CODE_OAUTH_TOKEN` on any machine; default ubuntu-latest, #2275) · `AGENT_HARNESS` (`pi` opt-in) · `CLEANUP_BRANCHES_APPLY` · `LABEL_READY_EPICS_APPLY` (write-gates for otherwise dry-run jobs) · `DIGEST_REPORT_EMAIL` / `RESEND_FROM` / `RED_TEAM_REPORT_EMAIL` (email rails).
 
 ### Three auth rules every agent workflow obeys
 

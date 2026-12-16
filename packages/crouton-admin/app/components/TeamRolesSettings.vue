@@ -44,9 +44,24 @@ const {
 } = useTeamRoles()
 const { isOwner } = useTeam()
 
+// False until the first refresh answers: until then show a skeleton, not
+// "No team roles yet." (#5317)
+const loaded = ref(false)
+
+/** What the team-roles list shows when it has no rows: a skeleton before the first answer, then the empty text. */
+const emptyState = computed<'loading' | 'empty' | null>(() => {
+  if (roles.value.length > 0) return null
+  if (!loaded.value) return 'loading'
+  return loading.value ? null : 'empty'
+})
+
 onMounted(async () => {
-  const { error } = await refresh()
-  if (error) notify.error(t('errors.generic') || 'Error', { description: error.message })
+  try {
+    const { error } = await refresh()
+    if (error) notify.error(t('errors.generic') || 'Error', { description: error.message })
+  } finally {
+    loaded.value = true
+  }
 })
 
 function tr(key: string, fallback: string): string {
@@ -308,11 +323,15 @@ defineExpose({ openCreate })
         {{ tr('teams.rolesScreen.teamRoles', 'Roles of this team') }}
       </h3>
       <p
-        v-if="!loading && roles.length === 0"
+        v-if="emptyState === 'empty'"
         class="text-sm text-muted"
       >
         {{ tr('teams.rolesScreen.empty', 'No team roles yet.') }}
       </p>
+      <USkeleton
+        v-else-if="emptyState === 'loading'"
+        class="h-16 w-full"
+      />
       <UCard
         v-for="role in roles"
         :key="role.id"

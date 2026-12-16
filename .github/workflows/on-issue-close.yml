@@ -49,7 +49,7 @@ on:
 
 jobs:
   strip-status:
-    # (#641) status.yml moves the board card on close; this owns the stale `status:*` LABEL.
+    # (#641) owns the stale `status:*` LABEL on close.
     # Idempotent: a 404 ("label not present") is swallowed, so a re-run is a clean no-op.
     if: github.event_name == 'issues' && github.event.action == 'closed'
     runs-on: ubuntu-latest

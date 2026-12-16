@@ -24,7 +24,6 @@
     ".github/workflows/release-venue-bundle.yml › bundle › Add the arm64 native addon (#1680) › run": 50,
     ".github/workflows/report-failed-deploy.yml › report › #1 › script": 62,
     ".github/workflows/skill-freshness-pr.yml › advise › #2 › script": 54,
-    ".github/workflows/status.yml › board › #1 › script": 98,
     ".github/workflows/teardown-app.yml › teardown › Delete branches + close issues › script": 55,
     ".github/workflows/teardown-on-removal.yml › teardown › Delete branches + comment on the removing PR › script": 65,
     ".github/workflows/warn-closes-blocked.yml › warn › #0 › script": 64,
