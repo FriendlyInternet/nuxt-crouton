@@ -248,8 +248,12 @@ export type BlockAttrs =
 export interface PaneBlockAttrs {
   /** The pane layout tree, or null until the author composes one. */
   layout?: LayoutTree | null
-  /** Pane height in document flow (px) — Splitter panes are height-driven. */
-  height?: number
+  /**
+   * Pane height in document flow: px (160–2000), `'screen'` (90 % of the visible
+   * screen, ≥ 320 px) — Splitter panes are height-driven — or `'content'` (no fixed
+   * height: the layout grows with its content and the page scrolls).
+   */
+  height?: number | 'screen' | 'content'
 }
 
 // ============================================================================

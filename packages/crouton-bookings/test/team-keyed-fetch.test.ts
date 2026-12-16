@@ -33,6 +33,7 @@ beforeEach(() => {
   const g = globalThis as any
   g.computed = computed; g.reactive = reactive; g.watch = watch; g.ref = ref
   g.useTeam = () => ({ currentTeam })
+  g.useTeamState = () => ({ teamId: computed(() => null) })
   g.useT = () => ({ t: (k: string) => k })
   g.useI18n = () => ({ locale: ref('en') })
   g.useState = (k: string, init: () => any) => { if (!states.has(k)) states.set(k, ref(init())); return states.get(k) }
