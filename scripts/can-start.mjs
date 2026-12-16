@@ -78,7 +78,7 @@ const is404 = (e) => /HTTP 404|Not Found/.test(String(e?.stderr || '') + String(
 const firstLine = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0]
 
 /** Read each `Blocked-by:` issue's state + state_reason; a 404 becomes `missing` (never holds). */
-function readBlockers(gh, repo, body) {
+export function readBlockers(gh, repo, body) {
   const blockers = []
   for (const b of parseBlockers(body)) {
     try {

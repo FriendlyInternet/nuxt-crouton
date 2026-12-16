@@ -8,6 +8,18 @@
     "reads": [
       { "path": "/api/teams/{teamId}/pages-pages" },
       {
+        "path": "/api/public/{teamId}/smoke-none/smoke-item",
+        "expectStatus": [404]
+      },
+      {
+        "path": "/api/teams/{teamId}/pages/_home",
+        "expectStatus": [200, 404]
+      },
+      {
+        "path": "/api/teams/{teamId}/pages/smoke-none/smoke-item",
+        "expectStatus": [404]
+      },
+      {
         "path": "/api/teams/{teamId}/pages-pages/smoke-none/versions/smoke-none",
         "expectStatus": [404]
       },

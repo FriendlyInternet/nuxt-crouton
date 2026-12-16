@@ -14,6 +14,7 @@
  */
 import { eq, and, or } from 'drizzle-orm'
 import { homepageOrderBy } from '../../../../utils/homepage-order'
+import { findBinderItem } from '../../../../utils/binder-item'
 
 interface RequiredScope {
   resourceType?: string
@@ -432,6 +433,115 @@ async function enforceMemberVisibility(event: any, database: any, authSchema: an
   }
 }
 
+/** Page status (404 unless published) then visibility (hidden: direct link; scoped; members/admin). */
+async function enforcePageAccess(event: any, database: any, authSchema: any, teamId: string, page: any): Promise<void> {
+  if (page.status !== 'published') {
+    throw createError({
+      status: 404,
+      statusText: 'Page not found'
+    })
+  }
+  if (page.visibility === 'scoped') {
+    await enforceScopedVisibility(event, database, authSchema, teamId, page)
+  } else if (page.visibility === 'members' || page.visibility === 'admin') {
+    await enforceMemberVisibility(event, database, authSchema, teamId, page)
+  }
+}
+
+/**
+ * 404 unless the binder's item exists for this visitor (#5296). A `null` from
+ * findBinderItem means "not checkable" (non-public binder over a collection the
+ * server query list doesn't hold) — the page answers as before.
+ */
+async function assertBinderItem(event: any, database: any, authSchema: any, teamId: string, page: any, itemId: string): Promise<void> {
+  let collection: unknown
+  try {
+    const config = typeof page.config === 'string' ? JSON.parse(page.config) : page.config
+    collection = config?.collection
+  } catch {
+    collection = undefined
+  }
+  if (typeof collection !== 'string' || !collection) {
+    throw createError({ status: 404, statusText: 'Not found' })
+  }
+  await findBinderItem({ event, database, authSchema, teamId, collection, itemId, isPublic: page.visibility === 'public' })
+}
+
+/**
+ * Split the slug param into nested path segments (empty or `_home` → homepage).
+ * Pages are addressed hierarchically (/{parent}/{child}); a collection-binder item
+ * is the special case where the last segment isn't itself a page slug. Slugs are
+ * unique per team, so the last segment alone identifies the page; the preceding
+ * segments must match its ancestor chain for the URL to be canonical.
+ */
+function splitSlugParam(slugParam: string | undefined): string[] {
+  const rawSlug = (!slugParam || slugParam === '_home') ? '' : slugParam
+  return rawSlug ? rawSlug.split('/').filter(Boolean) : []
+}
+
+/** For binder sub-routes: inject binderItemId into config (mutates the row). */
+function injectBinderItemId(page: any, binderItemId: string): void {
+  const existingConfig = page.config
+    ? (typeof page.config === 'string' ? JSON.parse(page.config) : page.config)
+    : {}
+  page.config = { ...existingConfig, binderItemId }
+}
+
+/**
+ * Resolve the page, enforce its access, check a binder item, translate.
+ * Any non-HTTP error becomes 404.
+ */
+async function loadPublicPage(
+  event: any,
+  database: any,
+  authSchema: any,
+  team: { id: string, slug: string },
+  slugParts: string[],
+  locale: string
+) {
+  try {
+    const pagesSchema = await import('../../../../../collections/pages/server/database/schema')
+    const { sql } = await import('drizzle-orm')
+
+    const ctx: PageLookupCtx = { database, pagesSchema, sql, teamId: team.id, locale }
+
+    // binderItemId is non-null only for binder sub-routes.
+    const { page, fullPath, binderItemId } = await resolvePage(ctx, slugParts)
+
+    await enforcePageAccess(event, database, authSchema, team.id, page)
+
+    // Binder item address: the item must exist and be readable by this visitor
+    // the way the renderer fetches it, after the page's own 401/403 (#5296).
+    if (binderItemId) {
+      await assertBinderItem(event, database, authSchema, team.id, page, binderItemId)
+    }
+
+    applyPageTranslations(page, locale)
+
+    if (binderItemId) injectBinderItemId(page, binderItemId)
+
+    return {
+      data: page,
+      meta: {
+        teamId: team.id,
+        teamSlug: team.slug,
+        locale,
+        // Canonical nested slug path (localized), e.g. "events/summer-fair".
+        // Empty for the homepage. Consumers build the URL as
+        // /{team?}/{locale}/{fullPath}.
+        fullPath,
+        translations: page.translations
+      }
+    }
+  } catch (error: any) {
+    if (error.statusCode) throw error
+    throw createError({
+      status: 404,
+      statusText: 'Page not found'
+    })
+  }
+}
+
 /** Resolve translations - merge translated fields over base values (mutates the row). */
 function applyPageTranslations(page: any, locale: string): void {
   if (!page.translations) return
@@ -467,15 +577,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Handle empty slug or _home (homepage)
-  const rawSlug = (!slugParam || slugParam === '_home') ? '' : slugParam
-
-  // Split into nested path segments. Pages are addressed hierarchically
-  // (/{parent}/{child}); a collection-binder item is the special case where the
-  // last segment isn't itself a page slug (see lookup below). Slugs are unique
-  // per team, so the last segment alone identifies the page; the preceding
-  // segments must match its ancestor chain for the URL to be canonical.
-  const slugParts = rawSlug ? rawSlug.split('/').filter(Boolean) : []
+  const slugParts = splitSlugParam(slugParam)
 
   // Get locale from query parameter (for translated slug lookup)
   const locale = getQuery(event).locale as string || 'en'
@@ -487,63 +589,7 @@ export default defineEventHandler(async (event) => {
     const authSchema = await import('@fyit/crouton-auth/server/database/schema/auth')
     const team = await resolveTeam(database, authSchema, teamParam)
 
-    // Try to get page from pagesPages table
-    try {
-      const pagesSchema = await import('../../../../../collections/pages/server/database/schema')
-      const { sql } = await import('drizzle-orm')
-
-      const ctx: PageLookupCtx = { database, pagesSchema, sql, teamId: team.id, locale }
-
-      // binderItemId is non-null only for binder sub-routes.
-      const { page, fullPath, binderItemId } = await resolvePage(ctx, slugParts)
-
-      // Check page status
-      if (page.status !== 'published') {
-        throw createError({
-          status: 404,
-          statusText: 'Page not found'
-        })
-      }
-
-      // Check visibility
-      if (page.visibility === 'hidden') {
-        // Hidden pages require direct link - allow access
-      } else if (page.visibility === 'scoped') {
-        await enforceScopedVisibility(event, database, authSchema, team.id, page)
-      } else if (page.visibility === 'members' || page.visibility === 'admin') {
-        await enforceMemberVisibility(event, database, authSchema, team.id, page)
-      }
-
-      applyPageTranslations(page, locale)
-
-      // For binder sub-routes: inject binderItemId into config
-      if (binderItemId) {
-        const existingConfig = page.config
-          ? (typeof page.config === 'string' ? JSON.parse(page.config) : page.config)
-          : {}
-        page.config = { ...existingConfig, binderItemId }
-      }
-
-      return {
-        data: page,
-        meta: {
-          teamId: team.id,
-          teamSlug: team.slug,
-          locale,
-          // Canonical nested slug path (localized), e.g. "events/summer-fair".
-          // Empty for the homepage. Consumers build the URL as
-          // /{team?}/{locale}/{fullPath}.
-          fullPath,
-          translations: page.translations
-        }
-      }
-    } catch (error: any) {
-      if (error.statusCode) throw error
-      throw createError({
-        status: 404,
-        statusText: 'Page not found'
-      })
-    }
+    return await loadPublicPage(event, database, authSchema, team, slugParts, locale)
   } catch (error: any) {
     if (error.statusCode) throw error
     console.error('[crouton-pages] Error fetching page:', error)

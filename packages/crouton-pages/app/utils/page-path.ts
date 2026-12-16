@@ -182,3 +182,12 @@ export function buildBinderBasePath(opts: {
     slugPath: opts.slug,
   })
 }
+
+/**
+ * Link to one binder item under its binder's base path (`/acme/en/locations/abc`).
+ * The page route answers 404 for an item that doesn't exist (#5296).
+ * `id` is optional in the type only because binder rows are `Record<string, any>`.
+ */
+export function buildBinderItemPath(basePath: string, item: { id?: string | number }): string {
+  return `${basePath}/${item.id}`
+}
