@@ -126,6 +126,9 @@ on:
       # reusable workflow reads rather than relying on it arriving undeclared.
       RESEND_API_KEY:
         required: false
+      # Production-only Resend key (#5302); never staging's.
+      RESEND_API_KEY_PRODUCTION:
+        required: false
       # Repository-level, keyed by app name: Resend gives each webhook endpoint its own secret (#3554).
       RESEND_WEBHOOK_SECRETS_JSON:
         required: false
@@ -336,15 +339,17 @@ jobs:
           printf '%s' "$COLLAB_TOKEN_SECRET" > "$RUNNER_TEMP/collab-token-secret"
           node "$GITHUB_WORKSPACE/scripts/deploy-collab-worker.mjs" --name "$WORKER" --db "$WORKER-db"
 
-      # Production email key (#3437): CHECK ONLY. The decision lives in scripts/email-key-check.mjs
-      # (#3441): before the deploy it passes if the key is in WORKER_SECRETS_JSON or already on the
-      # Worker; "Confirm email key on the production Worker" re-checks after the sync. Names only.
+      # Production email key (#3437, #5302): the decision lives in scripts/email-key-check.mjs (#3441).
+      # Before the deploy it passes if the key is in WORKER_SECRETS_JSON, already on the Worker, or
+      # RESEND_API_KEY_PRODUCTION is set (pushed by the step before "Confirm email key on the
+      # production Worker", which re-checks after the sync). Never staging's RESEND_API_KEY. Names only.
       - name: Require email key for production (before deploy)
         if: ${{ inputs.environment == 'production' }}
         working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
         env:
           SECRETS_JSON: ${{ secrets.WORKER_SECRETS_JSON }}
           APP: ${{ inputs.app }}
+          RESEND_PROD_KEY_SET: ${{ secrets.RESEND_API_KEY_PRODUCTION != '' && '1' || '' }}
         run: |
           LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
           echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-key-check.mjs" before deploy.config.json
@@ -552,6 +557,28 @@ jobs:
           echo "::add-mask::$VALUE"
           printf '%s' "$VALUE" | npx wrangler secret put NUXT_EMAIL_RESEND_WEBHOOK_SECRET --env staging
           echo "✓ Resend webhook secret set on $APP (staging)"
+
+      # #5302: a production email app with no key on its Worker gets it from the production-only
+      # RESEND_API_KEY_PRODUCTION repo secret (never staging's). The next step stays the hard gate.
+      - name: Push production email key (from RESEND_API_KEY_PRODUCTION)
+        if: ${{ inputs.environment == 'production' }}
+        working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
+        env:
+          RESEND_API_KEY_PRODUCTION: ${{ secrets.RESEND_API_KEY_PRODUCTION }}
+        run: |
+          node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" detect deploy.config.json | grep -qx 'is_email=true' || { echo "not an email app — skipping"; exit 0; }
+          # why: a failed list (new Worker, API blip) must read as "no key" so we push it; has-key exits 1 on empty input
+          LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
+          if echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" has-key; then echo "✓ email key already on the production Worker"; exit 0; fi
+          if [ -z "$RESEND_API_KEY_PRODUCTION" ]; then echo "No RESEND_API_KEY_PRODUCTION — nothing to push (the next step decides)."; exit 0; fi
+          echo "::notice::No email key on the production Worker — pushing NUXT_EMAIL_RESEND_API_KEY from the RESEND_API_KEY_PRODUCTION repo secret."
+          printf '%s' "$RESEND_API_KEY_PRODUCTION" | npx wrangler secret put NUXT_EMAIL_RESEND_API_KEY
+          for _ in 1 2 3 4 5; do
+            # why: a failed list just means retry; the Confirm step after this is the hard gate
+            LIST=$(npx wrangler secret list --format json 2>/dev/null || true)
+            echo "$LIST" | node "$GITHUB_WORKSPACE/scripts/email-probe.mjs" has-key && break
+            sleep 5
+          done
 
       - name: Confirm email key on the production Worker
         if: ${{ inputs.environment == 'production' }}

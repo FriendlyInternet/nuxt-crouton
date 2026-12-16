@@ -192,6 +192,36 @@ for (const gone of ['glossary'].map(p => `/reference/${p}`)) {
     check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
   })
 }
+// covers: T3 — section 10 (Guides, part 1) of #3168 / #5314: the five dropped guides are gone and
+// their true parts are served from the pages that own each topic.
+for (const [path, phrase] of [
+  ['/fundamentals/data-operations', '@update:page'],
+  ['/patterns/relations', '.global.vue'],
+  ['/features/assets', '/images/']
+]) {
+  await run(`get_page ${path} moved text`, async () => {
+    const r = await call('get_page', { path })
+    check(`get_page ${path} has ${phrase}`, !r.isError && r.text.includes(phrase) && !r.text.includes('Page not found'), r.text)
+  })
+}
+// Built from parts so the repo-wide dead-link grep (T2) finds no literal link to the deleted pages.
+for (const gone of ['best-practices', 'pagination', 'asset-management', 'future-roadmap', 'custom-cardmini'].map(p => `/guides/${p}`)) {
+  await run(`get_page ${gone} gone`, async () => {
+    const r = await call('get_page', { path: gone })
+    check(`get_page ${gone} is gone`, !r.isError && r.text.includes('Page not found'), r.text)
+  })
+}
+// covers: T2
+// #5326: the troubleshooting page is rewritten from the code, and the resource is served from it.
+await run('get_page /guides/troubleshooting', async () => {
+  const r = await call('get_page', { path: '/guides/troubleshooting' })
+  check('get_page /guides/troubleshooting is the rewritten page', !r.isError && r.text.includes('Collection not found:') && !r.text.includes('useMetadata'), r.text)
+})
+await run('crouton://troubleshooting', async () => {
+  const t = await readResource('crouton://troubleshooting')
+  const ok = t.includes('Collection not found:') && !t.includes('PostgreSQL') && !t.includes('[layer]-[collection]')
+  check('crouton://troubleshooting serves the page', ok, t)
+})
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

@@ -386,7 +386,7 @@ test('W14 isLimitRefusal: real 30 Nov line, GraphQL "already exceeded", secondar
 // Jobs split the same way as before (`^  name:` under `jobs:`); steps are lines matching `^\s+- `.
 const WF_DIR = join(ROOT, '.github/workflows')
 // No checkout, so nothing to copy the stand-in from — W9c proves they also run no gh/scripts.
-const EXEMPT = [['on-comment.yml', 'rl-start'], ['status.yml', 'board']]
+const EXEMPT = [['on-comment.yml', 'rl-start']]
 // #4639's four steps came before the transition guard and need no `if:` (W9e skips them).
 const FIRST_FOUR = [
   ['on-comment.yml', 'plan-review'], ['ticket-review.yml', 'review'],
@@ -426,6 +426,7 @@ const JUDGED = APP_JOBS.filter((j) => !has(EXEMPT, j.file, j.job))
 const isCheckout = (s) => s.lines.some((l) => /uses: actions\/checkout@/.test(l))
 const isWait = (s) => s.lines.some((l) => /uses: \.\/\.github\/actions\/gh-wait\s*$/.test(l))
 
+// covers: T3
 test('W9a every App-token job runs exactly one gh-wait step right after its first checkout, within its time limit', () => {
   for (const { file, job, L } of JUDGED) {
     const S = steps(L)
@@ -669,15 +670,14 @@ test('G11 the real line: helper present, file missing, module without waitOnLimi
   assert.equal(o.client.wraps.length, 0)
 })
 
-const GH_EXEMPT = [['status.yml', 'board']]
 const APP_SCRIPT_TOKEN = /github-token:\s*\$\{\{\s*steps\.app-token[\w-]*\.outputs\.token\s*\}\}/
 
-// Every github-script step in the workflows as { file, job, L, text, kind: wired | exempt | other }.
+// Every github-script step in the workflows as { file, job, L, text, kind: wired | other }.
 function scriptSteps() {
   return ALL_JOBS.flatMap(({ file, job, L }) => steps(L).map((s) => {
     const text = s.lines.join('\n')
     const appToken = /uses: actions\/github-script@/.test(text) && APP_SCRIPT_TOKEN.test(text)
-    const kind = !appToken ? 'other' : has(GH_EXEMPT, file, job) ? 'exempt' : 'wired'
+    const kind = !appToken ? 'other' : 'wired'
     return { file, job, L, s, text, kind }
   }))
 }
@@ -687,7 +687,8 @@ function firstScriptLine(s) {
   return si >= 0 ? (s.lines[si + 1] ?? '').trim() : ''
 }
 
-test('G7 corpus: every App-token github-script step (bar status.yml board) opens its script with the line; no other step has it', () => {
+// covers: T3
+test('G7 corpus: every App-token github-script step opens its script with the line; no other step has it', () => {
   const all = scriptSteps()
   const wired = all.filter((x) => x.kind === 'wired')
   for (const { file, job, s, text } of wired) {
@@ -696,9 +697,6 @@ test('G7 corpus: every App-token github-script step (bar status.yml board) opens
   }
   for (const { file, job, text } of all.filter((x) => x.kind !== 'wired')) {
     assert.ok(!text.includes(THE_LINE), `${file} ${job}: only non-exempt App-token github-script steps carry the line`)
-  }
-  for (const { file, job, L } of all.filter((x) => x.kind === 'exempt')) {
-    assert.ok(!L.some((l) => code(l) && /uses: actions\/checkout@/.test(l)), `${file} ${job}: exempt job has a checkout — wire gh-wait instead`)
   }
   assert.equal(wired.length, 25)
 })

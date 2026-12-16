@@ -237,6 +237,7 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 |---|---|---|
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
+| nuxt, vue, vue-router, drizzle-orm, drizzle-kit, @libsql/client, wrangler | `catalog:` | ranges from the shipped `lib/catalog-versions.json` (regenerate with `pnpm --filter @fyit/crouton-cli catalog-versions`) (#5316) |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
 | `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` + `@nuxthub/core` deps | always | always (#4751, #4797) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
@@ -458,6 +459,7 @@ Contract tests: `tests/integration/regenerate-preserve.test.ts`,
 | `lib/db-pull.ts` | Remote D1 → local dev pull |
 | `lib/module-registry.ts` | Module definitions for `crouton add`; outside the repo it is merged over `lib/registry-snapshot.json` (#4709) |
 | `lib/registry-snapshot.ts` | `readRegistrySnapshot()` — reads the shipped `registry-snapshot.json` (written by `scripts/gen-registry-snapshot.ts`, `pnpm --filter @fyit/crouton-cli snapshot`; drift-guarded by `tests/unit/registry-snapshot.test.ts`) (#4709) |
+| `lib/catalog-versions.ts` | `readCatalogVersions()` / `parseCatalog()` — the repo catalog ranges a standalone scaffold writes (`catalog-versions.json`, written by `scripts/catalog-versions.ts`; drift-guarded by `tests/unit/catalog-versions.test.ts`) (#5316) |
 | `lib/add-module.ts` | Module installation implementation |
 | `lib/rollback-collection.ts` | Remove a collection — files, schema barrel, `app.config`, `extends`. Barrel via `getSchemaPath` (modern→legacy). `orphanTableName`/`dropTableWarning` (the code-only-rollback warning) + `generateDropMigration` (`--drop-table` emit / `--dry-run` temp-out preview) — #1445 WS4 |
 | `lib/utils/generate-migrations.ts` | Direct migration generation (`generateMigrations`, `prepareSchemaForMigration`, `DuplicateTableError`) — resolve graph → duplicate gate → app's `db:generate` (drizzle-kit, no Nuxt). Deferral/throw failure contract. Used by config/`add`/`init` (#1445 WS2) |

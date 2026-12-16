@@ -102,6 +102,7 @@
     "tsx": "^4.19.2",
     "unbuild": "^3.6.1",
     "vitest": "catalog:",
-    "vue-bundle-renderer": "^2.5.0"
+    "vue-bundle-renderer": "^2.5.0",
+    "vue-router": "catalog:"
   }
 }

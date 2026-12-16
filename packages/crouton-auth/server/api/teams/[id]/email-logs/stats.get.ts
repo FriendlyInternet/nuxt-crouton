@@ -2,30 +2,50 @@
  * GET /api/teams/[id]/email-logs/stats
  *
  * Get email log statistics for a team. Requires the `team:manage` action.
- * Returns counts by status and by email type.
+ * Returns counts by status and by email type, plus `problem` — rows
+ * isEmailProblem flags (server/utils/email-problem.ts; 'no answer' is only
+ * judged when the Resend webhook secret is set).
  */
 import { requireCan } from '../../../../utils/permissions'
-import { useDB, tables, count } from '../../../../utils/database'
+import { useDB, tables, count, and } from '../../../../utils/database'
 import { teamEmailLogScope } from '../../../../utils/email-log-scope'
+import { deliveryCallbacksConfigured, emailProblemCondition } from '../../../../utils/email-problem'
+
+/** Statuses reported as their own count (0 when none) */
+const STATUS_KEYS = ['sent', 'failed', 'pending', 'delivered', 'bounced', 'delayed', 'complained'] as const
+
+const totalOf = (rows: Array<{ total: number }>) => rows[0]?.total ?? 0
+
+function tally(rows: Array<{ key: string, count: number }>): Record<string, number> {
+  return Object.fromEntries(rows.map(r => [r.key, r.count]))
+}
 
 export default defineEventHandler(async (event) => {
   const { team } = await requireCan(event, 'team:manage')
 
   const db = useDB()
+  const now = new Date()
+  const judgeNoAnswer = deliveryCallbacksConfigured(useRuntimeConfig(event))
 
   // This team's emails, plus team-less ones to its members (#3546)
   const emailFilter = teamEmailLogScope(db, team.id)
 
   // Total count
-  const [totalResult] = await db
+  const totalRows = await db
     .select({ total: count() })
     .from(tables.authEmailLog)
     .where(emailFilter)
 
+  // Problem count (#3508), same team scope as the other counts
+  const problemRows = await db
+    .select({ total: count() })
+    .from(tables.authEmailLog)
+    .where(and(emailFilter, emailProblemCondition(now, undefined, judgeNoAnswer)))
+
   // Count by status
   const statusCounts = await db
     .select({
-      status: tables.authEmailLog.status,
+      key: tables.authEmailLog.status,
       count: count()
     })
     .from(tables.authEmailLog)
@@ -35,28 +55,20 @@ export default defineEventHandler(async (event) => {
   // Count by type
   const typeCounts = await db
     .select({
-      emailType: tables.authEmailLog.emailType,
+      key: tables.authEmailLog.emailType,
       count: count()
     })
     .from(tables.authEmailLog)
     .where(emailFilter)
     .groupBy(tables.authEmailLog.emailType)
 
-  const statusMap: Record<string, number> = {}
-  for (const row of statusCounts) {
-    statusMap[row.status] = row.count
-  }
-
-  const typeMap: Record<string, number> = {}
-  for (const row of typeCounts) {
-    typeMap[row.emailType] = row.count
-  }
+  const statusMap = tally(statusCounts)
+  const byStatus = Object.fromEntries(STATUS_KEYS.map(s => [s, statusMap[s] ?? 0])) as Record<typeof STATUS_KEYS[number], number>
 
   return {
-    total: totalResult?.total ?? 0,
-    sent: statusMap.sent ?? 0,
-    failed: statusMap.failed ?? 0,
-    pending: statusMap.pending ?? 0,
-    byType: typeMap
+    total: totalOf(totalRows),
+    ...byStatus,
+    problem: totalOf(problemRows),
+    byType: tally(typeCounts)
   }
 })
