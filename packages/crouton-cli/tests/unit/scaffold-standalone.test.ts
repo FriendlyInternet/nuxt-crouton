@@ -1,11 +1,13 @@
 // #3392 — `crouton init` / `scaffold-app` outside the crouton monorepo installs from npm:
 // `./<name>`, `^<cli version>` for every @fyit/* dep, no Cloudflare unless --cf.
-// Inside the monorepo the output stays exactly what it was (T3 is main's package.json).
+// Inside the monorepo the @fyit/* deps stay workspace:* and the framework deps use
+// `catalog:` on purpose (#5316); standalone they get the catalog's ranges (T9).
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
+import { CATALOG_DEPS, parseCatalog } from '../../lib/catalog-versions.ts'
 import { isCroutonMonorepo, scaffoldApp } from '../../lib/scaffold-app.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -53,14 +55,15 @@ describe('scaffoldApp standalone mode (#3392)', () => {
     for (const [, v] of fyitEntries(pkg)) expect(v).toBe(caret)
   })
 
-  it('T3 — inside the monorepo: apps/<name> + workspace:* exactly as before', async () => {
+  it('T3 — inside the monorepo: apps/<name>, workspace:* for @fyit, catalog: for framework deps', async () => {
     const result = await scaffoldApp('my-app', { dryRun: true, cwd: repoRoot })
     expect(result.standalone).toBe(false)
     expect(result.appDir).toBe('apps/my-app')
     const pkg = JSON.parse(find(result.files, 'package.json')!)
     for (const [, v] of fyitEntries(pkg)) expect(v).toBe('workspace:*')
     expect(pkg.devDependencies.wrangler).toBeDefined()
-    // Captured from main's `scaffoldApp('my-app', { dryRun: true })` before #3392.
+    // Captured from main's `scaffoldApp('my-app', { dryRun: true })` before #3392;
+    // framework ranges moved to `catalog:` in #5316 (same key set — nothing added).
     expect(pkg).toEqual({
       name: 'my-app',
       type: 'module',
@@ -90,23 +93,38 @@ describe('scaffoldApp standalone mode (#3392)', () => {
         // #4751 — server/db/schema.ts imports it
         '@fyit/crouton-auth': 'workspace:*',
         '@fyit/crouton-i18n': 'workspace:*',
-        '@libsql/client': '^0.17.0',
+        '@libsql/client': 'catalog:',
         '@nuxthub/core': '^0.10.0',
-        'drizzle-orm': '^0.45.1',
+        'drizzle-orm': 'catalog:',
         // #4751 — server/db/translations-ui.ts imports it
         'nanoid': '^5.0.0',
-        'nuxt': '^4.2.2',
-        'vue': '^3.5.26',
-        'vue-router': '^4.6.4'
+        'nuxt': 'catalog:',
+        'vue': 'catalog:',
+        'vue-router': 'catalog:'
       },
       devDependencies: {
         '@fyit/crouton-cli': 'workspace:*',
         '@fyit/crouton-devtools': 'workspace:*',
-        'drizzle-kit': '^0.31.0',
+        'drizzle-kit': 'catalog:',
         'vitest': '^2.1.0',
-        'wrangler': '^4.64.0'
+        'wrangler': 'catalog:'
       }
     })
+  })
+
+  it('T9 — standalone: framework deps get the repo catalog ranges, not hand-typed ones (#5316)', async () => {
+    const catalog = parseCatalog(readFileSync(join(repoRoot, 'pnpm-workspace.yaml'), 'utf8'))
+    const result = await scaffoldApp('my-app', { dryRun: true, cwd: emptyTmp(), cf: true })
+    const pkg = JSON.parse(find(result.files, 'package.json')!)
+    const all = { ...pkg.dependencies, ...pkg.devDependencies }
+    for (const name of CATALOG_DEPS) {
+      expect(catalog[name], name).toBeDefined()
+      expect(all[name], name).toBe(catalog[name])
+    }
+    expect(all['vue-router']).toBe('^5.1.0')
+    expect(all['vue-router']).not.toBe('^4.6.4')
+    for (const [, v] of fyitEntries(pkg)) expect(v).toBe(caret)
+    expect(pkg.devDependencies.vitest).toBe('^2.1.0')
   })
 
   it('T4 — --out wins in both modes', async () => {

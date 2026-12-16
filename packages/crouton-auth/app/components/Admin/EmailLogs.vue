@@ -31,6 +31,9 @@ interface EmailLogRow {
   sentAt: string | null
   createdAt: string | null
   error?: string | null
+  /** Server-derived problem flag (#3508) */
+  problem?: boolean
+  problemReason?: 'failed' | 'bounced' | 'complained' | 'no-answer' | null
 }
 
 interface EmailLogStats {
@@ -38,6 +41,8 @@ interface EmailLogStats {
   sent: number
   pending: number
   failed: number
+  /** Rows the server flags as a problem (#3508) */
+  problem?: number
 }
 
 // Filters
@@ -52,7 +57,8 @@ const selectedError = ref('')
 const queryParams = computed(() => {
   const params: Record<string, string> = {}
   if (selectedType.value) params.type = selectedType.value
-  if (selectedStatus.value) params.status = selectedStatus.value
+  if (selectedStatus.value === 'problems') params.problem = 'true'
+  else if (selectedStatus.value) params.status = selectedStatus.value
   return params
 })
 
@@ -77,6 +83,8 @@ const logs = computed<EmailLogRow[]>(() => {
   return Array.isArray(d) ? d : (d.items ?? [])
 })
 
+const isEmpty = computed(() => !pending.value && logs.value.length === 0)
+
 // Refresh on filter change
 watch([selectedType, selectedStatus], () => {
   refreshLogs()
@@ -90,10 +98,51 @@ function refresh() {
 defineExpose({ refresh, pending })
 
 // Status config
+// (#3509) all seven delivery statuses; `sent` is blue = sent, waiting for the provider
+const STATUS_ORDER = ['sent', 'delivered', 'delayed', 'pending', 'failed', 'bounced', 'complained']
+
 const statusConfig: Record<string, { color: string, icon: string, label: string }> = {
-  sent: { color: 'success', icon: 'i-lucide-check-circle', label: 'emailLogs.statusSent' },
+  sent: { color: 'info', icon: 'i-lucide-send', label: 'emailLogs.statusSent' },
+  delivered: { color: 'success', icon: 'i-lucide-check-circle', label: 'emailLogs.statusDelivered' },
+  delayed: { color: 'warning', icon: 'i-lucide-hourglass', label: 'emailLogs.statusDelayed' },
   pending: { color: 'warning', icon: 'i-lucide-clock', label: 'emailLogs.statusPending' },
-  failed: { color: 'error', icon: 'i-lucide-x-circle', label: 'emailLogs.statusFailed' }
+  failed: { color: 'error', icon: 'i-lucide-x-circle', label: 'emailLogs.statusFailed' },
+  bounced: { color: 'error', icon: 'i-lucide-mail-x', label: 'emailLogs.statusBounced' },
+  complained: { color: 'error', icon: 'i-lucide-flag', label: 'emailLogs.statusComplained' }
+}
+
+// Problem reason → label. A problem row always shows a reason (never shown as healthy).
+const reasonKeys: Record<string, string> = {
+  'no-answer': 'emailLogs.reasonNoAnswer',
+  'bounced': 'emailLogs.reasonBounced',
+  'complained': 'emailLogs.reasonComplained',
+  'failed': 'emailLogs.reasonFailed'
+}
+
+// Display helpers — keep fallback logic out of the template
+const unknownStatus = { color: 'neutral', icon: 'i-lucide-circle', label: 'emailLogs.statusUnknown' }
+const unknownType = { icon: 'i-lucide-mail', label: 'emailLogs.typeUnknown' }
+
+function statusOf(row: EmailLogRow) {
+  return statusConfig[row.status] ?? unknownStatus
+}
+
+function typeOf(row: EmailLogRow) {
+  return typeConfig[row.emailType] ?? unknownType
+}
+
+const problemCount = computed(() => stats.value?.problem ?? 0)
+
+function reasonKey(row: EmailLogRow) {
+  return reasonKeys[row.problemReason ?? ''] ?? 'emailLogs.reasonFailed'
+}
+
+// Highlight problem rows: soft red background + 3px red left edge (inset, no width shift)
+const tableMeta = {
+  class: {
+    tr: (row: { original: EmailLogRow }) =>
+      row.original.problem ? 'bg-error/5 shadow-[inset_3px_0_0_var(--ui-error)]' : ''
+  }
 }
 
 // Email type config
@@ -114,9 +163,8 @@ const typeOptions = [
 
 const statusOptions = [
   { label: t('emailLogs.allStatuses'), value: '' },
-  { label: t('emailLogs.statusSent'), value: 'sent' },
-  { label: t('emailLogs.statusPending'), value: 'pending' },
-  { label: t('emailLogs.statusFailed'), value: 'failed' }
+  { label: t('emailLogs.problemsOnly'), value: 'problems', icon: 'i-lucide-alert-triangle' },
+  ...STATUS_ORDER.map(s => ({ label: t(statusConfig[s]!.label), value: s }))
 ]
 
 // Table columns
@@ -156,6 +204,18 @@ function showError(error: string | null | undefined) {
         >
           {{ t('emailLogs.description') }}
         </p>
+        <UButton
+          v-if="problemCount > 0"
+          data-problem-count
+          color="error"
+          variant="soft"
+          size="xs"
+          icon="i-lucide-alert-triangle"
+          class="mt-2"
+          @click="selectedStatus = 'problems'"
+        >
+          {{ t('emailLogs.problemCount', { count: problemCount }) }}
+        </UButton>
       </div>
       <UButton
         v-if="!hideHeader"
@@ -234,14 +294,15 @@ function showError(error: string | null | undefined) {
       :data="logs"
       :columns="columns"
       :loading="pending"
+      :meta="tableMeta"
     >
       <template #emailType-cell="{ row }">
         <div class="flex items-center gap-2">
           <UIcon
-            :name="typeConfig[row.original.emailType]?.icon || 'i-lucide-mail'"
+            :name="typeOf(row.original).icon"
             class="size-4 text-muted-foreground"
           />
-          <span>{{ t(typeConfig[row.original.emailType]?.label || 'emailLogs.typeUnknown') }}</span>
+          <span>{{ t(typeOf(row.original).label) }}</span>
         </div>
       </template>
 
@@ -250,25 +311,34 @@ function showError(error: string | null | undefined) {
       </template>
 
       <template #status-cell="{ row }">
-        <div class="flex items-center gap-2">
-          <UBadge
-            :color="(statusConfig[row.original.status]?.color as any) || 'neutral'"
-            variant="subtle"
-          >
-            <UIcon
-              :name="statusConfig[row.original.status]?.icon || 'i-lucide-circle'"
-              class="size-3 mr-1"
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-2">
+            <UBadge
+              :color="(statusOf(row.original).color as any)"
+              variant="subtle"
+            >
+              <UIcon
+                :name="statusOf(row.original).icon"
+                class="size-3 mr-1"
+              />
+              {{ t(statusOf(row.original).label) }}
+            </UBadge>
+            <UButton
+              v-if="row.original.error"
+              icon="i-lucide-alert-triangle"
+              variant="ghost"
+              color="error"
+              size="xs"
+              @click="showError(row.original.error)"
             />
-            {{ t(statusConfig[row.original.status]?.label || 'emailLogs.statusUnknown') }}
-          </UBadge>
-          <UButton
-            v-if="row.original.error"
-            icon="i-lucide-alert-triangle"
-            variant="ghost"
-            color="error"
-            size="xs"
-            @click="showError(row.original.error)"
-          />
+          </div>
+          <p
+            v-if="row.original.problem"
+            data-problem-reason
+            class="text-xs text-error"
+          >
+            {{ t(reasonKey(row.original)) }}
+          </p>
         </div>
       </template>
 
@@ -283,7 +353,7 @@ function showError(error: string | null | undefined) {
 
     <!-- Empty State -->
     <div
-      v-if="!pending && logs.length === 0"
+      v-if="isEmpty"
       class="text-center py-12"
     >
       <UIcon
