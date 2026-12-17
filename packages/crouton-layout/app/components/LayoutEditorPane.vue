@@ -3,9 +3,10 @@
  * CroutonLayoutEditorPane — the recursive *editable* counterpart to
  * CroutonLayoutRenderer (Sprint 3, #706). Same Splitter structure, plus edit
  * chrome: drop zones (drag a palette block onto an edge to split, or center to
- * swap), a per-pane toolbar (configure / remove), and selection highlight. It
- * never resolves an arbitrary component — leaves go through the same allowlisted
- * registry as the read-only renderer.
+ * swap), a name label (group dot + block name, top left; never tappable), and
+ * selection highlight — removing a block happens in CroutonLayout's settings
+ * panel (#5454). It never resolves an arbitrary component — leaves go through
+ * the same allowlisted registry as the read-only renderer.
  *
  * Edits are delegated to the `LayoutEditApi` provided by CroutonLayout (keyed by
  * this pane's `path`), so the tree stays the single source of truth.
@@ -32,10 +33,6 @@ const safeConfig = computed<Record<string, unknown>>(() =>
 )
 const def = computed(() => (props.node.type === 'leaf' ? getBlock(props.node.blockId) : undefined))
 const selected = computed(() => editor.selectedPath.value === pathKey(props.path))
-// Hidden toolbar must not take taps (#5431): opacity-0 alone stays tappable on touch.
-const TOOLBAR_SHOWN = 'opacity-100 pointer-events-auto'
-const TOOLBAR_HIDDEN = 'opacity-0 pointer-events-none group-hover/pane:opacity-100 group-hover/pane:pointer-events-auto'
-const toolbarClass = computed(() => (selected.value ? TOOLBAR_SHOWN : TOOLBAR_HIDDEN))
 
 // Group dot (#5264): editor only — the published renderer never provides the key.
 const groups = inject(LAYOUT_GROUPS_KEY, null)
@@ -68,7 +65,7 @@ function panelMin(child: LayoutNode): number {
     :class="selected ? 'ring-2 ring-primary ring-inset' : 'ring-1 ring-default/60 ring-inset'"
     @click="editor.select(path)"
   >
-    <!-- Preview (non-interactive so drops/toolbar win) -->
+    <!-- Preview (non-interactive so taps select the pane and drops win) -->
     <div class="h-full w-full overflow-auto pointer-events-none select-none">
       <component
         :is="componentName"
@@ -84,42 +81,22 @@ function panelMin(child: LayoutNode): number {
       </div>
     </div>
 
-    <!-- Group dot (#5264): always visible, unlike the hover toolbar -->
-    <span
-      v-if="groupIndex !== null"
-      data-testid="group-dot"
-      :data-group="groupIndex"
-      role="img"
-      :aria-label="t('layout.block.groupName', { n: groupIndex + 1 })"
-      class="absolute top-2 left-2 z-20 size-2.5 rounded-full ring-2 ring-default"
-      :class="groupColor(groupIndex)"
-    />
-
-    <!-- Pane toolbar — opacity-0 alone stays tappable on touch (#5431): hidden ⇒ pointer-events-none -->
-    <div
-      data-testid="pane-toolbar"
-      class="absolute top-1 right-1 z-20 flex items-center gap-1 transition-opacity"
-      :class="toolbarClass"
-    >
-      <span class="px-1.5 py-0.5 rounded bg-elevated/90 text-[10px] font-medium text-muted">
-        {{ def?.name || node.blockId }}
-      </span>
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="solid"
-        icon="i-lucide-settings-2"
-        :aria-label="t('layout.block.configure', { name: def?.name || node.blockId })"
-        @click.stop="editor.select(path)"
+    <!-- Name label, top left (#5454): group dot (#5264) + block name. Never takes a
+         tap — a tap anywhere selects the pane; removing lives in the settings panel. -->
+    <div class="absolute top-1.5 left-2 z-20 flex items-center gap-1 pointer-events-none">
+      <span
+        v-if="groupIndex !== null"
+        data-testid="group-dot"
+        :data-group="groupIndex"
+        role="img"
+        :aria-label="t('layout.block.groupName', { n: groupIndex + 1 })"
+        class="size-2.5 rounded-full ring-2 ring-default"
+        :class="groupColor(groupIndex)"
       />
-      <UButton
-        size="xs"
-        color="error"
-        variant="solid"
-        icon="i-lucide-trash-2"
-        :aria-label="t('layout.block.remove', { name: def?.name || node.blockId })"
-        @click.stop="editor.remove(path)"
-      />
+      <span
+        data-testid="pane-label"
+        class="px-1.5 py-0.5 rounded bg-elevated/90 text-[10px] font-medium text-muted"
+      >{{ def?.name || node.blockId }}</span>
     </div>
 
     <!-- Drop zones (only while dragging from the palette; shared with the nested pane) -->

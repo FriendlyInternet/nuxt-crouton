@@ -214,6 +214,19 @@ const selectedLeaf = computed(() =>
 const selectedDef = computed(() =>
   selectedLeaf.value ? getBlock(selectedLeaf.value.blockId) : undefined,
 )
+/** A selected nested box (a saved block): its panel holds only « Retirer » (#5454). */
+const selectedNested = computed(() =>
+  selectedNode.value?.type === 'nested' ? selectedNode.value : null,
+)
+const selectedName = computed(() =>
+  selectedLeaf.value
+    ? (selectedDef.value?.name || selectedLeaf.value.blockId)
+    : (selectedNested.value?.label || t('layout.block.savedBlock')),
+)
+/** Remove the selected block from the settings panel; `remove` also closes the panel. */
+function removeSelected() {
+  if (selectedPath.value !== null) editApi.remove(parsePathKey(selectedPath.value))
+}
 
 /** The selected leaf with its block's default source filled (for picking a group). */
 function selectedLeafFilled(): LayoutLeaf | null {
@@ -445,13 +458,13 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
         leave-to-class="translate-x-full @2xl:translate-x-0"
       >
         <aside
-          v-if="!previewing && selectedLeaf"
+          v-if="!previewing && (selectedLeaf || selectedNested)"
           data-testid="config-panel"
           class="absolute inset-y-0 right-0 z-30 w-[85%] max-w-sm overflow-auto border-l border-default bg-default p-3 shadow-xl @2xl:static @2xl:inset-auto @2xl:z-auto @2xl:w-64 @2xl:max-w-none @2xl:shrink-0 @2xl:shadow-none"
         >
         <div class="flex items-center justify-between pb-2">
           <p class="text-xs font-semibold uppercase tracking-wide text-muted">
-            {{ selectedDef?.name || selectedLeaf.blockId }}
+            {{ selectedName }}
           </p>
           <UButton
             size="xs"
@@ -570,9 +583,21 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
             />
           </UFormField>
         </div>
-        <p v-else-if="!selectedSource" class="text-xs text-muted">
+        <p v-else-if="selectedLeaf && !selectedSource" class="text-xs text-muted">
           {{ t('layout.block.noOptions') }}
         </p>
+
+        <USeparator class="my-3" />
+        <UButton
+          block
+          color="error"
+          variant="outline"
+          icon="i-lucide-trash-2"
+          data-testid="block-remove"
+          @click="removeSelected"
+        >
+          {{ t('layout.block.remove', { name: selectedName }) }}
+        </UButton>
         </aside>
       </Transition>
     </div>

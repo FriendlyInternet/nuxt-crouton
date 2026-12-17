@@ -1,8 +1,8 @@
 /**
  * #5338 (T6) — in the editor, a nested node (a saved block) acts as one block:
- * a click selects it (ring), its toolbar shows its label and a remove button (no
- * settings button), and while dragging it offers top/left/right/bottom drop zones
- * but no centre « replace ».
+ * a click selects it (ring), its label shows top left with no button on the pane
+ * (removing lives in the settings panel, #5454), and while dragging it offers
+ * top/left/right/bottom drop zones but no centre « replace ».
  *
  * Mounts the real `LayoutEditorPane.vue` (which hands a nested node to the real
  * `LayoutEditorNestedPane.vue`, and its real shared `LayoutEditorDropZones.vue`)
@@ -76,16 +76,11 @@ describe('T6 — a nested node acts as a block in the editor', () => {
   })
 
   // covers: T6
-  it('its toolbar shows the label and a remove button, and no settings button', async () => {
-    const { w, api } = mountNested(saved)
+  it('its label shows top left and the pane renders no button', () => {
+    const { w } = mountNested(saved)
     expect(w.find('[data-testid="nested-label"]').text()).toBe('Planning')
-    const remove = w.find('[data-testid="nested-remove"]')
-    expect(remove.attributes('aria-label')).toBe('layout.block.remove:Planning')
-    await remove.trigger('click')
-    expect(api.remove).toHaveBeenCalledWith([1])
-    expect(api.select).not.toHaveBeenCalled()
-    expect(w.findAll('button[data-icon="i-lucide-settings-2"]')).toHaveLength(0)
-    expect(w.findAll('button')).toHaveLength(1)
+    expect(w.find('[data-testid="nested-remove"]').exists()).toBe(false)
+    expect(w.findAll('button')).toHaveLength(0)
   })
 
   // covers: T6

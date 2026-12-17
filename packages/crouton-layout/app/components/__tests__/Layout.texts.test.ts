@@ -152,7 +152,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
   it('T3 — en, nl and fr carry the same layout.block keys; fr editingAt names the size', () => {
     const expected = [
       'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
-      'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'configure', 'remove',
+      'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'remove',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
       // saved blocks (#5338)
@@ -172,8 +172,9 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     const html = stripComments(wrapper.html())
     expectNoEnglish(html)
     expect(html).toContain('Remplacer')
-    expect(html).toContain('aria-label="Configurer A"')
-    expect(html).toContain('aria-label="Retirer A"')
+    const pane = wrapper.find('[data-testid="editor-pane"]')
+    expect(pane.find('[data-testid="pane-label"]').text()).toBe('A')
+    expect(pane.findAll('button')).toHaveLength(0)
     wrapper.unmount()
 
     const unknown = mountRealPane(tree(leaf('zzz')))

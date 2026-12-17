@@ -136,10 +136,10 @@ describe('a second Calendar next to a selected one, at phone width', () => {
     useActiveLayoutInserter().add('bookings-calendar')
     await settle()
 
-    // Tap the second Calendar's settings button.
+    // Tap the second Calendar itself — that opens its settings (#5454: no ⚙︎ button).
     const second = w.find('[data-testid="editor-pane"][data-path="1"]')
     expect(second.exists()).toBe(true)
-    await second.find('button[aria-label="layout.block.configure:Calendar"]').trigger('click')
+    await second.trigger('click')
     await settle()
 
     const root = last().root as LayoutSplit
