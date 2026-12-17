@@ -8,7 +8,7 @@
  * - Form data type: MainArticleFormData
  * - New item type: NewMainArticle
  * - Form props: MainArticleFormProps
- * - Fields: title, summary, topic, position
+ * - Fields: title, summary, topic, position, slug
  *
  * ## Common Modifications
  * - Add field: Add to interface and ensure schema matches
@@ -30,7 +30,8 @@ export interface MainArticle {
   summary?: string
   topic: string
   position?: number
-  translations?: Record<string, { title?: string; summary?: string }>
+  slug?: string
+  translations?: Record<string, { title?: string; summary?: string; slug?: string }>
   locale?: string
   createdAt: Date
   updatedAt: Date

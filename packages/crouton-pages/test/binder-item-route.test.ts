@@ -2,6 +2,7 @@
  * #5296 — the page route for a binder item address (`/{binder}/{itemId}`) answers
  * 404 when the item doesn't exist for this visitor, AFTER the page's own 401/403.
  * Runs the real `[...slug].get.ts` handler with a scripted DB.
+ * #4424 — readable item addresses: page-vs-item order, resolved id, meta.itemPaths.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -12,6 +13,7 @@ const h = vi.hoisted(() => {
   g.getRouterParam = (_e: any, name: string) => ({ id: 'test1', slug: state.slug } as any)[name]
   g.getQuery = () => ({ locale: 'en' })
   g.setResponseHeader = () => {}
+  g.useRuntimeConfig = () => ({ croutonI18n: { defaultLocale: 'en', supportedLocales: ['en', 'fr', 'es', 'it'] } })
   g.createError = (err: any) => Object.assign(new Error(err?.statusText || 'error'), err, { statusCode: err?.status })
   g.useDB = () => ({
     select: () => {
@@ -160,5 +162,121 @@ describe('binder item page route (#5296)', () => {
   it('public binder over a collection not in the query list → 404', async () => {
     script('anything', binder('public', 'salesEvents'), 0)
     await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+// ── #4424: readable item addresses on the page route ─────────────────────────
+
+const ARTICLES = [
+  { id: 'fw', slug: 'forest-walks', translations: { en: { slug: 'forest-walks' }, fr: { slug: 'promenades-en-foret' } }, status: 'published' },
+  { id: 'hm', slug: 'home', translations: { en: { slug: 'home' }, fr: { slug: 'accueil-article' } }, status: 'published' }
+]
+
+function registerSlugArticles() {
+  const find = (teamId: string, locale: string, slug: string) => teamId === 't1' && ['en', 'fr'].includes(locale)
+    ? ARTICLES.find(r => (r.translations as any)[locale]?.slug === slug || (locale === 'en' && r.slug === slug)) ?? null
+    : null
+  ;(globalThis as any).__crouton_query_registry = {
+    articles: {
+      getAll: async () => async () => ARTICLES,
+      getByIds: async () => async (teamId: string, ids: string[]) => teamId === 't1' ? ARTICLES.filter(i => ids.includes(i.id)) : [],
+      getBySlug: async () => async (teamId: string, locale: string, slug: string) => find(teamId, locale, slug)
+    }
+  }
+}
+
+const homePage = (parentId: string | null = null) => ({
+  id: 'home-page', slug: 'home', parentId, pageType: 'pages:regular', status: 'published', visibility: 'public', config: '{}'
+})
+const libraryPage = { id: 'lib', slug: 'library', parentId: null, pageType: 'pages:regular', status: 'published', visibility: 'public' }
+
+describe('binder item page route — readable addresses (#4424)', () => {
+  beforeEach(() => registerSlugArticles())
+
+  // covers: T2
+  it('item slug equal to a root page slug → the binder page with that item (case 10)', async () => {
+    h.state.slug = 'library/articles/home'
+    // team → page "home" by base slug (root, no ancestors) → binder by base slug → its parent "library"
+    h.state.queue = [[TEAM], [homePage()], [{ ...binder('public'), parentId: 'lib' }], [libraryPage]]
+    const res = await run()
+    expect(res.data.pageType).toBe('pages:collection-binder')
+    expect(res.data.config.binderItemId).toBe('hm')
+    expect(res.meta.fullPath).toBe('library/articles')
+  })
+
+  // covers: T2
+  it('a page whose ancestors match the whole address still wins (case 10)', async () => {
+    h.state.slug = 'articles/home'
+    // team → page "home" under the articles page → its parent
+    h.state.queue = [[TEAM], [homePage('p1')], [binder('public')]]
+    const res = await run()
+    expect(res.data.id).toBe('home-page')
+    expect(res.meta.fullPath).toBe('articles/home')
+    expect(res.meta.itemPaths).toBeUndefined()
+  })
+
+  // covers: T2
+  it('page slug under a segment that is not a binder → 404 (case 10)', async () => {
+    h.state.slug = 'topics-x/home'
+    // team → page "home" (root) → "topics-x" by base, then translated: none
+    h.state.queue = [[TEAM], [homePage()], [], []]
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T2
+  it('one-segment address of a nested page under the wrong parents → 404 as before', async () => {
+    h.state.slug = 'home'
+    h.state.queue = [[TEAM], [homePage('p1')], [binder('public')]]
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T2
+  it('slug address injects the resolved id and sends itemPaths + slugAddresses (cases 1, 3, 7)', async () => {
+    script('forest-walks', binder('public'), 0)
+    const res = await run()
+    expect(res.data.config.binderItemId).toBe('fw')
+    expect(res.meta.itemId).toBe('fw')
+    expect(res.meta.itemPaths).toEqual({ en: 'forest-walks', fr: 'promenades-en-foret', es: 'forest-walks', it: 'forest-walks' })
+    expect(res.meta.slugAddresses).toBe(true)
+  })
+
+  // covers: T2
+  it('id address still opens the item, with the same itemPaths', async () => {
+    script('fw', binder('public'), 0)
+    const res = await run()
+    expect(res.data.config.binderItemId).toBe('fw')
+    expect(res.meta.itemPaths.fr).toBe('promenades-en-foret')
+  })
+
+  // covers: T2
+  it('made-up slug → 404 (case 5)', async () => {
+    script('made-up', binder('public'), 0)
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T2
+  it('collection without getBySlug → itemPaths are ids, no slugAddresses (cases 1, 12b)', async () => {
+    ;(globalThis as any).__crouton_query_registry = {
+      articles: {
+        getAll: async () => async () => [],
+        getByIds: async () => async (_t: string, ids: string[]) => ids.includes('ev1') ? [{ id: 'ev1', slug: 'summer-fair', status: 'published' }] : []
+      }
+    }
+    script('ev1', binder('public'), 0)
+    const res = await run()
+    expect(res.meta.itemPaths).toEqual({ en: 'ev1', fr: 'ev1', es: 'ev1', it: 'ev1' })
+    expect('slugAddresses' in res.meta).toBe(false)
+    script('summer-fair', binder('public'), 0)
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T2
+  it('not checkable (members binder, unlisted collection) → requested segment, no itemPaths', async () => {
+    h.getServerSession.mockResolvedValue({ user: { id: 'alice' } })
+    script('anything', binder('members', 'salesEvents'), 1)
+    const res = await run()
+    expect(res.data.config.binderItemId).toBe('anything')
+    expect(res.meta.itemPaths).toBeUndefined()
+    expect(res.meta.slugAddresses).toBeUndefined()
   })
 })

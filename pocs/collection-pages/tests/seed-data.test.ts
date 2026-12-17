@@ -55,6 +55,46 @@ describe('collection-pages seed data (#4445)', () => {
   })
 })
 
+describe('collection-pages readable article addresses (#4424)', () => {
+  const EXPECTED: Record<string, string> = {
+    'forest-walks': 'promenades-en-foret',
+    'city-parks': 'parcs-urbains',
+    'birds-by-the-river': 'oiseaux-au-bord-de-la-riviere',
+    'old-bridges': 'vieux-ponts',
+    'mountain-lakes': 'lacs-de-montagne',
+    'night-markets': 'marches-de-nuit'
+  }
+
+  it('gives every article a base slug, an equal en slug and its fr slug', () => {
+    const rows = db.prepare('SELECT slug, translations FROM main_articles').all() as Array<{ slug: string, translations: string }>
+    expect(rows).toHaveLength(6)
+    const seen: Record<string, string> = {}
+    for (const row of rows) {
+      const translations = JSON.parse(row.translations)
+      expect(translations.en?.slug).toBe(row.slug)
+      seen[row.slug] = translations.fr?.slug
+    }
+    expect(seen).toEqual(EXPECTED)
+  })
+
+  it('has 6 distinct en and 6 distinct fr slugs', () => {
+    expect(new Set(Object.keys(EXPECTED)).size).toBe(6)
+    expect(new Set(Object.values(EXPECTED)).size).toBe(6)
+  })
+
+  it('opens forest-walks by its fr slug the way the generated lookup does', () => {
+    const row = db.prepare(
+      "SELECT slug FROM main_articles WHERE teamId = ? AND json_extract(translations, '$.fr.slug') = ?"
+    ).get('team-test1', 'promenades-en-foret') as { slug: string } | undefined
+    expect(row?.slug).toBe('forest-walks')
+  })
+
+  it('leaves topics without a slug column (they keep id addresses)', () => {
+    const cols = (db.prepare('PRAGMA table_info(main_topics)').all() as Array<{ name: string }>).map(c => c.name)
+    expect(cols).not.toContain('slug')
+  })
+})
+
 describe('collection-pages pages file (#4445)', () => {
   const { pages } = JSON.parse(readFileSync(join(APP, 'crouton.pages.json'), 'utf8')) as {
     pages: Array<{ slug: string, parent?: string, pageType: string, order: number, status: string, visibility: string, config?: Record<string, string>, translations: Record<string, { title?: string }> }>

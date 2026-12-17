@@ -1,6 +1,6 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
-import { updateMainArticle, getMainArticlesByIds, assertMainArticleReferences } from '../../../../database/queries'
+import { updateMainArticle, getMainArticlesByIds, assertMainArticleReferences, prepareMainArticlesSlugs } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { eq, and } from 'drizzle-orm'
@@ -13,11 +13,13 @@ const bodySchema = z.object({
   position: z.number().nullish(),
   title: z.string().nullish(),
   summary: z.string().nullish(),
+  slug: z.string().nullish(),
   translations: z.record(
     z.string(),
     z.object({
       title: z.string().min(1, 'Title is required').optional(),
-      summary: z.string().nullish()
+      summary: z.string().nullish(),
+      slug: z.string().nullish()
     }).nullable()
   ),
   // Transient hint: which locale the translation patch targets (not a column)
@@ -62,6 +64,11 @@ export default defineEventHandler(async (event) => {
       })
     }
     body.translations = merged
+  }
+
+  // Fill and de-duplicate readable-address slugs; the row's own slug never counts as taken (#5356)
+  if (body.translations !== undefined || body.slug !== undefined) {
+    await prepareMainArticlesSlugs(team.id, body, articleId)
   }
 
   // Only include fields that were actually sent in the request
