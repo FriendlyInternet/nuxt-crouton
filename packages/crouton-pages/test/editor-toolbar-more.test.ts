@@ -6,8 +6,8 @@
  * Rules:
  * - The bar holds back, the title, language, « Ouvrir », ⋯ and Save — no status/visibility
  *   dropdowns, no preview eye, no History icon, no ×.
- * - The ⋯ button always shows the page's current status (a dot below @md, a word from
- *   @md) and visibility icon, and its aria-label reads `More · <status> · <visibility>`
+ * - The ⋯ button always shows the page's current status (below @md the pages list's own
+ *   mark, CroutonPagesStatusMark; a word from @md) and visibility icon, and its aria-label reads `More · <status> · <visibility>`
  *   (#5416, owner option B, 17 Dec).
  * - « Ouvrir » is its own button (not in create mode, disabled for archived pages), no
  *   longer an item inside ⋯ (#5416).
@@ -54,6 +54,8 @@ async function loadSfc(rel: string) {
 const Toolbar = await loadSfc('../app/components/Editor/Toolbar.vue')
 // The sheet's menu screen is its own component (fallow template complexity); mount the real one.
 const MoreSheetMenu = await loadSfc('../app/components/Editor/MoreSheetMenu.vue')
+// The ⋯ button's status mark below @md is the pages list's own mark (#5416); mount the real one.
+const StatusMark = await loadSfc('../app/components/StatusMark.vue')
 
 const UButton = defineComponent({
   name: 'UButton',
@@ -135,7 +137,9 @@ const components = {
   UFieldGroup: passthrough('UFieldGroup', 'data-field-group'),
   UIcon: passthrough('UIcon', 'data-uicon'),
   CroutonPagesEditorSaveSplitButton: passthrough('SaveSplitButton', 'data-split-button'),
-  CroutonPagesEditorMoreSheetMenu: MoreSheetMenu
+  CroutonPagesEditorMoreSheetMenu: MoreSheetMenu,
+  CroutonPagesStatusMark: StatusMark,
+  UTooltip: passthrough('UTooltip', 'data-tooltip')
 }
 
 beforeEach(() => {
@@ -175,26 +179,35 @@ const moreButton = (w: ReturnType<typeof mountToolbar>) => w.find('button[data-r
 const statusChip = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-status-mark"] [data-status-dot]')
 const statusBadge = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-status-mark"] [data-badge]')
 const visibilityMark = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-visibility-mark"]')
+const markVisibility = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-status-mark"] [data-visibility-mark]')
 
 describe('⋯ shows the current status and visibility (#5416)', () => {
   // covers: T1
-  it.each([true, false])('draft/public: a warning dot + badge, the globe, ⋯ trailing and the full aria-label (phone=%s)', (phone) => {
+  it.each([true, false])('draft/public: the list\'s warning dot + badge, the globe, ⋯ trailing and the full aria-label (phone=%s)', (phone) => {
     isPhone.value = phone
     const w = mountToolbar()
     const more = moreButton(w)
     expect(more.exists()).toBe(true)
     expect(more.find('[data-review="editor-status-mark"]').exists()).toBe(true)
 
+    // below @md: the pages list's own mark (8px dot + visibility icon), no tooltips
+    const mark = more.find('[data-review="editor-status-mark"] > span')
+    expect(mark.classes()).toContain('@md:hidden')
+    expect(mark.find('[data-tooltip]').exists()).toBe(false)
     const chip = statusChip(w)
     expect(chip.element.tagName).toBe('SPAN')
-    expect(chip.attributes('data-color')).toBe('warning')
-    expect(chip.classes()).toEqual(expect.arrayContaining(['@md:hidden', 'rounded-full', 'size-2.5', 'bg-(--ui-warning)']))
+    expect(chip.attributes('data-status')).toBe('draft')
+    expect(chip.classes()).toEqual(expect.arrayContaining(['rounded-full', 'size-2', 'bg-warning']))
+    expect(markVisibility(w).attributes('name')).toBe('i-lucide-globe')
+    expect(markVisibility(w).classes()).toEqual(expect.arrayContaining(['size-3.5', 'text-muted']))
     const badge = statusBadge(w)
     expect(badge.attributes('color')).toBe('warning')
     expect(badge.classes()).toEqual(expect.arrayContaining(['hidden', '@md:inline-flex']))
     expect(badge.text()).toBe('pages.status.draft')
 
+    // from @md: the badge word + the visibility icon
     expect(visibilityMark(w).attributes('name')).toBe('i-lucide-globe')
+    expect(visibilityMark(w).classes()).toEqual(expect.arrayContaining(['hidden', '@md:inline-block']))
     expect(more.attributes('data-trailing-icon')).toBe('i-lucide-ellipsis-vertical')
     expect(more.attributes('data-icon')).toBeUndefined()
     expect(more.attributes('aria-label')).toBe('common.more · pages.status.draft · pages.visibility.public')
@@ -253,7 +266,7 @@ describe('⋯ shows the current status and visibility (#5416)', () => {
   it('create mode shows the draft mark and no « Ouvrir »', () => {
     isPhone.value = true
     const w = mountToolbar({ action: 'create', status: 'draft', publicUrl: null, pageId: null })
-    expect(statusChip(w).attributes('data-color')).toBe('warning')
+    expect(statusChip(w).attributes('data-status')).toBe('draft')
     expect(w.find('[data-review="editor-open"]').exists()).toBe(false)
   })
 
@@ -265,22 +278,24 @@ describe('⋯ shows the current status and visibility (#5416)', () => {
       visibility: 'members',
       'onUpdate:status': (s: string) => w.setProps({ status: s })
     })
-    expect(statusChip(w).attributes('data-color')).toBe('success')
+    expect(statusChip(w).attributes('data-status')).toBe('published')
     expect(statusBadge(w).attributes('color')).toBe('success')
     expect(statusBadge(w).text()).toBe('pages.status.published')
     expect(visibilityMark(w).attributes('name')).toBe('i-lucide-users')
+    expect(markVisibility(w).attributes('name')).toBe('i-lucide-users')
     expect(moreButton(w).attributes('aria-label')).toBe('common.more · pages.status.published · pages.visibility.members')
 
     await w.setProps({ status: 'archived', visibility: 'hidden' })
-    expect(statusChip(w).attributes('data-color')).toBe('error')
+    expect(statusChip(w).attributes('data-status')).toBe('archived')
     expect(statusBadge(w).attributes('color')).toBe('error')
     expect(statusBadge(w).text()).toBe('pages.status.archived')
     expect(visibilityMark(w).attributes('name')).toBe('i-lucide-eye-off')
+    expect(markVisibility(w).attributes('name')).toBe('i-lucide-eye-off')
     expect(moreButton(w).attributes('aria-label')).toBe('common.more · pages.status.archived · pages.visibility.hidden')
 
     await tapMore(w)
     await w.find('[data-review="editor-more-status-draft"]').trigger('click')
-    expect(statusChip(w).attributes('data-color')).toBe('warning')
+    expect(statusChip(w).attributes('data-status')).toBe('draft')
   })
 })
 
@@ -525,5 +540,23 @@ describe('Save carries the dot (#5196)', () => {
     expect(dots).toHaveLength(1)
     expect(dots[0]!.attributes('data-show')).toBe('true')
     expect(dots[0]!.find('button[type="submit"]').exists()).toBe(true)
+  })
+})
+
+describe('CroutonPagesStatusMark — the pages list row mark (#5416)', () => {
+  it('by default shows the 8px status dot and the visibility icon, each in a tooltip naming it', () => {
+    const w = mount(StatusMark, { props: { status: 'published', visibility: 'members' }, global: { components } })
+    const tips = w.findAll('[data-tooltip]')
+    expect(tips).toHaveLength(2)
+    const dot = w.find('[data-status-dot]')
+    expect(dot.classes()).toEqual(['block', 'size-2', 'rounded-full', 'bg-success'])
+    expect(w.find('[data-visibility-mark]').attributes('name')).toBe('i-lucide-users')
+  })
+
+  it('falls back to draft / public for an unknown or missing value', () => {
+    const w = mount(StatusMark, { props: { status: null, visibility: 'nope' }, global: { components } })
+    expect(w.find('[data-status-dot]').attributes('data-status')).toBe('draft')
+    expect(w.find('[data-status-dot]').classes()).toContain('bg-warning')
+    expect(w.find('[data-visibility-mark]').attributes('name')).toBe('i-lucide-globe')
   })
 })
