@@ -24,18 +24,18 @@
     "@fyit/crouton-email": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-mcp-toolkit": "workspace:*",
-    "@libsql/client": "^0.17.0",
-    "drizzle-orm": "^0.45.1",
-    "nuxt": "^4.2.2",
-    "vue": "^3.5.26",
-    "vue-router": "^4.6.4"
+    "@libsql/client": "catalog:",
+    "drizzle-orm": "catalog:",
+    "nuxt": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
     "@vue/compiler-sfc": "^3.5.0",
-    "drizzle-kit": "^0.31.0",
+    "drizzle-kit": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "^4.64.0"
+    "wrangler": "catalog:"
   }
 }
