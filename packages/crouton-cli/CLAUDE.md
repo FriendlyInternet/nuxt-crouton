@@ -624,7 +624,18 @@ A `string` field named `slug` that is translatable (the field's `meta.translatab
 - The registry entry gets `getBySlug`, and the registry type gains `getBySlug?` only when at least
   one collection opts in.
 - Seed fixtures of such a collection must carry their slugs explicitly — seeds don't go through POST.
-- Filling slugs on save (and the `-2` suffix) is added by the follow-up ticket.
+- On create and edit, the generated POST/PATCH call `prepare<Collections>Slugs` (#5356): each
+  configured language with a title but no slug gets `slugify(title)` (title field = `display.title`,
+  else `title`; it must be translatable or `crouton config` refuses); an editor-given slug is kept
+  but cleaned with `slugify`; the default language also keeps the base `slug` column in step; on
+  edit a row keeps its stored slug (a seed row's base `slug` column included) unless the editor
+  changes it.
+- Unique per team and language, best effort: a slug another row already resolves to (same match as
+  the lookup, base column included) gets `-2`, `-3`…; a row's own slug never counts. For
+  `list: 'own'` collections the check spans every member's rows — member B only learns that a slug
+  is taken (gets `forest-walks-2`), never the other item's title or content. Two saves at the same
+  moment can still collide (D1 has no interactive transactions and JSON can't carry a unique index);
+  the lookup then returns the oldest row.
 
 ### Translatable Repeater Fields
 

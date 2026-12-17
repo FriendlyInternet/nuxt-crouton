@@ -3,7 +3,7 @@ import { toKebabCase, pascal, toLayerCamelCase } from '../utils/helpers.ts'
 import { collectFilterFields } from '../utils/filter-fields.ts'
 import { collectTeamRefFields, collectPersonRefFields } from '../utils/team-ref-fields.ts'
 import { resolveAccess } from './api-endpoints.ts'
-import { resolveSlugOptIn, type SlugOptIn } from '../utils/slug-opt-in.ts'
+import { resolveSlugOptIn, resolveSlugTitleField, type SlugOptIn } from '../utils/slug-opt-in.ts'
 
 // Shared context for the tree-query template builders below
 interface TreeQueryContext {
@@ -692,7 +692,7 @@ ${ctx.jsonFieldProcessing}${ctx.postQueryProcessing}
 // `slug`. One team-scoped query on translations.<locale>.slug; the default language also matches
 // the base `slug` column (seed rows). Oldest row wins: createdAt is whole seconds, so ties fall
 // back to the table's own rowid (qualified — the user joins make a bare rowid ambiguous).
-function buildGetBySlugQuery(ctx: QueryTemplateContext, slugOptIn: SlugOptIn): string {
+function buildGetBySlugQuery(ctx: QueryTemplateContext, slugOptIn: SlugOptIn, titleField: string): string {
   const P = ctx.prefixedPascalCasePlural
   const t = `tables.${ctx.tableName}`
   return `
@@ -720,6 +720,67 @@ ${ctx.aliasDefinitions}
     .limit(1)
 ${ctx.jsonFieldProcessing}${ctx.postQueryProcessing}
   return ${ctx.camelCasePlural}[0] ?? null
+}`
+    + buildPrepareSlugs(ctx, titleField)
+}
+
+// prepare*Slugs — fill and de-duplicate slugs before a save (#5356), opted-in collections only.
+// Uniqueness reuses *SlugMatch, so "taken" means exactly "the lookup would find another row".
+function buildPrepareSlugs(ctx: QueryTemplateContext, titleField: string): string {
+  const P = ctx.prefixedPascalCasePlural
+  const t = `tables.${ctx.tableName}`
+  return `
+
+// Readable addresses (#5356): is this slug already used by ANOTHER row of the team in this language?
+// Same match as get${P}BySlug; never owner-filtered — one address space per team + language.
+async function ${P}SlugTaken(teamId: string, locale: string, slug: string, selfId?: string) {
+  const rows = await (useDB() as any)
+    .select({ id: ${t}.id })
+    .from(${t})
+    .where(and(eq(${t}.teamId, teamId), ${P}SlugMatch(locale, slug), ...(selfId ? [sql\`\${${t}.id} <> \${selfId}\`] : [])))
+    .limit(1)
+  return rows.length > 0
+}
+
+async function ${P}UniqueSlug(teamId: string, locale: string, base: string, selfId?: string) {
+  let candidate = base
+  for (let n = 2; await ${P}SlugTaken(teamId, locale, candidate, selfId); n++) candidate = \`\${base}-\${n}\`
+  return candidate
+}
+
+// On edit (selfId set): the row's stored base \`slug\` column. Seed rows keep their slug ONLY there
+// (seeds skip POST), and the PATCH merge rebuilds \`translations\` only — so without this a
+// summary-only edit of a seed row would re-derive its slug from the title and break its address.
+async function ${P}StoredBaseSlug(teamId: string, selfId: string) {
+  const [row] = await (useDB() as any)
+    .select({ slug: ${t}.slug })
+    .from(${t})
+    .where(and(eq(${t}.teamId, teamId), eq(${t}.id, selfId)))
+    .limit(1)
+  return (row?.slug as string | null) || ''
+}
+
+// Fill and de-duplicate slugs before a save (#5356). Mutates and returns \`body\`.
+// Per configured language in body.translations: keep an editor-given slug (cleaned with slugify),
+// else slugify the title; skip empty; add -2, -3… when another row has it. The default language
+// falls back to the base title/slug columns and keeps the base slug column in step.
+export async function prepare${P}Slugs(teamId: string, body: Record<string, any>, selfId?: string) {
+  const storedBase = selfId ? await ${P}StoredBaseSlug(teamId, selfId) : ''
+  const translations = body.translations && typeof body.translations === 'object' ? body.translations : null
+  const locales = ${P}SlugLocales.filter(l => (translations && translations[l]) || (l === ${P}SlugDefaultLocale))
+  for (const locale of locales) {
+    const isDefault = locale === ${P}SlugDefaultLocale
+    const entry = translations?.[locale] ?? null
+    // default language: request slug → (on edit) the row's stored base slug → else derive from title
+    const given = entry?.slug || (isDefault ? (body.slug || storedBase) : '') || ''
+    const title = entry?.${titleField} || (isDefault ? body.${titleField} : '') || ''
+    const base = slugify(String(given)) || slugify(String(title))
+    if (!base) continue
+    const slug = await ${P}UniqueSlug(teamId, locale, base, selfId)
+    if (entry) translations[locale] = { ...entry, slug }
+    if (isDefault) body.slug = slug
+  }
+  return body
 }`
 }
 
@@ -938,12 +999,15 @@ ${teamRefFields.map(f => `    { field: '${f.name}', table: ${f.refTarget}Schema.
 
   // Opted-in translatable slug → find-by-slug lookup; otherwise nothing is added (#5346)
   const slugOptIn = resolveSlugOptIn({ fields: data.fields, config, plural, collection: plural })
+  // …and fills it on save from the (translatable) title field (#5356)
+  const slugTitleField = slugOptIn ? resolveSlugTitleField({ config, plural, collection: plural, display: data.display }) : ''
 
   return buildFileHeader(ctx)
     + (personFields.length > 0 ? `import { getMembership } from '@fyit/crouton-auth/server/utils/team'\n` : '')
+    + (slugOptIn ? `import { slugify } from '@fyit/crouton-core/shared/utils/slugify'\n` : '')
     + buildGetAllQuery(ctx)
     + buildGetByIdsQuery(ctx)
-    + (slugOptIn ? buildGetBySlugQuery(ctx, slugOptIn) : '')
+    + (slugOptIn ? buildGetBySlugQuery(ctx, slugOptIn, slugTitleField) : '')
     + buildCreateQuery(ctx)
     + buildUpdateQuery(ctx)
     + buildDeleteQuery(ctx)

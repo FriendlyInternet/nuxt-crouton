@@ -1,6 +1,7 @@
 // API endpoint generators using @crouton/auth for team authentication
 import { collectFilterFields } from '../utils/filter-fields.ts'
 import { collectTeamRefFields, collectPersonRefFields } from '../utils/team-ref-fields.ts'
+import { resolveSlugOptIn } from '../utils/slug-opt-in.ts'
 
 // Wire-facing body schema for the generated endpoints (#1403): accepts null on
 // non-required fields. Falls back to the client fieldsSchema for older callers
@@ -212,6 +213,18 @@ function activityBlock(data: Record<string, any>, operation: 'create' | 'update'
   catch (err) { console.error('[${apiPath}] Activity hook failed:', err) }`
 }
 
+// Opted-in translatable slug → the queries import and the call that fills and de-duplicates it
+// before a save (#5356). Not opted in → both empty, so the handler generates exactly as before.
+function slugPrepareParts(data: Record<string, any>, config: Record<string, any> | null, mode: 'post' | 'patch'): { slugImport: string, slugCall: string } {
+  const { fields, plural, camelCase } = data
+  if (!resolveSlugOptIn({ fields, config, plural, collection: plural })) return { slugImport: '', slugCall: '' }
+  const fn = `prepare${data.layerPascalCase}${data.pascalCasePlural}Slugs`
+  const slugCall = mode === 'post'
+    ? `\n  // Fill and de-duplicate readable-address slugs (#5356)\n  await ${fn}(team.id, dataWithoutId)`
+    : `\n\n  // Fill and de-duplicate readable-address slugs; the row's own slug never counts as taken (#5356)\n  if (body.translations !== undefined || body.slug !== undefined) {\n    await ${fn}(team.id, body, ${camelCase}Id)\n  }`
+  return { slugImport: `, ${fn}`, slugCall }
+}
+
 export function generatePostEndpoint(data: Record<string, any>, config: Record<string, any> | null = null): string {
   const { singular, pascalCase, pascalCasePlural, layerPascalCase, layer, plural, fields } = data
   const prefixedPascalCase = `${layerPascalCase}${pascalCase}`
@@ -248,10 +261,11 @@ export function generatePostEndpoint(data: Record<string, any>, config: Record<s
 
   // Generate imports based on hierarchy needs
   const { assertImport, assertCall } = buildReferenceAsserts(data, prefixedPascalCase, '\n', '\n')
+  const { slugImport, slugCall } = slugPrepareParts(data, config, 'post')
   const imports = hasHierarchy
-    ? `import { create${prefixedPascalCase}, get${prefixedPascalCasePlural}ByIds${assertImport} } from '${queriesPath}'
+    ? `import { create${prefixedPascalCase}, get${prefixedPascalCasePlural}ByIds${assertImport}${slugImport} } from '${queriesPath}'
 import { nanoid } from 'nanoid'`
-    : `import { create${prefixedPascalCase}${assertImport} } from '${queriesPath}'`
+    : `import { create${prefixedPascalCase}${assertImport}${slugImport} } from '${queriesPath}'`
 
   // Generate hierarchy path calculation code if needed
   const hierarchyCalc = hasHierarchy
@@ -317,7 +331,7 @@ export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, bodySchema.parse)
 ${assertCall}
   // body is the validated payload (id is not part of the schema)${hasHierarchy ? ' — we generate the id for path calculation' : ' — the database generates the id'}
-  const dataWithoutId = body
+  const dataWithoutId = body${slugCall}
 ${hierarchyCalc}
 ${dateConversions}  const dbTimer = timing.start('db')
   ${createCall}
@@ -338,9 +352,11 @@ export function generatePatchEndpoint(data: Record<string, any>, config: Record<
   // Add imports based on translation needs
   const queriesPath = '../../../../database/queries'
   const { assertImport, assertCall } = buildReferenceAsserts(data, prefixedPascalCase, '\n\n', '')
+  // after the translations merge, so a summary-only edit keeps the row's slugs (#5356)
+  const { slugImport, slugCall } = slugPrepareParts(data, config, 'patch')
   const imports = hasTranslations
-    ? `import { update${prefixedPascalCase}, get${prefixedPascalCasePlural}ByIds${assertImport} } from '${queriesPath}'`
-    : `import { update${prefixedPascalCase}${assertImport} } from '${queriesPath}'`
+    ? `import { update${prefixedPascalCase}, get${prefixedPascalCasePlural}ByIds${assertImport}${slugImport} } from '${queriesPath}'`
+    : `import { update${prefixedPascalCase}${assertImport}${slugImport} } from '${queriesPath}'`
 
   // Repeater fields reference a named item schema in fieldsSchema; define it
   // locally so the server validation doesn't reference an undefined symbol.
@@ -405,7 +421,7 @@ export default defineEventHandler(async (event) => {
     }${mergedInvariant}
     body.translations = merged
   }`
-    : ''}
+    : ''}${slugCall}
 
   // Only include fields that were actually sent in the request
   const updates: Record<string, any> = {}

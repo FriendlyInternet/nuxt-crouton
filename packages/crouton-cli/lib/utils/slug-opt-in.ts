@@ -58,6 +58,24 @@ function slugLocales(config: Config): SlugOptIn {
   return { locales: [...new Set([...configuredLocales(config), defaultLocale])], defaultLocale }
 }
 
+/**
+ * Readable addresses (#5356): the field an opted-in collection fills its slug from on save —
+ * `display.title`, else `title`. It must be translatable (a slug per language needs a title per
+ * language), so `crouton config` refuses the collection before anything is written.
+ */
+export function resolveSlugTitleField(params: {
+  config: Config
+  plural: string
+  collection: string
+  display?: { title?: string | null } | null
+}): string {
+  const name = params.display?.title || 'title'
+  if (!translatableFields(params.config, params.plural).includes(name)) {
+    throw new Error(`Collection "${params.collection}": readable addresses fill the slug from the title field "${name}", which must be translatable (#5356)`)
+  }
+  return name
+}
+
 export function resolveSlugOptIn(params: {
   fields: SlugField[] | undefined
   config: Config
