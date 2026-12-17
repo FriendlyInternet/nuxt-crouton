@@ -326,6 +326,7 @@ This applies to every agent and sub-agent, and every capture method: Playwright 
 | Change which model a workflow runs on | Edit `.claude/pipeline-models.json` (`light` / `default` / `hard` / `review` / `plan` / `decompose` / `build` — each tier is described in its `_about`) — every workflow reads its tier from it at run time (#2161). Never hard-code a model in a workflow: `node scripts/gen-routing.mjs --check` (CI) fails on one. |
 | Change an agent's model / add a route or tier | Edit `.claude/routing.json` (the model-routing source of truth, #864), then run `node scripts/gen-routing.mjs` (regenerates `writeups/architecture/routing-registry.md`; `--check` also flags drift vs `.claude/agents/*` frontmatter). |
 | Change what the pipeline does (a workflow, a script it runs, an agent prompt, a hook, a pipeline label) | The matching bullet in `docs/pipeline/rules/`: search it for the file name; add, change or remove the bullet, with the why and the ticket. A refactor that changes no behaviour needs no edit. |
+| Add/remove an app with a database (a wrangler.jsonc with d1_databases under apps/, pocs/ or workers/) | Run `node scripts/gen-db-tool-apps.mjs` (refreshes the app dropdown of the db-clone and db-counts workflows; CI runs `--check`) |
 
 ## Claude Code Configuration
 

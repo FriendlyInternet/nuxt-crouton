@@ -170,6 +170,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # (#5366) A POC-only PR skips node-checks, so adding/removing a POC database is checked here.
+      - name: db-clone/db-counts app list up to date (#5366)
+        run: node scripts/gen-db-tool-apps.mjs --check
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - name: Setup Node.js
@@ -596,6 +599,10 @@ jobs:
       # (#3730) No `if: IS_CODE`: a workflow-only PR is the one that adds or renames a workflow.
       - name: Pipeline map up to date (#3730)
         run: node scripts/gen-pipeline-map.mjs --check
+
+      # (#5366) No `if: IS_CODE`: a workflow-only PR may edit the db-clone/db-counts app list.
+      - name: db-clone/db-counts app list up to date (#5366)
+        run: node scripts/gen-db-tool-apps.mjs --check
 
       - name: Extract each `run:` block and lint it
         run: |
