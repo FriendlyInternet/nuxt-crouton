@@ -15,6 +15,7 @@
  */
 import { eq, and, or, asc, inArray } from 'drizzle-orm'
 import { allowedVisibilities, resolveVisibilities } from '../../../utils/page-visibility'
+import { hasSlugAddresses } from '../../../utils/binder-item'
 
 // NOTE: This is a plain (uncached) handler on purpose. The response is
 // auth-dependent (members/admins see more pages via the visibility filter), and
@@ -223,6 +224,13 @@ export default defineEventHandler(async (event) => {
           depth: page.depth,
           path: page.path,
           config
+        }
+
+        // Opted-in binder: the menu links its items by readable slug (#5377).
+        // Top-level (not in `config`) so nav data never round-trips it into a save.
+        const binderCollection = page.pageType === 'pages:collection-binder' ? config?.collection : undefined
+        if (typeof binderCollection === 'string' && binderCollection && hasSlugAddresses(binderCollection)) {
+          result.slugAddresses = true
         }
 
         // Include content + translations when filtering by pageType

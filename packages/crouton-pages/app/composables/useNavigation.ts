@@ -42,7 +42,7 @@ export interface NavigationItem {
   isVirtual?: boolean
 }
 
-import { buildPagePath, buildSlugPath, type MinimalPage } from '../utils/page-path'
+import { buildBinderItemPath, buildPagePath, buildSlugPath, type MinimalPage } from '../utils/page-path'
 
 export function useNavigation(teamSlug?: MaybeRef<string | null>) {
   const route = useRoute()
@@ -166,7 +166,8 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
             id: `virtual-${binder.id}-${item.id}`,
             title: String(title),
             slug: item.id,
-            path: `${binderPath}/${item.id}`,
+            // Readable slug for an opted-in binder (nav row `slugAddresses`), else the id (#5377).
+            path: buildBinderItemPath(binderPath, item, { locale: locale.value, slugAddresses: !!binder.slugAddresses }),
             pageType: 'virtual-binder-item',
             depth: (binder.depth || 0) + 1,
             order: item.order ?? 0,
