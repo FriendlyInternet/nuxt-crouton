@@ -1,0 +1,79 @@
+name: Docs eval
+
+# #3169 — asks Claude the 20 crouton questions in docs/scripts/docs-eval/questions.json through the
+# docs connector and scores each answer (PASS/FAIL per question in the job summary). Manual only:
+# every run spends API credit. Models come from .claude/pipeline-models.json at run time.
+on:
+  workflow_dispatch:
+    inputs:
+      without-docs:
+        description: 'Ask without the docs connector (the baseline)'
+        type: boolean
+        default: false
+      calibrate:
+        description: 'Score the answer key itself (expected must PASS, fail texts must FAIL)'
+        type: boolean
+        default: false
+      only:
+        description: 'Only these question ids (comma-separated; empty = all 20)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ${{ vars.HOSTED_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run the docs eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          WITHOUT_DOCS: ${{ inputs.without-docs }}
+          CALIBRATE: ${{ inputs.calibrate }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -o pipefail
+          args=(--out docs-eval.json)
+          if [ "$WITHOUT_DOCS" = "true" ]; then args+=(--without-docs); fi
+          if [ "$CALIBRATE" = "true" ]; then args+=(--calibrate); fi
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          node docs/scripts/docs-eval/run.mjs "${args[@]}" | tee docs-eval.txt
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo '## Docs eval'
+            echo '```'
+            cat docs-eval.txt 2>/dev/null || echo '(no output)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-eval
+          path: |
+            docs-eval.json
+            docs-eval.txt
+          if-no-files-found: ignore
