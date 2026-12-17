@@ -142,6 +142,13 @@ built-in flag at runtime — don't set one.
 On a staging review build the `github` sink opens one new issue per Send and ignores any
 `githubPr` left on the Worker (#5350). The app name for its `app:` label and log line is baked
 at build from `CROUTON_FEEDBACK_APP_NAME` into server `runtimeConfig.croutonFeedback.appName`.
+On a per-PR preview (build env `CROUTON_FEEDBACK_REVIEW_PR=true` → server `previewBuild`, public
+`croutonFeedbackPreview`) a note with `target: 'issue'` opens its own issue instead of a PR
+comment (#5415); `CROUTON_FEEDBACK_APP_NAME` is baked on PR previews too. The note box shows a
+`UTabs` switch, **This PR** (picked each time it opens) / **New ticket**, with a hint line, only
+when `croutonFeedbackPreview` is true (choice logic in `overlay/noteTarget.ts`); it sends
+`target` only then. Staging and local builds show no switch, and a staging review build always
+opens an issue (#5433).
 
 Every note also carries `URL:` (the full address, cleaned server-side by `safeUrl`: hash
 dropped, values of token/key/code/secret-like params shown as `[removed]`, before the note or
@@ -158,7 +165,7 @@ sink is chosen by `croutonFeedback.sink` (env `NUXT_CROUTON_FEEDBACK_SINK`):
 | `webhook` | generic JSON `POST {annotation, markdown}` | `NUXT_CROUTON_FEEDBACK_WEBHOOK_URL` |
 | `slack` | Slack incoming webhook (Block Kit) | `NUXT_CROUTON_FEEDBACK_SLACK_URL` |
 | `discord` | Discord webhook (embed) | `NUXT_CROUTON_FEEDBACK_DISCORD_URL` |
-| `github` | PR comment; on a staging review build (`stagingReview`) a new issue labelled `app:<app>`, `needs-triage`, `check-log`, with the visit's log line (App token, PAT fallback) | `NUXT_CROUTON_FEEDBACK_GITHUB_*` |
+| `github` | PR comment; on a staging review build (`stagingReview`) a new issue labelled `app:<app>`, `needs-triage`, `check-log`, with the visit's log line; on a per-PR preview build (`previewBuild`) a note sent with `target: 'issue'` also opens one, with `From the preview of #N` and log key `pr<N>` (App token, PAT fallback) | `NUXT_CROUTON_FEEDBACK_GITHUB_*` |
 
 Credentials/URLs stay in **server** `runtimeConfig.croutonFeedback`, never the
 client bundle. Configure via the `croutonFeedback.feedback` module option or env:
@@ -292,8 +299,9 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/components/SpecWalkOverlay.vue` | The non-blocking walk panel — a **stock Nuxt UI `UDrawer` in non-modal mode** (`:modal="false" :overlay="false"`, `direction="bottom"`): no backdrop, so the app stays interactive while you perform each gesture (the reason it isn't a `USlideover`/`UModal`, which trap the page). Content in the `#body` slot; steps, `data-handoff` outline tracker (rAF), verdicts, `lgtm <id>` Export. **Minimize + dismiss via the native handle (#1180):** the drawer's own snap points (`[0.4, 0.92]`) — drag the grab handle down to a peek, up for the full walk, or all the way down to **dismiss** (`open→false`). **No ✕** on the drawer; when dismissed a floating **re-entry pill** (`started && !open`, bottom-centre) re-opens it without the Plan → walk round-trip, and the pill's own ✕ (`end()`) fully leaves the session. State (idx/verdicts/notes/scope) is module-singleton + localStorage, so snapping/dismissing loses nothing. Readable walk text (base-size behaviour, un-muted steps). Standard-utility styling only (no arbitrary Tailwind — see the gotcha). |
 | `src/runtime/overlay/envProfile.ts` | **Environment profile (#1181)** — a dependency-free `readEnvProfile(win?, nav?)` → `{ device, os, browser, viewportW/H, dpr, touch, orientation, ua }` (UA heuristic; `null` on server) + `formatEnv` one-liner. Stamped onto the Spec-walk sign-off export (`specwalk-data.exportText`'s new `env` arg, via `useSpecWalk`) and the Annotate payload (`capture.ts` `Annotation.env` / `buildAnnotation`, via `useAnnotate`), so every sign-off / feedback says WHERE it was checked. Pure + testable. |
 | `src/runtime/plugins/tools/specwalk.client.ts` | Registers the Spec-walk tool + body-mounts its panel (`mountOverlayInBody`, the #1039 lesson). |
-| `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. Never annotates our own UI: `[data-crouton-ui]`, `#eruda`, and `.crouton-ui` (the Developer menu inside the initials menu, and every Annotate toast, which carries that class so a tap on its Open action isn't annotated, #5400) — `isOurs`. Sends the console visit; `send(text, notify)` hands each message to the caller as a Nuxt UI toast (`AnnotateToast`): a linked "Ticket #N créé" (`duration: 0`, an Open action) or a 2.6 s message; a 401 says "Only the review login can send notes here" (#5350, #5375). |
-| `src/runtime/components/AnnotateOverlay.vue` | Annotate overlay — highlight + Nuxt UI comment panel; messages go through the host app's `useToast()` (no hand-built toast: its classes aren't in any app's Tailwind scan, #5375). |
+| `src/runtime/composables/useAnnotate.ts` | Annotate state + DOM select/highlight + POST to `/api/_feedback`. Never annotates our own UI: `[data-crouton-ui]`, `#eruda`, and `.crouton-ui` (the Developer menu inside the initials menu, and every Annotate toast, which carries that class so a tap on its Open action isn't annotated, #5400) — `isOurs`. Sends the console visit; `send(text, notify, target?)` adds `target` to the body only when given, and hands each message to the caller as a Nuxt UI toast (`AnnotateToast`): a linked "Ticket #N créé" (`duration: 0`, an Open action) or a 2.6 s message; a 401 says "Only the review login can send notes here" (#5350, #5375). |
+| `src/runtime/components/AnnotateOverlay.vue` | Annotate overlay — highlight + Nuxt UI comment panel; messages go through the host app's `useToast()` (no hand-built toast: its classes aren't in any app's Tailwind scan, #5375); on a per-PR preview (`public.croutonFeedbackPreview`) a This PR / New ticket `UTabs` switch above Send (#5433). |
+| `src/runtime/overlay/noteTarget.ts` | Pure note-target choice (#5433): `NoteTarget`, `DEFAULT_NOTE_TARGET` (`'pr'`), `NOTE_TARGET_ITEMS`, `noteTargetHint`, `targetToSend(previewFlag, choice)` (the choice only when the flag is `true`). Unit-tested. |
 | `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` + `safeUrl` (selector / source-file / Markdown / address cleaning). Unit-tested. |
 | `src/runtime/transform/sourceStamp.ts` | Build-time `data-feedback-src` stamper (compiler transform). Unit-tested. |
 | `src/runtime/server/api/feedback.post.ts` | `POST /api/_feedback` → validates + dispatches to the configured sink. Requires the note text and page only; a missing element becomes `body`, so a tap on empty space is still sent (#5409). |

@@ -375,8 +375,13 @@ jobs:
           # STAGING REVIEW GUARD (#5295) — build-time only (no NUXT_ prefix, so the Worker's
           # runtime env cannot switch it off). Never on a run with review-pr set.
           CROUTON_FEEDBACK_STAGING_REVIEW: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && 'true' || '' }}
-          # The app name for a staging note's issue: its `app:` label and log line (#5350).
-          CROUTON_FEEDBACK_APP_NAME: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && inputs.app || '' }}
+          # The app name for a note's issue: its `app:` label and log line (#5350). Baked on
+          # staging review builds and PR previews (#5415) — same gate as NUXT_PUBLIC_CROUTON_REVIEW.
+          CROUTON_FEEDBACK_APP_NAME: ${{ (inputs.environment == 'staging' && (inputs['review-pr'] != '' || (inputs['staging-review-tools'] && inputs['review-pr'] == ''))) && inputs.app || '' }}
+          # PER-PR PREVIEW FLAG (#5415) — build-time only: a note may then go to a new issue
+          # instead of the PR. Needs the PR event too: a dispatch with review-pr deploys to
+          # shared staging (PR_NUM empty below), so it is not a preview.
+          CROUTON_FEEDBACK_REVIEW_PR: ${{ (inputs.environment == 'staging' && inputs['review-pr'] != '' && github.event.pull_request.number) && 'true' || '' }}
           # The commit a feedback note's `Build:` line links to (#5359) — the PR head, not the
           # merge commit checkout builds. Same gate as NUXT_PUBLIC_CROUTON_REVIEW above.
           CROUTON_FEEDBACK_BUILD_SHA: ${{ (inputs.environment == 'staging' && (inputs['review-pr'] != '' || (inputs['staging-review-tools'] && inputs['review-pr'] == ''))) && (github.event.pull_request.head.sha || github.sha) || '' }}

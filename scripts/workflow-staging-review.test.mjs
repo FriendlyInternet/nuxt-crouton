@@ -63,14 +63,31 @@ test('the build-time guard flag is SOR-gated; the overlay flag still turns on fo
   assert.match(overlay[0], SOR)
 })
 
-// covers: T4 (#5350) — the app name is baked only on the staging-only build, next to the guard flag.
-test('CROUTON_FEEDBACK_APP_NAME comes from inputs.app, SOR-gated, on the same build step as the guard flag', () => {
+// covers: T4 (#5350, widened by #5415) — the app name is baked on staging review builds AND
+// PR previews: the same gate as NUXT_PUBLIC_CROUTON_REVIEW / CROUTON_FEEDBACK_BUILD_SHA.
+test('CROUTON_FEEDBACK_APP_NAME comes from inputs.app, gated like CROUTON_FEEDBACK_BUILD_SHA, on the build step', () => {
   const name = lines.filter(l => /^\s+CROUTON_FEEDBACK_APP_NAME:/.test(l))
   assert.equal(name.length, 1)
-  assert.match(name[0], new RegExp(`inputs.environment == 'staging' && ${SOR.source}\\) && inputs\\.app \\|\\| ''`))
+  const overlay = lines.find(l => /^\s+NUXT_PUBLIC_CROUTON_REVIEW:/.test(l))
+  const gate = overlay.match(/\$\{\{ (\(.*\)) && 'true' \|\| '' \}\}/)[1]
+  assert.ok(name[0].includes(`\${{ ${gate} && inputs.app || '' }}`), name[0].trim())
+  const sha = lines.find(l => /^\s+CROUTON_FEEDBACK_BUILD_SHA:/.test(l))
+  assert.ok(sha.includes(`\${{ ${gate} && `), sha.trim())
   const build = step("Deploy (build → migrate/deploy in the app's order; PR previews deploy then migrate)")
   assert.match(build, /^\s+CROUTON_FEEDBACK_STAGING_REVIEW:/m)
   assert.match(build, /^\s+CROUTON_FEEDBACK_APP_NAME:/m)
+})
+
+// covers: T4 (#5415) — the per-PR preview flag needs review-pr AND a real PR event: a dispatch
+// with review-pr deploys to shared staging, so it is not a preview.
+test('CROUTON_FEEDBACK_REVIEW_PR is set once, on the build step, only for a real PR preview', () => {
+  const flag = lines.filter(l => /^\s+CROUTON_FEEDBACK_REVIEW_PR:/.test(l))
+  assert.equal(flag.length, 1)
+  assert.ok(flag[0].includes("inputs['review-pr'] != ''"), flag[0].trim())
+  assert.ok(flag[0].includes('github.event.pull_request.number'), flag[0].trim())
+  assert.ok(flag[0].includes("inputs.environment == 'staging'"), flag[0].trim())
+  const build = step("Deploy (build → migrate/deploy in the app's order; PR previews deploy then migrate)")
+  assert.match(build, /^\s+CROUTON_FEEDBACK_REVIEW_PR:/m)
 })
 
 // covers: T5 (#5359) — the note's Build line names the PR head, under the overlay flag's gate.

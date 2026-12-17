@@ -143,6 +143,62 @@ describe('github sink', () => {
     })
   })
 
+  // covers: T1 (#5415) — on a per-PR preview a note may go to a new issue instead of the PR.
+  describe('per-PR preview: target routes a note to its PR or a new issue', () => {
+    const preview = (extra: Record<string, unknown> = {}) => ctx({
+      githubPr: '5', appName: 'velo', previewBuild: true, githubToken: 'pat', githubRepository: 'o/r', ...extra
+    })
+    const visitAnn: Annotation = { ...annotation, commentText: 'Wrong colour', visit: { session: '8vpxq0yg', start: Date.now() - 60_000 } }
+    const calls = () => (g.$fetch as ReturnType<typeof vi.fn>).mock.calls
+    const urls = () => calls().map(c => String(c[0]))
+    beforeEach(() => {
+      g.$fetch = vi.fn(async (url: string) => url.endsWith('/comments')
+        ? { html_url: 'https://github.com/o/r/pull/5#issuecomment-1' }
+        : { html_url: 'https://github.com/o/r/issues/88', number: 88 })
+    })
+
+    it('(a) preview build + target issue → one new issue, never a PR comment', async () => {
+      const res = await githubSink({ ...visitAnn, target: 'issue' }, '# md', preview())
+      expect(res).toEqual({ ok: true, data: { issueUrl: 'https://github.com/o/r/issues/88', issueNumber: 88 } })
+      expect(urls()).toEqual(['https://api.github.com/repos/o/r/issues'])
+      const body = calls()[0][1].body
+      expect(body.body).toContain('# md')
+      expect(body.body).toContain('From the preview of #5')
+      expect(body.labels).toEqual(['app:velo', 'needs-triage', 'check-log'])
+      const parsed = parseLogLine(body.body)
+      expect(parsed.error).toBeNull()
+      expect(parsed.data).toMatchObject({ app: 'velo', key: 'pr5', session: '8vpxq0yg' })
+    })
+
+    it.each([false, undefined])('(b) PR set but previewBuild=%s + target issue → PR comment, no issue', async (flag) => {
+      const res = await githubSink({ ...visitAnn, target: 'issue' }, '# md', preview({ previewBuild: flag }))
+      expect(res.ok).toBe(true)
+      expect(res.data?.commentUrl).toContain('issuecomment')
+      expect(urls()).toEqual(['https://api.github.com/repos/o/r/issues/5/comments'])
+    })
+
+    it.each(['pr', undefined] as const)('(c) target %s → PR comment, no issue', async (target) => {
+      const res = await githubSink({ ...visitAnn, target }, '# md', preview())
+      expect(res.data?.commentUrl).toContain('issuecomment')
+      expect(urls()).toEqual(['https://api.github.com/repos/o/r/issues/5/comments'])
+    })
+
+    it.each(['pr', 'issue', undefined] as const)('(d) stagingReview opens an issue whatever target says (%s), key staging', async (target) => {
+      await githubSink({ ...visitAnn, target }, '# md', preview({ stagingReview: true }))
+      expect(urls()).toEqual(['https://api.github.com/repos/o/r/issues'])
+      const body = calls()[0][1].body.body
+      expect(body).not.toContain('From the preview')
+      expect(parseLogLine(body).data).toMatchObject({ key: 'staging' })
+    })
+
+    it('a non-numeric PR still opens the issue but writes no pr<N> log line', async () => {
+      await githubSink({ ...visitAnn, target: 'issue' }, '# md', preview({ githubPr: 'x5' }))
+      expect(urls()).toEqual(['https://api.github.com/repos/o/r/issues'])
+      expect(calls()[0][1].body.body).not.toMatch(/· pr/)
+      expect(parseLogLine(calls()[0][1].body.body).data).toBeFalsy()
+    })
+  })
+
   it('never echoes the token in a failure message', async () => {
     g.$fetch = vi.fn(async () => { throw Object.assign(new Error('boom'), { statusCode: 403 }) })
     const res = await githubSink(annotation, '# md', ctx({ githubToken: 'super-secret-pat', githubRepository: 'o/r', githubPr: '5' }))

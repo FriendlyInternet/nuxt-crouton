@@ -34,6 +34,8 @@ export interface Annotation {
   createdAt: string
   /** The console visit it was sent from (#5350) — set by Annotate on dev/review builds only. */
   visit?: { session: string, start: number }
+  /** Where a note from a PR preview goes (#5415): its PR (default) or a new issue. */
+  target?: 'pr' | 'issue'
   /**
    * Full page address (origin + path + query, no hash) (#5359). The server cleans it
    * with `safeUrl` before the note or any sink sees it.
