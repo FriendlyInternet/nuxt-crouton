@@ -17,7 +17,10 @@
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { appendFileSync } from 'node:fs'
-import { resolveAppDb, queryD1Json, isUserTable } from './lib/wrangler-d1.mjs'
+import { resolveAppDb, queryD1Json, isUserTable, countTables, assertNoFailures } from './lib/wrangler-d1.mjs'
+
+// The per-table counting lives in lib/wrangler-d1.mjs (db-clone uses it too); re-exported for callers + tests.
+export { planCounts, countTables, assertNoFailures } from './lib/wrangler-d1.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -112,32 +115,6 @@ export function formatBookingQuantity(rows) {
     '|---|---:|',
     ...AMOUNTS.map(a => `| ${a} | ${byAmount.get(a) ?? 0} |`)
   ]
-}
-
-/** One `SELECT COUNT(*)` statement per user table (a single UNION ALL let one bad table sink the report). */
-export function planCounts(names) {
-  return names.filter(isUserTable).map(t => ({
-    table: t,
-    sql: `SELECT COUNT(*) AS n FROM "${t.replace(/"/g, '""')}"`
-  }))
-}
-
-/** Run one COUNT per table; a failing table is recorded (with its error), not fatal. */
-export function countTables(dbName, tables, query) {
-  return planCounts(tables).map(({ table, sql }) => {
-    try {
-      const rows = query(sql)
-      return { table, n: Number(rows[0]?.n ?? 0) }
-    } catch (err) {
-      return { table, n: 0, error: String(err.message).split('\n').slice(0, 6).join(' | ') }
-    }
-  })
-}
-
-/** Throw naming every failed table, so the script still exits 1. */
-export function assertNoFailures(results) {
-  const failed = results.filter(r => r.error)
-  if (failed.length) throw new Error(`${failed.length} table(s) failed: ${failed.map(r => r.table).join(', ')}`)
 }
 
 /** Append a markdown table to GITHUB_STEP_SUMMARY when running in Actions. */

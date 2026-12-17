@@ -501,8 +501,10 @@ test('T8 a staging target still drops and imports the raw dump', async () => {
  * A stub wrangler whose prod target is a real in-memory SQLite db (foreign keys ON, like D1):
  * every `execute --file` runs that file against it, and `queryJson` queries it. `afterImport`
  * can tamper with the target right after the import (a failed statement, a trigger).
+ * Like D1, a compound SELECT with more than 4 `UNION ALL` is refused (#5406); `failCountFor`
+ * makes the per-table COUNT of that one table throw.
  */
-function prodCopyDeps(fixtureDump, { afterImport } = {}) {
+function prodCopyDeps(fixtureDump, { afterImport, failCountFor } = {}) {
   const target = new DatabaseSync(':memory:')
   target.exec('CREATE TABLE "old_prod_table" ("id" text PRIMARY KEY); INSERT INTO "old_prod_table" VALUES (\'x\');')
   const imports = []
@@ -522,6 +524,8 @@ function prodCopyDeps(fixtureDump, { afterImport } = {}) {
   s.deps.queryJson = (db, sql) => {
     s.calls.push(['query', db, sql])
     assert.equal(db, 'kdm-db')
+    if ((sql.match(/UNION ALL/gi) || []).length > 4) throw new Error('too many terms in compound SELECT: SQLITE_ERROR [code: 7500]')
+    if (failCountFor && sql === `SELECT COUNT(*) AS n FROM "${failCountFor}"`) throw new Error(`no such table: ${failCountFor}`)
     return target.prepare(sql).all()
   }
   return { ...s, target, imports }
@@ -590,6 +594,50 @@ test('T8 a real prod copy whose row counts differ after the import returns 1 and
   assert.match(out, /Row counts after the import differ from the plan/)
   assert.match(out, /pages_pages: planned \d+, got \d+/)
   assert.doesNotMatch(out, /user: planned/)
+  assert.doesNotMatch(out, /✅ Done/)
+})
+
+const countQueries = calls => calls.filter(c => c[0] === 'query' && /^SELECT COUNT\(\*\) AS n FROM "/.test(c[2]))
+
+// covers: T12
+test('T12 a launch copy of kdm\'s full schema under a D1-like UNION ALL cap counts each table on its own and matches', async () => {
+  const dump = creationOrderDump(buildFixture(seedMixed))
+  const s = prodCopyDeps(dump)
+  const code = await run(PROD_COPY, s.deps)
+  assert.equal(code, 0, s.logs.join('\n'))
+  assert.match(s.logs.join('\n'), /row counts match/)
+  const m = s.logs.join('\n').match(/\((\d+) table\(s\), row counts match\)/)
+  const planned = Number(m[1])
+  assert.ok(planned > 4, `fixture plans ${planned} tables — must exceed the cap to prove anything`)
+  const counts = countQueries(s.calls)
+  assert.equal(counts.length, planned)
+  assert.equal(new Set(counts.map(c => c[2])).size, planned)
+  for (const c of s.calls.filter(c => c[0] === 'query')) assert.doesNotMatch(c[2], /UNION/i)
+})
+
+// covers: T13
+test('T13 under the cap, one table that differs after the import exits 1 and names it', async () => {
+  const dump = creationOrderDump(buildFixture(seedMixed))
+  const s = prodCopyDeps(dump, { afterImport: t => t.exec('DELETE FROM "pages_pages" WHERE id = \'p-a-real\'') })
+  assert.equal(await run(PROD_COPY, s.deps), 1)
+  const out = s.logs.join('\n')
+  const m = out.match(/pages_pages: planned (\d+), got (\d+)/)
+  assert.ok(m, out)
+  assert.equal(Number(m[2]), Number(m[1]) - 1)
+  assert.doesNotMatch(out, /✅ Done/)
+  assert.doesNotMatch(out, /too many terms/)
+})
+
+// covers: T14
+test('T14 a COUNT that fails for one table exits 1 naming the table and its error, never as a count of 0', async () => {
+  const dump = creationOrderDump(buildFixture(seedMixed))
+  const s = prodCopyDeps(dump, { failCountFor: 'pages_versions' })
+  assert.equal(await run(PROD_COPY, s.deps), 1)
+  const out = s.logs.join('\n')
+  assert.match(out, /Could not count 1 table\(s\) after the import/)
+  assert.match(out, /pages_versions: no such table: pages_versions/)
+  assert.doesNotMatch(out, /pages_versions: planned/)
+  assert.doesNotMatch(out, /row counts match/)
   assert.doesNotMatch(out, /✅ Done/)
 })
 
