@@ -40,6 +40,8 @@ beforeEach(() => {
     sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
   }))
   vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
+  // Layout.vue reads the store registry for groups (#5264); none registered here.
+  vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({ get: () => undefined, list: () => [] }))
 })
 
 const mounted: VueWrapper[] = []

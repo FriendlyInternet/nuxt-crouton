@@ -10,6 +10,7 @@
  * Throwaway spike contract — the production tree lands in Sprint 3 (#706) on the
  * new `layout_configs` table.
  */
+import type { CroutonLayoutBlockConfigField } from './layout-block'
 
 export interface LayoutNodeBase {
   /** Default size of this node within its parent split, as a percentage. */
@@ -291,4 +292,10 @@ export interface CroutonLayoutStoreDefinition<S = any> {
   setup: (ctx: LayoutStoreContext) => S
   /** Keyed by block id. */
   feeds: Record<string, CroutonLayoutStoreFeed<S>>
+  /**
+   * Group settings (#5264), saved in `tree.sources[<source>].options`; shown in the
+   * editor's Group section for every leaf with that source. Same field shape as a
+   * block's `configSchema`.
+   */
+  optionsSchema?: CroutonLayoutBlockConfigField[]
 }
