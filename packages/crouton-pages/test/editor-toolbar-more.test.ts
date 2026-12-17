@@ -172,7 +172,7 @@ const tapMore = async (w: ReturnType<typeof mountToolbar>) => {
 }
 
 const moreButton = (w: ReturnType<typeof mountToolbar>) => w.find('button[data-review="editor-more"]')
-const statusChip = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-status-mark"] [data-chip]')
+const statusChip = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-status-mark"] [data-status-dot]')
 const statusBadge = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-status-mark"] [data-badge]')
 const visibilityMark = (w: ReturnType<typeof mountToolbar>) => moreButton(w).find('[data-review="editor-visibility-mark"]')
 
@@ -186,8 +186,9 @@ describe('⋯ shows the current status and visibility (#5416)', () => {
     expect(more.find('[data-review="editor-status-mark"]').exists()).toBe(true)
 
     const chip = statusChip(w)
-    expect(chip.attributes('color')).toBe('warning')
-    expect(chip.classes()).toContain('@md:hidden')
+    expect(chip.element.tagName).toBe('SPAN')
+    expect(chip.attributes('data-color')).toBe('warning')
+    expect(chip.classes()).toEqual(expect.arrayContaining(['@md:hidden', 'rounded-full', 'size-2.5', 'bg-(--ui-warning)']))
     const badge = statusBadge(w)
     expect(badge.attributes('color')).toBe('warning')
     expect(badge.classes()).toEqual(expect.arrayContaining(['hidden', '@md:inline-flex']))
@@ -252,7 +253,7 @@ describe('⋯ shows the current status and visibility (#5416)', () => {
   it('create mode shows the draft mark and no « Ouvrir »', () => {
     isPhone.value = true
     const w = mountToolbar({ action: 'create', status: 'draft', publicUrl: null, pageId: null })
-    expect(statusChip(w).attributes('color')).toBe('warning')
+    expect(statusChip(w).attributes('data-color')).toBe('warning')
     expect(w.find('[data-review="editor-open"]').exists()).toBe(false)
   })
 
@@ -264,14 +265,14 @@ describe('⋯ shows the current status and visibility (#5416)', () => {
       visibility: 'members',
       'onUpdate:status': (s: string) => w.setProps({ status: s })
     })
-    expect(statusChip(w).attributes('color')).toBe('success')
+    expect(statusChip(w).attributes('data-color')).toBe('success')
     expect(statusBadge(w).attributes('color')).toBe('success')
     expect(statusBadge(w).text()).toBe('pages.status.published')
     expect(visibilityMark(w).attributes('name')).toBe('i-lucide-users')
     expect(moreButton(w).attributes('aria-label')).toBe('common.more · pages.status.published · pages.visibility.members')
 
     await w.setProps({ status: 'archived', visibility: 'hidden' })
-    expect(statusChip(w).attributes('color')).toBe('error')
+    expect(statusChip(w).attributes('data-color')).toBe('error')
     expect(statusBadge(w).attributes('color')).toBe('error')
     expect(statusBadge(w).text()).toBe('pages.status.archived')
     expect(visibilityMark(w).attributes('name')).toBe('i-lucide-eye-off')
@@ -279,7 +280,7 @@ describe('⋯ shows the current status and visibility (#5416)', () => {
 
     await tapMore(w)
     await w.find('[data-review="editor-more-status-draft"]').trigger('click')
-    expect(statusChip(w).attributes('color')).toBe('warning')
+    expect(statusChip(w).attributes('data-color')).toBe('warning')
   })
 })
 

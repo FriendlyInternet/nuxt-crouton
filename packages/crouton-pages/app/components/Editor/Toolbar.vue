@@ -158,6 +158,14 @@ const visibilityConfig: Record<string, VisibilityConfigEntry> = {
 // The ⋯ button's marks (#5416): always the current status and visibility
 const statusColor = computed<StatusColor | 'neutral'>(() => statusConfig[props.status]?.color ?? 'neutral')
 const statusLabel = computed(() => statusConfig[props.status]?.label ?? props.status)
+// A plain 10px dot, centred inline with the globe and ⋯ (#5416); static token classes so Tailwind sees them
+const statusDotClasses: Record<StatusColor | 'neutral', string> = {
+  warning: 'bg-(--ui-warning)',
+  success: 'bg-(--ui-success)',
+  error: 'bg-(--ui-error)',
+  neutral: 'bg-(--ui-text-muted)',
+}
+const statusDotClass = computed(() => statusDotClasses[statusColor.value])
 const visibilityIcon = computed(() => visibilityConfig[props.visibility]?.icon ?? 'i-lucide-eye')
 const stateLabel = computed(() => [
   t('common.more', 'More'),
@@ -440,7 +448,7 @@ const languageItems = computed(() => [
       data-review="editor-more"
       @click="moreOpen = true"
     >
-      <span class="flex items-center gap-1" data-review="editor-status-mark"><UChip standalone :color="statusColor" class="@md:hidden" /><UBadge variant="subtle" size="sm" :color="statusColor" class="hidden @md:inline-flex">{{ statusLabel }}</UBadge></span>
+      <span class="flex items-center gap-1" data-review="editor-status-mark"><span :class="['@md:hidden inline-block size-2.5 shrink-0 rounded-full', statusDotClass]" :data-color="statusColor" data-status-dot /><UBadge variant="subtle" size="sm" :color="statusColor" class="hidden @md:inline-flex">{{ statusLabel }}</UBadge></span>
       <UIcon :name="visibilityIcon" class="size-4" data-review="editor-visibility-mark" />
     </UButton>
     <UDropdownMenu v-else :items="overflowItems" :content="{ align: 'end' }">
@@ -453,7 +461,7 @@ const languageItems = computed(() => [
         :aria-label="stateLabel"
         data-review="editor-more"
       >
-        <span class="flex items-center gap-1" data-review="editor-status-mark"><UChip standalone :color="statusColor" class="@md:hidden" /><UBadge variant="subtle" size="sm" :color="statusColor" class="hidden @md:inline-flex">{{ statusLabel }}</UBadge></span>
+        <span class="flex items-center gap-1" data-review="editor-status-mark"><span :class="['@md:hidden inline-block size-2.5 shrink-0 rounded-full', statusDotClass]" :data-color="statusColor" data-status-dot /><UBadge variant="subtle" size="sm" :color="statusColor" class="hidden @md:inline-flex">{{ statusLabel }}</UBadge></span>
         <UIcon :name="visibilityIcon" class="size-4" data-review="editor-visibility-mark" />
       </UButton>
     </UDropdownMenu>
