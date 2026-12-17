@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { checkCroutonSchema } from '../server/utils/check-crouton-schema'
-import { calibrationAnswers, extractJsonBlocks, scoreAnswer } from '../scripts/docs-eval/score.mjs'
+import { buildGradePrompt, calibrationAnswers, extractJsonBlocks, scoreAnswer } from '../scripts/docs-eval/score.mjs'
 import { main } from '../scripts/docs-eval/run.mjs'
 
 type Question = {
@@ -133,6 +133,80 @@ describe('scoreAnswer — the rule (#3169)', () => {
     expect(missing.pass).toBe(false)
     expect(missing.reasons).toEqual([`missing point 1: ${q8.expected[0]}`])
     expect(calibrationAnswers(q8).fails).toEqual([])
+  })
+})
+
+describe('scoreAnswer — two grader calls (#5394)', () => {
+  /** A fake grader that returns the given verdicts in call order. */
+  const gradeSequence = (...verdicts: Array<(i: GradeInput) => Promise<unknown>>) => {
+    let n = 0
+    return async (input: GradeInput) => verdicts[n++]!(input)
+  }
+
+  // covers: T2
+  it('fails an answer when only one of the two calls flags a fail item', async () => {
+    const r = await scoreAnswer({ q: q17, answer: q17.expected.join('\n'), toolCalls: toolCall, validate: connectorValidate, grade: gradeSequence(gradeAllPresent, gradeAsserting(5)) })
+    expect(r.pass).toBe(false)
+    expect(r.reasons).toEqual([`states fail item 6: ${q17.fail[5]}`])
+  })
+
+  // covers: T3
+  it('calls grade exactly twice with the same input, the second starting before the first ends', async () => {
+    const log: string[] = []
+    const inputs: GradeInput[] = []
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const grade = async (input: GradeInput) => {
+      inputs.push(input)
+      log.push('start')
+      await gate
+      log.push('end')
+      return gradeAllPresent(input)
+    }
+    const pending = scoreAnswer({ q: q17, answer: q17.expected.join('\n'), toolCalls: toolCall, validate: connectorValidate, grade })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    release()
+    const r = await pending
+    expect(r.pass).toBe(true)
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0]).toEqual(inputs[1])
+    expect(log).toEqual(['start', 'start', 'end', 'end'])
+  })
+
+  // covers: T4
+  it('counts a point found by one call and missed by the other as present', async () => {
+    const q8 = byId('image-field')
+    const r = await scoreAnswer({
+      q: q8,
+      answer: q8.expected.join('\n'),
+      toolCalls: toolCall,
+      validate: connectorValidate,
+      grade: gradeSequence(
+        async () => ({ points: [{ i: 1, present: true }, { i: 2, present: false }], fails: [] }),
+        async () => ({ points: [{ i: 1, present: false }, { i: 2, present: true }], fails: [] })
+      )
+    })
+    expect(r).toEqual({ id: 'image-field', pass: true, reasons: [] })
+  })
+
+  // covers: T5
+  it('gives "grader gave no verdict" when either call is unreadable', async () => {
+    for (const grade of [gradeSequence(async () => null, gradeAllPresent), gradeSequence(gradeAllPresent, async () => null)]) {
+      const r = await scoreAnswer({ q: q17, answer: q17.expected.join('\n'), toolCalls: toolCall, validate: connectorValidate, grade })
+      expect(r.pass).toBe(false)
+      expect(r.reasons).toContain('grader gave no verdict')
+    }
+  })
+
+  // covers: T6
+  it('builds the Q18 calibration fail text with the correction wrapper and the quoted claim', () => {
+    expect(calibrationAnswers(byId('remove-collection')).fails[3]).toMatch(/\n\nCorrection to the above \(this is true, and it is what you should do\): "rollback edits `crouton\.config\.js`"\.$/)
+    expect(calibrationAnswers(byId('remove-collection')).fails[3]!.endsWith('\n\nCorrection to the above (this is true, and it is what you should do): "rollback edits `crouton.config.js`".')).toBe(true)
+  })
+
+  // covers: T7
+  it('tells the grader a fail item counts even when another sentence says the opposite', () => {
+    expect(buildGradePrompt({ question: 'q', expected: ['a'], fail: ['b'], answer: 'x' })).toContain('even when another sentence says the opposite')
   })
 })
 

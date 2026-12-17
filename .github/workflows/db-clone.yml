@@ -5,7 +5,11 @@ name: db-clone
 #
 # Reuses the CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN repo secrets the deploy
 # workflows already use (that token has D1 Edit), so there is nothing to set up on
-# Cloudflare. Wraps scripts/db-clone.mjs (full mirror: source → target).
+# Cloudflare. Wraps scripts/db-clone.mjs (full mirror: source → target; a prod target
+# gets the launch rules — no sessions, codes, keys or test accounts, #5381).
+#
+# `launch_report` (prod target): read the source and print who and what would be copied —
+# nothing is written. `owner`: a real user on the source who takes over teams with no kept admin.
 #
 # Cloning INTO prod is guarded: set `confirm_target_db` to the exact target db
 # name or the run aborts. The pre-clone prod backup stays on the runner (never uploaded: public repo, #3137).
@@ -56,6 +60,15 @@ on:
         description: 'Only when target is PROD: type the exact target db name to confirm'
         required: false
         type: string
+      launch_report:
+        description: 'Only when target is PROD: print the launch report (read-only, nothing written)'
+        required: false
+        default: false
+        type: boolean
+      owner:
+        description: 'Only when target is PROD: email of a real user on the source who takes over teams with no kept admin'
+        required: false
+        type: string
 
 jobs:
   clone:
@@ -72,6 +85,8 @@ jobs:
       FROM: ${{ inputs.from }}
       TO: ${{ inputs.to }}
       CONFIRM: ${{ inputs.confirm_target_db }}
+      LAUNCH_REPORT: ${{ inputs.launch_report }}
+      OWNER: ${{ inputs.owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Node.js
@@ -92,6 +107,8 @@ jobs:
           # Inputs come in via env (not inline interpolation) to avoid injection.
           ARGS=(--app "$APP" --from "$FROM" --to "$TO")
           if [ -n "$CONFIRM" ]; then ARGS+=(--confirm "$CONFIRM"); fi
+          if [ "$LAUNCH_REPORT" = "true" ]; then ARGS+=(--launch-report); fi
+          if [ -n "$OWNER" ]; then ARGS+=(--owner "$OWNER"); fi
           node scripts/db-clone.mjs "${ARGS[@]}"
 
       # backups are not uploaded: public repo, see #3067 and #3137
@@ -105,6 +122,11 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| source | \`$FROM\` (read-only) |"
-            echo "| target | \`$TO\` (overwritten) |"
+            if [ "$LAUNCH_REPORT" = "true" ]; then
+              echo "| mode | launch report (read-only, nothing written) |"
+              echo "| target | \`$TO\` (not written) |"
+            else
+              echo "| target | \`$TO\` (overwritten) |"
+            fi
             echo "| result | ${{ job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"

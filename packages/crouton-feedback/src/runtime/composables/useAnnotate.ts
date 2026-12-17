@@ -38,6 +38,8 @@ const sending = ref(false)
 export type AnnotateToast = {
   title: string
   duration?: number
+  /** Always `crouton-ui`: marks the teleported toast as overlay UI so a tap on it isn't annotated (#5400). */
+  class?: string
   actions?: { label: string, to: string, target: '_blank' }[]
 }
 
@@ -130,13 +132,13 @@ type AnswerData = NonNullable<FeedbackAnswer['data']>
 
 /** A plain message, gone after 2.6 s. */
 function message(title: string): AnnotateToast {
-  return { title, duration: 2600 }
+  return { title, duration: 2600, class: CROUTON_UI_CLASS }
 }
 
 /** A successful send: a linked ticket on a staging review build (stays until closed), else "Sent ✓". */
 function toastForOk(data: AnswerData): AnnotateToast {
   if (typeof data.issueUrl === 'string') {
-    return { title: `Ticket #${data.issueNumber} créé`, duration: 0, actions: [{ label: 'Open', to: data.issueUrl, target: '_blank' }] }
+    return { title: `Ticket #${data.issueNumber} créé`, duration: 0, class: CROUTON_UI_CLASS, actions: [{ label: 'Open', to: data.issueUrl, target: '_blank' }] }
   }
   return message('Sent ✓')
 }

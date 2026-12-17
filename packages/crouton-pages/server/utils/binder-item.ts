@@ -74,11 +74,14 @@ async function fetchRow(entry: CollectionQueries, teamId: string, itemId: string
   return item as Row
 }
 
+/** How the row is fetched: by id (`fetchRow`) or by address (`fetchRowByAddress`, #4424). 404 on a miss. */
+type Lookup = (entry: CollectionQueries, teamId: string, segment: string) => Promise<Row>
+
 /** Public binder: the public item endpoint's rules. */
-async function findPublicItem(entry: CollectionQueries, access: Access, teamId: string, itemId: string): Promise<Row> {
+async function findPublicItem(entry: CollectionQueries, access: Access, teamId: string, itemId: string, lookup: Lookup): Promise<Row> {
   // Members-only rows must never be served anonymously (#3380) — refuse before any query
   if (isOwnList(access)) notFound()
-  const item = await fetchRow(entry, teamId, itemId)
+  const item = await lookup(entry, teamId, itemId)
   if (isUnpublished(item)) notFound()
   return item
 }
@@ -137,10 +140,10 @@ async function requireReadOthers(event: any, access: Access, teamId: string, use
 }
 
 /** Non-public binder: the team `?ids=` route's rules. */
-async function findMemberItem(opts: FindBinderItemOptions, entry: CollectionQueries, access: Access): Promise<Row> {
+async function findMemberItem(opts: FindBinderItemOptions, entry: CollectionQueries, access: Access, lookup: Lookup): Promise<Row> {
   const { event, database, authSchema, teamId, itemId } = opts
   const userId = await requireMemberUserId(event, database, authSchema, teamId)
-  const row = await fetchRow(entry, teamId, itemId)
+  const row = await lookup(entry, teamId, itemId)
   if (isOwnList(access) && row.owner !== userId) await requireReadOthers(event, access, teamId, userId)
   return row
 }
@@ -155,11 +158,101 @@ function unlistedCollection(isPublic: boolean): null {
   return null
 }
 
-export async function findBinderItem(opts: FindBinderItemOptions): Promise<Row | null> {
+/** The shared refusals around a row lookup: public binder rules, else member rules. */
+async function findItem(opts: FindBinderItemOptions, lookup: Lookup): Promise<Row | null> {
   const entry = registryEntry(opts.collection)
   if (!entry) return unlistedCollection(opts.isPublic)
   const access = await loadAccess(entry)
   return opts.isPublic
-    ? findPublicItem(entry, access, opts.teamId, opts.itemId)
-    : findMemberItem(opts, entry, access)
+    ? findPublicItem(entry, access, opts.teamId, opts.itemId, lookup)
+    : findMemberItem(opts, entry, access, lookup)
+}
+
+export async function findBinderItem(opts: FindBinderItemOptions): Promise<Row | null> {
+  return findItem(opts, fetchRow)
+}
+
+// ── Readable item addresses (#4424) ─────────────────────────────────────────
+
+export interface FindBinderItemByAddressOptions extends FindBinderItemOptions {
+  /** The page's language. */
+  locale: string
+  /** The site's default language (`croutonI18n.defaultLocale`). */
+  defaultLocale: string
+}
+
+/**
+ * The row an address segment names: for a collection with an opted-in slug
+ * (`getBySlug`), its slug in the page's language, then in the default language,
+ * then its id; otherwise its id. `getBySlug` is called without an owner — the
+ * refusals around this lookup decide who may see the row. 404 on a miss.
+ */
+async function fetchRowByAddress(entry: CollectionQueries, teamId: string, segment: string, locales: string[]): Promise<Row> {
+  return (await findBySlug(entry, teamId, segment, locales)) ?? fetchRow(entry, teamId, segment)
+}
+
+/** The row whose slug in the first matching language is `segment`; null without `getBySlug` or a match. */
+async function findBySlug(entry: CollectionQueries, teamId: string, segment: string, locales: string[]): Promise<Row | null> {
+  if (!entry.getBySlug) return null
+  const bySlug = await entry.getBySlug()
+  for (const loc of locales) {
+    const row = await bySlug(teamId, loc, segment)
+    if (row) return row as Row
+  }
+  return null
+}
+
+/** The page's language, then the default language (once when they are the same). */
+function slugLocales(locale: string, defaultLocale: string): string[] {
+  return [...new Set([locale, defaultLocale])]
+}
+
+/**
+ * Like `findBinderItem`, but the last address segment may be the item's readable
+ * slug. Same refusals: a slug address never shows an item the id address would
+ * refuse. Only the page route uses this — the public JSON item endpoint stays
+ * id-only (`findBinderItem`).
+ */
+export async function findBinderItemByAddress(opts: FindBinderItemByAddressOptions): Promise<Row | null> {
+  const locales = slugLocales(opts.locale, opts.defaultLocale)
+  return findItem(opts, (entry, teamId, segment) => fetchRowByAddress(entry, teamId, segment, locales))
+}
+
+/** Does this collection have opted-in readable addresses (a generated `getBySlug`)? */
+export function hasSlugAddresses(collection: string): boolean {
+  return !!registryEntry(collection)?.getBySlug
+}
+
+function asObject(value: unknown): Record<string, any> {
+  return value && typeof value === 'object' ? value as Record<string, any> : {}
+}
+
+/** The row's translations, parsed when stored as a JSON string; `{}` when unreadable. */
+function parseTranslations(value: unknown): Record<string, any> {
+  if (typeof value !== 'string') return asObject(value)
+  try {
+    return asObject(JSON.parse(value))
+  } catch {
+    return {}
+  }
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined
+}
+
+/** One language's segment: its own slug, else the base slug, else the id. */
+function slugSegment(row: Row, translations: Record<string, any>, locale: string): string {
+  return nonEmptyString(translations[locale]?.slug) ?? nonEmptyString(row.slug) ?? String(row.id)
+}
+
+/**
+ * The item's address segment per language. Opted in: its slug in that language,
+ * else its base (default-language) slug, else its id. Not opted in: its id for
+ * every language — even when the row has a plain `slug` column.
+ */
+export function itemPathSegments(row: Row, locales: string[], slugAddresses: boolean): Record<string, string> {
+  if (!slugAddresses) return Object.fromEntries(locales.map(loc => [loc, String(row.id)]))
+  const translations = parseTranslations(row.translations)
+  return Object.fromEntries(locales.map(loc => [loc, slugSegment(row, translations, loc)]))
 }
