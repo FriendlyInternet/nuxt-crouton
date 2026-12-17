@@ -55,8 +55,8 @@ issue and hold the floor. Don't force a red bump into the safe PR.
 - Edit **only** the `catalog:` block in `pnpm-workspace.yaml`. Never per-package.
 - Transitive singletons that no package declares directly (`zod`,
   `@tiptap/*`) live in root `package.json` → `pnpm.overrides`, not the catalog
-  (#140). `vue`, `nuxt`, `@nuxt/schema`, `@nuxt/nitro-server` and `@nuxt/ui`
-  overrides point at `catalog:` (#4496), so bumping the catalog line moves the
+  (#140). `vue`, `nuxt`, `@nuxt/schema`, `@nuxt/nitro-server`, `@nuxt/ui` and
+  `typescript` overrides point at `catalog:` (#4496), so bumping the catalog line moves the
   override too — never put a number back in `pnpm.overrides` for them.
 - Keep package **peer** ranges wide (`^3 || ^4`) — untouched.
 - **`@playwright/test` is special — sync the E2E container tag.** If you bump it,
@@ -126,16 +126,12 @@ standing deliberate/wait items each sweep — open `deps` issues
   lowest version every peer accepts — when `@nuxt/ui` raises its tiptap floor,
   raise the pin, or extensions resolve newer than core and the build fails with
   `"…" is not exported by @tiptap/core`.
-- **A re-resolve can move TypeScript peers to 7.x** (#4738, seen again on the
-  4.13 bump, #5245). `fallow-type-aware` brings `typescript@7.0.2`; packages with
-  no own `typescript` dep then get `(typescript@7.0.2)` peer suffixes *and*
-  `typescript: 7.0.2` optional deps (e.g. `rolldown-plugin-dts`, `tsdown`), which
-  breaks `nuxt prepare` (`reading 'useCaseSensitiveFileNames'`) and `tsc`
-  (`Option 'baseUrl' has been removed`). Check: `grep -c '7\.0\.2' pnpm-lock.yaml`
-  must equal main's. Fix: rewrite them to `5.9.3` in the lockfile (keep only
-  `fallow-type-aware`'s own dep), drop duplicate keys, re-run
-  `pnpm install --lockfile-only` until unchanged, then delete every
-  `node_modules` and reinstall — a warm install keeps the old TS 7 links.
+- **TypeScript is pinned repo-wide** (#5328): `pnpm.overrides.typescript: catalog:`
+  plus `pnpm.ignoredOptionalDependencies: [fallow-type-aware]` keep TS 7 out of
+  the install (it used to move peers to 7.x and break `nuxt prepare` / `tsc`,
+  #4738, #5245). Check: `grep -nE '^  typescript@' pnpm-lock.yaml` shows one
+  version; `node --test scripts/lockfile-typescript.test.mjs` guards it.
+  Fallow's `--type-aware` mode is therefore not installed.
 - **`@nuxt/ui` 4.11+ and nuxt ≥4.5 ship unhead 3** — move them together (#2222).
 - **Run typecheck with `--no-bail`** (`pnpm -r --no-bail --filter './apps/*'
   typecheck`) — the default stops at the first red app and hides the rest.
