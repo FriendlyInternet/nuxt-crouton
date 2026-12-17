@@ -154,6 +154,8 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'configure', 'remove',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
+      // saved blocks (#5338)
+      'saveAsBlock', 'savedBlock',
     ].sort()
     for (const messages of [en, nl, fr] as Messages[]) {
       const block = (messages.layout as Messages).block as Messages

@@ -42,7 +42,21 @@
       "replace": "Vervangen",
       "unknownBlock": "Onbekend blok:",
       "configure": "{name} instellen",
-      "remove": "{name} verwijderen"
+      "remove": "{name} verwijderen",
+      "saveAsBlock": "Opslaan als blok",
+      "savedBlock": "Opgeslagen blok"
+    },
+    "saveBlock": {
+      "title": "Opslaan als blok",
+      "name": "Naam",
+      "icon": "Icoon",
+      "description": "Beschrijving",
+      "save": "Opslaan",
+      "cancel": "Annuleren",
+      "error": "Het blok kon niet worden opgeslagen",
+      "disabledEmpty": "Voeg eerst een blok toe",
+      "disabledAlready": "Dit vak is al een opgeslagen blok",
+      "disabledSizes": "Verwijder eerst de breedte-instellingen"
     }
   }
 }
