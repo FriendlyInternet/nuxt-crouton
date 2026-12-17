@@ -325,6 +325,12 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       handler: resolver.resolve('./runtime/server/api/feedback.post'),
       method: 'post'
     })
+    // Any other method on the same path answers 405 instead of 404, so a GET smoke
+    // proves the route is mounted (#5409). No `method`: the router's fallback slot.
+    addServerHandler({
+      route: '/api/_feedback',
+      handler: resolver.resolve('./runtime/server/api/feedback.any')
+    })
     // Browser console receiver (#4620): the Console tool's sender posts redacted
     // entries here and they are written to Workers Logs. After the enable gate, so a
     // build without the flag has no route.
