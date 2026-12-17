@@ -3,6 +3,7 @@ import { buildAnnotation } from '../overlay/capture'
 import { readEnvProfile } from '../overlay/envProfile'
 import { isFeedbackUiTarget } from '../overlay/modalPassthrough'
 import { CROUTON_UI_CLASS } from '../overlay/developerMenu'
+import { getConsoleVisit } from '../tools/console-visit'
 
 /** Viewport-relative box for the highlight outline. */
 export interface AnnotateBox {
@@ -29,6 +30,8 @@ const hover = ref<AnnotateBox | null>(null)
 const panel = shallowRef<PanelState | null>(null)
 const sending = ref(false)
 const toast = ref<string | null>(null)
+// When set, the toast is a link to the ticket Send opened (#5350) and stays until tapped or closed.
+const toastLink = ref<string | null>(null)
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -98,10 +101,67 @@ function closePanel(): void {
   hover.value = null
 }
 
-function showToast(msg: string): void {
+function showToast(msg: string, link?: string): void {
   toast.value = msg
+  toastLink.value = link ?? null
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { toast.value = null }, 2600)
+  toastTimer = undefined
+  // A linked toast stays until the reviewer taps it or closes it.
+  if (!link) toastTimer = setTimeout(() => { toast.value = null }, 2600)
+}
+
+function dismissToast(): void {
+  clearTimeout(toastTimer)
+  toastTimer = undefined
+  toast.value = null
+  toastLink.value = null
+}
+
+interface FeedbackAnswer {
+  data?: { ok?: boolean, issueUrl?: unknown, issueNumber?: unknown } | null
+  error?: string | null
+}
+
+/**
+ * The console visit (dev/review builds only): ship its buffered entries now so the
+ * ticket's log line finds them, and return its session + start for the body (#5350).
+ */
+function takeVisit(): { visit: { session: string, start: number } } | Record<string, never> {
+  const v = getConsoleVisit()
+  if (!v) return {}
+  try { v.flush() }
+  catch { /* a failed flush must never block Send */ }
+  return { visit: { session: v.session, start: v.start } }
+}
+
+type AnswerData = NonNullable<FeedbackAnswer['data']>
+
+/** A successful send: a linked ticket on a staging review build, else "Sent ✓". */
+function toastForOk(data: AnswerData): void {
+  if (typeof data.issueUrl === 'string') return showToast(`Ticket #${data.issueNumber} créé`, data.issueUrl)
+  showToast('Sent ✓')
+}
+
+function notSentText(error: string | null | undefined): string {
+  return error ? `Not sent: ${error.slice(0, 50)}` : 'Not sent'
+}
+
+/** The toast for the dispatcher's answer: a linked ticket, "Sent ✓", or why not. */
+function toastForAnswer(res: FeedbackAnswer | undefined): void {
+  const { data, error } = res ?? {}
+  if (data?.ok) return toastForOk(data)
+  showToast(notSentText(error))
+}
+
+/** The HTTP status of a failed `$fetch`, if any. */
+function errorStatus(e: unknown): number | undefined {
+  const err = (e ?? {}) as { statusCode?: number, status?: number }
+  return err.statusCode ?? err.status
+}
+
+/** The toast for a failed request: 401 means the reviewer is not signed in. */
+function toastForError(e: unknown): void {
+  showToast(errorStatus(e) === 401 ? 'Sign in with the review login to send feedback' : 'Request failed')
 }
 
 async function send(text: string): Promise<void> {
@@ -109,16 +169,16 @@ async function send(text: string): Promise<void> {
   const trimmed = text.trim()
   if (!p || !trimmed) return
   sending.value = true
+  const visit = takeVisit()
   try {
-    const res = await $fetch<{ data?: { ok?: boolean } | null, error?: string | null }>(
-      '/api/_feedback',
-      { method: 'POST', body: buildAnnotation(p.el, trimmed, window.location.pathname, readEnvProfile()) }
-    )
-    showToast(res?.data?.ok ? 'Sent ✓' : (res?.error ? `Not sent: ${res.error.slice(0, 50)}` : 'Not sent'))
+    const res = await $fetch<FeedbackAnswer>('/api/_feedback', {
+      method: 'POST',
+      body: { ...buildAnnotation(p.el, trimmed, window.location.pathname, readEnvProfile(), window.location.origin + window.location.pathname + window.location.search), ...visit }
+    })
+    toastForAnswer(res)
   }
   catch (e) {
-    const status = (e as { statusCode?: number, status?: number })?.statusCode ?? (e as { status?: number })?.status
-    showToast(status === 401 ? 'Sign in with the review login to send feedback' : 'Request failed')
+    toastForError(e)
   }
   finally {
     sending.value = false
@@ -131,5 +191,5 @@ async function send(text: string): Promise<void> {
  * the overlay component renders `hover`/`panel`/`toast`.
  */
 export function useAnnotate() {
-  return { selecting, hover, panel, sending, toast, start, stop, closePanel, send }
+  return { selecting, hover, panel, sending, toast, toastLink, start, stop, closePanel, send, dismissToast }
 }

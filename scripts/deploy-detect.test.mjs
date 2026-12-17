@@ -403,3 +403,24 @@ test('#2397: transitive @fyit deps are watched too (velo gets crouton-auth throu
     'packages/crouton-core/**', 'packages/crouton-auth/**', 'packages/crouton-i18n/**'
   ])
 })
+
+// covers: T1 — the per-app staging review opt-in (#5295) reaches the matrix entry.
+test('#5295: computeMatrix carries stagingReviewTools true for an opted-in app, false otherwise', () => {
+  const apps = [
+    { ...APPS[2], stagingReviewTools: true },
+    { ...APPS[1] }
+  ]
+  const r = computeMatrix({ event: 'push', changedFiles: ['pnpm-lock.yaml'], apps })
+  const by = Object.fromEntries(r.include.map(e => [e.app, e.stagingReviewTools]))
+  assert.deepEqual(by, { velo: true, triage: false })
+  const d = computeMatrix({ event: 'workflow_dispatch', dispatchApp: 'velo', apps })
+  assert.equal(d.include[0].stagingReviewTools, true)
+})
+
+// covers: T1
+test('#5295: loadApps gives velo stagingReviewTools true and every other app false', () => {
+  const flags = Object.fromEntries(realApps.map(a => [a.app, a.stagingReviewTools]))
+  assert.equal(flags.velo, true)
+  for (const [app, v] of Object.entries(flags)) if (app !== 'velo') assert.equal(v, false, app)
+  for (const p of realPocs) assert.equal(p.stagingReviewTools, false, p.app)
+})

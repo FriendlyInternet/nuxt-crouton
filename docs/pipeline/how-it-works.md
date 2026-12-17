@@ -150,7 +150,7 @@ The table below is generated from the workflow files and the grouping in
 | File | Name | Starts on |
 | --- | --- | --- |
 | [label-ready-epics.yml](../../.github/workflows/label-ready-epics.yml) | label-ready-epics | `workflow_dispatch` |
-| [label-router.yml](../../.github/workflows/label-router.yml) | Label router (work-this · delegate · plan:approved) | `issues` |
+| [label-router.yml](../../.github/workflows/label-router.yml) | Label router (work-this · delegate · plan:approved · check-log) | `issues` |
 | [labels.yml](../../.github/workflows/labels.yml) | Sync issue labels | `push`, `workflow_dispatch` |
 | [on-issue-close.yml](../../.github/workflows/on-issue-close.yml) | On issue close | `issues`, `workflow_dispatch` |
 | [routing-registry.yml](../../.github/workflows/routing-registry.yml) | routing-registry | `pull_request`, `push` |

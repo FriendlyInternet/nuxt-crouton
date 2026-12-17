@@ -1,4 +1,4 @@
-name: Label router (work-this · delegate · plan:approved)
+name: Label router (work-this · delegate · plan:approved · check-log)
 
 # #3312 (follow-up to #3305) — ONE `issues: labeled` listener instead of three.
 # `issues: labeled` cannot filter by label name, so Decompose, Work issue and plan-approved each
@@ -10,12 +10,15 @@ name: Label router (work-this · delegate · plan:approved)
 #                            approved plan, or a plain build if none / reopened after it (#4953).
 #   • `delegate`/`delegate-pi` (Harness App ONLY)   → decompose-on-issue-pidev.yml.
 #   • `plan:approved`        (Harness App ONLY)     → build from the approved plan (handoff plan-build).
+#   • `check-log`            (human or Harness App) → scripts/check-log.mjs comments that visit's console
+#                            errors/warnings, then removes the label; no dispatch (#5334).
 # Routing rules are unchanged: scripts/epic-route.mjs, scripts/lib/plan-route.mjs, .claude/plan-routing.json.
 # `work-this` on a chat-made ticket under an epic with no ticket-review go → `scripts/ticket-review-gate.mjs`
 # starts that one review and holds it (#4456); the review's go puts `work-this` back and routes as today.
 #
 # Workflow-change: merge three labeled-event workflows into one router (#3312).
 # Workflow-change: readiness check before dispatch (#5203).
+# Workflow-change: check-log label runs scripts/check-log.mjs (#5334).
 
 on:
   issues:
@@ -25,6 +28,7 @@ jobs:
   route:
     name: Route label
     if: |
+      github.event.label.name == 'check-log' ||
       github.event.label.name == 'work-this' ||
       (github.actor == 'nuxt-harness[bot]' &&
         contains(fromJSON('["delegate-pi","delegate","plan:approved"]'), github.event.label.name))
@@ -75,8 +79,18 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/can-start.mjs start "$ISSUE"
+      - name: Check log
+        # #5334: one comment with that visit's console errors/warnings, then the label comes off. No model,
+        # no dispatch; the Cloudflare token stays in this step. Always exits 0.
+        if: env.LABEL == 'check-log'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          STATUS_CF_LOGS_TOKEN: ${{ secrets.STATUS_CF_LOGS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/check-log.mjs "$ISSUE"
       - name: Dispatch
-        if: steps.gate.outputs.held != 'true' && steps.ready.outputs.held != 'true'
+        if: env.LABEL != 'check-log' && steps.gate.outputs.held != 'true' && steps.ready.outputs.held != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HANDOFF_FALLBACK_TOKEN: ${{ github.token }}

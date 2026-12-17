@@ -70,6 +70,16 @@ on:
         required: false
         default: false
         type: boolean
+      staging-review-tools:
+        description: >-
+          Opt-in staging review tools (#5295), from the app's deploy.config.json
+          `stagingReviewTools`. On a non-PR staging deploy the build carries the
+          review overlay with every feedback route limited to verified reviewers,
+          and the bridge secrets (no PR number) are pushed to the staging Worker.
+          Ignored on any run with `review-pr` set.
+        required: false
+        default: false
+        type: boolean
       require-worker-secrets:
         description: >-
           Fail the deploy if WORKER_SECRETS_JSON resolves empty (#1094). Guards the
@@ -359,8 +369,17 @@ jobs:
           # succeed, and every "walk the preview" ask had nothing behind it (#2037 sat
           # unrunnable for weeks on exactly this). One place, so it cannot drift per app.
           # Gated on `review-pr`: an ordinary staging deploy is the trunk preview and must
-          # stay overlay-free — and the bridge needs a PR to post to anyway.
-          NUXT_PUBLIC_CROUTON_REVIEW: ${{ (inputs.environment == 'staging' && inputs['review-pr'] != '') && 'true' || '' }}
+          # stay overlay-free unless the app opts in with `stagingReviewTools` (#5295, velo
+          # only), and then only reviewers can use it (CROUTON_FEEDBACK_STAGING_REVIEW below).
+          NUXT_PUBLIC_CROUTON_REVIEW: ${{ (inputs.environment == 'staging' && (inputs['review-pr'] != '' || (inputs['staging-review-tools'] && inputs['review-pr'] == ''))) && 'true' || '' }}
+          # STAGING REVIEW GUARD (#5295) — build-time only (no NUXT_ prefix, so the Worker's
+          # runtime env cannot switch it off). Never on a run with review-pr set.
+          CROUTON_FEEDBACK_STAGING_REVIEW: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && 'true' || '' }}
+          # The app name for a staging note's issue: its `app:` label and log line (#5350).
+          CROUTON_FEEDBACK_APP_NAME: ${{ (inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '') && inputs.app || '' }}
+          # The commit a feedback note's `Build:` line links to (#5359) — the PR head, not the
+          # merge commit checkout builds. Same gate as NUXT_PUBLIC_CROUTON_REVIEW above.
+          CROUTON_FEEDBACK_BUILD_SHA: ${{ (inputs.environment == 'staging' && (inputs['review-pr'] != '' || (inputs['staging-review-tools'] && inputs['review-pr'] == ''))) && (github.event.pull_request.head.sha || github.sha) || '' }}
           # SEARCH ENGINES (#2244) — only production may be indexed. Read by nuxt-site-config
           # at build; non-indexable makes @nuxtjs/robots serve `Disallow: /` (staging + PR previews).
           NUXT_SITE_ENV: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
@@ -760,6 +779,64 @@ jobs:
           rm -f "$RUNNER_TEMP/review-secrets.json"
           echo "✓ Wired preview-review bridge → PR #$PR on $REPOSITORY (posts as nuxt-harness[bot])"
 
+      # ── Staging review tools (#5295) — opted-in app, NON-PR staging deploy only ───
+      # The same App creds as the PR-tied steps above, the owner as the sole reviewer, and
+      # NO PR number: on this build the GitHub sink opens a new issue per note and never
+      # reads a PR (#5350). Separate
+      # steps so a PR run can never take this branch. If these are skipped or fail, the
+      # guard still refuses everyone: `stagingReview` was baked into the build above.
+      - name: Mint Harness App installation id (staging review tools)
+        id: staging-review-app-token
+        if: ${{ inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '' }}
+        # why: a missing App install must not fail the deploy; the build-time guard still refuses everyone (#5295).
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.HARNESS_APP_ID }}
+          private-key: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Wire staging review tools config (staging, no PR)
+        if: ${{ inputs.environment == 'staging' && inputs['staging-review-tools'] && inputs['review-pr'] == '' && steps.staging-review-app-token.outputs.installation-id != '' }}
+        working-directory: ${{ inputs.workspace }}/${{ inputs.app }}
+        env:
+          REPOSITORY: ${{ github.repository }}
+          APP_ID: ${{ secrets.HARNESS_APP_ID }}
+          INSTALLATION_ID: ${{ steps.staging-review-app-token.outputs.installation-id }}
+          PRIVATE_KEY: ${{ secrets.HARNESS_APP_PRIVATE_KEY }}
+          APP: ${{ inputs.app }}
+          OWNER_EMAIL: ${{ vars.REVIEW_LOGIN_EMAIL || vars.DIGEST_REPORT_EMAIL }}
+        run: |
+          set -o pipefail
+          # Reviewer = the owner's real staging account. No owner email, no secrets: the
+          # build-time guard then refuses every post (fail closed).
+          if [ -z "$OWNER_EMAIL" ]; then
+            echo "::warning::Skipping staging review tools config for ${APP}: no REVIEW_LOGIN_EMAIL / DIGEST_REPORT_EMAIL variable. Feedback routes refuse everyone (#5295)."
+            exit 0
+          fi
+          jq -n \
+            --arg reviewers "$OWNER_EMAIL" \
+            --arg repo "$REPOSITORY" \
+            --arg appId "$APP_ID" \
+            --arg inst "$INSTALLATION_ID" \
+            --arg key "$PRIVATE_KEY" \
+            '{
+              NUXT_CROUTON_REVIEW_REPOSITORY: $repo,
+              NUXT_CROUTON_FEEDBACK_REVIEWER_EMAILS: $reviewers,
+              NUXT_CROUTON_REVIEW_GITHUB_APP_ID: $appId,
+              NUXT_CROUTON_REVIEW_GITHUB_APP_INSTALLATION_ID: $inst,
+              NUXT_CROUTON_REVIEW_GITHUB_APP_PRIVATE_KEY: $key
+            }' > "$RUNNER_TEMP/staging-review-secrets.json"
+          npx wrangler secret bulk "$RUNNER_TEMP/staging-review-secrets.json" --env staging
+          rm -f "$RUNNER_TEMP/staging-review-secrets.json"
+          # A manual dispatch with review_pr writes the PR number to this shared Worker;
+          # clear it: staging never comments on a PR, and the sink ignores it anyway in
+          # issue mode (#5295, #5350).
+          if npx wrangler secret list --env staging --format json | jq -e 'any(.[]; .name == "NUXT_CROUTON_REVIEW_PR")' >/dev/null; then
+            npx wrangler secret delete NUXT_CROUTON_REVIEW_PR --env staging
+          fi
+          echo "✓ Wired staging review tools for ${APP} on $REPOSITORY (reviewer: the owner; no PR)"
+
       # ── PROVE the overlay is actually there (#2070, corrected in #2073) ────────
       # Wiring the bridge's secrets says nothing about whether the deployed build SERVES
       # the overlay — and it didn't, silently: deploy green, secrets set, no overlay,
@@ -783,7 +860,7 @@ jobs:
       #                             (`runtimeConfig.public.croutonReview = true`, set only
       #                             when NUXT_PUBLIC_CROUTON_REVIEW === 'true').
       - name: Verify the review overlay is live
-        if: ${{ inputs.environment == 'staging' && inputs['review-pr'] != '' }}
+        if: ${{ inputs.environment == 'staging' && (inputs['review-pr'] != '' || (inputs['staging-review-tools'] && inputs['review-pr'] == '')) }}
         env:
           URL: ${{ steps.deploy.outputs.url || inputs['staging-url'] }}
           WORKSPACE: ${{ inputs.workspace }}

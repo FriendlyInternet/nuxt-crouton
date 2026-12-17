@@ -152,6 +152,9 @@ jobs:
       # From deploy.config.json secrets.required — fail loudly when the app expects
       # a WORKER_SECRETS_JSON bundle but it resolves empty (mis-scoped, #1094).
       require-worker-secrets: ${{ matrix.requireWorkerSecrets || false }}
+      # deploy.config.json `stagingReviewTools` (#5295): review tools on a non-PR staging
+      # deploy, reviewers only. deploy-app.yml ignores it whenever review-pr is set.
+      staging-review-tools: ${{ matrix.stagingReviewTools || false }}
     secrets: inherit
 
   # "Cancelled ≠ failed" (#1150): a cancelled preview deploy is queue mechanics, not a

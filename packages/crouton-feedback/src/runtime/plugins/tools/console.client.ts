@@ -4,6 +4,7 @@ import { createConsoleTool } from '../../tools/console'
 import { installEarlyConsoleCapture } from '../../tools/console-capture'
 import { serializeConsoleArgs } from '../../tools/console-serialize'
 import { createConsoleShipper, createLogSend, wrapFetchForLogs } from '../../tools/console-ship'
+import { setConsoleVisit } from '../../tools/console-visit'
 
 /**
  * Registers the Console (eruda) tool and starts the early-capture buffer at page
@@ -22,10 +23,13 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   // The un-wrapped fetch: the sender's own requests must never be recorded as entries.
   const origFetch: typeof fetch = window.fetch.bind(window)
+  const session = Math.random().toString(36).slice(2, 10)
   const shipper = createConsoleShipper({
-    session: Math.random().toString(36).slice(2, 10),
+    session,
     send: createLogSend(origFetch, window.navigator)
   })
+  // Annotate reads this on Send so a ticket points at this visit's log entries (#5350).
+  setConsoleVisit({ session, start: Date.now(), flush: () => shipper.flush() })
 
   const capture = installEarlyConsoleCapture(300, {
     onRecord: e => shipper.push({
