@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useAnnotate } from '../src/runtime/composables/useAnnotate'
+import type { AnnotateToast } from '../src/runtime/composables/useAnnotate'
 import { setConsoleVisit, resetConsoleVisit } from '../src/runtime/tools/console-visit'
 
 // covers: T2 (#5350) — Send carries the console visit and shows a linked ticket toast.
+// covers: T3 (#5375) — every message goes to the caller's `notify` (a Nuxt UI toast).
 const g = globalThis as Record<string, unknown>
 const original$fetch = g.$fetch
 
@@ -19,15 +21,17 @@ function openPanel(): void {
 
 const posted = () => (g.$fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body
 
+let notify: ReturnType<typeof vi.fn<(t: AnnotateToast) => void>>
+/** The last message handed to `notify`. */
+const last = (): AnnotateToast => notify.mock.calls.at(-1)![0]
+
 describe('useAnnotate send', () => {
   beforeEach(() => {
-    vi.useFakeTimers()
     resetConsoleVisit()
-    a.dismissToast()
+    notify = vi.fn<(t: AnnotateToast) => void>()
     openPanel()
   })
   afterEach(() => {
-    vi.useRealTimers()
     g.$fetch = original$fetch
     document.body.innerHTML = ''
   })
@@ -36,7 +40,7 @@ describe('useAnnotate send', () => {
     const flush = vi.fn()
     setConsoleVisit({ session: '8vpxq0yg', start: 1_700_000_000_000, flush })
     g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
-    await a.send('hi')
+    await a.send('hi', notify)
     expect(flush).toHaveBeenCalledOnce()
     expect(posted().visit).toEqual({ session: '8vpxq0yg', start: 1_700_000_000_000 })
     expect(posted().commentText).toBe('hi')
@@ -45,59 +49,55 @@ describe('useAnnotate send', () => {
   it('a flush that throws does not block Send', async () => {
     setConsoleVisit({ session: 'abc', start: 1, flush: () => { throw new Error('boom') } })
     g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
-    await a.send('hi')
+    await a.send('hi', notify)
     expect(g.$fetch).toHaveBeenCalledOnce()
   })
 
   it('without a visit the body has no visit key', async () => {
     g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
-    await a.send('hi')
+    await a.send('hi', notify)
     expect('visit' in posted()).toBe(false)
   })
 
-  it('an answer with issueUrl shows a linked toast that stays until dismissed', async () => {
+  it('an answer with issueUrl notifies a ticket toast that stays (duration 0) with an Open action', async () => {
     g.$fetch = vi.fn(async () => ({ data: { ok: true, issueUrl: 'https://github.com/o/r/issues/77', issueNumber: 77 }, error: null }))
-    await a.send('hi')
-    expect(a.toast.value).toBe('Ticket #77 créé')
-    expect(a.toastLink.value).toBe('https://github.com/o/r/issues/77')
-    vi.advanceTimersByTime(5000)
-    expect(a.toast.value).toBe('Ticket #77 créé')
-    expect(a.toastLink.value).toBe('https://github.com/o/r/issues/77')
-    a.dismissToast()
-    expect(a.toast.value).toBeNull()
-    expect(a.toastLink.value).toBeNull()
+    await a.send('hi', notify)
+    expect(notify).toHaveBeenCalledOnce()
+    expect(last()).toEqual({
+      title: 'Ticket #77 créé',
+      duration: 0,
+      actions: [{ label: 'Open', to: 'https://github.com/o/r/issues/77', target: '_blank' }]
+    })
   })
 
   it('a refused answer shows why it was not sent', async () => {
     g.$fetch = vi.fn(async () => ({ data: null, error: 'Unknown feedback sink' }))
-    await a.send('hi')
-    expect(a.toast.value).toBe('Not sent: Unknown feedback sink')
+    await a.send('hi', notify)
+    expect(last()).toEqual({ title: 'Not sent: Unknown feedback sink', duration: 2600 })
     g.$fetch = vi.fn(async () => ({ data: null, error: null }))
     openPanel()
-    await a.send('hi')
-    expect(a.toast.value).toBe('Not sent')
+    await a.send('hi', notify)
+    expect(last().title).toBe('Not sent')
   })
 
-  it('a 401 asks for the review login; any other failure says the request failed', async () => {
+  it('a 401 says only the review login can send; any other failure says the request failed', async () => {
     g.$fetch = vi.fn(async () => { throw Object.assign(new Error('x'), { statusCode: 401 }) })
-    await a.send('hi')
-    expect(a.toast.value).toBe('Sign in with the review login to send feedback')
+    await a.send('hi', notify)
+    expect(last()).toEqual({ title: 'Only the review login can send notes here', duration: 2600 })
     g.$fetch = vi.fn(async () => { throw Object.assign(new Error('x'), { status: 500 }) })
     openPanel()
-    await a.send('hi')
-    expect(a.toast.value).toBe('Request failed')
+    await a.send('hi', notify)
+    expect(last().title).toBe('Request failed')
     g.$fetch = vi.fn(async () => { throw undefined })
     openPanel()
-    await a.send('hi')
-    expect(a.toast.value).toBe('Request failed')
+    await a.send('hi', notify)
+    expect(last().title).toBe('Request failed')
   })
 
-  it('a plain ok answer shows "Sent ✓", which clears after 2600 ms', async () => {
+  it('a plain ok answer notifies "Sent ✓" for 2600 ms with no actions', async () => {
     g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
-    await a.send('hi')
-    expect(a.toast.value).toBe('Sent ✓')
-    expect(a.toastLink.value).toBeNull()
-    vi.advanceTimersByTime(2600)
-    expect(a.toast.value).toBeNull()
+    await a.send('hi', notify)
+    expect(last()).toEqual({ title: 'Sent ✓', duration: 2600 })
+    expect(last().actions).toBeUndefined()
   })
 })

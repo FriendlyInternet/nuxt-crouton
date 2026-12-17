@@ -90,7 +90,9 @@ test('the PR-tied bridge steps are unchanged', () => {
   assert.match(mint, /if: \$\{\{ inputs\.environment == 'staging' && inputs\.review-pr != '' \}\}/)
   const wire = step('Wire preview-review bridge config (staging, PR-tied)')
   assert.match(wire, /if: \$\{\{ inputs\.environment == 'staging' && inputs\.review-pr != '' && steps\.review-app-token\.outputs\.installation-id != '' \}\}/)
-  assert.match(wire, /REVIEWERS="review\+\$\{APP\}-pr\$\{PR\}@example\.com"/)
+  // #5375: the reviewer is the address the "Review login address" step worked out.
+  assert.match(wire, /REVIEW_LOGIN: \$\{\{ steps\.review_login\.outputs\.email \}\}/)
+  assert.match(wire, /REVIEWERS="\$REVIEW_LOGIN"/)
   assert.doesNotMatch(mint + wire, /staging-review-tools/)
 })
 
@@ -107,9 +109,36 @@ test('the staging wire step never writes a PR number and clears a leftover one',
   assert.doesNotMatch(wire, /NUXT_CROUTON_REVIEW_PR:/, 'no PR number in the pushed secrets')
   assert.doesNotMatch(wire, /inputs\.review-pr \}\}|inputs\['review-pr'\] \}\}/, 'never reads the PR input as a value')
   assert.match(wire, /NUXT_CROUTON_FEEDBACK_REVIEWER_EMAILS: \$reviewers/)
-  assert.match(wire, /--arg reviewers "\$OWNER_EMAIL"/)
+  assert.match(wire, /--arg reviewers "\$REVIEWERS"/)
   assert.match(wire, /npx wrangler secret delete NUXT_CROUTON_REVIEW_PR --env staging/)
   assert.match(wire, /npx wrangler secret bulk "\$RUNNER_TEMP\/staging-review-secrets\.json" --env staging/)
+})
+
+// covers: T2 (#5375) — one Review login address, read by both wiring steps and the seed step.
+test('staging reviewers = the deploy\'s Review login + owner; every step reads the review_login output', () => {
+  const addr = step('Review login address (staging)')
+  assert.match(addr, /id: review_login/)
+  assert.match(addr, /if: \$\{\{ inputs\.environment == 'staging' \}\}/)
+  assert.match(addr, /node scripts\/lib\/review-login-address\.mjs >> "\$GITHUB_OUTPUT"/)
+  // it must run before both wiring steps (the seed step is much later)
+  const at = name => lines.findIndex(l => l.trim() === `- name: ${name}`)
+  assert.ok(at('Review login address (staging)') < at('Wire preview-review bridge config (staging, PR-tied)'))
+  assert.ok(at('Review login address (staging)') < at('Wire staging review tools config (staging, no PR)'))
+
+  const wire = step('Wire staging review tools config (staging, no PR)')
+  assert.match(wire, /REVIEW_LOGIN: \$\{\{ steps\.review_login\.outputs\.email \}\}/)
+  assert.match(wire, /OWNER_EMAIL: \$\{\{ vars\.REVIEW_LOGIN_EMAIL \|\| vars\.DIGEST_REPORT_EMAIL \}\}/)
+  assert.match(wire, /REVIEWERS="\$\(node "\$GITHUB_WORKSPACE\/scripts\/lib\/review-login-address\.mjs" reviewers\)"/)
+  assert.match(wire, /if \[ -z "\$REVIEWERS" \]; then/)
+  assert.doesNotMatch(wire, /--arg reviewers "\$OWNER_EMAIL"/)
+
+  const seed = step('Seed review login (staging only)')
+  assert.match(seed, /KEY: \$\{\{ steps\.review_login\.outputs\.key \}\}/)
+  assert.match(seed, /EMAIL: \$\{\{ steps\.review_login\.outputs\.email \}\}/)
+
+  // the inline address survives only in the production gate (its own `main` derivation)
+  const inline = lines.filter(l => /review\+\$\{APP\}-/.test(l))
+  assert.deepEqual(inline.map(l => l.trim()), ['EMAIL="review+${APP}-main@example.com"'])
 })
 
 // covers: T3
