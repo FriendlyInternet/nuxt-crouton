@@ -275,7 +275,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/crouton-pages
       '@libsql/client':
-        specifier: ^0.17.0
+        specifier: 'catalog:'
         version: 0.17.4
       drizzle-orm:
         specifier: ^0.45.4
@@ -287,8 +287,8 @@ importers:
         specifier: ^3.5.46
         version: 3.5.46(typescript@5.9.3)
       vue-router:
-        specifier: ^4.6.4
-        version: 4.6.4(vue@3.5.46(typescript@5.9.3))
+        specifier: 'catalog:'
+        version: 5.1.0(@vue/compiler-sfc@3.5.46)(esbuild@0.28.2)(rolldown@1.3.4)(rollup@3.30.0)(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))(webpack@5.107.2(esbuild@0.28.2)(lightningcss@1.33.0))
     devDependencies:
       '@fyit/crouton-cli':
         specifier: workspace:*
@@ -297,13 +297,13 @@ importers:
         specifier: workspace:*
         version: link:../../packages/crouton-devtools
       drizzle-kit:
-        specifier: ^0.31.0
+        specifier: 'catalog:'
         version: 0.31.11
       vitest:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@26.6.5)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(jsdom@27.4.0)(lightningcss@1.33.0)(terser@5.51.4)
       wrangler:
-        specifier: ^4.64.0
+        specifier: 'catalog:'
         version: 4.151.0(@types/node@26.6.5)
 
   apps/velo:
@@ -15462,11 +15462,6 @@ packages:
   vue-i18n@11.4.27:
     resolution: {integrity: sha512-S/9wjfBvkYq6GbsIjM8Kmr7P5CT1Xw6jmS7cjAFeu/9KqVRECigvkIcV6BtaKUjaj8ocHIF5JVAO56xy+pFEFg==}
     engines: {node: '>= 22'}
-    peerDependencies:
-      vue: ^3.5.46
-
-  vue-router@4.6.4:
-    resolution: {integrity: sha512-Hz9q5sa33Yhduglwz6g9skT8OBPii+4bFn88w6J+J4MfEo4KRRpmiNG/hHHkdbRFlLBOqxN8y8gf2Fb0MTUgVg==}
     peerDependencies:
       vue: ^3.5.46
 
@@ -45052,11 +45047,6 @@ snapshots:
       '@intlify/core-base': 11.4.27
       '@intlify/devtools-types': 11.4.27
       '@intlify/shared': 11.4.27
-      '@vue/devtools-api': 6.6.4
-      vue: 3.5.46(typescript@5.9.3)
-
-  vue-router@4.6.4(vue@3.5.46(typescript@5.9.3)):
-    dependencies:
       '@vue/devtools-api': 6.6.4
       vue: 3.5.46(typescript@5.9.3)
 
