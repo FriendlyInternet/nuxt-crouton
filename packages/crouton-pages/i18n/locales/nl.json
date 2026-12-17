@@ -139,6 +139,13 @@
       "noItems": "Geen items gevonden in deze collectie.",
       "backToList": "Terug naar overzicht"
     },
+    "draftBar": {
+      "publish": "Publiceren",
+      "confirmTitle": "Deze pagina publiceren?",
+      "confirmBody": "Iedereen die hem mag zien, vindt hem op dit adres.",
+      "confirmButton": "Publiceren",
+      "publishFailed": "Kon de pagina niet publiceren."
+    },
     "editor": {
       "unsavedChangesTitle": "Niet-opgeslagen wijzigingen",
       "unsavedChangesNow": "nu · nog niet opgeslagen",
@@ -204,7 +211,6 @@
       "previewDraft": "Concept bekijken",
       "previewPage": "Pagina bekijken",
       "openInPublic": "Openen in publiek",
-      "publishToOpen": "Publiceer pagina om publiek te openen",
       "open": "Openen",
       "confirmDelete": "Verwijderen?",
       "loadingPage": "Pagina laden...",

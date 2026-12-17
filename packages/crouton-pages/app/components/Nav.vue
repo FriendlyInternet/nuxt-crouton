@@ -20,7 +20,8 @@ import { buildAdminMenuGroups } from '../utils/admin-menu'
 const { navigation, isLoading, isActive } = useNavigation()
 const { currentTeam } = useTeam()
 // "Manage site" is for people who may edit pages: `pages:edit` (#4105).
-// Browser-only — the public page route is shared-cached (swr).
+// Browser-only — the HTML may sit in a cache, so a server-resolved permission
+// must not be baked into it.
 const canEdit = useCan('pages:edit', { server: false })
 const { teamSlug: teamSlugRef, teamId: teamIdRef } = useTeamContext()
 const { appsList, getAppAllRoutes } = useCroutonApps()
