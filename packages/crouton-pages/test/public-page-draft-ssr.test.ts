@@ -23,6 +23,19 @@ import * as pagePath from '../app/utils/page-path'
 import * as pageRobots from '../app/utils/page-robots'
 import * as customDomainPath from '../app/utils/custom-domain-path'
 
+// Every module PublicPage.vue imports, resolved for the compiled CJS script.
+const sfcImports: Record<string, unknown> = {
+  'vue': Vue,
+  '../utils/page-path': pagePath,
+  '../utils/page-robots': pageRobots,
+  '../utils/custom-domain-path': customDomainPath
+}
+
+function requireSfcImport(id: string, rel: string) {
+  if (!(id in sfcImports)) throw new Error(`unexpected import ${id} in ${rel}`)
+  return sfcImports[id]
+}
+
 async function loadServerSfc(rel: string) {
   const filename = resolve(__dirname, rel)
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
@@ -34,13 +47,7 @@ async function loadServerSfc(rel: string) {
   })
   const module = { exports: {} as any }
   const load = new Function('require', 'module', 'exports', code)
-  load((id: string) => {
-    if (id === 'vue') return Vue
-    if (id === '../utils/page-path') return pagePath
-    if (id === '../utils/page-robots') return pageRobots
-    if (id === '../utils/custom-domain-path') return customDomainPath
-    throw new Error(`unexpected import ${id} in ${rel}`)
-  }, module, module.exports)
+  load((id: string) => requireSfcImport(id, rel), module, module.exports)
   return module.exports.default
 }
 
