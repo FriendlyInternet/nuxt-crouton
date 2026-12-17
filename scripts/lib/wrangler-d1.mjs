@@ -95,6 +95,32 @@ export function isUserTable(name) {
   return !n.startsWith('sqlite_') && !n.startsWith('_cf_')
 }
 
+/** One `SELECT COUNT(*)` statement per user table (a single UNION ALL let one bad table sink the report). */
+export function planCounts(names) {
+  return names.filter(isUserTable).map(t => ({
+    table: t,
+    sql: `SELECT COUNT(*) AS n FROM "${t.replace(/"/g, '""')}"`
+  }))
+}
+
+/** Run one COUNT per table; a failing table is recorded (with its error), not fatal. */
+export function countTables(dbName, tables, query) {
+  return planCounts(tables).map(({ table, sql }) => {
+    try {
+      const rows = query(sql)
+      return { table, n: Number(rows[0]?.n ?? 0) }
+    } catch (err) {
+      return { table, n: 0, error: String(err.message).split('\n').slice(0, 6).join(' | ') }
+    }
+  })
+}
+
+/** Throw naming every failed table, so the script still exits 1. */
+export function assertNoFailures(results) {
+  const failed = results.filter(r => r.error)
+  if (failed.length) throw new Error(`${failed.length} table(s) failed: ${failed.map(r => r.table).join(', ')}`)
+}
+
 /** Lists a D1 database's tables (filter the result with isUserTable). Shared by db-clone + pr-preview-migrate. */
 export const LIST_TABLES_SQL = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
 

@@ -117,6 +117,11 @@ describe('dropBlock — edges split the target into a nested 2-child split', () 
     const nested = next.children[1] as LayoutSplit
     expect((nested.children[0] as any).defaultSize).toBeUndefined() // wrapped sheds its size
   })
+  // #5264: a block default size beside the unsized wrapped pane added up to 115 (50 + 65)
+  it('the new leaf sheds its block defaultSize too, so the pair shares the pane evenly', () => {
+    const next = dropBlock(makeLeaf('a'), [], 'list', 'right', listDef) as LayoutSplit
+    expect(next.children.map(c => c.defaultSize)).toEqual([undefined, undefined])
+  })
   it('does not mutate the input tree', () => {
     const root = masterDetail()
     const snapshot = JSON.stringify(root)

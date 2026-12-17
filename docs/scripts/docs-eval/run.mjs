@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveModel } from '../../../scripts/resolve-pipeline-model.mjs'
-import { buildGradePrompt, calibrationAnswers, failedOnFailItem, scoreAnswer } from './score.mjs'
+import { buildGradePrompt, calibrationAnswers, failedOnFailItem, niceSuffix, scoreAnswer } from './score.mjs'
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const DEFAULT_QUESTIONS = fileURLToPath(new URL('./questions.json', import.meta.url))
@@ -141,7 +141,7 @@ async function calibrateOne(ctx, q) {
     ...missed.map(r => `fail text not caught: ${r.item}`)
   ]
   const ok = problems.length === 0
-  const line = `${ok ? 'OK' : 'MISMATCH'} ${q.id} — ${ok ? `expected PASS, ${fails.length}/${fails.length} fail FAIL` : problems.join(' | ')}`
+  const line = `${ok ? 'OK' : 'MISMATCH'} ${q.id} — ${ok ? `expected PASS, ${fails.length}/${fails.length} fail FAIL` : problems.join(' | ')}${niceSuffix(pass.notes)}`
   return { line, result: { id: q.id, ok, pass, fails }, passOk: pass.pass, failOk: fails.length > 0 && missed.length === 0 }
 }
 
@@ -173,7 +173,7 @@ async function runCalibration(ctx, questions, log) {
 async function scoreOne(ctx, q) {
   const got = await ask(ctx, q.question)
   const r = await scoreAnswer({ q, ...got, mode: ctx.opts.withoutDocs ? 'without-docs' : 'docs', ...scorers(ctx) })
-  const line = `${r.pass ? 'PASS' : 'FAIL'} ${q.id} — ${r.pass ? `${got.toolCalls.length} docs tool call(s)` : r.reasons.join('; ')}`
+  const line = `${r.pass ? 'PASS' : 'FAIL'} ${q.id} — ${r.pass ? `${got.toolCalls.length} docs tool call(s)` : r.reasons.join('; ')}${niceSuffix(r.notes)}`
   return { line, result: { ...r, answer: got.answer, toolCalls: got.toolCalls, usage: got.usage } }
 }
 
@@ -188,7 +188,7 @@ async function runScored(ctx, questions, log) {
     }
     catch (e) {
       log(`FAIL ${q.id} — error: ${e.message}`)
-      results.push({ id: q.id, pass: false, reasons: [`error: ${e.message}`] })
+      results.push({ id: q.id, pass: false, reasons: [`error: ${e.message}`], notes: [] })
     }
   }
   const score = results.filter(r => r.pass).length

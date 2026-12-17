@@ -17,6 +17,7 @@ import type { DropEdge } from '../utils/layout-edit'
 import { minWidthResolver, panelMinSizePct } from '../utils/layout-viability'
 import { editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
+import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
 
 const props = defineProps<{ node: LayoutNode, path: number[] }>()
 
@@ -32,6 +33,15 @@ const safeConfig = computed<Record<string, unknown>>(() =>
 )
 const def = computed(() => (props.node.type === 'leaf' ? getBlock(props.node.blockId) : undefined))
 const selected = computed(() => editor.selectedPath.value === pathKey(props.path))
+
+// Group dot (#5264): editor only — the published renderer never provides the key.
+const groups = inject(LAYOUT_GROUPS_KEY, null)
+const groupIndex = computed<number | null>(() => {
+  if (props.node.type !== 'leaf' || !groups?.value.size) return null
+  const source = props.node.source ?? def.value?.source
+  if (!source) return null
+  return groups.value.get(source) ?? null
+})
 
 // Min-width enforcement, same as the read-only renderer.
 // USplitter's root element IS reka's SplitterGroup, so `$el` is what we measured before.
@@ -91,6 +101,17 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
         {{ t('layout.block.unknownBlock') }}&nbsp;<code>{{ node.blockId }}</code>
       </div>
     </div>
+
+    <!-- Group dot (#5264): always visible, unlike the hover toolbar -->
+    <span
+      v-if="groupIndex !== null"
+      data-testid="group-dot"
+      :data-group="groupIndex"
+      role="img"
+      :aria-label="t('layout.block.groupName', { n: groupIndex + 1 })"
+      class="absolute top-2 left-2 z-20 size-2.5 rounded-full ring-2 ring-default"
+      :class="groupColor(groupIndex)"
+    />
 
     <!-- Pane toolbar -->
     <div

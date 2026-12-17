@@ -15,6 +15,7 @@
 import { eq, and, or } from 'drizzle-orm'
 import { homepageOrderBy } from '../../../../utils/homepage-order'
 import { findBinderItemByAddress, hasSlugAddresses, itemPathSegments } from '../../../../utils/binder-item'
+import { canEditPageDraft } from '../../../../utils/draft-access'
 
 interface RequiredScope {
   resourceType?: string
@@ -435,9 +436,22 @@ async function enforceMemberVisibility(event: any, database: any, authSchema: an
   }
 }
 
-/** Page status (404 unless published) then visibility (hidden: direct link; scoped; members/admin). */
+/**
+ * Page status then visibility (hidden: direct link; scoped; members/admin).
+ * Published: everyone (per visibility). Draft: only a `pages:edit` caller (utils/draft-access) in
+ * this team, answered `private, no-store`; everyone else 404 (#5383).
+ * Archived (or anything else): 404.
+ */
 async function enforcePageAccess(event: any, database: any, authSchema: any, teamId: string, page: any): Promise<void> {
-  if (page.status !== 'published') {
+  if (page.status === 'draft') {
+    if (!(await canEditPageDraft(event, teamId))) {
+      throw createError({
+        status: 404,
+        statusText: 'Page not found'
+      })
+    }
+    setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  } else if (page.status !== 'published') {
     throw createError({
       status: 404,
       statusText: 'Page not found'

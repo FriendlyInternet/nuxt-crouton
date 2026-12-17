@@ -18,9 +18,8 @@
  * config is sanitized at render.
  */
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
-import type { LayoutTree, LayoutNode } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutTree, LayoutNode, LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
 import {
-  dropBlock,
   removeNode,
   applySizes,
   setConfig,
@@ -29,6 +28,18 @@ import {
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
+import { withDefaultSource } from '../utils/layout-sources'
+import {
+  dropWithGroup,
+  groupColor,
+  layoutGroups,
+  newGroupSource,
+  pruneOrphanSources,
+  setLeafSource,
+  LAYOUT_GROUPS_KEY,
+  type StoreFeeds,
+} from '../utils/layout-groups'
+import { layoutStoreId } from '../composables/useLayoutStoreScope'
 import {
   LAYOUT_EDIT_KEY,
   pathKey,
@@ -60,8 +71,10 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:modelValue': [LayoutTree | null] }>()
 
-const { blocksList, getBlock, checkViability } = useCroutonLayoutBlocks()
+const { blocks, blocksList, getBlock, checkViability } = useCroutonLayoutBlocks()
 const { t } = useT()
+const storeRegistry = useCroutonLayoutStoreRegistry()
+const storeFeeds: StoreFeeds = (storeId, blockId) => !!storeRegistry.get(storeId)?.feeds?.[blockId]
 
 // Local working copy of the root; synced from v-model, emitted on every edit.
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
@@ -86,6 +99,22 @@ function apply(next: LayoutNode | null) {
   emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
 }
 
+/** An edit that can remove a group's last leaf: drop that group's `sources` key too (#5264). */
+function applyEdit(next: LayoutNode | null) {
+  sources.value = pruneOrphanSources(sources.value, root.value, next)
+  apply(next)
+}
+
+// ---- Groups (#5264): a leaf's `source` is its group -----------------------
+// Read on the tree with default sources filled, so a leaf saved before its block
+// declared a source still counts in its group (never written back by itself).
+const filledRoot = computed<LayoutNode | null>(() =>
+  root.value ? withDefaultSource(root.value, blocks.value) : null,
+)
+const groups = computed(() => layoutGroups(filledRoot.value))
+const groupIndex = computed(() => new Map(groups.value.map((src, i) => [src, i])))
+provide(LAYOUT_GROUPS_KEY, groupIndex)
+
 // ---- Edit API (provided to every editor pane) -----------------------------
 const dragging = ref(false)
 const selectedPath = ref<string | null>(null)
@@ -94,10 +123,10 @@ const editApi: LayoutEditApi = {
   dragging,
   selectedPath,
   drop(path, blockId, edge) {
-    apply(dropBlock(root.value, path, blockId, edge, getBlock(blockId)))
+    applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selectedLeafFilled()))
   },
   remove(path) {
-    apply(removeNode(root.value, path))
+    applyEdit(removeNode(root.value, path))
     selectedPath.value = null
   },
   resize(path, sizes) {
@@ -180,6 +209,55 @@ const selectedLeaf = computed(() =>
 const selectedDef = computed(() =>
   selectedLeaf.value ? getBlock(selectedLeaf.value.blockId) : undefined,
 )
+
+/** The selected leaf with its block's default source filled (for picking a group). */
+function selectedLeafFilled(): LayoutLeaf | null {
+  const leaf = selectedLeaf.value
+  if (!leaf) return null
+  return withDefaultSource(leaf, blocks.value) as LayoutLeaf
+}
+
+// ---- Group section for the selected leaf (#5264) ---------------------------
+const selectedSource = computed(() => selectedLeafFilled()?.source)
+const selectedStoreId = computed(() => (selectedSource.value ? layoutStoreId(selectedSource.value) : undefined))
+const selectedGroupIndex = computed(() =>
+  selectedSource.value !== undefined ? groupIndex.value.get(selectedSource.value) ?? 0 : 0,
+)
+const groupSchema = computed(() =>
+  selectedStoreId.value ? storeRegistry.get(selectedStoreId.value)?.optionsSchema ?? [] : [],
+)
+/** The other groups of the same store, for *Join group*. */
+const joinableGroups = computed(() =>
+  groups.value
+    .filter(src => src !== selectedSource.value && layoutStoreId(src) === selectedStoreId.value)
+    .map(src => ({ label: t('layout.block.groupName', { n: (groupIndex.value.get(src) ?? 0) + 1 }), value: src })),
+)
+
+function moveSelectedTo(source: string) {
+  if (!root.value || selectedPath.value === null) return
+  applyEdit(setLeafSource(root.value, parsePathKey(selectedPath.value), source))
+}
+function startNewGroup() {
+  if (!selectedStoreId.value) return
+  moveSelectedTo(newGroupSource(root.value, sources.value, selectedStoreId.value))
+}
+
+/** Current value of a group setting, falling back to its default. */
+function groupFieldValue(name: string): unknown {
+  const field = groupSchema.value.find(f => f.name === name)
+  const src = selectedSource.value
+  return (src ? sources.value?.[src]?.options?.[name] : undefined) ?? field?.default
+}
+function updateGroupField(name: string, value: unknown) {
+  const src = selectedSource.value
+  if (!src || !root.value) return
+  const current = sources.value?.[src]
+  sources.value = {
+    ...(sources.value ?? {}),
+    [src]: { ...(current ?? {}), options: { ...(current?.options ?? {}), [name]: value } },
+  }
+  apply(root.value)
+}
 
 /** Current value for a config field, falling back to its default. */
 function fieldValue(name: string): unknown {
@@ -322,6 +400,80 @@ function clearLayout() {
           />
         </div>
 
+        <!-- Group (#5264): the leaf's source; blocks in one group share one set of data -->
+        <section
+          v-if="selectedSource"
+          data-testid="group-section"
+          class="mb-3 flex flex-col gap-2 border-b border-default pb-3"
+        >
+          <div class="flex items-center gap-2 text-sm">
+            <span
+              class="size-2.5 shrink-0 rounded-full"
+              :class="groupColor(selectedGroupIndex)"
+              aria-hidden="true"
+            />
+            <span class="text-xs font-semibold uppercase tracking-wide text-muted">{{ t('layout.block.group') }}</span>
+            <span data-testid="group-name">{{ t('layout.block.groupName', { n: selectedGroupIndex + 1 }) }}</span>
+          </div>
+          <UButton
+            size="xs"
+            variant="outline"
+            color="neutral"
+            icon="i-lucide-plus"
+            data-testid="group-start-new"
+            @click="startNewGroup"
+          >
+            {{ t('layout.block.startNewGroup') }}
+          </UButton>
+          <UFormField
+            v-if="joinableGroups.length"
+            :label="t('layout.block.joinGroup')"
+            name="joinGroup"
+          >
+            <USelect
+              data-testid="group-join"
+              :model-value="undefined"
+              :items="joinableGroups"
+              :placeholder="t('layout.block.joinGroup')"
+              @update:model-value="moveSelectedTo(String($event))"
+            />
+          </UFormField>
+          <template v-if="groupSchema.length">
+            <p class="pt-1 text-xs font-semibold uppercase tracking-wide text-muted">
+              {{ t('layout.block.groupSettings') }}
+            </p>
+            <UFormField
+              v-for="field in groupSchema"
+              :key="`group-${field.name}`"
+              :label="field.label || field.name"
+              :name="`group-${field.name}`"
+            >
+              <USwitch
+                v-if="field.type === 'boolean'"
+                :model-value="Boolean(groupFieldValue(field.name))"
+                @update:model-value="updateGroupField(field.name, $event)"
+              />
+              <UInputNumber
+                v-else-if="field.type === 'number'"
+                :model-value="Number(groupFieldValue(field.name) ?? 0)"
+                @update:model-value="updateGroupField(field.name, $event)"
+              />
+              <USelect
+                v-else-if="field.type === 'select'"
+                :data-testid="`group-field-${field.name}`"
+                :model-value="String(groupFieldValue(field.name) ?? '')"
+                :items="field.options || []"
+                @update:model-value="updateGroupField(field.name, $event)"
+              />
+              <UInput
+                v-else
+                :model-value="String(groupFieldValue(field.name) ?? '')"
+                @update:model-value="updateGroupField(field.name, $event)"
+              />
+            </UFormField>
+          </template>
+        </section>
+
         <div
           v-if="selectedDef?.configSchema?.length"
           class="flex flex-col gap-3"
@@ -355,7 +507,7 @@ function clearLayout() {
             />
           </UFormField>
         </div>
-        <p v-else class="text-xs text-muted">
+        <p v-else-if="!selectedSource" class="text-xs text-muted">
           {{ t('layout.block.noOptions') }}
         </p>
         </aside>

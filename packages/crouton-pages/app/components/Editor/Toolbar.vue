@@ -11,7 +11,7 @@
  *   edit drawer: emits `close`); otherwise only below @lg with `showBack`
  *   (the workspace slideover: emits `back`). There is no separate ×.
  * - ⋯ holds status, visibility, Preview, History (with Activité), Open
- *   (published only), Generate (AI) and Delete (asks first). Below `lg` it is a
+ *   (not for archived pages), Generate (AI) and Delete (asks first). Below `lg` it is a
  *   bottom sheet: status and visibility update in place (each with a line saying
  *   what it means), History and Preview open inside the sheet as a second screen
  *   (the host fills the `#history` / `#preview` slots; ← returns to the menu), and
@@ -168,11 +168,11 @@ const visibilityItems = computed(() => visibilityKeys.map(v => ({
 
 const showAiAction = computed(() => props.isRegularPage && props.hasAi)
 const canDelete = computed(() => props.action === 'update' && !!props.pageId)
-// Open the published public page in a new tab. Handled via onSelect + window.open
+// Open the public page (published or draft, not archived) in a new tab. Handled via onSelect + window.open
 // (not a `to`/`target` menu item) so the dropdown doesn't decorate it with an
 // external-link ↗ glyph — the left icon already signals "opens externally".
 function openPublic() {
-  if (props.status === 'published' && props.publicUrl && typeof window !== 'undefined') {
+  if (props.status !== 'archived' && props.publicUrl && typeof window !== 'undefined') {
     window.open(props.publicUrl, '_blank', 'noopener')
   }
 }
@@ -187,7 +187,7 @@ const actionItems = computed<ActionItem[]>(() => {
     items.push({ key: 'history', label: t('pages.editor.history'), icon: 'i-lucide-history', onSelect: () => emit('show-history') })
   }
   if (props.publicUrl) {
-    items.push({ key: 'open', label: t('pages.editor.open'), icon: 'i-lucide-external-link', disabled: props.status !== 'published', onSelect: openPublic })
+    items.push({ key: 'open', label: t('pages.editor.open'), icon: 'i-lucide-external-link', disabled: props.status === 'archived', onSelect: openPublic })
   }
   if (showAiAction.value) {
     items.push({ key: 'generate', label: t('pages.editor.generate'), icon: 'i-lucide-sparkles', onSelect: () => emit('show-ai-generator') })
