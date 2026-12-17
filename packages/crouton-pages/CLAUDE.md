@@ -19,7 +19,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/useNavigation.ts` | Build navigation from published pages (nested slug paths) |
 | `app/composables/usePageLink.ts` | Resolve a page id → canonical public URL; page list for pickers |
 | `app/plugins/route-locale.ts` | Sets the i18n locale from the address's `[locale]` param during startup (server-only `i18n:beforeLocaleSwitch`, once per request), so `<html lang>`, the menu and labels are in that language in the server HTML; a global middleware does the same on client navigation (#4417). Decided by `app/utils/route-locale.ts` (`localeFromRoute`), tested in `test/route-locale.test.ts` and `e2e/public-locale.smoke.spec.ts` |
-| `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`, `buildBinderBasePath`, `buildBinderItemPath`) — single source of truth |
+| `app/utils/page-path.ts` | Shared nested-URL builder (`buildSlugPath`, `buildPagePath`, `buildBinderBasePath`, `buildBinderItemPath`, `binderListSlug`) — single source of truth |
 | `app/utils/page-filters.ts` | Workspace sidebar list filters (#4640): `defaultPageFilters`, `countActivePageFilters` (filter groups changed from the default), `matchesPageFilters` (archived never shows; groups: status, visibility — empty/unknown counts as public —, language `'all'` or a locale with a title); `countPagesByValue` (per-option page counts over non-archived pages, never narrowed by other filters — the Filters panel row counts, #5242). Feeds `CroutonFilterButton`. |
 | `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per `adminNav.topLevel` collection · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
@@ -471,7 +471,9 @@ Components auto-import with `CroutonPages` prefix:
   collections (#4424; `server/utils/binder-item.ts` `itemPathSegments`,
   `hasSlugAddresses`). An opted-in binder page (list or item) also gets
   `config.slugAddresses: true`, and `pages.get.ts` sets `slugAddresses: true` on its nav
-  row. `PublicPage.vue` redirects (302, not 301: slugs are editable) an item address
+  row. Every binder page (list or item) also gets `config.binderPath`: the binder's full
+  address in the request's language, parents included (e.g. `library/articles`), which
+  the renderer uses as the base of its item and back links (#4425). On read only. `PublicPage.vue` redirects (302, not 301: slugs are editable) an item address
   whose last segment differs from `meta.itemPaths[locale]` (the id address, or another
   language's slug) to that address, and builds the item page's canonical and hreflang
   links from `meta.itemPaths` (`binderItemRedirectPath`, `withItemSegment` in
@@ -493,7 +495,7 @@ Components auto-import with `CroutonPages` prefix:
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
 URLs from the team **slug** (`publicTeamSegment`: route param → slug → id), never the bare team id;
-binder links (lists and the menu) use `buildBinderBasePath` + `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
+binder list links use `buildBinderBasePath` with `binderListSlug(page)` (the binder's full address, parents included, from the server's `config.binderPath`; falls back to `page.slug`); the menu uses `buildPagePath` + `buildSlugPath`; both then `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
 The lookup endpoint returns `meta.fullPath` (canonical nested path) for SEO. Used by
 `useNavigation`, `usePageLink`, the public render route, and the admin "open in
 public" button — keep them all on these helpers so the format never drifts.

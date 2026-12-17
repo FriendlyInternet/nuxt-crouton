@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
-import { buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
+import { binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
 /**
  * Collection Binder Renderer
@@ -77,7 +77,7 @@ const binderBasePath = computed(() => {
     hideLocaleInUrl: hideLocaleInUrl.value,
     team: teamSlug?.value,
     locale: locale.value || 'en',
-    slug: props.page.slug
+    slug: binderListSlug(props.page)
   })
 })
 

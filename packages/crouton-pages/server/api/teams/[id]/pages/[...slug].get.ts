@@ -507,6 +507,18 @@ function injectSlugAddresses(page: any): void {
   page.config = { ...parseJsonObject(page.config), slugAddresses: true }
 }
 
+/**
+ * Every binder page (list or item) gets `config.binderPath`: the binder's full
+ * address in the request's language, parents included (e.g. `library/articles`),
+ * so the list renderer builds its item and back links from it (#4425). On read
+ * only — never saved. An empty `fullPath` (a binder that is the homepage) gets
+ * nothing, so the renderer falls back to the page's own slug.
+ */
+function injectBinderPath(page: any, fullPath: string): void {
+  if (page.pageType !== 'pages:collection-binder' || !fullPath) return
+  page.config = { ...parseJsonObject(page.config), binderPath: fullPath }
+}
+
 /** A binder page over a collection with opted-in readable addresses. */
 function binderHasSlugAddresses(page: any): boolean {
   const collection = page.pageType === 'pages:collection-binder' ? configCollection(page) : null
@@ -604,6 +616,7 @@ async function loadPublicPage(
     // requested slug (#4424). Not checkable → the requested segment, as before.
     if (binderItemId) injectBinderItemId(page, item?.row ? String(item.row.id) : binderItemId)
     injectSlugAddresses(page)
+    injectBinderPath(page, fullPath)
 
     return {
       data: page,
