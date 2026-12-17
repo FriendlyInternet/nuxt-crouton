@@ -297,7 +297,6 @@ open, and it body-mounts from the plugin (NOT page/app.vue — the #1039 lesson)
 | `src/runtime/overlay/capture.ts` | Pure capture helpers + `formatAnnotationMarkdown` + `safeUrl` (selector / source-file / Markdown / address cleaning). Unit-tested. |
 | `src/runtime/transform/sourceStamp.ts` | Build-time `data-feedback-src` stamper (compiler transform). Unit-tested. |
 | `src/runtime/server/api/feedback.post.ts` | `POST /api/_feedback` → validates + dispatches to the configured sink. Requires the note text and page only; a missing element becomes `body`, so a tap on empty space is still sent (#5409). |
-| `src/runtime/server/api/feedback.any.ts` | Any other method on `/api/_feedback` → 405 (not 404), so a GET smoke (`apps/velo/deploy.config.json`) proves the route is mounted (#5409). Tested through Nitro's h3 router. |
 | `src/runtime/server/api/feedback-logs.post.ts` | `POST /api/_feedback/logs` → browser console batches → one `console.log` per entry (Workers Logs), 204. Logic in `server/utils/browserLogs.ts` (`parseBrowserLogs`, `isOwnOrigin`). Tested through real h3 (#4620). |
 | `src/runtime/tools/console-capture.ts` | Early capture buffer (#1080), replayed into eruda; wall-clock `t` + `onRecord` hook (#4620). |
 | `src/runtime/tools/console-serialize.ts` | Pure `serializeConsoleArgs` / `redactLogText` / `capBytes` — the redaction boundary for shipped logs (#4620). |

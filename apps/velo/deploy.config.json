@@ -193,10 +193,6 @@
         "expectStatus": 405
       },
       {
-        "path": "/api/_feedback",
-        "expectStatus": 405
-      },
-      {
         "path": "/mcp/pages",
         "expectStatus": 404
       },
