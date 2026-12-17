@@ -10,6 +10,7 @@
  *   options: --url <mcp url> --questions <file> --out <file.json>
  *
  * Models come from .claude/pipeline-models.json at run time: `default` answers, `review` grades.
+ * Normal runs print each FAIL's tools and answer (lines prefixed "| ", cut at 4,000 chars) after Score:.
  * Exit: 0 all PASS/OK · 1 any FAIL/MISMATCH · 2 cannot run (no key, bad option).
  * Manual only: .github/workflows/docs-eval.yml.
  */
@@ -177,6 +178,36 @@ async function scoreOne(ctx, q) {
   return { line, result: { ...r, answer: got.answer, toolCalls: got.toolCalls, usage: got.usage } }
 }
 
+/** A docs tool call as one short label, e.g. `get_page(/docs/x)`; newlines in inputs become spaces. */
+function toolLabel({ name, input }) {
+  const i = input ?? {}
+  const one = v => String(v ?? '').replace(/\r?\n/g, ' ')
+  switch (name) {
+    case 'get_page': return `get_page(${one(i.path)})`
+    case 'search_docs': return `search_docs(${one(i.query)})`
+    case 'get_example_schema': return `get_example_schema(${one(i.example)})`
+    case 'list_sections': return 'list_sections()'
+    case 'validate_schema': return `validate_schema(${String(i.schema ?? '').length} chars)`
+    default: return `${name}(…)`
+  }
+}
+
+const MAX_ANSWER = 4000
+
+/** The block printed after Score: for one failed question — its tools and its answer, each answer line prefixed `| `. */
+function failLines(r) {
+  const lines = [`--- FAIL ${r.id} ---`]
+  if (r.answer === undefined) {
+    lines.push('(errored — no answer; reason on the FAIL line above)')
+    return lines
+  }
+  const calls = r.toolCalls ?? []
+  lines.push(`tools: ${calls.length ? calls.map(toolLabel).join(', ') : '(none)'}`)
+  const text = r.answer.length > MAX_ANSWER ? `${r.answer.slice(0, MAX_ANSWER)}… (cut)` : r.answer
+  for (const l of text.split('\n')) lines.push(l ? `| ${l}` : '|')
+  return lines
+}
+
 async function runScored(ctx, questions, log) {
   if (ctx.opts.withoutDocs) log('docs-eval: --without-docs — the "did not read the docs" rule is skipped')
   const results = []
@@ -193,6 +224,7 @@ async function runScored(ctx, questions, log) {
   }
   const score = results.filter(r => r.pass).length
   log(`Score: ${score}/${questions.length}`)
+  for (const r of results) if (!r.pass) for (const l of failLines(r)) log(l)
   return { results, bad: questions.length - score }
 }
 

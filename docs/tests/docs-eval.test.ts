@@ -437,6 +437,85 @@ describe('run.mjs main() (#3169)', () => {
     expect(out.results.find((r: { id: string }) => r.id === 'postgres').notes).toHaveLength(1)
   })
 
+  type Stub = ReturnType<typeof fetchStub>['fetch']
+  async function runPair(fetch: Stub) {
+    const dir = mkdtempSync(join(tmpdir(), 'docs-eval-'))
+    const qFile = join(dir, 'questions.json')
+    writeFileSync(qFile, JSON.stringify([q1, q17]))
+    const lines: string[] = []
+    const code = await main({ argv: ['--questions', qFile, '--url', 'https://docs.example/mcp'], env: { ANTHROPIC_API_KEY: 'test' }, fetch, log: (l: string) => lines.push(l) })
+    const after = lines.slice(lines.findIndex(l => l.startsWith('Score: ')) + 1)
+    return { code, lines, after }
+  }
+  // Answers q17's answer call with the given content; everything else goes to the base stub.
+  function q17Answer(base: Stub, content: unknown[]): Stub {
+    return async (url, init) => {
+      if (url.startsWith('https://api.anthropic.com/') && JSON.parse(init.body).messages[0].content === q17.question) {
+        return new Response(JSON.stringify({ content, stop_reason: 'end_turn', usage: { input_tokens: 100, output_tokens: 50 } }))
+      }
+      return base(url, init)
+    }
+  }
+
+  // covers: T1
+  it('prints a failed answer\'s tools and its answer after Score:, every line prefixed "|"', async () => {
+    const { lines, after } = await runPair(fetchStub({ [q1.question]: [2] }).fetch)
+    expect(lines).toContain('Score: 1/2')
+    const answer = calibrationAnswers(q1).pass.split('\n').map(l => l ? `| ${l}` : '|')
+    expect(after).toEqual(['--- FAIL bike-rental-schema ---', 'tools: search_docs(x)', ...answer])
+    expect(after.slice(2).every(l => l.startsWith('|'))).toBe(true)
+    expect(after.some(l => l.startsWith('```'))).toBe(false)
+  })
+
+  // covers: T2
+  it('does not print a PASS answer after Score:', async () => {
+    const { after } = await runPair(fetchStub({ [q1.question]: [2] }).fetch)
+    expect(after).toContain('--- FAIL bike-rental-schema ---')
+    expect(after.some(l => l.includes('collection-404'))).toBe(false)
+  })
+
+  // covers: T3
+  it('cuts an answer over 4,000 characters', async () => {
+    const base = fetchStub({ [q17.question]: [1] }).fetch
+    const fetch = q17Answer(base, [
+      { type: 'mcp_tool_use', id: 't1', name: 'search_docs', server_name: 'crouton-docs', input: { query: 'x' } },
+      { type: 'text', text: 'a'.repeat(5000) }
+    ])
+    const { lines } = await runPair(fetch)
+    expect(lines.at(-1)).toBe(`| ${'a'.repeat(4000)}… (cut)`)
+  })
+
+  // covers: T4
+  it('prints an errored question as a two-line block and still returns 1', async () => {
+    const base = fetchStub().fetch
+    const fetch: Stub = async (url, init) => {
+      if (url.startsWith('https://api.anthropic.com/') && JSON.parse(init.body).messages[0].content === q17.question) throw new Error('boom')
+      return base(url, init)
+    }
+    const { code, lines, after } = await runPair(fetch)
+    expect(lines).toContain('FAIL collection-404 — error: boom')
+    expect(lines).toContain('Score: 1/2')
+    expect(after).toEqual(['--- FAIL collection-404 ---', '(errored — no answer; reason on the FAIL line above)'])
+    expect(code).toBe(1)
+  })
+
+  // covers: T5
+  it('labels each docs tool by its input', async () => {
+    const base = fetchStub({ [q17.question]: [1] }).fetch
+    const tool = (name: string, input: Record<string, unknown>) => ({ type: 'mcp_tool_use', id: name, name, server_name: 'crouton-docs', input })
+    const fetch = q17Answer(base, [
+      tool('get_page', { path: '/a\nb' }),
+      tool('list_sections', {}),
+      tool('validate_schema', { schema: '{"x":1}' }),
+      tool('get_example_schema', { example: 'blog' }),
+      tool('other_tool', {}),
+      { type: 'text', text: calibrationAnswers(q17).pass }
+    ])
+    const { after } = await runPair(fetch)
+    expect(after[0]).toBe('--- FAIL collection-404 ---')
+    expect(after[1]).toBe('tools: get_page(/a b), list_sections(), validate_schema(7 chars), get_example_schema(blog), other_tool(…)')
+  })
+
   // covers: T1
   it('returns 2 without ANTHROPIC_API_KEY', async () => {
     const lines: string[] = []
