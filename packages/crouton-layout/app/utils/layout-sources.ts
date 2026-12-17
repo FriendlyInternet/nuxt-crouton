@@ -10,8 +10,10 @@
  * Pure (no Vue). Both return the SAME object when nothing changes, so they are
  * cheap inside computeds.
  */
-import type { LayoutBreakpoint, LayoutLeaf, LayoutNode, LayoutSplit, LayoutNested, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutBreakpoint, LayoutLeaf, LayoutNode, LayoutSplit, LayoutNested, LayoutStoreEntry, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import { normalizeTierRoots } from './layout-responsive'
 
 /** Same cap as `collectLayoutStores` — a looping tree can't blow the stack. */
 const MAX_DEPTH = 24
@@ -30,6 +32,20 @@ export function withDefaultSources(
   blocks: CroutonLayoutBlockRegistry,
 ): LayoutTree {
   return fillTree(tree, blocks, 0)
+}
+
+/**
+ * The store copies a saved page needs, from what is DRAWN only (#5264): checkpoint
+ * roots are first made sizes-only copies of the main root (`normalizeTierRoots`;
+ * a different-shape root is never drawn, so it is dropped), then default sources
+ * are filled and the copies collected. So an old checkpoint still naming a group
+ * the main root left no longer loads data nobody sees.
+ */
+export function collectDrawnLayoutStores(
+  tree: LayoutTree,
+  blocks: CroutonLayoutBlockRegistry,
+): LayoutStoreEntry[] {
+  return collectLayoutStores(withDefaultSources(normalizeTierRoots(tree), blocks))
 }
 
 /** `items` mapped by `fn`, or the same array when every item came back unchanged. */

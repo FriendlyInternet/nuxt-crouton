@@ -17,9 +17,8 @@
  */
 import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
-import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
+import { collectDrawnLayoutStores } from '@fyit/crouton-layout/app/utils/layout-sources'
 import { isSameLayout, seedPaneLayout } from '../../../utils/pane-layout-edit'
 
 const props = defineProps<{
@@ -49,7 +48,7 @@ watch(open, (isOpen) => {
 // no `source` counts as its block's declared one (#5206).
 const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }
 const stores = computed(() => (localTree.value
-  ? collectLayoutStores(withDefaultSources(localTree.value, appConfig.croutonLayoutBlocks ?? {}))
+  ? collectDrawnLayoutStores(localTree.value, appConfig.croutonLayoutBlocks ?? {})
   : []))
 const storesKey = computed(() => stores.value.map(s => s.source).join('|'))
 
