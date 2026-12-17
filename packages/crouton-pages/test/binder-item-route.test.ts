@@ -11,7 +11,8 @@ const h = vi.hoisted(() => {
   g.defineEventHandler = (fn: any) => fn
   g.getRouterParam = (_e: any, name: string) => ({ id: 'test1', slug: state.slug } as any)[name]
   g.getQuery = () => ({ locale: 'en' })
-  g.setResponseHeader = () => {}
+  const setResponseHeader = vi.fn()
+  g.setResponseHeader = setResponseHeader
   g.createError = (err: any) => Object.assign(new Error(err?.statusText || 'error'), err, { statusCode: err?.status })
   g.useDB = () => ({
     select: () => {
@@ -28,6 +29,7 @@ const h = vi.hoisted(() => {
   })
   return {
     state,
+    setResponseHeader,
     getServerSession: vi.fn(),
     can: vi.fn(),
     validateScopedTokenFromEvent: vi.fn()
@@ -90,6 +92,7 @@ beforeEach(() => {
   h.getServerSession.mockReset().mockResolvedValue(null)
   h.can.mockReset().mockResolvedValue(false)
   h.validateScopedTokenFromEvent.mockReset().mockResolvedValue(null)
+  h.setResponseHeader.mockReset()
 })
 
 describe('binder item page route (#5296)', () => {
@@ -160,5 +163,86 @@ describe('binder item page route (#5296)', () => {
   it('public binder over a collection not in the query list → 404', async () => {
     script('anything', binder('public', 'salesEvents'), 0)
     await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('draft page route (#5383)', () => {
+  function plainPage(status: string) {
+    return {
+      id: 'p2',
+      teamId: 't1',
+      slug: 'about',
+      parentId: null,
+      pageType: 'regular',
+      status,
+      visibility: 'public',
+      config: null
+    }
+  }
+
+  /** Select order for a plain root slug: team → base-slug hit (no parent, so no parent query). */
+  function scriptPlain(page: any) {
+    h.state.slug = 'about'
+    h.state.queue = [[TEAM], [page]]
+  }
+
+  const signedInAs = (id: string) => h.getServerSession.mockResolvedValue({ user: { id } })
+  const noStore = () => h.setResponseHeader.mock.calls.some(c => c[1] === 'Cache-Control' && c[2] === 'private, no-store')
+
+  // covers: T1
+  it('draft + caller with pages:edit in this team → 200, answered private, no-store', async () => {
+    signedInAs('editor')
+    h.can.mockImplementation(async (team: string, _u: string, action: string) => team === 't1' && action === 'pages:edit')
+    scriptPlain(plainPage('draft'))
+    const res = await run()
+    expect(res.data.status).toBe('draft')
+    expect(h.can).toHaveBeenCalledWith('t1', 'editor', 'pages:edit', expect.anything())
+    expect(noStore()).toBe(true)
+  })
+
+  // covers: T1
+  it('draft, signed out → 404 (T2a)', async () => {
+    scriptPlain(plainPage('draft'))
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('draft, member without pages:edit → 404 (T2b)', async () => {
+    signedInAs('member')
+    scriptPlain(plainPage('draft'))
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('draft, pages:edit only in another team → 404 (T2c)', async () => {
+    signedInAs('other-editor')
+    h.can.mockImplementation(async (team: string) => team === 't2')
+    scriptPlain(plainPage('draft'))
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('archived + editor → 404 (T2d)', async () => {
+    signedInAs('editor')
+    h.can.mockResolvedValue(true)
+    scriptPlain(plainPage('archived'))
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('_home with only a draft root + editor → 404 (T3)', async () => {
+    signedInAs('editor')
+    h.can.mockResolvedValue(true)
+    h.state.slug = '_home'
+    h.state.queue = [[TEAM], []]
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T1
+  it('published page, signed out → 200 without asking about edit rights', async () => {
+    scriptPlain(plainPage('published'))
+    const res = await run()
+    expect(res.data.status).toBe('published')
+    expect(h.can).not.toHaveBeenCalled()
   })
 })

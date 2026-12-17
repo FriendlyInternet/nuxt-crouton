@@ -433,9 +433,39 @@ async function enforceMemberVisibility(event: any, database: any, authSchema: an
   }
 }
 
-/** Page status (404 unless published) then visibility (hidden: direct link; scoped; members/admin). */
+/**
+ * True when the signed-in caller may edit pages in this team (#5383). Any
+ * failure (no session, no auth package, auth error) answers false so the
+ * draft stays a 404 — never a 401/403 that would reveal it exists.
+ */
+async function canEditDraft(event: any, teamId: string): Promise<boolean> {
+  try {
+    const { getServerSession } = await import('@fyit/crouton-auth/server/utils/useServerAuth')
+    const session = await getServerSession(event)
+    if (!session?.user) return false
+    const { can } = await import('@fyit/crouton-auth/server/utils/team-auth')
+    return Boolean(await can(teamId, session.user.id, 'pages:edit', event))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Page status then visibility (hidden: direct link; scoped; members/admin).
+ * Published: everyone (per visibility). Draft: only a `pages:edit` caller in
+ * this team, answered `private, no-store`; everyone else 404 (#5383).
+ * Archived (or anything else): 404.
+ */
 async function enforcePageAccess(event: any, database: any, authSchema: any, teamId: string, page: any): Promise<void> {
-  if (page.status !== 'published') {
+  if (page.status === 'draft') {
+    if (!(await canEditDraft(event, teamId))) {
+      throw createError({
+        status: 404,
+        statusText: 'Page not found'
+      })
+    }
+    setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  } else if (page.status !== 'published') {
     throw createError({
       status: 404,
       statusText: 'Page not found'

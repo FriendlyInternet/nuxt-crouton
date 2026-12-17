@@ -139,6 +139,13 @@
       "noItems": "No items found in this collection.",
       "backToList": "Back to list"
     },
+    "draftBar": {
+      "publish": "Publish",
+      "confirmTitle": "Publish this page?",
+      "confirmBody": "Everyone who may see it will find it at this address.",
+      "confirmButton": "Publish",
+      "publishFailed": "Could not publish the page."
+    },
     "editor": {
       "unsavedChangesTitle": "Unsaved changes",
       "unsavedChangesNow": "now · not saved yet",
@@ -204,7 +211,6 @@
       "previewDraft": "Preview Draft",
       "previewPage": "Preview Page",
       "openInPublic": "Open in Public",
-      "publishToOpen": "Publish page to open publicly",
       "open": "Open",
       "confirmDelete": "Delete?",
       "loadingPage": "Loading page...",
