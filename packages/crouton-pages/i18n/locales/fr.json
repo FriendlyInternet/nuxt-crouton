@@ -139,6 +139,13 @@
       "noItems": "Aucun élément trouvé dans cette collection.",
       "backToList": "Retour à la liste"
     },
+    "draftBar": {
+      "publish": "Publier",
+      "confirmTitle": "Publier cette page ?",
+      "confirmBody": "Toute personne autorisée la trouvera à cette adresse.",
+      "confirmButton": "Publier",
+      "publishFailed": "Impossible de publier la page."
+    },
     "editor": {
       "unsavedChangesTitle": "Modifications non enregistrées",
       "unsavedChangesNow": "maintenant · pas encore enregistré",
@@ -204,7 +211,6 @@
       "previewDraft": "Aperçu du brouillon",
       "previewPage": "Aperçu de la page",
       "openInPublic": "Ouvrir en public",
-      "publishToOpen": "Publiez la page pour l'ouvrir publiquement",
       "open": "Ouvrir",
       "confirmDelete": "Supprimer ?",
       "loadingPage": "Chargement de la page...",

@@ -212,8 +212,8 @@ describe('⋯ on a phone is a bottom sheet (#5196)', () => {
     for (const k of ['preview', 'history', 'open', 'generate', 'delete']) {
       expect(w.find(`[data-review="editor-more-${k}"]`).exists(), k).toBe(true)
     }
-    // Open is disabled unless published
-    expect(w.find('[data-review="editor-more-open"]').attributes('disabled')).toBeDefined()
+    // Open is enabled on a draft — editors see the draft bar there (#5383)
+    expect(w.find('[data-review="editor-more-open"]').attributes('disabled')).toBeUndefined()
 
     await w.find('[data-review="editor-more-status-published"]').trigger('click')
     expect(w.emitted('update:status')).toEqual([['published']])
@@ -225,6 +225,14 @@ describe('⋯ on a phone is a bottom sheet (#5196)', () => {
     await tapMore(w)
     expect(w.find('[data-review="editor-more-generate"]').exists()).toBe(false)
     expect(w.find('[data-review="editor-more-open"]').attributes('disabled')).toBeUndefined()
+  })
+
+  // covers: T5
+  it('Open is disabled on an archived page (#5383)', async () => {
+    isPhone.value = true
+    const w = mountToolbar({ status: 'archived' })
+    await tapMore(w)
+    expect(w.find('[data-review="editor-more-open"]').attributes('disabled')).toBeDefined()
   })
 
   // covers: T3

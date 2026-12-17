@@ -92,7 +92,8 @@ Whenever the target is prod, `scripts/lib/db-launch.mjs` cleans the source dump 
 - A whole-database scan (dropped ids, `seed`, dangling foreign keys) must be clean before
   the target is touched. Rows import parents-first and triggers last, so a stopped import
   can only leave cleaned rows. After the import, each table's row count is compared with
-  the plan; a difference exits 1.
+  the plan; a difference exits 1. Each table is counted on its own (D1 refuses one long
+  UNION ALL), and a table that cannot be counted also exits 1.
 
 ## Flow
 
