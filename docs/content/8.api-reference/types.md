@@ -374,6 +374,7 @@ Extends: `LayoutNodeBase`
 | `type` | `'nested'` | yes |  |
 | `layout` | `LayoutTree` | yes | The embedded sub-layout — an "app" that is itself a layout. A full `LayoutTree` (not a bare node) so a sub-layout can carry its own `renderer` (panes now; canvas/spatial later, #855) and its own breakpoint overrides (WS5, #874). The renderer/edits/viability recurse into `layout.root`. |
 | `label` | `string` | no | Human name for the app, surfaced at the App zoom level (WS1, #870). |
+| `ref` | `string` | no | Id of the team saved block it came from (`saved-block-…`, #5338). Set by *Save as block*; ≤ 64 chars, kept by `sanitizeLayoutTree`. |
 
 _Source: `packages/crouton-core/app/types/layout.ts`_
 
