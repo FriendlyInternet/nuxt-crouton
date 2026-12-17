@@ -274,6 +274,13 @@ describe('can middleware (#4105)', () => {
     expect(requestFetch).toHaveBeenCalledTimes(2)
   })
 
+  // covers: T2
+  it('a route with no team param is a 400 and never asks the can endpoint', async () => {
+    config()
+    expect(await outcome('admin home', 'u-owner', { params: {} })).toBe(400)
+    expect(requestFetch).not.toHaveBeenCalled()
+  })
+
   it('signed out → sent to login with a redirect back', async () => {
     config()
     currentUser = null
