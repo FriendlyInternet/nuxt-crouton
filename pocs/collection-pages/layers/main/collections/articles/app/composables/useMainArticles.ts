@@ -9,7 +9,7 @@
  * - API endpoint: /api/teams/[id]/main-articles
  * - Form component: MainArticlesForm
  * - List component: MainArticlesList
- * - Fields: title, summary, topic, position
+ * - Fields: title, summary, topic, position, slug
  *
  * ## Common Modifications
  * - Add field: Add to schema object and defaultValues
@@ -30,11 +30,13 @@ export const mainArticleSchema = z.object({
   position: z.number().optional(),
   title: z.string().optional(),
   summary: z.string().optional(),
+  slug: z.string().optional(),
   translations: z.record(
     z.string(),
     z.object({
       title: z.string().min(1, 'Title is required'),
-      summary: z.string().optional()
+      summary: z.string().optional(),
+      slug: z.string().optional()
     })
   ).refine(
     (translations) => translations.en && translations.en.title,
@@ -47,6 +49,7 @@ export const mainArticlesColumns = [
   { accessorKey: 'summary', header: 'Summary' },
   { accessorKey: 'topic', header: 'Topic' },
   { accessorKey: 'position', header: 'Position' },
+  { accessorKey: 'slug', header: 'Slug' },
   { accessorKey: 'translations', header: 'Translations' }
 ]
 
@@ -60,6 +63,7 @@ const _mainArticlesConfig = {
     summary: '',
     topic: '',
     position: 0,
+    slug: '',
     translations: {}
   },
   columns: mainArticlesColumns,
@@ -86,6 +90,12 @@ const _mainArticlesConfig = {
           "name": "position",
           "type": "number",
           "label": "Position",
+          "area": "main"
+      },
+      {
+          "name": "slug",
+          "type": "string",
+          "label": "Address",
           "area": "main"
       }
   ],
