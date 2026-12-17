@@ -19,7 +19,7 @@ const plan = (over = {}) => {
     Cause: 'foo.ts:10 reads undefined',
     Fix: 'guard the read',
     Files: '- foo.ts',
-    Test: '- [ ] T1 — foo is guarded — Run: `node --test foo.test.mjs`',
+    Test: '- [ ] T1 — foo is guarded. Fails on main: foo has no guard; Passes after: it does. — Run: `node --test foo.test.mjs`',
     Assumptions: A_OK,
     Docs: 'none — test fixture',
     'Needs owner': 'no — mechanical',
@@ -223,7 +223,7 @@ test('Test checklist: prose Test section exits 1 with a Test: error', () => {
 
 // covers: T3
 test('Test checklist: valid checklist exits 0', () => {
-  const r = cli({ Test: '- [ ] T1 — guarded — Run: `node --test foo.test.mjs`\n- [ ] T2 — looks right — Manual: a person must look' })
+  const r = cli({ Test: '- [ ] T1 — guarded. Fails on main: no guard — Run: `node --test foo.test.mjs`\n- [ ] T2 — looks right — Manual: a person must look' })
   assert.equal(r.status, 0, r.verdict.errors.join('; '))
   assert.deepEqual(r.verdict.checklist.map((i) => i.id), ['T1', 'T2'])
 })
@@ -295,7 +295,7 @@ test('#4184 T5: the plan-review fixtures (approved plans with no Split) parse wi
 
 // covers: T3
 test('Test checklist: duplicate ID exits 1', () => {
-  const r = cli({ Test: '- [ ] T1 — a — Run: `node --test a.test.mjs`\n- [ ] T1 — b — Run: `node --test b.test.mjs`' })
+  const r = cli({ Test: '- [ ] T1 — a. Fails on main: a breaks — Run: `node --test a.test.mjs`\n- [ ] T1 — b. Fails on main: b breaks — Run: `node --test b.test.mjs`' })
   assert.equal(r.status, 1)
   assert.ok(r.verdict.errors.some((e) => /Test: .*duplicate id T1/.test(e)))
 })

@@ -10,10 +10,24 @@
  * Imports by relative path, like the other pages tests, so no Nuxt auto-imports.
  */
 import { describe, it, expect } from 'vitest'
-import { reactive } from 'vue'
+import { reactive, ref, isReactive, isProxy } from 'vue'
 import type { LayoutNode, LayoutTree } from '../../crouton-core/app/types/layout'
 import { seedPaneLayout, isSameLayout } from '../app/utils/pane-layout-edit'
 import { patchBreakpoint } from '../../crouton-layout/app/utils/layout-responsive'
+import { applySizes } from '../../crouton-layout/app/utils/layout-edit'
+
+// #5382 — the exact tree `add_layout` saved on velo staging (verbatim JSON).
+const ISSUE_5382_TREE = `{"renderer":"panes","root":{"type":"split","direction":"vertical","children":[
+ {"type":"split","direction":"horizontal","defaultSize":8,"children":[
+  {"type":"leaf","blockId":"bookings-locations","defaultSize":92},
+  {"type":"leaf","blockId":"bookings-filters","defaultSize":8}]},
+ {"type":"split","direction":"horizontal","defaultSize":92,"children":[
+  {"type":"split","direction":"vertical","defaultSize":62,"children":[
+   {"type":"leaf","blockId":"bookings-calendar-only","defaultSize":40,"config":{"view":"week"}},
+   {"type":"leaf","blockId":"bookings-list","defaultSize":60}]},
+  {"type":"split","direction":"vertical","defaultSize":38,"children":[
+   {"type":"leaf","blockId":"bookings-map","defaultSize":45},
+   {"type":"leaf","blockId":"bookings-create","defaultSize":55}]}]}]}}`
 
 const original = (): LayoutTree => ({
   renderer: 'panes',
@@ -74,6 +88,52 @@ describe('seedPaneLayout', () => {
 
     seed!.sources!.bookings!.options!.scope = 'team'
     expect(input.sources!.bookings!.options!.scope).toBe('personal')
+  })
+
+  // covers: T1
+  it('E5 — #5382: the issue tree after the composer resize write-back (ref + applySizes) seeds as a plain copy', () => {
+    const tree = JSON.parse(ISSUE_5382_TREE) as LayoutTree
+    // Exactly what CroutonLayout does: a deep ref over the root, then applySizes on resize.
+    const root = ref(tree.root)
+    const written: LayoutTree = { ...tree, root: applySizes(root.value as LayoutNode, [1], [61.79, 38.21]) }
+
+    let seed: LayoutTree | null = null
+    expect(() => { seed = seedPaneLayout(written) }).not.toThrow()
+    expect(seed).not.toBeNull()
+
+    const ls = leaves(seed!.root)
+    expect(ls.map(l => l.blockId)).toEqual([
+      'bookings-locations', 'bookings-filters', 'bookings-calendar-only',
+      'bookings-list', 'bookings-map', 'bookings-create',
+    ])
+    const cal = ls.find(l => l.blockId === 'bookings-calendar-only')!
+    expect(cal.config).toEqual({ view: 'week' })
+    expect(isReactive(cal.config)).toBe(false)
+    expect(isProxy(cal.config)).toBe(false)
+
+    ;(cal.config as Record<string, unknown>).view = 'month'
+    const srcCal = leaves(written.root).find(l => l.blockId === 'bookings-calendar-only')!
+    expect(srcCal.config).toEqual({ view: 'week' })
+  })
+
+  // covers: T2
+  it('E6 — a plain tree holding a reactive leaf config seeds without throwing', () => {
+    const input: LayoutTree = {
+      renderer: 'panes',
+      root: {
+        type: 'split',
+        direction: 'horizontal',
+        children: [
+          { type: 'leaf', blockId: 'bookings-calendar-only', config: reactive({ view: 'week' }) },
+          { type: 'leaf', blockId: 'bookings-list' },
+        ],
+      },
+    }
+    let seed: LayoutTree | null = null
+    expect(() => { seed = seedPaneLayout(input) }).not.toThrow()
+    const cal = leaves(seed!.root)[0]!
+    expect(cal.config).toEqual({ view: 'week' })
+    expect(isProxy(cal.config)).toBe(false)
   })
 })
 

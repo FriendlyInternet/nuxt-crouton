@@ -1,0 +1,1 @@
+- [ ] T4 — `pnpm typecheck:packages` passes with the new exports and handler signature. Fails on main: n/a, a guard; it is listed because the ticket's Done names it. Passes after: exit 0. — Run: `pnpm typecheck:packages`

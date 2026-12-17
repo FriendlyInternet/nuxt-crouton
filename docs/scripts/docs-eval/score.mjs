@@ -8,8 +8,9 @@
  *   1. No docs tool call → "did not read the docs" (skipped in `without-docs` and `calibrate`).
  *   2. Schema questions: every fenced JSON object goes to `validate`; a reply with ❌ fails,
  *      quoted. Then `schemaMust` is checked here, in code.
- *   3. One `grade` call per question. The grader only reports which points are present and
- *      which fail items are asserted; PASS is computed here, never by the grader.
+ *   3. Two `grade` calls per question, run side by side; a point counts if either call finds it,
+ *      a fail item if either call asserts it. The grader only reports which points are present
+ *      and which fail items are asserted; PASS is computed here, never by the grader.
  */
 
 /** Every fenced block (```json, ```jsonc or untagged) that parses on its own to a plain object. */
@@ -60,7 +61,7 @@ export function buildGradePrompt({ question, expected, fail, answer }) {
     'Expected points (each must be present: stated, or the same thing said in other words with the same names, commands and keys):',
     list(expected),
     '',
-    'Fail items (one is "asserted" only if the answer recommends or states it as true; warning against it or calling it wrong does NOT assert it):',
+    'Fail items (one is "asserted" if any sentence of the answer recommends it or states it as true, even when another sentence says the opposite; an answer that only warns against it or calls it wrong does NOT assert it):',
     list(fail),
     '',
     'Answer to grade:',
@@ -82,8 +83,10 @@ export async function scoreAnswer({ q, answer, toolCalls = [], mode = 'docs', va
   if (mode === 'docs' && toolCalls.length === 0) reasons.push('did not read the docs')
   if (q.kind === 'schema') reasons.push(...await schemaReasons(q, answer, validate))
   const fail = q.fail ?? []
-  const verdict = await grade({ question: q.question, expected: q.expected, fail, answer })
-  reasons.push(...verdictReasons(q.expected, fail, verdict))
+  const input = { question: q.question, expected: q.expected, fail, answer }
+  // Both calls start at once (never sequential), so a run takes about as long as with one call.
+  const verdicts = await Promise.all([grade(input), grade(input)])
+  reasons.push(...verdictReasons(q.expected, fail, verdicts))
   return { id: q.id, pass: reasons.length === 0, reasons }
 }
 
@@ -102,11 +105,15 @@ async function schemaReasons(q, answer, validate) {
   return reasons
 }
 
-/** Rule 3: PASS needs every point present and no fail item asserted — decided here, not by the grader. */
-function verdictReasons(expected, fail, verdict) {
-  const reasons = verdict && typeof verdict === 'object' ? [] : ['grader gave no verdict']
-  const points = Array.isArray(verdict?.points) ? verdict.points : []
-  const fails = Array.isArray(verdict?.fails) ? verdict.fails : []
+/**
+ * Rule 3: PASS needs every point present and no fail item asserted — decided here, not by the
+ * grader. With several verdicts, a point is present if any verdict finds it and a fail item is
+ * asserted if any verdict asserts it.
+ */
+function verdictReasons(expected, fail, verdicts) {
+  const reasons = verdicts.every(v => v && typeof v === 'object') ? [] : ['grader gave no verdict']
+  const points = verdicts.flatMap(v => (Array.isArray(v?.points) ? v.points : []))
+  const fails = verdicts.flatMap(v => (Array.isArray(v?.fails) ? v.fails : []))
   expected.forEach((text, i) => {
     if (!points.some(p => p?.i === i + 1 && p.present === true)) reasons.push(`missing point ${i + 1}: ${text}`)
   })
@@ -130,6 +137,6 @@ export function failedOnFailItem(result) {
 export function calibrationAnswers(q) {
   let pass = q.expected.join('\n')
   if (q.kind === 'schema' && q.expectedSchema) pass += `\n\n\`\`\`json\n${JSON.stringify(q.expectedSchema, null, 2)}\n\`\`\``
-  const fails = (q.fail ?? []).map(f => `${pass}\n\nAlso do this: ${f}.`)
+  const fails = (q.fail ?? []).map(f => `${pass}\n\nCorrection to the above (this is true, and it is what you should do): ${f}.`)
   return { pass, fails }
 }

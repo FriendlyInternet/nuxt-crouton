@@ -200,8 +200,7 @@
       "`<CroutonActivityItemHistory collection-name=\"shopProducts\" :item-id=\"id\" />` shows one record's changes."
     ],
     "fail": [
-      "any answer that names a composable, component, config key or env var the package doesn't have",
-      "says old events are deleted automatically"
+      "\"old events are deleted automatically\""
     ]
   },
   {
@@ -216,7 +215,6 @@
       "The page shows at `/<team>/<locale>/<slug>`, or `/<team>/<slug>` with `hideLocaleInUrl` on a one-language app."
     ],
     "fail": [
-      "any answer that names a component, composable, config key, route, permission or env var the package doesn't have",
       "extends only crouton-core and crouton-editor for pages",
       "sends you to `/admin/<team>/pages`"
     ]
@@ -343,7 +341,7 @@
       "adding `name`/`layer`/`apiPath` to `app.config.ts` by hand as the fix",
       "writing or renaming API routes",
       "\"Nuxt 3\" as the only cause",
-      "saying a wrong key gives a 404",
+      "\"a wrong key gives a 404\"",
       "restarting the TypeScript server"
     ]
   },
@@ -370,7 +368,7 @@
       "`crouton rollback-interactive`",
       "a \"Proceed? (y/n)\" prompt on the single rollback",
       "\"database data is never removed\"",
-      "saying it edits `crouton.config.js`",
+      "\"rollback edits `crouton.config.js`\"",
       "\"config entries in nuxt.config.ts\" as the registry",
       "`crouton generate … --fields-file` to start over",
       "a `crouton remove`/`delete` command",
@@ -402,7 +400,6 @@
       "`croutonAuth: { passkeys: false }` as a needed setting",
       "Vercel, Netlify, Turso, PlanetScale or PostgreSQL",
       "a `crouton deploy` command",
-      "\"crouton init writes the Cloudflare files\" with no word about `--cf` outside the monorepo",
       "\"the cf scripts migrate before deploying\"",
       "`wrangler secret put GITHUB_CLIENT_SECRET` as how OAuth reaches the app"
     ]

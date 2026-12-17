@@ -14,7 +14,7 @@
  */
 import { eq, and, or } from 'drizzle-orm'
 import { homepageOrderBy } from '../../../../utils/homepage-order'
-import { findBinderItem } from '../../../../utils/binder-item'
+import { findBinderItemByAddress, hasSlugAddresses, itemPathSegments } from '../../../../utils/binder-item'
 import { canEditPageDraft } from '../../../../utils/draft-access'
 
 interface RequiredScope {
@@ -165,52 +165,54 @@ async function fetchHomepage(ctx: PageLookupCtx): Promise<any> {
  *   Returned for SEO.
  * - `binderItemId`: non-null only for collection-binder sub-routes.
  */
-async function resolvePage(ctx: PageLookupCtx, slugParts: string[]): Promise<{ page: any, fullPath: string, binderItemId: string | null }> {
-  const slug = slugParts[0] || ''
-
-  if (!slug) {
+async function resolvePage(ctx: PageLookupCtx, slugParts: string[]): Promise<ResolvedPage> {
+  if (!slugParts.length) {
     return { page: await fetchHomepage(ctx), fullPath: '', binderItemId: null }
   }
 
-  const lastSeg = slugParts[slugParts.length - 1]!
+  // 1) The last segment as a page slug — it wins only when the page lives at
+  // exactly this address (#4424).
+  const nested = await resolveNestedPage(ctx, slugParts)
+  if (nested) return nested
 
-  // 1) Treat the last segment as a page slug (unique per team).
-  let page = await findPageBySlug(ctx, lastSeg)
+  // A 1-segment address that isn't a canonical page → 404. A longer one may be a
+  // binder item, even when its readable slug equals a page slug (#4424).
+  if (slugParts.length < 2) throw pageNotFound()
+  return resolveBinderItemAddress(ctx, slugParts)
+}
 
-  if (page) {
-    // Nested page: its ancestor slug chain must match the URL prefix,
-    // otherwise the URL is non-canonical → 404.
-    const ancestorSlugs = await resolveAncestorSlugs(ctx, page)
-    const prefix = slugParts.slice(0, -1)
-    if (ancestorSlugs.join('/') !== prefix.join('/')) {
-      throw createError({ status: 404, statusText: 'Page not found' })
-    }
-    const fullPath = [...ancestorSlugs, rowLocalizedSlug(page, ctx.locale)].filter(Boolean).join('/')
-    return { page, fullPath, binderItemId: null }
-  }
+interface ResolvedPage { page: any, fullPath: string, binderItemId: string | null }
 
-  if (slugParts.length >= 2) {
-    // 2) Collection-binder sub-route: the segment before the last is the
-    // binder page, the last segment is the item id.
-    const binderSlug = slugParts[slugParts.length - 2]!
-    page = await findPageBySlug(ctx, binderSlug)
+function pageNotFound() {
+  return createError({ status: 404, statusText: 'Page not found' })
+}
 
-    if (!page || page.pageType !== 'pages:collection-binder') {
-      throw createError({ status: 404, statusText: 'Page not found' })
-    }
+/** The page's localized full path when its ancestor chain matches `prefix`; null otherwise. */
+async function canonicalPath(ctx: PageLookupCtx, page: any, prefix: string[]): Promise<string | null> {
+  const ancestorSlugs = await resolveAncestorSlugs(ctx, page)
+  if (ancestorSlugs.join('/') !== prefix.join('/')) return null
+  return [...ancestorSlugs, rowLocalizedSlug(page, ctx.locale)].filter(Boolean).join('/')
+}
 
-    // Binder's own ancestry must match the segments before it.
-    const ancestorSlugs = await resolveAncestorSlugs(ctx, page)
-    const prefix = slugParts.slice(0, -2)
-    if (ancestorSlugs.join('/') !== prefix.join('/')) {
-      throw createError({ status: 404, statusText: 'Page not found' })
-    }
+/** The page named by the last segment, when its ancestor chain matches the rest of the address. */
+async function resolveNestedPage(ctx: PageLookupCtx, slugParts: string[]): Promise<ResolvedPage | null> {
+  const page = await findPageBySlug(ctx, slugParts[slugParts.length - 1]!)
+  if (!page) return null
+  const fullPath = await canonicalPath(ctx, page, slugParts.slice(0, -1))
+  return fullPath === null ? null : { page, fullPath, binderItemId: null }
+}
 
-    const fullPath = [...ancestorSlugs, rowLocalizedSlug(page, ctx.locale)].filter(Boolean).join('/')
-    return { page, fullPath, binderItemId: lastSeg }
-  }
-
-  throw createError({ status: 404, statusText: 'Page not found' })
+/**
+ * 2) Collection-binder sub-route: the segment before the last is the binder page
+ * (its own ancestry must match the segments before it), the last segment is the
+ * item's address (slug or id). 404 for every other nesting.
+ */
+async function resolveBinderItemAddress(ctx: PageLookupCtx, slugParts: string[]): Promise<ResolvedPage> {
+  const page = await findPageBySlug(ctx, slugParts[slugParts.length - 2]!)
+  if (page?.pageType !== 'pages:collection-binder') throw pageNotFound()
+  const fullPath = await canonicalPath(ctx, page, slugParts.slice(0, -2))
+  if (fullPath === null) throw pageNotFound()
+  return { page, fullPath, binderItemId: slugParts[slugParts.length - 1]! }
 }
 
 /**
@@ -462,12 +464,25 @@ async function enforcePageAccess(event: any, database: any, authSchema: any, tea
   }
 }
 
-/**
- * 404 unless the binder's item exists for this visitor (#5296). A `null` from
- * findBinderItem means "not checkable" (non-public binder over a collection the
- * server query list doesn't hold) — the page answers as before.
- */
-async function assertBinderItem(event: any, database: any, authSchema: any, teamId: string, page: any, itemId: string): Promise<void> {
+/** The site's languages from crouton-i18n's runtime config; `[locale]` / `'en'` when absent. */
+function i18nConfig(locale: string): { defaultLocale: string, supportedLocales: string[] } {
+  let cfg: { defaultLocale?: string, supportedLocales?: unknown } | undefined
+  try {
+    cfg = (useRuntimeConfig() as { croutonI18n?: { defaultLocale?: string, supportedLocales?: unknown } }).croutonI18n
+  } catch {
+    cfg = undefined
+  }
+  const supported = Array.isArray(cfg?.supportedLocales)
+    ? (cfg!.supportedLocales as unknown[]).filter((l): l is string => typeof l === 'string' && !!l)
+    : []
+  return {
+    defaultLocale: cfg?.defaultLocale || 'en',
+    supportedLocales: supported.length ? supported : [locale]
+  }
+}
+
+/** The binder page's configured collection; 404 when it has none. */
+function binderCollection(page: any): string {
   let collection: unknown
   try {
     const config = typeof page.config === 'string' ? JSON.parse(page.config) : page.config
@@ -478,19 +493,55 @@ async function assertBinderItem(event: any, database: any, authSchema: any, team
   if (typeof collection !== 'string' || !collection) {
     throw createError({ status: 404, statusText: 'Not found' })
   }
-  await findBinderItem({ event, database, authSchema, teamId, collection, itemId, isPublic: page.visibility === 'public' })
+  return collection
+}
+
+/**
+ * 404 unless the binder's item exists for this visitor (#5296); the address may be
+ * the item's readable slug (#4424). Returns the row; `null` means "not checkable"
+ * (non-public binder over a collection the server query list doesn't hold) — the
+ * page answers as before.
+ */
+async function assertBinderItem(
+  event: any,
+  database: any,
+  authSchema: any,
+  teamId: string,
+  page: any,
+  itemId: string,
+  locale: string
+): Promise<{ row: Record<string, unknown> | null, collection: string }> {
+  const collection = binderCollection(page)
+  const { defaultLocale } = i18nConfig(locale)
+  const row = await findBinderItemByAddress({
+    event, database, authSchema, teamId, collection, itemId, locale, defaultLocale, isPublic: page.visibility === 'public'
+  })
+  return { row, collection }
 }
 
 /**
  * Split the slug param into nested path segments (empty or `_home` → homepage).
- * Pages are addressed hierarchically (/{parent}/{child}); a collection-binder item
- * is the special case where the last segment isn't itself a page slug. Slugs are
- * unique per team, so the last segment alone identifies the page; the preceding
- * segments must match its ancestor chain for the URL to be canonical.
+ * Pages are addressed hierarchically (/{parent}/{child}). A page wins only when its
+ * ancestor chain matches the whole address; otherwise, when the segment before the
+ * last is a collection-binder page whose own ancestors match, the last segment is a
+ * binder item's address — its readable slug (opted-in collections) or its id (#4424).
  */
 function splitSlugParam(slugParam: string | undefined): string[] {
   const rawSlug = (!slugParam || slugParam === '_home') ? '' : slugParam
   return rawSlug ? rawSlug.split('/').filter(Boolean) : []
+}
+
+/**
+ * A resolved binder item's address data (#4424): its id, its segment per configured
+ * language, and `slugAddresses: true` only for an opted-in collection.
+ */
+function itemMeta(row: Record<string, unknown>, collection: string, locale: string) {
+  const slugAddresses = hasSlugAddresses(collection)
+  return {
+    itemId: row.id,
+    itemPaths: itemPathSegments(row, i18nConfig(locale).supportedLocales, slugAddresses),
+    ...(slugAddresses ? { slugAddresses: true as const } : {})
+  }
 }
 
 /** For binder sub-routes: inject binderItemId into config (mutates the row). */
@@ -526,13 +577,15 @@ async function loadPublicPage(
 
     // Binder item address: the item must exist and be readable by this visitor
     // the way the renderer fetches it, after the page's own 401/403 (#5296).
-    if (binderItemId) {
-      await assertBinderItem(event, database, authSchema, team.id, page, binderItemId)
-    }
+    const item = binderItemId
+      ? await assertBinderItem(event, database, authSchema, team.id, page, binderItemId, locale)
+      : null
 
     applyPageTranslations(page, locale)
 
-    if (binderItemId) injectBinderItemId(page, binderItemId)
+    // The renderer fetches the item by id: inject the resolved id, not the
+    // requested slug (#4424). Not checkable → the requested segment, as before.
+    if (binderItemId) injectBinderItemId(page, item?.row ? String(item.row.id) : binderItemId)
 
     return {
       data: page,
@@ -544,7 +597,8 @@ async function loadPublicPage(
         // Empty for the homepage. Consumers build the URL as
         // /{team?}/{locale}/{fullPath}.
         fullPath,
-        translations: page.translations
+        translations: page.translations,
+        ...(item?.row ? itemMeta(item.row, item.collection, locale) : {})
       }
     }
   } catch (error: any) {

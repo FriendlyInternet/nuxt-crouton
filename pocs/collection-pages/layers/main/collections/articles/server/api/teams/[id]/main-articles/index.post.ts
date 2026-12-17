@@ -1,6 +1,6 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
-import { createMainArticle, assertMainArticleReferences } from '../../../../database/queries'
+import { createMainArticle, assertMainArticleReferences, prepareMainArticlesSlugs } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { useNitroApp } from 'nitropack/runtime'
 import { z } from 'zod'
@@ -10,11 +10,13 @@ const bodySchema = z.object({
   position: z.number().nullish(),
   title: z.string().nullish(),
   summary: z.string().nullish(),
+  slug: z.string().nullish(),
   translations: z.record(
     z.string(),
     z.object({
       title: z.string().min(1, 'Title is required'),
-      summary: z.string().optional()
+      summary: z.string().optional(),
+      slug: z.string().optional()
     })
   ).refine(
     (translations) => translations.en && translations.en.title,
@@ -36,6 +38,8 @@ export default defineEventHandler(async (event) => {
 
   // body is the validated payload (id is not part of the schema) — the database generates the id
   const dataWithoutId = body
+  // Fill and de-duplicate readable-address slugs (#5356)
+  await prepareMainArticlesSlugs(team.id, dataWithoutId)
 
   const dbTimer = timing.start('db')
   const result = await createMainArticle({
