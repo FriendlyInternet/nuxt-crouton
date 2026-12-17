@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-17T06:24:03Z",
-  "data_commit": "5408eec627dfe940f8f876924abefd9a0ab504dc",
+  "data_commit": "d586964ca99d9704739e986a708f278f71145152",
   "gh_calls": {
     "by_hour": {
       "2026-12-11T00": {
@@ -2221,18 +2221,29 @@
       },
       "2026-12-17T09": {
         "by_workflow": {
-          "automerge-epic-subpr": 61,
+          "automerge-epic-subpr": 63,
           "build-review": 52,
           "deploy-apps": 0,
           "deploy-pocs": 0,
           "fix-ci-on-failure": 13,
-          "preview-screenshot": 9
+          "pipeline-metrics": 6,
+          "preview-screenshot": 15
         },
-        "core": 120,
+        "core": 133,
         "graphql": 0,
-        "other": 15,
+        "other": 16,
         "search": 0,
-        "total": 135
+        "total": 149
+      },
+      "2026-12-17T10": {
+        "by_workflow": {
+          "automerge-epic-subpr": 21
+        },
+        "core": 21,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 21
       }
     },
     "by_week": {
@@ -2748,14 +2759,14 @@
       },
       "2026-W51": {
         "automerge-epic-subpr": {
-          "core": 8079,
+          "core": 8102,
           "graphql": 11,
-          "jobs": 1090,
+          "jobs": 1092,
           "other": 0,
           "paged": 32,
           "refused": 0,
           "search": 0,
-          "total": 8090,
+          "total": 8113,
           "w": 0
         },
         "build-review": {
@@ -2869,14 +2880,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 10701,
+          "core": 10707,
           "graphql": 0,
-          "jobs": 81,
+          "jobs": 82,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 10701,
+          "total": 10707,
           "w": 0
         },
         "postmortem": {
@@ -2891,15 +2902,15 @@
           "w": 0
         },
         "preview-screenshot": {
-          "core": 1171,
+          "core": 1176,
           "graphql": 0,
-          "jobs": 322,
-          "other": 143,
-          "paged": 135,
+          "jobs": 323,
+          "other": 144,
+          "paged": 136,
           "refused": 0,
           "search": 0,
-          "total": 1314,
-          "w": 1566
+          "total": 1320,
+          "w": 1574
         },
         "release": {
           "core": 0,
