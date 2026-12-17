@@ -24,9 +24,18 @@ type FeedbackBody = Partial<Annotation>
  * An unusable address is dropped, never passed through raw.
  */
 function withSafeUrl(body: FeedbackBody): Annotation {
-  const { url, ...rest } = body
+  const { url, ...rest } = withTarget(body)
   const clean = safeUrl(url)
   return (clean ? { ...rest, url: clean } : rest) as Annotation
+}
+
+/**
+ * Keep `target` (#5415) only when it is exactly `'pr'` or `'issue'`; any other value
+ * is removed, never passed through to a sink.
+ */
+function withTarget(body: FeedbackBody): FeedbackBody {
+  const { target, ...rest } = body
+  return target === 'pr' || target === 'issue' ? { ...rest, target } : rest
 }
 
 export default defineEventHandler(async (event) => {

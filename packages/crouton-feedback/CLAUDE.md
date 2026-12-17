@@ -142,6 +142,9 @@ built-in flag at runtime — don't set one.
 On a staging review build the `github` sink opens one new issue per Send and ignores any
 `githubPr` left on the Worker (#5350). The app name for its `app:` label and log line is baked
 at build from `CROUTON_FEEDBACK_APP_NAME` into server `runtimeConfig.croutonFeedback.appName`.
+On a per-PR preview (build env `CROUTON_FEEDBACK_REVIEW_PR=true` → server `previewBuild`, public
+`croutonFeedbackPreview`) a note with `target: 'issue'` opens its own issue instead of a PR
+comment (#5415); `CROUTON_FEEDBACK_APP_NAME` is baked on PR previews too.
 
 Every note also carries `URL:` (the full address, cleaned server-side by `safeUrl`: hash
 dropped, values of token/key/code/secret-like params shown as `[removed]`, before the note or
@@ -158,7 +161,7 @@ sink is chosen by `croutonFeedback.sink` (env `NUXT_CROUTON_FEEDBACK_SINK`):
 | `webhook` | generic JSON `POST {annotation, markdown}` | `NUXT_CROUTON_FEEDBACK_WEBHOOK_URL` |
 | `slack` | Slack incoming webhook (Block Kit) | `NUXT_CROUTON_FEEDBACK_SLACK_URL` |
 | `discord` | Discord webhook (embed) | `NUXT_CROUTON_FEEDBACK_DISCORD_URL` |
-| `github` | PR comment; on a staging review build (`stagingReview`) a new issue labelled `app:<app>`, `needs-triage`, `check-log`, with the visit's log line (App token, PAT fallback) | `NUXT_CROUTON_FEEDBACK_GITHUB_*` |
+| `github` | PR comment; on a staging review build (`stagingReview`) a new issue labelled `app:<app>`, `needs-triage`, `check-log`, with the visit's log line; on a per-PR preview build (`previewBuild`) a note sent with `target: 'issue'` also opens one, with `From the preview of #N` and log key `pr<N>` (App token, PAT fallback) | `NUXT_CROUTON_FEEDBACK_GITHUB_*` |
 
 Credentials/URLs stay in **server** `runtimeConfig.croutonFeedback`, never the
 client bundle. Configure via the `croutonFeedback.feedback` module option or env:
