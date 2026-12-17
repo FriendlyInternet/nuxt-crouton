@@ -456,18 +456,31 @@ Components auto-import with `CroutonPages` prefix:
 - **Public pages**: `/[team]/[locale]/[...slug]` — **nested by hierarchy**. A child
   page lives at its full ancestor chain, e.g. `/acme/en/events/summer-fair`, not
   `/acme/en/summer-fair`. Slugs are unique per team (`UNIQUE (teamId, slug)`), so
-  the **last** segment identifies the page; the preceding segments must match its
-  ancestor slugs or the lookup 404s (canonical enforcement).
-- **Collection binder items**: `/[team]/[locale]/{binder-slug}/{itemId}` — when the
-  last segment isn't a page slug, it's treated as a binder item id (binder ids are
-  nanoids, so they never collide with human slugs). The tab title is the item's
+  the **last** segment identifies the page, unless the address is a binder item
+  (see below); the preceding segments must match its ancestor slugs or the lookup
+  404s (canonical enforcement).
+- **Collection binder items**: `/[team]/[locale]/{binder-slug}/{item}` — a page wins
+  only when its parent chain matches the whole address; otherwise, when the segment
+  before is a collection-binder page whose own parents match, the last segment is the
+  item: for a collection with an opted-in translatable `slug` (registry `getBySlug`)
+  its slug in the page's language, then in the default language, then its id; else
+  its id. So an article whose slug is `home` opens at `…/articles/home` even though a
+  root page is also called `home`. The route answers with the resolved id in
+  `config.binderItemId` (the renderer keeps fetching by id) and `meta.itemId`,
+  `meta.itemPaths` (the item's segment per `croutonI18n.supportedLocales`: its slug
+  in that language, else its default-language slug, else its id — ids only when not
+  opted in, even with a plain `slug` column), plus `meta.slugAddresses: true` for
+  opted-in collections (#4424, `findBinderItemByAddress`, `itemPathSegments`,
+  `hasSlugAddresses` in `server/utils/binder-item.ts`). The tab title is the item's
   `title` role and the meta/og/twitter description its `description` role (else
   `subtitle`), both in the page's language (`app/utils/item-seo.ts`); no
   description tag when both are empty (#4421). The item must exist and be readable by
   this visitor the way the renderer fetches it (public binder: the public item endpoint's
   rules; any other visibility: a team-member session, own rows only for `list: 'own'`),
   otherwise the page answers 404 — after the page's own 401/403 checks (#5296,
-  `server/utils/binder-item.ts` `findBinderItem`). On a non-public binder over a
+  `server/utils/binder-item.ts` `findBinderItem`). The same refusals apply to a slug
+  address (`findBinderItemByAddress`); `findBinderItem`, used by the public JSON item
+  endpoint, stays id-only. On a non-public binder over a
   collection the server query list doesn't hold, the item is not checked (the page
   answers as before).
 - **Admin**: `/admin/[team]/workspace` (the Finder-style pages workspace)

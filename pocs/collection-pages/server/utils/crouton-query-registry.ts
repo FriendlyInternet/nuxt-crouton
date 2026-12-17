@@ -26,6 +26,7 @@ export const queryRegistry: Record<string, {
   getAll: () => Promise<(teamId: string) => Promise<any[]>>
   getByIds: () => Promise<(teamId: string, ids: string[]) => Promise<any[]>>
   access?: () => Promise<any>
+  getBySlug?: () => Promise<(teamId: string, locale: string, slug: string, ownerId?: string) => Promise<any | null>>
 }> = {
   mainArticles: {
     getAll: () => import('~~/layers/main/collections/articles/server/database/queries')
@@ -34,6 +35,7 @@ export const queryRegistry: Record<string, {
       .then(m => m.getMainArticlesByIds),
     access: () => import('~~/layers/main/collections/articles/server/database/queries')
       .then((m: any) => m.MainArticlesAccess),
+    getBySlug: () => import('~~/layers/main/collections/articles/server/database/queries').then((m: any) => m.getMainArticlesBySlug),
   },
   mainTopics: {
     getAll: () => import('~~/layers/main/collections/topics/server/database/queries')

@@ -55,6 +55,39 @@ describe('collection-pages seed data (#4445)', () => {
   })
 })
 
+describe('collection-pages readable article addresses (#4424)', () => {
+  const FR: Record<string, string> = {
+    'forest-walks': 'promenades-en-foret',
+    'city-parks': 'parcs-urbains',
+    'birds-by-the-river': 'oiseaux-au-bord-de-la-riviere',
+    'old-bridges': 'vieux-ponts',
+    'mountain-lakes': 'lacs-de-montagne',
+    'night-markets': 'marches-de-nuit'
+  }
+
+  it('gives every article an en slug (base column + translations.en) and its own fr slug', () => {
+    const rows = db.prepare('SELECT slug, translations FROM main_articles WHERE teamId = ? ORDER BY slug').all('team-test1') as Array<{ slug: string, translations: string }>
+    expect(rows.map(r => r.slug).sort()).toEqual(Object.keys(FR).sort())
+    for (const row of rows) {
+      const translations = JSON.parse(row.translations)
+      expect(translations.en?.slug, row.slug).toBe(row.slug)
+      expect(translations.fr?.slug, row.slug).toBe(FR[row.slug])
+    }
+    expect(new Set(rows.map(r => JSON.parse(r.translations).fr.slug)).size).toBe(6)
+  })
+
+  it('keeps the seed ids keyed by title, so old id addresses still resolve', () => {
+    const row = db.prepare('SELECT id FROM main_articles WHERE slug = ?').get('forest-walks') as { id: string }
+    // The id the staging id address uses today (`…/articles/seed:main:articles:forest-walks`)
+    expect(row.id).toBe('seed:main:articles:forest-walks')
+  })
+
+  it('leaves topics without a slug column (they keep id addresses)', () => {
+    const columns = (db.prepare('PRAGMA table_info(main_topics)').all() as Array<{ name: string }>).map(c => c.name)
+    expect(columns).not.toContain('slug')
+  })
+})
+
 describe('collection-pages pages file (#4445)', () => {
   const { pages } = JSON.parse(readFileSync(join(APP, 'crouton.pages.json'), 'utf8')) as {
     pages: Array<{ slug: string, parent?: string, pageType: string, order: number, status: string, visibility: string, config?: Record<string, string>, translations: Record<string, { title?: string }> }>
