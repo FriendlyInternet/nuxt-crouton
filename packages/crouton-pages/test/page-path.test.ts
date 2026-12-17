@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { buildPagePath, buildEditorFallbackPath, buildBinderBasePath, buildBinderItemPath } from '../app/utils/page-path'
+import {
+  buildPagePath,
+  buildEditorFallbackPath,
+  buildBinderBasePath,
+  buildBinderItemPath,
+  binderItemSegment,
+  binderItemRedirectPath,
+  withItemSegment
+} from '../app/utils/page-path'
 
 // #4191 — the one-language setting (hideLocaleInUrl).
 
@@ -66,7 +74,96 @@ describe('buildBinderItemPath', () => {
   // covers: T3
   it('CollectionBinderRenderer uses it in both list layouts, no inline item href left', () => {
     const source = readFileSync(resolve(__dirname, '../app/components/CollectionBinderRenderer.vue'), 'utf8')
-    expect(source.match(/buildBinderItemPath\(binderBasePath, item\)/g)).toHaveLength(2)
+    expect(source.match(/buildBinderItemPath\(binderBasePath, item, itemLinkOpts\)/g)).toHaveLength(2)
     expect(source).not.toContain('`${binderBasePath}/${item.id}`')
+  })
+})
+
+// #5377 — links by readable slug, redirect target, canonical/hreflang segments
+const tr = (fr: string, en: string) => ({ en: { slug: en }, fr: { slug: fr } })
+const fw = { id: 'fw1', slug: 'forest-walks', translations: tr('promenades-en-foret', 'forest-walks') }
+
+describe('buildBinderItemPath / binderItemSegment — readable addresses (#5377)', () => {
+  // covers: T1
+  it('opted in: the item\'s slug in that language', () => {
+    expect(buildBinderItemPath('/acme/fr/articles', fw, { locale: 'fr', slugAddresses: true })).toBe('/acme/fr/articles/promenades-en-foret')
+  })
+
+  // covers: T1
+  it('opted in, no slug for this language → the base slug', () => {
+    expect(buildBinderItemPath('/acme/es/articles', fw, { locale: 'es', slugAddresses: true })).toBe('/acme/es/articles/forest-walks')
+  })
+
+  // covers: T1
+  it('opted in, no slug at all → the id', () => {
+    expect(buildBinderItemPath('/b', { id: 'x1', translations: null }, { locale: 'en', slugAddresses: true })).toBe('/b/x1')
+  })
+
+  // covers: T1
+  it('translations given as a JSON string work', () => {
+    const row = { ...fw, translations: JSON.stringify(fw.translations) }
+    expect(binderItemSegment(row, { locale: 'fr', slugAddresses: true })).toBe('promenades-en-foret')
+  })
+
+  // covers: T1
+  it('not opted in with a plain slug column → the id (case 12b)', () => {
+    expect(buildBinderItemPath('/b', { id: 'ev1', slug: 'summer-fair' }, { locale: 'en', slugAddresses: false })).toBe('/b/ev1')
+  })
+
+  // covers: T1
+  it('no opts → the id, as before (case 1)', () => {
+    expect(buildBinderItemPath('/b', fw)).toBe('/b/fw1')
+  })
+})
+
+describe('binderItemRedirectPath (#5377 cases 3, 4, 4b)', () => {
+  const itemPaths = { en: 'forest-walks', fr: 'promenades-en-foret', es: 'forest-walks', it: 'forest-walks' }
+  const fullPath = 'library/articles'
+
+  // covers: T1
+  it('id address → the item\'s slug address (case 3)', () => {
+    expect(binderItemRedirectPath({ slugPath: 'library/articles/fw1', fullPath, itemPaths, locale: 'en' })).toBe('library/articles/forest-walks')
+  })
+
+  // covers: T1
+  it('fr opened with the en slug → the fr slug (case 4b)', () => {
+    expect(binderItemRedirectPath({ slugPath: 'library/articles/forest-walks', fullPath, itemPaths, locale: 'fr' })).toBe('library/articles/promenades-en-foret')
+  })
+
+  // covers: T1
+  it('es already at its own address → null, no loop (case 4)', () => {
+    expect(binderItemRedirectPath({ slugPath: 'library/articles/forest-walks', fullPath, itemPaths, locale: 'es' })).toBeNull()
+  })
+
+  // covers: T1
+  it('no itemPaths (topics / plain pages) → null', () => {
+    expect(binderItemRedirectPath({ slugPath: 'library/topics/t1', fullPath: 'library/topics', itemPaths: undefined, locale: 'en' })).toBeNull()
+    expect(binderItemRedirectPath({ slugPath: 'about', fullPath: 'about', itemPaths: { en: 'x' } as any, locale: 'fr' })).toBeNull()
+  })
+})
+
+describe('withItemSegment (#5377 case 9)', () => {
+  const itemPaths = { en: 'forest-walks', fr: 'promenades-en-foret', es: 'forest-walks', it: 'forest-walks' }
+
+  // covers: T1
+  it('per-locale item segments for canonical/hreflang', () => {
+    expect(withItemSegment('library/articles', itemPaths, 'fr', 'en')).toBe('library/articles/promenades-en-foret')
+    expect(withItemSegment('library/articles', itemPaths, 'es', 'en')).toBe('library/articles/forest-walks')
+    expect(withItemSegment('library/articles', itemPaths, 'it', 'en')).toBe('library/articles/forest-walks')
+    expect(withItemSegment('library/articles', itemPaths, 'nl', 'fr')).toBe('library/articles/promenades-en-foret')
+  })
+
+  // covers: T1
+  it('no itemPaths → path unchanged', () => {
+    expect(withItemSegment('about', undefined, 'en', 'en')).toBe('about')
+  })
+})
+
+describe('menu links (#5377 case 8)', () => {
+  // covers: T1
+  it('useNavigation builds binder item links through buildBinderItemPath', () => {
+    const source = readFileSync(resolve(__dirname, '../app/composables/useNavigation.ts'), 'utf8')
+    expect(source).toContain('buildBinderItemPath(binderPath, item,')
+    expect(source).not.toContain('`${binderPath}/${item.id}`')
   })
 })
