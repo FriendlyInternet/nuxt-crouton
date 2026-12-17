@@ -20,8 +20,13 @@
  * - Admins see an "edit this page" pencil in the nav pill
  * - Clicking it opens a side-by-side editor via the public layout
  * - Live preview updates as the admin edits translations
+ *
+ * Binder items (#5377): an item address whose last segment differs from the
+ * item's own address in this language (`meta.itemPaths`) redirects there (302 —
+ * slugs are editable), and the canonical/hreflang links point at the item.
  */
-import { buildPagePath, buildSeoUrl as buildSeoUrlFor, publicTeamSegment } from '../utils/page-path'
+import { binderItemRedirectPath, buildPagePath, buildSeoUrl as buildSeoUrlFor, publicTeamSegment, withItemSegment } from '../utils/page-path'
+import { stripTeamPrefix } from '../utils/custom-domain-path'
 
 const props = defineProps<{
   /** The page's locale code (from the URL, or the app's one locale when hidden). */
@@ -35,7 +40,11 @@ const route = useRoute()
 const { teamId, teamSlug } = useTeamContext()
 const { t } = useT()
 const { getPageType } = usePageTypes()
-const { hideTeamInUrl, hideTeamInLinks, hideLocaleInUrl } = useDomainContext()
+const { hideTeamInUrl, hideTeamInLinks, hideLocaleInUrl, isTeamHost, resolvedTeamSlug } = useDomainContext()
+
+// On a connected domain the server writes the Location header verbatim, so the
+// team prefix is stripped there; on the client the team-host history hides it (#4175).
+const forward = (p: string) => (import.meta.server && isTeamHost.value) ? stripTeamPrefix(p, resolvedTeamSlug.value!) : p
 
 // i18n locales for validating the URL locale. The active locale itself is set
 // from the address before render by plugins/route-locale.ts (#4417).
@@ -118,6 +127,28 @@ watch(desiredLayout, (layout) => {
 if (error.value?.statusCode === 404) {
   showError({ statusCode: 404, statusMessage: 'Page Not Found' })
 }
+
+// Binder item opened by its id or another language's slug → its own address in
+// this language (#5377). 302, not 301: slugs are editable and old ones aren't kept.
+// `null` when already there, so there is no redirect loop.
+async function redirectToItemAddress() {
+  const target = binderItemRedirectPath({
+    slugPath: slug.value,
+    fullPath: pageMeta.value?.fullPath ?? '',
+    itemPaths: pageMeta.value?.itemPaths,
+    locale: urlLocale.value
+  })
+  if (!target) return
+  return navigateTo(forward(buildPagePath({
+    hideTeamInUrl: hideTeamInLinks.value,
+    hideLocaleInUrl: hideLocaleInUrl.value,
+    team: route.params.team as string,
+    locale: urlLocale.value,
+    slugPath: target
+  })), { redirectCode: 302, replace: true })
+}
+await redirectToItemAddress()
+watch(pageResponse, () => redirectToItemAddress())
 
 // Scoped (access-code) pages announce their required scope in the 401 payload —
 // render the PIN gate inline instead of bouncing to the member login.
@@ -287,7 +318,7 @@ if (import.meta.server) {
     ogTitle: itemRoute ? undefined : pageSeoTitle,
     ogDescription: itemRoute ? undefined : pageSeoDescription,
     ogImage: toAbsoluteUrl(page.value?.ogImage, siteUrl),
-    ogUrl: buildSeoUrl(urlLocale.value, canonicalPath.value),
+    ogUrl: buildSeoUrl(urlLocale.value, withItemSegment(canonicalPath.value, pageMeta.value?.itemPaths, urlLocale.value, urlLocale.value)),
     ogType: 'website',
     // Twitter Card
     twitterCard: page.value?.ogImage ? 'summary_large_image' : 'summary',
@@ -324,7 +355,8 @@ const alternateLinks = computed(() => {
     return {
       rel: 'alternate' as const,
       hreflang: loc.code,
-      href: buildSeoUrl(loc.code, localePath)
+      // A binder item page points at the item's own address per language (#5377).
+      href: buildSeoUrl(loc.code, withItemSegment(localePath, pageMeta.value?.itemPaths, loc.code, urlLocale.value))
     }
   })
 })
@@ -336,7 +368,7 @@ useHead({
     // Canonical URL (absolute)
     {
       rel: 'canonical',
-      href: buildSeoUrl(urlLocale.value, canonicalPath.value)
+      href: buildSeoUrl(urlLocale.value, withItemSegment(canonicalPath.value, pageMeta.value?.itemPaths, urlLocale.value, urlLocale.value))
     },
     // hreflang alternatives
     ...alternateLinks.value

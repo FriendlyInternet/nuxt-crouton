@@ -280,3 +280,50 @@ describe('binder item page route — readable addresses (#4424)', () => {
     expect(res.meta.slugAddresses).toBeUndefined()
   })
 })
+
+// ── #5377: the binder page tells the list renderer to link by slug ──────────────
+
+describe('binder page config.slugAddresses (#5377)', () => {
+  // covers: T2
+  it('opted-in binder list page → config.slugAddresses true (case 1)', async () => {
+    registerSlugArticles()
+    h.state.slug = 'articles'
+    h.state.queue = [[TEAM], [binder('public')]]
+    const res = await run()
+    expect(res.data.pageType).toBe('pages:collection-binder')
+    expect(res.data.config.slugAddresses).toBe(true)
+    expect(res.data.config.collection).toBe('articles')
+  })
+
+  // covers: T2
+  it('opted-in binder item route → config.slugAddresses true', async () => {
+    registerSlugArticles()
+    script('forest-walks', binder('public'), 0)
+    const res = await run()
+    expect(res.data.config.slugAddresses).toBe(true)
+    expect(res.data.config.binderItemId).toBe('fw')
+  })
+
+  // covers: T2
+  it('binder over a collection without getBySlug → no slugAddresses in config (case 12b)', async () => {
+    h.state.slug = 'articles'
+    h.state.queue = [[TEAM], [binder('public')]]
+    const res = await run()
+    const config = typeof res.data.config === 'string' ? JSON.parse(res.data.config) : res.data.config
+    expect('slugAddresses' in config).toBe(false)
+    script('real', binder('public'), 0)
+    const item = await run()
+    expect('slugAddresses' in item.data.config).toBe(false)
+  })
+
+  // covers: T2
+  it('binder list page with no collection picked → still 200, no slugAddresses', async () => {
+    registerSlugArticles()
+    h.state.slug = 'articles'
+    h.state.queue = [[TEAM], [{ ...binder('public'), config: '{}' }]]
+    const res = await run()
+    expect(res.data.id).toBe('p1')
+    const config = typeof res.data.config === 'string' ? JSON.parse(res.data.config) : res.data.config
+    expect(config?.slugAddresses).toBeUndefined()
+  })
+})
