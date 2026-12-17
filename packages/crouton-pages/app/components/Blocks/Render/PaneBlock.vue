@@ -26,9 +26,8 @@
  * safe fallback, never an arbitrary component.
  */
 import { computed } from 'vue'
-import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
-import { withDefaultSources } from '@fyit/crouton-layout/app/utils/layout-sources'
+import { collectDrawnLayoutStores } from '@fyit/crouton-layout/app/utils/layout-sources'
 import { paneBlockGrows, paneBlockHeightStyle } from '../../../utils/pane-block-height'
 
 interface Props {
@@ -48,9 +47,10 @@ const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRe
 
 // One store copy per source the tree names, with its `sources` options (#3650). A
 // leaf with no `source` counts as its block's declared one (#5206), so a Calendar
-// placed without a source still gets the bookings store.
+// placed without a source still gets the bookings store. Only what is drawn counts
+// (#5264): a checkpoint root of another shape is never drawn, so it asks for nothing.
 const stores = computed(() => (tree.value
-  ? collectLayoutStores(withDefaultSources(tree.value, appConfig.croutonLayoutBlocks ?? {}))
+  ? collectDrawnLayoutStores(tree.value, appConfig.croutonLayoutBlocks ?? {})
   : []))
 const storesKey = computed(() => stores.value.map(s => s.source).join('|'))
 

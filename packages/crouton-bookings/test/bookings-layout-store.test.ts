@@ -99,6 +99,32 @@ describe('bookings layout store (#3651)', () => {
     expect(mine.scope).toBe('personal')
   })
 
+  // covers: #5264 G5/G6
+  it('declares scope as its one group setting (team | personal, default team)', () => {
+    const schema = bookingsLayoutStore.optionsSchema!
+    expect(schema.map(f => f.name)).toEqual(['scope'])
+    expect(schema[0]!.type).toBe('select')
+    expect(schema[0]!.default).toBe('team')
+    expect(schema[0]!.options!.map(o => o.value)).toEqual(['team', 'personal'])
+  })
+
+  // covers: #5264 G5
+  it('two groups `bookings` and `bookings#2` { scope: personal } load team then personal bookings', () => {
+    const one = copy('bookings')
+    const two = copy('bookings#2', { scope: 'personal' })
+    expect(listCalls).toEqual([{ scope: 'team' }, { scope: 'personal' }])
+    expect(one.scope).toBe('team')
+    expect(two.scope).toBe('personal')
+  })
+
+  // covers: #5264 G6
+  it('the package\'s bookings-list still declares no source (it gets its group from the editor)', async () => {
+    ;(globalThis as any).defineAppConfig = (c: unknown) => c
+    const blocks = (await import('../app/app.config')).default.croutonLayoutBlocks as any
+    expect(blocks['bookings-list'].source).toBeUndefined()
+    expect(bookingsLayoutStore.feeds['bookings-list']).toBeDefined()
+  })
+
   // covers: T4
   it('the list feed maps the shared interaction state onto the block props', () => {
     const s = copy('bookings')

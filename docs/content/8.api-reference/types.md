@@ -331,8 +331,6 @@ _Source: `packages/crouton-core/app/types/layout-block.ts`_
 
 ## LayoutNodeBase
 
-Layout tree types — the persisted "layout is data" shape (Sprint 0 spike, #713).
-
 | Member | Type | Required | Description |
 | --- | --- | --- | --- |
 | `defaultSize` | `number` | no | Default size of this node within its parent split, as a percentage. |
@@ -527,6 +525,7 @@ from a Nuxt plugin. `setup` runs once per copy, inside the scope's own setup.
 | `id` | `string` | yes |  |
 | `setup` | `(ctx: LayoutStoreContext) => S` | yes |  |
 | `feeds` | `Record<string, CroutonLayoutStoreFeed<S>>` | yes | Keyed by block id. |
+| `optionsSchema` | `CroutonLayoutBlockConfigField[]` | no | Group settings (#5264), saved in `tree.sources[<source>].options`; shown in the editor's Group section for every leaf with that source. Same field shape as a block's `configSchema`. |
 
 _Source: `packages/crouton-core/app/types/layout.ts`_
 

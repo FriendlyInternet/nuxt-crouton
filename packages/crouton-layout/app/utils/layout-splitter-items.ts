@@ -27,12 +27,26 @@ export function composeSplitterItems(split: LayoutSplit): SplitterItem[] {
   }))
 }
 
-/** Editor pane: same as compose, plus `minSize` from the caller's px→% floor. */
+/**
+ * Editor pane: same as compose, plus `minSize` from the caller's px→% floor.
+ * When the floors add up to more than 100 % (two 520 px Calendars in a 390 px
+ * pane are 90 % each), they are scaled down to fit: the splitter cannot meet
+ * them, and its attempt wrote sizes over 100 back into the tree and squeezed a
+ * pane out of view (#5264).
+ */
 export function editorSplitterItems(
   split: LayoutSplit,
   minFor: (child: LayoutNode) => number,
 ): SplitterItem[] {
-  return composeSplitterItems(split).map((item, i) => ({ ...item, minSize: minFor(split.children[i]!) }))
+  const mins = fitMinSizes(split.children.map(c => minFor(c)))
+  return composeSplitterItems(split).map((item, i) => ({ ...item, minSize: mins[i] }))
+}
+
+/** `mins` unchanged when they fit in 100 %; else scaled to fit (rounded down to 0.01). */
+function fitMinSizes(mins: number[]): number[] {
+  const total = mins.reduce((a, b) => a + b, 0)
+  if (total <= 100) return mins
+  return mins.map(m => Math.floor(m * 100 / total * 100) / 100)
 }
 
 /**

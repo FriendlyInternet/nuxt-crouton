@@ -76,6 +76,15 @@ describe('editorSplitterItems', () => {
     expect(editorSplitterItems(v, c => panelMinSizePct('vertical', c, 1000, minWidthFor)).map(i => i.minSize))
       .toEqual([12, 0])
   })
+
+  // #5264: two 520 px Calendars in a 390 px pane are 90 % each — floors no splitter can meet
+  it('scales floors that add up to more than 100 down to fit', () => {
+    const s = split([leaf('a'), leaf('b')])
+    expect(editorSplitterItems(s, () => 90).map(i => i.minSize)).toEqual([50, 50])
+    const mins = [60, 30, 30]
+    const three = editorSplitterItems(split([leaf('a'), leaf('b'), leaf('c')]), c => mins[['a', 'b', 'c'].indexOf((c as { blockId: string }).blockId)]!)
+    expect(three.map(i => i.minSize)).toEqual([50, 25, 25])
+  })
 })
 
 describe('splitterHandleClass', () => {

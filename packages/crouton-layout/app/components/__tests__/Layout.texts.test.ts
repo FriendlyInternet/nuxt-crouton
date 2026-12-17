@@ -54,6 +54,8 @@ function stubBlocks(opts: { list?: CroutonLayoutBlockDefinition[], viable?: bool
 beforeEach(() => {
   stubBlocks()
   stubT(fr)
+  // Layout.vue reads the store registry for groups (#5264); none registered here.
+  vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({ get: () => undefined, list: () => [] }))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -150,6 +152,8 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     const expected = [
       'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
       'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'configure', 'remove',
+      // groups (#5264)
+      'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
     ].sort()
     for (const messages of [en, nl, fr] as Messages[]) {
       const block = (messages.layout as Messages).block as Messages
