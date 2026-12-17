@@ -1,20 +1,24 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useToast } from '#imports'
 import { useAnnotate } from '../composables/useAnnotate'
 
 /**
  * Annotate overlay — the highlight outline + comment panel for the Annotate
  * tool. Built on Nuxt UI 4 (UTextarea/UButton); the pure capture helpers
  * (overlay/capture.ts) are reused unchanged. Mounted into the host app's context
- * by `plugins/tools/annotate.client.ts`.
+ * by `plugins/tools/annotate.client.ts`. Messages go through the host app's
+ * `useToast()` — a hand-built toast's classes aren't in any app's Tailwind scan (#5375).
  */
-const { selecting, hover, panel, sending, toast, toastLink, closePanel, send, dismissToast } = useAnnotate()
+const { selecting, hover, panel, sending, closePanel, send } = useAnnotate()
+// Called here, in setup: useToast() uses inject(), which does not work after an await.
+const toast = useToast()
 
 const text = ref('')
 watch(panel, (p) => { if (p) text.value = '' })
 
 function onSend(): void {
-  if (text.value.trim()) send(text.value)
+  if (text.value.trim()) send(text.value, t => toast.add(t))
 }
 </script>
 
@@ -54,36 +58,6 @@ function onSend(): void {
           </UButton>
         </div>
       </div>
-    </div>
-
-    <!-- toast -->
-    <div
-      v-if="toast"
-      class="fixed bottom-16 left-1/2 -translate-x-1/2 rounded-lg bg-inverted px-3.5 py-2 text-sm text-inverted shadow-lg"
-      style="z-index: 2147483647"
-    >
-      <!-- a ticket Send opened (#5350): a link that stays until tapped or closed -->
-      <div v-if="toastLink" class="flex items-center gap-2">
-        <ULink
-          :to="toastLink"
-          target="_blank"
-          external
-          class="text-inverted underline"
-          @click="dismissToast"
-        >
-          {{ toast }}
-        </ULink>
-        <UButton
-          icon="i-lucide-x"
-          variant="ghost"
-          size="xs"
-          aria-label="Close"
-          @click="dismissToast"
-        />
-      </div>
-      <template v-else>
-        {{ toast }}
-      </template>
     </div>
   </div>
 </template>
