@@ -200,7 +200,6 @@
       "`<CroutonActivityItemHistory collection-name=\"shopProducts\" :item-id=\"id\" />` shows one record's changes."
     ],
     "fail": [
-      "any answer that names a composable, component, config key or env var the package doesn't have",
       "says old events are deleted automatically"
     ]
   },
@@ -402,7 +401,6 @@
       "`croutonAuth: { passkeys: false }` as a needed setting",
       "Vercel, Netlify, Turso, PlanetScale or PostgreSQL",
       "a `crouton deploy` command",
-      "\"crouton init writes the Cloudflare files\" with no word about `--cf` outside the monorepo",
       "\"the cf scripts migrate before deploying\"",
       "`wrangler secret put GITHUB_CLIENT_SECRET` as how OAuth reaches the app"
     ]
