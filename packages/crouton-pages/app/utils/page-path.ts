@@ -184,10 +184,102 @@ export function buildBinderBasePath(opts: {
 }
 
 /**
+ * The slug a binder list builds its item and back links from: the binder's full
+ * address (parents included) that the page route sends as `config.binderPath`
+ * (#4425), else the page's own slug (admin preview, homepage binder).
+ */
+export function binderListSlug(page: { slug: string, config?: Record<string, unknown> | null }): string {
+  const binderPath = page.config?.binderPath
+  return typeof binderPath === 'string' && binderPath ? binderPath : page.slug
+}
+
+function asObject(value: unknown): Record<string, any> {
+  return value && typeof value === 'object' ? value as Record<string, any> : {}
+}
+
+/**
+ * A JSON column (a binder row's translations, a page's config) as an object: parsed
+ * when stored as a JSON string; `{}` when absent or unreadable. Never throws.
+ */
+export function parseJsonObject(value: unknown): Record<string, any> {
+  if (typeof value !== 'string') return asObject(value)
+  try {
+    return asObject(JSON.parse(value))
+  } catch {
+    return {}
+  }
+}
+
+/** The first non-empty string among `values`. */
+function firstNonEmpty(values: unknown[]): string | undefined {
+  return values.find((v): v is string => typeof v === 'string' && v !== '')
+}
+
+/** `a/b`, leaving out an empty part. */
+function joinPath(...parts: string[]): string {
+  return parts.filter(Boolean).join('/')
+}
+
+/**
+ * One binder item's address segment for a language — the ONE rule shared by the
+ * browser links (`buildBinderItemPath`) and the server's `itemPathSegments`
+ * (`meta.itemPaths`), so links and the redirect target never disagree (#5377).
+ * Opted in (`slugAddresses`): its slug in that language, else its base slug, else
+ * its id. Not opted in: its id — even when the row has a plain `slug` column.
+ */
+export function binderItemSegment(
+  item: Record<string, unknown>,
+  opts: { locale: string, slugAddresses: boolean },
+): string {
+  const slugs = opts.slugAddresses
+    ? [parseJsonObject(item.translations)[opts.locale]?.slug, item.slug]
+    : []
+  return firstNonEmpty([...slugs, String(item.id)])!
+}
+
+/**
  * Link to one binder item under its binder's base path (`/acme/en/locations/abc`).
+ * With `{ locale, slugAddresses: true }` the segment is the item's readable slug
+ * for that language (`binderItemSegment`); without opts it is the id.
  * The page route answers 404 for an item that doesn't exist (#5296).
  * `id` is optional in the type only because binder rows are `Record<string, any>`.
  */
-export function buildBinderItemPath(basePath: string, item: { id?: string | number }): string {
-  return `${basePath}/${item.id}`
+export function buildBinderItemPath(
+  basePath: string,
+  item: { id?: string | number, [key: string]: unknown },
+  opts?: { locale?: string, slugAddresses?: boolean },
+): string {
+  return `${basePath}/${binderItemSegment(item, { locale: opts?.locale ?? '', slugAddresses: !!opts?.slugAddresses })}`
+}
+
+/**
+ * Where a binder item page should redirect (#5377): the slug path
+ * `${fullPath}/${itemPaths[locale]}`, or `null` when there is no item address for
+ * this language or the address's last segment already is it (no redirect loop).
+ */
+export function binderItemRedirectPath(opts: {
+  slugPath: string
+  fullPath: string
+  itemPaths?: Record<string, string> | null
+  locale: string
+}): string | null {
+  const segment = firstNonEmpty([(opts.itemPaths ?? {})[opts.locale]])
+  const current = String(opts.slugPath).split('/').filter(Boolean).pop()
+  return segment && current !== segment ? joinPath(opts.fullPath, segment) : null
+}
+
+/**
+ * Append a binder item's segment for `loc` (falling back to `fallbackLoc`) to a
+ * page path — canonical / hreflang links of an item page (#5377). No `itemPaths`
+ * (a plain page) → `path` unchanged.
+ */
+export function withItemSegment(
+  path: string,
+  itemPaths: Record<string, string> | null | undefined,
+  loc: string,
+  fallbackLoc: string,
+): string {
+  const paths = itemPaths ?? {}
+  const segment = firstNonEmpty([paths[loc], paths[fallbackLoc]])
+  return segment ? joinPath(path, segment) : path
 }

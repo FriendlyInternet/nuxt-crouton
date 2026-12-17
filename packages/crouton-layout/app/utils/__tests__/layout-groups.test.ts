@@ -34,6 +34,31 @@ const split = (...children: LayoutNode[]): LayoutNode => ({ type: 'split', direc
 const pick = (root: LayoutNode | null, selected: LayoutLeaf | null, blockId: string) =>
   sourceForNewLeaf(root, selected, blockId, defs[blockId], storeFeeds)
 
+describe('T10 a saved block\'s leaves count as leaves of their group (#5338)', () => {
+  const nested = (root: LayoutNode): LayoutNode => ({ type: 'nested', ref: 'saved-block-x', label: 'P', layout: { renderer: 'panes', root } })
+
+  // covers: T10
+  it('layoutGroups includes a nested node\'s leaf sources in first-appearance order', () => {
+    const root = split(leaf('text', 'sales'), nested(split(leaf('bookings-calendar', 'bookings#2'), leaf('bookings-list', 'bookings'))), leaf('bookings-list', 'bookings'))
+    expect(layoutGroups(root)).toEqual(['sales', 'bookings#2', 'bookings'])
+    expect(layoutGroups(nested(leaf('bookings-calendar', 'bookings#2')))).toEqual(['bookings#2'])
+  })
+
+  // covers: T10
+  it('newGroupSource skips a source only a nested leaf uses', () => {
+    const root = split(leaf('bookings-calendar', 'bookings'), nested(leaf('bookings-calendar', 'bookings#2')))
+    expect(newGroupSource(root, undefined, 'bookings')).toBe('bookings#3')
+  })
+
+  // covers: T10
+  it('pruneOrphanSources keeps a key a nested leaf still uses after its plain sibling is removed', () => {
+    const sources = { bookings: { options: { scope: 'personal' } } }
+    const root = split(leaf('bookings-calendar', 'bookings'), nested(leaf('bookings-list', 'bookings')))
+    const next = removeNode(root, [0])
+    expect(pruneOrphanSources(sources, root, next)).toBe(sources)
+  })
+})
+
 describe('G1 sourceForNewLeaf', () => {
   it('selected bookings#2 + Calendar → bookings#2', () => {
     const sel = leaf('bookings-calendar', 'bookings#2')

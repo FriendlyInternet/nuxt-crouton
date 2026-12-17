@@ -11,6 +11,8 @@
  *   (`newGroupSource`).
  * - removing the last leaf of a group in the editor drops that group's
  *   `sources` key (`pruneOrphanSources`); no other key is ever touched.
+ * - a saved block's leaves (a nested node, #5338) count as leaves of their
+ *   group, so placing or saving a block never strands its box's settings.
  *
  * Pure (no Vue, except the injection-key type).
  */
@@ -30,8 +32,8 @@ const MAX_DEPTH = 24
 
 /**
  * The distinct leaf sources in first-appearance order (depth-first, children in
- * order). Nested sub-layouts are opaque in the editor's path space, so they are
- * not entered. Group N's name is its index + 1.
+ * order). A nested node is entered: a saved block's leaves count as leaves of
+ * their group (#5338). Group N's name is its index + 1.
  */
 export function layoutGroups(root: LayoutNode | null): string[] {
   const seen: string[] = []
@@ -42,8 +44,13 @@ export function layoutGroups(root: LayoutNode | null): string[] {
 function collectGroups(node: LayoutNode, seen: string[], depth: number): void {
   if (depth > MAX_DEPTH) return
   if (node.type === 'leaf') return addGroup(seen, node.source)
-  if (node.type !== 'split') return
-  node.children.forEach(child => collectGroups(child, seen, depth + 1))
+  groupChildren(node).forEach(child => collectGroups(child, seen, depth + 1))
+}
+
+/** A split's children, or a nested node's root (#5338: its leaves count too). */
+function groupChildren(node: LayoutNode): LayoutNode[] {
+  if (node.type === 'split') return node.children
+  return node.type === 'nested' ? [node.layout.root] : []
 }
 
 function addGroup(seen: string[], source: string | undefined): void {

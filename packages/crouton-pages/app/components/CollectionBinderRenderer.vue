@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
-import { buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
+import { binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
 /**
  * Collection Binder Renderer
@@ -77,9 +77,16 @@ const binderBasePath = computed(() => {
     hideLocaleInUrl: hideLocaleInUrl.value,
     team: teamSlug?.value,
     locale: locale.value || 'en',
-    slug: props.page.slug
+    slug: binderListSlug(props.page)
   })
 })
+
+// Item link segment: readable slug for an opted-in collection (the server sets
+// `config.slugAddresses` on read), else the id (#5377).
+const itemLinkOpts = computed(() => ({
+  locale: locale.value || 'en',
+  slugAddresses: !!props.page.config?.slugAddresses
+}))
 
 // ── LIST MODE ──────────────────────────────────────────────────────────────
 
@@ -344,7 +351,7 @@ if (isItemView.value) {
               <NuxtLink
                 v-for="item in group.items"
                 :key="item.id"
-                :to="buildBinderItemPath(binderBasePath, item)"
+                :to="buildBinderItemPath(binderBasePath, item, itemLinkOpts)"
                 class="group block rounded-xl border border-default bg-background hover:bg-elevated transition-colors overflow-hidden"
               >
                 <div
@@ -378,7 +385,7 @@ if (isItemView.value) {
           <NuxtLink
             v-for="item in listItems"
             :key="item.id"
-            :to="buildBinderItemPath(binderBasePath, item)"
+            :to="buildBinderItemPath(binderBasePath, item, itemLinkOpts)"
             class="group block rounded-xl border border-default bg-background hover:bg-elevated transition-colors overflow-hidden"
           >
             <!-- Image -->

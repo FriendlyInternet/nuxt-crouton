@@ -23,6 +23,9 @@ vi.mock('../server/lib/app-query-registry.js', () => ({ appQueryRegistry: () => 
 vi.mock('@fyit/crouton-auth/server/utils/useServerAuth', () => ({ getServerSession: auth.getServerSession }))
 vi.mock('@fyit/crouton-auth/server/utils/team-auth', () => ({ can: auth.can }))
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { buildBinderItemPath } from '../app/utils/page-path'
 import {
   findBinderItem,
   findBinderItemByAddress,
@@ -264,5 +267,37 @@ describe('itemPathSegments (cases 3-meta, 12b)', () => {
   // covers: T1
   it('not opted in → the id even with a plain slug column (case 12b)', () => {
     expect(itemPathSegments({ id: 'ev1', slug: 'summer-fair' }, ['en', 'fr'], false)).toEqual({ en: 'ev1', fr: 'ev1' })
+  })
+})
+
+// #5377 T6 — browser links and the server's itemPaths come from one rule, so the
+// redirect can never bounce between them.
+describe('browser links agree with itemPathSegments (#5377 T6)', () => {
+  const locales = ['en', 'fr', 'es', 'it']
+  const rows: Record<string, any>[] = [
+    { id: 'fw', slug: 'forest-walks', translations: tr('promenades-en-foret', 'forest-walks') },
+    { id: 'en1', slug: 'only-en', translations: { en: { slug: 'only-en' } } },
+    { id: 'x1', translations: null },
+    { id: 'js', slug: 'json-row', translations: JSON.stringify(tr('ligne-json', 'json-row')) },
+    { id: 'ev1', slug: 'summer-fair' }
+  ]
+
+  for (const slugAddresses of [true, false]) {
+    // covers: T6
+    it(`same segment per row and language (slugAddresses: ${slugAddresses})`, () => {
+      for (const row of rows) {
+        const segments = itemPathSegments(row, locales, slugAddresses)
+        for (const locale of locales) {
+          expect(buildBinderItemPath('/b', row, { locale, slugAddresses })).toBe(`/b/${segments[locale]}`)
+        }
+      }
+    })
+  }
+
+  // covers: T6
+  it('the server imports the one rule and keeps no copy', () => {
+    const source = readFileSync(resolve(__dirname, '../server/utils/binder-item.ts'), 'utf8')
+    expect(source).toMatch(/import \{ binderItemSegment \} from '\.\.\/\.\.\/app\/utils\/page-path'/)
+    expect(source).not.toContain('function slugSegment')
   })
 })

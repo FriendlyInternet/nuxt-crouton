@@ -15,6 +15,7 @@
 import { eq, and, or } from 'drizzle-orm'
 import { homepageOrderBy } from '../../../../utils/homepage-order'
 import { findBinderItemByAddress, hasSlugAddresses, itemPathSegments } from '../../../../utils/binder-item'
+import { parseJsonObject } from '../../../../../app/utils/page-path'
 import { canEditPageDraft } from '../../../../utils/draft-access'
 
 interface RequiredScope {
@@ -481,19 +482,47 @@ function i18nConfig(locale: string): { defaultLocale: string, supportedLocales: 
   }
 }
 
+/** The binder page's configured collection, or `null` when it has none. Never throws. */
+function configCollection(page: any): string | null {
+  const collection = parseJsonObject(page.config).collection
+  return typeof collection === 'string' && collection ? collection : null
+}
+
 /** The binder page's configured collection; 404 when it has none. */
 function binderCollection(page: any): string {
-  let collection: unknown
-  try {
-    const config = typeof page.config === 'string' ? JSON.parse(page.config) : page.config
-    collection = config?.collection
-  } catch {
-    collection = undefined
-  }
-  if (typeof collection !== 'string' || !collection) {
+  const collection = configCollection(page)
+  if (!collection) {
     throw createError({ status: 404, statusText: 'Not found' })
   }
   return collection
+}
+
+/**
+ * An opted-in binder page (list or item) gets `config.slugAddresses: true` so the
+ * list renderer links items by their readable slug (#5377). On read only — never
+ * saved. A binder with no (or a not-opted-in) collection gets nothing.
+ */
+function injectSlugAddresses(page: any): void {
+  if (!binderHasSlugAddresses(page)) return
+  page.config = { ...parseJsonObject(page.config), slugAddresses: true }
+}
+
+/**
+ * Every binder page (list or item) gets `config.binderPath`: the binder's full
+ * address in the request's language, parents included (e.g. `library/articles`),
+ * so the list renderer builds its item and back links from it (#4425). On read
+ * only — never saved. An empty `fullPath` (a binder that is the homepage) gets
+ * nothing, so the renderer falls back to the page's own slug.
+ */
+function injectBinderPath(page: any, fullPath: string): void {
+  if (page.pageType !== 'pages:collection-binder' || !fullPath) return
+  page.config = { ...parseJsonObject(page.config), binderPath: fullPath }
+}
+
+/** A binder page over a collection with opted-in readable addresses. */
+function binderHasSlugAddresses(page: any): boolean {
+  const collection = page.pageType === 'pages:collection-binder' ? configCollection(page) : null
+  return !!collection && hasSlugAddresses(collection)
 }
 
 /**
@@ -586,6 +615,8 @@ async function loadPublicPage(
     // The renderer fetches the item by id: inject the resolved id, not the
     // requested slug (#4424). Not checkable → the requested segment, as before.
     if (binderItemId) injectBinderItemId(page, item?.row ? String(item.row.id) : binderItemId)
+    injectSlugAddresses(page)
+    injectBinderPath(page, fullPath)
 
     return {
       data: page,
