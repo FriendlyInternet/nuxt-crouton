@@ -40,7 +40,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { PROD_ENVS, resolveAppDb, runWrangler, queryD1Json, isUserTable, LIST_TABLES_SQL, dropTablesSql } from './lib/wrangler-d1.mjs'
+import { PROD_ENVS, resolveAppDb, runWrangler, queryD1Json, isUserTable, countTables, LIST_TABLES_SQL, dropTablesSql } from './lib/wrangler-d1.mjs'
 import { NEVER_COPY, openSourceDb, applyLaunchRules, scanLaunchInvariants, cleanedDumpSql, compareCounts, formatLaunchReport } from './lib/db-launch.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -293,8 +293,16 @@ export async function run(argv, overrides = {}) {
   if (launch) {
     const planned = launch.report.finalCounts
     const names = Object.keys(planned)
-    const sql = names.map(t => `SELECT '${t.replace(/'/g, '\'\'')}' AS t, COUNT(*) AS n FROM "${t.replace(/"/g, '""')}"`).join(' UNION ALL ')
-    const actual = Object.fromEntries(deps.queryJson(target.name, sql).map(r => [r.t, Number(r.n)]))
+    // One COUNT per table: D1 refuses a long compound SELECT ("too many terms"), #5406.
+    const results = countTables(target.name, names, sql => deps.queryJson(target.name, sql))
+    const failed = results.filter(r => r.error)
+    if (failed.length) {
+      error(`\n  Could not count ${failed.length} table(s) after the import:`)
+      for (const f of failed) error(`    ${f.table}: ${f.error}`)
+      error(`  Backup of the overwritten prod db: ${backupPath}\n`)
+      return 1
+    }
+    const actual = Object.fromEntries(results.map(r => [r.table, r.n]))
     const diffs = compareCounts(planned, actual)
     if (diffs.length) {
       error('\n  Row counts after the import differ from the plan (a trigger or a failed statement?):')
