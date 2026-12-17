@@ -678,8 +678,15 @@ const inserterQuery = ref('')
 const override = computed(() => isSmallScreen.value && props.inserterOverride ? props.inserterOverride : null)
 const inserterGroups = computed(() => buildInserterGroups(override.value?.items ?? props.suggestionItems ?? [], inserterQuery.value))
 watch(drawerOpen, (open) => {
+  dbgSheet(open ? 'sheet-open' : 'sheet-close', { override: !!override.value }) // #5418 diagnostic — remove in Part 2
   if (!open) inserterQuery.value = ''
 })
+// #5418 diagnostic — remove in Part 2: one readable console line per sheet event
+function dbgSheet(event: string, extra: Record<string, unknown> = {}) { // #5418 diagnostic — remove in Part 2
+  try { // #5418 diagnostic — remove in Part 2
+    console.info('[layout-write #5418] ' + JSON.stringify({ t: Math.round(performance.now()), event, ...extra })) // #5418 diagnostic — remove in Part 2
+  } catch { /* never break the sheet */ } // #5418 diagnostic — remove in Part 2
+} // #5418 diagnostic — remove in Part 2
 
 /** Shared by both « + » buttons. */
 function openInserter() {
@@ -705,6 +712,7 @@ function openInserter() {
 }
 
 function chooseFromSheet(item: BlockSuggestionItem) {
+  dbgSheet('sheet-choose', { command: item.command, override: !!override.value }) // #5418 diagnostic — remove in Part 2
   const editor = editorInstance.value as Editor | null
   if (override.value) {
     override.value.choose(item)
@@ -718,6 +726,7 @@ function chooseFromSheet(item: BlockSuggestionItem) {
 
 // A long press on a sheet tile (#5188): close the sheet, hand the finger to the drag
 function holdFromSheet(item: BlockSuggestionItem, event: PointerEvent) {
+  dbgSheet('sheet-hold', { command: item.command, override: !!override.value }) // #5418 diagnostic — remove in Part 2
   drawerOpen.value = false
   inserterQuery.value = ''
   override.value?.startDrag?.(item, event)

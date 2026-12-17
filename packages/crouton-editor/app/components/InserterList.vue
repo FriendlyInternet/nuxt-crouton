@@ -26,7 +26,20 @@ const listEl = ref<HTMLElement | null>(null)
 // A long press must never also choose: the click that follows it is swallowed.
 let pressWasLong = false
 
+// #5418 diagnostic — remove in Part 2: one readable console line per tap event
+function dbgLog(event: string, extra: Record<string, unknown> = {}) { // #5418 diagnostic — remove in Part 2
+  try { // #5418 diagnostic — remove in Part 2
+    console.info('[layout-write #5418] ' + JSON.stringify({ t: Math.round(performance.now()), event, ...extra })) // #5418 diagnostic — remove in Part 2
+  } catch { /* never break the sheet */ } // #5418 diagnostic — remove in Part 2
+} // #5418 diagnostic — remove in Part 2
+function dbgPointer(event: string, e: Event) { // #5418 diagnostic — remove in Part 2
+  const p = e as PointerEvent // #5418 diagnostic — remove in Part 2
+  const command = (e.target as Element | null)?.closest?.<HTMLElement>('[data-inserter-command]')?.dataset.inserterCommand // #5418 diagnostic — remove in Part 2
+  dbgLog(event, { pointerType: p.pointerType, command, clientX: p.clientX, clientY: p.clientY, isTrusted: e.isTrusted }) // #5418 diagnostic — remove in Part 2
+} // #5418 diagnostic — remove in Part 2
+
 onLongPress(listEl, (e) => {
+  dbgLog('long-press', { holdable: !!props.holdable }) // #5418 diagnostic — remove in Part 2
   if (!props.holdable) return
   const command = (e.target as Element | null)?.closest<HTMLElement>('[data-inserter-command]')?.dataset.inserterCommand
   const item = props.groups.flatMap(g => g.items).find(i => i.command === command)
@@ -37,15 +50,18 @@ onLongPress(listEl, (e) => {
   delay: 400,
   distanceThreshold: 8,
   onMouseUp: (_duration, _distance, isLong) => {
+    dbgLog('press-end', { duration: _duration, distance: _distance, isLong }) // #5418 diagnostic — remove in Part 2
     if (isLong && props.holdable) pressWasLong = true
   },
 })
 
-function onPointerDown() {
+function onPointerDown(e: PointerEvent) {
+  dbgPointer('pointerdown', e) // #5418 diagnostic — remove in Part 2
   pressWasLong = false
 }
 
 function onTileClick(item: BlockSuggestionItem) {
+  dbgLog('tile-click', { command: item.command, swallowed: pressWasLong }) // #5418 diagnostic — remove in Part 2
   if (pressWasLong) {
     pressWasLong = false
     return
@@ -59,6 +75,9 @@ function onTileClick(item: BlockSuggestionItem) {
     ref="listEl"
     class="contents"
     @pointerdown="onPointerDown"
+    @pointerup="dbgPointer('pointerup', $event) /* #5418 diagnostic — remove in Part 2 */"
+    @pointercancel="dbgPointer('pointercancel', $event) /* #5418 diagnostic — remove in Part 2 */"
+    @click.capture="dbgPointer('click', $event) /* #5418 diagnostic — remove in Part 2 */"
   >
     <div
       v-for="group in groups"
