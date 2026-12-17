@@ -85,7 +85,9 @@ function sanitizeNode(input: unknown, depth: number): LayoutNode | null {
     const layout = sanitizeTreeAtDepth(input.layout, depth + 1)
     if (!layout) return null
     const label = typeof input.label === 'string' && input.label ? input.label : undefined
-    return { type: 'nested', layout, ...(label ? { label } : {}), ...base }
+    // The team saved block it came from (#5338) — a non-empty string ≤ 64 chars, or dropped.
+    const ref = typeof input.ref === 'string' && input.ref && input.ref.length <= 64 ? input.ref : undefined
+    return { type: 'nested', layout, ...(label ? { label } : {}), ...(ref ? { ref } : {}), ...base }
   }
 
   return null

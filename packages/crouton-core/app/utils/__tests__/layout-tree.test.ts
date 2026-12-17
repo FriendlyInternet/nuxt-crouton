@@ -183,6 +183,31 @@ describe('sanitizeLayoutTree — recursive nested layouts (WS2 #871)', () => {
   })
 })
 
+describe('sanitizeLayoutTree — saved-block ref on a nested node (#5338)', () => {
+  const inner = { renderer: 'panes', root: { type: 'leaf', blockId: 'bookings-calendar', source: 'bookings#2' } }
+  const rootOf = (node: Record<string, unknown>) => sanitizeLayoutTree({ renderer: 'panes', root: node })?.root
+
+  // covers: T1
+  it('keeps a valid ref', () => {
+    expect(rootOf({ type: 'nested', ref: 'saved-block-x', label: 'P', layout: inner })).toEqual({
+      type: 'nested', ref: 'saved-block-x', label: 'P', layout: inner,
+    })
+  })
+
+  // covers: T1
+  it('drops a non-string, empty or 65-char ref', () => {
+    for (const ref of [42, '', 'x'.repeat(65), { id: 'a' }]) {
+      expect(rootOf({ type: 'nested', ref, layout: inner })).toEqual({ type: 'nested', layout: inner })
+    }
+    expect((rootOf({ type: 'nested', ref: 'x'.repeat(64), layout: inner }) as { ref?: string }).ref).toBe('x'.repeat(64))
+  })
+
+  // covers: T1
+  it('leaves a nested node without ref unchanged', () => {
+    expect(rootOf({ type: 'nested', label: 'P', layout: inner })).toEqual({ type: 'nested', label: 'P', layout: inner })
+  })
+})
+
 describe('sanitizeLayoutTree — authored breakpoints (WS5 #874)', () => {
   it('keeps well-formed breakpoints with only known fields', () => {
     const clean = sanitizeLayoutTree({
