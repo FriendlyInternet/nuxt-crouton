@@ -46,11 +46,13 @@ ${JSON.stringify(exampleData.schema, null, 2)}
 
 ## Usage
 
-Save this to a file (e.g., \`${example}.json\`) and generate:
+In the app folder, save this as \`schemas/${example}.json\`, register it in \`crouton.config.js\` (\`collections: [{ name: '${example}', fieldsFile: './schemas/${example}.json' }]\` plus a \`targets\` entry with your layer), then run:
 
 \`\`\`bash
-crouton <layer> ${example} --fields-file=${example}.json
+npx crouton config
 \`\`\`
+
+Every \`refTarget\` must be a collection in the same config, or have \`refScope\` set (see get_page \`/generation/schema-format\`).
 
 ## Fields Summary
 

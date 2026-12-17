@@ -49,10 +49,11 @@ ${Object.entries(parsedSchema).map(([name, def]) => {
   return `- \`${name}\`: ${d.type}${d.refTarget ? ` → ${d.refTarget}` : ''}${d.meta?.required ? ' (required)' : ''}`
 }).join('\n')}
 
-The schema is ready for generation with:
+Next: in the app folder, save it as \`schemas/<collection>.json\`, register it in \`crouton.config.js\` (\`collections: [{ name: '<collection>', fieldsFile: './schemas/<collection>.json' }]\` and \`targets: [{ layer: '<layer>', collections: ['<collection>'] }]\`), then run:
 \`\`\`bash
-crouton <layer> <collection> --fields-file=schema.json
-\`\`\``
+npx crouton config
+\`\`\`
+For a collection that was generated before: \`npx crouton config --only <collection> --force\` (it rewrites the generated files, your edits included). All steps: get_page \`/getting-started/first-collection\`.`
         }]
       }
     }

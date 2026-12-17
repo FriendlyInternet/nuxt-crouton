@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export default defineMcpTool({
   name: 'search_docs',
-  description: 'Search the Nuxt Crouton documentation for relevant content. Returns matching pages and excerpts.',
+  description: 'Search the docs for one word or exact phrase (matched as written). Returns up to 10 pages with title, path and description; read one with get_page.',
   inputSchema: {
     query: z.string().describe('The search query to find in documentation')
   },

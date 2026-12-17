@@ -236,6 +236,27 @@ for (const [path, has, hasNot] of [
     check(`get_page ${path} is the rewritten page`, !r.isError && r.text.includes(has) && !r.text.includes(hasNot), r.text)
   })
 }
+// covers: T2
+// #5358: the overview, components, composables and field-types resources are served from the pages,
+// getting-started no longer serves the empty section stub, and validate_schema points at crouton config.
+for (const [uri, has, hasNot] of [
+  ['crouton://overview', ['Not a runtime admin panel'], ['type: select', 'pnpm crouton generate']],
+  ['crouton://components', ['CroutonFormReferenceSelect'], ['CroutonRelationSelect']],
+  ['crouton://composables', ['useCollectionMutation', '@update:page'], ['useCollectionTable']],
+  ['crouton://field-types', ['richText', 'optionsSelect'], ['helpers.mjs']],
+  ['crouton://getting-started', [], ['/getting-started/.navigation']]
+]) {
+  await run(uri, async () => {
+    const t = await readResource(uri)
+    const ok = t.length > 0 && has.every(s => t.includes(s)) && !hasNot.some(s => t.includes(s))
+    check(`${uri} serves the pages`, ok, t)
+  })
+}
+await run('validate_schema next step', async () => {
+  const schema = { name: { type: 'string', meta: { required: true, maxLength: 200 } }, description: { type: 'text' }, price: { type: 'decimal', meta: { precision: 10, scale: 2 } }, inStock: { type: 'boolean', meta: { default: true } } }
+  const r = await call('validate_schema', { schema: JSON.stringify(schema) })
+  check('validate_schema says npx crouton config', !r.isError && r.text.includes('npx crouton config') && !r.text.includes('--fields-file'), r.text)
+})
 await run('search_docs no match', async () => {
   const r = await call('search_docs', { query: 'zzqxnonsense123' })
   check('search_docs no match', !r.isError && r.text.includes('No documentation found'), r.text)

@@ -5,7 +5,7 @@ export default defineMcpTool({
   name: 'get_page',
   description: 'Get the full content of a specific documentation page by path. Use this after search_docs to get detailed content.',
   inputSchema: {
-    path: z.string().describe('The documentation path (e.g., "/getting-started", "/fundamentals/collections", "/api-reference/composables")')
+    path: z.string().describe('The documentation path (e.g., "/getting-started/first-collection", "/generation/schema-format", "/api-reference/field-types")')
   },
   async handler({ path }) {
     const { queryCollection } = await import('@nuxt/content/server')
