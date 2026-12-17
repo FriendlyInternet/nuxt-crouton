@@ -20,9 +20,11 @@
  * editor (`PaneLayoutFullscreen`); its Done writes the whole tree back to
  * `attrs.layout`. Disabled until the block holds a valid layout.
  */
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
+import type { Editor } from '@tiptap/core'
+import { editorTag, isVisible, leafIds, logLayout, watchEditorLayouts } from '../../../utils/layout-write-debug' // #5418 diagnostic — remove in Part 2
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { PaneBlockAttrs } from '../../../types/blocks'
 import { seedPaneLayout } from '../../../utils/pane-layout-edit'
@@ -35,7 +37,16 @@ const props = defineProps<{
   updateAttributes: (attrs: Partial<PaneBlockAttrs>) => void
   deleteNode: () => void
   getPos: () => number
+  editor?: Editor // #5418 diagnostic — remove in Part 2
 }>()
+
+// #5418 diagnostic — remove in Part 2: log every write of this box's `layout`
+if (props.editor) watchEditorLayouts(props.editor) // #5418 diagnostic — remove in Part 2
+const dbgVisible = () => isVisible(props.editor?.view?.dom as Element | undefined) // #5418 diagnostic — remove in Part 2
+const dbgBase = () => ({ ed: editorTag(props.editor), visible: dbgVisible() }) // #5418 diagnostic — remove in Part 2
+onMounted(() => logLayout('nodeview-mount', { ...dbgBase(), leaves: leafIds(props.node.attrs.layout).length })) // #5418 diagnostic — remove in Part 2
+onBeforeUnmount(() => logLayout('nodeview-unmount', { ...dbgBase(), leaves: leafIds(props.node.attrs.layout).length })) // #5418 diagnostic — remove in Part 2
+watch(() => props.selected, selected => logLayout('selected', { ...dbgBase(), selected })) // #5418 diagnostic — remove in Part 2
 
 const { t } = useT()
 // The workspace Blocks panel (#5091) takes over the inner list where it exists, and so
@@ -80,7 +91,10 @@ function setHeight(v: unknown) {
 // Bridge the node attribute to CroutonLayout's v-model.
 const layout = computed<LayoutTree | null>({
   get: () => props.node.attrs.layout ?? null,
-  set: (value) => props.updateAttributes({ layout: value })
+  set: (value) => {
+    logLayout('composer-set', { ...dbgBase(), leaves: leafIds(value).length, blockIds: leafIds(value) }) // #5418 diagnostic — remove in Part 2
+    props.updateAttributes({ layout: value })
+  }
 })
 
 // The validated layout the full-screen editor starts from (null → nothing to edit yet).
@@ -88,6 +102,7 @@ const seed = computed(() => seedPaneLayout(props.node.attrs.layout))
 const editOpen = ref(false)
 
 function saveLayout(tree: LayoutTree) {
+  logLayout('fullscreen-save', { ...dbgBase(), leaves: leafIds(tree).length, blockIds: leafIds(tree) }) // #5418 diagnostic — remove in Part 2
   props.updateAttributes({ layout: tree })
 }
 </script>

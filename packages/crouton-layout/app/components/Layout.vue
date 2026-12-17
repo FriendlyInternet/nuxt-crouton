@@ -84,9 +84,28 @@ const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
 const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
 // …and where its folded panes open (#5015).
 const foldedOpen = ref<LayoutTree['foldedOpen']>(props.modelValue?.foldedOpen)
+// #5418 diagnostic — remove in Part 2: one readable console line per layout write
+const dbgL = `L${Math.random().toString(36).slice(2, 6)}` // #5418 diagnostic — remove in Part 2
+const layoutEl = ref<HTMLElement | null>(null) // #5418 diagnostic — remove in Part 2
+function dbgLeaves(n: LayoutNode | null | undefined): string[] { // #5418 diagnostic — remove in Part 2
+  if (!n) return []
+  if (n.type === 'leaf') return [n.blockId]
+  if (n.type === 'nested') return dbgLeaves(n.layout?.root)
+  return n.children.flatMap(c => dbgLeaves(c))
+}
+function dbgLog(event: string, extra: Record<string, unknown> = {}) { // #5418 diagnostic — remove in Part 2
+  try {
+    const t = typeof performance !== 'undefined' ? Math.round(performance.now()) : 0
+    console.info('[layout-write #5418] ' + JSON.stringify({ t, L: dbgL, visible: !!layoutEl.value?.getClientRects().length, event, ...extra }))
+  } catch {
+    // diagnostics must never break the editor
+  }
+}
+
 watch(
   () => props.modelValue,
   (v) => {
+    dbgLog('incoming', { leaves: dbgLeaves(v?.root).length, blockIds: dbgLeaves(v?.root) }) // #5418 diagnostic — remove in Part 2
     root.value = v?.root ?? null
     sources.value = v?.sources
     breakpoints.value = v?.breakpoints
@@ -94,15 +113,16 @@ watch(
   },
 )
 
-function apply(next: LayoutNode | null) {
+function apply(next: LayoutNode | null, why = 'edit', extra: Record<string, unknown> = {}) {
+  dbgLog('apply', { why, leaves: dbgLeaves(next).length, blockIds: dbgLeaves(next), ...extra }) // #5418 diagnostic — remove in Part 2
   root.value = next
   emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
 }
 
 /** An edit that can remove a group's last leaf: drop that group's `sources` key too (#5264). */
-function applyEdit(next: LayoutNode | null) {
+function applyEdit(next: LayoutNode | null, why = 'edit') {
   sources.value = pruneOrphanSources(sources.value, root.value, next)
-  apply(next)
+  apply(next, why)
 }
 
 // ---- Groups (#5264): a leaf's `source` is its group -----------------------
@@ -123,14 +143,14 @@ const editApi: LayoutEditApi = {
   dragging,
   selectedPath,
   drop(path, blockId, edge) {
-    applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selectedLeafFilled()))
+    applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selectedLeafFilled()), 'drop')
   },
   remove(path) {
-    applyEdit(removeNode(root.value, path))
+    applyEdit(removeNode(root.value, path), 'remove')
     selectedPath.value = null
   },
   resize(path, sizes) {
-    if (root.value) apply(applySizes(root.value, path, sizes))
+    if (root.value) apply(applySizes(root.value, path, sizes), 'resize', { sizes })
   },
   select(path) {
     selectedPath.value = pathKey(path)
@@ -144,9 +164,11 @@ watch(
   () => props.editable && props.inserterActive,
   (on) => {
     if (!on) {
+      dbgLog('inserter-off') // #5418 diagnostic — remove in Part 2
       unregisterLayoutInserter(inserterId)
       return
     }
+    dbgLog('inserter-on') // #5418 diagnostic — remove in Part 2
     registerLayoutInserter({
       id: inserterId,
       items: () => blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
@@ -155,6 +177,7 @@ watch(
           root.value,
           selectedPath.value === null ? null : parsePathKey(selectedPath.value),
         )
+        dbgLog('inserter-add', { blockId, selectedPath: selectedPath.value, target: tgt }) // #5418 diagnostic — remove in Part 2
         editApi.drop(tgt.path, blockId, tgt.edge)
       },
       // A finger drag from the phone sheet lands where it was let go (#5188)
@@ -235,7 +258,7 @@ const joinableGroups = computed(() =>
 
 function moveSelectedTo(source: string) {
   if (!root.value || selectedPath.value === null) return
-  applyEdit(setLeafSource(root.value, parsePathKey(selectedPath.value), source))
+  applyEdit(setLeafSource(root.value, parsePathKey(selectedPath.value), source), 'source')
 }
 function startNewGroup() {
   if (!selectedStoreId.value) return
@@ -256,7 +279,7 @@ function updateGroupField(name: string, value: unknown) {
     ...(sources.value ?? {}),
     [src]: { ...(current ?? {}), options: { ...(current?.options ?? {}), [name]: value } },
   }
-  apply(root.value)
+  apply(root.value, 'group-field')
 }
 
 /** Current value for a config field, falling back to its default. */
@@ -267,11 +290,11 @@ function fieldValue(name: string): unknown {
 function updateField(name: string, value: unknown) {
   if (!selectedLeaf.value || selectedPath.value === null) return
   const next = { ...(selectedLeaf.value.config ?? {}), [name]: value }
-  apply(setConfig(root.value!, parsePathKey(selectedPath.value), next))
+  apply(setConfig(root.value!, parsePathKey(selectedPath.value), next), 'config')
 }
 
 function clearLayout() {
-  apply(null)
+  apply(null, 'clear')
   selectedPath.value = null
 }
 </script>
@@ -286,7 +309,8 @@ function clearLayout() {
   </div>
 
   <!-- Editable mode -->
-  <div v-else class="crouton-layout @container flex h-full w-full flex-col">
+  <!-- ref="layoutEl": #5418 diagnostic — remove in Part 2 -->
+  <div v-else ref="layoutEl" class="crouton-layout @container flex h-full w-full flex-col">
     <!-- Toolbar -->
     <div class="flex flex-wrap items-center gap-2 border-b border-default px-3 py-2">
       <UBadge
