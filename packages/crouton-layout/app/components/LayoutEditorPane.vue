@@ -33,6 +33,10 @@ const safeConfig = computed<Record<string, unknown>>(() =>
 )
 const def = computed(() => (props.node.type === 'leaf' ? getBlock(props.node.blockId) : undefined))
 const selected = computed(() => editor.selectedPath.value === pathKey(props.path))
+// Hidden toolbar must not take taps (#5431): opacity-0 alone stays tappable on touch.
+const TOOLBAR_SHOWN = 'opacity-100 pointer-events-auto'
+const TOOLBAR_HIDDEN = 'opacity-0 pointer-events-none group-hover/pane:opacity-100 group-hover/pane:pointer-events-auto'
+const toolbarClass = computed(() => (selected.value ? TOOLBAR_SHOWN : TOOLBAR_HIDDEN))
 
 // Group dot (#5264): editor only — the published renderer never provides the key.
 const groups = inject(LAYOUT_GROUPS_KEY, null)
@@ -113,10 +117,11 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
       :class="groupColor(groupIndex)"
     />
 
-    <!-- Pane toolbar -->
+    <!-- Pane toolbar — opacity-0 alone stays tappable on touch (#5431): hidden ⇒ pointer-events-none -->
     <div
-      class="absolute top-1 right-1 z-20 flex items-center gap-1 opacity-0 group-hover/pane:opacity-100 transition-opacity"
-      :class="{ 'opacity-100': selected }"
+      data-testid="pane-toolbar"
+      class="absolute top-1 right-1 z-20 flex items-center gap-1 transition-opacity"
+      :class="toolbarClass"
     >
       <span class="px-1.5 py-0.5 rounded bg-elevated/90 text-[10px] font-medium text-muted">
         {{ def?.name || node.blockId }}
