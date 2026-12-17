@@ -55,7 +55,7 @@ const edgeZones: { edge: DropEdge, area: string, label: string }[] = [
 
     <!-- Pane toolbar: its name + remove (no settings) -->
     <div
-      class="absolute top-1 right-1 z-20 flex items-center gap-1 opacity-0 group-hover/pane:opacity-100 transition-opacity"
+      class="absolute top-1 right-1 z-20 flex items-center gap-1 opacity-0 group-hover/pane:opacity-100 pointer-coarse:opacity-100 transition-opacity"
       :class="{ 'opacity-100': selected }"
     >
       <span

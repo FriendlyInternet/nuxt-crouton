@@ -424,6 +424,7 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
         </div>
 
         <!-- Editable tree holding a saved block: its preview reads the box's data (#5338) -->
+        <!-- runtime-cost-ok: storesKey changes only when a group or a group setting changes; the store scope reads its stores once, so it must rebuild -->
         <CroutonLayoutStoreScope
           v-else-if="hasNested"
           :key="storesKey"
