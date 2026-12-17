@@ -57,7 +57,7 @@ import { generateSeedFixture } from './generators/collection-seed-fixture.ts'
 import { generateCollectionTypesRegistry } from './generators/collection-types-registry.ts'
 import { generateQueryRegistryFile } from './generators/query-registry.ts'
 import { isDependentField } from './utils/list-fields.ts'
-import { resolveSlugOptIn } from './utils/slug-opt-in.ts'
+import { resolveSlugOptIn, resolveSlugTitleField } from './utils/slug-opt-in.ts'
 
 // ---------------------------------------------------------------------------
 // Generation History
@@ -1449,7 +1449,11 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
   config = resolveTranslationConfig({ fields, config, collectionConfig, noTranslations, plural: cases.plural })
 
   // A translatable `slug` that is required/unique is refused here, before anything is written (#5346)
-  resolveSlugOptIn({ fields, config, plural: cases.plural, collection })
+  const slugOptIn = resolveSlugOptIn({ fields, config, plural: cases.plural, collection })
+  // …and an opted-in slug fills from a translatable title field, else it is refused too (#5356)
+  if (slugOptIn) {
+    resolveSlugTitleField({ config, plural: cases.plural, collection, display: collectionConfig?.display })
+  }
 
   // Prepare data for all generators
   // Typed as Record<string, any> so contribution results can be attached dynamically
