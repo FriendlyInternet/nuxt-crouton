@@ -5,7 +5,9 @@
 Asks Claude 20 fixed crouton questions through the docs connector
 (`https://docs.friendlyinter.net/mcp`) and scores each answer against the answer key in
 `questions.json` (#3169). A schema answer goes through the connector's `validate_schema`; the rest
-is judged by a grader model against the expected points and fail items. An answer that read no
+is judged by a grader model against the expected points and fail items. The grader is asked twice
+per answer, at the same time; a mistake either call flags fails the answer, and a point either call
+finds counts. An answer that read no
 docs fails. Models come from `.claude/pipeline-models.json` (`default` answers, `review` grades).
 The key comes from `ANTHROPIC_API_KEY`; without it the runner exits 2.
 
