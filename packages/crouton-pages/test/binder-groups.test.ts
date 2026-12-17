@@ -1,0 +1,76 @@
+/**
+ * #4449 — binder groups headed by the referenced item's title in the page language,
+ * ordered by its `order`, with the id / field value as fallback.
+ */
+import { describe, it, expect } from 'vitest'
+import { buildBinderGroups, listOf, refItemLabel } from '../app/utils/binder-groups'
+
+const topics = {
+  data: [
+    { id: 'n', title: 'Nature', translations: { fr: { title: 'Nature' } } },
+    { id: 'c', title: 'Cities', translations: { fr: { title: 'Villes' } } },
+  ],
+}
+const articles = [
+  { id: 'a1', topic: 'n' },
+  { id: 'a2', topic: 'c' },
+  { id: 'a3', topic: 'n' },
+]
+
+describe('buildBinderGroups — labels (T2)', () => {
+  it('uses the French translation on a fr page, in article order', () => {
+    const groups = buildBinderGroups({ items: articles, groupBy: 'topic', refList: topics, locale: 'fr' })
+    expect(groups.map(g => g.label)).toEqual(['Nature', 'Villes'])
+    expect(groups[0].items.map(i => i.id)).toEqual(['a1', 'a3'])
+  })
+
+  it('falls back to the base title on an en page with no en translation', () => {
+    const groups = buildBinderGroups({ items: articles, groupBy: 'topic', refList: topics, locale: 'en' })
+    expect(groups.map(g => g.label)).toEqual(['Nature', 'Cities'])
+  })
+})
+
+describe('buildBinderGroups — ordering (T3)', () => {
+  it('orders groups by the referenced item order; unknown keys go last with the id', () => {
+    const refList = [{ id: 'A', title: 'A', order: 2 }, { id: 'B', title: 'B', order: 1 }]
+    const items = [{ id: '1', cat: 'A' }, { id: '2', cat: 'zz' }, { id: '3', cat: 'B' }]
+    const groups = buildBinderGroups({ items, groupBy: 'cat', refList, locale: 'en' })
+    expect(groups.map(g => g.key)).toEqual(['B', 'A', 'zz'])
+    expect(groups[2].label).toBe('zz')
+  })
+})
+
+describe('buildBinderGroups — fallbacks (T4)', () => {
+  it('labels are the ids, in article order, with no referenced list', () => {
+    for (const refList of [null, []]) {
+      const groups = buildBinderGroups({ items: articles, groupBy: 'topic', refList, locale: 'fr' })
+      expect(groups.map(g => g.label)).toEqual(['n', 'c'])
+    }
+  })
+
+  it('a plain field groups by its values', () => {
+    const items = [{ status: 'draft' }, { status: 'live' }, { status: 'draft' }]
+    const groups = buildBinderGroups({ items, groupBy: 'status', locale: 'en' })
+    expect(groups.map(g => g.label)).toEqual(['draft', 'live'])
+    expect(groups[0].items).toHaveLength(2)
+  })
+
+  it('returns no groups without groupBy or items', () => {
+    expect(buildBinderGroups({ items: articles, groupBy: null, refList: topics, locale: 'fr' })).toEqual([])
+    expect(buildBinderGroups({ items: [], groupBy: 'topic', refList: topics, locale: 'fr' })).toEqual([])
+  })
+
+  it('listOf reads {data}, {items} and a bare array', () => {
+    expect(listOf({ data: [1] })).toEqual([1])
+    expect(listOf({ items: [2] })).toEqual([2])
+    expect(listOf([3])).toEqual([3])
+    expect(listOf(null)).toEqual([])
+    expect(listOf({ meta: {} })).toEqual([])
+  })
+
+  it('refItemLabel falls through title → name → id', () => {
+    expect(refItemLabel({ id: 'x', name: 'Nom', translations: { fr: { name: 'Nom fr' } } }, 'fr')).toBe('Nom fr')
+    expect(refItemLabel({ id: 'x', name: 'Name' }, 'fr')).toBe('Name')
+    expect(refItemLabel({ id: 'x' }, 'fr')).toBe('x')
+  })
+})
