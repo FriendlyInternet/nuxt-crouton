@@ -130,6 +130,19 @@ const CALENDAR_PARTS = ['bookings-locations', 'bookings-filters', 'bookings-cale
 
 export const bookingsLayoutStore: CroutonLayoutStoreDefinition<BookingsLayoutStore> = {
   id: 'bookings',
+  // Group setting (#5264): a group shows the team's bookings or only the signed-in user's.
+  optionsSchema: [
+    {
+      name: 'scope',
+      type: 'select',
+      label: 'Bookings shown',
+      default: 'team',
+      options: [
+        { label: 'Team bookings', value: 'team' },
+        { label: 'My bookings', value: 'personal' },
+      ],
+    },
+  ],
   setup(ctx) {
     const scope = ctx.options.scope === 'personal' ? 'personal' : 'team'
     const list = useBookingsList({ scope })

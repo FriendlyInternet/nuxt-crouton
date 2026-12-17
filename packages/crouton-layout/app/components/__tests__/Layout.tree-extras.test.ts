@@ -29,6 +29,8 @@ beforeEach(() => {
     sanitizeConfig: () => ({}),
   }))
   vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
+  // Layout.vue reads the store registry for groups (#5264); none registered here.
+  vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({ get: () => undefined, list: () => [] }))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
