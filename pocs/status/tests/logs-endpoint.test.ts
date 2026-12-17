@@ -71,6 +71,19 @@ describe('GET /api/status/logs', () => {
     expect(r.body.data.worker).toBe('velo-pr4650')
     expect(r.body.data.entries[0].msg).toBe('TypeError: x is undefined')
     expect(JSON.stringify(r.body)).not.toContain(TOKEN)
+    expect(opts.body.parameters.filters.some((f: { key: string }) => f.key === 'session')).toBe(false)
+  })
+
+  // covers: T2 (#5341)
+  it('key=staging with a session → that visit only, on velo-staging, looking back 7 days', async () => {
+    const r = await run({ query: { app: 'velo', key: 'staging', session: 'ab12cd34' } })
+    expect(r.status).toBe(200)
+    expect(r.fetchSpy).toHaveBeenCalledTimes(1)
+    const [, opts] = r.fetchSpy.mock.calls[0] as [string, any]
+    expect(opts.body.parameters.filters).toContainEqual({ key: '$metadata.service', operation: 'eq', type: 'string', value: 'velo-staging' })
+    expect(opts.body.parameters.filters.at(-1)).toEqual({ key: 'session', operation: 'eq', type: 'string', value: 'ab12cd34' })
+    expect(opts.body.timeframe.to - opts.body.timeframe.from).toBe(10080 * 60_000)
+    expect(r.body.data.worker).toBe('velo-staging')
   })
 
   // covers: T2 (#4764 case 9)

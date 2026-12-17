@@ -57,6 +57,7 @@ import { generateSeedFixture } from './generators/collection-seed-fixture.ts'
 import { generateCollectionTypesRegistry } from './generators/collection-types-registry.ts'
 import { generateQueryRegistryFile } from './generators/query-registry.ts'
 import { isDependentField } from './utils/list-fields.ts'
+import { resolveSlugOptIn } from './utils/slug-opt-in.ts'
 
 // ---------------------------------------------------------------------------
 // Generation History
@@ -1446,6 +1447,9 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
 
   // Handle translation configuration
   config = resolveTranslationConfig({ fields, config, collectionConfig, noTranslations, plural: cases.plural })
+
+  // A translatable `slug` that is required/unique is refused here, before anything is written (#5346)
+  resolveSlugOptIn({ fields, config, plural: cases.plural, collection })
 
   // Prepare data for all generators
   // Typed as Record<string, any> so contribution results can be attached dynamically

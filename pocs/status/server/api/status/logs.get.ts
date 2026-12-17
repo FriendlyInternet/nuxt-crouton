@@ -1,4 +1,5 @@
-// GET /api/status/logs?app=&key=pr<N>&level=&minutes= — a PR preview's browser-console entries, newest first,
+// GET /api/status/logs?app=&key=pr<N>|staging&level=&session=&minutes= — a PR preview's or staging's browser-console
+// entries (one visit when `session` is given; then the look-back defaults to 7 days, #5341), newest first,
 // read live from Cloudflare's Workers Observability (owner-only, #4682). Stores nothing. The Cloudflare call
 // itself lives in server/utils/cf-logs-read.ts (shared with the `read_console_logs` Claude tool, #4764).
 import { parseLogsParams } from '../../../../../scripts/lib/cf-logs-core.mjs'

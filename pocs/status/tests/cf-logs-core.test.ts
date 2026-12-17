@@ -16,6 +16,11 @@ describe('workerNameFor', () => {
     expect(workerNameFor('velo', 'pr')).toBeNull()
     expect(workerNameFor('velo', 'pr12;x')).toBeNull()
   })
+  // covers: T2 (#5334)
+  it('names the staging Worker; main stays null', () => {
+    expect(workerNameFor('velo', 'staging')).toBe('velo-staging')
+    expect(workerNameFor('velo', 'main')).toBeNull()
+  })
 })
 
 describe('parseLogsParams', () => {
@@ -26,13 +31,29 @@ describe('parseLogsParams', () => {
   // covers: T1 (case 4)
   it('rejects a bad app, key or level and clamps minutes', () => {
     expect(parseLogsParams({ app: '../x', key: 'pr1' }).error).toBe('Invalid app')
-    expect(parseLogsParams({ app: 'velo', key: 'main' }).error).toBe('Only PR previews (key=pr<N>) keep browser logs')
+    expect(parseLogsParams({ app: 'velo', key: 'main' }).error).toBe('Only PR previews (key=pr<N>) and staging (key=staging) keep browser logs')
+    expect(parseLogsParams({ app: 'velo', key: '' }).error).toBe('Only PR previews (key=pr<N>) and staging (key=staging) keep browser logs')
     expect(parseLogsParams({ app: 'velo', key: 'pr1', level: 'debug' }).error).toBe('Invalid level')
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: '999999' }).data?.minutes).toBe(MAX_MINUTES)
     expect(MAX_MINUTES).toBe(10080)
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: '0' }).data?.minutes).toBe(1)
     expect(parseLogsParams({ app: 'velo', key: 'pr1', minutes: 'abc' }).data?.minutes).toBe(60)
     expect(parseLogsParams({ app: 'velo', key: 'pr1', level: 'error' }).data?.level).toBe('error')
+  })
+  // covers: T1 (#5341)
+  it('accepts staging and keeps a valid session; a session read looks back 7 days unless told otherwise', () => {
+    expect(parseLogsParams({ app: 'velo', key: 'staging', session: 'ab12cd34' }))
+      .toEqual({ data: { app: 'velo', key: 'staging', session: 'ab12cd34', minutes: MAX_MINUTES }, error: null })
+    expect(parseLogsParams({ app: 'velo', key: 'staging', session: 'ab12cd34', minutes: '30' }).data?.minutes).toBe(30)
+    expect(parseLogsParams({ app: 'velo', key: 'staging' })).toEqual({ data: { app: 'velo', key: 'staging', minutes: 60 }, error: null })
+    expect(parseLogsParams({ app: 'velo', key: 'pr4650', session: 'qq11' }).data).toEqual({ app: 'velo', key: 'pr4650', session: 'qq11', minutes: MAX_MINUTES })
+    expect(parseLogsParams({ app: 'velo', key: 'staging', session: '' }).data).toEqual({ app: 'velo', key: 'staging', minutes: 60 })
+  })
+  // covers: T1 (#5341)
+  it('refuses a session that is not 1–16 lowercase letters or digits', () => {
+    for (const session of ['AB12', 'a b', 'a'.repeat(17), 42]) {
+      expect(parseLogsParams({ app: 'velo', key: 'staging', session }).error).toBe('Invalid session')
+    }
   })
 })
 
@@ -58,6 +79,13 @@ describe('buildLogsQuery', () => {
   it('leaves the level filter out when no level is asked', () => {
     const body = buildLogsQuery({ worker: 'velo-pr4650', from: 1, to: 2 })
     expect(body.parameters.filters.map(f => f.key)).toEqual(['$metadata.service', 'src'])
+  })
+  // covers: T2 (#5334)
+  it('adds a session filter last when a session is asked', () => {
+    const body = buildLogsQuery({ worker: 'velo-staging', level: 'warn', session: 'ab12cd34', from: 1, to: 2 })
+    expect(body.parameters.filters.map(f => f.key)).toEqual(['$metadata.service', 'src', 'level', 'session'])
+    expect(body.parameters.filters.at(-1)).toEqual({ key: 'session', operation: 'eq', type: 'string', value: 'ab12cd34' })
+    expect(buildLogsQuery({ worker: 'velo-staging', level: 'warn', from: 1, to: 2 }).parameters.filters.map(f => f.key)).toEqual(['$metadata.service', 'src', 'level'])
   })
 })
 

@@ -32,6 +32,13 @@ export interface Annotation {
   env: EnvProfile | null
   /** ISO timestamp. */
   createdAt: string
+  /** The console visit it was sent from (#5350) — set by Annotate on dev/review builds only. */
+  visit?: { session: string, start: number }
+  /**
+   * Full page address (origin + path + query, no hash) (#5359). The server cleans it
+   * with `safeUrl` before the note or any sink sees it.
+   */
+  url?: string
 }
 
 /** Build-time source-stamp attribute (see transform/sourceStamp.ts). */
@@ -94,7 +101,7 @@ export function boundingBoxFor(el: Element): AnnotationBox {
  * header + `Component:` line are the contract a subscribed agent keys off to find
  * the file to edit.
  */
-export function formatAnnotationMarkdown(a: Annotation): string {
+export function formatAnnotationMarkdown(a: Annotation, build?: { sha?: string, repo?: string }): string {
   const b = a.boundingBox
   return [
     '🎯 **Preview feedback**',
@@ -102,14 +109,80 @@ export function formatAnnotationMarkdown(a: Annotation): string {
     `- **Component:** ${a.componentFile ? `\`${a.componentFile}\`` : '_unknown_'}`,
     `- **Element:** \`${a.cssSelector}\`${b ? ` _(bbox ${b.x},${b.y} ${b.width}×${b.height})_` : ''}`,
     `- **Page:** \`${a.route}\``,
+    ...urlLine(a.url),
+    ...buildLine(build),
     ...(a.env ? [`- **Env:** ${formatEnv(a.env)}`] : []),
     '',
     `> ${a.commentText.replace(/\n/g, '\n> ')}`
   ].join('\n')
 }
 
+/** The note's `URL:` line (#5359) — absent for old bodies with no address. */
+function urlLine(url?: string): string[] {
+  return url ? [`- **URL:** ${url}`] : []
+}
+
+/** The note's `Build:` line (#5359) — linked to the commit when the repo is known. */
+function buildLine({ sha, repo }: { sha?: string, repo?: string } = {}): string[] {
+  if (!sha) return []
+  const short = `\`${sha.slice(0, 7)}\``
+  // String(undefined) never matches owner/repo, so a missing repo falls to plain code.
+  const linked = /^[\w.-]+\/[\w.-]+$/.test(String(repo))
+  return [`- **Build:** ${linked ? `[${short}](https://github.com/${repo}/commit/${sha})` : short}`]
+}
+
+/**
+ * Is this query-param name a secret (#5359)? Whole-name match on the common ones,
+ * or any name ending in key/token/secret — both case-insensitive. Over-matching
+ * (`monkey`) only hides a value; under-matching would leak one.
+ */
+export function isSecretParam(name: string): boolean {
+  return /^(token|key|code|secret|password|session|auth|sig|signature|otp)$/i.test(name)
+    || /(key|token|secret)$/i.test(name)
+}
+
+/**
+ * Clean a page address for a feedback note (#5359): http(s) only, hash dropped, the
+ * value of every secret-looking query param replaced by `[removed]`. The query is
+ * rebuilt by hand so `[removed]` stays literal and other params stay byte-for-byte.
+ * Returns `undefined` for anything that is not a parseable http(s) URL.
+ */
+export function safeUrl(href: unknown): string | undefined {
+  const url = parseHttpUrl(href)
+  if (!url) return undefined
+  const parts = url.search.slice(1).split('&').filter(Boolean).map(redactPart)
+  return url.origin + url.pathname + (parts.length ? `?${parts.join('&')}` : '')
+}
+
+/** A parsed http(s) URL, or null for anything else (non-string, garbage, javascript:). */
+function parseHttpUrl(href: unknown): URL | null {
+  try {
+    const url = new URL(href as string)
+    return /^https?:$/.test(url.protocol) ? url : null
+  }
+  catch {
+    return null
+  }
+}
+
+/** One `name=value` query part, its value replaced when the name is a secret. */
+function redactPart(part: string): string {
+  const rawName = part.split('=')[0] as string
+  return isSecretParam(decodeName(rawName)) ? `${rawName}=[removed]` : part
+}
+
+/** Decode a query-param name; the raw name when it is malformed. */
+function decodeName(rawName: string): string {
+  try {
+    return decodeURIComponent(rawName.replace(/\+/g, ' '))
+  }
+  catch {
+    return rawName
+  }
+}
+
 /** Assemble the full annotation payload from a clicked element. */
-export function buildAnnotation(el: Element, commentText: string, route: string, env: EnvProfile | null = null): Annotation {
+export function buildAnnotation(el: Element, commentText: string, route: string, env: EnvProfile | null = null, url?: string): Annotation {
   return {
     route,
     cssSelector: cssSelectorFor(el),
@@ -117,6 +190,7 @@ export function buildAnnotation(el: Element, commentText: string, route: string,
     boundingBox: boundingBoxFor(el),
     commentText,
     env,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    ...(url ? { url } : {})
   }
 }

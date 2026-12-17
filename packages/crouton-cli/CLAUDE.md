@@ -491,7 +491,7 @@ lib/generators/
 ├── types.ts               → TypeScript interfaces
 ├── nuxt-config.ts         → Layer config
 ├── field-components.ts    → Dependent field components
-├── query-registry.ts      → Server-side query registry (lazy imports)
+├── query-registry.ts      → Server-side query registry (lazy imports) (getAll, getByIds, access; getBySlug for collections with a translatable slug, #5346)
 ├── collection-test.ts     → <Layer><Collections>.test.ts (Zod schema smoke, #785)
 └── api-test.ts            → <Layer><Collections>.api.test.ts (route handler tests, #791)
 ```
@@ -607,6 +607,24 @@ because the value is derived from translations, not stored directly.
 - When creating a record, the form may only populate `translations.en.title`
 - If the root `title` column has `NOT NULL` constraint, the insert fails
 - Making it nullable allows the root column to be empty while translations hold the values
+
+### Readable addresses — the opt-in slug field (#5346)
+
+A `string` field named `slug` that is translatable (the field's `meta.translatable`, or listed in
+`crouton.config`'s `translations.collections`) opts the collection in to a find-by-slug lookup
+(`lib/utils/slug-opt-in.ts`). Every other collection generates exactly as before.
+
+- The opted-in `slug` must **not** be `required` or `unique` — `crouton config` refuses it, naming
+  the collection (slugs are filled on save and kept unique per language instead).
+- The queries file gets `get<Collections>BySlug(teamId, locale, slug[, ownerId])`: one team-scoped
+  query on `translations.<locale>.slug`; the default language also matches the base `slug` column;
+  an unconfigured locale → `null`; duplicates → the oldest row (`createdAt`, then the table's
+  `rowid`). `list: 'own'` collections take `ownerId` like `get…ByIds`. The match itself is exported
+  as `<Collections>SlugMatch(locale, slug)`.
+- The registry entry gets `getBySlug`, and the registry type gains `getBySlug?` only when at least
+  one collection opts in.
+- Seed fixtures of such a collection must carry their slugs explicitly — seeds don't go through POST.
+- Filling slugs on save (and the `-2` suffix) is added by the follow-up ticket.
 
 ### Translatable Repeater Fields
 

@@ -22,6 +22,8 @@ interface CollectionQueryInfo {
   prefixedPascalCasePlural: string
   /** Import path using ~~ alias */
   importPath: string
+  /** queries.ts exports get<Name>BySlug (an opted-in translatable slug, #5346); missing = false */
+  hasBySlug?: boolean
 }
 
 /**
@@ -46,6 +48,8 @@ export async function discoverCollectionQueries(basePath: string = '.'): Promise
       const collectionKey = `${toLayerCamelCase(layer)}${collectionPascal}`
       const prefixedPascalCasePlural = `${layerPascal}${collectionPascal}`
       const importPath = `~~/layers/${layer}/collections/${collection}/server/database/queries`
+      const source = await fsp.readFile(queriesPath, 'utf-8')
+      const hasBySlug = new RegExp(`export async function get${prefixedPascalCasePlural}BySlug\\(`).test(source)
 
       collections.push({
         layer,
@@ -53,6 +57,7 @@ export async function discoverCollectionQueries(basePath: string = '.'): Promise
         collectionKey,
         prefixedPascalCasePlural,
         importPath,
+        hasBySlug,
       })
     }
   }
@@ -90,7 +95,8 @@ export const queryRegistry: Record<string, {
     getByIds: () => import('${col.importPath}')
       .then(m => m.get${col.prefixedPascalCasePlural}ByIds),
     access: () => import('${col.importPath}')
-      .then((m: any) => m.${col.prefixedPascalCasePlural}Access),
+      .then((m: any) => m.${col.prefixedPascalCasePlural}Access),${col.hasBySlug ? `
+    getBySlug: () => import('${col.importPath}').then((m: any) => m.get${col.prefixedPascalCasePlural}BySlug),` : ''}
   }`
   }).join(',\n')
 
@@ -121,7 +127,7 @@ export const queryRegistry: Record<string, {
   getAll: () => Promise<(teamId: string) => Promise<any[]>>
   getByIds: () => Promise<(teamId: string, ids: string[]) => Promise<any[]>>
   access?: () => Promise<any>
-}> = {
+${collections.some(c => c.hasBySlug) ? `  getBySlug?: () => Promise<(teamId: string, locale: string, slug: string, ownerId?: string) => Promise<any | null>>\n` : ''}}> = {
 ${entries},
 }
 `

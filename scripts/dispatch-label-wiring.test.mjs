@@ -28,13 +28,25 @@ test('work-this added → exactly one router run; the pipeline workflows are dis
   }
 })
 
+// covers: T6
 test('a human adding only delegate-pi / plan:approved starts nothing', () => {
   const cond = jobIf(read('label-router.yml'), 'route')
   assert.match(cond, /github\.actor == 'nuxt-harness\[bot\]'/)
   assert.match(cond, /"delegate-pi"/)
   assert.match(cond, /"plan:approved"/)
-  // only `work-this` fires without the bot-actor guard
-  assert.deepEqual(labelTriggers(cond), ['work-this'])
+  // only `work-this` and `check-log` fire without the bot-actor guard; `check-log` is open to any actor because it
+  // only runs scripts/check-log.mjs and never dispatches (#5334) — so `work-this` stays the one human start label
+  assert.deepEqual(labelTriggers(cond), ['check-log', 'work-this'])
+})
+
+// covers: T6
+test('check-log starts no pipeline workflow (#5334)', () => {
+  const y = read('label-router.yml')
+  const disp = y.slice(y.indexOf('- name: Dispatch'))
+  assert.match(disp, /^- name: Dispatch\n\s+if: env\.LABEL != 'check-log' && /)
+  const cases = disp.slice(disp.indexOf('case "$LABEL" in'), disp.indexOf('esac'))
+  assert.ok(cases.length > 0, 'the Dispatch case block exists')
+  assert.doesNotMatch(cases, /check-log\)/)
 })
 
 const GONE = 'delegate-' + 'hard'
