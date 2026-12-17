@@ -25,6 +25,18 @@ describe('overlay capture helpers', () => {
     expect(componentFileFor(document.getElementById('t'))).toBeNull()
   })
 
+  // covers: T1
+  it('a tap on empty space (body / html) never gives an empty selector (#5409)', () => {
+    document.body.innerHTML = `<div><p>a</p><p>b</p></div><span id="x">y</span>`
+    expect(cssSelectorFor(document.body)).toBe('body')
+    expect(cssSelectorFor(document.documentElement)).toBe('html')
+    const second = document.querySelectorAll('p')[1]!
+    const sel = cssSelectorFor(second)
+    expect(sel).toContain('nth-of-type(2)')
+    expect(document.querySelector(sel)).toBe(second)
+    expect(cssSelectorFor(document.getElementById('x')!)).toBe('#x')
+  })
+
   it('prefers an id selector when present', () => {
     document.body.innerHTML = `<div><button id="go">x</button></div>`
     expect(cssSelectorFor(document.getElementById('go')!)).toBe('#go')
