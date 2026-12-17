@@ -21,6 +21,7 @@ import { parse, compileScript } from 'vue/compiler-sfc'
 import { transformWithEsbuild } from 'vite'
 import * as pagePath from '../app/utils/page-path'
 import * as pageRobots from '../app/utils/page-robots'
+import * as customDomainPath from '../app/utils/custom-domain-path'
 
 async function loadServerSfc(rel: string) {
   const filename = resolve(__dirname, rel)
@@ -37,6 +38,7 @@ async function loadServerSfc(rel: string) {
     if (id === 'vue') return Vue
     if (id === '../utils/page-path') return pagePath
     if (id === '../utils/page-robots') return pageRobots
+    if (id === '../utils/custom-domain-path') return customDomainPath
     throw new Error(`unexpected import ${id} in ${rel}`)
   }, module, module.exports)
   return module.exports.default
