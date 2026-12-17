@@ -42,6 +42,39 @@ await run('get_page', async () => {
   check('get_page', !r.isError && r.text.includes('Nuxt 4') && !r.text.includes('Page not found') && !r.text.includes('Content not available')
     && r.text.includes('npx -y @fyit/crouton-cli init my-app') && !r.text.includes('cd apps/'), r.text)
 })
+// #5458: get_page matches the exact path, so a section path returns the section's own page.
+const isFundamentals = r => !r.isError && r.text.startsWith('# Fundamentals') && r.text.includes('**Path:** /fundamentals\n')
+// covers: T1 (#5458)
+await run('get_page /fundamentals', async () => {
+  const r = await call('get_page', { path: '/fundamentals' })
+  check('get_page /fundamentals is the overview', isFundamentals(r), r.text)
+})
+// covers: T2 (#5458)
+await run('get_page every listed page', async () => {
+  const list = await call('list_sections')
+  const paths = list.text.split('\n').map(l => l.match(/^\s*- \*\*.+?\*\* \((\/[^)]*)\)/)?.[1]).filter(Boolean)
+  check('list_sections lists pages', paths.length > 0, list.text)
+  for (const p of paths) {
+    const r = await call('get_page', { path: p })
+    check(`get_page ${p} is itself`, !r.isError && r.text.includes(`**Path:** ${p}\n`), r.text)
+  }
+})
+// covers: T3 (#5458)
+for (const p of ['/fundamentals/', 'fundamentals']) {
+  await run(`get_page ${p}`, async () => {
+    const r = await call('get_page', { path: p })
+    check(`get_page ${p} is the overview`, isFundamentals(r), r.text)
+  })
+}
+await run('get_page /fundamentals/nope', async () => {
+  const r = await call('get_page', { path: '/fundamentals/nope' })
+  check('get_page /fundamentals/nope is not found', r.text.includes('Page not found'), r.text)
+})
+// covers: T4 (#5458)
+await run('get_page /fundamentals/coll', async () => {
+  const r = await call('get_page', { path: '/fundamentals/coll' })
+  check('get_page /fundamentals/coll is not found', r.text.includes('Page not found') && !r.text.includes('**Path:** /fundamentals/collections'), r.text)
+})
 // The resource is read from the Getting started pages (#3168), so it names what those pages
 // name (crouton init, crouton config) and none of the old copy's inventions.
 await run('crouton://getting-started', async () => {
