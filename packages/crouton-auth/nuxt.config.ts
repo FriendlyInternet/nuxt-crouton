@@ -76,6 +76,13 @@ export default defineNuxtConfig({
     }
   },
 
+  // `useEvent()` in the auth background handler (#5419). Without it, apps that
+  // don't extend crouton-mcp-toolkit (kassa) would lose the `waitUntil` and the
+  // Worker could drop the email.
+  experimental: {
+    asyncContext: true
+  },
+
   // Compatibility
   compatibilityDate: '2024-11-01',
 
