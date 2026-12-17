@@ -11,7 +11,7 @@
  * Its own component so the team lookup, toast and `$fetch` stay out of
  * `CroutonLayout`'s setup.
  */
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 
 const props = defineProps<{
@@ -33,6 +33,8 @@ const name = ref('')
 const icon = ref(DEFAULT_ICON)
 const description = ref('')
 const saving = ref(false)
+/** UForm's state — the same refs, so the fields' `name` props line up. */
+const state = reactive({ name, icon, description })
 
 const canSave = computed(() => !!name.value.trim() && !!props.tree && !saving.value)
 
@@ -73,25 +75,30 @@ async function save() {
 </script>
 
 <template>
-  <UTooltip :text="disabledReason ?? undefined" :disabled="!disabledReason">
-    <span>
-      <UButton
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        icon="i-lucide-package-plus"
-        data-testid="save-as-block"
-        :disabled="!!disabledReason"
-        @click="start"
-      >
-        {{ t('layout.block.saveAsBlock') }}
-      </UButton>
+  <span class="inline-flex items-center gap-2">
+    <UTooltip :text="disabledReason ?? undefined" :disabled="!disabledReason">
+      <span>
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-package-plus"
+          data-testid="save-as-block"
+          :disabled="!!disabledReason"
+          @click="start"
+        >
+          {{ t('layout.block.saveAsBlock') }}
+        </UButton>
+      </span>
+    </UTooltip>
+    <span v-if="disabledReason" class="text-xs text-muted" data-testid="save-as-block-reason">
+      {{ disabledReason }}
     </span>
-  </UTooltip>
+  </span>
 
   <UModal v-model:open="open" :title="t('layout.saveBlock.title')">
     <template #content="{ close }">
-      <form class="flex flex-col gap-4 p-5" data-testid="save-block-form" @submit.prevent="save">
+      <UForm :state="state" class="flex flex-col gap-4 p-5" data-testid="save-block-form" @submit="save">
         <h3 class="text-sm font-semibold">
           {{ t('layout.saveBlock.title') }}
         </h3>
@@ -115,7 +122,7 @@ async function save() {
             {{ t('layout.saveBlock.save') }}
           </UButton>
         </div>
-      </form>
+      </UForm>
     </template>
   </UModal>
 </template>

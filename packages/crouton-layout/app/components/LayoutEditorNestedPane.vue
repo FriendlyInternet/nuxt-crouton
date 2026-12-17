@@ -39,12 +39,14 @@ const ringClass = computed(() => (selected.value ? 'ring-2 ring-primary ring-ins
       class="absolute top-1 right-1 z-20 flex items-center gap-1 opacity-0 group-hover/pane:opacity-100 pointer-coarse:opacity-100 transition-opacity"
       :class="{ 'opacity-100': selected }"
     >
-      <span
+      <UBadge
+        size="sm"
+        variant="subtle"
+        color="neutral"
         data-testid="nested-label"
-        class="px-1.5 py-0.5 rounded bg-elevated/90 text-[10px] font-medium text-muted"
       >
         {{ name }}
-      </span>
+      </UBadge>
       <UButton
         size="xs"
         color="error"
