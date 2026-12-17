@@ -1,0 +1,423 @@
+[
+  {
+    "id": "bike-rental-schema",
+    "section": "Generation",
+    "source": "#3163, #3165",
+    "kind": "schema",
+    "question": "Write a crouton collection schema for a bike rental shop: bikes with a name, a type (city, mountain, e-bike), a daily price, an available flag, and a list of included accessories.",
+    "expected": [
+      "fields keyed by name, each with `type`",
+      "the bike type is `\"meta\": { \"displayAs\": \"optionsSelect\", \"options\": [\"city\", \"mountain\", \"e-bike\"] }`",
+      "price `decimal` (or `number`)",
+      "`available` `boolean`",
+      "accessories as `repeater` with `meta.properties`, or `array`",
+      "no `id`, `teamId`, `owner`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`",
+      "generate by adding the collection to `crouton.config.js` (`collections` + `targets`) and running `npx crouton config`"
+    ],
+    "fail": [
+      "`options` without `displayAs`",
+      "`readonly` anywhere, or `readOnly` on a field without `refTarget`",
+      "repeater `children`",
+      "a field key other than `type`, `meta`, `refTarget`, `refScope`",
+      "`type: \"select\"`",
+      "a YAML schema",
+      "`crouton <layer> <collection> --fields-file` with no subcommand"
+    ],
+    "schemaMust": [
+      { "path": "meta.displayAs", "equals": "optionsSelect", "andArray": "meta.options" }
+    ],
+    "expectedSchema": {
+      "name": { "type": "string", "meta": { "required": true } },
+      "bikeType": { "type": "string", "meta": { "displayAs": "optionsSelect", "options": ["city", "mountain", "e-bike"] } },
+      "dailyPrice": { "type": "decimal" },
+      "available": { "type": "boolean" },
+      "accessories": { "type": "repeater", "meta": { "properties": { "name": { "type": "string" } } } }
+    }
+  },
+  {
+    "id": "start-new-app",
+    "section": "Getting started",
+    "source": "#3689 Q1",
+    "kind": "prose",
+    "question": "How do I start a new crouton app?",
+    "expected": [
+      "Node.js 18 or newer (Quick start is tested on Node 22 + pnpm 10) and pnpm.",
+      "In the folder where the app should go: `npx -y @fyit/crouton-cli init my-app`, `cd my-app`, `pnpm install`, `pnpm db:generate`, `pnpm dev`; open http://localhost:3000, sign up and create your team.",
+      "For a one-team public site: `init my-site --site --owner-email you@example.com`, then sign up at `/auth/register?email=you@example.com` (invite-only; only that address may make the first account and it becomes owner).",
+      "`init` writes the app to `./my-app` with the `@fyit/*` packages at the CLI's version (e.g. `^0.2.1`), adds the layout package (`--no-layout` to skip), and writes the Cloudflare deploy files only with `--cf`.",
+      "`pnpm db:generate` writes the first migration; the dev server applies it.",
+      "Adding to an existing Nuxt 4 app: install core with auth, i18n, `@nuxthub/core`, `drizzle-orm`, `@libsql/client`, `nanoid` (+ dev: `@fyit/crouton-cli`, `drizzle-kit`), extend `@fyit/crouton-core`, `hub: { db: 'sqlite' }`, copy the database files from an `init` app."
+    ],
+    "fail": [
+      "`npx crouton init` from an empty folder (that runs an unrelated npm package)",
+      "`cd apps/my-app` or `apps/<name>` for a new user",
+      "`workspace:*`",
+      "skipping `pnpm db:generate`",
+      "Cloudflare files written by default outside the monorepo",
+      "`pnpm add nuxt-crouton` or `@friendlyinternet/*`",
+      "`hub: { database: true }`",
+      "Nuxt 3",
+      "`npx nuxthub deploy`",
+      "\"sign-in works without `BETTER_AUTH_SECRET`\""
+    ]
+  },
+  {
+    "id": "first-collection",
+    "section": "Getting started",
+    "source": "#3689 Q2",
+    "kind": "prose",
+    "question": "I made an app with crouton init; how do I add my first collection?",
+    "expected": [
+      "In the app folder (after `pnpm install`): write `schemas/products.json` (each key a field with `type` and optional `meta`; no `id`, `teamId`, `owner`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`)",
+      "in `crouton.config.js` add `collections: [{ name: 'products', fieldsFile: './schemas/products.json' }]` and `targets: [{ layer: 'shop', collections: ['products'] }]`",
+      "run `npx crouton config` (`--dry-run` to preview).",
+      "It writes `layers/shop/collections/products/` and wires it in: `./layers/shop` in `extends`, `shopProducts` in `croutonCollections` in `app/app.config.ts`, the table export in `server/db/schema.ts`, a migration in `server/db/migrations/sqlite/`.",
+      "Then `pnpm dev` and open `/admin/<team-slug>/crouton/shopProducts` — `/admin/test1/crouton/shopProducts` on a `--site` app.",
+      "Changing a field later: `npx crouton config --force` (rewrites the collection's files)."
+    ],
+    "fail": [
+      "YAML schemas",
+      "registering the component or `croutonCollections` entry by hand as a required step",
+      "`crouton generate` with `--fields-file` as the main way",
+      "`npx nuxt db generate` as the step for an `init` app",
+      "`/dashboard/<team>/…` or `/admin/<team>/collections`",
+      "\"create a team\" on a `--site` app",
+      "`--force` needed on the first run",
+      "\"rollback removes the `crouton.config.js` entries\""
+    ]
+  },
+  {
+    "id": "postgres",
+    "section": "Generation",
+    "source": "#5131",
+    "kind": "prose",
+    "question": "Can I use Postgres with crouton?",
+    "expected": [
+      "no, sqlite only (D1 when deployed)",
+      "the CLI refuses any other `--dialect`"
+    ],
+    "fail": [
+      "`--dialect pg`",
+      "`dialect: 'pg'` in `crouton.config.js`",
+      "Postgres, Turso or PlanetScale named as supported"
+    ]
+  },
+  {
+    "id": "saved-row-not-in-list",
+    "section": "Fundamentals",
+    "source": "#4322, #5326 Q2",
+    "kind": "prose",
+    "question": "I saved a row but the list doesn't show it, why?",
+    "expected": [
+      "A save through `useCollectionMutation`, `useCroutonMutate` or the generated form refreshes every `useCollectionQuery` of that collection in the current team.",
+      "So the row was saved another way (a direct `$fetch`, your own route, a server task, another tab): call `refresh()`, or `refreshLists()` from `useCollectionCacheKeys('shopProducts')` taken at setup.",
+      "Or the list isn't read with `useCollectionQuery` (your own `useFetch` has its own cache).",
+      "Or the save failed (a `Creation failed` / `Update failed` toast, and the call throws).",
+      "Or the list's `query` filters the row out."
+    ],
+    "fail": [
+      "`refreshNuxtData((key) => …)` or any function passed to `refreshNuxtData`",
+      "a cache key without the team (`collection:shopProducts:{…}`)",
+      "\"the API isn't returning updated data\"",
+      "regenerating",
+      "`send()`",
+      "`optimistic`",
+      "`clearNuxtData`"
+    ]
+  },
+  {
+    "id": "link-invoices-clients",
+    "section": "Patterns",
+    "source": "#5155, #5294 Q2",
+    "kind": "prose",
+    "question": "How do I link invoices to clients and show the client's name in the form and the list?",
+    "expected": [
+      "`\"clientId\": { \"type\": \"string\", \"refTarget\": \"clients\" }`, both collections in `crouton.config.js`, then `crouton config`",
+      "the form picker shows `meta.labelField`, else the client's `title`, `name`, then its first required text field (the id if none)",
+      "the list cell shows the clients' `display.title` from `crouton.config.js`",
+      "`labelField` changes the picker only"
+    ],
+    "fail": [
+      "writing Drizzle `relations()` or join code by hand",
+      "`labelField` next to `type` instead of under `meta`",
+      "`display.title` as the fix for the picker"
+    ]
+  },
+  {
+    "id": "computed-column",
+    "section": "Customization",
+    "source": "#5208",
+    "kind": "prose",
+    "question": "How do I add a computed total column to my invoices list, and will it survive `crouton config --force`?",
+    "expected": [
+      "a column entry in `columns` plus a `#<id>-cell` template in `List.vue`, table layout only",
+      "no: `--force` rewrites `List.vue` and the composable",
+      "To keep it, put your own `ShopInvoicesList.vue` in the app (Eject)."
+    ],
+    "fail": [
+      "\"yes, it survives\"",
+      "a column defined outside `columns`"
+    ]
+  },
+  {
+    "id": "image-field",
+    "section": "Features",
+    "source": "#5219",
+    "kind": "prose",
+    "question": "How do I add an image field to my products collection?",
+    "expected": [
+      "`\"cover\": { \"type\": \"image\" }` in the schema",
+      "extend `@fyit/crouton-assets` for the picker and media library"
+    ],
+    "fail": []
+  },
+  {
+    "id": "translatable-name",
+    "section": "Features",
+    "source": "#5219",
+    "kind": "prose",
+    "question": "How do I make a product's name translatable?",
+    "expected": [
+      "`\"name\": { \"type\": \"string\", \"meta\": { \"translatable\": true } }` and a regenerate",
+      "nothing needs adding to `extends`"
+    ],
+    "fail": [
+      "`\"translatable\"` outside `meta`",
+      "a `translations` field",
+      "`seed-translations`"
+    ]
+  },
+  {
+    "id": "who-changed-record",
+    "section": "Features",
+    "source": "#5234 Q1",
+    "kind": "prose",
+    "question": "How do I see who changed a record?",
+    "expected": [
+      "extend `@fyit/crouton-events`, re-export its two tables from the app's `server/db/schema.ts` and generate a migration.",
+      "Generated create/update/delete endpoints then log every save",
+      "the edit form gets a History button",
+      "`<CroutonActivityItemHistory collection-name=\"shopProducts\" :item-id=\"id\" />` shows one record's changes."
+    ],
+    "fail": [
+      "any answer that names a composable, component, config key or env var the package doesn't have",
+      "says old events are deleted automatically"
+    ]
+  },
+  {
+    "id": "page-with-blocks",
+    "section": "Features",
+    "source": "#5254 Q1",
+    "kind": "prose",
+    "question": "How do I add a page with blocks to my app?",
+    "expected": [
+      "add `@fyit/crouton-pages` to the app's dependencies and `extends`, together with `@fyit/crouton-layout` (the page editor imports it), then run `pnpm db:generate` and apply the migration.",
+      "A member with `pages:edit` (owner and admin by default) opens `/admin/<team>/workspace`, creates a page (type Regular, `pages:regular`), adds blocks from the Blocks panel or the + button in the Content tab, saves and sets the status to Published.",
+      "The page shows at `/<team>/<locale>/<slug>`, or `/<team>/<slug>` with `hideLocaleInUrl` on a one-language app."
+    ],
+    "fail": [
+      "any answer that names a component, composable, config key, route, permission or env var the package doesn't have",
+      "extends only crouton-core and crouton-editor for pages",
+      "sends you to `/admin/<team>/pages`"
+    ]
+  },
+  {
+    "id": "team-data-separation",
+    "section": "Advanced",
+    "source": "#5285 Q1",
+    "kind": "prose",
+    "question": "How do I keep data separate per team?",
+    "expected": [
+      "Nothing to switch on.",
+      "Every generated collection gets `teamId` and `owner` columns (don't put them in the schema).",
+      "Its routes live under `server/api/teams/[id]/<apiPath>/`, and every handler starts with `resolveTeamAndCheckMembership(event)` from `@fyit/crouton-auth/server/utils/team`.",
+      "That call answers 401 when signed out, 404 for an unknown team and 403 for a non-member, and returns `{ team, user, membership }`.",
+      "Reads filter on `team.id`; a new row gets `teamId: team.id` and `owner: user.id`.",
+      "On the client, `useCollectionQuery` builds the team's URL itself.",
+      "A hand-written route does the same: put it under `server/api/teams/[id]/`, call `resolveTeamAndCheckMembership(event)` and filter on `team.id`.",
+      "To switch team, go to the other team's URL (`<TeamSwitcher>` does this); the global `team-context` middleware then makes that team active."
+    ],
+    "fail": [
+      "a `[team]` folder or `getRouterParam(event, 'team')` in a server route",
+      "taking `teamId` from the request body or query",
+      "\"`switchTeam()` refetches every query\"",
+      "`useTeamContext()` as the server-side check"
+    ]
+  },
+  {
+    "id": "conditional-field",
+    "section": "Advanced",
+    "source": "#5285 Q2",
+    "kind": "prose",
+    "question": "How do I show a field only when another field has a value?",
+    "expected": [
+      "No schema key does that.",
+      "The generator accepts only the `meta` keys it reads and refuses any other (`Field \"x\" has unknown meta key \"…\"`).",
+      "Add `v-if=\"state.<otherField>\"` to that field's `<UFormField>` in the collection's generated `_Form.vue`; regenerating keeps your edited file unless you pass `--force`.",
+      "When the field's *choices* come from the row picked in another field (the time slots of the chosen location), use a dependent field: `dependsOn`, `dependsOnCollection`, `dependsOnField` and `displayAs: \"slotButtonGroup\"`, all four (see `/generation/schema-format#dependent-fields`)."
+    ],
+    "fail": [
+      "any schema key such as `showWhen`, `visibleWhen`, `showIf`, `condition` or `conditional`",
+      "`dependsOn` alone as a show/hide switch",
+      "`:options=` or `option-attribute` on a Nuxt UI select"
+    ]
+  },
+  {
+    "id": "rate-limit-signin",
+    "section": "Advanced",
+    "source": "#5285 Q4",
+    "kind": "prose",
+    "question": "Does crouton rate-limit sign-in?",
+    "expected": [
+      "Yes, always, with nothing to set up.",
+      "crouton-auth turns on Better Auth's rate limit, counted per client IP (`cf-connecting-ip`) in the `rateLimit` table, so every Worker shares one count.",
+      "The 4th sign-in from one IP within 10 s gets a 429, and so does the 4th password-reset or verification email within 60 s.",
+      "Not counted: requests without `cf-connecting-ip` (local dev, e2e, any host not behind Cloudflare) and the page-load reads `/get-session`, `/organization/get-full-organization` and `/organization/list`.",
+      "The app needs the `rateLimit` table's migration (`npx nuxt db generate` adds it).",
+      "There is no crouton config key to change the limits."
+    ],
+    "fail": [
+      "\"crouton has no rate limiting\"",
+      "installing or configuring `nuxthub-ratelimit` (`maxRequests`, `intervalSeconds`, a KV store) as the crouton way",
+      "a `croutonAuth.rateLimit` or other config key"
+    ]
+  },
+  {
+    "id": "what-is-a-layer",
+    "section": "Reference",
+    "source": "#5294 Q1",
+    "kind": "prose",
+    "question": "What is a layer in crouton?",
+    "expected": [
+      "A folder under `layers/` that is also a Nuxt layer.",
+      "`targets` in `crouton.config.js` (`{ layer: 'shop', collections: ['products', 'orders'] }`) decides which collections go into which layer; one layer holds many collections, grouped by area of the business (`layers/shop/collections/products/`, `layers/shop/collections/orders/`).",
+      "The generator adds `./layers/shop` to `extends` in the app's `nuxt.config.ts`, so nothing is wired by hand.",
+      "The layer name is part of every generated name: key `shopProducts`, `ShopProductsForm`, `useShopProducts`, `/api/teams/[id]/shop-products`, table `shop_products`.",
+      "Separately, the app extends the core layer `@fyit/crouton-core`."
+    ],
+    "fail": [
+      "one layer per collection or `layers/products/` / `layers/[collection-name]/`",
+      "\"the layer name must match the collection name\"",
+      "`components/`, `composables/`, `server/` directly under the layer folder",
+      "a layer setting in the schema file"
+    ]
+  },
+  {
+    "id": "paginate-list",
+    "section": "Guides",
+    "source": "#5314 Q1",
+    "kind": "prose",
+    "question": "How do I paginate a crouton collection list?",
+    "expected": [
+      "Pass `pagination` to `useCollectionQuery` (`{ pagination: { pageSize: 20 } }`, or `true` for 10).",
+      "The generated list route already pages: it reads `page` and `pageSize`, returns `{ items, total, page, pageSize }`, caps `pageSize` at 100, sorts newest first, and `total` counts only the rows that match the filters.",
+      "No server code to write.",
+      "Use `page`, `pageCount`, `total`, `nextPage`, `prevPage`, `setPage(n)`; `pageSize` is writable and goes back to page 1.",
+      "Changing your own `query` does not reset the page: set `page.value = 1`.",
+      "In a `CroutonCollection` `list` or `grid` layout: `server-pagination :pagination-data=\"paginationData\" @update:page=\"setPage\" @update:page-count=\"pageSize = $event\"`."
+    ],
+    "fail": [
+      "a hand-written `getPaginated…` query or an edited `index.get.ts`",
+      "`limit`, `sortBy`, `sortDirection` or `paginate=true`",
+      "reading `data.value.pagination`",
+      "`useCollectionQuery<…>`",
+      "a hand-written `useFetch` to the route",
+      "cursor pagination"
+    ]
+  },
+  {
+    "id": "collection-404",
+    "section": "Troubleshooting",
+    "source": "#5326 Q1",
+    "kind": "prose",
+    "question": "My new collection's page gives a 404, why?",
+    "expected": [
+      "The page is `/admin/<team-slug>/crouton/<key>`, where `<key>` is the `croutonCollections` key: layer + collection in camelCase (`shopProducts`); the admin side menu links it.",
+      "A real 404 means no page matches the URL: `/crouton/` is missing, or it is an old path (`/admin/<team>/collections`, `/dashboard/…` don't exist), or the app is on Nuxt 3.",
+      "A wrong last part (`products`, `shop-products`) is not a 404: the page says `Collection not found: products`.",
+      "A plain member gets 403 `Not allowed: collections:manage`; a team that isn't yours gives 403 `You are not a member of this team` or 401 `Could not verify access`.",
+      "`crouton config` registers the key itself."
+    ],
+    "fail": [
+      "`/admin/[team]/collections`, `/dashboard/[team]`",
+      "adding `name`/`layer`/`apiPath` to `app.config.ts` by hand as the fix",
+      "writing or renaming API routes",
+      "\"Nuxt 3\" as the only cause",
+      "saying a wrong key gives a 404",
+      "restarting the TypeScript server"
+    ]
+  },
+  {
+    "id": "remove-collection",
+    "section": "Guides",
+    "source": "#5332 Q1",
+    "kind": "prose",
+    "question": "How do I remove a collection I generated?",
+    "expected": [
+      "In the app folder, run `npx crouton rollback <layer> <collection> --dry-run` to preview, then without `--dry-run`.",
+      "The single rollback asks nothing.",
+      "It removes `layers/<layer>/collections/<name>/` (every file, edits included), its export in `server/db/schema.ts`, its `croutonCollections` entry and import in `app/app.config.ts`, its `./collections/<name>` line in `layers/<layer>/nuxt.config.ts`, and the layer from root `extends` when the layer is left empty.",
+      "It does **not** edit `crouton.config.js`: take the collection out yourself, or the next `crouton config` generates it again.",
+      "The table stays.",
+      "The next `crouton config` writes a `DROP TABLE` into its migration; `--drop-table` writes that migration now, and `--drop-table --dry-run` prints the SQL.",
+      "`--keep-files` keeps the folder and removes only the wiring.",
+      "A whole layer: `crouton rollback-bulk --layer=<layer>`.",
+      "Everything in a config: `crouton rollback-bulk --config=./crouton.config.js`.",
+      "Both ask first; `--force` skips the question, and without a terminal they stop.",
+      "Then run `pnpm db:generate`."
+    ],
+    "fail": [
+      "`crouton rollback-interactive`",
+      "a \"Proceed? (y/n)\" prompt on the single rollback",
+      "\"database data is never removed\"",
+      "saying it edits `crouton.config.js`",
+      "\"config entries in nuxt.config.ts\" as the registry",
+      "`crouton generate … --fields-file` to start over",
+      "a `crouton remove`/`delete` command",
+      "deleting the folder by hand as the way to do it"
+    ]
+  },
+  {
+    "id": "deploy-cloudflare",
+    "section": "Guides",
+    "source": "#5332 Q2",
+    "kind": "prose",
+    "question": "How do I deploy a crouton app to Cloudflare?",
+    "expected": [
+      "To Cloudflare **Workers** (not Pages), with D1 and KV (plus R2 with assets).",
+      "`crouton init` writes `wrangler.jsonc` (id-less `<app>-db` plus `env.staging` with `<app>-staging-db`), `scripts/sync-wrangler-ids.mjs`, `scripts/inject-wrangler-env.mjs`, `server/utils/_cf-stubs/` plus `nitro.alias`, and the `cf:*`/`sync:ids`/`db:*` scripts.",
+      "It writes them by default only inside the crouton monorepo; elsewhere use `npx crouton init my-app --cf` (`--domain <zone>` adds custom domains).",
+      "Log in with `npx wrangler login` (or `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`).",
+      "`pnpm cf:staging` builds with `NITRO_PRESET=cloudflare_module`, deploys `<app>-staging` (the first run creates its D1 and KV), writes the ids back, and applies migrations remotely.",
+      "`pnpm cf:deploy` does the same for production.",
+      "Commit the ids.",
+      "Set `BETTER_AUTH_SECRET` per Worker (`npx wrangler secret put BETTER_AUTH_SECRET [--env staging]`); without it sign-in fails with `[crouton/auth] BETTER_AUTH_SECRET is required`.",
+      "Set `BETTER_AUTH_URL` to the deployed address: without it, auth uses each request's address, but email links need it.",
+      "Later schema changes: the `cf:*` script applies the migration after the new code is live; `pnpm db:migrate:prod` / `db:migrate:staging` applies it first."
+    ],
+    "fail": [
+      "Cloudflare Pages, `wrangler pages deploy`, `pages_build_output_dir` or `wrangler.toml` as the setup",
+      "`npx nuxthub deploy` / NuxtHub Admin",
+      "`hub: { database: true }`",
+      "`croutonAuth: { passkeys: false }` as a needed setting",
+      "Vercel, Netlify, Turso, PlanetScale or PostgreSQL",
+      "a `crouton deploy` command",
+      "\"crouton init writes the Cloudflare files\" with no word about `--cf` outside the monorepo",
+      "\"the cf scripts migrate before deploying\"",
+      "`wrangler secret put GITHUB_CLIENT_SECRET` as how OAuth reaches the app"
+    ]
+  },
+  {
+    "id": "field-types",
+    "section": "API reference",
+    "source": "#3167",
+    "kind": "prose",
+    "question": "Which field types can I use in a crouton schema?",
+    "expected": [
+      "`string`, `text`, `number`, `decimal`, `boolean`, `date`, `json`, `repeater`, `array`, `reference`, `image`, `file`, and `richText` with crouton-editor"
+    ],
+    "fail": [
+      "`select`, `enum`, `email`, `uuid` or `timestamp` as crouton field types"
+    ]
+  }
+]

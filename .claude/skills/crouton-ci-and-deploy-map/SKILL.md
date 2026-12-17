@@ -69,7 +69,7 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 
 ### Digests & scheduled reports (real cadence in §4)
 
-`epic-digest.yml` · `housekeeping.yml` · `skills-digest.yml` · `label-ready-epics.yml` · `weekly.yml` (Monday: `usage` → `findings` → `advisor`, plus the `cleanup` branch janitor) · `loop-station-inventory.yml` (push-triggered; **commits** to `writeups/loop-station/history.jsonl`) · `sync-changelogs.yml`.
+`epic-digest.yml` · `housekeeping.yml` · `skills-digest.yml` · `label-ready-epics.yml` · `weekly.yml` (Monday: `usage` → `findings` → `advisor`, plus the `cleanup` branch janitor) · `loop-station-inventory.yml` (push-triggered; **commits** to `writeups/loop-station/history.jsonl`) · `sync-changelogs.yml` · `docs-eval.yml` (manual: asks Claude the 20 docs questions, #3169).
 
 ### Housekeeping / ops (event-driven or dispatch-only)
 
