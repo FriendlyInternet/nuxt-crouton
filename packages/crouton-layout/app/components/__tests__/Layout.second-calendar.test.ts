@@ -151,3 +151,48 @@ describe('a second Calendar next to a selected one, at phone width', () => {
     expect(invalid).toEqual([])
   })
 })
+
+// #5418 diagnostic — remove in Part 2 (T2). Every write of the box goes through `apply`,
+// which logs one `[layout-write #5418]` console line with *why* (drop, resize, …); the
+// outside inserter logs when it turns on and when it adds — each with `visible`, so a
+// phone log tells the hidden editor copy from the visible one.
+describe('T2 #5418 diagnostic: Layout.vue logs every write with why', () => { // #5418 diagnostic — remove in Part 2
+  it('logs inserter-on, inserter-add then apply/drop with 2 leaves, and a splitter resize', async () => { // #5418 diagnostic — remove in Part 2
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {}) // #5418 diagnostic — remove in Part 2
+    const PREFIX = '[layout-write #5418] ' // #5418 diagnostic — remove in Part 2
+    const lines = () => info.mock.calls // #5418 diagnostic — remove in Part 2
+      .map((args: unknown[]) => String(args[0]))
+      .filter((s: string) => s.startsWith(PREFIX))
+      .map((s: string) => JSON.parse(s.slice(PREFIX.length)) as Record<string, unknown>)
+    try { // #5418 diagnostic — remove in Part 2
+      const { w } = mountLayout({ renderer: 'panes', root: calendar() })
+      await settle()
+
+      const on = lines().find(l => l.event === 'inserter-on')
+      expect(on).toBeDefined()
+      expect(on).toHaveProperty('visible')
+      expect(on!.L).toMatch(/^L/)
+
+      await w.find('[data-testid="editor-pane"]').trigger('click')
+      useActiveLayoutInserter().add('bookings-calendar')
+      await settle()
+
+      const all = lines()
+      const addAt = all.findIndex(l => l.event === 'inserter-add')
+      expect(addAt).toBeGreaterThanOrEqual(0)
+      expect(all[addAt]).toMatchObject({ blockId: 'bookings-calendar' })
+      expect(all[addAt]).toHaveProperty('visible')
+      const drop = all.slice(addAt).find(l => l.event === 'apply' && l.why === 'drop')
+      expect(drop).toMatchObject({ leaves: 2 })
+
+      // The splitter's size write-back goes through editor.resize → apply(…, 'resize').
+      w.findComponent(USplitter).vm.$emit('layout', [40, 60])
+      await settle()
+      const resize = lines().filter(l => l.event === 'apply' && l.why === 'resize').at(-1)
+      expect(resize).toMatchObject({ leaves: 2, sizes: [40, 60] })
+    }
+    finally {
+      info.mockRestore() // #5418 diagnostic — remove in Part 2
+    }
+  })
+})
