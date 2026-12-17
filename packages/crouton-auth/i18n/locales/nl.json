@@ -27,7 +27,7 @@
       "missingRequest": "Dit verzoek is niet meer geldig. Start de verbinding opnieuw vanuit de app.",
       "failed": "Je antwoord kon niet worden verstuurd. Probeer opnieuw."
     },
-    "resetLinkSentDescription": "We hebben een link om je wachtwoord te resetten naar je e-mail gestuurd. Klik op de link om je wachtwoord te resetten.",
+    "resetLinkSentDescription": "Als er een account bestaat voor dit adres, hebben we een link gestuurd om je wachtwoord te resetten. Klik op de link om je wachtwoord te resetten.",
     "inviteOnly": {
       "title": "{app} werkt alleen op uitnodiging",
       "description": "Vraag een team om een uitnodiging. Heb je al een account? Log dan in.",
@@ -108,7 +108,7 @@
     "goHome": "Naar de startpagina",
     "or": "of",
     "magicLinkSentTo": "We hebben een magic link gestuurd naar",
-    "resetLinkSentTo": "We hebben een link om je wachtwoord te resetten gestuurd naar",
+    "resetLinkSentTo": "Als er een account bestaat voor dit adres, hebben we een resetlink gestuurd naar",
     "passwordResetSuccessDescription": "Je wachtwoord is succesvol gereset.",
     "passwordResetFailed": "Wachtwoord resetten mislukt",
     "signedOut": "Uitgelogd",

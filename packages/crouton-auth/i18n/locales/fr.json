@@ -27,7 +27,7 @@
       "missingRequest": "Cette demande n'est plus valide. Recommencez la connexion depuis l'application.",
       "failed": "Impossible d'envoyer votre réponse. Réessayez."
     },
-    "resetLinkSentDescription": "Nous avons envoyé un lien de réinitialisation à votre e-mail. Cliquez sur le lien pour réinitialiser votre mot de passe.",
+    "resetLinkSentDescription": "Si un compte existe pour cette adresse, nous avons envoyé un lien de réinitialisation. Cliquez sur le lien pour réinitialiser votre mot de passe.",
     "inviteOnly": {
       "title": "{app} fonctionne uniquement sur invitation",
       "description": "Demandez une invitation à une équipe. Vous avez déjà un compte ? Connectez-vous.",
@@ -108,7 +108,7 @@
     "goHome": "Retour à l'accueil",
     "or": "ou",
     "magicLinkSentTo": "Nous avons envoyé un lien magique à",
-    "resetLinkSentTo": "Nous avons envoyé un lien de réinitialisation du mot de passe à",
+    "resetLinkSentTo": "Si un compte existe pour cette adresse, nous avons envoyé un lien de réinitialisation à",
     "passwordResetSuccessDescription": "Votre mot de passe a été réinitialisé.",
     "passwordResetFailed": "La réinitialisation du mot de passe a échoué",
     "signedOut": "Déconnecté",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { localizeError } from '../../utils/errors'
+import { isValidEmail } from '../../utils/security'
 /**
  * AuthRouteModal
  *
@@ -364,13 +365,26 @@ const forgotPasswordSubmitButton = computed(() => ({
   block: true
 }))
 
+// Catch a typo (e.g. `name@domain` with no TLD) before sending: the browser's
+// type="email" accepts it, the server refuses it, and the catch below would
+// then show "check your inbox" for a mail that never left (#5434).
+function validateForgotPassword(formState: Record<string, unknown>) {
+  const errors: { name: string, message: string }[] = []
+  const email = formState.email as string | undefined
+  if (!email) errors.push({ name: 'email', message: t('errors.requiredField') })
+  else if (!isValidEmail(email)) errors.push({ name: 'email', message: t('errors.invalidEmail') })
+  return errors
+}
+
+// Both branches look identical, so the screen never reveals whether an
+// account exists for the address (#5434).
 async function onForgotPasswordSubmit(event: FormSubmitEvent<{ email: string }>) {
   submitting.value = true
   try {
     await forgotPassword(event.data.email)
     emailSent.value = true
     sentEmail.value = event.data.email
-    notify.success(t('auth.emailSent'), { description: t('auth.resetLinkSentDescription') })
+    notify.success(t('auth.emailSent'), { description: t('auth.resetLinkIfAccountExists') })
   } catch {
     // Don't reveal if email exists — always show success
     emailSent.value = true
@@ -773,6 +787,7 @@ async function onForgotPasswordSubmit(event: FormSubmitEvent<{ email: string }>)
             v-else
             :fields="forgotPasswordFields"
             :submit="forgotPasswordSubmitButton"
+            :validate="validateForgotPassword"
             :disabled="submitting"
             :title="t('auth.resetYourPassword')"
             icon="i-lucide-key-round"
