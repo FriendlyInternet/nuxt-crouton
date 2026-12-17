@@ -24,7 +24,7 @@ import { resolveMcpScopes } from '../../shared/utils/mcp-scopes'
 import { mcpClientCleanup } from './mcp-oauth'
 import { passkey } from '@better-auth/passkey'
 import { sql } from 'drizzle-orm'
-import { useNitroApp } from 'nitropack/runtime'
+import { useNitroApp, useEvent } from 'nitropack/runtime'
 import { isSuperAdminUser } from '../../shared/utils/auth'
 import { resolveInitialOrgId, getOrgBySlug } from './session-org'
 import { buildAccessControl, setAccessControl, type CroutonAccessControl } from './access'
@@ -203,6 +203,11 @@ export function createAuth(options: CreateAuthOptions) {
       // can't forge it. x-forwarded-for is deliberately not trusted.
       ipAddress: {
         ipAddressHeaders: ['cf-connecting-ip']
+      },
+      // Auth e-mails send after the answer (#5419), so a reset takes the same
+      // time whether or not the address has an account (no timing leak).
+      backgroundTasks: {
+        handler: runAuthTaskInBackground
       }
     },
 
@@ -285,6 +290,24 @@ function buildEmailPasswordConfig(
       ? (args: AuthEmailArgs) => sendAuthEmail(config, 'password-reset', args)
       : undefined
   }
+}
+
+/**
+ * Better Auth's background-task handler (#5419): the auth request answers at once
+ * and the e-mail send finishes after it, so a reset or verification answer takes
+ * the same time whether or not the address has an account.
+ * Better Auth has already attached a .catch that logs, so the promise never rejects.
+ */
+function runAuthTaskInBackground(promise: Promise<unknown>): void {
+  let event: { waitUntil?: (p: Promise<unknown>) => void } | undefined
+  try { event = useEvent() as typeof event } catch {}
+  if (event?.waitUntil) {
+    // Worker: keep the send alive after the answer
+    event.waitUntil(promise)
+    return
+  }
+  // No request (a script, a test): nothing to hand it to. In Node a pending
+  // promise still runs to the end, and there is no Worker to stop it.
 }
 
 interface AuthEmailArgs { user: { email: string, name?: string }, url: string }
