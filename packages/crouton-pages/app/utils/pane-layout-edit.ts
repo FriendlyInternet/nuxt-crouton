@@ -16,11 +16,12 @@ import { sanitizeLayoutTree } from '@fyit/crouton-core/app/utils/layout-tree'
 
 /** A validated deep copy of a pane block's layout, or `null` when there is none to edit. */
 export function seedPaneLayout(input: unknown): LayoutTree | null {
-  // `toRaw`: a reactive input (Vue props) is a Proxy, which structuredClone refuses.
-  // Unwrap before sanitizing too — the sanitizer rebuilds the tree, so its nested
-  // values would otherwise still be the input's Proxies.
+  // Deep copy via JSON: the inline composer writes back a plain tree that still
+  // holds Vue Proxies (a leaf's `config`), which structuredClone refuses (#5382);
+  // a layout tree is JSON data (saved as JSON in page content), and JSON.stringify
+  // reads through Proxies at any depth.
   const tree = sanitizeLayoutTree(toRaw(input))
-  return tree ? structuredClone(toRaw(tree)) : null
+  return tree ? JSON.parse(JSON.stringify(tree)) as LayoutTree : null
 }
 
 type Obj = Record<string, unknown>
