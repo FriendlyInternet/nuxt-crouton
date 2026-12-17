@@ -29,11 +29,19 @@ const selecting = ref(false)
 const hover = ref<AnnotateBox | null>(null)
 const panel = shallowRef<PanelState | null>(null)
 const sending = ref(false)
-const toast = ref<string | null>(null)
-// When set, the toast is a link to the ticket Send opened (#5350) and stays until tapped or closed.
-const toastLink = ref<string | null>(null)
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * One message for the reviewer, shaped for Nuxt UI's `useToast().add()` (#5375). The caller
+ * passes a `notify` function into `send()` because `useToast()` only works in component setup
+ * (it calls `inject()`, which fails after an `await`).
+ */
+export type AnnotateToast = {
+  title: string
+  duration?: number
+  actions?: { label: string, to: string, target: '_blank' }[]
+}
+
+type Notify = (t: AnnotateToast) => void
 
 export function isOurs(t: EventTarget | null): boolean {
   if (typeof Element === 'undefined' || !(t instanceof Element)) return false
@@ -101,22 +109,6 @@ function closePanel(): void {
   hover.value = null
 }
 
-function showToast(msg: string, link?: string): void {
-  toast.value = msg
-  toastLink.value = link ?? null
-  clearTimeout(toastTimer)
-  toastTimer = undefined
-  // A linked toast stays until the reviewer taps it or closes it.
-  if (!link) toastTimer = setTimeout(() => { toast.value = null }, 2600)
-}
-
-function dismissToast(): void {
-  clearTimeout(toastTimer)
-  toastTimer = undefined
-  toast.value = null
-  toastLink.value = null
-}
-
 interface FeedbackAnswer {
   data?: { ok?: boolean, issueUrl?: unknown, issueNumber?: unknown } | null
   error?: string | null
@@ -136,10 +128,17 @@ function takeVisit(): { visit: { session: string, start: number } } | Record<str
 
 type AnswerData = NonNullable<FeedbackAnswer['data']>
 
-/** A successful send: a linked ticket on a staging review build, else "Sent ✓". */
-function toastForOk(data: AnswerData): void {
-  if (typeof data.issueUrl === 'string') return showToast(`Ticket #${data.issueNumber} créé`, data.issueUrl)
-  showToast('Sent ✓')
+/** A plain message, gone after 2.6 s. */
+function message(title: string): AnnotateToast {
+  return { title, duration: 2600 }
+}
+
+/** A successful send: a linked ticket on a staging review build (stays until closed), else "Sent ✓". */
+function toastForOk(data: AnswerData): AnnotateToast {
+  if (typeof data.issueUrl === 'string') {
+    return { title: `Ticket #${data.issueNumber} créé`, duration: 0, actions: [{ label: 'Open', to: data.issueUrl, target: '_blank' }] }
+  }
+  return message('Sent ✓')
 }
 
 function notSentText(error: string | null | undefined): string {
@@ -147,10 +146,10 @@ function notSentText(error: string | null | undefined): string {
 }
 
 /** The toast for the dispatcher's answer: a linked ticket, "Sent ✓", or why not. */
-function toastForAnswer(res: FeedbackAnswer | undefined): void {
+function toastForAnswer(res: FeedbackAnswer | undefined): AnnotateToast {
   const { data, error } = res ?? {}
   if (data?.ok) return toastForOk(data)
-  showToast(notSentText(error))
+  return message(notSentText(error))
 }
 
 /** The HTTP status of a failed `$fetch`, if any. */
@@ -159,12 +158,15 @@ function errorStatus(e: unknown): number | undefined {
   return err.statusCode ?? err.status
 }
 
-/** The toast for a failed request: 401 means the reviewer is not signed in. */
-function toastForError(e: unknown): void {
-  showToast(errorStatus(e) === 401 ? 'Sign in with the review login to send feedback' : 'Request failed')
+/**
+ * The toast for a failed request. The server answers 401 for signed out, unverified and
+ * not-a-reviewer alike, so the text names who may send rather than guessing why (#5375).
+ */
+function toastForError(e: unknown): AnnotateToast {
+  return message(errorStatus(e) === 401 ? 'Only the review login can send notes here' : 'Request failed')
 }
 
-async function send(text: string): Promise<void> {
+async function send(text: string, notify: Notify): Promise<void> {
   const p = panel.value
   const trimmed = text.trim()
   if (!p || !trimmed) return
@@ -175,10 +177,10 @@ async function send(text: string): Promise<void> {
       method: 'POST',
       body: { ...buildAnnotation(p.el, trimmed, window.location.pathname, readEnvProfile(), window.location.origin + window.location.pathname + window.location.search), ...visit }
     })
-    toastForAnswer(res)
+    notify(toastForAnswer(res))
   }
   catch (e) {
-    toastForError(e)
+    notify(toastForError(e))
   }
   finally {
     sending.value = false
@@ -188,8 +190,8 @@ async function send(text: string): Promise<void> {
 
 /**
  * Annotate state + controls. The tool's activate/deactivate map to start/stop;
- * the overlay component renders `hover`/`panel`/`toast`.
+ * the overlay component renders `hover`/`panel` and shows `send`'s messages as toasts.
  */
 export function useAnnotate() {
-  return { selecting, hover, panel, sending, toast, toastLink, start, stop, closePanel, send, dismissToast }
+  return { selecting, hover, panel, sending, start, stop, closePanel, send }
 }
