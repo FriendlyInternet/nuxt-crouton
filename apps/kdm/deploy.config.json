@@ -7,6 +7,7 @@
   "smoke": {
     "reads": [
       { "path": "/api/teams/{teamId}/pages-pages" },
+      { "path": "/api/teams/{teamId}/pages" },
       {
         "path": "/api/public/{teamId}/smoke-none/smoke-item",
         "expectStatus": [404]

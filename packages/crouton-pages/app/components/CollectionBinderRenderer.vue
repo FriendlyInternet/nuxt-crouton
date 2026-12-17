@@ -81,6 +81,13 @@ const binderBasePath = computed(() => {
   })
 })
 
+// Item link segment: readable slug for an opted-in collection (the server sets
+// `config.slugAddresses` on read), else the id (#5377).
+const itemLinkOpts = computed(() => ({
+  locale: locale.value || 'en',
+  slugAddresses: !!props.page.config?.slugAddresses
+}))
+
 // ── LIST MODE ──────────────────────────────────────────────────────────────
 
 const sortField = computed(() => props.page.config?.sortField as string || null)
@@ -344,7 +351,7 @@ if (isItemView.value) {
               <NuxtLink
                 v-for="item in group.items"
                 :key="item.id"
-                :to="buildBinderItemPath(binderBasePath, item)"
+                :to="buildBinderItemPath(binderBasePath, item, itemLinkOpts)"
                 class="group block rounded-xl border border-default bg-background hover:bg-elevated transition-colors overflow-hidden"
               >
                 <div
@@ -378,7 +385,7 @@ if (isItemView.value) {
           <NuxtLink
             v-for="item in listItems"
             :key="item.id"
-            :to="buildBinderItemPath(binderBasePath, item)"
+            :to="buildBinderItemPath(binderBasePath, item, itemLinkOpts)"
             class="group block rounded-xl border border-default bg-background hover:bg-elevated transition-colors overflow-hidden"
           >
             <!-- Image -->

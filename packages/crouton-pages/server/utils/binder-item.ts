@@ -21,6 +21,7 @@ import { and, eq } from 'drizzle-orm'
 import { resolveQueryRegistry } from '@fyit/crouton-core/shared/utils/query-registry'
 import type { CollectionQueries } from '@fyit/crouton-core/shared/utils/query-registry'
 import { appQueryRegistry } from '../lib/app-query-registry.js'
+import { binderItemSegment } from '../../app/utils/page-path'
 
 export interface FindBinderItemOptions {
   event: any
@@ -223,36 +224,12 @@ export function hasSlugAddresses(collection: string): boolean {
   return !!registryEntry(collection)?.getBySlug
 }
 
-function asObject(value: unknown): Record<string, any> {
-  return value && typeof value === 'object' ? value as Record<string, any> : {}
-}
-
-/** The row's translations, parsed when stored as a JSON string; `{}` when unreadable. */
-function parseTranslations(value: unknown): Record<string, any> {
-  if (typeof value !== 'string') return asObject(value)
-  try {
-    return asObject(JSON.parse(value))
-  } catch {
-    return {}
-  }
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value ? value : undefined
-}
-
-/** One language's segment: its own slug, else the base slug, else the id. */
-function slugSegment(row: Row, translations: Record<string, any>, locale: string): string {
-  return nonEmptyString(translations[locale]?.slug) ?? nonEmptyString(row.slug) ?? String(row.id)
-}
-
 /**
  * The item's address segment per language. Opted in: its slug in that language,
  * else its base (default-language) slug, else its id. Not opted in: its id for
- * every language — even when the row has a plain `slug` column.
+ * every language — even when the row has a plain `slug` column. The rule is
+ * `binderItemSegment` (app/utils/page-path.ts), shared with the browser's links (#5377).
  */
 export function itemPathSegments(row: Row, locales: string[], slugAddresses: boolean): Record<string, string> {
-  if (!slugAddresses) return Object.fromEntries(locales.map(loc => [loc, String(row.id)]))
-  const translations = parseTranslations(row.translations)
-  return Object.fromEntries(locales.map(loc => [loc, slugSegment(row, translations, loc)]))
+  return Object.fromEntries(locales.map(loc => [loc, binderItemSegment(row, { locale: loc, slugAddresses })]))
 }
