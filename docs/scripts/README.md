@@ -9,7 +9,8 @@ is judged by a grader model against the expected points and fail items. The grad
 per answer, at the same time; a mistake either call flags fails the answer, and a point either call
 finds counts. PASS needs every must-have point (`must` in `questions.json`) and no fail item;
 nice-to-have misses are listed as notes (`nice-to-have missed: N` on the run line). An answer that read no
-docs fails. Models come from `.claude/pipeline-models.json` (`default` answers, `review` grades).
+docs fails. After the `Score:` line, a normal run prints each failed question's docs tool calls and
+its answer (every line prefixed `| `, cut at 4,000 characters; the full text stays in `--out`). Models come from `.claude/pipeline-models.json` (`default` answers, `review` grades).
 The key comes from `ANTHROPIC_API_KEY`; without it the runner exits 2.
 
 ```bash
