@@ -18,13 +18,22 @@ on:
         required: true
         type: choice
         options:
-          - velo
-          - fanfare
           - alexdeforce
-          - blog
+          - booking-demo
+          - collection-pages
+          - crate
+          - crouton-builder
+          - devframe-spike
+          - gallery
+          - kassa
+          - kdm
           - kvr
+          - notes
+          - pins
           - sintlukas
-          - three-demo
+          - snippets
+          - status
+          - velo
       from:
         description: 'Source environment (the keeper — read only)'
         required: true
