@@ -109,6 +109,7 @@ Use this skill when the user mentions:
 | json, object, settings | `json` | `"settings": { "type": "json" }` |
 | list of items, repeater | `repeater` | `"items": { "type": "repeater" }` |
 | translatable list | `repeater` | See Translatable Repeater section below |
+| readable address, slug (per language) | `string` | `"slug": { "type": "string", "meta": { "translatable": true } }` — named `slug`, translatable; not required/unique; adds getBySlug, see crouton-cli CLAUDE.md "Readable addresses" |
 | tags, string list | `array` | `"tags": { "type": "array" }` |
 | image, photo, picture | `image` | `"coverImage": { "type": "image" }` |
 | file, attachment, document | `file` | `"attachment": { "type": "file" }` |

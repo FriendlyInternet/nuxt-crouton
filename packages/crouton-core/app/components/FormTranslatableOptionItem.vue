@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { slugify } from '../../shared/utils/slugify'
+import { isSlugOf, slugify } from '../../shared/utils/slugify'
 
 /**
  * TranslatableOptionItem - Repeater item for translatable dropdown options
@@ -117,8 +117,9 @@ function hasTranslation(localeCode: string): boolean {
   return !!(props.modelValue?.translations?.label?.[localeCode]?.trim())
 }
 
-// Auto-generate value from label when label changes (if value is empty or matches old slug)
-const previousLabelSlug = ref(slugify(props.modelValue?.label || ''))
+// Auto-generate value from label when label changes (if value is empty or matches old slug).
+// Keep the raw label: a value made by the pre-#5346 slugify (accents dropped) still follows it.
+const previousLabel = ref(props.modelValue?.label || '')
 
 watch(() => props.modelValue?.label, (newLabel) => {
   if (!newLabel) return
@@ -127,14 +128,14 @@ watch(() => props.modelValue?.label, (newLabel) => {
   const currentValue = props.modelValue?.value || ''
 
   // Auto-update value if it's empty or matches the previous auto-generated slug
-  if (!currentValue || currentValue === previousLabelSlug.value) {
+  if (!currentValue || isSlugOf(currentValue, previousLabel.value)) {
     emit('update:modelValue', {
       ...props.modelValue,
       value: newSlug
     })
   }
 
-  previousLabelSlug.value = newSlug
+  previousLabel.value = newLabel
 })
 </script>
 

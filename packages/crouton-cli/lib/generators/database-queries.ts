@@ -3,6 +3,7 @@ import { toKebabCase, pascal, toLayerCamelCase } from '../utils/helpers.ts'
 import { collectFilterFields } from '../utils/filter-fields.ts'
 import { collectTeamRefFields, collectPersonRefFields } from '../utils/team-ref-fields.ts'
 import { resolveAccess } from './api-endpoints.ts'
+import { resolveSlugOptIn, type SlugOptIn } from '../utils/slug-opt-in.ts'
 
 // Shared context for the tree-query template builders below
 interface TreeQueryContext {
@@ -687,6 +688,41 @@ ${ctx.jsonFieldProcessing}${ctx.postQueryProcessing}
 }`
 }
 
+// get*BySlug — readable addresses (#5346), only for a collection with an opted-in translatable
+// `slug`. One team-scoped query on translations.<locale>.slug; the default language also matches
+// the base `slug` column (seed rows). Oldest row wins: createdAt is whole seconds, so ties fall
+// back to the table's own rowid (qualified — the user joins make a bare rowid ambiguous).
+function buildGetBySlugQuery(ctx: QueryTemplateContext, slugOptIn: SlugOptIn): string {
+  const P = ctx.prefixedPascalCasePlural
+  const t = `tables.${ctx.tableName}`
+  return `
+
+const ${P}SlugLocales: readonly string[] = ${JSON.stringify(slugOptIn.locales)}
+const ${P}SlugDefaultLocale = ${JSON.stringify(slugOptIn.defaultLocale)}
+
+// Readable addresses (#5346): the default language also matches the base slug column (seed rows)
+export function ${P}SlugMatch(locale: string, slug: string) {
+  const inLocale = sql\`json_extract(\${${t}.translations}, \${\`$.\${locale}.slug\`}) = \${slug}\`
+  return locale === ${P}SlugDefaultLocale
+    ? sql\`(\${inLocale} OR \${${t}.slug} = \${slug})\`
+    : inLocale
+}
+
+export async function get${P}BySlug(teamId: string, locale: string, slug: string${ctx.own ? ', ownerId?: string' : ''}) {
+  if (!${P}SlugLocales.includes(locale) || !slug) return null
+  const db = useDB()
+${ctx.aliasDefinitions}
+  const ${ctx.camelCasePlural} = await (db as any)
+    .select(${ctx.selectExpr})
+    .from(${t})${ctx.leftJoins}
+    .where(and(eq(${t}.teamId, teamId), ${P}SlugMatch(locale, slug)${ctx.own ? `, ...(ownerId ? [eq(${t}.owner, ownerId)] : [])` : ''}))
+    .orderBy(sql\`\${${t}.createdAt} asc\`, sql\`\${${t}}.rowid asc\`)
+    .limit(1)
+${ctx.jsonFieldProcessing}${ctx.postQueryProcessing}
+  return ${ctx.camelCasePlural}[0] ?? null
+}`
+}
+
 // create* — plain insert returning the created row
 function buildCreateQuery(ctx: QueryTemplateContext): string {
   return `
@@ -900,10 +936,14 @@ ${teamRefFields.map(f => `    { field: '${f.name}', table: ${f.refTarget}Schema.
 
   const personFields = collectPersonRefFields(data)
 
+  // Opted-in translatable slug → find-by-slug lookup; otherwise nothing is added (#5346)
+  const slugOptIn = resolveSlugOptIn({ fields: data.fields, config, plural, collection: plural })
+
   return buildFileHeader(ctx)
     + (personFields.length > 0 ? `import { getMembership } from '@fyit/crouton-auth/server/utils/team'\n` : '')
     + buildGetAllQuery(ctx)
     + buildGetByIdsQuery(ctx)
+    + (slugOptIn ? buildGetBySlugQuery(ctx, slugOptIn) : '')
     + buildCreateQuery(ctx)
     + buildUpdateQuery(ctx)
     + buildDeleteQuery(ctx)
