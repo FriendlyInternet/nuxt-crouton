@@ -270,8 +270,8 @@ test('CLI verify: the public registry or a reused store fails the job', { skip: 
 async function withServer(fn) {
   const server = createServer((req, res) => {
     const [status, body] = req.url === '/'
-      ? [200, '<p>friendlyintern.net</p>']
-      : req.url === '/auth/login' ? [200, '<title>Something else</title>'] : [500, 'friendlyintern.net']
+      ? [200, '<p>friendlyinter.net</p>']
+      : req.url === '/auth/login' ? [200, '<title>Something else</title>'] : [500, 'friendlyinter.net']
     res.writeHead(status)
     res.end(body)
   })
@@ -286,9 +286,9 @@ async function withServer(fn) {
 
 test('CLI page: exits 0 when the page answers with the status and the text', async () => {
   await withServer(async (base) => {
-    const r = await runCli(['page', `${base}/`, '200', 'friendlyintern.net', '5'])
+    const r = await runCli(['page', `${base}/`, '200', 'friendlyinter.net', '5'])
     assert.equal(r.code, 0, r.err)
-    assert.match(r.out, /→ 200 \+ "friendlyintern\.net" ✓/)
+    assert.match(r.out, /→ 200 \+ "friendlyinter\.net" ✓/)
   })
 })
 
@@ -298,7 +298,7 @@ test('CLI page: fails the job when the text is missing, the status is wrong, or 
     assert.equal(missing.code, 1)
     assert.match(missing.err, /::error::page check failed: .*\/auth\/login expected 200\+"<title>Login<\/title>", got 200/)
 
-    const status = await runCli(['page', `${base}/boom`, '200', 'friendlyintern.net', '1'])
+    const status = await runCli(['page', `${base}/boom`, '200', 'friendlyinter.net', '1'])
     assert.equal(status.code, 1)
     assert.match(status.err, /got 500/)
   })
@@ -307,12 +307,13 @@ test('CLI page: fails the job when the text is missing, the status is wrong, or 
   assert.match(dead.err, /got no answer/)
 })
 
+// covers: T1
 test('the job runs verify and both page checks through this CLI, with nothing swallowing a failure', () => {
   const wf = readFileSync(new URL('../.github/workflows/clean-room.yml', import.meta.url), 'utf8')
   assert.match(wf, /CLEAN_ROOM_REGISTRY: http:\/\/localhost:4873\//)
   assert.match(wf, /CLEAN_ROOM_STORE: \$\{\{ runner\.temp \}\}\/clean-store/)
   assert.match(wf, /run: node scripts\/clean-room\.mjs verify "\$\(cat "\$RUNNER_TEMP\/clean-room-appdir"\)" "\$RUNNER_TEMP\/tgz\/manifest\.json"/)
-  assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/ 200 'friendlyintern\.net' \d+/)
+  assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/ 200 'friendlyinter\.net' \d+/)
   assert.match(wf, /node scripts\/clean-room\.mjs page http:\/\/localhost:3000\/auth\/login 200 '<title>Login<\/title>' \d+/)
   // covers: T9 — init's output is captured (pipefail so tee can't hide a failure), its printed
   // steps are compared with the getting-started page, and one user signs up after the page checks.

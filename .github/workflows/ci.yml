@@ -117,6 +117,11 @@ jobs:
       - name: Check doc claims (report-only)
         run: node scripts/check-doc-claims.mjs
 
+      # #3169: the docs eval's scoring rule (stubbed network). Here, not in node-checks, so a
+      # docs-only PR that edits the eval still runs its tests.
+      - name: Docs eval tests (#3169)
+        run: pnpm --filter @crouton/docs exec vitest run tests/docs-eval.test.ts
+
       - name: Check package dist ships no test files
         run: node scripts/check-dist-no-tests.mjs
 
