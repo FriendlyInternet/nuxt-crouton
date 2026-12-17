@@ -22,6 +22,7 @@
  * - Live preview updates as the admin edits translations
  */
 import { buildPagePath, buildSeoUrl as buildSeoUrlFor, publicTeamSegment } from '../utils/page-path'
+import { pageRobots } from '../utils/page-robots'
 
 const props = defineProps<{
   /** The page's locale code (from the URL, or the app's one locale when hidden). */
@@ -173,8 +174,8 @@ watchEffect(() => {
 
 // --- Inline editing ---
 
-// Who may edit this page: `pages:edit` (#4105). Browser-only — this route is
-// shared-cached (swr), so a server-resolved answer would reach the next visitor.
+// Who may edit this page: `pages:edit` (#4105). Browser-only — the HTML may sit
+// in a cache, so a server-resolved permission must not be baked into it.
 // (useCan may not be available if the auth package is not installed.)
 let canEdit: Readonly<{ value: boolean }> = ref(false)
 try {
@@ -294,10 +295,18 @@ if (import.meta.server) {
     twitterTitle: itemRoute ? undefined : pageSeoTitle,
     twitterDescription: itemRoute ? undefined : pageSeoDescription,
     twitterImage: toAbsoluteUrl(page.value?.ogImage, siteUrl),
-    // Robots
-    robots: page.value?.robots === 'noindex' ? 'noindex, nofollow' : undefined
+    // Robots (a draft is never indexed, #5383)
+    robots: pageRobots(page.value)
   })
+  // A draft is only served to editors — keep its HTML out of every cache (#5383).
+  if (page.value?.status === 'draft') {
+    // Nuxt's app-side API: h3's setResponseHeader is not auto-imported in components.
+    useResponseHeader('Cache-Control').value = 'private, no-store'
+  }
 }
+
+// Only callers with `pages:edit` ever receive a draft, so the bar needs no canEdit check.
+const isDraft = computed(() => page.value?.status === 'draft')
 
 // Build hreflang links for SEO
 const alternateLinks = computed(() => {
@@ -353,6 +362,14 @@ useHead({
 
     <!-- Page content -->
     <template v-else-if="page">
+      <CroutonPagesDraftBar
+        v-if="isDraft && !isEditing"
+        :team-id="page.teamId ?? teamId"
+        :page-id="page.id"
+        class="mb-4"
+        @edit="startEditing"
+        @published="refresh()"
+      />
       <CroutonPagesRenderer :page="previewPage" />
     </template>
 
