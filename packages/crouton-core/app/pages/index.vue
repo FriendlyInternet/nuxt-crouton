@@ -203,11 +203,11 @@ function handleTeamCreated(team: { slug: string }) {
       <!-- Footer -->
       <p class="text-center text-xs text-(--ui-text-dimmed)">
         <a
-          href="https://friendlyintern.net"
+          href="https://friendlyinter.net"
           target="_blank"
           class="hover:text-(--ui-text-muted)"
         >
-          friendlyintern.net
+          friendlyinter.net
         </a>
       </p>
     </div>
