@@ -508,11 +508,23 @@ export interface AuthServerRuntimeConfig {
   secret: string
   /** BETTER_AUTH_URL - application base URL */
   baseUrl: string
-  /** OAuth provider secrets (server-only) */
-  oauth?: {
-    [provider: string]: {
-      clientSecret: string
-    }
+  /** Full OAuth provider settings (server-only; written by the module from methods.oauth) */
+  oauth?: Record<string, ServerOAuthProviderConfig>
+}
+
+/**
+ * Full settings for one OAuth provider, as kept in server-only runtime config.
+ */
+export type ServerOAuthProviderConfig = OAuthProviderConfig & { allowSignUp?: boolean }
+
+/**
+ * The auth config as it appears in `runtimeConfig.public.crouton.auth`:
+ * identical to `CroutonAuthConfig`, except `methods.oauth` keeps only the
+ * provider names (`{ github: {} }`) — no client id or secret reaches the browser.
+ */
+export type PublicCroutonAuthConfig = Omit<CroutonAuthConfig, 'methods'> & {
+  methods?: Omit<AuthMethodsConfig, 'oauth'> & {
+    oauth?: Record<string, Record<string, never>>
   }
 }
 
@@ -521,7 +533,7 @@ export interface AuthServerRuntimeConfig {
  */
 export interface AuthPublicRuntimeConfig {
   crouton: {
-    auth: CroutonAuthConfig
+    auth: PublicCroutonAuthConfig
   }
 }
 

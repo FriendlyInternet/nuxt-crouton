@@ -11,14 +11,14 @@
  *
  * @see server/lib/auth.ts - buildDatabaseHooks() handles the lazy creation
  */
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 
 export default defineNitroPlugin(async () => {
   // Deduplicate across layer resolution
   if (globalThis.__croutonTeamPluginLogged) return
   globalThis.__croutonTeamPluginLogged = true
 
-  const config = useRuntimeConfig().public.crouton?.auth as CroutonAuthConfig | undefined
+  const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
   const teams = config?.teams
 
   if (!teams) {

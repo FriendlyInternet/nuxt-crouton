@@ -15,6 +15,7 @@ import {
 } from '@nuxt/kit'
 import { defu } from 'defu'
 import type { CroutonAuthConfig } from './types/config'
+import { toPublicAuthConfig, serverOAuthRuntimeConfig } from './server/lib/oauth-config'
 
 // Module meta
 export const name = '@crouton/auth'
@@ -132,15 +133,18 @@ export default defineNuxtModule<CroutonAuthConfig>({
     // Set runtime config
     // Use spread to preserve other crouton properties while ensuring auth config takes priority
     // (defu preserves existing values, but we want the module's resolved config to win)
+    // The public copy keeps OAuth provider NAMES only — never a client secret (#5457).
     nuxt.options.runtimeConfig.public.crouton = {
       ...nuxt.options.runtimeConfig.public.crouton,
-      auth: config
+      auth: toPublicAuthConfig(config)
     } as typeof nuxt.options.runtimeConfig.public.crouton
 
-    // Register server-side auth secret
+    // Register server-side auth secret + the full OAuth provider settings (server-only).
+    // Run-time override: NUXT_AUTH_OAUTH_<PROVIDER>_CLIENT_SECRET / _CLIENT_ID.
     nuxt.options.runtimeConfig.auth = defu(nuxt.options.runtimeConfig.auth, {
       secret: process.env.BETTER_AUTH_SECRET || '',
-      baseUrl: process.env.BETTER_AUTH_URL || ''
+      baseUrl: process.env.BETTER_AUTH_URL || '',
+      ...serverOAuthRuntimeConfig(config)
     })
 
     // Add composables
