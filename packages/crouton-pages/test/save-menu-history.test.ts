@@ -130,7 +130,8 @@ describe('Toolbar History icon and Save (#5025 T2)', () => {
     const wrapper = mountToolbar({ unsaved: false })
 
     expect(wrapper.find('[data-menu-item][data-icon="i-lucide-history"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-chip]').filter(c => c.attributes('data-show') === 'true')).toHaveLength(0)
+    // the ⋯ button's status mark (#5416) is a chip too, but it is not the "not saved" dot
+    expect(wrapper.findAll('[data-review="editor-not-saved"]').filter(c => c.attributes('data-show') === 'true')).toHaveLength(0)
   })
 
   // covers: T2, #5196 T6
