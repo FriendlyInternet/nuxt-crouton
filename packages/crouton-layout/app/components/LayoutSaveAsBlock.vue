@@ -8,8 +8,8 @@
  * the box into one nested node pointing at it. On an error it shows a toast and
  * emits nothing, so the box is unchanged.
  *
- * Its own component so the team lookup, toast and `$fetch` stay out of
- * `CroutonLayout`'s setup.
+ * Its own component so the toast and `$fetch` stay out of `CroutonLayout`'s
+ * setup (`CroutonLayout` reads the team itself for the saved-blocks list, #5426).
  */
 import { computed, reactive, ref } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
