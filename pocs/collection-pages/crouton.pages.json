@@ -37,10 +37,10 @@
       "status": "published",
       "visibility": "public",
       "translations": {
-        "en": { "title": "Library", "slug": "library" },
-        "fr": { "title": "Bibliothèque", "slug": "library" },
-        "es": { "title": "Biblioteca", "slug": "library" },
-        "it": { "title": "Biblioteca", "slug": "library" }
+        "en": { "title": "Library", "slug": "library", "content": "<p>The library holds the site's articles, grouped by topic. Open Articles to read them.</p>" },
+        "fr": { "title": "Bibliothèque", "slug": "library", "content": "<p>La bibliothèque rassemble les articles du site, classés par thème. Ouvrez Articles pour les lire.</p>" },
+        "es": { "title": "Biblioteca", "slug": "library", "content": "<p>La biblioteca reúne los artículos del sitio, agrupados por tema. Abre Artículos para leerlos.</p>" },
+        "it": { "title": "Biblioteca", "slug": "library", "content": "<p>La biblioteca raccoglie gli articoli del sito, divisi per argomento. Apri Articoli per leggerli.</p>" }
       }
     },
     {
