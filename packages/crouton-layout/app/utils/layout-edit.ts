@@ -137,7 +137,9 @@ export function dropBlock(
   }
 
   const direction = edge === 'left' || edge === 'right' ? 'horizontal' : 'vertical'
-  const newLeaf = makeLeaf(blockId, def)
+  // The new leaf sheds its block's `defaultSize` too: a size of its own beside the
+  // unsized wrapped pane made the pair add up to more than 100 (50 + 65, #5264).
+  const newLeaf = stripSize(makeLeaf(blockId, def))
   const first = edge === 'left' || edge === 'top'
   // The wrapped target keeps its block but sheds its outer size (the new split
   // inherits it), so the two children share the pane evenly by default.
