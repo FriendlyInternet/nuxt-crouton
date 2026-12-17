@@ -9,7 +9,8 @@ allowed-tools: Bash, Read, Grep, Glob
 
 Wraps **`scripts/db-clone.mjs`** (`pnpm db:clone`): exports a **source** Cloudflare
 D1 database and imports it into a **target**, making the target an **exact mirror**
-(every target table dropped, then re-imported). Database names are discovered from
+for staging/preview targets (every target table dropped, then re-imported); a prod
+target gets the launch rules (see [Launch rules](#launch-rules-prod-target)). Database names are discovered from
 each app's `wrangler.jsonc`, so it works for any app + any pair of its environments.
 
 ```bash
@@ -24,7 +25,9 @@ node scripts/db-clone.mjs --app <app> --from <env> --to <env> [--dry-run] [--yes
 (`.github/workflows/db-clone.yml`) — *Actions → Run workflow → app/from/to* from
 the GitHub app. It reuses the repo's `CLOUDFLARE_*` secrets (no Cloudflare site
 needed); a prod target requires the `confirm_target_db` input (passed as
-`--confirm`), and the pre-clone backup is uploaded as an artifact. For
+`--confirm`), and the pre-clone backup stays on the runner (never uploaded: public
+repo, #3137). A prod target also takes `launch_report` (read-only report, nothing
+written) and `owner` (passed as `--owner`). For
 non-interactive runs the script takes `--confirm <db>` in place of the typed
 prompt.
 
@@ -41,14 +44,17 @@ Full mirror via `scripts/db-clone.mjs`. Trigger phrases: "clone a db", "refresh 
 | The source/target data is gone everywhere | re-seed from `seedData/`, don't clone |
 | Add/alter a table (schema change) | the **db-migrations** skill |
 
-A clone copies **all** data as-is; it is not a substitute for seeding curated
+A clone copies **all** data as-is, except into prod, where the launch rules leave
+staging-only data and test accounts behind. It is not a substitute for seeding curated
 fixtures or for migrations.
 
 ## Hard rules (the judgment this skill encodes)
 
 1. **Always `--dry-run` first.** Read back the resolved names (e.g.
    `velo-db → velo-staging-db`) and the ordered plan before doing anything real.
-   The dry run needs no Cloudflare credentials.
+   The dry run needs no Cloudflare credentials. For a prod target, run
+   `--launch-report` second (needs credentials, read-only; it shows who and what
+   gets copied).
 2. **Cloning OVERWRITES the target.** Confirm the direction out loud
    (`--from` = the keeper, `--to` = the one wiped). Source == target is refused.
 3. **Prod-as-target is the dangerous path** — treat it like the "never deploy to
@@ -62,11 +68,38 @@ fixtures or for migrations.
 5. **Verify after.** Once imported, confirm with a row count, e.g.
    `npx wrangler d1 execute <target> --remote --command "SELECT (SELECT COUNT(*) FROM user) users, (SELECT COUNT(*) FROM organization) orgs"`.
 
+## Launch rules (prod target)
+
+Whenever the target is prod, `scripts/lib/db-launch.mjs` cleans the source dump in
+`node:sqlite` first, and only the cleaned dump is imported (#5381):
+
+- **Never copied** (rows only; the tables stay): `session`, `verification`,
+  `auth_email_log`, `jwks`, `rateLimit`, `invitation`, `passkey`, `oauth*`,
+  `scopedAccessToken`, `scopedAccessGrant`, `domain`.
+- **Test accounts stay behind:** an email ending `@example.com` or `@resend.dev`, or an
+  `email-probe:` id (`isTestAccount`), with their `account`, `member`, `user_profile`,
+  `twoFactor` and `subscription` rows. Their `review-*` teams and personal teams go too,
+  with every row of those teams. Every other team is copied.
+- **Hand-over:** any text column holding a dropped user's id, or `seed` in
+  `owner`/`createdBy`/`updatedBy`, goes to the team's kept owner/admin (owner before admin,
+  earliest join). Never to another team's admin.
+- **`--owner <email>`** (workflow input `owner`): a kept user on the source who takes
+  over every team with no kept owner/admin (added or raised to `owner`) and rows with no
+  team. Without it, such a team stops the run before anything is written, by name.
+- **`--launch-report`** (workflow input `launch_report`): reads the source and prints
+  the emptied tables, kept/skipped users, skipped teams, hand-overs and final row counts.
+  Writes nothing.
+- A whole-database scan (dropped ids, `seed`, dangling foreign keys) must be clean before
+  the target is touched. Rows import parents-first and triggers last, so a stopped import
+  can only leave cleaned rows. After the import, each table's row count is compared with
+  the plan; a difference exits 1.
+
 ## Flow
 
 1. `--dry-run` to confirm names + direction.
 2. (prod target only) typed confirmation + automatic backup to `.db-backups/`.
-3. Export source → drop all target tables → import dump.
+3. Export source → drop all target tables → import dump (prod target: clean the
+   dump with the launch rules and scan it first, import the cleaned dump, compare counts).
 4. Row-count check on the target.
 
 See `writeups/guides/db-clone-guide.md` for the full reference.
