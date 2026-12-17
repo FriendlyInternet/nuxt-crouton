@@ -1,5 +1,7 @@
 // Smoke test for the docs MCP tools. Usage: node scripts/mcp-smoke.mjs [baseUrl]
 const base = process.argv[2] || 'http://localhost:3002'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 let id = 0
 async function call(name, args = {}) {
   const res = await fetch(`${base}/mcp`, {
@@ -21,6 +23,18 @@ async function readResource(uri) {
   const raw = await res.text()
   const line = raw.startsWith('{') ? raw : raw.split('\n').find(l => l.startsWith('data:'))?.slice(5)
   return (JSON.parse(line).result?.contents || []).map(c => c.text).join('\n')
+}
+// CI plan-checks runs this with nothing listening: boot the docs dev server ourselves for a local base URL.
+async function reachable() {
+  try { await fetch(`${base}/llms-full.txt`); return true } catch { return false }
+}
+let devServer
+const { hostname, port } = new URL(base)
+if (!(await reachable()) && ['localhost', '127.0.0.1'].includes(hostname)) {
+  devServer = spawn('npx', ['nuxt', 'dev', '--port', port || '3002'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'ignore'
+  })
+  for (let i = 0; i < 90 && !(await reachable()); i++) await new Promise(r => setTimeout(r, 2000))
 }
 let failed = 0
 function check(label, ok, detail = '') {
@@ -298,4 +312,5 @@ await run('llms-full.txt', async () => {
   const res = await fetch(`${base}/llms-full.txt`)
   check('GET /llms-full.txt', res.status === 200, `status ${res.status}`)
 })
+devServer?.kill()
 process.exit(failed ? 1 : 0)
