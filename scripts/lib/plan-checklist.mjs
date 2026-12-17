@@ -5,6 +5,8 @@
  *   - [ ] T2 — <what it proves> — Manual: <why a person must look>
  *
  * A plan with nothing runnable says so with a single `- [ ] T0 — no runnable test — Manual: <why>` line.
+ * A `Run:` line must say what fails on main before the change ("Fails on main: <reason>"); a missing,
+ * empty or n/a/none/dash/"a guard"/"already passes" reason is an error, but the item is kept (#5392).
  * Pure: text in, { items, errors } out. IDs are `T<number>` and unique; order is kept as written.
  *
  * Reverse link: a test names the line it proves with a `// covers: T1, T3` comment on the line above.
@@ -30,6 +32,20 @@ function parseLine(b, n) {
   return { item: { id, what: kind[1].replace(/\*\*/g, '').trim(), type, detail } }
 }
 
+const NO_REASON = /^(n\/a|none|[-—–]|a guard|already passes)/i
+
+// The LAST "fails on main" on the line counts: a line may quote a bad example before its real clause.
+function failsOnMainError(item, n) {
+  if (item.type !== 'run') return null
+  const last = [...item.what.matchAll(/\bfails on main\b/gi)].at(-1)
+  const rest = last ? item.what.slice(last.index + last[0].length) : ''
+  const reason = /^[:\s]/.test(rest) ? rest.replace(/^[:\s]+/, '').trim() : ''
+  if (!reason || /^passes after/i.test(reason) || NO_REASON.test(reason)) {
+    return `${n} (${item.id}): a Run line must fail on main before the change; a check that already passes goes on the "Still green:" line in Fix`
+  }
+  return null
+}
+
 export function parseChecklist(text) {
   const errors = []
   const items = []
@@ -49,6 +65,8 @@ export function parseChecklist(text) {
     if (Number(item.id.slice(1)) === 0 && (bullets.length > 1 || item.type !== 'manual')) {
       errors.push(`${n}: T0 (no runnable test) must be the only line and use Manual:`)
     }
+    const fom = failsOnMainError(item, n)
+    if (fom) errors.push(fom)
     items.push(item)
   })
   return { items, errors }
