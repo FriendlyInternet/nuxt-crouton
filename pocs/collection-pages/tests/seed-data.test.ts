@@ -97,7 +97,7 @@ describe('collection-pages readable article addresses (#4424)', () => {
 
 describe('collection-pages pages file (#4445)', () => {
   const { pages } = JSON.parse(readFileSync(join(APP, 'crouton.pages.json'), 'utf8')) as {
-    pages: Array<{ slug: string, parent?: string, pageType: string, order: number, status: string, visibility: string, config?: Record<string, string>, translations: Record<string, { title?: string }> }>
+    pages: Array<{ slug: string, parent?: string, pageType: string, order: number, status: string, visibility: string, showInNavigation?: boolean, config?: Record<string, string>, translations: Record<string, { title?: string, content?: string }> }>
   }
 
   it('has a title in all four languages on every page, all published and public', () => {
@@ -105,6 +105,15 @@ describe('collection-pages pages file (#4445)', () => {
       for (const locale of LOCALES) expect(page.translations[locale]?.title, `${page.slug}/${locale}`).toBeTruthy()
       expect(page.status).toBe('published')
       expect(page.visibility).toBe('public')
+    }
+  })
+
+  // covers: T1
+  it('gives every menu page its own content in all four languages, unless it is a binder (#5440)', () => {
+    const menuPages = pages.filter(p => p.showInNavigation && p.pageType !== 'pages:collection-binder')
+    expect(menuPages.map(p => p.slug)).toContain('library')
+    for (const page of menuPages) {
+      for (const locale of LOCALES) expect(page.translations[locale]?.content, `${page.slug}/${locale}`).toBeTruthy()
     }
   })
 
