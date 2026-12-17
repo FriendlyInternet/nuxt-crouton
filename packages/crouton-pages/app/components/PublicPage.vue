@@ -300,8 +300,8 @@ if (import.meta.server) {
   })
   // A draft is only served to editors — keep its HTML out of every cache (#5383).
   if (page.value?.status === 'draft') {
-    const ev = useRequestEvent()
-    if (ev) setResponseHeader(ev, 'Cache-Control', 'private, no-store')
+    // Nuxt's app-side API: h3's setResponseHeader is not auto-imported in components.
+    useResponseHeader('Cache-Control').value = 'private, no-store'
   }
 }
 
