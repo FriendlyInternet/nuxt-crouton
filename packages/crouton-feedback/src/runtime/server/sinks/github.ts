@@ -4,6 +4,7 @@ import { mintInstallationToken } from '../utils/githubApp'
 import { formatLogLine } from '../../shared/logLine.mjs'
 
 const APP_RE = /^[a-z0-9-]+$/
+const PR_RE = /^\d+$/
 
 /** First non-empty line of the note, trimmed and cut to 80 chars; else the page. */
 function issueTitle(annotation: Annotation): string {
@@ -16,12 +17,15 @@ function issueLabels(appName: string): string[] {
   return [...(appName ? [`app:${appName}`] : []), 'needs-triage', 'check-log']
 }
 
-/** The visit's log line (#5334), or '' when there is no app/visit or it is invalid. */
-function visitLogLine(appName: string, annotation: Annotation): string {
+/**
+ * The visit's log line (#5334), or '' when there is no app/visit or it is invalid.
+ * `key` is `staging`, or `pr<N>` for a note from a per-PR preview (#5415).
+ */
+function visitLogLine(appName: string, annotation: Annotation, key: string): string {
   const visit = annotation.visit
   if (!appName || !visit) return ''
   try {
-    return formatLogLine({ app: appName, key: 'staging', session: visit.session, from: visit.start, to: Date.now() })
+    return formatLogLine({ app: appName, key, session: visit.session, from: visit.start, to: Date.now() })
   }
   catch {
     return ''
@@ -43,38 +47,101 @@ function visitLogLine(appName: string, annotation: Annotation): string {
  * per note — labelled `app:<app>`, `needs-triage`, `check-log`, with the visit's
  * log line — and never reads `pr`, so a stale PR number on the Worker is ignored.
  *
+ * On a per-PR preview build (`previewBuild`, #5415) a note sent with `target: 'issue'`
+ * also opens a new issue instead of a PR comment: same labels, a `From the preview of #N`
+ * line, and log key `pr<N>`. A `'pr'` or missing target still comments on the PR, and
+ * a build that is not a per-PR preview never writes a `pr<N>` log line.
+ *
  * Ported from the @fyit/crouton-devtools review bridge (#491/#519). Returns a safe
  * message on failure — never echoes a token or the private key.
  */
 export const githubSink: FeedbackSink = async (annotation, markdown, { config }) => {
-  const repository = typeof config.githubRepository === 'string' ? config.githubRepository.trim() : ''
-  const pr = String(config.githubPr ?? '').trim()
-  const creds = readCreds(config)
-  // Staging review build: a new issue per note, never a PR comment (#5350).
-  const issueMode = config.stagingReview === true
+  const target = readTarget(config, annotation)
+  if (!target) return { ok: false, error: NOT_CONFIGURED }
 
-  if (!creds || !repository || (!issueMode && !pr)) return { ok: false, error: NOT_CONFIGURED }
+  const token = await resolveToken(target.creds)
+  if (!token) return { ok: false, error: 'Failed to authenticate as the GitHub App' }
 
-  // Prefer a short-lived App installation token; fall back to the interim PAT.
-  let token: string
   try {
-    token = 'pat' in creds ? creds.pat : await mintInstallationToken(creds)
-  }
-  catch {
-    return { ok: false, error: 'Failed to authenticate as the GitHub App' }
-  }
-
-  const headers = githubHeaders(token)
-  try {
-    if (issueMode) return await openIssue(repository, headers, annotation, markdown, config)
-    const res = await $fetch<{ html_url: string }>(
-      `https://api.github.com/repos/${repository}/issues/${pr}/comments`,
-      { method: 'POST', headers, body: { body: markdown } }
-    )
-    return { ok: true, data: { commentUrl: res.html_url } }
+    return await deliver(target, githubHeaders(token), annotation, markdown, config)
   }
   catch (err) {
     return { ok: false, error: safeError(err) }
+  }
+}
+
+/**
+ * Where a note goes. A staging review build (#5350) always opens a new issue; a per-PR
+ * preview build (#5415) does so only for a note sent with `target: 'issue'`, and then
+ * `previewPr` names the PR. Everything else is a PR comment.
+ */
+function routeNote(config: FeedbackServerConfig, annotation: Annotation, pr: string): { issueMode: boolean, previewPr: string } {
+  if (config.stagingReview === true) return { issueMode: true, previewPr: '' }
+  const previewPr = isPreviewIssue(config, annotation, pr) ? pr : ''
+  return { issueMode: previewPr !== '', previewPr }
+}
+
+/** A per-PR preview build (#5415) with a PR, and a note asking for its own issue. */
+function isPreviewIssue(config: FeedbackServerConfig, annotation: Annotation, pr: string): boolean {
+  return annotation.target === 'issue' && pr !== '' && config.previewBuild === true
+}
+
+type Target = NonNullable<ReturnType<typeof readTarget>>
+
+/** Open the issue or post the PR comment the route chose. */
+function deliver(
+  { repository, pr, route }: Target,
+  headers: Record<string, string>,
+  annotation: Annotation,
+  markdown: string,
+  config: FeedbackServerConfig
+): Promise<SinkResult> {
+  return route.issueMode
+    ? openIssue(repository, headers, annotation, markdown, config, route.previewPr)
+    : commentOnPr(repository, pr, headers, markdown)
+}
+
+/** The PR (or issue) number from config, trimmed; '' when unset. */
+function readPr(config: FeedbackServerConfig): string {
+  return String(config.githubPr ?? '').trim()
+}
+
+/** A repository, plus a PR when the note is a PR comment (an issue needs none). */
+function hasDestination(repository: string, route: { issueMode: boolean }, pr: string): boolean {
+  return repository !== '' && (route.issueMode || pr !== '')
+}
+
+/** `owner/repo` from config, trimmed; '' when unset. */
+function readRepository(config: FeedbackServerConfig): string {
+  return typeof config.githubRepository === 'string' ? config.githubRepository.trim() : ''
+}
+
+/** Repository, PR, credentials and route for a note, or null when the sink is not configured. */
+function readTarget(config: FeedbackServerConfig, annotation: Annotation) {
+  const repository = readRepository(config)
+  const pr = readPr(config)
+  const creds = readCreds(config)
+  const route = routeNote(config, annotation, pr)
+  if (!creds || !hasDestination(repository, route, pr)) return null
+  return { repository, pr, creds, route }
+}
+
+/** Post the note as a comment on the PR (or issue) `pr`. */
+async function commentOnPr(repository: string, pr: string, headers: Record<string, string>, markdown: string): Promise<SinkResult> {
+  const res = await $fetch<{ html_url: string }>(
+    `https://api.github.com/repos/${repository}/issues/${pr}/comments`,
+    { method: 'POST', headers, body: { body: markdown } }
+  )
+  return { ok: true, data: { commentUrl: res.html_url } }
+}
+
+/** A short-lived App installation token, else the interim PAT; '' when minting fails. */
+async function resolveToken(creds: Creds): Promise<string> {
+  try {
+    return 'pat' in creds ? creds.pat : await mintInstallationToken(creds)
+  }
+  catch {
+    return ''
   }
 }
 
@@ -107,17 +174,41 @@ function githubHeaders(token: string): Record<string, string> {
   }
 }
 
-/** Staging review mode (#5350): one new issue per note, with labels and the visit's log line. */
+/** The configured app name when it is a safe label/log-line value, else ''. */
+function safeAppName(config: FeedbackServerConfig): string {
+  const rawApp = String(config.appName ?? '').trim()
+  return APP_RE.test(rawApp) ? rawApp : ''
+}
+
+/** Log key: `staging`, `pr<N>` for a preview note (#5415), or '' for a non-numeric PR. */
+function logKey(previewPr: string): string {
+  if (!previewPr) return 'staging'
+  return PR_RE.test(previewPr) ? `pr${previewPr}` : ''
+}
+
+/** The note, then `From the preview of #N` (preview notes only), then the visit's log line. */
+function issueBody(markdown: string, appName: string, annotation: Annotation, previewPr: string): string {
+  const key = logKey(previewPr)
+  const logLine = key ? visitLogLine(appName, annotation, key) : ''
+  const parts = [markdown]
+  if (previewPr) parts.push(`From the preview of #${previewPr}`)
+  if (logLine) parts.push(logLine)
+  return parts.join('\n\n')
+}
+
+/**
+ * Staging review mode (#5350), or a preview note sent to an issue (#5415, `previewPr`
+ * set): one new issue per note, with labels and the visit's log line.
+ */
 async function openIssue(
   repository: string,
   headers: Record<string, string>,
   annotation: Annotation,
   markdown: string,
-  config: FeedbackServerConfig
+  config: FeedbackServerConfig,
+  previewPr: string
 ): Promise<SinkResult> {
-  const rawApp = String(config.appName ?? '').trim()
-  const appName = APP_RE.test(rawApp) ? rawApp : ''
-  const logLine = visitLogLine(appName, annotation)
+  const appName = safeAppName(config)
   const res = await $fetch<{ html_url: string, number: number }>(
     `https://api.github.com/repos/${repository}/issues`,
     {
@@ -125,7 +216,7 @@ async function openIssue(
       headers,
       body: {
         title: issueTitle(annotation),
-        body: logLine ? `${markdown}\n\n${logLine}` : markdown,
+        body: issueBody(markdown, appName, annotation, previewPr),
         labels: issueLabels(appName)
       }
     }

@@ -30,7 +30,8 @@ describe('module gate for /api/_feedback/logs', () => {
     'NUXT_PUBLIC_CROUTON_FEEDBACK',
     'CROUTON_FEEDBACK_STAGING_REVIEW',
     'CROUTON_FEEDBACK_APP_NAME',
-    'CROUTON_FEEDBACK_BUILD_SHA'
+    'CROUTON_FEEDBACK_BUILD_SHA',
+    'CROUTON_FEEDBACK_REVIEW_PR'
   ]
   const saved = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
   const restore = (k: string) => {
@@ -78,6 +79,24 @@ describe('module gate for /api/_feedback/logs', () => {
   it('without CROUTON_FEEDBACK_APP_NAME the appName is empty', async () => {
     const nuxt = await run({ enabled: true }, false)
     expect(nuxt.options.runtimeConfig.croutonFeedback.appName).toBe('')
+  })
+
+  // covers: T2 (#5415) — the per-PR preview flag is baked in at build.
+  it('CROUTON_FEEDBACK_REVIEW_PR=true sets public croutonFeedbackPreview and server previewBuild', async () => {
+    process.env.CROUTON_FEEDBACK_REVIEW_PR = 'true'
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.public.croutonFeedbackPreview).toBe(true)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.previewBuild).toBe(true)
+    expect(nuxt.options.runtimeConfig.public.croutonFeedback).toBe(true)
+  })
+
+  // covers: T2
+  it.each([undefined, '1'])('CROUTON_FEEDBACK_REVIEW_PR=%s leaves both preview flags false', async (value) => {
+    if (value !== undefined) process.env.CROUTON_FEEDBACK_REVIEW_PR = value
+    const nuxt = await run({ enabled: true }, false)
+    expect(nuxt.options.runtimeConfig.public.croutonFeedbackPreview).toBe(false)
+    expect(nuxt.options.runtimeConfig.croutonFeedback.previewBuild).toBe(false)
+    expect(nuxt.options.runtimeConfig.public.croutonFeedback).toBe(true)
   })
 
   // covers: T5 — the staging review flag is baked in at build (#5295).
