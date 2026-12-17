@@ -497,6 +497,102 @@ test('T8 a staging target still drops and imports the raw dump', async () => {
   assert.equal(writes[1][2], 'kdm-staging-db')
 })
 
+/**
+ * A stub wrangler whose prod target is a real in-memory SQLite db (foreign keys ON, like D1):
+ * every `execute --file` runs that file against it, and `queryJson` queries it. `afterImport`
+ * can tamper with the target right after the import (a failed statement, a trigger).
+ */
+function prodCopyDeps(fixtureDump, { afterImport } = {}) {
+  const target = new DatabaseSync(':memory:')
+  target.exec('CREATE TABLE "old_prod_table" ("id" text PRIMARY KEY); INSERT INTO "old_prod_table" VALUES (\'x\');')
+  const imports = []
+  const s = stubDeps(fixtureDump)
+  s.deps.wrangler = (args) => {
+    s.calls.push(args)
+    if (args[1] === 'export' && args[2] === 'kdm-staging-db') writeFileSync(args[args.indexOf('--output') + 1], fixtureDump)
+    if (args[1] === 'execute' && args[2] === 'kdm-db') {
+      const file = args[args.indexOf('--file') + 1]
+      const sql = readFileSync(file, 'utf8')
+      if (!/db-clone-drop-/.test(file)) imports.push({ file, sql })
+      target.exec(sql)
+      if (!/db-clone-drop-/.test(file) && afterImport) afterImport(target)
+    }
+    return ''
+  }
+  s.deps.queryJson = (db, sql) => {
+    s.calls.push(['query', db, sql])
+    assert.equal(db, 'kdm-db')
+    return target.prepare(sql).all()
+  }
+  return { ...s, target, imports }
+}
+
+const PROD_COPY = ['--app', 'kdm', '--from', 'staging', '--to', 'prod', '--confirm', 'kdm-db']
+const prodWrites = calls => calls.filter(c => c[1] === 'execute' && c[2] === 'kdm-db')
+
+// covers: T8, T7
+test('T8 a real prod copy imports the CLEANED dump — no test account, session, code or key reaches the target', async () => {
+  const dump = creationOrderDump(buildFixture(seedMixed))
+  assert.match(dump, /@example\.com/)
+  const s = prodCopyDeps(dump)
+  const code = await run(PROD_COPY, s.deps)
+  assert.equal(code, 0, s.logs.join('\n'))
+
+  // exactly one import, and it is not the raw export
+  assert.equal(s.imports.length, 1)
+  const exportCall = s.calls.find(c => c[1] === 'export' && c[2] === 'kdm-staging-db')
+  assert.notEqual(s.imports[0].file, exportCall[exportCall.indexOf('--output') + 1])
+  assert.match(s.imports[0].file, /db-clone-cleaned-/)
+  const imported = s.imports[0].sql
+  assert.doesNotMatch(imported, /@example\.com|@resend\.dev/)
+  for (const t of ['session', 'verification', 'jwks', ...NEVER_COPY]) {
+    assert.doesNotMatch(imported, new RegExp(`INSERT INTO "${t}"`), t)
+  }
+
+  // backup taken before the drop; drop before the import
+  const order = s.calls.filter(c => c[2] === 'kdm-db' || c[1] === 'kdm-db').map(c => (c[1] === 'export' ? 'backup' : c[0] === 'query' ? 'query' : /db-clone-drop-/.test(c.at(-1)) ? 'drop' : 'import'))
+  assert.ok(order.indexOf('backup') < order.indexOf('drop'), order.join(','))
+  assert.ok(order.indexOf('drop') < order.indexOf('import'), order.join(','))
+
+  // the target really holds the cleaned rows
+  const n = sql => s.target.prepare(sql).get().n
+  assert.equal(n('SELECT COUNT(*) AS n FROM sqlite_master WHERE name = \'old_prod_table\''), 0)
+  assert.equal(n('SELECT COUNT(*) AS n FROM "user" WHERE lower(email) LIKE \'%@example.com\' OR lower(email) LIKE \'%@resend.dev\''), 0)
+  assert.ok(n('SELECT COUNT(*) AS n FROM "user"') > 0)
+  for (const t of NEVER_COPY) assert.equal(n(`SELECT COUNT(*) AS n FROM "${t}"`), 0, t)
+  assert.equal(n(`SELECT COUNT(*) AS n FROM "pages_pages" WHERE createdBy = '${REV}' OR updatedBy = '${REV}' OR owner = '${REV}'`), 0)
+  assert.match(s.logs.join('\n'), /row counts match/)
+})
+
+// covers: T8, T6
+test('T8 a real prod copy stops before any write when the whole-database scan finds a problem', async () => {
+  // a dangling account row (its user is not in the source) passes the rules but fails the scan
+  const dump = creationOrderDump(buildFixture((db) => {
+    seedMixed(db)
+    ins(db, 'account', { id: 'acc-ghost', userId: 'ghost-user', accountId: 'g', providerId: 'credential' })
+  }))
+  const s = prodCopyDeps(dump)
+  assert.equal(await run(PROD_COPY, s.deps), 1)
+  const out = s.logs.join('\n')
+  assert.match(out, /whole-database check failed — nothing written/)
+  assert.match(out, /account row .*user/)
+  assert.equal(prodWrites(s.calls).length, 0)
+  assert.equal(s.calls.some(c => c[1] === 'export' && c[2] === 'kdm-db'), false)
+  assert.equal(s.target.prepare('SELECT COUNT(*) AS n FROM "old_prod_table"').get().n, 1)
+})
+
+// covers: T8, T9
+test('T8 a real prod copy whose row counts differ after the import returns 1 and names the table', async () => {
+  const dump = creationOrderDump(buildFixture(seedMixed))
+  const s = prodCopyDeps(dump, { afterImport: t => t.exec('DELETE FROM "pages_pages" WHERE id = \'p-a-real\'') })
+  assert.equal(await run(PROD_COPY, s.deps), 1)
+  const out = s.logs.join('\n')
+  assert.match(out, /Row counts after the import differ from the plan/)
+  assert.match(out, /pages_pages: planned \d+, got \d+/)
+  assert.doesNotMatch(out, /user: planned/)
+  assert.doesNotMatch(out, /✅ Done/)
+})
+
 // ---------------------------------------------------------------------------
 // T9 — row-count comparison
 // ---------------------------------------------------------------------------
