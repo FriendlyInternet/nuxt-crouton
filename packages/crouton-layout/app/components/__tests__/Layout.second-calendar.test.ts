@@ -23,6 +23,7 @@ import type { CroutonLayoutStoreDefinition, LayoutNode, LayoutSplit, LayoutTree 
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
+import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
 import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
 
 vi.mock('@vueuse/core', async (orig) => {
@@ -102,7 +103,7 @@ function mountLayout(model: LayoutTree) {
     },
     attachTo: document.body,
     global: {
-      components: { CroutonLayoutEditorPane: LayoutEditorPane, USplitter, TestBlock },
+      components: { CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, USplitter, TestBlock },
       stubs: {
         CroutonLayoutRenderer: true, UBadge: true, UIcon: true, UButton: Btn,
         UFormField: true, USwitch: true, UInputNumber: true, USelect: true, UInput: true,

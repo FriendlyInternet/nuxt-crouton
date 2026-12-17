@@ -104,6 +104,10 @@
         "expectStatus": [200, 204]
       },
       {
+        "path": "/api/teams/{teamId}/crouton-layouts",
+        "expectStatus": [200]
+      },
+      {
         "path": "/api/public/{teamId}/smoke-none",
         "expectStatus": [404]
       },

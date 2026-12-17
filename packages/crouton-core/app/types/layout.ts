@@ -64,6 +64,11 @@ export interface LayoutNested extends LayoutNodeBase {
   layout: LayoutTree
   /** Human name for the app, surfaced at the App zoom level (WS1, #870). */
   label?: string
+  /**
+   * Id of the team saved block it came from (`saved-block-…`, #5338). Set by
+   * *Save as block*; ≤ 64 chars, kept by `sanitizeLayoutTree`.
+   */
+  ref?: string
 }
 
 export type LayoutNode = LayoutLeaf | LayoutSplit | LayoutNested

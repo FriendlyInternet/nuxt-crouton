@@ -64,6 +64,8 @@ export function componentFileFor(el: Element | null): string | null {
 /** Build a short, reasonably-unique selector path for an element. */
 export function cssSelectorFor(el: Element): string {
   if (el.id) return `#${el.id}`
+  // A tap on empty space lands on <body>/<html>: name it rather than return '' (#5409).
+  if (el.tagName === 'BODY' || el.tagName === 'HTML') return el.tagName.toLowerCase()
 
   const parts: string[] = []
   let node: Element | null = el
@@ -83,7 +85,7 @@ export function cssSelectorFor(el: Element): string {
     if (parts.length >= 6) break
     node = parent
   }
-  return parts.join(' > ')
+  return parts.length ? parts.join(' > ') : 'body'
 }
 
 /** Viewport-relative bounds, rounded to whole pixels. */

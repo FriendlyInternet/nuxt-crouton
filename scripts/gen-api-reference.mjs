@@ -10,7 +10,8 @@
  *   - components:  packages/crouton-core/app/components/*.vue  (read with vue-component-meta)
  *   - composables: packages/crouton-core/app/composables/*.ts (exported functions + JSDoc)
  *   - field types: packages/{crouton-core,crouton-editor}/crouton.manifest.ts `fieldTypes`,
- *                  plus ALLOWED_META_KEYS in crouton-cli/lib/utils/load-fields.ts
+ *                  plus ALLOWED_META_KEYS in crouton-cli/lib/utils/load-fields.ts,
+ *                  plus every packages/<pkg>/crouton.manifest.ts `detects.fieldTypes` (with its package.json name)
  *   - CLI:         packages/crouton-cli/bin/crouton-generate.js `defineCommand({...})` calls
  *   - config keys: every packages/<pkg>/crouton.manifest.ts `configuration` + `runtimeConfigKey`
  *   - types:       packages/crouton-core/app/types/<file>.ts (exported interfaces, type aliases, other exports)
@@ -317,9 +318,14 @@ export function metaKeysOf() {
   return keys
 }
 function genFieldTypes() {
-  let out = `---\ntitle: Field types\ndescription: Field types a collection schema can use, and the meta keys they accept (generated from the code)\nicon: i-lucide-database\n---\n\n${HEADER(FIELD_TYPE_MANIFESTS.join(', ') + ', packages/crouton-cli/lib/utils/load-fields.ts')}\n# Field types\n\nThe \`type\` of each field in a schema JSON. Some types only exist when the providing package is extended.\n\n| Type | Aliases | Provided by | SQLite column | TypeScript | Form component | Description |\n| --- | --- | --- | --- | --- | --- | --- |\n`
+  let out = `---\ntitle: Field types\ndescription: Field types a collection schema can use, and the meta keys they accept (generated from the code)\nicon: i-lucide-database\n---\n\n${HEADER(FIELD_TYPE_MANIFESTS.join(', ') + ', packages/crouton-cli/lib/utils/load-fields.ts, packages/*/crouton.manifest.ts `detects.fieldTypes` (+ package.json name)')}\n# Field types\n\nThe \`type\` of each field in a schema JSON. Some types only exist when the providing package is extended.\n\n| Type | Aliases | Provided by | SQLite column | TypeScript | Form component | Description |\n| --- | --- | --- | --- | --- | --- | --- |\n`
   for (const { name: k, provider: id, def: v } of fieldTypesOf()) {
     out += `| ${code(k)} | ${(v.aliases ?? []).map(code).join(', ')} | ${id} | ${code(v.db ?? '')} | ${code(v.tsType ?? '')} | ${code(v.component ?? '')} | ${oneLine(v.description ?? '')} |\n`
+  }
+  const needs = fieldTypeNeedsOf()
+  if (needs.length) {
+    out += `\nSome packages bring a fuller form component for a type in the table:\n\n`
+    for (const { pkg, types } of needs) out += `- ${types.map(code).join(', ')}: extend ${code(pkg)} — \`crouton config\` then uses that package's form component instead of the one in the table.\n`
   }
   const keys = metaKeysOf()
   out += `\n## Allowed \`meta\` keys\n\nAny other key on a field's \`meta\` is rejected at generate time.\n\n${keys.map(k => '- ' + code(k)).join('\n')}\n`
@@ -369,6 +375,14 @@ export function configManifestsOf() {
     .filter(f => existsSync(join(ROOT, f)))
     .map(manifestOf)
     .filter(o => o?.configuration && Object.keys(o.configuration).length)
+}
+/** Every manifest that declares `detects.fieldTypes`, in package order: `{ pkg, types }` (`pkg` = package.json name). */
+export function fieldTypeNeedsOf() {
+  return readdirSync(join(ROOT, 'packages')).sort()
+    .filter(d => existsSync(join(ROOT, `packages/${d}/crouton.manifest.ts`)))
+    .map(d => ({ d, o: manifestOf(`packages/${d}/crouton.manifest.ts`) }))
+    .filter(({ o }) => o?.detects?.fieldTypes?.length)
+    .map(({ d, o }) => ({ pkg: JSON.parse(rd(`packages/${d}/package.json`)).name, types: o.detects.fieldTypes }))
 }
 function genConfigKeys() {
   let out = `---\ntitle: Config keys\ndescription: Per-package settings an app can set (generated from the code)\nicon: i-lucide-settings-2\n---\n\n${HEADER('packages/*/crouton.manifest.ts')}\n# Config keys\n\nThe per-package settings an app can set: each package's manifest \`configuration\`. \`crouton config\` asks for them when the app extends the package (defaults in CI). For the top-level \`crouton.config.js\` shape (\`collections\`, \`targets\`, \`dialect\`) see [crouton.config.js](/generation/multi-collection).\n`
