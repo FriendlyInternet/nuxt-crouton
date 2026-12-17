@@ -13,7 +13,6 @@
 import { computed, inject, ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
-import type { DropEdge } from '../utils/layout-edit'
 import { minWidthResolver, panelMinSizePct } from '../utils/layout-viability'
 import { editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
@@ -52,27 +51,6 @@ function panelMin(child: LayoutNode): number {
   if (props.node.type !== 'split') return 0
   return panelMinSizePct(props.node.direction, child, groupWidth.value, minWidthFor.value)
 }
-
-const DROP_MIME = 'application/x-crouton-block'
-function allowDrop(e: DragEvent) {
-  if (e.dataTransfer?.types.includes(DROP_MIME)) e.preventDefault()
-}
-function onDrop(e: DragEvent, edge: DropEdge) {
-  e.preventDefault()
-  e.stopPropagation()
-  const blockId = e.dataTransfer?.getData(DROP_MIME)
-  if (blockId) editor.drop(props.path, blockId, edge)
-}
-
-// Edge drop zones laid out on a 3×3 grid (top/bottom span the row; left/center/
-// right fill the middle). Each is a labelled, highlight-on-hover target.
-const zones: { edge: DropEdge, area: string, label: string }[] = [
-  { edge: 'top', area: 'top', label: '↑' },
-  { edge: 'left', area: 'left', label: '←' },
-  { edge: 'center', area: 'mid', label: 'replace' },
-  { edge: 'right', area: 'right', label: '→' },
-  { edge: 'bottom', area: 'bottom', label: '↓' },
-]
 </script>
 
 <template>
@@ -139,25 +117,8 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
       />
     </div>
 
-    <!-- Drop zones (only while dragging from the palette) -->
-    <div
-      v-show="editor.dragging.value"
-      class="layout-dropzones absolute inset-0 z-10 grid gap-0.5 p-0.5"
-    >
-      <div
-        v-for="z in zones"
-        :key="z.edge"
-        data-testid="drop-zone"
-        :data-drop-edge="z.edge"
-        :data-pane-path="path.join('.')"
-        class="flex items-center justify-center rounded border border-dashed border-primary/40 bg-primary/5 text-[10px] uppercase tracking-wide text-primary/70 hover:bg-primary/25 hover:border-primary transition-colors"
-        :style="{ gridArea: z.area }"
-        @dragover="allowDrop"
-        @drop="onDrop($event, z.edge)"
-      >
-        {{ z.edge === 'center' ? t('layout.block.replace') : z.label }}
-      </div>
-    </div>
+    <!-- Drop zones (only while dragging from the palette; shared with the nested pane) -->
+    <CroutonLayoutEditorDropZones :path="path" />
   </div>
 
   <!-- Nested sub-layout (an app that is itself a layout, WS2 #871; a saved block,
@@ -188,16 +149,3 @@ const zones: { edge: DropEdge, area: string, label: string }[] = [
     </template>
   </USplitter>
 </template>
-
-<style scoped>
-/* 3×3 drop-zone grid: top & bottom span the full row; left/replace/right fill
-   the middle. Keeps edges large enough to hit without a cursor-position calc. */
-.layout-dropzones {
-  grid-template-columns: 1fr 1fr 1fr;
-  grid-template-rows: 1fr 1fr 1fr;
-  grid-template-areas:
-    'top top top'
-    'left mid right'
-    'bottom bottom bottom';
-}
-</style>

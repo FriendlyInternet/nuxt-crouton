@@ -5,7 +5,8 @@
  * but no centre « replace ».
  *
  * Mounts the real `LayoutEditorPane.vue` (which hands a nested node to the real
- * `LayoutEditorNestedPane.vue`) with a recording edit API; the nested preview
+ * `LayoutEditorNestedPane.vue`, and its real shared `LayoutEditorDropZones.vue`)
+ * with a recording edit API; the nested preview
  * renderer and Nuxt UI are stubbed.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -14,6 +15,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import type { LayoutNested } from '@fyit/crouton-core/app/types/layout'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorNestedPane from '../LayoutEditorNestedPane.vue'
+import LayoutEditorDropZones from '../LayoutEditorDropZones.vue'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
 
 beforeEach(() => {
@@ -52,7 +54,7 @@ function mountNested(node: LayoutNested, path = [1]) {
     props: { node, path },
     global: {
       provide: { [LAYOUT_EDIT_KEY as symbol]: api },
-      components: { CroutonLayoutEditorNestedPane: LayoutEditorNestedPane },
+      components: { CroutonLayoutEditorNestedPane: LayoutEditorNestedPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones },
       stubs: { CroutonLayoutRenderer: true, UButton: Btn },
     },
   })

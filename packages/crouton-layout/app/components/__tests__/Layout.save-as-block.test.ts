@@ -26,6 +26,7 @@ import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-s
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorNestedPane from '../LayoutEditorNestedPane.vue'
+import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the panes' drop zones
 import LayoutRenderer from '../LayoutRenderer.vue'
 import LayoutStoreScope from '../LayoutStoreScope.vue'
 import LayoutSaveAsBlock from '../LayoutSaveAsBlock.vue'
@@ -116,6 +117,7 @@ function mountLayout(model: LayoutTree | null) {
       components: {
         CroutonLayoutEditorPane: LayoutEditorPane,
         CroutonLayoutEditorNestedPane: LayoutEditorNestedPane,
+        CroutonLayoutEditorDropZones: LayoutEditorDropZones,
         CroutonLayoutRenderer: LayoutRenderer,
         CroutonLayoutStoreScope: LayoutStoreScope,
         CroutonLayoutSaveAsBlock: LayoutSaveAsBlock,
