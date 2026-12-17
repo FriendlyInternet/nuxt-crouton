@@ -8,10 +8,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => {
   const g = globalThis as any
-  const state = { slug: 'articles/x', queue: [] as any[][] }
+  const state = { slug: 'articles/x', locale: 'en', queue: [] as any[][] }
   g.defineEventHandler = (fn: any) => fn
   g.getRouterParam = (_e: any, name: string) => ({ id: 'test1', slug: state.slug } as any)[name]
-  g.getQuery = () => ({ locale: 'en' })
+  g.getQuery = () => ({ locale: state.locale })
   const setResponseHeader = vi.fn()
   g.setResponseHeader = setResponseHeader
   g.useRuntimeConfig = () => ({ croutonI18n: { defaultLocale: 'en', supportedLocales: ['en', 'fr', 'es', 'it'] } })
@@ -95,6 +95,7 @@ beforeEach(() => {
   h.can.mockReset().mockResolvedValue(false)
   h.validateScopedTokenFromEvent.mockReset().mockResolvedValue(null)
   h.setResponseHeader.mockReset()
+  h.state.locale = 'en'
 })
 
 describe('binder item page route (#5296)', () => {
@@ -409,5 +410,58 @@ describe('binder page config.slugAddresses (#5377)', () => {
     expect(res.data.id).toBe('p1')
     const config = typeof res.data.config === 'string' ? JSON.parse(res.data.config) : res.data.config
     expect(config?.slugAddresses).toBeUndefined()
+  })
+})
+
+// ── #4425: the binder page carries its full address for the list's links ───────
+
+describe('binder page config.binderPath (#4425)', () => {
+  const nestedBinder = () => ({ ...binder('public'), parentId: 'lib' })
+
+  // covers: T1
+  it('nested binder list page → binderPath includes the parent', async () => {
+    h.state.slug = 'library/articles'
+    // team → binder by base slug (parent "library") → its parent
+    h.state.queue = [[TEAM], [nestedBinder()], [libraryPage]]
+    const res = await run()
+    expect(res.data.config.binderPath).toBe('library/articles')
+    expect(res.data.slug).toBe('articles')
+  })
+
+  // covers: T1
+  it('nested binder item page → binderPath is the binder\'s address, not the item\'s', async () => {
+    h.state.slug = 'library/articles/real'
+    // team → "real" as a page (base, translated): none → binder by base slug → its parent
+    h.state.queue = [[TEAM], [], [], [nestedBinder()], [libraryPage]]
+    const res = await run()
+    expect(res.data.config.binderItemId).toBe('real')
+    expect(res.data.config.binderPath).toBe('library/articles')
+  })
+
+  // covers: T1
+  it('parent segment comes out in the request\'s language', async () => {
+    h.state.locale = 'fr'
+    h.state.slug = 'bibliotheque/articles'
+    h.state.queue = [[TEAM], [nestedBinder()], [{ ...libraryPage, translations: { fr: { slug: 'bibliotheque' } } }]]
+    const res = await run()
+    expect(res.data.config.binderPath).toBe('bibliotheque/articles')
+  })
+
+  // covers: T1
+  it('top-level binder → binderPath is its own slug (list and item)', async () => {
+    h.state.slug = 'articles'
+    h.state.queue = [[TEAM], [binder('public')]]
+    expect((await run()).data.config.binderPath).toBe('articles')
+    script('real', binder('public'), 0)
+    expect((await run()).data.config.binderPath).toBe('articles')
+  })
+
+  // covers: T1
+  it('a page that is not a binder gets no binderPath', async () => {
+    h.state.slug = 'home'
+    h.state.queue = [[TEAM], [homePage()]]
+    const res = await run()
+    const config = typeof res.data.config === 'string' ? JSON.parse(res.data.config) : res.data.config
+    expect(config?.binderPath).toBeUndefined()
   })
 })
