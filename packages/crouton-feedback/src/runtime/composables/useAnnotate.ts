@@ -4,6 +4,7 @@ import { readEnvProfile } from '../overlay/envProfile'
 import { isFeedbackUiTarget } from '../overlay/modalPassthrough'
 import { CROUTON_UI_CLASS } from '../overlay/developerMenu'
 import { getConsoleVisit } from '../tools/console-visit'
+import type { NoteTarget } from '../overlay/noteTarget'
 
 /** Viewport-relative box for the highlight outline. */
 export interface AnnotateBox {
@@ -67,21 +68,32 @@ function onMove(e: MouseEvent): void {
   if (e.target instanceof Element) hover.value = boxOf(e.target)
 }
 
+/** The stamped source file of `el` (or its nearest stamped ancestor), else 'unknown'. */
+function sourceFileOf(el: Element): string {
+  return el.closest('[data-feedback-src]')?.getAttribute('data-feedback-src') ?? 'unknown'
+}
+
+/** Where the comment panel opens: under `el`, clamped so the box (with the #5433 switch) stays on screen. */
+function panelSpot(el: Element): { left: number, top: number } {
+  const r = el.getBoundingClientRect()
+  return {
+    left: Math.max(8, Math.min(r.left, window.innerWidth - 312)),
+    top: Math.max(8, Math.min(r.bottom + 8, window.innerHeight - 290))
+  }
+}
+
+/** A click that should open the panel: selecting, on a page element, not our own UI. */
+function pickable(e: MouseEvent): e is MouseEvent & { target: Element } {
+  return selecting.value && e.target instanceof Element && !isOurs(e.target)
+}
+
 function onClick(e: MouseEvent): void {
-  if (!selecting.value || isOurs(e.target) || !(e.target instanceof Element)) return
+  if (!pickable(e)) return
   e.preventDefault()
   e.stopPropagation()
   const el = e.target
   hover.value = boxOf(el)
-  const file = (el.closest('[data-feedback-src]') as HTMLElement | null)
-    ?.getAttribute('data-feedback-src') ?? 'unknown'
-  const r = el.getBoundingClientRect()
-  panel.value = {
-    el,
-    file,
-    left: Math.max(8, Math.min(r.left, window.innerWidth - 312)),
-    top: Math.max(8, Math.min(r.bottom + 8, window.innerHeight - 220))
-  }
+  panel.value = { el, file: sourceFileOf(el), ...panelSpot(el) }
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -168,17 +180,25 @@ function toastForError(e: unknown): AnnotateToast {
   return message(errorStatus(e) === 401 ? 'Only the review login can send notes here' : 'Request failed')
 }
 
-async function send(text: string, notify: Notify): Promise<void> {
+/** `{ target }` when a target was chosen, else nothing — so the body has no `target` key (#5433). */
+function targetPart(target?: NoteTarget): { target: NoteTarget } | Record<string, never> {
+  return target ? { target } : {}
+}
+
+/** The POST body for a note on `el`: the annotation, the console visit and the target. */
+function noteBody(el: Element, trimmed: string, target?: NoteTarget): Record<string, unknown> {
+  const { pathname, origin, search } = window.location
+  return { ...buildAnnotation(el, trimmed, pathname, readEnvProfile(), origin + pathname + search), ...takeVisit(), ...targetPart(target) }
+}
+
+async function send(text: string, notify: Notify, target?: NoteTarget): Promise<void> {
   const p = panel.value
   const trimmed = text.trim()
   if (!p || !trimmed) return
   sending.value = true
-  const visit = takeVisit()
+  const body = noteBody(p.el, trimmed, target)
   try {
-    const res = await $fetch<FeedbackAnswer>('/api/_feedback', {
-      method: 'POST',
-      body: { ...buildAnnotation(p.el, trimmed, window.location.pathname, readEnvProfile(), window.location.origin + window.location.pathname + window.location.search), ...visit }
-    })
+    const res = await $fetch<FeedbackAnswer>('/api/_feedback', { method: 'POST', body })
     notify(toastForAnswer(res))
   }
   catch (e) {

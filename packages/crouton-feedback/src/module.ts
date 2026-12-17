@@ -198,6 +198,10 @@ export default defineNuxtModule<FeedbackModuleOptions>({
     // which the plugins re-check before mounting/registering anything.
     nuxt.options.runtimeConfig.public ||= {}
     ;(nuxt.options.runtimeConfig.public as Record<string, unknown>).croutonFeedback = true
+    // Per-PR preview build (#5415): a note may go to its PR or a new issue. Build-time
+    // only, no `NUXT_` prefix, so the Worker's runtime env cannot switch it.
+    const previewBuild = process.env.CROUTON_FEEDBACK_REVIEW_PR === 'true'
+    ;(nuxt.options.runtimeConfig.public as Record<string, unknown>).croutonFeedbackPreview = previewBuild
 
     // The registry composable, auto-imported so a tool can register itself.
     addImports({
@@ -299,6 +303,10 @@ export default defineNuxtModule<FeedbackModuleOptions>({
       // reviewer. Build-time only — read from process.env here, with NO `NUXT_` prefix,
       // so the deploy step bakes it in and the Worker's runtime env does not set it.
       stagingReview: process.env.CROUTON_FEEDBACK_STAGING_REVIEW === 'true',
+      // Per-PR preview build (#5415): a note sent with `target: 'issue'` opens a new issue
+      // instead of a PR comment. Build-time only (CROUTON_FEEDBACK_REVIEW_PR, NO `NUXT_`
+      // prefix), so the deploy step bakes it in and the Worker's runtime env does not set it.
+      previewBuild,
       // The app's name for a staging review issue's `app:` label and log line (#5350).
       // Build-time only, no `NUXT_` prefix, server config only (never in `public`).
       appName: process.env.CROUTON_FEEDBACK_APP_NAME || '',
