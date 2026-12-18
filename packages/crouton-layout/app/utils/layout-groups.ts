@@ -13,13 +13,17 @@
  *   `sources` key (`pruneOrphanSources`); no other key is ever touched.
  * - a saved block's leaves (a nested node, #5338) count as leaves of their
  *   group, so placing or saving a block never strands its box's settings.
+ * - placing a saved block (#5426): its copy carries no `sources`; a group the
+ *   rest of the box already uses keeps the box's settings (shared), any other
+ *   group gets the block's settings or none (`placeSavedBlock`).
  *
  * Pure (no Vue, except the injection-key type).
  */
 import type { ComputedRef, InjectionKey } from 'vue'
-import type { LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import type { CroutonLayoutBlockDefinition } from '@fyit/crouton-core/app/types/layout-block'
-import { dropBlock, getNode, type DropEdge, type NodePath } from './layout-edit'
+import type { LayoutLeaf, LayoutNested, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockDefinition, CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { dropBlock, dropNode, getNode, removeNode, type DropEdge, type NodePath } from './layout-edit'
+import { liftNestedSources, withDefaultSource } from './layout-sources'
 import { layoutStoreId } from '../composables/useLayoutStoreScope'
 
 /** Does registered store `storeId` have a feed for `blockId`? */
@@ -199,6 +203,72 @@ function defWithSource(
   if (!def) return picked ? ({ source: picked } as CroutonLayoutBlockDefinition) : undefined
   const { source: _declared, ...rest } = def
   return picked ? { ...rest, source: picked } : rest
+}
+
+// ---- Saved blocks (#5426) --------------------------------------------------
+
+/** One row of the team's saved-blocks list (`GET /api/teams/:id/crouton-layouts`). */
+export interface SavedLayoutBlock {
+  id: string
+  name: string
+  icon: string
+  description?: string
+  tree: LayoutTree
+}
+
+/** The groups drawn in `node`, with its blocks' default sources filled; `[]` for none. */
+export function drawnGroups(node: LayoutNode | null, blocks: CroutonLayoutBlockRegistry): string[] {
+  return node ? layoutGroups(withDefaultSource(node, blocks)) : []
+}
+
+/**
+ * The page copy of a saved block — a `nested` node pointing at the row, with no
+ * `sources` at any depth — and the row's settings per group, outer level first
+ * (the same first-writer-wins order as `collectLayoutStores`).
+ */
+export function savedBlockCopy(saved: SavedLayoutBlock): { copy: LayoutNested, settings: Sources } {
+  const lifted = liftNestedSources({ type: 'nested', layout: saved.tree }, undefined)
+  const copy: LayoutNested = { ...(lifted.root as LayoutNested), ref: saved.id, label: saved.name }
+  return { copy, settings: lifted.sources }
+}
+
+/**
+ * Place a saved block at `path`/`edge` and work out the box's `sources` (the page
+ * rule at the top of this file): keys whose last user was the replaced node go;
+ * each group the block brings that the rest of the box does not use gets the
+ * block's settings, or loses its key when the block has none.
+ */
+export function placeSavedBlock(
+  root: LayoutNode | null,
+  sources: Sources,
+  path: NodePath,
+  edge: DropEdge,
+  saved: SavedLayoutBlock,
+  blocks: CroutonLayoutBlockRegistry,
+): { root: LayoutNode, sources: Sources } {
+  const { copy, settings } = savedBlockCopy(saved)
+  const restGroups = new Set(drawnGroups(boxRest(root, path, edge), blocks))
+  const notShared = (node: LayoutNode | null) => drawnGroups(node, blocks).filter(g => !restGroups.has(g))
+  const out: NonNullable<Sources> = { ...sources }
+  notShared(root).forEach(g => delete out[g])
+  notShared(copy.layout.root).forEach(g => setOrDelete(out, g, settings?.[g]))
+  return { root: dropNode(root, path, copy, edge), sources: nonEmpty(out) }
+}
+
+/** The box after a drop at `path`/`edge`, without the placed node (a centre drop replaces its target). */
+function boxRest(root: LayoutNode | null, path: NodePath, edge: DropEdge): LayoutNode | null {
+  return edge === 'center' ? removeNode(root, path) : root
+}
+
+/** Set `out[key]` to `value`, or remove the key when there is no value. */
+function setOrDelete(out: NonNullable<Sources>, key: string, value: NonNullable<Sources>[string] | undefined): void {
+  if (value) out[key] = value
+  else delete out[key]
+}
+
+/** `sources`, or `undefined` when it has no keys. */
+function nonEmpty(sources: NonNullable<Sources>): Sources {
+  return Object.keys(sources).length ? sources : undefined
 }
 
 /** Nuxt UI colour tokens for group dots, by group order. */
