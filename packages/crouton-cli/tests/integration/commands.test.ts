@@ -13,7 +13,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { resolve, join } from 'node:path'
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -249,6 +249,62 @@ describe('rollback command', () => {
     expect(result.exitCode).not.toBe(0)
     const combined = result.stdout + result.stderr
     expect(combined).toMatch(/required|missing|usage|error/i)
+  })
+
+  // covers: T1
+  it('aborts without deleting when stdin is not a TTY and --force is absent', async () => {
+    const dir = join(tmpDir, 'layers', 'rb1', 'collections', 'things')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'keep.txt'), 'x')
+
+    const result = await runCLI(['rollback', 'rb1', 'things'], { cwd: tmpDir })
+
+    expect(result.stdout + result.stderr).toMatch(/Not an interactive terminal/)
+    expect(result.exitCode).not.toBe(0)
+    expect(existsSync(join(dir, 'keep.txt'))).toBe(true)
+  })
+
+  // covers: T2
+  it('removes the collection folder with --force', async () => {
+    const dir = join(tmpDir, 'layers', 'rb2', 'collections', 'items')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'keep.txt'), 'x')
+
+    const result = await runCLI(['rollback', 'rb2', 'items', '--force'], { cwd: tmpDir })
+
+    expect(result.exitCode).toBe(0)
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  // covers: T3
+  it('does not ask on --dry-run and keeps the folder', async () => {
+    const dir = join(tmpDir, 'layers', 'rb3', 'collections', 'products')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'keep.txt'), 'x')
+
+    const result = await runCLI(['rollback', 'rb3', 'products', '--dry-run'], { cwd: tmpDir })
+
+    const combined = result.stdout + result.stderr
+    expect(result.exitCode).toBe(0)
+    expect(combined).toMatch(/Would remove/)
+    expect(combined).not.toMatch(/Not an interactive terminal/)
+    expect(existsSync(join(dir, 'keep.txt'))).toBe(true)
+  })
+
+  // covers: T6
+  it('aborts --keep-files without --force and leaves the layer nuxt.config untouched', async () => {
+    const layerDir = join(tmpDir, 'layers', 'rb4')
+    const dir = join(layerDir, 'collections', 'widgets')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'keep.txt'), 'x')
+    const configPath = join(layerDir, 'nuxt.config.ts')
+    const original = "export default defineNuxtConfig({ extends: ['./collections/widgets'] })\n"
+    await writeFile(configPath, original)
+
+    const result = await runCLI(['rollback', 'rb4', 'widgets', '--keep-files'], { cwd: tmpDir })
+
+    expect(result.exitCode).not.toBe(0)
+    expect(await readFile(configPath, 'utf8')).toBe(original)
   })
 })
 

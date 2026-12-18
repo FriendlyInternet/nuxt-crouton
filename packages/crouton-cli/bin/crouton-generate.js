@@ -249,6 +249,26 @@ const addCmd = defineCommand({
 
 // ─── rollback ──────────────────────────────────────────────────────
 
+/** Build the warning shown before a single-collection rollback. */
+function rollbackWarning({ layer, collection, keepFiles, dropTable }) {
+  const base = keepFiles
+    ? `⚠️  WARNING: This will remove the wiring of ${layer}/${collection} (schema export, app config, layer config); files stay.`
+    : `⚠️  WARNING: This will remove layers/${layer}/collections/${collection} (including files you edited) and its wiring (schema export, app config, layer config)!`
+  return dropTable ? `${base} A DROP TABLE migration will also be written.` : base
+}
+
+/** Ask before a real rollback; --dry-run and --force never ask. Resolves false to abort. */
+async function confirmSingleRollback(args) {
+  if (args.dryRun || args.force) return true
+  const { confirmRollback } = await tsImport(
+    join(__dirname, '..', 'lib', 'rollback-bulk.ts')
+  )
+  return confirmRollback(
+    rollbackWarning(args),
+    `Remove collection "${args.collection}" from layer "${args.layer}"?`
+  )
+}
+
 const rollbackCmd = defineCommand({
   meta: { name: 'rollback', description: 'Rollback/remove a generated collection' },
   args: {
@@ -270,13 +290,14 @@ const rollbackCmd = defineCommand({
       return
     }
 
+    if (!(await confirmSingleRollback(args))) process.exit(1)
+
     await rollbackCollection({
       layer: args.layer,
       collection: args.collection,
       dryRun: args.dryRun,
       keepFiles: args.keepFiles,
       dropTable: args.dropTable,
-      force: args.force,
     })
   }
 })

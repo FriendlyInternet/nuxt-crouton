@@ -81,6 +81,12 @@ crouton rollback <layer> <collection>
 - \`layer\` - Layer containing the collection
 - \`collection\` - Collection to remove
 
+**Flags:**
+- \`--dry-run\` - Preview only, never asks
+- \`--keep-files\` - Keep files, remove only the wiring
+- \`--drop-table\` - Also write a DROP TABLE migration
+- \`--force\` - Skip the question (needed outside a terminal)
+
 **Related commands:**
 - \`crouton rollback-interactive\` - Interactive selection UI
 - \`crouton rollback-bulk\` - Bulk operations`,
