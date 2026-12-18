@@ -1,0 +1,45 @@
+{
+  "ts": "2026-12-18T03:16:43.313Z",
+  "flow": "ticket-review.yml",
+  "skill": null,
+  "harness": "pi",
+  "model": "claude-opus-5-5",
+  "cost_usd": null,
+  "turns": null,
+  "wall_s": null,
+  "artifact_gate": "na",
+  "ci": "na",
+  "outcome": "pending",
+  "human": null,
+  "fix_rounds": null,
+  "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50214679297",
+  "notes": null,
+  "issue": 5456,
+  "stage": "ticket-review",
+  "run_id": "50214679297",
+  "attempt": "1",
+  "workflow": "ticket-review.yml",
+  "started_at": "2026-12-18T03:07:17Z",
+  "ended_at": "2026-12-18T03:16:43.313Z",
+  "conclusion": "success",
+  "attribution": "shared",
+  "source": "live",
+  "rule": "marker",
+  "token": "app",
+  "produced": [
+    "verdict"
+  ],
+  "produced_ids": [
+    7828823495,
+    7828864671,
+    7828891902,
+    7828941797
+  ],
+  "produced_refs": [],
+  "overlap": [
+    "50214633090",
+    "50214658573",
+    "50215448858"
+  ],
+  "api_calls": 100
+}
