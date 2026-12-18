@@ -43,7 +43,7 @@ test('claude dedup: the same message.id logged 3× counts ONCE (#1268 overcount 
 })
 
 test('mixed/empty is handled; pi role tagged as message still counts', () => {
-  assert.deepEqual(costFromText(''), { usd: 0, estimatedUsd: 0, tokens: 0, turns: 0, model: null, exact: true })
+  assert.deepEqual(costFromText(''), { usd: 0, estimatedUsd: 0, tokens: 0, split: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, turns: 0, model: null, exact: true })
   // pi line has top-level type:'message' — must NOT be filtered out
   assert.equal(costFromText(piLine(2)).turns, 1)
 })
@@ -75,6 +75,19 @@ test('one reported + one computed turn → estimatedUsd is only the computed par
   const r = costFromText([piTok(0.5, 'claude-sonnet-5'), piTok(0, 'claude-sonnet-5')].join('\n'))
   assert.equal(r.estimatedUsd, Math.round(expected('claude-sonnet-5') * 1e6) / 1e6)
   assert.equal(r.usd, Math.round((0.5 + expected('claude-sonnet-5')) * 1e6) / 1e6)
+})
+
+// covers: T1
+test('#5478 T1: split counts a repeated message id once and its four parts add up to tokens', () => {
+  const dup = JSON.stringify({
+    type: 'assistant',
+    message: { role: 'assistant', id: 'msg_X', model: 'claude-sonnet-5', usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 } },
+  })
+  const pi = piTok(0, 'claude-sonnet-5', { input: 10, output: 5, cacheRead: 7, cacheWrite: 3 })
+  const r = costFromText([dup, dup, pi].join('\n'))
+  assert.equal(r.turns, 2)
+  assert.deepEqual(r.split, { input: 110, output: 25, cacheRead: 1007, cacheWrite: 53 })
+  assert.equal(r.split.input + r.split.output + r.split.cacheRead + r.split.cacheWrite, r.tokens)
 })
 
 test('mixed models priced per turn', () => {

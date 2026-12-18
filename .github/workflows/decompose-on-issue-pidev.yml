@@ -119,6 +119,8 @@ jobs:
       issues: write
     outputs:
       rl_start: ${{ steps.rl-start.outputs.rl_start }}
+      # #5478: the run's token split ({input,output,cacheRead,cacheWrite,turns}) for the run record.
+      usage: ${{ steps.telemetry.outputs.usage }}
     steps:
       # ── PUSH PATH (#1004 piece 1) — mint a Harness App token so pi's pushes CASCADE ──
       # Same app as automerge-epic-subpr.yml. A GITHUB_TOKEN push would NOT re-trigger
@@ -532,6 +534,7 @@ jobs:
       # proof, and committing rows to the ledger file from CI is a separate follow-up — here
       # we surface them as an artifact + in the log so the convergence is verifiable.
       - name: Capture pi telemetry → WS2 trace + #883 ledger slice (artifacts; non-fatal)
+        id: telemetry
         if: always()
         env:
           SINCE: ${{ steps.t0.outputs.ts }}
