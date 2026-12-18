@@ -26,7 +26,8 @@ async function readResource(uri) {
 }
 // CI plan-checks runs this with nothing listening: boot the docs dev server ourselves for a local base URL.
 async function reachable() {
-  try { await fetch(`${base}/llms-full.txt`); return true } catch { return false }
+  // While `nuxt dev` boots it answers every route with 503 "Starting Nuxt..." — only 2xx means ready.
+  try { return (await fetch(`${base}/llms-full.txt`)).ok } catch { return false }
 }
 let devServer
 const { hostname, port } = new URL(base)
