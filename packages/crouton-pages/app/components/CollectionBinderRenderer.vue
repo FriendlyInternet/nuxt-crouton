@@ -12,7 +12,8 @@ import { buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-gro
  *    as a grid of cards with links to the item detail route.
  *
  * 2. **Item detail mode** (binderItemId present): Shows the detail view for
- *    a single item, using the collection's Detail component or CroutonDetail.
+ *    a single item, using its own `{Collection}Detail`, else the visitor
+ *    fallback `CroutonPagesItemFallback` (never the admin CroutonDetail, #5452).
  *
  * The binderItemId is injected into page.config by the slug API when a
  * multi-segment URL like /locations/abc123 is resolved.
@@ -187,15 +188,16 @@ const { data: detailItem, status: detailStatus } = await useFetch<Record<string,
   watch: [isItemView, binderItemId, apiPath]
 })
 
-// Resolve detail component: {CollectionName}Detail → CroutonDetail
+// Resolve detail component: {CollectionName}Detail, else CroutonPagesItemFallback
 const detailComponent = computed(() => {
   if (!collectionName.value) return null
   const config = colConfig.value
   if (!config) return null
 
   const detailName = canonicalDetailName(collectionName.value)
-  // Per-collection detail wins (app beats layer), else the generic CroutonDetail
-  return collectionForms[detailName] ?? collectionForms.CroutonDetail ?? null
+  // Per-collection detail only (app beats layer). Never the admin CroutonDetail:
+  // visitors get the plain CroutonPagesItemFallback instead (#5452).
+  return collectionForms[detailName] ?? null
 })
 
 const isLoading = computed(() => {
@@ -268,28 +270,13 @@ if (isItemView.value) {
         :page="page"
       />
 
-      <!-- No detail component — generic fallback -->
-      <div v-else-if="detailItem" class="max-w-2xl mx-auto py-8 px-4">
-        <!-- Back link -->
-        <UButton :to="binderBasePath" variant="ghost" size="sm" class="mb-6">
-          <UIcon name="i-lucide-arrow-left" class="mr-1" />
-          {{ t('common.back') }}
-        </UButton>
-
-        <h1 class="text-2xl font-bold mb-4">
-          {{ getItemValue(detailItem, titleField) || t('pages.untitled') }}
-        </h1>
-
-        <p v-if="subtitleField" class="text-muted mb-4">
-          {{ getItemValue(detailItem, subtitleField) }}
-        </p>
-
-        <div v-if="imageField && detailItem[imageField]" class="mb-6 rounded-xl overflow-hidden">
-          <img :src="detailItem[imageField]" class="w-full" alt="" />
-        </div>
-
-        <pre class="text-xs text-muted bg-muted/30 rounded p-4 overflow-auto">{{ JSON.stringify(detailItem, null, 2) }}</pre>
-      </div>
+      <!-- No {Collection}Detail — plain visitor view with a back link (#5452) -->
+      <CroutonPagesItemFallback
+        v-else-if="detailItem"
+        :item="detailItem"
+        :collection="collectionName"
+        :back-to="binderBasePath"
+      />
     </template>
 
     <!-- ── LIST MODE ── -->
