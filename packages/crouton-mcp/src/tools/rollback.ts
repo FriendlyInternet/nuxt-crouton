@@ -4,7 +4,7 @@ import { runCli } from '../utils/cli.js'
 export const rollbackInputSchema = {
   layer: z.string().describe('Layer containing the collection'),
   collection: z.string().describe('Collection to remove'),
-  dryRun: z.boolean().default(true).describe('Preview without actually removing (default: true for safety)')
+  dryRun: z.boolean().default(true).describe('Preview without removing (default: true). false removes for real, without asking (passes --force).')
 }
 
 export const rollbackToolDefinition = {
@@ -24,9 +24,12 @@ export async function handleRollback(args: {
       args.collection
     ]
 
-    // Add dry-run flag if enabled (default)
+    // Dry-run by default; a real removal passes --force because the CLI
+    // asks before removing and there is no terminal here to answer it.
     if (args.dryRun !== false) {
       cliArgs.push('--dry-run')
+    } else {
+      cliArgs.push('--force')
     }
 
     const result = await runCli(cliArgs)
