@@ -143,7 +143,7 @@ AI calls: rollback({
   collection: "product",
   dryRun: false  // Actually remove
 })
-   → Removes collection files
+   → Passes --force and removes collection files (no question)
 ```
 
 ## Configuration

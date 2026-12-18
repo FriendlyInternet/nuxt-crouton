@@ -198,7 +198,7 @@ Practical consequence: generation output is reproducible and diff-reviewable; th
 4. remove the collection from the layer root `nuxt.config.ts`
 5. remove `./layers/{layer}` from the root `nuxt.config.ts` **only if no other collections remain** in the layer
 
-Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer / everything in a config) and `crouton rollback-interactive` (selection UI). The MCP `rollback` tool **defaults `dryRun: true`** (verified `crouton-mcp/src/tools/rollback.ts:7`); the CLI's does not — pass `--dry-run` yourself first.
+Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer / everything in a config) and `crouton rollback-interactive` (selection UI). The MCP `rollback` tool **defaults `dryRun: true`** (verified `crouton-mcp/src/tools/rollback.ts:7`); the CLI's does not — pass `--dry-run` yourself first. Without `--force` the CLI asks first (shared `confirmRollback` in `lib/rollback-bulk.ts`); outside a terminal it stops with exit 1. `--dry-run` never asks. The MCP tool passes `--force` when `dryRun: false`.
 
 **Rollback does NOT touch the database**: no migration is reverted, no table dropped, no rows deleted. Clean those up separately (a follow-up migration, or accept the orphan table on throwaway POCs).
 

@@ -13,7 +13,7 @@ import { getAllCollectionsInLayer, getAllLayers } from './utils/layer-discovery.
  * Ask before a destructive rollback. Never proceeds unattended: a closed or
  * non-TTY stdin aborts (pass --force to skip), instead of timing out into a delete.
  */
-async function confirmRollback(warning: string, question: string): Promise<boolean> {
+export async function confirmRollback(warning: string, question: string): Promise<boolean> {
   consola.error(warning)
   consola.warn('Run with --dry-run to preview changes first')
 
