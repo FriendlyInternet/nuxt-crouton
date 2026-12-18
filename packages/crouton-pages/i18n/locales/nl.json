@@ -1225,6 +1225,7 @@
       "button": "Knop",
       "downloadFile": "Bestand downloaden",
       "collectionNotFound": "Collectie \"{name}\" niet gevonden",
+      "collectionNeedsBinder": "Voeg een gepubliceerde binderpagina toe voor deze collectie om ze aan bezoekers te tonen en de items te linken.",
       "loading": "Laden...",
       "noContactInfo": "Geen contactgegevens",
       "noImages": "Nog geen afbeeldingen toegevoegd"
