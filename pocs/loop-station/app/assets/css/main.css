@@ -35,11 +35,5 @@ html, body, #__nuxt {
   padding: 16px 18px !important;
 }
 
-/* Vue Flow tidy-ups against the dark screen. */
-.vue-flow__edge-text { font-family: var(--mono); }
-.vue-flow__controls { box-shadow: none; }
-.vue-flow__controls-button { background: #171717; border-bottom: 1px solid #2a2a2a; fill: #ccd6e0; }
-.vue-flow__attribution { background: transparent; color: #44515f; }
-
 /* nuxt-charts axis/grid colors readable on the black screen. */
 .unovis-xy-container { --vis-axis-tick-label-color: #6a798b; --vis-axis-grid-color: #1c1c1c; --vis-axis-tick-color: #1c1c1c; }
