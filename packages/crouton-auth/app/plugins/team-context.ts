@@ -19,7 +19,7 @@
  * ```
  */
 import type { Team } from '../../types'
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 
 export interface CroutonAuthContext {
   /**
@@ -64,9 +64,9 @@ declare module 'vue' {
 }
 
 // Helper to get auth config with proper typing (used in plugins where composables may not be available)
-function getPluginAuthConfig(): CroutonAuthConfig | undefined {
+function getPluginAuthConfig(): PublicCroutonAuthConfig | undefined {
   const runtimeConfig = useRuntimeConfig()
-  return runtimeConfig.public.crouton?.auth as unknown as CroutonAuthConfig | undefined
+  return runtimeConfig.public.crouton?.auth as unknown as PublicCroutonAuthConfig | undefined
 }
 
 export default defineNuxtPlugin((nuxtApp) => {

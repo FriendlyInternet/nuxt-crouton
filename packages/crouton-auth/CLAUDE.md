@@ -339,7 +339,10 @@ GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
+# Optional: NUXT_AUTH_OAUTH_<PROVIDER>_CLIENT_SECRET / _CLIENT_ID (run-time override)
 ```
+
+No OAuth client secret (or other server-only credential) ever appears in `runtimeConfig.public` — the module splits `methods.oauth` into names-only public + `runtimeConfig.auth.oauth` (guarded by tests/unit/server/oauth-secret-split.test.ts).
 
 ## Database Schema
 

@@ -14,12 +14,12 @@ import type { BetterAuthClientPlugin } from 'better-auth/client'
 import { organizationClient, twoFactorClient, adminClient } from 'better-auth/client/plugins'
 import { passkeyClient } from '@better-auth/passkey/client'
 import { oauthProviderClient } from '@better-auth/oauth-provider/client'
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 
 // Helper to get auth config with proper typing (used in plugins where composables may not be available)
-function getPluginAuthConfig(): CroutonAuthConfig | undefined {
+function getPluginAuthConfig(): PublicCroutonAuthConfig | undefined {
   const runtimeConfig = useRuntimeConfig()
-  return runtimeConfig.public.crouton?.auth as unknown as CroutonAuthConfig | undefined
+  return runtimeConfig.public.crouton?.auth as unknown as PublicCroutonAuthConfig | undefined
 }
 
 export default defineNuxtPlugin(() => {
@@ -58,7 +58,7 @@ export default defineNuxtPlugin(() => {
  */
 // Complexity: a flat list of flag-gated plugins; client plugin with no unit coverage inflates CRAP
 // fallow-ignore-next-line complexity
-function buildClientPlugins(config?: CroutonAuthConfig) {
+function buildClientPlugins(config?: PublicCroutonAuthConfig) {
   const plugins: BetterAuthClientPlugin[] = [
     // Organization client is always enabled
     // dynamicAccessControl: team roles — listRoles/createRole/updateRole/deleteRole (#4106)
@@ -91,7 +91,7 @@ function buildClientPlugins(config?: CroutonAuthConfig) {
 /**
  * Check if passkeys are enabled in the configuration
  */
-function isPasskeyEnabled(config?: CroutonAuthConfig): boolean {
+function isPasskeyEnabled(config?: PublicCroutonAuthConfig): boolean {
   if (!config) return false
 
   const passkeyConfig = config.methods?.passkeys
@@ -107,7 +107,7 @@ function isPasskeyEnabled(config?: CroutonAuthConfig): boolean {
 /**
  * Check if 2FA is enabled in the configuration
  */
-function isTwoFactorEnabled(config?: CroutonAuthConfig): boolean {
+function isTwoFactorEnabled(config?: PublicCroutonAuthConfig): boolean {
   if (!config) return false
 
   const twoFactorConfig = config.methods?.twoFactor
