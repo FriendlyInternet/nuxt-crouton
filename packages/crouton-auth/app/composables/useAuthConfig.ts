@@ -12,7 +12,7 @@
  * </script>
  * ```
  */
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 
 /**
  * Runtime config type as it appears after Nuxt serialization.
@@ -70,15 +70,16 @@ interface RuntimeAuthConfig {
  *
  * @returns The auth config or undefined if not configured
  */
-export function useAuthConfig(): CroutonAuthConfig | undefined {
+export function useAuthConfig(): PublicCroutonAuthConfig | undefined {
   const runtimeConfig = useRuntimeConfig()
   const rawConfig = runtimeConfig.public.crouton?.auth as RuntimeAuthConfig | undefined
 
   if (!rawConfig) return undefined
 
   // Return as properly typed config
-  // The runtime config structure matches CroutonAuthConfig after validation in module.ts
-  return rawConfig as unknown as CroutonAuthConfig
+  // The runtime config structure matches PublicCroutonAuthConfig after validation in module.ts
+  // (OAuth providers by name only — secrets stay server-side, #5457)
+  return rawConfig as unknown as PublicCroutonAuthConfig
 }
 
 /**

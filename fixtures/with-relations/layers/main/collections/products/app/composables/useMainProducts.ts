@@ -51,6 +51,9 @@ const _mainProductsConfig = {
     inStock: true
   },
   columns: mainProductsColumns,
+  references: {
+    categoryId: 'mainCategories'
+  },
   fields: [
       {
           "name": "title",

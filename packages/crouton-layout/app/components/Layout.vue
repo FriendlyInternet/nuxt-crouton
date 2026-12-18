@@ -34,9 +34,11 @@ import {
   groupColor,
   layoutGroups,
   newGroupSource,
+  placeSavedBlock,
   pruneOrphanSources,
   setLeafSource,
   LAYOUT_GROUPS_KEY,
+  type SavedLayoutBlock,
   type StoreFeeds,
 } from '../utils/layout-groups'
 import { layoutStoreId } from '../composables/useLayoutStoreScope'
@@ -75,6 +77,21 @@ const { blocks, blocksList, getBlock, checkViability } = useCroutonLayoutBlocks(
 const { t } = useT()
 const storeRegistry = useCroutonLayoutStoreRegistry()
 const storeFeeds: StoreFeeds = (storeId, blockId) => !!storeRegistry.get(storeId)?.feeds?.[blockId]
+
+// The team's saved blocks (#5426): listed first in the inserter, placed as a `nested`
+// copy. Client-only, and only while editing — a read-only (signed-out) page never asks.
+const { getTeamId } = useTeamContext()
+const savedTeam = getTeamId()
+const { data: savedRows, refresh: refreshSaved } = useFetch<SavedLayoutBlock[]>(
+  `/api/teams/${savedTeam}/crouton-layouts`,
+  {
+    key: `crouton-saved-blocks:${savedTeam}`,
+    server: false,
+    immediate: props.editable && !!savedTeam,
+    default: () => [],
+  },
+)
+const savedById = computed(() => new Map((savedRows.value ?? []).map(r => [r.id, r])))
 
 // Local working copy of the root; synced from v-model, emitted on every edit.
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
@@ -128,6 +145,14 @@ const editApi: LayoutEditApi = {
   dragging,
   selectedPath,
   drop(path, blockId, edge) {
+    const saved = savedById.value.get(blockId)
+    if (saved) {
+      // `apply`, not `applyEdit`: `placeSavedBlock` already dropped the keys whose groups left.
+      const placed = placeSavedBlock(root.value, sources.value, path, edge, saved, blocks.value)
+      sources.value = placed.sources
+      apply(placed.root)
+      return
+    }
     applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selectedLeafFilled()))
   },
   remove(path) {
@@ -154,7 +179,11 @@ watch(
     }
     registerLayoutInserter({
       id: inserterId,
-      items: () => blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
+      // The team's saved blocks first (newest first, as the list endpoint sorts), then the registry.
+      items: () => [
+        ...(savedRows.value ?? []).map(r => ({ id: r.id, name: r.name, icon: r.icon, description: r.description ?? '' })),
+        ...blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
+      ],
       add: (blockId) => {
         const tgt = layoutAddTarget(
           root.value,
@@ -316,6 +345,8 @@ function onSaved({ id, name }: { id: string, name: string }) {
   // `apply`, not `applyEdit`: the same groups are still drawn, one level down, so no key is pruned.
   apply({ type: 'nested', ref: id, label: name, layout: { renderer: 'panes', root: lifted.root } })
   selectedPath.value = null
+  // The new block joins the team's list (#5426).
+  refreshSaved()
 }
 
 // ---- Editor data scope for saved blocks (#5338) ----------------------------

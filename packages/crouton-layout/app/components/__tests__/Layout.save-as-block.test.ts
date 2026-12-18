@@ -30,6 +30,8 @@ import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the panes' d
 import LayoutRenderer from '../LayoutRenderer.vue'
 import LayoutStoreScope from '../LayoutStoreScope.vue'
 import LayoutSaveAsBlock from '../LayoutSaveAsBlock.vue'
+import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
+import type { SavedLayoutBlock } from '../../utils/layout-groups'
 
 const blocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': { id: 'bookings-calendar', name: 'Calendar', description: '', icon: '', component: 'TestProbe', source: 'bookings' },
@@ -39,10 +41,16 @@ const blocks: CroutonLayoutBlockRegistry = {
 let setups: LayoutStoreContext[] = []
 let fetchMock: ReturnType<typeof vi.fn>
 const toastAdd = vi.fn()
+/** The team's saved-blocks list `Layout.vue` loads (#5426), and its refresh. */
+let savedRows: SavedLayoutBlock[] = []
+const refreshSaved = vi.fn()
 
 beforeEach(() => {
   setups = []
+  savedRows = []
   toastAdd.mockClear()
+  refreshSaved.mockClear()
+  vi.stubGlobal('useFetch', () => ({ data: ref(savedRows), refresh: refreshSaved }))
   const registry = createLayoutStoreRegistry()
   const feed = { props: (s: { label: string }) => ({ label: s.label }) }
   registry.register({
@@ -110,9 +118,9 @@ const leaf = (blockId: string, source?: string): LayoutNode => ({ type: 'leaf', 
 const split = (...children: LayoutNode[]): LayoutNode => ({ type: 'split', direction: 'horizontal', children })
 const personal = { options: { scope: 'personal' } }
 
-function mountLayout(model: LayoutTree | null) {
+function mountLayout(model: LayoutTree | null, inserterActive = false) {
   const w = mount(Layout, {
-    props: { modelValue: model },
+    props: { modelValue: model, inserterActive },
     global: {
       components: {
         CroutonLayoutEditorPane: LayoutEditorPane,
@@ -208,6 +216,23 @@ describe('T4 — Save as block', () => {
   })
 })
 
+describe('T11 — Save refreshes the saved-blocks list (#5426)', () => {
+  // covers: T11
+  it('refreshes once after a successful Save', async () => {
+    const { w } = mountLayout({ renderer: 'panes', root: leaf('bookings-calendar', 'bookings') })
+    await saveAs(w, 'P')
+    expect(refreshSaved).toHaveBeenCalledTimes(1)
+  })
+
+  // covers: T11
+  it('does not refresh after a failed POST', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('500'))
+    const { w } = mountLayout({ renderer: 'panes', root: leaf('bookings-calendar', 'bookings') })
+    await saveAs(w, 'P')
+    expect(refreshSaved).not.toHaveBeenCalled()
+  })
+})
+
 describe('T9 — the editor previews a saved block with the box\'s data', () => {
   // covers: T9
   it('after Save the canvas sits in a scope built from the box sources, read by the nested preview', async () => {
@@ -238,6 +263,26 @@ describe('T9 — the editor previews a saved block with the box\'s data', () => 
     expect(last().sources).toEqual({ bookings: { options: { scope: 'team' } } })
     expect(w.findComponent(LayoutStoreScope).props('stores')).toEqual([{ source: 'bookings', options: { scope: 'team' } }])
     expect(w.find('[data-testid="editor-pane-nested"] .probe').attributes('data-label')).toBe('bookings:team')
+  })
+
+  // covers: T9
+  it('after placing saved block P (scope personal) in an empty box, the preview reads bookings:personal (#5426)', async () => {
+    savedRows = [{
+      id: 'saved-block-p',
+      name: 'P',
+      icon: 'i-lucide-layout-template',
+      tree: { renderer: 'panes', root: split(leaf('bookings-calendar', 'bookings'), leaf('bookings-list', 'bookings')), sources: { bookings: personal } },
+    }]
+    const { w, last } = mountLayout(null, true)
+    useActiveLayoutInserter().add('saved-block-p')
+    await nextTick()
+    expect(last().sources).toEqual({ bookings: personal })
+    expect(noInnerSources(last().root)).toBe(true)
+    const scope = w.findComponent(LayoutStoreScope)
+    expect(scope.exists()).toBe(true)
+    expect(scope.props('stores')).toEqual([{ source: 'bookings', options: { scope: 'personal' } }])
+    const probes = w.findAll('[data-testid="editor-pane-nested"] .probe')
+    expect(probes.map(p => p.attributes('data-label'))).toEqual(['bookings:personal', 'bookings:personal'])
   })
 
   // covers: T9

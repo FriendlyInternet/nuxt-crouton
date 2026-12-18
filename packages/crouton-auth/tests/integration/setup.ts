@@ -276,10 +276,8 @@ export const setupIntegrationMocks = (authClientOptions: MockAuthClientOptions =
           appName: 'Test App',
           methods: {
             password: true,
-            oauth: {
-              github: { clientId: 'test-github', clientSecret: 'test' },
-              google: { clientId: 'test-google', clientSecret: 'test' }
-            },
+            // Public copy: provider names only (#5457) — settings live in auth.oauth below
+            oauth: { github: {}, google: {} },
             passkeys: { enabled: true },
             twoFactor: { enabled: true },
             magicLink: { enabled: true }
@@ -304,7 +302,11 @@ export const setupIntegrationMocks = (authClientOptions: MockAuthClientOptions =
     },
     auth: {
       secret: 'test-secret',
-      baseUrl: 'http://localhost:3000'
+      baseUrl: 'http://localhost:3000',
+      oauth: {
+        github: { clientId: 'test-github', clientSecret: 'test' },
+        google: { clientId: 'test-google', clientSecret: 'test' }
+      }
     }
   }))
 
@@ -361,10 +363,7 @@ export const setupIntegrationMocks = (authClientOptions: MockAuthClientOptions =
     appName: 'Test App',
     methods: {
       password: true,
-      oauth: {
-        github: { clientId: 'test-github', clientSecret: 'test' },
-        google: { clientId: 'test-google', clientSecret: 'test' }
-      },
+      oauth: { github: {}, google: {} },
       passkeys: { enabled: true },
       twoFactor: { enabled: true },
       magicLink: { enabled: true }

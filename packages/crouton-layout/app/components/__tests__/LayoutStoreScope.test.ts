@@ -71,6 +71,9 @@ beforeEach(() => {
     sanitizeConfig: () => ({}),
   }))
   vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
+  // Layout.vue reads the team's saved blocks (#5426); none here.
+  vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: vi.fn() }))
+  vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
 })
 afterEach(() => {
   vi.unstubAllGlobals()

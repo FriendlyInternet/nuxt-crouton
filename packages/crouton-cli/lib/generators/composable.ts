@@ -1,10 +1,36 @@
 // Generator for use[Collection].ts composable
 import { toCase } from '../utils/helpers.ts'
+import { resolveRefCollectionKey } from '../utils/ref-collection.ts'
 
 /**
  * Generate Zod schema for a repeater item with optional translatable properties
  * When meta.translatableProperties is present, includes translations validation
  */
+/** Asset fields (detected by crouton-assets) are picked, not referenced. */
+function assetFieldNames(data: Record<string, any>): Set<string> {
+  const detected = (data.detected?.assetFields ?? []) as Array<{ name: string }>
+  return new Set(detected.map(f => f.name))
+}
+
+/** An app refTarget: not adapter-scoped and not a `:`-prefixed package/app ref. */
+function isAppRefField(field: Record<string, any>): boolean {
+  const target = field.refTarget
+  return typeof target === 'string' && target !== '' && field.refScope !== 'adapter' && !target.startsWith(':')
+}
+
+/**
+ * `references` config block (#4449): field → registered collection key of its app refTarget,
+ * so runtime renderers (e.g. CollectionBinderRenderer grouping) can fetch referenced items.
+ * Asset fields, adapter-scoped refs and `:`-prefixed refs are skipped. Empty map → ''.
+ */
+export function generateReferencesCode(fields: Array<Record<string, any>>, data: Record<string, any>, layerCamelCase: string): string {
+  const assets = assetFieldNames(data)
+  const lines = fields
+    .filter(f => isAppRefField(f) && !assets.has(f.name))
+    .map(f => `    ${f.name}: '${resolveRefCollectionKey(f.refTarget, layerCamelCase, data.collectionLayerMap)}'`)
+  return lines.length ? `,\n  references: {\n${lines.join(',\n')}\n  }` : ''
+}
+
 export function generateRepeaterItemSchema(field: Record<string, any>, layerCamelCase: string, pascalCasePlural: string): { name: string; code: string } {
   const { pascalCase: fieldPascalCase, camelCase: fieldCamelCase } = toCase(field.name)
   const schemaName = `${layerCamelCase}${pascalCasePlural}${fieldPascalCase}ItemSchema`
@@ -108,6 +134,8 @@ export function generateComposable(data: Record<string, any>, config: Record<str
     ? `,\n  dependentFieldComponents: {\n${Object.entries(dependentFieldComponents).map(([field, component]) => `    ${field}: '${component}'`).join(',\n')}\n  }`
     : ''
 
+  const referencesCode = generateReferencesCode(fields, data, layerCamelCase)
+
   // Generate hierarchy config if enabled
   const hierarchyConfigCode = hierarchy?.enabled
     ? `,\n  hierarchy: {
@@ -190,7 +218,7 @@ const _${prefixedPlural}Config = {
   defaultValues: {
     ${data.fieldsDefault}
   },
-  columns: ${prefixedPlural}Columns${kindConfigCode}${dependentFieldComponentsCode}${hierarchyConfigCode}${sortableConfigCode}${displayConfigCode}${publishableConfigCode}${fieldsMetaCode},
+  columns: ${prefixedPlural}Columns${kindConfigCode}${dependentFieldComponentsCode}${hierarchyConfigCode}${sortableConfigCode}${displayConfigCode}${publishableConfigCode}${referencesCode}${fieldsMetaCode},
 }
 
 // Add schema as non-enumerable property so klona skips it during cloning
