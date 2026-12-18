@@ -48,6 +48,8 @@ beforeEach(() => {
   }))
   vi.stubGlobal('useT', () => ({ t: (k: string, p?: Record<string, unknown>) => (p ? `${k}:${Object.values(p).join(',')}` : k) }))
   vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
+  // Layout.vue reads the team's saved blocks (#5426); none here.
+  vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: vi.fn() }))
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('$fetch', vi.fn())
 })
