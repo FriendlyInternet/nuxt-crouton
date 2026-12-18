@@ -62,10 +62,7 @@ vi.stubGlobal('useRuntimeConfig', () => ({
         mode: 'multi-tenant',
         methods: {
           password: true,
-          oauth: {
-            github: { clientId: 'test-github', clientSecret: 'test' },
-            google: { clientId: 'test-google', clientSecret: 'test' }
-          },
+          oauth: { github: {}, google: {} },
           passkeys: { enabled: true },
           twoFactor: { enabled: true },
           magicLink: { enabled: true }
@@ -85,10 +82,7 @@ vi.stubGlobal('useAuthConfig', () => ({
   debug: false,
   methods: {
     password: true,
-    oauth: {
-      github: { clientId: 'test-github', clientSecret: 'test' },
-      google: { clientId: 'test-google', clientSecret: 'test' }
-    },
+    oauth: { github: {}, google: {} },
     passkeys: { enabled: true },
     twoFactor: { enabled: true },
     magicLink: { enabled: true }

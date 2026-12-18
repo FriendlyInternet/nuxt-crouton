@@ -25,11 +25,70 @@ import { eq, and, gt } from 'drizzle-orm'
 import { createAuth, isEmailVerificationRequired, type AuthInstance, setAuthInstance, getAuthInstance, isAuthInitialized } from '../lib/auth'
 import { buildAccessControl, type CroutonActionRegistry } from '../lib/access'
 import { session as sessionTable, user as userTable } from '../database/schema/auth'
-import type { CroutonAuthConfig } from '../../types/config'
+import type { AuthServerRuntimeConfig, PublicCroutonAuthConfig } from '../../types/config'
+import { mergeServerOAuth } from '../lib/oauth-config'
 import * as authSchema from '../database/schema/auth'
 
 // Explicit, not auto-imported: unimport ≥7 treats a `declare const db` as a local and skips it (#4797)
 import { db } from 'hub:db'
+
+type RuntimeConfigLike = ReturnType<typeof useRuntimeConfig>
+
+/** Runtime config — with the event, so run-time env overrides
+ * (e.g. NUXT_AUTH_OAUTH_GITHUB_CLIENT_SECRET) are seen on Workers (#5457). */
+function readRuntimeConfig(event?: H3Event): RuntimeConfigLike {
+  return event ? useRuntimeConfig(event) : useRuntimeConfig()
+}
+
+/** The full auth config: the names-only public copy + the server-only OAuth settings. */
+function readAuthConfig(config: RuntimeConfigLike) {
+  const publicAuth = config.public?.crouton?.auth as PublicCroutonAuthConfig | undefined
+  if (!publicAuth) {
+    throw new Error(
+      '[crouton/auth] No auth configuration found. Add crouton.auth config to nuxt.config.ts'
+    )
+  }
+  return mergeServerOAuth(publicAuth, (config.auth as AuthServerRuntimeConfig | undefined)?.oauth)
+}
+
+/** Secret from runtime config or environment. */
+function readSecret(config: RuntimeConfigLike): string {
+  const secret = (config.auth as { secret?: string })?.secret || process.env.BETTER_AUTH_SECRET
+  if (!secret) {
+    throw new Error(
+      '[crouton/auth] BETTER_AUTH_SECRET is required. Set it in your environment variables.'
+    )
+  }
+  return secret
+}
+
+/** Explicit base URL: runtime config, then environment, then public config. */
+function configuredBaseURL(config: RuntimeConfigLike): string | undefined {
+  const candidates = [
+    (config.auth as { baseUrl?: string } | undefined)?.baseUrl,
+    process.env.BETTER_AUTH_URL,
+    config.public?.baseUrl as string | undefined
+  ]
+  return candidates.find(Boolean)
+}
+
+/**
+ * Base URL - explicit config takes priority, then derive from the request.
+ * Deriving handles Cloudflare preview deploys, dynamic ports, and avoids
+ * the need to set BETTER_AUTH_URL for every environment.
+ */
+function resolveBaseURL(config: RuntimeConfigLike, event?: H3Event): string {
+  const explicit = configuredBaseURL(config)
+  if (explicit) return explicit
+  if (event) {
+    const url = getRequestURL(event)
+    return `${url.protocol}//${url.host}`
+  }
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('[crouton/auth] No BETTER_AUTH_URL set and no request event available. Auth URLs may be incorrect.')
+  }
+  return 'http://localhost:3000'
+}
 
 /**
  * Get or create the Better Auth instance
@@ -46,46 +105,13 @@ export function useServerAuth(event?: H3Event): AuthInstance {
     return getAuthInstance()
   }
 
-  // Get runtime config
-  const config = useRuntimeConfig()
-  const authConfig = config.public?.crouton?.auth as CroutonAuthConfig | undefined
-
-  if (!authConfig) {
-    throw new Error(
-      '[crouton/auth] No auth configuration found. Add crouton.auth config to nuxt.config.ts'
-    )
-  }
-
-  // Get secret from runtime config or environment
-  const secret = (config.auth as { secret?: string })?.secret || process.env.BETTER_AUTH_SECRET
-  if (!secret) {
-    throw new Error(
-      '[crouton/auth] BETTER_AUTH_SECRET is required. Set it in your environment variables.'
-    )
-  }
-
-  // Get base URL - explicit config takes priority, then derive from request
-  let baseURL: string | undefined = (config.auth as { baseUrl?: string })?.baseUrl
-    || process.env.BETTER_AUTH_URL
-    || (config.public?.baseUrl as string | undefined)
-
-  // If no explicit URL configured, derive from the incoming request
-  // This handles Cloudflare Pages preview deploys, dynamic ports, and avoids
-  // the need to set BETTER_AUTH_URL for every environment
-  if (!baseURL && event) {
-    const url = getRequestURL(event)
-    baseURL = `${url.protocol}//${url.host}`
-  }
-
-  if (!baseURL) {
-    if (process.env.NODE_ENV === 'production') {
-      console.warn('[crouton/auth] No BETTER_AUTH_URL set and no request event available. Auth URLs may be incorrect.')
-    }
-    baseURL = 'http://localhost:3000'
-  }
+  const config = readRuntimeConfig(event)
+  const authConfig = readAuthConfig(config)
+  const secret = readSecret(config)
+  const baseURL = resolveBaseURL(config, event)
 
   // Get database instance from NuxtHub v0.10+ (db from hub:db)
-  if (typeof db === 'undefined' || db === null) {
+  if (db == null) {
     throw new Error('[crouton/auth] No database available. Ensure NuxtHub is configured with hub.db: \'sqlite\' (or \'postgresql\' / \'mysql\')')
   }
 

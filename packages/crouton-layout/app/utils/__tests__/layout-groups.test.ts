@@ -6,8 +6,12 @@ import { describe, it, expect } from 'vitest'
 import type { LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockDefinition } from '@fyit/crouton-core/app/types/layout-block'
 import {
+  drawnGroups,
   dropWithGroup,
   groupColor,
+  placeSavedBlock,
+  savedBlockCopy,
+  type SavedLayoutBlock,
   layoutGroups,
   newGroupSource,
   pruneOrphanSources,
@@ -218,5 +222,77 @@ describe('G8 centre drop (swap)', () => {
     const root = split(leaf('bookings-calendar', 'bookings'), leaf('bookings-calendar', 'bookings#2'))
     const next = dropWithGroup(root, [1], 'text', 'center', defs.text, storeFeeds, null)
     expect(pruneOrphanSources(sources, root, next)).toEqual({ bookings: {} })
+  })
+})
+
+describe('T10 (#5426) placing a saved block — the page rule helpers', () => {
+  const personal = { options: { scope: 'personal' } }
+  const team = { options: { scope: 'team' } }
+  const nestedTree = (root: LayoutNode, sources?: LayoutTree['sources']): LayoutTree =>
+    ({ renderer: 'panes', root, ...(sources ? { sources } : {}) })
+  const row = (root: LayoutNode, sources?: LayoutTree['sources']): SavedLayoutBlock =>
+    ({ id: 'saved-block-p', name: 'P', icon: 'i-lucide-layout-template', tree: nestedTree(root, sources) })
+  /** No `sources` on any nested layout inside `node`. */
+  const noInnerSources = (node: LayoutNode): boolean => {
+    if (node.type === 'split') return node.children.every(noInnerSources)
+    if (node.type !== 'nested') return true
+    return !('sources' in node.layout) && noInnerSources(node.layout.root)
+  }
+  const P = row(split(leaf('bookings-calendar', 'bookings'), leaf('bookings-list', 'bookings')), { bookings: personal })
+
+  // covers: T10
+  it('savedBlockCopy strips sources at every depth and returns the settings outer level first', () => {
+    const inner: LayoutNode = { type: 'nested', layout: nestedTree(leaf('sales-pos', 'sales'), { sales: team, bookings: team }) }
+    const deeper: LayoutNode = { type: 'nested', layout: nestedTree(split(inner, leaf('text')), { 'bookings#2': team }) }
+    const { copy, settings } = savedBlockCopy(row(split(leaf('bookings-calendar', 'bookings'), deeper), { bookings: personal }))
+    expect(copy).toMatchObject({ type: 'nested', ref: 'saved-block-p', label: 'P' })
+    expect('sources' in copy.layout).toBe(false)
+    expect(noInnerSources(copy.layout.root)).toBe(true)
+    // Outer level first: the row's own `bookings` wins over the inner `bookings`.
+    expect(settings).toEqual({ 'bookings': personal, 'bookings#2': team, 'sales': team })
+  })
+
+  // covers: T10
+  it('drawnGroups fills default sources and enters nested nodes', () => {
+    const reg = defs as Record<string, CroutonLayoutBlockDefinition>
+    expect(drawnGroups(null, reg)).toEqual([])
+    const nested: LayoutNode = { type: 'nested', layout: nestedTree(leaf('sales-pos')) }
+    expect(drawnGroups(split(leaf('bookings-calendar'), nested, leaf('text')), reg)).toEqual(['bookings', 'sales'])
+  })
+
+  // covers: T10
+  it('shares a group the rest of the box uses: the box entry is kept', () => {
+    const root = leaf('bookings-calendar', 'bookings')
+    const out = placeSavedBlock(root, { bookings: team }, [], 'right', P, defs)
+    expect(out.sources).toEqual({ bookings: team })
+    expect(out.root).toMatchObject({ type: 'split', children: [root, { type: 'nested', ref: 'saved-block-p', label: 'P' }] })
+    expect(noInnerSources(out.root)).toBe(true)
+  })
+
+  // covers: T10
+  it('a new group gets the block\'s settings', () => {
+    const out = placeSavedBlock(leaf('text'), undefined, [], 'left', P, defs)
+    expect(out.sources).toEqual({ bookings: personal })
+  })
+
+  // covers: T10
+  it('a block with no settings deletes a leftover box key (case q)', () => {
+    const bare = row(leaf('bookings-calendar', 'bookings'))
+    const out = placeSavedBlock(leaf('text'), { bookings: personal }, [], 'right', bare, defs)
+    expect(out.sources).toBeUndefined()
+  })
+
+  // covers: T10
+  it('a centre drop drops the replaced leaf\'s only group (case h)', () => {
+    const out = placeSavedBlock(leaf('bookings-calendar', 'bookings#2'), { 'bookings#2': team }, [], 'center', P, defs)
+    expect(out.sources).toEqual({ bookings: personal })
+    expect(out.root).toMatchObject({ type: 'nested', ref: 'saved-block-p' })
+  })
+
+  // covers: T10
+  it('an empty box gets the copy as its root and the block\'s settings', () => {
+    const out = placeSavedBlock(null, undefined, [], 'center', P, defs)
+    expect(out.root).toEqual({ type: 'nested', ref: 'saved-block-p', label: 'P', layout: { renderer: 'panes', root: P.tree.root } })
+    expect(out.sources).toEqual({ bookings: personal })
   })
 })

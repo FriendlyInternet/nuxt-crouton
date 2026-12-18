@@ -42,6 +42,9 @@ beforeEach(() => {
   vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
   // Layout.vue reads the store registry for groups (#5264); none registered here.
   vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({ get: () => undefined, list: () => [] }))
+  // …and the team's saved blocks (#5426); none here.
+  vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: vi.fn() }))
+  vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
 })
 
 const mounted: VueWrapper[] = []

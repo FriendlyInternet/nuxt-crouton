@@ -48,6 +48,8 @@ export default defineNuxtConfig({
       oauth: {
         github: {
           clientId: process.env.GITHUB_CLIENT_ID!,
+          // the module moves clientSecret to server-only runtime config;
+          // override at run time with NUXT_AUTH_OAUTH_GITHUB_CLIENT_SECRET
           clientSecret: process.env.GITHUB_CLIENT_SECRET!
         }
       },
@@ -191,6 +193,8 @@ interface CroutonAuthConfig {
       google?: { clientId: string, clientSecret: string, scopes?: string[] }
       discord?: { clientId: string, clientSecret: string, scopes?: string[] }
     }
+    // clientSecret never reaches the browser: the public config keeps only provider
+    // names; full settings live in runtimeConfig.auth.oauth.<provider>.
 
     // Passkeys (WebAuthn)
     passkeys?: boolean | {

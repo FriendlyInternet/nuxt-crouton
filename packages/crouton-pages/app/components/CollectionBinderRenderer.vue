@@ -2,6 +2,7 @@
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import { binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
+import { buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-groups'
 /**
  * Collection Binder Renderer
  *
@@ -111,12 +112,7 @@ const { data: listResponse, status: listStatus } = await useFetch<any>(() => {
   watch: [isItemView, apiPath]
 })
 
-const listItems = computed<Record<string, any>[]>(() => {
-  const res = listResponse.value
-  if (!res) return []
-  const items = res?.data || res?.items || res
-  return Array.isArray(items) ? items : []
-})
+const listItems = computed<Record<string, any>[]>(() => listOf(listResponse.value))
 
 // Get a display value from an item, with translation fallback
 function getItemValue(item: Record<string, any>, field: string): string | null {
@@ -160,50 +156,14 @@ const { data: groupRefData } = await useFetch<any>(() => {
   watch: [groupByRefApiPath]
 })
 
-// Build a map of reference ID → display label
-const groupLabels = computed<Map<string, { label: string; order: number }>>(
-  () => {
-    const map = new Map<string, { label: string; order: number }>()
-    if (!groupRefData.value) return map
-    const items = groupRefData.value?.items || groupRefData.value
-    if (!Array.isArray(items)) return map
-    for (const item of items) {
-      const label = getItemValue(item, 'title') || getItemValue(item, 'name') || item.id
-      map.set(item.id, { label, order: item.order ?? 0 })
-    }
-    return map
-  }
-)
-
-// Group items by the groupBy field value
-interface GroupedSection {
-  key: string
-  label: string
-  order: number
-  items: Record<string, any>[]
-}
-
-const groupedItems = computed<GroupedSection[]>(() => {
-  if (!groupByField.value || listItems.value.length === 0) return []
-
-  const groups = new Map<string, GroupedSection>()
-
-  for (const item of listItems.value) {
-    const groupKey = item[groupByField.value] as string || '_ungrouped'
-    if (!groups.has(groupKey)) {
-      const ref = groupLabels.value.get(groupKey)
-      groups.set(groupKey, {
-        key: groupKey,
-        label: ref?.label || groupKey,
-        order: ref?.order ?? 999,
-        items: []
-      })
-    }
-    groups.get(groupKey)!.items.push(item)
-  }
-
-  return Array.from(groups.values()).sort((a, b) => a.order - b.order)
-})
+// Group items by the groupBy field value; headings are the referenced item's title in
+// the page language, ordered by its `order` (#4449, app/utils/binder-groups.ts)
+const groupedItems = computed<BinderGroup[]>(() => buildBinderGroups({
+  items: listItems.value,
+  groupBy: groupByField.value,
+  refList: groupRefData.value,
+  locale: locale.value
+}))
 
 const hasGroups = computed(() => groupByField.value && groupedItems.value.length > 0)
 

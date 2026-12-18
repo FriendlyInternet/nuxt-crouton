@@ -30,6 +30,7 @@ export const multiTenantConfig = {
         enabled: true,
         minLength: 8
       },
+      // secrets stay server-only; run-time override: NUXT_AUTH_OAUTH_<PROVIDER>_CLIENT_SECRET
       oauth: {
         github: {
           clientId: process.env.GITHUB_CLIENT_ID!,

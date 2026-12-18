@@ -35,6 +35,8 @@ export type {
   // Main config
   AuthMode,
   CroutonAuthConfig,
+  PublicCroutonAuthConfig,
+  ServerOAuthProviderConfig,
   // Runtime config
   AuthServerRuntimeConfig,
   AuthPublicRuntimeConfig,
