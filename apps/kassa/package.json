@@ -27,6 +27,7 @@
     "@fyit/crouton-charts": "workspace:*",
     "@fyit/crouton-core": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
+    "@fyit/crouton-editor": "workspace:*",
     "@fyit/crouton-email": "workspace:*",
     "@fyit/crouton-events": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
