@@ -96,7 +96,7 @@ async function fetchAllowed(requestFetch: RequestFetch, teamSlug: string, action
  * Allow the navigation only when every action is allowed in the route's team.
  * Signed out → login redirect; super-admins skip the check; refused → 403.
  */
-export async function checkRouteCan(to: RouteLike | RouteLocationNormalized, actions: string[]) {
+export async function checkRouteCan(to: RouteLike, actions: string[]) {
   const { data: sessionData, isPending, isAuthenticated } = useSession()
   const { switchTeamBySlug } = useTeam()
   // Taken before any await — see the header comment.

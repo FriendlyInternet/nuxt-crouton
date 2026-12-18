@@ -94,7 +94,7 @@ async function mountScreen(
   if (o.activeTeam) {
     router.beforeEach((to) => {
       o.log?.push('beforeEach')
-      if (typeof to.params.team === 'string') o.activeTeam!.value = to.params.team
+      if ('team' in to.params && typeof to.params.team === 'string') o.activeTeam!.value = to.params.team
     })
   }
   await router.push('/admin/a/look')
