@@ -277,14 +277,25 @@ export function readMainSessionFiles(dir) {
     .map((e) => path.join(dir, e.name))
 }
 
-/** Main-session cost (top-level *.jsonl only) + each helper once from its subagent meta. */
-function priceRun(metas, sessionDir) {
+/**
+ * Main-session cost (top-level *.jsonl only) + each helper once from its subagent meta.
+ * `split` breaks `tokens` into input/output/cacheRead/cacheWrite; `mainFiles` counts the main
+ * session files read, so a run with no session can be told apart from a zero-token one (#5478).
+ */
+export function priceRun(metas, sessionDir) {
   let usd = 0, estimatedUsd = 0, tokens = 0, turns = 0, model = null
-  for (const f of readMainSessionFiles(sessionDir)) {
+  const split = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const addSplit = (s) => {
+    split.input += s?.input || 0; split.output += s?.output || 0
+    split.cacheRead += s?.cacheRead || 0; split.cacheWrite += s?.cacheWrite || 0
+  }
+  const mainFiles = readMainSessionFiles(sessionDir)
+  for (const f of mainFiles) {
     let text = ''
     try { text = fs.readFileSync(f, 'utf8') } catch { continue }
     const r = costFromText(text)
     usd += r.usd; estimatedUsd += r.estimatedUsd; tokens += r.tokens; turns += r.turns
+    addSplit(r.split)
     model = r.model || model
   }
   for (const m of metas) {
@@ -297,10 +308,21 @@ function priceRun(metas, sessionDir) {
       usd += est; estimatedUsd += est
     }
     tokens += t
+    addSplit(o.tokens)
     turns += o.turns ?? 0
     model = o.model || model
   }
-  return { usd: Math.round(usd * 1e6) / 1e6, tokens, turns, model, estimatedUsd: Math.round(estimatedUsd * 1e6) / 1e6 }
+  return { usd: Math.round(usd * 1e6) / 1e6, tokens, split, turns, model, estimatedUsd: Math.round(estimatedUsd * 1e6) / 1e6, mainFiles: mainFiles.length }
+}
+
+/**
+ * The `$GITHUB_OUTPUT` line carrying a run's token split (#5478), or null when no main session
+ * file was read — so a missing session never reports zeros.
+ */
+export function usageOutputLine(cost) {
+  if (!cost || !cost.mainFiles) return null
+  const s = cost.split || {}
+  return 'usage=' + JSON.stringify({ input: s.input || 0, output: s.output || 0, cacheRead: s.cacheRead || 0, cacheWrite: s.cacheWrite || 0, turns: cost.turns || 0 })
 }
 
 /**
@@ -356,6 +378,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(JSON.stringify(runOutcomeToLedgerRecord(subagentMetaToRunOutcome(m))))
     }
   } else {
+    // Token split → step output, written even when there is no trace to print (#5478).
+    if (process.env.GITHUB_OUTPUT) {
+      try {
+        const line = usageOutputLine(priceRun(readSubagentMetas(dir), sessionDir))
+        if (line) fs.appendFileSync(process.env.GITHUB_OUTPUT, line + '\n')
+      } catch { /* never change the exit code */ }
+    }
     const trace = buildPiTrace(dir, { sessionDir })
     if (!trace) { console.error('no subagent metas and no skill loads found'); process.exit(1) }
     console.log(JSON.stringify(trace.meta))

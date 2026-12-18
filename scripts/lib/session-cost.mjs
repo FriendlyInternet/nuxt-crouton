@@ -59,6 +59,22 @@ function piTokens(u) {
   return n(u?.input) + n(u?.output) + n(u?.cacheRead) + n(u?.cacheWrite)
 }
 
+/**
+ * One turn's tokens split into input/output/cacheRead/cacheWrite (#5478). Sums the claude-shape
+ * fields the way tokensForUsage does plus the pi-shape fields the way piTokens does, so the four
+ * parts always add up to `tokensForUsage(u) + piTokens(u)`.
+ */
+function splitForUsage(u) {
+  const c = (v) => Number(v) || 0 // same coercion as anthropic-pricing tokensForUsage
+  const p = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0) // same as piTokens
+  return {
+    input: c(u?.input_tokens) + p(u?.input),
+    output: c(u?.output_tokens) + p(u?.output),
+    cacheRead: c(u?.cache_read_input_tokens) + p(u?.cacheRead),
+    cacheWrite: c(u?.cache_creation_input_tokens) + p(u?.cacheWrite),
+  }
+}
+
 /** Yield each billable assistant turn from raw NDJSON text. */
 export function* usageTurns(text) {
   for (const line of String(text).split('\n')) {
@@ -68,12 +84,14 @@ export function* usageTurns(text) {
 }
 
 /**
- * Sum a session's cost from its NDJSON text. Returns {usd, tokens, turns, model, exact}.
+ * Sum a session's cost from its NDJSON text. Returns {usd, tokens, split, turns, model, exact};
+ * `split` ({input,output,cacheRead,cacheWrite}) always adds up to `tokens` (#5478).
  * `exact` is false if any turn had to be priced from tokens (i.e. a claude/computed session).
  */
 // fallow-ignore-next-line complexity -- linear accumulation over turns; the branch count is the exact-vs-computed pick + the dedup guard, not nesting. Covered by session-cost.test.mjs (#1268)
 export function costFromText(text) {
   let usd = 0, estimatedUsd = 0, tokens = 0, turns = 0, model = null, exact = true
+  const split = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const seen = new Set() // dedup claude's repeated message.id logs; pi turns have no id → always count
   for (const { usage, model: m, id } of usageTurns(text)) {
     if (id) {
@@ -95,10 +113,12 @@ export function costFromText(text) {
       exact = false
     }
     tokens += tokensForUsage(usage) + piTokens(usage)
+    const s = splitForUsage(usage)
+    split.input += s.input; split.output += s.output; split.cacheRead += s.cacheRead; split.cacheWrite += s.cacheWrite
     turns++
     model = m || model
   }
-  return { usd: Math.round(usd * 1e6) / 1e6, estimatedUsd: Math.round(estimatedUsd * 1e6) / 1e6, tokens, turns, model, exact }
+  return { usd: Math.round(usd * 1e6) / 1e6, estimatedUsd: Math.round(estimatedUsd * 1e6) / 1e6, tokens, split, turns, model, exact }
 }
 
 /** Same as costFromText but reads the file (returns a zero row on any read error). */
@@ -107,7 +127,7 @@ export function costFromFile(file) {
   try {
     text = fs.readFileSync(file, 'utf8')
   } catch {
-    return { usd: 0, estimatedUsd: 0, tokens: 0, turns: 0, model: null, exact: true }
+    return { usd: 0, estimatedUsd: 0, tokens: 0, split: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, turns: 0, model: null, exact: true }
   }
   return costFromText(text)
 }

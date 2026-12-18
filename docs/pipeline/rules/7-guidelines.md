@@ -138,7 +138,7 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 
 ## Run records
 
-- **Seven agent workflows write what each run produced, or "nothing".** Why: a green run may have done nothing. ([#3251](https://github.com/FriendlyInternet/nuxt-crouton/issues/3251), record-run.mjs)
+- **Seven agent workflows write what each run produced, or "nothing".** Why: a green run may have done nothing. ([#3251](https://github.com/FriendlyInternet/nuxt-crouton/issues/3251), record-run.mjs) Build, plan, revise and split runs also store how many tokens they used (input, output, cache read, cache write); `node scripts/token-totals.mjs --records-dir <dir>` adds them up per day and step. ([#5478](https://github.com/FriendlyInternet/nuxt-crouton/issues/5478))
 - **A ticket rewrite counts as an edit, not "nothing".** Its note on the epic carries `<!-- ticket-rewrite:<n>,… -->`; the record shows `produced: ["edit"]` and the rewritten tickets in `produced_refs`. Why: 60 of 64 rewrite runs read as "nothing" and skewed the postmortem numbers. ([#5122](https://github.com/FriendlyInternet/nuxt-crouton/issues/5122), run-outcome.mjs)
 - **Stored on a separate branch, `pipeline-data`.** Run records, plan rounds, hourly numbers and numbers per epic. The postmortem and the pipeline review read from it.
 - **Weekly numbers, the size count and changelogs reach main through small PRs that merge themselves.** Why: the pipeline bot's bypass on main had to go. ([#3490](https://github.com/FriendlyInternet/nuxt-crouton/issues/3490))
