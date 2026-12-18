@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { withLeadingSlash } from 'ufo'
 import { pageBodyText } from '../../utils/doc-text'
 
 export default defineMcpTool({
@@ -11,15 +12,13 @@ export default defineMcpTool({
     const { queryCollection } = await import('@nuxt/content/server')
     const { useEvent } = await import('nitropack/runtime')
 
-    // Normalize path
-    const normalizedPath = path.startsWith('/') ? path : `/${path}`
+    // Exact match (#5458): a "contains" match returned a child page for a section path.
+    // Content's .path() strips a trailing slash, so "/fundamentals/" and "fundamentals" both resolve.
+    const normalizedPath = withLeadingSlash(path)
 
-    const results = await queryCollection(useEvent(), 'docs')
-      .where('path', 'LIKE', `%${normalizedPath}%`)
-      .limit(1)
-      .all()
+    const doc = await queryCollection(useEvent(), 'docs').path(normalizedPath).first()
 
-    if (results.length === 0) {
+    if (!doc) {
       return {
         content: [{
           type: 'text' as const,
@@ -27,8 +26,6 @@ export default defineMcpTool({
         }]
       }
     }
-
-    const doc = results[0]
 
     const bodyText = pageBodyText(doc)
 
