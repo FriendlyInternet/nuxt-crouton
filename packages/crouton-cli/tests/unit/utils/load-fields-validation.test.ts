@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateField, ALLOWED_FIELD_KEYS } from '../../../lib/utils/load-fields.ts'
+import { validateField, fieldNameProblem, ALLOWED_FIELD_KEYS } from '../../../lib/utils/load-fields.ts'
 import { jsString, htmlAttr, jsLiteral } from '../../../lib/utils/helpers.ts'
 
 const types = new Set(['string', 'number', 'text'])
@@ -16,6 +16,20 @@ describe('validateField (#2732)', () => {
 
   it.each(['id', 'owner', 'path', 'order', 'depth', 'parentId', 'teamId', 'createdAt', 'translations'])('rejects reserved name %s', (name) => {
     expect(() => check(name)).toThrow(/collides with a system field/)
+  })
+
+  // covers: T4
+  it('fieldNameProblem gives the reason without the name (#5465)', () => {
+    expect(fieldNameProblem('first_name')).toBeNull()
+    const reserved = fieldNameProblem('teamId')
+    const invalid = fieldNameProblem('1abc')
+    expect(reserved).toMatch(/^collides with a system field/)
+    expect(invalid).toMatch(/^must match/)
+    // The reason lists every reserved name, so check the quoted field name is absent.
+    expect(reserved).not.toContain('"teamId"')
+    expect(invalid).not.toContain('1abc')
+    expect(() => check('teamId')).toThrow(/^Field "teamId" collides with a system field: /)
+    expect(() => check('1abc')).toThrow(/^Invalid field name "1abc": must match /)
   })
 
   it('rejects unknown types, naming the field', () => {

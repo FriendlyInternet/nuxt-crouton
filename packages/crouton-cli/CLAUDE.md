@@ -548,7 +548,7 @@ collection path and wrote an import to a `users` collection nobody created.
 
 ### Field Meta Properties
 
-`validateField` refuses any field-level key outside `ALLOWED_FIELD_KEYS` (`type`, `meta`, `refTarget`, `refScope`) and any `meta` key outside `ALLOWED_META_KEYS` (both in `lib/utils/load-fields.ts`, #3165). The docs connector's `validate_schema` imports the same two lists.
+`validateField` refuses any field-level key outside `ALLOWED_FIELD_KEYS` (`type`, `meta`, `refTarget`, `refScope`) and any `meta` key outside `ALLOWED_META_KEYS` (both in `lib/utils/load-fields.ts`, #3165). The docs connector's `validate_schema` imports the same two lists, and `fieldNameProblem` for the field-name rule (#5465).
 
 | Property | Type | Description |
 |----------|------|-------------|

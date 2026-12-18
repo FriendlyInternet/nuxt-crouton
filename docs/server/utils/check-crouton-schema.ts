@@ -1,7 +1,8 @@
 // The docs connector's schema checker (validate_schema, #3165).
 // The allowed keys come from the generator itself, so this can never say "valid" to a key
-// crouton-cli ignores or refuses — consume the list, don't fork it.
-import { ALLOWED_FIELD_KEYS, ALLOWED_META_KEYS } from '@fyit/crouton-cli/lib/utils/load-fields.ts'
+// crouton-cli ignores or refuses — consume the list, don't fork it. The field-name rule
+// (allowed characters, reserved system names) comes from the generator too (#5465).
+import { ALLOWED_FIELD_KEYS, ALLOWED_META_KEYS, fieldNameProblem } from '@fyit/crouton-cli/lib/utils/load-fields.ts'
 import { getTypeMapping } from '@fyit/crouton-cli/lib/utils/manifest-loader'
 // The field types come from the same manifests the generator reads (loadFields → typeMapping).
 // Imported, not discovered: the deployed docs Worker can't scan the filesystem at runtime.
@@ -125,9 +126,8 @@ export function checkCroutonSchema(schema: Record<string, any>): SchemaCheck {
   const result: SchemaCheck = { errors: [], warnings: [] }
   for (const [fieldName, fieldDef] of Object.entries(schema)) {
     const prefix = (msg: string) => `Field "${fieldName}": ${msg}`
-    if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(fieldName)) {
-      result.errors.push(prefix('Name must start with a letter and contain only alphanumeric characters'))
-    }
+    const nameProblem = fieldNameProblem(fieldName)
+    if (nameProblem) result.errors.push(prefix(nameProblem))
     if (!isPlainObject(fieldDef)) {
       result.errors.push(prefix('Definition must be an object'))
       continue

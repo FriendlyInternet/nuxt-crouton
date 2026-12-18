@@ -3,6 +3,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getTypeMapping } from '@fyit/crouton-cli/lib/utils/manifest-loader'
+import { validateField } from '@fyit/crouton-cli/lib/utils/load-fields.ts'
 import coreManifest from '../../packages/crouton-core/crouton.manifest.ts'
 import assetsManifest from '../../packages/crouton-assets/crouton.manifest.ts'
 import editorManifest from '../../packages/crouton-editor/crouton.manifest.ts'
@@ -121,6 +122,28 @@ describe('checkCroutonSchema (#3165)', () => {
     expect(checkCroutonSchema({ items: { type: 'repeater' } }).warnings[0]).toMatch(/meta\.properties/)
   })
 
+  // covers: T1
+  it.each(['first_name', '_private', 'teamId', 'owner', 'createdAt', 'order', 'translations', '1abc', 'my-field', 'title'])(
+    'agrees with the generator on field name %j (#5465)',
+    (name) => {
+      let generatorRefuses = false
+      try {
+        validateField(name, { type: 'string' }, new Set(VALID_FIELD_TYPES))
+      } catch {
+        generatorRefuses = true
+      }
+      expect(checkCroutonSchema({ [name]: { type: 'string' } }).errors.length > 0).toBe(generatorRefuses)
+    }
+  )
+
+  // covers: T2
+  it('names a reserved field once, with the generator\'s reason (#5465)', () => {
+    const { errors } = checkCroutonSchema({ teamId: { type: 'string' } })
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/^Field "teamId": collides with a system field: /)
+    expect(errors[0]!.split('"teamId"')).toHaveLength(2)
+  })
+
   it('every get_example_schema example passes', () => {
     for (const [name, { schema }] of Object.entries(EXAMPLE_SCHEMAS)) {
       expect(checkCroutonSchema(schema), name).toEqual({ errors: [], warnings: [] })
@@ -155,6 +178,14 @@ describe('validate_schema tool handler (#3165)', () => {
   it('says valid for the corrected schema', async () => {
     const { content } = await handler({ schema: JSON.stringify(bikeRentalFixed) })
     expect(content[0]!.text).toMatch(/Schema is valid!/)
+  })
+
+  // covers: T5
+  it('accepts first_name and refuses teamId, as the generator does (#5465)', async () => {
+    const { content } = await handler({ schema: JSON.stringify({ first_name: { type: 'string' }, teamId: { type: 'string' } }) })
+    expect(content[0]!.text).toMatch(/Validation Errors\*\* \(1\)/)
+    expect(content[0]!.text).toMatch(/Field "teamId": collides with a system field/)
+    expect(content[0]!.text).not.toMatch(/first_name/)
   })
 
   it('says valid for image and alias-typed fields', async () => {
