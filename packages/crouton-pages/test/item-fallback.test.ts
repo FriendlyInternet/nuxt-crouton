@@ -4,13 +4,37 @@
  * sees a plain page: title, summary, image and (on a binder) a back link. Never the
  * admin CroutonDetail's edit button, ids, other fields, dates or a JSON dump.
  *
- * Mounts the real ItemFallback.vue (vitest.config.ts compiles it); its Nuxt
+ * Mounts the real ItemFallback.vue, compiled here (same as
+ * item-view-renderers.test.ts) so vitest.config.ts stays untouched; its Nuxt
  * auto-imports are stubbed as globals.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest'
 import { mount } from '@vue/test-utils'
+import * as Vue from 'vue'
 import { computed, defineComponent, h } from 'vue'
-import ItemFallback from '../app/components/ItemFallback.vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parse, compileScript } from 'vue/compiler-sfc'
+import { transformWithEsbuild } from 'vite'
+
+async function loadSfc(rel: string) {
+  const filename = resolve(__dirname, rel)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
+  const script = compileScript(descriptor, { id: rel, inlineTemplate: true })
+  const { code } = await transformWithEsbuild(script.content, filename, { loader: 'ts', format: 'cjs' })
+  const module = { exports: {} as any }
+  const load = new Function('require', 'module', 'exports', code)
+  load((id: string) => {
+    if (id !== 'vue') throw new Error(`unexpected import ${id} in ${rel}`)
+    return Vue
+  }, module, module.exports)
+  return module.exports.default
+}
+
+let ItemFallback: any
+beforeAll(async () => {
+  ItemFallback = await loadSfc('../app/components/ItemFallback.vue')
+})
 
 const UButton = defineComponent({
   name: 'UButton',
