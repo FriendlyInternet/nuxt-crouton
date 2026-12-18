@@ -326,7 +326,7 @@ const rollbackBulkCmd = defineCommand({
 // ─── doctor ────────────────────────────────────────────────────────
 
 const doctorCmd = defineCommand({
-  meta: { name: 'doctor', description: 'Validate an existing crouton app (checks deps, wrangler, stubs, schema)' },
+  meta: { name: 'doctor', description: 'Validate an existing crouton app (checks deps, stubs, schema)' },
   args: {
     dir: { type: 'positional', description: 'App directory to check', required: false },
   },

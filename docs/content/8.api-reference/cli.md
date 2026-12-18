@@ -102,7 +102,7 @@ Bulk rollback operations (layer, config, or multiple collections)
 
 ## doctor
 
-Validate an existing crouton app (checks deps, wrangler, stubs, schema)
+Validate an existing crouton app (checks deps, stubs, schema)
 
 | Argument | Type | Alias | Default | Description |
 | --- | --- | --- | --- | --- |
