@@ -1,5 +1,7 @@
 // Smoke test for the docs MCP tools. Usage: node scripts/mcp-smoke.mjs [baseUrl]
 const base = process.argv[2] || 'http://localhost:3002'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 let id = 0
 async function call(name, args = {}) {
   const res = await fetch(`${base}/mcp`, {
@@ -22,6 +24,19 @@ async function readResource(uri) {
   const line = raw.startsWith('{') ? raw : raw.split('\n').find(l => l.startsWith('data:'))?.slice(5)
   return (JSON.parse(line).result?.contents || []).map(c => c.text).join('\n')
 }
+// CI plan-checks runs this with nothing listening: boot the docs dev server ourselves for a local base URL.
+async function reachable() {
+  // While `nuxt dev` boots it answers every route with 503 "Starting Nuxt..." — only 2xx means ready.
+  try { return (await fetch(`${base}/llms-full.txt`)).ok } catch { return false }
+}
+let devServer
+const { hostname, port } = new URL(base)
+if (!(await reachable()) && ['localhost', '127.0.0.1'].includes(hostname)) {
+  devServer = spawn('npx', ['nuxt', 'dev', '--port', port || '3002'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'ignore'
+  })
+  for (let i = 0; i < 90 && !(await reachable()); i++) await new Promise(r => setTimeout(r, 2000))
+}
 let failed = 0
 function check(label, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${ok ? '' : ` — ${detail.slice(0, 200)}`}`)
@@ -41,6 +56,39 @@ await run('get_page', async () => {
   const r = await call('get_page', { path: '/getting-started/installation' })
   check('get_page', !r.isError && r.text.includes('Nuxt 4') && !r.text.includes('Page not found') && !r.text.includes('Content not available')
     && r.text.includes('npx -y @fyit/crouton-cli init my-app') && !r.text.includes('cd apps/'), r.text)
+})
+// #5458: get_page matches the exact path, so a section path returns the section's own page.
+const isFundamentals = r => !r.isError && r.text.startsWith('# Fundamentals') && r.text.includes('**Path:** /fundamentals\n')
+// covers: T1 (#5458)
+await run('get_page /fundamentals', async () => {
+  const r = await call('get_page', { path: '/fundamentals' })
+  check('get_page /fundamentals is the overview', isFundamentals(r), r.text)
+})
+// covers: T2 (#5458)
+await run('get_page every listed page', async () => {
+  const list = await call('list_sections')
+  const paths = list.text.split('\n').map(l => l.match(/^\s*- \*\*.+?\*\* \((\/[^)]*)\)/)?.[1]).filter(Boolean)
+  check('list_sections lists pages', paths.length > 0, list.text)
+  for (const p of paths) {
+    const r = await call('get_page', { path: p })
+    check(`get_page ${p} is itself`, !r.isError && r.text.includes(`**Path:** ${p}\n`), r.text)
+  }
+})
+// covers: T3 (#5458)
+for (const p of ['/fundamentals/', 'fundamentals']) {
+  await run(`get_page ${p}`, async () => {
+    const r = await call('get_page', { path: p })
+    check(`get_page ${p} is the overview`, isFundamentals(r), r.text)
+  })
+}
+await run('get_page /fundamentals/nope', async () => {
+  const r = await call('get_page', { path: '/fundamentals/nope' })
+  check('get_page /fundamentals/nope is not found', r.text.includes('Page not found'), r.text)
+})
+// covers: T4 (#5458)
+await run('get_page /fundamentals/coll', async () => {
+  const r = await call('get_page', { path: '/fundamentals/coll' })
+  check('get_page /fundamentals/coll is not found', r.text.includes('Page not found') && !r.text.includes('**Path:** /fundamentals/collections'), r.text)
 })
 // The resource is read from the Getting started pages (#3168), so it names what those pages
 // name (crouton init, crouton config) and none of the old copy's inventions.
@@ -265,4 +313,5 @@ await run('llms-full.txt', async () => {
   const res = await fetch(`${base}/llms-full.txt`)
   check('GET /llms-full.txt', res.status === 200, `status ${res.status}`)
 })
+devServer?.kill()
 process.exit(failed ? 1 : 0)
