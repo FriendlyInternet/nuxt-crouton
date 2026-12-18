@@ -5,7 +5,8 @@
 import { describe, it, expect } from 'vitest'
 import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree, LayoutNested } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
-import { withDefaultSource, withDefaultSources } from '../layout-sources'
+import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
+import { liftNestedSources, withDefaultSource, withDefaultSources } from '../layout-sources'
 
 const def = (id: string, source?: string) => ({ id, name: id, description: '', icon: '', component: id, ...(source ? { source } : {}) })
 const blocks: CroutonLayoutBlockRegistry = {
@@ -68,5 +69,81 @@ describe('withDefaultSources (#5206)', () => {
   // covers: T2
   it('withDefaultSource fills a single leaf', () => {
     expect(withDefaultSource(leaf('products'), blocks)).toEqual({ type: 'leaf', blockId: 'products', source: 'sales' })
+  })
+})
+
+describe('liftNestedSources (#5338)', () => {
+  type Sources = LayoutTree['sources']
+  const personal = { options: { scope: 'personal' } }
+  const team = { options: { scope: 'team' } }
+  const nest = (root: LayoutNode, extra: Partial<LayoutTree> = {}): LayoutNested => ({ type: 'nested', layout: tree(root, extra) })
+
+  /** No `sources` key on any nested layout, at any depth. */
+  // A root holds a `sources` key only inside a nested layout (leaves and splits have none).
+  const noInnerSources = (node: LayoutNode): boolean => !JSON.stringify(node).includes('"sources"')
+
+  /** The box before == the lifted box saved as a block: same stores, no sources inside. */
+  function expectSameStores(root: LayoutNode, sources: Sources) {
+    const lifted = liftNestedSources(root, sources)
+    const before = collectLayoutStores(tree(root, sources ? { sources } : {}))
+    const saved: LayoutNested = { type: 'nested', ref: 'saved-block-x', layout: tree(lifted.root) }
+    const after = collectLayoutStores(tree(saved, lifted.sources ? { sources: lifted.sources } : {}))
+    expect(after).toEqual(before)
+    expect(noInnerSources(lifted.root)).toBe(true)
+    return lifted
+  }
+
+  // covers: T12
+  it('(a) a root of plain leaves comes back as the same root and the same sources', () => {
+    const root = split(leaf('calendar', 'bookings'), leaf('plain', 'bookings'))
+    const sources = { bookings: personal }
+    const out = expectSameStores(root, sources)
+    expect(out.root).toBe(root)
+    expect(out.sources).toBe(sources)
+    expect(liftNestedSources(root, undefined).sources).toBeUndefined()
+  })
+
+  // covers: T12
+  it('(b) a nested setting the box lacks moves onto the box and leaves the copy', () => {
+    const root = split(nest(leaf('plain', 'bookings'), { sources: { bookings: personal } }), leaf('calendar', 'bookings'))
+    const out = expectSameStores(root, undefined)
+    expect(out.sources).toEqual({ bookings: personal })
+    expect(collectLayoutStores(tree(root))).toEqual([{ source: 'bookings', options: { scope: 'personal' } }])
+  })
+
+  // covers: T12
+  it('(c) a key the box already names keeps the box entry (with or without options)', () => {
+    const root = split(nest(leaf('plain', 'bookings'), { sources: { bookings: personal } }), leaf('calendar', 'bookings'))
+    const withTeam = { bookings: team }
+    expect(expectSameStores(root, withTeam).sources).toBe(withTeam)
+    const bare = { bookings: {} }
+    expect(expectSameStores(root, bare).sources).toBe(bare)
+  })
+
+  // covers: T12
+  it('(d) two levels: the outer nested level wins', () => {
+    const innerMost = nest(leaf('plain', 'bookings'), { sources: { bookings: personal } })
+    const root = nest(split(innerMost, leaf('calendar', 'bookings')), { sources: { bookings: team } })
+    expect(expectSameStores(root, undefined).sources).toEqual({ bookings: team })
+  })
+
+  // covers: T12
+  it('(e) two sibling nested nodes: the first in walk order wins', () => {
+    const root = split(
+      nest(leaf('plain', 'bookings'), { sources: { bookings: team } }),
+      nest(leaf('calendar', 'bookings'), { sources: { bookings: personal, 'sales': {} } }),
+    )
+    expect(expectSameStores(root, undefined).sources).toEqual({ bookings: team, sales: {} })
+  })
+
+  // covers: T12
+  it('(f) a nested node inside a nested tree\'s breakpoint root is lifted too', () => {
+    const deep = nest(leaf('plain', 'bookings#2'), { sources: { 'bookings#2': personal } })
+    const root = split(
+      leaf('calendar', 'bookings'),
+      nest(leaf('plain', 'bookings'), { breakpoints: [{ minWidth: 600, root: split(deep) }] }),
+    )
+    const out = expectSameStores(root, { bookings: team })
+    expect(out.sources).toEqual({ bookings: team, 'bookings#2': personal })
   })
 })

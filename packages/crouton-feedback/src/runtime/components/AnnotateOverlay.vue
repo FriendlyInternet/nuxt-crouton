@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useToast } from '#imports'
+import { useToast, useRuntimeConfig } from '#imports'
 import { useAnnotate } from '../composables/useAnnotate'
+import { DEFAULT_NOTE_TARGET, NOTE_TARGET_ITEMS, noteTargetHint, targetToSend } from '../overlay/noteTarget'
+import type { NoteTarget } from '../overlay/noteTarget'
 
 /**
  * Annotate overlay — the highlight outline + comment panel for the Annotate
@@ -14,11 +16,20 @@ const { selecting, hover, panel, sending, closePanel, send } = useAnnotate()
 // Called here, in setup: useToast() uses inject(), which does not work after an await.
 const toast = useToast()
 
+// Only a per-PR preview build shows the This PR / New ticket switch (#5433).
+const preview = useRuntimeConfig().public.croutonFeedbackPreview === true
+
 const text = ref('')
-watch(panel, (p) => { if (p) text.value = '' })
+const choice = ref<NoteTarget>(DEFAULT_NOTE_TARGET)
+watch(panel, (p) => {
+  if (p) {
+    text.value = ''
+    choice.value = DEFAULT_NOTE_TARGET
+  }
+})
 
 function onSend(): void {
-  if (text.value.trim()) send(text.value, t => toast.add(t))
+  if (text.value.trim()) send(text.value, t => toast.add(t), targetToSend(preview, choice.value))
 }
 </script>
 
@@ -49,6 +60,12 @@ function onSend(): void {
           placeholder="What should change here?"
           class="w-full"
         />
+        <div v-if="preview" class="mt-2">
+          <UTabs v-model="choice" :items="NOTE_TARGET_ITEMS" size="xs" :content="false" class="w-full" />
+          <p class="mt-1 text-xs text-muted">
+            {{ noteTargetHint(choice) }}
+          </p>
+        </div>
         <div class="mt-2 flex justify-end gap-2">
           <UButton color="neutral" variant="ghost" size="sm" :disabled="sending" @click="closePanel">
             Cancel

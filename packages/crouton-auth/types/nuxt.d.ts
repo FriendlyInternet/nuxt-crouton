@@ -2,15 +2,15 @@
  * Nuxt Type Augmentation for @crouton/auth
  *
  * Provides proper typing for useRuntimeConfig() when using @crouton/auth.
- * This ensures the CroutonAuthConfig type is correctly recognized in
- * components, composables, and other code.
+ * The public copy is `PublicCroutonAuthConfig` (OAuth provider names only);
+ * the full OAuth settings live server-only in `runtimeConfig.auth.oauth` (#5457).
  */
-import type { CroutonAuthConfig, AuthServerRuntimeConfig } from './config'
+import type { PublicCroutonAuthConfig, AuthServerRuntimeConfig } from './config'
 
 declare module 'nuxt/schema' {
   interface PublicRuntimeConfig {
     crouton?: {
-      auth?: CroutonAuthConfig
+      auth?: PublicCroutonAuthConfig
     }
   }
 
@@ -23,7 +23,7 @@ declare module 'nuxt/schema' {
 declare module '@nuxt/schema' {
   interface PublicRuntimeConfig {
     crouton?: {
-      auth?: CroutonAuthConfig
+      auth?: PublicCroutonAuthConfig
     }
   }
 

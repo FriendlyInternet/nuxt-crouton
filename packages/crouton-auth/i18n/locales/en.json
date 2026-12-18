@@ -27,7 +27,7 @@
       "missingRequest": "This request is no longer valid. Start the connection again from the app.",
       "failed": "Could not send your answer. Try again."
     },
-    "resetLinkSentDescription": "We sent a password reset link to your email. Click the link to reset your password.",
+    "resetLinkSentDescription": "If an account exists for this address, we've sent a password reset link. Click the link to reset your password.",
     "inviteOnly": {
       "title": "{app} is invite-only",
       "description": "Ask a team for an invite. Already have an account? Sign in.",
@@ -108,7 +108,7 @@
     "goHome": "Go home",
     "or": "or",
     "magicLinkSentTo": "We sent a magic link to",
-    "resetLinkSentTo": "We sent a password reset link to",
+    "resetLinkSentTo": "If an account exists for this address, we've sent a reset link to",
     "passwordResetSuccessDescription": "Your password has been reset successfully.",
     "passwordResetFailed": "Password reset failed",
     "signedOut": "Signed out",

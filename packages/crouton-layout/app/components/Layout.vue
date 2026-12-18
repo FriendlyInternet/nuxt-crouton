@@ -28,15 +28,17 @@ import {
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
-import { withDefaultSource } from '../utils/layout-sources'
+import { collectDrawnLayoutStores, liftNestedSources, withDefaultSource } from '../utils/layout-sources'
 import {
   dropWithGroup,
   groupColor,
   layoutGroups,
   newGroupSource,
+  placeSavedBlock,
   pruneOrphanSources,
   setLeafSource,
   LAYOUT_GROUPS_KEY,
+  type SavedLayoutBlock,
   type StoreFeeds,
 } from '../utils/layout-groups'
 import { layoutStoreId } from '../composables/useLayoutStoreScope'
@@ -76,6 +78,21 @@ const { t } = useT()
 const storeRegistry = useCroutonLayoutStoreRegistry()
 const storeFeeds: StoreFeeds = (storeId, blockId) => !!storeRegistry.get(storeId)?.feeds?.[blockId]
 
+// The team's saved blocks (#5426): listed first in the inserter, placed as a `nested`
+// copy. Client-only, and only while editing — a read-only (signed-out) page never asks.
+const { getTeamId } = useTeamContext()
+const savedTeam = getTeamId()
+const { data: savedRows, refresh: refreshSaved } = useFetch<SavedLayoutBlock[]>(
+  `/api/teams/${savedTeam}/crouton-layouts`,
+  {
+    key: `crouton-saved-blocks:${savedTeam}`,
+    server: false,
+    immediate: props.editable && !!savedTeam,
+    default: () => [],
+  },
+)
+const savedById = computed(() => new Map((savedRows.value ?? []).map(r => [r.id, r])))
+
 // Local working copy of the root; synced from v-model, emitted on every edit.
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
 // The tree's store options (#3650) ride along untouched, so an edit never drops them.
@@ -99,18 +116,23 @@ function apply(next: LayoutNode | null) {
   emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
 }
 
-/** An edit that can remove a group's last leaf: drop that group's `sources` key too (#5264). */
+/** `n` with its blocks' default sources filled (never written back by itself). */
+const filled = (n: LayoutNode | null): LayoutNode | null => (n ? withDefaultSource(n, blocks.value) : null)
+
+/**
+ * An edit that can remove a group's last leaf: drop that group's `sources` key too
+ * (#5264). Read with default sources filled, so a saved block's leaves that name no
+ * source still keep their group (#5338).
+ */
 function applyEdit(next: LayoutNode | null) {
-  sources.value = pruneOrphanSources(sources.value, root.value, next)
+  sources.value = pruneOrphanSources(sources.value, filled(root.value), filled(next))
   apply(next)
 }
 
 // ---- Groups (#5264): a leaf's `source` is its group -----------------------
 // Read on the tree with default sources filled, so a leaf saved before its block
 // declared a source still counts in its group (never written back by itself).
-const filledRoot = computed<LayoutNode | null>(() =>
-  root.value ? withDefaultSource(root.value, blocks.value) : null,
-)
+const filledRoot = computed<LayoutNode | null>(() => filled(root.value))
 const groups = computed(() => layoutGroups(filledRoot.value))
 const groupIndex = computed(() => new Map(groups.value.map((src, i) => [src, i])))
 provide(LAYOUT_GROUPS_KEY, groupIndex)
@@ -123,6 +145,14 @@ const editApi: LayoutEditApi = {
   dragging,
   selectedPath,
   drop(path, blockId, edge) {
+    const saved = savedById.value.get(blockId)
+    if (saved) {
+      // `apply`, not `applyEdit`: `placeSavedBlock` already dropped the keys whose groups left.
+      const placed = placeSavedBlock(root.value, sources.value, path, edge, saved, blocks.value)
+      sources.value = placed.sources
+      apply(placed.root)
+      return
+    }
     applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selectedLeafFilled()))
   },
   remove(path) {
@@ -149,7 +179,11 @@ watch(
     }
     registerLayoutInserter({
       id: inserterId,
-      items: () => blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
+      // The team's saved blocks first (newest first, as the list endpoint sorts), then the registry.
+      items: () => [
+        ...(savedRows.value ?? []).map(r => ({ id: r.id, name: r.name, icon: r.icon, description: r.description ?? '' })),
+        ...blocksList.value.map(b => ({ id: b.id, name: b.name, icon: b.icon, description: b.description })),
+      ],
       add: (blockId) => {
         const tgt = layoutAddTarget(
           root.value,
@@ -274,6 +308,51 @@ function clearLayout() {
   apply(null)
   selectedPath.value = null
 }
+
+// ---- Save as block (#5338) -------------------------------------------------
+// Why « Save as block » is off right now (its tooltip), or null when it is on.
+const saveDisabledReason = computed<string | null>(() => {
+  if (!root.value) return t('layout.saveBlock.disabledEmpty')
+  if (root.value.type === 'nested' && root.value.ref) return t('layout.saveBlock.disabledAlready')
+  if (breakpoints.value?.length) return t('layout.saveBlock.disabledSizes')
+  return null
+})
+// What is saved: the box with every inner setting moved onto it, so the copy
+// carries no `sources` of its own and the box keeps loading the same data.
+const saveTree = computed<LayoutTree | null>(() => {
+  if (!root.value) return null
+  const lifted = liftNestedSources(root.value, sources.value)
+  return withTreeExtras(lifted.root, lifted.sources)
+})
+/** The block was saved: the box becomes one nested node pointing at it. */
+function onSaved({ id, name }: { id: string, name: string }) {
+  if (!root.value) return
+  const lifted = liftNestedSources(root.value, sources.value)
+  sources.value = lifted.sources
+  // `apply`, not `applyEdit`: the same groups are still drawn, one level down, so no key is pruned.
+  apply({ type: 'nested', ref: id, label: name, layout: { renderer: 'panes', root: lifted.root } })
+  selectedPath.value = null
+  // The new block joins the team's list (#5426).
+  refreshSaved()
+}
+
+// ---- Editor data scope for saved blocks (#5338) ----------------------------
+// A nested node's preview is a read-only renderer; with no scope above it, it
+// would make its own store copies with no options. So a box holding a nested
+// node wraps its canvas in a scope built from the box's `sources`.
+function containsNested(n: LayoutNode, depth = 0): boolean {
+  if (depth > 24) return false
+  if (n.type === 'nested') return true
+  return n.type === 'split' && n.children.some(c => containsNested(c, depth + 1))
+}
+const hasNested = computed(() => !!root.value && containsNested(root.value))
+const editorStores = computed(() =>
+  root.value
+    ? collectDrawnLayoutStores(withTreeExtras(root.value, sources.value, breakpoints.value, foldedOpen.value), blocks.value)
+    : [],
+)
+// Keyed by options too: the scope reads its stores once, and a group setting changes them.
+const storesKey = computed(() => JSON.stringify(editorStores.value))
 </script>
 
 <template>
@@ -305,6 +384,11 @@ function clearLayout() {
       >
         {{ previewing ? t('layout.block.edit') : t('layout.block.preview') }}
       </UButton>
+      <CroutonLayoutSaveAsBlock
+        :tree="saveTree"
+        :disabled-reason="saveDisabledReason"
+        @saved="onSaved"
+      />
       <UButton
         size="xs"
         variant="ghost"
@@ -369,6 +453,16 @@ function clearLayout() {
             <span>{{ t('layout.block.dropHere') }}</span>
           </div>
         </div>
+
+        <!-- Editable tree holding a saved block: its preview reads the box's data (#5338) -->
+        <!-- runtime-cost-ok: storesKey changes only when a group or a group setting changes; the store scope reads its stores once, so it must rebuild -->
+        <CroutonLayoutStoreScope
+          v-else-if="hasNested"
+          :key="storesKey"
+          :stores="editorStores"
+        >
+          <CroutonLayoutEditorPane :node="root" :path="[]" />
+        </CroutonLayoutStoreScope>
 
         <!-- Editable tree -->
         <CroutonLayoutEditorPane v-else :node="root" :path="[]" />

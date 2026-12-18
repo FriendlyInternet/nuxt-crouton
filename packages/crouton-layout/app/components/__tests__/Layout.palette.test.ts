@@ -14,6 +14,7 @@ import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
+import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
 import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
 
 const blocks: CroutonLayoutBlockRegistry = {
@@ -33,6 +34,9 @@ beforeEach(() => {
   vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
   // Layout.vue reads the store registry for groups (#5264); none registered here.
   vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({ get: () => undefined, list: () => [] }))
+  // …and the team's saved blocks (#5426); none here.
+  vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: vi.fn() }))
+  vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
 })
 
 const mounted: VueWrapper[] = []
@@ -53,7 +57,7 @@ function mountLayout(props: Record<string, unknown>, realPane = false) {
   const wrapper = mount(Layout, {
     props,
     global: realPane
-      ? { components: { CroutonLayoutEditorPane: LayoutEditorPane, TestBlock }, stubs: uiStubs }
+      ? { components: { CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, TestBlock }, stubs: uiStubs }
       : { stubs: { CroutonLayoutEditorPane: true, ...uiStubs } },
   })
   mounted.push(wrapper)

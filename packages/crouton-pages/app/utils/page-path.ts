@@ -183,6 +183,16 @@ export function buildBinderBasePath(opts: {
   })
 }
 
+/**
+ * The slug a binder list builds its item and back links from: the binder's full
+ * address (parents included) that the page route sends as `config.binderPath`
+ * (#4425), else the page's own slug (admin preview, homepage binder).
+ */
+export function binderListSlug(page: { slug: string, config?: Record<string, unknown> | null }): string {
+  const binderPath = page.config?.binderPath
+  return typeof binderPath === 'string' && binderPath ? binderPath : page.slug
+}
+
 function asObject(value: unknown): Record<string, any> {
   return value && typeof value === 'object' ? value as Record<string, any> : {}
 }

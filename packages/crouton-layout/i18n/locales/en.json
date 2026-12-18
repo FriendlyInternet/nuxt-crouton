@@ -42,7 +42,21 @@
       "replace": "Replace",
       "unknownBlock": "Unknown block:",
       "configure": "Configure {name}",
-      "remove": "Remove {name}"
+      "remove": "Remove {name}",
+      "saveAsBlock": "Save as block",
+      "savedBlock": "Saved block"
+    },
+    "saveBlock": {
+      "title": "Save as block",
+      "name": "Name",
+      "icon": "Icon",
+      "description": "Description",
+      "save": "Save",
+      "cancel": "Cancel",
+      "error": "Could not save the block",
+      "disabledEmpty": "Add a block first",
+      "disabledAlready": "This box is already a saved block",
+      "disabledSizes": "Remove the size checkpoints first"
     }
   }
 }

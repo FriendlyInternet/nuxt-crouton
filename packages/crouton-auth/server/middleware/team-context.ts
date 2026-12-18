@@ -13,7 +13,7 @@
  * for authorization checks.
  */
 import type { Team } from '../../types/auth'
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 import { getServerSession } from '../utils/useServerAuth'
 
 // Extend H3EventContext to include team
@@ -26,7 +26,7 @@ declare module 'h3' {
 }
 
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig().public.crouton?.auth as CroutonAuthConfig | undefined
+  const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
 
   // Skip for non-API routes (let Nuxt handle pages)
   const path = getRequestPath(event)

@@ -14,7 +14,7 @@ import { mapOrganizationToTeam } from '../../shared/utils/auth'
 import { useServerAuth, requireServerSession } from './useServerAuth'
 import { getAccessControl } from '../lib/access'
 import { seedTeamAdminRole } from '../lib/team-admin-role'
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 
 // Extended session type with organization plugin properties
 interface OrganizationSession {
@@ -296,7 +296,7 @@ export async function getUserTeams(event: H3Event): Promise<Team[]> {
  * @returns The default organization
  */
 export async function getOrCreateDefaultOrganization(event: H3Event): Promise<Team> {
-  const config = useRuntimeConfig().public.crouton?.auth as CroutonAuthConfig | undefined
+  const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
   const defaultTeamSlug = config?.teams?.defaultTeamSlug ?? 'default'
   const appName = config?.appName ?? 'Default Workspace'
 
@@ -395,7 +395,7 @@ export async function createPersonalWorkspace(event: H3Event, userId: string, us
  * @returns Whether user can create another team
  */
 export async function canUserCreateTeam(event: H3Event, userId: string, _userId?: string): Promise<boolean> {
-  const config = useRuntimeConfig().public.crouton?.auth as CroutonAuthConfig | undefined
+  const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
 
   // Check if team creation is allowed
   if (config?.teams?.allowCreate === false) {

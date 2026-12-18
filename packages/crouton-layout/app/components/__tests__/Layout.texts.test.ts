@@ -14,6 +14,7 @@ import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout
 import type { CroutonLayoutBlockRegistry, CroutonLayoutBlockDefinition } from '@fyit/crouton-core/app/types/layout-block'
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
+import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
 import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
 import en from '../../../i18n/locales/en.json'
 import nl from '../../../i18n/locales/nl.json'
@@ -56,6 +57,9 @@ beforeEach(() => {
   stubT(fr)
   // Layout.vue reads the store registry for groups (#5264); none registered here.
   vi.stubGlobal('useCroutonLayoutStoreRegistry', () => ({ get: () => undefined, list: () => [] }))
+  // …and the team's saved blocks (#5426); none here.
+  vi.stubGlobal('useFetch', () => ({ data: ref([]), refresh: vi.fn() }))
+  vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -93,7 +97,7 @@ function mountRealPane(modelValue: LayoutTree) {
   return mount(Layout, {
     props: { modelValue },
     global: {
-      components: { CroutonLayoutEditorPane: LayoutEditorPane, TestBlock },
+      components: { CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, TestBlock },
       stubs: uiStubs,
     },
   })
@@ -154,6 +158,8 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'configure', 'remove',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
+      // saved blocks (#5338)
+      'saveAsBlock', 'savedBlock',
     ].sort()
     for (const messages of [en, nl, fr] as Messages[]) {
       const block = (messages.layout as Messages).block as Messages

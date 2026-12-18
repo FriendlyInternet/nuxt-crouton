@@ -121,18 +121,8 @@ const showInMenuLabel = computed(() =>
         />
       </UTooltip>
 
-      <!-- Status dot -->
-      <UTooltip :text="statusStyle.label">
-        <span :class="['block size-2 rounded-full', statusStyle.dotColor]" />
-      </UTooltip>
-
-      <!-- Visibility icon -->
-      <UTooltip :text="visibilityStyle.label">
-        <UIcon
-          :name="visibilityStyle.icon"
-          class="size-3.5 text-muted"
-        />
-      </UTooltip>
+      <!-- Status dot + visibility icon (shared with the editor's ⋯ button, #5416) -->
+      <CroutonPagesStatusMark :status="item.status" :visibility="item.visibility" />
 
       <!-- Presence slot for collab badges -->
       <slot name="presence" />

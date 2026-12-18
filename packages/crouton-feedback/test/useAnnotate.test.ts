@@ -8,6 +8,7 @@ import { setConsoleVisit, resetConsoleVisit } from '../src/runtime/tools/console
 // covers: T3 (#5375) — every message goes to the caller's `notify` (a Nuxt UI toast).
 // covers: T1 (#5400) — every toast carries the crouton-ui class.
 // covers: T2 (#5400) — a tap on Open inside a toast with that class counts as ours.
+// covers: T2 (#5433) — Send puts the chosen target in the body, and no target key without one.
 const g = globalThis as Record<string, unknown>
 const original$fetch = g.$fetch
 
@@ -53,6 +54,24 @@ describe('useAnnotate send', () => {
     g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
     await a.send('hi', notify)
     expect(g.$fetch).toHaveBeenCalledOnce()
+  })
+
+  it('T2 (#5433): a target of issue is posted as target: issue', async () => {
+    g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
+    await a.send('hi', notify, 'issue')
+    expect(posted().target).toBe('issue')
+  })
+
+  it('T2 (#5433): a target of pr is posted as target: pr', async () => {
+    g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
+    await a.send('hi', notify, 'pr')
+    expect(posted().target).toBe('pr')
+  })
+
+  it('T2 (#5433): without a target the body has no target key', async () => {
+    g.$fetch = vi.fn(async () => ({ data: { ok: true }, error: null }))
+    await a.send('hi', notify)
+    expect('target' in posted()).toBe(false)
   })
 
   it('without a visit the body has no visit key', async () => {

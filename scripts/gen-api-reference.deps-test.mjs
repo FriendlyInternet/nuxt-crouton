@@ -93,6 +93,23 @@ test('server page lists list-exported utils and server types', () => {
   }
 })
 
+// ── field types a package brings (#5435): read from manifest `detects.fieldTypes` ──────────────
+// covers: T1
+test('fieldTypeNeedsOf reads detects.fieldTypes and the field-types page names the package', async () => {
+  const { fieldTypeNeedsOf } = await import('./gen-api-reference.mjs')
+  assert.deepEqual(fieldTypeNeedsOf(), [{ pkg: '@fyit/crouton-assets', types: ['image', 'file'] }])
+  const page = readPage('field-types.md')
+  const line = page.indexOf('`image`, `file`: extend `@fyit/crouton-assets`')
+  assert.ok(line > -1, 'field-types.md has no needs-a-package line for image/file')
+  assert.ok(line < page.indexOf('## Allowed'), 'the needs-a-package line must sit before ## Allowed')
+})
+
+// covers: T2
+test('--check fails when a manifest drops its detects.fieldTypes', () => {
+  // No other deps-test reads crouton-assets' manifest, so mutating it cannot race a parallel file.
+  expectStaleAfter('packages/crouton-assets/crouton.manifest.ts', "fieldTypes: ['image', 'file'],", 'fieldTypes: [],', /field-types\.md/)
+})
+
 // ── component-names (#3898): every manifest component name is one Nuxt registers ────────────
 // In this file (not their own) so they never overlap the manifest-rewriting tests above. The
 // --fresh test runs first and writes every .nuxt/components.d.ts; the tests after it reuse them.

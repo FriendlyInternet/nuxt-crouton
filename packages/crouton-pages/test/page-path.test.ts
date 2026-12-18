@@ -8,7 +8,8 @@ import {
   buildBinderItemPath,
   binderItemSegment,
   binderItemRedirectPath,
-  withItemSegment
+  withItemSegment,
+  binderListSlug
 } from '../app/utils/page-path'
 
 // #4191 — the one-language setting (hideLocaleInUrl).
@@ -156,6 +157,38 @@ describe('withItemSegment (#5377 case 9)', () => {
   // covers: T1
   it('no itemPaths → path unchanged', () => {
     expect(withItemSegment('about', undefined, 'en', 'en')).toBe('about')
+  })
+})
+
+// #4425 — a binder under a parent page links its items under the full address
+describe('binderListSlug — nested binder links (#4425)', () => {
+  const fwFr = { id: 'fw', slug: 'forest-walks', translations: tr('promenades-en-foret', 'forest-walks') }
+
+  // covers: T2
+  it('nested binder: back link and item link include the parent', () => {
+    const base = buildBinderBasePath({ hideTeamInUrl: false, team: 'test1', locale: 'fr', slug: binderListSlug({ slug: 'articles', config: { binderPath: 'library/articles' } }) })
+    expect(base).toBe('/test1/fr/library/articles')
+    expect(buildBinderItemPath(base, fwFr, { locale: 'fr', slugAddresses: true })).toBe('/test1/fr/library/articles/promenades-en-foret')
+  })
+
+  // covers: T2
+  it('CollectionBinderRenderer builds its base path from binderListSlug', () => {
+    const source = readFileSync(resolve(__dirname, '../app/components/CollectionBinderRenderer.vue'), 'utf8')
+    expect(source).toContain('slug: binderListSlug(props.page)')
+    expect(source).not.toContain('slug: props.page.slug')
+  })
+
+  // covers: T3
+  it('top-level binder: links stay as today', () => {
+    const base = buildBinderBasePath({ hideTeamInUrl: false, team: 'test1', locale: 'en', slug: binderListSlug({ slug: 'topics', config: { binderPath: 'topics' } }) })
+    expect(buildBinderItemPath(base, { id: 'x1' })).toBe('/test1/en/topics/x1')
+  })
+
+  // covers: T3
+  it('no binderPath (no config, null config, empty string) → the page slug', () => {
+    expect(binderListSlug({ slug: 'topics' })).toBe('topics')
+    expect(binderListSlug({ slug: 'topics', config: null })).toBe('topics')
+    expect(binderListSlug({ slug: 'topics', config: { binderPath: '' } })).toBe('topics')
   })
 })
 

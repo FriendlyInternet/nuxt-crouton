@@ -14,7 +14,7 @@
  */
 import type { H3Event } from 'h3'
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider'
-import type { CroutonAuthConfig } from '../../types/config'
+import type { PublicCroutonAuthConfig } from '../../types/config'
 import { useServerAuth } from '../utils/useServerAuth'
 import { mcpDiscoveryRoute } from '../lib/mcp-oauth'
 
@@ -23,7 +23,7 @@ import { mcpDiscoveryRoute } from '../lib/mcp-oauth'
 export default defineEventHandler(async (event: H3Event) => {
   const route = mcpDiscoveryRoute(getRequestURL(event).pathname)
   if (!route) return
-  const config = useRuntimeConfig().public.crouton?.auth as CroutonAuthConfig | undefined
+  const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
   if (!config?.mcpOAuth) return
 
   const auth = useServerAuth(event)

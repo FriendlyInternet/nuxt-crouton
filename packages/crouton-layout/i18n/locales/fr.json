@@ -42,7 +42,21 @@
       "replace": "Remplacer",
       "unknownBlock": "Bloc inconnu :",
       "configure": "Configurer {name}",
-      "remove": "Retirer {name}"
+      "remove": "Retirer {name}",
+      "saveAsBlock": "Enregistrer comme bloc",
+      "savedBlock": "Bloc enregistré"
+    },
+    "saveBlock": {
+      "title": "Enregistrer comme bloc",
+      "name": "Nom",
+      "icon": "Icône",
+      "description": "Description",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "error": "Impossible d'enregistrer le bloc",
+      "disabledEmpty": "Ajoutez d'abord un bloc",
+      "disabledAlready": "Cette zone est déjà un bloc enregistré",
+      "disabledSizes": "Supprimez d'abord les points de taille"
     }
   }
 }
