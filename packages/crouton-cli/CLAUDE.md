@@ -295,7 +295,8 @@ crouton init my-site --site --poc --owner-email you@example.com
    summary prints the exact `pnpm install` → `db:generate` sequence — so a fresh
    app is never silently shipped without its migrations (#523, #1445 WS2).
 4. **doctor** — Validates everything is wired correctly — including a warning for any `locales`
-   entry outside the built-in UI languages (en, nl, fr), which falls back to the default locale (#4377).
+   entry outside the built-in UI languages (en, nl, fr), which falls back to the default locale (#4377). It checks `server/utils/_cf-stubs/index.ts` and
+   `client.ts` exist whenever `nuxt.config.ts` mentions `_cf-stubs`, and prints a pass line when it doesn't (#5466).
 5. **Summary** — Prints next steps (dev server, deploy)
 
 ## Rollback Command (`crouton rollback`)
@@ -303,7 +304,9 @@ crouton init my-site --site --poc --owner-email you@example.com
 **Removing a collection:** `crouton config` never deletes generated files. It does clean up *dangling* references (schema barrel, `app.config`, layer/root `extends`) to collection or layer folders that no longer exist (`lib/utils/prune-dangling-collections.ts`, exact matching). A collection that is still on disk but missing from `crouton.config` stays wired up and gets a warning; remove it with `crouton rollback <layer> <collection>`.
 
 Removes a generated collection — files, schema-index re-export, `app.config.ts`
-entry, and layer/root `extends`. Two things WS4 (#1445) got right:
+entry, and layer/root `extends`. Asks first via `confirmRollback` (shared with
+`rollback-bulk`); `--force` skips; non-TTY stops with exit 1; `--dry-run` never asks.
+Two things WS4 (#1445) got right:
 
 - **Barrel path is resolved, not hardcoded.** Both rollback's `cleanSchemaIndex`
   and the generator's `buildSchemaExportNames` route the schema barrel through
@@ -548,7 +551,7 @@ collection path and wrote an import to a `users` collection nobody created.
 
 ### Field Meta Properties
 
-`validateField` refuses any field-level key outside `ALLOWED_FIELD_KEYS` (`type`, `meta`, `refTarget`, `refScope`) and any `meta` key outside `ALLOWED_META_KEYS` (both in `lib/utils/load-fields.ts`, #3165). The docs connector's `validate_schema` imports the same two lists.
+`validateField` refuses any field-level key outside `ALLOWED_FIELD_KEYS` (`type`, `meta`, `refTarget`, `refScope`) and any `meta` key outside `ALLOWED_META_KEYS` (both in `lib/utils/load-fields.ts`, #3165). The docs connector's `validate_schema` imports the same two lists, and `fieldNameProblem` for the field-name rule (#5465).
 
 | Property | Type | Description |
 |----------|------|-------------|

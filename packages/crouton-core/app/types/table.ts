@@ -160,7 +160,6 @@ export interface CollectionProps {
   collection: string
   serverPagination?: boolean
   paginationData?: PaginationData | null
-  refreshFn?: () => Promise<void> | null
   create?: boolean
   hierarchy?: HierarchyConfig
   card?: 'Card' | 'CardMini' | 'CardSmall' | 'CardTree' | string

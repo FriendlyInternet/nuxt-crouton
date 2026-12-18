@@ -49,16 +49,23 @@ export const ALLOWED_META_KEYS: ReadonlySet<string> = new Set([
 /** Every field-level key the generator reads (keyed format). Field options go under `meta` (#3165). */
 export const ALLOWED_FIELD_KEYS: ReadonlySet<string> = new Set(['type', 'meta', 'refTarget', 'refScope'])
 
+/** Why a field name can't be generated, without the name itself; null when it can (#5465). Shared with the docs validate_schema. */
+export function fieldNameProblem(name: unknown): string | null {
+  if (typeof name !== 'string' || !FIELD_NAME_RE.test(name)) return `must match ${FIELD_NAME_RE} (letters, digits, underscore; not starting with a digit)`
+  if (RESERVED_FIELD_NAMES.has(name)) return `collides with a system field: ${[...RESERVED_FIELD_NAMES].join(', ')}`
+  return null
+}
+
 /**
  * Throw one line naming the field when a name / type / meta key can't be generated safely (#2732).
  * Strict by design: an invalid name emits syntax errors in schema.ts / types.ts / _Form.vue.
  */
 export function validateField(name: unknown, def: Record<string, any> | undefined, validTypes: Set<string>): void {
-  if (typeof name !== 'string' || !FIELD_NAME_RE.test(name)) {
-    throw new Error(`Invalid field name ${JSON.stringify(name)}: must match ${FIELD_NAME_RE} (letters, digits, underscore; not starting with a digit)`)
-  }
-  if (RESERVED_FIELD_NAMES.has(name)) {
-    throw new Error(`Field "${name}" collides with a system field: ${[...RESERVED_FIELD_NAMES].join(', ')}`)
+  const problem = fieldNameProblem(name)
+  if (problem) {
+    throw new Error(typeof name === 'string' && FIELD_NAME_RE.test(name)
+      ? `Field "${name}" ${problem}`
+      : `Invalid field name ${JSON.stringify(name)}: ${problem}`)
   }
   // No manifest discovered (crouton-core not installed) → no type list to check against; loadFields warns once.
   if (validTypes.size > 0 && (typeof def?.type !== 'string' || !validTypes.has(def.type))) {

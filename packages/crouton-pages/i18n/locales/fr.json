@@ -132,8 +132,6 @@
       "noItemSelected": "Aucun élément de collection sélectionné",
       "noItemSelectedDescription": "Cette page est liée à une collection mais aucun élément n'a encore été sélectionné.",
       "itemUnavailableDescription": "L'élément de collection référencé a peut-être été supprimé ou n'est plus accessible.",
-      "previewUnavailable": "Aperçu indisponible",
-      "previewUnavailableDescription": "Aucun composant de détail n'est disponible pour cette collection.",
       "noCollectionBound": "Aucune collection liée",
       "noCollectionBoundDescription": "Cette page est un lieur de collection mais aucune collection n'a encore été sélectionnée. Modifiez la page dans l'admin pour lier une collection.",
       "noItems": "Aucun élément trouvé dans cette collection.",

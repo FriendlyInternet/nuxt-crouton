@@ -8,12 +8,13 @@
     :rows="rows"
     :server-pagination="serverPagination"
     :pagination-data="paginationData"
-    :refresh-fn="refreshFn"
     :hide-default-columns="hideDefaultColumns"
     :sortable="sortable"
     :stateless="stateless"
     :show-collab-presence="showCollabPresence"
     class="h-full"
+    @update:page="emit('update:page', $event)"
+    @update:page-count="emit('update:pageCount', $event)"
   >
     <template #header>
       <slot name="header">
@@ -289,7 +290,6 @@ const props = withDefaults(defineProps<ListProps>(), {
   collection: '',
   serverPagination: false,
   paginationData: null,
-  refreshFn: undefined,
   create: false,
   card: undefined,
   cardComponent: undefined,

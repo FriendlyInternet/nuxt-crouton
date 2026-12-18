@@ -36,16 +36,13 @@ export async function doctor(appDir: string): Promise<DoctorResult> {
   // 1. Missing dependencies vs the packages nuxt.config.ts extends (#2286)
   checks.push(...await checkFeatureDeps(appDir, config, pkg))
 
-  // 2. Stale wrangler.toml placeholder IDs
-  checks.push(...await checkWranglerIds(appDir))
-
-  // 3. Missing locale files
+  // 2. Missing locale files
   checks.push(...await checkLocaleFiles(appDir, config))
 
-  // 4. Missing CF stubs
+  // 3. Missing CF stubs
   checks.push(...await checkCfStubs(appDir))
 
-  // 5. Schema.ts exports
+  // 4. Schema.ts exports
   checks.push(...await checkSchemaExports(appDir))
 
   const ok = checks.every(c => c.status !== 'fail')
@@ -137,34 +134,7 @@ async function checkFeatureDeps(appDir: string, config: Record<string, any> | nu
   return results
 }
 
-// ─── Check 2: Wrangler placeholder IDs ───────────────────────────
-
-async function checkWranglerIds(appDir: string): Promise<DoctorCheck[]> {
-  const results: DoctorCheck[] = []
-  const wranglerPath = join(appDir, 'wrangler.toml')
-
-  if (!await pathExists(wranglerPath)) {
-    // No wrangler.toml is fine (--no-cf apps)
-    return results
-  }
-
-  const content = await readFile(wranglerPath, 'utf-8')
-
-  if (content.includes('TODO_REPLACE_WITH_REAL_ID')) {
-    const count = (content.match(/TODO_REPLACE_WITH_REAL_ID/g) || []).length
-    results.push({
-      name: 'wrangler',
-      status: 'warn',
-      message: `wrangler.toml has ${count} placeholder ID(s) — replace before deploying`
-    })
-  } else {
-    results.push({ name: 'wrangler', status: 'pass', message: 'wrangler.toml IDs configured' })
-  }
-
-  return results
-}
-
-// ─── Check 3: Missing locale files ───────────────────────────────
+// ─── Check 2: Missing locale files ───────────────────────────────
 
 /** The languages the crouton packages ship UI texts for (packages/crouton-i18n/locales, #4377). */
 export const BUILT_IN_UI_LOCALES = ['en', 'nl', 'fr']
@@ -209,7 +179,7 @@ function checkBuiltInUiLocales(config: Record<string, any> | null): DoctorCheck 
   return { name: 'locales', status: 'warn', message: `${missing.join(', ')}: no built-in UI texts — those show in ${fallback}.` }
 }
 
-// ─── Check 4: CF stubs ───────────────────────────────────────────
+// ─── Check 3: CF stubs ───────────────────────────────────────────
 
 async function checkCfStubs(appDir: string): Promise<DoctorCheck[]> {
   const results: DoctorCheck[] = []
@@ -219,8 +189,11 @@ async function checkCfStubs(appDir: string): Promise<DoctorCheck[]> {
 
   const content = await readFile(nuxtConfigPath, 'utf-8')
 
-  // Only check stubs if Cloudflare preset is configured
-  if (!content.includes('cloudflare-pages')) return results
+  // Only check stubs when nuxt.config.ts points aliases at them (#5466)
+  if (!content.includes('_cf-stubs')) {
+    results.push({ name: 'cf-stubs', status: 'pass', message: 'No CF stubs referenced — none needed' })
+    return results
+  }
 
   const stubsDir = join(appDir, 'server', 'utils', '_cf-stubs')
   const indexStub = join(stubsDir, 'index.ts')
@@ -243,7 +216,7 @@ async function checkCfStubs(appDir: string): Promise<DoctorCheck[]> {
   return results
 }
 
-// ─── Check 5: Schema exports ─────────────────────────────────────
+// ─── Check 4: Schema exports ─────────────────────────────────────
 
 async function checkSchemaExports(appDir: string): Promise<DoctorCheck[]> {
   const results: DoctorCheck[] = []

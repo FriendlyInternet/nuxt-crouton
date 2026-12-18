@@ -29,6 +29,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/components/DraftBar.vue` | `CroutonPagesDraftBar` — the « Brouillon » bar `PublicPage.vue` shows on a draft (only `pages:edit` callers ever receive one): Modifier opens the inline editor, Publier asks then PATCHes `status: 'published'`; robots for a draft come from `app/utils/page-robots.ts` (noindex), the SSR document is `private, no-store` (#5383). Tested in `test/draft-bar.test.ts`. |
 | `app/components/Renderer.vue` | `CroutonPagesRenderer` - Renders page based on type |
 | `app/components/CollectionPageRenderer.vue` | `CroutonPagesCollectionPageRenderer` - Bridge for publishable collection pages |
+| `app/components/ItemFallback.vue` | `CroutonPagesItemFallback` - Visitor view of a binder or publishable item with no `{Name}Detail`: back link (binder), title, subtitle, image from `useDisplayConfig`, read with `tContent`; no edit button, no other fields (#5452) |
 | `app/components/RegularContent.vue` | `CroutonPagesRegularContent` - Rich text content display |
 | `app/components/BlockContent.vue` | `CroutonPagesBlockContent` - Block-based content display. **Lazy-resolves every block renderer** (`getLazyBlockComponent` → `Lazy{Name}`) so each renderer is a per-block code-split chunk, loaded only when a page contains that block type; SSR markup is preserved (async components resolve server-side, so first paint/LCP is unaffected). Native TipTap nodes other than heading/paragraph (lists, quote, code block, divider) render via `app/utils/block-html.ts` (`blockHtmlRenderers`, sanitized); `test/editor-toolbar-coverage.test.ts` fails if a kind in crouton-editor's `blockTypesGroup` has no public renderer (#4437). `headerMedia` prop: the first image block runs full width behind the nav (`config.headerMedia`, offset from `--crouton-top-offset` published by `layouts/public.vue`; passed by `Renderer.vue`); `mediaTextBlock` children render through BlockContent recursively (`childProps` passes `blocks` to that renderer only). |
 | `app/components/Footer.vue` | `CroutonPagesFooter` - Self-contained footer for layouts (uses UFooter) |
@@ -94,7 +95,7 @@ CroutonPagesRenderer
     ├── pageType === 'core:regular' → CroutonPagesRegularContent
     ├── pageType === 'bookings:calendar' → CroutonBookingsCalendar
     └── pageType === '{layer}:{col}-detail' → CroutonPagesCollectionPageRenderer
-                                                  └── Fetches item → resolves {Name}Detail or CroutonDetail
+                                                  └── Fetches item → resolves {Name}Detail, else CroutonPagesItemFallback (title, subtitle, image only)
 ```
 
 ## The `pages` collection ships with this package (#2278)
@@ -206,7 +207,7 @@ Collections with `publishable: true` in their config auto-register as page types
 **How it works:**
 1. `usePageTypes()` scans `croutonCollections` for entries with `publishable: true`
 2. For each, it creates a synthetic page type using `CroutonPagesCollectionPageRenderer`
-3. The renderer fetches the collection item and resolves `{Name}Detail` or `CroutonDetail`
+3. The renderer fetches the collection item and resolves `{Name}Detail`, else the visitor fallback `CroutonPagesItemFallback` (never the admin `CroutonDetail`, #5452)
 4. The page form shows a `CroutonFormReferenceSelect` item picker and auto-populates the title
 
 **Example:** A collection `shopBikes` with `publishable: true` creates page type `shop:shopBikes-detail`.
@@ -870,7 +871,7 @@ Collection-binder pages with `visibility: 'public'` and `status: 'published'` au
 
 - Refuse (404, before any query) a collection whose generated `<X>Access` declares `list: 'own'` (members see only their own rows) — the public handlers cannot scope by user, so such a collection is never served publicly. Collections with no access info behave as before. The item endpoint's rules live in `server/utils/binder-item.ts` (`findBinderItem`, shared with the binder item page route, #5296)
 
-The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404. The page collection block (`Blocks/Render/CollectionBlock.vue`) does the same outside `/admin/`: it reads `/api/public/<team>/<collection>` and cuts it to its page size; with no binder for the collection it shows visitors nothing (in admin views, a hint).
+The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404. The page collection block (`Blocks/Render/CollectionBlock.vue`) does the same outside `/admin/`: it reads `/api/public/<team>/<collection>` and cuts it to its page size; with no binder for the collection it shows visitors nothing (in admin views, a hint). An item page renders the collection's own `{Name}Detail`, else `CroutonPagesItemFallback` (title, subtitle, image, back link only) — never the admin `CroutonDetail`, for visitors and signed-in editors alike; a designed item page is epic #4414.
 
 Grouped by a reference field (`config.groupBy` listed in the collection's `references`), each group is headed by the referenced item's title in the page language (translation, then base `title`, then `name`, then id) and ordered by its `order` (`app/utils/binder-groups.ts`, #4449).
 

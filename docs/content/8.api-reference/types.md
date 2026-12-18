@@ -681,7 +681,6 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 | `collection` | `string` | yes |  |
 | `serverPagination` | `boolean` | no |  |
 | `paginationData` | `PaginationData \| null` | no |  |
-| `refreshFn` | `() => Promise<void> \| null` | no |  |
 | `create` | `boolean` | no |  |
 | `hierarchy` | `HierarchyConfig` | no |  |
 | `card` | `'Card' \| 'CardMini' \| 'CardSmall' \| 'CardTree' \| string` | no |  |

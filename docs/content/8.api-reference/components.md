@@ -76,7 +76,6 @@ Shared chrome for editor-block NodeViews (#2414): selected border, label row, ed
 | `collection` | `string` | yes |  |
 | `serverPagination` | `boolean` | no |  |
 | `paginationData` | `PaginationData \| null` | no |  |
-| `refreshFn` | `(() => Promise<void> \| null)` | no |  |
 | `create` | `boolean` | no |  |
 | `hierarchy` | `HierarchyConfig` | no |  |
 | `card` | `string` | no |  |
@@ -555,7 +554,6 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 | `collection` | `string` | yes |  |
 | `serverPagination` | `boolean` | no |  |
 | `paginationData` | `PaginationData \| null` | no |  |
-| `refreshFn` | `(() => Promise<void> \| null)` | no |  |
 | `create` | `boolean` | no |  |
 | `hierarchy` | `HierarchyConfig` | no |  |
 | `card` | `string` | no |  |
