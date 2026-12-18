@@ -303,7 +303,9 @@ crouton init my-site --site --poc --owner-email you@example.com
 **Removing a collection:** `crouton config` never deletes generated files. It does clean up *dangling* references (schema barrel, `app.config`, layer/root `extends`) to collection or layer folders that no longer exist (`lib/utils/prune-dangling-collections.ts`, exact matching). A collection that is still on disk but missing from `crouton.config` stays wired up and gets a warning; remove it with `crouton rollback <layer> <collection>`.
 
 Removes a generated collection — files, schema-index re-export, `app.config.ts`
-entry, and layer/root `extends`. Two things WS4 (#1445) got right:
+entry, and layer/root `extends`. Asks first via `confirmRollback` (shared with
+`rollback-bulk`); `--force` skips; non-TTY stops with exit 1; `--dry-run` never asks.
+Two things WS4 (#1445) got right:
 
 - **Barrel path is resolved, not hardcoded.** Both rollback's `cleanSchemaIndex`
   and the generator's `buildSchemaExportNames` route the schema barrel through
