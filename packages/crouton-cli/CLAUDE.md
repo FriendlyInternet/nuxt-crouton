@@ -295,7 +295,8 @@ crouton init my-site --site --poc --owner-email you@example.com
    summary prints the exact `pnpm install` → `db:generate` sequence — so a fresh
    app is never silently shipped without its migrations (#523, #1445 WS2).
 4. **doctor** — Validates everything is wired correctly — including a warning for any `locales`
-   entry outside the built-in UI languages (en, nl, fr), which falls back to the default locale (#4377).
+   entry outside the built-in UI languages (en, nl, fr), which falls back to the default locale (#4377). It checks `server/utils/_cf-stubs/index.ts` and
+   `client.ts` exist whenever `nuxt.config.ts` mentions `_cf-stubs`, and prints a pass line when it doesn't (#5466).
 5. **Summary** — Prints next steps (dev server, deploy)
 
 ## Rollback Command (`crouton rollback`)
