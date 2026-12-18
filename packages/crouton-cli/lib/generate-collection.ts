@@ -27,6 +27,7 @@ import { addToAppConfig, resolveAppConfigPath } from './utils/update-app-config.
 import { pruneDanglingCollectionRefs } from './utils/prune-dangling-collections.ts'
 import { getAllLayers, getAllCollectionsInLayer } from './utils/layer-discovery.ts'
 import { loadFields } from './utils/load-fields.ts'
+import { hierarchyFields } from './utils/system-fields.ts'
 import { validateConfig } from './utils/validate-config.ts'
 import { updateLayerRootConfig, setupLayerI18n } from './utils/layer-config.ts'
 import { exportI18nSchema } from './utils/i18n-schema.ts'
@@ -644,6 +645,20 @@ function assertOrderFieldIsOrder(collectionConfig: Record<string, any> | null): 
   const bad = candidates.find(value => value !== undefined && value !== 'order')
   if (bad === undefined) return
   throw new Error(`orderField "${String(bad)}" is not supported — sortable and tree collections always use "order" (#4439)`)
+}
+
+// A field may not share a name with one of the collection's own tree columns (#5474):
+// the DB schema would drop the field, types.ts would list the name twice, and the
+// form would show the tree picker in its place. Default names are already refused
+// by loadFields (RESERVED_FIELD_NAMES); this catches renamed ones.
+function assertNoHierarchyNameClash(fields: { name: string }[], hierarchy: HierarchyConfig, collection: string): void {
+  if (!hierarchy.enabled) return
+  const [parent, pathCol, depth] = hierarchyFields(hierarchy)
+  const settings: Array<[string, string]> = [['parentField', parent], ['pathField', pathCol], ['depthField', depth]]
+  for (const f of fields) {
+    const hit = settings.find(([, col]) => col === f.name)
+    if (hit) throw new Error(`Field "${f.name}" in collection "${collection}" clashes with the tree column set by hierarchy.${hit[0]} — rename the field or the setting (#5474)`)
+  }
 }
 
 // Refuse a regeneration (without --force) that would write a new file importing
@@ -1444,6 +1459,7 @@ async function writeScaffold({ layer, collection, fields, dialect, dryRun, noDb,
 
   // Detect structural options (hierarchy / sortable / collab)
   const { hierarchy, sortable, collab } = resolveStructureConfig(collectionConfig, hierarchyFlag)
+  assertNoHierarchyNameClash(fields, hierarchy, collection)
 
   // Handle translation configuration
   config = resolveTranslationConfig({ fields, config, collectionConfig, noTranslations, plural: cases.plural })
