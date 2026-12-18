@@ -7,7 +7,8 @@ import { collectionForms } from '#build/crouton-collection-forms.mjs'
  * references a publishable collection item, this component fetches the
  * item and renders it using the collection's Detail component.
  *
- * Resolution chain: {CollectionName}Detail → CroutonDetail (generic fallback)
+ * Resolution chain: {CollectionName}Detail → CroutonPagesItemFallback (plain
+ * visitor view; never the admin CroutonDetail, #5452)
  *
  * Handles orphaned references gracefully — if the item is deleted or
  * inaccessible, shows a placeholder without breaking the page.
@@ -79,7 +80,7 @@ const {
   watch: [itemId, apiPath]
 })
 
-// Resolve detail component: {CollectionName}Detail → CroutonDetail
+// Resolve detail component: {CollectionName}Detail, else CroutonPagesItemFallback
 const detailComponent = computed(() => {
   if (!collectionName.value) return null
 
@@ -88,8 +89,9 @@ const detailComponent = computed(() => {
 
   // Try per-collection detail component (e.g., StoreBikesDetail)
   const detailName = canonicalDetailName(collectionName.value)
-  // Per-collection detail wins (app beats layer), else the generic CroutonDetail
-  return collectionForms[detailName] ?? collectionForms.CroutonDetail ?? null
+  // Per-collection detail only (app beats layer). Never the admin CroutonDetail:
+  // visitors get the plain CroutonPagesItemFallback instead (#5452).
+  return collectionForms[detailName] ?? null
 })
 
 const isLoading = computed(() => fetchStatus.value === 'pending')
@@ -143,16 +145,11 @@ const { t } = useT()
       :page="page"
     />
 
-    <!-- No detail component available -->
-    <div
+    <!-- No {Collection}Detail — plain visitor view, no back link (no list here) (#5452) -->
+    <CroutonPagesItemFallback
       v-else-if="item"
-      class="p-8 text-center"
-    >
-      <UIcon name="i-lucide-eye-off" class="size-12 text-muted mb-4 mx-auto block" />
-      <h2 class="text-lg font-semibold mb-2">{{ t('pages.collection.previewUnavailable') }}</h2>
-      <p class="text-muted text-sm">
-        {{ t('pages.collection.previewUnavailableDescription') }}
-      </p>
-    </div>
+      :item="item"
+      :collection="collectionName"
+    />
   </div>
 </template>
