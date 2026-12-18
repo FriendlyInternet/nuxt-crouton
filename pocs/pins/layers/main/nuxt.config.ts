@@ -1,6 +1,8 @@
-import { basename } from 'path'
+import { basename, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const layerName = basename(__dirname)
+// import.meta.url, not __dirname: Nuxt 5 mode loads config as native ESM (#5437)
+const layerName = basename(dirname(fileURLToPath(import.meta.url)))
 
 export default defineNuxtConfig({
   components: {
