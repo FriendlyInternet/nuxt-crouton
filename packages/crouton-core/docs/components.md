@@ -88,7 +88,6 @@ File: `app/components/Collection.vue`
 | `collection` | `string` | `""` | yes |  |
 | `serverPagination` | `boolean` | `false` | no |  |
 | `paginationData` | `PaginationData \| null` | `null` | no |  |
-| `refreshFn` | `(() => Promise<void> \| null)` | `undefined` | no |  |
 | `create` | `boolean` | `false` | no |  |
 | `hierarchy` | `HierarchyConfig` | - | no |  |
 | `card` | `string` | `undefined` | no |  |

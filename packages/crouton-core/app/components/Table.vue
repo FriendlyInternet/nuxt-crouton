@@ -33,20 +33,6 @@
 
     <!-- Table container - scrollable -->
     <div class="relative flex-1 min-h-0 overflow-auto px-4">
-      <!-- Loading overlay -->
-      <div
-        v-if="loadingPage"
-        class="absolute inset-0 bg-background/80 backdrop-blur-sm z-10 flex items-center justify-center"
-      >
-        <div class="flex items-center gap-2">
-          <UIcon
-            name="i-lucide-loader-2"
-            class="animate-spin"
-          />
-          <span class="text-sm">{{ t('common.loading') }}</span>
-        </div>
-      </div>
-
       <UTable
         ref="tableRef"
         v-model:row-selection="rowSelection"
@@ -55,7 +41,6 @@
         :data="slicedRows"
         :columns="allColumns as any"
         class="shrink-0"
-        :class="{ 'opacity-50': loadingPage }"
         :ui="tableStyles"
       >
         <!-- Pass all slots from parent -->
@@ -127,12 +112,11 @@
     <!-- Pagination - fixed at bottom -->
     <div class="shrink-0 border-t border-default px-4">
       <CroutonTablePagination
-        :page="page"
-        :page-count="pageCount"
-        :total-items="pageTotalToShow"
-        :loading="loadingPage"
-        @update:page="page = $event"
-        @update:page-count="handlePageCountChange"
+        :page="pagerPage"
+        :page-count="pagerPageCount"
+        :total-items="pagerTotal"
+        @update:page="onPage"
+        @update:page-count="onPageCount"
       />
     </div>
   </div>
@@ -165,7 +149,6 @@ const props = withDefaults(defineProps<TableProps>(), {
   collection: '',
   serverPagination: false,
   paginationData: null,
-  refreshFn: undefined,
   sortable: false,
   stateless: false,
   hideDefaultColumns: () => ({
@@ -179,8 +162,13 @@ const props = withDefaults(defineProps<TableProps>(), {
   })
 })
 
+const emit = defineEmits<{
+  'update:page': [value: number]
+  'update:pageCount': [value: number]
+}>()
+
 // Composables
-const { t, tString } = useT()
+const { tString } = useT()
 
 // Item action: use provided handler (inline-aware) or fall back to crouton.open()
 const itemAction = inject(CROUTON_ITEM_ACTION_KEY, undefined)
@@ -190,21 +178,11 @@ const croutonComposable = props.stateless ? null : useCrouton()
 const openCrouton = itemAction
   ? (action: string, _collection: string, ids: string[]) => itemAction(action as any, ids)
   : croutonComposable?.open
-const setPagination = croutonComposable?.setPagination ?? (() => {})
-const getPagination = croutonComposable?.getPagination ?? (() => ({
-  currentPage: 1,
-  pageSize: 10,
-  sortBy: 'createdAt',
-  sortDirection: 'desc' as const,
-  totalItems: 0,
-  totalPages: 0
-}))
 
 // Refs
 const tableRef = useTemplateRef<any>('tableRef')
 
 // State
-const loadingPage = ref(false)
 const search = ref('')
 const sort = ref<TableSort>({ column: 'createdAt', direction: 'desc' })
 const page = ref(1)
@@ -212,10 +190,10 @@ const pageCount = ref(10)
 const rowSelection = ref({})
 const columnVisibility = ref<Record<string, boolean>>({ id: false })
 
-// Server pagination data - cast to PaginationData type
+// Server pagination data — with server paging the caller owns page, page size and total
 const serverPaginationData = computed<PaginationData | null>(() => {
-  if (!props.serverPagination) return null
-  const data = props.paginationData || getPagination(props.collection)
+  if (!props.serverPagination || !props.paginationData) return null
+  const data = props.paginationData
   // Ensure totalItems has a default value
   return {
     currentPage: data.currentPage,
@@ -226,12 +204,6 @@ const serverPaginationData = computed<PaginationData | null>(() => {
     sortDirection: data.sortDirection
   }
 })
-
-// Initialize from server
-if (serverPaginationData.value) {
-  page.value = serverPaginationData.value.currentPage || 1
-  pageCount.value = serverPaginationData.value.pageSize || 10
-}
 
 // Composable data
 const { allColumns } = useTableColumns({
@@ -311,59 +283,37 @@ const tableStyles = computed(() => ({
   td: 'border-b border-default'
 }))
 
-// Methods
-async function fetchPage(newPage: number) {
-  if (!props.serverPagination || !props.collection) return
+// Pager — server mode is controlled by the caller (paginationData in, update:* out, #5464);
+// client mode pages the local rows itself.
+const pagerPage = computed(() =>
+  props.serverPagination ? (serverPaginationData.value?.currentPage ?? 1) : page.value
+)
+const pagerPageCount = computed(() =>
+  props.serverPagination ? (serverPaginationData.value?.pageSize ?? 10) : pageCount.value
+)
+const pagerTotal = computed(() =>
+  props.serverPagination ? (serverPaginationData.value?.totalItems ?? 0) : pageTotalToShow.value
+)
 
-  loadingPage.value = true
-  try {
-    setPagination(props.collection, {
-      currentPage: newPage,
-      pageSize: pageCount.value,
-      sortBy: sort.value.column,
-      sortDirection: sort.value.direction
-    })
-
-    if (props.refreshFn) {
-      await props.refreshFn()
-    } else {
-      // Fallback: refresh the current team's cached lists of this collection
-      await cacheKeys?.refreshLists()
-    }
-  } catch (error) {
-    console.error('Error fetching page:', error)
-  } finally {
-    loadingPage.value = false
+function onPage(newPage: number) {
+  if (props.serverPagination) {
+    emit('update:page', newPage)
+    return
   }
+  page.value = newPage
 }
 
-function handlePageCountChange(newCount: number) {
+function onPageCount(newCount: number) {
+  if (props.serverPagination) {
+    emit('update:pageCount', newCount)
+    return
+  }
   pageCount.value = newCount
   page.value = 1
 }
 
-// Watchers
-watch(page, (newPage, oldPage) => {
-  if (props.serverPagination && newPage !== oldPage) fetchPage(newPage)
-})
-
-watch(pageCount, (newCount, oldCount) => {
-  if (props.serverPagination && newCount !== oldCount) fetchPage(1)
-})
-
-watch(sort, (newSort, oldSort) => {
-  if (props.serverPagination
-    && (newSort.column !== oldSort.column || newSort.direction !== oldSort.direction)) {
-    page.value = 1
-    fetchPage(1)
-  }
-}, { deep: true })
-
 // Sortable drag-and-drop functionality
 const reordering = ref(false)
-
-// The one cache-key builder (#4506), used by the page-change fallback refresh
-const cacheKeys = props.collection ? useCollectionCacheKeys(props.collection) : null
 
 // Initialize useTreeMutation for reordering if collection is provided
 const treeMutation = props.collection && sortableEnabled.value
