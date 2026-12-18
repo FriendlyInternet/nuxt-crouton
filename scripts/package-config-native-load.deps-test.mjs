@@ -10,18 +10,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-function configsIn(dir) {
+// requirePackageJson: only real workspace packages. Other tests run in parallel and drop
+// throwaway dirs under packages/ (check-doc-claims writes packages/zz-doc-claims-fixture-<pid>
+// with a nuxt.config.ts but no package.json, and deletes it mid-run) — loading those races.
+function configsIn(dir, { requirePackageJson = false } = {}) {
   const abs = join(root, dir)
   if (!existsSync(abs)) return []
   return readdirSync(abs, { withFileTypes: true })
     .filter(d => d.isDirectory())
+    .filter(d => !requirePackageJson || existsSync(join(abs, d.name, 'package.json')))
     .map(d => join(abs, d.name, 'nuxt.config.ts'))
     .filter(f => existsSync(f))
 }
 
 // covers: T1
 test('every packages/*/nuxt.config.ts and theme config loads in plain Node', () => {
-  const files = [...configsIn('packages'), ...configsIn('packages/crouton-themes')]
+  const files = [...configsIn('packages', { requirePackageJson: true }), ...configsIn('packages/crouton-themes')]
   assert.ok(files.length > 0, 'found no package nuxt.config.ts files — glob is broken')
   const failures = []
   for (const file of files) {
