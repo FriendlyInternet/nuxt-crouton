@@ -872,6 +872,8 @@ Collection-binder pages with `visibility: 'public'` and `status: 'published'` au
 
 The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404.
 
+Grouped by a reference field (`config.groupBy` listed in the collection's `references`), each group is headed by the referenced item's title in the page language (translation, then base `title`, then `name`, then id) and ordered by its `order` (`app/utils/binder-groups.ts`, #4449).
+
 ## Demo Seeding (`@fyit/crouton-pages/seed`)
 
 Part of the composable seeding system (epic #82, contract in

@@ -482,7 +482,7 @@ Contract tests: `tests/integration/regenerate-preserve.test.ts`,
 lib/generators/
 ├── form-component.ts      → Form.vue (Zod validation)
 ├── list-component.ts      → List.vue (data table)
-├── composable.ts          → use[Collection].ts
+├── composable.ts          → use[Collection].ts (config also carries `references: { field: collectionKey }` for each app `refTarget`, minus asset/adapter/`:` targets, #4449)
 ├── api-endpoints.ts       → GET/POST/PATCH/DELETE
 ├── database-schema.ts     → Drizzle schema
 ├── database-queries.ts    → Query functions

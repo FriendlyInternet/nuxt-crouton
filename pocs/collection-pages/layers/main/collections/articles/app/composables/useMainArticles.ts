@@ -67,6 +67,9 @@ const _mainArticlesConfig = {
     translations: {}
   },
   columns: mainArticlesColumns,
+  references: {
+    topic: 'mainTopics'
+  },
   fields: [
       {
           "name": "title",
