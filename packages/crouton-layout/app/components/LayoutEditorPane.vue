@@ -93,10 +93,7 @@ function panelMin(child: LayoutNode): number {
         class="size-2.5 rounded-full ring-2 ring-default"
         :class="groupColor(groupIndex)"
       />
-      <span
-        data-testid="pane-label"
-        class="px-1.5 py-0.5 rounded bg-elevated/90 text-[10px] font-medium text-muted"
-      >{{ def?.name || node.blockId }}</span>
+      <UBadge size="sm" variant="subtle" color="neutral" data-testid="pane-label">{{ def?.name || node.blockId }}</UBadge>
     </div>
 
     <!-- Drop zones (only while dragging from the palette; shared with the nested pane) -->

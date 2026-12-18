@@ -36,10 +36,7 @@ const ringClass = computed(() => (selected.value ? 'ring-2 ring-primary ring-ins
 
     <!-- Name label, top left (never tappable) -->
     <div class="absolute top-1.5 left-2 z-20 flex items-center gap-1 pointer-events-none">
-      <span
-        data-testid="nested-label"
-        class="px-1.5 py-0.5 rounded bg-elevated/90 text-[10px] font-medium text-muted"
-      >{{ name }}</span>
+      <UBadge size="sm" variant="subtle" color="neutral" data-testid="nested-label">{{ name }}</UBadge>
     </div>
 
     <!-- Edge drop zones (only while dragging; no centre « replace ») -->

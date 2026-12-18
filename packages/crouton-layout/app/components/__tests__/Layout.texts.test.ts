@@ -70,7 +70,11 @@ const slotStub = (tag: string) => defineComponent({
   setup: (_, { slots, attrs }) => () => h(tag, { 'aria-label': attrs['aria-label'] }, slots.default?.()),
 })
 const uiStubs = {
-  UBadge: slotStub('span'),
+  // The pane label is a UBadge (#5454); keep its data-testid so the test can find it.
+  UBadge: defineComponent({
+    inheritAttrs: false,
+    setup: (_, { slots, attrs }) => () => h('span', { 'data-testid': attrs['data-testid'] }, slots.default?.()),
+  }),
   UButton: slotStub('button'),
   UIcon: true,
   UFormField: true,
