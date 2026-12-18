@@ -132,8 +132,6 @@
       "noItemSelected": "Geen collectie-item geselecteerd",
       "noItemSelectedDescription": "Deze pagina is gekoppeld aan een collectie maar er is nog geen item geselecteerd.",
       "itemUnavailableDescription": "Het collectie-item is mogelijk verwijderd of niet meer toegankelijk.",
-      "previewUnavailable": "Voorbeeld niet beschikbaar",
-      "previewUnavailableDescription": "Er is geen detailcomponent beschikbaar voor deze collectie.",
       "noCollectionBound": "Geen collectie gekoppeld",
       "noCollectionBoundDescription": "Deze pagina is een collectiebinder maar er is nog geen collectie geselecteerd. Bewerk de pagina in het beheer om een collectie te koppelen.",
       "noItems": "Geen items gevonden in deze collectie.",

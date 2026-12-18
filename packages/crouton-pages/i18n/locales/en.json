@@ -132,8 +132,6 @@
       "noItemSelected": "No Collection Item Selected",
       "noItemSelectedDescription": "This page is linked to a collection but no item has been selected yet.",
       "itemUnavailableDescription": "The referenced collection item may have been deleted or is no longer accessible.",
-      "previewUnavailable": "Preview Unavailable",
-      "previewUnavailableDescription": "No detail component is available for this collection.",
       "noCollectionBound": "No Collection Bound",
       "noCollectionBoundDescription": "This page is a collection binder but no collection has been selected yet. Edit the page in the admin to bind a collection.",
       "noItems": "No items found in this collection.",
