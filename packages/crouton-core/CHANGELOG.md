@@ -1,5 +1,14 @@
 # @fyit/crouton-core
 
+## 0.2.2
+
+### Patch Changes
+
+- 8e3fe99: Fix the start page footer link: it now reads and links friendlyinter.net (the domain had a stray extra letter)
+  - @fyit/crouton-i18n@0.2.2
+  - @fyit/crouton-admin@0.2.2
+  - @fyit/crouton-auth@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes

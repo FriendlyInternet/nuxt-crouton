@@ -1,5 +1,15 @@
 # @fyit/crouton-flow
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [8e3fe99]
+  - @fyit/crouton-core@0.2.2
+  - @fyit/crouton-collab@0.2.2
+  - @fyit/crouton-i18n@0.2.2
+  - @fyit/crouton-auth@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes

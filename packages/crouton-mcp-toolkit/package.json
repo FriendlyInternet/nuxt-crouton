@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-mcp-toolkit",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "MCP Toolkit integration for Crouton - expose collections to AI assistants via Model Context Protocol",
   "type": "module",
   "exports": {
@@ -56,11 +56,11 @@
     "zod": "^3.24.0"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.2.1",
-    "@fyit/crouton-core": "workspace:0.2.1",
-    "@fyit/crouton-collab": "workspace:0.2.1",
-    "@fyit/crouton-layout": "workspace:0.2.1",
-    "@fyit/crouton-pages": "workspace:0.2.1",
+    "@fyit/crouton-auth": "workspace:0.2.2",
+    "@fyit/crouton-core": "workspace:0.2.2",
+    "@fyit/crouton-collab": "workspace:0.2.2",
+    "@fyit/crouton-layout": "workspace:0.2.2",
+    "@fyit/crouton-pages": "workspace:0.2.2",
     "@nuxtjs/mcp-toolkit": "^0.24.2",
     "better-auth": "^1.7.7",
     "nuxt": "^3.14.0 || ^4.0.0"

@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-themes",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
   },
