@@ -41,7 +41,6 @@
       "empty": "Empty layout",
       "replace": "Replace",
       "unknownBlock": "Unknown block:",
-      "configure": "Configure {name}",
       "remove": "Remove {name}",
       "saveAsBlock": "Save as block",
       "savedBlock": "Saved block"
