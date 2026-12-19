@@ -6,12 +6,27 @@
  * Uses stateless mode to provide clean public view without admin actions.
  * Supports table, list, grid, and cards layouts.
  *
+ * Visitors (#5473): on a public page the block reads the collection's public
+ * list (the one its binder reads) and cuts it to its page size; every item links
+ * to its page in the collection's first binder (lowest menu order). No binder →
+ * visitors see nothing; admin views keep the members' query and show a hint.
+ *
  * NOTE: This component must NOT use top-level await (no async setup).
  * It is rendered via dynamic <component :is> inside BlockContent.vue
  * which has no <Suspense> boundary. Using await would cause the
  * component to silently fail to render.
  */
+import { provide } from 'vue'
 import type { CollectionBlockAttrs } from '../../../types/blocks'
+import CollectionBlockCard from './CollectionBlockCard.vue'
+import {
+  COLLECTION_BLOCK_HREF_KEY,
+  collectionBlockItemHref,
+  collectionBlockPublicUrl,
+  collectionBlockRows,
+  collectionBlockSource,
+  pickCollectionBinder
+} from '../../../utils/collection-block'
 
 interface Props {
   attrs: CollectionBlockAttrs
@@ -19,6 +34,8 @@ interface Props {
 
 const props = defineProps<Props>()
 const { t } = useT()
+const route = useRoute()
+const { teamId } = useTeamContext()
 
 // Get collection config to verify it exists
 const { getConfig } = useCollections()
@@ -38,16 +55,35 @@ const pageSize = computed(() => {
 // Map layout value
 const layout = computed(() => props.attrs.layout || 'table')
 
-// Reactive collection data - fetches when collection name changes
+// The team's pages (same list the menu reads) → the collection's binder and its address
+const pageLink = usePageLink()
+const isPublic = computed(() => !route.path.includes('/admin/'))
+const binder = computed(() => pickCollectionBinder(pageLink.pages.value as any[], props.attrs.collection))
+const binderAddress = computed(() => (binder.value ? pageLink.resolve(binder.value.id) : undefined))
+const source = computed(() => collectionBlockSource({ isPublic: isPublic.value, hasBinder: !!binder.value }))
+const team = computed(() => {
+  const param = route.params.team
+  return (typeof param === 'string' && param) ? param : teamId.value
+})
+
+const hrefFor = (item: Record<string, unknown>) =>
+  collectionBlockItemHref(binderAddress.value, binder.value, item, pageLink.locale.value)
+provide(COLLECTION_BLOCK_HREF_KEY, hrefFor)
+
+// Reactive collection data - fetches when collection name or source changes
 const items = ref<any[]>([])
 const pending = ref(false)
 const fetchError = ref<any>(null)
 
-// Watch collection name and re-fetch when it changes
+let stopTeamSync: (() => void) | undefined
+
 watch(
-  () => props.attrs.collection,
-  async (collectionName) => {
-    if (!collectionName) {
+  [() => props.attrs.collection, source, pageSize],
+  async ([collectionName, src]) => {
+    stopTeamSync?.()
+    stopTeamSync = undefined
+
+    if (!collectionName || src === 'none') {
       items.value = []
       pending.value = false
       return
@@ -57,6 +93,16 @@ watch(
     fetchError.value = null
 
     try {
+      if (src === 'public') {
+        if (!team.value) {
+          items.value = []
+          return
+        }
+        const res = await $fetch<any>(collectionBlockPublicUrl(team.value, collectionName))
+        items.value = collectionBlockRows(res, pageSize.value)
+        return
+      }
+
       const result = await useCollectionQuery(collectionName, {
         query: computed(() => ({
           pageSize: pageSize.value,
@@ -67,7 +113,7 @@ watch(
       items.value = result.items.value || []
 
       // Keep items in sync with future reactive updates from the query
-      watch(result.items, (newItems) => {
+      stopTeamSync = watch(result.items, (newItems) => {
         items.value = newItems || []
       })
     } catch (e) {
@@ -81,6 +127,9 @@ watch(
   { immediate: true }
 )
 
+// The column a table row links from
+const titleField = computed(() => collectionConfig.value?.display?.title || 'title')
+
 // Generate basic columns from data (if available) for table layout
 // This provides a fallback when no explicit columns are configured
 const autoColumns = computed(() => {
@@ -88,19 +137,59 @@ const autoColumns = computed(() => {
 
   const firstItem = items.value[0]
   const skipFields = ['id', 'teamId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']
-
-  return Object.keys(firstItem)
+  const keys = Object.keys(firstItem)
     .filter(key => !skipFields.includes(key) && !key.endsWith('User'))
+  // Title first, so the linked cell is always shown
+  const ordered = keys.includes(titleField.value)
+    ? [titleField.value, ...keys.filter(key => key !== titleField.value)]
+    : keys
+
+  return ordered
     .slice(0, 5) // Limit to first 5 fields for cleaner display
     .map(key => ({
       accessorKey: key,
       header: key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')
     }))
 })
+
+// Visitors see nothing when the collection has no binder (no list, no error box)
+const hidden = computed(() => source.value === 'none' && !pageLink.isLoading.value)
+// Admin views: say why visitors won't see this block
+const showBinderHint = computed(() =>
+  !isPublic.value && !!props.attrs.collection && !!collectionConfig.value
+  && !pageLink.isLoading.value && !binder.value
+)
+const isLoading = computed(() => pending.value || (isPublic.value && pageLink.isLoading.value))
+
+// The one box shown instead of the list: no collection, unknown collection, or loading
+const notice = computed(() => {
+  if (!props.attrs.collection) {
+    return { icon: 'i-lucide-alert-circle', class: 'text-muted bg-gray-50 dark:bg-gray-800/50 rounded-lg', text: t('pages.blocks.collection.noCollectionSelected') }
+  }
+  if (!collectionConfig.value) {
+    return { icon: 'i-lucide-alert-triangle', class: 'text-warning bg-warning/10 rounded-lg', text: t('pages.blockRender.collectionNotFound', { name: props.attrs.collection }) }
+  }
+  if (isLoading.value) {
+    return { icon: 'i-lucide-loader-2', iconClass: 'animate-spin', class: 'text-muted', text: t('pages.blockRender.loading') }
+  }
+  return null
+})
+
+// Table title cell: a link when the item has a page, plain text otherwise
+const NuxtLinkComponent = resolveComponent('NuxtLink')
+const titleCell = (row: Record<string, unknown>) => {
+  const to = hrefFor(row)
+  return to
+    ? { is: NuxtLinkComponent, to, class: 'text-primary hover:underline' }
+    : { is: 'span' }
+}
 </script>
 
 <template>
-  <div class="collection-block">
+  <div
+    v-if="!hidden"
+    class="collection-block"
+  >
     <!-- Title if set -->
     <h2
       v-if="attrs.title"
@@ -109,51 +198,50 @@ const autoColumns = computed(() => {
       {{ attrs.title }}
     </h2>
 
-    <!-- Error: No collection selected -->
+    <!-- No collection / collection not found / loading -->
     <div
-      v-if="!attrs.collection"
-      class="p-8 text-center text-muted bg-gray-50 dark:bg-gray-800/50 rounded-lg"
+      v-if="notice"
+      class="p-8 text-center"
+      :class="notice.class"
     >
-      <UIcon name="i-lucide-alert-circle" class="size-8 mb-2 mx-auto" />
-      <p>{{ t('pages.blocks.collection.noCollectionSelected') }}</p>
-    </div>
-
-    <!-- Error: Collection not found -->
-    <div
-      v-else-if="!collectionConfig"
-      class="p-8 text-center text-warning bg-warning/10 rounded-lg"
-    >
-      <UIcon name="i-lucide-alert-triangle" class="size-8 mb-2 mx-auto" />
-      <p>{{ t('pages.blockRender.collectionNotFound', { name: attrs.collection }) }}</p>
-    </div>
-
-    <!-- Loading state -->
-    <div
-      v-else-if="pending"
-      class="p-8 text-center text-muted"
-    >
-      <UIcon name="i-lucide-loader-2" class="size-8 mb-2 mx-auto animate-spin" />
-      <p>{{ t('pages.blockRender.loading') }}</p>
+      <UIcon :name="notice.icon" class="size-8 mb-2 mx-auto" :class="notice.iconClass" />
+      <p>{{ notice.text }}</p>
     </div>
 
     <!-- Render collection in stateless/read-only mode -->
-    <CroutonCollection
-      v-else
-      :collection="attrs.collection"
-      :layout="layout"
-      :columns="autoColumns"
-      :rows="items || []"
-      :stateless="true"
-      :hide-default-columns="{
-        select: true,
-        actions: true,
-        createdAt: true,
-        updatedAt: true,
-        createdBy: true,
-        updatedBy: true
-      }"
-      class="collection-block-content"
-    />
+    <template v-else>
+      <UAlert
+        v-if="showBinderHint"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-info"
+        :description="t('pages.blockRender.collectionNeedsBinder')"
+        class="mb-4"
+      />
+      <CroutonCollection
+        :collection="attrs.collection"
+        :layout="layout"
+        :columns="autoColumns"
+        :rows="items || []"
+        :stateless="true"
+        :card-component="CollectionBlockCard"
+        :hide-default-columns="{
+          select: true,
+          actions: true,
+          createdAt: true,
+          updatedAt: true,
+          createdBy: true,
+          updatedBy: true
+        }"
+        class="collection-block-content"
+      >
+        <template #[`${titleField}-cell`]="{ row }">
+          <component v-bind="titleCell(row.original)">
+            {{ row.original[titleField] }}
+          </component>
+        </template>
+      </CroutonCollection>
+    </template>
   </div>
 </template>
 

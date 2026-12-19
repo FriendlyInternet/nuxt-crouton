@@ -1223,6 +1223,7 @@
       "button": "Button",
       "downloadFile": "Download file",
       "collectionNotFound": "Collection \"{name}\" not found",
+      "collectionNeedsBinder": "Add a published binder page for this collection to show it to visitors and link its items.",
       "loading": "Loading...",
       "noContactInfo": "No contact information",
       "noImages": "No images added yet"
