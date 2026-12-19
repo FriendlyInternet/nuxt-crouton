@@ -1,5 +1,11 @@
 # @fyit/crouton-feedback
 
+## 0.2.2
+
+### Patch Changes
+
+- @fyit/crouton-auth@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes

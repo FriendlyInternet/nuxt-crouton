@@ -1,5 +1,12 @@
 # @fyit/crouton-charts
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [8e3fe99]
+  - @fyit/crouton-core@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes

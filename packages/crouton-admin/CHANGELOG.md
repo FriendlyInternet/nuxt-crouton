@@ -1,5 +1,13 @@
 # @fyit/crouton-admin
 
+## 0.2.2
+
+### Patch Changes
+
+- @fyit/crouton-i18n@0.2.2
+- @fyit/crouton-auth@0.2.2
+- @fyit/crouton-themes@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes
