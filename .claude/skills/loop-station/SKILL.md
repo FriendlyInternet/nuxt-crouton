@@ -155,7 +155,7 @@ comes from pi telemetry (#944), not Claude transcripts.
 Turns the per-run trace artifacts (which otherwise expire unread) into a
 **committed, trendable usage fact**: per-skill/agent invocation counts across
 all CI runs in a window. This is the usage side of the dead-weight join — the
-observatory panel (#1065) and the advisor's dead-weight rule (#1066) read it.
+advisor's dead-weight rule (#1066) reads it; the Loop Station page no longer does (#5480).
 
 > Privacy line: raw traces stay gitignored/artifact-only (WS2 rule). What gets
 > committed is the **aggregate** — names + counts, the same granularity
@@ -166,9 +166,8 @@ observatory panel (#1065) and the advisor's dead-weight rule (#1066) read it.
 > Where the skill counts come from (#2403): the four claude-code-action review gates run with
 > an allowlist that excludes the `Skill` tool, so their traces never carry a skill. The **pi
 > worker** does: pi loads a skill by `read`ing its `SKILL.md`, and `pi-telemetry.mjs --session`
-> turns each such read into a `kind:'skill'` event (`lib/skill-loads.mjs`). So the dead-weight
-> panel's counts are **pipeline-worker usage** — the usage that matters once work is fully
-> pipeline — and `skillAware` in the viewer flips on with the first such event.
+> turns each such read into a `kind:'skill'` event (`lib/skill-loads.mjs`). So the rollup's
+> counts are **pipeline-worker usage** — the usage that matters once work is fully pipeline.
 
 ## Files
 
