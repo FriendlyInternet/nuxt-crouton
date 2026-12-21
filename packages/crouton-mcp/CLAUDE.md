@@ -18,6 +18,8 @@ Hybrid Approach:
   Import types from generator (stays in sync)
 ```
 
+Field names are checked with the CLI's `fieldNameProblem` (loaded in `loadFieldTypes()`, `src/utils/field-types.ts`), the same rule the generator applies (#5501).
+
 ## Tools
 
 ### Schema & Generation Tools

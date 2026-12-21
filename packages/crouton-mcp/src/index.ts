@@ -117,10 +117,6 @@ server.resource('crouton://field-types/json', 'Field Types (JSON)', async () => 
 
 server.resource('crouton://schema-template', 'Schema Template', async () => {
   const template = {
-    id: {
-      type: 'string',
-      meta: { primaryKey: true }
-    },
     name: {
       type: 'string',
       meta: { required: true, maxLength: 255 }
