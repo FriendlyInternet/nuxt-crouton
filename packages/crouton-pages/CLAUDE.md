@@ -853,7 +853,7 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 |----------|--------|---------|
 | `/api/teams/[id]/pages` | GET | List published pages (for navigation) |
 | `/api/teams/[id]/pages/[...slug]` | GET | Get one page (drafts only for `pages:edit`, #5383) |
-| `/api/public/[team]/[collection]` | GET | Public collection list (no auth, SWR cached) |
+| `/api/public/[team]/[collection]` | GET | Public collection list (no auth, not cached) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
 
 The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member; `GET [pageId]/versions/[versionId]` (a kept text copy, #5070) also needs `pages:edit`.
@@ -867,7 +867,7 @@ Collection-binder pages with `visibility: 'public'` and `status: 'published'` au
 - Resolve the collection's queries through `resolveQueryRegistry` (`@fyit/crouton-core/shared/utils/query-registry`): the app's generated `server/utils/crouton-query-registry.ts` PLUS the entries each owning package registers at runtime (sales, bookings, pages, assets — `server/plugins/query-registry.ts`), app winning on a clash (#2309). `pagesPages` itself is registered the same way
 - Filter items to `status: 'published'` only
 - Strip internal fields via `server/utils/strip-internal-fields.ts`: audit ids (`createdBy`, `updatedBy`, `owner`, `userId`) and every joined user object (`ownerUser`, `createdByUser`, …), recursively through hydrated FK rows and arrays — the registry functions are the admin queries, which join staff emails. Only the public-safe collections of each package are registered at all (see each package's `server/query-registry.ts`)
-- Cache responses with SWR (5 min)
+- Cache the single-item response with SWR (5 min); the list response is not cached
 
 - Refuse (404, before any query) a collection whose generated `<X>Access` declares `list: 'own'` (members see only their own rows) — the public handlers cannot scope by user, so such a collection is never served publicly. Collections with no access info behave as before. The item endpoint's rules live in `server/utils/binder-item.ts` (`findBinderItem`, shared with the binder item page route, #5296)
 
