@@ -81,25 +81,44 @@ function api(url: string): unknown {
   return null
 }
 
+// Server side: send unless disabled, transform, store under the key (asyncData.js:374)
+function serverFetch(u: string | null, key: string, enabled: boolean, opts: any, fallback: unknown): unknown {
+  if (!enabled) return fallback
+  serverRequests.push(String(u))
+  serverKeys.push(key)
+  const raw = u ? api(u) : null
+  const data = opts.transform ? opts.transform(raw) : raw
+  payload.set(key, data)
+  return data
+}
+
+// Hydration: reuse the payload with no request (asyncData.js:139-141), else the browser sends
+function browserFetch(u: string | null, key: string, enabled: boolean, fallback: unknown): unknown {
+  if (payload.has(key)) return payload.get(key)
+  if (enabled) browserRequests.push(String(u))
+  return fallback
+}
+
+function fetchKey(u: string | null, opts: any): string {
+  return opts.key !== undefined ? String(toValue(opts.key)) : `url:${u}`
+}
+
+function fetchUrl(url: unknown): string | null {
+  return (toValue(url as any) ?? null) as string | null
+}
+
+function fetchFallback(opts: any): unknown {
+  return opts.default ? opts.default() : undefined
+}
+
 function fakeUseFetch(url: unknown, opts: any = {}) {
-  const u = (toValue(url as any) ?? null) as string | null
-  const key = opts.key !== undefined ? String(toValue(opts.key)) : `url:${u}`
+  const u = fetchUrl(url)
+  const key = fetchKey(u, opts)
   const enabled = toValue(opts.enabled) !== false
-  const fallback = opts.default ? opts.default() : undefined
-  let data: unknown = fallback
-  if (isServer) {
-    if (enabled) {
-      serverRequests.push(String(u))
-      serverKeys.push(key)
-      const raw = u ? api(u) : null
-      data = opts.transform ? opts.transform(raw) : raw
-      payload.set(key, data)
-    }
-  } else if (payload.has(key)) {
-    data = payload.get(key)
-  } else if (enabled) {
-    browserRequests.push(String(u))
-  }
+  const fallback = fetchFallback(opts)
+  const data = isServer
+    ? serverFetch(u, key, enabled, opts, fallback)
+    : browserFetch(u, key, enabled, fallback)
   return { data: ref(data), pending: ref(false), error: ref(null), status: ref(enabled ? 'success' : 'idle'), refresh: async () => {} }
 }
 
