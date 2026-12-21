@@ -1018,7 +1018,7 @@ features: {
 |--------|------|-------------|
 | `name` | string | Collection name (required) |
 | `fieldsFile` | string | Path to JSON schema file (required) |
-| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439) |
+| `hierarchy` | boolean \| object | Enable tree structure with parent/child relationships; the order column is always `order` (`orderField` other than `'order'` stops the generator, #4439); a field named like a renamed tree column (`parentField`/`pathField`/`depthField`) stops the generator (#5474) |
 | `sortable` | boolean \| object | Enable drag-drop reordering; the order field is always `order` — `orderField` accepts only `'order'`, any other value stops the generator (#4439) |
 | `seed` | boolean \| object | Generate seed data file with Faker |
 | `collab` | boolean | Enable real-time presence indicators |

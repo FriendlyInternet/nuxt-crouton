@@ -24,6 +24,8 @@
     "@fyit/crouton-assets": "workspace:*",
     "@fyit/crouton-audio": "workspace:*",
     "@fyit/crouton-bookings": "workspace:*",
+    "@fyit/crouton-calendar": "workspace:*",
+    "@fyit/crouton-catalog": "workspace:*",
     "@fyit/crouton-charts": "workspace:*",
     "@fyit/crouton-collab": "workspace:*",
     "@fyit/crouton-core": "workspace:*",

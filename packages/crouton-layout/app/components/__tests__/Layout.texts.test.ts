@@ -70,7 +70,11 @@ const slotStub = (tag: string) => defineComponent({
   setup: (_, { slots, attrs }) => () => h(tag, { 'aria-label': attrs['aria-label'] }, slots.default?.()),
 })
 const uiStubs = {
-  UBadge: slotStub('span'),
+  // The pane label is a UBadge (#5454); keep its data-testid so the test can find it.
+  UBadge: defineComponent({
+    inheritAttrs: false,
+    setup: (_, { slots, attrs }) => () => h('span', { 'data-testid': attrs['data-testid'] }, slots.default?.()),
+  }),
   UButton: slotStub('button'),
   UIcon: true,
   UFormField: true,
@@ -155,7 +159,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
   it('T3 — en, nl and fr carry the same layout.block keys; fr editingAt names the size', () => {
     const expected = [
       'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
-      'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'configure', 'remove',
+      'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'remove',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
       // saved blocks (#5338)
@@ -175,8 +179,9 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     const html = stripComments(wrapper.html())
     expectNoEnglish(html)
     expect(html).toContain('Remplacer')
-    expect(html).toContain('aria-label="Configurer A"')
-    expect(html).toContain('aria-label="Retirer A"')
+    const pane = wrapper.find('[data-testid="editor-pane"]')
+    expect(pane.find('[data-testid="pane-label"]').text()).toBe('A')
+    expect(pane.findAll('button')).toHaveLength(0)
     wrapper.unmount()
 
     const unknown = mountRealPane(tree(leaf('zzz')))

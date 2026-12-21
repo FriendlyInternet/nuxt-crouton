@@ -20,8 +20,11 @@
   },
   "dependencies": {
     "@fyit/crouton-bookings": "workspace:*",
+    "@fyit/crouton-calendar": "workspace:*",
+    "@fyit/crouton-catalog": "workspace:*",
     "@fyit/crouton-charts": "workspace:*",
     "@fyit/crouton-core": "workspace:*",
+    "@fyit/crouton-editor": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-layout": "workspace:*",
     "@fyit/crouton-maps": "workspace:*",

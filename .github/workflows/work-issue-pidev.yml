@@ -126,6 +126,8 @@ jobs:
       conflict: ${{ steps.revise.outputs.conflict }}
       held: ${{ steps.held.outputs.held }}
       waiting: ${{ steps.waiting.outputs.waiting }}
+      # #5478: the run's token split ({input,output,cacheRead,cacheWrite,turns}) for the run record.
+      usage: ${{ steps.telemetry.outputs.usage }}
     steps:
       # #4183: the job's start time, so the pi step's own limit can leave room for finish.
       - id: job-start
@@ -1559,6 +1561,7 @@ jobs:
       # proof, and committing rows to the ledger file from CI is a separate follow-up — here
       # we surface them as an artifact + in the log so the convergence is verifiable.
       - name: Capture pi telemetry → WS2 trace + #883 ledger slice (artifacts; non-fatal)
+        id: telemetry
         if: always()
         env:
           SINCE: ${{ steps.t0.outputs.ts }}
