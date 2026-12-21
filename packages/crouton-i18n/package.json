@@ -4,6 +4,11 @@
   "description": "i18n layer extending nuxt-crouton for multi-language support",
   "type": "module",
   "main": "./nuxt.config.ts",
+  "exports": {
+    ".": "./nuxt.config.ts",
+    "./config-utils": "./config-utils.ts",
+    "./app/composables/useTranslationsUi": "./app/composables/useTranslationsUi.ts"
+  },
   "bin": {
     "crouton-i18n-seed": "./cli/seed.ts"
   },
