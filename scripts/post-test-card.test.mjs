@@ -67,3 +67,87 @@ test('T12: isDeployed is true only when every ticket PR merge sha is contained',
   assert.equal(await isDeployed(main, async s => s === 'sha4749'), false)
   assert.equal(await isDeployed({ onMain: false, prs: [], open: [] }, async () => true), false)
 })
+
+// ── Which app(s) the card names (#5507) ──
+import { derivedApps, cardInputs } from './post-test-card.mjs'
+import { buildCard, buildTestMail } from './test-card.mjs'
+
+const shared = ['packages/crouton-core/**']
+const apps3 = [{ app: 'kassa', watchPaths: shared }, { app: 'kdm', watchPaths: shared }, { app: 'velo', watchPaths: shared }]
+const onMain = prs => ({ onMain: true, via: 'ticket-prs', prs: prs.map(n => ({ number: n })) })
+const stubInfo = labels => {
+  const id = labels.find(n => n.startsWith('app:'))?.slice(4) || ''
+  return { app: id ? id[0].toUpperCase() + id.slice(1) : '', id, stagingUrl: id ? `https://${id}.pmcp.dev` : '', crudChecked: id !== 'kdm', reviewAccount: id ? `review+${id}-main@example.com` : '' }
+}
+const stubLogin = ({ id, stagingUrl }) => (id && stagingUrl ? `${stagingUrl}/auth/login?email=r&password=p` : '')
+
+test('derivedApps: shared-package files hit every launched app that watches them', async () => {
+  // covers: T8
+  const r = await derivedApps({ body: 'Makes lists better.' }, onMain([1]), {
+    listFiles: async () => ['packages/crouton-core/app/x.ts', 'packages/crouton-i18n/y.json'],
+    apps: apps3
+  })
+  assert.deepEqual(r, { ids: ['kassa', 'kdm', 'velo'], failed: false })
+})
+
+test('cardInputs: several ids → every app listed; one id → single app; failed → flagged; label wins', () => {
+  // covers: T9
+  const several = cardInputs({ labels: ['epic'], lookup: { ids: ['kassa', 'kdm', 'velo'], failed: false }, appInfo: stubInfo, loginLink: stubLogin })
+  assert.equal(several.card.app, '')
+  assert.equal(several.card.apps.length, 3)
+  const c = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], ...several.card })
+  const m = buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], ...several.mail })
+  for (const a of ['Kassa', 'Kdm', 'Velo']) {
+    assert.ok(c.includes(a), `card names ${a}`)
+    assert.ok(m.subject.includes(a) && m.text.includes(`Open and sign in to ${a}: https://`), `mail names ${a}`)
+  }
+  assert.doesNotMatch(c, /Nothing to open/)
+  assert.doesNotMatch(m.text, /Nothing to open/)
+
+  const one = cardInputs({ labels: ['epic'], lookup: { ids: ['kassa'], failed: false }, appInfo: stubInfo, loginLink: stubLogin })
+  assert.equal(one.card.app, 'Kassa')
+  assert.deepEqual(one.card.apps, [])
+  assert.equal(one.mail.loginUrl, 'https://kassa.pmcp.dev/auth/login?email=r&password=p')
+
+  const failed = cardInputs({ labels: ['epic'], lookup: { ids: [], failed: true }, appInfo: stubInfo, loginLink: stubLogin })
+  assert.equal(failed.card.lookupFailed, true)
+  assert.equal(failed.mail.lookupFailed, true)
+
+  const labelled = cardInputs({ labels: ['epic', 'app:velo'], lookup: { ids: ['kassa', 'kdm'], failed: true }, appInfo: stubInfo, loginLink: stubLogin })
+  assert.equal(labelled.card.app, 'Velo')
+  assert.deepEqual(labelled.card.apps, [])
+  assert.equal(labelled.card.lookupFailed, false)
+})
+
+test('derivedApps: files only in .github/ and scripts/ → no app, card says "Nothing to open"', async () => {
+  // covers: T2
+  const r = await derivedApps({ body: '' }, onMain([1]), { listFiles: async () => ['.github/workflows/x.yml', 'scripts/y.mjs'], apps: apps3 })
+  assert.deepEqual(r, { ids: [], failed: false })
+  const { card } = cardInputs({ labels: ['epic'], lookup: r, appInfo: stubInfo, loginLink: stubLogin })
+  assert.match(buildCard({ epicNumber: 1, title: 'T', checks: ['a'], ...card }), /Nothing to open/)
+})
+
+test('derivedApps: no PRs to read, or a failed file read → failed', async () => {
+  // covers: T3
+  assert.deepEqual(await derivedApps({ body: '' }, { onMain: true, prs: [] }, { listFiles: async () => [], apps: apps3 }), { ids: [], failed: true })
+  assert.deepEqual(await derivedApps({ body: '' }, null, { listFiles: async () => [], apps: apps3 }), { ids: [], failed: true })
+  const boom = async () => { throw new Error('GitHub 502') }
+  assert.deepEqual(await derivedApps({ body: '' }, onMain([1]), { listFiles: boom, apps: apps3 }), { ids: [], failed: true })
+})
+
+test('derivedApps: reads every PR (all pages) and narrows to the app the epic names', async () => {
+  // covers: T5
+  const called = []
+  const listFiles = async (n) => {
+    called.push(n)
+    return n === 1 ? Array.from({ length: 150 }, (_, i) => `docs/f${i}.md`) : ['packages/crouton-core/app/z.ts']
+  }
+  const r = await derivedApps({ body: 'Check it in Kassa.' }, onMain([1, 2]), { listFiles, apps: apps3 })
+  assert.deepEqual(called, [1, 2])
+  assert.deepEqual(r, { ids: ['kassa'], failed: false })
+  const { card, mail } = cardInputs({ labels: ['epic'], lookup: r, appInfo: stubInfo, loginLink: stubLogin })
+  const before = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], ...stubInfo(['app:kassa']) })
+  assert.equal(buildCard({ epicNumber: 1, title: 'T', checks: ['a'], ...card }), before)
+  const mailBefore = buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], app: 'Kassa', loginUrl: stubLogin(stubInfo(['app:kassa'])) })
+  assert.deepEqual(buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], ...mail }), mailBefore)
+})
