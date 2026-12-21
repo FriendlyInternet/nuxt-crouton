@@ -1,6 +1,6 @@
 /**
  * #5473 fix round 1 — the public collection block shows its rows once both lists
- * have arrived.
+ * have arrived. #4427 — the public item endpoint follows the same rule.
  *
  * On the preview, signed out, /test1/fr/library stayed on « Chargement... »: the
  * page menu asks `/api/public/test1/mainArticles` twice and the block asks a third
@@ -11,7 +11,10 @@
  * so the block's request never answered (3 concurrent curls on the preview: one
  * 200, two hung until timeout; fresh cache keys and single requests answered).
  *
- * The test runs the REAL list handler. Nitro's runtime isn't a dependency of this
+ * The item endpoint was cached the same way (SWR, 5 min), so it could hang the same
+ * way and kept a saved edit stale for minutes; it is a plain handler now (#4427).
+ *
+ * The test runs the REAL list and item handlers. Nitro's runtime isn't a dependency of this
  * package, so `defineCachedEventHandler` is a small copy of nitro's sharing rule
  * (one in-flight promise per cache key) — enough to say "no request waits on
  * another request's work", which is the property Workers needs.
@@ -54,6 +57,7 @@ vi.mock('../collections/pages/server/database/schema', () => ({
 }))
 
 import listHandler from '../server/api/public/[team]/[collection].get'
+import itemHandler from '../server/api/public/[team]/[collection]/[itemId].get'
 
 const articles = [
   { id: 'seed:main:articles:forest-walks', title: 'Forest walks', createdAt: '2026-12-01' },
@@ -80,18 +84,24 @@ function makeDb() {
   }
 }
 
-const request = (requestId: string) => ({
-  path: '/api/public/test1/mainArticles',
-  params: { team: 'test1', collection: 'mainArticles' },
+const request = (requestId: string, itemId?: string) => ({
+  path: itemId ? `/api/public/test1/mainArticles/${itemId}` : '/api/public/test1/mainArticles',
+  params: itemId
+    ? { team: 'test1', collection: 'mainArticles', itemId }
+    : { team: 'test1', collection: 'mainArticles' },
   context: { requestId }
 })
 
-describe('public list endpoint under concurrent requests (#5473)', () => {
+describe('public list and item endpoints under concurrent requests (#5473, #4427)', () => {
   let getAll: ReturnType<typeof vi.fn>
+  let getByIds: ReturnType<typeof vi.fn>
 
   function register() {
     getAll = vi.fn(async () => articles.map(a => ({ ...a })))
-    ;(globalThis as any).__crouton_query_registry = { mainArticles: { getAll: async () => getAll } }
+    getByIds = vi.fn(async (_t: string, ids: string[]) => articles.filter(a => ids.includes(a.id)).map(a => ({ ...a })))
+    ;(globalThis as any).__crouton_query_registry = {
+      mainArticles: { getAll: async () => getAll, getByIds: async () => getByIds }
+    }
     ;(globalThis as any).__db = makeDb()
   }
 
@@ -108,6 +118,21 @@ describe('public list endpoint under concurrent requests (#5473)', () => {
     expect(getAll).toHaveBeenCalledTimes(3)
     for (const res of [menuA, menuB, block]) {
       expect(res.data.map((r: any) => r.title)).toEqual(['River notes', 'Forest walks'])
+    }
+  })
+
+  it('three requests at once for the same public item each do their own read (#4427)', async () => {
+    const id = 'seed:main:articles:forest-walks'
+    const results = await Promise.all([
+      (itemHandler as any)(request('item-a', id)),
+      (itemHandler as any)(request('item-b', id)),
+      (itemHandler as any)(request('item-c', id))
+    ])
+
+    expect(getByIds).toHaveBeenCalledTimes(3)
+    for (const res of results) {
+      expect(res.data.title).toBe('Forest walks')
+      expect(res.meta.teamSlug).toBe('test1')
     }
   })
 })
