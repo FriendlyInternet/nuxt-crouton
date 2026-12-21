@@ -45,20 +45,28 @@ const isExpanded = ref(false)
 const display = useDisplayConfig(props.collection)
 const hasDisplayConfig = computed(() => Object.keys(display).length > 0)
 
+// Text fields read the page language first, then other languages, then the base field (#5491)
+const { tContent } = useT()
+
 // Display values resolved from display config
 const titleValue = computed(() => {
-  if (display.title && props.item[display.title]) return String(props.item[display.title])
+  if (display.title) {
+    const v = tContent(props.item, display.title)
+    if (v) return String(v)
+  }
   // Fallback: try common fields
   const tryFields = ['name', 'title', 'label', 'slug', 'email', 'username']
   for (const field of tryFields) {
-    if (props.item[field]) return String(props.item[field])
+    const v = tContent(props.item, field)
+    if (v) return String(v)
   }
   return null
 })
 
 const subtitleValue = computed(() => {
   if (!display.subtitle) return null
-  return props.item[display.subtitle] ? String(props.item[display.subtitle]) : null
+  const v = tContent(props.item, display.subtitle)
+  return v ? String(v) : null
 })
 
 const imageValue = computed(() => {
@@ -73,7 +81,7 @@ const badgeValue = computed(() => {
 
 const descriptionValue = computed(() => {
   if (!display.description) return null
-  const value = props.item[display.description]
+  const value = tContent(props.item, display.description)
   if (!value) return null
   const str = String(value)
   return str.length > 120 ? str.slice(0, 120) + '...' : str
