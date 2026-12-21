@@ -11,10 +11,13 @@
  * to its page in the collection's first binder (lowest menu order). No binder →
  * visitors see nothing; admin views keep the members' query and show a hint.
  *
- * NOTE: This component must NOT use top-level await (no async setup).
- * It is rendered via dynamic <component :is> inside BlockContent.vue
- * which has no <Suspense> boundary. Using await would cause the
- * component to silently fail to render.
+ * NOTE (#5517): This block has an async setup (it awaits the page list, then
+ * loads the public list with `useFetch`) so its items are in the server HTML.
+ * Every place it is drawn sits under Nuxt's root `<Suspense>`, where an async
+ * block also renders when it mounts later (editor preview, audience-gated
+ * blocks). Don't draw it in a separate Vue tree with no `<Suspense>`, such as a
+ * TipTap node view (`CollectionBlockView.vue` is the editor's node view and
+ * does not render this file).
  */
 import { provide } from 'vue'
 import type { CollectionBlockAttrs } from '../../../types/blocks'
@@ -27,6 +30,7 @@ import {
   collectionBlockSource,
   pickCollectionBinder
 } from '../../../utils/collection-block'
+import { isAdminView } from '../../../utils/block-display'
 
 interface Props {
   attrs: CollectionBlockAttrs
@@ -57,7 +61,9 @@ const layout = computed(() => props.attrs.layout || 'table')
 
 // The team's pages (same list the menu reads) → the collection's binder and its address
 const pageLink = usePageLink()
-const isPublic = computed(() => !route.path.includes('/admin/'))
+// Wait for the page list so the binder (and the item links) are known on the server
+await pageLink.ready
+const isPublic = computed(() => !isAdminView(route.path))
 const binder = computed(() => pickCollectionBinder(pageLink.pages.value as any[], props.attrs.collection))
 const binderAddress = computed(() => (binder.value ? pageLink.resolve(binder.value.id) : undefined))
 const source = computed(() => collectionBlockSource({ isPublic: isPublic.value, hasBinder: !!binder.value }))
@@ -70,7 +76,23 @@ const hrefFor = (item: Record<string, unknown>) =>
   collectionBlockItemHref(binderAddress.value, binder.value, item, pageLink.locale.value)
 provide(COLLECTION_BLOCK_HREF_KEY, hrefFor)
 
-// Reactive collection data - fetches when collection name or source changes
+// Public pages: the public list, loaded in setup so it runs on the server and the
+// browser reuses the result. Skipped with `enabled` (a null URL would still send).
+// The key carries the page size, since the rows are cut to it in `transform`.
+const { data: publicRows, pending: publicPending, error: publicError } = await useFetch<any[]>(
+  () => (team.value && props.attrs.collection) ? collectionBlockPublicUrl(team.value, props.attrs.collection) : '',
+  {
+    key: () => `crouton-pages-collection-block:${team.value}:${props.attrs.collection}:${pageSize.value}`,
+    enabled: () => source.value === 'public' && !!team.value && !!props.attrs.collection,
+    transform: (res: unknown) => collectionBlockRows(res, pageSize.value),
+    default: () => []
+  }
+)
+watch(publicError, (e) => {
+  if (e) console.error('[CollectionBlock] Failed to fetch collection:', e)
+}, { immediate: true })
+
+// Admin views: the members' query — fetches when collection name or source changes
 const items = ref<any[]>([])
 const pending = ref(false)
 const fetchError = ref<any>(null)
@@ -88,21 +110,17 @@ watch(
       pending.value = false
       return
     }
+    // The public list is loaded by useFetch above
+    if (src === 'public') {
+      items.value = []
+      pending.value = false
+      return
+    }
 
     pending.value = true
     fetchError.value = null
 
     try {
-      if (src === 'public') {
-        if (!team.value) {
-          items.value = []
-          return
-        }
-        const res = await $fetch<any>(collectionBlockPublicUrl(team.value, collectionName))
-        items.value = collectionBlockRows(res, pageSize.value)
-        return
-      }
-
       const result = await useCollectionQuery(collectionName, {
         query: computed(() => ({
           pageSize: pageSize.value,
@@ -127,15 +145,18 @@ watch(
   { immediate: true }
 )
 
+// The rows shown: the public list on public pages, the members' query in admin views
+const rows = computed<any[]>(() => source.value === 'public' ? (publicRows.value || []) : items.value)
+
 // The column a table row links from
 const titleField = computed(() => collectionConfig.value?.display?.title || 'title')
 
 // Generate basic columns from data (if available) for table layout
 // This provides a fallback when no explicit columns are configured
 const autoColumns = computed(() => {
-  if (!items.value?.length) return []
+  if (!rows.value?.length) return []
 
-  const firstItem = items.value[0]
+  const firstItem = rows.value[0]
   const skipFields = ['id', 'teamId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']
   const keys = Object.keys(firstItem)
     .filter(key => !skipFields.includes(key) && !key.endsWith('User'))
@@ -159,7 +180,10 @@ const showBinderHint = computed(() =>
   !isPublic.value && !!props.attrs.collection && !!collectionConfig.value
   && !pageLink.isLoading.value && !binder.value
 )
-const isLoading = computed(() => pending.value || (isPublic.value && pageLink.isLoading.value))
+const isLoading = computed(() =>
+  (source.value === 'public' ? publicPending.value : pending.value)
+  || (isPublic.value && pageLink.isLoading.value)
+)
 
 // The one box shown instead of the list: no collection, unknown collection, or loading
 const notice = computed(() => {
@@ -222,7 +246,7 @@ const titleCell = (row: Record<string, unknown>) => {
         :collection="attrs.collection"
         :layout="layout"
         :columns="autoColumns"
-        :rows="items || []"
+        :rows="rows"
         :stateless="true"
         :card-component="CollectionBlockCard"
         :hide-default-columns="{
