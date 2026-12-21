@@ -28,6 +28,8 @@
  *     <MyEditor :key="sessionKey" :item-id="selectedId" />
  *   </template>
  * </CroutonWorkspaceLayout>
+ *
+ * sessionKey changes on select, on create, and when a create is saved — not when an existing item is saved.
  */
 import { breakpointsTailwind, onKeyStroke } from '@vueuse/core'
 
@@ -133,8 +135,13 @@ function handleCreate() {
 
 function handleSave(savedItem?: any) {
   if (savedItem?.id) {
+    const wasCreate = mode.value === 'create'
     selectedId.value = savedItem.id
     mode.value = 'edit'
+    // A new item that became a saved one starts a fresh session, so an editor keyed on
+    // sessionKey remounts and joins the saved item's live room (#5463). Saving an
+    // existing item keeps the session — no remount.
+    if (wasCreate) sessionKey.value++
   }
 }
 

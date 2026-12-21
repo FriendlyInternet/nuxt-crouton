@@ -17,6 +17,8 @@ import {
   outcomeFromExitCode,
   providerFromModel,
   normalizeModel,
+  priceRun,
+  readSubagentMetas,
 } from './pi-telemetry.mjs'
 import { validate } from '../../../scripts/eval-ledger/schema.mjs'
 
@@ -202,6 +204,55 @@ test('#4161 T1: two tool calls (bash, write) trace two kind:tool events, name + 
   assert.equal(t.meta.eventCount, 2)
   const blob = JSON.stringify(t)
   assert.ok(!/SECRET-COMMAND-TEXT|SECRET-FILE-BODY|a\.txt/.test(blob), 'no tool arguments may reach the trace')
+})
+
+// ── #5478: token split + $GITHUB_OUTPUT usage line ──
+const CLI = path.join(HERE, 'pi-telemetry.mjs')
+const runCli = (dir, ghOut) =>
+  execFileSync('node', [CLI, dir, '--session', dir], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: ghOut } })
+
+// covers: T2
+test('#5478 T2: priceRun splits main session + one helper, parts add up to tokens, helper once', () => {
+  const d = tmp()
+  fs.writeFileSync(path.join(d, 's.jsonl'), mainLine({ input: 100, output: 20, cacheRead: 1000, cacheWrite: 50 }) + '\n')
+  metaFile(path.join(d, 'subagent-artifacts'), 'h1', 1000, { input: 5, output: 5, cacheRead: 5, cacheWrite: 5 })
+  const c = priceRun(readSubagentMetas(d), d)
+  assert.deepEqual(c.split, { input: 105, output: 25, cacheRead: 1005, cacheWrite: 55 })
+  assert.equal(c.tokens, 1190)
+  assert.equal(c.split.input + c.split.output + c.split.cacheRead + c.split.cacheWrite, c.tokens)
+  assert.equal(c.mainFiles, 1)
+})
+
+// covers: T3
+test('#5478 T3: CLI appends exactly one usage line to $GITHUB_OUTPUT; no session → nothing written', () => {
+  const d = tmp()
+  fs.writeFileSync(path.join(d, 's.jsonl'), [
+    mainLine({ input: 100, output: 20, cacheRead: 1000, cacheWrite: 50 }),
+    mainLine({ input: 10, output: 5, cacheRead: 0, cacheWrite: 0 }),
+    '',
+  ].join('\n'))
+  const out = path.join(tmp(), 'gh-out')
+  fs.writeFileSync(out, '')
+  runCli(d, out)
+  assert.equal(fs.readFileSync(out, 'utf8'), 'usage={"input":110,"output":25,"cacheRead":1000,"cacheWrite":50,"turns":2}\n')
+  const empty = tmp()
+  const out2 = path.join(tmp(), 'gh-out')
+  fs.writeFileSync(out2, '')
+  try { runCli(empty, out2) } catch { /* no trace → exit 1, as before */ }
+  assert.equal(fs.readFileSync(out2, 'utf8'), '')
+})
+
+// covers: T4
+test('#5478 T4: turns but no tool calls/skill loads → prints trace, writes usage, exits 0', () => {
+  const d = tmp()
+  fs.writeFileSync(path.join(d, 's.jsonl'), mainLine({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }) + '\n')
+  const out = path.join(tmp(), 'gh-out')
+  fs.writeFileSync(out, '')
+  const stdout = runCli(d, out) // execFileSync throws on non-zero exit
+  const meta = JSON.parse(stdout.trim().split('\n')[0])
+  assert.equal(meta.kind, 'meta')
+  assert.equal(meta.cost.turns, 1)
+  assert.match(fs.readFileSync(out, 'utf8'), /^usage=\{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"turns":1\}\n$/)
 })
 
 console.log(`\npi-telemetry adapter: ${passed} tests passed`)

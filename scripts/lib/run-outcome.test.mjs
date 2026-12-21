@@ -448,3 +448,36 @@ test('#5122 T3 buildRecord with a rewrite note on the epic writes produced edit 
   assert.deepEqual(rec.produced_refs, ['#5013'])
   assert.deepEqual(rec.produced_ids, [88])
 })
+
+// ── #5478: per-run token split from the pi job's `usage` output ──
+const workNeeds = (usage) => JSON.stringify({ 'work-pi': { result: 'success', outputs: usage === undefined ? {} : { usage } }, record: { result: 'success', outputs: {} } })
+
+// covers: T5
+test('#5478 T5: buildRecord stores work-pi usage as tokens + turns, and validate keeps them', async () => {
+  const usage = JSON.stringify({ input: 110, output: 25, cacheRead: 1000, cacheWrite: 50, turns: 2 })
+  const rec = await build({ WORKFLOW_FILE: 'work-issue-pidev.yml', STAGE: 'work', NEEDS_JSON: workNeeds(usage) }, [])
+  assert.deepEqual(rec.tokens, { input: 110, output: 25, cache_read: 1000, cache_write: 50 })
+  assert.equal(rec.turns, 2)
+  assert.equal(rec.cost_usd, null)
+  const v = validate(rec)
+  assert.equal(v.ok, true)
+  assert.deepEqual(v.record.tokens, { input: 110, output: 25, cache_read: 1000, cache_write: 50 })
+  assert.equal(v.record.turns, 2)
+})
+
+// covers: T6
+test('#5478 T6: missing or unparsable usage → tokens null (never zeros); validate nulls a negative or missing part', async () => {
+  const missing = await build({ WORKFLOW_FILE: 'work-issue-pidev.yml', STAGE: 'work', NEEDS_JSON: workNeeds(undefined) }, [])
+  assert.equal(missing.tokens, null)
+  assert.equal(missing.turns, null)
+  const junk = await build({ WORKFLOW_FILE: 'work-issue-pidev.yml', STAGE: 'work', NEEDS_JSON: workNeeds('{not json') }, [])
+  assert.equal(junk.tokens, null)
+  const neg = validate({ ts: '2026-11-03T10:30:00Z', flow: 'f', harness: 'pi', model: 'm', tokens: { input: -1, output: 0, cache_read: 0, cache_write: 0 } })
+  assert.equal(neg.record.tokens, null)
+  const part = validate({ ts: '2026-11-03T10:30:00Z', flow: 'f', harness: 'pi', model: 'm', tokens: { input: 1, output: 2, cache_read: 3 } })
+  assert.equal(part.record.tokens, null)
+  const extra = validate({ ts: '2026-11-03T10:30:00Z', flow: 'f', harness: 'pi', model: 'm', tokens: { input: 1, output: 2, cache_read: 3, cache_write: 4, secret: 'x' } })
+  assert.deepEqual(extra.record.tokens, { input: 1, output: 2, cache_read: 3, cache_write: 4 })
+  const legacy = validate({ ts: '2026-11-03T10:30:00Z', flow: 'f', harness: 'pi', model: 'm' })
+  assert.equal('tokens' in legacy.record, false) // rows that never had the key keep their shape
+})
