@@ -166,7 +166,8 @@ A failed seed warns on the run; it never fails the deploy. Production never seed
 A standalone viewer (e.g. `pocs/loop-station`: no NuxtHub, no D1, no auth) deploys through the
 same pipeline: the PR preview skips the D1 provision/migrate when the built config declares no
 database, and `"reviewLogin": false` in `deploy.config.json` skips the review login + email and
-turns the smoke into a plain "page answers 200" check. Without NuxtHub, set
+turns the smoke into a plain "page answers 200" check; the preview is still recorded and
+photographed, opened without a sign-in (#5498). Without NuxtHub, set
 `nitro.cloudflare.deployConfig: true` so the build writes `.output/server/wrangler.json`, which the
 PR preview rewrites. Put any pre-build data step in a `build:before` hook, not only in `package.json`
 scripts — the PR preview runs a bare `nuxt build`.

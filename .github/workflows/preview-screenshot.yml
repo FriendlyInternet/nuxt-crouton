@@ -13,7 +13,8 @@ name: Preview screenshot
 # apps and which check run: scripts/lib/screenshot-targets.mjs.
 #
 # Per app it logs into the live preview (login re-derived from REVIEW_SEED_SECRET, same formula as
-# the deploy's seed step; link-only apps use a preview-only token, #2700), captures the declared review surface(s) with
+# the deploy's seed step; link-only apps use a preview-only token, #2700; apps without a sign-in
+# (`reviewLogin: false`, #5498) are opened as they are), captures the declared review surface(s) with
 # scripts/capture-review-surfaces.mjs, publishes the PNG(s) to a non-branch ref
 # (refs/review-captures/pr<N>) and posts them in a tagged PR comment (#3351). The sign-off gate looks
 # for that comment, and Status reruns when this check completes (check_suite). The result is a check run named "Preview screenshot" on
@@ -229,6 +230,7 @@ jobs:
               echo "::add-mask::$TOKEN"
               AUTH=(--preview-token "$TOKEN")
             fi
+            [ "$(jq -r '.reviewLogin == false' "$WORKSPACE/$APP/deploy.config.json" 2>/dev/null)" != "true" ] || AUTH=()
             node scripts/capture-review-surfaces.mjs --url "$URL" "${AUTH[@]}" \
               --manifest "$WORKSPACE/$APP/deploy.config.json" --app "$APP" --team "$(jq -r '.team // ""' "$META")" --pr "$PR_NUMBER" --out "$OUT" 2>&1 | tee -a "$LOG" || true
           done < "$RUNNER_TEMP/selected.txt"

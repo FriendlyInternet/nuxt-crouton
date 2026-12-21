@@ -4,7 +4,7 @@
  * Rule: a preview that was meant to be screenshotted gets a screenshot or a RED check; grey
  * (neutral) only when no job in the deploy was meant to leave a record.
  * "Meant to" = the deploy's own record step ran (deploy-app.yml decides that: staging + PR +
- * a seeded login or preview token + a URL). Apps with `reviewLogin: false` skip it on purpose.
+ * a seeded login or preview token + a URL). Apps with `reviewLogin: false` record too and are opened without a sign-in (#5498).
  *
  * CLI (used by preview-screenshot.yml):
  *   node scripts/lib/screenshot-verdict.mjs count <jobs.json...>   -> prints the total
@@ -39,7 +39,7 @@ export function screenshotVerdict({ expected, records, result, summary, missing 
   if (exp > 0) {
     return { conclusion: 'failure', summary: 'preview deployed, but no screenshot captured — the deploy left no preview-meta record' }
   }
-  return { conclusion: 'neutral', summary: 'no preview to capture for this commit (nothing deployed, or no sign-in by design)' }
+  return { conclusion: 'neutral', summary: 'no preview to capture for this commit (nothing deployed for a PR)' }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
