@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { LocaleObject } from '@nuxtjs/i18n'
-import { getCroutonLocales, getCroutonDefaultLocale, getLayerLocales } from './config-utils'
+import { getCroutonLocales, getCroutonDefaultLocale, getLayerLocales } from './config-utils.ts'
 
 const currentDir = fileURLToPath(new URL('.', import.meta.url))
 

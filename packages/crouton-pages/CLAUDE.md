@@ -499,7 +499,7 @@ Components auto-import with `CroutonPages` prefix:
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
 URLs from the team **slug** (`publicTeamSegment`: route param → slug → id), never the bare team id;
-binder list links use `buildBinderBasePath` with `binderListSlug(page)` (the binder's full address, parents included, from the server's `config.binderPath`; falls back to `page.slug`); the menu uses `buildPagePath` + `buildSlugPath`; both then `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
+binder list links use `buildBinderBasePath` with `binderListSlug(page)` (the binder's full address, parents included, from the server's `config.binderPath`; falls back to `page.slug`); the menu uses `buildPagePath` + `buildSlugPath`; the page editor's collection block uses `usePageLink().resolve(binder.id)` for the collection's first binder by menu order (`pickCollectionBinder`, `app/utils/collection-block.ts`; no binder → no links); all then `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
 The lookup endpoint returns `meta.fullPath` (canonical nested path) for SEO. Used by
 `useNavigation`, `usePageLink`, the public render route, and the admin "open in
 public" button — keep them all on these helpers so the format never drifts.
@@ -853,7 +853,7 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 |----------|--------|---------|
 | `/api/teams/[id]/pages` | GET | List published pages (for navigation) |
 | `/api/teams/[id]/pages/[...slug]` | GET | Get one page (drafts only for `pages:edit`, #5383) |
-| `/api/public/[team]/[collection]` | GET | Public collection list (no auth, SWR cached) |
+| `/api/public/[team]/[collection]` | GET | Public collection list (no auth, not cached) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, SWR cached) |
 
 The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member; `GET [pageId]/versions/[versionId]` (a kept text copy, #5070) also needs `pages:edit`.
@@ -867,11 +867,11 @@ Collection-binder pages with `visibility: 'public'` and `status: 'published'` au
 - Resolve the collection's queries through `resolveQueryRegistry` (`@fyit/crouton-core/shared/utils/query-registry`): the app's generated `server/utils/crouton-query-registry.ts` PLUS the entries each owning package registers at runtime (sales, bookings, pages, assets — `server/plugins/query-registry.ts`), app winning on a clash (#2309). `pagesPages` itself is registered the same way
 - Filter items to `status: 'published'` only
 - Strip internal fields via `server/utils/strip-internal-fields.ts`: audit ids (`createdBy`, `updatedBy`, `owner`, `userId`) and every joined user object (`ownerUser`, `createdByUser`, …), recursively through hydrated FK rows and arrays — the registry functions are the admin queries, which join staff emails. Only the public-safe collections of each package are registered at all (see each package's `server/query-registry.ts`)
-- Cache responses with SWR (5 min)
+- Cache the single-item response with SWR (5 min); the list response is not cached
 
 - Refuse (404, before any query) a collection whose generated `<X>Access` declares `list: 'own'` (members see only their own rows) — the public handlers cannot scope by user, so such a collection is never served publicly. Collections with no access info behave as before. The item endpoint's rules live in `server/utils/binder-item.ts` (`findBinderItem`, shared with the binder item page route, #5296)
 
-The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404. An item page renders the collection's own `{Name}Detail`, else `CroutonPagesItemFallback` (title, subtitle, image, back link only) — never the admin `CroutonDetail`, for visitors and signed-in editors alike; a designed item page is epic #4414.
+The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404. The page collection block (`Blocks/Render/CollectionBlock.vue`) does the same outside `/admin/`: it reads `/api/public/<team>/<collection>` and cuts it to its page size; with no binder for the collection it shows visitors nothing (in admin views, a hint). An item page renders the collection's own `{Name}Detail`, else `CroutonPagesItemFallback` (title, subtitle, image, back link only) — never the admin `CroutonDetail`, for visitors and signed-in editors alike; a designed item page is epic #4414.
 
 Grouped by a reference field (`config.groupBy` listed in the collection's `references`), each group is headed by the referenced item's title in the page language (translation, then base `title`, then `name`, then id) and ordered by its `order` (`app/utils/binder-groups.ts`, #4449).
 

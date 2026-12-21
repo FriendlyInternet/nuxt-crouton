@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.hoisted(() => {
   const g = globalThis as any
   g.defineCachedEventHandler = (fn: any) => fn
+  g.defineEventHandler = (fn: any) => fn
   g.getRouterParam = (_e: any, name: string) => ({ team: 't', collection: 'shopNotes', itemId: 'n2' } as any)[name]
   g.getQuery = () => ({})
   g.createError = (err: any) => Object.assign(new Error(err?.statusText || 'error'), err, { statusCode: err?.status })
