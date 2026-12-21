@@ -11,10 +11,10 @@ Staging: https://collection-pages.pmcp.dev — sign in with the review login, te
 |---|---|---|
 | Home | `/test1/<locale>` | The home page (lowest order) |
 | Topics | `/test1/<locale>/topics` | Binder over `topics` (2 topics), sorted by position |
-| Library | `/test1/<locale>/library` | Plain parent page |
+| Library | `/test1/<locale>/library` | Parent page: a line of text, then a collection block showing the articles as cards (#5473) |
 | Articles | `/test1/<locale>/library/articles` | Nested binder over `articles` (6 articles), grouped by topic |
 
-An article opens at `/test1/<locale>/library/articles/<id>`.
+An article opens at `/test1/<locale>/library/articles/<slug>` (its slug in that language, #5377).
 
 Seed data lives in `layers/main/collections/*/seed.json` (hand-written: texts in
 `en` + `fr` only, so `es`/`it` show the fallback). There is no "Welkom" page.

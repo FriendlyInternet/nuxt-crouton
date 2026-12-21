@@ -1223,6 +1223,7 @@
       "button": "Bouton",
       "downloadFile": "Télécharger le fichier",
       "collectionNotFound": "Collection « {name} » introuvable",
+      "collectionNeedsBinder": "Ajoutez une page classeur publiée pour cette collection afin de la montrer aux visiteurs et de lier ses éléments.",
       "loading": "Chargement...",
       "noContactInfo": "Aucune coordonnée",
       "noImages": "Aucune image ajoutée pour l’instant"
