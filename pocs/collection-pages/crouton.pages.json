@@ -37,10 +37,10 @@
       "status": "published",
       "visibility": "public",
       "translations": {
-        "en": { "title": "Library", "slug": "library", "content": "<p>The library holds the site's articles, grouped by topic. Open Articles to read them.</p>" },
-        "fr": { "title": "Bibliothèque", "slug": "library", "content": "<p>La bibliothèque rassemble les articles du site, classés par thème. Ouvrez Articles pour les lire.</p>" },
-        "es": { "title": "Biblioteca", "slug": "library", "content": "<p>La biblioteca reúne los artículos del sitio, agrupados por tema. Abre Artículos para leerlos.</p>" },
-        "it": { "title": "Biblioteca", "slug": "library", "content": "<p>La biblioteca raccoglie gli articoli del sito, divisi per argomento. Apri Articoli per leggerli.</p>" }
+        "en": { "title": "Library", "slug": "library", "content": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"The library holds the site's articles, grouped by topic. Open Articles to read them.\"}]},{\"type\":\"collectionBlock\",\"attrs\":{\"collection\":\"mainArticles\",\"layout\":\"cards\",\"pageSize\":10,\"showPagination\":false}}]}" },
+        "fr": { "title": "Bibliothèque", "slug": "library", "content": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"La bibliothèque rassemble les articles du site, classés par thème. Ouvrez Articles pour les lire.\"}]},{\"type\":\"collectionBlock\",\"attrs\":{\"collection\":\"mainArticles\",\"layout\":\"cards\",\"pageSize\":10,\"showPagination\":false}}]}" },
+        "es": { "title": "Biblioteca", "slug": "library", "content": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"La biblioteca reúne los artículos del sitio, agrupados por tema. Abre Artículos para leerlos.\"}]},{\"type\":\"collectionBlock\",\"attrs\":{\"collection\":\"mainArticles\",\"layout\":\"cards\",\"pageSize\":10,\"showPagination\":false}}]}" },
+        "it": { "title": "Biblioteca", "slug": "library", "content": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"La biblioteca raccoglie gli articoli del sito, divisi per argomento. Apri Articoli per leggerli.\"}]},{\"type\":\"collectionBlock\",\"attrs\":{\"collection\":\"mainArticles\",\"layout\":\"cards\",\"pageSize\":10,\"showPagination\":false}}]}" }
       }
     },
     {

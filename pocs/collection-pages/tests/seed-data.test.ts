@@ -117,6 +117,27 @@ describe('collection-pages pages file (#4445)', () => {
     }
   })
 
+  it('opens Library with its line of text, then a collection block of the articles as cards, in all four languages (#5473)', () => {
+    const sentences: Record<string, string> = {
+      en: 'The library holds the site\'s articles, grouped by topic. Open Articles to read them.',
+      fr: 'La bibliothèque rassemble les articles du site, classés par thème. Ouvrez Articles pour les lire.',
+      es: 'La biblioteca reúne los artículos del sitio, agrupados por tema. Abre Artículos para leerlos.',
+      it: 'La biblioteca raccoglie gli articoli del sito, divisi per argomento. Apri Articoli per leggerli.'
+    }
+    const library = pages.find(p => p.slug === 'library')!
+    for (const locale of LOCALES) {
+      const content = library.translations[locale]?.content ?? ''
+      // A `{`-prefixed string is what the renderer reads as blocks (content-detector.ts)
+      expect(content.startsWith('{'), locale).toBe(true)
+      const doc = JSON.parse(content)
+      expect(doc.type).toBe('doc')
+      expect(doc.content[0].type).toBe('paragraph')
+      expect(doc.content[0].content.map((n: { text: string }) => n.text).join('')).toBe(sentences[locale])
+      expect(doc.content[1].type).toBe('collectionBlock')
+      expect(doc.content[1].attrs).toMatchObject({ collection: 'mainArticles', layout: 'cards' })
+    }
+  })
+
   it('has no "Welkom" page', () => {
     expect(JSON.stringify(pages)).not.toMatch(/welkom/i)
   })
