@@ -39,7 +39,7 @@ import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
-import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY } from '../composables/useCroutonLayoutResponsive'
+import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY } from '../composables/useCroutonLayoutResponsive'
 
 const props = withDefaults(
   defineProps<{
@@ -58,8 +58,14 @@ const props = withDefaults(
      * scrolls inside its pane instead of growing past the box. Default `false`.
      */
     bounded?: boolean
+    /**
+     * Editor frame (#5468): block content is drawn but takes no tap/scroll/focus — `inert` +
+     * `pointer-events-none select-none` on each leaf; rails, splitter handles and the in-place
+     * handle stay live. Default `false`.
+     */
+    inertBlocks?: boolean
   }>(),
-  { interactive: true, bounded: false },
+  { interactive: true, bounded: false, inertBlocks: false },
 )
 
 const emit = defineEmits<{
@@ -110,6 +116,7 @@ provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier
 // The known container width → the recursive renderer falls back to it when its own
 // ResizeObserver reads 0 (transform-scaled device frame), so min-width + auto-stack hold.
 provide(LAYOUT_CONTAINER_WIDTH_KEY, effectiveWidth)
+provide(LAYOUT_INERT_BLOCKS_KEY, toRef(props, 'inertBlocks'))
 
 const collapseStyle = computed(() => normalizeCollapseStyle(resolved.value.collapseStyle))
 // On the CSS path in-place styles are drawn as gutter tabs (#4772 Do 3).
