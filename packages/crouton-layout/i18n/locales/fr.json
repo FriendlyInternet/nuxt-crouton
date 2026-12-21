@@ -41,7 +41,6 @@
       "empty": "Mise en page vide",
       "replace": "Remplacer",
       "unknownBlock": "Bloc inconnu :",
-      "configure": "Configurer {name}",
       "remove": "Retirer {name}",
       "saveAsBlock": "Enregistrer comme bloc",
       "savedBlock": "Bloc enregistré"
