@@ -1,0 +1,66 @@
+{
+  "epic": 5500,
+  "runs": 31,
+  "epicRuns": 9,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51067343750",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 5527
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 5501,
+      "runs": 5,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5502,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5509,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5515,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5527,
+      "runs": 5,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 1
+    }
+  ],
+  "timeToMainHours": 23.4,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 1,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5500#issuecomment-7925300331"
+    ]
+  },
+  "stepLine": "5 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51151876343",
+  "stored_at": "2026-12-22T19:51:38.775Z"
+}
