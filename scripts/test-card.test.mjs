@@ -308,3 +308,60 @@ test('evidence T12: an already backticked handle is left alone', () => {
   assert.equal(defangMentions('ask `@alice` and `cc @bob` please'), 'ask `@alice` and `cc @bob` please')
   assert.equal(defangMentions(defangMentions('hi @alice')), 'hi `@alice`')
 })
+
+// ── Several apps / failed lookup (#5507) ──
+import { SEVERAL_APPS_LINE, LOOKUP_FAILED_LINE } from './test-card.mjs'
+
+const threeApps = [
+  { app: 'Kassa', id: 'kassa', stagingUrl: 'https://kassa.pmcp.dev', reviewAccount: 'review+kassa-main@example.com', crudChecked: true },
+  { app: 'Kdm', id: 'kdm', stagingUrl: 'https://kdm.pmcp.dev', reviewAccount: 'review+kdm-main@example.com', crudChecked: false },
+  { app: 'Velo', id: 'velo', stagingUrl: '', reviewAccount: 'review+velo-main@example.com', crudChecked: true }
+]
+const mailApps = threeApps.map(a => ({ app: a.app, staging: Boolean(a.stagingUrl), loginUrl: a.stagingUrl ? `${a.stagingUrl}/auth/login?email=x&password=y` : '' }))
+
+test('several apps: card and mail name all three, no "Nothing to open"', () => {
+  // covers: T1
+  const c = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], apps: threeApps })
+  assert.ok(c.includes(SEVERAL_APPS_LINE))
+  assert.ok(c.includes('- **Kassa** — https://kassa.pmcp.dev — log in as review+kassa-main@example.com'))
+  assert.ok(c.includes('- **Kdm** — https://kdm.pmcp.dev — log in as review+kdm-main@example.com'))
+  assert.ok(c.includes('- **Velo** — no staging link yet'))
+  assert.doesNotMatch(c, /Nothing to open/)
+  const m = buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], apps: mailApps })
+  assert.equal(m.subject, '[Kassa, Kdm, Velo] Test: T')
+  assert.match(m.text, /^Apps: Kassa, Kdm, Velo \(staging\)/)
+  assert.match(m.text, /1\. Open one of the links below and sign in\./)
+  for (const a of ['Kassa', 'Kdm', 'Velo']) assert.match(m.text, new RegExp(`Open and sign in to ${a}: `))
+  assert.match(m.text, /Open and sign in to Velo: \(no sign-in link available\)/)
+  assert.doesNotMatch(m.text, /Nothing to open/)
+})
+
+test('failed lookup: card and mail say so instead of "Nothing to open"', () => {
+  // covers: T7
+  const c = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], lookupFailed: true })
+  assert.ok(c.includes(LOOKUP_FAILED_LINE))
+  assert.match(c, /Couldn't work out which app this changes/)
+  assert.doesNotMatch(c, /Nothing to open/)
+  const m = buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], lookupFailed: true })
+  assert.match(m.text, /^Couldn't work out which app this changes/)
+  assert.doesNotMatch(m.text, /Nothing to open/)
+})
+
+test('several apps: the not-checked line names only the apps without the saving check', () => {
+  // covers: T4
+  const c = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], apps: threeApps })
+  const line = c.split('\n').find(l => l.startsWith('Saving was not checked automatically'))
+  assert.equal(line, 'Saving was not checked automatically for: Kdm.')
+  assert.ok(!c.includes(NOT_CHECKED_LINE))
+  const allChecked = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], apps: threeApps.map(a => ({ ...a, crudChecked: true })) })
+  assert.doesNotMatch(allChecked, /Saving was not checked/)
+})
+
+test('several-apps card never carries a password or sign-in link', () => {
+  // covers: T6
+  const c = buildCard({ epicNumber: 1, title: 'T', checks: ['a'], apps: threeApps.map((a, i) => ({ ...a, loginUrl: mailApps[i].loginUrl })) })
+  assert.ok(c.includes('Kassa') && c.includes('Kdm') && c.includes('Velo'))
+  assert.doesNotMatch(c, /password/i)
+  assert.doesNotMatch(c, /\/auth\/login/)
+  assert.doesNotMatch(c, /\?email=/)
+})
