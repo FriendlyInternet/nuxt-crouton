@@ -156,7 +156,7 @@ _Source: `packages/crouton-core/server/utils/redirectValidation.ts`_
 ## useServerTiming
 
 ```ts
-useServerTiming(event: H3Event): ServerTiming
+useServerTiming(event: { context: Record<string, any> }): ServerTiming
 ```
 
 _Source: `packages/crouton-core/server/utils/serverTiming.ts`_
@@ -472,7 +472,7 @@ builds one checker, so asking for many actions costs about the same as one.
 Pass the request `event` when there is one. Never throws (all false on error).
 
 ```ts
-canMany(teamId: string, userId: string, actions: string[], event?: H3Event): Promise<Record<string, boolean>>
+canMany(teamId: string, userId: string, actions: string[], event?: ServerEvent): Promise<Record<string, boolean>>
 ```
 
 _Source: `packages/crouton-auth/server/utils/permissions.ts`_
@@ -484,7 +484,7 @@ the auth instance itself (that would cache it with no request to read the base
 URL from); it uses the existing instance, or the static roles.
 
 ```ts
-can(teamId: string, userId: string, action: string, event?: H3Event): Promise<boolean>
+can(teamId: string, userId: string, action: string, event?: ServerEvent): Promise<boolean>
 ```
 
 _Source: `packages/crouton-auth/server/utils/permissions.ts`_
@@ -495,7 +495,7 @@ Resolve the team from the request (like `requireTeamAdmin`), then 403 unless
 the signed-in member `can` do `action` there.
 
 ```ts
-requireCan(event: H3Event, action: string): Promise<TeamContext>
+requireCan(event: ServerEvent, action: string): Promise<TeamContext>
 ```
 
 _Source: `packages/crouton-auth/server/utils/permissions.ts`_
@@ -824,12 +824,32 @@ _Source: `packages/crouton-auth/server/utils/scoped-access.ts`_
 
 **Also exported from `packages/crouton-auth/server/utils/scoped-access.ts`:** `SCOPED_TOKEN_HEADER`, `GRANT_LOCKOUT_THRESHOLD`
 
+## asH3Event
+
+Narrow a `ServerEvent` to `H3Event` for h3 utilities that only accept h3's type.
+
+```ts
+asH3Event(event: ServerEvent): H3Event
+```
+
+_Source: `packages/crouton-auth/server/utils/server-event.ts`_
+
+### Types in `server-event.ts`
+
+### ServerEvent
+
+```ts
+type ServerEvent = H3Event | RequestEvent
+```
+
+_Source: `packages/crouton-auth/server/utils/server-event.ts`_
+
 ## isTeamMemberWithEvent
 
 Check if user is a member of a team (with event context)
 
 ```ts
-isTeamMemberWithEvent(event: H3Event, teamId: string, userId: string): Promise<boolean>
+isTeamMemberWithEvent(event: ServerEvent, teamId: string, userId: string): Promise<boolean>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team-auth.ts`_
@@ -849,7 +869,7 @@ _Source: `packages/crouton-auth/server/utils/team-domain.ts`_
 Resolve team and check membership (mode-aware)
 
 ```ts
-resolveTeamAndCheckMembership(event: H3Event): Promise<TeamContext>
+resolveTeamAndCheckMembership(event: ServerEvent): Promise<TeamContext>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -860,7 +880,7 @@ Resolve a team by slug or ID without requiring authentication.
 Used for public-facing endpoints where team context is needed but auth is not.
 
 ```ts
-resolveTeamBySlugOrId(event: H3Event, paramName: string = 'id'): Promise<{ team: Team }>
+resolveTeamBySlugOrId(event: ServerEvent, paramName: string = 'id'): Promise<{ team: Team }>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -870,7 +890,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Get membership for a user in a team
 
 ```ts
-getMembership(event: H3Event, teamId: string, userId: string, _userId?: string): Promise<Member | null>
+getMembership(event: ServerEvent, teamId: string, userId: string, _userId?: string): Promise<Member | null>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -880,7 +900,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Get team by ID
 
 ```ts
-getTeamById(event: H3Event, teamId: string): Promise<Team | null>
+getTeamById(event: ServerEvent, teamId: string): Promise<Team | null>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -890,7 +910,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Get team by slug
 
 ```ts
-getTeamBySlug(event: H3Event, slug: string): Promise<Team | null>
+getTeamBySlug(event: ServerEvent, slug: string): Promise<Team | null>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -900,7 +920,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Get user's teams/organizations
 
 ```ts
-getUserTeams(event: H3Event): Promise<Team[]>
+getUserTeams(event: ServerEvent): Promise<Team[]>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -910,7 +930,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Get or create default organization
 
 ```ts
-getOrCreateDefaultOrganization(event: H3Event): Promise<Team>
+getOrCreateDefaultOrganization(event: ServerEvent): Promise<Team>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -920,7 +940,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Create personal workspace for user
 
 ```ts
-createPersonalWorkspace(event: H3Event, userId: string, userName: string): Promise<Team>
+createPersonalWorkspace(event: ServerEvent, userId: string, userName: string): Promise<Team>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -930,7 +950,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Check if user can create more teams
 
 ```ts
-canUserCreateTeam(event: H3Event, userId: string, _userId?: string): Promise<boolean>
+canUserCreateTeam(event: ServerEvent, userId: string, _userId?: string): Promise<boolean>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -940,7 +960,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Require user to have specific role in team
 
 ```ts
-requireTeamRole(event: H3Event, requiredRole: 'owner' | 'admin' | 'member'): Promise<TeamContext>
+requireTeamRole(event: ServerEvent, requiredRole: 'owner' | 'admin' | 'member'): Promise<TeamContext>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -950,7 +970,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Require user to be team admin (admin or owner)
 
 ```ts
-requireTeamAdmin(event: H3Event): Promise<TeamContext>
+requireTeamAdmin(event: ServerEvent): Promise<TeamContext>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -960,7 +980,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Require user to be team owner
 
 ```ts
-requireTeamOwner(event: H3Event): Promise<TeamContext>
+requireTeamOwner(event: ServerEvent): Promise<TeamContext>
 ```
 
 _Source: `packages/crouton-auth/server/utils/team.ts`_
@@ -1014,7 +1034,7 @@ _Source: `packages/crouton-auth/server/utils/team.ts`_
 Get or create the Better Auth instance
 
 ```ts
-useServerAuth(event?: H3Event): AuthInstance
+useServerAuth(event?: ServerEvent): AuthInstance
 ```
 
 _Source: `packages/crouton-auth/server/utils/useServerAuth.ts`_
@@ -1024,7 +1044,7 @@ _Source: `packages/crouton-auth/server/utils/useServerAuth.ts`_
 Get session from request
 
 ```ts
-getServerSession(event: H3Event)
+getServerSession(event: ServerEvent)
 ```
 
 _Source: `packages/crouton-auth/server/utils/useServerAuth.ts`_
@@ -1034,7 +1054,7 @@ _Source: `packages/crouton-auth/server/utils/useServerAuth.ts`_
 Verify the request is authenticated
 
 ```ts
-requireServerSession(event: H3Event)
+requireServerSession(event: ServerEvent)
 ```
 
 _Source: `packages/crouton-auth/server/utils/useServerAuth.ts`_
