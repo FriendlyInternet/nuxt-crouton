@@ -316,6 +316,14 @@ test('#3696 stopLine: ANSI codes and backticks stripped, long lines capped at 30
   assert.equal(stopCli(join(dir, 'pi.log')), ' — it stopped at: `Error: boom`')
 })
 
+test('#5543 stop-line CLI: a skipped pi step says the reviewer never started; success or no outcome keeps "pi printed nothing"', () => {
+  const missing = join(tmpdir(), 'no-such-pi-log-5543.log')
+  const cli = (...a) => execFileSync(process.execPath, [VERDICT_CLI, 'stop-line', missing, ...a], { encoding: 'utf8' })
+  assert.equal(cli('skipped'), ' — the reviewer never started: a step before it failed')
+  assert.equal(cli('success'), ' — pi printed nothing')
+  assert.equal(cli(), ' — pi printed nothing')
+})
+
 test('#3550 skip text: a real it.skip / describe.skip / xit call still fails item 3', () => {
   for (const l of [`${SK('skip')}('x', () => {})`, `${['describe', 'skip'].join('.')}('x', () => {})`, `${'x' + 'it'}('x', () => {})`]) {
     assert.match(precheck(addTest(l), TICKET)['3'].evidence, /skipped/)
