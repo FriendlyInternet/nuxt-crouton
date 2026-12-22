@@ -95,6 +95,7 @@ These are in `.claude/agents/CLAUDE.md`.
 - **Each helper works in its own copy: one ticket, one branch, one PR.** In the live flow each ticket has its own run. Why (stated): parallel work must not collide.
 - **Rules for workflows that run Claude directly.** Seven settings, among them an API key and a list of allowed bots. No script checks the list. Why (stated): each one went wrong before ([#429](https://github.com/FriendlyInternet/nuxt-crouton/issues/429), [#3119](https://github.com/FriendlyInternet/nuxt-crouton/issues/3119), [#1037](https://github.com/FriendlyInternet/nuxt-crouton/issues/1037)).
 - **A new agent gets a file, few tools and a row in the table.** A check only compares models. Why: no reason found.
+- **Setting up pi tries the extension install again when npm fails for a moment.** Up to four tries, waiting 30, 60, then 120 seconds, and only when pi says "failed to install". A missing claude-bridge with no failed install still stops at once. Why: a package not yet downloadable on npm stopped two runs on 21 Dec, one for over 8 hours. ([#5529](https://github.com/FriendlyInternet/nuxt-crouton/issues/5529), setup-pi/check-bridge.sh)
 
 ## Which model does what
 
