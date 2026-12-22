@@ -2,8 +2,8 @@
 // queries.ts (and, on request, the generated POST/PATCH handlers) for an opted-in `walks`
 // collection under tests/.tmp-slug-fill-*/ (never collected, see vitest.config.ts) so drizzle-orm,
 // zod and @fyit/crouton-core resolve for real. Only the imports a test cannot satisfy are rewritten:
-// `~~/server/db/schema` → a stub `user` table; the crouton-auth helpers and `nitropack/runtime` →
-// a stub; the handlers' `../../../../database/*` → the files written next to them.
+// `~~/server/db/schema` → a stub `user` table; the crouton-auth helpers → a stub; `nuxt/server`
+// (#5578) → a stub forwarding to the globals installHandlerGlobals sets; the handlers' `../../../../database/*` → the files written next to them.
 // Same approach as slug-lookup-runtime.test.ts.
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -84,7 +84,15 @@ const AUTH_STUB = `export async function resolveTeamAndCheckMembership() {
 }
 export async function requireCan() { return resolveTeamAndCheckMembership() }
 export async function can() { return true }
-export function useNitroApp() { return { hooks: { callHook: async () => {} } } }
+`
+
+// `nuxt/server` (#5578): forwards to the globals installHandlerGlobals sets, read at call time
+const SERVER_STUB = `const g = globalThis as any
+export const defineEventHandler = (...a: any[]) => g.defineEventHandler(...a)
+export const readValidatedBody = (...a: any[]) => g.readValidatedBody(...a)
+export const getRouterParams = (...a: any[]) => g.getRouterParams(...a)
+export const createError = (...a: any[]) => g.createError(...a)
+export const useServerHooks = () => ({ callHook: async () => {} })
 `
 
 export const DDL = `
@@ -105,7 +113,7 @@ function rewriteHandler(src: string): string {
     .replaceAll(`'../../../../database/schema'`, `'./schema'`)
     .replaceAll(`'@fyit/crouton-auth/server/utils/team-auth'`, `'./auth-stub'`)
     .replaceAll(`'@fyit/crouton-auth/server/utils/team'`, `'./auth-stub'`)
-    .replaceAll(`'nitropack/runtime'`, `'./auth-stub'`)
+    .replaceAll(`'nuxt/server'`, `'./server-stub'`)
 }
 
 // Write one generated file and import it back
@@ -120,7 +128,7 @@ function generateSources(opts: CollectionOpts) {
   const { data, config } = collectionData(opts)
   return {
     schemaSrc: generateSchema(data, 'sqlite', config),
-    queriesSrc: opts.optIn === false ? '' : generateQueries(data, config).replace(`'~~/server/db/schema'`, `'./user-stub'`),
+    queriesSrc: opts.optIn === false ? '' : generateQueries(data, config).replace(`'~~/server/db/schema'`, `'./user-stub'`).replace(`'nuxt/server'`, `'./server-stub'`),
     postSrc: generatePostEndpoint(data, config),
     patchSrc: generatePatchEndpoint(data, config),
   }
@@ -131,6 +139,7 @@ export async function loadCollection(root: string, name: string, opts: Collectio
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'user-stub.ts'), USER_STUB)
   writeFileSync(join(dir, 'auth-stub.ts'), AUTH_STUB)
+  writeFileSync(join(dir, 'server-stub.ts'), SERVER_STUB)
   const { schemaSrc, queriesSrc, postSrc, patchSrc } = generateSources(opts)
   const mod: Mod = { schema: await writeAndImport(dir, 'schema.ts', schemaSrc), queries: null, postSrc, patchSrc }
   if (!queriesSrc) return mod

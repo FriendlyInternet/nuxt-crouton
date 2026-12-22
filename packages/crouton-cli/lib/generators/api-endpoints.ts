@@ -2,6 +2,7 @@
 import { collectFilterFields } from '../utils/filter-fields.ts'
 import { collectTeamRefFields, collectPersonRefFields } from '../utils/team-ref-fields.ts'
 import { resolveSlugOptIn } from '../utils/slug-opt-in.ts'
+import { withServerImports } from '../utils/server-imports.ts'
 
 // Wire-facing body schema for the generated endpoints (#1403): accepts null on
 // non-required fields. Falls back to the client fieldsSchema for older callers
@@ -110,7 +111,7 @@ export function generateGetEndpoint(data: Record<string, any>, config: Record<st
 `
     : ''
 
-  return `// Team-based endpoint - requires @fyit/crouton-auth package
+  return withServerImports(`// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { getAll${prefixedPascalCasePlural}, get${prefixedPascalCasePlural}ByIds } from '${queriesPath}'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'${own ? `\n${CAN_IMPORT}` : ''}
@@ -146,7 +147,7 @@ ${ownerSetup}
   const result = await ${nonPagCallOwn}
   dbTimer.end()
   return result
-})`
+})`)
 }
 
 /**
@@ -178,13 +179,13 @@ function activityKey(data: Record<string, any>): string {
   return `${data.layerCamelCase}${data.pascalCasePlural}`
 }
 
-function activityImports(data: Record<string, any>, withBefore: boolean): string {
-  const lines = [`import { useNitroApp } from 'nitropack/runtime'`]
-  if (withBefore) {
-    lines.unshift(`import { eq, and } from 'drizzle-orm'`)
-    lines.push(`import { ${activityKey(data)} } from '../../../../database/schema'`)
-  }
-  return lines.join('\n')
+// The before-row read's imports (PATCH/DELETE). The hook itself is `useServerHooks` from
+// `nuxt/server`, added by withServerImports (#5578).
+function activityImports(data: Record<string, any>): string {
+  return [
+    `import { eq, and } from 'drizzle-orm'`,
+    `import { ${activityKey(data)} } from '../../../../database/schema'`,
+  ].join('\n')
 }
 
 // The plain row before the save — never get…ByIds (it adds joined people and rewrites empty JSON)
@@ -205,7 +206,7 @@ function activityBlock(data: Record<string, any>, operation: 'create' | 'update'
   return `
   // One Activité \`${operation}\` entry; a hook failure never fails the save (#4766)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: '${operation}', collection: '${activityKey(data)}',
       ${fields},
     })
@@ -310,11 +311,10 @@ import { nanoid } from 'nanoid'`
   // locally so the server validation doesn't reference an undefined symbol.
   const itemSchemasPrefix = data.repeaterItemSchemasCode ? `${data.repeaterItemSchemasCode}\n\n` : ''
 
-  return `// Team-based endpoint - requires @fyit/crouton-auth package
+  return withServerImports(`// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 ${imports}
 ${authImport(adminCreate)}
-${activityImports(data, false)}
 import { z } from 'zod'
 
 ${itemSchemasPrefix}const bodySchema = z.object({
@@ -338,7 +338,7 @@ ${dateConversions}  const dbTimer = timing.start('db')
   dbTimer.end()
 ${activityBlock(data, 'create', 'itemId: result.id, after: result as Record<string, unknown>')}
   return result
-})`
+})`)
 }
 
 export function generatePatchEndpoint(data: Record<string, any>, config: Record<string, any> | null = null): string {
@@ -378,12 +378,12 @@ export function generatePatchEndpoint(data: Record<string, any>, config: Record<
     }`
     : ''
 
-  return `// Team-based endpoint - requires @fyit/crouton-auth package
+  return withServerImports(`// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 ${imports}
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 ${CAN_IMPORT}
-${activityImports(data, true)}
+${activityImports(data)}
 import { z } from 'zod'
 
 ${itemSchemasPrefix}const bodySchema = z.object({
@@ -393,7 +393,7 @@ ${itemSchemasPrefix}const bodySchema = z.object({
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { ${camelCase}Id } = getRouterParams(event)
+  const { ${camelCase}Id } = getRouterParams(event, { decode: true })
   if (!${camelCase}Id) {
     throw createError({ status: 400, statusText: 'Missing ${singular} ID' })
   }
@@ -437,7 +437,7 @@ ${activityBeforeRead(activityKey(data), `${camelCase}Id`)}  const dbTimer = timi
   dbTimer.end()
 ${activityBlock(data, 'update', `itemId: ${camelCase}Id, before, after: result as Record<string, unknown>`)}
   return result
-})`
+})`)
 }
 
 export function generateDeleteEndpoint(data: Record<string, any>, config: Record<string, any> | null = null): string {
@@ -446,17 +446,17 @@ export function generateDeleteEndpoint(data: Record<string, any>, config: Record
 
   const queriesPath = '../../../../database/queries'
 
-  return `// Team-based endpoint - requires @fyit/crouton-auth package
+  return withServerImports(`// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { delete${prefixedPascalCase} } from '${queriesPath}'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 ${CAN_IMPORT}
-${activityImports(data, true)}
+${activityImports(data)}
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { ${camelCase}Id } = getRouterParams(event)
+  const { ${camelCase}Id } = getRouterParams(event, { decode: true })
   if (!${camelCase}Id) {
     throw createError({ status: 400, statusText: 'Missing ${singular} ID' })
   }
@@ -470,7 +470,7 @@ ${activityBeforeRead(activityKey(data), `${camelCase}Id`)}  const dbTimer = timi
   dbTimer.end()
 ${activityBlock(data, 'delete', `itemId: ${camelCase}Id, before`)}
   return result
-})`
+})`)
 }
 
 // Generate move endpoint for hierarchy-enabled collections
@@ -482,7 +482,7 @@ export function generateMoveEndpoint(data: Record<string, any>, config: Record<s
   const queriesPath = '../../../../../database/queries'
   const admin = resolveAccess(data).reorder === 'admin'
 
-  return `// Team-based endpoint - requires @fyit/crouton-auth package
+  return withServerImports(`// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { updatePosition${prefixedPascalCase} } from '${queriesPath}'
 ${authImport(admin)}
@@ -490,7 +490,7 @@ ${authImport(admin)}
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { ${camelCase}Id } = getRouterParams(event)
+  const { ${camelCase}Id } = getRouterParams(event, { decode: true })
   if (!${camelCase}Id) {
     throw createError({ status: 400, statusText: 'Missing ${singular} ID' })
   }
@@ -499,10 +499,10 @@ export default defineEventHandler(async (event) => {
   ${authCall(admin, 'team', accessAction(data))}
   authTimer.end()
 
-  const body = await readBody(event)
+  const body = await readBody<{ order?: number, parentId?: string | null }>(event)
 
   // Validate input
-  if (body.order === undefined || typeof body.order !== 'number') {
+  if (typeof body?.order !== 'number') {
     throw createError({ status: 400, statusText: 'order is required and must be a number' })
   }
 
@@ -513,7 +513,7 @@ export default defineEventHandler(async (event) => {
   const result = await updatePosition${prefixedPascalCase}(team.id, ${camelCase}Id, parentId, body.order)
   dbTimer.end()
   return result
-})`
+})`)
 }
 
 // Generate reorder endpoint for hierarchy-enabled or sortable collections
@@ -525,7 +525,7 @@ export function generateReorderEndpoint(data: Record<string, any>, config: Recor
   const queriesPath = '../../../../database/queries'
   const admin = resolveAccess(data).reorder === 'admin'
 
-  return `// Team-based endpoint - requires @fyit/crouton-auth package
+  return withServerImports(`// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
 import { reorderSiblings${prefixedPascalCasePlural} } from '${queriesPath}'
 ${authImport(admin)}
@@ -537,10 +537,10 @@ export default defineEventHandler(async (event) => {
   ${authCall(admin, 'team', accessAction(data))}
   authTimer.end()
 
-  const body = await readBody(event)
+  const body = await readBody<{ updates?: { id: string, order: number }[] }>(event)
 
   // Validate input - expect array of { id, order }
-  if (!Array.isArray(body.updates)) {
+  if (!Array.isArray(body?.updates)) {
     throw createError({ status: 400, statusText: 'updates must be an array' })
   }
 
@@ -557,5 +557,5 @@ export default defineEventHandler(async (event) => {
   const result = await reorderSiblings${prefixedPascalCasePlural}(team.id, body.updates)
   dbTimer.end()
   return result
-})`
+})`)
 }

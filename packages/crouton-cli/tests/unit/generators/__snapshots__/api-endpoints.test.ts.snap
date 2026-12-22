@@ -3,17 +3,17 @@
 exports[`API Endpoint Generators > generateDeleteEndpoint > generates correct output for basic collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { createError, defineEventHandler, getRouterParams, useServerHooks } from 'nuxt/server'
 import { deleteShopProduct } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { eq, and } from 'drizzle-orm'
-import { useNitroApp } from 'nitropack/runtime'
 import { shopProducts } from '../../../../database/schema'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { productId } = getRouterParams(event)
+  const { productId } = getRouterParams(event, { decode: true })
   if (!productId) {
     throw createError({ status: 400, statusText: 'Missing product ID' })
   }
@@ -36,7 +36,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité \`delete\` entry; a hook failure never fails the save (#4766)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'delete', collection: 'shopProducts',
       itemId: productId, before,
     })
@@ -49,6 +49,7 @@ export default defineEventHandler(async (event) => {
 exports[`API Endpoint Generators > generateGetEndpoint > generates correct output for basic collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { defineEventHandler, getQuery } from 'nuxt/server'
 import { getAllShopProducts, getShopProductsByIds } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 
@@ -87,13 +88,14 @@ export default defineEventHandler(async (event) => {
 exports[`API Endpoint Generators > generateMoveEndpoint > generates correct output for hierarchy collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { createError, defineEventHandler, getRouterParams, readBody } from 'nuxt/server'
 import { updatePositionShopCategory } from '../../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { categoryId } = getRouterParams(event)
+  const { categoryId } = getRouterParams(event, { decode: true })
   if (!categoryId) {
     throw createError({ status: 400, statusText: 'Missing category ID' })
   }
@@ -102,10 +104,10 @@ export default defineEventHandler(async (event) => {
   const { team } = await resolveTeamAndCheckMembership(event)
   authTimer.end()
 
-  const body = await readBody(event)
+  const body = await readBody<{ order?: number, parentId?: string | null }>(event)
 
   // Validate input
-  if (body.order === undefined || typeof body.order !== 'number') {
+  if (typeof body?.order !== 'number') {
     throw createError({ status: 400, statusText: 'order is required and must be a number' })
   }
 
@@ -122,11 +124,11 @@ export default defineEventHandler(async (event) => {
 exports[`API Endpoint Generators > generatePatchEndpoint > generates correct output for basic collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { createError, defineEventHandler, getRouterParams, readValidatedBody, useServerHooks } from 'nuxt/server'
 import { updateShopProduct } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 import { can } from '@fyit/crouton-auth/server/utils/team-auth'
 import { eq, and } from 'drizzle-orm'
-import { useNitroApp } from 'nitropack/runtime'
 import { shopProducts } from '../../../../database/schema'
 import { z } from 'zod'
 
@@ -140,7 +142,7 @@ const bodySchema = z.object({
 export default defineEventHandler(async (event) => {
   const timing = useServerTiming(event)
 
-  const { productId } = getRouterParams(event)
+  const { productId } = getRouterParams(event, { decode: true })
   if (!productId) {
     throw createError({ status: 400, statusText: 'Missing product ID' })
   }
@@ -173,7 +175,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité \`update\` entry; a hook failure never fails the save (#4766)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'update', collection: 'shopProducts',
       itemId: productId, before, after: result as Record<string, unknown>,
     })
@@ -186,9 +188,9 @@ export default defineEventHandler(async (event) => {
 exports[`API Endpoint Generators > generatePostEndpoint > generates correct output for basic collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { defineEventHandler, readValidatedBody, useServerHooks } from 'nuxt/server'
 import { createShopProduct } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
-import { useNitroApp } from 'nitropack/runtime'
 import { z } from 'zod'
 
 const bodySchema = z.object({
@@ -222,7 +224,7 @@ export default defineEventHandler(async (event) => {
 
   // One Activité \`create\` entry; a hook failure never fails the save (#4766)
   try {
-    await useNitroApp().hooks.callHook('crouton:activity', {
+    await useServerHooks().callHook('crouton:activity', {
       event, teamId: team.id, operation: 'create', collection: 'shopProducts',
       itemId: result.id, after: result as Record<string, unknown>,
     })
@@ -235,6 +237,7 @@ export default defineEventHandler(async (event) => {
 exports[`API Endpoint Generators > generateReorderEndpoint > generates correct output for hierarchy collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { createError, defineEventHandler, readBody } from 'nuxt/server'
 import { reorderSiblingsShopCategories } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 
@@ -245,10 +248,10 @@ export default defineEventHandler(async (event) => {
   const { team } = await resolveTeamAndCheckMembership(event)
   authTimer.end()
 
-  const body = await readBody(event)
+  const body = await readBody<{ updates?: { id: string, order: number }[] }>(event)
 
   // Validate input - expect array of { id, order }
-  if (!Array.isArray(body.updates)) {
+  if (!Array.isArray(body?.updates)) {
     throw createError({ status: 400, statusText: 'updates must be an array' })
   }
 
@@ -271,6 +274,7 @@ export default defineEventHandler(async (event) => {
 exports[`API Endpoint Generators > generateReorderEndpoint > generates correct output for sortable collection 1`] = `
 "// Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { createError, defineEventHandler, readBody } from 'nuxt/server'
 import { reorderSiblingsShopTags } from '../../../../database/queries'
 import { resolveTeamAndCheckMembership } from '@fyit/crouton-auth/server/utils/team'
 
@@ -281,10 +285,10 @@ export default defineEventHandler(async (event) => {
   const { team } = await resolveTeamAndCheckMembership(event)
   authTimer.end()
 
-  const body = await readBody(event)
+  const body = await readBody<{ updates?: { id: string, order: number }[] }>(event)
 
   // Validate input - expect array of { id, order }
-  if (!Array.isArray(body.updates)) {
+  if (!Array.isArray(body?.updates)) {
     throw createError({ status: 400, statusText: 'updates must be an array' })
   }
 
