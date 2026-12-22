@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { ensureLayersExtended, detectRequiredDependencies } from '../../../lib/utils/module-detector.ts'
 import { updateLayerRootConfig } from '../../../lib/utils/layer-config.ts'
 import { setupCroutonCssSource } from '../../../lib/utils/css-setup.ts'
@@ -76,6 +78,22 @@ describe('updateLayerRootConfig', () => {
     const out = readFileSync(join(dir, 'nuxt.config.ts'), 'utf-8')
     expect(out).toContain('./collections/products')
     expect(out).toContain('nl.json')
+  })
+
+  // covers: T1
+  it('a freshly generated layer config loads with Node\'s own ESM loader and prefixes by folder name', async () => {
+    process.chdir(root)
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }))
+    await updateLayerRootConfig('shop', 'products', true, ['en'])
+    const cfg = join(root, 'layers', 'shop', 'nuxt.config.ts')
+    // A child process, not an in-process import: Vitest's loader provides __dirname,
+    // so an in-process import would pass even on the broken template (#5499).
+    const out = execFileSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      `globalThis.defineNuxtConfig = c => c; const m = await import(${JSON.stringify(pathToFileURL(cfg).href)}); console.log(m.default.components.dirs[0].prefix)`,
+    ], { cwd: root, encoding: 'utf-8' })
+    expect(out.trim()).toBe('shop')
   })
 })
 

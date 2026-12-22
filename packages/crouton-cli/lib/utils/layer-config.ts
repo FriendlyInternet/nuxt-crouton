@@ -36,9 +36,10 @@ ${localeEntries}
   }`
         : ''
 
-      const config = `import { basename } from 'path'
+      const config = `import { basename, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const layerName = basename(__dirname)
+const layerName = basename(dirname(fileURLToPath(import.meta.url)))
 
 export default defineNuxtConfig({
   components: {
