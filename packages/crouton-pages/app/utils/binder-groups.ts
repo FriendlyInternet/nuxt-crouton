@@ -11,7 +11,7 @@
  *   `{ data: [...] }` (public), `{ items: [...] }`, or a bare array.
  * - `refItemLabel` labels a referenced item in the page language: the locale's
  *   translated `title`, else the base `title`, else the same for `name`, else the id.
- *   (Not `useT().tContent`: that tries other languages before the base field.)
+ *   (Not `useT().tContent`: that tries the default language's translation before the base field.)
  * - `buildBinderGroups` groups items by `groupBy`, heads each group with the
  *   referenced item's label and sorts by its `order`; a key with no referenced
  *   item keeps the key as label and goes last. Ties keep the items' order.

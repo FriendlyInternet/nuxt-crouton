@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, unref } from 'vue'
 
 // State holders for useState mock
 const stateStore: Record<string, any> = {}
@@ -13,6 +13,10 @@ const mockI18nT = vi.fn((key: string) => key)
 // Mock locale
 let mockLocale = ref('en')
 
+// Mock configured locales + default locale (changeable per test, #5537)
+let mockLocales = ref<any[]>([{ code: 'en' }, { code: 'nl' }, { code: 'fr' }])
+let mockDefaultLocale = 'en'
+
 // Mock team slug
 let mockTeamSlug = ref<string | null>('test-team')
 
@@ -20,16 +24,15 @@ let mockTeamSlug = ref<string | null>('test-team')
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('watch', watch)
+vi.stubGlobal('unref', unref)
 
-vi.stubGlobal('useI18n', () => ({
+const mockUseI18n = () => ({
   locale: mockLocale,
   t: mockI18nT,
-  locales: ref([
-    { code: 'en' },
-    { code: 'nl' },
-    { code: 'fr' }
-  ])
-}))
+  locales: mockLocales,
+  defaultLocale: ref(mockDefaultLocale)
+})
+vi.stubGlobal('useI18n', mockUseI18n)
 
 vi.stubGlobal('useTeamContext', () => ({
   teamSlug: mockTeamSlug
@@ -58,6 +61,8 @@ describe('useT', () => {
     // Reset mocks
     mockLocale = ref('en')
     mockTeamSlug = ref('test-team')
+    mockLocales = ref([{ code: 'en' }, { code: 'nl' }, { code: 'fr' }])
+    mockDefaultLocale = 'en'
     mockFetch.mockReset()
     mockI18nT.mockImplementation((key: string) => key)
   })
@@ -373,6 +378,62 @@ describe('useT', () => {
       const result = tContent(undefined, 'name')
 
       expect(result).toBe('')
+    })
+  })
+
+  // Order: page language → default language → base field → other languages.
+  describe('tContent() fallback order (#5537)', () => {
+    const cities = { title: 'Cities', translations: { fr: { title: 'Villes' } } }
+
+    // covers: T1
+    it('page en, default en: base field beats a French-only translation', () => {
+      mockLocale = ref('en')
+      const { tContent } = useT()
+      expect(tContent(cities, 'title')).toBe('Cities')
+    })
+
+    // covers: T2
+    it('page es (no translation): base field beats a French-only translation', () => {
+      mockLocale = ref('es')
+      const { tContent } = useT()
+      expect(tContent(cities, 'title')).toBe('Cities')
+      expect(tContent(cities, 'title', 'es')).toBe('Cities')
+    })
+
+    // covers: T3
+    it('page es: the default language translation beats the base field', () => {
+      mockLocale = ref('es')
+      const item = { title: 'Old name', translations: { en: { title: 'English name' } } }
+      const { tContent } = useT()
+      expect(tContent(item, 'title')).toBe('English name')
+    })
+
+    // covers: T4
+    it('no base text, only French, page en: returns the French text', () => {
+      mockLocale = ref('en')
+      const item = { title: '', translations: { fr: { title: 'Villes' } } }
+      const { tContent } = useT()
+      expect(tContent(item, 'title')).toBe('Villes')
+    })
+
+    // covers: T5
+    it('default nl, page fr: the Dutch translation beats the English one', () => {
+      mockDefaultLocale = 'nl'
+      mockLocale = ref('fr')
+      const item = { title: 'Base', translations: { en: { title: 'English' }, nl: { title: 'Nederlands' } } }
+      const { tContent } = useT()
+      expect(tContent(item, 'title')).toBe('Nederlands')
+    })
+
+    // covers: T6
+    it('useI18n() throws: base field beats a French-only translation, no error', () => {
+      vi.stubGlobal('useI18n', () => { throw new Error('no i18n') })
+      try {
+        const { tContent } = useT()
+        expect(tContent(cities, 'title')).toBe('Cities')
+      } finally {
+        vi.stubGlobal('useI18n', mockUseI18n)
+      }
     })
   })
 

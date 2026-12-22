@@ -5,12 +5,12 @@
     {
       "title": "Nature",
       "position": 1,
-      "translations": { "en": { "title": "Nature" }, "fr": { "title": "Nature" } }
+      "translations": { "fr": { "title": "Nature" } }
     },
     {
       "title": "Cities",
       "position": 2,
-      "translations": { "en": { "title": "Cities" }, "fr": { "title": "Villes" } }
+      "translations": { "fr": { "title": "Villes" } }
     }
   ]
 }

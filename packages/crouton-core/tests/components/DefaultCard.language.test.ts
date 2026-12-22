@@ -3,17 +3,20 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 
 // Rule (#5491): CroutonDefaultCard shows title, subtitle and description in the
-// page language — page language first, then the other languages, then the base field.
+// page language — page language first, then the default language (en), then the
+// base field, then the other languages (#5537).
 
 // A useT stand-in with the real tContent fallback order (crouton-i18n useT.ts
 // translateContent). The shared createUseTMock returns the base field only and
 // would hide this bug, so it is not used here.
 const locale = ref('fr')
 const locales = ['en', 'fr']
+const defaultLocale = 'en'
 function tContent(entity: any, field: string): string {
-  const order = [locale.value, ...locales.filter(l => l !== locale.value)]
-  const values = order.map(l => entity.translations?.[l]?.[field])
-  return [...values, entity[field]].find(Boolean) ?? ''
+  const head = [locale.value, ...(locale.value === defaultLocale ? [] : [defaultLocale])]
+  const others = locales.filter(l => !head.includes(l))
+  const tr = (l: string) => entity.translations?.[l]?.[field]
+  return [...head.map(tr), entity[field], ...others.map(tr)].find(Boolean) ?? ''
 }
 
 let display: Record<string, string> = {}

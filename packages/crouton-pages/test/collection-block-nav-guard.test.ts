@@ -48,17 +48,23 @@ const STUBS = [
 ]
 const fetched: string[] = []
 
+// The real tContent fallback order (#5537): asked locale, default locale (en),
+// base field, then other locales
+function pickText(entity: any, field: string, loc: string): string {
+  const head = [...new Set([loc, 'en'])]
+  const others = ['en', 'fr', 'es', 'it'].filter(l => !head.includes(l))
+  const translations = entity.translations ?? {}
+  const tr = (l: string) => translations[l]?.[field]
+  return [...head.map(tr), entity[field], ...others.map(tr)].find(Boolean) ?? ''
+}
+
 function stubNuxt(pages: unknown[]) {
   Object.assign(g, { ref, computed, watch, toValue, RESERVED_PREFIXES })
   g.useRoute = () => ({ path: '/test1/fr/library', params: { team: 'test1' } })
   g.useT = () => {
     const locale = ref('fr')
-    // The real tContent fallback order: asked locale, other locales, then the base field
-    const tContent = (entity: any, field: string, preferred?: string): string => {
-      const loc = preferred || locale.value
-      const order = [loc, ...['en', 'fr', 'es', 'it'].filter(l => l !== loc)]
-      return [...order.map(l => entity?.translations?.[l]?.[field]), entity?.[field]].find(Boolean) ?? ''
-    }
+    const tContent = (entity: any, field: string, preferred?: string): string =>
+      pickText(entity ?? {}, field, preferred || locale.value)
     return { locale, t: (k: string) => k, tContent }
   }
   g.useI18n = () => ({ locales: ref(['en', 'fr', 'es', 'it']), defaultLocale: 'en' })

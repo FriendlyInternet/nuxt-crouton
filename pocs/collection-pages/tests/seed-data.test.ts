@@ -55,10 +55,12 @@ describe('collection-pages seed data (#4445)', () => {
   })
 
   // covers: T7
-  // so an English page's menu says Cities, not the fr fallback Villes
-  it('gives every topic an en translation equal to its title (#4450)', () => {
+  // no en workaround: an English/Spanish page's menu says Cities because tContent
+  // reads the base title before other languages, not because of a copied en entry
+  it('gives every topic a base title and no en translation, so the page falls back to it (#5537)', () => {
     for (const row of db.prepare('SELECT title, translations FROM main_topics').all() as Array<{ title: string, translations: string }>) {
-      expect(JSON.parse(row.translations).en?.title).toBe(row.title)
+      expect(row.title).toBeTruthy()
+      expect(JSON.parse(row.translations).en).toBeUndefined()
     }
   })
 })

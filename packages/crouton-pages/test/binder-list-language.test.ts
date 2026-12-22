@@ -56,12 +56,14 @@ const article = {
   }
 }
 
-// useT with the real tContent fallback order (page language, other languages, base field)
+// useT with the real tContent fallback order (#5537): page language, default
+// language (en), base field, then other languages
 const locale = ref('fr')
 function tContent(entity: any, field: string): string {
-  const order = [locale.value, ...['en', 'fr'].filter(l => l !== locale.value)]
-  const values = order.map(l => entity.translations?.[l]?.[field])
-  return [...values, entity[field]].find(Boolean) ?? ''
+  const head = [locale.value, ...(locale.value === 'en' ? [] : ['en'])]
+  const others = ['en', 'fr'].filter(l => !head.includes(l))
+  const tr = (l: string) => entity.translations?.[l]?.[field]
+  return [...head.map(tr), entity[field], ...others.map(tr)].find(Boolean) ?? ''
 }
 
 for (const name of ['computed', 'ref', 'watch'] as const) {
