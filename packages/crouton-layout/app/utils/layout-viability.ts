@@ -131,6 +131,15 @@ export function subtreeMinWidth(node: LayoutNode, minWidthFor: MinWidthResolver)
   return kids.reduce((a, b) => a + b, 0)
 }
 
+/** True when a HORIZONTAL split can't fit side by side at `widthPx` — the page's own stack
+ *  threshold (`Math.round(deriveSizing(split).softMinWidth)`), shared by the editor pane and
+ *  the interactive renderer (#5504). Never sums `panelMinSizePct` (its 90 % cap + authored
+ *  `minSize` stack later than the page). Unmeasured (≤ 0) → false. */
+export function splitStacks(split: LayoutNode, widthPx: number, minWidthFor: MinWidthResolver): boolean {
+  if (split.type !== 'split' || split.direction !== 'horizontal') return false
+  return widthPx > 0 && widthPx < Math.round(subtreeMinWidth(split, minWidthFor))
+}
+
 // ─── Typed component contract: fill/hug + composite derivation (#986) ─────────
 
 /** Narrow an arbitrary value to a `LayoutAxisSizing` per axis — robust to

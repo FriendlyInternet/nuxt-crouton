@@ -42,7 +42,7 @@ import { useElementSize, unrefElement } from '@vueuse/core'
 import { rendererSplitterItems, rendererHandleClass, collapseAction, hugPaneStyle } from '../utils/layout-splitter-items'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks } from '../utils/layout-viability'
+import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks, splitStacks } from '../utils/layout-viability'
 import { siblingKeys } from '../utils/layout-flip'
 import { useLayoutFlip } from '../composables/useLayoutFlip'
 import {
@@ -199,23 +199,18 @@ function panelMin(child: LayoutNode): number {
 }
 
 // Auto-stack to a full-width column (#852 follow-up): a horizontal split whose children
-// can't fit side-by-side at their min-widths — the summed min-size exceeds the group —
-// stops being columns and stacks vertically (each pane full width). This is the responsive
-// reflow the /hide-recipes spike proved (row→column by available width), brought into the
-// real renderer so a desktop-composed layout adapts on mobile with NO authored breakpoint.
-// The same `panelMinSizePct` machinery decides it, so it triggers exactly when the columns
-// would otherwise overflow — layouts that DO fit are byte-for-byte unchanged. Kept off the
-// in-place-collapse path (that owns its own splitter reflow).
-const stackMinSum = computed(() => {
-  if (props.node.type !== 'split' || props.node.direction !== 'horizontal') return 0
-  return props.node.children.reduce((sum, child) => sum + panelMin(child), 0)
-})
+// can't fit side-by-side at their min-widths stops being columns and stacks vertically
+// (each pane full width). This is the responsive reflow the /hide-recipes spike proved
+// (row→column by available width), brought into the real renderer so a desktop-composed
+// layout adapts on mobile with NO authored breakpoint. `splitStacks` decides it — the
+// page's own threshold (`softMinWidth`), shared with the editor pane (#5504) — so Preview,
+// the editor frame and the Builder stack at the same width as the published page; layouts
+// that DO fit are unchanged. Kept off the in-place-collapse path (that owns its own
+// splitter reflow).
 const shouldStack = computed(() =>
   props.node.type === 'split'
-  && props.node.direction === 'horizontal'
   && !inPlace.value
-  && basisWidth.value > 0
-  && stackMinSum.value > 100,
+  && splitStacks(props.node, basisWidth.value, minWidthFor.value),
 )
 
 function onLayout(sizes: number[]) {
