@@ -50,7 +50,7 @@ test('countExpectedRecords counts only record steps that ran', () => {
   const jobs = [
     job('gallery', 'success', 'success'),
     job('status', 'success', 'success'),
-    job('loop-station', 'success', 'skipped'),
+    job('velo', 'success', 'skipped'),
     { name: 'other', steps: [{ name: 'Deploy', conclusion: 'success' }] },
   ]
   assert.equal(countExpectedRecords(jobs), 2)
@@ -58,16 +58,35 @@ test('countExpectedRecords counts only record steps that ran', () => {
   assert.equal(countExpectedRecords([]), 0)
 })
 
-test('no-login app only → neutral (both functions)', () => {
-  const expected = countExpectedRecords([job('loop-station', 'success', 'skipped')])
-  assert.equal(expected, 0)
-  assert.equal(screenshotVerdict({ expected, records: 0, result: '' }).conclusion, 'neutral')
+// covers: T3 (#5498)
+test('no-sign-in app whose record step ran is expected; a skipped record stays neutral', () => {
+  const expected = countExpectedRecords([job('loop-station', 'success', 'success')])
+  assert.equal(expected, 1)
+  assert.equal(screenshotVerdict({ expected, records: 0, result: '' }).conclusion, 'failure')
+  const none = countExpectedRecords([job('velo', 'success', 'skipped')])
+  assert.equal(none, 0)
+  const v = screenshotVerdict({ expected: none, records: 0, result: '' })
+  assert.equal(v.conclusion, 'neutral')
+  assert.doesNotMatch(v.summary, /no sign-in by design/)
 })
 
 const deploy = readFileSync(new URL('../../.github/workflows/deploy-app.yml', import.meta.url), 'utf8')
 
 test('deploy-app.yml still names the record step the verdict matches on', () => {
   assert.ok(deploy.includes(`- name: ${RECORD_STEP_NAME}`))
+})
+
+// covers: T1 (#5498)
+test('deploy-app.yml records the preview of an app without a sign-in', () => {
+  const seedStart = deploy.indexOf('- name: Seed review login (staging only)')
+  assert.ok(seedStart >= 0, 'seed step exists')
+  const branch = deploy.indexOf(".reviewLogin == false", seedStart)
+  const out = deploy.indexOf('echo "no_login=true" >> "$GITHUB_OUTPUT"', branch)
+  const exit = deploy.indexOf('exit 0', branch)
+  assert.ok(branch > 0 && out > branch && out < exit, 'no_login=true is written before the branch exits')
+  const rec = deploy.indexOf(`- name: ${RECORD_STEP_NAME}`)
+  const recIf = deploy.slice(rec).match(/\n\s+if: (.*)\n/)?.[1] || ''
+  assert.match(recIf, /steps\.seed\.outputs\.no_login == 'true'/)
 })
 
 test('upload step is gated on the record step output, not hashFiles', () => {
