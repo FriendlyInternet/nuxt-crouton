@@ -1,5 +1,21 @@
 # @fyit/crouton-bookings
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [595c4e5]
+- Updated dependencies [8e3fe99]
+- Updated dependencies [033a5a6]
+- Updated dependencies [b9eff1f]
+  - @fyit/crouton-auth@0.2.2
+  - @fyit/crouton-core@0.2.2
+  - @fyit/crouton-i18n@0.2.2
+  - @fyit/crouton-editor@0.2.2
+  - @fyit/crouton-maps@0.2.2
+  - @fyit/crouton-catalog@0.2.2
+  - @fyit/crouton-calendar@0.2.2
+
 ## 0.2.1
 
 ### Patch Changes
