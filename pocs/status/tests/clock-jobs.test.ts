@@ -16,7 +16,9 @@ describe('dueJobs', () => {
     expect(names(at('2026-11-18T10:10:00Z'))).toEqual(['automerge-epic-subpr.yml'])
     expect(names(at('2026-11-18T10:20:00Z'))).toEqual(['pipeline-metrics.yml'])
     expect(names(at('2026-11-18T10:40:00Z'))).toEqual(['handoff-sweep.yml'])
-    for (const m of ['00', '30', '50']) expect(names(at(`2026-11-18T10:${m}:00Z`))).toEqual([])
+    // #5503 T3: the key check runs hourly at :53
+    expect(names(at('2026-11-18T10:50:00Z'))).toEqual(['pi-key-canary.yml'])
+    for (const m of ['00', '30']) expect(names(at(`2026-11-18T10:${m}:00Z`))).toEqual([])
   })
 
   // covers: T2
@@ -50,7 +52,7 @@ describe('dueJobs', () => {
     const daily = CLOCK_JOBS.filter(j => j.every === 'day')
     expect(daily.map(j => j.workflow).sort()).toEqual([
       'e2e.yml', 'epic-digest.yml', 'housekeeping.yml', 'label-ready-epics.yml',
-      'pi-key-canary.yml', 'pipeline-review.yml', 'quality-digest.yml', 'sync-changelogs.yml'
+      'pipeline-review.yml', 'quality-digest.yml', 'sync-changelogs.yml'
     ])
     for (const j of daily) expect(counts[j.workflow], j.workflow).toBe(30)
     expect(when['weekly.yml']).toEqual(

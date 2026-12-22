@@ -42,6 +42,7 @@ jobs:
       issues: write # #4202: HANDOFF_FALLBACK_TOKEN must be able to save a put-off hand-off
     outputs:
       rl_start: ${{ steps.rl-start.outputs.rl_start }}
+      usage: ${{ steps.telemetry.outputs.usage }}
       held: ${{ steps.post.outputs.held }}
     steps:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -245,8 +246,20 @@ jobs:
           # The reviewer takes CI's plan-checks table for this sha as fact (#3196).
           node "$RUNNER_TEMP/trusted/scripts/lib/build-review-prompt.mjs" "$D/persona.md" --vars "$D/vars.json" \
             --comments "$D/pr-comments.json" --sha "$SHA" --outside "$D/outside.json" > "$D/prompt.txt" || exit 1
-          pi --print --approve --provider claude-bridge --model "$PI_MODEL" < "$D/prompt.txt" 2>&1 | tee "$D/pi.log"
+          pi --print --approve --session-dir "$RUNNER_TEMP/pi-session" --provider claude-bridge --model "$PI_MODEL" < "$D/prompt.txt" 2>&1 | tee "$D/pi.log"
           exit "${PIPESTATUS[0]}"
+
+      # #5503: token counts for the run record. Runs from a fresh `git archive` copy of the default
+      # branch (the reviewer can write to $RUNNER_TEMP/trusted, never to a new mktemp -d folder).
+      - name: Count the reviewer's tokens (never changes the result)
+        id: telemetry
+        if: always() && steps.pi.outcome != 'skipped'
+        continue-on-error: true # the token count is a record, never a reason to fail the review (#5503)
+        run: |
+          T="$(mktemp -d)"
+          git archive "origin/${{ github.event.repository.default_branch }}" scripts .claude/skills/loop-station | tar -x -C "$T"
+          # why: pi-telemetry exits 1 for "no trace" after writing usage= — a record, not a failure (#5503)
+          node "$T/.claude/skills/loop-station/pi-telemetry.mjs" "$RUNNER_TEMP/pi-session" --session "$RUNNER_TEMP/pi-session" > /dev/null 2>&1 || true
 
       - name: Post the verdict
         id: post
