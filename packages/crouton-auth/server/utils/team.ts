@@ -4,7 +4,8 @@
  * Server-side team/organization helpers.
  * Unified team resolution from URL params or session.
  */
-import type { H3Event } from 'h3'
+import type { ServerEvent } from './server-event'
+import { asH3Event } from './server-event'
 import { createError, getRouterParam } from 'h3'
 import { useRuntimeConfig } from '#imports'
 import { sql, eq, and } from 'drizzle-orm'
@@ -72,14 +73,14 @@ export interface TeamContext {
  * })
  * ```
  */
-export async function resolveTeamAndCheckMembership(event: H3Event): Promise<TeamContext> {
+export async function resolveTeamAndCheckMembership(event: ServerEvent): Promise<TeamContext> {
   // Get authenticated session from Better Auth (cast to extended type with org properties)
   const session = await requireServerSession(event) as OrganizationSession
 
   // Unified resolution: URL param first, then session's active org
   // From URL param (API routes use /teams/[id]/...)
   // Fall back to session's active org
-  const teamId = getRouterParam(event, 'id') ?? session.session.activeOrganizationId ?? undefined
+  const teamId = getRouterParam(asH3Event(event), 'id') ?? session.session.activeOrganizationId ?? undefined
 
   if (!teamId) {
     throw createError({
@@ -138,10 +139,10 @@ export async function resolveTeamAndCheckMembership(event: H3Event): Promise<Tea
  * ```
  */
 export async function resolveTeamBySlugOrId(
-  event: H3Event,
+  event: ServerEvent,
   paramName: string = 'id'
 ): Promise<{ team: Team }> {
-  const identifier = getRouterParam(event, paramName)
+  const identifier = getRouterParam(asH3Event(event), paramName)
 
   if (!identifier) {
     throw createError({
@@ -176,7 +177,7 @@ export async function resolveTeamBySlugOrId(
  * @param userId - User ID
  * @returns Member or null
  */
-export async function getMembership(event: H3Event, teamId: string, userId: string, _userId?: string): Promise<Member | null> {
+export async function getMembership(event: ServerEvent, teamId: string, userId: string, _userId?: string): Promise<Member | null> {
   try {
     const database = useDB()
     const results = await (database as any)
@@ -213,7 +214,7 @@ export async function getMembership(event: H3Event, teamId: string, userId: stri
  * @param teamId - Team ID
  * @returns Team or null
  */
-export async function getTeamById(event: H3Event, teamId: string): Promise<Team | null> {
+export async function getTeamById(event: ServerEvent, teamId: string): Promise<Team | null> {
   try {
     const database = useDB()
     const results = await (database as any)
@@ -238,7 +239,7 @@ export async function getTeamById(event: H3Event, teamId: string): Promise<Team 
  * @param slug - Team slug
  * @returns Team or null
  */
-export async function getTeamBySlug(event: H3Event, slug: string): Promise<Team | null> {
+export async function getTeamBySlug(event: ServerEvent, slug: string): Promise<Team | null> {
   try {
     const database = useDB()
     const results = await (database as any)
@@ -260,14 +261,14 @@ export async function getTeamBySlug(event: H3Event, slug: string): Promise<Team 
  * @param event - H3 event (needed for auth instance)
  * @returns Array of teams the user belongs to
  */
-export async function getUserTeams(event: H3Event): Promise<Team[]> {
+export async function getUserTeams(event: ServerEvent): Promise<Team[]> {
   try {
     const auth = useServerAuth(event)
     const api = auth.api as unknown as OrganizationApi
 
     // Use Better Auth's organization API to list user's organizations
     const response = await api.listOrganizations({
-      headers: event.headers
+      headers: asH3Event(event).headers
     })
 
     if (!response?.length) {
@@ -295,7 +296,7 @@ export async function getUserTeams(event: H3Event): Promise<Team[]> {
  * @param event - H3 event (needed for database access)
  * @returns The default organization
  */
-export async function getOrCreateDefaultOrganization(event: H3Event): Promise<Team> {
+export async function getOrCreateDefaultOrganization(event: ServerEvent): Promise<Team> {
   const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
   const defaultTeamSlug = config?.teams?.defaultTeamSlug ?? 'default'
   const appName = config?.appName ?? 'Default Workspace'
@@ -352,7 +353,7 @@ export async function getOrCreateDefaultOrganization(event: H3Event): Promise<Te
  * @param userName - User name (for workspace name)
  * @returns The created personal workspace
  */
-export async function createPersonalWorkspace(event: H3Event, userId: string, userName: string): Promise<Team> {
+export async function createPersonalWorkspace(event: ServerEvent, userId: string, userName: string): Promise<Team> {
   try {
     const auth = useServerAuth(event)
     const api = auth.api as unknown as OrganizationApi
@@ -367,7 +368,7 @@ export async function createPersonalWorkspace(event: H3Event, userId: string, us
           ownerId: userId
         })
       },
-      headers: event.headers
+      headers: asH3Event(event).headers
     })
 
     if (!response) {
@@ -377,7 +378,7 @@ export async function createPersonalWorkspace(event: H3Event, userId: string, us
     // Set as active organization for the user
     await api.setActiveOrganization({
       body: { organizationId: response.id },
-      headers: event.headers
+      headers: asH3Event(event).headers
     })
 
     return mapOrganizationToTeam(response)
@@ -394,7 +395,7 @@ export async function createPersonalWorkspace(event: H3Event, userId: string, us
  * @param userId - User ID
  * @returns Whether user can create another team
  */
-export async function canUserCreateTeam(event: H3Event, userId: string, _userId?: string): Promise<boolean> {
+export async function canUserCreateTeam(event: ServerEvent, userId: string, _userId?: string): Promise<boolean> {
   const config = useRuntimeConfig().public.crouton?.auth as PublicCroutonAuthConfig | undefined
 
   // Check if team creation is allowed
@@ -427,7 +428,7 @@ export async function canUserCreateTeam(event: H3Event, userId: string, _userId?
  * @throws 403 if user doesn't have required role
  */
 export async function requireTeamRole(
-  event: H3Event,
+  event: ServerEvent,
   requiredRole: 'owner' | 'admin' | 'member'
 ): Promise<TeamContext> {
   const context = await resolveTeamAndCheckMembership(event)
@@ -450,14 +451,14 @@ export async function requireTeamRole(
 /**
  * Require user to be team admin (admin or owner)
  */
-export async function requireTeamAdmin(event: H3Event): Promise<TeamContext> {
+export async function requireTeamAdmin(event: ServerEvent): Promise<TeamContext> {
   return requireTeamRole(event, 'admin')
 }
 
 /**
  * Require user to be team owner
  */
-export async function requireTeamOwner(event: H3Event): Promise<TeamContext> {
+export async function requireTeamOwner(event: ServerEvent): Promise<TeamContext> {
   return requireTeamRole(event, 'owner')
 }
 

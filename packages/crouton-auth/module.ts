@@ -115,7 +115,7 @@ export default defineNuxtModule<CroutonAuthConfig>({
     version,
     configKey: 'croutonAuth',
     compatibility: {
-      nuxt: '^3.14.0 || ^4.0.0'
+      nuxt: '^4.7.0'
     }
   },
 

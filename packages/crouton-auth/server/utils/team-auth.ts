@@ -16,7 +16,7 @@ export * from './team'
 // (star re-export, like './team', so the server/utils auto-import scan sees one source)
 export * from './permissions'
 
-import type { H3Event } from 'h3'
+import type { ServerEvent } from './server-event'
 
 /**
  * Check if user is a member of a team (with event context)
@@ -29,7 +29,7 @@ import type { H3Event } from 'h3'
  * @returns Promise<boolean>
  */
 export async function isTeamMemberWithEvent(
-  event: H3Event,
+  event: ServerEvent,
   teamId: string,
   userId: string
 ): Promise<boolean> {
