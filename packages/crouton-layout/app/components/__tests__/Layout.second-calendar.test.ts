@@ -13,7 +13,9 @@
  * `USplitter` as a stand-in that renders reka-ui's real `SplitterGroup` /
  * `SplitterPanel` exactly as Nuxt UI's `Splitter.vue` does (Nuxt UI itself needs
  * `#imports`, which a plain vitest run cannot resolve). The pane is measured at a
- * 390 px phone width through `useElementSize`.
+ * 390 px phone width through `useElementSize` — since #5504 that split is STACKED (two
+ * 520 px Calendars don't fit side by side, as on the page), so a wide case (1100 px) keeps
+ * the « adds up to 100 » check running through the real splitter (T5).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -26,10 +28,11 @@ import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
 import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
 
+// Every editor pane's measured width; each case sets it (390 = a phone).
+const size = vi.hoisted(() => ({ width: 390 }))
 vi.mock('@vueuse/core', async (orig) => {
   const actual = await orig<typeof import('@vueuse/core')>()
-  // A phone: every editor pane is 390 px wide.
-  return { ...actual, useElementSize: () => ({ width: ref(390), height: ref(600) }) }
+  return { ...actual, useElementSize: () => ({ width: ref(size.width), height: ref(600) }) }
 })
 
 const blocks: CroutonLayoutBlockRegistry = {
@@ -129,29 +132,50 @@ const calendar = (): LayoutNode => ({ type: 'leaf', blockId: 'bookings-calendar'
 /** What a child really gets: its size, or an even share when it has none. */
 const shares = (s: LayoutSplit) => s.children.map(c => c.defaultSize ?? 100 / s.children.length)
 
+/** Select the Calendar, add a second one (the « Welkom » box add flow), tap the second. */
+async function addSecondAndOpenIt() {
+  const { w, last } = mountLayout({ renderer: 'panes', root: calendar() })
+  await settle()
+  await w.find('[data-testid="editor-pane"]').trigger('click')
+  useActiveLayoutInserter().add('bookings-calendar')
+  await settle()
+  // Tap the second Calendar itself — that opens its settings (#5454: no ⚙︎ button).
+  const second = w.find('[data-testid="editor-pane"][data-path="1"]')
+  expect(second.exists()).toBe(true)
+  await second.trigger('click')
+  await settle()
+  return { w, last }
+}
+
+function expectBothCalendarsAndSettings(w: VueWrapper, root: LayoutSplit) {
+  expect(root.type).toBe('split')
+  expect(root.children.map(c => (c as { blockId?: string }).blockId)).toEqual(['bookings-calendar', 'bookings-calendar'])
+  expect(shares(root).reduce((a, b) => a + b, 0)).toBeCloseTo(100, 5)
+  expect(w.findAll('[data-testid="editor-pane"]')).toHaveLength(2)
+  expect(w.find('[data-testid="config-panel"]').exists()).toBe(true)
+  const invalid = warn.mock.calls.filter((args: unknown[]) => String(args[0]).includes('Invalid layout total size'))
+  expect(invalid).toEqual([])
+}
+
 describe('a second Calendar next to a selected one, at phone width', () => {
+  // covers: T5 — since #5504 the two are also stacked (no splitter) at 390 px
   it('stays in the layout after its settings are opened, and the split adds up to 100', async () => {
-    const { w, last } = mountLayout({ renderer: 'panes', root: calendar() })
-    await settle()
+    size.width = 390
+    const { w, last } = await addSecondAndOpenIt()
+    expectBothCalendarsAndSettings(w, last().root as LayoutSplit)
+    expect(w.find('[data-testid="editor-stack"]').exists()).toBe(true)
+    expect(w.findComponent(SplitterGroup).exists()).toBe(false)
+  })
+})
 
-    // Select the Calendar, add a second Calendar (the « Welkom » box add flow).
-    await w.find('[data-testid="editor-pane"]').trigger('click')
-    useActiveLayoutInserter().add('bookings-calendar')
-    await settle()
+describe('a second Calendar next to a selected one, on a wide box', () => {
 
-    // Tap the second Calendar itself — that opens its settings (#5454: no ⚙︎ button).
-    const second = w.find('[data-testid="editor-pane"][data-path="1"]')
-    expect(second.exists()).toBe(true)
-    await second.trigger('click')
-    await settle()
-
-    const root = last().root as LayoutSplit
-    expect(root.type).toBe('split')
-    expect(root.children.map(c => (c as { blockId?: string }).blockId)).toEqual(['bookings-calendar', 'bookings-calendar'])
-    expect(shares(root).reduce((a, b) => a + b, 0)).toBeCloseTo(100, 5)
-    expect(w.findAll('[data-testid="editor-pane"]')).toHaveLength(2)
-    expect(w.find('[data-testid="config-panel"]').exists()).toBe(true)
-    const invalid = warn.mock.calls.filter((args: unknown[]) => String(args[0]).includes('Invalid layout total size'))
-    expect(invalid).toEqual([])
+  // covers: T5
+  it('at 1100 px: side by side in the real splitter, and the split adds up to 100', async () => {
+    size.width = 1100
+    const { w, last } = await addSecondAndOpenIt()
+    expect(w.findComponent(SplitterGroup).exists()).toBe(true)
+    expect(w.find('[data-testid="editor-stack"]').exists()).toBe(false)
+    expectBothCalendarsAndSettings(w, last().root as LayoutSplit)
   })
 })
