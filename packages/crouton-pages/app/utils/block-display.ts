@@ -44,3 +44,19 @@ function toLogoItem(item: LogoItem): ProcessedLogoItem {
 export function toLogoItems(items: LogoItem[] | null | undefined): ProcessedLogoItem[] {
   return (items ?? []).filter(item => item.value).map(toLogoItem)
 }
+
+/** An admin view (editor preview iframe, workspace panels): a route path containing `/admin/`. */
+export function isAdminView(path: string): boolean {
+  return path.includes('/admin/')
+}
+
+/**
+ * Blocks that must render in the browser only (#5517): embeds always, an addon block
+ * flagged `clientOnly`, and the collection block in admin views (it keeps the members'
+ * query there). On public pages the collection block is drawn on the server.
+ */
+export function isClientOnlyBlock(type: string, opts: { adminView: boolean, addonClientOnly?: boolean }): boolean {
+  if (type === 'embedBlock') return true
+  if (type === 'collectionBlock') return opts.adminView
+  return opts.addonClientOnly === true
+}

@@ -9,6 +9,7 @@ import type { PageBlockContent, PageBlock, BlockSize, BlockAudienceContext, Bloc
 import { parseBlockContent } from '../utils/content-detector'
 import { hasAudienceGate, matchesAudience, viewportClasses } from '../utils/block-visibility'
 import { hasBlockHtmlRenderer, blockToHtml } from '../utils/block-html'
+import { isAdminView, isClientOnlyBlock as blockIsClientOnly } from '../utils/block-display'
 
 // Addon blocks from croutonBlocks registry
 const { getBlock: getAddonBlock } = useCroutonBlocks()
@@ -93,13 +94,11 @@ function getLazyBlockComponent(type: string): string | null {
   return name ? `Lazy${name}` : null
 }
 
-// Check if a block requires client-only rendering
+// Check if a block requires client-only rendering (shared rule, app/utils/block-display.ts, #5517)
+const route = useRoute()
+const adminView = computed(() => isAdminView(route.path))
 function isClientOnlyBlock(type: string): boolean {
-  // Core blocks that need ClientOnly
-  if (type === 'collectionBlock' || type === 'embedBlock') return true
-  // Addon blocks with clientOnly flag
-  const addonDef = getAddonBlock(type)
-  return addonDef?.clientOnly === true
+  return blockIsClientOnly(type, { adminView: adminView.value, addonClientOnly: getAddonBlock(type)?.clientOnly })
 }
 
 /**
@@ -293,7 +292,7 @@ const headingClasses: Record<number, string> = {
     <template v-if="renderableBlocks.length > 0">
       <template v-for="(block, index) in renderableBlocks" :key="(block as any).attrs?.blockId || `${block.type}-${index}`">
         <div v-if="shouldRenderBlock(block)" :class="[...getBlockWrapperClasses(block), headerMediaClass(index)]">
-          <!-- Dynamic blocks: fetch runtime data, must render client-side only -->
+          <!-- Dynamic blocks that must render in the browser (embeds, addon `clientOnly`, the collection block in admin views) -->
           <ClientOnly
             v-if="isClientOnlyBlock(block.type)"
           >
