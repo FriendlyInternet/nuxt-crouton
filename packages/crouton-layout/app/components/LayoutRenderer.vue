@@ -147,6 +147,7 @@ const emit = defineEmits<{
 }>()
 
 const { blocks, resolveComponentName, sanitizeConfig } = useCroutonLayoutBlocks()
+const { t } = useT()
 
 // Layout stores (#3650): an outermost renderer with no `CroutonLayoutStoreScope`
 // above it creates one from its node's leaf sources (no options — a node carries no
@@ -513,7 +514,7 @@ const PaneCollapseSync = defineComponent({
       v-else
       class="h-full w-full flex items-center justify-center p-4 text-sm text-error text-center"
     >
-      Unknown block:&nbsp;<code>{{ node.blockId }}</code>
+      {{ t('layout.block.unknownBlock') }}&nbsp;<code>{{ node.blockId }}</code>
     </div>
   </div>
 

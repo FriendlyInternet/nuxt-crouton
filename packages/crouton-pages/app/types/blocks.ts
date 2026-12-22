@@ -419,6 +419,12 @@ export interface ButtonRowItem {
   color?: ButtonColor
   variant?: ButtonVariant
   icon?: string
+  /**
+   * A `croutonLayoutBlocks` id (#5532) — NOT the TipTap node's own `blockId`. When set,
+   * the button opens that layout block in the side panel and `download`/`to`/`pageId`/
+   * `external` are ignored.
+   */
+  blockId?: string
 }
 
 export interface ButtonRowBlockAttrs {

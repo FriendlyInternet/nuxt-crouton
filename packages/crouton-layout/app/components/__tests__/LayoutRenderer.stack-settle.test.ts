@@ -103,6 +103,7 @@ beforeEach(() => {
   live.clear()
   vi.stubGlobal('ResizeObserver', FakeRO)
   ;(window as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeRO
+  vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),
     resolveComponentName: (id: string) => registry[id]?.component ?? null,
