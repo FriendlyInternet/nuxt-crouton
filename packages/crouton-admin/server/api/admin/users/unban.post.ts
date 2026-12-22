@@ -29,7 +29,7 @@ export default defineEventHandler(async (event: H3Event): Promise<AdminUser> => 
   // Parse and validate body
   const body = await readBody<UnbanPayload>(event)
 
-  if (!body.userId?.trim()) {
+  if (!body?.userId?.trim()) {
     throw createError({
       status: 400,
       message: 'User ID is required'

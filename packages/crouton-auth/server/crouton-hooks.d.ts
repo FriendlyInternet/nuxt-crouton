@@ -6,27 +6,36 @@
  * of the crouton-auth package, which does not depend on @fyit/crouton directly.
  */
 
+/** The crouton-auth server hooks, declared once and attached to both Nitro engines below. */
+export interface CroutonAuthServerHooks {
+  'crouton:operation': (payload: {
+    type: string
+    source: string
+    teamId?: string
+    userId?: string
+    correlationId?: string
+    metadata?: Record<string, any>
+    timestamp?: number
+  }) => void | Promise<void>
+
+  'crouton:auth:email': (payload: CroutonAuthEmailPayload) => void | Promise<void>
+
+  'crouton:auth:email:result': (payload: CroutonAuthEmailResultPayload) => void | Promise<void>
+
+  /** Provider delivery confirmation, already translated into our own states (#3419). */
+  'crouton:email:delivery': (payload: { providerId: string, to?: string, state: 'delivered' | 'bounced' | 'delayed' | 'complained', detail?: string }) => void | Promise<void>
+
+  'crouton:scoped-access:before-redeem': (payload: ScopedAccessBeforeRedeemPayload) => void | Promise<void>
+}
+
+// Nitro v2 (nitropack)
 declare module 'nitropack' {
-  interface NitroRuntimeHooks {
-    'crouton:operation': (payload: {
-      type: string
-      source: string
-      teamId?: string
-      userId?: string
-      correlationId?: string
-      metadata?: Record<string, any>
-      timestamp?: number
-    }) => void | Promise<void>
+  interface NitroRuntimeHooks extends CroutonAuthServerHooks {}
+}
 
-    'crouton:auth:email': (payload: CroutonAuthEmailPayload) => void | Promise<void>
-
-    'crouton:auth:email:result': (payload: CroutonAuthEmailResultPayload) => void | Promise<void>
-
-    /** Provider delivery confirmation, already translated into our own states (#3419). */
-    'crouton:email:delivery': (payload: { providerId: string, to?: string, state: 'delivered' | 'bounced' | 'delayed' | 'complained', detail?: string }) => void | Promise<void>
-
-    'crouton:scoped-access:before-redeem': (payload: ScopedAccessBeforeRedeemPayload) => void | Promise<void>
-  }
+// Nitro v3 (nitro)
+declare module 'nitro/types' {
+  interface NitroRuntimeHooks extends CroutonAuthServerHooks {}
 }
 
 /**

@@ -67,7 +67,7 @@ export default defineEventHandler(async (event) => {
 
   // Fire the email hook to resend
   const nitroApp = useNitroApp()
-  await nitroApp.hooks.callHook('crouton:auth:email', {
+  await nitroApp.hooks?.callHook('crouton:auth:email', {
     type: 'invitation',
     to: result.email,
     invitationId: result.id,

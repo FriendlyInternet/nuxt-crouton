@@ -30,7 +30,7 @@ export default defineEventHandler(async (event: H3Event): Promise<AdminUser> => 
   // Parse and validate body
   const body = await readBody<CreateUserPayload>(event)
 
-  if (!body.name?.trim()) {
+  if (!body?.name?.trim()) {
     throw createError({
       status: 400,
       message: 'Name is required'
