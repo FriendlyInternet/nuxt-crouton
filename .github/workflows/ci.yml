@@ -113,9 +113,10 @@ jobs:
 
       # #3166: names (CLI commands + flags, components, props), schema field types and code-block
       # syntax in docs vs the code. Needs typescript, so it lives here; it exits non-zero if it cannot
-      # run. Report-only for now; add --strict once the rebuilt sections pass.
-      - name: Check doc claims (report-only)
-        run: node scripts/check-doc-claims.mjs
+      # run. #5539: a `crouton` / `crouton-generate` command or option the CLI doesn't have (in
+      # docs/content or the CLI guides) fails the job; everything else stays report-only.
+      - name: Check doc claims (CLI strict, rest report-only)
+        run: node scripts/check-doc-claims.mjs --strict-cli
 
       # #3169, #5465: the whole docs test suite (no network, ~1 s) — the eval's scoring rule, the
       # schema checker, the page word caps. Here, not in node-checks, so a docs-only PR still runs it.

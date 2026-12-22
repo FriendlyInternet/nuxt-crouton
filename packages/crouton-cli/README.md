@@ -50,13 +50,7 @@ Full walkthrough: https://docs.friendlyinter.net/getting-started/quick-start
 
 ### 1. Create a Schema
 
-First, create a JSON schema file defining your collection fields. Start from an example:
-
-```bash
-crouton-generate init
-```
-
-Or write one by hand and save it as `product-schema.json` (system fields such as `id`, `teamId` and `createdAt` are added for you — don't declare them):
+First, create a JSON schema file defining your collection fields. Write it by hand and save it as `product-schema.json` (system fields such as `id`, `teamId` and `createdAt` are added for you — don't declare them):
 
 ```json
 {
@@ -83,7 +77,7 @@ Or write one by hand and save it as `product-schema.json` (system fields such as
 ### 2. Generate the Collection
 
 ```bash
-crouton-generate shop products --fields-file=product-schema.json
+crouton-generate generate shop products --fields-file=product-schema.json
 ```
 
 This generates:
@@ -138,7 +132,7 @@ Then generate using:
 crouton-generate config
 
 # Or specify a custom config file
-crouton-generate --config ./my-config.js
+crouton-generate generate --config ./my-config.js
 
 # Or use the config command
 crouton-generate config ./my-config.js
@@ -147,7 +141,7 @@ crouton-generate config ./my-config.js
 ### Basic Command (CLI Arguments)
 
 ```bash
-crouton-generate <layer> <collection> [options]
+crouton-generate generate <layer> <collection> [options]
 ```
 
 ### Options
@@ -161,8 +155,10 @@ crouton-generate <layer> <collection> [options]
 - `--tests` - Also emit the per-collection tests — schema-smoke + API route handler test (off by default)
 - `--force` - Force generation even if files exist
 - `--no-db` - Skip database table creation
+- `--no-auto-merge` - Skip the setup questions of extended packages
 - `--dry-run` - Preview what will be generated
-- `--auto-relations` - Add relation stubs in comments
+
+The camelCase forms `--noDb`, `--noTranslations` and `--noAutoMerge` still work as deprecated aliases.
 
 ### Config File Documentation
 
@@ -319,7 +315,7 @@ Save the schema as `products.json`:
 Then generate:
 
 ```bash
-crouton-generate shop products --fields-file=products.json
+crouton-generate generate shop products --fields-file=products.json
 ```
 
 ### User Management
@@ -338,7 +334,7 @@ Save the schema as `users.json`:
 Then generate:
 
 ```bash
-crouton-generate admin users --fields-file=users.json
+crouton-generate generate admin users --fields-file=users.json
 ```
 
 ## Seed Data Generation
@@ -349,10 +345,10 @@ Generate realistic test data alongside your collections using drizzle-seed + Fak
 
 ```bash
 # Generate with seed data (25 records by default)
-crouton-generate shop products --fields-file=products.json --seed
+crouton-generate generate shop products --fields-file=products.json --seed
 
 # Generate with custom record count
-crouton-generate shop products --fields-file=products.json --seed --count=100
+crouton-generate generate shop products --fields-file=products.json --seed --count=100
 ```
 
 ### Config File Usage

@@ -45,7 +45,7 @@ export default {
 ### 2. Run the generator
 
 ```bash
-crouton-generate --config ./crouton.config.js
+crouton-generate config ./crouton.config.js
 ```
 
 ### What the generator does automatically:
@@ -57,24 +57,6 @@ crouton-generate --config ./crouton.config.js
 5. ✅ Creates `i18n/locales/*.json` files with starter content
 6. ✅ Configures i18n in the layer's `nuxt.config.ts`
 7. ✅ Registers `translationsUi` collection in `app.config.ts`
-
-### 3. Seed translations (optional)
-
-Import your JSON locale files into the database:
-
-```bash
-# Preview what will be seeded
-crouton-generate seed-translations --dry-run
-
-# Seed all translations
-crouton-generate seed-translations
-
-# Seed from specific layer
-crouton-generate seed-translations --layer bookings
-
-# Generate SQL for manual insertion
-crouton-generate seed-translations --sql > seed.sql
-```
 
 ## Manual Configuration
 

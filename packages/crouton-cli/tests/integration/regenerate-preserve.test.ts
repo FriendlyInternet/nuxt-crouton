@@ -65,8 +65,8 @@ const MARKER = '// >>> HAND EDITED — MUST SURVIVE REGEN <<<'
 
 let dir: string
 
-// `--noDb` (camelCase — citty reads `--no-db` as negating a `db` arg) skips the slow
-// migration/nuxt-prepare step, which would otherwise time out in a bare temp dir.
+// `--noDb` skips the slow migration/nuxt-prepare step, which would otherwise time out in a
+// bare temp dir. `--no-db` works too since #5539; the camelCase form is kept as the deprecated alias.
 async function generate(extraArgs: string[] = []) {
   return runCLI(
     ['generate', 'shop', 'widgets', '--fields-file=widget-schema.json', '--noDb', ...extraArgs],

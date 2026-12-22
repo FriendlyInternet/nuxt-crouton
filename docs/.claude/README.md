@@ -104,7 +104,7 @@ pnpm lint             # Run ESLint
 
 ## Generator Command Example
 ```bash
-pnpm crouton-generate shop products --fields product-schema.json
+pnpm crouton-generate generate shop products --fields-file product-schema.json
 
 # Generates:
 # ✅ List.vue - Table/grid/card views

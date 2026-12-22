@@ -94,7 +94,7 @@ Code truth (the docs were corrected to match in the #1073 reshape):
 
 | Entry point | Dialect default | Where |
 |---|---|---|
-| `crouton <layer> <collection>` (direct generate) | **`sqlite`** | `bin/crouton-generate.js` |
+| `crouton generate <layer> <collection>` (direct generate) | **`sqlite`** | `bin/crouton-generate.js` |
 | `crouton init <name>` | **`sqlite`** | `bin/crouton-generate.js` |
 | `crouton config` | the config file's `dialect`; **if the config omits it → `'pg'`** | `lib/generate-collection.ts` (the `config` subcommand has no `--dialect` flag at all) |
 
@@ -197,11 +197,11 @@ Practical consequence: generation output is reproducible and diff-reviewable; th
 4. remove the collection from the layer root `nuxt.config.ts`
 5. remove `./layers/{layer}` from the root `nuxt.config.ts` **only if no other collections remain** in the layer
 
-Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer / everything in a config) and `crouton rollback-interactive` (selection UI). The MCP `rollback` tool **defaults `dryRun: true`** (verified `crouton-mcp/src/tools/rollback.ts:7`); the CLI's does not — pass `--dry-run` yourself first. Without `--force` the CLI asks first (shared `confirmRollback` in `lib/rollback-bulk.ts`); outside a terminal it stops with exit 1. `--dry-run` never asks. The MCP tool passes `--force` when `dryRun: false`.
+Also: `crouton rollback-bulk --layer=<layer>` / `--config=<path>` (whole layer / everything in a config). The MCP `rollback` tool **defaults `dryRun: true`** (verified `crouton-mcp/src/tools/rollback.ts:7`); the CLI's does not — pass `--dry-run` yourself first. Without `--force` the CLI asks first (shared `confirmRollback` in `lib/rollback-bulk.ts`); outside a terminal it stops with exit 1. `--dry-run` never asks. The MCP tool passes `--force` when `dryRun: false`.
 
 **Rollback does NOT touch the database**: no migration is reverted, no table dropped, no rows deleted. Clean those up separately (a follow-up migration, or accept the orphan table on throwaway POCs).
 
-**Regeneration**: since #1260, re-running `crouton config` / `crouton <layer> <collection>` without `--force` **keeps existing scaffold files** (`⏭ preserved N existing file(s)`) and only writes missing ones. The run stops before writing anything when a new file needs something a kept file lacks (#4439), or when the schema's field names differ from the kept `types.ts` `Fields:` line (#5172 — `crouton config` checks every targeted collection first). `--force` rewrites every scaffold file — **including hand edits and `seed.json`** — lists changed files as `↻ rewrote <file>` and warns `⚠ had uncommitted edits, now overwritten: …`. So: commit, run with `--force`, restore edits via `git diff`. To keep a custom Form across `--force`, eject it — put your own `<Layer><Plural>Form.vue` in the app's `app/components` (it wins) rather than editing the generated one.
+**Regeneration**: since #1260, re-running `crouton config` / `crouton generate <layer> <collection>` without `--force` **keeps existing scaffold files** (`⏭ preserved N existing file(s)`) and only writes missing ones. The run stops before writing anything when a new file needs something a kept file lacks (#4439), or when the schema's field names differ from the kept `types.ts` `Fields:` line (#5172 — `crouton config` checks every targeted collection first). `--force` rewrites every scaffold file — **including hand edits and `seed.json`** — lists changed files as `↻ rewrote <file>` and warns `⚠ had uncommitted edits, now overwritten: …`. So: commit, run with `--force`, restore edits via `git diff`. To keep a custom Form across `--force`, eject it — put your own `<Layer><Plural>Form.vue` in the app's `app/components` (it wins) rather than editing the generated one.
 
 ## 9. Doc drift in this domain
 

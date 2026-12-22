@@ -2,7 +2,7 @@
 // "Build packages" job that installs packages, not in the bare-Node set.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync, copyFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync, copyFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +33,37 @@ test('unknown CLI flag is reported; real flags, aliases and --no-<boolean> pass'
   assert.match(bad.stdout, /page\.md:2 .*`crouton rollback` has no flag `--bogus-flag`/)
   const good = run('```bash\nnpx crouton rollback shop products --dry-run --keep-files\nnpx crouton generate shop products -f x.json --no-db --no-hierarchy --help\n```\n', '--strict')
   assert.equal(good.status, 0, good.stdout)
+})
+
+// covers: T5 — #5539: citty negates `--no-x` into `x: false`, so `--no-foo` only exists when `foo` is a boolean arg
+test('flagExists follows citty: --no-foo needs a boolean `foo`, --noFoo needs a `noFoo` key', async () => {
+  const { flagExists } = await import('./check-doc-claims.mjs')
+  assert.equal(flagExists({ args: { noFoo: { type: 'boolean' } } }, '--no-foo'), false)
+  assert.equal(flagExists({ args: { foo: { type: 'boolean' } } }, '--no-foo'), true)
+  assert.equal(flagExists({ args: { noFoo: { type: 'boolean' } } }, '--noFoo'), true)
+})
+
+// covers: T6 — #5539: a missing command word, `crouton-generate`, and a made-up option are reported; --strict-cli fails on them
+test('crouton-generate / missing command word / made-up option are reported with their lines; --strict-cli exits 1', () => {
+  const md = '# T\n\n```bash\ncrouton-generate shop products\ncrouton-generate --config x.js\ncrouton <layer> <collection>\ncrouton generate shop products --auto-relations\n```\n'
+  const r = run(md, '--strict-cli')
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /page\.md:4 .*`crouton-generate shop` does not exist/)
+  assert.match(r.stdout, /page\.md:5 .*`crouton-generate --config` needs a command word first/)
+  assert.match(r.stdout, /page\.md:6 .*`crouton <layer>` needs a command word first/)
+  assert.match(r.stdout, /page\.md:7 .*`crouton generate` has no flag `--auto-relations`/)
+  const ok = run('```bash\ncrouton <command> --help\npnpm exec crouton <cmd>\n```\n', '--strict-cli')
+  assert.equal(ok.status, 0, ok.stdout)
+})
+
+// covers: T7 — #5539: the rule — every CLI guide and every docs/content page names only real commands and options
+test('the CLI guides (CLI_DOC_FILES) and docs/content have no CLI findings', async () => {
+  const { checkCli, checkCliFiles, loadFacts, walk, CLI_DOC_FILES } = await import('./check-doc-claims.mjs')
+  assert.ok(CLI_DOC_FILES.length >= 8)
+  const facts = loadFacts()
+  const hits = checkCliFiles(facts)
+  for (const f of walk(join(here, '..', 'docs/content'))) hits.push(...checkCli(f, readFileSync(f, 'utf8'), facts))
+  assert.deepEqual(hits.map(h => `${h.file}:${h.line} ${h.msg}`), [])
 })
 
 test('schema block with unknown field type is reported', () => {
