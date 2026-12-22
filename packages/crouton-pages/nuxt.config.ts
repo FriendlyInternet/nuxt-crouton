@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { LocaleObject } from '@nuxtjs/i18n'
 import { getCroutonLocales, getLayerLocales } from '@fyit/crouton-i18n/config-utils'
-import { applyPublicRouteOptions } from './app/utils/public-routes'
-import { appPageSegments } from './app-page-segments'
+import { applyPublicRouteOptions } from './app/utils/public-routes.ts'
+import { appPageSegments } from './app-page-segments.ts'
 
 const currentDir = fileURLToPath(new URL('.', import.meta.url))
 

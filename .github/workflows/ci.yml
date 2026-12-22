@@ -191,6 +191,10 @@ jobs:
 
       - uses: ./.github/actions/warm-packages
 
+      # (#5476) A POC-only PR skips the prepare job's deps-tests, so the app-deps rule runs here too.
+      - name: Every app lists the packages it extends (#5476)
+        run: node --test scripts/app-deps.deps-test.mjs
+
       - name: Typecheck and test each changed POC
         env:
           POCS: ${{ needs.changes.outputs.pocs }}

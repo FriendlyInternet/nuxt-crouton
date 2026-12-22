@@ -160,6 +160,10 @@ export async function buildRecord({ env, api, listRecords, rlEnd, now = new Date
     token: env.TOKEN_KIND === 'app' ? 'app' : 'github_token',
     ref: `https://github.com/${repo}/actions/runs/${env.RUN_ID}`,
   }
+  // #5478: the pi job's token split (work-pi / decompose-pi `usage` output); null when absent.
+  const usage = tokensFromNeeds(env.NEEDS_JSON)
+  record.tokens = usage.tokens
+  if (typeof usage.turns === 'number') record.turns = usage.turns
   // #4317: a fixer run that pushed no fix names one reason; `precheck` is the still-red verdict.
   if (env.STAGE === 'fix-ci') {
     const needs = safeJson(env.NEEDS_JSON) || {}
@@ -172,6 +176,24 @@ export async function buildRecord({ env, api, listRecords, rlEnd, now = new Date
 }
 
 const safeJson = (s) => { try { return JSON.parse(s) } catch { return null } }
+
+/**
+ * The run's token split from the needed jobs' outputs (#5478): the first `outputs.usage` that
+ * parses to {input,output,cacheRead,cacheWrite} with all four finite and ≥ 0. Never zeros: a
+ * missing or unreadable usage gives `{ tokens: null, turns: null }`.
+ */
+export function tokensFromNeeds(needsJson) {
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
+  for (const job of Object.values(safeJson(needsJson) || {})) {
+    const u = safeJson(job?.outputs?.usage)
+    if (!u || typeof u !== 'object' || ![u.input, u.output, u.cacheRead, u.cacheWrite].every(ok)) continue
+    return {
+      tokens: { input: u.input, output: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite },
+      turns: ok(u.turns) ? u.turns : null,
+    }
+  }
+  return { tokens: null, turns: null }
+}
 
 /**
  * Write one file via the contents API. Creates the orphan branch on first use. Retries 409/422.

@@ -4,7 +4,10 @@
  * Returns a single item from a collection that is exposed via a published
  * collection-binder page with visibility: 'public'.
  *
- * No authentication required — data is cached with SWR for 5 minutes.
+ * No authentication required. A plain, uncached handler on purpose (#4427): nitro's
+ * cached handler makes concurrent identical requests share one promise, which hangs
+ * on Cloudflare Workers (see the list endpoint, #5473), and a saved edit would stay
+ * stale for minutes. Test: test/public-list-concurrent.test.ts
  * The item rules live in server/utils/binder-item.ts (shared with the page route, #5296).
  *
  * GET /api/public/[team]/[collection]/[itemId]
@@ -13,7 +16,7 @@ import { eq, and, or } from 'drizzle-orm'
 import { stripInternalFields } from '../../../../utils/strip-internal-fields'
 import { findBinderItem } from '../../../../utils/binder-item'
 
-export default defineCachedEventHandler(async (event) => {
+export default defineEventHandler(async (event) => {
   const teamParam = getRouterParam(event, 'team')
   const collectionParam = getRouterParam(event, 'collection')
   const itemId = getRouterParam(event, 'itemId')
@@ -96,15 +99,5 @@ export default defineCachedEventHandler(async (event) => {
     if (error.statusCode) throw error
     console.error('[crouton-pages] Public collection item error:', error)
     throw createError({ status: 500, statusText: 'Internal server error' })
-  }
-}, {
-  swr: true,
-  maxAge: 300,
-  name: 'crouton-public-collection-item',
-  getKey: (event) => {
-    const team = getRouterParam(event, 'team') || 'unknown'
-    const collection = getRouterParam(event, 'collection') || 'unknown'
-    const itemId = getRouterParam(event, 'itemId') || 'unknown'
-    return `${team}:${collection}:${itemId}`
   }
 })

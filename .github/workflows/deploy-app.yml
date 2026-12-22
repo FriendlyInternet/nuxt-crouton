@@ -1137,10 +1137,10 @@ jobs:
           REVIEW_TEAM: ${{ steps.review_team.outputs.team }}
         run: |
           set -o pipefail
-          # An app without sign-in (e.g. pocs/loop-station) sets "reviewLogin": false — no account
-          # to create and no sign-in email to send (#2377).
+          # No sign-in ("reviewLogin": false, #2377): no account to seed; the preview is still recorded (#5498).
           if [ "$(jq -r '.reviewLogin == false' "$WORKSPACE/$APP/deploy.config.json" 2>/dev/null)" = "true" ]; then
             echo "${APP} has no sign-in (deploy.config.json \"reviewLogin\": false) — no review login."
+            echo "no_login=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # A link-only app (no password to seed, e.g. pocs/status) is captured through a preview-only
@@ -1202,7 +1202,7 @@ jobs:
       # scripts/lib/screenshot-verdict.mjs matches on this exact step name (#3575) — keep them in sync.
       - name: Record preview for the screenshot check (#2697)
         id: preview_record
-        if: ${{ inputs.environment == 'staging' && github.event.pull_request.number != '' && (steps.seed.outputs.email != '' || steps.seed.outputs.preview_token == 'true') && steps.deploy.outputs.url != '' }}
+        if: ${{ inputs.environment == 'staging' && github.event.pull_request.number != '' && (steps.seed.outputs.email != '' || steps.seed.outputs.preview_token == 'true' || steps.seed.outputs.no_login == 'true') && steps.deploy.outputs.url != '' }}
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
           APP: ${{ inputs.app }}

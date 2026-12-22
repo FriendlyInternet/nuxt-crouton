@@ -105,6 +105,20 @@ function runFields(rec) {
   for (const k of RUN_STR) if (rec[k] != null) out[k] = String(rec[k])
   for (const k of RUN_ARR) if (Array.isArray(rec[k])) out[k] = rec[k]
   if ('api_calls' in rec) out.api_calls = num(rec.api_calls)
+  if ('tokens' in rec) out.tokens = tokensField(rec.tokens)
+  return out
+}
+
+const TOKEN_KEYS = ['input', 'output', 'cache_read', 'cache_write']
+
+/** A run's token split (#5478): exactly the four snake_case keys, each finite and ≥ 0 — else null (never zeros). */
+export function tokensField(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const out = {}
+  for (const k of TOKEN_KEYS) {
+    if (typeof v[k] !== 'number' || !Number.isFinite(v[k]) || v[k] < 0) return null
+    out[k] = v[k]
+  }
   return out
 }
 

@@ -1,5 +1,5 @@
 // #2309 — the collections this package exposes to crouton-pages' PUBLIC collection endpoints
-// (`/api/public/[team]/<key>`, unauthenticated, cached), keyed as the generator would
+// (`/api/public/[team]/<key>`, unauthenticated), keyed as the generator would
 // (`pages` + PascalCase directory). Registered process-wide by server/plugins/query-registry.ts.
 //
 // Deliberately NOT every collection: the queries are the admin ones and an admin can bind any

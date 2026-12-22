@@ -25,6 +25,7 @@
   "dependencies": {
     "@fyit/crouton-assets": "workspace:*",
     "@fyit/crouton-bookings": "workspace:*",
+    "@fyit/crouton-calendar": "workspace:*",
     "@fyit/crouton-catalog": "workspace:*",
     "@fyit/crouton-charts": "workspace:*",
     "@fyit/crouton-collab": "workspace:*",
@@ -32,6 +33,7 @@
     "@fyit/crouton-maps": "workspace:*",
     "@fyit/crouton-mcp-toolkit": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
+    "@fyit/crouton-editor": "workspace:*",
     "@fyit/crouton-email": "workspace:*",
     "@fyit/crouton-events": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
