@@ -42,37 +42,13 @@ export default defineNuxtConfig({
 })
 ```
 
-### 3. Generate the assets collection
+### 3. Create the assets table
 
-Use the collection generator to create the assets collection in your project:
-
-```bash
-crouton-generate core assets --fields-file=node_modules/@fyit/crouton-assets/assets-schema.json --dialect=sqlite
-```
-
-Or create your own schema and generate:
-
-```json
-// assets-schema.json
-{
-  "id": { "type": "string", "meta": { "primaryKey": true } },
-  "teamId": { "type": "string", "refTarget": "organisations", "meta": { "required": true } },
-  "userId": { "type": "string", "refTarget": "users", "meta": { "required": true } },
-  "filename": { "type": "string", "meta": { "required": true } },
-  "pathname": { "type": "string", "meta": { "required": true } },
-  "contentType": { "type": "string" },
-  "size": { "type": "number" },
-  "alt": { "type": "string" },
-  "uploadedAt": { "type": "date" },
-  "updatedBy": { "type": "string", "refTarget": "users" }
-}
-```
+There is nothing to generate: the package ships the `croutonAssets` collection itself (`ownsCollections: true`) — schema, CRUD routes, types and list. Its table is re-exported from the package's `server/db/schema.ts`, so run your app's migration step to pick it up:
 
 ```bash
-crouton-generate core assets --fields-file=assets-schema.json --dialect=sqlite
+pnpm db:generate
 ```
-
-This creates `layers/core/collections/assets/` in your project with all the CRUD endpoints and components.
 
 ## Usage
 
@@ -152,17 +128,17 @@ The package provides reusable components and composables:
 - `CroutonAssetsPicker` - Browse/select assets UI component
 - `CroutonAssetsUploader` - Upload + metadata form component
 - `useAssetUpload()` - Composable for programmatic uploads
-- `assets-schema.json` - Reference schema for generation
+- `assets-schema.json` - Field description for AI hints, not a generator input (#2278)
 
-### Your Project - Generated Collection
-You generate the actual assets collection using crouton-generate:
-- `layers/core/collections/assets/` - Generated collection
-  - Form.vue, List.vue - CRUD UI
-  - API endpoints - GET/POST/PATCH/DELETE at `/api/teams/[id]/assets`
-  - Database schema - Assets table with all metadata
-  - Composable - useCoreAssets() with validation
+### The collection (shipped by this package)
+The assets collection lives in the package, not in your project:
+- `collections/assets/` - The `croutonAssets` collection
+  - List.vue - CRUD UI (`CroutonAssetsList`)
+  - API endpoints - GET/POST/PATCH/DELETE at `/api/teams/[id]/crouton-assets/*`
+  - Database schema - `crouton_assets` table, picked up by your app's `db:generate`
+  - Composable - `useCroutonAssets()`
 
-The package tools (CroutonAssetsPicker, CroutonAssetsUploader) work WITH your generated collection.
+The package tools (CroutonAssetsPicker, CroutonAssetsUploader) work WITH this collection.
 
 ## Simple vs. Full Approach
 

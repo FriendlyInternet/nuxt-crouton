@@ -1,9 +1,8 @@
 {
   "collection": "products",
   "fields": {
-    "id": { "type": "string", "meta": { "primaryKey": true } },
-    "name": { "type": "string", "meta": { "required": true, "maxLength": 255 }, "translatable": true },
-    "description": { "type": "text", "translatable": true },
+    "name": { "type": "string", "meta": { "required": true, "maxLength": 255, "translatable": true } },
+    "description": { "type": "text", "meta": { "translatable": true } },
     "price": { "type": "decimal", "meta": { "required": true, "precision": 10, "scale": 2 } },
     "active": { "type": "boolean", "meta": { "default": true } },
     "status": {

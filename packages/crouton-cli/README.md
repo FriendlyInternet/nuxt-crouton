@@ -50,21 +50,16 @@ Full walkthrough: https://docs.friendlyinter.net/getting-started/quick-start
 
 ### 1. Create a Schema
 
-First, create a JSON schema file defining your collection fields:
+First, create a JSON schema file defining your collection fields. Start from an example:
 
 ```bash
-# Create an example schema
 crouton-generate init
+```
 
-# Or create manually
-cat > product-schema.json << EOF
+Or write one by hand and save it as `product-schema.json` (system fields such as `id`, `teamId` and `createdAt` are added for you — don't declare them):
+
+```json
 {
-  "id": {
-    "type": "string",
-    "meta": {
-      "primaryKey": true
-    }
-  },
   "name": {
     "type": "string",
     "meta": {
@@ -83,7 +78,6 @@ cat > product-schema.json << EOF
     "type": "boolean"
   }
 }
-EOF
 ```
 
 ### 2. Generate the Collection
@@ -224,7 +218,6 @@ See `crouton.config.example.js` for a complete example with all available option
   "fieldName": {
     "type": "string",
     "meta": {
-      "primaryKey": true,      // Mark as primary key
       "required": true,         // Field is required
       "unique": true,          // Add unique constraint
       "maxLength": 255,        // Maximum string length
@@ -311,39 +304,40 @@ layers/[layer]/collections/[collection]/
 
 ### E-commerce Products
 
-```bash
-# Create schema
-cat > products.json << EOF
+Save the schema as `products.json`:
+
+```json
 {
-  "id": { "type": "string", "meta": { "primaryKey": true } },
   "name": { "type": "string", "meta": { "required": true } },
   "description": { "type": "text" },
   "price": { "type": "decimal", "meta": { "precision": 10, "scale": 2 } },
   "inStock": { "type": "boolean" },
   "categoryId": { "type": "string" }
 }
-EOF
+```
 
-# Generate
+Then generate:
+
+```bash
 crouton-generate shop products --fields-file=products.json
 ```
 
 ### User Management
 
-```bash
-# Create schema
-cat > users.json << EOF
+Save the schema as `users.json`:
+
+```json
 {
-  "id": { "type": "string", "meta": { "primaryKey": true } },
   "email": { "type": "string", "meta": { "required": true, "unique": true } },
   "name": { "type": "string", "meta": { "required": true } },
   "role": { "type": "string" },
-  "active": { "type": "boolean" },
-  "createdAt": { "type": "date" }
+  "active": { "type": "boolean" }
 }
-EOF
+```
 
-# Generate
+Then generate:
+
+```bash
 crouton-generate admin users --fields-file=users.json
 ```
 

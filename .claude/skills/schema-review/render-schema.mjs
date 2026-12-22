@@ -73,7 +73,6 @@ for (const [name, def] of Object.entries(fieldsObj)) {
     type: typeLabel(def),
     required: !!(meta.required ?? def.required),
     translatable: !!(def.translatable ?? meta.translatable ?? def.translatableProperties?.length),
-    primaryKey: !!meta.primaryKey,
     unique: !!meta.unique,
     default: meta.default ?? def.default ?? '',
     refTarget: def.refTarget || '',
@@ -122,7 +121,7 @@ const md = [
   '|---|---|:--:|:--:|---|---|',
   ...rows.map(
     (r) =>
-      `| \`${r.name}\`${r.primaryKey ? ' 🔑' : ''}${r.unique ? ' ·uniq' : ''} | ${r.type} | ${yn(r.required)} | ${yn(r.translatable)} | ${r.default === '' ? '' : `\`${r.default}\``} | ${r.refTarget ? `\`${r.refTarget}\`${r.refScope ? ` (${r.refScope})` : ''}` : r.unresolvedRef ? '⚠️ **not set**' : ''} |`,
+      `| \`${r.name}\`${r.unique ? ' ·uniq' : ''} | ${r.type} | ${yn(r.required)} | ${yn(r.translatable)} | ${r.default === '' ? '' : `\`${r.default}\``} | ${r.refTarget ? `\`${r.refTarget}\`${r.refScope ? ` (${r.refScope})` : ''}` : r.unresolvedRef ? '⚠️ **not set**' : ''} |`,
   ),
   '',
   ...(unresolved.length
@@ -157,7 +156,7 @@ const chip = (on, label) =>
 const rowHtml = rows
   .map(
     (r) => `      <tr>
-        <td class="fname">${esc(r.name)}${r.primaryKey ? '<span class="pk" title="primary key">🔑</span>' : ''}${r.unique ? '<span class="u" title="unique">uniq</span>' : ''}</td>
+        <td class="fname">${esc(r.name)}${r.unique ? '<span class="u" title="unique">uniq</span>' : ''}</td>
         <td><code>${esc(r.type)}</code></td>
         <td class="c">${chip(r.required, 'req')}</td>
         <td class="c">${chip(r.translatable, 'i18n')}</td>
@@ -199,7 +198,7 @@ const html = `<!DOCTYPE html>
   th{background:var(--card-2);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:11px;}
   td.c{text-align:center;} tr:last-child td{border-bottom:none;}
   .fname{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600;color:#fff;}
-  .pk{margin-left:6px;} .u{margin-left:6px;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:0 4px;font-family:inherit;}
+  .u{margin-left:6px;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:0 4px;font-family:inherit;}
   code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;color:#cdd6e6;}
   .chip{display:inline-block;min-width:34px;font-size:11px;color:var(--muted);}
   .chip.on{color:#04231a;background:var(--green);font-weight:700;border-radius:999px;padding:1px 8px;}

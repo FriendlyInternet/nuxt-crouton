@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ import { checkCroutonSchema, VALID_FIELD_TYPES } from '../server/utils/check-cro
 import { EXAMPLE_SCHEMAS } from '../server/utils/example-schemas'
 
 const docsRoot = fileURLToPath(new URL('..', import.meta.url))
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -20,13 +21,31 @@ function markdownFiles(dir: string): string[] {
   })
 }
 
-function parseJson(src: string): unknown {
+function tryParse(src: string): unknown {
   try {
     return JSON.parse(src)
   } catch {
     return undefined
   }
 }
+
+/**
+ * Parse a ```json block; on failure retry with `//` line comments stripped (guides annotate
+ * examples with `// ✅ Correct`). A `//` preceded by `:` or `"` is kept, so `https://` in a
+ * string value survives.
+ */
+function parseJson(src: string): unknown {
+  return tryParse(src) ?? tryParse(src.replace(/(^|[^:"])\/\/.*$/gm, '$1'))
+}
+
+/** Package READMEs/CLAUDE.md that exist. */
+function packageDocs(): string[] {
+  const pkgs = join(repoRoot, 'packages')
+  return readdirSync(pkgs).flatMap(d => ['README.md', 'CLAUDE.md'].map(f => join(pkgs, d, f))).filter(p => existsSync(p))
+}
+
+/** Looks like a field definition: `"name": { "type": "…` */
+const FIELD_DEF = /"[A-Za-z_]\w*"\s*:\s*\{\s*"type"\s*:\s*"/
 
 /** A ```json block is a field schema when it is an object whose every value has a string `type`. */
 function isFieldSchema(obj: unknown): obj is Record<string, any> {
@@ -35,12 +54,28 @@ function isFieldSchema(obj: unknown): obj is Record<string, any> {
   return values.length > 0 && values.every(v => v && typeof v === 'object' && typeof v.type === 'string')
 }
 
-function schemaBlocks(file: string): Array<{ where: string, schema: Record<string, any> }> {
+interface Block { where: string, schema?: Record<string, any>, unreadable?: true }
+
+/**
+ * Field-schema ```json blocks in a file. With `strict`, a block that still can't be parsed but
+ * contains a field definition is returned as `unreadable` instead of silently skipped.
+ */
+function schemaBlocks(file: string, strict = false): Block[] {
   const text = readFileSync(file, 'utf8')
-  return [...text.matchAll(/```json[^\n]*\n([\s\S]*?)```/g)]
-    .map(m => ({ m, obj: parseJson(m[1]!) }))
-    .filter((b): b is { m: RegExpExecArray, obj: Record<string, any> } => isFieldSchema(b.obj))
-    .map(({ m, obj }) => ({ where: `${relative(docsRoot, file)}:${text.slice(0, m.index).split('\n').length}`, schema: obj }))
+  const blocks: Block[] = []
+  for (const m of text.matchAll(/```json[^\n]*\n([\s\S]*?)```/g)) {
+    const where = `${relative(repoRoot, file)}:${text.slice(0, m.index).split('\n').length}`
+    const obj = parseJson(m[1]!)
+    if (isFieldSchema(obj)) blocks.push({ where, schema: obj })
+    else if (strict && obj === undefined && FIELD_DEF.test(m[1]!)) blocks.push({ where, unreadable: true })
+  }
+  return blocks
+}
+
+function blockFailures(blocks: Block[]): string[] {
+  return blocks.flatMap(({ where, schema, unreadable }) => unreadable
+    ? [`${where} — unreadable json block with a field definition`]
+    : checkCroutonSchema(schema!).errors.map(e => `${where} — ${e}`))
 }
 
 // The bike-rental rentals schema from #3163 — the connector said "valid" to all three mistakes.
@@ -150,11 +185,23 @@ describe('checkCroutonSchema (#3165)', () => {
     }
   })
 
-  it('every schema example in docs/content passes', () => {
-    const blocks = markdownFiles(join(docsRoot, 'content')).flatMap(schemaBlocks)
-    expect(blocks.length).toBeGreaterThan(0)
-    const failures = blocks.flatMap(({ where, schema }) => checkCroutonSchema(schema).errors.map(e => `${where} — ${e}`))
-    expect(failures).toEqual([])
+  // covers: T3
+  it('every schema example in docs/content, package READMEs/CLAUDE.md and skills passes', () => {
+    const groups = {
+      content: markdownFiles(join(docsRoot, 'content')).flatMap(f => schemaBlocks(f)),
+      packages: packageDocs().flatMap(f => schemaBlocks(f, true)),
+      skills: markdownFiles(join(repoRoot, '.claude/skills')).flatMap(f => schemaBlocks(f, true))
+    }
+    for (const [name, blocks] of Object.entries(groups)) {
+      expect(blocks.filter(b => b.schema).length, name).toBeGreaterThan(0)
+    }
+    expect(Object.values(groups).flatMap(blockFailures)).toEqual([])
+  })
+
+  // covers: T4
+  it('the schema-review skill\'s example.schema.json passes', () => {
+    const json = JSON.parse(readFileSync(join(repoRoot, '.claude/skills/schema-review/example.schema.json'), 'utf8'))
+    expect(checkCroutonSchema(json.fields).errors).toEqual([])
   })
 })
 

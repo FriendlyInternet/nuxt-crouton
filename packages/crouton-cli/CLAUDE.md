@@ -575,7 +575,7 @@ collection path and wrote an import to a `users` collection nobody created.
 
 ### Translatable Fields Pattern
 
-When a field has `translatable: true`, the root-level column becomes a cache/fallback.
+When a field has `meta.translatable: true`, the root-level column becomes a cache/fallback.
 The actual value lives in `translations.{locale}.fieldName`.
 
 **Important:** Translatable fields should have `required: false` at the root level,
@@ -586,20 +586,22 @@ because the value is derived from translations, not stored directly.
 {
   "title": {
     "type": "string",
-    "translatable": true,
     "meta": {
+      "translatable": true,
       "required": false,
       "label": "Title"
     }
   }
 }
+```
 
+```json
 // ❌ Wrong: Will fail when title only exists in translations!
 {
   "title": {
     "type": "string",
-    "translatable": true,
     "meta": {
+      "translatable": true,
       "required": true,
       "label": "Title"
     }
