@@ -1,5 +1,20 @@
 # @fyit/crouton-cli
 
+## 0.2.2
+
+### Patch Changes
+
+- 512b7e0: The Claude connector's validate_schema now refuses the same field names the generator refuses, and its examples no longer include `id`.
+- b9eff1f: Generated collections get the right column types in apps installed from npm (#5536).
+
+  The packages now ship their `crouton.manifest.ts`, the generator follows pnpm's linked packages and looks in parent folders' `node_modules`, and it stops with a clear message when it finds no field types instead of turning every field into a text column. A misspelled field type is refused again.
+
+  **If you generated collections with 0.2.1 or earlier from npm,** their number, date, yes/no and list fields are text columns. To fix them: commit your work first, run `npx crouton config --force` (or `crouton generate … --force` per collection), then `pnpm db:generate`, and check the new migration before you apply it to a database that holds data.
+
+- 422521d: `crouton rollback-bulk` now exits 1 when it stops at its confirmation (no terminal, or you answered no); scripts: add `--force`.
+- 0f51843: `crouton rollback` now asks before removing; with no terminal it stops with exit 1 unless `--force` is passed (scripts: add `--force`). The MCP rollback tool passes `--force` when `dryRun: false`.
+- adc72a4: init_schema starters and the guide examples are schemas the generator accepts.
+
 ## 0.2.1
 
 ### Patch Changes
