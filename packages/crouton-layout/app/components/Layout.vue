@@ -446,7 +446,7 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
       </aside>
 
       <!-- Canvas -->
-      <div class="relative min-w-0 flex-1">
+      <div class="relative min-h-0 min-w-0 flex-1">
         <!-- Preview -->
         <CroutonLayoutRenderer v-if="previewing && root" :node="root" />
 

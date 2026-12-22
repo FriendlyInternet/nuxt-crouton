@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * CroutonLayoutEditorPane — the recursive *editable* counterpart to
- * CroutonLayoutRenderer (Sprint 3, #706). Same Splitter structure, plus edit
+ * CroutonLayoutRenderer (Sprint 3, #706). Same Splitter structure — stacked under
+ * each other when a split doesn't fit, by the page's rule (`splitStacks`, #5504) — plus edit
  * chrome: drop zones (drag a palette block onto an edge to split, or center to
  * swap), a name label (group dot + block name, top left; never tappable), and
  * selection highlight — removing a block happens in CroutonLayout's settings
@@ -14,7 +15,7 @@
 import { computed, inject, ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
-import { minWidthResolver, panelMinSizePct } from '../utils/layout-viability'
+import { deriveSizing, minWidthResolver, panelMinSizePct, splitStacks } from '../utils/layout-viability'
 import { editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
 import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
@@ -44,14 +45,23 @@ const groupIndex = computed<number | null>(() => {
 })
 
 // Min-width enforcement, same as the read-only renderer.
-// USplitter's root element IS reka's SplitterGroup, so `$el` is what we measured before.
-const groupRef = ref<{ $el: HTMLElement } | null>(null)
-const { width: groupWidth } = useElementSize(computed(() => groupRef.value?.$el ?? null))
+// Measured on ONE wrapper `<div>` around the stacked / USplitter branches, so switching between
+// them never changes the measured element (VueUse resets the width to 0 when its target changes,
+// which looped stack ↔ splitter forever, #3753/#3771).
+const measureRef = ref<HTMLElement | null>(null)
+const { width: groupWidth } = useElementSize(measureRef)
 const minWidthFor = computed(() => minWidthResolver(blocks.value))
 function panelMin(child: LayoutNode): number {
   if (props.node.type !== 'split') return 0
   return panelMinSizePct(props.node.direction, child, groupWidth.value, minWidthFor.value)
 }
+// Stack a horizontal split that doesn't fit side by side, at the page's own threshold (#5504).
+// Display only: `direction` and sizes in the tree stay as saved, and there is no handle.
+const stacked = computed(() => splitStacks(props.node, groupWidth.value, minWidthFor.value))
+// A Fit pane is as tall as what it shows; Fill panes and sub-splits keep the 288px floor (#5099).
+const stackedHug = computed<boolean[]>(() =>
+  props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value).height === 'hug') : [],
+)
 </script>
 
 <template>
@@ -110,21 +120,43 @@ function panelMin(child: LayoutNode): number {
     :path="path"
   />
 
-  <!-- Split: USplitter group, recursing -->
-  <USplitter
+  <!-- Split: one measured wrapper; stacked column when it doesn't fit, else USplitter -->
+  <div
     v-else-if="node.type === 'split'"
-    ref="groupRef"
-    :orientation="node.direction"
-    :items="editorSplitterItems(node, panelMin)"
+    ref="measureRef"
     class="h-full w-full"
-    :ui="{ handle: `bg-border hover:bg-primary transition-colors ${splitterHandleClass(node.direction, '1')}` }"
-    @layout="(sizes: number[]) => editor.resize(path, sizes)"
   >
-    <template #pane="{ index }">
-      <CroutonLayoutEditorPane
-        :node="node.children[index]!"
-        :path="[...path, index]"
-      />
-    </template>
-  </USplitter>
+    <div
+      v-if="stacked"
+      data-testid="editor-stack"
+      class="flex h-full w-full flex-col gap-px overflow-y-auto"
+    >
+      <div
+        v-for="(child, i) in node.children"
+        :key="i"
+        class="w-full shrink-0"
+        :class="{ 'min-h-72': !stackedHug[i] }"
+      >
+        <CroutonLayoutEditorPane
+          :node="child"
+          :path="[...path, i]"
+        />
+      </div>
+    </div>
+    <USplitter
+      v-else
+      :orientation="node.direction"
+      :items="editorSplitterItems(node, panelMin)"
+      class="h-full w-full"
+      :ui="{ handle: `bg-border hover:bg-primary transition-colors ${splitterHandleClass(node.direction, '1')}` }"
+      @layout="(sizes: number[]) => editor.resize(path, sizes)"
+    >
+      <template #pane="{ index }">
+        <CroutonLayoutEditorPane
+          :node="node.children[index]!"
+          :path="[...path, index]"
+        />
+      </template>
+    </USplitter>
+  </div>
 </template>
