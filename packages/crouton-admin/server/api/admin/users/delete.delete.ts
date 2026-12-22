@@ -37,7 +37,7 @@ export default defineEventHandler(async (event: H3Event): Promise<DeleteResponse
   const body = await readBody<DeletePayload>(event)
 
   // Validate target user (checks: exists, not self, not super admin)
-  await resolveTargetUser(adminUser.id, body.userId, 'delete')
+  const targetUser = await resolveTargetUser(adminUser.id, body?.userId, 'delete')
 
   // Delete in order to respect foreign key constraints
   // (The schema uses onDelete: 'cascade' but we do it explicitly for clarity)
@@ -45,35 +45,35 @@ export default defineEventHandler(async (event: H3Event): Promise<DeleteResponse
   // 1. Delete sessions
   await db
     .delete(session)
-    .where(eq(session.userId, body.userId))
+    .where(eq(session.userId, targetUser.id))
 
   // 2. Delete accounts (OAuth, credentials)
   await db
     .delete(account)
-    .where(eq(account.userId, body.userId))
+    .where(eq(account.userId, targetUser.id))
 
   // 3. Delete team memberships
   await db
     .delete(member)
-    .where(eq(member.userId, body.userId))
+    .where(eq(member.userId, targetUser.id))
 
   // 4. Delete the user
   await db
     .delete(user)
-    .where(eq(user.id, body.userId))
+    .where(eq(user.id, targetUser.id))
 
   try {
     await useNitroApp().hooks.callHook('crouton:operation', {
       type: 'admin:user:deleted',
       source: 'crouton-admin',
       userId: adminUser.id,
-      metadata: { targetUserId: body.userId }
+      metadata: { targetUserId: targetUser.id }
     })
   } catch { /* non-blocking */ }
 
   return {
     success: true,
     message: 'User deleted successfully',
-    deletedUserId: body.userId
+    deletedUserId: targetUser.id
   }
 })

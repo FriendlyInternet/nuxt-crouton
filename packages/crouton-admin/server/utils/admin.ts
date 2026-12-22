@@ -157,7 +157,7 @@ export async function isSuperAdmin(event: H3Event): Promise<boolean> {
  */
 export async function resolveTargetUser(
   adminUserId: string,
-  targetUserId: string,
+  targetUserId: string | undefined,
   action: string
 ): Promise<User> {
   if (!targetUserId?.trim()) {

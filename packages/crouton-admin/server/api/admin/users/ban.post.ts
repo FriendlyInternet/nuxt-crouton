@@ -29,7 +29,7 @@ export default defineEventHandler(async (event: H3Event): Promise<AdminUser> => 
   // Parse and validate body
   const body = await readBody<BanPayload>(event)
 
-  if (!body.reason?.trim()) {
+  if (!body?.reason?.trim()) {
     throw createError({
       status: 400,
       message: 'Ban reason is required'
