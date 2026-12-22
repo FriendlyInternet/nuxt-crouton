@@ -18,6 +18,7 @@
     "src/runtime/pages",
     "src/runtime/client",
     "README.md",
+    "crouton.manifest.ts",
     "docs/llms.txt"
   ],
   "scripts": {

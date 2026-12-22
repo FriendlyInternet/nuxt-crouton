@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // gh-wait stand-in (#4639): first `gh` on the PATH after .github/actions/gh-wait runs. Calls the real
 // gh by its full path ($GH_WAIT_REAL, never `gh` by name), and on a GitHub rate-limit refusal waits
-// for the refusing counter and tries again. Decisions: ../lib/gh-wait.mjs.
+// for the refusing counter and tries again; a read-only call that failed with a GitHub 5xx is repeated
+// after 10/30/60 s (#5543). Decisions: ../lib/gh-wait.mjs.
 // CommonJS + dynamic import() on purpose: an extensionless file is CJS here, on any Node version.
 'use strict'
 const { spawn } = require('node:child_process')

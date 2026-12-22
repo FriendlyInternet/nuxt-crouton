@@ -67,8 +67,7 @@ export function validateField(name: unknown, def: Record<string, any> | undefine
       ? `Field "${name}" ${problem}`
       : `Invalid field name ${JSON.stringify(name)}: ${problem}`)
   }
-  // No manifest discovered (crouton-core not installed) → no type list to check against; loadFields warns once.
-  if (validTypes.size > 0 && (typeof def?.type !== 'string' || !validTypes.has(def.type))) {
+  if (typeof def?.type !== 'string' || !validTypes.has(def.type)) {
     throw new Error(`Field "${name}" has unknown type ${JSON.stringify(def?.type)}: allowed ${[...validTypes].sort().join(', ')}`)
   }
   for (const key of Object.keys(def || {})) {
@@ -82,6 +81,9 @@ export function validateField(name: unknown, def: Record<string, any> | undefine
     }
   }
 }
+
+/** Thrown when no crouton manifest supplied any field type (crouton-core not installed, #5536). */
+export const NO_FIELD_TYPES_MESSAGE = 'No field types found: @fyit/crouton-core isn\'t installed here (its crouton.manifest.ts was not found). Run your package manager\'s install first, then generate again.'
 
 export async function loadFields(p: string, typeMapping: Record<string, any>): Promise<Field[]> {
   // If path is relative and doesn't exist, check in schemas directory
@@ -113,7 +115,8 @@ export async function loadFields(p: string, typeMapping: Record<string, any>): P
     entries = Object.entries(obj) as Array<[string, Record<string, any>]>
   }
 
-  if (validTypes.size === 0) console.warn('⚠ No field types discovered from crouton manifests — skipping field type validation')
+  // Never generate without knowing the field types: every column would become text (#5536).
+  if (validTypes.size === 0) throw new Error(NO_FIELD_TYPES_MESSAGE)
   for (const [name, def] of entries) validateField(name, def, validTypes)
 
   return entries.map(([name, rawMeta]) => {

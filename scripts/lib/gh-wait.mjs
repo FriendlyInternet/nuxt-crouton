@@ -8,10 +8,11 @@
 // step sums the log (saveCalls) into a tiny artifact whose name holds the numbers.
 // #4966: each limit refusal that waited or gave up also leaves one line (recordRefusal) that saveCalls prints.
 // #4920: every wait is also reported to the status app (reportWait) just before the sleep.
+// #5543: a read GitHub answered with a 5xx is repeated after 10/30/60 s; writes never (isReadOnlyGh).
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { fromGhStderr } from './rate-limit.mjs'
+import { fromGhStderr, serverErrorFromGhStderr } from './rate-limit.mjs'
 
 // ── wait reports to the status app (#4920) ──────────────────────────────────────────────────
 // A waiting job sends one signed POST to the status app (pocs/status /api/gh-wait, #4909) before it
@@ -385,9 +386,78 @@ export async function readStdinIfNeeded(args, readAll) {
   return needsStdin(args) ? readAll() : null
 }
 
+// ── server errors (#5543) ───────────────────────────────────────────────────────────────────
+// A read GitHub answered with a 5xx is tried again after 10, 30 and 60 s. A call that may have written
+// something is never repeated — it may have worked despite the error.
+export const SERVER_WAITS = [10, 30, 60]
+
+const READ_SUBCOMMANDS = new Set([
+  'issue view', 'issue list', 'pr view', 'pr list', 'pr diff', 'pr checks', 'run view', 'run list',
+])
+// `gh api` flags that only shape a read. true = the flag takes the next arg as its value.
+const API_READ_FLAGS = new Map([
+  ['--jq', true], ['-q', true], ['--template', true], ['-t', true], ['--header', true], ['-H', true],
+  ['-X', true], ['--method', true], ['--paginate', false], ['--slurp', false], ['--include', false], ['-i', false],
+])
+
+/** True only for a call that cannot write: a read subcommand, or `gh api` (not graphql) with read flags only. */
+export function isReadOnlyGh(args) {
+  const a = (args || []).map(String)
+  if (READ_SUBCOMMANDS.has(`${a[0]} ${a[1]}`)) return true
+  return a[0] === 'api' && apiArgsAreRead(a)
+}
+
+// Walks a `gh api` argument list; false at the first positional `graphql` or flag that may write.
+function apiArgsAreRead(a) {
+  for (let i = 1; i < a.length; i++) {
+    const step = apiArgStep(a[i], a[i + 1])
+    if (step < 0) return false
+    i += step
+  }
+  return true
+}
+
+// One `gh api` argument: -1 = may write, else how many following args it consumed as its value.
+function apiArgStep(arg, next) {
+  if (!arg.startsWith('-') || arg === '-') return arg === 'graphql' ? -1 : 0
+  const f = splitFlag(arg, next)
+  if (!API_READ_FLAGS.has(f.name)) return -1 // also rejects joined short flags like -fbody=x or -iXPOST
+  if (METHOD_FLAGS.has(f.name) && String(f.value).toUpperCase() !== 'GET') return -1
+  return f.used
+}
+
+const METHOD_FLAGS = new Set(['-X', '--method'])
+
+// A flag's name, its value (joined with `=` on a long flag, or the next arg) and how many args that used.
+function splitFlag(arg, next) {
+  const eq = arg.startsWith('--') ? arg.indexOf('=') : -1
+  if (eq > 0) return { name: arg.slice(0, eq), value: arg.slice(eq + 1), used: 0 }
+  const takesNext = API_READ_FLAGS.get(arg) === true
+  return { name: arg, value: takesNext ? (next ?? '') : null, used: takesNext ? 1 : 0 }
+}
+
+/** `GitHub server error (HTTP 503) — trying again in 10 s` — the status is the first HTTP 5xx in stderr. */
+export function serverErrorLine(stderr, sec) {
+  const m = /\bHTTP (5\d\d)\b/.exec(String(stderr || ''))
+  return `GitHub server error (HTTP ${m ? m[1] : '5xx'}) — trying again in ${sec} s`
+}
+
+/** The next 5xx wait for a passed-through try, or null: { ms, line }. */
+export function serverWait({ r, args, serverTry, now, budgetEnd }) {
+  const stderr = String(r.stderr || '')
+  if (r.code === 0 || !serverErrorFromGhStderr(stderr) || !isReadOnlyGh(args)) return null
+  if (serverTry >= SERVER_WAITS.length) return null
+  const sec = SERVER_WAITS[serverTry]
+  const ms = sec * 1000
+  if (now() + ms > budgetEnd) return null
+  return { ms, line: `::warning::${serverErrorLine(stderr, sec)}` }
+}
+
 /**
  * Run `$GH_WAIT_REAL <args>`; on a rate-limit refusal wait for the refusing counter and retry with
  * the same stdin, within GH_WAIT_MAX_MIN minutes. A refused try's output never reaches the caller.
+ * #5543: a read-only call (isReadOnlyGh) GitHub answered with a 5xx is repeated after 10/30/60 s,
+ * within the same budget; writes never. These waits are not reported to the status app.
  * exec(cmd, args, stdinBytes|null) → Promise<{ code, stdout, stderr }> (Buffers or strings).
  * Returns the exit code to use.
  */
@@ -399,6 +469,7 @@ export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep
   const budgetEnd = now() + budgetMinutes(env.GH_WAIT_MAX_MIN) * 60000
   const note = makeNote(writeErr, appendSummary)
   let attempt = 0
+  let serverTry = 0
   const token = env.GH_TOKEN || env.GITHUB_TOKEN
   const counter = ghArgsCounter(args)
   const paged = args.includes('--paginate')
@@ -406,6 +477,15 @@ export async function runGhWait({ args, stdinBytes = null, env = {}, exec, sleep
   for (;;) {
     const r = await exec(env.GH_WAIT_REAL, args, stdinBytes)
     const step = await nextStep({ r, env, exec, now, budgetEnd, attempt, onTry, args })
+    if (step.kind === 'pass') {
+      const sw = serverWait({ r, args, serverTry, now, budgetEnd })
+      if (sw) {
+        note(sw.line)
+        await sleep(sw.ms)
+        serverTry++
+        continue
+      }
+    }
     if (step.kind !== 'wait') return finishTry(step, r, { writeOut, writeErr, note })
     note(step.line)
     await report(env, { counter: step.counter, untilMs: step.untilMs, secondary: step.secondary }, { note })

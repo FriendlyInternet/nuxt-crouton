@@ -7,6 +7,8 @@
 //   (d) a tarball with dist/ gets it from a prepack/prepare build, not from a leftover local build
 //   (e) every path the package's nuxt.config.ts loads (join(currentDir,'…'), from './…',
 //       new URL('./…')) is in the tarball — a path missing from the source too is only a warning
+//   (f) a package with a crouton.manifest.ts ships it, plus every relative file it imports or
+//       names as schemaPath — the generator reads field types from it (#5536)
 // plus: all public versions are equal (lockstep release), and undeclared @fyit/* imports (warn-only).
 //
 // Usage: node scripts/pack-check.mjs   → one line per package, `N/M ok`, exit 1 on any FAIL.
@@ -57,11 +59,22 @@ export function configRefs(src) {
   const text = String(src || '')
   const out = new Set()
   for (const m of text.matchAll(/join\(\s*currentDir\s*,\s*['"]([^'"]+)['"]/g)) out.add(strip(m[1]))
-  for (const m of text.matchAll(/^\s*import\s+(?!type\s)[^;]*?\sfrom\s+['"](\.\.?\/[^'"]+)['"]/gm)) out.add(strip(m[1]))
+  for (const m of text.matchAll(RELATIVE_IMPORT_RE)) out.add(strip(m[1]))
   for (const m of text.matchAll(/new URL\(\s*['"](\.\/[^'"]+)['"]\s*,\s*import\.meta\.url/g)) {
     const p = strip(m[1])
     if (p && p !== '.') out.add(p)
   }
+  return [...out].sort()
+}
+
+const RELATIVE_IMPORT_RE = /^\s*import\s+(?!type\s)[^;]*?\sfrom\s+['"](\.\.?\/[^'"]+)['"]/gm
+
+/** Relative paths a crouton.manifest.ts loads (imports, `schemaPath: './…'`), `./` stripped. `import type` skipped. */
+export function manifestRefs(src) {
+  const text = String(src || '')
+  const out = new Set()
+  for (const m of text.matchAll(RELATIVE_IMPORT_RE)) out.add(strip(m[1]))
+  for (const m of text.matchAll(/schemaPath\s*:\s*['"](\.\/[^'"]+)['"]/g)) out.add(strip(m[1]))
   return [...out].sort()
 }
 
@@ -86,10 +99,11 @@ function targetPresent(target, files) {
 /**
  * The rules over one packed package. Pure.
  * @param {{ pkg: object, packedJson?: string, files: string[], trackedTopDirs?: string[],
- *   configRefs?: string[], sourceExists?: (ref: string) => boolean }} input
+ *   configRefs?: string[], sourceExists?: (ref: string) => boolean,
+ *   manifest?: { refs: string[] } | null }} input  `manifest` is set when the source has a crouton.manifest.ts
  * @returns {{ problems: string[], warnings: string[] }}
  */
-export function checkPacked({ pkg, packedJson, files, trackedTopDirs = [], configRefs: refs = [], sourceExists = () => true }) {
+export function checkPacked({ pkg, packedJson, files, trackedTopDirs = [], configRefs: refs = [], sourceExists = () => true, manifest = null }) {
   const targets = packTargets(pkg)
   const config = ruleConfigRefs(refs, files, sourceExists)
   const problems = [
@@ -98,6 +112,7 @@ export function checkPacked({ pkg, packedJson, files, trackedTopDirs = [], confi
     ...ruleLayerDirs(trackedTopDirs, files),
     ...ruleDistBuild(pkg, targets, files),
     ...config.problems,
+    ...ruleManifest(manifest, files),
   ]
   return { problems, warnings: config.warnings }
 }
@@ -136,6 +151,17 @@ function ruleConfigRefs(refs, files, sourceExists) {
     warnings: missing.filter(ref => !sourceExists(ref))
       .map(ref => `nuxt.config references ${ref}, which does not exist in the source (stale config line)`),
   }
+}
+
+/** (f) a crouton.manifest.ts in the source ships, with every file it loads (#5536). */
+function ruleManifest(manifest, files) {
+  if (!manifest) return []
+  const problems = []
+  if (!inTarball('crouton.manifest.ts', files)) problems.push('crouton.manifest.ts is not in the tarball (the generator reads field types from it)')
+  for (const ref of manifest.refs || []) {
+    if (!inTarball(ref, files)) problems.push(`crouton.manifest.ts loads ${ref} but the tarball lacks it`)
+  }
+  return problems
 }
 
 /** All public versions must be equal; one problem naming the odd ones out, else none. */
@@ -217,7 +243,9 @@ function checkPackage(dir, pkg) {
   const cfgPath = join(dir, 'nuxt.config.ts')
   const refs = existsSync(cfgPath) ? configRefs(readFileSync(cfgPath, 'utf8')) : []
   const sourceExists = ref => [ref, ...EXTS.map(e => ref + e)].some(p => existsSync(join(dir, p)))
-  const res = checkPacked({ pkg, packedJson, files, trackedTopDirs: trackedTopDirsOf(dir), configRefs: refs, sourceExists })
+  const manifestPath = join(dir, 'crouton.manifest.ts')
+  const manifest = existsSync(manifestPath) ? { refs: manifestRefs(readFileSync(manifestPath, 'utf8')) } : null
+  const res = checkPacked({ pkg, packedJson, files, trackedTopDirs: trackedTopDirsOf(dir), configRefs: refs, sourceExists, manifest })
   for (const name of undeclaredImports(pkg, runtimeSources(dir, files))) res.warnings.push(`imports ${name} but does not declare it`)
   return res
 }

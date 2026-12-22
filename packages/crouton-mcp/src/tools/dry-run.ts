@@ -5,7 +5,7 @@ export const dryRunInputSchema = {
   layer: z.string().describe('Target layer name'),
   collection: z.string().describe('Collection name'),
   schema: z.string().describe('Schema JSON as a string'),
-  dialect: z.enum(['pg', 'sqlite']).optional().describe('Database dialect')
+  dialect: z.enum(['sqlite']).optional().describe('Database dialect (only sqlite is supported; omit to use the generator default)')
 }
 
 export const dryRunToolDefinition = {
@@ -17,7 +17,7 @@ export async function handleDryRun(args: {
   layer: string
   collection: string
   schema: string
-  dialect?: 'pg' | 'sqlite'
+  dialect?: 'sqlite'
 }): Promise<{ success: boolean, preview: string, files?: string[], error?: string }> {
   try {
     // Write schema to temp file
@@ -35,9 +35,11 @@ export async function handleDryRun(args: {
       args.layer,
       args.collection,
       '--fields-file', schemaPath,
-      '--dialect', args.dialect || 'pg',
       '--dry-run'
     ]
+    if (args.dialect) {
+      cliArgs.push('--dialect', args.dialect)
+    }
 
     const result = await runCli(cliArgs)
 

@@ -87,7 +87,7 @@ export function describeGenerateStep({ collectionCount, error }: { collectionCou
     return {
       generated: false,
       step2: `Step 2/4 — Generate failed (${collectionCount} collections): ${message}`,
-      step3: 'Step 3/4 — Generate failed — skipping migrations (fix the error above, then run `crouton config` and `pnpm db:generate`)'
+      step3: 'Step 3/4 — Generate failed — skipping migrations (fix the error above, then run `npx crouton config` and `pnpm db:generate`)'
     }
   }
   if (collectionCount === 0) {
@@ -143,7 +143,7 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
   const appPath = resolve(appDir)
 
   // ── Step 2: generate (config-based) ───────────────────────────────────
-  const { migrate: collectionsGenerated, step3Skip } = await runGenerateStep(appPath)
+  const { migrate: collectionsGenerated, step3Skip, generateFailed } = await runGenerateStep(appPath)
 
   // ── Step 3: migrations (build-first) ──────────────────────────────────
   // A scaffold ships a Drizzle schema but no migrations, so the first deploy
@@ -182,18 +182,18 @@ export async function initApp(name: string, options: InitAppOptions = {}): Promi
   }
 
   // ── Summary ───────────────────────────────────────────────────────────
-  printSummary(name, appDir, resolvedCf, needsManualMigrations, site, ownerEmail)
+  printSummary(name, appDir, resolvedCf, needsManualMigrations, site, ownerEmail, generateFailed)
 }
 
 /**
  * Step 2: generate from the app's crouton.config.js. Returns whether migrations should run
  * and the step-3 line to print when they don't (#4377).
  */
-async function runGenerateStep(appPath: string): Promise<{ migrate: boolean, step3Skip: string }> {
+async function runGenerateStep(appPath: string): Promise<{ migrate: boolean, step3Skip: string, generateFailed: boolean }> {
   const configPath = join(appPath, 'crouton.config.js')
   if (!await access(configPath).then(() => true).catch(() => false)) {
     console.log('  Step 2/4 — No crouton.config.js found, skipping generate')
-    return { migrate: false, step3Skip: 'Step 3/4 — No collections generated, skipping migrations' }
+    return { migrate: false, step3Skip: 'Step 3/4 — No collections generated, skipping migrations', generateFailed: false }
   }
   consola.start('Step 2/4 — Generating collections from config...')
   const { loadCroutonConfig } = await import('./doctor.ts')
@@ -205,7 +205,7 @@ async function runGenerateStep(appPath: string): Promise<{ migrate: boolean, ste
   else consola.warn(step.step2)
   // A config with no collections still migrates the base schema (auth, translations-ui)
   // when generate ran cleanly (#523) — only a thrown error skips migrations.
-  return { migrate: !error, step3Skip: step.step3 }
+  return { migrate: !error, step3Skip: step.step3, generateFailed: !!error }
 }
 
 /** Run generate from inside the app (generated files land in cwd); the thrown error, if any. */
@@ -223,21 +223,29 @@ async function runConfigInApp(appPath: string, configPath: string): Promise<unkn
   }
 }
 
-export function printSummary(name: string, appDir: string, cf: boolean, needsManualMigrations = false, site?: boolean, ownerEmail?: string): void {
+export function printSummary(name: string, appDir: string, cf: boolean, needsManualMigrations = false, site?: boolean, ownerEmail?: string, generateFailed = false): void {
   console.log('  ─────────────────────────────────────')
-  console.log(`  ${name} is ready!\n`)
+  console.log(generateFailed ? `  ${name} is scaffolded — finish the steps below\n` : `  ${name} is ready!\n`)
   console.log('  Next steps:\n')
-  console.log(`  1.  cd ${appDir}`)
-  console.log('  2.  pnpm install')
-  if (needsManualMigrations) {
-    console.log('  3.  Generate migrations (needed before first deploy):')
-    // pnpm install is already step 2 — show the build-first generate sequence
-    for (const step of manualMigrationSteps().slice(1)) console.log(`        ${step}`)
-    console.log('  4.  pnpm dev')
-  } else {
-    console.log('  3.  pnpm dev')
-  }
+  nextSteps(appDir, needsManualMigrations, generateFailed).forEach((step, i) => console.log(`  ${i + 1}.  ${step}`))
   console.log()
+  printDeployLines(cf)
+  printSiteOwnerLines(site, cf, ownerEmail)
+  console.log()
+}
+
+/** The numbered next steps after `crouton init`. */
+function nextSteps(appDir: string, needsManualMigrations: boolean, generateFailed: boolean): string[] {
+  // pnpm install comes first — the migration step shows the build-first generate sequence after it
+  const migrate = ['Generate migrations (needed before first deploy):', ...manualMigrationSteps().slice(1).map(s => `        ${s}`)].join('\n')
+  const head = [`cd ${appDir}`, 'pnpm install']
+  // Generate needs the installed packages (field types come from crouton-core, #5536):
+  // install, generate, then the migrations.
+  if (generateFailed) return [...head, 'npx crouton config', migrate, 'pnpm dev']
+  return needsManualMigrations ? [...head, migrate, 'pnpm dev'] : [...head, 'pnpm dev']
+}
+
+function printDeployLines(cf: boolean): void {
   console.log('  Deploy:')
   if (cf) {
     console.log('  4.  pnpm cf:deploy      (builds, auto-provisions D1+KV, syncs ids, migrates, deploys to Workers)')
@@ -245,8 +253,6 @@ export function printSummary(name: string, appDir: string, cf: boolean, needsMan
   } else {
     console.log('       configure your own deploy target')
   }
-  printSiteOwnerLines(site, cf, ownerEmail)
-  console.log()
 }
 
 /**
