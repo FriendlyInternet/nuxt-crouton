@@ -26,13 +26,31 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
+import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
 import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
 
 // Every editor pane's measured width; each case sets it (390 = a phone).
 const size = vi.hoisted(() => ({ width: 390 }))
 vi.mock('@vueuse/core', async (orig) => {
   const actual = await orig<typeof import('@vueuse/core')>()
-  return { ...actual, useElementSize: () => ({ width: ref(size.width), height: ref(600) }) }
+  return {
+    ...actual,
+    useElementSize: () => ({ width: ref(size.width), height: ref(600) }),
+    // The settings sheet (#5546) on a phone screen: the bottom drawer.
+    useMediaQuery: () => ref(false),
+  }
+})
+/** UDrawer / USlideover stand-in: inline while open — its title, its ✕ (the `close` label) and the body. */
+const sheetStub = (kind: string) => defineComponent({
+  props: { open: Boolean, title: { type: String, default: '' }, close: { type: [Boolean, Object], default: undefined } },
+  emits: ['update:open'],
+  setup: (p, { slots, emit }) => () => (p.open
+    ? h('div', { 'data-stub': kind }, [
+        h('span', { 'data-testid': 'sheet-title' }, p.title),
+        h('button', { 'aria-label': (p.close as Record<string, string> | undefined)?.['aria-label'], 'onClick': () => emit('update:open', false) }),
+        slots.body?.(),
+      ])
+    : null),
 })
 
 const blocks: CroutonLayoutBlockRegistry = {
@@ -109,7 +127,10 @@ function mountLayout(model: LayoutTree) {
     },
     attachTo: document.body,
     global: {
-      components: { CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, USplitter, TestBlock },
+      components: {
+        CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, USplitter, TestBlock,
+        CroutonLayoutSettingsSheet: LayoutSettingsSheet, UDrawer: sheetStub('drawer'), USlideover: sheetStub('slideover'),
+      },
       stubs: {
         CroutonLayoutRenderer: true, UBadge: true, UIcon: true, UButton: Btn,
         UFormField: true, USwitch: true, UInputNumber: true, USelect: true, UInput: true,

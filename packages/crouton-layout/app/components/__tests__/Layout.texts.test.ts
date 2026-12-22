@@ -15,10 +15,30 @@ import type { CroutonLayoutBlockRegistry, CroutonLayoutBlockDefinition } from '@
 import Layout from '../Layout.vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
+import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
 import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
 import en from '../../../i18n/locales/en.json'
 import nl from '../../../i18n/locales/nl.json'
 import fr from '../../../i18n/locales/fr.json'
+
+// The settings sheet (#5546) on a laptop screen: the right slideover.
+vi.mock('@vueuse/core', async (orig) => {
+  const actual = await orig<typeof import('@vueuse/core')>()
+  return { ...actual, useMediaQuery: () => ref(true) }
+})
+/** UDrawer / USlideover stand-in: inline while open — its title, its ✕ (the `close` label) and the body. */
+const sheetStub = (kind: string) => defineComponent({
+  props: { open: Boolean, title: { type: String, default: '' }, close: { type: [Boolean, Object], default: undefined } },
+  emits: ['update:open'],
+  setup: (p, { slots, emit }) => () => (p.open
+    ? h('div', { 'data-stub': kind }, [
+        h('span', { 'data-testid': 'sheet-title' }, p.title),
+        h('button', { 'aria-label': (p.close as Record<string, string> | undefined)?.['aria-label'], 'onClick': () => emit('update:open', false) }),
+        slots.body?.(),
+      ])
+    : null),
+})
+const sheetComponents = { CroutonLayoutSettingsSheet: LayoutSettingsSheet, UDrawer: sheetStub('drawer'), USlideover: sheetStub('slideover') }
 
 type Messages = Record<string, unknown>
 const lookup = (messages: Messages, key: string): string | undefined => {
@@ -91,7 +111,7 @@ function mountStubbedPane(modelValue: LayoutTree | null) {
   const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })
   const wrapper = mount(Layout, {
     props: { modelValue },
-    global: { stubs: { CroutonLayoutEditorPane: EditorPane, ...uiStubs } },
+    global: { components: sheetComponents, stubs: { CroutonLayoutEditorPane: EditorPane, ...uiStubs } },
   })
   return { wrapper, api: () => api! }
 }
@@ -101,7 +121,7 @@ function mountRealPane(modelValue: LayoutTree) {
   return mount(Layout, {
     props: { modelValue },
     global: {
-      components: { CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, TestBlock },
+      components: { CroutonLayoutEditorPane: LayoutEditorPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones, TestBlock, ...sheetComponents },
       stubs: uiStubs,
     },
   })
@@ -152,7 +172,8 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     await nextTick()
     expect(wrapper.find('[data-testid="config-panel"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Ce bloc n\'a pas de réglages.')
-    expect(wrapper.html()).toContain('aria-label="Fermer les réglages"')
+    // The sheet's own ✕ carries the label (#5546).
+    expect(wrapper.find('[data-stub="slideover"] button[aria-label="Fermer les réglages"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

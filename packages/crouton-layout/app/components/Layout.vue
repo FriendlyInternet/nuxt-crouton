@@ -7,7 +7,9 @@
  *   • a palette of registered `croutonLayoutBlocks` you drag into panes,
  *   • the editable canvas (recursive `CroutonLayoutEditorPane` on Nuxt UI's
  *     `USplitter` — drag onto an edge to split/nest, center to swap, resize),
- *   • a per-block config panel (driven by the block's `configSchema`),
+ *   • a per-block settings sheet (`CroutonLayoutSettingsSheet`, driven by the block's
+ *     `configSchema`) — bottom drawer on a phone, right slideover from lg, outside the
+ *     box (#5546),
  *   • a live viability badge (every block ≥ its `minWidth` at the target widths),
  *   • a preview toggle that renders the read-only result.
  *
@@ -17,7 +19,8 @@
  * untrusted on the way back in — leaves are allowlisted by the registry and
  * config is sanitized at render.
  */
-import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import type { LayoutTree, LayoutNode, LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
 import {
   removeNode,
@@ -140,6 +143,10 @@ provide(LAYOUT_GROUPS_KEY, groupIndex)
 // ---- Edit API (provided to every editor pane) -----------------------------
 const dragging = ref(false)
 const selectedPath = ref<string | null>(null)
+// The editable root: a tapped pane is looked up inside this layout only (#5546).
+const layoutRoot = ref<HTMLElement | null>(null)
+// Same switch as the settings sheet: below it the settings come up from the bottom.
+const wide = useMediaQuery('(min-width: 1024px)')
 
 const editApi: LayoutEditApi = {
   dragging,
@@ -163,6 +170,19 @@ const editApi: LayoutEditApi = {
     if (root.value) apply(applySizes(root.value, path, sizes))
   },
   select(path) {
+    if (!wide.value) {
+      // On a phone: drop the focus first, so closing the sheet never gives it back to a
+      // text and opens the keyboard; then scroll the tapped block above the sheet (#5546).
+      (document.activeElement as HTMLElement | null)?.blur?.()
+      selectedPath.value = pathKey(path)
+      const key = path.join('.')
+      nextTick(() => {
+        layoutRoot.value
+          ?.querySelector(`[data-path="${key}"]`)
+          ?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
+      })
+      return
+    }
     selectedPath.value = pathKey(path)
   },
 }
@@ -252,6 +272,17 @@ const selectedName = computed(() =>
     ? (selectedDef.value?.name || selectedLeaf.value.blockId)
     : (selectedNested.value?.label || t('layout.block.savedBlock')),
 )
+/** The settings sheet is open for a selected block, but hidden while a block is dragged in or previewed. */
+const settingsOpen = computed(() =>
+  !previewing.value && !dragging.value && !!(selectedLeaf.value || selectedNested.value),
+)
+/**
+ * The sheet was closed by the user (✕, Esc, flick down): clear the selection. Never while a
+ * drag or the preview hides it — the drop joins the selected block's group (#5546).
+ */
+function onSheetOpen(v: boolean) {
+  if (!v && !dragging.value && !previewing.value) selectedPath.value = null
+}
 /** Remove the selected block from the settings panel; `remove` also closes the panel. */
 function removeSelected() {
   if (selectedPath.value !== null) editApi.remove(parsePathKey(selectedPath.value))
@@ -378,7 +409,7 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
   </div>
 
   <!-- Editable mode -->
-  <div v-else class="crouton-layout @container flex h-full w-full flex-col">
+  <div v-else ref="layoutRoot" class="crouton-layout @container flex h-full w-full flex-col">
     <!-- Toolbar -->
     <div class="flex flex-wrap items-center gap-2 border-b border-default px-3 py-2">
       <UBadge
@@ -415,7 +446,8 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
     </div>
 
     <!-- Narrow (its container, not the viewport): palette = top scroll strip,
-         canvas full width, config = bottom sheet. Side-by-side from @2xl. -->
+         canvas full width; side-by-side from @2xl. Settings live outside the box
+         (CroutonLayoutSettingsSheet, #5546). -->
     <div class="relative flex min-h-0 flex-1 flex-col @2xl:flex-row">
       <!-- Palette -->
       <aside
@@ -480,33 +512,15 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
         <!-- Editable tree -->
         <CroutonLayoutEditorPane v-else :node="root" :path="[]" />
       </div>
+    </div>
 
-      <!-- Config panel: slide-out drawer from the right on a narrow container, static side column from @2xl -->
-      <Transition
-        enter-active-class="transition-transform duration-200 ease-out"
-        enter-from-class="translate-x-full @2xl:translate-x-0"
-        leave-active-class="transition-transform duration-150 ease-in"
-        leave-to-class="translate-x-full @2xl:translate-x-0"
-      >
-        <aside
-          v-if="!previewing && (selectedLeaf || selectedNested)"
-          data-testid="config-panel"
-          class="absolute inset-y-0 right-0 z-30 w-[85%] max-w-sm overflow-auto border-l border-default bg-default p-3 shadow-xl @2xl:static @2xl:inset-auto @2xl:z-auto @2xl:w-64 @2xl:max-w-none @2xl:shrink-0 @2xl:shadow-none"
-        >
-        <div class="flex items-center justify-between pb-2">
-          <p class="text-xs font-semibold uppercase tracking-wide text-muted">
-            {{ selectedName }}
-          </p>
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-x"
-            :aria-label="t('layout.block.closeConfig')"
-            @click="selectedPath = null"
-          />
-        </div>
-
+    <!-- Settings of the selected block: outside the box, so the canvas keeps its width (#5546) -->
+    <CroutonLayoutSettingsSheet
+      :open="settingsOpen"
+      :title="selectedName"
+      @update:open="onSheetOpen"
+    >
+      <div data-testid="config-panel" class="flex flex-col">
         <!-- Group (#5264): the leaf's source; blocks in one group share one set of data -->
         <section
           v-if="selectedSource"
@@ -629,9 +643,8 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
         >
           {{ t('layout.block.remove', { name: selectedName }) }}
         </UButton>
-        </aside>
-      </Transition>
-    </div>
+      </div>
+    </CroutonLayoutSettingsSheet>
 
     <!-- The copy that follows a finger dragging a block in from the phone sheet (#5188) -->
     <Teleport to="body">

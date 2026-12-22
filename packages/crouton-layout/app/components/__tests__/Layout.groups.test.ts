@@ -21,6 +21,25 @@ import Layout from '../Layout.vue'
 import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
 import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
 import { getNode } from '../../utils/layout-edit'
+import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
+
+// The settings sheet (#5546) on a laptop screen: the right slideover.
+vi.mock('@vueuse/core', async (orig) => {
+  const actual = await orig<typeof import('@vueuse/core')>()
+  return { ...actual, useMediaQuery: () => ref(true) }
+})
+/** UDrawer / USlideover stand-in: inline while open — its title, its ✕ (the `close` label) and the body. */
+const sheetStub = (kind: string) => defineComponent({
+  props: { open: Boolean, title: { type: String, default: '' }, close: { type: [Boolean, Object], default: undefined } },
+  emits: ['update:open'],
+  setup: (p, { slots, emit }) => () => (p.open
+    ? h('div', { 'data-stub': kind }, [
+        h('span', { 'data-testid': 'sheet-title' }, p.title),
+        h('button', { 'aria-label': (p.close as Record<string, string> | undefined)?.['aria-label'], 'onClick': () => emit('update:open', false) }),
+        slots.body?.(),
+      ])
+    : null),
+})
 
 const blocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': { id: 'bookings-calendar', name: 'Calendar', description: '', icon: '', component: 'X', source: 'bookings' },
@@ -81,6 +100,7 @@ function mountLayout(model: LayoutTree | null, inserterActive = false) {
   const w = mount(Layout, {
     props: { modelValue: model, inserterActive },
     global: {
+      components: { CroutonLayoutSettingsSheet: LayoutSettingsSheet, UDrawer: sheetStub('drawer'), USlideover: sheetStub('slideover') },
       stubs: {
         CroutonLayoutEditorPane: EditorPane, CroutonLayoutRenderer: true, UBadge: true, UIcon: true,
         UButton: Btn, UFormField: Pass, USwitch: Field, UInputNumber: Field, USelect: Field, UInput: Field,
