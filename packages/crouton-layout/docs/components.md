@@ -19,6 +19,22 @@ File: `app/components/Layout.vue`
 | --- | --- |
 | `update:modelValue` | `[LayoutTree \| null]` |
 
+## CroutonLayoutBlockPanel
+
+Opens one registered layout block in the page side panel (CroutonPanel), with its default settings
+
+File: `app/components/LayoutBlockPanel.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `blockId` | `string` | - | yes | A `croutonLayoutBlocks` id. |
+| `title` | `string` | - | yes | The panel's title (the button's label). |
+| `open` | `boolean` | `false` | no |  |
+
+| Event | Payload |
+| --- | --- |
+| `update:open` | `[value: boolean]` |
+
 ## CroutonLayoutBreakpointAuthor
 
 Breakpoints level of the Crouton Builder: author responsiveness by demonstration

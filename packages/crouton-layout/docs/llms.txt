@@ -6,6 +6,7 @@
 ## Components
 
 - `CroutonLayout`: The editable panes surface
+- `CroutonLayoutBlockPanel`: Opens one registered layout block in the page side panel (CroutonPanel), with its default settings
 - `CroutonLayoutBreakpointAuthor`: Breakpoints level of the Crouton Builder: author responsiveness by demonstration
 - `CroutonLayoutCollection`: Data-bound list block for a layout
 - `CroutonLayoutForm`: Data-bound form block: the detail half of a master/detail layout
