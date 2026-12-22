@@ -19,8 +19,9 @@
  * - sort: Field name to sort by (default: createdAt)
  * - order: 'asc' or 'desc' (default: desc)
  */
-import { eq, and, or } from 'drizzle-orm'
+import { eq, or } from 'drizzle-orm'
 import { resolveQueryRegistry } from '@fyit/crouton-core/shared/utils/query-registry'
+import { publicBinderConfigs, shownByAnyBinder } from '../../../utils/public-binders'
 import { stripInternalFields } from '../../../utils/strip-internal-fields'
 import { appQueryRegistry } from '../../../lib/app-query-registry.js'
 
@@ -58,32 +59,11 @@ export default defineEventHandler(async (event) => {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 
-    // ── 2. Find a published, public collection-binder page for this collection ──
-    const pagesSchema = await import('../../../../collections/pages/server/database/schema')
+    // ── 2. The published, public collection-binder pages of this collection ──
+    // Shared lookup (#4426): server/utils/public-binders.ts
+    const binderConfigs = await publicBinderConfigs(database, team.id, collectionParam)
 
-    const binderPages = await database
-      .select()
-      .from(pagesSchema.pagesPages as any)
-      .where(
-        and(
-          eq(pagesSchema.pagesPages.teamId as any, team.id),
-          eq(pagesSchema.pagesPages.pageType as any, 'pages:collection-binder'),
-          eq(pagesSchema.pagesPages.status as any, 'published'),
-          eq(pagesSchema.pagesPages.visibility as any, 'public')
-        )
-      )
-
-    // Find one whose config matches the requested collection
-    const matchingBinder = binderPages.find((page: any) => {
-      try {
-        const config = typeof page.config === 'string' ? JSON.parse(page.config) : page.config
-        return config?.collection === collectionParam
-      } catch {
-        return false
-      }
-    })
-
-    if (!matchingBinder) {
+    if (binderConfigs.length === 0) {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 
@@ -116,6 +96,9 @@ export default defineEventHandler(async (event) => {
     if (filtered.length > 0 && 'status' in filtered[0]) {
       filtered = filtered.filter((item: any) => item.status === 'published')
     }
+
+    // Only the items at least one public binder shows (`config.filter`, #4426)
+    filtered = filtered.filter((item: any) => shownByAnyBinder(binderConfigs, item))
 
     // ── 6. Sort ──
     filtered.sort((a: any, b: any) => {

@@ -2,7 +2,7 @@
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import { binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
-import { binderListParams, buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-groups'
+import { binderListParams, binderShowsItem, buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-groups'
 /**
  * Collection Binder Renderer
  *
@@ -106,7 +106,11 @@ const { data: listResponse, status: listStatus } = await useFetch<any>(() => {
   watch: [isItemView, apiPath]
 })
 
-const listItems = computed<Record<string, any>[]>(() => listOf(listResponse.value))
+// Only the items this binder's filter shows (#4426). In the computed, not in
+// useFetch's transform: two binders over one collection share a request key.
+const listItems = computed<Record<string, any>[]>(() =>
+  listOf(listResponse.value).filter(item => binderShowsItem(props.page.config, item))
+)
 
 // ── GROUPBY SUPPORT ──────────────────────────────────────────────────────
 
@@ -184,9 +188,14 @@ const isLoading = computed(() => {
   return listStatus.value === 'pending'
 })
 
+// An item this binder's filter does not show is treated like a missing one (#4426):
+// the server cannot check a non-public binder over a collection outside its query list.
 const isOrphaned = computed(() =>
-  isItemView.value && detailStatus.value === 'success' && !detailItem.value
+  isItemView.value && detailStatus.value === 'success'
+  && (!detailItem.value || !binderShowsItem(props.page.config, detailItem.value))
 )
+// The item as drawn: never a hidden one, so its fields never reach the page or the head
+const shownItem = computed(() => isOrphaned.value ? null : detailItem.value)
 const { t, tContent } = useT()
 
 // Item route owns the head (#4421): PublicPage skips title/description/og/
@@ -194,7 +203,7 @@ const { t, tContent } = useT()
 if (isItemView.value) {
   const display = collectionName.value ? useDisplayConfig(collectionName.value) : {}
   const itemSeo = computed(() =>
-    detailItem.value ? resolveItemSeo(detailItem.value, display, tContent) : null
+    shownItem.value ? resolveItemSeo(shownItem.value, display, tContent) : null
   )
   const seoTitle = computed(() => itemSeo.value?.title || props.page.title)
   const seoDescription = () => itemSeo.value?.description || undefined
@@ -242,17 +251,17 @@ if (isItemView.value) {
 
       <!-- Render item with its detail component -->
       <component
-        v-else-if="detailItem && detailComponent"
+        v-else-if="shownItem && detailComponent"
         :is="detailComponent"
-        :item="detailItem"
+        :item="shownItem"
         :collection="collectionName"
         :page="page"
       />
 
       <!-- No {Collection}Detail — plain visitor view with a back link (#5452) -->
       <CroutonPagesItemFallback
-        v-else-if="detailItem"
-        :item="detailItem"
+        v-else-if="shownItem"
+        :item="shownItem"
         :collection="collectionName"
         :back-to="binderBasePath"
       />

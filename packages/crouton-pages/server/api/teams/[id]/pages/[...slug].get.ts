@@ -16,6 +16,7 @@ import { eq, and, or } from 'drizzle-orm'
 import { homepageOrderBy } from '../../../../utils/homepage-order'
 import { findBinderItemByAddress, hasSlugAddresses, itemPathSegments } from '../../../../utils/binder-item'
 import { parseJsonObject } from '../../../../../app/utils/page-path'
+import { binderShowsItem } from '../../../../../app/utils/binder-groups'
 import { canEditPageDraft } from '../../../../utils/draft-access'
 
 interface RequiredScope {
@@ -545,6 +546,10 @@ async function assertBinderItem(
   const row = await findBinderItemByAddress({
     event, database, authSchema, teamId, collection, itemId, locale, defaultLocale, isPublic: page.visibility === 'public'
   })
+  // This binder's filter must show the item (#4426); not checkable (null) → the browser decides
+  if (row && !binderShowsItem(parseJsonObject(page.config), row)) {
+    throw createError({ status: 404, statusText: 'Not found' })
+  }
   return { row, collection }
 }
 

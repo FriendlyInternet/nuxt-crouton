@@ -12,14 +12,14 @@ import { binderListParams } from '../app/utils/binder-groups'
 
 // Returned in position order; their ids sort the other way (cities < nature).
 const topics = [
-  { id: 'seed:main:topics:nature', title: 'Nature', position: 1, translations: { fr: { title: 'Nature' } } },
-  { id: 'seed:main:topics:cities', title: 'Cities', position: 2, translations: { fr: { title: 'Villes' } } },
-  { id: 'seed:main:topics:plain', title: 'Plain', position: 3 }
+  { id: 'seed:main:topics:nature', title: 'Nature', position: 1, section: 'outdoors', translations: { fr: { title: 'Nature' } } },
+  { id: 'seed:main:topics:cities', title: 'Cities', position: 2, section: 'urban', translations: { fr: { title: 'Villes' } } },
+  { id: 'seed:main:topics:plain', title: 'Plain', position: 3, section: 'outdoors' }
 ]
 
 const BINDER_ID = 'seed:page:test1:topics'
 
-function pagesFor(opts: { config?: Record<string, unknown>, child?: boolean } = {}) {
+function pagesFor(opts: { config?: Record<string, unknown>, child?: boolean, visibility?: string } = {}) {
   const rows: any[] = [
     { id: 'seed:page:test1:home', title: 'Home', slug: 'home', pageType: 'pages:regular', status: 'published', visibility: 'public', order: 0, parentId: null },
     {
@@ -28,7 +28,7 @@ function pagesFor(opts: { config?: Record<string, unknown>, child?: boolean } = 
       slug: 'topics',
       pageType: 'pages:collection-binder',
       status: 'published',
-      visibility: 'public',
+      visibility: opts.visibility ?? 'public',
       showInNavigation: true,
       order: 1,
       depth: 0,
@@ -160,5 +160,42 @@ describe('#4450 — binder items in the menu', () => {
     await flush()
     expect(fetched[0]!.opts).toEqual({ query: { order: 'asc' } })
     expect(fetched[0]!.opts.query).toEqual(binderListParams(config))
+  })
+})
+
+// #4426 — a filtered binder lists only the items its filter shows
+describe('#4426 — filtered binder items in the menu', () => {
+  const filtered = (value: string) => ({ collection: 'mainTopics', sortField: 'position', filter: { field: 'section', value } })
+
+  beforeEach(() => {
+    fetched.length = 0
+  })
+  afterEach(() => {
+    for (const key of STUBS) delete g[key]
+  })
+
+  // covers: T6
+  it('a top-level filtered binder lists only its own items', async () => {
+    stubNuxt(pagesFor({ config: filtered('outdoors') }), 'fr')
+    const nav = useNavigation()
+    await flush()
+    expect(binderChildren(nav).map(c => c.title)).toEqual(['Nature', 'Plain'])
+  })
+
+  // covers: T2
+  it('a non-public filtered binder (team route) is filtered too', async () => {
+    stubNuxt(pagesFor({ config: filtered('urban'), visibility: 'members' }), 'fr')
+    const nav = useNavigation()
+    await flush()
+    expect(fetched[0]!.url).toBe('/api/teams/test1/main-topics')
+    expect(binderChildren(nav).map(c => c.title)).toEqual(['Villes'])
+  })
+
+  // covers: T1
+  it('a broken filter lists nothing', async () => {
+    stubNuxt(pagesFor({ config: { collection: 'mainTopics', filter: { field: 'section' } } }), 'fr')
+    const nav = useNavigation()
+    await flush()
+    expect(binderChildren(nav)).toEqual([])
   })
 })

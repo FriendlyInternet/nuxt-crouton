@@ -65,15 +65,17 @@ const pageLink = usePageLink()
 await pageLink.ready
 const isPublic = computed(() => !isAdminView(route.path))
 const binder = computed(() => pickCollectionBinder(pageLink.pages.value as any[], props.attrs.collection))
-const binderAddress = computed(() => (binder.value ? pageLink.resolve(binder.value.id) : undefined))
 const source = computed(() => collectionBlockSource({ isPublic: isPublic.value, hasBinder: !!binder.value }))
 const team = computed(() => {
   const param = route.params.team
   return (typeof param === 'string' && param) ? param : teamId.value
 })
 
-const hrefFor = (item: Record<string, unknown>) =>
-  collectionBlockItemHref(binderAddress.value, binder.value, item, pageLink.locale.value)
+// Per item: the first binder (by menu order) whose filter shows it (#4426)
+const hrefFor = (item: Record<string, unknown>) => {
+  const itemBinder = pickCollectionBinder(pageLink.pages.value as any[], props.attrs.collection, item)
+  return collectionBlockItemHref(itemBinder ? pageLink.resolve(itemBinder.id) : undefined, itemBinder, item, pageLink.locale.value)
+}
 provide(COLLECTION_BLOCK_HREF_KEY, hrefFor)
 
 // Public pages: the public list, loaded in setup so it runs on the server and the
