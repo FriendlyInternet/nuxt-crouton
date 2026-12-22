@@ -15,7 +15,7 @@ import {
 } from '@nuxt/kit'
 import { defu } from 'defu'
 import type { CroutonAuthConfig } from './types/config'
-import { toPublicAuthConfig, serverOAuthRuntimeConfig } from './server/lib/oauth-config'
+import { toPublicAuthConfig, serverOAuthRuntimeConfig } from './server/lib/oauth-config.ts'
 
 // Module meta
 export const name = '@crouton/auth'

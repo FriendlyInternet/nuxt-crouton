@@ -84,14 +84,9 @@ runs:
     # <repo>/.pi/npm (pi writes its own .gitignore there) and register claude-bridge. Every pi
     # invocation in the workflows passes --approve too; this step is the assertion that the
     # pi ↔ pi-claude-bridge version pair still works, with pi's own `--list-models` as the witness.
+    # It retries up to 3 times (30/60/120s) when pi reports `failed to install` — a short npm
+    # outage (#5529); a missing claude-bridge with no failed install still fails at once.
+    # The logic lives in check-bridge.sh (tested by scripts/setup-pi-check-bridge.test.mjs).
     - name: Preflight — pi registers the claude-bridge provider
       shell: bash
-      run: |
-        set -euo pipefail
-        MODELS="$(pi --approve --list-models 2>&1 || true)"
-        if ! grep -q '^claude-bridge ' <<< "$MODELS"; then
-          echo "$MODELS" | tail -n 30
-          echo "::error::pi does not list a claude-bridge provider — the extensions in .pi/settings.json did not load (pi/pi-claude-bridge version pair incompatible, or the install failed). Nothing on the subscription can run."
-          exit 1
-        fi
-        echo "preflight: claude-bridge provider registered ($(grep -c '^claude-bridge ' <<< "$MODELS") models)"
+      run: bash "$GITHUB_ACTION_PATH/check-bridge.sh"
