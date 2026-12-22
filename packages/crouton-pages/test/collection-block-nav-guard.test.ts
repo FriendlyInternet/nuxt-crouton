@@ -51,7 +51,16 @@ const fetched: string[] = []
 function stubNuxt(pages: unknown[]) {
   Object.assign(g, { ref, computed, watch, toValue, RESERVED_PREFIXES })
   g.useRoute = () => ({ path: '/test1/fr/library', params: { team: 'test1' } })
-  g.useT = () => ({ locale: ref('fr'), t: (k: string) => k })
+  g.useT = () => {
+    const locale = ref('fr')
+    // The real tContent fallback order: asked locale, other locales, then the base field
+    const tContent = (entity: any, field: string, preferred?: string): string => {
+      const loc = preferred || locale.value
+      const order = [loc, ...['en', 'fr', 'es', 'it'].filter(l => l !== loc)]
+      return [...order.map(l => entity?.translations?.[l]?.[field]), entity?.[field]].find(Boolean) ?? ''
+    }
+    return { locale, t: (k: string) => k, tContent }
+  }
   g.useI18n = () => ({ locales: ref(['en', 'fr', 'es', 'it']), defaultLocale: 'en' })
   g.useCollections = () => ({ getConfig: (name: string) => (name === 'mainArticles' ? { apiPath: 'main-articles', display: { title: 'title' } } : null) })
   g.useTeamContext = () => ({ teamId: ref(null) })

@@ -2,7 +2,7 @@
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import { binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
-import { buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-groups'
+import { binderListParams, buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-groups'
 /**
  * Collection Binder Renderer
  *
@@ -92,8 +92,6 @@ const itemLinkOpts = computed(() => ({
 
 // ── LIST MODE ──────────────────────────────────────────────────────────────
 
-const sortField = computed(() => props.page.config?.sortField as string || null)
-const sortOrder = computed(() => props.page.config?.sortOrder as string || 'asc')
 const groupByField = computed(() => props.page.config?.groupBy as string || null)
 
 const { data: listResponse, status: listStatus } = await useFetch<any>(() => {
@@ -104,12 +102,7 @@ const { data: listResponse, status: listStatus } = await useFetch<any>(() => {
   if (!teamId) return null as any
   return `/api/teams/${teamId}/${apiPath.value}`
 }, {
-  params: computed(() => {
-    const p: Record<string, string> = {}
-    if (sortField.value) p.sort = sortField.value
-    if (sortOrder.value) p.order = sortOrder.value
-    return p
-  }),
+  params: computed(() => binderListParams(props.page.config)),
   watch: [isItemView, apiPath]
 })
 

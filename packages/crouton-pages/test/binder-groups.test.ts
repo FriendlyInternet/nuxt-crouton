@@ -3,7 +3,7 @@
  * ordered by its `order`, with the id / field value as fallback.
  */
 import { describe, it, expect } from 'vitest'
-import { buildBinderGroups, listOf, refItemLabel } from '../app/utils/binder-groups'
+import { binderListParams, buildBinderGroups, listOf, refItemLabel } from '../app/utils/binder-groups'
 
 const topics = {
   data: [
@@ -72,5 +72,16 @@ describe('buildBinderGroups — fallbacks (T4)', () => {
     expect(refItemLabel({ id: 'x', name: 'Nom', translations: { fr: { name: 'Nom fr' } } }, 'fr')).toBe('Nom fr')
     expect(refItemLabel({ id: 'x', name: 'Name' }, 'fr')).toBe('Name')
     expect(refItemLabel({ id: 'x' }, 'fr')).toBe('x')
+  })
+})
+
+// The binder page and the menu send the same list params, so they list in one order.
+describe('binderListParams (#4450)', () => {
+  // covers: T6
+  it('gives sort only when sortField is set, and order (default asc)', () => {
+    expect(binderListParams({ sortField: 'position' })).toEqual({ sort: 'position', order: 'asc' })
+    expect(binderListParams({ sortField: 'title', sortOrder: 'desc' })).toEqual({ sort: 'title', order: 'desc' })
+    expect(binderListParams({})).toEqual({ order: 'asc' })
+    expect(binderListParams(null)).toEqual({ order: 'asc' })
   })
 })

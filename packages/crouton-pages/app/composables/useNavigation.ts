@@ -43,13 +43,55 @@ export interface NavigationItem {
 }
 
 import { buildBinderItemPath, buildPagePath, buildSlugPath, type MinimalPage } from '../utils/page-path'
+import { binderListParams, listOf } from '../utils/binder-groups'
+
+// Published pages that should show in navigation.
+// Footer pages are excluded — they are rendered separately via useFooterPage().
+// Note: 'admin' visibility is NOT excluded here — the server only returns
+// admin pages to admins (see pages.get.ts), so when they reach the client
+// they're meant to appear in the front nav for that admin.
+function isNavPage(p: any): boolean {
+  return p.status === 'published' &&
+    p.showInNavigation !== false &&
+    p.visibility !== 'hidden' &&
+    p.pageType !== 'pages:footer'
+}
+
+// Build the tree. A page whose parent isn't in the nav set is excluded
+// (its parent was hidden from navigation).
+function buildTree(items: Array<NavigationItem & { parentId?: string }>) {
+  const rootItems: NavigationItem[] = []
+  const itemMap = new Map<string, NavigationItem>(items.map(item => [item.id, { ...item, children: [] }]))
+  for (const item of items) placeInTree(itemMap.get(item.id)!, item.parentId, itemMap, rootItems)
+  return { rootItems, itemMap }
+}
+
+function placeInTree(current: NavigationItem, parentId: string | undefined, itemMap: Map<string, NavigationItem>, rootItems: NavigationItem[]) {
+  const parent = parentId ? itemMap.get(parentId) : undefined
+  if (parent) parent.children!.push(current)
+  else if (!parentId?.trim()) rootItems.push(current)
+  // else: parentId is set but parent not in nav — exclude this child
+}
+
+// Sort real pages by order at each level
+function sortByOrder(items: NavigationItem[]) {
+  items.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+  for (const item of items) {
+    if (item.children) sortByOrder(item.children)
+  }
+}
+
+// A collection row's menu title: the translated display field, then title/name/id.
+function binderItemTitle(item: any, translated: string): string {
+  return String(translated || item.title || item.name || item.id)
+}
 
 export function useNavigation(teamSlug?: MaybeRef<string | null>) {
   const route = useRoute()
   // Use the safe useT() wrapper rather than raw useI18n(): on public routes the
   // i18n auto-import can be unavailable (SSR), which throws "useI18n is not
   // defined". useT() catches that internally and still exposes a locale ref.
-  const { locale: i18nLocale } = useT()
+  const { locale: i18nLocale, tContent } = useT()
   const collections = useCollections()
   const { teamId } = useTeamContext()
   const { hideTeamInLinks, hideLocaleInUrl } = useDomainContext()
@@ -99,14 +141,15 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
     transform: (data: any) => data?.data || data || []
   })
 
-  // Map of pageId → collection items for collection binder pages
-  const binderItemsMap = ref<Record<string, NavigationItem[]>>({})
+  // Map of binder pageId → raw list rows. Titles and paths are built in the
+  // `navigation` computed so they follow the current language (#4450).
+  const binderRawItems = ref<Record<string, any[]>>({})
 
   // Refresh navigation when pages collection is mutated (reorder, move, create, update, delete)
   useMutationListener((event) => {
     if (event?.collection === 'pagesPages') {
       refresh()
-      binderItemsMap.value = {} // clear cached binder items on mutation
+      binderRawItems.value = {} // clear cached binder items on mutation
     }
   })
 
@@ -121,92 +164,36 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
       p.showInNavigation !== false
     )
 
-    // Index all pages so a nested binder's URL includes its ancestor slugs.
-    const binderPagesById = new Map<string, MinimalPage>()
-    for (const p of newPages as any[]) {
-      binderPagesById.set(p.id, { id: p.id, slug: p.slug, parentId: p.parentId })
-    }
-
-    await Promise.all(binders.map(async (binder: any) => {
-      if (binderItemsMap.value[binder.id]) return // already loaded
-
-      const colConfig = collections.getConfig(binder.config.collection)
-      if (!colConfig?.apiPath) return
-
-      const binderPath = buildPagePath({
-        hideTeamInUrl: hideTeamInLinks.value,
-        hideLocaleInUrl: hideLocaleInUrl.value,
-        team: team.value,
-        locale: locale.value,
-        slugPath: buildSlugPath(binderPagesById.get(binder.id)!, binderPagesById, locale.value)
-      })
-
-      const titleField = colConfig.display?.title || 'title'
-
-      try {
-        // Use public endpoint when binder page visibility is public and we're on a public route
-        const usePublicEndpoint = isPublicContext.value && binder.visibility === 'public'
-        const fetchUrl = usePublicEndpoint
-          ? `/api/public/${team.value}/${binder.config.collection}`
-          : `/api/teams/${team.value}/${colConfig.apiPath}`
-        const response = await $fetch<any>(fetchUrl)
-        const rawItems: any[] = Array.isArray(response?.data) ? response.data
-          : Array.isArray(response?.items) ? response.items
-          : Array.isArray(response) ? response
-          : []
-
-        binderItemsMap.value[binder.id] = rawItems.map((item: any) => {
-          // Resolve title with translation fallback
-          const directTitle = item[titleField]
-          const translatedTitle = item.translations?.[locale.value]?.[titleField]
-            || item.translations?.en?.[titleField]
-          const title = directTitle || translatedTitle || item.title || item.name || item.id
-
-          return {
-            id: `virtual-${binder.id}-${item.id}`,
-            title: String(title),
-            slug: item.id,
-            // Readable slug for an opted-in binder (nav row `slugAddresses`), else the id (#5377).
-            path: buildBinderItemPath(binderPath, item, { locale: locale.value, slugAddresses: !!binder.slugAddresses }),
-            pageType: 'virtual-binder-item',
-            depth: (binder.depth || 0) + 1,
-            order: item.order ?? 0,
-            isVirtual: true
-          }
-        })
-      } catch {
-        binderItemsMap.value[binder.id] = []
-      }
-    }))
+    // Each binder's list is fetched once; an already-loaded binder is skipped.
+    await Promise.all(binders.filter(b => !binderRawItems.value[b.id]).map(loadBinderItems))
   }, { immediate: true })
 
-  // Build hierarchical navigation tree
-  // eslint-disable-next-line vue/no-side-effects-in-computed-properties -- reading binderItemsMap is safe
-  const navigation = computed<NavigationItem[]>(() => {
-    if (!pages.value || !Array.isArray(pages.value)) return []
+  // Fetch one binder's list and store the raw rows.
+  async function loadBinderItems(binder: any) {
+    const colConfig = collections.getConfig(binder.config.collection)
+    if (!colConfig?.apiPath) return
 
-    // Filter to only published pages that should show in navigation.
-    // Footer pages are excluded — they are rendered separately via useFooterPage().
-    // Note: 'admin' visibility is NOT excluded here — the server only returns
-    // admin pages to admins (see pages.get.ts), so when they reach the client
-    // they're meant to appear in the front nav for that admin.
-    const navPages = pages.value.filter((p: any) =>
-      p.status === 'published' &&
-      p.showInNavigation !== false &&
-      p.visibility !== 'hidden' &&
-      p.pageType !== 'pages:footer'
-    )
-
-    // Index ALL returned pages by id so a child's nested URL can include the
-    // slugs of ancestors that are themselves hidden from navigation.
-    const pagesById = new Map<string, MinimalPage>()
-    for (const p of pages.value as any[]) {
-      pagesById.set(p.id, { id: p.id, slug: p.slug, parentId: p.parentId })
+    try {
+      // Same sort/order as the binder page's own list, so the menu matches it (#4450).
+      const response = await $fetch<any>(binderListUrl(binder, colConfig.apiPath), { query: binderListParams(binder.config) })
+      binderRawItems.value[binder.id] = listOf(response)
+    } catch {
+      binderRawItems.value[binder.id] = []
     }
+  }
 
-    // Convert to NavigationItem format — path is the nested slug chain
-    // (/{team}/{locale}/{parent}/{child}), resolved via the shared helper.
-    const items: NavigationItem[] = navPages.map((p: any) => ({
+  // Use public endpoint when binder page visibility is public and we're on a public route
+  function binderListUrl(binder: any, apiPath: string): string {
+    const usePublicEndpoint = isPublicContext.value && binder.visibility === 'public'
+    return usePublicEndpoint
+      ? `/api/public/${team.value}/${binder.config.collection}`
+      : `/api/teams/${team.value}/${apiPath}`
+  }
+
+  // One page row → NavigationItem; path is the nested slug chain
+  // (/{team}/{locale}/{parent}/{child}), resolved via the shared helper.
+  function pageToItem(p: any, pagesById: Map<string, MinimalPage>): NavigationItem & { parentId?: string } {
+    return {
       id: p.id,
       title: p.title,
       slug: p.slug,
@@ -222,59 +209,63 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
       depth: p.depth || 0,
       order: p.order || 0,
       parentId: p.parentId
-    }))
+    }
+  }
 
-    // Build tree structure
-    const rootItems: NavigationItem[] = []
-    const itemMap = new Map<string, NavigationItem>()
+  // One collection row → virtual menu item under its binder, titled and linked
+  // in the current language (#4450).
+  function binderItemFor(binder: any, binderPath: string, item: any, titleField: string): NavigationItem {
+    return {
+      id: `virtual-${binder.id}-${item.id}`,
+      title: binderItemTitle(item, tContent(item, titleField, locale.value)),
+      slug: item.id,
+      // Readable slug for an opted-in binder (nav row `slugAddresses`), else the id (#5377).
+      path: buildBinderItemPath(binderPath, item, { locale: locale.value, slugAddresses: !!binder.slugAddresses }),
+      pageType: 'virtual-binder-item',
+      depth: (binder.depth || 0) + 1,
+      order: item.order ?? 0,
+      isVirtual: true
+    }
+  }
 
-    // First pass: create map
-    items.forEach(item => {
-      itemMap.set(item.id, { ...item, children: [] })
-    })
-
-    // Second pass: build tree
-    // If a page has a parentId but that parent isn't in the nav set,
-    // exclude the child (parent was hidden from navigation)
-    items.forEach(item => {
-      const current = itemMap.get(item.id)!
-      const parentId = (item as any).parentId
-
-      if (parentId && itemMap.has(parentId)) {
-        const parent = itemMap.get(parentId)!
-        if (!parent.children) parent.children = []
-        parent.children.push(current)
-      } else if (!parentId || !parentId.trim()) {
-        rootItems.push(current)
-      }
-      // else: parentId is set but parent not in nav — exclude this child
-    })
-
-    // Inject virtual binder items as children of binder pages
-    for (const [binderId, virtualChildren] of Object.entries(binderItemsMap.value)) {
+  // Append virtual binder items after the binder's real (already sorted) children,
+  // in the server's (binder sort) order; nothing sorts them afterwards (#4450).
+  function appendBinderItems(itemMap: Map<string, NavigationItem>, allPages: any[]) {
+    for (const [binderId, rawItems] of Object.entries(binderRawItems.value)) {
       const binderItem = itemMap.get(binderId)
-      if (!binderItem || virtualChildren.length === 0) continue
+      const binder = allPages.find((p: any) => p.id === binderId)
+      if (binderItem && binder) appendItemsTo(binderItem, binder, rawItems)
+    }
+  }
 
-      // Add virtual children (they don't already exist in the page tree)
-      if (!binderItem.children) binderItem.children = []
-      // Only add if no real page-tree children with the same IDs exist
-      for (const vChild of virtualChildren) {
-        if (!binderItem.children.some(c => c.id === vChild.id)) {
-          binderItem.children.push(vChild)
-        }
-      }
+  function titleFieldOf(collection: string): string {
+    return collections.getConfig(collection)?.display?.title || 'title'
+  }
+
+  function appendItemsTo(binderItem: NavigationItem, binder: any, rawItems: any[]) {
+    const titleField = titleFieldOf(binder.config?.collection)
+    const children = binderItem.children!
+    const virtual = rawItems.map(item => binderItemFor(binder, binderItem.path, item, titleField))
+    // Only add if no real page-tree child with the same id exists
+    children.push(...virtual.filter(v => !children.some(c => c.id === v.id)))
+  }
+
+  // Build hierarchical navigation tree
+  const navigation = computed<NavigationItem[]>(() => {
+    if (!pages.value || !Array.isArray(pages.value)) return []
+    const allPages = pages.value as any[]
+
+    // Index ALL returned pages by id so a child's nested URL can include the
+    // slugs of ancestors that are themselves hidden from navigation.
+    const pagesById = new Map<string, MinimalPage>()
+    for (const p of allPages) {
+      pagesById.set(p.id, { id: p.id, slug: p.slug, parentId: p.parentId })
     }
 
-    // Sort by order at each level
-    const sortByOrder = (items: NavigationItem[]) => {
-      items.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-      items.forEach(item => {
-        if (item.children?.length) {
-          sortByOrder(item.children)
-        }
-      })
-    }
+    const items = allPages.filter(isNavPage).map(p => pageToItem(p, pagesById))
+    const { rootItems, itemMap } = buildTree(items)
     sortByOrder(rootItems)
+    appendBinderItems(itemMap, allPages)
 
     return rootItems
   })
