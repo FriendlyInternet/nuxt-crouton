@@ -805,6 +805,8 @@ const {
 } = useNavigation()
 ```
 
+A collection binder's items are children of the binder, after its real child pages: titled in the current page language (`useT().tContent` on the collection's display title, then `title`/`name`/id), linked under the binder's path in that language, in the order the binder's own page lists them (same `sort`/`order` params, `binderListParams()` in `app/utils/binder-groups.ts`). They rebuild when the language changes; each binder's list is fetched once. `CroutonPagesNav` draws two levels, so a binder nested under another page has its items in `navigation`/`flatNavigation` but not in the menu.
+
 ### Configuration
 
 ```typescript

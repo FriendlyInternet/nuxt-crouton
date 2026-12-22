@@ -2,8 +2,11 @@
  * Grouping for a collection binder list grouped by a field (#4449).
  *
  * Pure (no Nuxt imports) so it is unit-tested directly and used by
- * `CollectionBinderRenderer.vue`.
+ * `CollectionBinderRenderer.vue` and `useNavigation`.
  *
+ * - `binderListParams` gives a binder's list request its `sort` (only when
+ *   `sortField` is set) and `order` (`sortOrder`, else `asc`); the binder page
+ *   and `useNavigation` both use it (#4450).
  * - `listOf` reads a list response in any of the shapes the endpoints answer:
  *   `{ data: [...] }` (public), `{ items: [...] }`, or a bare array.
  * - `refItemLabel` labels a referenced item in the page language: the locale's
@@ -26,6 +29,13 @@ export interface BinderGroup {
 interface GroupRef { label: string, order: number }
 
 const UNKNOWN_REF: Omit<GroupRef, 'label'> = { order: 999 }
+
+export function binderListParams(config?: Record<string, unknown> | null): Record<string, string> {
+  const c = config ?? {}
+  const params: Record<string, string> = { order: String(c.sortOrder || 'asc') }
+  if (c.sortField) params.sort = String(c.sortField)
+  return params
+}
 
 export function listOf(res: unknown): BinderItem[] {
   const r = Object(res) as Record<string, any>

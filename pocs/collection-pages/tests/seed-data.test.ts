@@ -53,6 +53,14 @@ describe('collection-pages seed data (#4445)', () => {
       }
     }
   })
+
+  // covers: T7
+  // so an English page's menu says Cities, not the fr fallback Villes
+  it('gives every topic an en translation equal to its title (#4450)', () => {
+    for (const row of db.prepare('SELECT title, translations FROM main_topics').all() as Array<{ title: string, translations: string }>) {
+      expect(JSON.parse(row.translations).en?.title).toBe(row.title)
+    }
+  })
 })
 
 describe('collection-pages readable article addresses (#4424)', () => {
