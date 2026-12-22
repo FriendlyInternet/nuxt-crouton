@@ -115,20 +115,6 @@ const { data: listResponse, status: listStatus } = await useFetch<any>(() => {
 
 const listItems = computed<Record<string, any>[]>(() => listOf(listResponse.value))
 
-// Get a display value from an item, with translation fallback
-function getItemValue(item: Record<string, any>, field: string): string | null {
-  const direct = item[field]
-  if (direct) return String(direct)
-  // Translation fallback
-  const translations = item.translations as Record<string, Record<string, string>> | undefined
-  if (!translations) return null
-  const localeVal = translations[locale.value]?.[field]
-  if (localeVal) return String(localeVal)
-  const enVal = translations.en?.[field]
-  if (enVal) return String(enVal)
-  return null
-}
-
 // ── GROUPBY SUPPORT ──────────────────────────────────────────────────────
 
 // Resolve the referenced collection for groupBy (e.g. "category" → collection config for categories)
@@ -316,10 +302,10 @@ if (isItemView.value) {
                     {{ item[badgeField] }}
                   </UBadge>
                   <h3 class="font-semibold text-default group-hover:text-primary transition-colors">
-                    {{ getItemValue(item, titleField) || t('pages.untitled') }}
+                    {{ tContent(item, titleField) || t('pages.untitled') }}
                   </h3>
                   <p v-if="subtitleField" class="text-sm text-muted mt-1 line-clamp-2">
-                    {{ getItemValue(item, subtitleField) }}
+                    {{ tContent(item, subtitleField) }}
                   </p>
                 </div>
               </NuxtLink>
@@ -360,12 +346,12 @@ if (isItemView.value) {
 
               <!-- Title -->
               <h2 class="font-semibold text-default group-hover:text-primary transition-colors">
-                {{ getItemValue(item, titleField) || t('pages.untitled') }}
+                {{ tContent(item, titleField) || t('pages.untitled') }}
               </h2>
 
               <!-- Subtitle -->
               <p v-if="subtitleField" class="text-sm text-muted mt-1 line-clamp-2">
-                {{ getItemValue(item, subtitleField) }}
+                {{ tContent(item, subtitleField) }}
               </p>
             </div>
           </NuxtLink>

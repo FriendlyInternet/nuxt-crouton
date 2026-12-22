@@ -1062,11 +1062,11 @@ jobs:
           # The distinction the old code lost: "the planner RAN and found nothing" (legitimate — a
           # sign-off hold commits nothing) versus "the planner never ran" (a harness bug). Only the
           # second is a failure, and it is the one that must be loud.
-          PLAN_ERR="$RUNNER_TEMP/plan-stderr.txt"
-          # #3411: the tests gate judges the whole PR, not just this run's commit.
-          PR_FILES="$RUNNER_TEMP/pr-files.txt"
+          # #3411: the tests gate judges the whole PR; #5508: files with nothing to test are skipped (script fails → none skipped).
+          PLAN_ERR="$RUNNER_TEMP/plan-stderr.txt"; PR_FILES="$RUNNER_TEMP/pr-files.txt"; NO_LOGIC="$RUNNER_TEMP/no-logic.txt"
           git diff --name-only --diff-filter=d "$BASE_SHA"..HEAD > "$PR_FILES" 2>/dev/null || : > "$PR_FILES"
-          PLAN_OUT="$(node "$RUNNER_TEMP/pi-finish.mjs" plan "$COMMITTED" "$PR_FILES" 2>"$PLAN_ERR")"
+          node scripts/no-test-needed.mjs "$BASE_SHA..HEAD" > "$NO_LOGIC" 2>/dev/null || : > "$NO_LOGIC"; if [ -s "$NO_LOGIC" ]; then echo "tests gate skips (#5508): $(paste -sd' ' "$NO_LOGIC")"; fi
+          PLAN_OUT="$(node "$RUNNER_TEMP/pi-finish.mjs" plan "$COMMITTED" "$PR_FILES" "$NO_LOGIC" 2>"$PLAN_ERR")"
           PLAN_RC=$?
           if [ "$PLAN_RC" -ne 0 ]; then
             echo "::error::pi-finish plan exited $PLAN_RC — the harness could not read this run's result. This is a WORKFLOW bug, not an underspecified issue."

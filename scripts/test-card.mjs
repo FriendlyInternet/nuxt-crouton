@@ -60,6 +60,10 @@ export function deriveApps({ changedFiles = [], apps = [], text = '' } = {}) {
 }
 
 const NO_APP_LINE = 'Nothing to open: this changes how GitHub and the pipeline behave. Check it on the epic itself.'
+/** Several launched apps use the change and the epic names none of them (#5507). */
+export const SEVERAL_APPS_LINE = 'Several apps use this change. Open any of them:'
+/** The app lookup could not read the changed files — never claim "nothing to open" then (#5507). */
+export const LOOKUP_FAILED_LINE = 'Couldn\'t work out which app this changes. The epic says what to check.'
 const METADATA_LINE = /^(?:Blocked-by:|Unblocks:|Dedup-checked:|Packages-approved:|Workflow-change:|Parent:|Refs\s+#|Closes\s+#|<!--)/i
 
 export function sectionChecks(body, heading) {
@@ -208,29 +212,54 @@ export function evidenceLines(evidence = [], fmt) {
 }
 
 /** Build the card comment. No password is ever included — only the account to log in as. */
-export function buildCard({ epicNumber, title = '', app = '', stagingUrl = '', reviewAccount = '', checks = [], crudChecked, fixIssue, evidence = [] } = {}) {
-  const list = checks.length ? checks : [app ? `Open the app and try what "${title}" changed` : `Read the epic and check "${title}" did what it says`]
-  const where = !app
-    ? [NO_APP_LINE]
-    : stagingUrl
-      ? [
-          `**App:** ${app}`,
-          `**Try it:** ${stagingUrl}`,
-          `**Log in as:** ${reviewAccount || 'the review account'} (no password here — use the review sign-in link)`
-        ]
-      : [`**App:** ${app} — no staging link yet`]
+// Several apps listed only when no single app was settled (#5507).
+const isSeveral = (app, apps = []) => !app && apps.length > 1
+
+function severalAppLine(a) {
+  return a.stagingUrl
+    ? `- **${a.app}** — ${a.stagingUrl} — log in as ${a.reviewAccount || 'the review account'}`
+    : `- **${a.app}** — no staging link yet`
+}
+
+function singleAppLines(app, stagingUrl, reviewAccount) {
+  if (!stagingUrl) return [`**App:** ${app} — no staging link yet`]
+  return [
+    `**App:** ${app}`,
+    `**Try it:** ${stagingUrl}`,
+    `**Log in as:** ${reviewAccount || 'the review account'} (no password here — use the review sign-in link)`
+  ]
+}
+
+/** The "where to test" block of the card: one app, several apps, or none (lookup failed or not). */
+function cardWhere({ app = '', stagingUrl = '', reviewAccount = '', apps = [], lookupFailed = false }) {
+  if (isSeveral(app, apps)) return [SEVERAL_APPS_LINE, ...apps.map(severalAppLine)]
+  if (!app) return [lookupFailed ? LOOKUP_FAILED_LINE : NO_APP_LINE]
+  return singleAppLines(app, stagingUrl, reviewAccount)
+}
+
+/** The "saving was not checked" lines — for the one app, or naming each of several apps. */
+function notCheckedLines({ app = '', crudChecked, apps = [] }) {
+  if (app) return crudChecked === false ? ['', NOT_CHECKED_LINE] : []
+  const names = isSeveral(app, apps) ? apps.filter(a => a.crudChecked === false).map(a => a.app) : []
+  return names.length ? ['', `Saving was not checked automatically for: ${names.join(', ')}.`] : []
+}
+
+export function buildCard(input = {}) {
+  const { epicNumber, title = '', app = '', checks = [], fixIssue, evidence = [], apps = [] } = input
+  const hasApp = Boolean(app) || isSeveral(app, apps)
+  const list = checks.length ? checks : [hasApp ? `Open the app and try what "${title}" changed` : `Read the epic and check "${title}" did what it says`]
   return [
     CARD_MARKER,
     `## 🧪 Test card — ${title || `epic #${epicNumber}`}`,
     ...(fixIssue ? ['', `Re-test after the fix in #${fixIssue}.`] : []),
     '',
-    ...where,
+    ...cardWhere(input),
     '',
     ...(evidence.length
       ? [EVIDENCE_HEADING, '', ...evidenceLines(evidence, e => `- [${escapeLinkLabel(e.title)}](${e.url})${e.note ? ` — ${e.note}` : ''}`), '']
       : []),
     ...list.map(c => `- Check: ${c}`),
-    ...(app && crudChecked === false ? ['', NOT_CHECKED_LINE] : []),
+    ...notCheckedLines(input),
     '',
     `${okAsk('marks the test passed and closes the step', { notOk: '<what is wrong>' })}.`
   ].join('\n')
@@ -246,12 +275,38 @@ export function extractSummary(body = '', max = 400) {
  * The one mail per epic that is ready to test (#2518): app name first, what changed, numbered
  * steps, the one-click sign-in link (email-only, #2358). Plain text, no emojis. PURE.
  */
-export function buildTestMail({ epicNumber, title = '', app = '', staging = true, summary = '', checks = [], loginUrl = '', epicUrl = '', evidence = [] } = {}) {
-  const fallback = app ? `Try what "${title}" changed.` : `Check "${title}" on the epic.`
-  const steps = [...(app ? ['Open the link below and sign in.'] : []), ...(checks.length ? checks : [fallback])]
-  const subject = `${app ? `[${app}] ` : ''}Test: ${title || `epic #${epicNumber}`}`
+const NO_LOGIN = '(no sign-in link available)'
+
+/** Mail headline, subject tag, first step and sign-in lines for one app, several, or none (#5507). */
+function mailParts({ app = '', staging = true, loginUrl = '', apps = [], lookupFailed = false }) {
+  if (isSeveral(app, apps)) {
+    const names = apps.map(a => a.app).join(', ')
+    return {
+      tag: `[${names}] `,
+      headline: `Apps: ${names} (staging)`,
+      firstStep: ['Open one of the links below and sign in.'],
+      login: [...apps.map(a => `Open and sign in to ${a.app}: ${a.loginUrl || NO_LOGIN}`), '']
+    }
+  }
+  if (app) {
+    return {
+      tag: `[${app}] `,
+      headline: `App: ${app}${staging ? ' (staging)' : ' — no staging link yet'}`,
+      firstStep: ['Open the link below and sign in.'],
+      login: [`Open and sign in: ${loginUrl || NO_LOGIN}`, '']
+    }
+  }
+  return { tag: '', headline: lookupFailed ? LOOKUP_FAILED_LINE : NO_APP_LINE, firstStep: [], login: [] }
+}
+
+export function buildTestMail(input = {}) {
+  const { epicNumber, title = '', summary = '', checks = [], epicUrl = '', evidence = [] } = input
+  const parts = mailParts(input)
+  const fallback = parts.firstStep.length ? `Try what "${title}" changed.` : `Check "${title}" on the epic.`
+  const steps = [...parts.firstStep, ...(checks.length ? checks : [fallback])]
+  const subject = `${parts.tag}Test: ${title || `epic #${epicNumber}`}`
   const text = [
-    app ? `App: ${app}${staging ? ' (staging)' : ' — no staging link yet'}` : NO_APP_LINE,
+    parts.headline,
     '',
     'What changed:',
     summary || title,
@@ -262,7 +317,7 @@ export function buildTestMail({ epicNumber, title = '', app = '', staging = true
     'What to test:',
     ...steps.map((s, i) => `${i + 1}. ${s}`),
     '',
-    ...(app ? [`Open and sign in: ${loginUrl || '(no sign-in link available)'}`, ''] : []),
+    ...parts.login,
     'Reply on the epic: ok, or not ok: <what is wrong>',
     epicUrl
   ].join('\n')

@@ -47,7 +47,7 @@ runs:
         # One tiny headless call. `timeout` so a hung CLI can't eat the job's budget.
         OUT="$(timeout 120 claude -p 'Reply with exactly the two letters OK and nothing else.' --output-format text 2>&1)" || {
           echo "$OUT" | tail -n 20
-          echo "::error::The Claude CLI could not complete a one-line prompt with CLAUDE_CODE_OAUTH_TOKEN. Usual cause: the token expired or was revoked — mint a new one with \`claude setup-token\` and update the repo secret. (Output above.)"
+          echo "::error::The Claude CLI could not complete a one-line prompt with CLAUDE_CODE_OAUTH_TOKEN. Either the plan limit is reached (look for \"You've hit your … limit · resets …\" in the output above), or the token expired or was revoked — then mint a new one with \`claude setup-token\` and update the repo secret."
           exit 1
         }
         case "$OUT" in

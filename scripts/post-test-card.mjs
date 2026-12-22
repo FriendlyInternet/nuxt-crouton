@@ -108,15 +108,54 @@ export async function findFixDeployed({ epicNumber, subIssues = [], timeline, pu
   return { fixDeployed: false, reason: 'fix closed without a merge to main', fixIssue, fixClosedAt }
 }
 
-// No `app:`/`poc:` label → derive the app from what the PRs that put it on main deployed (#2748).
-async function derivedAppLabel(epic, main) {
-  if (!main?.onMain || !main.prs.length) return []
-  const files = []
-  for (const pr of main.prs) {
-    files.push(...(await gh(`/repos/${OWNER}/${NAME}/pulls/${pr.number}/files?per_page=100`)).map(f => f.filename))
+const listPrFiles = n => ghAll(`/repos/${OWNER}/${NAME}/pulls/${n}/files?per_page=100`).then(fs => fs.map(f => f.filename))
+
+/**
+ * No `app:`/`poc:` label → derive the app(s) from what the PRs that put it on main deployed
+ * (#2748). Every launched app (`apps/`) whose watch paths cover the changed files — or the one the
+ * epic text names (#5507). `failed: true` when the files were not read, so the card never claims
+ * "nothing to open" for a lookup that did not happen. listFiles(n) → filenames (all pages).
+ */
+export async function derivedApps(epic, main, { listFiles = listPrFiles, apps } = {}) {
+  if (!main?.onMain || !main.prs?.length) return { ids: [], failed: true }
+  try {
+    const files = []
+    for (const pr of main.prs) files.push(...(await listFiles(pr.number)))
+    const ids = deriveApps({ changedFiles: files, apps: apps || loadApps(), text: epic?.body || '' })
+    return { ids, failed: false }
+  } catch (err) {
+    console.warn(`::warning::app lookup failed: ${err.message}`)
+    return { ids: [], failed: true }
   }
-  const ids = deriveApps({ changedFiles: files, apps: loadApps(), text: epic.body || '' })
-  return ids.length === 1 ? [`app:${ids[0]}`] : []
+}
+
+/**
+ * Labels + lookup result → the card and mail inputs (#5507). An `app:`/`poc:` label wins; one
+ * derived app → today's single-app card; several → each listed; none → no app (or "couldn't work
+ * out" when the lookup failed). appInfo/loginLink are injectable for tests.
+ */
+export function cardInputs({ labels = [], lookup = { ids: [], failed: false }, appInfo: info = appInfo, loginLink: login = loginLink } = {}) {
+  const hasApp = labels.some(n => n.startsWith('app:') || n.startsWith('poc:'))
+  let base
+  let apps = []
+  let lookupFailed = false
+  if (hasApp) base = info(labels)
+  else if (lookup.ids.length === 1) base = info([...labels, `app:${lookup.ids[0]}`])
+  else if (lookup.ids.length > 1) {
+    base = info(labels)
+    apps = lookup.ids.map(id => info([`app:${id}`]))
+  } else {
+    base = info(labels)
+    lookupFailed = Boolean(lookup.failed)
+  }
+  const card = { ...base, apps, lookupFailed }
+  const mail = {
+    app: base.app,
+    loginUrl: login(base),
+    apps: apps.map(a => ({ app: a.app, staging: Boolean(a.stagingUrl), loginUrl: login(a) })),
+    lookupFailed
+  }
+  return { card, mail }
 }
 
 function appInfo(labels) {
@@ -201,10 +240,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     }
     if (!d.post) { console.log(`  #${e.number} skip — ${d.reason}`); continue }
     const hasApp = labels.some(n => n.startsWith('app:') || n.startsWith('poc:'))
-    const info = appInfo(hasApp ? labels : [...labels, ...await derivedAppLabel(e, main).catch(() => [])])
+    const lookup = hasApp ? { ids: [], failed: false } : await derivedApps(e, main)
+    const { card, mail } = cardInputs({ labels, lookup })
     const checks = extractChecks(e.body || '')
     const evidence = await gatherEvidence(e, subIssues, main).catch(err => { console.warn(`::warning::evidence skipped: ${err.message}`); return [] })
-    const body = buildCard({ epicNumber: e.number, title: e.title, ...info, checks, evidence, ...(d.retest ? { fixIssue } : {}) })
+    const body = buildCard({ epicNumber: e.number, title: e.title, ...card, checks, evidence, ...(d.retest ? { fixIssue } : {}) })
     console.log(`  #${e.number} ${APPLY ? 'POST' : 'would post'} test card — ${d.reason} · evidence: ${evidence.length} entries`)
     if (APPLY) {
       await gh(`/repos/${OWNER}/${NAME}/issues/${e.number}/comments`, { method: 'POST', body: JSON.stringify({ body }) })
@@ -216,8 +256,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       }
       await gh(`/repos/${OWNER}/${NAME}/issues/${e.number}/labels`, { method: 'POST', body: JSON.stringify({ labels: ['status:to-test'] }) })
       await sendMail(buildTestMail({
-        epicNumber: e.number, title: e.title, app: info.app, summary: extractSummary(e.body || ''),
-        checks, loginUrl: loginLink(info), epicUrl: e.html_url, evidence
+        epicNumber: e.number, title: e.title, summary: extractSummary(e.body || ''),
+        checks, epicUrl: e.html_url, evidence, ...mail
       })).catch(err => console.warn(`::warning::test mail failed: ${err.message}`))
     }
     posted++

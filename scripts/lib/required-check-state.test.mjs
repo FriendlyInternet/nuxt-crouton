@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isDone, requiredCheckState, liveCheckRuns, needsLiveFilter } from './required-check-state.mjs'
+import { isDone, requiredCheckState, liveCheckRuns, needsLiveFilter, settleGateState, runningGateRun } from './required-check-state.mjs'
 
 const R = (o) => ({ name: 'CI Gate', started_at: '2026-11-05T16:00:00Z', ...o })
 
@@ -101,4 +101,28 @@ test('needsLiveFilter: #2950 fixture still takes the read path and merges', () =
   const live = liveCheckRuns(fixture(), [wfA, wfB])
   assert.equal(requiredCheckState(live, 'CI Gate'), 'success')
   assert.equal(red(live), false)
+})
+
+// #5506 T1: CI Gate `needs:` every other CI job, so "no CI Gate check-run" is normal while CI runs.
+const CIW = (o) => ({ name: 'CI', status: 'completed', created_at: '2026-12-21T20:41:02Z', ...o })
+test('#5506 T1 settleGateState: missing + an unfinished CI run → pending', () => {
+  assert.equal(settleGateState('missing', [CIW({ status: 'queued' })]), 'pending')
+  assert.equal(settleGateState('missing', [CIW({ status: 'in_progress' })]), 'pending')
+})
+test('#5506 T1 settleGateState: missing + no runs / only finished runs → missing', () => {
+  assert.equal(settleGateState('missing', []), 'missing')
+  assert.equal(settleGateState('missing', undefined), 'missing')
+  assert.equal(settleGateState('missing', [CIW({}), CIW({ created_at: '2026-12-21T20:50:00Z' })]), 'missing')
+})
+test('#5506 T1 settleGateState: an unfinished run of another workflow (E2E) does not count', () =>
+  assert.equal(settleGateState('missing', [CIW({ name: 'E2E', status: 'in_progress' })]), 'missing'))
+test('#5506 T1 settleGateState: success and pending pass through unchanged', () => {
+  assert.equal(settleGateState('success', [CIW({ status: 'in_progress' })]), 'success')
+  assert.equal(settleGateState('pending', []), 'pending')
+})
+test('#5506 T1 runningGateRun: only the newest CI run decides', () => {
+  const old = CIW({ status: 'in_progress', run_started_at: '2026-12-21T20:00:00Z' })
+  const neu = CIW({ status: 'completed', run_started_at: '2026-12-21T21:00:00Z' })
+  assert.equal(runningGateRun([old, neu], 'CI'), null)
+  assert.equal(runningGateRun([neu, CIW({ status: 'queued', run_started_at: '2026-12-21T22:00:00Z' })], 'CI').status, 'queued')
 })

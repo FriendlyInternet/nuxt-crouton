@@ -87,6 +87,7 @@ File: `app/components/LayoutResponsiveRenderer.vue`
 | `width` | `number` | - | no | Simulate a container width (px) instead of measuring — for the device frame. |
 | `interactive` | `boolean` | `true` | no | Forwarded to `CroutonLayoutRenderer`: `false` = VIEW mode (no draggable splitter — a served layout, not an authoring surface). Default `true` keeps the breakpoint-author / editor behaviour. (#937) |
 | `bounded` | `boolean` | `false` | no | Forwarded to `CroutonLayoutRenderer` (#5222): the host is a fixed-height box (crouton-pages `PaneBlock`), so the view render fills it and each pane's block scrolls inside its pane instead of growing past the box. Default `false`. |
+| `inertBlocks` | `boolean` | `false` | no | Editor frame (#5468): block content is drawn but takes no tap/scroll/focus — `inert` + `pointer-events-none select-none` on each leaf; rails, splitter handles and the in-place handle stay live. Default `false`. |
 
 | Event | Payload |
 | --- | --- |

@@ -70,7 +70,7 @@ export function usePageLink(teamSlug?: MaybeRef<string | null>) {
 
   // Fetch published pages for the team (locale-resolved slugs). Same endpoint
   // useNavigation uses — shared cache key keeps this cheap.
-  const { data: pages, pending: isLoading, refresh } = useFetch(() => {
+  const pagesFetch = useFetch(() => {
     if (!team.value || RESERVED_PREFIXES.includes(team.value)) return null as any
     return `/api/teams/${team.value}/pages`
   }, {
@@ -79,6 +79,9 @@ export function usePageLink(teamSlug?: MaybeRef<string | null>) {
     default: () => [],
     transform: (data: any) => data?.data || data || []
   })
+  const { data: pages, pending: isLoading, refresh } = pagesFetch
+  // Nuxt's useFetch result is thenable: this waits for the first load (#5517)
+  const ready: Promise<void> = Promise.resolve(pagesFetch).then(() => undefined)
 
   // Refresh when the pages collection is mutated.
   useMutationListener((event) => {
@@ -136,6 +139,8 @@ export function usePageLink(teamSlug?: MaybeRef<string | null>) {
     /** Refetch the page list. */
     refresh,
     /** Current locale used for slug resolution. */
-    locale
+    locale,
+    /** Resolves once the page list has loaded (await it in an async setup to draw links on the server). */
+    ready
   }
 }

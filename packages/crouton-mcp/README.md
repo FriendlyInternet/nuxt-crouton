@@ -83,7 +83,6 @@ Validate a collection schema before generation.
 
 **Input:**
 - `schema` (object) - The schema object to validate
-- `options` (object, optional) - Validation options (hierarchy, translations)
 
 **Returns:** Validation result with errors and warnings.
 
@@ -148,7 +147,6 @@ When an AI assistant receives a request like "Create a products collection with 
 2. **Create a schema** based on the reference:
    ```json
    {
-     "id": { "type": "string", "meta": { "primaryKey": true } },
      "name": { "type": "string", "meta": { "required": true } },
      "price": { "type": "decimal", "meta": { "precision": 10, "scale": 2 } },
      "description": { "type": "text" }

@@ -15,6 +15,9 @@
  *     Opening a layout emits nothing.
  *  3. Remove checkpoint drops the checkpoint at that same mark.
  *
+ * The frame's blocks are inert (#5468): a tap on block content does nothing; the size
+ * buttons, slider, splitter handles, fold tabs and the per-block list stay live.
+ *
  * The widget-variant and collapse-motion pickers are hidden until 1b; saved values stay
  * in the data and are copied through on every edit.
  *
@@ -304,6 +307,7 @@ const frameScale = computed(() => {
         <CroutonLayoutResponsiveRenderer
           :tree="frameTree"
           :width="simWidth"
+          inert-blocks
           @expand="onExpand"
           @layout-change="onResize"
         />

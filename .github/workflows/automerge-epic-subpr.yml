@@ -192,6 +192,7 @@ jobs:
             const { decideEpicMerge, readMainRuns, reportLine } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
             const { reviewState, countedReviewState /* #5002 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/build-review-state.mjs`)
             const { okWaitingNote, okVoidedNote } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ok-reply.mjs`)
+            const { settleMissingGate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ci-missing-note.mjs`)
             if (!shouldRunOnEvent(context.eventName, context.payload)) {
               core.info(`skip: ${context.eventName}/${context.payload.action} label=${context.payload.label?.name}`)
               return
@@ -327,21 +328,10 @@ jobs:
               // 'pending' → the check_suite trigger re-fires this when it completes.
               // 'missing' → the workflow never started (a dropped event); say so loudly
               // once, so the PR is visibly stalled rather than silently merged unchecked.
-              const checkState = await requiredCheckState(checkRuns)
-              if (checkState !== 'success') {
-                if (checkState === 'missing') {
-                  core.warning(`#${pull_number}: '${REQUIRED_CHECK}' never reported for ${pr.head.sha.slice(0, 8)} — CI likely never triggered (#1698).`)
-                  const marker = '<!-- automerge-ci-missing -->'
-                  const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pull_number, per_page: 100 })
-                  if (!comments.some(c => (c.body || '').includes(marker))) {
-                    await github.rest.issues.createComment({ owner, repo, issue_number: pull_number,
-                      body: `${marker}\n<!-- pipeline-note -->\n⏸️ **Not auto-merged — \`${REQUIRED_CHECK}\` never reported.**\n\n`
-                        + `No \`${REQUIRED_CHECK}\` check-run exists for \`${pr.head.sha.slice(0, 8)}\`, so typecheck and tests have not run on this code. That is *not* the same as passing — auto-merge treated absence as success once before and a build break reached \`main\` (#1668), which is why this gate exists (#1698).\n\n`
-                        + `**Fix:** GitHub intermittently drops \`pull_request\` events. Push any commit (an empty one works: \`git commit --allow-empty\`) to fire a \`synchronize\` event — checks then run normally and this merges itself.\n\n`
-                        + '<sub>🤖 agent pipeline (CI) · auto-merge presence gate (#1698)</sub>' })
-                  }
-                }
-              }
+              // #5506: an unfinished CI run means CI Gate has not reported YET → 'pending', no note.
+              let checkState = await requiredCheckState(checkRuns)
+              if (checkState === 'missing') checkState = await settleMissingGate({ github, core: pcore, owner, repo, pull_number, sha: pr.head.sha, checkName: REQUIRED_CHECK })
+              if (checkState === 'missing') core.warning(`#${pull_number}: '${REQUIRED_CHECK}' never reported for ${pr.head.sha.slice(0, 8)} — CI likely never triggered (#1698).`)
 
               // Owner go (#2832): an owner `ok` (or legacy lgtm) on the PR, with no non-merge
               // commit after it, releases the shared-code pause and the epic → main hold.

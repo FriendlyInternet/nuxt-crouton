@@ -44,16 +44,18 @@ export function planAcceptance({ committedFiles }) {
 
 // Hand-written packages/ LOGIC that landed with no test file (#1885). Scoped deliberately: only
 // .ts/.mjs/.js under packages/, excluding the tests themselves, i18n locale JSON (a label-only
-// change must NOT be held — #1874), and .vue (a visual change answers to the UI gate, not this one).
+// change must NOT be held — #1874), and .vue (a visual change answers to the UI gate, not this one);
+// and files `no-test-needed.mjs` lists as holding nothing to test (#5508), passed in as `noLogicFiles`.
 const LOGIC_RE = /^packages\/[^/]+\/.*\.(ts|mjs|js)$/;
 const TEST_RE = /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\./;
 
 // #3411: judged over the WHOLE PR (this run's commits + `prFiles`), not just the last commit — a
 // revision that touches only code on a PR that already has its test is not "missing a test".
-export function planTestsGate({ committedFiles, prFiles }) {
+export function planTestsGate({ committedFiles, prFiles, noLogicFiles }) {
   const files = [...new Set([...(committedFiles || []), ...(prFiles || [])]
     .map((f) => String(f).trim()).filter(Boolean))];
-  const pkgLogic = files.filter((f) => LOGIC_RE.test(f) && !TEST_RE.test(f));
+  const skip = new Set((noLogicFiles || []).map((f) => String(f).trim()).filter(Boolean));
+  const pkgLogic = files.filter((f) => LOGIC_RE.test(f) && !TEST_RE.test(f) && !skip.has(f));
   const testFiles = files.filter((f) => TEST_RE.test(f));
   return { pkgLogic, testFiles, missing: pkgLogic.length > 0 && testFiles.length === 0 };
 }
@@ -189,7 +191,7 @@ export function readFileList(p) {
 // "Nothing found" is a RESULT (empty value), never an error.
 //
 //   pi-finish.mjs session <dir>              → the newest *.jsonl path, or nothing
-//   pi-finish.mjs plan <committed-files.txt> → APP_DIR= / PKG_LOGIC= / TEST_FILES= / TESTS_MISSING=
+//   pi-finish.mjs plan <committed-files.txt> [<pr-files.txt>] [<no-logic-files.txt>] → APP_DIR= / PKG_LOGIC= / TEST_FILES= / TESTS_MISSING=
 //   pi-finish.mjs typecheck <acc.log> <tc-exit> <app-dir> <committed.txt> <pr-files.txt> <groups.json>
 //     → ACCEPT= / ACCEPT_MSG= / IN_DIFF= / NOT_IN_DIFF=, and writes every not-in-diff group (uncapped,
 //       sorted) to <groups.json> — the 3-ticket cap applies later, to NEW tickets only (#3249).
@@ -201,7 +203,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } else if (cmd === 'plan') {
       const committedFiles = readFileList(arg);
       const { appDir } = planAcceptance({ committedFiles });
-      const { pkgLogic, testFiles, missing } = planTestsGate({ committedFiles, prFiles: readFileList(arg2) });
+      const { pkgLogic, testFiles, missing } = planTestsGate({
+        committedFiles, prFiles: readFileList(arg2), noLogicFiles: readFileList(arg3),
+      });
       process.stdout.write(
         `APP_DIR=${appDir || ''}\n`
         + `PKG_LOGIC=${pkgLogic.length}\n`
@@ -229,7 +233,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       );
       for (const e of r.inDiff.slice(0, 15)) console.error(`${e.file}(${e.line},${e.col}): error ${e.code}: ${e.text}`);
     } else {
-      console.error('usage: pi-finish.mjs session <dir> | plan <committed-files.txt> [<pr-files.txt>] | typecheck <acc.log> <tc-exit> <app-dir> <committed.txt> <pr-files.txt> <groups.json>');
+      console.error('usage: pi-finish.mjs session <dir> | plan <committed-files.txt> [<pr-files.txt>] [<no-logic-files.txt>] | typecheck <acc.log> <tc-exit> <app-dir> <committed.txt> <pr-files.txt> <groups.json>');
       process.exit(2);
     }
   } catch (e) {

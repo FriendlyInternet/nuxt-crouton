@@ -95,3 +95,14 @@ test('the step after Publish result asks automerge for this PR, only on a non-re
   assert.match(run, /--argjson i "\$PR"/)
   assert.match(run, /\|\| echo "::warning::/)
 })
+
+// covers: T2 (#5498)
+test('capture opens an app without a sign-in (reviewLogin: false) with no login arguments', () => {
+  const capture = step('Capture + post review-surface evidence').block
+  const token = capture.indexOf('AUTH=(--preview-token "$TOKEN")')
+  const reset = capture.indexOf(`[ "$(jq -r '.reviewLogin == false' "$WORKSPACE/$APP/deploy.config.json" 2>/dev/null)" != "true" ] || AUTH=()`)
+  const call = capture.indexOf('node scripts/capture-review-surfaces.mjs')
+  assert.ok(token >= 0, 'preview-token branch exists')
+  assert.ok(reset > token, 'AUTH is reset after the preview-token branch')
+  assert.ok(call > reset, 'and before the capture call')
+})

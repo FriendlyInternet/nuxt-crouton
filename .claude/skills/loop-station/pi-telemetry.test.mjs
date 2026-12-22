@@ -255,4 +255,15 @@ test('#5478 T4: turns but no tool calls/skill loads → prints trace, writes usa
   assert.match(fs.readFileSync(out, 'utf8'), /^usage=\{"input":1,"output":2,"cacheRead":3,"cacheWrite":4,"turns":1\}\n$/)
 })
 
+// #5503: the ticket-revise loop starts pi once per ticket into ONE --session-dir → one file each.
+test('#5503: two top-level session files → one usage line with their sum', () => {
+  const d = tmp()
+  fs.writeFileSync(path.join(d, '2026-12-21T10-00-00_a.jsonl'), mainLine({ input: 100, output: 20, cacheRead: 1000, cacheWrite: 50 }) + '\n')
+  fs.writeFileSync(path.join(d, '2026-12-21T10-05-00_b.jsonl'), mainLine({ input: 10, output: 5, cacheRead: 7, cacheWrite: 3 }) + '\n')
+  const out = path.join(tmp(), 'gh-out')
+  fs.writeFileSync(out, '')
+  runCli(d, out)
+  assert.equal(fs.readFileSync(out, 'utf8'), 'usage={"input":110,"output":25,"cacheRead":1007,"cacheWrite":53,"turns":2}\n')
+})
+
 console.log(`\npi-telemetry adapter: ${passed} tests passed`)
