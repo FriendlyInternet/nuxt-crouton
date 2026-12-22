@@ -27,7 +27,7 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
     schema: {
       name: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Name', showInTable: true, sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Name', sortable: true }
       },
       description: {
         type: 'text',
@@ -62,11 +62,11 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
     schema: {
       name: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Product Name', showInTable: true, sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Product Name', sortable: true }
       },
       sku: {
         type: 'string',
-        meta: { unique: true, label: 'SKU', showInTable: true }
+        meta: { unique: true, label: 'SKU' }
       },
       description: {
         type: 'text',
@@ -74,7 +74,7 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
       },
       price: {
         type: 'decimal',
-        meta: { required: true, precision: 10, scale: 2, min: 0, showInTable: true, sortable: true }
+        meta: { required: true, precision: 10, scale: 2, min: 0, sortable: true }
       },
       compareAtPrice: {
         type: 'decimal',
@@ -82,7 +82,7 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
       },
       inStock: {
         type: 'boolean',
-        meta: { default: true, showInTable: true }
+        meta: { default: true }
       },
       quantity: {
         type: 'number',
@@ -91,7 +91,7 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
       categoryId: {
         type: 'string',
         refTarget: 'categories',
-        meta: { label: 'Category', showInTable: true, filterable: true }
+        meta: { label: 'Category' }
       },
       images: {
         type: 'json',
@@ -107,11 +107,11 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
     schema: {
       title: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Title', showInTable: true, sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Title', sortable: true }
       },
       slug: {
         type: 'string',
-        meta: { required: true, unique: true, label: 'URL Slug', showInTable: true }
+        meta: { required: true, unique: true, label: 'URL Slug' }
       },
       content: {
         type: 'text',
@@ -123,21 +123,22 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
       },
       published: {
         type: 'boolean',
-        meta: { default: false, showInTable: true }
+        meta: { default: false }
       },
       publishedAt: {
         type: 'date',
-        meta: { showInTable: true, sortable: true }
+        meta: { sortable: true }
       },
       authorId: {
         type: 'string',
         refTarget: 'users',
-        meta: { label: 'Author', showInTable: true }
+        refScope: 'external',
+        meta: { label: 'Author' }
       },
       categoryId: {
         type: 'string',
         refTarget: 'categories',
-        meta: { label: 'Category', filterable: true }
+        meta: { label: 'Category' }
       },
       featuredImage: {
         type: 'string',
@@ -153,7 +154,7 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
     schema: {
       title: {
         type: 'string',
-        meta: { required: true, maxLength: 255, label: 'Task Title', showInTable: true, sortable: true }
+        meta: { required: true, maxLength: 255, label: 'Task Title', sortable: true }
       },
       description: {
         type: 'text',
@@ -161,29 +162,32 @@ const TEMPLATES: Record<string, { description: string, schema: Record<string, an
       },
       status: {
         type: 'string',
-        meta: { required: true, default: 'pending', label: 'Status', showInTable: true, filterable: true }
+        meta: { required: true, default: 'pending', label: 'Status' }
       },
       priority: {
         type: 'string',
-        meta: { default: 'medium', label: 'Priority', showInTable: true, filterable: true }
+        meta: { default: 'medium', label: 'Priority' }
       },
       dueDate: {
         type: 'date',
-        meta: { label: 'Due Date', showInTable: true, sortable: true }
+        meta: { label: 'Due Date', sortable: true }
       },
       assigneeId: {
         type: 'string',
         refTarget: 'users',
-        meta: { label: 'Assignee', showInTable: true }
+        refScope: 'external',
+        meta: { label: 'Assignee' }
       },
       tags: {
         type: 'array'
       },
       checklist: {
         type: 'repeater',
-        children: {
-          item: { type: 'string', meta: { required: true } },
-          completed: { type: 'boolean', meta: { default: false } }
+        meta: {
+          properties: {
+            item: { type: 'string', required: true },
+            completed: { type: 'boolean' }
+          }
         }
       }
     }

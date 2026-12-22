@@ -53,8 +53,8 @@ renderer accepts any of these shapes:
 - a flat map `{ "name": { "type": "string" }, ... }` (pass `--collection <name>`).
 
 Each field follows the crouton schema (see the `crouton` skill): `type`, optional `meta`
-(`required`, `unique`, `primaryKey`, `default`, `precision`/`scale`, `options` +
-`displayAs`, `optionsCollection`…), `translatable`, and `refTarget`/`refScope` for relations.
+(`required`, `unique`, `default`, `precision`/`scale`, `options` +
+`displayAs`, `optionsCollection`, `translatable`…), and `refTarget`/`refScope` for relations.
 
 ## Step 2 — Render the review
 ```bash
@@ -116,5 +116,5 @@ hide the problem instead of showing it.
 ## Conventions
 - One review per collection; re-render after every schema edit so the artifact never drifts.
 - The field table is the source of truth for review — keep it honest (mirror the actual JSON,
-  including primary keys 🔑, `unique`, defaults, and every relationship).
+  including `unique`, defaults, and every relationship).
 - Keep it focused on the one collection under discussion.

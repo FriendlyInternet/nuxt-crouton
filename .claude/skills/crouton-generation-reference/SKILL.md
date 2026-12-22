@@ -37,7 +37,6 @@ Shape (each top-level key is a field name):
 
 ```json
 {
-  "id":         { "type": "string",  "meta": { "primaryKey": true } },
   "name":       { "type": "string",  "meta": { "required": true, "maxLength": 255, "translatable": true } },
   "price":      { "type": "decimal", "meta": { "precision": 10, "scale": 2 } },
   "categoryId": { "type": "string",  "refTarget": "categories" },
