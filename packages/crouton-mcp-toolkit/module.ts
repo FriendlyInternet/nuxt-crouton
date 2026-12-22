@@ -25,8 +25,8 @@ import {
   resolveToolkitSetup,
   toolkitAuthInputs,
   type ToolkitSetupPlan
-} from './lib/pages-handler'
-import { resolveAiReady, type AiReadyConfig } from './lib/ai-ready'
+} from './lib/pages-handler.ts'
+import { resolveAiReady, type AiReadyConfig } from './lib/ai-ready.ts'
 
 export const name = '@fyit/crouton-mcp-toolkit'
 export const version = '0.1.0'
