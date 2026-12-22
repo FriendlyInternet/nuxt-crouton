@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-22T06:20:15Z",
-  "data_commit": "7941391265edf309d9ec8ea2888d89502e841851",
+  "data_commit": "00976f4981f1ede69b1d35bf628c4eae2279ff13",
   "gh_calls": {
     "by_hour": {
       "2026-12-16T00": {
@@ -2249,19 +2249,44 @@
       },
       "2026-12-22T06": {
         "by_workflow": {
-          "automerge-epic-subpr": 123,
+          "automerge-epic-subpr": 181,
+          "build-review": 81,
           "deploy-apps": 0,
           "deploy-pocs": 0,
-          "on-pr-close": 0,
-          "preview-screenshot": 3,
+          "on-comment": 40,
+          "on-issue-close": 27,
+          "on-pr-close": 6,
+          "pipeline-metrics": 64,
+          "preview-screenshot": 9,
           "release": 0,
           "sync-changelogs": 6
         },
-        "core": 126,
+        "core": 383,
+        "graphql": 2,
+        "other": 28,
+        "search": 1,
+        "total": 414
+      },
+      "2026-12-22T07": {
+        "by_workflow": {
+          "automerge-epic-subpr": 194,
+          "build-review": 30,
+          "deploy-apps": 0,
+          "deploy-pocs": 0,
+          "loop-station-inventory": 6,
+          "on-comment": 29,
+          "on-issue-close": 15,
+          "on-pr-close": 6,
+          "preview-screenshot": 37,
+          "release": 0,
+          "verify-fix-evidence": 1,
+          "work-issue-pidev": 98
+        },
+        "core": 363,
         "graphql": 0,
-        "other": 6,
-        "search": 0,
-        "total": 132
+        "other": 50,
+        "search": 3,
+        "total": 416
       }
     },
     "by_week": {
@@ -3032,25 +3057,25 @@
       },
       "2026-W52": {
         "automerge-epic-subpr": {
-          "core": 1689,
+          "core": 1941,
           "graphql": 0,
-          "jobs": 142,
+          "jobs": 169,
           "other": 0,
-          "paged": 1,
+          "paged": 2,
           "refused": 0,
           "search": 0,
-          "total": 1689,
+          "total": 1941,
           "w": 0
         },
         "build-review": {
-          "core": 346,
+          "core": 436,
           "graphql": 0,
-          "jobs": 40,
-          "other": 93,
-          "paged": 83,
+          "jobs": 50,
+          "other": 114,
+          "paged": 113,
           "refused": 0,
           "search": 0,
-          "total": 439,
+          "total": 550,
           "w": 0
         },
         "decompose-on-issue-pidev": {
@@ -3067,7 +3092,7 @@
         "deploy-apps": {
           "core": 0,
           "graphql": 0,
-          "jobs": 62,
+          "jobs": 75,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3078,7 +3103,7 @@
         "deploy-pocs": {
           "core": 0,
           "graphql": 0,
-          "jobs": 119,
+          "jobs": 147,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3108,65 +3133,76 @@
           "total": 205,
           "w": 0
         },
-        "on-comment": {
-          "core": 501,
+        "loop-station-inventory": {
+          "core": 0,
           "graphql": 0,
-          "jobs": 62,
-          "other": 89,
-          "paged": 94,
+          "jobs": 1,
+          "other": 6,
+          "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 590,
+          "total": 6,
+          "w": 0
+        },
+        "on-comment": {
+          "core": 568,
+          "graphql": 2,
+          "jobs": 72,
+          "other": 89,
+          "paged": 104,
+          "refused": 0,
+          "search": 0,
+          "total": 659,
           "w": 0
         },
         "on-issue-close": {
-          "core": 79,
+          "core": 117,
           "graphql": 0,
-          "jobs": 22,
+          "jobs": 35,
           "other": 0,
           "paged": 0,
           "refused": 0,
-          "search": 4,
-          "total": 83,
+          "search": 8,
+          "total": 125,
           "w": 0
         },
         "on-pr-close": {
-          "core": 5,
+          "core": 17,
           "graphql": 0,
-          "jobs": 8,
+          "jobs": 17,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 5,
+          "total": 17,
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 1109,
+          "core": 1173,
           "graphql": 0,
-          "jobs": 30,
+          "jobs": 31,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 1109,
+          "total": 1173,
           "w": 0
         },
         "preview-screenshot": {
-          "core": 141,
+          "core": 179,
           "graphql": 0,
-          "jobs": 37,
-          "other": 20,
-          "paged": 18,
+          "jobs": 47,
+          "other": 25,
+          "paged": 23,
           "refused": 0,
           "search": 0,
-          "total": 161,
-          "w": 182
+          "total": 204,
+          "w": 234
         },
         "release": {
           "core": 0,
           "graphql": 0,
-          "jobs": 7,
+          "jobs": 11,
           "other": 0,
           "paged": 0,
           "refused": 0,
@@ -3219,14 +3255,14 @@
           "w": 0
         },
         "verify-fix-evidence": {
-          "core": 34,
+          "core": 35,
           "graphql": 0,
-          "jobs": 34,
+          "jobs": 35,
           "other": 0,
-          "paged": 34,
+          "paged": 35,
           "refused": 0,
           "search": 0,
-          "total": 34,
+          "total": 35,
           "w": 0
         },
         "weekly": {
@@ -3241,14 +3277,14 @@
           "w": 1813
         },
         "work-issue-pidev": {
-          "core": 1105,
+          "core": 1163,
           "graphql": 0,
-          "jobs": 78,
-          "other": 434,
-          "paged": 158,
+          "jobs": 82,
+          "other": 474,
+          "paged": 164,
           "refused": 0,
           "search": 0,
-          "total": 1539,
+          "total": 1637,
           "w": 0
         }
       }
@@ -16458,15 +16494,15 @@
           "runs": 20
         },
         "deploy-apps.yml/deploy (velo, staging, https://velo.pmcp.dev, https://velo.friendlyinter.net, @fyit/crouton-core ... / Deploy velo (staging)": {
-          "failed": 1,
-          "failed_alone": 1,
+          "failed": 0,
+          "failed_alone": 0,
           "failed_no_pr": 0,
           "failed_with_others": 0,
           "green_new_sha": 0,
-          "green_on_rerun": 1,
+          "green_on_rerun": 2,
           "green_same_sha": 0,
-          "never_green": 1,
-          "rate": 0.05,
+          "never_green": 0,
+          "rate": 0,
           "runs": 20
         },
         "deploy-apps.yml/detect": {
@@ -16530,15 +16566,15 @@
           "runs": 20
         },
         "deploy-pocs.yml/deploy (crate, staging, https://crate-staging.pmcp.dev, https://crate.pmcp.dev, @fyit/crouton-cor... / Deploy crate (staging)": {
-          "failed": 1,
-          "failed_alone": 1,
+          "failed": 0,
+          "failed_alone": 0,
           "failed_no_pr": 0,
           "failed_with_others": 0,
           "green_new_sha": 0,
-          "green_on_rerun": 0,
+          "green_on_rerun": 1,
           "green_same_sha": 0,
-          "never_green": 1,
-          "rate": 0.0667,
+          "never_green": 0,
+          "rate": 0,
           "runs": 15
         },
         "deploy-pocs.yml/deploy (crouton-builder, staging, https://crouton-builder.pmcp.dev, @fyit/crouton-core @fyit/crou... / Deploy crouton-builder (staging)": {
@@ -16578,15 +16614,15 @@
           "runs": 8
         },
         "deploy-pocs.yml/deploy (pins, staging, https://pins.pmcp.dev, @fyit/crouton-core @fyit/crouton-auth @fyit/crouton... / Deploy pins (staging)": {
-          "failed": 1,
-          "failed_alone": 1,
+          "failed": 0,
+          "failed_alone": 0,
           "failed_no_pr": 0,
           "failed_with_others": 0,
           "green_new_sha": 0,
-          "green_on_rerun": 0,
+          "green_on_rerun": 1,
           "green_same_sha": 0,
-          "never_green": 1,
-          "rate": 0.0714,
+          "never_green": 0,
+          "rate": 0,
           "runs": 14
         },
         "deploy-pocs.yml/deploy (status, staging, https://status.pmcp.dev, @fyit/crouton-core @fyit/crouton-auth @fyit/cro... / Deploy status (staging)": {
@@ -17610,10 +17646,10 @@
           "workflow_rate": 0.0245
         },
         "deploys": {
-          "failed": 3,
+          "failed": 0,
           "runs": 71,
           "schedule_total": 0,
-          "workflow_rate": 0.0423
+          "workflow_rate": 0
         },
         "fixing": {
           "failed": 0,
@@ -17669,8 +17705,8 @@
           "runs": 4
         },
         "deploy-apps.yml": {
-          "failed": 1,
-          "rate": 0.0455,
+          "failed": 0,
+          "rate": 0,
           "runs": 22
         },
         "deploy-docs.yml": {
@@ -17679,8 +17715,8 @@
           "runs": 10
         },
         "deploy-pocs.yml": {
-          "failed": 2,
-          "rate": 0.0833,
+          "failed": 0,
+          "rate": 0,
           "runs": 24
         },
         "deploy-themes-playground.yml": {
