@@ -15,11 +15,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^1.1.4",
     "@fyit/crouton-devtools": "workspace:*",
     "@fyit/crouton-themes": "workspace:*",
     "@nuxt/ui": "catalog:",
-    "@vue-flow/core": "^1.41.2",
     "nuxt": "catalog:",
     "nuxt-charts": "^2.2.3",
     "vue": "catalog:",
