@@ -104,7 +104,46 @@ function toCroutonLocale(entry: string | CroutonLocaleObject): CroutonLocale {
     code,
     name: localeName(given),
     file: given.file || `${code}.json`,
-    language: given.language || code,
+    language: localeLanguage(given, []),
+  }
+}
+
+/**
+ * The `language` (`<html lang>` / `og:locale`) for one locale entry: its own
+ * `language`, else the one the app's `crouton.config.js` gives for that code,
+ * else the code itself.
+ */
+export function localeLanguage(entry: CroutonLocaleObject, appLocales: CroutonLocale[]): string {
+  return entry.language || appLocales.find(l => l.code === entry.code)?.language || entry.code
+}
+
+/**
+ * A copy of one layer's `i18n.locales` list with `language` filled into every
+ * object entry (other keys kept as is). Plain-string entries are left alone —
+ * @nuxtjs/i18n sets their language itself.
+ */
+export function withLocaleLanguages<T>(locales: T[], appLocales: CroutonLocale[] = getCroutonLocales()): T[] {
+  return locales.map((entry) => {
+    if (!entry || typeof entry !== 'object' || typeof (entry as unknown as CroutonLocaleObject).code !== 'string') return entry
+    const obj = entry as unknown as CroutonLocaleObject
+    return { ...obj, language: localeLanguage(obj, appLocales) } as T
+  })
+}
+
+/**
+ * Fill `language` into every layer's own `i18n.locales` list (#5553).
+ * @nuxtjs/i18n keeps the first layer's entry per code — usually the app's own
+ * generated `{ code, file }` list — so without this `<html lang>` fell back to
+ * the default language on every page.
+ */
+export function fillLayerLocaleLanguages(
+  layers: readonly { config?: { i18n?: { locales?: unknown[] } } }[],
+  appLocales: CroutonLocale[] = getCroutonLocales(),
+): void {
+  for (const layer of layers) {
+    const i18n = layer.config?.i18n
+    if (!i18n || !Array.isArray(i18n.locales)) continue
+    i18n.locales = withLocaleLanguages(i18n.locales, appLocales)
   }
 }
 

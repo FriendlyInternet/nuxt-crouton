@@ -194,6 +194,10 @@ defaultLocale: 'nl',
 - Each locale also carries a `language` (default: its code) — the value `<html lang>`
   and `og:locale` are built from (via @nuxtjs/seo's site config, #4417). Set
   `{ code: 'nl', language: 'nl-BE' }` for a region-specific `lang` and an `og:locale`.
+  Since #5553 crouton-i18n also fills `language` into every layer's own `i18n.locales`
+  list (including the generated `{ code, file }` lists) at build time, in a
+  `modules:before` hook (`fillLayerLocaleLanguages()`), using the same rule: the
+  entry's own `language`, else the one `crouton.config.js` gives for that code, else the code.
 - The **base/required locale** in translation inputs (`CroutonI18nInput`,
   `FormTranslatableOptionItem`, etc.) — the tab marked `*`, the fallback source,
   and the value mirrored to a collection's root field — follows the configured
