@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { LocaleObject } from '@nuxtjs/i18n'
-import { getCroutonLocales, getCroutonDefaultLocale, getLayerLocales } from './config-utils.ts'
+import { useNuxt } from 'nuxt/kit'
+import { getCroutonLocales, getCroutonDefaultLocale, getLayerLocales, fillLayerLocaleLanguages } from './config-utils.ts'
 
 const currentDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -40,6 +41,16 @@ export default defineNuxtConfig({
 
   // Add i18n module
   modules: ['@nuxtjs/i18n'],
+
+  // Fill `language` into every layer's own `i18n.locales` (e.g. a site's
+  // generated `{ code, file }` list) before any module — @nuxtjs/i18n included,
+  // whichever layer lists it — reads them; else `<html lang>` falls back to the
+  // default language (#5553).
+  hooks: {
+    'modules:before'() {
+      fillLayerLocaleLanguages(useNuxt().options._layers)
+    },
+  },
   $meta: {
     description: 'i18n addon layer for FYIT collections',
     name: 'crouton-i18n'

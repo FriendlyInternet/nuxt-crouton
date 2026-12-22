@@ -1,4 +1,12 @@
 {
   "stagingUrl": "https://collection-pages.pmcp.dev",
-  "layerPackages": "@fyit/crouton-core @fyit/crouton-i18n @fyit/crouton-editor @fyit/crouton-pages @fyit/crouton-layout"
+  "layerPackages": "@fyit/crouton-core @fyit/crouton-i18n @fyit/crouton-editor @fyit/crouton-pages @fyit/crouton-layout",
+  "smoke": {
+    "reads": [
+      { "path": "/test1/en/topics", "expectStatus": 200, "expectIncludes": " lang=\"en\"" },
+      { "path": "/test1/fr/topics", "expectStatus": 200, "expectIncludes": " lang=\"fr\"" },
+      { "path": "/test1/es/topics", "expectStatus": 200, "expectIncludes": " lang=\"es\"" },
+      { "path": "/test1/it/topics", "expectStatus": 200, "expectIncludes": " lang=\"it\"" }
+    ]
+  }
 }
