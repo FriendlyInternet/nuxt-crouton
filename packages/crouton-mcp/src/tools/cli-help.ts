@@ -30,7 +30,7 @@ crouton generate <layer> <collection> [options]
 | \`--dialect <sqlite>\` | Database dialect (only sqlite is supported; default: sqlite) |
 | \`--hierarchy\` | Enable tree structure |
 | \`--force\` | Overwrite existing files |
-| \`--no-translations\` | Skip i18n fields |
+| \`--noTranslations\` | Skip i18n fields |
 | \`--dry-run\` | Preview without writing |
 
 **Example:**

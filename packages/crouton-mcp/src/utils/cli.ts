@@ -2,14 +2,14 @@
  * CLI execution utilities for running crouton commands
  */
 
-import { exec } from 'node:child_process'
-import { promisify } from 'node:util'
+import { execFile } from 'node:child_process'
+import { promisify, stripVTControlCharacters } from 'node:util'
 import { writeFile, unlink, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 
-const execAsync = promisify(exec)
+const execFileAsync = promisify(execFile)
 
 export interface ExecResult {
   stdout: string
@@ -35,13 +35,15 @@ export async function execCrouton(
 ): Promise<ExecResult> {
   const { timeout = 60000, cwd = process.cwd() } = options
 
-  const command = `npx crouton-generate ${args.join(' ')}`
-
   try {
-    const { stdout, stderr } = await execAsync(command, {
+    // execFile, not exec: arguments reach the CLI as-is, never through a shell,
+    // so a layer or collection name cannot run commands.
+    // CONSOLA_LEVEL=3 keeps the CLI's info/warn lines (e.g. "Removed …") that
+    // consola would otherwise hide in a non-TTY or test environment.
+    const { stdout, stderr } = await execFileAsync('npx', ['crouton-generate', ...args], {
       timeout,
       cwd,
-      env: { ...process.env, FORCE_COLOR: '0' }
+      env: { ...process.env, FORCE_COLOR: '0', CONSOLA_LEVEL: '3' }
     })
 
     return {
@@ -57,6 +59,16 @@ export async function execCrouton(
       exitCode: execError.code || 1
     }
   }
+}
+
+/**
+ * Join stdout and stderr (the CLI writes warnings such as rollback's
+ * "Would remove …" lines to stderr) and strip colour codes.
+ */
+export function combinedOutput(result: Pick<ExecResult, 'stdout' | 'stderr'>): string {
+  return stripVTControlCharacters(
+    [result.stdout, result.stderr].filter(part => part && part.length > 0).join('\n')
+  )
 }
 
 /**
@@ -94,7 +106,7 @@ export function buildGenerateArgs(
   schemaPath: string,
   options: GenerateOptions = {}
 ): string[] {
-  const args = [layer, collection, `--fields-file=${schemaPath}`]
+  const args = ['generate', layer, collection, `--fields-file=${schemaPath}`]
 
   if (options.dialect) {
     args.push(`--dialect=${options.dialect}`)
@@ -105,7 +117,7 @@ export function buildGenerateArgs(
   }
 
   if (options.noTranslations) {
-    args.push('--no-translations')
+    args.push('--noTranslations')
   }
 
   if (options.force) {
@@ -117,7 +129,7 @@ export function buildGenerateArgs(
   }
 
   if (options.noDb) {
-    args.push('--no-db')
+    args.push('--noDb')
   }
 
   return args
@@ -134,7 +146,7 @@ export async function runCli(
 
   return {
     success: result.exitCode === 0,
-    output: result.stdout || result.stderr,
+    output: combinedOutput(result),
     error: result.exitCode !== 0 ? result.stderr : undefined
   }
 }

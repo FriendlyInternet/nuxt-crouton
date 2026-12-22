@@ -47,9 +47,14 @@ export async function handleDryRun(args: {
     await fs.unlink(schemaPath).catch(() => {})
 
     if (result.success) {
-      // Parse output to extract file list
-      const lines = result.output.split('\n')
-      const files = lines.filter(line => line.includes('Would create:') || line.includes('→'))
+      // The generator lists each file as "• <path>" at column 0; indented
+      // "   • …" lines are notes, and "• Would …" lines are steps, not files.
+      const files = result.output
+        .split('\n')
+        .filter(line => /^• /.test(line))
+        .map(line => line.replace(/^• /, '').trim())
+        .filter(line => !line.startsWith('Would'))
+        .map(line => line.replace(/\s+\[PLACEHOLDER\]$/, '').replace(/\s+\([^)]*\)$/, ''))
 
       return {
         success: true,

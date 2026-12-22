@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import {
   execCrouton,
+  combinedOutput,
   writeTempSchema,
   cleanupTempSchema,
   buildGenerateArgs,
@@ -24,9 +25,14 @@ export interface GenerateResult {
   command: string
   output: string
   error?: string
-  generatedPath: string
+  /** The collection folder the generator wrote; absent on failure or dry run. */
+  generatedPath?: string
   dryRun: boolean
 }
+
+// The generator pluralises the collection name, so the folder is read from
+// its own success line rather than guessed here.
+const SUCCESS_LINE = /Successfully generated collection '([^']+)' in layer '([^']+)'/
 
 /**
  * Handle generate_collection tool call
@@ -46,24 +52,26 @@ export async function handleGenerateCollection(
     // Execute crouton CLI
     const command = `npx crouton-generate ${args.join(' ')}`
     const result = await execCrouton(args)
+    const output = combinedOutput(result)
+    const dryRun = options.dryRun ?? false
 
     if (result.exitCode !== 0) {
       return {
         success: false,
         command,
-        output: result.stdout,
+        output,
         error: result.stderr || 'Generation failed with unknown error',
-        generatedPath: `layers/${layer}/collections/${collection}/`,
-        dryRun: options.dryRun ?? false
+        dryRun
       }
     }
 
+    const match = dryRun ? null : output.match(SUCCESS_LINE)
     return {
       success: true,
       command,
-      output: result.stdout,
-      generatedPath: `layers/${layer}/collections/${collection}/`,
-      dryRun: options.dryRun ?? false
+      output,
+      ...(match ? { generatedPath: `layers/${match[2]}/collections/${match[1]}/` } : {}),
+      dryRun
     }
   } finally {
     // Clean up temp schema file
