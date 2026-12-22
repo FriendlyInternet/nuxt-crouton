@@ -65,7 +65,7 @@ function moduleFiles() {
   return [...topLevel, ...core, ...collab]
 }
 
-// covers: T1
+// covers: T1 (#5512)
 test('every module file loaded from source loads in plain Node', () => {
   const files = moduleFiles()
   assert.ok(files.length > 0, 'found no module files — glob is broken')
