@@ -3,9 +3,11 @@
  * Button Row Editor
  *
  * Editor for managing button arrays in the button row block.
- * Each button can be a link (internal/external URL) or a file download.
+ * Each button can be a link (internal/external URL), a file download, or (#5532) a
+ * button that opens an `openable` layout block in the side panel.
  */
 import { ref, watch } from 'vue'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import type { ButtonRowItem } from '../../../types/blocks'
 
 interface Props {
@@ -41,6 +43,23 @@ const { t } = useT()
 const { pageOptions } = usePageLink()
 
 const buttons = ref<ButtonRowItem[]>([...props.modelValue])
+
+// Layout blocks a button may open (#5532): only those a package marked `openable`. Read
+// straight from app config, as PaneBlock.vue does (`useCroutonLayoutBlocks` is not
+// auto-imported in this package's own build).
+const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }
+const openableBlocks = computed(() =>
+  Object.values(appConfig.croutonLayoutBlocks ?? {})
+    .filter(def => def.openable === true)
+    .map(def => ({ label: def.name, value: def.id, icon: def.icon }))
+)
+
+type ButtonMode = 'link' | 'download' | 'block'
+/** A button's kind: a set `blockId` (even empty, while picking) wins, then download. */
+function mode(btn: ButtonRowItem): ButtonMode {
+  if (btn.blockId !== undefined) return 'block'
+  return btn.download ? 'download' : 'link'
+}
 
 // A button links either to a CMS page (pageId set) or a custom URL.
 function linkMode(btn: ButtonRowItem): 'page' | 'url' {
@@ -89,17 +108,31 @@ function updateButton(index: number, field: keyof ButtonRowItem, value: any) {
   emitChange()
 }
 
-function toggleDownloadMode(index: number, isDownload: boolean) {
-  const btn = { ...buttons.value[index]!, download: isDownload } as ButtonRowItem
-  if (isDownload) {
-    // Switching to download mode — clear link fields
-    btn.to = undefined
-    btn.external = undefined
+/** Switch a button's kind, clearing every other kind's fields (incl. `pageId`, #5532). */
+function setMode(index: number, next: ButtonMode) {
+  const btn = { ...buttons.value[index]! } as ButtonRowItem
+  const clear = (...keys: (keyof ButtonRowItem)[]) => keys.forEach((k) => { delete btn[k] })
+  if (next === 'link') {
+    clear('blockId', 'file', 'fileName', 'download')
+  }
+  else if (next === 'download') {
+    clear('blockId', 'to', 'external', 'pageId')
+    btn.download = true
   }
   else {
-    // Switching to link mode — clear file fields
-    btn.file = undefined
-    btn.fileName = undefined
+    clear('to', 'external', 'pageId', 'file', 'fileName', 'download')
+    btn.blockId = btn.blockId ?? ''
+  }
+  buttons.value[index] = btn
+  emitChange()
+}
+
+/** Pick the block a button opens; an empty icon takes the block's icon. */
+function selectBlock(index: number, blockId: string) {
+  const btn = { ...buttons.value[index]!, blockId } as ButtonRowItem
+  if (!btn.icon) {
+    const icon = appConfig.croutonLayoutBlocks?.[blockId]?.icon
+    if (icon) btn.icon = icon
   }
   buttons.value[index] = btn
   emitChange()
@@ -192,24 +225,32 @@ function removeFile(index: number) {
         </div>
       </div>
 
-      <!-- Mode toggle: Link / Download -->
+      <!-- Mode toggle: Link / Download / Block -->
       <div class="flex items-center gap-2">
         <UFieldGroup size="xs" class="w-full">
           <UButton
-            :color="!btn.download ? 'primary' : 'neutral'"
-            :variant="!btn.download ? 'solid' : 'outline'"
+            :color="mode(btn) === 'link' ? 'primary' : 'neutral'"
+            :variant="mode(btn) === 'link' ? 'solid' : 'outline'"
             icon="i-lucide-link"
             :label="t('pages.blocks.buttonRow.modeLink')"
             class="flex-1"
-            @click="toggleDownloadMode(index, false)"
+            @click="setMode(index, 'link')"
           />
           <UButton
-            :color="btn.download ? 'primary' : 'neutral'"
-            :variant="btn.download ? 'solid' : 'outline'"
+            :color="mode(btn) === 'download' ? 'primary' : 'neutral'"
+            :variant="mode(btn) === 'download' ? 'solid' : 'outline'"
             icon="i-lucide-download"
             :label="t('pages.blocks.buttonRow.modeDownload')"
             class="flex-1"
-            @click="toggleDownloadMode(index, true)"
+            @click="setMode(index, 'download')"
+          />
+          <UButton
+            :color="mode(btn) === 'block' ? 'primary' : 'neutral'"
+            :variant="mode(btn) === 'block' ? 'solid' : 'outline'"
+            icon="i-lucide-panel-right-open"
+            :label="t('pages.blocks.buttonRow.modeBlock')"
+            class="flex-1"
+            @click="setMode(index, 'block')"
           />
         </UFieldGroup>
       </div>
@@ -222,8 +263,24 @@ function removeFile(index: number) {
         @update:model-value="updateButton(index, 'label', $event)"
       />
 
+      <!-- Block mode (#5532): pick an openable layout block -->
+      <USelectMenu
+        v-if="mode(btn) === 'block'"
+        :model-value="btn.blockId || ''"
+        :items="openableBlocks"
+        value-key="value"
+        size="sm"
+        :placeholder="t('pages.blocks.buttonRow.selectBlock')"
+        :search-input="{ placeholder: t('pages.blocks.buttonRow.searchBlocks') }"
+        @update:model-value="selectBlock(index, $event)"
+      >
+        <template #leading>
+          <UIcon name="i-lucide-panel-right-open" class="size-3" />
+        </template>
+      </USelectMenu>
+
       <!-- Link mode: page picker or custom URL -->
-      <template v-if="!btn.download">
+      <template v-else-if="mode(btn) === 'link'">
         <!-- Sub-toggle: link to a CMS page vs a custom URL -->
         <UFieldGroup size="xs" class="w-full">
           <UButton

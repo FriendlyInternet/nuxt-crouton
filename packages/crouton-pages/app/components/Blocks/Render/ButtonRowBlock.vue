@@ -3,7 +3,10 @@
  * Button Row Block Public Renderer
  *
  * Renders a row of link and download buttons in read-only mode.
- * Each button can be either a file download or a link (internal/external).
+ * Each button is a file download, a link (internal/external), or (#5532) a button that
+ * opens a layout block (`btn.blockId`) in the side panel via the lazy
+ * `CroutonLayoutBlockPanel` — mounted only after the first tap, keyed by the tapped
+ * button, so a page loads no layout code or block data until then.
  *
  * NOTE: This component must NOT use top-level await (no async setup).
  * It is rendered via dynamic <component :is> inside BlockContent.vue
@@ -38,6 +41,40 @@ function resolveHref(btn: ButtonRowItem): string | undefined {
   return btn.to || undefined
 }
 
+// Block buttons (#5532): one panel for the row, re-keyed when another button is tapped.
+const openIndex = ref<number | null>(null)
+const panelOpen = ref(false)
+// Stays true once the lazy chunk is loaded (not reset on close).
+const mounted = ref(false)
+function openBlock(index: number) {
+  openIndex.value = index
+  panelOpen.value = true
+  mounted.value = true
+}
+const openButton = computed(() => (openIndex.value !== null ? buttons.value[openIndex.value] : undefined))
+
+type ButtonKind = 'block' | 'download' | 'link'
+function kindOf(btn: ButtonRowItem): ButtonKind {
+  if (btn.blockId) return 'block'
+  return btn.download && btn.file ? 'download' : 'link'
+}
+
+/** Every button's display values, fallbacks resolved here so the template only branches on `kind`. */
+const items = computed(() => buttons.value.map((btn) => {
+  const kind = kindOf(btn)
+  const isDownload = kind === 'download'
+  return {
+    kind,
+    label: btn.label || t(isDownload ? 'pages.blockRender.download' : 'pages.blockRender.button'),
+    color: btn.color || 'primary',
+    variant: btn.variant || 'solid',
+    icon: btn.icon || (isDownload ? 'i-lucide-download' : undefined),
+    href: kind === 'link' ? safeUrl(resolveHref(btn)) : (isDownload ? safeUrl(btn.file) : undefined),
+    target: btn.external ? '_blank' : undefined
+  }
+}))
+const openTitle = computed(() => (openIndex.value !== null ? items.value[openIndex.value]?.label : undefined) ?? '')
+
 const alignClass = computed(() => {
   switch (props.attrs.align) {
     case 'center': return 'justify-center'
@@ -64,19 +101,30 @@ const alignClass = computed(() => {
       class="flex flex-wrap gap-3"
       :class="alignClass"
     >
-      <template v-for="(btn, index) in buttons" :key="index">
+      <template v-for="(item, index) in items" :key="index">
+        <!-- Block button (#5532): opens a layout block in the side panel -->
+        <UButton
+          v-if="item.kind === 'block'"
+          type="button"
+          :label="item.label"
+          :color="item.color"
+          :variant="item.variant"
+          :icon="item.icon"
+          @click="openBlock(index)"
+        />
+
         <!-- Download button -->
         <a
-          v-if="btn.download && btn.file"
-          :href="safeUrl(btn.file)"
+          v-else-if="item.kind === 'download'"
+          :href="item.href"
           download
           class="inline-flex items-center gap-2"
         >
           <UButton
-            :label="btn.label || t('pages.blockRender.download')"
-            :color="btn.color || 'primary'"
-            :variant="btn.variant || 'solid'"
-            :icon="btn.icon || 'i-lucide-download'"
+            :label="item.label"
+            :color="item.color"
+            :variant="item.variant"
+            :icon="item.icon"
             tag="span"
           />
         </a>
@@ -84,14 +132,23 @@ const alignClass = computed(() => {
         <!-- Link button -->
         <UButton
           v-else
-          :label="btn.label || t('pages.blockRender.button')"
-          :to="safeUrl(resolveHref(btn))"
-          :target="btn.external ? '_blank' : undefined"
-          :color="btn.color || 'primary'"
-          :variant="btn.variant || 'solid'"
-          :icon="btn.icon || undefined"
+          :label="item.label"
+          :to="item.href"
+          :target="item.target"
+          :color="item.color"
+          :variant="item.variant"
+          :icon="item.icon"
         />
       </template>
     </div>
+
+    <!-- runtime-cost-ok: the key changes when a different button opens its block; the panel must rebuild so it never shows the previous button's block -->
+    <LazyCroutonLayoutBlockPanel
+      v-if="mounted && openIndex !== null && openButton?.blockId"
+      :key="openIndex"
+      v-model:open="panelOpen"
+      :block-id="openButton.blockId"
+      :title="openTitle"
+    />
   </div>
 </template>

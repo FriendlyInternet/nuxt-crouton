@@ -512,6 +512,16 @@ resolves it to the canonical (nested, localized) URL via `usePageLink().resolve(
 falling back to `to` when the page can't be resolved. Picking a page is hierarchy-
 and locale-correct automatically.
 
+There is also a **Block** mode (#5532): `ButtonRowItem.blockId` names an `openable`
+layout block (picker over `useAppConfig().croutonLayoutBlocks` filtered to
+`openable: true`; picking one fills an empty icon with the block's icon). The renderer
+draws it as a real `<button>` and, on tap, opens it in `LazyCroutonLayoutBlockPanel`
+(crouton-layout) — mounted only after the first tap, keyed by the tapped button, so a
+page loads no layout code or block data before. The editor canvas shows a neutral chip
+with the block's icon (no tap action). Switching mode (`setMode`) clears the other
+modes' fields, `pageId` included. Tests: `test/button-row-block-open.test.ts`,
+`test/button-row-editor-block-mode.test.ts`.
+
 ### `page` schema field type (reusable page picker)
 
 Block schemas can use `type: 'page'` for any attribute that stores a CMS page id.

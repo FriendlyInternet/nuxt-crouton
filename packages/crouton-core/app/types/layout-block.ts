@@ -99,6 +99,12 @@ export interface CroutonLayoutBlockDefinition {
    * `defineCroutonLayoutStore`; this is not `useCroutonLayoutStore`.
    */
   source?: string
+  /**
+   * Openable (#5532): the block is useful on its own, with its default settings, when
+   * opened from a button (crouton-pages' button row « Bloc » mode opens it in the side
+   * panel). Absent = not offered.
+   */
+  openable?: boolean
 }
 
 export type CroutonLayoutBlockRegistry = Record<string, CroutonLayoutBlockDefinition>

@@ -27,6 +27,7 @@ let bumpOnSetup = false
 
 beforeEach(() => {
   bumpOnSetup = false
+  vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(blocks),
     resolveComponentName: (id: string) => blocks[id]?.component ?? null,

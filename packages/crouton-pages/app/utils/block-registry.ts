@@ -778,7 +778,7 @@ export const fileBlockDefinition: BlockDefinition<FileBlockAttrs> = {
 export const buttonRowBlockDefinition: BlockDefinition<ButtonRowBlockAttrs> = {
   type: 'buttonRowBlock',
   name: 'Button Row',
-  description: 'A row of link and download buttons',
+  description: 'A row of buttons: a link, a download, or a layout block opened in a side panel (`buttons[].blockId`, an id from list_layout_blocks)',
   icon: 'i-lucide-rows-3',
   category: 'cta',
   defaultAttrs: {

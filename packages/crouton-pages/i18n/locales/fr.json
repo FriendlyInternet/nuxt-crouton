@@ -412,7 +412,10 @@
         "linkPage": "Page",
         "linkUrl": "URL personnalisée",
         "selectPage": "Choisir une page…",
-        "searchPages": "Rechercher des pages…"
+        "searchPages": "Rechercher des pages…",
+        "modeBlock": "Bloc",
+        "selectBlock": "Choisir un bloc…",
+        "searchBlocks": "Rechercher des blocs…"
       },
       "visibility": {
         "title": "Visibilité",
@@ -868,7 +871,7 @@
       },
       "buttonRow": {
         "name": "Rangée de boutons",
-        "description": "Une rangée de boutons de lien et de téléchargement",
+        "description": "Une rangée de boutons : un lien, un téléchargement ou un bloc ouvert dans un panneau latéral",
         "fields": {
           "align": {
             "label": "Alignement",

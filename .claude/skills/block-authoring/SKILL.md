@@ -68,6 +68,12 @@ fluid (`minWidth` 0).
 Pick `minWidth` *after* you've authored the narrowest container state — it's the
 point past which even the collapsed layout stops working, not the desktop width.
 
+**Openable (#5532).** Set `openable: true` only if the block shows something useful
+alone, with its default settings and its default `source` — a page button row's
+« Bloc » button then offers it and opens it in the side panel
+(`CroutonLayoutBlockPanel`). A block that needs a collection or a sibling to be useful
+leaves it out.
+
 ## List playbook
 
 - **Column priority + collapse order:** decide which columns drop first as the
