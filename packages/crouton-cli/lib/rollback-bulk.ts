@@ -30,7 +30,7 @@ export async function confirmRollback(warning: string, question: string): Promis
   return true
 }
 
-export async function rollbackLayer({ layer, dryRun = false, keepFiles = false, force = false }: { layer: string; dryRun?: boolean; keepFiles?: boolean; force?: boolean }): Promise<boolean> {
+export async function rollbackLayer({ layer, dryRun = false, keepFiles = false, force = false }: { layer: string; dryRun?: boolean; keepFiles?: boolean; force?: boolean }): Promise<boolean | 'aborted'> {
   console.log('\n' + '═'.repeat(60))
   console.log(`  LAYER ROLLBACK: ${layer}`)
   console.log('═'.repeat(60) + '\n')
@@ -63,7 +63,7 @@ export async function rollbackLayer({ layer, dryRun = false, keepFiles = false, 
   // Confirmation prompt (unless force or dry-run)
   if (!force && !dryRun
     && !await confirmRollback('⚠️  WARNING: This will remove ALL collections in this layer!', `Remove ALL ${collections.length} collections in layer "${layer}"?`)) {
-    return false
+    return 'aborted'
   }
 
   console.log('\n' + '─'.repeat(60))
@@ -126,7 +126,7 @@ export async function rollbackLayer({ layer, dryRun = false, keepFiles = false, 
   return totalChangesMade
 }
 
-export async function rollbackFromConfig({ configPath, dryRun = false, keepFiles = false, force = false }: { configPath: string; dryRun?: boolean; keepFiles?: boolean; force?: boolean }): Promise<boolean> {
+export async function rollbackFromConfig({ configPath, dryRun = false, keepFiles = false, force = false }: { configPath: string; dryRun?: boolean; keepFiles?: boolean; force?: boolean }): Promise<boolean | 'aborted'> {
   console.log('\n' + '═'.repeat(60))
   console.log('  CONFIG-BASED ROLLBACK')
   console.log('═'.repeat(60) + '\n')
@@ -190,7 +190,7 @@ export async function rollbackFromConfig({ configPath, dryRun = false, keepFiles
   // Confirmation prompt (unless force or dry-run)
   if (!force && !dryRun
     && !await confirmRollback('⚠️  WARNING: This will remove ALL collections defined in this config!', 'Remove ALL collections defined in this config?')) {
-    return false
+    return 'aborted'
   }
 
   console.log('\n' + '─'.repeat(60))
@@ -257,7 +257,7 @@ export async function rollbackFromConfig({ configPath, dryRun = false, keepFiles
   return totalChangesMade
 }
 
-export async function rollbackMultiple({ layer, collections, dryRun = false, keepFiles = false, force = false }: { layer: string; collections: string[]; dryRun?: boolean; keepFiles?: boolean; force?: boolean }): Promise<boolean> {
+export async function rollbackMultiple({ layer, collections, dryRun = false, keepFiles = false, force = false }: { layer: string; collections: string[]; dryRun?: boolean; keepFiles?: boolean; force?: boolean }): Promise<boolean | 'aborted'> {
   console.log('\n' + '═'.repeat(60))
   console.log('  MULTIPLE COLLECTION ROLLBACK')
   console.log('═'.repeat(60) + '\n')
@@ -276,7 +276,7 @@ export async function rollbackMultiple({ layer, collections, dryRun = false, kee
   // Confirmation prompt (unless force or dry-run)
   if (!force && !dryRun
     && !await confirmRollback('⚠️  WARNING: This will remove multiple collections!', 'Remove these collections?')) {
-    return false
+    return 'aborted'
   }
 
   console.log('\n' + '─'.repeat(60))

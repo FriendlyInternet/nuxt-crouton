@@ -313,6 +313,7 @@ describe('rollback command', () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe('rollback-bulk command', () => {
+  // covers: T7
   it('aborts without deleting when stdin is not a TTY and --force is absent', async () => {
     const layerDir = join(tmpDir, 'layers', 'guarded', 'collections', 'things')
     await mkdir(layerDir, { recursive: true })
@@ -320,8 +321,38 @@ describe('rollback-bulk command', () => {
 
     const result = await runCLI(['rollback-bulk', '--layer=guarded'], { cwd: tmpDir })
 
-    expect(result.stdout + result.stderr).toMatch(/Not an interactive terminal|No collections found/)
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toMatch(/Not an interactive terminal/)
     expect(existsSync(join(layerDir, 'keep.txt'))).toBe(true)
+  })
+
+  // covers: T8
+  it('--config aborts with exit 1 without deleting when stdin is not a TTY', async () => {
+    const layerDir = join(tmpDir, 'layers', 'guardedcfg', 'collections', 'things')
+    await mkdir(layerDir, { recursive: true })
+    await writeFile(join(layerDir, 'keep.txt'), 'x')
+    await writeFile(
+      join(tmpDir, 'rb-bulk.config.mjs'),
+      "export default { targets: [{ layer: 'guardedcfg', collections: ['things'] }] }\n"
+    )
+
+    const result = await runCLI(['rollback-bulk', '--config=./rb-bulk.config.mjs'], { cwd: tmpDir })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toMatch(/Not an interactive terminal/)
+    expect(existsSync(join(layerDir, 'keep.txt'))).toBe(true)
+  })
+
+  // guards: ticket T3
+  it('--force removes the layer collections and exits 0', async () => {
+    const layerDir = join(tmpDir, 'layers', 'forcedbulk', 'collections', 'things')
+    await mkdir(layerDir, { recursive: true })
+    await writeFile(join(layerDir, 'keep.txt'), 'x')
+
+    const result = await runCLI(['rollback-bulk', '--layer=forcedbulk', '--force'], { cwd: tmpDir })
+
+    expect(result.exitCode).toBe(0)
+    expect(existsSync(join(tmpDir, 'layers', 'forcedbulk', 'collections', 'things'))).toBe(false)
   })
 
   it('handles non-existent layer gracefully with dry-run', async () => {
