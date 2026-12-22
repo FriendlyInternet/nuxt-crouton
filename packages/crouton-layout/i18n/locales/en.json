@@ -8,13 +8,11 @@
         "wide": "Wide",
         "extraWide": "Extra wide"
       },
-      "overridesAt": "Changes at {size}",
-      "editingAt": "Changes apply from {size} up",
-      "removeCheckpoint": "Remove checkpoint",
+      "editingAt": "Changes apply to {size} and smaller sizes without their own setting",
+      "resetSize": "Reset this size",
+      "sizeHasOwn": "This size has its own setting",
       "collapse": "Collapse",
       "collapsed": "Collapsed",
-      "jumpTo": "Jump to {px}px (click again to delete)",
-      "confirmDelete": "Click again to delete {px}px",
       "containerWidth": "Container width",
       "foldedOpen": "Folded blocks open",
       "foldedOpenLayout": "Inside the layout",
@@ -55,7 +53,7 @@
       "error": "Could not save the block",
       "disabledEmpty": "Add a block first",
       "disabledAlready": "This box is already a saved block",
-      "disabledSizes": "Remove the size checkpoints first"
+      "disabledSizes": "Reset the sizes and unfold folded blocks first"
     }
   }
 }

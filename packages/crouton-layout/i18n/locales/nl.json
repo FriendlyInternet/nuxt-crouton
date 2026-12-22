@@ -8,13 +8,11 @@
         "wide": "Breed",
         "extraWide": "Extra breed"
       },
-      "overridesAt": "Wijzigingen bij {size}",
-      "editingAt": "Wijzigingen gelden vanaf {size}",
-      "removeCheckpoint": "Checkpoint verwijderen",
+      "editingAt": "Wijzigingen gelden voor {size} en kleinere formaten zonder eigen instelling",
+      "resetSize": "Dit formaat terugzetten",
+      "sizeHasOwn": "Dit formaat heeft een eigen instelling",
       "collapse": "Inklappen",
       "collapsed": "Ingeklapt",
-      "jumpTo": "Naar {px}px (klik nogmaals om te verwijderen)",
-      "confirmDelete": "Klik nogmaals om {px}px te verwijderen",
       "containerWidth": "Breedte van de container",
       "foldedOpen": "Ingeklapte blokken openen",
       "foldedOpenLayout": "In de layout",
@@ -55,7 +53,7 @@
       "error": "Het blok kon niet worden opgeslagen",
       "disabledEmpty": "Voeg eerst een blok toe",
       "disabledAlready": "Dit vak is al een opgeslagen blok",
-      "disabledSizes": "Verwijder eerst de breedte-instellingen"
+      "disabledSizes": "Zet eerst de formaten terug en klap ingeklapte blokken uit"
     }
   }
 }

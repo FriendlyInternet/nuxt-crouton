@@ -8,7 +8,8 @@
  *    recursively (the block-authoring `@container` rule; lives in the renderer's
  *    CSS, not here). It needs no data.
  *  - *Explicit* — `LayoutTree.breakpoints`: min-width checkpoints authored "by
- *    demonstration" that LOCK UPWARD. This module resolves them.
+ *    demonstration" that LOCK UPWARD. This module resolves them. The editor
+ *    authors big-to-small on top of this format (`layout-sizes.ts`, #5560).
  *
  * **Precedence model** (the contract under Test sign-off, #774): at a container
  * width `W`, each overridable field is resolved INDEPENDENTLY, last-wins — it

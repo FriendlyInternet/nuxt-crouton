@@ -226,12 +226,18 @@ describe('T4 — Save as block', () => {
   })
 
   // covers: T4
-  it('is off on an empty box, on a root that already is a saved block, and with size checkpoints', () => {
+  it('is off on an empty box, on a root that already is a saved block, and while a size has its own setting', () => {
     const off = (model: LayoutTree | null) =>
       mountLayout(model).w.find('[data-testid="save-as-block"]').attributes('disabled')
     expect(off(null)).toBeDefined()
     expect(off({ renderer: 'panes', root: { type: 'nested', ref: 'saved-block-1', layout: { renderer: 'panes', root: leaf('bookings-list') } } })).toBeDefined()
-    expect(off({ renderer: 'panes', root: leaf('bookings-list'), breakpoints: [{ minWidth: 600, collapsed: [] }] })).toBeDefined()
+    // A checkpoint that changes nothing no longer blocks saving (#5560 T9)…
+    expect(off({ renderer: 'panes', root: leaf('bookings-list'), breakpoints: [{ minWidth: 600, collapsed: [] }] })).toBeUndefined()
+    // …but a size with its own widths or folds does.
+    const two = split(leaf('bookings-list'), leaf('bookings-calendar', 'bookings'))
+    const ownWidths = split({ ...leaf('bookings-list'), defaultSize: 70 }, { ...leaf('bookings-calendar', 'bookings'), defaultSize: 30 })
+    expect(off({ renderer: 'panes', root: two, breakpoints: [{ minWidth: 960, root: ownWidths }] })).toBeDefined()
+    expect(off({ renderer: 'panes', root: two, breakpoints: [{ minWidth: 0, collapsed: ['bookings-list'] }] })).toBeDefined()
     expect(off({ renderer: 'panes', root: leaf('bookings-list') })).toBeUndefined()
     // A nested node without `ref` (not a saved block) can still be saved.
     expect(off({ renderer: 'panes', root: { type: 'nested', layout: { renderer: 'panes', root: leaf('bookings-list') } } })).toBeUndefined()

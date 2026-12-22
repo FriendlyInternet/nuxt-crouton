@@ -18,6 +18,7 @@ import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-s
 import LayoutBreakpointAuthor from '../LayoutBreakpointAuthor.vue'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
 import LayoutRenderer from '../LayoutRenderer.vue'
+import { prepareTiers, resolveLayoutAtWidth } from '../../utils/layout-responsive'
 import en from '../../../i18n/locales/en.json'
 
 type Messages = Record<string, unknown>
@@ -126,6 +127,11 @@ const lastEmit = (w: W) => {
 const openTab = (w: W, id: string) => w.findAll('button').find(b => b.attributes('title') === `Open ${id}`)
 const coveredBy = (el: Element) => el.closest('[inert]')
 const underNoPointer = (el: Element) => el.closest('.pointer-events-none')
+/** What one size draws: its root split's child widths and its folded ids. */
+const drawnAt = (t: LayoutTree, width: number) => {
+  const r = resolveLayoutAtWidth(prepareTiers(t), width)
+  return { sizes: ((r.root as LayoutSplit).children as LayoutLeaf[]).map(c => c.defaultSize), collapsed: r.collapsed }
+}
 const handleOf = (w: W) => (w.element as Element).querySelector('[data-reka-splitter-resize-handle], [role="separator"], .splitter-handle')
 
 /** Every block is covered by its own leaf wrapper. */
@@ -158,7 +164,7 @@ describe('LayoutBreakpointAuthor — the frame\'s blocks take no tap (#5468)', (
   })
 
   // covers: T2
-  it('a splitter drag in the frame still writes the Wide checkpoint\'s sizes', async () => {
+  it('a splitter drag in the frame still writes Wide\'s sizes (and the smaller sizes, never Extra wide, #5560)', async () => {
     // Nothing folded here: a resize while a pane is folded writes nothing today, with or
     // without the cover (the drawn split is a rebuilt copy `findNodePath` can't find) —
     // tracked separately, not part of #5468.
@@ -170,10 +176,9 @@ describe('LayoutBreakpointAuthor — the frame\'s blocks take no tap (#5468)', (
     // What the real splitter emits on a drag (sizes of all three panes).
     split.vm.$emit('layoutChange', split.props('node') as LayoutSplit, [30, 40, 30])
     await flushPromises()
-    const at720 = lastEmit(w)!.breakpoints!.find(b => b.minWidth === 720)!
-    expect(at720).toBeDefined()
-    const sizes = ((at720.root as LayoutSplit).children as LayoutLeaf[]).map(c => c.defaultSize)
-    expect(sizes).toEqual([30, 40, 30])
+    const out = lastEmit(w)!
+    for (const width of [0, 480, 720]) expect(drawnAt(out, width).sizes).toEqual([30, 40, 30])
+    expect(drawnAt(out, 960).sizes).toEqual([40, 30, 30])
     w.unmount()
   })
 
@@ -183,8 +188,10 @@ describe('LayoutBreakpointAuthor — the frame\'s blocks take no tap (#5468)', (
     expectBlocksCovered(w)
     await openTab(w, 'c')!.trigger('click')
     await flushPromises()
-    const at720 = lastEmit(w)!.breakpoints!.find(b => b.minWidth === 720)!
-    expect(at720.collapsed ?? []).not.toContain('c')
+    const out = lastEmit(w)!
+    // Unfolded at Wide only: Extra wide is bigger, so it keeps the fold (#5560).
+    expect(drawnAt(out, 720).collapsed).not.toContain('c')
+    expect(drawnAt(out, 960).collapsed).toContain('c')
     w.unmount()
   })
 })
