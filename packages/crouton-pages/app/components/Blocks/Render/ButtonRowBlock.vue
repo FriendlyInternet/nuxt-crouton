@@ -142,6 +142,7 @@ const alignClass = computed(() => {
       </template>
     </div>
 
+    <!-- runtime-cost-ok: the key changes when a different button opens its block; the panel must rebuild so it never shows the previous button's block -->
     <LazyCroutonLayoutBlockPanel
       v-if="mounted && openIndex !== null && openButton?.blockId"
       :key="openIndex"
