@@ -77,7 +77,7 @@ export const generateCollectionInputSchema = {
   schema: z.record(z.string(), z.any()).describe('The validated schema object'),
   options: z
     .object({
-      dialect: z.enum(['sqlite', 'pg']).optional().describe('Database dialect (default: sqlite)'),
+      dialect: z.enum(['sqlite']).optional().describe('Database dialect (only sqlite is supported)'),
       hierarchy: z
         .boolean()
         .optional()

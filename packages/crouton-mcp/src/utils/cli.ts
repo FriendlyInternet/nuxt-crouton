@@ -18,7 +18,7 @@ export interface ExecResult {
 }
 
 export interface GenerateOptions {
-  dialect?: 'sqlite' | 'pg'
+  dialect?: 'sqlite'
   hierarchy?: boolean
   noTranslations?: boolean
   force?: boolean
