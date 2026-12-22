@@ -33,6 +33,8 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutCalendar',
     kind: 'compound',
     category: 'bookings',
+    // #5532: offered by the page button row's « Bloc » picker (useful alone, default settings).
+    openable: true,
     // #5256: composes the small blocks, fed by one `bookings` copy (the `bookings-calendar` feed)
     source: 'bookings',
     minWidth: 520,
@@ -152,6 +154,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutCreate',
     kind: 'atomic',
     category: 'bookings',
+    openable: true,
     source: 'bookings',
     minWidth: 300,
     // Fit height: the day-picker button + heading, or the one-line read-only note.
@@ -167,6 +170,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutMap',
     kind: 'atomic',
     category: 'bookings',
+    openable: true,
     source: 'bookings',
     minWidth: 260,
     // Fit (#5154): the map draws at the Panel's own map height.
@@ -182,6 +186,7 @@ const croutonLayoutBlocks: CroutonLayoutBlockRegistry = {
     component: 'CroutonBookingsLayoutChart',
     kind: 'atomic',
     category: 'bookings',
+    openable: true,
     minWidth: 280,
     // Fit (#5154): title + a 300px chart.
     sizing: { width: 'fill', height: 'hug' },

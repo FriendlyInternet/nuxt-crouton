@@ -412,7 +412,10 @@
         "linkPage": "Pagina",
         "linkUrl": "Aangepaste URL",
         "selectPage": "Kies een pagina…",
-        "searchPages": "Zoek pagina’s…"
+        "searchPages": "Zoek pagina’s…",
+        "modeBlock": "Blok",
+        "selectBlock": "Kies een blok…",
+        "searchBlocks": "Zoek blokken…"
       },
       "visibility": {
         "title": "Zichtbaarheid",
@@ -868,7 +871,7 @@
       },
       "buttonRow": {
         "name": "Knoppenrij",
-        "description": "Een rij link- en downloadknoppen",
+        "description": "Een rij knoppen: een link, een download of een blok dat in een zijpaneel opent",
         "fields": {
           "align": {
             "label": "Uitlijning",

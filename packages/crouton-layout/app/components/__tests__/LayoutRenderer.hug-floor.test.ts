@@ -48,6 +48,7 @@ let el: HTMLElement
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', FakeRO)
+  vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),
     resolveComponentName: (id: string) => registry[id]?.component ?? null,

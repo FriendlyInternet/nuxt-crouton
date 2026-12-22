@@ -10,6 +10,7 @@
  */
 import { computed } from 'vue'
 import { NodeViewWrapper } from '@tiptap/vue-3'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import type { ButtonRowBlockAttrs, ButtonRowItem } from '../../../types/blocks'
 
 const props = defineProps<{
@@ -35,8 +36,28 @@ const buttons = computed<ButtonRowItem[]>(() => {
 
 const hasButtons = computed(() => buttons.value.length > 0)
 
+// Block buttons (#5532) show the opened block's icon; a tap here opens nothing.
+const appConfig = useAppConfig() as { croutonLayoutBlocks?: CroutonLayoutBlockRegistry }
+function blockIcon(blockId: string): string | undefined {
+  return appConfig.croutonLayoutBlocks?.[blockId]?.icon || undefined
+}
 
+const CHIP_TONE = {
+  block: 'bg-elevated border-default text-default',
+  download: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-700/50 text-amber-700 dark:text-amber-300',
+  link: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700/50 text-blue-700 dark:text-blue-300'
+} as const
 
+function chipIcon(btn: ButtonRowItem): string {
+  if (btn.blockId) return btn.icon || blockIcon(btn.blockId) || 'i-lucide-panel-right-open'
+  return btn.download ? 'i-lucide-download' : 'i-lucide-link'
+}
+
+/** One chip per button: its tone, icon and label, worked out here (#5532). */
+const chips = computed(() => buttons.value.map((btn) => {
+  const kind = btn.blockId ? 'block' : (btn.download ? 'download' : 'link')
+  return { tone: CHIP_TONE[kind], icon: chipIcon(btn), label: btn.label || t('pages.untitled') }
+}))
 </script>
 
 <template>
@@ -55,23 +76,13 @@ const hasButtons = computed(() => buttons.value.length > 0)
           <!-- Button previews -->
           <div v-if="hasButtons" class="flex flex-wrap items-center gap-2 px-4 py-3">
             <span
-              v-for="(btn, i) in buttons"
+              v-for="(chip, i) in chips"
               :key="i"
               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border"
-              :class="btn.download
-                ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-700/50 text-amber-700 dark:text-amber-300'
-                : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-700/50 text-blue-700 dark:text-blue-300'"
+              :class="chip.tone"
             >
-              <svg v-if="btn.download" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              <svg v-else class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-              </svg>
-              {{ btn.label || t('pages.untitled') }}
+              <UIcon :name="chip.icon" class="size-3" />
+              {{ chip.label }}
             </span>
           </div>
 

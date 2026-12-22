@@ -412,7 +412,10 @@
         "linkPage": "Page",
         "linkUrl": "Custom URL",
         "selectPage": "Select a page…",
-        "searchPages": "Search pages…"
+        "searchPages": "Search pages…",
+        "modeBlock": "Block",
+        "selectBlock": "Select a block…",
+        "searchBlocks": "Search blocks…"
       },
       "visibility": {
         "title": "Visibility",
@@ -868,7 +871,7 @@
       },
       "buttonRow": {
         "name": "Button Row",
-        "description": "A row of link and download buttons",
+        "description": "A row of buttons: a link, a download, or a block opened in a side panel",
         "fields": {
           "align": {
             "label": "Alignment",

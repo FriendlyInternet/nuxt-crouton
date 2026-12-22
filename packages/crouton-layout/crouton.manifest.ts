@@ -24,6 +24,7 @@ export default defineCroutonManifest({
       { name: 'CroutonLayoutBreakpointAuthor', description: 'Breakpoints level of the Crouton Builder: author responsiveness by demonstration' },
       { name: 'CroutonLayoutCollection', description: 'Data-bound list block for a layout' },
       { name: 'CroutonLayoutForm', description: 'Data-bound form block: the detail half of a master/detail layout' },
+      { name: 'CroutonLayoutBlockPanel', description: 'Opens one registered layout block in the page side panel (CroutonPanel), with its default settings' },
       { name: 'CroutonLayoutRenderer', description: 'Renders a layout data tree into resizable, nestable panes' },
       { name: 'CroutonLayoutResponsiveRenderer', description: 'Renders a layout tree at the current width, picking the matching breakpoint widths' },
       { name: 'CroutonLayoutSpikeStats', description: 'Throwaway stats block from the layout spike (#713); goes when the spike does.' },

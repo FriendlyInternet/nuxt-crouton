@@ -47,6 +47,7 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close() })
 
 beforeEach(() => {
+  vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),
     resolveComponentName: (id: string) => registry[id]?.component ?? null,

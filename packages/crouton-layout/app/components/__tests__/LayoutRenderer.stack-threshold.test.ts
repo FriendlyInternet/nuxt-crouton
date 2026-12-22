@@ -64,6 +64,7 @@ let el: HTMLElement
 beforeEach(() => {
   currentWidth = 0
   vi.stubGlobal('ResizeObserver', FakeRO)
+  vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
   ;(window as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeRO
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),

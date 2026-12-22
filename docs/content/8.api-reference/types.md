@@ -316,6 +316,7 @@ _Source: `packages/crouton-core/app/types/layout-block.ts`_
 | `sizing` | `LayoutBlockSizing` | no | Fill/hug intent per axis (#986) — declared sizing the renderer + the composite `deriveSizing` fold read. Absent ⇒ `DEFAULT_BLOCK_SIZING` (width `fill`, height `hug`, #5154). |
 | `variants` | `string[]` | no | Bounded display-variant option list (#986) — the same closed set the `configSchema` `variant` select carries, surfaced as a first-class field an agent (or `resolveVariant`) reads directly without parsing `configSchema`. |
 | `source` | `string` | no | Layout store source (`'id'` or `'id#copy'`) a leaf of this block reads when the leaf names none (#5206). Filled in by crouton-layout's `makeLeaf` (on place) and `withDefaultSources` (on show). Data stores come from `defineCroutonLayoutStore`; this is not `useCroutonLayoutStore`. |
+| `openable` | `boolean` | no | Openable (#5532): the block is useful on its own, with its default settings, when opened from a button (crouton-pages' button row « Bloc » mode opens it in the side panel). Absent = not offered. |
 
 _Source: `packages/crouton-core/app/types/layout-block.ts`_
 
