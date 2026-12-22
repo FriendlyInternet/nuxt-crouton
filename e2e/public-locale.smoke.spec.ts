@@ -16,6 +16,8 @@
  * Fixture-scoped: only runs on `with-pages` (en/nl/fr, default en). It seeds
  * three published pages with a distinct title per language so a menu in the
  * wrong language is visible in the HTML.
+ * The fixture's own layer lists en/nl/fr without `language` on purpose (#5553),
+ * so this also proves crouton-i18n fills it in.
  *
  * Also (#4422): on each language the first Tab stop is the layout's
  * skip-to-content link, and Enter moves focus to `<main id="main-content">`.

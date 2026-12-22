@@ -17,9 +17,17 @@ export default defineNuxtConfig({
   extends: ['./collections/items', './collections/articles'],
 
   i18n: {
+    // No `language` on purpose (#5553): this is the shape the generator writes,
+    // and crouton-i18n must fill it in for `<html lang>` to follow the address.
     locales: [{
       code: 'en',
       file: 'en.json'
+    }, {
+      code: 'nl',
+      file: 'nl.json'
+    }, {
+      code: 'fr',
+      file: 'fr.json'
     }],
 
     langDir: './locales'
