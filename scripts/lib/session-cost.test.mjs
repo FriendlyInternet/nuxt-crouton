@@ -24,10 +24,10 @@ test('pi session: EXACT cost from usage.cost.total (verbatim, not recomputed)', 
 })
 
 test('claude session: COMPUTED cost from tokens (marks exact=false)', () => {
-  // 1M input + 1M output @ sonnet = $18
+  // 1M input + 1M output @ sonnet-5 = $12
   const text = claudeLine({ input_tokens: 1e6, output_tokens: 1e6 })
   const r = costFromText(text)
-  assert.equal(r.usd, 18)
+  assert.equal(r.usd, 12)
   assert.equal(r.exact, false)
 })
 
@@ -39,7 +39,7 @@ test('claude dedup: the same message.id logged 3× counts ONCE (#1268 overcount 
   const text = [dupLine, dupLine, dupLine].join('\n') // Claude Code logs the turn 3×
   const r = costFromText(text)
   assert.equal(r.turns, 1) // not 3
-  assert.equal(r.usd, 18) // $18 once, not $54
+  assert.equal(r.usd, 12) // $12 once, not $36
 })
 
 test('mixed/empty is handled; pi role tagged as message still counts', () => {
