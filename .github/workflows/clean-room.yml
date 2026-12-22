@@ -5,7 +5,8 @@
 # `<!-- clean-room -->` in docs/content/1.getting-started/2.quick-start.md, minus `pnpm dev`) in an
 # empty folder outside the checkout with a fresh, empty pnpm store. It then proves every @fyit/* in
 # the app's lockfile is OUR tarball (integrity match) and that `/` and `/auth/login` answer, that
-# init's printed Next steps match that block (minus `pnpm dev`), and that one user can sign up (#4950). Catches what
+# init's printed Next steps match that block (minus `pnpm dev`), and that one user can sign up (#4950),
+# then generates one collection, checks its number/date/yes-no columns, and checks that a misspelled field type is refused (#5542). Catches what
 # pack-check can't: a file missing from a layer folder (pack-check only sees that the folder exists).
 #
 # Called by release.yml before every publish (#3395). Logic lives in scripts/clean-room.mjs.
@@ -106,6 +107,15 @@ jobs:
           node scripts/clean-room.mjs page http://localhost:3000/ 200 'friendlyinter.net' 300
           node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
           node scripts/clean-room.mjs signup http://localhost:3000 120 you@example.com
+
+      # After the page checks, so they still test the untouched quick-start app (#5542).
+      - name: Generate a collection and refuse a typo
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+          npm_config_registry: http://localhost:4873/
+          npm_config_store_dir: ${{ runner.temp }}/clean-store
+          npm_config_cache: ${{ runner.temp }}/clean-npm-cache
+        run: node scripts/clean-room.mjs generate "$(cat "$RUNNER_TEMP/clean-room-appdir")"
 
       - name: Upload the dev log
         if: failure()
