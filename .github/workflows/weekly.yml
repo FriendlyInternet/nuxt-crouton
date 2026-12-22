@@ -199,7 +199,8 @@ jobs:
       - name: Open first-reviews data PR
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: bash scripts/data-pr.sh publish loop-station-first-reviews "chore(loop-station): record first build-review answers" writeups/loop-station/first-reviews.json
+        run: |
+          bash scripts/data-pr.sh publish loop-station-first-reviews "chore(loop-station): record first build-review answers" writeups/loop-station/first-reviews.json
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)
