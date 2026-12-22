@@ -61,6 +61,7 @@ import {
   LAYOUT_COLLAPSE_KEY,
   LAYOUT_CONTAINER_WIDTH_KEY,
   LAYOUT_TIER_PLAN_KEY,
+  LAYOUT_INERT_BLOCKS_KEY,
   type LayoutTierPlanContext,
 } from '../composables/useCroutonLayoutResponsive'
 import { LAYOUT_RENDER_CONTEXT_KEY, type LayoutRenderContext } from '../composables/useCroutonLayoutRenderContext'
@@ -110,6 +111,9 @@ const leafBlockClass = computed(() => (
 // no overrides. A leaf's variant is merged into its config so the block can read
 // `variant` like any other prop.
 const variants = inject(LAYOUT_VARIANTS_KEY, ref({} as Record<string, string>))
+// Editor frame (#5468): the blocks are drawn but take no tap/scroll/focus. Provided by
+// `CroutonLayoutResponsiveRenderer`'s `inertBlocks`; absent ⇒ false (unchanged HTML).
+const inertBlocks = inject(LAYOUT_INERT_BLOCKS_KEY, ref(false))
 
 // Render context (#983): a read-only render (`interactive=false` — a served page
 // or the builder board's live preview) is a PAGE; the authoring render is ADMIN.
@@ -134,6 +138,8 @@ const inPlace = computed(() => {
 const leafCollapsed = computed(() =>
   props.node.type === 'leaf' && inPlace.value && !!collapseCtx.value?.collapsedSet.has(props.node.blockId),
 )
+// Cover the leaf's block (#5468) — never an in-place collapse handle, which stays tappable.
+const coverLeaf = computed(() => props.node.type === 'leaf' && inertBlocks.value && !leafCollapsed.value)
 
 const emit = defineEmits<{
   /** Bubbled up on resize so the owner can persist sizes into its tree. */
@@ -481,7 +487,8 @@ const PaneCollapseSync = defineComponent({
   <div
     v-if="node.type === 'leaf'"
     class="croutonpane w-full"
-    :class="leafWrapperClass"
+    :class="[leafWrapperClass, coverLeaf && 'pointer-events-none select-none']"
+    :inert="coverLeaf"
   >
     <!-- Collapsed in place (WS6 #875): the block becomes its style's resting handle,
          in its own pane slot, click-to-expand. -->

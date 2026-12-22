@@ -41,6 +41,15 @@ export const LAYOUT_TIER_PLAN_KEY: InjectionKey<ComputedRef<LayoutTierPlanContex
 export const LAYOUT_CONTAINER_WIDTH_KEY: InjectionKey<Ref<number> | ComputedRef<number>> = Symbol('crouton-layout-container-width')
 
 /**
+ * Editor-frame flag (#5468) — provided by `CroutonLayoutResponsiveRenderer`'s `inertBlocks`.
+ * When true, `CroutonLayoutRenderer` makes each leaf wrapper `inert` +
+ * `pointer-events-none select-none`, so block content takes no tap/scroll/focus while the
+ * splitter handles, fold rails and in-place handles stay live. Only the breakpoint author's
+ * frame sets it; absent ⇒ false.
+ */
+export const LAYOUT_INERT_BLOCKS_KEY: InjectionKey<Ref<boolean> | ComputedRef<boolean>> = Symbol('crouton-layout-inert-blocks')
+
+/**
  * In-place collapse context (WS6, #875) — provided by `CroutonLayoutResponsiveRenderer`
  * when the active breakpoint's collapse style is an *in-place* one (not `gutter-tabs`).
  * It tells the recursive `CroutonLayoutRenderer` which leaves to render as a collapsed
