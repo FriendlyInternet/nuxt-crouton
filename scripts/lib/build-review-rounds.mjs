@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { markerValue } from './marker.mjs'
 import { byPipelineBot } from './pipeline-author.mjs'
 
-const VERDICT_RE = /^<!-- build-review-verdict:([a-z-]+) -->$/
+export const VERDICT_RE = /^<!-- build-review-verdict:([a-z-]+) -->$/
 
 /** PURE. No-go verdicts by our bots since the newest `go`. */
 export function noGoRoundsSinceGo(comments = []) {
