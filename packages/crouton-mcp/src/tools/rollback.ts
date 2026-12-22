@@ -34,19 +34,32 @@ export async function handleRollback(args: {
 
     const result = await runCli(cliArgs)
 
+    // The CLI exits 0 when the collection folder does not exist; treat that
+    // warning as a failure. ("Collection not found in layer config" is a
+    // non-fatal sibling and must not match.)
+    const notFound = result.output
+      .split('\n')
+      .find(line => line.includes('Collection not found at layers/'))
+    if (notFound) {
+      return {
+        success: false,
+        message: 'Rollback failed',
+        error: notFound.trim()
+      }
+    }
+
     if (result.success) {
-      // Parse output to extract removed files
-      const lines = result.output.split('\n')
-      const removedFiles = lines.filter(line =>
-        line.includes('Would remove:')
-        || line.includes('Removed:')
-        || line.includes('→')
-      )
+      // "Would remove …" / "Removed …" lines (some have no colon, e.g.
+      // Would remove "shopProducts" from app.config.ts).
+      const removedFiles = result.output
+        .split('\n')
+        .filter(line => /\b(Would remove|Removed)\b/.test(line))
+        .map(line => line.trim())
 
       const isDryRun = args.dryRun !== false
       const message = isDryRun
-        ? `Dry run complete. ${removedFiles.length} files would be removed. Run with dryRun=false to actually remove.`
-        : `Rollback complete. ${removedFiles.length} files removed.`
+        ? `Dry run complete. ${removedFiles.length} items would be removed. Run with dryRun=false to actually remove.`
+        : `Rollback complete. ${removedFiles.length} items removed.`
 
       return {
         success: true,

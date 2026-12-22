@@ -100,8 +100,9 @@ Execute collection generation using the Crouton CLI.
   - `noTranslations` - Skip i18n fields (default: false)
   - `force` - Overwrite existing files (default: false)
   - `dryRun` - Preview without writing (default: false)
+  - `noDb` - Skip the database step (default: false)
 
-**Returns:** Generation result with created file paths.
+**Returns:** `success`, the generator's full output, and `generatedPath` (the collection folder the generator wrote, absent on failure or dry run).
 
 ### list_collections
 
