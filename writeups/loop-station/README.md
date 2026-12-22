@@ -69,3 +69,25 @@ node scripts/eval-ledger/append-finding.mjs --gate code-review --severity high \
 # render the two leaderboards (markdown / --json / --html)
 node scripts/eval-ledger/accountability.mjs
 ```
+
+## `first-reviews.json` — first build-review answer per PR (#5559)
+
+How many PRs were good at their first build review, week by week.
+
+```json
+{ "readUntil": "<ISO time the last read started>",
+  "rows": [ { "pr": 2981, "ts": "2026-10-28T19:29:02Z", "verdict": "no-go" } ] }
+```
+
+- **Rule:** a PR counts once, by the first `go` or `no-go` our bots gave it, in the week
+  (Mon–Sun UTC) of that answer. `needs-owner` is skipped; the next answer counts. A week is
+  shown only once all of it was read (it ended before `readUntil`); weeks start at 2 Nov 2026.
+- **Who writes it:** the `findings` job in `weekly.yml`, every Monday, through `data-pr.sh`
+  (an auto-merge data PR). Each run re-reads from one day before `readUntil`, so a missed week
+  is caught up by itself.
+- `weeklyFirstReviews({ readUntil, rows })` in `scripts/first-reviews.mjs` gives the weekly
+  `{ week, from, reviewed, approved }` list.
+
+```bash
+node scripts/first-reviews.mjs   # needs GH_TOKEN + GITHUB_REPOSITORY; appends new PRs
+```

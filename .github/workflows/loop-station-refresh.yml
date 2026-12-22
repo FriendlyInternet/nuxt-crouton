@@ -6,6 +6,7 @@ on:
     paths:
       - writeups/loop-station/history.jsonl
       - writeups/loop-station/findings.jsonl
+      - writeups/loop-station/first-reviews.json
   workflow_dispatch:
 
 permissions:
