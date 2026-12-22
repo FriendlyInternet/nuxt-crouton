@@ -1,6 +1,7 @@
 name: gh-wait
 description: >-
-  Put a `gh` stand-in first on the PATH that waits out GitHub's rate limit and tries again (#4639).
+  Put a `gh` stand-in first on the PATH that waits out GitHub's rate limit and tries again (#4639);
+  it also repeats a read GitHub answered with a 5xx (#5543).
   Copied to $RUNNER_TEMP so a job that replaces or edits the work tree keeps it. The setup makes no
   network call; with report-key set, each later wait sends one signed report to the status app (#4920).
 inputs:
