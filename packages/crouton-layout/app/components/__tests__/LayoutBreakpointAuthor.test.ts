@@ -20,6 +20,8 @@ import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-s
 import LayoutBreakpointAuthor from '../LayoutBreakpointAuthor.vue'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
 import { prepareTiers, resolveLayoutAtWidth } from '../../utils/layout-responsive'
+import { editAtSize } from '../../utils/layout-sizes'
+import { applySizes } from '../../utils/layout-edit'
 import { LAYOUT_VARIANTS_KEY } from '../../composables/useCroutonLayoutResponsive'
 import en from '../../../i18n/locales/en.json'
 import nl from '../../../i18n/locales/nl.json'
@@ -413,5 +415,89 @@ describe('LayoutBreakpointAuthor (#5015 L3) — where folded blocks open', () =>
     }
     expect(lookup(fr as Messages, 'layout.editor.foldedOpenPage')).toBe('Par-dessus la page')
     expect(lookup(nl as Messages, 'layout.editor.expandBlock')).toBe('{name} openen')
+  })
+})
+
+describe('LayoutBreakpointAuthor (#5575) — one drag is one edit; preview height', () => {
+  const frame = (w: W) => w.findComponent(FrameStub)
+  const widthsAt = (tree: LayoutTree, t: number) =>
+    ((resolveLayoutAtWidth(prepareTiers(tree), t).root as { children: LayoutLeaf[] }).children).map(c => c.defaultSize)
+  // Narrow and Medium 40/60, Wide 50/50, Extra wide 60/40.
+  const tree: LayoutTree = {
+    renderer: 'panes',
+    root: pair([60, 40]),
+    breakpoints: [{ minWidth: 0, root: pair([40, 60]) }, { minWidth: 720, root: pair([50, 50]) }, { minWidth: 960, root: pair([60, 40]) }],
+  }
+  const mountAt800 = (t: LayoutTree = tree) =>
+    mount(LayoutBreakpointAuthor, { props: { modelValue: t, initialWidth: 800 }, global: globalWith(FrameStub) })
+  const pointerDown = (w: W) => w.find('[data-testid="bp-stage"] > div').trigger('pointerdown')
+  const windowEvent = async (type: string) => {
+    window.dispatchEvent(new Event(type))
+    await nextTick()
+  }
+  /** One splitter step, fed back through the v-model like a parent would. */
+  async function step(w: W, s: number) {
+    frame(w).vm.$emit('layoutChange', [], [s, 100 - s])
+    const out = lastEmit(w)
+    if (out && out !== (w.props() as { modelValue?: LayoutTree }).modelValue) await w.setProps({ modelValue: out })
+  }
+  async function drag(w: W, from: number, to: number) {
+    for (let s = from; s >= to; s--) await step(w, s)
+  }
+
+  it('(T1) a slow drag at Wide 50 → 30 leaves Medium and Narrow at 40/60', async () => {
+    const w = mountAt800()
+    await pointerDown(w)
+    await drag(w, 49, 30)
+    const out = lastEmit(w)!
+    expect(widthsAt(out, 720)).toEqual([30, 70])
+    expect(widthsAt(out, 480)).toEqual([40, 60])
+    expect(widthsAt(out, 0)).toEqual([40, 60])
+    expect(widthsAt(out, 960)).toEqual([60, 40])
+  })
+
+  it('(T2) a second drag starts from the first one\'s result', async () => {
+    const w = mountAt800()
+    await pointerDown(w)
+    await drag(w, 49, 30)
+    await windowEvent('pointerup')
+    await pointerDown(w)
+    await step(w, 35)
+    const out = lastEmit(w)!
+    expect(widthsAt(out, 720)).toEqual([35, 65])
+    expect(widthsAt(out, 480)).toEqual([40, 60])
+  })
+
+  it('(T3) steps with no pointer down (arrow keys) each count from the current layout', async () => {
+    const w = mountAt800()
+    await drag(w, 49, 30)
+    const out = lastEmit(w)!
+    expect(widthsAt(out, 720)).toEqual([30, 70])
+    expect(widthsAt(out, 480)).toEqual([30, 70])
+  })
+
+  it('(T4) after pointercancel the next drag starts from the current layout', async () => {
+    const w = mountAt800()
+    await pointerDown(w)
+    await step(w, 45)
+    const after45 = lastEmit(w)!
+    await windowEvent('pointercancel')
+    await pointerDown(w)
+    await step(w, 30)
+    expect(lastEmit(w)).toEqual(editAtSize(after45, 720, v => ({ ...v, root: applySizes(v.root, [], [30, 70]) })))
+  })
+
+  it('(T5) the stage keeps the frame\'s scaled height and the root scrolls', () => {
+    const w = mountAt800()
+    const stage = w.find('[data-testid="bp-stage"]')
+    expect(stage.exists()).toBe(true)
+    expect(stage.classes()).toContain('shrink-0')
+    expect(stage.classes()).not.toContain('flex-1')
+    expect(stage.classes()).not.toContain('min-h-0')
+    const transform = (stage.find('div').element as HTMLElement).style.transform
+    const scale = Number(/scale\(([\d.]+)\)/.exec(transform)![1])
+    expect((stage.element as HTMLElement).style.height).toBe(`${Math.round(520 * scale) + 32}px`)
+    expect(w.classes()).toContain('overflow-y-auto')
+    expect(w.classes()).toContain('p-4')
   })
 })

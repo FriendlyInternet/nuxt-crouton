@@ -83,11 +83,20 @@ export interface CroutonActivityEvent {
   metadata?: Record<string, unknown>
 }
 
+/** The crouton server hooks, declared once and attached to both Nitro engines below. */
+export interface CroutonServerHooks {
+  'crouton:operation': (payload: CroutonOperationEvent) => void | Promise<void>
+  'crouton:activity': (payload: CroutonActivityEvent) => void | Promise<void>
+}
+
+// Nitro v2 (nitropack)
 declare module 'nitropack' {
-  interface NitroRuntimeHooks {
-    'crouton:operation': (payload: CroutonOperationEvent) => void | Promise<void>
-    'crouton:activity': (payload: CroutonActivityEvent) => void | Promise<void>
-  }
+  interface NitroRuntimeHooks extends CroutonServerHooks {}
+}
+
+// Nitro v3 (nitro)
+declare module 'nitro/types' {
+  interface NitroRuntimeHooks extends CroutonServerHooks {}
 }
 
 declare module 'h3' {

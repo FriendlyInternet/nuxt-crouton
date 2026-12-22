@@ -46,7 +46,7 @@ export default defineEventHandler(async (event) => {
   // public endpoint: log and continue — the redeem then fails as a normal
   // not_found/invalid_secret 401.
   try {
-    await useNitroApp().hooks.callHook('crouton:scoped-access:before-redeem', {
+    await useNitroApp().hooks?.callHook('crouton:scoped-access:before-redeem', {
       organizationId: team.id,
       resourceType,
       resourceId,
@@ -69,7 +69,7 @@ export default defineEventHandler(async (event) => {
   if (!result.ok) {
     if (result.reason === 'locked') {
       const retryAfterSeconds = Math.ceil((result.retryAfterMs ?? 60000) / 1000)
-      setHeader(event, 'Retry-After', retryAfterSeconds)
+      setHeaders(event, { 'Retry-After': String(retryAfterSeconds) })
       throw createError({
         status: 429,
         statusText: 'Too many attempts — try again later'

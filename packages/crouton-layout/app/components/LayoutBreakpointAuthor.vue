@@ -12,7 +12,8 @@
  *  2. Collapse a pane or drag a splitter: big to small (#5560). « Extra wide » is the
  *     base; the change counts for the size at or left of the slider (`snapTier`) and
  *     the smaller sizes that had nothing of their own, per field (`editAtSize`) —
- *     never for a bigger size. Opening a layout emits nothing.
+ *     never for a bigger size. Opening a layout emits nothing. One drag is one edit:
+ *     every step counts from the layout as it was when the pointer went down (#5575).
  *  3. A dot on a size button marks a size with its own setting (`sizesWithOwn`);
  *     « Reset this size » (`resetSize`) makes it follow the next bigger size again.
  *
@@ -26,8 +27,8 @@
  * this component is just the surface. Its own texts come from `i18n/locales` under
  * `layout.editor`; block rows show the registry `name` (not translated), not the id.
  */
-import { computed, ref, watch } from 'vue'
-import { useElementSize } from '@vueuse/core'
+import { computed, ref, toRaw, watch } from 'vue'
+import { useElementSize, useEventListener } from '@vueuse/core'
 import type { LayoutTree, LayoutCollapseStyle } from '@fyit/crouton-core/app/types/layout'
 import {
   resolveLayoutAtWidth,
@@ -55,9 +56,32 @@ const { t } = useT()
 const { getBlock } = useCroutonLayoutBlocks()
 
 const tree = computed(() => props.modelValue)
+/** Our own last emit — so a `modelValue` that is NOT it (an outside change) ends a drag (#5575). */
+let lastEmitted: LayoutTree | null = null
 function update(next: LayoutTree) {
+  lastEmitted = next
   emit('update:modelValue', next)
 }
+
+// One drag is one edit (#5575): every splitter step during a press counts from the
+// tree as it was at pointer-down, so passing a smaller size's widths mid-drag does not
+// make that size "follow" and get pulled along. Without a pointer (arrow keys on a
+// handle) `dragBase` is null and each step is its own edit.
+let dragBase: LayoutTree | null = null
+function onFramePointerDown() {
+  dragBase = tree.value
+}
+function endDrag() {
+  dragBase = null
+}
+const win = typeof window !== 'undefined' ? window : null
+useEventListener(win, 'pointerup', endDrag)
+useEventListener(win, 'pointercancel', endDrag)
+// A host's v-model hands our emit back as a reactive proxy — compare raw objects,
+// or every drag would end after its first step.
+watch(() => props.modelValue, (v) => {
+  if (toRaw(v) !== toRaw(lastEmitted)) endDrag()
+})
 
 // --- the ruler -------------------------------------------------------------
 const MIN = 320
@@ -116,6 +140,7 @@ const foldedOpenItems = computed(() => [
 ])
 const foldedOpenValue = computed(() => (tree.value.foldedOpen === 'page' ? 'page' : 'layout'))
 function setFoldedOpen(value: string | number) {
+  endDrag()
   if (value === foldedOpenValue.value) return
   if (value === 'page') return update({ ...tree.value, foldedOpen: 'page' })
   const { foldedOpen: _f, ...rest } = tree.value
@@ -132,12 +157,14 @@ function authorHere(patch: { collapsed?: string[], variants?: Record<string, str
 function onToggleCollapse(blockId: string) {
   const current = resolved.value.collapsed
   const collapsed = current.includes(blockId) ? current.filter(id => id !== blockId) : [...current, blockId]
+  endDrag()
   // The splitter reflows after a fold; that is not a drag (see suppressResizeUntil).
   suppressResizeUntil = Date.now() + RESIZE_SUPPRESS_MS
   authorHere({ collapsed })
 }
 /** « Reset this size »: follow the next bigger size again (#5560). */
 function onResetSize() {
+  endDrag()
   // The splitter reflows to the reset widths; without the window it re-authors the old ones.
   suppressResizeUntil = Date.now() + RESIZE_SUPPRESS_MS
   update(resetSize(tree.value, tierHere.value))
@@ -172,26 +199,31 @@ function onResize(path: NodePath, sizes: number[]) {
   const shown = getNode(resolved.value.root, path)
   if (shown?.type === 'split' && shown.children.length === sizes.length
     && shown.children.every((c, i) => Math.abs((c.defaultSize ?? 100 / shown.children.length) - sizes[i]!) <= 0.1)) return
-  update(editAtSize(tree.value, tierHere.value, v => ({ ...v, root: applySizes(v.root, path, sizes) })))
+  update(editAtSize(dragBase ?? tree.value, tierHere.value, v => ({ ...v, root: applySizes(v.root, path, sizes) })))
 }
 
 // Changing the simulated width opens a window in which the splitter's width-driven
 // reflow does NOT author anything (see onResize / suppressResizeUntil).
 watch(simWidth, () => {
+  endDrag()
   suppressResizeUntil = Date.now() + RESIZE_SUPPRESS_MS
 })
 
 // --- the scaled device frame ----------------------------------------------
 const stageRef = ref<HTMLElement | null>(null)
 const { width: stageW } = useElementSize(stageRef)
+const FRAME_H = 520
 const frameScale = computed(() => {
   const avail = Math.max(stageW.value - 32, 240)
   return Math.min(1, avail / simWidth.value)
 })
+// The stage keeps the frame's full scaled height (a transform does not change the layout
+// box); 32 = the stage's p-4 top + bottom. The author root scrolls instead (#5575).
+const stageHeight = computed(() => Math.round(FRAME_H * frameScale.value) + 32)
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col gap-3 p-4">
+  <div class="flex h-full w-full flex-col gap-3 overflow-y-auto p-4 [scrollbar-gutter:stable]">
     <!-- Width readout -->
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-xs uppercase tracking-widest text-muted">{{ t('layout.editor.responsive') }}</span>
@@ -254,11 +286,14 @@ const frameScale = computed(() => {
     <!-- The scaled device preview -->
     <div
       ref="stageRef"
-      class="grid min-h-0 flex-1 place-items-start justify-center overflow-hidden rounded-xl border border-dashed border-default bg-muted/30 p-4"
+      data-testid="bp-stage"
+      class="grid shrink-0 place-items-start justify-center overflow-hidden rounded-xl border border-dashed border-default bg-muted/30 p-4"
+      :style="{ height: stageHeight + 'px' }"
     >
       <div
         class="overflow-hidden rounded-2xl border border-default bg-default shadow-xl transition-all"
-        :style="{ width: simWidth + 'px', height: '520px', transform: `scale(${frameScale})`, transformOrigin: 'top center' }"
+        :style="{ width: simWidth + 'px', height: FRAME_H + 'px', transform: `scale(${frameScale})`, transformOrigin: 'top center' }"
+        @pointerdown.capture="onFramePointerDown"
       >
         <CroutonLayoutResponsiveRenderer
           :tree="frameTree"

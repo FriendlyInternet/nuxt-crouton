@@ -34,7 +34,7 @@ export default defineEventHandler(async (event: H3Event): Promise<ImpersonationS
   const body = await readBody<StartImpersonationPayload>(event)
 
   // Validate target user (checks: exists, not self, not super admin)
-  const targetUser = await resolveTargetUser(adminUser.id, body.userId, 'impersonate')
+  const targetUser = await resolveTargetUser(adminUser.id, body?.userId, 'impersonate')
 
   // Don't allow impersonating banned users
   if (isUserBanned(targetUser)) {

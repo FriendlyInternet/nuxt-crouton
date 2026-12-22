@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
 
   // Emit the server-side operation event (non-blocking, #4728)
   try {
-    await useNitroApp().hooks.callHook('crouton:operation', {
+    await useNitroApp().hooks?.callHook('crouton:operation', {
       type: 'i18n:translation-ui:deleted',
       source: 'crouton-i18n',
       teamId: team.id,
