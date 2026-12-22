@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { buildScript, compareIntegrities, compareSteps, lockIntegrities, pageCommands, parseCommands, printedSteps, runCommands, tarballIntegrity } from './clean-room.mjs'
+import { buildScript, checkColumns, checkRefusal, compareIntegrities, compareSteps, lockIntegrities, pageCommands, parseCommands, printedSteps, runCommands, tarballIntegrity } from './clean-room.mjs'
 
 const PAGE_URL = new URL('../docs/content/1.getting-started/2.quick-start.md', import.meta.url)
 const PAGE = fileURLToPath(PAGE_URL)
@@ -324,7 +324,11 @@ test('the job runs verify and both page checks through this CLI, with nothing sw
   const signupAt = wf.indexOf('node scripts/clean-room.mjs signup http://localhost:3000')
   assert.ok(signupAt > wf.indexOf('page http://localhost:3000/auth/login'), 'signup runs after the page checks')
   assert.ok(!/continue-on-error/.test(wf), 'no step may continue on error')
-  for (const line of wf.split('\n').filter(l => /clean-room\.mjs (?:verify|page|signup|steps)/.test(l)))
+  // covers: T4 (#5542) — a collection is generated after sign-up, through this CLI.
+  const generateLine = 'node scripts/clean-room.mjs generate "$(cat "$RUNNER_TEMP/clean-room-appdir")"'
+  assert.ok(wf.includes(`run: ${generateLine}`), 'the workflow runs the generate check')
+  assert.ok(wf.indexOf(generateLine) > signupAt, 'generate runs after signup')
+  for (const line of wf.split('\n').filter(l => /clean-room\.mjs (?:verify|page|signup|steps|generate)/.test(l)))
     assert.ok(!/\|\|\s*true/.test(line), `failure swallowed: ${line.trim()}`)
 })
 
@@ -496,6 +500,108 @@ test('CLI signup: a missing auth table (sign-up 500) fails the job with the body
     assert.equal(r.code, 1)
     assert.match(r.err, /::error::sign-up failed: 500 .*no such table: organization/)
   })
+})
+
+// ---- generate (#5542) ----
+
+const GOOD_COLUMNS = `export const shopGoods = sqliteTable('shop_goods', {
+  qty: integer('qty'),
+  when: integer('when', { mode: 'timestamp' }),
+  ok: integer('ok', { mode: 'boolean' }).$default(() => false),
+})
+`
+const TEXT_COLUMNS = `export const shopGoods = sqliteTable('shop_goods', {
+  qty: text('qty'),
+  when: text('when'),
+  ok: text('ok'),
+})
+`
+const UNKNOWN_TYPE = 'Error: Error loading schema: Field "name" has unknown type "strng": allowed array, boolean, date'
+
+// covers: T1
+test('checkColumns: the right columns pass; text columns and a missing schema name each column', () => {
+  assert.deepEqual(checkColumns(GOOD_COLUMNS), [])
+  const bad = checkColumns(TEXT_COLUMNS)
+  assert.equal(bad.length, 3)
+  assert.match(bad[0], /^column qty: expected integer\('qty'\), got qty: text\('qty'\),$/)
+  assert.match(bad[1], /^column when: .*got when: text\('when'\),$/)
+  assert.match(bad[2], /^column ok: .*got ok: text\('ok'\),$/)
+  const empty = checkColumns('')
+  assert.equal(empty.length, 3)
+  for (const p of empty) assert.match(p, /got no such column$/)
+})
+
+// covers: T2
+test('checkRefusal: only a non-zero exit for the typo, writing nothing, passes', () => {
+  assert.deepEqual(checkRefusal({ status: 1, output: `x\n${UNKNOWN_TYPE}\n`, wrote: false }), [])
+  assert.deepEqual(checkRefusal({ status: 0, output: '', wrote: false }), ['a misspelled field type ("strng") was accepted'])
+  const other = checkRefusal({ status: 1, output: 'No field types found', wrote: false })
+  assert.equal(other.length, 1)
+  assert.match(other[0], /^generate failed for another reason, not the typo: No field types found/)
+  assert.deepEqual(checkRefusal({ status: 1, output: UNKNOWN_TYPE, wrote: true }), ['a refused collection still wrote layers/shop/collections/typos'])
+})
+
+/**
+ * An app folder plus a stand-in `pnpm` that plays `pnpm exec crouton generate shop <c> --fields-file <f>`:
+ * logs its args, copies the fields file, and for `goods` writes `schema` as schema.ts and exits
+ * `goodsExit`; for `typos` prints `typosOut` and exits `typosExit` (writing nothing).
+ */
+function generateFixture({ schema = GOOD_COLUMNS, goodsExit = 0, typosExit = 1, typosOut = UNKNOWN_TYPE }) {
+  const root = mkdtempSync(join(tmpdir(), 'clean-room-gen-'))
+  const app = join(root, 'my-site')
+  const bin = join(root, 'bin')
+  mkdirSync(app)
+  mkdirSync(bin)
+  writeFileSync(join(root, 'schema.ts'), schema)
+  writeFileSync(join(root, 'typos.out'), typosOut)
+  const pnpm = join(bin, 'pnpm')
+  writeFileSync(pnpm, `#!/bin/sh
+echo "$*" >> "${root}/args.log"
+cp "$7" "${root}/$5.fields.json"
+if [ "$5" = goods ]; then
+  mkdir -p layers/shop/collections/goods/server/database
+  cp "${root}/schema.ts" layers/shop/collections/goods/server/database/schema.ts
+  echo "Running database migration..."
+  exit ${goodsExit}
+fi
+cat "${root}/typos.out" >&2
+exit ${typosExit}
+`)
+  chmodSync(pnpm, 0o755)
+  return { root, args: ['generate', app], env: { PATH: `${bin}${delimiter}${process.env.PATH}` } }
+}
+
+// covers: T3
+test('CLI generate: right columns and a refused typo pass, through pnpm exec crouton', { skip: skipWin }, async () => {
+  const f = generateFixture({})
+  const r = await runCli(f.args, f.env)
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /generated shop\/goods: qty → integer, when → integer \(timestamp\), ok → integer \(boolean\) ✓/)
+  assert.match(r.out, /misspelled type "strng" refused ✓/)
+  const calls = readFileSync(join(f.root, 'args.log'), 'utf8').trim().split('\n')
+  assert.equal(calls.length, 2)
+  assert.match(calls[0], /^exec crouton generate shop goods --fields-file \S+goods\.json$/)
+  assert.match(calls[1], /^exec crouton generate shop typos --fields-file \S+typos\.json$/)
+  assert.deepEqual(JSON.parse(readFileSync(join(f.root, 'goods.fields.json'), 'utf8')), { qty: { type: 'number' }, when: { type: 'date' }, ok: { type: 'boolean' } })
+  assert.deepEqual(JSON.parse(readFileSync(join(f.root, 'typos.fields.json'), 'utf8')), { name: { type: 'strng' } })
+})
+
+// covers: T3
+test('CLI generate: text columns, an accepted typo, or a failing generate fail the job', { skip: skipWin }, async () => {
+  const text = generateFixture({ schema: TEXT_COLUMNS })
+  const t = await runCli(text.args, text.env)
+  assert.equal(t.code, 1)
+  assert.match(t.err, /::error::column qty/)
+
+  const accepted = generateFixture({ typosExit: 0, typosOut: '' })
+  const a = await runCli(accepted.args, accepted.env)
+  assert.equal(a.code, 1)
+  assert.match(a.err, /::error::.*was accepted/)
+
+  const crashed = generateFixture({ goodsExit: 2 })
+  const c = await runCli(crashed.args, crashed.env)
+  assert.equal(c.code, 1)
+  assert.match(c.err, /::error::generate shop goods exited 2/)
 })
 
 // covers: T8

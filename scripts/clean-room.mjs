@@ -17,12 +17,14 @@
 //   node scripts/clean-room.mjs page <url> <code> <text> [timeoutSec]
 //   node scripts/clean-room.mjs steps <initLog> <page.md>  → init's printed Next steps match the page's marked block
 //   node scripts/clean-room.mjs signup <baseUrl> [timeoutSec] [email] → one user signs up (the --site owner's e-mail on an invite-only site, #5192); team settings not 500
+//   node scripts/clean-room.mjs generate <appDir> → one collection's columns are right; a misspelled type is refused (#5542)
 // Pure functions are exported for scripts/clean-room.test.mjs; main() only runs from the CLI
 // (the test also drives `verify` and `page` through the CLI, the way the job runs them).
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
@@ -322,6 +324,75 @@ async function cmdSignup(baseUrl, timeoutSec = '120', email) {
   console.log(`team settings → ${site.status} ✓`)
 }
 
+// ---- generate (#5542) ----
+
+/** The fields files the generate step feeds the newcomer's generator: one good, one with a typo. */
+export const GENERATE_FIELDS = {
+  goods: { qty: { type: 'number' }, when: { type: 'date' }, ok: { type: 'boolean' } },
+  typos: { name: { type: 'strng' } }
+}
+
+/** The column each `goods` field must become (core's manifest, #5536). */
+const EXPECTED_COLUMNS = [
+  ['qty', 'integer(\'qty\')'],
+  ['when', 'integer(\'when\', { mode: \'timestamp\' })'],
+  ['ok', 'integer(\'ok\', { mode: \'boolean\' })']
+]
+
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Problems with a generated schema.ts: one per `goods` column that is not the expected type. */
+export function checkColumns(schemaSrc) {
+  const src = String(schemaSrc ?? '')
+  const problems = []
+  for (const [name, want] of EXPECTED_COLUMNS) {
+    if (new RegExp(`^\\s*${name}:\\s*${escapeRe(want)}`, 'm').test(src)) continue
+    const line = src.match(new RegExp(`^\\s*${name}:.*$`, 'm'))
+    problems.push(`column ${name}: expected ${want}, got ${line ? line[0].trim() : 'no such column'}`)
+  }
+  return problems
+}
+
+/** Problems with how the generator handled the misspelled type: it must refuse, for that reason, and write nothing. */
+export function checkRefusal({ status, output, wrote }) {
+  const problems = []
+  if (status === 0) problems.push('a misspelled field type ("strng") was accepted')
+  else if (!String(output ?? '').includes('unknown type "strng"'))
+    problems.push(`generate failed for another reason, not the typo: ${String(output ?? '').slice(-300)}`)
+  if (wrote) problems.push('a refused collection still wrote layers/shop/collections/typos')
+  return problems
+}
+
+function runGenerate(appDir, collection, fieldsFile) {
+  const r = spawnSync('pnpm', ['exec', 'crouton', 'generate', 'shop', collection, '--fields-file', fieldsFile], { cwd: appDir, encoding: 'utf8' })
+  const output = `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? String(r.error) : ''}`
+  console.log(output)
+  return { status: r.status, output }
+}
+
+function cmdGenerate(appDir) {
+  const dir = mkdtempSync(join(tmpdir(), 'clean-room-fields-'))
+  const files = {}
+  for (const [name, fields] of Object.entries(GENERATE_FIELDS)) {
+    files[name] = join(dir, `${name}.json`)
+    writeFileSync(files[name], `${JSON.stringify(fields, null, 2)}\n`)
+  }
+  const problems = []
+  const goods = runGenerate(appDir, 'goods', files.goods)
+  if (goods.status !== 0) problems.push(`generate shop goods exited ${goods.status}: ${goods.output.slice(-300)}`)
+  const schemaPath = join(appDir, 'layers/shop/collections/goods/server/database/schema.ts')
+  if (!existsSync(schemaPath)) problems.push(`generate shop goods wrote no ${schemaPath}`)
+  else problems.push(...checkColumns(readFileSync(schemaPath, 'utf8')))
+  const typos = runGenerate(appDir, 'typos', files.typos)
+  problems.push(...checkRefusal({ ...typos, wrote: existsSync(join(appDir, 'layers/shop/collections/typos')) }))
+  if (problems.length) {
+    for (const p of problems) console.error(`::error::${p}`)
+    process.exit(1)
+  }
+  console.log('generated shop/goods: qty → integer, when → integer (timestamp), ok → integer (boolean) ✓')
+  console.log('misspelled type "strng" refused ✓')
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)
   if (cmd === 'pack' && args[0]) return cmdPack(args[0])
@@ -330,7 +401,8 @@ async function main() {
   if (cmd === 'page' && args[2]) return cmdPage(...args)
   if (cmd === 'steps' && args[1]) return cmdSteps(args[0], args[1])
   if (cmd === 'signup' && args[0]) return cmdSignup(...args)
-  console.error('usage: clean-room.mjs pack <outDir> | script <page.md> <out> | verify <appDir> <manifest> | page <url> <code> <text> [timeoutSec] | steps <initLog> <page.md> | signup <baseUrl> [timeoutSec] [email]')
+  if (cmd === 'generate' && args[0]) return cmdGenerate(args[0])
+  console.error('usage: clean-room.mjs pack <outDir> | script <page.md> <out> | verify <appDir> <manifest> | page <url> <code> <text> [timeoutSec] | steps <initLog> <page.md> | signup <baseUrl> [timeoutSec] [email] | generate <appDir>')
   process.exit(2)
 }
 
