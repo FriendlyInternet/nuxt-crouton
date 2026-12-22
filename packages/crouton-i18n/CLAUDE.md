@@ -38,7 +38,7 @@ Team overrides are read by `getSystemTranslationsWithTeamOverrides`; an override
 // Translation with team overrides
 const { t, tContent, locale } = useT()
 t('products.name')                    // UI translation
-tContent(product, 'name')             // Entity content
+tContent(product, 'name')             // Entity content: page language → default language's translation → own field → other languages
 
 // Entity translations
 const { getTranslation, setTranslation } = useEntityTranslations()

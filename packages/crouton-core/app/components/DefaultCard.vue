@@ -45,7 +45,7 @@ const isExpanded = ref(false)
 const display = useDisplayConfig(props.collection)
 const hasDisplayConfig = computed(() => Object.keys(display).length > 0)
 
-// Text fields read the page language first, then other languages, then the base field (#5491)
+// Text fields read the page language, then the default language, then the base field, then other languages (#5491, #5537)
 const { tContent } = useT()
 
 // Display values resolved from display config

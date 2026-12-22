@@ -20,6 +20,12 @@ let _pendingLoad: Promise<void> | null = null
  * 3. Returns the key if no translation found
  * 4. In dev mode, wraps translations with DevTranslationWrapper for inline editing
  */
+/** First non-empty `translations[loc][field]` across `locales`, or undefined. */
+function firstTranslation(entity: any, field: string, locales: Array<string | undefined>): string | undefined {
+  const translations = entity?.translations ?? {}
+  return locales.map(l => (l ? translations[l]?.[field] : undefined)).find(Boolean)
+}
+
 export function useT() {
   // Safely get i18n - it may not be available during SSR on some routes
   let i18n: ReturnType<typeof useI18n> | null = null
@@ -253,7 +259,15 @@ export function useT() {
   }
 
   /**
-   * Reactive translation for content fields
+   * Reactive translation for content fields.
+   *
+   * Returns the first non-empty value, in this order (#5537):
+   * 1. the translation in the page (or preferred) language;
+   * 2. the translation in the app's default language (`i18n.defaultLocale`) —
+   *    skipped when i18n is unavailable (never guesses `en`);
+   * 3. the entity's own field (the base column);
+   * 4. any other configured language, in config order;
+   * 5. `''`.
    * @param entity - Entity with translations
    * @param field - Field name to translate
    * @param preferredLocale - Preferred locale (optional)
@@ -266,20 +280,15 @@ export function useT() {
   ): string => {
     const loc = preferredLocale || locale.value
 
-    // Try requested locale
-    const translated = entity?.translations?.[loc]?.[field]
-    if (translated) return translated
+    // The app's default language — only when i18n tells us what it is (never guess `en`)
+    const defaultLoc = i18n ? unref((i18n as any).defaultLocale) as string | undefined : undefined
+    // Other configured languages (derived from i18n config)
+    const fallbackLocales: string[] = i18n?.locales?.value?.map((l: any) => typeof l === 'string' ? l : l.code) ?? ['en']
 
-    // Try fallback locales (derived from i18n config)
-    const fallbackLocales = i18n?.locales?.value?.map((l: any) => typeof l === 'string' ? l : l.code) ?? ['en']
-    for (const fallbackLoc of fallbackLocales) {
-      if (fallbackLoc === loc) continue // Skip the already tried locale
-      const fallbackValue = entity?.translations?.[fallbackLoc]?.[field]
-      if (fallbackValue) return fallbackValue
-    }
-
-    // Final fallback to the field itself
-    return entity?.[field] || ''
+    return firstTranslation(entity, field, [loc, defaultLoc])
+      || entity?.[field]
+      || firstTranslation(entity, field, fallbackLocales)
+      || ''
   }
 
   /**
