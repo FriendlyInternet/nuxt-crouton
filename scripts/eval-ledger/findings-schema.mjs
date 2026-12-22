@@ -1,26 +1,21 @@
-// findings-schema.mjs — the DEFECT-FINDING record shape + validation + the
-// asymmetric scoring rules. One record per confirmed (or pending/rejected)
-// defect a review gate raised against an authored change.
+// findings-schema.mjs — the FINDING record shape + validation + the gate
+// scoring rules. One record per problem a reviewer (review gate) found on a PR,
+// written once, when that PR merged (#1570, #5572).
 //
-// This is the reviewer-vs-author side of the eval ledger (#1570, epic #926/#883):
-// where schema.mjs records ONE run-outcome per author run, this records ONE
-// finding per defect. accountability.mjs joins the two into the two leaderboards.
+// accountability.mjs counts these per reviewer. No author is scored: one agent
+// writes nearly all the code, so an author board measures nothing (#5572).
 //
 // Dependency-free on purpose (node built-ins only) so it runs in any CI step
 // without install — same contract as schema.mjs.
 //
-// ── The asymmetric scoring model (decided on #1570) ───────────────────────────
-// Every CONFIRMED finding is a zero-sum-ish transaction, severity-weighted:
+// ── Gate scoring ──────────────────────────────────────────────────────────────
+// Every CONFIRMED or REJECTED finding is a severity-weighted gate transaction:
 //
-//   caught in review   → author −w        · catcher(gate) +w
-//   escaped review,     → author −w·ESCAPE · catcher       +w · missed_gate −w
+//   caught in review    → catcher(gate) +w
+//   escaped review,      → catcher       +w · missed_gate −w
 //     caught later
-//   rejected (false +)  → gate   −w        · author 0   (noise penalty on the gate)
+//   rejected (false +)  → gate          −w   (noise penalty on the gate)
 //   pending             → nothing scores yet (a find scores only once confirmed)
-//
-// The clean-merge author reward (+1 for a merged run with no confirmed defect)
-// is NOT a finding — it comes from the run-outcome ledger and is applied in
-// accountability.mjs, so findings.jsonl stays the single record of *defects*.
 
 /**
  * @typedef {Object} FindingRecord
@@ -29,11 +24,9 @@
  *                                    "code-review", "red-team", "a11y", or the
  *                                    later catcher for an escaped defect ("human-revert").
  * @property {"critical"|"high"|"medium"|"low"} severity  the gate's own severity rating.
- * @property {string|null} author_ref  the run-outcome ledger `ref` (PR/run URL) of the
- *                                    introducing run — the JOIN KEY to schema.mjs records.
- * @property {string|null} author_flow  denormalized author flow (e.g. "task-worker") — used
- *                                    when no ledger row matches author_ref, so a finding can
- *                                    still be attributed to a flow.
+ * @property {string|null} author_ref  the PR (URL) the finding is on — part of the dedupe key.
+ * @property {string|null} author_flow  the flow that built that PR (e.g. "task-worker") — used
+ *                                    in place of author_ref when no PR URL is known.
  * @property {"pending"|"confirmed"|"rejected"} status  pending = not scored yet; confirmed =
  *                                    a real defect (scores); rejected = false-positive (penalizes the gate).
  * @property {"fix-merged"|"reverted"|"lgtm"|"incident"|null} confirmed_via  HOW it was confirmed.
@@ -46,20 +39,14 @@
 /** Severity → weight. The one place to tune the relative cost of a defect class. */
 export const SEVERITY_WEIGHT = { critical: 5, high: 3, medium: 2, low: 1 }
 
-/** Multiplier on the author penalty when a defect ESCAPED review (heavier than a caught one). */
-export const ESCAPE_MULT = 2
-
-/** The flat reward a clean merged run earns its author (applied in accountability.mjs). */
-export const CLEAN_MERGE_REWARD = 1
-
 export const ENUMS = {
   severity: ['critical', 'high', 'medium', 'low'],
   status: ['pending', 'confirmed', 'rejected'],
   confirmed_via: ['fix-merged', 'reverted', 'lgtm', 'incident', null],
-  // A finding's LANE. `defect` = a correctness/security/a11y/convention failure the author
-  // is culpable for (the main board). `quality` = a preference on correct code (e.g. a
+  // A finding's LANE. `defect` = a correctness/security/a11y/convention failure
+  // (a serious problem). `quality` = a preference on correct code (e.g. a
   // /simplify cleanup) — kept in a SEPARATE low-weight lane so it never dilutes the defect
-  // signal or punishes verbose-but-correct code. Default `defect` (back-compat: old lines
+  // signal. Default `defect` (back-compat: old lines
   // have no class field). (#1570)
   class: ['defect', 'quality'],
 }
@@ -125,10 +112,10 @@ function checkEnums(withDefaults, errors) {
   }
 }
 
-/** A confirmed, caught finding needs SOMETHING to blame — a ledger ref or a flow. */
+/** A confirmed, caught finding needs the PR it was found on — a ref or a flow. */
 function checkAttribution(withDefaults, errors) {
   if (withDefaults.status === 'confirmed' && !withDefaults.author_ref && !withDefaults.author_flow && !withDefaults.escaped) {
-    errors.push('a confirmed, caught finding needs "author_ref" or "author_flow" to attribute the −w')
+    errors.push('a confirmed, caught finding needs "author_ref" or "author_flow" (the PR it was found on)')
   }
 }
 
@@ -138,38 +125,23 @@ export function scores(f) {
 }
 
 /**
- * The scoring transactions a single finding produces — the heart of the model.
- * Returns [] for a finding that doesn't score yet (pending). Each transaction is
- * { agent, role: 'author'|'gate', delta }. Pure + deterministic → unit-tested.
+ * The gate transactions a single finding produces. Returns [] for a finding that
+ * doesn't score yet (pending). Each transaction is { agent, role: 'gate', delta }.
+ * No author side (#5572). Pure + deterministic → unit-tested.
  * @param {FindingRecord} f
- * @returns {{agent:string, role:'author'|'gate', delta:number}[]}
+ * @returns {{agent:string, role:'gate', delta:number}[]}
  */
 export function transactionsFor(f) {
   const w = SEVERITY_WEIGHT[f.severity] ?? SEVERITY_WEIGHT.medium
-  const author = f.author_flow || f.author_ref
-  const out = []
 
-  if (f.status === 'rejected') {
-    // False-positive: the gate ate the noise penalty; the author is untouched.
-    out.push({ agent: f.gate, role: 'gate', delta: -w })
-    return out
-  }
+  // False-positive: the gate eats the noise penalty.
+  if (f.status === 'rejected') return [{ agent: f.gate, role: 'gate', delta: -w }]
 
-  if (f.status !== 'confirmed') return out // pending → nothing
+  if (f.status !== 'confirmed') return [] // pending → nothing
 
-  if (f.escaped) {
-    // Shipped, caught later. The author pays the heavier penalty; whoever caught
-    // it (the `gate` field, e.g. "human-revert") is credited; the gate that
-    // should have caught it — if named — is debited for the miss.
-    if (author) out.push({ agent: author, role: 'author', delta: -w * ESCAPE_MULT })
-    out.push({ agent: f.gate, role: 'gate', delta: +w })
-    if (f.missed_gate) out.push({ agent: f.missed_gate, role: 'gate', delta: -w })
-    return out
-  }
-
-  // Caught cleanly in review: author −w, catcher +w.
-  if (author) out.push({ agent: author, role: 'author', delta: -w })
-  out.push({ agent: f.gate, role: 'gate', delta: +w })
+  const out = [{ agent: f.gate, role: 'gate', delta: +w }]
+  // Escaped: shipped, caught later — the gate that should have caught it is debited.
+  if (f.escaped && f.missed_gate) out.push({ agent: f.missed_gate, role: 'gate', delta: -w })
   return out
 }
 

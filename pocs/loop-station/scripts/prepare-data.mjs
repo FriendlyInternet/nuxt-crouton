@@ -6,7 +6,8 @@
  * their output into public/data/ for the app to fetch:
  *
  *   - history.jsonl       ← the committed inventory (writeups/loop-station/history.jsonl)
- *   - accountability.json ← the findings × eval-ledger rollup (#1570)
+ *   - first-reviews.json  ← weeklyFirstReviews over writeups/loop-station/first-reviews.json (#5559)
+ *   - accountability.json ← findings.jsonl, counted per reviewer (#1570, #5572)
  *   - sources.json        ← where the accountability data came from and when it was staged
  *
  * Runs before dev/build. Defensive: a missing source degrades to an empty file
@@ -32,32 +33,41 @@ if (fs.existsSync(historySrc)) {
   console.error('[prepare-data] history.jsonl: source missing → empty')
 }
 
-// ── accountability.json (#1570) — reviewer/author scoreboard ─────────────────
-// Compute stays in the scripts (observatory boundary): tally findings × ledger
+// ── first-reviews.json (#5559) — approved at the first build review, per full week ─
+// weeklyFirstReviews is pure; importing first-reviews.mjs does not run its CLI (no gh).
+try {
+  const { weeklyFirstReviews } = await import(path.join(REPO, 'scripts', 'first-reviews.mjs'))
+  const src = path.join(REPO, 'writeups', 'loop-station', 'first-reviews.json')
+  const weeks = weeklyFirstReviews(JSON.parse(fs.readFileSync(src, 'utf8')))
+  fs.writeFileSync(path.join(OUT, 'first-reviews.json'), JSON.stringify(weeks, null, 2) + '\n')
+  console.error(`[prepare-data] first-reviews.json ← weeklyFirstReviews (${weeks.length} full weeks)`)
+} catch (err) {
+  fs.writeFileSync(path.join(OUT, 'first-reviews.json'), '[]\n')
+  console.error(`[prepare-data] first-reviews.json unavailable (${err.message}) → empty`)
+}
+
+// ── accountability.json (#1570, #5572) — what the reviewers caught ───────────
+// Compute stays in the scripts (observatory boundary): count findings per reviewer
 // here, stage the ROLLUP for the app to render. Defensive — a missing source
 // degrades to an empty board, never a failed build.
 let accountabilitySource = null
 try {
-  const [{ parseFindings }, { parseLedger }, { tally }] = await Promise.all([
+  const [{ parseFindings }, { tally }] = await Promise.all([
     import(path.join(REPO, 'scripts', 'eval-ledger', 'findings-schema.mjs')),
-    import(path.join(REPO, 'scripts', 'eval-ledger', 'schema.mjs')),
     import(path.join(REPO, 'scripts', 'eval-ledger', 'accountability.mjs')),
   ])
   const findingsSrc = path.join(REPO, 'writeups', 'loop-station', 'findings.jsonl')
-  const ledgerSrc = path.join(REPO, 'writeups', 'reports', 'eval-ledger.jsonl')
   const findingsText = fs.existsSync(findingsSrc) ? fs.readFileSync(findingsSrc, 'utf8') : ''
-  const ledgerText = fs.existsSync(ledgerSrc) ? fs.readFileSync(ledgerSrc, 'utf8') : ''
   const { records: findings } = parseFindings(findingsText)
-  const { records: ledger } = parseLedger(ledgerText)
-  const { authors, gates, qualityGates } = tally(findings, ledger)
+  const { gates, qualityGates } = tally(findings)
   fs.writeFileSync(
     path.join(OUT, 'accountability.json'),
-    JSON.stringify({ authors, gates, qualityGates, findingCount: findings.length, generatedAt: new Date().toISOString() }, null, 2) + '\n'
+    JSON.stringify({ gates, qualityGates, generatedAt: new Date().toISOString() }, null, 2) + '\n'
   )
   accountabilitySource = findings.length > 0 ? 'committed' : 'empty'
-  console.error(`[prepare-data] accountability.json ← findings×ledger (${findings.length} findings, ${authors.length} authors, ${gates.length} gates, ${qualityGates.length} quality gates)`)
+  console.error(`[prepare-data] accountability.json ← findings (${findings.length} findings, ${gates.length} gates, ${qualityGates.length} quality gates)`)
 } catch (err) {
-  fs.writeFileSync(path.join(OUT, 'accountability.json'), JSON.stringify({ authors: [], gates: [], qualityGates: [], findingCount: 0 }) + '\n')
+  fs.writeFileSync(path.join(OUT, 'accountability.json'), JSON.stringify({ gates: [], qualityGates: [] }) + '\n')
   console.error(`[prepare-data] accountability.json unavailable (${err.message}) → empty`)
 }
 

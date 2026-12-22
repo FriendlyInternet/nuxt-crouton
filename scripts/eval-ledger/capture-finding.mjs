@@ -14,7 +14,7 @@
 //
 // QUALITY gates (--class quality, e.g. /simplify): a cleanup on CORRECT code, not a
 // defect. Captured whenever the verdict reports ≥1 change, at a low severity, into the
-// SEPARATE quality lane (never touches an author's defect Net). The gate emits a count
+// SEPARATE quality lane (kept apart from the serious-problem count). The gate emits a count
 // as `fixes`/`count`, or a non-`none` `highest`. Default severity `low` (override --severity).
 //
 // Usage:

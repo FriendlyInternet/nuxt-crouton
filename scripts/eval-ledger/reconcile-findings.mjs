@@ -7,7 +7,6 @@
 //
 // gate = "revert" (the catcher), escaped = true, status = confirmed, missed_gate
 // = null (which gate SHOULD have caught it is unknown from the ledger alone).
-// Author penalty is the heavier escaped one (−2w), applied in accountability.mjs.
 //
 // Idempotent: skips any ref that ALREADY has an escaped finding (in ANY gate), so
 // a manually-recorded escape (e.g. the #862 human-revert seed) is never doubled.

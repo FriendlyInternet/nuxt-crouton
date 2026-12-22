@@ -10,7 +10,10 @@ It **only renders** — all compute lives in the WS1/WS2 scripts under
 - **Scorecard** — length / redundancy / drift-risk bands as KO LEDs (green/amber/red).
 - **Biggest skills · size** — the largest skills by tokens. Size only: usage isn't
   counted for chats or for skills read with the shell, so no usage is shown (#5480).
-- **Accountability** — reviewer/author scoreboard from confirmed findings (#1570).
+- **Approved at the first build review** — share of PRs whose first build review said go,
+  per full week (from `first-reviews.json`, #5559).
+- **What the reviewers caught** — PRs with a serious problem / with clean-ups, per
+  reviewer, counted once per PR at merge (#5572).
 
 ## Stack (ecosystem reuse, no crouton-core)
 
@@ -29,8 +32,9 @@ A standalone Nuxt app — **no DB, no auth, no crouton-core** (it's a static vie
 `scripts/prepare-data.mjs` runs before `dev`/`build` and stages into `public/data/`:
 
 - `history.jsonl` ← the committed WS1 inventory (`writeups/loop-station/history.jsonl`).
-- `accountability.json` ← findings × eval ledger (`writeups/loop-station/findings.jsonl`
-  tallied against `writeups/reports/eval-ledger.jsonl`).
+- `first-reviews.json` ← `weeklyFirstReviews` over `writeups/loop-station/first-reviews.json`.
+- `accountability.json` ← `writeups/loop-station/findings.jsonl`, counted per reviewer
+  (no eval ledger).
 - `sources.json` ← where the accountability data came from and when it was staged;
   the page itself doesn't read it.
 
@@ -48,7 +52,7 @@ pnpm --filter loop-station cf:staging # via /poc-deploy for a staging URL
 
 This dashboard is a **prime candidate for the crouton layout builder.** The page
 is deliberately built from independent, self-contained panels — `BudgetTrend`,
-`Scorecard`, `InventoryTable` and `AccountabilityBoard` — currently arranged by
+`Scorecard`, `InventoryTable`, `FirstReviewPanel` and `ReviewCatches` — currently arranged by
 hand in `app/pages/index.vue`.
 
 The next iteration should **register these panels as placeable layout blocks**
@@ -68,7 +72,7 @@ one, and so on:
 
 So a "layout" is itself a placeable unit (a node in the `layout_configs` tree),
 and bigger layouts are layouts-of-layouts — exactly the recursive container tree
-the layout engine already models. The Loop Station's four panels are a clean first
+the layout engine already models. The Loop Station's five panels are a clean first
 real test case for that compose-and-nest interaction.
 
 > Note the boundary: this is the **layout** builder arranging *view panels* — not
