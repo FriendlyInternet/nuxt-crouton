@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { checkPacked, checkLockstep, configRefs, inTarball, packTargets, undeclaredImports } from './pack-check.mjs'
+import { checkPacked, checkLockstep, configRefs, inTarball, manifestRefs, packTargets, undeclaredImports } from './pack-check.mjs'
 
 const clean = {
   pkg: { name: '@fyit/x', version: '0.2.0', main: './nuxt.config.ts', exports: { '.': './nuxt.config.ts', './types': { import: './types/index.ts' } } },
@@ -81,6 +81,35 @@ test('configRefs skips import type and the bare new URL(\'./\')', () => {
     "join(currentDir, 'modules/ipx-blob')",
   ].join('\n')
   assert.deepEqual(configRefs(src), ['../shared/a', 'modules/ipx-blob', 'runtime/plugin'])
+})
+
+test('(f) a crouton.manifest.ts left out of the tarball is a problem (#5536)', () => {
+  const { problems } = checkPacked({ ...clean, manifest: { refs: [] } })
+  assert.deepEqual(problems, ['crouton.manifest.ts is not in the tarball (the generator reads field types from it)'])
+})
+
+test('(f) a file the manifest imports or names as schemaPath, missing from the tarball, is a problem', () => {
+  const files = [...clean.files, 'crouton.manifest.ts']
+  const viaImport = checkPacked({ ...clean, files, manifest: { refs: manifestRefs("import x from './schemas/x.json'\n") } })
+  assert.deepEqual(viaImport.problems, ['crouton.manifest.ts loads schemas/x.json but the tarball lacks it'])
+  const viaSchemaPath = checkPacked({ ...clean, files, manifest: { refs: manifestRefs("collections: [{ schemaPath: './schemas/x.json' }]\n") } })
+  assert.deepEqual(viaSchemaPath.problems, ['crouton.manifest.ts loads schemas/x.json but the tarball lacks it'])
+})
+
+test('(f) the manifest and every file it loads in the tarball → no problem; no manifest → no rule', () => {
+  const files = [...clean.files, 'crouton.manifest.ts', 'schemas/x.json', 'shared/manifest.ts']
+  assert.deepEqual(checkPacked({ ...clean, files, manifest: { refs: ['schemas/x.json', 'shared/manifest.ts'] } }).problems, [])
+  assert.deepEqual(checkPacked({ ...clean, manifest: null }).problems, [])
+})
+
+test('manifestRefs finds imports and schemaPath, skips import type', () => {
+  const src = [
+    "import type { X } from './types/x'",
+    "import { defineCroutonManifest } from './shared/manifest.ts'",
+    "import orders from './schemas/orders.json'",
+    "  collections: [{ name: 'pages', schemaPath: './schemas/pages.json' }],",
+  ].join('\n')
+  assert.deepEqual(manifestRefs(src), ['schemas/orders.json', 'schemas/pages.json', 'shared/manifest.ts'])
 })
 
 test('inTarball matches a file, a folder, and an extensionless import', () => {

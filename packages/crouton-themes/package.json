@@ -53,6 +53,7 @@
     "blueprint",
     "editorial",
     "lib",
+    "crouton.manifest.ts",
     "docs/llms.txt",
     "docs/components.md"
   ],

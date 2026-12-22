@@ -25,6 +25,7 @@
     "nuxt.config.ts",
     "CHANGELOG.md",
     "LICENSE",
+    "crouton.manifest.ts",
     "docs/llms.txt"
   ],
   "scripts": {

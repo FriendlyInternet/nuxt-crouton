@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { resolveExtendedPackages } from './utils/extended-packages.ts'
 import { layerConfigPath, readExtends } from './utils/schema-sources.ts'
+import { nodeModulesChain } from './utils/node-modules-chain.ts'
 
 export interface SeedAppOptions {
   /** App directory (defaults to cwd). */
@@ -73,14 +74,11 @@ function croutonDepNames(pkg: any): string[] {
  * for packages that don't export `./package.json`.
  */
 function findPackageDir(name: string, fromDir: string): string | null {
-  let dir = fromDir
-  for (;;) {
-    const candidate = join(dir, 'node_modules', name, 'package.json')
+  for (const nodeModules of nodeModulesChain(fromDir)) {
+    const candidate = join(nodeModules, name, 'package.json')
     if (existsSync(candidate)) return dirname(candidate)
-    const parent = dirname(dir)
-    if (parent === dir) return null
-    dir = parent
   }
+  return null
 }
 
 /** The umbrella package: its dependencies list EVERY addon, not what an app uses. */

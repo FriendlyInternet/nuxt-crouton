@@ -8,6 +8,7 @@ import { resolve, join } from 'node:path'
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { linkCore } from '../helpers/link-core.ts'
 
 const exec = promisify(execFile)
 const CLI_PATH = resolve(__dirname, '../../bin/crouton-generate.js')
@@ -48,6 +49,7 @@ const layout = () => readFile(join(dir, 'crouton.layout.json'), 'utf8')
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'crouton-only-layout-'))
+  linkCore(dir)
   await writeFile(join(dir, 'package.json'), PKG)
   await writeFile(join(dir, 'nuxt.config.ts'), NUXT)
   await writeFile(join(dir, 'schema.json'), SCHEMA)

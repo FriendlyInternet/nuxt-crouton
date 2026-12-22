@@ -14,6 +14,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { linkCore } from '../helpers/link-core.ts'
 
 const exec = promisify(execFile)
 const CLI_PATH = resolve(__dirname, '../../bin/crouton-generate.js')
@@ -56,6 +57,7 @@ function queriesPath(layer: string, plural: string) {
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'crouton-ref-sibling-'))
+  linkCore(dir)
   await writeFile(join(dir, 'package.json'), PKG_JSON, 'utf8')
   await writeFile(join(dir, 'nuxt.config.ts'), NUXT_CONFIG, 'utf8')
 })

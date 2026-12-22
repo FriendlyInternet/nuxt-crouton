@@ -17,6 +17,7 @@ import { mkdtemp, rm, writeFile, readFile, readdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { linkCore } from '../helpers/link-core.ts'
 
 const exec = promisify(execFile)
 const CLI_PATH = resolve(__dirname, '../../bin/crouton-generate.js')
@@ -77,6 +78,7 @@ async function snapshot(root: string): Promise<Record<string, string>> {
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'crouton-half-new-'))
+  linkCore(dir)
   await writeFile(join(dir, 'package.json'), PKG)
   await writeFile(join(dir, 'nuxt.config.ts'), NUXT)
   await writeFile(join(dir, 'schema.json'), SCHEMA)

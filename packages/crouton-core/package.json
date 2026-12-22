@@ -47,6 +47,7 @@
     "modules",
     "nuxt.config.ts",
     "crouton-hooks.d.ts",
+    "crouton.manifest.ts",
     "docs/llms.txt",
     "docs/components.md"
   ],
