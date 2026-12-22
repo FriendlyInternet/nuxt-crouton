@@ -305,7 +305,8 @@ crouton init my-site --site --poc --owner-email you@example.com
 
 Removes a generated collection — files, schema-index re-export, `app.config.ts`
 entry, and layer/root `extends`. Asks first via `confirmRollback` (shared with
-`rollback-bulk`); `--force` skips; non-TTY stops with exit 1; `--dry-run` never asks.
+`rollback-bulk`); `--force` skips; non-TTY (or a "no") stops with exit 1 in both
+`rollback` and `rollback-bulk` (bulk lib returns `'aborted'`, `bin/` exits); `--dry-run` never asks.
 Two things WS4 (#1445) got right:
 
 - **Barrel path is resolved, not hardcoded.** Both rollback's `cleanSchemaIndex`

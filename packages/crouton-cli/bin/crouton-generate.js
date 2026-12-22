@@ -326,21 +326,22 @@ const rollbackBulkCmd = defineCommand({
       join(__dirname, '..', 'lib', 'rollback-bulk.ts')
     )
 
-    if (args.layer) {
-      await rollbackLayer({
-        layer: args.layer,
-        dryRun: args.dryRun,
-        keepFiles: args.keepFiles,
-        force: args.force,
-      })
-    } else if (args.config) {
-      await rollbackFromConfig({
-        configPath: args.config,
-        dryRun: args.dryRun,
-        keepFiles: args.keepFiles,
-        force: args.force,
-      })
-    }
+    const result = args.layer
+      ? await rollbackLayer({
+          layer: args.layer,
+          dryRun: args.dryRun,
+          keepFiles: args.keepFiles,
+          force: args.force,
+        })
+      : await rollbackFromConfig({
+          configPath: args.config,
+          dryRun: args.dryRun,
+          keepFiles: args.keepFiles,
+          force: args.force,
+        })
+
+    // Stopped at the confirmation (no terminal, or the user said no) — fail the command (#5502)
+    if (result === 'aborted') process.exit(1)
   }
 })
 
