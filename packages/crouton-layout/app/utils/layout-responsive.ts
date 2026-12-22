@@ -259,11 +259,14 @@ export function foldedLeaves(root: LayoutNode | null, collapsedIds: string[]): L
 
 // --- Size tiers (#4772) -------------------------------------------------------
 //
-// A published layout is drawn at four fixed size tiers so the server can emit the
-// arrangement as container-query classes instead of measuring first. Authored
-// checkpoints are FLOORED to a tier (`snapBreakpoints`), and a checkpoint `root`
-// keeps only its pane sizes (`normalizeTierRoots`) — the rest always comes from the
-// main root, so one DOM tree serves every tier.
+// A published layout is drawn at every size BAND at once so the server can emit the
+// arrangement as container-query rules instead of measuring first. A band is a width
+// range between two breakpoints, named by its lower edge (`layoutBands`). Without the
+// tree's `exactBreakpoints` mark the bands are the four fixed tiers and authored
+// checkpoints are FLOORED to a tier (`snapBreakpoints`); with it (#5576) each checkpoint
+// counts at its own rounded width. A checkpoint `root` keeps only its pane sizes
+// (`normalizeTierRoots`) — the rest always comes from the main root, so one DOM tree
+// serves every band.
 
 /** The size tiers above Narrow (px). */
 export const LAYOUT_TIERS = [480, 720, 960] as const
@@ -287,26 +290,63 @@ export function snapTier(w: number): LayoutTier {
 export function snapBreakpoints(tree: LayoutTree): LayoutTree {
   const list = tree.breakpoints ?? []
   if (list.length === 0) return tree
-  const merged = [...groupByTier(list)].map(([tier, group]) => mergeTierGroup(tier, group))
-  merged.sort((a, b) => a.minWidth - b.minWidth)
-  return { ...tree, breakpoints: merged }
+  return { ...tree, breakpoints: mergeBreakpoints(list, snapTier) }
 }
 
-/** Checkpoints bucketed by the tier their `minWidth` floors to. */
-function groupByTier(list: LayoutBreakpoint[]): Map<LayoutTier, LayoutBreakpoint[]> {
-  const groups = new Map<LayoutTier, LayoutBreakpoint[]>()
+/** A marked tree's band edge for a checkpoint: its rounded width (below 0.5 ⇒ 0). */
+function exactEdge(w: number): number {
+  return Math.round(w)
+}
+
+/**
+ * The exact-width twin of `snapBreakpoints` (#5576): every checkpoint is moved to its
+ * rounded width and checkpoints on the same width merge field by field, the same way.
+ */
+function exactBreakpointsOf(tree: LayoutTree): LayoutTree {
+  const list = tree.breakpoints ?? []
+  if (list.length === 0) return tree
+  return { ...tree, breakpoints: mergeBreakpoints(list, exactEdge) }
+}
+
+/** Group checkpoints by `edgeOf(minWidth)`, merge each group, sort ascending. */
+function mergeBreakpoints(list: LayoutBreakpoint[], edgeOf: (w: number) => number): LayoutBreakpoint[] {
+  const merged = [...groupBy(list, edgeOf)].map(([edge, group]) => mergeGroup(edge, group))
+  return merged.sort((a, b) => a.minWidth - b.minWidth)
+}
+
+/** Checkpoints bucketed by the band edge their `minWidth` maps to. */
+function groupBy(list: LayoutBreakpoint[], edgeOf: (w: number) => number): Map<number, LayoutBreakpoint[]> {
+  const groups = new Map<number, LayoutBreakpoint[]>()
   for (const bp of list) {
-    const t = snapTier(bp.minWidth)
-    groups.set(t, [...(groups.get(t) ?? []), bp])
+    const e = edgeOf(bp.minWidth)
+    groups.set(e, [...(groups.get(e) ?? []), bp])
   }
   return groups
 }
 
-/** One checkpoint at `tier`: defined fields merged, higher original `minWidth` winning. */
-function mergeTierGroup(tier: LayoutTier, group: LayoutBreakpoint[]): LayoutBreakpoint {
+/** One checkpoint at `edge`: defined fields merged, higher original `minWidth` winning. */
+function mergeGroup(edge: number, group: LayoutBreakpoint[]): LayoutBreakpoint {
   const sorted = group.slice().sort((a, b) => a.minWidth - b.minWidth)
   const defined = sorted.map(bp => Object.fromEntries(Object.entries(bp).filter(([, v]) => v !== undefined)))
-  return { ...Object.assign({}, ...defined), minWidth: tier } as LayoutBreakpoint
+  return { ...Object.assign({}, ...defined), minWidth: edge } as LayoutBreakpoint
+}
+
+/**
+ * The band edges a layout is drawn at (#5576), ascending, always starting with `0`.
+ * Unmarked: the four tiers `[0, 480, 720, 960]`, whatever was authored. Marked
+ * (`exactBreakpoints`): `0` plus each distinct rounded `minWidth` above 0.
+ */
+export function layoutBands(tree: LayoutTree): number[] {
+  if (!tree.exactBreakpoints) return [...ALL_TIERS]
+  const edges = new Set((tree.breakpoints ?? []).map(bp => exactEdge(bp.minWidth)).filter(e => e > 0))
+  return [0, ...[...edges].sort((a, b) => a - b)]
+}
+
+/** The band a width falls in: the largest edge `<= width`, else the first band. */
+export function bandAt(bands: readonly number[], width: number): number {
+  let band = bands[0] ?? 0
+  for (const e of bands) if (width >= e) band = e
+  return band
 }
 
 /** A node's child nodes in plan order: a split's children, a nested node's sub-root. */
@@ -369,9 +409,14 @@ export function normalizeTierRoots(tree: LayoutTree): LayoutTree {
   }
 }
 
-/** Snap checkpoints to tiers, then make their roots sizes-only. */
+/** Move checkpoints to their band (tier, or exact width when marked), then make their roots sizes-only. */
 export function prepareTiers(tree: LayoutTree): LayoutTree {
-  return normalizeTierRoots(snapBreakpoints(tree))
+  return normalizeTierRoots(bandBreakpoints(tree))
+}
+
+/** `snapBreakpoints`, or its exact-width twin for a marked tree. */
+function bandBreakpoints(tree: LayoutTree): LayoutTree {
+  return tree.exactBreakpoints ? exactBreakpointsOf(tree) : snapBreakpoints(tree)
 }
 
 /**
@@ -395,7 +440,7 @@ function leavesWithLabel(node: LayoutNode, contextLabel?: string): { leaf: Layou
   return planChildren(node).flatMap(c => leavesWithLabel(c, label))
 }
 
-/** One base leaf that folds at one or more tiers. */
+/** One base leaf that folds at one or more bands. */
 export interface PlanFold {
   /** The base leaf (by reference — `plan.root`'s own object). */
   leaf: LayoutLeaf
@@ -404,55 +449,57 @@ export interface PlanFold {
   /** The enclosing nested-app label, if any. */
   label?: string
   recipe: LayoutCollapseRecipe
-  /** The tiers this leaf is folded at, ascending. */
-  tiers: LayoutTier[]
+  /** The band edges this leaf is folded at, ascending. */
+  tiers: number[]
 }
 
-/** Everything a renderer needs to draw a layout at every tier without measuring. */
+/** Everything a renderer needs to draw a layout at every band without measuring. */
 export interface LayoutTierPlan {
-  tiers: typeof ALL_TIERS
+  /** The band edges (`layoutBands`), ascending, starting with `0`. */
+  tiers: number[]
   /** The main arrangement (the input tree's `root`, same object). */
   root: LayoutNode
-  /** Collapsed ids per tier. */
-  collapsed: Record<LayoutTier, string[]>
-  /** Authored collapse motion per tier (undefined = default). */
-  collapseStyle: Record<LayoutTier, LayoutCollapseStyle | undefined>
-  /** Per split (keyed by `findPlanPath(root, split).join('.')`, root = `''`) → child sizes per tier. */
-  sizes: Map<string, Record<LayoutTier, number[]>>
-  /** Leaves folded at some tier, in `partitionCollapsed` order. */
+  /** Collapsed ids per band edge. */
+  collapsed: Record<number, string[]>
+  /** Authored collapse motion per band edge (undefined = default). */
+  collapseStyle: Record<number, LayoutCollapseStyle | undefined>
+  /** Per split (keyed by `findPlanPath(root, split).join('.')`, root = `''`) → child sizes per band edge. */
+  sizes: Map<string, Record<number, number[]>>
+  /** Leaves folded at some band, in `partitionCollapsed` order. */
   folds: PlanFold[]
-  /** Tiers whose checkpoint `root` was a different shape and was ignored. */
-  ignoredShapeTiers: LayoutTier[]
+  /** Band edges whose checkpoint `root` was a different shape and was ignored. */
+  ignoredShapeTiers: number[]
 }
 
-/** Resolve a layout at every size tier (#4772). Pure. */
+/** Resolve a layout at every size band (#4772, #5576). Pure. */
 export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
-  const snapped = snapBreakpoints(tree)
+  const bands = layoutBands(tree)
+  const snapped = bandBreakpoints(tree)
   const root = snapped.root
   const ignoredShapeTiers = (snapped.breakpoints ?? [])
     .filter(bp => bp.root && !isSameShape(bp.root, root))
-    .map(bp => bp.minWidth as LayoutTier)
+    .map(bp => bp.minWidth)
   const prepared = normalizeTierRoots(snapped)
 
-  const collapsed = {} as Record<LayoutTier, string[]>
-  const collapseStyle = {} as Record<LayoutTier, LayoutCollapseStyle | undefined>
-  const sizes = new Map<string, Record<LayoutTier, number[]>>()
+  const collapsed: Record<number, string[]> = {}
+  const collapseStyle: Record<number, LayoutCollapseStyle | undefined> = {}
+  const sizes = new Map<string, Record<number, number[]>>()
 
   // `resolvedNode` is always the same shape as `baseNode` (prepare dropped every other shape).
-  function walkSizes(resolvedNode: LayoutNode, baseNode: LayoutNode, t: LayoutTier) {
+  function walkSizes(resolvedNode: LayoutNode, baseNode: LayoutNode, t: number) {
     const kids = planChildren(resolvedNode)
     if (resolvedNode.type === 'split') recordSizes(baseNode, kids, t)
     const baseKids = planChildren(baseNode)
     kids.forEach((c, i) => walkSizes(c, baseKids[i]!, t))
   }
-  function recordSizes(baseSplit: LayoutNode, kids: LayoutNode[], t: LayoutTier) {
+  function recordSizes(baseSplit: LayoutNode, kids: LayoutNode[], t: number) {
     const key = (findPlanPath(root, baseSplit) ?? []).join('.')
-    const entry = sizes.get(key) ?? ({} as Record<LayoutTier, number[]>)
+    const entry = sizes.get(key) ?? {}
     entry[t] = kids.map(c => c.defaultSize ?? 100 / kids.length)
     sizes.set(key, entry)
   }
 
-  for (const t of ALL_TIERS) {
+  for (const t of bands) {
     const r = resolveLayoutAtWidth(prepared, t)
     collapsed[t] = r.collapsed
     collapseStyle[t] = r.collapseStyle
@@ -465,40 +512,51 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
       key: (findPlanPath(root, leaf) ?? []).join('.'),
       ...(label ? { label } : {}),
       recipe: normalizeCollapseRecipe(leaf.collapse),
-      tiers: ALL_TIERS.filter(t => isLeafCollapsed(leaf, new Set(collapsed[t]))) as LayoutTier[],
+      tiers: bands.filter(t => isLeafCollapsed(leaf, new Set(collapsed[t]))),
     }))
     .filter(f => f.tiers.length > 0)
 
-  return { tiers: ALL_TIERS, root, collapsed, collapseStyle, sizes, folds, ignoredShapeTiers }
+  return { tiers: bands, root, collapsed, collapseStyle, sizes, folds, ignoredShapeTiers }
 }
 
-// --- Tier classes (#4866) -----------------------------------------------------
+// --- Band rules (#4866, #5576) --------------------------------------------------
 //
-// The published path draws every tier at once and lets CSS pick: Tailwind container
-// queries on the named container `layout` (the responsive renderer's host). Tailwind
-// only generates classes it finds written out IN FULL in the source — so every class
-// below is a literal. Never build one with a template string.
+// The published path draws every band at once and lets CSS pick. The responsive
+// renderer's host is a named container (`container: <id> / inline-size`, the id from
+// `useId()`), and it draws ONE small `<style>` from `layoutBandCss(id, bands)`: per band,
+// a container query that points the classes below at that band's inline vars. The rules
+// are global, so every class name carries the id. The text holds only the id and
+// numbers — never saved strings, and none of `< > & " '`, which Vue's server would
+// escape (the hydration bug that removed #2567's per-split style).
+//
+//   `g-<id>`        a view-mode pane's flex-grow, from its inline `--g-<edge>` vars
+//   `k-<id>`        a horizontal view split's `--stack-at`, from its `--s-<edge>` vars
+//   `r-<id>`        a vertical view split's row tracks, from its `--r-<edge>` vars
+//   `h-<id>-<edge>` hides an element in exactly that band (only ever hides)
 
-/** Hide an element in exactly one tier's width range (only ever hides — never pair with `hidden`). */
-export const TIER_HIDE_CLASS: Record<LayoutTier, string> = {
-  0: '@max-[480px]/layout:hidden',
-  480: '@min-[480px]/layout:@max-[720px]/layout:hidden',
-  720: '@min-[720px]/layout:@max-[960px]/layout:hidden',
-  960: '@min-[960px]/layout:hidden',
+/**
+ * The rules for one layout's bands. Band 0 is `not (min-width: B)`, a middle band
+ * `(min-width: A) and (not (min-width: B))`, the last `(min-width: A)` — so a half
+ * pixel (850.5 with an edge at 851) belongs to the smaller band. One band ⇒ bare rules.
+ */
+export function layoutBandCss(id: string, bands: readonly number[]): string {
+  const rules = (a: number) =>
+    `.g-${id}{flex-grow:var(--g-${a})}.k-${id}{--stack-at:var(--s-${a})}.r-${id}{grid-template-rows:var(--r-${a})}.h-${id}-${a}{display:none}`
+  if (bands.length <= 1) return rules(bands[0] ?? 0)
+  return bands.map((a, i) => {
+    const b = bands[i + 1]
+    const query = i === 0
+      ? `(not (min-width: ${b}px))`
+      : b === undefined
+        ? `(min-width: ${a}px)`
+        : `(min-width: ${a}px) and (not (min-width: ${b}px))`
+    return `@container ${id} ${query}{${rules(a)}}`
+  }).join('')
 }
 
-/** A view-mode pane's flex-grow per tier, read from its inline `--g-<t>` vars. */
-export const TIER_GROW_CLASS = 'grow-(--g-0) @min-[480px]/layout:grow-(--g-480) @min-[720px]/layout:grow-(--g-720) @min-[960px]/layout:grow-(--g-960)'
-
-/** A horizontal view split's stack threshold per tier, read from its inline `--s-<t>` vars. */
-export const TIER_STACK_CLASS = '[--stack-at:var(--s-0)] @min-[480px]/layout:[--stack-at:var(--s-480)] @min-[720px]/layout:[--stack-at:var(--s-720)] @min-[960px]/layout:[--stack-at:var(--s-960)]'
-
-/** A vertical view split's row tracks per tier, read from its inline `--r-<t>` vars. */
-export const TIER_ROWS_CLASS = '[grid-template-rows:var(--r-0)] @min-[480px]/layout:[grid-template-rows:var(--r-480)] @min-[720px]/layout:[grid-template-rows:var(--r-720)] @min-[960px]/layout:[grid-template-rows:var(--r-960)]'
-
-/** The hide classes for `tiers`, in `ALL_TIERS` order, space-joined (`''` for none). */
-export function hideClasses(tiers: readonly LayoutTier[]): string {
-  return ALL_TIERS.filter(t => tiers.includes(t)).map(t => TIER_HIDE_CLASS[t]).join(' ')
+/** The hide classes for `edges` (ascending, de-duplicated), space-joined (`''` for none). */
+export function hideClasses(id: string, edges: readonly number[]): string {
+  return [...new Set(edges)].sort((a, b) => a - b).map(e => `h-${id}-${e}`).join(' ')
 }
 
 /**

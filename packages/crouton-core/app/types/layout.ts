@@ -206,7 +206,10 @@ export function normalizeCollapseRecipe(value: unknown): LayoutCollapseRecipe {
  * another without re-stating the whole arrangement.
  */
 export interface LayoutBreakpoint {
-  /** Container width (px) at and above which this breakpoint applies. */
+  /**
+   * Container width (px) at and above which this breakpoint applies. When a published
+   * layout is drawn it is floored to 480/720/960 unless the tree has `exactBreakpoints`.
+   */
   minWidth: number
   /** Human label for the ruler checkpoint (e.g. `'Tablet'`, `'Desktop'`). */
   label?: string
@@ -239,6 +242,12 @@ export interface LayoutTree {
    * breakpoints — responsiveness recurses with the layout.
    */
   breakpoints?: LayoutBreakpoint[]
+  /**
+   * Exact breakpoint widths (#5576): each `minWidth` counts at that exact width when
+   * the layout is drawn; absent = floored to the four sizes (0/480/720/960), as before.
+   * Kept only beside `breakpoints`.
+   */
+  exactBreakpoints?: true
   /**
    * Per-source options for the layout's store copies (#3650), keyed by the source
    * string a leaf names (`'bookings'`, `'bookings#mine'`). A key with no leaf still

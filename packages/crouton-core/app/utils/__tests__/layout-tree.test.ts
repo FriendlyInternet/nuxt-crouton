@@ -342,6 +342,30 @@ describe('sanitizeLayoutTree — where folded panes open (#5015)', () => {
   })
 })
 
+describe('sanitizeLayoutTree — exact breakpoint widths (#5576)', () => {
+  const root = { type: 'leaf', blockId: 'a' } as const
+  const breakpoints = [{ minWidth: 561, collapsed: ['a'] }]
+
+  it('(T4) keeps `exactBreakpoints: true` when breakpoints survive', () => {
+    expect(sanitizeLayoutTree({ renderer: 'panes', root, breakpoints, exactBreakpoints: true }))
+      .toEqual({ renderer: 'panes', root, breakpoints, exactBreakpoints: true })
+  })
+
+  it('(T4) drops it without breakpoints (absent, empty, or all invalid)', () => {
+    for (const bps of [undefined, [], [{ minWidth: -1 }]]) {
+      const clean = sanitizeLayoutTree({ renderer: 'panes', root, breakpoints: bps, exactBreakpoints: true })
+      expect(clean).not.toHaveProperty('exactBreakpoints')
+    }
+  })
+
+  it('(T4) drops any value other than exactly `true`', () => {
+    for (const exactBreakpoints of ['true', 1, false, null, {}]) {
+      const clean = sanitizeLayoutTree({ renderer: 'panes', root, breakpoints, exactBreakpoints })
+      expect(clean).toEqual({ renderer: 'panes', root, breakpoints })
+    }
+  })
+})
+
 describe('sanitizeLayoutTree — retired auto layout fields (#3919)', () => {
   it('drops auto and every size (leaf, split, nested, breakpoint root) but keeps defaultSize', () => {
     const clean = sanitizeLayoutTree({

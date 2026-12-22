@@ -14,20 +14,23 @@
  */
 import { computed, type ComputedRef, type InjectionKey, type MaybeRefOrGetter, type Ref, toValue } from 'vue'
 import type { LayoutCollapseStyle, LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import { partitionCollapsed, resolveLayoutAtWidth, type CollapsedPane, type LayoutTier, type LayoutTierPlan, type ResolvedLayout } from '../utils/layout-responsive'
+import { partitionCollapsed, resolveLayoutAtWidth, type CollapsedPane, type LayoutTierPlan, type ResolvedLayout } from '../utils/layout-responsive'
 
 /** Injected variant map (`blockId` → variant) for the breakpoint in view. */
 export const LAYOUT_VARIANTS_KEY: InjectionKey<Ref<Record<string, string>> | ComputedRef<Record<string, string>>> = Symbol('crouton-layout-variants')
 
 /**
  * The tier plan a PUBLISHED `CroutonLayoutResponsiveRenderer` (view mode, no `width`) hands
- * to the view-mode splits (#4866): they draw every tier at once as inline `--g/--s/--r-<t>`
- * vars + container-query classes, and hide folded panes per tier. Absent ⇒ unchanged.
+ * to the view-mode splits (#4866): they draw every band at once as inline `--g/--s/--r-<edge>`
+ * vars + the id-scoped classes of the host's band `<style>` (#5576), and hide folded panes
+ * per band. Absent ⇒ unchanged.
  */
 export interface LayoutTierPlanContext {
   plan: LayoutTierPlan
-  /** Measured tier after mount; null = unknown → keep every pane mounted. */
-  tier: LayoutTier | null
+  /** Measured band edge after mount; null = unknown → keep every pane mounted. */
+  tier: number | null
+  /** The host's container name — every band class carries it (`g-<id>`, `h-<id>-<edge>`). */
+  id: string
 }
 export const LAYOUT_TIER_PLAN_KEY: InjectionKey<ComputedRef<LayoutTierPlanContext | null>> = Symbol('crouton-layout-tier-plan')
 
