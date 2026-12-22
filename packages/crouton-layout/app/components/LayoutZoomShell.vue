@@ -170,9 +170,12 @@ function persistFocusedPage(): void {
   emit('layoutChange', pageTree)
 }
 
-// Scroll-up zooms out, throttled so one flick = one level (matches the mock).
+// Scroll-up zooms out, throttled so one flick = one level (matches the mock). The
+// guard runs before the throttle so an ignored wheel does not use up the window.
 const lastWheel = ref(0)
 useEventListener('wheel', (e: WheelEvent) => {
+  // A wheel inside the Breakpoints editor scrolls it, never zooms out (#5575).
+  if ((e.target as Element | null)?.closest?.('[data-zoom-wheel="off"]')) return
   if (e.deltaY < -30 && Date.now() - lastWheel.value > 600) {
     lastWheel.value = Date.now()
     zoom.zoomOut()
@@ -278,6 +281,7 @@ onKeyStroke('Escape', () => zoom.zoomOut())
         v-else-if="current.level === 'breakpoints'"
         :key="'bp-' + depth"
         class="h-full w-full pt-12"
+        data-zoom-wheel="off"
       >
         <CroutonLayoutBreakpointAuthor
           v-if="bpTree"
