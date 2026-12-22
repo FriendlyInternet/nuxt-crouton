@@ -264,7 +264,6 @@ Create a JSON schema file:
 ```json
 // schemas/{collection}.json
 {
-  "id": { "type": "string", "meta": { "primaryKey": true } },
   "name": { "type": "string", "meta": { "required": true, "maxLength": 255 } },
   "description": { "type": "text" },
   "price": { "type": "decimal", "meta": { "precision": 10, "scale": 2 } },
@@ -423,7 +422,6 @@ User: "Create a products collection with name, price, and description"
 ```json
 // schemas/products.json
 {
-  "id": { "type": "string", "meta": { "primaryKey": true } },
   "name": { "type": "string", "meta": { "required": true } },
   "description": { "type": "text" },
   "price": { "type": "decimal", "meta": { "precision": 10, "scale": 2 } }
@@ -441,7 +439,6 @@ User: "Create a posts collection with title, content, and author reference"
 ```json
 // schemas/posts.json
 {
-  "id": { "type": "string", "meta": { "primaryKey": true } },
   "title": { "type": "string", "meta": { "required": true } },
   "content": { "type": "text", "meta": { "component": "EditorSimple" } },
   "authorId": { "type": "string", "refTarget": "users", "refScope": "adapter" }
@@ -493,7 +490,7 @@ If a collection uses a block editor (`"meta": { "component": "EditorBlocks" }`) 
 ### Form not showing fields
 - Check schema JSON is valid
 - Verify field types are supported
-- Check for meta.primaryKey on id field
+- System fields such as `id` are added by the generator and refused in a schema
 
 ## Reference Documentation
 

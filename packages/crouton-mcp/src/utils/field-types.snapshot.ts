@@ -250,13 +250,3 @@ export const FIELD_TYPES_SNAPSHOT: Record<string, FieldTypeMapping> = {
     "translatable": true
   }
 }
-
-export const AUTO_GENERATED_FIELDS_SNAPSHOT: string[] = [
-  "id",
-  "teamId",
-  "owner",
-  "createdAt",
-  "updatedAt",
-  "createdBy",
-  "updatedBy"
-]

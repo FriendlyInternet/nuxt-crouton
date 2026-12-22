@@ -1,5 +1,70 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { handleValidateSchema, type SchemaField } from '../src/tools/validate-schema.js'
+import { handleDesignSchema } from '../src/tools/design-schema.js'
+import { handleInitSchema } from '../src/tools/init-schema.js'
+import { loadFieldTypes } from '../src/utils/field-types.js'
+import { fieldNameProblem } from '../../crouton-cli/lib/utils/load-fields.ts'
+
+beforeAll(async () => {
+  await loadFieldTypes()
+})
+
+describe('field names match the generator (#5501)', () => {
+  const names = ['title', 'first_name', '_private', 'id', 'teamId', 'owner', 'createdAt', 'order', 'parentId', 'translations', '1abc', 'my-field']
+
+  // T1
+  it.each(names)('"%s" is refused exactly when the CLI fieldNameProblem refuses it', (name) => {
+    const result = handleValidateSchema({ schema: { [name]: { type: 'string' } } })
+    const cliRefuses = fieldNameProblem(name) !== null
+    expect(result.errors.length > 0).toBe(cliRefuses)
+  })
+
+  // T2
+  it('reports each refused name once, naming the field', () => {
+    const result = handleValidateSchema({
+      schema: {
+        'title': { type: 'string' },
+        'teamId': { type: 'string' },
+        'my-field': { type: 'string' }
+      }
+    })
+    expect(result.valid).toBe(false)
+    expect(result.errors).toHaveLength(2)
+    expect(result.errors.some(e => e.startsWith('Field "teamId":'))).toBe(true)
+    expect(result.errors.some(e => e.startsWith('Field "my-field":'))).toBe(true)
+  })
+
+  // T3
+  it('the connector\'s own templates pass validate_schema', async () => {
+    const design = await handleDesignSchema({ collectionName: 'products', description: 'test', layer: 'shop' })
+    const designResult = handleValidateSchema({ schema: design.schemaTemplate as Record<string, SchemaField> })
+    expect(designResult.errors).toEqual([])
+
+    for (const template of ['minimal', 'full', 'ecommerce', 'blog', 'tasks']) {
+      const { schema } = handleInitSchema({ template })
+      expect(Object.keys(schema).length, template).toBeGreaterThan(0)
+      expect(handleValidateSchema({ schema }).errors, template).toEqual([])
+    }
+  })
+
+  // T4
+  it('still answers, with a warning, when the CLI cannot be loaded', async () => {
+    vi.resetModules()
+    vi.doMock('jiti', () => ({ createJiti: () => ({ import: async () => { throw new Error('no cli') } }) }))
+    try {
+      const ft = await import('../src/utils/field-types.js')
+      const vs = await import('../src/tools/validate-schema.js')
+      await expect(ft.loadFieldTypes()).resolves.toBeUndefined()
+      const result = vs.handleValidateSchema({ schema: { title: { type: 'string' } } })
+      expect(result.valid).toBe(true)
+      expect(result.warnings.some(w => w.includes('Field names were not checked'))).toBe(true)
+    }
+    finally {
+      vi.doUnmock('jiti')
+      vi.resetModules()
+    }
+  })
+})
 
 describe('handleValidateSchema', () => {
   describe('empty schema validation', () => {
@@ -58,61 +123,6 @@ describe('handleValidateSchema', () => {
 
       expect(result.valid).toBe(false)
       expect(result.errors[0]).toContain('missing the "type" property')
-    })
-  })
-
-  describe('id field validation', () => {
-    it('should warn if id field lacks primaryKey meta', () => {
-      const result = handleValidateSchema({
-        schema: {
-          id: { type: 'string' },
-          name: { type: 'string' }
-        }
-      })
-
-      expect(result.valid).toBe(true)
-      expect(result.warnings).toContain('The "id" field should have meta.primaryKey: true')
-    })
-
-    it('should not warn if id has primaryKey', () => {
-      const result = handleValidateSchema({
-        schema: {
-          id: { type: 'string', meta: { primaryKey: true } },
-          name: { type: 'string' }
-        }
-      })
-
-      expect(result.warnings.some(w => w.includes('primaryKey'))).toBe(false)
-    })
-  })
-
-  describe('auto-generated field handling', () => {
-    it('should silently skip auto-generated fields', () => {
-      const result = handleValidateSchema({
-        schema: {
-          name: { type: 'string' },
-          teamId: { type: 'string' },
-          createdAt: { type: 'date' }
-        }
-      })
-
-      expect(result.valid).toBe(true)
-      // Auto-generated fields should be silently skipped, not warned about
-      expect(result.warnings.some(w => w.includes('teamId'))).toBe(false)
-      expect(result.warnings.some(w => w.includes('createdAt'))).toBe(false)
-    })
-
-    it('should warn about hierarchy fields when hierarchy option enabled', () => {
-      const result = handleValidateSchema({
-        schema: {
-          name: { type: 'string' },
-          parentId: { type: 'string' }
-        },
-        options: { hierarchy: true }
-      })
-
-      expect(result.valid).toBe(true)
-      expect(result.warnings.some(w => w.includes('parentId') && w.includes('--hierarchy'))).toBe(true)
     })
   })
 
@@ -217,18 +227,6 @@ describe('handleValidateSchema', () => {
 
       expect(result.valid).toBe(false)
       expect(result.errors[0]).toContain('invalid meta')
-    })
-  })
-
-  describe('meaningful fields check', () => {
-    it('should warn if schema only has id field', () => {
-      const result = handleValidateSchema({
-        schema: {
-          id: { type: 'string', meta: { primaryKey: true } }
-        }
-      })
-
-      expect(result.warnings.some(w => w.includes('only contains auto-generated fields'))).toBe(true)
     })
   })
 })
