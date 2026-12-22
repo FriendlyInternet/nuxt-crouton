@@ -26,7 +26,7 @@ clean and reproducible.
 
 - (WS1) context budget as a deterministic, trendable inventory — tokens per CLAUDE.md / skill / agent, lexical redundancy, per-CI cold-write totals; committed `history.jsonl`.
 - (WS2) the real invocation trace (which skills/agents/tools fired and how they nested) from session transcripts.
-- (WS-A) per-run CI traces rolled into a committed weekly usage record (per-skill invocation counts; `usage.jsonl`) — the usage side of the dead-weight join.
+- (WS-A) per-run CI traces rolled into a committed weekly usage record (per-skill invocation counts; `usage.jsonl`) — kept for cost/token history; no report judges skills from it (#5535).
 - Trigger phrases: "context budget", "how big is CLAUDE.md / our skills", "is the harness bloating", "how do our agent loops actually run", "which skills actually get used", "trace this session", "loop station".
 
 ## What it measures
@@ -154,8 +154,8 @@ comes from pi telemetry (#944), not Claude transcripts.
 
 Turns the per-run trace artifacts (which otherwise expire unread) into a
 **committed, trendable usage fact**: per-skill/agent invocation counts across
-all CI runs in a window. This is the usage side of the dead-weight join — the
-advisor's dead-weight rule (#1066) reads it; the Loop Station page no longer does (#5480).
+all CI runs in a window. No code reads it any more: the advisor's dead-weight rule and
+the digest's retire verdict were removed (#5535), and the page stopped in #5480.
 
 > Privacy line: raw traces stay gitignored/artifact-only (WS2 rule). What gets
 > committed is the **aggregate** — names + counts, the same granularity
@@ -210,23 +210,18 @@ issue assigned to the maintainer with concrete recommendations.
 
 | file | role |
 |------|------|
-| `advisor.mjs` | **deterministic gate** — reads `history.jsonl` + `usage.jsonl`, surfaces candidate findings (scorecard reds, sharp always-on growth, redundancy jumps, dead-weight skills), decides `actionable`. No LLM, no issue. Importable `analyze()` / `usageCoverage()`. |
-| `lib/advisor.test.mjs` | findings logic (reds flag, growth flags, cross-tokenizer deltas are NOT compared, dead-weight coverage gates, deterministic, code-used skills skipped, findings carry tokenizerNote) |
+| `advisor.mjs` | **deterministic gate** — reads `history.jsonl`, surfaces candidate findings (scorecard reds, sharp always-on growth, redundancy jumps), decides `actionable`. No LLM, no issue. Importable `analyze()`. |
+| `lib/advisor.test.mjs` | findings logic (reds flag, growth flags, cross-tokenizer deltas are NOT compared, deterministic, findings carry tokenizerNote, no dead-weight finding on the committed data (#5535)) |
 | `lib/gather.test.mjs` | `gather({ root, env })` on a fixture: the `descriptions` row counts in `alwaysOnTokens` only (#5237) |
 | `lib/tokens.test.mjs` | `makeCounter`'s `fallbackReason`: no key, forced, a failing probe (redacted, ≤ 200 chars), a healthy probe (#5237) |
 | `.github/workflows/weekly.yml` (`advisor` job) | weekly: run the gate → **only if actionable** invoke `claude-code-action` to open/update ONE `loop-station-advisor` issue assigned to `pmcp` |
 
-### Dead-weight rule (#1066)
+### No skill-usage verdict (#5535)
 
-Joins WS1 size × WS-A usage: an **oversized skill** (≥ the scorecard's artifact
-amber band) that **provably never fired** becomes one `dead-weight` finding
-listing the candidates. "Provably" is gated — the rule judges ONLY when the
-usage rollup covers **≥ 60 cumulative days AND ≥ 5 observed runs** (tune in
-`ADVISOR`); anything thinner stays silent with `usage.why` naming the reason,
-because "no data" must never read as "dead". Evidence carries
-`scope: 'pipeline'` — 0 means *never fired in CI*, not never used (#1067).
-A skill whose path is named in `.claude/hooks`, `.github/workflows`, `scripts` (not tests)
-or `.pi/extensions` is used by code and is never a candidate (`skippedCodeUsed`, #5237).
+The usage count misses chats and skills read with the shell, so it cannot show a
+skill is unused. The advisor therefore never calls a skill unused or dead weight,
+and never suggests retiring one. (The old dead-weight rule, #1066, flagged skills
+used every day.)
 
 ## Why the gate is deterministic
 

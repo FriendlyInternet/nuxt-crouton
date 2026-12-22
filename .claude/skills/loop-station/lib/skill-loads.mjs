@@ -7,7 +7,7 @@
  * `toolCall` named `read` whose `arguments.path` is a skill entry file:
  *   .claude/skills/<name>/SKILL.md   (dir form)   → name = <name>
  *   .claude/skills/<name>.md         (root file)  → name = <name>
- * The same names the inventory uses (gather.mjs), so the dead-weight join matches.
+ * The same names the inventory uses (gather.mjs), so the usage rollup and the inventory use the same names.
  *
  * A continuation read of the same file (`offset > 0`) is the SAME load, not a second one.
  * `/skill:<name>` command expansions land in a user message as `<skill name="…">` — counted too.
