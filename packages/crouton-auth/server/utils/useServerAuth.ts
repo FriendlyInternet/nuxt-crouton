@@ -18,7 +18,8 @@
  * })
  * ```
  */
-import type { H3Event } from 'h3'
+import type { ServerEvent } from './server-event'
+import { asH3Event } from './server-event'
 import { createError, getRequestURL, getCookie, parseCookies } from 'h3'
 import { useRuntimeConfig, useAppConfig } from '#imports'
 import { eq, and, gt } from 'drizzle-orm'
@@ -36,8 +37,8 @@ type RuntimeConfigLike = ReturnType<typeof useRuntimeConfig>
 
 /** Runtime config — with the event, so run-time env overrides
  * (e.g. NUXT_AUTH_OAUTH_GITHUB_CLIENT_SECRET) are seen on Workers (#5457). */
-function readRuntimeConfig(event?: H3Event): RuntimeConfigLike {
-  return event ? useRuntimeConfig(event) : useRuntimeConfig()
+function readRuntimeConfig(event?: ServerEvent): RuntimeConfigLike {
+  return event ? useRuntimeConfig(asH3Event(event)) : useRuntimeConfig()
 }
 
 /** The full auth config: the names-only public copy + the server-only OAuth settings. */
@@ -77,11 +78,11 @@ function configuredBaseURL(config: RuntimeConfigLike): string | undefined {
  * Deriving handles Cloudflare preview deploys, dynamic ports, and avoids
  * the need to set BETTER_AUTH_URL for every environment.
  */
-function resolveBaseURL(config: RuntimeConfigLike, event?: H3Event): string {
+function resolveBaseURL(config: RuntimeConfigLike, event?: ServerEvent): string {
   const explicit = configuredBaseURL(config)
   if (explicit) return explicit
   if (event) {
-    const url = getRequestURL(event)
+    const url = getRequestURL(asH3Event(event))
     return `${url.protocol}//${url.host}`
   }
   if (process.env.NODE_ENV === 'production') {
@@ -99,7 +100,7 @@ function resolveBaseURL(config: RuntimeConfigLike, event?: H3Event): string {
  * @param event - H3 event (needed for database access in NuxtHub)
  * @returns Better Auth instance
  */
-export function useServerAuth(event?: H3Event): AuthInstance {
+export function useServerAuth(event?: ServerEvent): AuthInstance {
   // Return cached instance if already initialized
   if (isAuthInitialized()) {
     return getAuthInstance()
@@ -146,8 +147,8 @@ export function useServerAuth(event?: H3Event): AuthInstance {
  * - Production (HTTPS): __Secure-better-auth.session_token
  * - Development (HTTP):  better-auth.session_token
  */
-function extractSessionToken(event: H3Event): string | null {
-  const cookies = parseCookies(event)
+function extractSessionToken(event: ServerEvent): string | null {
+  const cookies = parseCookies(asH3Event(event))
   // Check all known Better Auth cookie name variants
   const cookieNames = [
     '__Secure-better-auth.session_token', // Cloudflare/HTTPS
@@ -171,7 +172,7 @@ function extractSessionToken(event: H3Event): string | null {
  * @param event - H3 event
  * @returns Session with user data, or null if not authenticated
  */
-export async function getServerSession(event: H3Event) {
+export async function getServerSession(event: ServerEvent) {
   const rawToken = extractSessionToken(event)
   if (!rawToken) return null
 
@@ -250,7 +251,7 @@ export async function getServerSession(event: H3Event) {
  * @returns Session with user data
  * @throws 401 error if not authenticated
  */
-export async function requireServerSession(event: H3Event) {
+export async function requireServerSession(event: ServerEvent) {
   const session = await getServerSession(event)
 
   if (!session?.user) {

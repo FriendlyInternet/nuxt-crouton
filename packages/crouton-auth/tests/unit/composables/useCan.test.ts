@@ -77,7 +77,7 @@ describe('useCan (T8)', () => {
     expect(allowed.value).toBe(false)
   })
 
-  it('uses a plain string key (reactive keys need Nuxt ≥3.17; the peer range allows 3.14)', () => {
+  it('uses a plain string key (one stable key, independent of the Nuxt version)', () => {
     requestFetch.mockResolvedValue({})
     useCan('pages:edit')
     expect(typeof lastKey).toBe('string')

@@ -125,7 +125,7 @@
   },
   "peerDependencies": {
     "@nuxt/ui": "^4.3.0",
-    "nuxt": "^3.14.0 || ^4.0.0",
+    "nuxt": "^4.7.0",
     "nuxthub-ratelimit": "^1.0.0"
   },
   "peerDependenciesMeta": {

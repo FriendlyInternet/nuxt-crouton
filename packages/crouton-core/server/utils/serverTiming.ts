@@ -1,5 +1,3 @@
-import type { H3Event } from 'h3'
-
 interface TimingEntry {
   name: string
   duration?: number
@@ -15,7 +13,7 @@ interface ServerTiming {
   add: (name: string, duration?: number, description?: string) => void
 }
 
-export function useServerTiming(event: H3Event): ServerTiming {
+export function useServerTiming(event: { context: Record<string, any> }): ServerTiming {
   if (!event.context._serverTimings) {
     event.context._serverTimings = [] as TimingEntry[]
   }
