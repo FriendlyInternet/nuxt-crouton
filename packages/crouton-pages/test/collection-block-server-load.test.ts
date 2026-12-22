@@ -2,7 +2,8 @@
 /**
  * #5517 — the page collection block loads its items on the server.
  *
- * Renders the REAL `Blocks/Render/CollectionBlock.vue` (vitest.config.ts compiles it) with the
+ * Renders the REAL `Blocks/Render/CollectionBlock.vue` (compiled below, as
+ * workspace-sidebar-filters.test.ts does, so vitest.config.ts stays untouched) with the
  * REAL `usePageLink()` under a `<Suspense>` (Nuxt's root has one), then hydrates the same HTML.
  * Only Nuxt's auto-imports are stubbed on globalThis. The fake `useFetch` copies Nuxt 4.7's
  * rules (nuxt/dist/app/composables/asyncData.js), as packages/crouton-bookings/test/bookings-list-server-load.test.ts does:
@@ -21,7 +22,27 @@ import { renderToString } from 'vue/server-renderer'
 import { RESERVED_PREFIXES } from '../app/utils/reserved-prefixes'
 import { usePageLink } from '../app/composables/usePageLink'
 import { COLLECTION_BLOCK_HREF_KEY } from '../app/utils/collection-block'
-import CollectionBlock from '../app/components/Blocks/Render/CollectionBlock.vue'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { compileScript, parse } from 'vue/compiler-sfc'
+
+// vitest.config.ts stubs every .vue outside its MOUNTED_VUE list, so compile the real
+// CollectionBlock.vue here (script + inline template) into a cached .ts module and import that.
+async function loadRealSfc(rel: string) {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const file = resolve(here, rel)
+  const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
+  const { content } = compileScript(descriptor, { id: 'collection-block-5517', inlineTemplate: true })
+  // relative imports point back at the source folder; .vue ones stay stubbed by the config
+  const code = content.replace(/from '(\.{1,2}\/[^']+)'/g, (_m, p: string) => `from '${resolve(dirname(file), p)}'`)
+  const out = resolve(here, '../node_modules/.cache/sfc-5517/CollectionBlock.ts')
+  mkdirSync(dirname(out), { recursive: true })
+  writeFileSync(out, code)
+  return (await import(/* @vite-ignore */ out)).default
+}
+
+const CollectionBlock = await loadRealSfc('../app/components/Blocks/Render/CollectionBlock.vue')
 
 const FR_SLUGS = [
   'promenades-en-foret', 'notes-de-riviere', 'lacs-de-montagne', 'chemins-cotiers',
