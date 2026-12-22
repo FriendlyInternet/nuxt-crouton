@@ -2,8 +2,7 @@
  * Tests for the WS-A usage aggregator + append idempotence key (#1064).
  *   node --test .claude/skills/loop-station/lib/aggregate-usage.test.mjs
  *
- * The rollup is the usage side of the dead-weight join, so its counting must be
- * predictable: counts sum across runs; run/workflow attribution comes from each
+ * The rollup is a committed trend, so its counting must be predictable: counts sum across runs; run/workflow attribution comes from each
  * file's meta line; zero input yields a visible meta-only record, never silence;
  * and the committed record carries its scope so a consumer can't over-read it.
  */

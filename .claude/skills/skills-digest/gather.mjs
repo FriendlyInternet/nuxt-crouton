@@ -20,7 +20,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { META, GROUPS, discover } from '../../../scripts/gen-skills-doc.mjs'
 import { computeSkillFreshness } from '../../../scripts/skill-freshness.mjs'
-import { usageCoverage } from '../loop-station/advisor.mjs'
 
 const REPO = process.env.DIGEST_REPO || 'FriendlyInternet/nuxt-crouton'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -190,37 +189,20 @@ if (budget) {
   }
 }
 
-// ── dead-weight join (#1100 WS5) ─────────────────────────────────────────────
-// Cross the SKILL-FRESHNESS signal (scripts/skill-freshness.mjs — cited paths drifted /
-// `verified:` stamp aged out) with the USAGE rollup (writeups/loop-station/usage.jsonl, #1064)
-// to surface RETIRE CANDIDATES: a stale skill that also never fired. Honours the loop-station
-// doctrine — it NEVER judges "unused" blind: usageCoverage() gates the retire verdict, so with
-// no rollup (or thin coverage) the band renders freshness-only and says the verdict is withheld.
-// Scope is `pipeline` (CI invocations only); interactive session usage isn't measured yet (#1067),
-// so the band labels the counts as such and a 0 is "never fired IN CI", not "provably dead".
-function loadUsageRecords() {
-  const p = join(ROOT, 'writeups/loop-station/usage.jsonl')
-  if (!existsSync(p)) return []
-  try {
-    return readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
-  } catch {
-    return []
-  }
-}
-function deadWeightJoin() {
+// ── freshness band (#1100 WS5, #5535) ─────────────────────────────────────
+// Knowledge skills to re-check, from the SKILL-FRESHNESS signal (scripts/skill-freshness.mjs —
+// `verified:` stamp aged out, or a cited path that no longer exists). No usage counts: they
+// miss chats and skills read with the shell, so they cannot say a skill is unused (#5535).
+function freshnessBand() {
   let fresh
   try {
     fresh = computeSkillFreshness({ root: ROOT })
   } catch {
     return null // git/fs unavailable — drop the band rather than guess
   }
-  const usageRecords = loadUsageRecords()
-  const coverage = usageCoverage(usageRecords)
-  const fired = {}
-  for (const u of usageRecords) for (const [name, c] of Object.entries(u?.byName || {})) fired[name] = (fired[name] || 0) + (c || 0)
 
-  // "stale" for the retire signal = the hard flags (stamp overdue OR a vanished citation).
-  // possibly-stale alone is too soft to imply retirement; it's carried as context only.
+  // "stale" = the hard flags (stamp overdue OR a vanished citation). possibly-stale alone is
+  // too soft to list; it's carried as context only.
   const stale = fresh.skills
     .filter((s) => s.overdue || s.vanished.length)
     .map((s) => ({
@@ -229,17 +211,13 @@ function deadWeightJoin() {
       ageDays: s.ageDays,
       overdue: s.overdue,
       vanished: s.vanished.length,
-      possiblyStale: s.possiblyStale.length,
-      invocations: fired[s.name] ?? 0
+      possiblyStale: s.possiblyStale.length
     }))
     .sort((a, b) => b.ageDays - a.ageDays)
 
-  // Retire-candidate = stale AND zero invocations — ONLY when coverage lets us judge.
-  const retireCandidates = coverage.judged ? stale.filter((s) => s.invocations === 0) : []
-
-  return { freshness: fresh.summary, staleDays: fresh.staleDays, stale, coverage, retireCandidates }
+  return { summary: fresh.summary, staleDays: fresh.staleDays, stale }
 }
-const deadWeight = deadWeightJoin()
+const freshness = freshnessBand()
 
 const data = {
   generatedAt: new Date().toISOString(),
@@ -249,7 +227,7 @@ const data = {
   groups,
   changed,
   budget: budget ? budget.summary : null,
-  deadWeight
+  freshness
 }
 
 process.stdout.write(JSON.stringify(data, null, 2) + '\n')

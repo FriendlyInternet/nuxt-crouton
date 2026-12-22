@@ -109,24 +109,17 @@ the digest only **reads the latest record and renders** — it never recomputes.
 no-op** when the record is absent (no header line, no badges; the digest is unchanged). loop-station's own
 `fetch-depth`/commit-back concerns are its business; the digest just reads the committed JSONL.
 
-## 🪦 Dead weight — freshness × usage (#1100 WS5)
+## 🔁 Skills to re-check (#1100 WS5, #5535)
 
-The **"🪦 Dead weight"** band joins two signals to surface **retire candidates** — a knowledge
-skill that is both *stale* and *unused*:
+The **"🔁 Skills to re-check"** band lists knowledge skills that need a fresh look. The source is
+`scripts/skill-freshness.mjs` (`computeSkillFreshness()`): a provenance-stamped skill is listed
+when its **`verified:` stamp is past 90d** or it **cites a path that no longer exists**. `gather.mjs`
+puts this in the data object as `freshness: { summary, staleDays, stale[] }`; `render.mjs` reads
+`data.freshness`.
 
-- **Freshness** from `scripts/skill-freshness.mjs` (`computeSkillFreshness()`): which provenance-
-  stamped skills have a **vanished citation** or a **`verified:` stamp aged past 90d**.
-- **Usage** from the committed **loop-station usage rollup** (`writeups/loop-station/usage.jsonl`,
-  #1064): per-skill **CI invocation counts**, gated by `usageCoverage()` (advisor.mjs).
-
-A skill that is stale (stamp overdue **or** a vanished citation) **and** has 0 CI invocations over
-the covered window becomes a **retire candidate**. It **never judges "unused" blind**: with no
-rollup (or thin coverage) `usageCoverage()` returns `judged: false`, so the band renders
-**freshness-only** and states the verdict is withheld. Counts are **pipeline scope** — interactive
-session usage isn't measured yet (#1067), so a `0` means "never fired *in CI*", not "provably dead".
-
-Like the budget band, the digest is a **reader/renderer** (freshness + usage are the producers) and
-**degrades to a no-op** — a green "✅ all N knowledge skills fresh" line — when nothing is stale.
+When nothing is stale the band is a green "✅ all N knowledge skills fresh" line; without the
+freshness data it is a no-op. Usage counts are not used: they miss chats and skills read with the
+shell, so they cannot show a skill is unused, and the digest never suggests retiring one (#5535).
 
 ## Cadence + delivery (config-as-data)
 

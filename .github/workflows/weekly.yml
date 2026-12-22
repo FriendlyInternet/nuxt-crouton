@@ -252,14 +252,8 @@ jobs:
             You are the **Loop Station advisor** (#933). Read `advisor-findings.json` in
             the repo root — it lists DETERMINISTIC findings about the harness's own
             context budget (always-on tokens, redundancy, scorecard bands, growth since
-            the last merge, and — when usage coverage exists — dead-weight skills,
-            #1066). For deeper context you may also read
-            `writeups/loop-station/history.jsonl` and `writeups/loop-station/usage.jsonl`.
-
-            Scope honesty for `dead-weight` findings: the counts cover CI PIPELINE runs
-            only (interactive sessions are not counted (#1067 was closed, not planned)), so phrase them as
-            "never fired *in CI* over the covered window (N days)" — never "never used".
-            Cite the finding's `coverageDays` + `runs` evidence.
+            the last merge). For deeper context you may also read
+            `writeups/loop-station/history.jsonl`.
 
             A skill's body loads only when the skill is used; only the description lines
             load on every run. Don't present skill-body size as always-on cost.
@@ -271,8 +265,8 @@ jobs:
                create a new issue: label `loop-station-advisor`, assignee `pmcp`,
                title like "🔭 Loop Station advisor — <one-line headline>".
             2. Body: for each finding, write *what changed*, *why it matters*, and **1–3
-               concrete recommended actions** (e.g. "retire skill X (4.5k tok, restates
-               root)", "split the deploy section out of CLAUDE.md"). Cite the evidence
+               concrete recommended actions** (e.g. "merge two skills that repeat each
+               other", "split the deploy section out of CLAUDE.md"). Cite the evidence
                numbers you keyed off. Note the `tokenizer` — if `tokenizer` is `heuristic`,
                say so and quote `tokenizerNote`.
             3. Keep it terse and skimmable. RECOMMEND only — do NOT edit `CLAUDE.md`,

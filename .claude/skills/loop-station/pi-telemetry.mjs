@@ -18,7 +18,7 @@
  * pi-otel spans are collected, tool-level children can be layered in (TODO, see schema doc §3).
  *   3. Skill loads (#2403)       from the native session JSONL: pi has no skill tool — the model
  *      `read`s `.claude/skills/<name>/SKILL.md`, so each such read is a `kind:'skill'` event
- *      (lib/skill-loads.mjs). This is the usage side of the dead-weight join; a single-use
+ *      (lib/skill-loads.mjs). These feed the weekly usage rollup (usage.jsonl); a single-use
  *      worker with no subagents still produces a trace from these.
  *
  * HARD PRIVACY RULE (parity with the WS2 transcript parser): forward names + ids + durations
