@@ -4,7 +4,7 @@
  * T4: with a leaf selected, the panel ends with « Retirer <name> » (`block-remove`);
  *     clicking it removes that leaf from the emitted tree and closes the panel.
  * T5: a selected nested box (a saved block) also opens the panel — header = its label
- *     (else `layout.block.savedBlock`), no group section, no config, no « no settings »
+ *     (else `layout.block.savedBlock`) — the sheet's title since #5546 —, no group section, no config, no « no settings »
  *     text, only « Retirer » — and clicking it removes the nested node.
  *
  * Mounts the real Layout.vue, LayoutEditorPane, LayoutEditorNestedPane, LayoutRenderer
@@ -23,6 +23,25 @@ import LayoutEditorNestedPane from '../LayoutEditorNestedPane.vue'
 import LayoutEditorDropZones from '../LayoutEditorDropZones.vue'
 import LayoutRenderer from '../LayoutRenderer.vue'
 import LayoutStoreScope from '../LayoutStoreScope.vue'
+import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
+
+// The settings sheet (#5546) on a laptop screen: the right slideover.
+vi.mock('@vueuse/core', async (orig) => {
+  const actual = await orig<typeof import('@vueuse/core')>()
+  return { ...actual, useMediaQuery: () => ref(true) }
+})
+/** UDrawer / USlideover stand-in: inline while open — its title, its ✕ (the `close` label) and the body. */
+const sheetStub = (kind: string) => defineComponent({
+  props: { open: Boolean, title: { type: String, default: '' }, close: { type: [Boolean, Object], default: undefined } },
+  emits: ['update:open'],
+  setup: (p, { slots, emit }) => () => (p.open
+    ? h('div', { 'data-stub': kind }, [
+        h('span', { 'data-testid': 'sheet-title' }, p.title),
+        h('button', { 'aria-label': (p.close as Record<string, string> | undefined)?.['aria-label'], 'onClick': () => emit('update:open', false) }),
+        slots.body?.(),
+      ])
+    : null),
+})
 
 const blocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': { id: 'bookings-calendar', name: 'Calendar', description: '', icon: '', component: 'TestProbe', source: 'bookings' },
@@ -101,6 +120,9 @@ function mountLayout(model: LayoutTree | null) {
         CroutonLayoutStoreScope: LayoutStoreScope,
         CroutonLayoutSaveAsBlock: defineComponent({ render: () => null }),
         CroutonLayoutCollapseHandle: defineComponent({ render: () => null }),
+        CroutonLayoutSettingsSheet: LayoutSettingsSheet,
+        UDrawer: sheetStub('drawer'),
+        USlideover: sheetStub('slideover'),
         TestProbe: Probe,
       },
       stubs: {
@@ -149,7 +171,7 @@ describe('« Retirer » lives in the settings panel (#5454)', () => {
     await nextTick()
     const p = panel(w)
     expect(p.exists()).toBe(true)
-    expect(p.find('p').text()).toBe(shown)
+    expect(w.find('[data-testid="sheet-title"]').text()).toBe(shown)
     expect(p.find('[data-testid="group-section"]').exists()).toBe(false)
     expect(p.findAll('input')).toHaveLength(0)
     expect(p.text()).not.toContain('layout.block.noOptions')

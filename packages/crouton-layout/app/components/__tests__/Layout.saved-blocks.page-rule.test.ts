@@ -24,6 +24,25 @@ import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInsert
 import { collectDrawnLayoutStores } from '../../utils/layout-sources'
 import { getNode, type NodePath } from '../../utils/layout-edit'
 import type { SavedLayoutBlock } from '../../utils/layout-groups'
+import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
+
+// The settings sheet (#5546) on a laptop screen: the right slideover.
+vi.mock('@vueuse/core', async (orig) => {
+  const actual = await orig<typeof import('@vueuse/core')>()
+  return { ...actual, useMediaQuery: () => ref(true) }
+})
+/** UDrawer / USlideover stand-in: inline while open — its title, its ✕ (the `close` label) and the body. */
+const sheetStub = (kind: string) => defineComponent({
+  props: { open: Boolean, title: { type: String, default: '' }, close: { type: [Boolean, Object], default: undefined } },
+  emits: ['update:open'],
+  setup: (p, { slots, emit }) => () => (p.open
+    ? h('div', { 'data-stub': kind }, [
+        h('span', { 'data-testid': 'sheet-title' }, p.title),
+        h('button', { 'aria-label': (p.close as Record<string, string> | undefined)?.['aria-label'], 'onClick': () => emit('update:open', false) }),
+        slots.body?.(),
+      ])
+    : null),
+})
 
 let registry: CroutonLayoutBlockRegistry
 
@@ -99,6 +118,7 @@ function mountBox(model: LayoutTree | null) {
   const w = mount(Layout, {
     props: { modelValue: model, inserterActive: true },
     global: {
+      components: { CroutonLayoutSettingsSheet: LayoutSettingsSheet, UDrawer: sheetStub('drawer'), USlideover: sheetStub('slideover') },
       stubs: {
         CroutonLayoutEditorPane: EditorPane, CroutonLayoutRenderer: true, CroutonLayoutStoreScope: Pass,
         CroutonLayoutSaveAsBlock: true, UBadge: true, UIcon: true, UButton: Btn, UFormField: Pass,

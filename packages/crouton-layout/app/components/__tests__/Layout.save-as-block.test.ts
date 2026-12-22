@@ -32,6 +32,25 @@ import LayoutStoreScope from '../LayoutStoreScope.vue'
 import LayoutSaveAsBlock from '../LayoutSaveAsBlock.vue'
 import { useActiveLayoutInserter } from '../../composables/useActiveLayoutInserter'
 import type { SavedLayoutBlock } from '../../utils/layout-groups'
+import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
+
+// The settings sheet (#5546) on a laptop screen: the right slideover.
+vi.mock('@vueuse/core', async (orig) => {
+  const actual = await orig<typeof import('@vueuse/core')>()
+  return { ...actual, useMediaQuery: () => ref(true) }
+})
+/** UDrawer / USlideover stand-in: inline while open — its title, its ✕ (the `close` label) and the body. */
+const sheetStub = (kind: string) => defineComponent({
+  props: { open: Boolean, title: { type: String, default: '' }, close: { type: [Boolean, Object], default: undefined } },
+  emits: ['update:open'],
+  setup: (p, { slots, emit }) => () => (p.open
+    ? h('div', { 'data-stub': kind }, [
+        h('span', { 'data-testid': 'sheet-title' }, p.title),
+        h('button', { 'aria-label': (p.close as Record<string, string> | undefined)?.['aria-label'], 'onClick': () => emit('update:open', false) }),
+        slots.body?.(),
+      ])
+    : null),
+})
 
 const blocks: CroutonLayoutBlockRegistry = {
   'bookings-calendar': { id: 'bookings-calendar', name: 'Calendar', description: '', icon: '', component: 'TestProbe', source: 'bookings' },
@@ -130,6 +149,9 @@ function mountLayout(model: LayoutTree | null, inserterActive = false) {
         CroutonLayoutStoreScope: LayoutStoreScope,
         CroutonLayoutSaveAsBlock: LayoutSaveAsBlock,
         CroutonLayoutCollapseHandle: defineComponent({ render: () => null }),
+        CroutonLayoutSettingsSheet: LayoutSettingsSheet,
+        UDrawer: sheetStub('drawer'),
+        USlideover: sheetStub('slideover'),
         TestProbe: Probe,
       },
       stubs: {
