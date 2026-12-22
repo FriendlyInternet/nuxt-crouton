@@ -31,7 +31,7 @@
  *   (both modes take an optional `--outside <outside.json>` and `--errors-file <path>` anywhere in argv;
  *    `--errors-file` gets the parser's reasons when the verdict is malformed, #5185)
  *   node scripts/lib/build-verdict.mjs render <diff-file> <ticket-file> <verdict-file> <round> <model>
- *   node scripts/lib/build-verdict.mjs stop-line <log-file>   → " — it stopped at: `<line>`" (#3696)
+ *   node scripts/lib/build-verdict.mjs stop-line <log-file> [pi-outcome]   → " — it stopped at: `<line>`" (#3696; 'skipped' → the reviewer never started, #5543)
  *   node scripts/lib/build-verdict.mjs malformed <verdict-file> <errors-file> <details-out> → job-log block + <details> file (#5185)
  *   exit 1 when the verdict is malformed (the workflow then fails loudly instead of approving).
  */
@@ -274,11 +274,13 @@ export function stopLine(log) {
   return line.replace(/`/g, "'").slice(0, 300)
 }
 
-export function stopLineSuffix(logFile) {
+// #5543: piOutcome = the pi step's outcome; 'skipped' means a step before pi failed, so pi never ran.
+export function stopLineSuffix(logFile, piOutcome) {
   let log = ''
   try { log = readFileSync(logFile, 'utf8') } catch { log = '' }
   const line = stopLine(log)
-  return line ? ` — it stopped at: \`${line}\`` : ' — pi printed nothing'
+  if (line) return ` — it stopped at: \`${line}\``
+  return piOutcome === 'skipped' ? ' — the reviewer never started: a step before it failed' : ' — pi printed nothing'
 }
 
 /**
@@ -306,7 +308,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'm
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'stop-line') {
-  process.stdout.write(stopLineSuffix(process.argv[3]))
+  process.stdout.write(stopLineSuffix(process.argv[3], process.argv[4]))
   process.exit(0)
 }
 

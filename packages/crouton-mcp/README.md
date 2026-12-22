@@ -95,7 +95,7 @@ Execute collection generation using the Crouton CLI.
 - `collection` (string) - Collection name (singular)
 - `schema` (object) - Validated schema object
 - `options` (object, optional):
-  - `dialect` - Database dialect: 'sqlite' | 'pg' (default: 'sqlite')
+  - `dialect` - Database dialect: 'sqlite' (the only one supported; default: 'sqlite')
   - `hierarchy` - Enable tree structure (default: false)
   - `noTranslations` - Skip i18n fields (default: false)
   - `force` - Overwrite existing files (default: false)

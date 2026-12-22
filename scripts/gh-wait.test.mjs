@@ -13,6 +13,7 @@ import {
   waitOnLimit, giveUpLine, counterFromHeaders,
   fingerprint, recordCall, ghArgsCounter, callsArtifactName, saveCalls,
   recordRefusal, probeView, limitWording, cmdFromArgs, cmdFromRequest,
+  isReadOnlyGh, SERVER_WAITS, serverErrorLine,
 } from './lib/gh-wait.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -62,7 +63,7 @@ const isRestProbe = (a) => a[0] === 'api' && a[1] === '-i' && String(a[2]).start
 const isGqlProbe = (a) => a[0] === 'api' && a[1] === '-i' && a[2] === 'graphql'
 
 // Harness: `main(n)` answers the n-th real call; `rest(n)`/`gql(n)` the probes.
-function harness({ main, rest = () => ({ code: 0, stdout: hdr(), stderr: '' }), gql = () => ({ code: 0, stdout: hdr({ resource: 'graphql' }), stderr: '' }), env = {}, stdinBytes = null, args = ['api', 'repos/o/r'] }) {
+function harness({ main, rest = () => ({ code: 0, stdout: hdr(), stderr: '' }), gql = () => ({ code: 0, stdout: hdr({ resource: 'graphql' }), stderr: '' }), env = {}, stdinBytes = null, args = ['api', 'repos/o/r'], report }) {
   let clock = NOW0
   const calls = []; const sleeps = []; const out = []; const err = []; const summary = []
   let nMain = 0; let nRest = 0; let nGql = 0
@@ -81,6 +82,7 @@ function harness({ main, rest = () => ({ code: 0, stdout: hdr(), stderr: '' }), 
     writeOut: (d) => out.push(String(d ?? '')),
     writeErr: (d) => err.push(String(d ?? '')),
     appendSummary: (l) => summary.push(l),
+    ...(report ? { report } : {}),
   })
   return { run, calls, sleeps, out: () => out.join(''), err: () => err.join(''), summary, mainCalls: () => calls.filter((c) => !isRestProbe(c.args) && !isGqlProbe(c.args)) }
 }
@@ -1076,4 +1078,106 @@ test('limitWording / cmdFromArgs / cmdFromRequest: GitHub wording only, secondar
   assert.equal(cmdFromArgs(['issue', 'view', '12', '--json', 'state']), 'issue view')
   assert.equal(cmdFromArgs(['pr', 'list', '--state', 'open']), 'pr list')
   assert.equal(cmdFromRequest(undefined, '/repos/o/r/issues/123?per_page=5'), 'GET /repos/o/r/issues/N')
+})
+
+// ── T: a read GitHub answered with a 5xx is tried again (#5543) ─────────────────────────────────────────────
+// The real stderr of run 50909516320 (build review of PR #5520), 22:03:27Z.
+const REAL_503 = 'gh: No server is currently available to service your request. Sorry about that. Please try resubmitting your request and contact us if the problem persists. (HTTP 503)\n'
+const fail503 = { code: 1, stdout: '{"message":"No server"}', stderr: REAL_503 }
+const WRITES = [
+  ['api', '-X', 'POST', 'repos/o/r/issues/1/comments'],
+  ['api', 'repos/o/r/issues/1/comments', '-f', 'a=b'],
+  ['api', 'repos/o/r/issues/1/comments', '-fbody=x'],
+  ['api', 'repos/o/r/issues/1/comments', '-iXPOST'],
+  ['api', 'repos/o/r/issues/1/comments', '--method=POST'],
+  ['api', 'graphql', '-f', 'query={viewer{login}}'],
+  ['pr', 'comment', '1', '--body', 'x'],
+  ['issue', 'edit', '1', '--add-label', 'x'],
+]
+const READS = [
+  ['issue', 'view', '1', '--json', 'title,body'],
+  ['pr', 'checks', '1'],
+  ['api', 'repos/o/r', '--jq', '.x', '--paginate'],
+  ['api', '-X', 'GET', 'repos/o/r'],
+  ['api', '--method=GET', 'repos/o/r'],
+]
+
+test('T1 isReadOnlyGh: writes are never repeated on a 5xx — one call, passed through, no sleep', async () => {
+  for (const args of WRITES) assert.equal(isReadOnlyGh(args), false, args.join(' '))
+  for (const args of READS) assert.equal(isReadOnlyGh(args), true, args.join(' '))
+  assert.equal(isReadOnlyGh(['api', '-XGET', 'repos/o/r']), false, 'a joined short flag is a write (safe default)')
+  assert.equal(isReadOnlyGh(['api', 'repos/o/r', '--jq=.x']), true)
+  for (const args of WRITES) {
+    const h = harness({ args, main: () => fail503 })
+    assert.equal(await h.run(), 1, args.join(' '))
+    assert.equal(h.calls.length, 1, args.join(' '))
+    assert.deepEqual(h.sleeps, [], args.join(' '))
+    assert.equal(h.out(), fail503.stdout)
+    assert.equal(h.err(), REAL_503)
+  }
+})
+
+test('T2 a read with a 503 then success → two calls, 10 s wait, only the second try reaches the caller', async () => {
+  for (const args of [['issue', 'view', '1', '--json', 'title,body'], ['api', 'repos/o/r']]) {
+    const h = harness({ args, main: (n) => (n === 0 ? fail503 : { code: 0, stdout: '{"ok":2}', stderr: '' }) })
+    assert.equal(await h.run(), 0, args.join(' '))
+    assert.equal(h.calls.length, 2)
+    assert.deepEqual(h.sleeps, [10000])
+    assert.equal(h.out(), '{"ok":2}')
+    assert.doesNotMatch(h.err(), /No server/)
+    assert.match(h.err(), /::warning::GitHub server error \(HTTP 503\) — trying again in 10 s/)
+    assert.ok(h.summary.some((l) => l.includes('::warning::GitHub server error (HTTP 503) — trying again in 10 s')))
+  }
+  assert.equal(serverErrorLine('x (HTTP 502)', 30), 'GitHub server error (HTTP 502) — trying again in 30 s')
+})
+
+test('T3 a 503 on every try → four calls, waits 10/30/60 s, the last try\'s output and exit code', async () => {
+  assert.deepEqual(SERVER_WAITS, [10, 30, 60])
+  const h = harness({ args: ['issue', 'view', '1'], main: (n) => ({ code: 1, stdout: `try${n}`, stderr: REAL_503 }) })
+  assert.equal(await h.run(), 1)
+  assert.equal(h.calls.length, 4)
+  assert.deepEqual(h.sleeps, [10000, 30000, 60000])
+  assert.equal(h.out(), 'try3')
+  assert.ok(h.err().endsWith(REAL_503))
+})
+
+test('T4 a 5xx wait past the budget is not taken — the try passes through', async () => {
+  const h = harness({ args: ['issue', 'view', '1'], env: { GH_WAIT_MAX_MIN: '0.5' }, main: () => fail503 })
+  assert.equal(await h.run(), 1)
+  assert.equal(h.calls.length, 2)
+  assert.deepEqual(h.sleeps, [10000])
+  assert.equal(h.out(), fail503.stdout)
+})
+
+test('T5 a 503, then a limit refusal, then success → a 10 s server wait, then the limit wait with probes', async () => {
+  const reset = Math.floor(NOW0 / 1000) + 300
+  const h = harness({
+    args: ['issue', 'view', '1'],
+    main: (n) => (n === 0 ? fail503 : n === 1 ? { code: 1, stdout: '', stderr: REST_REFUSAL } : { code: 0, stdout: 'ok', stderr: '' }),
+    rest: () => ({ code: 1, stdout: hdr({ status: 403, remaining: 0, reset, resource: 'core' }), stderr: REST_REFUSAL }),
+  })
+  assert.equal(await h.run(), 0)
+  assert.equal(h.mainCalls().length, 3)
+  assert.equal(h.calls.length, 5, 'two probes after the refusal')
+  assert.equal(h.sleeps.length, 2)
+  assert.equal(h.sleeps[0], 10000)
+  assert.ok(h.sleeps[1] >= 280000 && h.sleeps[1] <= 305000, `slept ${h.sleeps[1]}`)
+  assert.equal(h.out(), 'ok')
+  assert.match(h.err(), /GitHub server error \(HTTP 503\)[\s\S]*GitHub limit \(core,/)
+})
+
+test('T6 a 5xx wait is never reported to the status app; calls.log has one unrefused line per try', async () => {
+  const d = countDir()
+  const reports = []
+  const h = harness({
+    args: ['issue', 'view', '1'],
+    env: { RUNNER_TEMP: d.tmp, GH_TOKEN: TOKEN },
+    report: async (...a) => { reports.push(a) },
+    main: (n) => (n < 2 ? fail503 : { code: 0, stdout: 'ok', stderr: '' }),
+  })
+  assert.equal(await h.run(), 0)
+  assert.deepEqual(reports, [])
+  const lines = d.log()
+  assert.equal(lines.length, 3)
+  for (const l of lines) assert.equal(l.r, 0)
 })

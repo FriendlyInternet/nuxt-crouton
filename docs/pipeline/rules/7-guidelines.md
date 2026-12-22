@@ -146,7 +146,7 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 
 ## Waiting for GitHub's limit
 
-- **Jobs wait when GitHub says "too many calls".** Then they try again. The longest wait is 20 minutes by default, 10 in many jobs, 2 in a few. If it would take longer, the call fails. 25 workflows use it. Most of them also tell the status app how long they wait. Why: four kinds of jobs failed on 30 November. ([#4639](https://github.com/FriendlyInternet/nuxt-crouton/issues/4639), gh-wait.mjs)
+- **Jobs wait when GitHub says "too many calls".** Then they try again. The longest wait is 20 minutes by default, 10 in many jobs, 2 in a few. If it would take longer, the call fails. A call that only reads is also tried again when GitHub answers with a server error (5xx): after 10, 30 and 60 seconds. A call that may have written something is never repeated, because it may have worked despite the error. ([#5543](https://github.com/FriendlyInternet/nuxt-crouton/issues/5543)) 25 workflows use it. Most of them also tell the status app how long they wait. Why: four kinds of jobs failed on 30 November. ([#4639](https://github.com/FriendlyInternet/nuxt-crouton/issues/4639), gh-wait.mjs)
 - **Each of those jobs is meant to count its calls.** The hourly numbers add them up. Why: real numbers instead of estimates. ([#4776](https://github.com/FriendlyInternet/nuxt-crouton/issues/4776))
 
 ## Repo settings

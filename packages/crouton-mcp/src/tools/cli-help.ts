@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const cliHelpInputSchema = {
-  command: z.enum(['generate', 'config', 'rollback', 'init', 'install', 'all']).optional().describe('Specific command to get help for, or "all" for complete reference')
+  command: z.enum(['generate', 'config', 'rollback', 'init', 'all']).optional().describe('Specific command to get help for, or "all" for complete reference')
 }
 
 export const cliHelpToolDefinition = {
@@ -27,7 +27,7 @@ crouton generate <layer> <collection> [options]
 | Option | Description |
 |--------|-------------|
 | \`--fields-file <path>\` | Path to schema JSON file |
-| \`--dialect <pg\\|sqlite>\` | Database dialect (default: pg) |
+| \`--dialect <sqlite>\` | Database dialect (only sqlite is supported; default: sqlite) |
 | \`--hierarchy\` | Enable tree structure |
 | \`--force\` | Overwrite existing files |
 | \`--no-translations\` | Skip i18n fields |
@@ -88,33 +88,29 @@ crouton rollback <layer> <collection>
 - \`--force\` - Skip the question (needed outside a terminal)
 
 **Related commands:**
-- \`crouton rollback-interactive\` - Interactive selection UI
 - \`crouton rollback-bulk\` - Bulk operations`,
 
   init: `## crouton init
 
-Create an example schema file to get started.
+Create a new crouton app end-to-end (scaffold → generate → doctor → summary).
 
 **Usage:**
 \`\`\`bash
-crouton init [options]
+crouton init <name> [options]
 \`\`\`
+
+**Arguments:**
+- \`name\` - App name (required)
 
 **Options:**
 | Option | Description |
 |--------|-------------|
-| \`-o, --output <path>\` | Output path for schema file |`,
-
-  install: `## crouton install
-
-Install required Nuxt modules and dependencies.
-
-**Usage:**
-\`\`\`bash
-crouton install
-\`\`\`
-
-Installs all required packages for Crouton to work.`,
+| \`--features <list>\` | Comma-separated feature names (e.g., bookings,pages,editor) |
+| \`--theme <name>\` | Theme to wire into extends (e.g., ko) |
+| \`--poc\` | Scaffold into pocs/<name> instead of apps/<name> |
+| \`--site\` | Small public site (one team, one locale) |
+| \`--out <dir>\` | Explicit target directory |
+| \`--dryRun\` | Preview what will be generated without writing files |`,
 
   all: `# Crouton CLI Reference
 
@@ -125,10 +121,9 @@ Installs all required packages for Crouton to work.`,
 | \`generate\` | Generate a new collection |
 | \`config\` | Generate from config file |
 | \`rollback\` | Remove a collection |
-| \`rollback-interactive\` | Interactive removal UI |
-| \`init\` | Create example schema |
-| \`install\` | Install dependencies |
-| \`seed-translations\` | Seed i18n data |
+| \`rollback-bulk\` | Remove several collections at once |
+| \`init\` | Create a new crouton app |
+| \`doctor\` | Check an app for problems |
 
 ## Quick Examples
 
