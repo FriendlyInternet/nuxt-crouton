@@ -125,8 +125,6 @@ const lastEmit = (w: W) => {
 const buttonByText = (w: W, text: string) => w.findAll('button').filter(b => b.text().trim() === text)
 /** The per-pane collapse toggle, in block order (a, b). */
 const collapseToggles = (w: W) => w.findAll('button').filter(b => ['Collapse', 'Collapsed'].includes(b.text().trim()))
-/** Checkpoint markers on the ruler (title starts with "Jump to" / "Click again"). */
-const markerAt = (w: W, px: number) => w.findAll('button').find(b => /^(Jump to|Click again to delete) /.test(b.attributes('title') ?? '') && b.text().trim() === String(px))!
 const tabs = (w: W) => w.findAll('button').filter(b => (b.attributes('title') ?? '').startsWith('Open '))
 
 describe('LayoutBreakpointAuthor (#4853) — frame tree and controls', () => {
@@ -148,47 +146,95 @@ describe('LayoutBreakpointAuthor (#4853) — frame tree and controls', () => {
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it('(#4853 T12) Remove and marker delete work on the Narrow checkpoint; no pickers; the bar starts at 0%', async () => {
-    const at0: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 0, collapsed: ['a'] }] }
+  it('(#4853 T12, #5560) Reset works on Narrow; no pickers; no slider markers or locks-upward bar', async () => {
+    // A fold at 0 counts at every size; `collapsed: []` at 480 keeps it to Narrow only.
+    const at0: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 0, collapsed: ['a'] }, { minWidth: 480, collapsed: [] }] }
 
-    // Slider at 400 with a checkpoint at 0 → Remove shows and removes it.
+    // Slider at 400, Narrow has its own fold → Reset shows and makes it follow Medium again.
     let w = mount(LayoutBreakpointAuthor, { props: { modelValue: at0, initialWidth: 400 }, global: globalWith(FrameStub) })
-    expect(buttonByText(w, 'Remove checkpoint')).toHaveLength(1)
-    await buttonByText(w, 'Remove checkpoint')[0]!.trigger('click')
+    expect(buttonByText(w, 'Reset this size')).toHaveLength(1)
+    await buttonByText(w, 'Reset this size')[0]!.trigger('click')
     expect(lastEmit(w)!.breakpoints).toBeUndefined()
     // No variant select, no collapse-motion picker.
     expect(w.find('.u-select').exists()).toBe(false)
     expect(w.text()).not.toContain('Collapse motion')
-    // The "locks upward" bar is clamped to the slider's left edge (not −25%).
-    const bar = w.find('[class*="bg-primary/30"]')
-    expect(bar.exists()).toBe(true)
-    expect(bar.attributes('style')).toContain('left: 0%')
+    // The slider has no checkpoint markers and no "locks upward" bar any more.
+    expect(w.find('[class*="bg-primary/30"]').exists()).toBe(false)
+    expect(w.findAll('button').filter(b => /^(Jump to|Click again to delete) /.test(b.attributes('title') ?? ''))).toHaveLength(0)
     w.unmount()
 
-    // Two clicks on the Narrow checkpoint marker remove it.
-    w = mount(LayoutBreakpointAuthor, { props: { modelValue: at0, initialWidth: 400 }, global: globalWith(FrameStub) })
-    await markerAt(w, 0).trigger('click')
-    expect(w.emitted('update:modelValue')).toBeUndefined()
-    await markerAt(w, 0).trigger('click')
-    expect(lastEmit(w)!.breakpoints).toBeUndefined()
-    w.unmount()
-
-    // Slider at 800 with 0 + 720 → Remove removes 720 only.
-    const both: LayoutTree = { ...at0, breakpoints: [{ minWidth: 0, collapsed: ['a'] }, { minWidth: 720, collapsed: [] }] }
-    w = mount(LayoutBreakpointAuthor, { props: { modelValue: both, initialWidth: 800 }, global: globalWith(FrameStub) })
-    await buttonByText(w, 'Remove checkpoint')[0]!.trigger('click')
-    expect(lastEmit(w)!.breakpoints).toEqual([{ minWidth: 0, collapsed: ['a'] }])
-    w.unmount()
-
-    // Slider at 800 with only 0 → no Remove button (nothing at the Wide mark).
+    // Slider at 800: Wide follows Extra wide → no Reset button.
     w = mount(LayoutBreakpointAuthor, { props: { modelValue: at0, initialWidth: 800 }, global: globalWith(FrameStub) })
-    expect(buttonByText(w, 'Remove checkpoint')).toHaveLength(0)
+    expect(buttonByText(w, 'Reset this size')).toHaveLength(0)
     w.unmount()
   })
 })
 
+describe('LayoutBreakpointAuthor (#5560) — big to small', () => {
+  const frame = (w: W) => w.findComponent(FrameStub)
+  const widthsAt = (tree: LayoutTree, t: number) =>
+    ((resolveLayoutAtWidth(prepareTiers(tree), t).root as { children: LayoutLeaf[] }).children).map(c => c.defaultSize)
+  const foldsAt = (tree: LayoutTree, t: number) => resolveLayoutAtWidth(prepareTiers(tree), t).collapsed
+  const dots = (w: W) => w.findAll('.grid-cols-4 > button').map(b => b.find('[data-testid="size-own-dot"]').exists())
+
+  it('(T6) a drag at Medium leaves Wide and Extra wide as they were; Narrow follows', async () => {
+    const tree: LayoutTree = { renderer: 'panes', root: pair([70, 30]) }
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 500 }, global: globalWith(FrameStub) })
+    frame(w).vm.$emit('layoutChange', [], [60, 40])
+    const out = lastEmit(w)!
+    expect(widthsAt(out, 720)).toEqual([70, 30])
+    expect(widthsAt(out, 960)).toEqual([70, 30])
+    expect(widthsAt(out, 480)).toEqual([60, 40])
+    expect(widthsAt(out, 0)).toEqual([60, 40])
+  })
+
+  it('(T6) folding a block at Narrow leaves the other three sizes unfolded', async () => {
+    const tree: LayoutTree = { renderer: 'panes', root: pair([50, 50]) }
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 400 }, global: globalWith(FrameStub) })
+    await collapseToggles(w)[1]!.trigger('click')
+    const out = lastEmit(w)!
+    expect(foldsAt(out, 0)).toEqual(['b'])
+    for (const t of [480, 720, 960]) expect(foldsAt(out, t)).toEqual([])
+  })
+
+  it('(T7) the dot and Reset show exactly for sizes with their own; nothing emitted on mount or when switching sizes', async () => {
+    // Medium has its own widths; Narrow has its own fold; Wide follows Extra wide.
+    const tree: LayoutTree = {
+      renderer: 'panes',
+      root: pair([60, 40]),
+      breakpoints: [{ minWidth: 0, collapsed: ['a'] }, { minWidth: 480, collapsed: [] }, { minWidth: 720, root: pair([70, 30]) }],
+    }
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 1200 }, global: globalWith(FrameStub) })
+    expect(dots(w)).toEqual([true, true, false, false])
+    expect(w.text()).toContain('This size has its own setting')
+    const marks = w.findAll('.grid-cols-4 > button')
+    const resetShown: boolean[] = []
+    for (const m of marks) {
+      await m.trigger('click')
+      resetShown.push(buttonByText(w, 'Reset this size').length === 1)
+    }
+    expect(resetShown).toEqual([true, true, false, false])
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('(T7) a layoutChange right after a reset emits nothing more; one with the shown sizes emits nothing', async () => {
+    const tree: LayoutTree = { renderer: 'panes', root: pair([60, 40]), breakpoints: [{ minWidth: 720, root: pair([70, 30]) }] }
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 500 }, global: globalWith(FrameStub) })
+    // The shown sizes again (a reflow) → nothing.
+    frame(w).vm.$emit('layoutChange', [], [60, 40])
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await buttonByText(w, 'Reset this size')[0]!.trigger('click')
+    const reset = lastEmit(w)!
+    expect(reset.breakpoints).toBeUndefined()
+    expect(widthsAt(reset, 0)).toEqual([70, 30])
+    // The splitter re-emits the old sizes while it reflows → ignored.
+    frame(w).vm.$emit('layoutChange', [], [60, 40])
+    expect(w.emitted('update:modelValue')).toHaveLength(1)
+  })
+})
+
 /** Today's hard-coded English (before #4972) that must not show in French. */
-const OLD_ENGLISH = ['author @', 'overrides @', 'a change adds a checkpoint', 'Narrow', 'Extra wide', 'Container width', 'Remove checkpoint', 'Collapse', 'Jump to', 'Click again to delete']
+const OLD_ENGLISH = ['author @', 'overrides @', 'a change adds a checkpoint', 'Narrow', 'Extra wide', 'Container width', 'Remove checkpoint', 'Collapse', 'Jump to', 'Click again to delete', 'Reset this size']
 const editorOf = (m: unknown) => (m as { layout: { editor: Messages } }).layout.editor
 /** The en values under layout.editor that differ from fr, cut at their first {placeholder}. */
 function enOnlyFixedTexts(): string[] {
@@ -223,27 +269,27 @@ describe('LayoutBreakpointAuthor (#4972) — phone layout, translations, block n
     const tree: LayoutTree = {
       renderer: 'panes',
       root: { type: 'split', direction: 'horizontal', children: [leaf('a'), leaf('zz')] },
-      breakpoints: [{ minWidth: 720, collapsed: [] }, { minWidth: 960, collapsed: [] }],
+      breakpoints: [{ minWidth: 720, collapsed: ['zz'] }, { minWidth: 960, collapsed: [] }],
     }
-    // At 800 there is a checkpoint here, so the overridesAt heading and Remove show.
+    // At 800 Wide has its own fold, so the heading, the dot text and Reset show.
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 800 }, global: globalWith(FrameStub) })
     const attrTexts = attrTextsOf(w)
     const all = [w.text(), ...attrTexts].join('\n')
     const forbidden = [...enOnlyFixedTexts(), ...OLD_ENGLISH]
     expect(forbidden.filter(s => all.includes(s))).toEqual([])
     // The French texts are actually there.
-    expect(w.text()).toContain('Modifications à Large ≥720px')
-    expect(w.text()).toContain('Supprimer le point d\'arrêt')
+    expect(w.text()).toContain('Les modifications s\'appliquent à Large ≥720px et aux tailles plus petites sans réglage propre')
+    expect(w.text()).toContain('Réinitialiser cette taille')
+    expect(w.text()).toContain('Cette taille a son propre réglage')
     expect(attrTexts).toContain('Largeur du conteneur')
-    expect(attrTexts).toContain('Aller à 720px (cliquez à nouveau pour supprimer)')
     // Block rows: the registry name for a known id, the id for an unknown one.
     expect(w.findAll('span.text-sm.font-medium').map(s => s.text())).toEqual(['A', 'zz'])
   })
 
-  it('(#4972 P2b) with no checkpoint at Narrow, the heading reads the editingAt text without ≥0px', () => {
+  it('(#4972 P2b) at Narrow the heading reads the editingAt text without ≥0px', () => {
     stubT(fr)
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 400 }, global: globalWith(FrameStub) })
-    expect(w.text()).toContain('Les modifications s\'appliquent à partir de la taille Étroit')
+    expect(w.text()).toContain('Les modifications s\'appliquent à Étroit et aux tailles plus petites sans réglage propre')
     expect(w.text()).not.toContain('≥0px')
   })
 
@@ -299,18 +345,18 @@ describe('LayoutBreakpointAuthor (#4853) — with the real frame', () => {
     for (const width of [720, 800, 959]) expect(resolveLayoutAtWidth(frame, width).collapsed).toEqual(['a', 'b'])
   })
 
-  it('(#4853 T15) Remove (and a double click on the 720 marker) drops an old 812 checkpoint at 800', async () => {
+  it('(#4853 T15, #5560) an old 812 checkpoint counts as Wide and Extra wide: Reset shows at Medium, not at 800', async () => {
     const tree: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 812, collapsed: ['a'] }] }
+    // At 800 (Wide) the fold equals Extra wide's → nothing of its own here.
     let w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 800 }, global: real() })
-    expect(buttonByText(w, 'Remove checkpoint')).toHaveLength(1)
-    await buttonByText(w, 'Remove checkpoint')[0]!.trigger('click')
-    expect(lastEmit(w)!.breakpoints).toBeUndefined()
+    expect(buttonByText(w, 'Reset this size')).toHaveLength(0)
     w.unmount()
 
-    w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 800 }, global: real() })
-    await markerAt(w, 720).trigger('click')
-    await markerAt(w, 720).trigger('click')
-    expect(lastEmit(w)!.breakpoints).toBeUndefined()
+    // At 500 (Medium) nothing is folded, unlike Wide → Reset makes it follow Wide (and Narrow goes along).
+    w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 500 }, global: real() })
+    expect(buttonByText(w, 'Reset this size')).toHaveLength(1)
+    await buttonByText(w, 'Reset this size')[0]!.trigger('click')
+    expect(lastEmit(w)!.breakpoints).toEqual([{ minWidth: 0, collapsed: ['a'] }])
   })
 
   it('(#4853 T16) an in-place collapseStyle is drawn as a side tab, and kept on the next edit', async () => {

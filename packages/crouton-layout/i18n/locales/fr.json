@@ -8,13 +8,11 @@
         "wide": "Large",
         "extraWide": "Très large"
       },
-      "overridesAt": "Modifications à {size}",
-      "editingAt": "Les modifications s'appliquent à partir de la taille {size}",
-      "removeCheckpoint": "Supprimer le point d'arrêt",
+      "editingAt": "Les modifications s'appliquent à {size} et aux tailles plus petites sans réglage propre",
+      "resetSize": "Réinitialiser cette taille",
+      "sizeHasOwn": "Cette taille a son propre réglage",
       "collapse": "Replier",
       "collapsed": "Replié",
-      "jumpTo": "Aller à {px}px (cliquez à nouveau pour supprimer)",
-      "confirmDelete": "Cliquez à nouveau pour supprimer {px}px",
       "containerWidth": "Largeur du conteneur",
       "foldedOpen": "Les blocs repliés s'ouvrent",
       "foldedOpenLayout": "Dans la mise en page",
@@ -55,7 +53,7 @@
       "error": "Impossible d'enregistrer le bloc",
       "disabledEmpty": "Ajoutez d'abord un bloc",
       "disabledAlready": "Cette zone est déjà un bloc enregistré",
-      "disabledSizes": "Supprimez d'abord les points de taille"
+      "disabledSizes": "Réinitialisez d'abord les tailles et dépliez les blocs repliés"
     }
   }
 }

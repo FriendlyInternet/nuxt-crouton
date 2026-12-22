@@ -190,7 +190,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       const block = (messages.layout as Messages).block as Messages
       expect(leafKeys(block).sort()).toEqual(expected)
     }
-    expect(lookup(fr as Messages, 'layout.editor.editingAt')).toContain('à partir de la taille')
+    expect(lookup(fr as Messages, 'layout.editor.editingAt')).toBe('Les modifications s\'appliquent à {size} et aux tailles plus petites sans réglage propre')
   })
 
   it('T5 — with the real pane, during a drag and for an unknown block, no English shows', async () => {

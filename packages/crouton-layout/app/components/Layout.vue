@@ -31,6 +31,7 @@ import {
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
+import { editEverySize, rewriteUnchanged } from '../utils/layout-sizes'
 import { collectDrawnLayoutStores, liftNestedSources, withDefaultSource } from '../utils/layout-sources'
 import {
   dropWithGroup,
@@ -100,7 +101,8 @@ const savedById = computed(() => new Map((savedRows.value ?? []).map(r => [r.id,
 const root = ref<LayoutNode | null>(props.modelValue?.root ?? null)
 // The tree's store options (#3650) ride along untouched, so an edit never drops them.
 const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
-// …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints.
+// …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints;
+// adding or removing a block applies to every size's widths (`editEverySize`, #5560).
 const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
 // …and where its folded panes open (#5015).
 const foldedOpen = ref<LayoutTree['foldedOpen']>(props.modelValue?.foldedOpen)
@@ -117,6 +119,16 @@ watch(
 function apply(next: LayoutNode | null) {
   root.value = next
   emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
+}
+
+/**
+ * Run the same structural edit (add, remove) on every size's widths (#5560), so the
+ * widths set per size survive. Call BEFORE the main root changes; `sources` stay
+ * computed from the main root by the caller.
+ */
+function editBreakpoints(op: (r: LayoutNode) => LayoutNode | null) {
+  if (!root.value || !breakpoints.value?.length) return
+  breakpoints.value = editEverySize({ renderer: 'panes', root: root.value, breakpoints: breakpoints.value }, op)?.breakpoints
 }
 
 /** `n` with its blocks' default sources filled (never written back by itself). */
@@ -156,13 +168,17 @@ const editApi: LayoutEditApi = {
     if (saved) {
       // `apply`, not `applyEdit`: `placeSavedBlock` already dropped the keys whose groups left.
       const placed = placeSavedBlock(root.value, sources.value, path, edge, saved, blocks.value)
+      editBreakpoints(r => placeSavedBlock(r, sources.value, path, edge, saved, blocks.value).root)
       sources.value = placed.sources
       apply(placed.root)
       return
     }
-    applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selectedLeafFilled()))
+    const selected = selectedLeafFilled()
+    editBreakpoints(r => dropWithGroup(r, path, blockId, edge, getBlock(blockId), storeFeeds, selected))
+    applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selected))
   },
   remove(path) {
+    editBreakpoints(r => removeNode(r, path))
     applyEdit(removeNode(root.value, path))
     selectedPath.value = null
   },
@@ -358,7 +374,8 @@ function clearLayout() {
 const saveDisabledReason = computed<string | null>(() => {
   if (!root.value) return t('layout.saveBlock.disabledEmpty')
   if (root.value.type === 'nested' && root.value.ref) return t('layout.saveBlock.disabledAlready')
-  if (breakpoints.value?.length) return t('layout.saveBlock.disabledSizes')
+  // Off only while a size really has its own setting; a checkpoint that changes nothing is fine (#5560).
+  if (rewriteUnchanged(withTreeExtras(root.value, sources.value, breakpoints.value)).breakpoints) return t('layout.saveBlock.disabledSizes')
   return null
 })
 // What is saved: the box with every inner setting moved onto it, so the copy

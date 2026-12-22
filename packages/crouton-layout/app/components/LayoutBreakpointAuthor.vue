@@ -9,11 +9,12 @@
  *     and the scaled frame previews the
  *     layout at exactly that container width, drawn the way the published page draws
  *     it (`prepareTiers(tree)`, folds as side tabs).
- *  2. Collapse a pane or drag a splitter: the change lands on the checkpoint at the
- *     mark at or left of the slider (`snapTier`), written onto `snapBreakpoints(tree)`
- *     — one checkpoint per mark, so an old free-width checkpoint snaps on first edit.
- *     Opening a layout emits nothing.
- *  3. Remove checkpoint drops the checkpoint at that same mark.
+ *  2. Collapse a pane or drag a splitter: big to small (#5560). « Extra wide » is the
+ *     base; the change counts for the size at or left of the slider (`snapTier`) and
+ *     the smaller sizes that had nothing of their own, per field (`editAtSize`) —
+ *     never for a bigger size. Opening a layout emits nothing.
+ *  3. A dot on a size button marks a size with its own setting (`sizesWithOwn`);
+ *     « Reset this size » (`resetSize`) makes it follow the next bigger size again.
  *
  * The frame's blocks are inert (#5468): a tap on block content does nothing; the size
  * buttons, slider, splitter handles, fold tabs and the per-block list stay live.
@@ -31,14 +32,12 @@ import type { LayoutTree, LayoutCollapseStyle } from '@fyit/crouton-core/app/typ
 import {
   resolveLayoutAtWidth,
   listBlocks,
-  patchBreakpoint,
-  removeBreakpoint,
-  snapBreakpoints,
   prepareTiers,
   snapTier,
   LAYOUT_TIERS,
 } from '../utils/layout-responsive'
-import { applySizes, type NodePath } from '../utils/layout-edit'
+import { applySizes, getNode, type NodePath } from '../utils/layout-edit'
+import { editAtSize, resetSize, sizesWithOwn } from '../utils/layout-sizes'
 
 const props = defineProps<{
   modelValue: LayoutTree
@@ -87,13 +86,9 @@ const TIER_MARKS = computed(() => [0, ...LAYOUT_TIERS].map(tier => ({
   hint: tier === 0 ? '<480' : `≥${tier}`,
 })))
 
-const pct = (w: number) => ((w - MIN) / (MAX - MIN)) * 100
-
-/** One checkpoint per mark — every write and lookup goes through this (#4853). */
-const snapped = computed(() => snapBreakpoints(tree.value))
 /** What the published page draws — for display only, never emitted. */
 const prepared = computed(() => prepareTiers(tree.value))
-/** The mark at or left of the slider: the checkpoint edits and Remove go to. */
+/** The size at or left of the slider: the size edits and Reset go to. */
 const tierHere = computed(() => snapTier(simWidth.value))
 /** The frame's tree: in-place collapse styles stripped, so folds show as side tabs (as published). */
 const frameTree = computed<LayoutTree>(() => ({
@@ -103,12 +98,10 @@ const frameTree = computed<LayoutTree>(() => ({
     : {}),
 }))
 
-const breakpoints = computed(() => (snapped.value.breakpoints ?? []).slice().sort((a, b) => a.minWidth - b.minWidth))
-
 const resolved = computed(() => resolveLayoutAtWidth(prepared.value, simWidth.value))
-/** The checkpoint we're editing = the largest one active at the current width. */
-const activeMin = computed(() => resolved.value.activeBreakpoint)
-const hasCheckpointHere = computed(() => breakpoints.value.some(b => b.minWidth === tierHere.value))
+/** The sizes that differ from the next bigger one — each gets a dot (#5560). */
+const ownSizes = computed<number[]>(() => sizesWithOwn(tree.value))
+const hasOwnHere = computed(() => ownSizes.value.includes(tierHere.value))
 const tierLabel = computed(() => TIER_NAMES.value[tierHere.value]!)
 /** The `{size}` in the overrides heading: "Wide ≥720px" (Narrow has no lower bound). */
 const sizeText = computed(() => tierHere.value === 0 ? tierLabel.value : `${tierLabel.value} ≥${tierHere.value}px`)
@@ -129,29 +122,25 @@ function setFoldedOpen(value: string | number) {
   update(rest)
 }
 
-function dropCheckpoint(minWidth: number) {
-  armedDelete.value = null
-  update(removeBreakpoint(snapped.value, minWidth))
-}
-
-// Author BY DEMONSTRATION: changing anything at the current width auto-creates (or
-// updates) the checkpoint at the mark at or left of the slider (#4853), snapshotting the
-// resolved state with the change applied — no separate "Add breakpoint" step. The snapshot preserves whatever is already
-// resolved at this width (inherited collapses / variants) so a single toggle doesn't
-// silently drop the others.
+// Author BY DEMONSTRATION, big to small (#5560): a change at the current size counts
+// for this size and the smaller sizes without their own, per field — never a bigger one.
 function authorHere(patch: { collapsed?: string[], variants?: Record<string, string>, collapseStyle?: LayoutCollapseStyle }) {
-  const collapseStyle = patch.collapseStyle ?? resolved.value.collapseStyle
-  update(patchBreakpoint(snapped.value, tierHere.value, {
-    collapsed: patch.collapsed ?? [...resolved.value.collapsed],
-    variants: patch.variants ?? { ...resolved.value.variants },
-    ...(collapseStyle !== undefined ? { collapseStyle } : {}),
-  }))
+  const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))
+  update(editAtSize(tree.value, tierHere.value, v => ({ ...v, ...defined })))
 }
 
 function onToggleCollapse(blockId: string) {
   const current = resolved.value.collapsed
   const collapsed = current.includes(blockId) ? current.filter(id => id !== blockId) : [...current, blockId]
+  // The splitter reflows after a fold; that is not a drag (see suppressResizeUntil).
+  suppressResizeUntil = Date.now() + RESIZE_SUPPRESS_MS
   authorHere({ collapsed })
+}
+/** « Reset this size »: follow the next bigger size again (#5560). */
+function onResetSize() {
+  // The splitter reflows to the reset widths; without the window it re-authors the old ones.
+  suppressResizeUntil = Date.now() + RESIZE_SUPPRESS_MS
+  update(resetSize(tree.value, tierHere.value))
 }
 function isCollapsed(blockId: string) {
   return resolved.value.collapsed.includes(blockId)
@@ -161,7 +150,7 @@ function onExpand(blockId: string) {
   onToggleCollapse(blockId)
 }
 
-// Changing the SIMULATED WIDTH (slider / size mark / checkpoint marker) reflows the reka splitter, which
+// Changing the SIMULATED WIDTH (slider / size button) reflows the reka splitter, which
 // re-emits `layoutChange` for the width-driven re-proportion — NOT a user drag. Without a
 // guard that authors a spurious checkpoint at every width you scrub past (the ruler fills
 // with dots). So suppress the auto-breakpoint for a short window after any width change:
@@ -172,36 +161,23 @@ const RESIZE_SUPPRESS_MS = 400
 // proportioning) doesn't author a checkpoint at the seed width either.
 let suppressResizeUntil = (import.meta.client ? Date.now() : 0) + 600
 
-// Author BY DEMONSTRATION, continued: dragging a splitter at the current width is *also*
-// a change — it authors a breakpoint here whose `root` override locks the new pane sizes
-// in from this width up (#874 follow-up). The renderer hands us the resized split's path
-// within the resolved root; we apply the sizes onto our own (structurally identical)
-// resolve and snapshot the whole resolved state, exactly like authorHere().
+// Author BY DEMONSTRATION, continued: dragging a splitter at the current size is *also*
+// a change — the new pane widths count for this size and the smaller sizes without their
+// own widths (#5560). The renderer hands us the resized split's path within the resolved
+// root; the view at this size is structurally identical, so the path applies there.
 function onResize(path: NodePath, sizes: number[]) {
   // Ignore reflow-induced resizes that ride a width change (see suppressResizeUntil).
   if (Date.now() < suppressResizeUntil) return
-  update(patchBreakpoint(snapped.value, tierHere.value, {
-    root: applySizes(resolved.value.root, path, sizes),
-    collapsed: [...resolved.value.collapsed],
-    variants: { ...resolved.value.variants },
-    ...(resolved.value.collapseStyle !== undefined ? { collapseStyle: resolved.value.collapseStyle } : {}),
-  }))
+  // Sizes equal to the ones shown are a reflow, not a drag: emit nothing.
+  const shown = getNode(resolved.value.root, path)
+  if (shown?.type === 'split' && shown.children.length === sizes.length
+    && shown.children.every((c, i) => Math.abs((c.defaultSize ?? 100 / shown.children.length) - sizes[i]!) <= 0.1)) return
+  update(editAtSize(tree.value, tierHere.value, v => ({ ...v, root: applySizes(v.root, path, sizes) })))
 }
 
-// --- click-to-delete a checkpoint marker (arm → red ✕ → confirm) ------------
-const armedDelete = ref<number | null>(null)
-function onMarkerClick(minWidth: number) {
-  if (armedDelete.value === minWidth) {
-    dropCheckpoint(minWidth) // second click on the armed ✕ removes it
-    return
-  }
-  simWidth.value = Math.max(minWidth, MIN) // jump to it (Narrow's 0 → the slider's left edge)…
-  armedDelete.value = minWidth // …and arm it (shows a red ✕)
-}
-// Dragging the ruler away from an armed marker disarms it; and open a window in which the
-// splitter's width-driven reflow does NOT author a checkpoint (see onResize / suppressResizeUntil).
+// Changing the simulated width opens a window in which the splitter's width-driven
+// reflow does NOT author anything (see onResize / suppressResizeUntil).
 watch(simWidth, () => {
-  if (armedDelete.value !== null && armedDelete.value !== tierHere.value) armedDelete.value = null
   suppressResizeUntil = Date.now() + RESIZE_SUPPRESS_MS
 })
 
@@ -235,12 +211,22 @@ const frameScale = computed(() => {
         :title="m.label"
         @click="simWidth = Math.max(m.tier, MIN)"
       >
-        <span class="max-w-full truncate">{{ m.label }}</span>
+        <span class="flex max-w-full items-center gap-1">
+          <span class="truncate">{{ m.label }}</span>
+          <template v-if="ownSizes.includes(m.tier)">
+            <span
+              class="size-1.5 shrink-0 rounded-full bg-primary"
+              data-testid="size-own-dot"
+              aria-hidden="true"
+            />
+            <span class="sr-only">{{ t('layout.editor.sizeHasOwn') }}</span>
+          </template>
+        </span>
         <span class="font-mono text-[10px] text-muted">{{ m.hint }}</span>
       </UButton>
     </div>
 
-    <!-- The ruler: a min-width track with authored checkpoints (each locks upward) -->
+    <!-- The ruler: the simulated container width -->
     <div class="relative h-9 select-none">
       <USlider
         v-model="simWidth"
@@ -250,36 +236,6 @@ const frameScale = computed(() => {
         :aria-label="t('layout.editor.containerWidth')"
         class="absolute inset-x-0 top-1/2 z-10 w-full -translate-y-1/2"
       />
-      <!-- "locks upward" fill from the active checkpoint to the handle -->
-      <div
-        v-if="activeMin !== null"
-        class="pointer-events-none absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-primary/30"
-        :style="{ left: pct(Math.max(activeMin, MIN)) + '%', width: Math.max(0, pct(simWidth) - pct(Math.max(activeMin, MIN))) + '%' }"
-      />
-      <button
-        v-for="bp in breakpoints"
-        :key="bp.minWidth"
-        type="button"
-        class="absolute top-0 z-20 flex -translate-x-1/2 flex-col items-center"
-        :style="{ left: pct(Math.max(bp.minWidth, MIN)) + '%' }"
-        :title="armedDelete === bp.minWidth ? t('layout.editor.confirmDelete', { px: bp.minWidth }) : t('layout.editor.jumpTo', { px: bp.minWidth })"
-        @click="onMarkerClick(bp.minWidth)"
-      >
-        <UIcon
-          v-if="armedDelete === bp.minWidth"
-          name="i-lucide-circle-x"
-          class="size-3.5 text-error"
-        />
-        <span
-          v-else
-          class="size-2.5 rounded-full border-2 border-elevated transition-transform hover:scale-125"
-          :class="bp.minWidth === activeMin ? 'bg-primary' : 'bg-muted'"
-        />
-        <span
-          class="mt-0.5 font-mono text-[9px]"
-          :class="armedDelete === bp.minWidth ? 'text-error' : 'text-muted'"
-        >{{ bp.minWidth }}</span>
-      </button>
     </div>
 
     <!-- Where folded blocks open (#5015): inside the layout, or over the whole page -->
@@ -314,23 +270,20 @@ const frameScale = computed(() => {
       </div>
     </div>
 
-    <!-- Per-block overrides — changing anything authors a breakpoint at the current width -->
+    <!-- Per-block settings — a change counts for this size and smaller ones without their own -->
     <div class="rounded-xl border border-default bg-elevated/50 p-3">
       <div class="flex flex-col gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-xs uppercase tracking-widest text-muted">
-            <template v-if="hasCheckpointHere">{{ t('layout.editor.overridesAt', { size: sizeText }) }}</template>
-            <template v-else>{{ t('layout.editor.editingAt', { size: sizeText }) }}</template>
-          </span>
+          <span class="text-xs uppercase tracking-widest text-muted">{{ t('layout.editor.editingAt', { size: sizeText }) }}</span>
           <UButton
-            v-if="hasCheckpointHere"
-            icon="i-lucide-trash-2"
-            :label="t('layout.editor.removeCheckpoint')"
+            v-if="hasOwnHere"
+            icon="i-lucide-rotate-ccw"
+            :label="t('layout.editor.resetSize')"
             size="xs"
-            color="error"
+            color="neutral"
             variant="ghost"
             class="ml-auto"
-            @click="dropCheckpoint(tierHere)"
+            @click="onResetSize"
           />
         </div>
 
