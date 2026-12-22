@@ -18,6 +18,24 @@ export function requiredCheckState(runs, name) {
 }
 
 /**
+ * The newest workflow run named `workflowName` (by run_started_at || created_at) when it is
+ * still unfinished; otherwise null (#5506). A required gate job that `needs:` every other job
+ * has no check-run until the end of CI, so an unfinished run means "not reported yet".
+ */
+export function runningGateRun(workflowRuns, workflowName) {
+  const t = w => new Date(w.run_started_at || w.created_at || 0).getTime()
+  const wf = (workflowRuns || []).filter(w => w.name === workflowName)
+  if (!wf.length) return null
+  const w = [...wf].sort((a, b) => t(b) - t(a))[0]
+  return w.status !== 'completed' ? w : null
+}
+
+/** 'missing' with an unfinished `workflowName` run → 'pending'; any other state unchanged (#5506). */
+export function settleGateState(state, workflowRuns, workflowName = 'CI') {
+  return state === 'missing' && runningGateRun(workflowRuns, workflowName) ? 'pending' : state
+}
+
+/**
  * Drop check-runs that belong to a workflow run a newer run replaced (#2950).
  * `workflowRuns` = Actions runs for the same head SHA. Within one (workflow_id, event) the
  * newest run (by run_started_at, then id) is live; the rest are superseded and their

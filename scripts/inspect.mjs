@@ -25,7 +25,7 @@ import { describeClaim, ticketFromPr } from './lib/chat-claim.mjs'
 import { finalReviewOf } from './quality-digest/gather.mjs'
 import { ownerMergeGo } from './lib/owner-merge-go.mjs'
 import { REQUIRED_GATES } from './epic-merge-decision.mjs'
-import { isDone, liveCheckRuns } from './lib/required-check-state.mjs'
+import { isDone, liveCheckRuns, runningGateRun } from './lib/required-check-state.mjs'
 
 /** Each required gate job → the workflow that reports it (`name:` on line 1 of ci.yml / e2e.yml). */
 export const GATE_WORKFLOW = { 'CI Gate': 'CI', 'E2E Gate': 'E2E' }
@@ -67,11 +67,8 @@ export function gateState(name, checkRuns = [], workflowRuns = []) {
     if (!isDone(r)) return 'running'
     return r.conclusion || 'completed'
   }
-  const wf = (workflowRuns || []).filter((w) => w.name === GATE_WORKFLOW[name])
-  if (wf.length) {
-    const w = newestBy(wf, (x) => time(x.run_started_at || x.created_at))
-    if (w.status !== 'completed') return `running, gate not reported yet (started ${fmtUtc(w.created_at)})`
-  }
+  const w = runningGateRun(workflowRuns || [], GATE_WORKFLOW[name])
+  if (w) return `running, gate not reported yet (started ${fmtUtc(w.created_at)})`
   return 'missing'
 }
 
