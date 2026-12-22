@@ -10,6 +10,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { linkCore } from '../helpers/link-core.ts'
 
 const exec = promisify(execFile)
 const CLI_PATH = resolve(__dirname, '../../bin/crouton-generate.js')
@@ -54,6 +55,7 @@ let dir: string
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'crouton-field-drift-'))
+  linkCore(dir)
   await writeFile(join(dir, 'package.json'), PKG)
   await writeFile(join(dir, 'nuxt.config.ts'), NUXT)
   for (const c of ['clients', 'projects', 'invoices']) await writeFile(join(dir, `${c}.json`), SCHEMA)

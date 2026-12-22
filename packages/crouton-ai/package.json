@@ -24,6 +24,7 @@
     "schemas",
     "dist",
     "nuxt.config.ts",
+    "crouton.manifest.ts",
     "docs/llms.txt",
     "docs/components.md"
   ],

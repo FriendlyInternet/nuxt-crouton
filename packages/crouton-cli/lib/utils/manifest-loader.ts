@@ -20,6 +20,7 @@ import type {
   FieldTypeMapping,
 } from '@fyit/crouton-core/shared/manifest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { isDirOrLinkToDir, nodeModulesChain } from './node-modules-chain.ts'
 
 // Re-export types for consumers
 export type { CroutonManifest, FieldTypeDefinition, ManifestDetects, DetectionResult, DetectedField, GeneratorContribution }
@@ -58,7 +59,9 @@ let _contributionCache: Map<string, GeneratorContribution> | null = null
  *
  * Discovery order:
  * 1. packages/crouton-* /crouton.manifest.ts (monorepo dev)
- * 2. node_modules/@fyit/crouton-* /crouton.manifest.ts (installed deps)
+ * 2. node_modules/@fyit/crouton-* /crouton.manifest.ts (installed deps) in the
+ *    nearest node_modules first, then each parent folder's; links are followed
+ *    (pnpm installs packages as links, #5536). The first manifest per id wins.
  */
 export async function discoverManifests(rootDir?: string): Promise<CroutonManifest[]> {
   const cwd = rootDir || process.cwd()
@@ -94,7 +97,7 @@ export async function discoverManifests(rootDir?: string): Promise<CroutonManife
   const packagesDir = await findPackagesDir(cwd)
   if (packagesDir) {
     const dirs = readdirSync(packagesDir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && d.name.startsWith('crouton-'))
+      .filter(d => isDirOrLinkToDir(packagesDir, d) && d.name.startsWith('crouton-'))
       .map(d => join(packagesDir, d.name))
 
     for (const dir of dirs) {
@@ -113,11 +116,11 @@ export async function discoverManifests(rootDir?: string): Promise<CroutonManife
     }
   }
 
-  // Strategy 2: node_modules/@fyit/crouton-*
-  const nodeModulesDir = join(cwd, 'node_modules', '@fyit')
-  if (existsSync(nodeModulesDir)) {
+  // Strategy 2: node_modules/@fyit/crouton-* — nearest node_modules first, then parents
+  for (const nodeModulesDir of nodeModulesChain(resolve(cwd)).map(n => join(n, '@fyit'))) {
+    if (!existsSync(nodeModulesDir)) continue
     const dirs = readdirSync(nodeModulesDir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && d.name.startsWith('crouton-'))
+      .filter(d => isDirOrLinkToDir(nodeModulesDir, d) && d.name.startsWith('crouton-'))
       .map(d => join(nodeModulesDir, d.name))
 
     for (const dir of dirs) {
