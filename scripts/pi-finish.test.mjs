@@ -393,3 +393,83 @@ test('workflow: the finish step calls `pi-finish.mjs typecheck` + the ticket scr
   // Values are read with sed, never eval'd (a path with a shell metacharacter must not execute).
   assert.match(wf, /sed -n 's\/\^ACCEPT=\/\/p'/);
 });
+
+// ── #5508: files with nothing to test (noLogicFiles) ─────────────────────────────────────────────────────────
+const AUTH_5027 = [
+  'packages/crouton-auth/app/utils/authClient.ts',
+  'packages/crouton-auth/app/composables/useAuth.ts',
+  'packages/crouton-auth/app/composables/useSession.ts',
+  'packages/crouton-auth/app/composables/useTeam.ts',
+  'packages/crouton-auth/app/plugins/auth.client.ts',
+  'packages/crouton-auth/app/middleware/auth.global.ts',
+  'packages/crouton-auth/server/utils/auth.ts',
+  'packages/crouton-auth/server/utils/session.ts',
+  'packages/crouton-auth/server/api/auth/[...all].ts',
+  'packages/crouton-auth/nuxt.config.ts',
+  'packages/crouton-auth/types/auth.ts',
+  'packages/crouton-auth/shared/config.ts',
+];
+
+test('T3 planTestsGate: a .d.ts in noLogicFiles does not excuse a real logic file', () => {
+  const r = planTestsGate({
+    committedFiles: ['packages/p/server/a.ts', 'packages/p/types.d.ts'],
+    noLogicFiles: ['packages/p/types.d.ts'],
+  });
+  assert.equal(r.missing, true);
+  assert.deepEqual(r.pkgLogic, ['packages/p/server/a.ts']);
+});
+
+test('T3 planTestsGate: only no-logic files → not missing; #4977 replay → not missing', () => {
+  assert.equal(planTestsGate({
+    committedFiles: ['packages/p/a.ts', 'packages/p/b.d.ts'],
+    noLogicFiles: [' packages/p/a.ts ', 'packages/p/b.d.ts'],
+  }).missing, false);
+  const r = planTestsGate({
+    committedFiles: ['packages/crouton-core/CLAUDE.md', 'packages/crouton-core/server/crouton-hooks.d.ts'],
+    noLogicFiles: ['packages/crouton-core/server/crouton-hooks.d.ts'],
+  });
+  assert.equal(r.missing, false);
+  assert.deepEqual(r.pkgLogic, []);
+});
+
+test('T3 planTestsGate: #5027 replay stays missing on the new authClient.ts', () => {
+  const r = planTestsGate({
+    committedFiles: AUTH_5027,
+    noLogicFiles: AUTH_5027.filter((f) => !f.endsWith('app/utils/authClient.ts')),
+  });
+  assert.equal(r.missing, true);
+  assert.deepEqual(r.pkgLogic, ['packages/crouton-auth/app/utils/authClient.ts']);
+});
+
+test('T3 planTestsGate: empty/absent noLogicFiles behaves exactly as before', () => {
+  const base = planTestsGate({ committedFiles: AUTH_5027 });
+  assert.deepEqual(planTestsGate({ committedFiles: AUTH_5027, noLogicFiles: [] }), base);
+  assert.equal(base.missing, true);
+  assert.equal(base.pkgLogic.length, 12);
+});
+
+function runPlanCli({ committed, noLogic, noLogicPath }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-plan-'));
+  fs.writeFileSync(path.join(dir, 'c.txt'), committed.join('\n'));
+  fs.writeFileSync(path.join(dir, 'p.txt'), '');
+  if (noLogic) fs.writeFileSync(path.join(dir, 'n.txt'), noLogic.join('\n'));
+  const r = spawnSync('node', [PI_FINISH, 'plan', path.join(dir, 'c.txt'), path.join(dir, 'p.txt'), noLogicPath || path.join(dir, 'n.txt')], { encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  return r;
+}
+
+test('T4 CLI plan: the third file excuses a no-logic file; a missing third file changes nothing', () => {
+  const committed = ['packages/crouton-core/server/crouton-hooks.d.ts'];
+  const ok = runPlanCli({ committed, noLogic: committed });
+  assert.equal(ok.status, 0);
+  assert.equal(kv(ok.stdout, 'TESTS_MISSING'), '0');
+  const missing = runPlanCli({ committed, noLogicPath: '/nonexistent/no-logic.txt' });
+  assert.equal(missing.status, 0);
+  assert.equal(kv(missing.stdout, 'TESTS_MISSING'), '1');
+});
+
+test('T4 workflow: the finish step builds the no-logic list and passes it to `plan` (#5508)', () => {
+  const wf = fs.readFileSync(path.join(path.dirname(PI_FINISH), '..', '.github', 'workflows', 'work-issue-pidev.yml'), 'utf8');
+  assert.match(wf, /pi-finish\.mjs" plan "\$COMMITTED" "\$PR_FILES" "\$NO_LOGIC"/);
+  assert.match(wf, /no-test-needed\.mjs "\$BASE_SHA\.\.HEAD" > "\$NO_LOGIC" 2>\/dev\/null \|\| : > "\$NO_LOGIC"/);
+});
