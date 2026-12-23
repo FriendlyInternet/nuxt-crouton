@@ -2,9 +2,10 @@
 /**
  * Doc checks (#3166, part of #3163) — most wrong docs are wrong in ways a script can see.
  *
- * Runs over docs/content/**.md and prints ONE report. Report-only by default (exit 0);
- * pass --strict to exit 1 on any finding (flip the CI step to --strict once the rebuilt
- * sections pass).
+ * Runs over docs/content/**.md — plus, when no docsDir is given, the CLI guides in
+ * CLI_DOC_FILES (CLI check only) — and prints ONE report. Report-only by default (exit 0);
+ * pass --strict-cli to exit 1 on any `crouton` / `crouton-generate` command or option the CLI
+ * doesn't have (CI does, #5539), or --strict to exit 1 on any finding at all.
  *
  * The code-side lists (component props, CLI commands + flags, field types, config keys) come from the
  * api-reference generator (scripts/gen-api-reference.mjs, #3661) — this script does not parse
@@ -12,7 +13,10 @@
  * that installs packages; without them the import fails and the run exits non-zero
  * ("could not run" is never a pass).
  *
- *   1. names     — `crouton <command>` and its `--flags` exist in the CLI; <CroutonX>/<UX> components
+ *   0. cli       — `crouton <command>` / `crouton-generate <command>` names a real command (a first word
+ *                  of `--x` or `<layer>` means the command word is missing) and its `--flags` exist; a
+ *                  dashed `--no-x` only counts when `x` is a boolean arg (citty's rule)
+ *   1. names     — <CroutonX>/<UX> components
  *                  are names an app really registers (a package's own nuxt.config `components` prefix +
  *                  file name, or Nuxt UI) and every `useX()` call names a package composable (the
  *                  generator's reader over packages/*\/app/composables) or one from an outside source
@@ -26,7 +30,7 @@
  *   4. tutorials — not run here; the getting-started Quick start block (marked <!-- clean-room -->)
  *                  is run word for word by .github/workflows/clean-room.yml
  *
- * Usage: node scripts/check-doc-claims.mjs [--strict] [--json] [docsDir]
+ * Usage: node scripts/check-doc-claims.mjs [--strict] [--strict-cli] [--json] [docsDir]
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
@@ -209,36 +213,73 @@ export function checkProps(file, md, facts) {
 }
 
 const GLOBAL_FLAGS = new Set(['help', 'version', 'h', 'v'])
-/** Is `flag` (e.g. `--dry-run`, `--no-db`, `-f`) an argument of `cmd`? */
+/** Is `flag` (e.g. `--dry-run`, `--no-db`, `-f`) an argument of `cmd`?
+ *  citty negates a dashed `--no-x` into `x: false`, so `--no-x` is only real when `x` is a boolean arg —
+ *  an arg named `noX` is reached by typing `--noX`, never `--no-x` (#5539). */
 export function flagExists(cmd, flag) {
   const args = cmd.args
   const short = flag.match(/^-([A-Za-z])$/)
   if (short) return GLOBAL_FLAGS.has(short[1]) || Object.values(args).some(a => a.alias === short[1])
   const name = flag.replace(/^--/, '')
   if (GLOBAL_FLAGS.has(name)) return true
-  const key = camel(name)
-  const negated = key.replace(/^no([A-Z])/, (_, c) => c.toLowerCase())
-  return key in args || (key !== negated && args[negated]?.type === 'boolean')
+  const dashedNo = name.match(/^no-(.+)$/)
+  if (dashedNo) return args[camel(dashedNo[1])]?.type === 'boolean'
+  return camel(name) in args
 }
 
-/** `crouton <command>` invocations: the command must exist, and every flag on it must be one of its args. */
+const CLI_PREFIX = /(npx\s+|pnpm\s+(dlx\s+|exec\s+)?|^\s*\$?\s*|^\s*(\/\/|\*)\s*|`)$/
+const PLACEHOLDER_COMMANDS = new Set(['<command>', '<cmd>'])
+
+/** `crouton <command>` / `crouton-generate <command>` invocations: a command word must come first and
+ *  exist, and every flag on it must be one of its args. */
 export function checkCli(file, md, facts) {
   const hits = []
   md.split('\n').forEach((text, i) => {
-    for (const m of text.matchAll(/\bcrouton\s+([a-z][a-z-]+)\b/g)) {
-      const name = m[1]
-      // only judge the CLI binary invocation: preceded by npx/pnpm/`$` or start of a code span/line
-      const before = text.slice(0, m.index)
-      if (!/(npx\s+|pnpm\s+(dlx\s+)?|^\s*\$?\s*|`)$/.test(before)) continue
-      const cmd = facts.commands.get(name)
-      if (!cmd) { hits.push({ file, line: i + 1, check: 'names', msg: `CLI command \`crouton ${name}\` does not exist` }); continue }
-      // the rest of this invocation: up to the end of the code span, a pipe/&&/;, or the line
-      const rest = text.slice(m.index + m[0].length).split(/`|&&|\|\||[|;#]/)[0]
-      for (const f of rest.matchAll(/(?:^|\s)(--?[A-Za-z][\w-]*)/g)) {
-        if (!flagExists(cmd, f[1])) hits.push({ file, line: i + 1, check: 'names', msg: `\`crouton ${name}\` has no flag \`${f[1]}\`` })
-      }
+    for (const m of text.matchAll(/\b(crouton(?:-generate)?)\s+(\S+)/g)) {
+      for (const msg of cliMatchProblems(text, m, facts)) hits.push({ file, line: i + 1, check: 'cli', msg })
     }
   })
+  return hits
+}
+
+/** The problems with one `crouton[-generate] <word>` match on a line (none when it is not a CLI invocation). */
+function cliMatchProblems(text, m, facts) {
+  const [, bin, raw] = m
+  // only judge the CLI binary invocation: preceded by npx/pnpm/`$`, a comment marker, or start of a code span/line
+  if (!CLI_PREFIX.test(text.slice(0, m.index))) return []
+  const word = raw.replace(/[`'",.;:)\]]+$/, '')
+  if (PLACEHOLDER_COMMANDS.has(word)) return []
+  if (/^(--|<)/.test(word)) return [`\`${bin} ${word}\` needs a command word first`]
+  if (!/^[a-z][a-z-]*$/.test(word)) return []
+  const cmd = facts.commands.get(word)
+  if (!cmd) return [`CLI command \`${bin} ${word}\` does not exist`]
+  // the rest of this invocation: up to the end of the code span, a pipe/&&/;, or the line
+  const rest = text.slice(m.index + m[0].length - raw.length + word.length).split(/`|&&|\|\||[|;#]/)[0]
+  return [...rest.matchAll(/(?:^|\s)(--?[A-Za-z][\w-]*)/g)]
+    .filter(f => !flagExists(cmd, f[1]))
+    .map(f => `\`${bin} ${word}\` has no flag \`${f[1]}\``)
+}
+
+/** Guides outside docs/content that teach the CLI — checked by checkCli only (#5539). Repo-relative. */
+export const CLI_DOC_FILES = [
+  'packages/crouton-cli/README.md',
+  'packages/crouton-cli/CLAUDE.md',
+  'packages/crouton-cli/examples/crouton.config.example.js',
+  'packages/crouton-i18n/README.md',
+  'packages/crouton-i18n/CLAUDE.md',
+  'docs/.claude/README.md',
+  '.claude/skills/crouton.md',
+  '.claude/skills/crouton-generation-reference/SKILL.md',
+]
+
+/** checkCli over every file in CLI_DOC_FILES. A listed file that is missing is a finding, never a silent pass. */
+export function checkCliFiles(facts) {
+  const hits = []
+  for (const rel of CLI_DOC_FILES) {
+    const p = join(root, rel)
+    if (!existsSync(p)) { hits.push({ file: rel, line: 0, check: 'cli', msg: 'listed in CLI_DOC_FILES but missing' }); continue }
+    hits.push(...checkCli(rel, readFileSync(p, 'utf8'), facts))
+  }
   return hits
 }
 
@@ -323,12 +364,12 @@ export function loadFacts() {
 }
 
 export function run(docsDir, facts) {
-  const per = { names: [], schemas: [], code: [], tutorials: [] }
+  const per = { cli: [], names: [], schemas: [], code: [], tutorials: [] }
   for (const f of walk(docsDir)) {
     const md = readFileSync(f, 'utf8')
     const rel = relative(root, f)
     const blocks = extractBlocks(md)
-    per.names.push(...checkCli(rel, md, facts))
+    per.cli.push(...checkCli(rel, md, facts))
     per.names.push(...checkSymbols(rel, md, facts))
     per.names.push(...checkProps(rel, md, facts))
     per.names.push(...checkConfigKeys(rel, md, facts))
@@ -348,16 +389,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(2)
   }
   const per = run(docsDir, facts)
+  // the CLI guides outside docs/content, only on a default run (a given docsDir is checked alone)
+  if (!args.some(a => !a.startsWith('--'))) per.cli.push(...checkCliFiles(facts))
   if (args.includes('--json')) console.log(JSON.stringify(per, null, 2))
   else {
     console.log('# Doc checks')
-    for (const k of ['names', 'schemas', 'code']) {
+    for (const k of ['cli', 'names', 'schemas', 'code']) {
       console.log(`\n## ${k}: ${per[k].length} finding(s)`)
       for (const h of per[k]) console.log(`  ${h.file}:${h.line}  ${h.msg}`)
     }
     console.log('\n## tutorials: run by .github/workflows/clean-room.yml (Quick start block), not here')
   }
-  const total = per.names.length + per.schemas.length + per.code.length
+  const total = per.cli.length + per.names.length + per.schemas.length + per.code.length
   console.log(`\nTotal: ${total}`)
   if (args.includes('--strict') && total) process.exit(1)
+  if (args.includes('--strict-cli') && per.cli.length) process.exit(1)
 }

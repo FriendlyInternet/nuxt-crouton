@@ -9,7 +9,7 @@
  * Usage:
  *   npx crouton-generate config ./crouton.config.js
  *   npx crouton-generate config ./crouton.config.js --only products
- *   npx crouton-generate --config ./crouton.config.js
+ *   npx crouton-generate generate --config ./crouton.config.js
  *
  * @see https://crouton.fyit.nl/generation/multi-collection
  * @see https://crouton.fyit.nl/generation/cli-reference
@@ -474,20 +474,20 @@ export default {
 //   npx crouton-generate config
 //   npx crouton-generate config ./crouton.config.js
 //   npx crouton-generate config --only products
-//   npx crouton-generate --config ./crouton.config.js
+//   npx crouton-generate generate --config ./crouton.config.js
 //
 // Generate single collection:
-//   npx crouton-generate shop products --fields-file=./schemas/products.json
-//   npx crouton-generate shop products -f ./schemas/products.json --dialect=pg
-//   npx crouton-generate content pages -f ./schemas/pages.json --hierarchy
+//   npx crouton-generate generate shop products --fields-file=./schemas/products.json
+//   npx crouton-generate generate shop products -f ./schemas/products.json --no-db
+//   npx crouton-generate generate content pages -f ./schemas/pages.json --hierarchy
 //
 // Generate with seed data:
-//   npx crouton-generate shop products -f ./schemas/products.json --seed
-//   npx crouton-generate shop products -f ./schemas/products.json --seed --count=100
+//   npx crouton-generate generate shop products -f ./schemas/products.json --seed
+//   npx crouton-generate generate shop products -f ./schemas/products.json --seed --count=100
 //
 // Preview changes:
 //   npx crouton-generate config --dry-run
-//   npx crouton-generate shop products -f ./schemas/products.json --dry-run
+//   npx crouton-generate generate shop products -f ./schemas/products.json --dry-run
 //
 // Rollback:
 //   npx crouton-generate rollback shop products
@@ -495,6 +495,6 @@ export default {
 //   npx crouton-generate rollback-bulk --layer=shop
 //
 // Other commands:
-//   npx crouton-generate init                    # Create example schema
+//   npx crouton-generate init my-app             # Create a new app
 //   npx crouton-generate add events              # Add event tracking layer
-//   npx crouton-generate install                 # Install required modules
+//   npx crouton-generate add <package>           # Add a crouton package

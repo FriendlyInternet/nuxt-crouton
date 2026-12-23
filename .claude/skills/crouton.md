@@ -429,7 +429,7 @@ User: "Create a products collection with name, price, and description"
 ```
 
 ```bash
-crouton shop products --fields-file=./schemas/products.json --dialect=sqlite
+crouton generate shop products --fields-file=./schemas/products.json --dialect=sqlite
 ```
 
 ### Collection with References
@@ -450,7 +450,7 @@ User: "Create a posts collection with title, content, and author reference"
 User: "Create a categories collection with parent-child support"
 
 ```bash
-crouton shop categories --fields-file=./schemas/categories.json --hierarchy --dialect=sqlite
+crouton generate shop categories --fields-file=./schemas/categories.json --hierarchy --dialect=sqlite
 ```
 
 ### Collection with Translations

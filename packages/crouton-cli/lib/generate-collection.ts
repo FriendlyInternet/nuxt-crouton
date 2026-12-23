@@ -141,6 +141,8 @@ interface RunConfigOptions {
   dryRun?: boolean
   only?: string
   noAutoMerge?: boolean
+  noDb?: boolean
+  noTranslations?: boolean
   tests?: boolean
 }
 
@@ -1718,6 +1720,23 @@ async function runPostGeneration(opts: PostGenerationOptions): Promise<void> {
 // runConfig helpers — one per config-run stage
 // ---------------------------------------------------------------------------
 
+// CLI flags that switch a config flag on. Only a typed option counts; an untyped one
+// leaves the config file's value alone (CLI flags override config file).
+const CLI_CONFIG_FLAGS = ['force', 'dryRun', 'tests', 'noDb', 'noTranslations'] as const
+
+function configDirOf(resolvedConfigPath: string | undefined, configFile: string | undefined): string {
+  const file = resolvedConfigPath || configFile
+  return file ? path.dirname(file) : process.cwd()
+}
+
+function mergeCliFlags(flags: Record<string, any> | undefined, options: RunConfigOptions): Record<string, any> {
+  const merged = flags || {}
+  for (const key of CLI_CONFIG_FLAGS) {
+    if (options[key]) merged[key] = true
+  }
+  return merged
+}
+
 // Load the crouton config via c12, resolve the config directory, and fold the
 // CLI flags / --only filter into it. Exits when no config file is found.
 async function loadAndPrepareConfig(options: RunConfigOptions): Promise<Record<string, any>> {
@@ -1744,15 +1763,9 @@ async function loadAndPrepareConfig(options: RunConfigOptions): Promise<Record<s
 
   // Store config file directory for downstream path resolution (fieldsFile in collections)
   // Always derived from the resolved config path, not process.cwd()
-  config._configDir = resolvedConfigPath
-    ? path.dirname(resolvedConfigPath)
-    : (config._configFile ? path.dirname(config._configFile) : process.cwd())
+  config._configDir = configDirOf(resolvedConfigPath, config._configFile)
 
-  // Merge CLI flags into config.flags (CLI flags override config file)
-  if (!config.flags) config.flags = {}
-  if (options.force) config.flags.force = true
-  if (options.dryRun) config.flags.dryRun = true
-  if (options.tests) config.flags.tests = true
+  config.flags = mergeCliFlags(config.flags, options)
 
   // Single-collection filter
   const onlyCollection = options.only || null

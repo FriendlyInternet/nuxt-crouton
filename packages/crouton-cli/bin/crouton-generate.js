@@ -46,6 +46,16 @@ function detectConfigFile() {
   return null
 }
 
+// citty negates `--no-x` into `x: false` itself, so `--no-db` never sets `noDb`.
+// Read both: the dashed form (db === false) and the deprecated camelCase alias.
+function negatedFlags(args) {
+  return {
+    noDb: Boolean(args.noDb || args.db === false),
+    noTranslations: Boolean(args.noTranslations || args.translations === false),
+    noAutoMerge: Boolean(args.noAutoMerge || args.autoMerge === false),
+  }
+}
+
 // ─── generate ──────────────────────────────────────────────────────
 
 const generate = defineCommand({
@@ -57,17 +67,23 @@ const generate = defineCommand({
     config: { type: 'string', alias: 'c', description: 'Use config file instead of CLI args' },
     dialect: { type: 'string', alias: 'd', description: 'Database dialect (only sqlite is supported)', default: 'sqlite' },
     dryRun: { type: 'boolean', description: 'Preview without writing' },
-    noTranslations: { type: 'boolean', description: 'Skip translation fields' },
+    translations: { type: 'boolean', default: true, description: 'Generate translation fields (default on; --no-translations to skip)' },
+    noTranslations: { type: 'boolean', description: 'Deprecated alias for --no-translations' },
     force: { type: 'boolean', description: 'Force generation despite missing dependencies' },
-    noDb: { type: 'boolean', description: 'Skip database table creation' },
+    db: { type: 'boolean', default: true, description: 'Run the database step (default on; --no-db to skip it)' },
+    noDb: { type: 'boolean', description: 'Deprecated alias for --no-db' },
     hierarchy: { type: 'boolean', description: 'Enable hierarchy support (parentId, path, depth, order)' },
     seed: { type: 'boolean', description: 'Generate seed data file using drizzle-seed' },
     count: { type: 'string', description: 'Number of seed records (default: 25)', default: '25' },
     tests: { type: 'boolean', description: 'Also emit per-collection tests (schema smoke + API handlers); off by default', default: false },
-    noAutoMerge: { type: 'boolean', description: 'Skip the setup questions of extended packages' },
+    autoMerge: { type: 'boolean', default: true, description: 'Ask the setup questions of extended packages (default on; --no-auto-merge to skip)' },
+    noAutoMerge: { type: 'boolean', description: 'Deprecated alias for --no-auto-merge' },
   },
   async run({ args }) {
     assertSqliteDialect(args.dialect)
+    // citty turns --no-db into `db: false`; the camelCase forms stay as deprecated aliases.
+    // Only an explicit `false` counts, so an untyped option leaves the config file in charge.
+    const { noDb, noTranslations, noAutoMerge } = negatedFlags(args)
     // If --config is provided, delegate to config mode
     if (args.config) {
       const { runConfig } = await tsImport(join(__dirname, '..', 'lib', 'generate-collection.ts'))
@@ -76,7 +92,9 @@ const generate = defineCommand({
         force: args.force,
         dryRun: args.dryRun,
         tests: args.tests,
-        noAutoMerge: args.noAutoMerge,
+        noAutoMerge,
+        noDb,
+        noTranslations,
       })
       return
     }
@@ -91,7 +109,9 @@ const generate = defineCommand({
           force: args.force,
           dryRun: args.dryRun,
           tests: args.tests,
-          noAutoMerge: args.noAutoMerge,
+          noAutoMerge,
+          noDb,
+          noTranslations,
         })
         return
       }
@@ -117,9 +137,9 @@ const generate = defineCommand({
       fieldsFile: args.fieldsFile,
       dialect: args.dialect || 'sqlite',
       dryRun: args.dryRun,
-      noDb: args.noDb,
+      noDb,
       force: args.force,
-      noTranslations: args.noTranslations,
+      noTranslations,
       hierarchy: args.hierarchy,
       seed: args.seed,
       seedCount: parseInt(args.count || '25', 10),
@@ -138,9 +158,15 @@ const configCmd = defineCommand({
     dryRun: { type: 'boolean', description: 'Preview without writing' },
     force: { type: 'boolean', description: 'Force generation' },
     tests: { type: 'boolean', description: 'Also emit per-collection tests (schema smoke + API handlers); off by default', default: false },
-    noAutoMerge: { type: 'boolean', description: 'Skip the setup questions of extended packages' },
+    db: { type: 'boolean', default: true, description: 'Run the database step (default on; --no-db to skip it)' },
+    noDb: { type: 'boolean', description: 'Deprecated alias for --no-db' },
+    translations: { type: 'boolean', default: true, description: 'Generate translation fields (default on; --no-translations to skip)' },
+    noTranslations: { type: 'boolean', description: 'Deprecated alias for --no-translations' },
+    autoMerge: { type: 'boolean', default: true, description: 'Ask the setup questions of extended packages (default on; --no-auto-merge to skip)' },
+    noAutoMerge: { type: 'boolean', description: 'Deprecated alias for --no-auto-merge' },
   },
   async run({ args }) {
+    const { noDb, noTranslations, noAutoMerge } = negatedFlags(args)
     let configPath = args.configPath
     if (!configPath) {
       configPath = detectConfigFile()
@@ -154,7 +180,9 @@ const configCmd = defineCommand({
       dryRun: args.dryRun,
       only: args.only,
       tests: args.tests,
-      noAutoMerge: args.noAutoMerge,
+      noAutoMerge,
+      noDb,
+      noTranslations,
     })
   }
 })

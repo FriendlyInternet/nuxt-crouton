@@ -140,16 +140,6 @@ Collection components (`app/collection-components/`) register with the collectio
 }
 ```
 
-## CLI Commands
-
-```bash
-# Seed translations from JSON to database
-crouton-generate seed-translations              # Via API
-crouton-generate seed-translations --dry-run    # Preview
-crouton-generate seed-translations --sql > seed.sql  # Generate SQL
-crouton-generate seed-translations --layer shop # Specific layer
-```
-
 ## Configuration
 
 ```typescript
@@ -211,7 +201,6 @@ defaultLocale: 'nl',
 ### Add new locale
 1. Create `locales/{code}.json` with translations
 2. Add locale to `nuxt.config.ts` i18n.locales array
-3. Run seed if using database: `crouton-generate seed-translations`
 
 ### Add translatable field to collection
 1. Add field to `translations.collections` in `crouton.config.js`

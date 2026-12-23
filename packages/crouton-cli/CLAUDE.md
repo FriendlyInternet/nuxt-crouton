@@ -7,11 +7,10 @@ CLI tool that generates complete CRUD collections for Nuxt Crouton applications.
 ## CLI Commands
 
 ```bash
-crouton <layer> <collection> [options]       # Generate single collection
+crouton generate <layer> <collection> [options] # Generate single collection
 crouton config [path] [--only name]          # Generate from config file
 crouton add <modules...>                     # Add Crouton modules to project
 crouton add --list                           # List available modules
-crouton install                              # Install required modules
 crouton init <name> [options]                 # Full pipeline: scaffold → generate → doctor
 crouton rollback <layer> <collection>        # Remove collection (code-only)
 crouton rollback <layer> <collection> --drop-table          # …and emit a DROP TABLE migration
@@ -413,8 +412,12 @@ crouton db-pull --config ./custom-wrangler.jsonc
 | `--count <number>` | Number of seed records (default: 25) |
 | `--force` | Overwrite existing files |
 | `--no-translations` | Skip i18n fields |
+| `--no-db` | Skip the database step (migration + nuxt prepare) |
+| `--no-auto-merge` | Skip the setup questions of extended packages |
 | `--tests` | Also emit the per-collection tests — schema-smoke (#785) + API route handler test (#791). Off by default since #2286: generated CRUD is covered by the e2e fixture smoke |
 | `--dry-run` | Preview without writing |
+
+The `--no-*` options work on both `generate` and `config` (#5539). The camelCase forms `--noDb`, `--noTranslations` and `--noAutoMerge` still work as deprecated aliases.
 
 ### Regeneration is non-destructive (#1260)
 
@@ -1222,7 +1225,7 @@ pnpm test
 pnpm test:watch
 
 # Test generation (dry run)
-crouton shop products --fields-file=schema.json --dry-run
+crouton generate shop products --fields-file=schema.json --dry-run
 
 # Test with config
 crouton config ./crouton.config.js --dry-run
@@ -1249,10 +1252,10 @@ Generate realistic test data using drizzle-seed + Faker.
 
 ```bash
 # Generate collection with seed file
-crouton shop products --fields-file=schema.json --seed
+crouton generate shop products --fields-file=schema.json --seed
 
 # Generate with custom seed count
-crouton shop products --fields-file=schema.json --seed --count=100
+crouton generate shop products --fields-file=schema.json --seed --count=100
 ```
 
 ### Config Usage
