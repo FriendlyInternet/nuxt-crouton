@@ -4,7 +4,7 @@
  * (Red-team finding on PR #2317; #2309.)
  */
 import { describe, it, expect } from 'vitest'
-import { stripInternalFields } from '../server/utils/strip-internal-fields'
+import { blocksFieldNames, omitBlocksFields, stripInternalFields } from '../server/utils/strip-internal-fields'
 
 const user = { id: 'u1', name: 'Staff', email: 'staff@example.com', image: null }
 
@@ -44,5 +44,55 @@ describe('stripInternalFields', () => {
     expect(out.createdAt).toBe(createdAt)
     expect(out.note).toBeNull()
     expect(input.ownerUser).toBe(user)
+  })
+})
+
+// Rule (#5645): the public list leaves `blocks` fields out, column and translations.
+describe('omitBlocksFields', () => {
+  const doc = '{"type":"doc","content":[]}'
+
+  // covers: T4
+  it('drops the blocks key at the top level and in every translations locale', () => {
+    const out = omitBlocksFields({
+      id: 'a1', title: 'Forest walks', body: doc,
+      translations: { en: { title: 'Forest walks', body: doc }, fr: { title: 'Promenades', body: doc } }
+    }, ['body'])
+    expect(out).toEqual({
+      id: 'a1', title: 'Forest walks',
+      translations: { en: { title: 'Forest walks' }, fr: { title: 'Promenades' } }
+    })
+  })
+
+  // covers: T4
+  it('does not mutate its input', () => {
+    const input = { id: 'a1', body: doc, translations: { fr: { title: 'P', body: doc } } }
+    omitBlocksFields(input, ['body'])
+    expect(input.body).toBe(doc)
+    expect(input.translations.fr.body).toBe(doc)
+  })
+
+  // covers: T4
+  it('returns the item unchanged when there are no blocks fields', () => {
+    const input = { id: 'a1', body: doc }
+    expect(omitBlocksFields(input, [])).toBe(input)
+  })
+})
+
+describe('blocksFieldNames', () => {
+  const collections = {
+    mainArticles: { fields: [{ name: 'title', type: 'string' }, { name: 'body', type: 'blocks' }] },
+    bare: {}
+  }
+
+  // covers: T4
+  it('reads the blocks field names from a croutonCollections-shaped object', () => {
+    expect(blocksFieldNames(collections, 'mainArticles')).toEqual(['body'])
+  })
+
+  // covers: T4
+  it('returns [] for an unknown collection, one with no fields, or no config', () => {
+    expect(blocksFieldNames(collections, 'nope')).toEqual([])
+    expect(blocksFieldNames(collections, 'bare')).toEqual([])
+    expect(blocksFieldNames(undefined, 'mainArticles')).toEqual([])
   })
 })

@@ -24,6 +24,7 @@ import type { CollectionBlockAttrs } from '../../../types/blocks'
 import CollectionBlockCard from './CollectionBlockCard.vue'
 import {
   COLLECTION_BLOCK_HREF_KEY,
+  collectionBlockAutoColumns,
   collectionBlockItemHref,
   collectionBlockPublicUrl,
   collectionBlockRows,
@@ -155,25 +156,9 @@ const titleField = computed(() => collectionConfig.value?.display?.title || 'tit
 
 // Generate basic columns from data (if available) for table layout
 // This provides a fallback when no explicit columns are configured
-const autoColumns = computed(() => {
-  if (!rows.value?.length) return []
-
-  const firstItem = rows.value[0]
-  const skipFields = ['id', 'teamId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']
-  const keys = Object.keys(firstItem)
-    .filter(key => !skipFields.includes(key) && !key.endsWith('User'))
-  // Title first, so the linked cell is always shown
-  const ordered = keys.includes(titleField.value)
-    ? [titleField.value, ...keys.filter(key => key !== titleField.value)]
-    : keys
-
-  return ordered
-    .slice(0, 5) // Limit to first 5 fields for cleaner display
-    .map(key => ({
-      accessorKey: key,
-      header: key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')
-    }))
-})
+// (`blocks` fields are left out, #5645)
+const autoColumns = computed(() =>
+  collectionBlockAutoColumns(rows.value, titleField.value, collectionConfig.value?.fields))
 
 // Visitors see nothing when the collection has no binder (no list, no error box)
 const hidden = computed(() => source.value === 'none' && !pageLink.isLoading.value)

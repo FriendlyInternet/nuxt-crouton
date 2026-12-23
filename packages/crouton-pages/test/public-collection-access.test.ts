@@ -12,6 +12,7 @@ vi.hoisted(() => {
   g.getQuery = () => ({})
   g.createError = (err: any) => Object.assign(new Error(err?.statusText || 'error'), err, { statusCode: err?.status })
   g.useDB = () => (globalThis as any).__db
+  g.useAppConfig = () => ({})
 })
 
 vi.mock('drizzle-orm', () => ({

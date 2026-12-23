@@ -13,7 +13,8 @@ export default function useDisplayConfig(collectionName: string) {
   const config = getConfig(collectionName)
 
   const explicit = config?.display ?? {}
-  const fields = config?.fields ?? []
+  // A blocks field is stored JSON, never a title/subtitle/description (#5645)
+  const fields = (config?.fields ?? []).filter(f => f.type !== 'blocks')
 
   // Track which fields are already claimed by explicit config
   const claimed = new Set(Object.values(explicit).filter(Boolean))

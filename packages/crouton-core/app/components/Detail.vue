@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
 import { CROUTON_ITEM_ACTION_KEY } from '../types/table'
 
 interface FieldMeta {
@@ -229,6 +229,12 @@ function handleEdit() {
                     {{ field.type === 'decimal' ? Number(item[field.name]).toLocaleString(undefined, { minimumFractionDigits: 2 }) : Number(item[field.name]).toLocaleString() }}
                   </span>
 
+                  <!-- Blocks (#5645): stored block JSON, in the page language -->
+                  <CroutonEditorPreview
+                    v-else-if="field.type === 'blocks' && tContent(item, field.name)"
+                    :content="tContent(item, field.name)"
+                  />
+
                   <!-- Editor / Prose (rich HTML content) -->
                   <CroutonEditorPreview
                     v-else-if="(field.type === 'editor' || field.type === 'prose') && item[field.name]"
@@ -245,7 +251,7 @@ function handleEdit() {
 
                   <!-- String (default) -->
                   <span
-                    v-else-if="!isEmpty(item[field.name])"
+                    v-else-if="field.type !== 'blocks' && !isEmpty(item[field.name])"
                     class="text-default"
                   >
                     {{ item[field.name] }}
@@ -330,6 +336,12 @@ function handleEdit() {
                     {{ field.type === 'decimal' ? Number(item[field.name]).toLocaleString(undefined, { minimumFractionDigits: 2 }) : Number(item[field.name]).toLocaleString() }}
                   </span>
 
+                  <!-- Blocks (#5645): stored block JSON, in the page language -->
+                  <CroutonEditorPreview
+                    v-else-if="field.type === 'blocks' && tContent(item, field.name)"
+                    :content="tContent(item, field.name)"
+                  />
+
                   <!-- Editor / Prose (rich HTML content) -->
                   <CroutonEditorPreview
                     v-else-if="(field.type === 'editor' || field.type === 'prose') && item[field.name]"
@@ -338,7 +350,7 @@ function handleEdit() {
 
                   <!-- String / Text -->
                   <span
-                    v-else-if="!isEmpty(item[field.name])"
+                    v-else-if="field.type !== 'blocks' && !isEmpty(item[field.name])"
                     class="text-default text-sm"
                   >
                     {{ item[field.name] }}

@@ -33,3 +33,40 @@ function strip(value: unknown): unknown {
 export function stripInternalFields(item: Record<string, unknown>): Record<string, unknown> {
   return strip(item) as Record<string, unknown>
 }
+
+/**
+ * The names of a collection's `blocks` fields (#5645), read from the app config's
+ * `croutonCollections` map. `[]` when the collection or its `fields` is missing.
+ */
+export function blocksFieldNames(collections: Record<string, unknown> | undefined, collection: string): string[] {
+  const config = collections?.[collection] as { fields?: unknown } | undefined
+  const fields = config?.fields
+  if (!Array.isArray(fields)) return []
+  return fields
+    .filter((f: any) => f && f.type === 'blocks' && typeof f.name === 'string')
+    .map((f: any) => f.name as string)
+}
+
+/**
+ * A shallow copy of `item` without the named keys, also removed from each locale
+ * object in `item.translations`. The input is not mutated; `[]` returns `item` as is.
+ */
+export function omitBlocksFields(item: Record<string, unknown>, names: string[]): Record<string, unknown> {
+  if (names.length === 0) return item
+  const omit = (obj: Record<string, unknown>) => {
+    const out: Record<string, unknown> = {}
+    for (const [key, v] of Object.entries(obj)) {
+      if (!names.includes(key)) out[key] = v
+    }
+    return out
+  }
+  const out = omit(item)
+  if (isPlainObject(out.translations)) {
+    const translations: Record<string, unknown> = {}
+    for (const [locale, v] of Object.entries(out.translations)) {
+      translations[locale] = isPlainObject(v) ? omit(v) : v
+    }
+    out.translations = translations
+  }
+  return out
+}
