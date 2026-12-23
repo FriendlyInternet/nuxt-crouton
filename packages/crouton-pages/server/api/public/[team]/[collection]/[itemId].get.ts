@@ -12,7 +12,8 @@
  *
  * GET /api/public/[team]/[collection]/[itemId]
  */
-import { eq, and, or } from 'drizzle-orm'
+import { eq, or } from 'drizzle-orm'
+import { publicBinderConfigs, shownByAnyBinder } from '../../../../utils/public-binders'
 import { stripInternalFields } from '../../../../utils/strip-internal-fields'
 import { findBinderItem } from '../../../../utils/binder-item'
 
@@ -47,32 +48,11 @@ export default defineEventHandler(async (event) => {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 
-    // ── 2. Find a published, public collection-binder page for this collection ──
-    const pagesSchema = await import('../../../../../collections/pages/server/database/schema')
+    // ── 2. The published, public collection-binder pages of this collection ──
+    // Shared lookup (#4426): server/utils/public-binders.ts
+    const binderConfigs = await publicBinderConfigs(database, team.id, collectionParam)
 
-    const binderPages = await database
-      .select()
-      .from(pagesSchema.pagesPages as any)
-      .where(
-        and(
-          eq(pagesSchema.pagesPages.teamId as any, team.id),
-          eq(pagesSchema.pagesPages.pageType as any, 'pages:collection-binder'),
-          eq(pagesSchema.pagesPages.status as any, 'published'),
-          eq(pagesSchema.pagesPages.visibility as any, 'public')
-        )
-      )
-
-    // Find one whose config matches the requested collection
-    const matchingBinder = binderPages.find((page: any) => {
-      try {
-        const config = typeof page.config === 'string' ? JSON.parse(page.config) : page.config
-        return config?.collection === collectionParam
-      } catch {
-        return false
-      }
-    })
-
-    if (!matchingBinder) {
+    if (binderConfigs.length === 0) {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 
@@ -80,7 +60,8 @@ export default defineEventHandler(async (event) => {
     // Shared with the binder item page route (#5296): server/utils/binder-item.ts
     const item = await findBinderItem({ event, database, authSchema, teamId: team.id, collection: collectionParam, itemId, isPublic: true })
     // isPublic: true never returns null; narrowed for the type only
-    if (!item) {
+    // Not shown by any public binder's filter → not public (#4426)
+    if (!item || !shownByAnyBinder(binderConfigs, item as Record<string, unknown>)) {
       throw createError({ status: 404, statusText: 'Not found' })
     }
 

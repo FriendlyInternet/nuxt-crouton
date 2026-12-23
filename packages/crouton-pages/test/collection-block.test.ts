@@ -134,3 +134,45 @@ describe('T3 — no binder: no links; visitors get no list and no error box', ()
     expect(blockSource).toMatch(/if \(!collectionName \|\| src === 'none'\)/)
   })
 })
+
+// #4426 — per item: the first binder (by menu order) whose filter shows it
+describe('filtered binders: each item links to the first binder that shows it (#4426)', () => {
+  const natureArticle = { ...forestWalks, topic: 'seed:main:topics:nature' }
+  const cityArticle = { id: 'seed:main:articles:city-lights', slug: 'city-lights', topic: 'seed:main:topics:cities' }
+  const articles = binderPage({ id: 'articles', order: 0 })
+  const nature = binderPage({
+    id: 'nature',
+    order: 1,
+    config: { collection: 'mainArticles', filter: { field: 'topic', value: 'seed:main:topics:nature' } }
+  })
+
+  // covers: T7
+  it('shown by Articles (order 0) and Nature (order 1) → Articles', () => {
+    expect(pickCollectionBinder([nature, articles], 'mainArticles', natureArticle)?.id).toBe('articles')
+  })
+
+  // covers: T7
+  it('only Nature shows it → Nature', () => {
+    expect(pickCollectionBinder([nature], 'mainArticles', natureArticle)?.id).toBe('nature')
+  })
+
+  // covers: T7b
+  it('without an item, a collection whose only binders are filtered still has a binder (list on, no hint)', () => {
+    const binder = pickCollectionBinder([nature], 'mainArticles')
+    expect(binder?.id).toBe('nature')
+    expect(collectionBlockSource({ isPublic: true, hasBinder: !!binder })).toBe('public')
+  })
+
+  // covers: T7b
+  it('an item no binder shows → null and no link', () => {
+    const binder = pickCollectionBinder([nature], 'mainArticles', cityArticle)
+    expect(binder).toBeNull()
+    expect(collectionBlockItemHref(undefined, binder, cityArticle, 'fr')).toBeUndefined()
+  })
+
+  // covers: T7
+  it('CollectionBlock.vue picks the binder per item inside hrefFor, no shared binderAddress', () => {
+    expect(blockSource).toMatch(/const hrefFor = \(item[^)]*\) => \{[\s\S]*?pickCollectionBinder\([^)]*, item\)/)
+    expect(blockSource).not.toContain('binderAddress')
+  })
+})

@@ -61,7 +61,7 @@ import handler from '../server/api/teams/[id]/pages/[...slug].get'
 const TEAM = { id: 't1', slug: 'test1' }
 const ITEMS = [{ id: 'real', title: 'Forest walks', status: 'published' }]
 
-function binder(visibility: string, collection = 'articles') {
+function binder(visibility: string, collection = 'articles', extra: Record<string, unknown> = {}) {
   return {
     id: 'p1',
     slug: 'articles',
@@ -69,7 +69,7 @@ function binder(visibility: string, collection = 'articles') {
     pageType: 'pages:collection-binder',
     status: 'published',
     visibility,
-    config: JSON.stringify({ collection })
+    config: JSON.stringify({ collection, ...extra })
   }
 }
 
@@ -463,5 +463,56 @@ describe('binder page config.binderPath (#4425)', () => {
     const res = await run()
     const config = typeof res.data.config === 'string' ? JSON.parse(res.data.config) : res.data.config
     expect(config?.binderPath).toBeUndefined()
+  })
+})
+
+// ── #4426: a filtered binder opens only the items its filter shows ─────────────────
+
+describe('filtered binder item route (#4426)', () => {
+  const TOPIC_ARTICLES = [
+    { id: 'fw', slug: 'forest-walks', topic: 'nature', status: 'published' },
+    { id: 'cl', slug: 'city-lights', topic: 'cities', status: 'published' }
+  ]
+  const nature = { filter: { field: 'topic', value: 'nature' } }
+  const cities = { filter: { field: 'topic', value: 'cities' } }
+
+  beforeEach(() => {
+    ;(globalThis as any).__crouton_query_registry = {
+      articles: {
+        getAll: async () => async () => TOPIC_ARTICLES,
+        getByIds: async () => async (teamId: string, ids: string[]) => teamId === 't1' ? TOPIC_ARTICLES.filter(i => ids.includes(i.id)) : [],
+        getBySlug: async () => async (teamId: string, _locale: string, slug: string) =>
+          teamId === 't1' ? TOPIC_ARTICLES.find(r => r.slug === slug) ?? null : null
+      }
+    }
+  })
+
+  // covers: T5
+  it('Nature binder + a city article → 404, by slug and by id', async () => {
+    script('city-lights', binder('public', 'articles', nature), 0)
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+    script('cl', binder('public', 'articles', nature), 0)
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  // covers: T5
+  it('Nature binder + a nature article → 200, by slug and by id', async () => {
+    script('forest-walks', binder('public', 'articles', nature), 0)
+    expect((await run()).data.config.binderItemId).toBe('fw')
+    script('fw', binder('public', 'articles', nature), 0)
+    expect((await run()).data.config.binderItemId).toBe('fw')
+  })
+
+  // covers: T9
+  it('members-only Cities binder, signed-in member + a city article → 200', async () => {
+    h.getServerSession.mockResolvedValue({ user: { id: 'alice' } })
+    script('cl', binder('members', 'articles', cities), 2)
+    expect((await run()).data.config.binderItemId).toBe('cl')
+  })
+
+  // covers: T1
+  it('half-filled filter → 404 (a broken filter shows nothing)', async () => {
+    script('fw', binder('public', 'articles', { filter: { field: 'topic' } }), 0)
+    await expect(run()).rejects.toMatchObject({ status: 404 })
   })
 })

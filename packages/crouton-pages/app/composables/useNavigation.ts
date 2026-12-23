@@ -43,7 +43,7 @@ export interface NavigationItem {
 }
 
 import { buildBinderItemPath, buildPagePath, buildSlugPath, type MinimalPage } from '../utils/page-path'
-import { binderListParams, listOf } from '../utils/binder-groups'
+import { binderListParams, binderShowsItem, listOf } from '../utils/binder-groups'
 
 // Published pages that should show in navigation.
 // Footer pages are excluded — they are rendered separately via useFooterPage().
@@ -245,7 +245,10 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
   function appendItemsTo(binderItem: NavigationItem, binder: any, rawItems: any[]) {
     const titleField = titleFieldOf(binder.config?.collection)
     const children = binderItem.children!
-    const virtual = rawItems.map(item => binderItemFor(binder, binderItem.path, item, titleField))
+    // Only the items this binder's filter shows (#4426) — the team lists don't filter
+    const virtual = rawItems
+      .filter(item => binderShowsItem(binder.config, item))
+      .map(item => binderItemFor(binder, binderItem.path, item, titleField))
     // Only add if no real page-tree child with the same id exists
     children.push(...virtual.filter(v => !children.some(c => c.id === v.id)))
   }

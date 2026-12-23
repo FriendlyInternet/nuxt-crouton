@@ -3,10 +3,12 @@
  * can be tested without Nuxt (the `.vue` renderers are stubbed in unit tests).
  *
  * Rule: a collection block shows visitors only what the collection's public binder
- * shows, and every item it shows links to the same address the binder links to.
+ * shows, and every item it shows links to the address of the first binder (by menu
+ * order) whose filter shows that item (#4426).
  */
 import type { InjectionKey } from 'vue'
 import { buildBinderItemPath } from './page-path'
+import { binderShowsItem } from './binder-groups'
 
 /** The page fields the block reads from `usePageLink().pages`. */
 export interface CollectionBinderPage {
@@ -25,13 +27,20 @@ export interface CollectionBinderPage {
  * by the lowest id. `null` when there is none.
  * Not filtered by `visibility` / `showInNavigation`: the page list is already cut
  * to what this viewer may see, and a binder hidden from the menu is still an address.
+ *
+ * Without `item`: "does the collection have any published binder", filters ignored.
+ * With `item`: only binders whose filter shows that item (`binderShowsItem`, #4426);
+ * `null` when none does (the item gets no link).
  */
 export function pickCollectionBinder(
   pages: CollectionBinderPage[] | null | undefined,
   collection: string | null | undefined,
+  item?: Record<string, unknown> | null,
 ): CollectionBinderPage | null {
   if (!collection || !Array.isArray(pages)) return null
-  const binders = pages.filter(p => isPublishedBinder(p) && binderCollection(p) === collection)
+  const binders = pages.filter(p =>
+    isPublishedBinder(p) && binderCollection(p) === collection
+    && (!item || binderShowsItem(p.config, item)))
   binders.sort(byMenuOrder)
   return binders[0] ?? null
 }
