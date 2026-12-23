@@ -86,11 +86,13 @@ function canonicalBreakpoint(bp: LayoutBreakpoint): Record<string, unknown> {
   return out
 }
 
-/** Canonicalise a whole tree (renderer → root → breakpoints → sources → foldedOpen). */
+/** Canonicalise a whole tree (renderer → root → breakpoints → exactBreakpoints → sources → foldedOpen). */
 function canonicalTree(tree: LayoutTree): Record<string, unknown> {
   const out: Record<string, unknown> = { renderer: 'panes' }
   out.root = canonicalNode(tree.root)
   put(out, 'breakpoints', tree.breakpoints?.map(canonicalBreakpoint))
+  // The exact-widths mark (#5576) only means something next to breakpoints (#5584).
+  if (tree.exactBreakpoints === true && out.breakpoints) out.exactBreakpoints = true
   // The store copies' options (#3650). A key with no options is still a copy, so it
   // serialises as `{}` (only the whole map folds away when empty).
   put(out, 'sources', sortedRecord(tree.sources))

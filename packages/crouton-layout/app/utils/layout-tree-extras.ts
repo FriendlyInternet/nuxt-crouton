@@ -6,19 +6,33 @@ import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout
  * store options or its per-size checkpoints (#4762). Both are omitted when empty.
  * Breakpoints are carried unchanged — a checkpoint `root` whose shape no longer
  * matches is ignored when drawing (`normalizeTierRoots`), never pruned here.
- * `foldedOpen` (#5015) rides along too, set only when it is `'page'`. Pure.
+ * `foldedOpen` (#5015) rides along too, set only when it is `'page'`. The
+ * `exactBreakpoints` mark (#5576) is kept together with `breakpoints` (#5584): set
+ * only when it is `true` and there are breakpoints. Pure.
  */
 export function withTreeExtras(
   root: LayoutNode,
   sources: LayoutTree['sources'],
   breakpoints?: LayoutTree['breakpoints'],
   foldedOpen?: LayoutTree['foldedOpen'],
+  exactBreakpoints?: LayoutTree['exactBreakpoints'],
 ): LayoutTree {
-  const tree: LayoutTree = { renderer: 'panes', root }
-  if (hasKeys(sources)) tree.sources = sources
-  if (hasItems(breakpoints)) tree.breakpoints = breakpoints
-  if (foldedOpen === 'page') tree.foldedOpen = 'page'
-  return tree
+  return {
+    renderer: 'panes',
+    root,
+    ...(hasKeys(sources) ? { sources } : {}),
+    ...breakpointsPart(breakpoints, exactBreakpoints),
+    ...(foldedOpen === 'page' ? { foldedOpen } : {}),
+  }
+}
+
+/** `breakpoints` when non-empty, with the exact-widths mark only next to them. */
+function breakpointsPart(
+  breakpoints: LayoutTree['breakpoints'],
+  exactBreakpoints: LayoutTree['exactBreakpoints'],
+): Pick<LayoutTree, 'breakpoints' | 'exactBreakpoints'> {
+  if (!hasItems(breakpoints)) return {}
+  return exactBreakpoints === true ? { breakpoints, exactBreakpoints } : { breakpoints }
 }
 
 function hasKeys(o: object | undefined): boolean {
