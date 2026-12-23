@@ -19,6 +19,7 @@ import { deriveSizing, minWidthResolver, panelMinSizePct, splitStacks } from '..
 import { editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
 import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
+import { useSplitterFollow, splitterSameSizes, splitterShownSizes } from '../composables/useSplitterFollow'
 
 const props = defineProps<{ node: LayoutNode, path: number[] }>()
 
@@ -62,6 +63,21 @@ const stacked = computed(() => splitStacks(props.node, groupWidth.value, minWidt
 const stackedHug = computed<boolean[]>(() =>
   props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value).height === 'hug') : [],
 )
+
+// Follow the shown sizes (#5627): a new `node` moves the splitter without an edit.
+const follow = useSplitterFollow({
+  shown: () => (props.node.type === 'split' ? splitterShownSizes(props.node.children) : null),
+  enabled: () => !stacked.value,
+})
+const PaneResize = follow.PaneResize
+/** The splitter's layout: written only when it is not the follow pass and not the sizes already shown. */
+function onLayout(sizes: number[]) {
+  if (follow.onLayout(sizes)) return
+  if (props.node.type !== 'split') return
+  const n = props.node.children.length
+  if (splitterSameSizes(sizes, props.node.children.map(c => c.defaultSize ?? 100 / n))) return
+  editor.resize(props.path, sizes)
+}
 </script>
 
 <template>
@@ -149,9 +165,13 @@ const stackedHug = computed<boolean[]>(() =>
       :items="editorSplitterItems(node, panelMin)"
       class="h-full w-full"
       :ui="{ handle: `bg-border hover:bg-primary transition-colors ${splitterHandleClass(node.direction, '1')}` }"
-      @layout="(sizes: number[]) => editor.resize(path, sizes)"
+      @layout="onLayout"
     >
-      <template #pane="{ index }">
+      <template #pane="{ index, resize }">
+        <PaneResize
+          :index="index"
+          :resize="resize"
+        />
         <CroutonLayoutEditorPane
           :node="node.children[index]!"
           :path="[...path, index]"
