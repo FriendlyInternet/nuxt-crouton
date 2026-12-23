@@ -30,7 +30,10 @@ export default defineNuxtConfig({
     // Must be before @nuxthub/core — sets hub.blob = true as a default so apps
     // that only declare hub: { db: 'sqlite' } still get blob storage enabled.
     join(currentDir, 'modules/ensure-hub-blob'),
-    '@nuxthub/core', '@nuxt/ui', '@vueuse/nuxt', '@nuxt/image', join(currentDir, 'modules/ipx-blob'), join(currentDir, 'modules/collection-forms'), '@nuxtjs/seo',
+    '@nuxthub/core',
+    // Copies the schema chunks NuxtHub leaves behind (#5597)
+    join(currentDir, 'modules/hub-schema-chunks'),
+    '@nuxt/ui', '@vueuse/nuxt', '@nuxt/image', join(currentDir, 'modules/ipx-blob'), join(currentDir, 'modules/collection-forms'), '@nuxtjs/seo',
     // Visitors don't prefetch the editor/live-sync chunks (#4429)
     join(currentDir, 'modules/editor-no-prefetch')
   ],
