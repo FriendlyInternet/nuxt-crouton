@@ -1,4 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ConsoleCapture } from '../src/runtime/tools/console-capture'
 
 /**
@@ -65,8 +69,24 @@ afterEach(() => {
   g.document = origDocument
 })
 
+/**
+ * The plugin body is gated on `import.meta.client`, which only Nuxt's build defines.
+ * Rather than set it for every test in the package (a vitest.config change), load the
+ * real plugin source with just that flag set to `true` and its relative imports made
+ * absolute — so the mocks above still apply and the rest of the code is byte-identical.
+ */
+const pluginPath = fileURLToPath(new URL('../src/runtime/plugins/tools/console.client.ts', import.meta.url))
+const tmp = mkdtempSync(join(tmpdir(), 'console-client-'))
+const clientCopy = join(tmp, 'console.client.ts')
+const source = readFileSync(pluginPath, 'utf8')
+if (!source.includes('import.meta.client')) throw new Error('plugin no longer gates on import.meta.client — update this test')
+writeFileSync(clientCopy, source
+  .replaceAll('import.meta.client', 'true')
+  .replace(/from '(\.{1,2}\/[^']+)'/g, (_, p: string) => `from '${resolve(dirname(pluginPath), p)}'`))
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
 async function runPlugin(nuxtApp: unknown) {
-  const mod = await import('../src/runtime/plugins/tools/console.client')
+  const mod = await import(/* @vite-ignore */ clientCopy)
   ;(mod.default as unknown as (n: unknown) => void)(nuxtApp)
 }
 
