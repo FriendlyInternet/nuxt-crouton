@@ -89,7 +89,7 @@ const UTabs = defineComponent({
 /** `USlider`: the test emits `update:modelValue` itself (a drag step, an arrow key). */
 const USlider = defineComponent({
   name: 'USlider',
-  props: { modelValue: { type: Number, default: 0 }, min: Number, max: Number, step: Number },
+  props: { modelValue: { type: Number, default: 0 }, min: Number, max: Number, step: Number, ui: { type: Object, default: undefined } },
   emits: ['update:modelValue'],
   setup: () => () => h('div', { class: 'u-slider' }),
 })
@@ -361,6 +361,31 @@ describe('LayoutBreakpointAuthor (#5602 T8) — points on the slider', () => {
     const pct = (x: number) => ((x - 320) / (1600 - 320)) * 100
     expect(Number.parseFloat(range().left)).toBeCloseTo(pct(561), 3)
     expect(Number.parseFloat(range().width)).toBeCloseTo(pct(850) - pct(561), 3)
+  })
+
+  it('at 960 the green part runs from 851 to 1600', async () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: s3, initialWidth: 960 }, global: globalWith(FrameStub) })
+    const range = () => (w.find('[data-testid="bp-range"]').element as HTMLElement).style
+    const pct = (x: number) => ((x - 320) / (1600 - 320)) * 100
+    expect(Number.parseFloat(range().left)).toBeCloseTo(pct(851), 3)
+    expect(Number.parseFloat(range().width)).toBeCloseTo(pct(1600) - pct(851), 3)
+  })
+
+  it('the slider draws no fill of its own; the green part sits on its track, behind the handle', () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: s3, initialWidth: 850 }, global: globalWith(FrameStub) })
+    const ui = w.findComponent(USlider).props('ui') as { range?: string, track?: string }
+    expect(ui.range).toBe('bg-transparent')
+    expect(ui.track).toBe('bg-transparent')
+    const bar = w.find('[data-testid="bp-range"]')
+    expect(bar.classes()).toContain('bg-primary')
+    expect(bar.classes()).not.toContain('bg-success')
+    // On the track: inside the track div (same height and centre as USlider's own track), which lets the pointer through.
+    const track = bar.element.parentElement!
+    expect(track.className).toContain('h-[8px]')
+    expect(track.className).toContain('top-1/2')
+    expect(track.className).toContain('pointer-events-none')
+    // Behind the handle: the track comes before the slider in the same box.
+    expect(track.nextElementSibling?.classList.contains('u-slider')).toBe(true)
   })
 })
 
