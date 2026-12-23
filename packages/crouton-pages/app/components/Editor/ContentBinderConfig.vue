@@ -77,6 +77,7 @@ function setFilterValue(value: string) {
         class="w-full"
       />
     </UFormField>
+    <!-- runtime-cost-ok: the key changes only when the editor picks another filter field; the value picker loads its options for one collection at setup, so it must rebuild (#5574) -->
     <CroutonPagesEditorContentBinderFilterValue
       v-if="shownTarget"
       :key="shownTarget"
