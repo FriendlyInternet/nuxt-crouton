@@ -140,7 +140,7 @@ describe('L2 bounded vertical rows share the box at every size (#5222)', () => {
     const { el } = await ssr(treeApp(tree, true))
     const g = grid(el)
     expect(styleOf(g, 'height')).toBe('100%')
-    for (const t of [0, 480, 720] as const) expect(styleOf(g, `--r-${t}`)).toBe(fr(...sizes[t]))
+    for (const t of [0, 480, 720] as const) expect(styleOf(g, `--r-${t}`)).toBe(fr(...sizes[t]!))
     expect(styleOf(g, '--r-0')).toBe(fr(60, 40))
     expect(styleOf(g, '--r-960')).toBe(fr(30, 70))
     for (const t of ALL_TIERS) expect(styleOf(g, `--r-${t}`)).not.toContain('auto')

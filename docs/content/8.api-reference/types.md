@@ -450,7 +450,7 @@ below the smallest breakpoint.
 
 | Member | Type | Required | Description |
 | --- | --- | --- | --- |
-| `minWidth` | `number` | yes | Container width (px) at and above which this breakpoint applies. |
+| `minWidth` | `number` | yes | Container width (px) at and above which this breakpoint applies. When a published layout is drawn it is floored to 480/720/960 unless the tree has `exactBreakpoints`. |
 | `label` | `string` | no | Human label for the ruler checkpoint (e.g. `'Tablet'`, `'Desktop'`). |
 | `root` | `LayoutNode` | no | A full arrangement override for this breakpoint — when present it replaces `LayoutTree.root` from `minWidth` up (the "arrange at a width and it locks" demonstration). Omit to keep the base arrangement and only tweak the dials below. |
 | `collapsed` | `string[]` | no | `blockId`s collapsed to a gutter tab at this breakpoint and up. |
@@ -466,6 +466,7 @@ _Source: `packages/crouton-core/app/types/layout.ts`_
 | `renderer` | `'panes'` | yes |  |
 | `root` | `LayoutNode` | yes |  |
 | `breakpoints` | `LayoutBreakpoint[]` | no | Authored responsive breakpoints (WS5, #874), the *explicit* layer over the *intrinsic* (container-query) reflow. Optional; absent = no authored breakpoints (the intrinsic layer still reflows every region to its own width). A nested sub-layout is its own `LayoutTree`, so it carries its own breakpoints — responsiveness recurses with the layout. |
+| `exactBreakpoints` | `true` | no | Exact breakpoint widths (#5576): each `minWidth` counts at that exact width when the layout is drawn; absent = floored to the four sizes (0/480/720/960), as before. Kept only beside `breakpoints`. |
 | `sources` | `Record<string, LayoutSourceSettings>` | no | Per-source options for the layout's store copies (#3650), keyed by the source string a leaf names (`'bookings'`, `'bookings#mine'`). A key with no leaf still creates a copy. On a clash with a nested sub-layout's map, the outer level wins. |
 | `foldedOpen` | `'page'` | no | Where a folded pane opens when its tab is tapped (#5015). `'page'` = in the page-level `CroutonPanel` (full height over the whole page) on a published / view renderer; absent = inside the layout's own box (the in-box drawer, the default). The editor frame always opens folds inside the layout. |
 

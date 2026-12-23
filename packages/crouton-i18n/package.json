@@ -9,15 +9,11 @@
     "./config-utils": "./config-utils.ts",
     "./app/composables/useTranslationsUi": "./app/composables/useTranslationsUi.ts"
   },
-  "bin": {
-    "crouton-i18n-seed": "./cli/seed.ts"
-  },
   "files": [
     "app",
     "server",
     "locales",
     "i18n",
-    "cli",
     "config-utils.ts",
     "nuxt.config.ts",
     "README.md",
@@ -27,7 +23,6 @@
   ],
   "scripts": {
     "typecheck": "nuxt prepare --extends ../crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",
-    "crouton:i18n:seed": "npx tsx ./cli/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

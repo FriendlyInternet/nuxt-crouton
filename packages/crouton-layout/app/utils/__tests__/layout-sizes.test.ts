@@ -20,7 +20,7 @@ const split = (children: LayoutNode[], sizes?: (number | undefined)[]): LayoutNo
 function widths(tree: LayoutTree): Record<LayoutTier, number[]> {
   const plan = planLayoutTiers(tree)
   const entry = plan.sizes.get('')!
-  return Object.fromEntries(ALL_TIERS.map(t => [t, entry[t].map(n => Math.round(n * 10) / 10)])) as Record<LayoutTier, number[]>
+  return Object.fromEntries(ALL_TIERS.map(t => [t, entry[t]!.map(n => Math.round(n * 10) / 10)])) as Record<LayoutTier, number[]>
 }
 const foldsAt = (tree: LayoutTree, t: LayoutTier) => resolveLayoutAtWidth(prepareTiers(tree), t).collapsed.slice().sort()
 const drag = (tree: LayoutTree, tier: LayoutTier, sizes: number[]) =>
@@ -121,7 +121,7 @@ function genTree(seed: number): LayoutTree {
 function drawnAt(tree: LayoutTree, t: LayoutTier) {
   const plan = planLayoutTiers(tree)
   return {
-    sizes: [...plan.sizes.entries()].map(([k, v]) => [k, v[t].map(n => Math.round(n * 10) / 10)]),
+    sizes: [...plan.sizes.entries()].map(([k, v]) => [k, v[t]!.map(n => Math.round(n * 10) / 10)]),
     folded: plan.folds.filter(f => f.tiers.includes(t)).map(f => f.key),
     collapseStyle: plan.collapseStyle[t],
   }

@@ -4,6 +4,7 @@ import { collectFilterFields } from '../utils/filter-fields.ts'
 import { collectTeamRefFields, collectPersonRefFields } from '../utils/team-ref-fields.ts'
 import { resolveAccess } from './api-endpoints.ts'
 import { resolveSlugOptIn, resolveSlugTitleField, type SlugOptIn } from '../utils/slug-opt-in.ts'
+import { serverImports } from '../utils/server-imports.ts'
 
 // Shared context for the tree-query template builders below
 interface TreeQueryContext {
@@ -1002,8 +1003,7 @@ ${teamRefFields.map(f => `    { field: '${f.name}', table: ${f.refTarget}Schema.
   // …and fills it on save from the (translatable) title field (#5356)
   const slugTitleField = slugOptIn ? resolveSlugTitleField({ config, plural, collection: plural, display: data.display }) : ''
 
-  return buildFileHeader(ctx)
-    + (personFields.length > 0 ? `import { getMembership } from '@fyit/crouton-auth/server/utils/team'\n` : '')
+  const rest = (personFields.length > 0 ? `import { getMembership } from '@fyit/crouton-auth/server/utils/team'\n` : '')
     + (slugOptIn ? `import { slugify } from '@fyit/crouton-core/shared/utils/slugify'\n` : '')
     + buildGetAllQuery(ctx)
     + buildGetByIdsQuery(ctx)
@@ -1016,4 +1016,8 @@ ${teamRefFields.map(f => `    { field: '${f.name}', table: ${f.refTarget}Schema.
     + buildPersonRefCheck(personFields, prefixedPascalCase)
     + treeQueries
     + sortableQueries
+
+  // Nuxt server helpers the queries call (in practice createError) are imported, not auto-imported (#5578)
+  const helpers = serverImports(rest)
+  return buildFileHeader(ctx) + (helpers ? `${helpers}\n` : '') + rest
 }

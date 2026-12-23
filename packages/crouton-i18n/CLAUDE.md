@@ -17,7 +17,6 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 | `app/collection-components/UiCard.vue` | `TranslationsUiCard` — one translation as a compact phone row (key, text, "overridden" badge, edit); shown below `lg` (#4641) |
 | `app/components/Input.vue` | Multi-language input component |
 | `app/components/Display.vue` | Translated content display |
-| `cli/seed.ts` | Translation seeding CLI |
 | `locales/*.json` | Default locale files (en, fr, nl) |
 
 ## Translation Lookup Order

@@ -162,6 +162,8 @@ function sanitizeTreeExtras(input: Record<string, unknown>, depth: number): Part
   const out: Partial<LayoutTree> = {}
   const breakpoints = sanitizeBreakpoints(input.breakpoints, depth + 1)
   if (breakpoints) out.breakpoints = breakpoints
+  // Exact breakpoint widths (#5576): only `true`, and only beside surviving breakpoints.
+  if (input.exactBreakpoints === true && out.breakpoints) out.exactBreakpoints = true
   const sources = sanitizeSources(input.sources)
   if (sources) out.sources = sources
   // Where folded panes open (#5015): only the one known value survives.

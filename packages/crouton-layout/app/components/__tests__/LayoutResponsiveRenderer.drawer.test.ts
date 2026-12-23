@@ -215,7 +215,10 @@ describe('LayoutResponsiveRenderer drawer (published path)', () => {
     // Folded at 0 and 480 (480 inherits the 0 checkpoint) → hidden at 720 and 960.
     expect(tabs(w)).toHaveLength(1)
     const tab = tabs(w)[0]!
-    for (const c of hideClasses([720, 960]).split(' ')) expect(tab.classes()).toContain(c)
+    // The host's container id, read from its band `<style>` (every class carries it, #5576).
+    const id = /\.g-([A-Za-z0-9-]+)\{/.exec(w.find('style').text())?.[1] ?? ''
+    expect(id).toMatch(/^cl/)
+    for (const c of hideClasses(id, [720, 960]).split(' ')) expect(tab.classes()).toContain(c)
     expect((w.vm as unknown as Vm).currentTier).toBe(720)
 
     width.value = 300
