@@ -36,6 +36,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+import { findUnknownOptions } from '../packages/crouton-cli/lib/utils/unknown-options.ts'
 import { propsOf, componentFiles, componentName, COMPONENTS_DIR, cliCommandsOf, fieldTypesOf, configManifestsOf, registeredComponentsOf, composableNamesOf } from './gen-api-reference.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -212,19 +213,10 @@ export function checkProps(file, md, facts) {
   return hits
 }
 
-const GLOBAL_FLAGS = new Set(['help', 'version', 'h', 'v'])
-/** Is `flag` (e.g. `--dry-run`, `--no-db`, `-f`) an argument of `cmd`?
- *  citty negates a dashed `--no-x` into `x: false`, so `--no-x` is only real when `x` is a boolean arg —
- *  an arg named `noX` is reached by typing `--noX`, never `--no-x` (#5539). */
+/** Would the CLI accept `flag` on `cmd`? Same rule as the CLI itself (findUnknownOptions, #5554).
+ *  e.g. `--no-x` is only real when `x` is a boolean arg; an arg named `noX` is reached by `--noX` (#5539). */
 export function flagExists(cmd, flag) {
-  const args = cmd.args
-  const short = flag.match(/^-([A-Za-z])$/)
-  if (short) return GLOBAL_FLAGS.has(short[1]) || Object.values(args).some(a => a.alias === short[1])
-  const name = flag.replace(/^--/, '')
-  if (GLOBAL_FLAGS.has(name)) return true
-  const dashedNo = name.match(/^no-(.+)$/)
-  if (dashedNo) return args[camel(dashedNo[1])]?.type === 'boolean'
-  return camel(name) in args
+  return findUnknownOptions(cmd.args, [flag]).length === 0
 }
 
 const CLI_PREFIX = /(npx\s+|pnpm\s+(dlx\s+|exec\s+)?|^\s*\$?\s*|^\s*(\/\/|\*)\s*|`)$/

@@ -20,6 +20,8 @@ crouton db-pull --env staging                # Pull from staging environment
 crouton-seed --db <name> [--remote]          # Seed an app DB from its packages' providers
 ```
 
+Every command (both bins) refuses an option it doesn't know: exit 1, the closest option suggested, nothing done (#5554). The rule lives in `lib/utils/unknown-options.ts` (`findUnknownOptions`), shared with `scripts/check-doc-claims.mjs`.
+
 ## App Seeding (`crouton-seed`)
 
 `crouton-seed` (separate bin, `bin/crouton-seed.mjs` → `lib/seed-app.ts`) fills an

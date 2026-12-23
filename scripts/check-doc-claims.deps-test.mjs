@@ -43,6 +43,19 @@ test('flagExists follows citty: --no-foo needs a boolean `foo`, --noFoo needs a 
   assert.equal(flagExists({ args: { noFoo: { type: 'boolean' } } }, '--noFoo'), true)
 })
 
+// covers: T6 — #5554: the docs check uses the CLI's own rule, so --version / -v are not options of a command
+test('flagExists uses the CLI rule: --version / -v / a misspelling are refused, --help / -h are accepted', async () => {
+  const { flagExists } = await import('./check-doc-claims.mjs')
+  const force = { args: { force: { type: 'boolean' } } }
+  assert.equal(flagExists(force, '--version'), false)
+  assert.equal(flagExists(force, '-v'), false)
+  const dry = { args: { dryRun: { type: 'boolean' } } }
+  assert.equal(flagExists(dry, '--dryrun'), false)
+  assert.equal(flagExists(dry, '--dry-run'), true)
+  assert.equal(flagExists(dry, '--help'), true)
+  assert.equal(flagExists(dry, '-h'), true)
+})
+
 // covers: T6 — #5539: a missing command word, `crouton-generate`, and a made-up option are reported; --strict-cli fails on them
 test('crouton-generate / missing command word / made-up option are reported with their lines; --strict-cli exits 1', () => {
   const md = '# T\n\n```bash\ncrouton-generate shop products\ncrouton-generate --config x.js\ncrouton <layer> <collection>\ncrouton generate shop products --auto-relations\n```\n'

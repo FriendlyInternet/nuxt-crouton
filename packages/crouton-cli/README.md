@@ -160,6 +160,8 @@ crouton-generate generate <layer> <collection> [options]
 
 The camelCase forms `--noDb`, `--noTranslations` and `--noAutoMerge` still work as deprecated aliases.
 
+An option a command doesn't know stops it with exit 1 and names the closest one (e.g. `--dryrun` → `--dry-run`); nothing is written.
+
 ### Config File Documentation
 
 The configuration file allows you to define all generation settings in one place:
