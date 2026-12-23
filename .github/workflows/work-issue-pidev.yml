@@ -1372,6 +1372,21 @@ jobs:
             echo "still_dirty=0" >> "$GITHUB_OUTPUT"
           fi
 
+      # #5598: the worker writes results the ticket asks for in the PR to a notes file; this adds them
+      # to the PR body under "Results from the worker" (approval lines stripped, secrets redacted).
+      # Own step so the frozen `finish` block does not grow. Best effort: the script always exits 0.
+      - id: pr-notes
+        if: ${{ !cancelled() && steps.finish.outcome == 'success' && inputs.mode != 'plan' && inputs.feedback == '' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BR: ${{ steps.ctx.outputs.rev_branch || format('work-{0}', inputs.issue || github.event.issue.number) }}
+          REDACT_VARS: GH_TOKEN,CLAUDE_CODE_OAUTH_TOKEN,REVIEW_SEED_SECRET,GITHUB_TOKEN_DEFAULT
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          REVIEW_SEED_SECRET: ${{ secrets.REVIEW_SEED_SECRET }}
+          GITHUB_TOKEN_DEFAULT: ${{ github.token }}
+        # Best effort: the notes are an add-on to an already-open PR; a crash must not fail the job.
+        run: node "$RUNNER_TEMP/pi-run/scripts/lib/pr-notes.mjs" --branch "$BR" --file "$RUNNER_TEMP/worker-pr-notes.md" || true
+
       # #4192: the worker writes its question to a file instead of posting it; this posts it with
       # status:blocked and a reply record, so the owner's first answer re-runs the worker (its PR, or
       # a restart or re-plan when none is open, #5038). Before the artifact gate, which counts the hold.
