@@ -6,17 +6,20 @@
  * smaller sizes that had nothing of their own, per field: widths, folds, variants
  * and collapse style each follow their own chain. A bigger size is never touched.
  *
- * Internally every function works on a "per-size view": the layout resolved at each
- * of the four tiers. The result is written back in today's format — `tree.root`
- * carries the smallest size's widths, and a checkpoint holds only the fields that
- * differ from the next smaller size. No differences ⇒ no `breakpoints` key. Every
- * other key of the tree is kept.
+ * Internally every function works on "bands": the layout resolved at each band edge,
+ * ascending from 0 — the four tiers for `editAtSize` / `sizesWithOwn` / `resetSize`, the
+ * tree's own `layoutBands` for `rewriteUnchanged`, and the exact-width editor tree
+ * (`toEditorBands`) for the points functions (#5577: `pointsOf`, `editAtWidth`,
+ * `removePoint`, `movePoint`; a point `p` is a checkpoint `minWidth: p + 1`). The result
+ * is written back in today's format — `tree.root` carries the smallest band's widths, and
+ * a checkpoint holds only the fields that differ from the band below. No differences ⇒ no
+ * `breakpoints` key. Every other key of the tree is kept.
  *
  * Pure (no Vue, no DOM).
  */
 import type { LayoutBreakpoint, LayoutCollapseStyle, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE } from '@fyit/crouton-core/app/types/layout'
-import { ALL_TIERS, isSameShape, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from './layout-responsive'
+import { ALL_TIERS, isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands, type LayoutTier } from './layout-responsive'
 
 /** The layout as one size draws it. */
 export interface SizeView {
@@ -29,18 +32,13 @@ export interface SizeView {
 export type SizeField = 'sizes' | 'collapsed' | 'variants' | 'collapseStyle'
 const FIELDS: SizeField[] = ['sizes', 'collapsed', 'variants', 'collapseStyle']
 
-type Views = Record<LayoutTier, SizeView>
+/** One width band: the layout as drawn from `lo` up to the next band's `lo`. */
+interface Band { lo: number, view: SizeView }
 
-/** The next bigger tier, or null for 960. */
-function biggerOf(t: LayoutTier): LayoutTier | null {
-  const i = ALL_TIERS.indexOf(t)
-  return i < ALL_TIERS.length - 1 ? ALL_TIERS[i + 1]! : null
-}
-
-/** The tiers below `t`, biggest first. */
-function smallerThan(t: LayoutTier): LayoutTier[] {
-  return ALL_TIERS.filter(s => s < t).slice().reverse() as LayoutTier[]
-}
+/** The widest width the points editor can put a point at (a point `p` = checkpoint `p + 1`). */
+const MAX_POINT = 959
+/** The narrowest point. */
+const MIN_POINT = 320
 
 /** A node's child nodes in plan order (split children, a nested node's sub-root). */
 function planChildren(node: LayoutNode): LayoutNode[] {
@@ -135,15 +133,28 @@ export function sameAt(a: SizeView, b: SizeView, field: SizeField, tree: LayoutT
   return RULES[field].same(a, b, tree)
 }
 
-/** The layout resolved at each of the four sizes. */
-function viewsOf(tree: LayoutTree): Views {
+/** The layout resolved at each edge in `edges` (ascending, starting with 0). */
+function bandsAt(tree: LayoutTree, edges: readonly number[]): Band[] {
   const prepared = prepareTiers(tree)
-  const views = {} as Views
-  for (const t of ALL_TIERS) {
-    const r = resolveLayoutAtWidth(prepared, t)
-    views[t] = withStyle({ root: r.root, collapsed: r.collapsed, variants: r.variants }, r.collapseStyle)
-  }
-  return views
+  return edges.map((lo) => {
+    const r = resolveLayoutAtWidth(prepared, lo)
+    return { lo, view: withStyle({ root: r.root, collapsed: r.collapsed, variants: r.variants }, r.collapseStyle) }
+  })
+}
+
+/** The layout resolved at each of its own bands (`layoutBands`: the four tiers, or a marked tree's exact edges). */
+function bandsOf(tree: LayoutTree): Band[] {
+  return bandsAt(tree, layoutBands(tree))
+}
+
+/** The layout resolved at each of the four sizes (the four-size editor's view). */
+function viewsOf(tree: LayoutTree): Band[] {
+  return bandsAt(tree, ALL_TIERS)
+}
+
+/** Does band `i` differ from band `i - 1` in any field? */
+function differsFromBelow(tree: LayoutTree, bands: Band[], i: number): boolean {
+  return FIELDS.some(f => !RULES[f].same(bands[i]!.view, bands[i - 1]!.view, tree))
 }
 
 /** `out` with `defaultSize` set to `size`, or without it when `size` is undefined. */
@@ -184,9 +195,9 @@ function baseCheckpoint(v: SizeView, tree: LayoutTree): LayoutBreakpoint {
   return bp
 }
 
-/** The checkpoint at `t`: only the fields where `v` differs from the next smaller size. */
-function tierCheckpoint(t: LayoutTier, v: SizeView, prev: SizeView, tree: LayoutTree): LayoutBreakpoint {
-  const bp: LayoutBreakpoint = { minWidth: t }
+/** The checkpoint at `lo`: only the fields where `v` differs from the band below. */
+function bandCheckpoint(lo: number, v: SizeView, prev: SizeView, tree: LayoutTree): LayoutBreakpoint {
+  const bp: LayoutBreakpoint = { minWidth: lo }
   FIELDS.filter(f => !RULES[f].same(v, prev, tree)).forEach(f => RULES[f].write(bp, v, tree))
   return bp
 }
@@ -201,26 +212,32 @@ function withBreakpoints(tree: LayoutTree, root: LayoutNode, breakpoints: Layout
   return tree.exactBreakpoints === true ? { ...rest, root, breakpoints, exactBreakpoints: true } : { ...rest, root, breakpoints }
 }
 
-/** Write the four views back in the saved min-width format (see the file header). */
-function writeBack(tree: LayoutTree, views: Views): LayoutTree {
-  const checkpoints = ALL_TIERS.map((t, i) => (i === 0
-    ? baseCheckpoint(views[t], tree)
-    : tierCheckpoint(t, views[t], views[ALL_TIERS[i - 1]!], tree)))
-  return withBreakpoints(tree, withSizes(tree.root, views[0].root), checkpoints.filter(bp => Object.keys(bp).length > 1))
+/**
+ * Write the bands back in the saved min-width format (see the file header): the band at
+ * 0 gives the base checkpoint, every other band a checkpoint at its `lo` holding only the
+ * fields that differ from the band below. Checkpoints that set nothing are dropped, so two
+ * equal neighbouring bands become one.
+ */
+function writeBands(tree: LayoutTree, bands: Band[]): LayoutTree {
+  const checkpoints = bands.map((b, i) => (i === 0
+    ? baseCheckpoint(b.view, tree)
+    : bandCheckpoint(b.lo, b.view, bands[i - 1]!.view, tree)))
+  return withBreakpoints(tree, withSizes(tree.root, bands[0]!.view.root), checkpoints.filter(bp => Object.keys(bp).length > 1))
 }
 
-/** Carry one changed field down from `tier` while each smaller size followed its bigger one. */
-function carryField(tree: LayoutTree, before: Views, after: Views, tier: LayoutTier, f: SizeField): void {
-  for (const s of smallerThan(tier)) {
-    if (!RULES[f].same(before[s], before[biggerOf(s)!], tree)) return
-    after[s] = RULES[f].take(after[s], after[tier])
+/** Carry one changed field down from band `i` while each band below equalled the one above it. */
+function carryField(tree: LayoutTree, before: Band[], after: Band[], i: number, f: SizeField): void {
+  for (let s = i - 1; s >= 0; s--) {
+    if (!RULES[f].same(before[s]!.view, before[s + 1]!.view, tree)) return
+    after[s] = { lo: after[s]!.lo, view: RULES[f].take(after[s]!.view, after[i]!.view) }
   }
 }
 
-/** `views` after `edited` replaced the view at `tier`, carried down per field. */
-function carryDown(tree: LayoutTree, before: Views, tier: LayoutTier, edited: SizeView): Views {
-  const after: Views = { ...before, [tier]: edited }
-  FIELDS.filter(f => !RULES[f].same(before[tier], edited, tree)).forEach(f => carryField(tree, before, after, tier, f))
+/** `bands` after `edited` replaced the view of band `i`, carried down per field. */
+function carryDown(tree: LayoutTree, before: Band[], i: number, edited: SizeView): Band[] {
+  const after = before.slice()
+  after[i] = { lo: before[i]!.lo, view: edited }
+  FIELDS.filter(f => !RULES[f].same(before[i]!.view, edited, tree)).forEach(f => carryField(tree, before, after, i, f))
   return after
 }
 
@@ -230,31 +247,104 @@ function carryDown(tree: LayoutTree, before: Views, tier: LayoutTier, edited: Si
  */
 export function editAtSize(tree: LayoutTree, tier: LayoutTier, edit: (view: SizeView) => SizeView): LayoutTree {
   const before = viewsOf(tree)
-  return writeBack(tree, carryDown(tree, before, tier, edit({ ...before[tier] })))
+  const i = ALL_TIERS.indexOf(tier)
+  return writeBands(tree, carryDown(tree, before, i, edit({ ...before[i]!.view })))
 }
 
 /** The sizes that differ from their next bigger size (960 never). */
 export function sizesWithOwn(tree: LayoutTree): LayoutTier[] {
   const views = viewsOf(tree)
-  const differs = (t: LayoutTier, big: LayoutTier) => FIELDS.some(f => !RULES[f].same(views[t], views[big], tree))
-  return ALL_TIERS.filter((t) => {
-    const big = biggerOf(t)
-    return big !== null && differs(t, big)
-  }) as LayoutTier[]
+  return ALL_TIERS.filter((_t, i) => i < ALL_TIERS.length - 1 && differsFromBelow(tree, views, i + 1)) as LayoutTier[]
 }
 
 /** `tier` follows the next bigger size again, per field; smaller sizes that followed it go along. 960: no-op. */
 export function resetSize(tree: LayoutTree, tier: LayoutTier): LayoutTree {
-  const big = biggerOf(tier)
-  if (big === null) return tree
+  const i = ALL_TIERS.indexOf(tier)
+  if (i >= ALL_TIERS.length - 1) return tree
   const before = viewsOf(tree)
-  const edited = FIELDS.reduce((v, f) => RULES[f].take(v, before[big]), { ...before[tier] })
-  return writeBack(tree, carryDown(tree, before, tier, edited))
+  const edited = FIELDS.reduce((v, f) => RULES[f].take(v, before[i + 1]!.view), { ...before[i]!.view })
+  return writeBands(tree, carryDown(tree, before, i, edited))
 }
 
-/** The same layout in the tidy form: only real differences kept. Changes no size. */
+/**
+ * The same layout in the tidy form, on the tree's own bands: only real differences kept.
+ * An unmarked tree keeps its four sizes; a marked one its exact edges and the mark. Changes no width.
+ */
 export function rewriteUnchanged(tree: LayoutTree): LayoutTree {
-  return writeBack(tree, viewsOf(tree))
+  return writeBands(tree, bandsOf(tree))
+}
+
+// --- Points (#5577) ------------------------------------------------------------------
+//
+// The points editor works on `toEditorBands(tree)`: always marked, edges at most 960. A
+// point `p` is a band edge where something changes, saved as a checkpoint `minWidth: p + 1`
+// — so `p` is the widest width still drawn like the band below.
+
+/** `tree` carrying the exact-widths mark. */
+const marked = (tree: LayoutTree): LayoutTree => ({ ...tree, exactBreakpoints: true })
+
+/** The editor tree in tidy form: marked, and every edge above 0 is a point. */
+function tidyEditorTree(tree: LayoutTree): LayoutTree {
+  const t = marked(toEditorBands(tree))
+  return writeBands(t, bandsOf(t))
+}
+
+/** The breakpoint points, ascending: `lo - 1` of each band that differs from the one below. Pure read. */
+export function pointsOf(tree: LayoutTree): number[] {
+  const bands = bandsOf(toEditorBands(tree))
+  return bands.flatMap((b, i) => (i > 0 && differsFromBelow(tree, bands, i) ? [b.lo - 1] : []))
+}
+
+/**
+ * Apply `edit` at one width. At 960 and wider it edits the widest band. Below 960 the edit
+ * counts from `width` down to the point below: when `width` is not a point yet it becomes
+ * one, so everything wider stays as it was. Each changed field carries down to the bands
+ * that followed it, as in `editAtSize`. The result carries `exactBreakpoints` (gone again
+ * when no breakpoints are left).
+ */
+export function editAtWidth(tree: LayoutTree, width: number, edit: (view: SizeView) => SizeView): LayoutTree {
+  const t = marked(toEditorBands(tree))
+  let bands = bandsOf(t)
+  let i = bands.length - 1
+  if (width <= MAX_POINT) {
+    const w = Math.max(0, Math.round(width))
+    i = bands.reduce((at, b, k) => (b.lo <= w ? k : at), 0)
+    if (bands[i + 1]?.lo !== w + 1) bands = [...bands.slice(0, i + 1), { lo: w + 1, view: bands[i]!.view }, ...bands.slice(i + 1)]
+  }
+  return writeBands(t, carryDown(t, bands, i, edit({ ...bands[i]!.view })))
+}
+
+/** Remove point `p`: the band below takes every field of the band above (carried down). Not a point ⇒ same reference. */
+export function removePoint(tree: LayoutTree, p: number): LayoutTree {
+  if (!pointsOf(tree).includes(p)) return tree
+  const t = tidyEditorTree(tree)
+  const bands = bandsOf(t)
+  const j = bands.findIndex(b => b.lo === p + 1)
+  if (j < 1) return tree
+  const edited = FIELDS.reduce((v, f) => RULES[f].take(v, bands[j]!.view), { ...bands[j - 1]!.view })
+  return writeBands(t, carryDown(t, bands, j - 1, edited))
+}
+
+/** Where point `from` lands when moved to `to`: rounded, between its neighbours and 320–959. Not a point ⇒ `from`. */
+function clampPoint(points: number[], from: number, to: number): number {
+  const k = points.indexOf(from)
+  if (k < 0) return from
+  const lo = Math.max(MIN_POINT, (points[k - 1] ?? MIN_POINT - 1) + 1)
+  const hi = Math.min(MAX_POINT, (points[k + 1] ?? MAX_POINT + 1) - 1)
+  return Math.min(hi, Math.max(lo, Math.round(to)))
+}
+
+/**
+ * Move point `from` to `to` (rounded), kept between its neighbour points and within
+ * 320–959. Only the point's width changes; each band keeps what it draws. Returns the
+ * new tree and the point it landed on. `from` not a point, or no move ⇒ same reference.
+ */
+export function movePoint(tree: LayoutTree, from: number, to: number): { tree: LayoutTree, point: number } {
+  const point = clampPoint(pointsOf(tree), from, to)
+  if (point === from) return { tree, point: from }
+  const t = tidyEditorTree(tree)
+  const bands = bandsOf(t).map(b => (b.lo === from + 1 ? { ...b, lo: point + 1 } : b))
+  return { tree: writeBands(t, bands), point }
 }
 
 /** `bp` with `collapsed` / `variants` limited to ids in `ids` (absent fields stay absent). */
