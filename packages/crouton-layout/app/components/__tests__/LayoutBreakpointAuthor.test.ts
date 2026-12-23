@@ -172,6 +172,34 @@ describe('LayoutBreakpointAuthor (#4853) — frame tree and controls', () => {
   })
 })
 
+describe('LayoutBreakpointAuthor (#5584) — a marked tree is edited as four sizes', () => {
+  // Exact widths 561 / 851 (#5576); this editor only knows the four sizes until 8b-4.
+  const marked: LayoutTree = {
+    renderer: 'panes',
+    root: pair([40, 60]),
+    breakpoints: [{ minWidth: 561, root: pair([50, 50]) }, { minWidth: 851, root: pair([60, 40]) }],
+    exactBreakpoints: true,
+  }
+
+  it('draws the four-size copy (480 / 720, no mark); opening emits nothing', async () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: marked, initialWidth: 800 }, global: globalWith(FrameStub) })
+    await nextTick()
+    const frameTree = w.findComponent(FrameStub).props('tree') as LayoutTree
+    expect(frameTree).not.toHaveProperty('exactBreakpoints')
+    expect(frameTree.breakpoints!.map(b => b.minWidth)).toEqual([480, 720])
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('an edit emits a four-size tree without the mark', async () => {
+    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: marked, initialWidth: 1200 }, global: globalWith(FrameStub) })
+    w.findComponent(FrameStub).vm.$emit('layoutChange', [], [70, 30])
+    const out = lastEmit(w)!
+    expect(out).not.toHaveProperty('exactBreakpoints')
+    for (const bp of out.breakpoints ?? []) expect([0, 480, 720, 960]).toContain(bp.minWidth)
+    expect((resolveLayoutAtWidth(prepareTiers(out), 960).root as { children: LayoutLeaf[] }).children.map(c => c.defaultSize)).toEqual([70, 30])
+  })
+})
+
 describe('LayoutBreakpointAuthor (#5560) — big to small', () => {
   const frame = (w: W) => w.findComponent(FrameStub)
   const widthsAt = (tree: LayoutTree, t: number) =>
