@@ -1,5 +1,6 @@
 // Team-based endpoint - requires @fyit/crouton-auth package
 // The resolveTeamAndCheckMembership utility handles team resolution and auth
+import { createError, defineEventHandler, readBody } from 'nuxt/server'
 import { reorderSiblingsMainAdmindocs } from '../../../../database/queries'
 import { requireCan } from '@fyit/crouton-auth/server/utils/team-auth'
 
@@ -10,10 +11,10 @@ export default defineEventHandler(async (event) => {
   const { team } = await requireCan(event, 'collections:manage')
   authTimer.end()
 
-  const body = await readBody(event)
+  const body = await readBody<{ updates?: { id: string, order: number }[] }>(event)
 
   // Validate input - expect array of { id, order }
-  if (!Array.isArray(body.updates)) {
+  if (!Array.isArray(body?.updates)) {
     throw createError({ status: 400, statusText: 'updates must be an array' })
   }
 

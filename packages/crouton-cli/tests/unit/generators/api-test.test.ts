@@ -211,9 +211,12 @@ describe('generateApiTest — Activité rule (#4766)', () => {
   const code = generateApiTest(baseData, null)
   const count = (s: string) => code.split(s).length - 1
 
-  it('mocks nitropack/runtime with a hoisted hookSpy and defines the useDB global', () => {
-    expect(code).toContain("vi.mock('nitropack/runtime'")
-    expect(code).toContain('useNitroApp: () => ({ hooks: { callHook: hookSpy } })')
+  it('mocks nuxt/server with a hoisted hookSpy and defines the useDB global', () => {
+    expect(code).toContain("vi.mock('nuxt/server'")
+    expect(code).toContain('useServerHooks: () => ({ callHook: hookSpy })')
+    expect(code).not.toContain('nitropack')
+    // the nuxt/server helpers are mocked, not globals (#5578)
+    expect(code).not.toMatch(/g\.(defineEventHandler|getQuery|getRouterParams|readBody|readValidatedBody|createError) =/)
     expect(code).toContain('const { hookSpy, whereSpy } = vi.hoisted(')
     expect(code).toMatch(/g\.useDB = \(\) => \(\{ select: \(\) => \(\{ from: \(\) => \(\{ where: /)
     expect(code).toContain("const COLLECTION = 'shopProducts'")
