@@ -3,12 +3,17 @@ import { isV1Base } from './pipeline-version.mjs'
 import { okAsk } from './ok-ask.mjs'
 import { stageForPath } from '../harness-stages.mjs'
 import { stages, unstaged } from '../../harness.config.mjs'
+import { isReviewRunning } from './build-review-check.mjs'
+
+// #5634: re-exported so the automerge workflow takes it from the import it already has.
+export { isReviewRunning }
 // The leaf merge rules for a PR the automerge workflow is about to merge (#3103) live in THIS FILE (#3491, #3461):
 //   decideReview()         who said yes (owner ok / build:approved on the reviewed head) — review only, no CI facts.
 //   decideLeafMerge()      preflight (red check, CI Gate, mergeable) + first-run rule + decideReview(); what today's workflow uses.
 //   decideV1()             the v1 answer for a PR into a v1 epic branch: review only, GitHub does the CI wait (#3501).
 //   mergeDecisionCheck()   the check-run payload for an answer (pass = success, wait = in_progress, never neutral).
 //   skipBeforeReads() / applySharedCodeHold()  the pre-read skips and the packages/ + workflows hold.
+//   applyReviewRunningHold()  a running "Build review" check on the head holds a merge (#5634)
 //   needsOwnerOk()         would the owner's `ok` be what merges this reviewed-go PR? (the build-review "Next" line, #4164)
 //
 //   (#3467) A merge commit after the owner's `ok` keeps the ok but may have resolved conflicts, so the PR
@@ -113,18 +118,25 @@ export function decideReview({ baseRef, headRef, labels = [], go, ownerHold = nu
   return baseRef === 'main' ? mainDecision(ctx) : epicDecision(ctx)
 }
 
-export function decideLeafMerge({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, countedReview, files, red = false, firstRun = [], ciGate, mergeableState }) {
+export function decideLeafMerge({ baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, countedReview, files, red = false, firstRun = [], ciGate, mergeableState, reviewRunning = false }) {
   const blocked = preflight({ baseRef, head: String(headRef), red, ciGate, mergeableState })
   if (blocked) return blocked
   const names = firstRun.join(', ')
   if (firstRun.length && !go?.go) return hold('first-run-no-ok', `first-run check ${names} waits for the owner's ok`)
   const r = decideReview({ baseRef, headRef, labels, go, ownerHold, headSha, headReview, countedReview, files })
-  if (r.merge && firstRun.length) return { ...r, reason: `${r.reason}; first-run check ${names} ignored after owner ok`, firstRun }
-  return r
+  const out = r.merge && firstRun.length ? { ...r, reason: `${r.reason}; first-run check ${names} ignored after owner ok`, firstRun } : r
+  return applyReviewRunningHold(out, { reviewRunning, baseRef, headRef, go, files, headSha })
+}
+
+// #5634: a running build review of the head holds a merge — only a `work-*` head, never the pocs-only early ok (#5002).
+export function applyReviewRunningHold(gate, { reviewRunning, baseRef, headRef, go, files, headSha = '' }) {
+  if (!gate?.merge || !reviewRunning || !String(headRef).startsWith('work-')) return gate
+  if (baseRef === 'main' && go?.go && isIncubatorOnly(files)) return gate
+  return hold('review-running', `a build review of ${String(headSha).slice(0, 8)} is still running — waits for its result`)
 }
 
 // #3461: the v1 answer. No red/ciGate/mergeableState: a required check built on this would otherwise wait on itself.
-export function decideV1({ draft, authorIsPipeline, baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, files, red = false } = {}) {
+export function decideV1({ draft, authorIsPipeline, baseRef, headRef, labels = [], go, ownerHold = null, headSha = '', headReview = { kind: 'pending' }, files, red = false, reviewRunning = false } = {}) {
   if (!isV1Base(baseRef)) return hold('not-v1-base', `base ${baseRef} is not a v1 epic branch`)
   const s = skipBeforeReads({ draft, authorIsPipeline, baseRef, headRef })
   if (s.code === 'draft') return hold('draft', 'draft sign-off PR — waits until the owner marks it ready')
@@ -135,7 +147,7 @@ export function decideV1({ draft, authorIsPipeline, baseRef, headRef, labels = [
   const r = decideReview({ baseRef, headRef, labels, go, ownerHold, headSha, headReview })
   if (r.code === 'no-review' && ownerHold?.at) return hold('owner-held', `held for the owner after the build review (${ownerHold.kind})`)
   if (r.merge && !Array.isArray(files)) return { ...hold('need-files', 'needs the PR file list for the shared-code hold'), needFiles: true }
-  return applySharedCodeHold(r, { baseRef, labels, files, go })
+  return applyReviewRunningHold(applySharedCodeHold(r, { baseRef, labels, files, go }), { reviewRunning, baseRef, headRef, go, files, headSha })
 }
 
 // #3491: the pre-read skips of automerge-epic-subpr.yml L248-254, in the same order.

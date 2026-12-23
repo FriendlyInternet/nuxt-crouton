@@ -216,6 +216,19 @@ test('unknown gate code → the merge sweep held it (<code>)', () => {
   assert.equal(okSweepAnswer(f), 'skipped:the merge sweep held it (something-new)')
 })
 
+// covers: T9 (#5634) — a review-running hold answers the `ok` with "kept, a build review is still running"
+test('5634 T9: review-running hold (non-v1 and v1) → note with the review-running sentence', () => {
+  const RUNNING = okReviewWaitText({ code: 'review-running', n: 7 })
+  assert.ok(RUNNING)
+  assert.match(RUNNING, /#7/)
+  assert.match(RUNNING, /kept/)
+  assert.notEqual(RUNNING, NEEDS_APPROVED)
+  const gate = decideLeafMerge({ baseRef: 'main', headRef: 'work-7', labels: [], go: GO, headSha: 'abc12345', headReview: { kind: 'other' }, files: ['scripts/x.mjs'], red: false, firstRun: [], ciGate: 'success', mergeableState: 'clean', reviewRunning: true })
+  assert.equal(gate.code, 'review-running')
+  assert.equal(okSweepAnswer({ ...toMain({ review: { headReview: { kind: 'other' } } }), gate }), `note:${RUNNING}`)
+  assert.equal(okSweepAnswer(v1({ answer: { merge: false, code: 'review-running', reason: 'running' }, auto: 'none' })), `note:${RUNNING}`)
+})
+
 test('every answer is one of did:/skipped:/note: and never empty', () => {
   const all = [okSweepAnswer({}), okSweepAnswer(leaf()), okSweepAnswer(v1()), okSweepAnswer(toMain({ checks: { checkState: 'pending' } }))]
   for (const a of all) assert.match(a, /^(did|skipped|note):.+/)
