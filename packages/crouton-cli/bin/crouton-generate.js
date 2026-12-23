@@ -468,6 +468,15 @@ const main = defineCommand({
     'scaffold-app': scaffoldAppCmd,
     'db-pull': dbPullCmd,
   },
+  // An option a command doesn't know stops it before it does anything (#5554). citty runs this
+  // with the full argv before it picks the subcommand; `--help` and a lone `--version` never get here.
+  async setup({ rawArgs }) {
+    const { checkCommandOptions } = await tsImport(join(__dirname, '..', 'lib', 'utils', 'unknown-options.ts'))
+    const message = checkCommandOptions(main.subCommands, rawArgs, 'crouton')
+    if (!message) return
+    consola.error(message)
+    process.exit(1)
+  },
 })
 
 runMain(main)

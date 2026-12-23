@@ -95,6 +95,8 @@ Use this skill when the user mentions:
 | `--tests` | Also emit the per-collection tests — schema-smoke (#785) + API route handler test (#791); off by default (#2286) |
 | `--dry-run` | Preview without writing |
 
+An option a command doesn't know (e.g. `--dryrun`) stops it with exit 1 and names the closest one; nothing is written (#5554).
+
 ### Field Types
 
 | User Says | Schema Type | Example |
