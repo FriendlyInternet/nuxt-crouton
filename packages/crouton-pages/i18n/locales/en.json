@@ -226,6 +226,7 @@
         "groupBy": "Group By",
         "groupByHelp": "Group items by a reference field (e.g. category). Items are grouped by the referenced record's title.",
         "groupByPlaceholder": "e.g. category",
+        "itemsShown": "Items shown",
         "selectCollection": "Select a collection...",
         "filterShow": "Show",
         "filterAll": "All items",

@@ -4,7 +4,9 @@
   "smoke": {
     "reads": [
       { "path": "/test1/en/topics", "expectStatus": 200, "expectIncludes": " lang=\"en\"" },
+      { "path": "/test1/en/topics", "expectStatus": 200, "expectIncludes": "Library" },
       { "path": "/test1/fr/topics", "expectStatus": 200, "expectIncludes": " lang=\"fr\"" },
+      { "path": "/test1/fr/topics", "expectStatus": 200, "expectIncludes": "Bibliothèque" },
       { "path": "/test1/es/topics", "expectStatus": 200, "expectIncludes": " lang=\"es\"" },
       { "path": "/test1/it/topics", "expectStatus": 200, "expectIncludes": " lang=\"it\"" },
       { "path": "/test1/fr/library/nature", "expectStatus": 200, "expectIncludes": "promenades-en-foret" },

@@ -1,16 +1,16 @@
 /**
- * Big-to-small size editing (#5560) — the editor's rule on top of the saved
- * min-width format (`layout-responsive.ts`, unchanged).
+ * Big-to-small editing (#5560, exact widths #5577) — the editor's rule on top of the
+ * saved min-width format (`layout-responsive.ts`, unchanged).
  *
- * « Très large » (960) is the base. An edit at a size counts for that size and the
- * smaller sizes that had nothing of their own, per field: widths, folds, variants
- * and collapse style each follow their own chain. A bigger size is never touched.
+ * 960 and wider is the base. An edit at a width counts from that width down to the next
+ * smaller point, and for the smaller bands that had nothing of their own, per field:
+ * widths, folds, variants and collapse style each follow their own chain. Anything wider
+ * is never touched.
  *
  * Internally every function works on "bands": the layout resolved at each band edge,
- * ascending from 0 — the four tiers for `editAtSize` / `sizesWithOwn` / `resetSize`, the
- * tree's own `layoutBands` for `rewriteUnchanged`, and the exact-width editor tree
- * (`toEditorBands`) for the points functions (#5577: `pointsOf`, `editAtWidth`,
- * `removePoint`, `movePoint`; a point `p` is a checkpoint `minWidth: p + 1`). The result
+ * ascending from 0 — the tree's own `layoutBands` for `rewriteUnchanged`, and the
+ * exact-width editor tree (`toEditorBands`) for the points functions (`pointsOf`,
+ * `editAtWidth`, `removePoint`, `movePoint`; a point `p` is a checkpoint `minWidth: p + 1`). The result
  * is written back in today's format — `tree.root` carries the smallest band's widths, and
  * a checkpoint holds only the fields that differ from the band below. No differences ⇒ no
  * `breakpoints` key. Every other key of the tree is kept.
@@ -19,7 +19,7 @@
  */
 import type { LayoutBreakpoint, LayoutCollapseStyle, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE } from '@fyit/crouton-core/app/types/layout'
-import { ALL_TIERS, isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands, type LayoutTier } from './layout-responsive'
+import { isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands } from './layout-responsive'
 
 /** The layout as one size draws it. */
 export interface SizeView {
@@ -147,11 +147,6 @@ function bandsOf(tree: LayoutTree): Band[] {
   return bandsAt(tree, layoutBands(tree))
 }
 
-/** The layout resolved at each of the four sizes (the four-size editor's view). */
-function viewsOf(tree: LayoutTree): Band[] {
-  return bandsAt(tree, ALL_TIERS)
-}
-
 /** Does band `i` differ from band `i - 1` in any field? */
 function differsFromBelow(tree: LayoutTree, bands: Band[], i: number): boolean {
   return FIELDS.some(f => !RULES[f].same(bands[i]!.view, bands[i - 1]!.view, tree))
@@ -242,31 +237,6 @@ function carryDown(tree: LayoutTree, before: Band[], i: number, edited: SizeView
 }
 
 /**
- * Apply `edit` to the view at `tier`; each field it changed carries down to the smaller
- * sizes that followed `tier` for that field. Bigger sizes are never touched.
- */
-export function editAtSize(tree: LayoutTree, tier: LayoutTier, edit: (view: SizeView) => SizeView): LayoutTree {
-  const before = viewsOf(tree)
-  const i = ALL_TIERS.indexOf(tier)
-  return writeBands(tree, carryDown(tree, before, i, edit({ ...before[i]!.view })))
-}
-
-/** The sizes that differ from their next bigger size (960 never). */
-export function sizesWithOwn(tree: LayoutTree): LayoutTier[] {
-  const views = viewsOf(tree)
-  return ALL_TIERS.filter((_t, i) => i < ALL_TIERS.length - 1 && differsFromBelow(tree, views, i + 1)) as LayoutTier[]
-}
-
-/** `tier` follows the next bigger size again, per field; smaller sizes that followed it go along. 960: no-op. */
-export function resetSize(tree: LayoutTree, tier: LayoutTier): LayoutTree {
-  const i = ALL_TIERS.indexOf(tier)
-  if (i >= ALL_TIERS.length - 1) return tree
-  const before = viewsOf(tree)
-  const edited = FIELDS.reduce((v, f) => RULES[f].take(v, before[i + 1]!.view), { ...before[i]!.view })
-  return writeBands(tree, carryDown(tree, before, i, edited))
-}
-
-/**
  * The same layout in the tidy form, on the tree's own bands: only real differences kept.
  * An unmarked tree keeps its four sizes; a marked one its exact edges and the mark. Changes no width.
  */
@@ -299,7 +269,7 @@ export function pointsOf(tree: LayoutTree): number[] {
  * Apply `edit` at one width. At 960 and wider it edits the widest band. Below 960 the edit
  * counts from `width` down to the point below: when `width` is not a point yet it becomes
  * one, so everything wider stays as it was. Each changed field carries down to the bands
- * that followed it, as in `editAtSize`. The result carries `exactBreakpoints` (gone again
+ * that followed it for that field. The result carries `exactBreakpoints` (gone again
  * when no breakpoints are left).
  */
 export function editAtWidth(tree: LayoutTree, width: number, edit: (view: SizeView) => SizeView): LayoutTree {

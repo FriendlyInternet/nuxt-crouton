@@ -13,6 +13,7 @@
  * />
  */
 import type { PageUnsavedChange } from '../../utils/page-unsaved'
+import { pageUnsavedFieldLabelKey } from '../../utils/page-unsaved'
 
 interface Props {
   /** The unsaved changes (`listPageUnsavedChanges`) */
@@ -36,14 +37,9 @@ function restoredDate(value: string | number): string {
   return new Date(value).toLocaleString(locale.value, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-// Field → label key; most fields have a `pages.fields.<field>` label
-const FIELD_LABEL_KEYS: Record<string, string> = {
-  parentId: 'pages.fields.parent',
-  hideNav: 'pages.editor.chromeHideNav',
-  hideAuthControls: 'pages.editor.chromeHideAuth',
-}
+// Field → label key from the shared map (`PAGE_UNSAVED_FIELD_LABELS`)
 function fieldLabel(field: string): string {
-  return t(FIELD_LABEL_KEYS[field] ?? `pages.fields.${field}`)
+  return t(pageUnsavedFieldLabelKey(field))
 }
 </script>
 

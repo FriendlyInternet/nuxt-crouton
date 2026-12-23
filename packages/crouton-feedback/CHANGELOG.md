@@ -1,5 +1,13 @@
 # @fyit/crouton-feedback
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [9e492fa]
+- Updated dependencies [e2f9409]
+  - @fyit/crouton-auth@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @fyit/crouton-i18n
 
+## 0.2.3
+
+### Patch Changes
+
+- 88d9cce: `--no-db`, `--no-translations` and `--no-auto-merge` now work, on both `generate` and `config` (the camelCase forms `--noDb`, `--noTranslations`, `--noAutoMerge` still do). Scripts that already pass the dashed forms will see them take effect.
+- 9e492fa: Admin user actions sent without a body now answer 400 instead of crashing, and the server code typechecks on Nitro v3 as well as Nitro v2.
+- 3cf99aa: Removed the `crouton-i18n-seed` command and the development-only `POST /api/seed/translations-ui` address. The command could not write to an app (it never signed in), and apps read their locale files without it.
+- Updated dependencies [0b56892]
+- Updated dependencies [fa64e81]
+- Updated dependencies [9e492fa]
+- Updated dependencies [e2f9409]
+  - @fyit/crouton-core@0.2.3
+  - @fyit/crouton-auth@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

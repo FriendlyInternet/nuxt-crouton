@@ -226,6 +226,7 @@
         "groupBy": "Groeperen op",
         "groupByHelp": "Groepeer items op een referentieveld (bijv. categorie). Items worden gegroepeerd op de titel van het gerefereerde record.",
         "groupByPlaceholder": "bijv. categorie",
+        "itemsShown": "Getoonde items",
         "selectCollection": "Selecteer een collectie...",
         "filterShow": "Toon",
         "filterAll": "Alle items",
