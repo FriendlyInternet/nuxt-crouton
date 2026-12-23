@@ -6,6 +6,8 @@ import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
 import { livePagePreview } from '../../utils/page-preview'
+import { collabContentForSave, planLiveCopyFill, savedForCompare } from '../../utils/live-copy-html'
+import type { Schema } from '@tiptap/pm/model'
 import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
  * Workspace Editor - Inline Page Editor
@@ -119,9 +121,18 @@ try {
   // Collab package not installed
 }
 
+// Stored HTML on a co-editing site (#5660): `fillSchema` comes from a hidden real editor
+// (Editor/SchemaProbe.vue, mounted only while `needsSchema`). `liveCopyHeld` = a language
+// can't be converted, so this load runs without the live copy: the editor shows the stored
+// text read-only with the #5615 warning, and Save keeps it.
+const liveCopyHeld = ref(false)
+const needsSchema = ref(false)
+const fillSchema = shallowRef<Schema | null>(null)
+
 // Collab connection for CroutonI18nInput. Once the live copy has loaded it stays attached
 // while the connection is gone, so the editor is never replaced (#5620).
-const { liveCopy: collabForI18n, connected: liveConnected } = useLiveCopy(collabLocalizedContent, collabRoomIdForContent, getCurrentUser)
+const { liveCopy: rawLiveCopy, connected: liveConnected } = useLiveCopy(collabLocalizedContent, collabRoomIdForContent, getCurrentUser)
+const collabForI18n = computed(() => liveCopyHeld.value ? undefined : rawLiveCopy.value)
 
 // Fetch all pages for parent selector
 const { items: allPages, pending: pagesPending } = await useCollectionQuery('pagesPages')
@@ -194,12 +205,13 @@ watch(
       contentReady.value = true
       return
     }
+    liveCopyHeld.value = false
     const pageData = await loadRecord(newId)
     if (!pageData) return // loadError is set; the error state renders
     contentReady.value = false
     // Initialize collab content if available
     if (collabLocalizedContent && pageData.translations) {
-      const translations = pageData.translations as Record<string, { content?: string }>
+      const translations = pageData.translations as Record<string, { content?: unknown }>
 
       // Fill once per load and never force: a reconnect must not refill or
       // replace the room, or two open windows double the page (#3983).
@@ -210,20 +222,8 @@ watch(
         (synced) => {
           if (synced && !filled) {
             filled = true
-            for (const [loc, data] of Object.entries(translations)) {
-              if (data?.content) {
-                try {
-                  const contentJson = typeof data.content === 'string'
-                    ? JSON.parse(data.content)
-                    : data.content
-                  collabLocalizedContent.setContentJson(loc, contentJson)
-                } catch {
-                  // Failed to parse content
-                }
-              }
-            }
-            contentReady.value = true
             stopFill?.()
+            fillLiveCopy(newId, translations)
           }
         },
         { immediate: true }
@@ -235,6 +235,33 @@ watch(
   },
   { immediate: true }
 )
+
+// Fill the live copy from the stored translations — JSON as is, HTML converted with a
+// real editor's schema (#5660). The content editor waits (contentReady) until this is done,
+// so an empty editable live copy is never shown.
+async function fillLiveCopy(pageId: string, translations: Record<string, { content?: unknown }>) {
+  const hasContent = (loc: string) => !!collabLocalizedContent?.hasContent?.(loc)
+  let plan = planLiveCopyFill(translations, fillSchema.value, hasContent)
+  if (plan.needsSchema) {
+    needsSchema.value = true
+    await new Promise<void>((resolve) => {
+      const stop = watch(fillSchema, (schema) => {
+        if (!schema) return
+        stop()
+        resolve()
+      }, { immediate: true })
+    })
+    plan = planLiveCopyFill(translations, fillSchema.value, hasContent)
+  }
+  // Another page was opened while waiting: this load is gone
+  if (props.pageId !== pageId) return
+  if (!plan.needsSchema) {
+    if (plan.held) liveCopyHeld.value = true
+    else for (const { locale: loc, doc } of plan.fills) collabLocalizedContent.setContentJson(loc, doc)
+  }
+  needsSchema.value = false
+  contentReady.value = true
+}
 
 // Computed values
 const selectedPageType = computed(() => getPageType(state.value.pageType) as any)
@@ -272,12 +299,8 @@ const isBinderPage = computed(() => selectedPageType.value?.fullId === 'pages:co
 async function handleSubmit() {
   // Live collab fragments (locale → TipTap JSON) win over the form's content while the
   // block editor is open; the record takes them as plain data.
-  const collabContent = collabLocalizedContent && showBlockEditor.value
-    ? Object.fromEntries(
-        collabLocalizedContent.getActiveFragments()
-          .map(({ locale: loc }: { locale: string }) => [loc, collabLocalizedContent.getContentJson(loc)]),
-      )
-    : null
+  // Nothing while the live copy is held (#5660): Save keeps the stored text.
+  const collabContent = collabContentForSave({ held: liveCopyHeld.value, showBlockEditor: showBlockEditor.value, source: collabLocalizedContent })
 
   const result = await saveRecord({ showBlockEditor: showBlockEditor.value, isRegularPage: isRegularPage.value, collabContent })
   if (!result.ok) {
@@ -370,7 +393,8 @@ watch(
 const isContentUnsaved = computed(() => {
   void liveTick.value
   if (!collabForI18n.value || !contentReady.value || !showBlockEditor.value) return false
-  return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedContent(editingLocale.value))
+  // Stored HTML is compared as the converted doc the live copy was filled with (#5660)
+  return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedForCompare(savedContent(editingLocale.value), fillSchema.value))
 })
 const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
 
@@ -517,7 +541,14 @@ const hasAI = hasApp('ai')
 // Build a preview page object from current form state + live (unsaved) Yjs content.
 // Re-reads on drawer open and on every live change while open (#5198).
 const previewLive = computed(() => showPreview.value || moreSheet.value === 'preview')
-const previewPage = livePagePreview({ state, collab: collabLocalizedContent, showBlockEditor, showPreview: previewLive, liveTick })
+// While the live copy is held (#5660) the preview shows the stored text, not the empty live copy
+const previewCollab = collabLocalizedContent
+  ? {
+      getActiveFragments: () => liveCopyHeld.value ? [] : collabLocalizedContent.getActiveFragments(),
+      getContentJson: (loc: string) => collabLocalizedContent.getContentJson(loc),
+    }
+  : null
+const previewPage = livePagePreview({ state, collab: previewCollab, showBlockEditor, showPreview: previewLive, liveTick })
 
 // Build public URL for the current page (used by "Open in public" button).
 // Resolves the canonical nested path (/{team}/{locale}/{parent}/{child}) via
@@ -547,6 +578,9 @@ defineExpose({ state })
 
 <template>
   <div class="h-full flex flex-col">
+    <!-- Hidden real editor that hands out the schema stored HTML is converted with (#5660) -->
+    <CroutonPagesEditorSchemaProbe v-if="needsSchema" @schema="fillSchema = $event" />
+
     <!-- Loading state -->
     <div v-if="isLoading" class="flex-1 flex items-center justify-center">
       <div class="text-center">
