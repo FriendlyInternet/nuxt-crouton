@@ -132,14 +132,14 @@ describe('CroutonEditorBlocks while live editing attaches (#4453)', () => {
     expect(waiting.attributes('data-extensions')).toBe('0')
 
     release()
-    await settle()
-
-    const ready = wrapper.find('[data-ueditor]')
-    expect(ready.exists()).toBe(true)
-    expect(ready.classes()).not.toContain('invisible')
-    expect(ready.attributes('aria-hidden')).toBeUndefined()
-    expect(wrapper.find('[role=status]').exists()).toBe(false)
-    expect(Number(ready.attributes('data-extensions'))).toBeGreaterThan(0)
+    await vi.waitFor(() => {
+      const ready = wrapper.find('[data-ueditor]')
+      expect(ready.exists()).toBe(true)
+      expect(ready.classes()).not.toContain('invisible')
+      expect(ready.attributes('aria-hidden')).toBeUndefined()
+      expect(wrapper.find('[role=status]').exists()).toBe(false)
+      expect(Number(ready.attributes('data-extensions'))).toBeGreaterThan(0)
+    }, { timeout: 3000 })
   })
 
   it('T2 — the waiting editor is read-only even after the check has passed', async () => {
@@ -152,8 +152,7 @@ describe('CroutonEditorBlocks while live editing attaches (#4453)', () => {
     expect(wrapper.find('[data-ueditor]').attributes('data-editable')).toBe('false')
 
     release()
-    await settle()
-    expect(wrapper.find('[data-ueditor]').attributes('data-editable')).toBe('true')
+    await vi.waitFor(() => expect(wrapper.find('[data-ueditor]').attributes('data-editable')).toBe('true'), { timeout: 3000 })
   })
 })
 

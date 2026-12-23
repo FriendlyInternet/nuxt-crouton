@@ -182,6 +182,20 @@ test('S8 a run left in_progress with a conclusion before T → skipped; a run re
   assert.deepEqual(r.prs, [2])
 })
 
+// covers: T10 (#5634) — an unfinished Build review check that expired before T no longer keeps the PR
+test('5634 T10 expired Build review (T-40 min) → skipped; T-20 min → kept; same name by another app → kept', async () => {
+  const M = 60 * 1000
+  const review = (startMs, slug = 'nuxt-harness') => ({ name: 'Build review', app: { slug }, status: 'in_progress', conclusion: null, started_at: iso(startMs), completed_at: null })
+  const Tms = NOW - H
+  const { github } = fakeGithub({ branches: { 'epic/9-x': 'b1' }, runs: {
+    sha1: [doneRun(), review(Tms - 40 * M)],
+    sha2: [doneRun(), review(Tms - 20 * M)],
+    sha3: [doneRun(), review(Tms - 40 * M, 'other')],
+  } })
+  const r = await pick(github, [pr(1), pr(2), pr(3)], stampOf({ 'epic/9-x': 'b1' }))
+  assert.deepEqual(r.prs, [2, 3])
+})
+
 test('S9 listForRef throws for one PR → that PR kept, the others decided normally', async () => {
   const { github } = fakeGithub({ branches: { 'epic/9-x': 'b1' }, runs: { sha2: new Error('502') } })
   const r = await pick(github, [pr(1), pr(2), pr(3)], stampOf({ 'epic/9-x': 'b1' }))

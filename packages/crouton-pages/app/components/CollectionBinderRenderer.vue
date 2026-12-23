@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
-import { binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
+import { binderItemSegment, binderListSlug, buildBinderBasePath, buildBinderItemPath } from '../utils/page-path'
 import { resolveItemSeo } from '../utils/item-seo'
 import { binderListParams, binderShowsItem, buildBinderGroups, listOf, type BinderGroup } from '../utils/binder-groups'
 /**
@@ -153,7 +153,7 @@ const hasGroups = computed(() => groupByField.value && groupedItems.value.length
 
 // ── ITEM DETAIL MODE ───────────────────────────────────────────────────────
 
-const { data: detailItem, status: detailStatus } = await useFetch<Record<string, any> | null>(() => {
+const { data: detailItem, status: detailStatus, refresh: refreshDetail } = await useFetch<Record<string, any> | null>(() => {
   if (!isItemView.value || !apiPath.value || !binderItemId.value) return null as any
   if (isPublicContext.value && teamSlug?.value && collectionName.value) {
     return `/api/public/${teamSlug.value}/${collectionName.value}/${binderItemId.value}`
@@ -184,16 +184,39 @@ const detailComponent = computed(() => {
 })
 
 const isLoading = computed(() => {
-  if (isItemView.value) return detailStatus.value === 'pending'
+  // A reload after a save keeps the item on screen (#4409): spinner only with no item yet
+  if (isItemView.value) return detailStatus.value === 'pending' && !detailItem.value
   return listStatus.value === 'pending'
 })
 
 // An item this binder's filter does not show is treated like a missing one (#4426):
 // the server cannot check a non-public binder over a collection outside its query list.
+// A failed load (the public item route answers 404, e.g. after unpublishing) too (#4409).
 const isOrphaned = computed(() =>
-  isItemView.value && detailStatus.value === 'success'
-  && (!detailItem.value || !binderShowsItem(props.page.config, detailItem.value))
+  isItemView.value && (detailStatus.value === 'error' || (detailStatus.value === 'success'
+    && (!detailItem.value || !binderShowsItem(props.page.config, detailItem.value))))
 )
+
+// After the record form saves this item (#4409): reload it by id (PublicPage's own
+// refresh would ask for the old address), then follow a changed address. Not
+// awaited — the form's save awaits this hook, so an error here would read as a
+// failed save.
+if (isItemView.value) {
+  useMutationListener((e) => {
+    if (e.operation !== 'update' || e.collection !== collectionName.value) return
+    if (String(e.itemId) !== String(binderItemId.value)) return
+    const before = detailItem.value ? binderItemSegment(detailItem.value, itemLinkOpts.value) : null
+    void refreshDetail().then(() => {
+      if (isOrphaned.value || !detailItem.value) return
+      const after = binderItemSegment(detailItem.value, itemLinkOpts.value)
+      if (before && after !== before) {
+        return navigateTo(buildBinderItemPath(binderBasePath.value, detailItem.value, itemLinkOpts.value), { replace: true })
+      }
+    }).catch((err) => {
+      console.error('[crouton-pages] reloading the item after save failed', err)
+    })
+  })
+}
 // The item as drawn: never a hidden one, so its fields never reach the page or the head
 const shownItem = computed(() => isOrphaned.value ? null : detailItem.value)
 const { t, tContent } = useT()

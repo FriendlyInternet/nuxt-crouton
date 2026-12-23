@@ -20,7 +20,7 @@ const jsonColumn = customType<any>({
     return JSON.stringify(value)
   },
 })
-// Note: This collection has translatable fields: title, summary, slug
+// Note: This collection has translatable fields: title, summary, slug, body
 // Translations are stored in a JSON field without indexes for performance baseline
 
 export const mainArticles = sqliteTable('main_articles', {
@@ -33,6 +33,7 @@ export const mainArticles = sqliteTable('main_articles', {
   topic: text('topic').notNull(),
   position: integer('position'),
   slug: text('slug'),
+  body: text('body'),
   // Note: No indexes on translations - measure performance first
   // Add indexes only if queries exceed 50ms with real data
   translations: jsonColumn('translations').$type<{
@@ -40,6 +41,7 @@ export const mainArticles = sqliteTable('main_articles', {
       title?: string
       summary?: string
       slug?: string
+      body?: string
     }
   }>(),
 

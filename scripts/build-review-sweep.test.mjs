@@ -56,6 +56,25 @@ test('(i) our bot\'s ok-released note for the head sha skips the 15-minute wait'
   assert.equal(run({ checks: gate({ completed_at: '2026-11-02T11:59:00Z', conclusion: 'failure' }), comments: [note('X')] }), false)
   assert.equal(run({ checks: young, comments: [note('X'), { body: '<!-- build-review-sweep:X -->', created_at: '2026-11-02T11:59:40Z', user }] }), false)
 })
+// covers: T1 (#5631) — an ok-released note posted before CI Gate finished no longer skips the 15-minute wait
+test('(k) an ok-released note from before the gate finished waits the 15 minutes; one after it still skips them', () => {
+  const note = (at) => ({ body: '<!-- ok-released:X -->\n<!-- pipeline-note -->', created_at: at, user })
+  const early = note('2026-11-02T11:40:00Z')
+  // gate finished 30 s ago, note before it → no dispatch
+  assert.equal(run({ checks: gate({ completed_at: '2026-11-02T11:59:30Z' }), comments: [early] }), false)
+  // same note, gate finished 16 min ago, no verdict → dispatch
+  assert.equal(run({ checks: gate({ completed_at: '2026-11-02T11:44:00Z' }), comments: [early] }), true)
+  // (T2, keeps #5002) note after the gate, no verdict, no running check → dispatch at once
+  assert.equal(run({ checks: gate({ completed_at: '2026-11-02T11:59:00Z' }), comments: [note('2026-11-02T11:59:20Z')] }), true)
+})
+// covers: T3 (#5631) — no dispatch while our App's Build review check runs (expires after 35 min)
+test('(l) a running Build review check of our App holds the dispatch until it is 35 minutes old', () => {
+  const g = gate({ completed_at: '2026-11-02T11:59:00Z' })
+  const comments = [{ body: '<!-- ok-released:X -->', created_at: '2026-11-02T11:59:20Z', user }]
+  const review = (started) => ({ name: 'Build review', status: 'in_progress', conclusion: null, started_at: started, app: { slug: 'nuxt-harness' } })
+  assert.equal(run({ checks: [...g, review('2026-11-02T11:55:00Z')], comments }), false)
+  assert.equal(run({ checks: [...g, review('2026-11-02T11:24:00Z')], comments }), true)
+})
 test('(j) mayNeedReview: young green gate → true; pending gate, draft or non-bot → false', () => {
   assert.equal(mayNeedReview({ pr: pr(), checks: gate({ completed_at: '2026-11-02T11:59:00Z' }) }), true)
   assert.equal(mayNeedReview({ pr: pr(), checks: gate({ status: 'in_progress', conclusion: null }) }), false)

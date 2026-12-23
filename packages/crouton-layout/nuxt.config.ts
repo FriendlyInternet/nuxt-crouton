@@ -42,7 +42,10 @@ export default defineNuxtConfig({
       {
         path: join(currentDir, 'app/components'),
         prefix: 'Crouton',
-        global: true
+        global: true,
+        // Test harness entries (`__tests__/live/*.entry.ts`) import Nuxt UI's vue-plugin and are
+        // bundled by the tests only — never scan them into the app build.
+        ignore: ['**/__tests__/**']
       }
     ]
   },

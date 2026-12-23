@@ -11,6 +11,7 @@
 # pack-check can't: a file missing from a layer folder (pack-check only sees that the folder exists).
 #
 # Called by release.yml before every publish (#3395). Logic lives in scripts/clean-room.mjs.
+# Runs twice: on the repo's pinned pnpm and on pnpm 12, which a newcomer may already have (#5624).
 name: Clean room
 
 on:
@@ -25,9 +26,13 @@ env:
 
 jobs:
   clean-room:
-    name: Clean-room install
+    name: Clean-room install (pnpm ${{ matrix.pnpm }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pnpm: [repo, '12']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup pnpm
@@ -67,11 +72,31 @@ jobs:
             echo "published $(basename "$t")"
           done
 
+      # The newcomer's pnpm (#5624). Installed outside the checkout and put first on PATH; the
+      # repo install and pack above already ran on the repo's pinned pnpm.
+      - name: Install the newcomer's pnpm
+        if: matrix.pnpm != 'repo'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pnpm-${{ matrix.pnpm }}" "pnpm@${{ matrix.pnpm }}" --registry https://registry.npmjs.org/
+          echo "$RUNNER_TEMP/pnpm-${{ matrix.pnpm }}/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Run from $RUNNER_TEMP so the repo's packageManager field can't get in the way.
+      - name: Show which pnpm the clean room uses
+        working-directory: ${{ runner.temp }}
+        run: |
+          v=$(pnpm --version)
+          echo "clean room runs on pnpm $v"
+          if [ "${{ matrix.pnpm }}" != repo ]; then
+            case "$v" in "${{ matrix.pnpm }}".*) ;; *) echo "::error::wanted pnpm ${{ matrix.pnpm }}, got $v"; exit 1;; esac
+          fi
+
       - name: Run the newcomer commands in an empty folder
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           npm_config_registry: http://localhost:4873/
+          pnpm_config_registry: http://localhost:4873/
           npm_config_store_dir: ${{ runner.temp }}/clean-store
+          pnpm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: |
           set -o pipefail
@@ -90,7 +115,9 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           npm_config_registry: http://localhost:4873/
+          pnpm_config_registry: http://localhost:4873/
           npm_config_store_dir: ${{ runner.temp }}/clean-store
+          pnpm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
           CLEAN_ROOM_REGISTRY: http://localhost:4873/
           CLEAN_ROOM_STORE: ${{ runner.temp }}/clean-store
@@ -100,7 +127,9 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           npm_config_registry: http://localhost:4873/
+          pnpm_config_registry: http://localhost:4873/
           npm_config_store_dir: ${{ runner.temp }}/clean-store
+          pnpm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: |
           app=$(cat "$RUNNER_TEMP/clean-room-appdir")
@@ -114,7 +143,9 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           npm_config_registry: http://localhost:4873/
+          pnpm_config_registry: http://localhost:4873/
           npm_config_store_dir: ${{ runner.temp }}/clean-store
+          pnpm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: node scripts/clean-room.mjs generate "$(cat "$RUNNER_TEMP/clean-room-appdir")"
 
@@ -123,7 +154,9 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           npm_config_registry: http://localhost:4873/
+          pnpm_config_registry: http://localhost:4873/
           npm_config_store_dir: ${{ runner.temp }}/clean-store
+          pnpm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: |
           app=$(cat "$RUNNER_TEMP/clean-room-appdir")
@@ -138,7 +171,9 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
           npm_config_registry: http://localhost:4873/
+          pnpm_config_registry: http://localhost:4873/
           npm_config_store_dir: ${{ runner.temp }}/clean-store
+          pnpm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: |
           app=$(cat "$RUNNER_TEMP/clean-room-appdir")
@@ -154,7 +189,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: clean-room-dev-log
+          name: clean-room-dev-log-pnpm-${{ matrix.pnpm }}
           path: |
             ${{ runner.temp }}/dev.log
             ${{ runner.temp }}/init.log

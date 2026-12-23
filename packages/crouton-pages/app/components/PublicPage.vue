@@ -205,12 +205,18 @@ watchEffect(() => {
 
 // --- Inline editing ---
 
-// Who may edit this page: `pages:edit` (#4105). Browser-only — the HTML may sit
+// A binder item page (#4409): the server put the item's id in config.binderItemId;
+// `page` is still the binder (list) page. The pencil edits the item there.
+const isItemPage = computed(() => !!page.value?.config?.binderItemId && !!page.value?.config?.collection)
+
+// Who may edit this page: `pages:edit` (#4105); on an item page `collections:manage`
+// (#4409). One question per page — useCan builds its key once and `page` is loaded
+// above, so the action is picked once here. Browser-only — the HTML may sit
 // in a cache, so a server-resolved permission must not be baked into it.
 // (useCan may not be available if the auth package is not installed.)
 let canEdit: Readonly<{ value: boolean }> = ref(false)
 try {
-  canEdit = useCan('pages:edit', { server: false })
+  canEdit = useCan(isItemPage.value ? 'collections:manage' : 'pages:edit', { server: false })
 } catch {
   // Auth package not installed or useCan unavailable
 }
@@ -236,6 +242,17 @@ function startEditing() {
   isEditing.value = true
 }
 
+// The nav pencil only (#4409): the item's record form on an item page, the page
+// editor everywhere else. The draft bar's Edit keeps calling startEditing().
+function editFromNav() {
+  if (isItemPage.value) {
+    const config = page.value!.config!
+    useCrouton().open('update', String(config.collection), [String(config.binderItemId)])
+    return
+  }
+  startEditing()
+}
+
 // Contribute the "edit this page" pencil to the nav pill (replaces the old
 // floating FAB). Client-side registration — actions carry functions, so they
 // must not be serialized through SSR. Visibility tracks admin + not-editing +
@@ -243,12 +260,16 @@ function startEditing() {
 const { register: registerNavAction } = useCroutonNavPill()
 let offNavAction: (() => void) | null = null
 onMounted(() => {
+  // On an item page `page` is fixed for this component's lifetime
+  const label = isItemPage.value
+    ? useCollectionFormLabel().formTitle('update', String(page.value!.config!.collection))
+    : t('pages.admin.editPage', 'Edit Page')
   offNavAction = registerNavAction({
     id: 'pages:edit-page',
     icon: 'i-lucide-pencil',
-    label: t('pages.admin.editPage', 'Edit Page'),
+    label,
     order: 100,
-    onSelect: startEditing,
+    onSelect: editFromNav,
     show: () => canEdit.value && !isEditing.value && !!page.value?.id
   })
 })

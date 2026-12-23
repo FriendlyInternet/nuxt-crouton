@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-export const CATALOG_DEPS = ['@libsql/client', 'drizzle-orm', 'nuxt', 'vue', 'vue-router', 'drizzle-kit', 'wrangler'] as const
+export const CATALOG_DEPS = ['@libsql/client', 'drizzle-orm', 'nuxt', 'vue', 'vue-router', 'drizzle-kit', 'wrangler', 'typescript'] as const
 
 const unquote = (s: string): string => s.trim().replace(/^(['"])(.*)\1$/, '$2')
 

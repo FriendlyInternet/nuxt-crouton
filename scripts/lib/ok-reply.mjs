@@ -40,9 +40,11 @@ export function chooseOkReply({ state, ownerOk, okBeforeFinal = false, main = fa
 const REVIEW_WAIT = {
   'head-unreviewed': (n) => `Your \`ok\` is kept: the newest commit isn't reviewed yet; #${n} merges once the build review says go on it.`,
   'needs-approved': (n) => `Your \`ok\` is noted; #${n} merges once it carries \`build:approved\` (the build review's go on this commit).`,
+  // #5634: a build review of the head is still running — nothing merges until it ends.
+  'review-running': (n) => `Your \`ok\` is kept: a build review of the newest commit is still running; #${n} merges by itself if it says go.`,
 }
 
-/** #5129: the review-wait sentence for `code` ('head-unreviewed' | 'needs-approved'), else null. */
+/** #5129: the review-wait sentence for `code` ('head-unreviewed' | 'needs-approved' | 'review-running' #5634), else null. */
 export function okReviewWaitText({ code, n }) {
   return Object.hasOwn(REVIEW_WAIT, String(code)) ? REVIEW_WAIT[code](n) : null
 }

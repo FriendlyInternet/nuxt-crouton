@@ -186,7 +186,7 @@ jobs:
             // Helpers load unguarded from the default-branch checkout: a missing one fails the run loudly.
             const { shouldRunOnEvent } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/automerge-trigger.mjs`)
             const { isDone, requiredCheckState: requiredCheckStateFn, liveCheckRuns, needsLiveFilter, RED_CONCLUSIONS } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/required-check-state.mjs`)
-            const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */, needsOwnerOk /* #4815 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
+            const { decideLeafMerge, withoutMergeDecision, changedPaths /* #3757: renames keep their old path */, needsOwnerOk /* #4815 */, isReviewRunning /* #5634 */ } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pr-merge-gate.mjs`)
             const { isV1Base, v1Enabled } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/pipeline-version.mjs`)
             const { runV1, v1OffSwitch } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/v1-merge-io.mjs`)
             const { decideEpicMerge, readMainRuns, reportLine } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/epic-merge-decision.mjs`)
@@ -369,7 +369,7 @@ jobs:
                 if (leafToMain && (go.go || reviewSt.kind === 'other')) fileNames = changedPaths(await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number }))
                 // countedReviewState: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
                 facts.reviewArgs = { baseRef: pr.base.ref, headRef: pr.head.ref, labels: (pr.labels || []).map(l => l.name), go, headSha: pr.head.sha, headReview: reviewSt, countedReview: leafToMain && pr.head.ref.startsWith('work-') && typeof countedReviewState === 'function' ? countedReviewState({ comments: prComments, commits: prCommits, bots: [`${process.env.APP_SLUG}[bot]`] }) : undefined, files: fileNames, ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null }
-                gate = facts.gate = decideLeafMerge({ ...facts.reviewArgs, red, firstRun, ciGate: checkState, mergeableState: state })
+                gate = facts.gate = decideLeafMerge({ ...facts.reviewArgs, red, firstRun, ciGate: checkState, mergeableState: state, reviewRunning: typeof isReviewRunning === 'function' ? isReviewRunning(checkRuns) : false })   // isReviewRunning: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main (#5634)
                 // okWaitingNote: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main — note.body opens with <!-- pipeline-note -->
                 const note = typeof okWaitingNote === 'function' ? okWaitingNote({ gate, go, reviewSt, headSha: pr.head.sha, comments: prComments }) : null
                 if (note) await github.rest.issues.createComment({ owner, repo, issue_number: pull_number, body: note.body })
@@ -502,8 +502,8 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number: p.number,
                 body: `<!-- build-review-sweep:${sha} -->\n<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review safety net (#3218)_\n\n✅ CI is green on \`${sha.slice(0, 8)}\` but no build review ran — dispatching it now.` })
               const { handoffGuard } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/handoff-exec.mjs`)
-              await handoffGuard({ kind: 'dispatch', issue: p.number, workflow: 'build-review.yml', inputs: { pr: String(p.number) } },
-                () => github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'build-review.yml', ref: 'main', inputs: { pr: String(p.number) } }))
+              await handoffGuard({ kind: 'dispatch', issue: p.number, workflow: 'build-review.yml', inputs: { pr: String(p.number), branch: p.head.ref } },
+                () => github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'build-review.yml', ref: 'main', inputs: { pr: String(p.number), branch: p.head.ref } }))
               core.info(`#${p.number}: dispatched build review for ${sha.slice(0, 8)}`)
             }
             // #3361: a limit / 5xx here ends green with a warning; anything else still goes red.

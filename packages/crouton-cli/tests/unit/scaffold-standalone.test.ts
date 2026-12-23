@@ -63,7 +63,7 @@ describe('scaffoldApp standalone mode (#3392)', () => {
     for (const [, v] of fyitEntries(pkg)) expect(v).toBe('workspace:*')
     expect(pkg.devDependencies.wrangler).toBeDefined()
     // Captured from main's `scaffoldApp('my-app', { dryRun: true })` before #3392;
-    // framework ranges moved to `catalog:` in #5316 (same key set — nothing added).
+    // framework ranges moved to `catalog:` in #5316 (same key set); typescript was added in #5624.
     expect(pkg).toEqual({
       name: 'my-app',
       type: 'module',
@@ -106,6 +106,7 @@ describe('scaffoldApp standalone mode (#3392)', () => {
         '@fyit/crouton-cli': 'workspace:*',
         '@fyit/crouton-devtools': 'workspace:*',
         'drizzle-kit': 'catalog:',
+        'typescript': 'catalog:',
         'vitest': '^2.1.0',
         'wrangler': 'catalog:'
       }

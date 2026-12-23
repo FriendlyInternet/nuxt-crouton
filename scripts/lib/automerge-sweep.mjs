@@ -19,11 +19,14 @@
 //  - Any per-PR failure the sweep only warns about (counted through the workflow's counting `core`, also
 //    inside firstRunSplit/runV1/v1OffSwitch) means no stamp is saved, so the next sweep re-asks that PR. A
 //    sweep stopped by the API allowance saves nothing either. Commit statuses are only read; nothing writes them.
+//  - An unfinished `Build review` check by our App that expired (started + 35 min) before T no longer keeps the
+//    PR (#5634): a killed review whose check never closed would otherwise be re-asked every hour.
 // Every read that fails keeps the PR (fail open).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDone } from './required-check-state.mjs'
 import { withoutMergeDecision } from './pr-merge-gate.mjs'
+import { CHECK_NAMES, APP_SLUG, EXPIRE_MS } from './build-review-check.mjs'
 
 export const SWEEP_MAX = 100
 export const FULL_EVERY_MS = 6 * 60 * 60 * 1000
@@ -51,7 +54,9 @@ export const isSweepSubPr = (p) => !p.draft && (p.base.ref.startsWith('epic/') |
 
 const after = (t, T) => Boolean(t) && Date.parse(t) > T
 const baseMoved = (now, before) => !now || !before || now !== before
-const runChanged = (r, T) => after(r.started_at, T) || after(r.completed_at, T) || !isDone(r)
+// #5634: an unparsable started_at gives NaN, never < T, so the PR is kept (fail open).
+const expiredReview = (r, T) => CHECK_NAMES.includes(r.name) && r.app?.slug === APP_SLUG && !isDone(r) && Date.parse(r.started_at) + EXPIRE_MS < T
+const runChanged = (r, T) => !expiredReview(r, T) && (after(r.started_at, T) || after(r.completed_at, T) || !isDone(r))
 
 // rule (c): a check run (other than the App's own Merge decision) started, finished or still running since T
 async function checksChanged({ github, owner, repo, T }, p) {

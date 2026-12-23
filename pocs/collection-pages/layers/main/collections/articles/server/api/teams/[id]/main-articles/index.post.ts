@@ -11,12 +11,14 @@ const bodySchema = z.object({
   title: z.string().nullish(),
   summary: z.string().nullish(),
   slug: z.string().nullish(),
+  body: z.string().nullish(),
   translations: z.record(
     z.string(),
     z.object({
       title: z.string().min(1, 'Title is required'),
       summary: z.string().optional(),
-      slug: z.string().optional()
+      slug: z.string().optional(),
+      body: z.string().optional()
     })
   ).refine(
     (translations) => translations.en && translations.en.title,

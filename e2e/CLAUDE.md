@@ -32,6 +32,7 @@ e2e/                         # the harness (Playwright) — NOT a workspace pack
   team-requests.smoke.spec.ts # with-sales only: Team › Uitnodigingen / Leden ask for their list at most twice in 8 s, no reload loop (#4720)
   public-locale.smoke.spec.ts # with-pages only: server HTML of /<team>/<loc> (and a nested page) has lang=<loc>, the menu and labels in <loc>, over fr→nl→fr→en back to back; a client-side fr→nl→fr move switches them without a reload (#4417); first Tab on each language is the skip-to-content link and Enter moves focus to `<main id="main-content">` (#4422)
   page-editor-html.smoke.spec.ts # with-pages only: a page stored as HTML (text + image) opens with its content in an editable editor, opening sends no save, and typing + Save + reload keeps old text, image and new text (#5615)
+  feedback-errors.smoke.spec.ts # with-devtools only: a component error after loading leaves the page standing and is logged once; a start-up error still gives the error page and is logged (#5626)
   .auth/                     # generated storageState + team slug (gitignored)
 
 fixtures/                    # the apps under test — real crouton apps, one per config

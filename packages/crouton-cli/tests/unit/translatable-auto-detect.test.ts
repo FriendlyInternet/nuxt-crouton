@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import coreManifest from '../../../crouton-core/crouton.manifest.ts'
 import editorManifest from '../../../crouton-editor/crouton.manifest.ts'
+import pagesManifest from '../../../crouton-pages/crouton.manifest.ts'
 import { getTypeMapping } from '../../lib/utils/manifest-loader.ts'
 import { loadFields } from '../../lib/utils/load-fields.ts'
 import { buildTranslationField, generateFormComponent } from '../../lib/generators/form-component.ts'
@@ -13,7 +14,7 @@ const f = (name: string, type: string, translatable?: boolean, component?: strin
 
 // Load a schema through the real loadFields + the real core/editor manifests, so the
 // translatable flag comes from the manifest rows — never typed in by the test (#3614).
-const mapping = getTypeMapping([coreManifest as any, editorManifest as any])
+const mapping = getTypeMapping([coreManifest as any, editorManifest as any, pagesManifest as any])
 async function loadSchema(schema: Record<string, any>) {
   const dir = await mkdtemp(join(tmpdir(), 'crouton-autodetect-'))
   const p = join(dir, 'schema.json')
@@ -59,11 +60,12 @@ describe('auto-detect with the real manifests (no hand-built translatable flag)'
     expect(detect(fields)).toEqual(['title', 'content'])
   })
 
-  it('the real manifests mark only string, text and richText translatable', async () => {
+  it('the real manifests mark only string, text, richText and blocks translatable', async () => {
     const fields = await loadSchema({
       aString: { type: 'string' },
       aText: { type: 'text' },
       aRich: { type: 'richText' },
+      aBlocks: { type: 'blocks' },
       aJson: { type: 'json' },
       anImage: { type: 'image' },
       aRef: { type: 'reference' },
@@ -73,6 +75,7 @@ describe('auto-detect with the real manifests (no hand-built translatable flag)'
       string: true,
       text: true,
       richText: true,
+      blocks: true,
       json: false,
       image: false,
       reference: false,

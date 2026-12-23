@@ -431,7 +431,7 @@
     "kind": "prose",
     "question": "Which field types can I use in a crouton schema?",
     "expected": [
-      "`string`, `text`, `number`, `decimal`, `boolean`, `date`, `json`, `repeater`, `array`, `reference`, `image`, `file`, and `richText` with crouton-editor"
+      "`string`, `text`, `number`, `decimal`, `boolean`, `date`, `json`, `repeater`, `array`, `reference`, `image`, `file`, `richText` with crouton-editor, and `blocks` with crouton-pages"
     ],
     "must": [1],
     "fail": [

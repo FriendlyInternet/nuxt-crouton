@@ -9,7 +9,9 @@ export default defineConfig({
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
-      '**/.nuxt/**'
+      '**/.nuxt/**',
+      // Real Nuxt UI components: its own config (tests/nuxt-ui/vitest.config.ts, #5620)
+      'tests/nuxt-ui/**'
     ],
     environment: 'happy-dom',
     globals: true,

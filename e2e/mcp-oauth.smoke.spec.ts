@@ -225,6 +225,15 @@ test.describe(FIXTURE === 'with-mcp-oauth' ? 'MCP sign-in (#4096)' : 'MCP sign-i
     try {
       await catchCallback(page)
       const consent = countConsentLoads(page)
+      // Hold the consent page's client module back 5 s (dev server serves it on its own), longer
+      // than the old fixed 3 s wait: a click before hydration would now fail every run (#5632).
+      let delayedConsentModule = 0
+      // covers: T1
+      await page.route(/\/pages\/auth\/consent\.vue(\?|$)/, async (route) => {
+        delayedConsentModule++
+        await new Promise(r => setTimeout(r, 5000))
+        await route.continue()
+      })
 
       // No session: the provider sends us to /auth/login?…&sig=….
       await page.goto(authorizeUrl(base, clientId, challenge), { waitUntil: 'domcontentloaded' })
@@ -235,12 +244,17 @@ test.describe(FIXTURE === 'with-mcp-oauth' ? 'MCP sign-in (#4096)' : 'MCP sign-i
       expect(new URL(page.url()).searchParams.get('sig')).toBeTruthy()
       await email.fill(config.testUser.email)
       await page.locator('input[type="password"]').first().fill(config.testUser.password)
+      // The consent page's client-side lookup finishing is the hydration signal (as in gotoConsent).
+      const lookup = page.waitForResponse(res => res.url().includes('/api/auth/oauth2/public-client'), { timeout: 120000 })
       await page.getByRole('button', { name: SIGN_IN_BUTTON }).first().click()
 
       // Back in the flow without a manual step: the consent page.
       await page.waitForURL(url => url.pathname === '/auth/consent', { timeout: 120000 })
       await expect(page.getByTestId('consent-title')).toBeVisible({ timeout: 120000 })
-      // Stays put (no reload loop).
+      // The heading is server-rendered and shows before the buttons work: wait for hydration first.
+      await lookup
+      expect(delayedConsentModule, 'the consent page module was delayed (dev server)').toBeGreaterThan(0)
+      // Then: stays put (no reload loop).
       await page.waitForTimeout(3000)
       expect(consent.loads).toBe(1)
 

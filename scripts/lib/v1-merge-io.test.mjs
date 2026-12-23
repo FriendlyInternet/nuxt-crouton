@@ -130,3 +130,14 @@ test('an unchanged held Merge decision is not rewritten; a different title is', 
   assert.equal(upd, 'updated')
   assert.equal(n.calls.update.length, 1)
 })
+
+// covers: T12 (#5634) — a running "Build review" holds the v1 answer
+test('5634 T12: build:approved + running Build review → review-running, Merge decision in_progress, no merge', async () => {
+  const m = mk({ graphqlError: new Error('Pull request is in clean status') })
+  const running = { name: 'Build review', app: { slug: 'nuxt-harness' }, status: 'in_progress', started_at: new Date(Date.now() - 60_000).toISOString() }
+  const { answer: a } = await runV1(base(m, pr({ labels: [{ name: 'build:approved' }] }), { reviewState: () => ({ kind: 'other' }), rawRuns: [running] }))
+  assert.equal(a.code, 'review-running')
+  assert.equal(m.calls.create[0].status, 'in_progress')
+  assert.equal(m.calls.create[0].output.title, 'waiting: review-running')
+  assert.equal(m.calls.merge.length, 0)
+})

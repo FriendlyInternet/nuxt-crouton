@@ -106,7 +106,7 @@ When `enableImageUpload` is `true`:
 Block-based editor with support for custom NodeView blocks and property panel editing.
 Built on CroutonEditorSimple, designed for structured page content.
 
-In live-editing mode (`yxmlFragment`) the editor stays mounted but hidden and read-only behind a spinner until live editing has attached: its schema feeds the pre-open check, so it is never replaced with `v-if` (#4453).
+In live-editing mode (`yxmlFragment`) the editor stays mounted but hidden and read-only behind a spinner until live editing has attached: its schema feeds the pre-open check, so it is never replaced with `v-if` (#4453). When the current editor is destroyed (a :key remount), the toolbar, selected block, property panel and « + » are cleared in the same tick, so the toolbar never renders a destroyed editor (#5620; test `tests/nuxt-ui/`, its own vitest config with real Nuxt UI components, listed in the root `projects`).
 
 ```vue
 <CroutonEditorBlocks

@@ -2,7 +2,7 @@
   "auth": {
     "consent": {
       "scopes": {
-        "logs": "de browserconsole-logs van previewbuilds lezen"
+        "status": "de browserconsole-logs van previewbuilds lezen, en conceptstickets maken en starten wanneer je dat zegt"
       }
     }
   }

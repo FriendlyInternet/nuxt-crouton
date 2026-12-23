@@ -8,6 +8,7 @@
 import { markRaw } from 'vue'
 import { PageBlocks } from '../../editor/extensions/page-blocks'
 import { getBlockMenuItems } from '../../utils/block-registry'
+import { blockEditorValue } from '../../utils/content-detector'
 
 const { t } = useT()
 const { blockName, blockDescription } = useBlockI18n()
@@ -69,7 +70,11 @@ const content = computed({
     }
     return emptyDoc
   },
-  set: (value) => emit('update:modelValue', value)
+  // An empty document never creates a value; emptying a text stores '' (#4440)
+  set: (value) => {
+    const out = blockEditorValue(props.modelValue, value)
+    if (out !== undefined) emit('update:modelValue', out)
+  }
 })
 
 // Get addon blocks from croutonBlocks registry (chart, map, etc.)

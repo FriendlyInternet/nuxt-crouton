@@ -14,12 +14,14 @@ const bodySchema = z.object({
   title: z.string().nullish(),
   summary: z.string().nullish(),
   slug: z.string().nullish(),
+  body: z.string().nullish(),
   translations: z.record(
     z.string(),
     z.object({
       title: z.string().min(1, 'Title is required').optional(),
       summary: z.string().nullish(),
-      slug: z.string().nullish()
+      slug: z.string().nullish(),
+      body: z.string().nullish()
     }).nullable()
   ),
   // Transient hint: which locale the translation patch targets (not a column)

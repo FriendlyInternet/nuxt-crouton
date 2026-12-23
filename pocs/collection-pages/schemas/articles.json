@@ -3,5 +3,6 @@
   "summary": { "type": "text", "meta": { "translatable": true, "label": "Summary" } },
   "topic": { "type": "string", "refTarget": "topics", "meta": { "required": true, "label": "Topic" } },
   "position": { "type": "number", "meta": { "label": "Position" } },
-  "slug": { "type": "string", "meta": { "translatable": true, "label": "Address" } }
+  "slug": { "type": "string", "meta": { "translatable": true, "label": "Address" } },
+  "body": { "type": "blocks", "meta": { "translatable": true, "label": "Body" } }
 }

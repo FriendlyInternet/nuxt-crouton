@@ -291,7 +291,7 @@ function genComposables() {
 }
 
 // ── field types ────────────────────────────────────────────────────────
-const FIELD_TYPE_MANIFESTS = ['packages/crouton-core/crouton.manifest.ts', 'packages/crouton-editor/crouton.manifest.ts']
+const FIELD_TYPE_MANIFESTS = ['packages/crouton-core/crouton.manifest.ts', 'packages/crouton-editor/crouton.manifest.ts', 'packages/crouton-pages/crouton.manifest.ts']
 /** Every field type in the manifests, in order: `{ name, provider, def }` (`def` = the manifest entry). */
 export function fieldTypesOf() {
   const types = []

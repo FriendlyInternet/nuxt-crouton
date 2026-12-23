@@ -6,6 +6,7 @@
  */
 import { isPipelinePr } from './build-review-pick.mjs'
 import { byPipelineBot } from './lib/pipeline-author.mjs'
+import { isReviewRunning } from './lib/build-review-check.mjs'
 
 const AGE_MS = 15 * 60 * 1000
 
@@ -33,7 +34,13 @@ function isHandled(body, sha, createdAt, headAt) {
 }
 
 // #5002: the owner's `ok` just released this draft (on-comment.yml approve-draft note) → no 15-minute wait.
-const okReleased = (comments, sha) => comments.some((c) => byPipelineBot(c) && (c.body || '').includes(`<!-- ok-released:${sha} -->`))
+// #5631: only a note posted AFTER CI Gate finished counts — an earlier one races the CI-started review.
+function okReleasedAfterGate(comments, sha, gate) {
+  const done = Date.parse(gate?.completed_at || '')
+  if (!Number.isFinite(done)) return false
+  return comments.some((c) => byPipelineBot(c) && (c.body || '').includes(`<!-- ok-released:${sha} -->`) &&
+    Date.parse(c.created_at || '') > done)
+}
 
 /** #5002: cheap pre-check before reading comments — pipeline PR with a finished green CI Gate, no age check. */
 export function mayNeedReview({ pr, checks = [] }) {
@@ -44,7 +51,9 @@ export function needsReview({ pr, checks = [], comments = [], headCommitDate, no
   const sha = pr.headRefOid
   if (!isPipelinePr(pr) || !sha) return false
   const gate = latestGate(checks)
-  if (!gateGreenAndOld(gate, now) && !(gateGreen(gate) && okReleased(comments, sha))) return false
+  if (!gateGreenAndOld(gate, now) && !(gateGreen(gate) && okReleasedAfterGate(comments, sha, gate))) return false
+  // #5631: a review is already running on this commit (its "Build review" check) → don't start a second.
+  if (isReviewRunning(checks, now)) return false
   const headAt = Date.parse(headCommitDate || '')
   return !comments.some((c) => byPipelineBot(c) && isHandled(c.body || '', sha, c.created_at, headAt))
 }

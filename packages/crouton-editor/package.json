@@ -6,7 +6,7 @@
   "main": "./nuxt.config.ts",
   "scripts": {
     "typecheck": "nuxt prepare && vue-tsc -b tsconfig.typecheck.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run && vitest run -c tests/nuxt-ui/vitest.config.ts"
   },
   "files": [
     "app",
@@ -57,6 +57,7 @@
     "@tiptap/starter-kit": "^3",
     "@vitejs/plugin-vue": "^6.0.0",
     "happy-dom": "catalog:",
+    "reka-ui": "2.11.0",
     "vitest": "catalog:"
   }
 }

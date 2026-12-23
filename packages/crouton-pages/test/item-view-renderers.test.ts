@@ -114,6 +114,9 @@ vi.stubGlobal('useFetch', async (url: () => string | null, opts: { transform?: (
 vi.stubGlobal('useHead', vi.fn())
 vi.stubGlobal('useSeoMeta', vi.fn())
 vi.stubGlobal('useDisplayConfig', () => ({ title: 'title', subtitle: 'summary' }))
+// The item view listens for saves of its item (#4409, covered in item-page-pencil.test.ts)
+vi.stubGlobal('useMutationListener', vi.fn())
+vi.stubGlobal('navigateTo', vi.fn())
 vi.stubGlobal('canonicalDetailName', (c: string) => c[0]!.toUpperCase() + c.slice(1) + 'Detail')
 
 const BinderRenderer = await loadServerSfc('../app/components/CollectionBinderRenderer.vue')

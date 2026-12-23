@@ -238,7 +238,8 @@ Outside the repo the package list (`loadModules`) starts from the shipped `lib/r
 |---|---|---|
 | Target dir | `apps/<name>` | `./<name>` |
 | `@fyit/*` deps + devDeps | `workspace:*` | `^<cli version>` |
-| nuxt, vue, vue-router, drizzle-orm, drizzle-kit, @libsql/client, wrangler | `catalog:` | ranges from the shipped `lib/catalog-versions.json` (regenerate with `pnpm --filter @fyit/crouton-cli catalog-versions`) (#5316) |
+| nuxt, vue, vue-router, drizzle-orm, drizzle-kit, @libsql/client, wrangler, typescript | `catalog:` | ranges from the shipped `lib/catalog-versions.json` (regenerate with `pnpm --filter @fyit/crouton-cli catalog-versions`) (#5316) (typescript added in #5624: pnpm 12 would otherwise pick TypeScript 7) |
+| `pnpm-workspace.yaml` | none | `packages: ['.']` + `strictDepBuilds: false`, so pnpm 11/12 warn instead of stopping on skipped install scripts; not written (a line is printed) when a parent folder or the target already has one (#5624) |
 | Cloudflare (`wrangler.jsonc`, CF stubs) | on (`--no-cf` to skip) | off (`--cf` to add) |
 | `db:generate` + `drizzle.config.ts`, `@fyit/crouton-auth` + `nanoid` + `@nuxthub/core` deps | always | always (#4751, #4797) |
 | Database | `hub.db: 'sqlite'` | `hub.db: 'sqlite'` (local SQLite via NuxtHub) |
@@ -697,6 +698,7 @@ Repeater fields can support per-item translations using `translatableProperties`
 | string | `z.string()` | `string` | `''` |
 | text | `z.string()` | `string` | `''` |
 | richText² | `z.string()` | `string` | `''` |
+| blocks³ | `z.string()` | `string` | `''` |
 | number | `z.number()` | `number` | `0` |
 | decimal | `z.number()` | `number` | `0` |
 | boolean | `z.boolean()` | `boolean` | `false` |
@@ -708,6 +710,8 @@ Repeater fields can support per-item translations using `translatableProperties`
 | array | `z.array(z.string())` | `string[]` | `[]` |
 
 ² Declared by `crouton-editor`'s manifest (TEXT column, `CroutonEditorSimple`); only valid when the app extends crouton-editor
+
+³ Declared by crouton-pages' manifest (TEXT column, `CroutonPagesEditorBlockEditor`); only valid when the app extends crouton-pages
 
 ¹ When `meta.properties` is defined, generates typed item schema (see Translatable Repeater Fields)
 
@@ -1070,7 +1074,7 @@ When modifying the generator, **always check if examples need updating**:
 
 ### Add a new field type
 1. Declare it in the owning package's `crouton.manifest.ts` under `fieldTypes` — `db`, `sqlite`,
-   `zod`, `tsType`, `defaultValue`, **`component`** (the form control), and `translatable: true` if collection-level `translatable` should auto-translate it (string, text, richText). That row is the
+   `zod`, `tsType`, `defaultValue`, **`component`** (the form control), and `translatable: true` if collection-level `translatable` should auto-translate it (string, text, richText, blocks). That row is the
    single source: `getTypeMapping()` (`lib/utils/manifest-loader.ts`) flattens it and `loadFields`
    attaches `zod` / `default` / `tsType` / `component` to every field (#285, #2286).
 2. The generated `_Form.vue` renders `field.component` as-is (`renderDefaultTypeField` in

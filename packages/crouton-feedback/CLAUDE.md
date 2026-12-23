@@ -74,7 +74,7 @@ plugin also SENDS what it captures to its own server, so a phone error is readab
 later without a screenshot:
 
 ```
-console.* / window errors / Vue handlers / failed fetch (≥400 or network)
+console.* / window errors / Vue warnHandler + Nuxt app:error hook (errorHandler left to Nuxt, #5626) / failed fetch (≥400 or network)
   → console-capture.ts  (onRecord hook, wall-clock t)
   → console-serialize.ts  serializeConsoleArgs → ONE redacted string ≤ 2 KB
   → console-ship.ts  queue: flush 5 s or at 20 · ≤50 entries & ≤48 KB per batch ·

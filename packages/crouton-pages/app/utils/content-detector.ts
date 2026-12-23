@@ -46,6 +46,35 @@ export function detectContentFormat(content: unknown): ContentFormat {
 }
 
 /**
+ * True when a `blocks` value holds nothing a reader would see (#4440): missing,
+ * `''`, or a block document whose nodes are all paragraphs without content
+ * (TipTap's empty document is `{"type":"doc","content":[{"type":"paragraph"}]}`).
+ * Old HTML or plain text is never empty here unless blank.
+ */
+export function isEmptyBlockContent(content: unknown): boolean {
+  if (content === null || content === undefined) return true
+  if (typeof content === 'string' && content.trim() === '') return true
+  const doc = parseBlockContent(content)
+  if (!doc) return false
+  return doc.content.every((block) => {
+    const b = block as unknown as Record<string, unknown>
+    return b.type === 'paragraph' && (!Array.isArray(b.content) || b.content.length === 0)
+  })
+}
+
+/**
+ * What the block editor should send for a new value (#4440):
+ * - an empty document on an already-empty value → `undefined` (send nothing, so
+ *   looking at a language never creates an entry for it);
+ * - an empty document on a value that had text → `''` (falls back like the title);
+ * - anything else → the value as-is.
+ */
+export function blockEditorValue<T extends string | object>(previous: unknown, next: T): T | '' | undefined {
+  if (!isEmptyBlockContent(next)) return next
+  return isEmptyBlockContent(previous) ? undefined : ''
+}
+
+/**
  * Type guard for PageBlockContent
  */
 function isPageBlockContent(value: unknown): value is PageBlockContent {

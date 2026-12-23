@@ -1,0 +1,34 @@
+// `ask_for_work` (#5652): ONE draft GitHub ticket for work the owner asked for (block, site or other),
+// after looking for an existing one. Never adds `work-this`. Owner-only; rules in server/utils/ask-work-core.ts.
+import { z } from 'zod'
+import { requireMcpOwner } from '../../utils/mcp-owner'
+import { githubToken } from '../../utils/github'
+import { askForWork } from '../../utils/ask-work-core'
+
+export default defineMcpTool({
+  name: 'ask_for_work',
+  description: 'Makes ONE draft GitHub ticket for work the owner asked for (a block, a site, or other). '
+    + 'First looks for an existing one and returns it instead. '
+    + 'Never write clients\' e-mail addresses or secrets: the repo is public. '
+    + 'The ticket does not start.',
+  inputSchema: {
+    kind: z.enum(['block', 'site', 'other']).describe('What is asked for: a block, a site, or other work'),
+    app: z.string().optional().describe('The app it is for, e.g. "velo" (lower-case letters, digits and dashes)'),
+    title: z.string().describe('The ticket title, one plain sentence (10 to 140 characters)'),
+    description: z.string().describe('What the owner asked for, in his words (20 to 4000 characters)'),
+    createAnyway: z.boolean().optional().describe('true only after the owner said none of the returned matches is it')
+  },
+  async handler(input: { kind: 'block' | 'site' | 'other', app?: string, title: string, description: string, createAnyway?: boolean }) {
+    const { error } = await requireMcpOwner()
+    if (error) return error
+    const event = useEvent()
+    const r = await askForWork({
+      repo: String(useRuntimeConfig(event).githubRepo),
+      token: githubToken(event),
+      fetchImpl: fetch,
+      input
+    })
+    if (r.error !== null) return { content: [{ type: 'text' as const, text: r.error }], isError: true }
+    return { content: [{ type: 'text' as const, text: JSON.stringify(r.data) }] }
+  }
+})

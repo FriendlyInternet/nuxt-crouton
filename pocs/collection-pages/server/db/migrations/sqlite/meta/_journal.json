@@ -29,6 +29,13 @@
       "when": 1797497128237,
       "tag": "0003_exotic_randall",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798051818724,
+      "tag": "0004_sticky_rogue",
+      "breakpoints": true
     }
   ]
 }

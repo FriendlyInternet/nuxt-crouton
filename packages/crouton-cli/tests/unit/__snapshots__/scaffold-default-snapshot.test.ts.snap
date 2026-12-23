@@ -43,6 +43,7 @@ exports[`scaffoldApp default output is unchanged by --site (#4263) > app scaffol
     "@fyit/crouton-cli": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
     "drizzle-kit": "catalog:",
+    "typescript": "catalog:",
     "vitest": "^2.1.0",
     "wrangler": "catalog:"
   }
@@ -488,6 +489,7 @@ exports[`scaffoldApp default output is unchanged by --site (#4263) > poc scaffol
     "@fyit/crouton-cli": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
     "drizzle-kit": "catalog:",
+    "typescript": "catalog:",
     "vitest": "^2.1.0",
     "wrangler": "catalog:"
   }

@@ -33,6 +33,7 @@ function reviewSentence(review, facts) {
   const reply = okWaitingReply({ gate: review, go: facts.checks.go, reviewSt: facts.reviewArgs?.headReview })
   if (reply) return reply.text
   if (review?.code === 'head-unreviewed') return okReviewWaitText({ code: 'head-unreviewed', n })
+  if (review?.code === 'review-running') return okReviewWaitText({ code: 'review-running', n })   // #5634
   return okReviewWaitText({ code: 'needs-approved', n })
 }
 
@@ -67,6 +68,7 @@ function v1HoldLine({ pr, checks, v1Result }) {
   const { answer = {}, reviewSt } = v1Result
   if (['no-review', 'owner-held'].includes(answer.code)) return `note:${v1ReviewSentence(reviewSt, checks.go, pr.number)}`
   if (answer.code === 'head-unreviewed') return `note:${okReviewWaitText({ code: 'head-unreviewed', n: pr.number })}`
+  if (answer.code === 'review-running') return `note:${okReviewWaitText({ code: 'review-running', n: pr.number })}`   // #5634
   return answer.code === 'shared-code' ? 'skipped:it changes shared code and needs your ok on the PR' : null
 }
 
@@ -149,5 +151,5 @@ function nonV1Line(facts, review) {
     return review?.merge ? `did:is kept: #${pr.number} merges itself when the checks finish` : `note:The checks are still running. ${reviewSentence(review, facts)}`
   }
   if (pr.mergeableState === 'blocked') return "skipped:GitHub is blocking the merge (a required check or approval it waits for); see the PR's merge box"
-  return ['no-review', 'ok-waiting', 'head-unreviewed'].includes(gate?.code) ? `note:${reviewSentence(gate, facts)}` : null
+  return ['no-review', 'ok-waiting', 'head-unreviewed', 'review-running'].includes(gate?.code) ? `note:${reviewSentence(gate, facts)}` : null
 }
