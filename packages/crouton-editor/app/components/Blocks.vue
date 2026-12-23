@@ -796,8 +796,10 @@ const toolbarItems = computed<EditorToolbarItem[][]>(() => {
     } as EditorToolbarItem])
   }
 
-  // Only include undo/redo when NOT in collab mode
-  if (!isCollabMode.value) {
+  // Only include undo/redo when NOT in collab mode — and only once the bound editor has the
+  // command: leaving collab flips isCollabMode before the :key remount swaps the editor, and
+  // a collab editor has no `undo`, so the toolbar would throw on it (#5620).
+  if (!isCollabMode.value && typeof editorInstance.value?.commands?.undo === 'function') {
     items.push(undoRedoGroup)
   }
 
