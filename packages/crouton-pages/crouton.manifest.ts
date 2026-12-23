@@ -100,6 +100,7 @@ function blocksCell(name: string, translated: boolean): string {
   const access = translated ? `t(row.original, '${name}')` : `row.original.${name}`
   return `
     <template #${name}-cell="{ row }">
+      <!-- runtime-cost-ok: a list shows a light thumbnail of the text per row (mode="thumbnail"), not a full editor (#4440) -->
       <CroutonEditorPreview v-if="${access}" :content="${access}" mode="thumbnail" />
     </template>`
 }
