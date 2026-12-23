@@ -1,5 +1,15 @@
 # @fyit/crouton-devtools
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [0b56892]
+- Updated dependencies [fa64e81]
+- Updated dependencies [9e492fa]
+  - @fyit/crouton-core@0.2.3
+  - @fyit/crouton-feedback@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

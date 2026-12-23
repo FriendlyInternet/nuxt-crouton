@@ -1,5 +1,19 @@
 # @fyit/crouton-catalog
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [88d9cce]
+- Updated dependencies [0b56892]
+- Updated dependencies [fa64e81]
+- Updated dependencies [9e492fa]
+- Updated dependencies [e2f9409]
+- Updated dependencies [3cf99aa]
+  - @fyit/crouton-i18n@0.2.3
+  - @fyit/crouton-core@0.2.3
+  - @fyit/crouton-auth@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes
