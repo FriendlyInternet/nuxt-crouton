@@ -10,9 +10,12 @@ import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import * as Y from 'yjs'
 import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
-import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
+import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, PAGE_SETTINGS_FIELDS, PAGE_SETTINGS_LOCALE_FIELDS, PAGE_UNSAVED_FIELD_LABELS, pageUnsavedFieldLabelKey, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
 import { usePageRecord } from '../app/composables/usePageRecord'
 import { slugify } from '../../crouton-core/shared/utils/slugify'
+import { readFileSync } from 'node:fs'
+import { resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const para = (...content: unknown[]) => ({ type: 'paragraph', content })
 const text = (t: string, marks?: unknown[]) => (marks ? { type: 'text', text: t, marks } : { type: 'text', text: t })
@@ -232,12 +235,12 @@ describe('isPageSettingsUnsaved (#5009)', () => {
     expect(isPageSettingsUnsaved(state, saved)).toBe(true)
   })
 
-  it('other config keys are out of the compare', () => {
+  it('other config keys are in the compare too (#5607)', () => {
     const state = loaded()
     state.config = { collection: 'a' }
     const saved = pickPageSettings(state)
     state.config.collection = 'b'
-    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
   })
 
   it('the snapshot is a copy: later state edits do not move it', () => {
@@ -247,7 +250,7 @@ describe('isPageSettingsUnsaved (#5009)', () => {
     expect(saved.translations.en!.title).toBe('Home')
   })
 
-  it('T10 — restorePageSettings puts the listed fields back for all locales and leaves content alone', () => {
+  it('T10 — restorePageSettings puts the listed fields and the config back for all locales and leaves content alone', () => {
     const state = loaded()
     state.config = { hideNav: false, collection: 'keep' }
     const saved = pickPageSettings(state)
@@ -269,7 +272,7 @@ describe('isPageSettingsUnsaved (#5009)', () => {
     expect(state.translations.nl.seoDescription).toBeUndefined()
     expect(state.robots).toBeNull()
     expect(state.config.hideNav).toBe(false)
-    expect(state.config.collection).toBe('edited')
+    expect(state.config.collection).toBe('keep')
     expect(state.translations.de.title).toBeUndefined()
     expect(state.translations.de.slug).toBeUndefined()
     expect(state.translations.de.content).toEqual(doc(para(text('Hallo'))))
@@ -412,5 +415,137 @@ describe('listPageUnsavedChanges — what is unsaved, field by field (#5025 T1)'
     const saved = pickPageSettings(state)
     state.translations.de = { title: 'Willkommen' }
     expect(listPageUnsavedChanges(state, saved, false, 'fr')).toEqual([{ field: 'title', locale: 'de', from: '', to: 'Willkommen' }])
+  })
+})
+
+describe('the whole page config is in the compare (#5607)', () => {
+  // Shaped like the seeded binder page "Nature" (pocs/collection-pages/crouton.pages.json)
+  const binder = () => ({
+    id: 'p1',
+    pageType: 'pages:collection-binder',
+    parentId: null,
+    showInNavigation: true,
+    layout: null,
+    ogImage: '',
+    robots: null,
+    status: 'published',
+    visibility: 'public',
+    config: { collection: 'articles', sortField: 'order', filter: { field: 'topic', value: 'nature' } } as Record<string, any>,
+    translations: {
+      en: { title: 'Nature', slug: 'nature', content: null },
+    } as Record<string, Record<string, unknown>>,
+  } as Record<string, any>)
+
+  const edits: Array<[string, (c: Record<string, any>) => void]> = [
+    ['filter.value', c => { c.filter = { ...c.filter, value: 'cities' } }],
+    ['collection', c => { c.collection = 'events' }],
+    ['sortField', c => { c.sortField = 'date' }],
+    ['groupBy', c => { c.groupBy = 'topic' }],
+    ['itemId', c => { c.itemId = 'item-1' }],
+    ['headerMedia', c => { c.headerMedia = true }],
+    ['requiredScope', c => { c.requiredScope = 'members' }],
+  ]
+
+  it.each(edits)('T1 — changing %s reads as unsaved', (_name, edit) => {
+    const state = binder()
+    const saved = pickPageSettings(state)
+    edit(state.config)
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it.each(edits)('T2 — changing %s back reads as saved', (_name, edit) => {
+    const state = binder()
+    const saved = pickPageSettings(state)
+    const original = JSON.parse(JSON.stringify(state.config))
+    edit(state.config)
+    state.config = original
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T3 — empty, missing, the sortOrder default and key order compare equal', () => {
+    const state = binder()
+    state.config = null
+    const savedNull = pickPageSettings(state)
+    state.config = {}
+    expect(isPageSettingsUnsaved(state, savedNull)).toBe(false)
+    state.config = { groupBy: null, sortField: '', headerMedia: false }
+    expect(isPageSettingsUnsaved(state, savedNull)).toBe(false)
+    state.config = { sortOrder: 'asc' }
+    expect(isPageSettingsUnsaved(state, savedNull)).toBe(false)
+    expect(listPageUnsavedChanges(state, savedNull, false, 'en')).toEqual([])
+    state.config = { sortOrder: 'desc' }
+    expect(isPageSettingsUnsaved(state, savedNull)).toBe(true)
+
+    const other = binder()
+    const saved = pickPageSettings(other)
+    other.config = { filter: { value: 'nature', field: 'topic' }, sortField: 'order', collection: 'articles' }
+    expect(isPageSettingsUnsaved(other, saved)).toBe(false)
+  })
+
+  it('a config stored as a JSON string compares like the object', () => {
+    const state = binder()
+    const saved = pickPageSettings(state)
+    state.config = JSON.stringify(state.config)
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T4 — unnamed config keys read as unsaved, as ONE Page Settings entry', () => {
+    const state = binder()
+    const saved = pickPageSettings(state)
+    state.config = { ...state.config, somethingNew: 1, layout: 'x' }
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+    expect(listPageUnsavedChanges(state, saved, false, 'en')).toEqual([{ field: 'config' }])
+  })
+
+  it('T5 — reset puts the saved config back as a fresh object; keys added since are gone', () => {
+    const state = binder()
+    const saved = pickPageSettings(state)
+    const content = { type: 'doc' }
+    state.translations.en.content = content
+    state.config.collection = 'events'
+    state.config.filter = { field: 'topic', value: 'cities' }
+    state.config.somethingNew = 1
+    const before = state.config
+
+    restorePageSettings(state, saved)
+
+    expect(state.config).toEqual({ collection: 'articles', sortField: 'order', filter: { field: 'topic', value: 'nature' } })
+    expect(state.config).not.toBe(before)
+    expect(state.config).not.toBe(saved.config)
+    expect('somethingNew' in state.config).toBe(false)
+    expect(state.translations.en.content).toBe(content)
+    expect(isPageSettingsUnsaved(state, saved)).toBe(false)
+  })
+
+  it('T6 — the list names each changed config key and agrees with the flag', () => {
+    const state = binder()
+    const saved = pickPageSettings(state)
+    expect(listPageUnsavedChanges(state, saved, false, 'en')).toEqual([])
+    state.config = {
+      collection: 'events',
+      sortField: 'date',
+      sortOrder: 'desc',
+      groupBy: 'topic',
+      filter: { field: 'topic', value: 'cities' },
+      headerMedia: true,
+      itemId: 'x',
+      hideNav: true,
+    }
+    const fields = listPageUnsavedChanges(state, saved, false, 'en').map(c => c.field)
+    expect(fields).toEqual(['collection', 'filter', 'groupBy', 'headerMedia', 'hideNav', 'itemId', 'sortField', 'sortOrder'])
+    expect(isPageSettingsUnsaved(state, saved)).toBe(true)
+  })
+
+  it('T6 — every unsaved label resolves in en, fr and nl', () => {
+    const here = dirname(fileURLToPath(import.meta.url))
+    const keys = new Set([
+      ...Object.values(PAGE_UNSAVED_FIELD_LABELS),
+      ...[...PAGE_SETTINGS_FIELDS, ...PAGE_SETTINGS_LOCALE_FIELDS].map(pageUnsavedFieldLabelKey),
+    ])
+    for (const loc of ['en', 'fr', 'nl']) {
+      const messages = JSON.parse(readFileSync(resolve(here, `../i18n/locales/${loc}.json`), 'utf8'))
+      const missing = [...keys].filter(k => typeof k.split('.').reduce((o: any, part) => o?.[part], messages) !== 'string')
+      expect(missing, loc).toEqual([])
+    }
   })
 })

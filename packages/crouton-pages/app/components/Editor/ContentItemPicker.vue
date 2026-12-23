@@ -1,7 +1,8 @@
 <!--
   Collection item pages (e.g. bookings:bookingsLocations-detail): pick the item the page is
   about, stored in `config.itemId`, and fill the page's title/slug/SEO/og-image from it once
-  (only fields still empty). Part of the Content tab (#2324).
+  (only fields still empty) when the editor picks an item — not when Reset puts `itemId` back
+  (#5607). Part of the Content tab (#2324).
 -->
 <script setup lang="ts">
 const props = defineProps<{
@@ -20,9 +21,14 @@ const collections = useCollections()
 const { getTeamId } = useTeamContext()
 
 const typeLabel = computed(() => (props.typeName ? t(props.typeName, props.typeName) : undefined))
+// Set by the editor's own pick; the autofill below runs only then (#5607)
+let pickedByEditor = false
 const itemId = computed<string | null>({
   get: () => (config.value as any)?.itemId || null,
-  set: (val) => { config.value = { ...config.value, itemId: val } },
+  set: (val) => {
+    pickedByEditor = true
+    config.value = { ...config.value, itemId: val }
+  },
 })
 const labelKey = computed(() => collections.getConfig(props.collectionName)?.display?.title || 'title')
 
@@ -61,6 +67,8 @@ function autofillTranslations(item: Record<string, any>, title: string, descript
 }
 
 watch(selectedItem, (item) => {
+  if (!pickedByEditor) return
+  pickedByEditor = false
   if (!item) return
   const display = collections.getConfig(props.collectionName)?.display
   const loc = locale.value || 'en'
