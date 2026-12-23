@@ -1,5 +1,13 @@
 # @fyit/crouton-cli
 
+## 0.2.3
+
+### Patch Changes
+
+- 88d9cce: `--no-db`, `--no-translations` and `--no-auto-merge` now work, on both `generate` and `config` (the camelCase forms `--noDb`, `--noTranslations`, `--noAutoMerge` still do). Scripts that already pass the dashed forms will see them take effect.
+- 0d60ad8: An unknown or misspelled option now stops the command with exit 1 and suggests the closest option; before, it was silently ignored. Scripts that pass a misspelled option will now fail.
+- 0b56892: Generated server code imports its helpers from `nuxt/server` and needs Nuxt 4.7 or newer.
+
 ## 0.2.2
 
 ### Patch Changes

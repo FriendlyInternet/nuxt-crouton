@@ -1,5 +1,21 @@
 # @fyit/crouton-mcp-toolkit
 
+## 0.2.3
+
+### Patch Changes
+
+- e2f9409: Menus, page links, the footer and collection lists keep their language and sort in Nuxt 5 mode; type imports name their file so Nuxt 5 mode typechecks.
+- Updated dependencies [0b56892]
+- Updated dependencies [fa64e81]
+- Updated dependencies [9e492fa]
+- Updated dependencies [e2f9409]
+  - @fyit/crouton-core@0.2.3
+  - @fyit/crouton-auth@0.2.3
+  - @fyit/crouton-pages@0.2.3
+  - @fyit/crouton-layout@0.2.3
+  - @fyit/crouton-collab@0.2.3
+  - @fyit/crouton-themes@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

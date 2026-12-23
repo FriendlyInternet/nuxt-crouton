@@ -1,5 +1,20 @@
 # @fyit/crouton-core
 
+## 0.2.3
+
+### Patch Changes
+
+- 0b56892: Generated server code imports its helpers from `nuxt/server` and needs Nuxt 4.7 or newer.
+- fa64e81: A new app no longer shows an error at its first start after generating a collection, or after a clean `nuxt build`: crouton-core copies the schema files NuxtHub leaves out of `node_modules/@nuxthub/db`.
+- 9e492fa: Admin user actions sent without a body now answer 400 instead of crashing, and the server code typechecks on Nitro v3 as well as Nitro v2.
+- Updated dependencies [88d9cce]
+- Updated dependencies [9e492fa]
+- Updated dependencies [e2f9409]
+- Updated dependencies [3cf99aa]
+  - @fyit/crouton-i18n@0.2.3
+  - @fyit/crouton-admin@0.2.3
+  - @fyit/crouton-auth@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

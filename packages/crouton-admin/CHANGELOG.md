@@ -1,5 +1,18 @@
 # @fyit/crouton-admin
 
+## 0.2.3
+
+### Patch Changes
+
+- 9e492fa: Admin user actions sent without a body now answer 400 instead of crashing, and the server code typechecks on Nitro v3 as well as Nitro v2.
+- Updated dependencies [88d9cce]
+- Updated dependencies [9e492fa]
+- Updated dependencies [e2f9409]
+- Updated dependencies [3cf99aa]
+  - @fyit/crouton-i18n@0.2.3
+  - @fyit/crouton-auth@0.2.3
+  - @fyit/crouton-themes@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes
