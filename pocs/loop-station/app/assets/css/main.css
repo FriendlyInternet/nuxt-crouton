@@ -2,17 +2,15 @@
 @import "@nuxt/ui";
 
 /* The line chart (nuxt-charts / unovis) takes its colours from Nuxt UI variables,
-   so it follows the device's light or dark setting (#5601). */
-:root,
-.dark {
-  --vis-tooltip-background-color: var(--ui-bg);
-  --vis-tooltip-text-color: var(--ui-text);
-  --vis-tooltip-title-color: var(--ui-text);
-  --vis-tooltip-border-color: var(--ui-border);
-}
-
+   so it follows the device's light or dark setting (#5601). The tooltip variables
+   live on the chart container, not :root — unovis sets its own :root values later
+   and would win, leaving a white pop-up in dark mode. */
 .unovis-xy-container {
   --vis-axis-tick-label-color: var(--ui-text-muted);
   --vis-axis-grid-color: var(--ui-border);
   --vis-axis-tick-color: var(--ui-border);
+  --vis-tooltip-background-color: var(--ui-bg);
+  --vis-tooltip-text-color: var(--ui-text);
+  --vis-tooltip-title-color: var(--ui-text);
+  --vis-tooltip-border-color: var(--ui-border);
 }

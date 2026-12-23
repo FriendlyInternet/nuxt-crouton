@@ -53,7 +53,7 @@ const description = computed(() => describeTrend(props.history))
     <ClientOnly>
       <div
         v-if="rows.length >= 2"
-        class="w-full min-w-0 overflow-hidden"
+        class="w-full min-w-0 overflow-hidden [--vis-legend-item-spacing:8px]"
         role="img"
         :aria-label="description"
       >
