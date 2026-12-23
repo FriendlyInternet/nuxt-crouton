@@ -1,0 +1,42 @@
+{
+  "ts": "2026-12-23T14:30:17.333Z",
+  "flow": "decompose-on-issue-pidev.yml",
+  "skill": null,
+  "harness": "pi",
+  "model": "claude-opus-5-5",
+  "cost_usd": null,
+  "turns": 6,
+  "wall_s": null,
+  "artifact_gate": "na",
+  "ci": "na",
+  "outcome": "pending",
+  "human": null,
+  "fix_rounds": null,
+  "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51355984354",
+  "notes": null,
+  "issue": 5620,
+  "stage": "decompose",
+  "run_id": "51355984354",
+  "attempt": "1",
+  "workflow": "decompose-on-issue-pidev.yml",
+  "started_at": "2026-12-23T14:27:28Z",
+  "ended_at": "2026-12-23T14:30:17.333Z",
+  "conclusion": "success",
+  "attribution": "exact",
+  "source": "live",
+  "rule": "marker",
+  "token": "app",
+  "produced": [
+    "nothing"
+  ],
+  "produced_ids": [],
+  "produced_refs": [],
+  "overlap": [],
+  "api_calls": 334,
+  "tokens": {
+    "input": 14,
+    "output": 1037,
+    "cache_read": 208145,
+    "cache_write": 13185
+  }
+}
