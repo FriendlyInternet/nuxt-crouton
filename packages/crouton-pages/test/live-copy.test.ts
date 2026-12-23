@@ -114,13 +114,17 @@ describe('Reset / restore while offline (#5620) — T2', () => {
   describe('Editor.vue wiring', () => {
     const src = readFileSync(resolve(__dirname, '../app/components/Workspace/Editor.vue'), 'utf8')
     const script = src.slice(src.indexOf('<script'), src.indexOf('</script>'))
+    const BRACE_DELTA: Record<string, number> = { '{': 1, '}': -1 }
+    function braceDelta(ch: string | undefined): number {
+      return BRACE_DELTA[ch ?? ''] ?? 0
+    }
     function fnBody(name: string): string {
       const at = script.search(new RegExp(`function ${name}\\s*\\(`))
       expect(at, `function ${name} in Editor.vue`).toBeGreaterThan(-1)
       const open = script.indexOf('{', script.indexOf(')', at))
       let depth = 0
       for (let i = open; i < script.length; i++) {
-        depth += script[i] === '{' ? 1 : script[i] === '}' ? -1 : 0
+        depth += braceDelta(script[i])
         if (depth === 0) return script.slice(open + 1, i)
       }
       throw new Error('unbalanced braces')
