@@ -129,7 +129,7 @@ jobs:
           app=$(cat "$RUNNER_TEMP/clean-room-appdir")
           pid=$(cat "$RUNNER_TEMP/dev.pid"); pkill -P "$pid" || true; kill "$pid" || true # why: the server may already be gone; the port wait below is the real check
           fuser -k 3000/tcp || true # why: nothing left on the port is fine; the port wait below is the real check
-          for i in $(seq 60); do ss -ltn 'sport = :3000' | grep -q LISTEN || break; sleep 1; done
+          for _ in $(seq 60); do ss -ltn 'sport = :3000' | grep -q LISTEN || break; sleep 1; done
           (cd "$app" && setsid nohup pnpm dev --port 3000 >> "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
           node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
 
@@ -144,7 +144,7 @@ jobs:
           app=$(cat "$RUNNER_TEMP/clean-room-appdir")
           pid=$(cat "$RUNNER_TEMP/dev.pid"); pkill -P "$pid" || true; kill "$pid" || true # why: the server may already be gone; the port wait below is the real check
           fuser -k 3000/tcp || true # why: nothing left on the port is fine; the port wait below is the real check
-          for i in $(seq 60); do ss -ltn 'sport = :3000' | grep -q LISTEN || break; sleep 1; done
+          for _ in $(seq 60); do ss -ltn 'sport = :3000' | grep -q LISTEN || break; sleep 1; done
           (cd "$app" && rm -rf .nuxt .output node_modules/.cache/nuxt node_modules/@nuxthub/db && pnpm build)
           # The built server does not read .env, so it gets a throwaway secret here.
           (cd "$app" && PORT=3000 BETTER_AUTH_SECRET="$(openssl rand -hex 32)" setsid nohup node .output/server/index.mjs >> "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
