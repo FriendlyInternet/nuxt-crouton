@@ -21,7 +21,7 @@
  *   content-type="json"
  * />
  */
-import { ref, shallowRef, computed, onMounted, onUnmounted, watch, markRaw } from 'vue'
+import { ref, shallowRef, computed, onMounted, onUnmounted, watch, markRaw, toRaw } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import type { Schema } from '@tiptap/pm/model'
 import type { EditorSuggestionMenuItem, EditorToolbarItem } from '@nuxt/ui'
@@ -397,6 +397,17 @@ watch(() => ueditorRef.value?.editor, (ed) => {
   if (editor?.schema) editorSchema.value = editor.schema as unknown as Schema
   if (editor && editor !== editorInstance.value) {
     handleEditorCreate({ editor })
+    // A :key remount destroys this editor (#5620). TipTap emits `destroy` before it nulls
+    // `extensionManager`, so clear everything bound to it in the same tick and the
+    // toolbar never renders a destroyed editor. `toRaw`: the ref holds a proxy, so a
+    // plain `===` is always false. An older editor's destroy leaves a newer one alone.
+    editor.on('destroy', () => {
+      if (toRaw(editorInstance.value) !== toRaw(editor)) return
+      editorInstance.value = null
+      selectedNode.value = null
+      isPropertyPanelOpen.value = false
+      insertBtn.value = null
+    })
     editor.on('update', () => handleEditorUpdate({ editor }))
     // Share this editor's selection with the live room while it is the focused one
     // (#3984). Not cleared on blur: the owner selects text, then switches to the chat.
@@ -504,6 +515,21 @@ function closePropertyPanel() {
   isPropertyPanelOpen.value = false
 }
 
+// Find the block at `pos`; if the position is stale (e.g. document changed), fall back to
+// the first block of the same type. Best-effort: might pick the wrong block if several exist.
+function locateBlock(doc: any, pos: number, expectedType: string | undefined) {
+  const node = doc.nodeAt(pos)
+  if (node && !node.isText && node.type.name === expectedType) return { node, pos }
+  let found: { node: any, pos: number } | null = null
+  doc.descendants((n: any, p: number) => {
+    if (found) return false
+    if (n.type.name !== expectedType) return true
+    found = { node: n, pos: p }
+    return false
+  })
+  return found as { node: any, pos: number } | null
+}
+
 // Update block attributes
 function updateBlockAttrs(attrs: Record<string, unknown>) {
   if (!editorInstance.value || !selectedNode.value) return
@@ -516,33 +542,12 @@ function updateBlockAttrs(attrs: Record<string, unknown>) {
   const state = view.state
 
   try {
-    // Get the node at the stored position
-    let node = state.doc.nodeAt(pos)
-    let actualPos = pos
-
-    // Verify the node is the correct block type
-    // If position is stale (e.g., due to document changes), try to find the block
-    if (!node || node.isText || node.type.name !== expectedType) {
-      // Position is invalid - try to find the block by searching the document
-      let found = false
-      state.doc.descendants((n, p) => {
-        if (found) return false
-        if (n.type.name === expectedType) {
-          // Found a block of the same type - use it
-          // Note: This is a best-effort recovery, might update wrong block if multiple exist
-          node = n
-          actualPos = p
-          found = true
-          return false
-        }
-        return true
-      })
-
-      if (!found || !node) {
-        console.warn('[CroutonEditorBlocks] Cannot update attrs: block not found in document')
-        return
-      }
+    const located = locateBlock(state.doc, pos, expectedType)
+    if (!located) {
+      console.warn('[CroutonEditorBlocks] Cannot update attrs: block not found in document')
+      return
     }
+    const { node, pos: actualPos } = located
 
     // Use TipTap's chain for reliable NodeView updates
     // setNodeSelection ensures the block is selected, updateAttributes applies the change
@@ -785,8 +790,10 @@ const toolbarItems = computed<EditorToolbarItem[][]>(() => {
     } as EditorToolbarItem])
   }
 
-  // Only include undo/redo when NOT in collab mode
-  if (!isCollabMode.value) {
+  // Only include undo/redo when NOT in collab mode — and only once the bound editor has the
+  // command: leaving collab flips isCollabMode before the :key remount swaps the editor, and
+  // a collab editor has no `undo`, so the toolbar would throw on it (#5620).
+  if (!isCollabMode.value && typeof editorInstance.value?.commands?.undo === 'function') {
     items.push(undoRedoGroup)
   }
 

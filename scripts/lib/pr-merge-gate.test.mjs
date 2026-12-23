@@ -724,5 +724,61 @@ test('#5002: automerge guards the new exports while main lacks them', () => {
   assert.match(yml, /countedReview: leafToMain && pr\.head\.ref\.startsWith\('work-'\) && typeof countedReviewState === 'function' \? countedReviewState\(/)
   assert.match(yml, /typeof mayNeedReview === 'function' \? !mayNeedReview\(\{ pr, checks \}\) : !needsReview\(\{ pr, checks, comments: \[\] \}\)\) return/)
   assert.match(yml, /const note = typeof okWaitingNote === 'function' \? okWaitingNote\(\{ gate, go, reviewSt, headSha: pr\.head\.sha, comments: prComments \}\) : null/)   // #5129
-  assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 3)
+  assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 4)
+  assert.match(yml, /reviewRunning: typeof isReviewRunning === 'function' \? isReviewRunning\(checkRuns\) : false/)   // #5634
+})
+
+// ---- #5634: a running build review of the head holds a merge ----
+import { isReviewRunning } from './pr-merge-gate.mjs'
+
+test('5634 T6: owner ok + go on head + CI green + review running → hold review-running (main, epic, v1)', () => {
+  const toMain = (o = {}) => leaf({ headRef: 'work-7', headSha: '7dad23dd00', headReview: { kind: 'other' }, files: ['scripts/x.mjs'], ...o })
+  const toEpic = (o = {}) => leaf({ baseRef: 'epic/9-x', headRef: 'work-7', labels: ['build:approved'], headReview: { kind: 'other' }, files: ['scripts/x.mjs'], ...o })
+  for (const f of [toMain, toEpic]) {
+    const r = f({ reviewRunning: true })
+    assert.equal(r.merge, false)
+    assert.equal(r.code, 'review-running')
+    assert.equal(f().merge, true)
+  }
+  assert.match(toMain({ reviewRunning: true }).reason, /7dad23dd is still running/)
+  const v = v1({ headRef: 'work-7', reviewRunning: true })
+  assert.equal(v.merge, false)
+  assert.equal(v.code, 'review-running')
+  assert.equal(v1({ headRef: 'work-7' }).merge, true)
+})
+
+test('5634 T6: pocs-only into main with ok merges while a review runs; without ok it holds', () => {
+  const poc = (o) => leaf({ headRef: 'work-7', files: ['pocs/x/app/pages/index.vue'], reviewRunning: true, ...o })
+  assert.equal(poc({}).merge, true)
+  const r = poc({ go: { go: false }, headReview: { kind: 'other' } })
+  assert.equal(r.merge, false)
+  assert.equal(r.code, 'review-running')
+})
+
+test('5634 T6: an earlier hold keeps its code; a non-work head is not held', () => {
+  assert.equal(leaf({ go: { go: false }, files: ['scripts/x.mjs'], reviewRunning: true }).code, 'no-ok')
+  assert.equal(leaf({ red: true, reviewRunning: true }).code, 'red')
+  assert.equal(leaf({ ciGate: 'pending', reviewRunning: true }).code, 'ci-pending')
+  assert.equal(leaf({ baseRef: 'epic/9-x', labels: ['build:approved'], headReview: { kind: 'pending' }, reviewRunning: true }).code, 'head-unreviewed')
+  assert.equal(leaf({ headRef: 'changeset-release/main', files: ['packages/a/package.json'], reviewRunning: true }).merge, true)
+})
+
+test('5634 T7: replays #5581 — go 20:53:05, review still running at 20:53:33 → hold; then no-go → no merge', () => {
+  const sha = '7dad23dd1111'
+  const goVerdict = { user: { login: 'app[bot]', type: 'Bot' }, created_at: '2026-12-10T20:53:05Z', body: `<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:go -->\n\n✅ go` }
+  const noGo = { user: { login: 'app[bot]', type: 'Bot' }, created_at: '2026-12-10T20:54:02Z', body: `<!-- build-review-sha:${sha} -->\n<!-- build-review-verdict:no-go -->\n\n🔴 **Build sent back**` }
+  const okC = c('ok', '2026-12-10T20:40:00Z')
+  const go = goFor([okC], [k('2026-12-10T20:30:00Z')])
+  assert.equal(go.go, true)
+  const at = (comments) => ({ comments, headReview: reviewState({ comments, headSha: sha, bots }) })
+  const running = [{ name: 'Build review', app: { slug: 'nuxt-harness' }, status: 'in_progress', started_at: '2026-12-10T20:52:40Z' }]
+  const s1 = at([okC, goVerdict])
+  assert.equal(s1.headReview.kind, 'other')
+  const r1 = leaf({ headRef: 'work-7', headSha: sha, go, headReview: s1.headReview, files: ['scripts/x.mjs'], reviewRunning: isReviewRunning(running, Date.parse('2026-12-10T20:53:33Z')) })
+  assert.equal(r1.merge, false)
+  assert.equal(r1.code, 'review-running')
+  const done = [{ ...running[0], status: 'completed', conclusion: 'success', completed_at: '2026-12-10T20:54:03Z' }]
+  const s2 = at([okC, goVerdict, noGo])
+  const r2 = leaf({ headRef: 'work-7', headSha: sha, go, headReview: s2.headReview, files: ['scripts/x.mjs'], reviewRunning: isReviewRunning(done, Date.parse('2026-12-10T20:54:10Z')) })
+  assert.equal(r2.merge, false)
 })

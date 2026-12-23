@@ -9,9 +9,10 @@ import { getTypeMapping } from '@fyit/crouton-cli/lib/utils/manifest-loader'
 import coreManifest from '../../../packages/crouton-core/crouton.manifest.ts'
 import assetsManifest from '../../../packages/crouton-assets/crouton.manifest.ts'
 import editorManifest from '../../../packages/crouton-editor/crouton.manifest.ts'
+import pagesManifest from '../../../packages/crouton-pages/crouton.manifest.ts'
 
 /** Every type name the generator accepts, aliases included (e.g. `integer` → `number`). */
-export const VALID_FIELD_TYPES: readonly string[] = Object.keys(getTypeMapping([coreManifest, assetsManifest, editorManifest]))
+export const VALID_FIELD_TYPES: readonly string[] = Object.keys(getTypeMapping([coreManifest, assetsManifest, editorManifest, pagesManifest]))
 
 export interface SchemaCheck {
   errors: string[]

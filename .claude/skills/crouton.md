@@ -104,6 +104,7 @@ An option a command doesn't know (e.g. `--dryrun`) stops it with exit 1 and name
 | text, string, name, title | `string` | `"name": { "type": "string" }` |
 | long text, description, content | `text` | `"description": { "type": "text" }` |
 | rich text, formatted content (needs crouton-editor) | `richText` | `"content": { "type": "richText" }` |
+| a full text with blocks (headings, images, video, buttons; needs crouton-pages) | `blocks` | `"body": { "type": "blocks" }` |
 | number, count, quantity | `number` | `"quantity": { "type": "number" }` |
 | price, amount, decimal | `decimal` | `"price": { "type": "decimal", "meta": { "precision": 10, "scale": 2 } }` |
 | boolean, yes/no, active | `boolean` | `"active": { "type": "boolean" }` |
