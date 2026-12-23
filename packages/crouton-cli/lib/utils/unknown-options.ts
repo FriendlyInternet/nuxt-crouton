@@ -80,12 +80,20 @@ function addAliases(idx: Index, def: ArgDef, type: string): void {
   for (const a of [def.alias ?? []].flat()) idx.short.set(a, type)
 }
 
+/** The long names citty 0.2.2 reads for a key: exactly the key, its camelCase or its kebab-case form. */
+function longNames(key: string): string[] {
+  // a `noX` key has no kebab form: citty reads `--no-x` as `x: false` (#5539)
+  return /^no[A-Z]/.test(key) ? [key, camel(key)] : [key, camel(key), kebab(key)]
+}
+
 function addArg(idx: Index, key: string, def: ArgDef): void {
   if (def.type === 'positional') return
   const type = def.type ?? 'boolean'
-  idx.long.set(camel(key), type)
-  // citty negates any `--no-x` into `x: false`, which is real only for a boolean `x`
-  if (type === 'boolean') idx.long.set(`no-${camel(key)}`, 'boolean')
+  for (const name of longNames(key)) {
+    idx.long.set(name, type)
+    // citty negates any `--no-x` into `x: false`, which is real only for a boolean `x`
+    if (type === 'boolean') idx.long.set(`no-${name}`, 'boolean')
+  }
   addAliases(idx, def, type)
   idx.known.push(...typedNames(key, type))
 }
@@ -106,17 +114,12 @@ function report(idx: Index, option: string): false {
   return false
 }
 
-/** The `idx.long` key for a typed long name: camelCase, with a dashed `no-` prefix kept apart. */
-function longKey(name: string): string {
-  const negated = /^no-(.+)$/.exec(name)
-  return negated ? `no-${camel(negated[1]!)}` : camel(name)
-}
-
 /** `--name` / `--name=value`. Returns whether the next token is its value. */
 function judgeLong(idx: Index, tok: string): boolean {
   const eq = tok.indexOf('=')
   const name = eq === -1 ? tok.slice(2) : tok.slice(2, eq)
-  const type = idx.long.get(longKey(name))
+  // matched exactly as typed, so `--dry-Run` is not `--dry-run` (#5554)
+  const type = idx.long.get(name)
   if (type === undefined) return report(idx, `--${name}`)
   return eq === -1 && STRING_TYPES.has(type)
 }

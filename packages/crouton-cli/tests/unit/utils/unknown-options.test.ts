@@ -49,6 +49,13 @@ describe('findUnknownOptions (T1)', () => {
     expect(find('--them')).toEqual([{ option: '--them', kind: 'unknown', suggestion: '--theme' }])
   })
 
+  it('flags a wrong capital after a dash — only the key, camelCase and kebab-case forms are accepted', () => {
+    expect(find('--dry-Run')).toEqual([{ option: '--dry-Run', kind: 'unknown', suggestion: '--dry-run' }])
+    expect(find('--no-dry-Run').map(f => f.option)).toEqual(['--no-dry-Run'])
+    expect(find('--fields-File=p').map(f => f.option)).toEqual(['--fields-File'])
+    expect(find('--dry-run', '--dryRun', '--no-dry-run', '--no-dryRun')).toEqual([])
+  })
+
   it('flags --no-x unless x is a boolean option', () => {
     expect(find('--no-foo').map(f => f.option)).toEqual(['--no-foo'])
     expect(find('--no-theme').map(f => f.option)).toEqual(['--no-theme'])

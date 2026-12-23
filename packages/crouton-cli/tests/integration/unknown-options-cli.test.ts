@@ -88,6 +88,7 @@ describe('unknown options (#5554)', () => {
   it('T3: rollback with a misspelled or misplaced option deletes nothing', async () => {
     const cases = [
       ['rollback', 'shop', 'goods', '--force', '--dryrun'],
+      ['rollback', 'shop', 'goods', '--force', '--dry-Run'],
       ['--dry-run', 'rollback', 'shop', 'goods', '--force'],
       ['--version', 'rollback', 'shop', 'goods', '--force'],
       ['rollback', 'shop', 'goods', '--force', '-v']
@@ -110,6 +111,12 @@ describe('unknown options (#5554)', () => {
     const r = await run(SEED, ['--db', 'x-db', '--remot'], dir)
     expect(r.exitCode, r.out).toBe(1)
     expect(r.out).toContain('--remote')
+  }, 120_000)
+
+  it('T3: crouton-seed --dry-Run (a wrong capital) is refused and names --dry-run', async () => {
+    const r = await run(SEED, ['--db', 'x', '--dry-Run'], dir)
+    expect(r.exitCode, r.out).toBe(1)
+    expect(r.out).toContain('did you mean --dry-run?')
   }, 120_000)
 
   it('T5: correct use, --help and --version still work', async () => {
