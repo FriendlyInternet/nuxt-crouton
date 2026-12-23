@@ -9,9 +9,10 @@ import { setConsoleVisit } from '../../tools/console-visit'
 /**
  * Registers the Console (eruda) tool and starts the early-capture buffer at page
  * load (#1080), so load / hydration / mount errors — which fire before eruda's
- * lazy init — are still there when you open Console. Also feeds Vue's own error /
- * warn handlers (e.g. "Failed to resolve component") into the buffer, chaining any
- * existing handler. Dev/review-gated, so production ships nothing.
+ * lazy init — are still there when you open Console. Also feeds Vue warnings
+ * (warnHandler) and Nuxt's `app:error` hook into the buffer. It never replaces
+ * `errorHandler`: Nuxt only removes its start-up error page handler if it is still
+ * its own function (#5626). Dev/review-gated, so production ships nothing.
  *
  * #4620: every captured entry (plus failed `fetch` calls) is also redacted and sent
  * to `POST /api/_feedback/logs`, which writes it to Workers Logs. The gate below is
@@ -50,11 +51,12 @@ export default defineNuxtPlugin((nuxtApp) => {
   })
 
   const app = nuxtApp.vueApp
-  const prevError = app.config.errorHandler
-  app.config.errorHandler = (err, instance, info) => {
-    capture.record('error', [`[Vue] ${info}`, err])
-    prevError?.(err, instance, info)
-  }
+  // Start-up errors (via Nuxt's handleVueError) and showError/createError. After loading,
+  // Vue logs component errors to console.error, which the capture already records — so no
+  // `vue:error` hook (it would log every error twice) and no errorHandler wrap (#5626).
+  nuxtApp.hook('app:error', (err) => {
+    capture.record('error', ['[Vue] app:error', err])
+  })
   const prevWarn = app.config.warnHandler
   app.config.warnHandler = (msg, instance, trace) => {
     capture.record('warn', [`[Vue warn] ${msg}`, trace])
