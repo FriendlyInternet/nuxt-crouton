@@ -22,7 +22,10 @@
  *   publishedAt input. No tool publishes or deletes a page.
  * - **Rule D — blocks the site has (#4613).** `create_page` / `edit_page` take
  *   `blocks` or `markdown` (converted by `markdown.ts`), not both, and refuse a
- *   top-level block type the site's editor doesn't have (the #4606 catalog).
+ *   top-level block type the site's editor doesn't have (the #4606 catalog), and
+ *   check every `paneBlock` layout, at any depth, with `checkLayout` (as
+ *   `add_layout` does): refused → `layout refused: …`, else the cleaned tree is
+ *   stored and its 768 / 375 warnings returned (#5617).
  *
  * The tool files in `server/mcp-pages/tools/` are thin glue that build `deps` from
  * crouton-pages / crouton-collab / crouton-layout / crouton-auth and call these.
@@ -371,6 +374,64 @@ function invalidBlocks(blocks: unknown[] | undefined, deps: PagesToolDeps): stri
   return `blocks[${j}] has type "${(list[j] as { type: string }).type}", which this site's editor doesn't have; it has: ${known.join(', ')}`
 }
 
+/**
+ * Rule D, layouts (#5617): every `paneBlock` with a layout, at any depth
+ * (walking each node's `content`), is checked with `deps.checkLayout` — the
+ * same check `add_layout` runs. Returns a COPY of the blocks with each layout
+ * replaced by the cleaned tree, plus the collected warnings; or the first
+ * refusal as `layout refused: blocks[<path>]: …`. An empty paneBlock
+ * (`layout` null / absent) is the editor's starting state and is not checked.
+ */
+function checkLayoutBlocks(
+  blocks: unknown[] | undefined,
+  deps: PagesToolDeps
+): { blocks?: unknown[], warnings: string[], error?: string } {
+  if (blocks === undefined) return { warnings: [] }
+  const acc: LayoutWalk = { warnings: [], errors: [] }
+  const cleaned = blocks.map((block, i) => walkLayoutNode(block, `blocks[${i}]`, deps, acc))
+  if (acc.errors.length) return { warnings: [], error: acc.errors[0] }
+  return { blocks: cleaned, warnings: acc.warnings }
+}
+
+/** `{ warnings }` when there are any, else nothing (the key stays absent). */
+function warningsField(warnings: string[]): { warnings?: string[] } {
+  return warnings.length ? { warnings } : {}
+}
+
+function isLayoutNode(node: unknown): node is LayoutNode {
+  return typeof node === 'object' && node !== null
+}
+
+/** A paneBlock's layout to check; undefined for any other node or an empty paneBlock (null / absent). */
+function paneLayout(node: LayoutNode): unknown {
+  if (node.type !== 'paneBlock') return undefined
+  return node.attrs?.layout ?? undefined
+}
+
+interface LayoutWalk { warnings: string[], errors: string[] }
+interface LayoutNode { type?: unknown, attrs?: Record<string, unknown>, content?: unknown }
+
+/** One node: check its own layout (if a paneBlock has one), then its children. Returns a copy. */
+function walkLayoutNode(node: unknown, path: string, deps: PagesToolDeps, acc: LayoutWalk): unknown {
+  if (!isLayoutNode(node)) return node
+  const out = checkPaneNode(node, path, deps, acc)
+  if (!Array.isArray(out.content)) return out
+  return { ...out, content: out.content.map((child, j) => walkLayoutNode(child, `${path}.content[${j}]`, deps, acc)) }
+}
+
+/** A paneBlock with a layout gets `checkLayout`; refused → `acc.errors`, else the cleaned tree. */
+function checkPaneNode(node: LayoutNode, path: string, deps: PagesToolDeps, acc: LayoutWalk): LayoutNode {
+  const layout = paneLayout(node)
+  if (layout === undefined) return node
+  const check = deps.checkLayout(layout, deps.registry)
+  if (!check.tree || !check.ok) {
+    acc.errors.push(`layout refused: ${path}: ${check.errors.join('; ')}`)
+    return node
+  }
+  acc.warnings.push(...check.warnings)
+  return { ...node, attrs: { ...node.attrs, layout: check.tree } }
+}
+
 /** Rule D: `blocks` or `markdown` (converted), not both. */
 function resolveBlocks(args: { blocks?: unknown[], markdown?: string }): { blocks?: unknown[], error?: string } {
   if (args.markdown !== undefined && args.blocks !== undefined) return { error: 'give blocks or markdown, not both' }
@@ -519,7 +580,9 @@ export async function editPageTool(
     if (error) return fail(error)
     const bad = invalidBlocks(blocks, deps)
     if (bad) return fail(bad)
-    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks }, deps)
+    const layouts = checkLayoutBlocks(blocks, deps)
+    if (layouts.error) return fail(layouts.error)
+    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks: layouts.blocks }, deps, warningsField(layouts.warnings))
   })
 }
 
@@ -548,7 +611,7 @@ export function listPageOptionsTool(ctx: PagesAccess | undefined, deps: PagesToo
   return ok({
     pageTypes: catalog.pageTypes,
     blocks: catalog.blocks,
-    note: 'Use a page type id as create_page `pageType`. Put a block\'s `example` (with your attrs filled in from its fields) in create_page / edit_page `blocks`. Blocks with `useTool` are placed with that tool.'
+    note: 'Use a page type id as create_page `pageType`. Put a block\'s `example` (with your attrs filled in from its fields) in create_page / edit_page `blocks`. Blocks with `useTool` are placed with that tool. To change one already on the page (e.g. a paneBlock layout), read_page then edit_page replace it.'
   })
 }
 
@@ -567,13 +630,9 @@ export async function createPageTool(
   const raw = args as { status?: unknown, publishedAt?: unknown }
   if (raw.status !== undefined || raw.publishedAt !== undefined) return fail(NEVER_PUBLISH_ERROR)
   return withTeam(ctx, args.team, deps, async (access, teamId) => {
-    const { blocks, error } = resolveBlocks(args)
-    if (error) return fail(error)
-    const refused = createInputRefusal(args, blocks, deps)
-    if (refused) return fail(refused)
-    const { team: _team, markdown: _markdown, blocks: _blocks, ...rest } = args
-    const input: PagesToolCreateInput = blocks === undefined ? rest : { ...rest, blocks }
-    const out = await deps.pages.createPageForMcp(teamId, access.userId, input)
+    const prep = prepareCreateInput(args, deps)
+    if (prep.error !== undefined) return fail(prep.error)
+    const out = await deps.pages.createPageForMcp(teamId, access.userId, prep.input)
     if (!out.data) return fail(createErrorMessage(out.error, args.slug))
     await signalPagesChanged(deps, teamId)
     await recordPageActivity(deps, {
@@ -587,9 +646,32 @@ export async function createPageTool(
     return ok({
       pageId: out.data.pageId,
       status: 'draft',
+      ...warningsField(prep.warnings),
       note: 'Created as a draft. Nothing is public until someone publishes it in the Pages admin.'
     })
   })
+}
+
+/**
+ * `create_page`'s input, checked before anything is written: blocks or markdown
+ * (Rule D), locale / page type / block types, then every paneBlock layout (#5617).
+ */
+function prepareCreateInput(
+  args: PagesToolCreateInput & { team: string },
+  deps: PagesToolDeps
+): { error: string } | { error?: undefined, input: PagesToolCreateInput, warnings: string[] } {
+  const { blocks, error } = resolveBlocks(args)
+  const refused = error ?? createInputRefusal(args, blocks, deps)
+  if (refused) return { error: refused }
+  const layouts = checkLayoutBlocks(blocks, deps)
+  if (layouts.error) return { error: layouts.error }
+  return { input: createInputFrom(args, layouts.blocks), warnings: layouts.warnings }
+}
+
+/** The page source's input: the args without team / markdown, with the checked blocks. */
+function createInputFrom(args: PagesToolCreateInput & { team: string }, blocks: unknown[] | undefined): PagesToolCreateInput {
+  const { team: _team, markdown: _markdown, blocks: _blocks, ...rest } = args
+  return blocks === undefined ? rest : { ...rest, blocks }
 }
 
 /** The input checks that need the app (locale, page type) plus the blocks check; null = fine. */
