@@ -14,6 +14,12 @@ export default defineNuxtConfig({
   future: { compatibilityVersion: 5 },
   // Keep server auto-imports on; Nuxt 5 mode flips the default off (#5437)
   experimental: { nitroAutoImports: true },
+  // Nitro v3 trial (#5571): shared server code still uses nitropack/runtime and
+  // toWebRequest; without this bridge every auth call returns 500. Remove after epic #5436 steps 6–7.
+  nitroLegacy: true,
+  // Default fs driver makes a random id at load time, which Cloudflare forbids (#5571).
+  // Trade-off: old client chunks are not kept across deploys.
+  skewProtection: { storage: { driver: 'memory' } },
   devtools: { enabled: true },
 
   extends: [
@@ -51,6 +57,10 @@ export default defineNuxtConfig({
       'reflect-metadata': cfStubs,
       '@peculiar/x509': cfStubs,
       '@simplewebauthn/server': cfStubs
-    }
+    },
+    // crouton-auth auto-imports drizzle's `desc`, which collides with a variable in
+    // rolldown's runtime helper → `__exportAll is not a function` at start (#5571).
+    // Remove after epic #5436 step 8.
+    imports: { exclude: [/rolldown[\\/]runtime/] }
   }
 })

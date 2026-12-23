@@ -25,6 +25,7 @@
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-layout": "workspace:*",
     "drizzle-orm": "catalog:",
+    "nitro": "3.0.261221-rc",
     "nuxt": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:"

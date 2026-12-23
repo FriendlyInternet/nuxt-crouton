@@ -10,8 +10,10 @@
   // source file and needs the real `database_id`, so once provisioned the ids
   // get written back here by scripts/sync-wrangler-ids.mjs.
   "name": "pins",
-  "compatibility_date": "2024-09-02",
-  "compatibility_flags": ["nodejs_compat"],
+  // Nitro v3's build uses Cloudflare's native node:fs, which needs this date (#5571).
+  "compatibility_date": "2025-09-15",
+  // No top-level compatibility_flags: NuxtHub injects nodejs_compat, Nitro v3 doesn't
+  // remove duplicates, and Cloudflare rejects a flag listed twice (#5571).
 
   "d1_databases": [
     {
