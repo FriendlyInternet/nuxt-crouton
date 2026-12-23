@@ -27,6 +27,8 @@ export interface CollectionBinderPage {
  * by the lowest id. `null` when there is none.
  * Not filtered by `visibility` / `showInNavigation`: the page list is already cut
  * to what this viewer may see, and a binder hidden from the menu is still an address.
+ * The page route calls it with public, non-noindex binder rows to pick an item's
+ * main address (#5594).
  *
  * Without `item`: "does the collection have any published binder", filters ignored.
  * With `item`: only binders whose filter shows that item (`binderShowsItem`, #4426);

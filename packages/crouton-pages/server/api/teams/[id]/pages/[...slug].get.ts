@@ -15,8 +15,10 @@
 import { eq, and, or } from 'drizzle-orm'
 import { homepageOrderBy } from '../../../../utils/homepage-order'
 import { findBinderItemByAddress, hasSlugAddresses, itemPathSegments } from '../../../../utils/binder-item'
-import { parseJsonObject } from '../../../../../app/utils/page-path'
+import { parseJsonObject, buildSlugPath } from '../../../../../app/utils/page-path'
 import { binderShowsItem } from '../../../../../app/utils/binder-groups'
+import { pickCollectionBinder } from '../../../../../app/utils/collection-block'
+import { publicBinderRows } from '../../../../utils/public-binders'
 import { canEditPageDraft } from '../../../../utils/draft-access'
 
 interface RequiredScope {
@@ -103,32 +105,36 @@ async function findPageBySlug(ctx: PageLookupCtx, slugValue: string): Promise<an
     .then((rows: any[]) => rows[0])
 }
 
-// Walk a page's parentId chain, returning ancestor localized slugs
+// Fetch one page row of this team by id (any status/visibility); undefined when missing.
+async function fetchPageById(ctx: PageLookupCtx, id: string): Promise<any> {
+  const { database, pagesSchema, teamId } = ctx
+  return database
+    .select()
+    .from(pagesSchema.pagesPages as any)
+    .where(
+      and(
+        eq(pagesSchema.pagesPages.teamId as any, teamId),
+        eq(pagesSchema.pagesPages.id as any, id)
+      )
+    )
+    .limit(1)
+    .then((rows: any[]) => rows[0])
+}
+
+// Walk a page's parentId chain, returning the ancestor rows
 // ordered root → parent (excluding the page itself).
-async function resolveAncestorSlugs(ctx: PageLookupCtx, startPage: any): Promise<string[]> {
-  const { database, pagesSchema, teamId, locale } = ctx
-  const slugs: string[] = []
+async function resolveAncestors(ctx: PageLookupCtx, startPage: any): Promise<any[]> {
+  const ancestors: any[] = []
   const seen = new Set<string>([startPage.id])
   let parentId: string | null = startPage.parentId || null
   while (parentId && !seen.has(parentId)) {
     seen.add(parentId)
-    const parent = await database
-      .select()
-      .from(pagesSchema.pagesPages as any)
-      .where(
-        and(
-          eq(pagesSchema.pagesPages.teamId as any, teamId),
-          eq(pagesSchema.pagesPages.id as any, parentId)
-        )
-      )
-      .limit(1)
-      .then((rows: any[]) => rows[0])
+    const parent = await fetchPageById(ctx, parentId)
     if (!parent) break
-    const s = rowLocalizedSlug(parent, locale)
-    if (s) slugs.unshift(s)
+    ancestors.unshift(parent)
     parentId = parent.parentId || null
   }
-  return slugs
+  return ancestors
 }
 
 /** Homepage: fetch first published root page by sort order; 404 when none. */
@@ -169,7 +175,7 @@ async function fetchHomepage(ctx: PageLookupCtx): Promise<any> {
  */
 async function resolvePage(ctx: PageLookupCtx, slugParts: string[]): Promise<ResolvedPage> {
   if (!slugParts.length) {
-    return { page: await fetchHomepage(ctx), fullPath: '', binderItemId: null }
+    return { page: await fetchHomepage(ctx), fullPath: '', binderItemId: null, ancestors: [] }
   }
 
   // 1) The last segment as a page slug — it wins only when the page lives at
@@ -183,25 +189,29 @@ async function resolvePage(ctx: PageLookupCtx, slugParts: string[]): Promise<Res
   return resolveBinderItemAddress(ctx, slugParts)
 }
 
-interface ResolvedPage { page: any, fullPath: string, binderItemId: string | null }
+interface ResolvedPage { page: any, fullPath: string, binderItemId: string | null, ancestors: any[] }
 
 function pageNotFound() {
   return createError({ status: 404, statusText: 'Page not found' })
 }
 
-/** The page's localized full path when its ancestor chain matches `prefix`; null otherwise. */
-async function canonicalPath(ctx: PageLookupCtx, page: any, prefix: string[]): Promise<string | null> {
-  const ancestorSlugs = await resolveAncestorSlugs(ctx, page)
+/**
+ * The page's localized full path (plus its ancestor rows) when its ancestor chain
+ * matches `prefix`; null otherwise.
+ */
+async function canonicalPath(ctx: PageLookupCtx, page: any, prefix: string[]): Promise<{ fullPath: string, ancestors: any[] } | null> {
+  const ancestors = await resolveAncestors(ctx, page)
+  const ancestorSlugs = ancestors.map(row => rowLocalizedSlug(row, ctx.locale)).filter(Boolean)
   if (ancestorSlugs.join('/') !== prefix.join('/')) return null
-  return [...ancestorSlugs, rowLocalizedSlug(page, ctx.locale)].filter(Boolean).join('/')
+  return { fullPath: [...ancestorSlugs, rowLocalizedSlug(page, ctx.locale)].filter(Boolean).join('/'), ancestors }
 }
 
 /** The page named by the last segment, when its ancestor chain matches the rest of the address. */
 async function resolveNestedPage(ctx: PageLookupCtx, slugParts: string[]): Promise<ResolvedPage | null> {
   const page = await findPageBySlug(ctx, slugParts[slugParts.length - 1]!)
   if (!page) return null
-  const fullPath = await canonicalPath(ctx, page, slugParts.slice(0, -1))
-  return fullPath === null ? null : { page, fullPath, binderItemId: null }
+  const path = await canonicalPath(ctx, page, slugParts.slice(0, -1))
+  return path === null ? null : { page, ...path, binderItemId: null }
 }
 
 /**
@@ -212,9 +222,44 @@ async function resolveNestedPage(ctx: PageLookupCtx, slugParts: string[]): Promi
 async function resolveBinderItemAddress(ctx: PageLookupCtx, slugParts: string[]): Promise<ResolvedPage> {
   const page = await findPageBySlug(ctx, slugParts[slugParts.length - 2]!)
   if (page?.pageType !== 'pages:collection-binder') throw pageNotFound()
-  const fullPath = await canonicalPath(ctx, page, slugParts.slice(0, -2))
-  if (fullPath === null) throw pageNotFound()
-  return { page, fullPath, binderItemId: slugParts[slugParts.length - 1]! }
+  const path = await canonicalPath(ctx, page, slugParts.slice(0, -2))
+  if (path === null) throw pageNotFound()
+  return { page, ...path, binderItemId: slugParts[slugParts.length - 1]! }
+}
+
+/**
+ * The item's canonical address per language (#5594): the full path of its main
+ * binder — published, public, not noindex, filter shows the item, lowest `order`,
+ * ties lowest id (`pickCollectionBinder`, the collection block's rule). No such
+ * binder → the opened page. Built from stored rows (call before
+ * `applyPageTranslations`). Ancestors of the main binder are fetched only when not
+ * already known, once, whatever their status/visibility.
+ */
+async function mainBinderPaths(
+  ctx: PageLookupCtx,
+  collection: string,
+  itemRow: Record<string, unknown>,
+  openedPage: any,
+  openedAncestors: any[],
+  locales: string[]
+): Promise<Record<string, string>> {
+  const rows = (await publicBinderRows(ctx.database, ctx.teamId, collection))
+    .filter(row => row.robots !== 'noindex')
+  const main: any = pickCollectionBinder(rows as any[], collection, itemRow) ?? openedPage
+  const byId = new Map<string, any>([openedPage, ...openedAncestors].map(row => [row.id, row]))
+  let parentId: string | null = main.parentId || null
+  const seen = new Set<string>([main.id])
+  while (parentId && !seen.has(parentId)) {
+    seen.add(parentId)
+    let parent = byId.get(parentId)
+    if (!parent) {
+      parent = await fetchPageById(ctx, parentId)
+      if (!parent) break
+      byId.set(parent.id, parent)
+    }
+    parentId = parent.parentId || null
+  }
+  return Object.fromEntries(locales.map(l => [l, buildSlugPath(main, byId, l)]))
 }
 
 /**
@@ -587,6 +632,41 @@ function injectBinderItemId(page: any, binderItemId: string): void {
 }
 
 /**
+ * A resolved item's address meta (`itemMeta`) plus, on a public binder, its
+ * canonical path per language — the main binder's address (`mainPaths`, #5594).
+ * Only the stored visibility decides, never the session. No item row → `{}`.
+ */
+async function itemAddressMeta(
+  ctx: PageLookupCtx,
+  item: { row: Record<string, unknown> | null, collection: string } | null,
+  page: any,
+  ancestors: any[]
+): Promise<Record<string, unknown>> {
+  if (!item?.row) return {}
+  const meta: Record<string, unknown> = itemMeta(item.row, item.collection, ctx.locale)
+  if (page.visibility === 'public') {
+    meta.mainPaths = await mainBinderPaths(ctx, item.collection, item.row, page, ancestors, i18nConfig(ctx.locale).supportedLocales)
+  }
+  return meta
+}
+
+/**
+ * The read-only config the renderer needs. It fetches the item by id: inject the
+ * resolved id, not the requested slug (#4424); not checkable → the requested
+ * segment, as before.
+ */
+function injectReadConfig(
+  page: any,
+  binderItemId: string | null,
+  item: { row: Record<string, unknown> | null } | null,
+  fullPath: string
+): void {
+  if (binderItemId) injectBinderItemId(page, item?.row ? String(item.row.id) : binderItemId)
+  injectSlugAddresses(page)
+  injectBinderPath(page, fullPath)
+}
+
+/**
  * Resolve the page, enforce its access, check a binder item, translate.
  * Any non-HTTP error becomes 404.
  */
@@ -605,7 +685,7 @@ async function loadPublicPage(
     const ctx: PageLookupCtx = { database, pagesSchema, sql, teamId: team.id, locale }
 
     // binderItemId is non-null only for binder sub-routes.
-    const { page, fullPath, binderItemId } = await resolvePage(ctx, slugParts)
+    const { page, fullPath, binderItemId, ancestors } = await resolvePage(ctx, slugParts)
 
     await enforcePageAccess(event, database, authSchema, team.id, page)
 
@@ -615,13 +695,11 @@ async function loadPublicPage(
       ? await assertBinderItem(event, database, authSchema, team.id, page, binderItemId, locale)
       : null
 
-    applyPageTranslations(page, locale)
+    // From stored rows, so before translations (#5594).
+    const itemAddress = await itemAddressMeta(ctx, item, page, ancestors)
 
-    // The renderer fetches the item by id: inject the resolved id, not the
-    // requested slug (#4424). Not checkable → the requested segment, as before.
-    if (binderItemId) injectBinderItemId(page, item?.row ? String(item.row.id) : binderItemId)
-    injectSlugAddresses(page)
-    injectBinderPath(page, fullPath)
+    applyPageTranslations(page, locale)
+    injectReadConfig(page, binderItemId, item, fullPath)
 
     return {
       data: page,
@@ -634,7 +712,7 @@ async function loadPublicPage(
         // /{team?}/{locale}/{fullPath}.
         fullPath,
         translations: page.translations,
-        ...(item?.row ? itemMeta(item.row, item.collection, locale) : {})
+        ...itemAddress
       }
     }
   } catch (error: any) {

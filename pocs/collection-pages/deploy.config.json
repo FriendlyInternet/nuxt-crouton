@@ -7,7 +7,8 @@
       { "path": "/test1/fr/topics", "expectStatus": 200, "expectIncludes": " lang=\"fr\"" },
       { "path": "/test1/es/topics", "expectStatus": 200, "expectIncludes": " lang=\"es\"" },
       { "path": "/test1/it/topics", "expectStatus": 200, "expectIncludes": " lang=\"it\"" },
-      { "path": "/test1/fr/library/nature", "expectStatus": 200, "expectIncludes": "promenades-en-foret" }
+      { "path": "/test1/fr/library/nature", "expectStatus": 200, "expectIncludes": "promenades-en-foret" },
+      { "path": "/test1/fr/library/nature/promenades-en-foret", "expectStatus": 200, "expectIncludes": "rel=\"canonical\" href=\"/test1/fr/library/articles/promenades-en-foret\"" }
     ]
   }
 }
