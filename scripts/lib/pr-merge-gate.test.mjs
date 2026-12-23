@@ -724,7 +724,8 @@ test('#5002: automerge guards the new exports while main lacks them', () => {
   assert.match(yml, /countedReview: leafToMain && pr\.head\.ref\.startsWith\('work-'\) && typeof countedReviewState === 'function' \? countedReviewState\(/)
   assert.match(yml, /typeof mayNeedReview === 'function' \? !mayNeedReview\(\{ pr, checks \}\) : !needsReview\(\{ pr, checks, comments: \[\] \}\)\) return/)
   assert.match(yml, /const note = typeof okWaitingNote === 'function' \? okWaitingNote\(\{ gate, go, reviewSt, headSha: pr\.head\.sha, comments: prComments \}\) : null/)   // #5129
-  assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 3)
+  assert.equal((yml.match(/fallback while main's scripts don't have it yet \(the job checks out the default branch\); remove once on main/g) || []).length, 4)
+  assert.match(yml, /reviewRunning: typeof isReviewRunning === 'function' \? isReviewRunning\(checkRuns\) : false/)   // #5634
 })
 
 // ---- #5634: a running build review of the head holds a merge ----

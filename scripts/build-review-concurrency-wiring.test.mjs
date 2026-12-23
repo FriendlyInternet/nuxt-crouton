@@ -96,5 +96,6 @@ test('the mark step creates the check; the close step always runs from a trusted
 // covers: T11 (#5634) — the merge step passes a running "Build review" into decideLeafMerge
 test('5634 T11: the merge step imports isReviewRunning and passes reviewRunning to decideLeafMerge', () => {
   assert.match(sweep, /const \{ decideLeafMerge,[^\n]*isReviewRunning[^\n]*\} = await import\(`\$\{process\.env\.GITHUB_WORKSPACE\}\/scripts\/lib\/pr-merge-gate\.mjs`\)/)
-  assert.match(sweep, /decideLeafMerge\(\{[^\n]*reviewRunning: isReviewRunning\(checkRuns\) \}\)/)
+  // guarded: the job runs main's scripts, which may not export isReviewRunning yet (an unguarded call crashed the merge job)
+  assert.match(sweep, /decideLeafMerge\(\{[^\n]*reviewRunning: typeof isReviewRunning === 'function' \? isReviewRunning\(checkRuns\) : false \}\)/)
 })
