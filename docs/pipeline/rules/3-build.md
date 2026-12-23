@@ -113,7 +113,7 @@ These checks decide whether the PR is ready or a draft. Automatic merging skips 
 
 ## Is the PR a draft or ready?
 
-The PR opens with a fixed text: `Closes #N`, how to test, the plan link and any needed approval lines.
+The PR opens with a fixed text: `Closes #N`, how to test, the plan link and any needed approval lines. Right after, the worker's notes file (if it wrote one) is added under "Results from the worker". Approval lines in it are left out. Why: results the ticket asked for in the PR were sent back as missing. ([#5598](https://github.com/FriendlyInternet/nuxt-crouton/issues/5598), pr-notes.mjs)
 
 - **Four things make it a draft.** The check failed, a package test is missing, a named page waits for your ok, or the AI ran out of time. "Not verified" does not. An open question from the worker does not either. Why: these should not land yet. ([#1885](https://github.com/FriendlyInternet/nuxt-crouton/issues/1885), [#3531](https://github.com/FriendlyInternet/nuxt-crouton/issues/3531), [#4183](https://github.com/FriendlyInternet/nuxt-crouton/issues/4183), pi-time-budget.mjs)
 - **A PR held for a page also blocks its ticket.** Why (code comment): the board could not see a held draft. (work-issue-pidev.yml)

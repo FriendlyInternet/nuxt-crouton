@@ -27,9 +27,14 @@ on:
       reason:
         description: "'body' = re-review because only the PR description changed (#3432); 'outside' = the outside reviewer's findings arrived after the review (#4318)"
         required: false
+      branch:
+        description: "head branch (work-<N>), passed by the safety-net sweep so it shares the CI-started run's group (#5631)"
+        required: false
 
 concurrency:
-  group: build-review-${{ github.event.inputs.pr || github.event.workflow_run.head_branch }}
+  # #5631: a sweep dispatch (pr + branch) and a CI-started run (head_branch) share one group, so a
+  # second review of the same branch waits for the first, then its dedup skips it.
+  group: build-review-${{ inputs.reason && format('{0}-{1}', inputs.pr, inputs.reason) || inputs.branch || inputs.pr || github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -96,6 +101,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           INPUT_PR: ${{ github.event.inputs.pr }}
           INPUT_REASON: ${{ github.event.inputs.reason }}
+          INPUT_BRANCH: ${{ github.event.inputs.branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
@@ -133,11 +139,25 @@ jobs:
           if gh api --paginate "repos/${{ github.repository }}/issues/$PR/comments?per_page=100" --jq '.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | .body' | grep -qF "$DEDUP"; then
             echo "already reviewed ($DEDUP) — skip"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          if [ -n "$INPUT_PR" ] && [ -z "$INPUT_REASON" ] && [ -z "$INPUT_BRANCH" ] && gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" | node scripts/lib/build-review-check.mjs running; then echo "a review of $SHA is already running — skip"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           {
             echo "skip=false"; echo "pr=$PR"; echo "sha=$SHA"; echo "base=$BASE"
             echo "issue=${REF#work-}"
             echo "body_key=$BODY_KEY"
           } >> "$GITHUB_OUTPUT"
+
+      # #5631: a running "Build review" check on the commit, so the sweep and a hand-started run can see
+      # this review and wait. Cosmetic for the review itself: a failure here never stops it.
+      - name: Mark the review as running
+        id: check
+        if: steps.pr.outputs.skip == 'false'
+        continue-on-error: true # why: the check is a marker for other runs, never a reason to stop the review (#5631)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ steps.pr.outputs.sha }}
+          REASON: ${{ github.event.inputs.reason }}
+        run: |
+          ID="$(node scripts/lib/build-review-check.mjs create --sha "$SHA" --reason "${REASON:-}")" && echo "id=$ID" >> "$GITHUB_OUTPUT" || echo "::warning::could not create the Build review check — the review goes on"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.pr.outputs.skip == 'false'
@@ -277,6 +297,7 @@ jobs:
           OWNER_LOGIN: ${{ vars.PIPELINE_OWNER || 'pmcp' }}
           BASE: ${{ steps.pr.outputs.base }}
           PI_OUTCOME: ${{ steps.pi.outcome }}
+          CHECK_ID: ${{ steps.check.outputs.id }}
         run: |
           set -uo pipefail
           D="$RUNNER_TEMP/build-review"
@@ -324,7 +345,7 @@ jobs:
           # remove-then-add: re-adding a label the PR already carries fires no event.
           gh pr edit "$PR" --remove-label "build:approved" 2>/dev/null || true
           COMMENT_URL="$(gh pr comment "$PR" --body-file "$D/comment.md")"
-          echo "verdict: $VERDICT (round $ROUND) → $COMMENT_URL"
+          echo "verdict: $VERDICT (round $ROUND) → $COMMENT_URL"; echo "posted=1" >> "$GITHUB_OUTPUT"; [ -z "${CHECK_ID:-}" ] || node "$RUNNER_TEMP/trusted/scripts/lib/build-review-check.mjs" complete --id "$CHECK_ID" --conclusion success || echo "::warning::Build review check not completed"
           # #3210 — tick "Build review" from the trusted default-branch copy (the checkout is the PR head). Cosmetic.
           GITHUB_REPOSITORY="${{ github.repository }}" node "$RUNNER_TEMP/trusted/scripts/flow-checklist.mjs" "$ISSUE" review --note "$VERDICT (round $ROUND)" --link "$COMMENT_URL" --verdict build "$VERDICT" --round "$ROUND" || true
           case "$VERDICT" in
@@ -339,6 +360,18 @@ jobs:
               fi
               ;;
           esac
+      # #5631: end the "Build review" check whatever happened — success when a verdict posted, else neutral
+      # (never failure). Trusted default-branch copy, like the token-count step.
+      - name: Close the Build review check
+        if: always() && steps.check.outputs.id != ''
+        continue-on-error: true # why: closing the marker check is cosmetic, never a reason to fail the job (#5631)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          CHECK_ID: ${{ steps.check.outputs.id }}
+          POSTED: ${{ steps.post.outputs.posted }}
+        run: |
+          T="$(mktemp -d)"; git archive "origin/${{ github.event.repository.default_branch }}" scripts | tar -x -C "$T"
+          node "$T/scripts/lib/build-review-check.mjs" close --id "$CHECK_ID" --posted "${POSTED:-0}"
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)

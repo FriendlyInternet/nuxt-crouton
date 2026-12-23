@@ -158,6 +158,17 @@ test('buildPrompt [worker cases] tells the worker to write its question to <RUNN
   assert.ok(!golden['worker-approved'].tail.includes('post a top-level issue comment'))
 })
 
+// covers: T6 (#5598)
+test('buildPrompt [worker cases] names <RUNNER_TEMP>/worker-pr-notes.md for results the PR must carry (#5598)', async () => {
+  for (const name of ['worker', 'worker-epic', 'worker-approved']) {
+    const c = cases[name]
+    const rt = runnerTemp(c)
+    const out = await buildPrompt(envFor(c, rt), { gh: fakeGh(ghData, c.fail) })
+    assert.ok(out.includes(`write it with the write tool to ${join(rt, 'worker-pr-notes.md')}`), name)
+    assert.ok(!out.includes('{{pr_notes_file}}'), name)
+  }
+})
+
 test('the golden owner-screen case really carries the OWNER wording, the other-app case the reviewer wording', () => {
   assert.ok(golden['plan-owner-screen'].tail.includes(`SENT BACK (${OWNER_WHO})`))
   assert.ok(golden['plan-other-app'].tail.includes(`SENT BACK (${REVIEWER_WHO})`))
