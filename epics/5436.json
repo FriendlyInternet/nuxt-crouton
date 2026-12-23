@@ -1,0 +1,159 @@
+{
+  "epic": 5436,
+  "runs": 91,
+  "epicRuns": 20,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50133025994",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 5437
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50229033909",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 5477
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50246527257",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5477
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50896987511",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5477
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50900560077",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 5512
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50911090710",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 5512
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/50914744508",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5512
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51071296582",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 5562
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51074945653",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 5562
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 5437,
+      "runs": 6,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 1,
+      "silent": 1
+    },
+    {
+      "issue": 5449,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5477,
+      "runs": 11,
+      "planRounds": 1,
+      "buildRounds": 4,
+      "revises": 2,
+      "silent": 3
+    },
+    {
+      "issue": 5499,
+      "runs": 7,
+      "planRounds": 2,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5512,
+      "runs": 13,
+      "planRounds": 3,
+      "buildRounds": 3,
+      "revises": 1,
+      "silent": 3
+    },
+    {
+      "issue": 5538,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5562,
+      "runs": 8,
+      "planRounds": 1,
+      "buildRounds": 2,
+      "revises": 1,
+      "silent": 2
+    },
+    {
+      "issue": 5570,
+      "runs": 6,
+      "planRounds": 2,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5571,
+      "runs": 8,
+      "planRounds": 3,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5578,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": 133.6,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 6,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5436#issuecomment-7815114442",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5436#issuecomment-7819318458",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5436#issuecomment-7925089740",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5436#issuecomment-7967545407",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5436#issuecomment-7983664641",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5444#issuecomment-7829495418"
+    ]
+  },
+  "stepLine": "10 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51275543857",
+  "stored_at": "2026-12-23T07:34:05.298Z"
+}
