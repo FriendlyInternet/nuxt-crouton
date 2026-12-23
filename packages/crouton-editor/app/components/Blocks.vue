@@ -21,7 +21,7 @@
  *   content-type="json"
  * />
  */
-import { ref, shallowRef, computed, onMounted, onUnmounted, watch, markRaw } from 'vue'
+import { ref, shallowRef, computed, onMounted, onUnmounted, watch, markRaw, toRaw } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import type { Schema } from '@tiptap/pm/model'
 import type { EditorSuggestionMenuItem, EditorToolbarItem } from '@nuxt/ui'
@@ -397,6 +397,17 @@ watch(() => ueditorRef.value?.editor, (ed) => {
   if (editor?.schema) editorSchema.value = editor.schema as unknown as Schema
   if (editor && editor !== editorInstance.value) {
     handleEditorCreate({ editor })
+    // A :key remount destroys this editor (#5620). TipTap emits `destroy` before it nulls
+    // `extensionManager`, so clear everything bound to it in the same tick and the
+    // toolbar never renders a destroyed editor. `toRaw`: the ref holds a proxy, so a
+    // plain `===` is always false. An older editor's destroy leaves a newer one alone.
+    editor.on('destroy', () => {
+      if (toRaw(editorInstance.value) !== toRaw(editor)) return
+      editorInstance.value = null
+      selectedNode.value = null
+      isPropertyPanelOpen.value = false
+      insertBtn.value = null
+    })
     editor.on('update', () => handleEditorUpdate({ editor }))
     // Share this editor's selection with the live room while it is the focused one
     // (#3984). Not cleared on blur: the owner selects text, then switches to the chat.
