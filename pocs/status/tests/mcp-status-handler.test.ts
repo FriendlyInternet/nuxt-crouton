@@ -26,6 +26,8 @@ const state = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>
   g.defineMcpHandler = (def: unknown) => def
   g.defineMcpTool = (def: unknown) => def
+  // server/utils/github.ts (the ask/start tools' token reader, #5652) defines a cached fetch at load
+  g.defineCachedFunction = (fn: unknown) => fn
   g.useEvent = () => s.event
   g.useRuntimeConfig = () => ({ statusOwnerEmail: 'owner@example.com' })
   g.useServerAuth = () => ({
@@ -82,7 +84,7 @@ beforeAll(async () => {
   handle = toWebHandler(app)
 })
 
-function token(sub: string, scope = 'logs offline_access'): Promise<string> {
+function token(sub: string, scope = 'status offline_access'): Promise<string> {
   return new SignJWT({ sub, aud: `${ORIGIN}/mcp`, azp: 'client_1', client_id: 'client_1', scope, iss: ISSUER })
     .setProtectedHeader({ alg: 'RS256', kid: KID })
     .setIssuedAt()
@@ -120,7 +122,17 @@ describe('status /mcp check_connection (#4715)', () => {
   it('no token → 401 with a logs challenge, the tool never runs', async () => {
     const res = await call()
     expect(res.status).toBe(401)
-    expect(res.headers.get('www-authenticate')).toContain('scope="logs offline_access"')
+    expect(res.headers.get('www-authenticate')).toContain('scope="status offline_access"')
+    expect(ran).toBe(0)
+  })
+
+  // covers: T12 (#5652)
+  it('the owner with a token for the old logs scope only → 403 naming status, the tool never runs', async () => {
+    const res = await call(await token('user-owner', 'logs offline_access'))
+    expect(res.status).toBe(403)
+    const challenge = res.headers.get('www-authenticate') ?? ''
+    expect(challenge).toContain('insufficient_scope')
+    expect(challenge).toContain('status')
     expect(ran).toBe(0)
   })
 })

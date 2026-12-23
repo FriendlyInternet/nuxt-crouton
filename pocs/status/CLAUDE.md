@@ -69,17 +69,29 @@ The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` l
 
 ## Connector for Claude
 
-Claude connects at `<origin>/mcp` (#4715): `@fyit/crouton-mcp-toolkit` with `appTools: { dir: 'mcp-status', scope: 'logs' }`
-and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['logs']` (no generic tools). The handler is `server/mcp-status/index.ts`
-(`defineSignedInMcpHandler('logs', …)`); two tools: `check_connection` (`tools/check-connection.ts`, reads nothing) and `read_console_logs`
+Claude connects at `<origin>/mcp` (#4715): `@fyit/crouton-mcp-toolkit` with `appTools: { dir: 'mcp-status', scope: 'status' }`
+and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['status']` (no generic tools). The handler is `server/mcp-status/index.ts`
+(`defineSignedInMcpHandler('status', …)`); four tools: `check_connection` (`tools/check-connection.ts`, reads nothing) and `read_console_logs`
 (`tools/read-console-logs.ts`, #4764/#5341: a PR preview's or staging's browser-console entries (`pr` or `staging: true`, optional `session` = one visit, which looks back 7 days by default), newest first, `limit` default 50 / max 200
-plus `more`; same read as `GET /api/status/logs`, shared in `server/utils/cf-logs-read.ts`).
+plus `more`; same read as `GET /api/status/logs`, shared in `server/utils/cf-logs-read.ts`), and (#5652) `ask_for_work` /
+`start_work` (`tools/ask-for-work.ts`, `tools/start-work.ts`; rules in the pure `server/utils/ask-work-core.ts`, GitHub
+as the owner's `GITHUB_TOKEN`, repo = `runtimeConfig.githubRepo`). `ask_for_work { kind: block|site|other, app?, title,
+description, createAnyway? }` refuses before any GitHub call: title outside 10–140 or description outside 20–4000
+characters, an e-mail address, `<!--`, a `Packages-approved:` line (any case, leading spaces), an `app` not matching
+`^[a-z0-9][a-z0-9-]{0,39}$`. It then lists every page of the token account's open issues for the same marker (kind + app)
+and searches open titles (epics left out); a match returns the matches and creates nothing unless `createAnyway: true`.
+Else it makes ONE issue: labels `type:feat` + `app:<app>` or `poc:<app>` when that label exists, never `work-this`; body line 1
+is the marker `<!-- asked-in-claude:v1 kind=<kind> app=<app or -> -->`, then the provenance header, `## 👤 For humans` and a
+`Dedup-checked:` line. `start_work { number }` adds `plan-first` then `work-this` only to an open issue (not a PR) created by
+the token's account with the marker on its FIRST line (a trailing `\r` ignored) and none of `work-this`, `parked`,
+`status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write".
+A connection registered while the scope was `logs` is refused with `invalid_scope` when it asks for `status`; remove the connector in the Claude app and add it again.
 Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
 `isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.
 the review login, can exist). Signed-out connect: the provider sends Claude to `/auth/login?…&sig=…`; the app's own
 `app/pages/auth/login.vue` rebuilds the authorize address with `connectReturnPath` (`shared/connect-return.ts`: drops
 `sig/exp/ba_iat/ba_pl/ba_param` and `prompt=login`) and redirects to `/signin?redirect=<it>`; the emailed link lands back
-on it signed in and the provider continues to `/auth/consent`. The consent line for `logs` is the only string in
+on it signed in and the provider continues to `/auth/consent`. The consent line for `status` is the only string in
 `i18n/locales/{en,fr,nl}.json` (merged with the layers'). `/connections` lists the owner's consents and revokes one
 (`app/utils/claudeConnections.ts`, a copy of velo's helper with a copy of its tests in `tests/claudeConnections.test.ts`). The status tests
 run real better-auth on SQLite, so `pnpm test` first runs `scripts/ensure-sqlite-binding.mjs` (rebuilds
