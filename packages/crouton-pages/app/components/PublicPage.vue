@@ -281,7 +281,8 @@ function toAbsoluteUrl(url: string | undefined | null, base: string): string | u
 
 // Canonical nested slug path for the current locale (e.g. "events/summer-fair"),
 // resolved server-side. Falls back to the leaf slug if meta is unavailable.
-const canonicalPath = computed(() => pageMeta.value?.fullPath ?? page.value?.slug ?? '')
+// A binder item points at its main binder's address (`meta.mainPaths`, #5594).
+const canonicalPath = computed(() => pageMeta.value?.mainPaths?.[urlLocale.value] ?? pageMeta.value?.fullPath ?? page.value?.slug ?? '')
 // `${siteUrl}/{team?}/{locale?}/{path}` — the locale is left out when hideLocaleInUrl is on.
 const buildSeoUrl = (loc: string, path: string) => buildSeoUrlFor({
   siteUrl,
@@ -341,8 +342,18 @@ const isDraft = computed(() => page.value?.status === 'draft')
 
 // Build hreflang links for SEO
 const alternateLinks = computed(() => {
+  if (!page.value) return []
+  // A binder item: every language points at the item under its main binder (#5594).
+  const mainPaths = pageMeta.value?.mainPaths as Record<string, string> | undefined
+  if (mainPaths) {
+    return locales.value.map((loc: { code: string }) => ({
+      rel: 'alternate' as const,
+      hreflang: loc.code,
+      href: buildSeoUrl(loc.code, withItemSegment(mainPaths[loc.code] ?? canonicalPath.value, pageMeta.value?.itemPaths, loc.code, urlLocale.value))
+    }))
+  }
   const translations = pageMeta.value?.translations
-  if (!translations || !page.value) return []
+  if (!translations) return []
 
   // Parse translations if string
   const parsedTranslations = typeof translations === 'string'

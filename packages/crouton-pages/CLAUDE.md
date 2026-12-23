@@ -25,7 +25,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
-| `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit; redirects a binder item to its own address (302) and points its canonical/hreflang at it, #5377; on a binder item route (`config.binderItemId`) it leaves title/description/og/twitter to `CollectionBinderRenderer`, which sets them from the item, #4421) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta; a draft (only `pages:edit` callers receive one) shows `CroutonPagesDraftBar` |
+| `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit; redirects a binder item to its own address (302) and points its canonical/hreflang at the item under its main binder (`meta.mainPaths`, #5594), else at its own address, #5377; on a binder item route (`config.binderItemId`) it leaves title/description/og/twitter to `CollectionBinderRenderer`, which sets them from the item, #4421) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta; a draft (only `pages:edit` callers receive one) shows `CroutonPagesDraftBar` |
 | `app/components/DraftBar.vue` | `CroutonPagesDraftBar` — the « Brouillon » bar `PublicPage.vue` shows on a draft (only `pages:edit` callers ever receive one): Modifier opens the inline editor, Publier asks then PATCHes `status: 'published'`; robots for a draft come from `app/utils/page-robots.ts` (noindex), the SSR document is `private, no-store` (#5383). Tested in `test/draft-bar.test.ts`. |
 | `app/components/Renderer.vue` | `CroutonPagesRenderer` - Renders page based on type |
 | `app/components/CollectionPageRenderer.vue` | `CroutonPagesCollectionPageRenderer` - Bridge for publishable collection pages |
@@ -481,7 +481,11 @@ Components auto-import with `CroutonPages` prefix:
   whose last segment differs from `meta.itemPaths[locale]` (the id address, or another
   language's slug) to that address, and builds the item page's canonical and hreflang
   links from `meta.itemPaths` (`binderItemRedirectPath`, `withItemSegment` in
-  `app/utils/page-path.ts`). The admin preview never redirects (#5377). The tab title is the item's
+  `app/utils/page-path.ts`); on a public binder the route also sends `meta.mainPaths` (the main
+  binder's full path per language: published, public, not noindex, filter shows the item, lowest
+  `order`, ties lowest id — `pickCollectionBinder`; none → the opened page) and canonical, og:url
+  and hreflang use it instead of the opened address (#5594). The redirect still uses
+  `meta.fullPath`. The admin preview never redirects (#5377). The tab title is the item's
   `title` role and the meta/og/twitter description its `description` role (else
   `subtitle`), both in the page's language (`app/utils/item-seo.ts`); no
   description tag when both are empty (#4421). The item must exist and be readable by
@@ -501,7 +505,8 @@ Components auto-import with `CroutonPages` prefix:
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
 URLs from the team **slug** (`publicTeamSegment`: route param → slug → id), never the bare team id;
 binder list links use `buildBinderBasePath` with `binderListSlug(page)` (the binder's full address, parents included, from the server's `config.binderPath`; falls back to `page.slug`); the menu uses `buildPagePath` + `buildSlugPath`; the page editor's collection block uses, per item, `usePageLink().resolve(binder.id)` for the first binder by menu order whose filter shows that item (`pickCollectionBinder(pages, collection, item)`, `app/utils/collection-block.ts`; no such binder → no link; without an item it only answers whether the collection has any published binder, #4426); all then `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
-The lookup endpoint returns `meta.fullPath` (canonical nested path) for SEO. Used by
+The lookup endpoint returns `meta.fullPath` (the opened page's nested path) and, for an item on a
+public binder, `meta.mainPaths` (the canonical path per language) for SEO. Used by
 `useNavigation`, `usePageLink`, the public render route, and the admin "open in
 public" button — keep them all on these helpers so the format never drifts.
 
