@@ -1385,6 +1385,9 @@ importers:
       '@nuxt/ui':
         specifier: ^4.13.2
         version: 4.13.2(3f975146b1ef489a38b88adb41b2871a)
+      '@tiptap/core':
+        specifier: 3.35.2
+        version: 3.35.2(@tiptap/pm@3.35.2)
       '@tiptap/extension-collaboration':
         specifier: ^3.15.3
         version: 3.15.3(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)(@tiptap/y-tiptap@3.0.1(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(y-protocols@1.0.7(yjs@13.6.29))(yjs@13.6.29))(yjs@13.6.29)
@@ -1401,6 +1404,12 @@ importers:
         specifier: ^13.6.0
         version: 13.6.29
     devDependencies:
+      '@tiptap/extension-image':
+        specifier: ^3
+        version: 3.13.0(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))
+      '@tiptap/extension-mention':
+        specifier: ^3
+        version: 3.13.0(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)(@tiptap/suggestion@3.13.0(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2))
       '@tiptap/starter-kit':
         specifier: ^3
         version: 3.13.0
