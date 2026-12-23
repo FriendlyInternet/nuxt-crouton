@@ -177,7 +177,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     wrapper.unmount()
   })
 
-  it('T3 — en, nl and fr carry the same layout.block keys; fr editingAt names the size', () => {
+  it('T3 — en, nl and fr carry the same layout.block keys; fr makePoint names the width', () => {
     const expected = [
       'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
       'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'remove',
@@ -190,7 +190,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       const block = (messages.layout as Messages).block as Messages
       expect(leafKeys(block).sort()).toEqual(expected)
     }
-    expect(lookup(fr as Messages, 'layout.editor.editingAt')).toBe('Les modifications s\'appliquent à {size} et aux tailles plus petites sans réglage propre')
+    expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou repliez un bloc pour créer un point d\'arrêt à {width} px')
   })
 
   it('T5 — with the real pane, during a drag and for an unknown block, no English shows', async () => {

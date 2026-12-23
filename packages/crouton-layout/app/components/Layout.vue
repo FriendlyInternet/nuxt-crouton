@@ -380,8 +380,9 @@ function clearLayout() {
 const saveDisabledReason = computed<string | null>(() => {
   if (!root.value) return t('layout.saveBlock.disabledEmpty')
   if (root.value.type === 'nested' && root.value.ref) return t('layout.saveBlock.disabledAlready')
-  // Off only while a size really has its own setting; a checkpoint that changes nothing is fine (#5560).
-  if (rewriteUnchanged(withTreeExtras(root.value, sources.value, breakpoints.value)).breakpoints) return t('layout.saveBlock.disabledSizes')
+  // Off only while a width really has its own setting; a checkpoint that changes nothing is fine (#5560).
+  // The exact-widths mark goes in too, so the check reads the bands the page draws (#5602).
+  if (rewriteUnchanged(withTreeExtras(root.value, sources.value, breakpoints.value, undefined, exactBreakpoints.value)).breakpoints) return t('layout.saveBlock.disabledSizes')
   return null
 })
 // What is saved: the box with every inner setting moved onto it, so the copy

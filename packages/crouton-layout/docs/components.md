@@ -44,7 +44,7 @@ File: `app/components/LayoutBreakpointAuthor.vue`
 | Prop | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `modelValue` | `LayoutTree` | - | yes |  |
-| `initialWidth` | `number` | - | no | Seed the ruler at a specific width instead of the viewport default — so a host that opens the author FROM a card of a known width (the builder's focus-edit / per-element-resize, #983) starts on that card's width, not 390/1280. Clamped to the ruler range. One-time seed (the author mounts fresh per edit); omit for the mobile-first-on-phone / desktop-first-on-wide default. |
+| `initialWidth` | `number` | - | no | Seed the ruler at a specific width instead of the viewport default — so a host that opens the author FROM a card of a known width (the builder's focus-edit / per-element-resize, #983) starts on that card's width, not 479/1280. Clamped to the ruler range. One-time seed (the author mounts fresh per edit); omit for the mobile-first-on-phone / desktop-first-on-wide default. |
 
 | Event | Payload |
 | --- | --- |

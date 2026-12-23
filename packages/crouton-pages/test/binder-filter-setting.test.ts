@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { computed, defineComponent, h, ref, Suspense } from 'vue'
+import { computed, defineComponent, h, ref, Suspense, watch } from 'vue'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -85,6 +85,7 @@ let topicItems: Array<{ id: string }> = [{ id: 'nature' }, { id: 'city' }]
 beforeEach(() => {
   topicItems = [{ id: 'nature' }, { id: 'city' }]
   vi.stubGlobal('ref', ref)
+  vi.stubGlobal('watch', watch)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useT', () => ({ t: (key: string, p?: Record<string, string>) => p?.label ? `${key}:${p.label}` : key }))
   vi.stubGlobal('useCollections', () => ({ getConfig }))
@@ -243,5 +244,21 @@ describe('T5 — a stored item that no longer exists', () => {
     const w = await mountConfig({ collection: 'articles', filter: { field: 'topic', value: 'gone' } })
     expect(w.find('[data-error]').exists()).toBe(true)
     expect(w.vm.updates).toHaveLength(0)
+  })
+})
+
+describe('T7 (#5607) — Reset clears a half-made Show choice', () => {
+  it('the host replacing the config with the saved one shows the saved filter again', async () => {
+    const saved = { collection: 'articles', filter: { field: 'topic', value: 'nature' } }
+    const w = await mountConfig(JSON.parse(JSON.stringify(saved)))
+    showSelect(w).vm.$emit('update:modelValue', 'author')
+    await flushPromises()
+    expect(showSelect(w).props('modelValue')).toBe('author')
+
+    // what restorePageSettings does: a fresh copy of the saved config
+    w.vm.model = JSON.parse(JSON.stringify(saved))
+    await flushPromises()
+    expect(showSelect(w).props('modelValue')).toBe('topic')
+    expect(w.find('[data-picker]').attributes('data-picker-value')).toBe('nature')
   })
 })
