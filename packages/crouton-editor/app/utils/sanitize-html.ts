@@ -3,7 +3,14 @@
  * Allow-list based: unknown tags are escaped, unknown attributes dropped,
  * URLs restricted to http(s), mailto, tel and relative.
  */
-import { FilterXSS } from 'xss'
+import * as xssModule from 'xss'
+
+// xss is CommonJS and adds FilterXSS to its exported function only AFTER
+// assigning module.exports. When Vite's dev SSR loader inlines it (Nuxt 5
+// mode), the named export is copied at that assignment and comes out
+// undefined (#5612). The default export is always the complete function.
+const FilterXSS: typeof xssModule.FilterXSS
+  = xssModule.FilterXSS ?? (xssModule.default as unknown as typeof xssModule).FilterXSS
 
 const SAFE_URL = /^(?:https?:|mailto:|tel:|\/|#|\?)/i
 
