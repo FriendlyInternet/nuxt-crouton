@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import consola from 'consola'
 import { readCatalogVersions } from './catalog-versions.ts'
@@ -154,6 +154,8 @@ function tmplPackageJson(vars: ScaffoldVars): string {
     '@fyit/crouton-cli': vars.depVersion,
     '@fyit/crouton-devtools': vars.depVersion,
     'drizzle-kit': frameworkRange('drizzle-kit', vars.depVersion),
+    // Packages ask for typescript as an open peer; pnpm 12 would pick 7.x, which Vue's compiler can't use (#5624).
+    'typescript': frameworkRange('typescript', vars.depVersion),
     // Runs the schema-smoke tests the generator emits next to each collection
     // (#785). Generated apps keep vitest ^2.1.0 on purpose until moving them to
     // vitest 4 is checked (the repo catalog has vitest since #2291).
@@ -521,6 +523,40 @@ ${owner}
 `
 }
 
+function tmplPnpmWorkspace(): string {
+  return `# Written by crouton init (#5624). pnpm 11+ stops the install when it skips a package's
+# install script; strictDepBuilds: false turns that into a warning. \`pnpm approve-builds\` allows one.
+packages:
+  - '.'
+strictDepBuilds: false
+`
+}
+
+// Where a standalone app's pnpm-workspace.yaml stands (#5624): the target already has one
+// (`existing`), a parent folder has one (`parent` — pnpm would read that one), or neither (`write`).
+async function pnpmWorkspaceMode(appDirAbs: string): Promise<{ mode: 'write' } | { mode: 'parent' | 'existing', file: string }> {
+  const own = join(appDirAbs, 'pnpm-workspace.yaml')
+  if (existsSync(own)) return { mode: 'existing', file: own }
+  let dir = dirname(appDirAbs)
+  while (true) {
+    const file = join(dir, 'pnpm-workspace.yaml')
+    if (existsSync(file)) return { mode: 'parent', file }
+    const up = dirname(dir)
+    if (up === dir) return { mode: 'write' }
+    dir = up
+  }
+}
+
+// pnpm 11+ stops the install on skipped install scripts unless strictDepBuilds is off (#5624).
+// Standalone only: 'write' when no workspace file applies; otherwise print one line and write none.
+async function planPnpmWorkspace(standalone: boolean, appDirAbs: string): Promise<'write' | undefined> {
+  if (!standalone) return undefined
+  const workspace = await pnpmWorkspaceMode(appDirAbs)
+  if (workspace.mode === 'write') return 'write'
+  consola.warn(`  • ${workspace.file} already exists — add "strictDepBuilds: false" to it, or pnpm 11+ stops the install on skipped install scripts (#5624)`)
+  return undefined
+}
+
 function tmplGitignore(): string {
   return `# Nuxt dev/build outputs
 .output
@@ -676,7 +712,7 @@ export async function scaffoldApp(
   const depVersion = standalone ? `^${CROUTON_CLI_VERSION}` : 'workspace:*'
   const appDir = outDir || (standalone ? name : join('apps', name))
   const ctx = await resolveScaffoldContext(name, { ...options, cf, depVersion, outDir, appDir: resolve(cwd, appDir) })
-  const files = await buildScaffoldFiles(ctx, outDir, cf)
+  const files = await buildScaffoldFiles(ctx, outDir, cf, await planPnpmWorkspace(standalone, resolve(cwd, appDir)))
 
   if (dryRun) {
     printScaffoldDryRun(name, appDir, ctx, files)
@@ -732,7 +768,7 @@ async function resolveScaffoldContext(
 }
 
 // The full file list: core + (optionally) Cloudflare + the .crouton.json identifier (#1233).
-export async function buildScaffoldFiles(ctx: ScaffoldContext, outDir: string | undefined, cf: boolean): Promise<ScaffoldFile[]> {
+export async function buildScaffoldFiles(ctx: ScaffoldContext, outDir: string | undefined, cf: boolean, pnpmWorkspace?: 'write'): Promise<ScaffoldFile[]> {
   const { vars, authSecret } = ctx
   const identifier = JSON.stringify({
     crouton: true, name: vars.name,
@@ -748,6 +784,7 @@ export async function buildScaffoldFiles(ctx: ScaffoldContext, outDir: string | 
     { path: '.env', content: tmplEnv(authSecret, vars.ownerEmail) },
     { path: '.env.example', content: tmplEnvExample(vars.site) },
     { path: '.gitignore', content: tmplGitignore() },
+    ...(pnpmWorkspace === 'write' ? [{ path: 'pnpm-workspace.yaml', content: tmplPnpmWorkspace() }] : []),
     { path: 'app/app.config.ts', content: tmplAppConfig() },
     { path: 'app/assets/css/main.css', content: tmplMainCss() },
     { path: 'server/db/schema.ts', content: tmplSchemaTs() },
