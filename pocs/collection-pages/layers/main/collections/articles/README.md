@@ -11,7 +11,7 @@
 | Components | `<MainArticlesForm />`, `<MainArticlesList />` |
 | Composable | `useMainArticles()` |
 
-- Translated fields: title, summary, slug
+- Translated fields: title, summary, slug, body
 - References: topic → topics
 
 ## Fields
@@ -24,6 +24,7 @@
 | topic | string (→ topics) | Yes |
 | position | number | No |
 | slug | string | No |
+| body | blocks | No |
 | createdAt | timestamp | Auto |
 | updatedAt | timestamp | Auto |
 | createdBy | string | Auto |
