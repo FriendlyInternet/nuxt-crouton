@@ -74,7 +74,7 @@ const kpis = computed(() => {
     <section class="grid">
       <KoPanel class="panel">
         <div class="panel__inner">
-          <h2 class="panel__h">Approved at the first build review <span class="tag">per week</span></h2>
+          <h2 class="panel__h">Approved at the first build review</h2>
           <FirstReviewPanel :weeks="data?.firstReviews ?? []" />
         </div>
       </KoPanel>
