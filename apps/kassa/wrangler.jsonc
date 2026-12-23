@@ -28,6 +28,11 @@
   "kv_namespaces": [
     { "binding": "KV", "id": "b3183976e74846ff9913e1b6c641d951" }
   ],
+  // #5650: the pages image block uploads to hub.blob → named R2 bucket
+  // (created by `wrangler deploy` if it doesn't exist yet).
+  "r2_buckets": [
+    { "binding": "BLOB", "bucket_name": "kassa-blob" }
+  ],
 
   // Staging environment (#133: staging on pmcp.dev) — a NEW, isolated D1 + KV
   // (fanfare has none yet), left ID-LESS so the FIRST `cf:staging` deploy
@@ -53,6 +58,9 @@
           "binding": "KV",
           "id": "6c9182027fb043eb8ff6ac3e9d8a713d"
         }
+      ],
+      "r2_buckets": [
+        { "binding": "BLOB", "bucket_name": "kassa-staging-blob" }
       ]
     }
   }

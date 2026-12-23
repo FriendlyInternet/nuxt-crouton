@@ -390,7 +390,7 @@ export function tmplWranglerJsonc(vars: ScaffoldVars): string {
   const stagingRoute = vars.domain
     ? `\n      "routes": [{ "pattern": "${stagingHost}", "custom_domain": true }],`
     : ''
-  // #4142: the `assets` feature uploads to hub.blob → named R2 buckets (same shape as pocs/crate).
+  // #4142/#5650: `assets` or `pages` uploads to hub.blob → named R2 buckets (same shape as pocs/crate).
   const prodBlob = vars.blob
     ? `,\n  "r2_buckets": [\n    { "binding": "BLOB", "bucket_name": "${vars.name}-blob" }\n  ]`
     : ''
@@ -762,7 +762,8 @@ async function resolveScaffoldContext(
     frameworkPackages.splice(frameworkPackages.indexOf('@fyit/crouton-core') + 1, 0, '@fyit/crouton-i18n')
   }
   const poc = (outDir || '').startsWith('pocs/')
-  const blob = features.includes('assets')
+  // #5650: the pages image block uploads through core's /api/upload-image too (`--site` adds pages above).
+  const blob = features.includes('assets') || features.includes('pages')
   const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
   return { vars, frameworkPackages, features, authSecret: randomBytes(32).toString('hex') }
 }

@@ -21,6 +21,10 @@
   "kv_namespaces": [
     { "binding": "KV" }
   ],
+  // #5650: the pages image block uploads to hub.blob → named R2 bucket.
+  "r2_buckets": [
+    { "binding": "BLOB", "bucket_name": "collection-pages-blob" }
+  ],
 
   // Staging environment — its OWN isolated D1 + KV, also id-less so they
   // auto-provision on the first `pnpm cf:staging`. The env block is stripped
@@ -38,6 +42,9 @@
       ],
       "kv_namespaces": [
         { "binding": "KV" }
+      ],
+      "r2_buckets": [
+        { "binding": "BLOB", "bucket_name": "collection-pages-staging-blob" }
       ]
     }
   }

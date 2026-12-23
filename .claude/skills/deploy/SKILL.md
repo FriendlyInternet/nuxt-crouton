@@ -52,7 +52,7 @@ monorepo's convention, applied per app at its production cutover — #136 for tr
 
 1. **STAGING ONLY.** This skill deploys to **staging**, never production (that's the separate `/deploy-production` skill). Always confirm the target app first.
 2. **Workers, not Pages** — `NITRO_PRESET=cloudflare_module`, output in `.output/`, deploy with `wrangler deploy` (never `wrangler pages deploy`).
-3. **NEVER manually create D1/KV** — they auto-provision from the **id-less** `wrangler.jsonc` on first deploy. After provisioning, run `sync:ids` and **commit** the written-back ids (remote `d1 migrations apply` needs them — workers-sdk#13632).
+3. **NEVER manually create D1/KV** — they auto-provision from the **id-less** `wrangler.jsonc` on first deploy. After provisioning, run `sync:ids` and **commit** the written-back ids (remote `d1 migrations apply` needs them — workers-sdk#13632). Named R2 buckets (`r2_buckets`, BLOB) are created the same way by `wrangler deploy`; every app with `assets` or `pages` needs one at top level and under `env.staging` (#5650, checked by `scripts/pages-storage.test.mjs`).
 4. **NEVER skip `nuxt prepare` before build** in CI — rolldown tsconfig bug. (Locally, the `cf:*` scripts assume `node_modules`/`.nuxt` are prepared from `pnpm install`.)
 5. **`hub: { db: 'sqlite' }`** — never `hub: { database: true }`.
 6. **`postinstall` must be guarded** — `nuxt prepare 2>/dev/null || true`, never bare (a bare prepare aborts the whole-monorepo install and fails every app's deploy).
@@ -214,7 +214,7 @@ The job/shell needs **`CLOUDFLARE_ACCOUNT_ID`** + **`CLOUDFLARE_API_TOKEN`**.
   - **Workers Scripts: Edit**
   - **D1: Edit**
   - **Workers KV Storage: Edit**
-  - (**Workers R2 Storage: Edit** if the app uses blob)
+  - (**Workers R2 Storage: Edit** if the app uses blob — every app with `assets` or `pages`)
 
   Cloudflare shows a token's value **only once**, and GitHub never reveals a saved
   secret — so mint a fresh dedicated token rather than reusing one.
