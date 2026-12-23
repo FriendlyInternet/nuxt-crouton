@@ -226,7 +226,13 @@
         "groupBy": "Group By",
         "groupByHelp": "Group items by a reference field (e.g. category). Items are grouped by the referenced record's title.",
         "groupByPlaceholder": "e.g. category",
-        "selectCollection": "Select a collection..."
+        "selectCollection": "Select a collection...",
+        "filterShow": "Show",
+        "filterAll": "All items",
+        "filterOnly": "Only items with a certain {label}",
+        "filterValue": "Which one",
+        "filterPending": "Choose one. Until then this page shows all items.",
+        "filterMissing": "This item can't be found, choose another"
       },
       "accessCode": "Access code",
       "accessCodeSet": "A code is set — entering a new one replaces it",

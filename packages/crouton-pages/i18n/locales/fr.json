@@ -226,7 +226,13 @@
         "groupBy": "Grouper par",
         "groupByHelp": "Grouper les éléments par un champ de référence (ex. catégorie). Les éléments sont groupés par le titre de l'enregistrement référencé.",
         "groupByPlaceholder": "ex. catégorie",
-        "selectCollection": "Sélectionner une collection..."
+        "selectCollection": "Sélectionner une collection...",
+        "filterShow": "Afficher",
+        "filterAll": "Tous les éléments",
+        "filterOnly": "Seulement les éléments avec un(e) {label} précis(e)",
+        "filterValue": "Lequel",
+        "filterPending": "Choisissez-en un. En attendant, cette page affiche tous les éléments.",
+        "filterMissing": "Cet élément est introuvable, choisissez-en un autre"
       },
       "accessCode": "Code d'accès",
       "accessCodeSet": "Un code est défini — un nouveau code remplace l'ancien",
