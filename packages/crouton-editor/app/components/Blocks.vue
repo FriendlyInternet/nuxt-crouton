@@ -515,6 +515,21 @@ function closePropertyPanel() {
   isPropertyPanelOpen.value = false
 }
 
+// Find the block at `pos`; if the position is stale (e.g. document changed), fall back to
+// the first block of the same type. Best-effort: might pick the wrong block if several exist.
+function locateBlock(doc: any, pos: number, expectedType: string | undefined) {
+  const node = doc.nodeAt(pos)
+  if (node && !node.isText && node.type.name === expectedType) return { node, pos }
+  let found: { node: any, pos: number } | null = null
+  doc.descendants((n: any, p: number) => {
+    if (found) return false
+    if (n.type.name !== expectedType) return true
+    found = { node: n, pos: p }
+    return false
+  })
+  return found as { node: any, pos: number } | null
+}
+
 // Update block attributes
 function updateBlockAttrs(attrs: Record<string, unknown>) {
   if (!editorInstance.value || !selectedNode.value) return
@@ -527,33 +542,12 @@ function updateBlockAttrs(attrs: Record<string, unknown>) {
   const state = view.state
 
   try {
-    // Get the node at the stored position
-    let node = state.doc.nodeAt(pos)
-    let actualPos = pos
-
-    // Verify the node is the correct block type
-    // If position is stale (e.g., due to document changes), try to find the block
-    if (!node || node.isText || node.type.name !== expectedType) {
-      // Position is invalid - try to find the block by searching the document
-      let found = false
-      state.doc.descendants((n, p) => {
-        if (found) return false
-        if (n.type.name === expectedType) {
-          // Found a block of the same type - use it
-          // Note: This is a best-effort recovery, might update wrong block if multiple exist
-          node = n
-          actualPos = p
-          found = true
-          return false
-        }
-        return true
-      })
-
-      if (!found || !node) {
-        console.warn('[CroutonEditorBlocks] Cannot update attrs: block not found in document')
-        return
-      }
+    const located = locateBlock(state.doc, pos, expectedType)
+    if (!located) {
+      console.warn('[CroutonEditorBlocks] Cannot update attrs: block not found in document')
+      return
     }
+    const { node, pos: actualPos } = located
 
     // Use TipTap's chain for reliable NodeView updates
     // setNodeSelection ensures the block is selected, updateAttributes applies the change

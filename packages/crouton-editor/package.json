@@ -57,6 +57,7 @@
     "@tiptap/starter-kit": "^3",
     "@vitejs/plugin-vue": "^6.0.0",
     "happy-dom": "catalog:",
+    "reka-ui": "2.11.0",
     "vitest": "catalog:"
   }
 }
