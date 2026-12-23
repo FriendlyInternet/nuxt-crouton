@@ -193,8 +193,9 @@ describe('API Endpoint Generators', () => {
 
     it('validates order parameter', () => {
       const result = generateMoveEndpoint(apiWithHierarchyData, minimalConfig as AnyConfig)
-      expect(result).toContain('body.order === undefined')
-      expect(result).toContain("typeof body.order !== 'number'")
+      // a request without a body answers 400, not a crash (#5578)
+      expect(result).toContain('readBody<{ order?: number, parentId?: string | null }>(event)')
+      expect(result).toContain("if (typeof body?.order !== 'number')")
       expect(result).toContain("'order is required and must be a number'")
     })
 
@@ -227,7 +228,8 @@ describe('API Endpoint Generators', () => {
 
     it('validates updates array parameter', () => {
       const result = generateReorderEndpoint(apiWithHierarchyData, minimalConfig as AnyConfig)
-      expect(result).toContain("if (!Array.isArray(body.updates))")
+      expect(result).toContain('readBody<{ updates?: { id: string, order: number }[] }>(event)')
+      expect(result).toContain("if (!Array.isArray(body?.updates))")
       expect(result).toContain("'updates must be an array'")
     })
 
@@ -276,7 +278,8 @@ describe('Activité recording in generated endpoints (#4766)', () => {
 
   it('POST calls crouton:activity with operation create after the create', () => {
     const code = generatePostEndpoint(apiEndpointData, minimalConfig as AnyConfig)
-    expect(code).toContain("import { useNitroApp } from 'nitropack/runtime'")
+    expect(code).toMatch(/^import \{[^}]*\buseServerHooks\b[^}]*\} from 'nuxt\/server'$/m)
+    expect(code).not.toContain('nitropack')
     const create = code.indexOf('await createShopProduct(')
     const hook = code.indexOf("callHook('crouton:activity'")
     expect(create).toBeGreaterThan(-1)

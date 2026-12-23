@@ -505,6 +505,8 @@ lib/generators/
 └── api-test.ts            → <Layer><Collections>.api.test.ts (route handler tests, #791)
 ```
 
+Generated server files import their Nuxt server helpers from `nuxt/server` (#5578); a new helper used in a template also goes into the list in `lib/utils/server-imports.ts`.
+
 ## Schema Format
 
 ```json
@@ -821,13 +823,12 @@ create/update/delete asks for exactly one `crouton:activity` entry, a failed sav
 none, a failing hook or before-read never fails the save).
 
 - **Runtime-free-ish:** the team-auth util (`@fyit/crouton-auth/server/utils/team`),
-  the generated `./server/database/queries` module and `nitropack/runtime`
-  (`useNitroApp` → a `hookSpy`) are `vi.mock`ed; the H3/Nitro
-  auto-imports the handlers call (`defineEventHandler`, `getQuery`,
-  `getRouterParams`, `readBody`, `readValidatedBody`, `createError`,
-  `useServerTiming`, and `useDB` as a chainable `select().from().where()` driven by
-  a `whereSpy`) are provided as globals via `vi.hoisted` (so the route's
-  `export default defineEventHandler(...)` evaluates at import); each handler runs
+  the generated `./server/database/queries` module and `nuxt/server`
+  (`useServerHooks` → a `hookSpy`, plus `defineEventHandler`, `getQuery`,
+  `getRouterParams`, `readBody`, `readValidatedBody`, `createError`, #5578) are
+  `vi.mock`ed; only `useServerTiming` and `useDB` (a chainable
+  `select().from().where()` driven by a `whereSpy`) stay globals via `vi.hoisted`
+  (so the route's `export default defineEventHandler(...)` evaluates at import); each handler runs
   against a plain fake H3 event. No Nuxt server, no DB, no network.
 - **Same `--tests` gate** as the schema-smoke — it rides the one `tests` flag
   (off by default). The assertions are engineered to be schema-shape-independent
