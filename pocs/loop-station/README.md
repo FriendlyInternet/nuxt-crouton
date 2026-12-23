@@ -7,7 +7,7 @@ It **only renders** — all compute lives in the WS1/WS2 scripts under
 ## What it shows
 
 - **Context budget · CLAUDE.md** — always-on token trend per merge (`nuxt-charts` LineChart).
-- **Scorecard** — length / redundancy / drift-risk bands as KO LEDs (green/amber/red).
+- **Scorecard** — length / redundancy / drift-risk bands as coloured badges (green/amber/red).
 - **Biggest skills · size** — the largest skills by tokens. Size only: usage isn't
   counted for chats or for skills read with the shell, so no usage is shown (#5480).
 - **Approved at the first build review** — share of PRs whose first build review said go,
@@ -19,8 +19,8 @@ It **only renders** — all compute lives in the WS1/WS2 scripts under
 
 A standalone Nuxt app — **no DB, no auth, no crouton-core** (it's a static viewer):
 
-- **`@fyit/crouton-themes/ko`** — the hardware (Teenage-Engineering) theme, so the
-  observatory reads like a physical instrument (`KoPanel`, `KoLed`, `KoDisplay`).
+- **`@nuxt/ui`** — plain Nuxt UI parts (`UCard`, `UBadge`, `UTable`, `UProgress`), in the
+  same style as the status app, so the panels can later move there unchanged (#5601).
 - **`nuxt-charts`** — the charting module `crouton-charts` wraps; used directly
   here since there's no collection to bind to.
 > We deliberately avoid the `crouton-charts` *wrapper* — it extends `crouton-core`

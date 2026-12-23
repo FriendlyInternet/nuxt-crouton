@@ -10,8 +10,8 @@
 import type { HistoryRecord } from '../composables/useLoopData'
 
 export const TOKENIZER_COLORS: Record<string, string> = {
-  anthropic: 'var(--ko-accent-orange)',
-  heuristic: 'var(--ko-text-label)'
+  anthropic: 'var(--ui-primary)',
+  heuristic: 'var(--ui-text-muted)'
 }
 
 export interface WeeklyRow { week: string; [tokenizer: string]: number | string | undefined }

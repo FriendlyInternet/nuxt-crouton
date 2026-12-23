@@ -2421,9 +2421,6 @@ importers:
       '@fyit/crouton-devtools':
         specifier: workspace:*
         version: link:../../packages/crouton-devtools
-      '@fyit/crouton-themes':
-        specifier: workspace:*
-        version: link:../../packages/crouton-themes
       '@nuxt/ui':
         specifier: ^4.13.2
         version: 4.13.2(435b1a82d002f1a2c3d8f5519ec1f1cc)
