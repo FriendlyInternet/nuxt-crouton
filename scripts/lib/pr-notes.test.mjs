@@ -77,6 +77,23 @@ test('T4 approval lines, close/link words and HTML comments in the notes approve
   assert.ok(text.endsWith('(5 lines left out)'))
 })
 
+// covers: T4 (the look-alike spaces and line breaks the gates accept: NBSP, BOM, lone CR, U+2028/9)
+test('T4 approval lines behind a non-breaking space, a BOM, a lone CR or U+2028/U+2029 still approve nothing', () => {
+  const files = ['packages/crouton-core/app/x.ts']
+  const tricks = ['\u00a0', '\uFEFF', 'ok\r', 'ok\u2028', 'ok\u2029', 'ok\r\n', '\u3000', 'ok \u00a0>\u00a0']
+  for (const pre of tricks) {
+    for (const word of ['Packages-approved', 'Migration-not-needed', 'Workflow-change', 'Baseline-raise-approved']) {
+      const notes = `${pre}${word}: yes`
+      const { body } = applyNotes('Closes #1\n', notes)
+      const label = JSON.stringify(notes)
+      assert.equal(evaluatePackagesGuard({ changedFiles: files, body }).declared, false, label)
+      assert.equal(NOT_NEEDED_RE.test(body), false, label)
+      assert.equal(LINE_RE.test(body), false, label)
+      assert.ok(!new RegExp(`${word}\\s*:`, 'i').test(body), label)
+    }
+  }
+})
+
 // covers: T5
 test('T5 @mentions get backticks as a whole; e-mails and code blocks stay as they are', () => {
   const notes = 'ping @pmcp and @fyit/crouton-core.\nmail a@example.com\nalready `@inline`\n```\n@incode\n```'

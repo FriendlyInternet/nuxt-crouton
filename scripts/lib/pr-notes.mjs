@@ -26,7 +26,11 @@ export const END = '<!-- /worker-pr-notes -->'
 export const MAX = 20000
 const HEADING = '## Results from the worker'
 
-const APPROVAL_RE = /^[ \t>]*(Packages-approved|Workflow-change|Baseline-raise-approved|Migration-not-needed):/i
+// Unanchored on purpose: the gates' own patterns differ (`\s` also takes NBSP and a BOM), so any line
+// that carries an approval word followed by a colon is dropped, wherever the word sits in the line.
+const APPROVAL_RE = /(Packages-approved|Workflow-change|Baseline-raise-approved|Migration-not-needed)\s*:/i
+// Every line break a JS `m`-flag regex knows (the gates use `m`): CRLF, lone CR, U+2028, U+2029.
+const LINE_BREAK_RE = /\r\n?|[\u2028\u2029]/g
 const FENCE_RE = /^[ \t]*```/
 // A close/fix/resolve/link word right before an issue reference (#n, owner/repo#n, an issues/pull URL).
 const LINK_WORD_RE = /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?|sub-?issues?|ref(?:s|erences?)?)([\s:*_-]*)(?=(?:[\w.-]+\/[\w.-]+)?#\d|https?:\/\/github\.com\/[^\s/]+\/[^\s/]+\/(?:issues|pull)\/\d)/gi
@@ -56,7 +60,7 @@ function outsideInlineCode(line, fn) {
 export function sanitizeNotes(text, secrets = []) {
   // 1. HTML comments (a lone START/END too); a leftover unmatched opener/closer is escaped so it
   //    cannot hide the rest of the PR body.
-  let out = String(text ?? '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '')
+  let out = String(text ?? '').replace(LINE_BREAK_RE, '\n').replace(/<!--[\s\S]*?-->/g, '')
   out = out.replace(/<!--/g, '&lt;!--').replace(/-->/g, '--&gt;')
   // 2. Approval lines — inside code blocks too.
   const dropped = []
