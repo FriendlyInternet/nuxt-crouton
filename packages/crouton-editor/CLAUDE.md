@@ -13,6 +13,7 @@ Rich text editor addon for Nuxt Crouton. Wraps Nuxt UI's `UEditor` (TipTap-based
 | `app/components/InserterList.vue` | `CroutonEditorInserterList` - the grouped block list in `CroutonEditorBlocks`' phone sheet and crouton-pages' workspace Blocks panel (props `groups`, `emptyLabel`; emits `choose`) |
 | `app/utils/remote-change-highlight.ts` | Collab-only TipTap extension: a block added by someone else gets a thin primary line on its left for ~2 s that then fades; removed blocks just go (local edits/undo/first load never mark anything) |
 | `app/utils/content-check.ts` | `checkEditorContent(schema, content \| Y.XmlFragment)`: the pre-open check `Blocks.vue` runs against the editor's own schema before attaching content or live editing; any unknown node/mark or wrong nesting → `attachCollab: false` + the unknown names in `problems`; empty content passes (#4799) |
+| `app/utils/editor-doc.ts` | `isMarkupString` / `toEditorDoc(value, schema)`: stored content that isn't TipTap JSON (HTML or plain text) → a TipTap doc, parsed with the running editor's own schema (`createDocument`, browser only); `lost: true` when something went in and nothing came out. `Blocks.vue` puts the doc in with `emitUpdate: false`, so opening sends no edit (#5615) |
 | `app/components/Variables.vue` | `CroutonEditorVariables` - Variable insertion menu ({{ trigger) |
 | `app/components/Preview.vue` | `CroutonEditorPreview` - Live preview with variable interpolation |
 | `app/components/WithPreview.vue` | `CroutonEditorWithPreview` - Editor + preview side-by-side |
@@ -138,7 +139,7 @@ In live-editing mode (`yxmlFragment`) the editor stays mounted but hidden and re
 | `modelValue` | `string \| null` | `''` | Content (v-model) |
 | `placeholder` | `string` | - | Placeholder text |
 | `contentType` | `'html' \| 'markdown' \| 'json'` | `'json'` | Output format |
-| `editable` | `boolean` | `true` | Enable/disable editing |
+| `editable` | `boolean` | `true` | Enable/disable editing; a change while mounted reaches the running editor (`setEditable`, #5615). Read-only until the content check passes and live editing attaches |
 | `extensions` | `array` | - | Custom TipTap block extensions |
 | `showToolbar` | `boolean` | `true` | Show the toolbar |
 | `showBubbleToolbar` | `boolean` | `false` | Show bubble toolbar on selection |
@@ -152,7 +153,7 @@ In live-editing mode (`yxmlFragment`) the editor stays mounted but hidden and re
 | `update` | `{ editor: Editor }` | Content updated |
 | `block:select` | `{ node, pos } \| null` | Block selected/deselected |
 | `block:edit` | `{ node, pos }` | Block edit requested |
-| `content-error` | `{ problems: string[], content } \| null` | The content shown (stored content, live copy, or the language just switched to) doesn't fit the editor's schema; no editor or live editing is attached, so nothing is written back. `null` = it fits again (#4799) |
+| `content-error` | `{ problems: string[], content } \| null` | The content shown (stored content, live copy, or the language just switched to) doesn't fit the editor's schema; no editor or live editing is attached, so nothing is written back. `null` = it fits again (#4799); also stored HTML/plain text that converts to nothing (`problems: []`, `content: null`, #5615) |
 
 **Slot Props (property-panel):**
 
