@@ -104,6 +104,8 @@ const sources = ref<LayoutTree['sources']>(props.modelValue?.sources)
 // …and so do its per-size checkpoints (#4762): an inline edit never drops breakpoints;
 // adding or removing a block applies to every size's widths (`editEverySize`, #5560).
 const breakpoints = ref<LayoutTree['breakpoints']>(props.modelValue?.breakpoints)
+// …with their exact-widths mark (#5576): every edit keeps it, until no breakpoints are left (#5584).
+const exactBreakpoints = ref<LayoutTree['exactBreakpoints']>(props.modelValue?.exactBreakpoints)
 // …and where its folded panes open (#5015).
 const foldedOpen = ref<LayoutTree['foldedOpen']>(props.modelValue?.foldedOpen)
 watch(
@@ -112,13 +114,14 @@ watch(
     root.value = v?.root ?? null
     sources.value = v?.sources
     breakpoints.value = v?.breakpoints
+    exactBreakpoints.value = v?.exactBreakpoints
     foldedOpen.value = v?.foldedOpen
   },
 )
 
 function apply(next: LayoutNode | null) {
   root.value = next
-  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value) : null)
+  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value, exactBreakpoints.value) : null)
 }
 
 /**
@@ -128,7 +131,10 @@ function apply(next: LayoutNode | null) {
  */
 function editBreakpoints(op: (r: LayoutNode) => LayoutNode | null) {
   if (!root.value || !breakpoints.value?.length) return
-  breakpoints.value = editEverySize({ renderer: 'panes', root: root.value, breakpoints: breakpoints.value }, op)?.breakpoints
+  const marked = exactBreakpoints.value === true ? { exactBreakpoints: true as const } : {}
+  const next = editEverySize({ renderer: 'panes', root: root.value, breakpoints: breakpoints.value, ...marked }, op)
+  breakpoints.value = next?.breakpoints
+  exactBreakpoints.value = next?.exactBreakpoints
 }
 
 /** `n` with its blocks' default sources filled (never written back by itself). */
@@ -409,7 +415,7 @@ function containsNested(n: LayoutNode, depth = 0): boolean {
 const hasNested = computed(() => !!root.value && containsNested(root.value))
 const editorStores = computed(() =>
   root.value
-    ? collectDrawnLayoutStores(withTreeExtras(root.value, sources.value, breakpoints.value, foldedOpen.value), blocks.value)
+    ? collectDrawnLayoutStores(withTreeExtras(root.value, sources.value, breakpoints.value, foldedOpen.value, exactBreakpoints.value), blocks.value)
     : [],
 )
 // Keyed by options too: the scope reads its stores once, and a group setting changes them.

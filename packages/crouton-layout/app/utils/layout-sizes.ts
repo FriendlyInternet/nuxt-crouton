@@ -191,10 +191,14 @@ function tierCheckpoint(t: LayoutTier, v: SizeView, prev: SizeView, tree: Layout
   return bp
 }
 
-/** `tree` with `root` and `breakpoints` (no key when there are none). */
+/**
+ * `tree` with `root` and `breakpoints` (no key when there are none). The
+ * `exactBreakpoints` mark stays while there are breakpoints and goes with the last one (#5584).
+ */
 function withBreakpoints(tree: LayoutTree, root: LayoutNode, breakpoints: LayoutBreakpoint[]): LayoutTree {
-  const { breakpoints: _drop, ...rest } = tree
-  return breakpoints.length ? { ...rest, root, breakpoints } : { ...rest, root }
+  const { breakpoints: _drop, exactBreakpoints: _mark, ...rest } = tree
+  if (!breakpoints.length) return { ...rest, root }
+  return tree.exactBreakpoints === true ? { ...rest, root, breakpoints, exactBreakpoints: true } : { ...rest, root, breakpoints }
 }
 
 /** Write the four views back in the saved min-width format (see the file header). */
@@ -276,7 +280,9 @@ const setsSomething = (bp: LayoutBreakpoint) => Object.keys(bp).some(k => k !== 
  * the same shape, so per-size widths survive (#5560). A checkpoint root of another
  * shape is dropped (it is never drawn either). Afterwards every checkpoint's `collapsed`
  * and `variants` lose the ids that match no pane id or block id in the new root.
- * `sources` are not handled here. `null` when the edit emptied the layout.
+ * `sources` are not handled here. `null` when the edit emptied the layout. A marked tree
+ * (`exactBreakpoints`, #5584) keeps its exact widths and the mark; the mark goes only
+ * when no breakpoints are left.
  */
 export function editEverySize(tree: LayoutTree, op: (root: LayoutNode) => LayoutNode | null): LayoutTree | null {
   const newRoot = op(tree.root)

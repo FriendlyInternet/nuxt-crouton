@@ -159,3 +159,45 @@ describe('Layout.vue — add and remove apply to every size (#5560)', () => {
     expect(first.type).toBe('split')
   })
 })
+
+/** #5584 — a marked layout (`exactBreakpoints`): 40/30/30, 60/20/20 from 561, 20/40/40 from 851. */
+const marked: LayoutTree = {
+  renderer: 'panes',
+  root: row([40, 30, 30]),
+  breakpoints: [
+    { minWidth: 561, root: row([60, 20, 20]) },
+    { minWidth: 851, root: row([20, 40, 40]) },
+  ],
+  exactBreakpoints: true,
+}
+
+describe('Layout.vue — a marked layout keeps its exact widths (#5584)', () => {
+  // covers: #5576 T8 (second half)
+  it('adding a block keeps 561, 851 and the mark', async () => {
+    const { last } = mountLayout(marked)
+    api!.drop([2], 'd', 'right')
+    await nextTick()
+    const out = last()
+    expect(out.exactBreakpoints).toBe(true)
+    expect(out.breakpoints!.map(b => b.minWidth)).toEqual([561, 851])
+    expect(widthsAt(out, 560).slice(0, 2)).toEqual([40, 30])
+    expect(widthsAt(out, 561).slice(0, 2)).toEqual([60, 20])
+    expect(widthsAt(out, 851).slice(0, 2)).toEqual([20, 40])
+  })
+
+  it('removing a block keeps the mark; an edit that leaves no breakpoints drops it', async () => {
+    const { last } = mountLayout(marked)
+    api!.remove([2])
+    await nextTick()
+    expect(last().exactBreakpoints).toBe(true)
+    expect(last().breakpoints!.map(b => b.minWidth)).toEqual([561, 851])
+
+    // A stale checkpoint (another shape, never drawn) is gone after the edit, and the mark with it.
+    const stale: LayoutTree = { ...marked, breakpoints: [{ minWidth: 561, root: { type: 'leaf', blockId: 'x' } }] }
+    const second = mountLayout(stale)
+    api!.remove([2])
+    await nextTick()
+    expect(second.last().breakpoints).toBeUndefined()
+    expect(second.last()).not.toHaveProperty('exactBreakpoints')
+  })
+})
