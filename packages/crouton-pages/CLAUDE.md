@@ -24,8 +24,8 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/utils/admin-menu.ts` | `buildAdminMenuGroups()` — the nav pill's "Manage site" groups (Dashboard · Team · Collections · one per `adminNav.topLevel` collection · one per app). Pages comes from this package's `adminRoutes` (`/workspace`), never hand-written (#4541). Tested in `test/admin-menu.test.ts` |
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
-| `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `[...slug].vue`) |
-| `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit; redirects a binder item to its own address (302) and points its canonical/hreflang at the item under its main binder (`meta.mainPaths`, #5594), else at its own address, #5377; on a binder item route (`config.binderItemId`) it leaves title/description/og/twitter to `CollectionBinderRenderer`, which sets them from the item, #4421) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta; a draft (only `pages:edit` callers receive one) shows `CroutonPagesDraftBar` |
+| `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `PublicPage.vue`) |
+| `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit; on a binder item page the nav pencil opens the item's record form instead, #4409; redirects a binder item to its own address (302) and points its canonical/hreflang at the item under its main binder (`meta.mainPaths`, #5594), else at its own address, #5377; on a binder item route (`config.binderItemId`) it leaves title/description/og/twitter to `CollectionBinderRenderer`, which sets them from the item, #4421) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta; a draft (only `pages:edit` callers receive one) shows `CroutonPagesDraftBar` |
 | `app/components/DraftBar.vue` | `CroutonPagesDraftBar` — the « Brouillon » bar `PublicPage.vue` shows on a draft (only `pages:edit` callers ever receive one): Modifier opens the inline editor, Publier asks then PATCHes `status: 'published'`; robots for a draft come from `app/utils/page-robots.ts` (noindex), the SSR document is `private, no-store` (#5383). Tested in `test/draft-bar.test.ts`. |
 | `app/components/Renderer.vue` | `CroutonPagesRenderer` - Renders page based on type |
 | `app/components/CollectionPageRenderer.vue` | `CroutonPagesCollectionPageRenderer` - Bridge for publishable collection pages |
@@ -610,9 +610,15 @@ The right pill (bottom-left on full-screen pages) hosts `<CroutonUserPill placem
   hidden entirely when the themes layer isn't extended). Dark-mode toggle stays adjacent.
 - **Package action slot** — `useCroutonNavPill().visibleActions` render as ghost icon
   buttons. Any layer contributes via `register()` (see the composable in Key Files). The
-  **edit-page pencil** is pages' own contribution: `[...slug].vue` registers it on mount
-  (`show: canEdit && !isEditing && page.id`, where `canEdit = useCan('pages:edit', { server: false })`; `onSelect: startEditing`) — it **replaced the
-  old fixed bottom-right FAB**. Client-only registration, so the button appears just after
+  **edit-page pencil** is pages' own contribution: `PublicPage.vue` registers it on mount
+  (`show: canEdit && !isEditing && page.id`, where `canEdit = useCan(isItemPage ? 'collections:manage' : 'pages:edit', { server: false })`;
+  `onSelect: editFromNav`) — it **replaced the old fixed bottom-right FAB**. On a binder item
+  page (`config.binderItemId`) the pencil opens the record form
+  `useCrouton().open('update', collection, [binderItemId])`, labelled with the collection's form
+  title; everywhere else `startEditing()` (the draft bar's Edit always opens the page editor).
+  After a save `CollectionBinderRenderer` reloads the item by id (`useMutationListener`, item kept
+  on screen), replace-navigates if its address segment changed, and shows "Item Unavailable" if it
+  no longer belongs or the reload 404s. Known limit: permission and form use the active team (#4409). Client-only registration, so the button appears just after
   hydration.
 
 ## Common Tasks
