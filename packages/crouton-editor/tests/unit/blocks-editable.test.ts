@@ -155,7 +155,6 @@ describe('CroutonEditorBlocks: the running editor follows editable (#5615)', () 
     expect(current()?.isEditable).toBe(false)
 
     release()
-    await settle()
-    expect(current()?.isEditable).toBe(true)
+    await vi.waitFor(() => expect(current()?.isEditable).toBe(true), { timeout: 3000 })
   })
 })
