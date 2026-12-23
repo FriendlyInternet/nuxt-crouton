@@ -29,6 +29,52 @@ export type LiveCopyFillPlan =
 
 type Translations = Record<string, { content?: unknown } | null | undefined>
 
+/** One language's outcome: a doc to fill, nothing, hold the page, or wait for a schema. */
+type LocaleOutcome = { doc: unknown } | 'skip' | 'held' | 'needsSchema'
+
+/** A stored doc that is already JSON (object or JSON string) — today's path, unchanged. */
+function jsonOutcome(value: unknown): LocaleOutcome {
+  if (typeof value === 'object') return { doc: value }
+  if (typeof value !== 'string') return 'skip'
+  try {
+    return { doc: JSON.parse(value) }
+  } catch {
+    // Not reachable: isMarkupString is false only for parseable JSON objects
+    return 'skip'
+  }
+}
+
+/** Stored HTML / plain text, converted with the running editor's schema. */
+function markupOutcome(
+  value: string,
+  locale: string,
+  schema: Schema | null,
+  liveHasContent: (locale: string) => boolean,
+): LocaleOutcome {
+  if (!schema) return 'needsSchema'
+  // Another window already filled this language: converting again changes nothing
+  if (liveHasContent(locale)) return 'skip'
+  try {
+    const { doc, lost } = toEditorDoc(value, schema)
+    return lost ? 'held' : { doc }
+  } catch {
+    return 'held'
+  }
+}
+
+function localeOutcome(
+  value: unknown,
+  locale: string,
+  schema: Schema | null,
+  liveHasContent: (locale: string) => boolean,
+): LocaleOutcome {
+  if (!value) return 'skip'
+  if (typeof value === 'string' && isMarkupString(value)) {
+    return markupOutcome(value, locale, schema, liveHasContent)
+  }
+  return jsonOutcome(value)
+}
+
 /**
  * Plan the once-per-load fill of the live copy from the stored translations.
  * Returns `needsSchema` when a language holds markup and no schema is known yet.
@@ -41,32 +87,10 @@ export function planLiveCopyFill(
   const fills: Array<{ locale: string, doc: unknown }> = []
   let held = false
   for (const [locale, data] of Object.entries(translations ?? {})) {
-    const value = data?.content
-    if (!value) continue
-    if (typeof value === 'object') {
-      fills.push({ locale, doc: value })
-      continue
-    }
-    if (typeof value !== 'string') continue
-    if (!isMarkupString(value)) {
-      // A JSON doc string — today's path, unchanged
-      try {
-        fills.push({ locale, doc: JSON.parse(value) })
-      } catch {
-        // Not reachable: isMarkupString is false only for parseable JSON objects
-      }
-      continue
-    }
-    if (!schema) return { needsSchema: true }
-    // Another window already filled this language: converting again changes nothing
-    if (liveHasContent(locale)) continue
-    try {
-      const { doc, lost } = toEditorDoc(value, schema)
-      if (lost) held = true
-      else fills.push({ locale, doc })
-    } catch {
-      held = true
-    }
+    const outcome = localeOutcome(data?.content, locale, schema, liveHasContent)
+    if (outcome === 'needsSchema') return { needsSchema: true }
+    if (outcome === 'held') held = true
+    else if (outcome !== 'skip') fills.push({ locale, doc: outcome.doc })
   }
   return { needsSchema: false, held, fills: held ? [] : fills }
 }
