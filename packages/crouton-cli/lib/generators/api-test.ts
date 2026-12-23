@@ -14,10 +14,10 @@
 //     before-read never fails the save.
 //
 // It is runtime-free-ish: no Nuxt server, no DB, no network. The team-auth util,
-// the generated queries module and `nitropack/runtime` (useNitroApp → hookSpy) are
-// `vi.mock`ed, `useDB` is a chainable select().from().where() global, the H3/Nitro auto-imports the
-// handlers rely on are provided as globals via `vi.hoisted` (so the route's
-// `export default defineEventHandler(...)` evaluates at import), and each handler
+// the generated queries module and `nuxt/server` (the helpers the handlers import,
+// with useServerHooks → hookSpy, #5578) are `vi.mock`ed; only our own auto-imports
+// `useDB` (a chainable select().from().where()) and `useServerTiming` stay globals via
+// `vi.hoisted` (so the route's `export default defineEventHandler(...)` evaluates at import), and each handler
 // is driven with a plain fake H3 event. The e2e fixture smoke still owns the real
 // boot + CRUD; this is the unit-level complement.
 //
@@ -424,27 +424,27 @@ export function generateApiTest(data: Record<string, any>, config: Record<string
 
   return `${header}import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The generated handlers reference Nitro/H3 auto-imports as globals. Define them
-// BEFORE the route modules import (vi.hoisted runs first) so that the route's
-// \`export default defineEventHandler(...)\` evaluates. \`createError\` attaches its
+// The generated handlers import their server helpers from \`nuxt/server\` (mocked
+// below) and use our own auto-imports useDB / useServerTiming as globals. Define those
+// BEFORE the route modules import (vi.hoisted runs first). \`createError\` attaches its
 // fields to the thrown Error so status codes stay assertable.
-// Activité (#4766): hookSpy stands in for useNitroApp().hooks.callHook, whereSpy
+// Activité (#4766): hookSpy stands in for useServerHooks().callHook, whereSpy
 // resolves the endpoints' plain "before" read (useDB().select().from().where()).
 const { hookSpy, whereSpy } = vi.hoisted(() => ({ hookSpy: vi.fn(), whereSpy: vi.fn() }))
 vi.hoisted(() => {
   const g = globalThis as any
   g.useDB = () => ({ select: () => ({ from: () => ({ where: (...a: any[]) => whereSpy(...a) }) }) })
-  g.defineEventHandler = (fn: any) => fn
   g.useServerTiming = () => ({ start: () => ({ end: () => {} }) })
-  g.getQuery = (event: any) => event?.__query ?? {}
-  g.getRouterParams = (event: any) => event?.__params ?? {}
-  g.readBody = async (event: any) => event?.__body
-  g.readValidatedBody = async (event: any, validate: any) => validate(event?.__body)
-  g.createError = (err: any) => Object.assign(new Error(err?.statusText || err?.message || 'error'), err)
 })
 
-vi.mock('nitropack/runtime', () => ({
-  useNitroApp: () => ({ hooks: { callHook: hookSpy } }),
+vi.mock('nuxt/server', () => ({
+  defineEventHandler: (fn: any) => fn,
+  getQuery: (event: any) => event?.__query ?? {},
+  getRouterParams: (event: any) => event?.__params ?? {},
+  readBody: async (event: any) => event?.__body,
+  readValidatedBody: async (event: any, validate: any) => validate(event?.__body),
+  createError: (err: any) => Object.assign(new Error(err?.statusText || err?.message || 'error'), err),
+  useServerHooks: () => ({ callHook: hookSpy }),
 }))
 vi.mock('@fyit/crouton-auth/server/utils/team', () => ({
   resolveTeamAndCheckMembership: vi.fn(),

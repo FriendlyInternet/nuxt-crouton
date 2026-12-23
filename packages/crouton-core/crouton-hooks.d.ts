@@ -99,6 +99,16 @@ declare module 'nitro/types' {
   interface NitroRuntimeHooks extends CroutonServerHooks {}
 }
 
+// Nuxt's `useServerHooks()` from `nuxt/server` (#5578) — what generated handlers call;
+// it returns the same hooks object as useNitroApp().hooks. The activity event takes
+// Nuxt's request event type, the one generated handlers receive.
+declare module 'nuxt/schema' {
+  interface NuxtServerHooks {
+    'crouton:operation': CroutonServerHooks['crouton:operation']
+    'crouton:activity': (payload: Omit<CroutonActivityEvent, 'event'> & { event?: import('nuxt/server').RequestEvent }) => void | Promise<void>
+  }
+}
+
 declare module 'h3' {
   interface H3EventContext {
     correlationId?: string

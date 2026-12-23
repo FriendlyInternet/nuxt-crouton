@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 // checks; this one generates and RUNS the file.
 //
 // The fixture lives INSIDE the repo (not tmpdir): the generated endpoints import
-// zod, drizzle-orm, nanoid and nitropack/runtime for real, and those resolve from
+// zod, drizzle-orm, nanoid and nuxt/server (#5578) for real, and those resolve from
 // the hoisted root node_modules (`.npmrc` shamefully-hoist). The outer suite skips
 // any leftover folder via the `tests/**/.tmp-*/**` exclude in vitest.config.ts.
 
@@ -56,9 +56,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 describe('a generated collection passes its own generated API test (#4766)', () => {
   it('generate --tests, then run the generated *.api.test.ts green', async () => {
     // The generated endpoints load these for real; check they resolve from here (ESM —
-    // nitropack/runtime exports an `import` condition only).
+    // nuxt/server is resolved through the package's `exports` map).
     const check = await run('node', ['--input-type=module', '-e',
-      'for (const m of [\'zod\',\'drizzle-orm\',\'nanoid\',\'nitropack/runtime\']) console.log(import.meta.resolve(m))'], dir)
+      'for (const m of [\'zod\',\'drizzle-orm\',\'nanoid\',\'nuxt/server\']) console.log(import.meta.resolve(m))'], dir)
     expect(check.exitCode, `the generated endpoints' imports do not resolve from the fixture folder:\n${check.stderr}`).toBe(0)
     expect(check.stdout.trim().split('\n')).toHaveLength(4)
 
