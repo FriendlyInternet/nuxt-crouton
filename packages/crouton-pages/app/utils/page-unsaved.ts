@@ -156,8 +156,40 @@ export function isLiveContentUnsaved(live: unknown, saved: unknown): boolean {
 export const PAGE_SETTINGS_LOCALE_FIELDS = ['title', 'slug', 'seoTitle', 'seoDescription'] as const
 /** Page-wide fields the Settings / SEO tabs and the toolbar edit. */
 export const PAGE_SETTINGS_FIELDS = ['pageType', 'parentId', 'showInNavigation', 'layout', 'ogImage', 'robots', 'status', 'visibility'] as const
-/** The `config` flags the Settings tab edits; other config keys are out of the compare. */
-export const PAGE_SETTINGS_CONFIG_FLAGS = ['hideNav', 'hideAuthControls'] as const
+
+/**
+ * Editor defaults stored in `config` (#5607): a key holding its default compares equal to a
+ * missing one. Mirrors `configField('sortOrder', 'asc')` in `Editor/ContentBinderConfig.vue`.
+ */
+const PAGE_CONFIG_DEFAULTS: Record<string, unknown> = { sortOrder: 'asc' }
+
+/**
+ * Field → i18n label key for the unsaved card (#5025, #5607). Config keys listed here get
+ * their own entry; any other changed config key is one `{ field: 'config' }` entry.
+ * Fields without an entry use `pages.fields.<field>`.
+ */
+export const PAGE_UNSAVED_FIELD_LABELS: Record<string, string> = {
+  parentId: 'pages.fields.parent',
+  hideNav: 'pages.editor.chromeHideNav',
+  hideAuthControls: 'pages.editor.chromeHideAuth',
+  collection: 'pages.editor.binder.bindCollection',
+  sortField: 'pages.editor.binder.sortField',
+  sortOrder: 'pages.editor.binder.sortOrder',
+  groupBy: 'pages.editor.binder.groupBy',
+  filter: 'pages.editor.binder.itemsShown',
+  headerMedia: 'pages.editor.chromeHeaderMedia',
+  itemId: 'pages.editor.item',
+  config: 'pages.editor.pageSettings',
+}
+
+/** The i18n key that labels an unsaved field. */
+export function pageUnsavedFieldLabelKey(field: string): string {
+  return PAGE_UNSAVED_FIELD_LABELS[field] ?? `pages.fields.${field}`
+}
+
+/** Config keys with their own label: the label map minus page fields and the `config` catch-all. */
+const NAMED_CONFIG_KEYS = new Set(Object.keys(PAGE_UNSAVED_FIELD_LABELS)
+  .filter(key => key !== 'config' && !(PAGE_SETTINGS_FIELDS as readonly string[]).includes(key)))
 
 export interface PageSettingsSnapshot {
   fields: Record<string, unknown>
@@ -177,14 +209,20 @@ function pickKeys(source: unknown, keys: readonly string[]): Record<string, unkn
   return out
 }
 
-/** The listed settings of a page state, as a plain deep-copied snapshot (no content). */
+/** The page's whole `config` as a plain copy; a JSON string is parsed, a non-object is `{}`. */
+function configObject(config: unknown): Record<string, unknown> {
+  const value = parse(config)
+  return isObject(value) ? plainCopy(value) as Record<string, unknown> : {}
+}
+
+/** The listed settings and the whole config of a page state, as a plain deep-copied snapshot (no content). */
 export function pickPageSettings(state: Record<string, unknown>): PageSettingsSnapshot {
   const translations: Record<string, Record<string, unknown>> = {}
   const tr = isObject(state.translations) ? state.translations : {}
   for (const [loc, data] of Object.entries(tr)) translations[loc] = pickKeys(data, PAGE_SETTINGS_LOCALE_FIELDS)
   return {
     fields: pickKeys(state, PAGE_SETTINGS_FIELDS),
-    config: pickKeys(state.config, PAGE_SETTINGS_CONFIG_FLAGS),
+    config: configObject(state.config),
     translations,
   }
 }
@@ -195,8 +233,18 @@ function isEmptyValue(value: unknown): boolean {
 }
 
 /** Only the non-empty entries, so empty and missing compare equal. */
-function compact(record: Record<string, unknown>, emptyFalse = false): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(record).filter(([, v]) => !isEmptyValue(v) && !(emptyFalse && v === false)))
+function compact(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([, v]) => !isEmptyValue(v)))
+}
+
+/** A config value that counts as unset: missing/null/''/false, or the editor default for `key`. */
+function isEmptyConfigValue(key: string, value: unknown): boolean {
+  return isEmptyFlag(value) || (key in PAGE_CONFIG_DEFAULTS && stableStringify(value) === stableStringify(PAGE_CONFIG_DEFAULTS[key]))
+}
+
+/** Config without its unset entries, so empty, missing and default compare equal. */
+function compactConfig(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([k, v]) => !isEmptyConfigValue(k, v)))
 }
 
 function normalizedSettings(snapshot: PageSettingsSnapshot): unknown {
@@ -205,7 +253,7 @@ function normalizedSettings(snapshot: PageSettingsSnapshot): unknown {
     const kept = compact(data)
     if (Object.keys(kept).length > 0) translations[loc] = kept
   }
-  return { fields: compact(snapshot.fields), config: compact(snapshot.config, true), translations }
+  return { fields: compact(snapshot.fields), config: compactConfig(snapshot.config), translations }
 }
 
 /** True when a listed settings field of `state` differs from the snapshot; false with no snapshot. */
@@ -246,17 +294,28 @@ function sameValue(a: unknown, b: unknown, isEmpty: (v: unknown) => boolean = is
 }
 
 /** `{ field }` for each key of `keys` whose value differs between the two records. */
-function changedKeys(keys: readonly string[], current: Record<string, unknown>, saved: Record<string, unknown>, isEmpty?: (v: unknown) => boolean): PageUnsavedChange[] {
-  return keys.filter(field => !sameValue(current[field], saved[field], isEmpty)).map(field => ({ field }))
+function changedKeys(keys: readonly string[], current: Record<string, unknown>, saved: Record<string, unknown>): PageUnsavedChange[] {
+  return keys.filter(field => !sameValue(current[field], saved[field])).map(field => ({ field }))
 }
 
 function settingsChanges(current: PageSettingsSnapshot, saved: PageSettingsSnapshot): PageUnsavedChange[] {
   const locales = [...new Set([...Object.keys(current.translations), ...Object.keys(saved.translations)])].sort()
   return [
     ...changedKeys(PAGE_SETTINGS_FIELDS, current.fields, saved.fields),
-    ...changedKeys(PAGE_SETTINGS_CONFIG_FLAGS, current.config, saved.config, isEmptyFlag),
+    ...configChanges(current.config, saved.config),
     ...locales.flatMap(loc => localeChanges(loc, current.translations[loc] ?? {}, saved.translations[loc] ?? {})),
   ]
+}
+
+/**
+ * Changed config keys: `{ field: key }` for each named key (sorted), then ONE
+ * `{ field: 'config' }` when any other key changed. Same empty rules as the compare.
+ */
+function configChanges(current: Record<string, unknown>, saved: Record<string, unknown>): PageUnsavedChange[] {
+  const keys = [...new Set([...Object.keys(current), ...Object.keys(saved)])].sort()
+  const changed = keys.filter(key => !sameValue(current[key], saved[key], v => isEmptyConfigValue(key, v)))
+  const named = changed.filter(key => NAMED_CONFIG_KEYS.has(key)).map(field => ({ field }))
+  return changed.some(key => !NAMED_CONFIG_KEYS.has(key)) ? [...named, { field: 'config' }] : named
 }
 
 function asText(value: unknown): string {
@@ -274,7 +333,7 @@ function localeChanges(loc: string, current: Record<string, unknown>, saved: Rec
 }
 
 /**
- * The unsaved changes of a page: page-wide fields, then config flags, then per-locale fields
+ * The unsaved changes of a page: page-wide fields, then config keys, then per-locale fields
  * (locales sorted), then `{ field: 'content', locale: editingLocale }` when the content is
  * unsaved. With no snapshot (create mode) only the content entry can appear. When
  * `restoredVersion` is of the editing locale, the content entry carries its `restoredAt` (#5070).
@@ -299,18 +358,22 @@ function contentChange(editingLocale: string, restoredVersion?: { locale: string
 
 /**
  * Write every listed settings field back from the snapshot onto `state` (all locales).
- * A locale added since has its listed fields cleared; content and other config keys stay.
+ * `config` becomes a fresh copy of the saved one (keys added since are gone, #5607).
+ * A locale added since has its listed fields cleared; content stays.
  */
 export function restorePageSettings(state: Record<string, any>, saved: PageSettingsSnapshot): void {
   for (const key of PAGE_SETTINGS_FIELDS) state[key] = plainCopy(saved.fields[key])
-  state.config = restoreKeys(objectOrEmpty(state.config), saved.config, PAGE_SETTINGS_CONFIG_FLAGS)
+  state.config = configObject(saved.config)
+  state.translations = restoreTranslations(objectOrEmpty(state.translations), saved.translations)
+}
 
-  const translations = objectOrEmpty(state.translations)
-  const locales = new Set([...Object.keys(translations), ...Object.keys(saved.translations)])
+/** Put the listed per-locale fields back for every locale (a locale added since is cleared); content stays. */
+function restoreTranslations(translations: Json, saved: PageSettingsSnapshot['translations']): Json {
+  const locales = new Set([...Object.keys(translations), ...Object.keys(saved)])
   for (const loc of locales) {
-    translations[loc] = restoreKeys(objectOrEmpty(translations[loc]), saved.translations[loc] ?? {}, PAGE_SETTINGS_LOCALE_FIELDS)
+    translations[loc] = restoreKeys(objectOrEmpty(translations[loc]), saved[loc] ?? {}, PAGE_SETTINGS_LOCALE_FIELDS)
   }
-  state.translations = translations
+  return translations
 }
 
 function objectOrEmpty(value: unknown): Json {

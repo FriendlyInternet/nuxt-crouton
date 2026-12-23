@@ -226,6 +226,7 @@
         "groupBy": "Grouper par",
         "groupByHelp": "Grouper les éléments par un champ de référence (ex. catégorie). Les éléments sont groupés par le titre de l'enregistrement référencé.",
         "groupByPlaceholder": "ex. catégorie",
+        "itemsShown": "Éléments affichés",
         "selectCollection": "Sélectionner une collection...",
         "filterShow": "Afficher",
         "filterAll": "Tous les éléments",
