@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { chooseOkReply } from './ok-reply.mjs'
-import { mergeDecisionCheck, MERGE_DECISION, decideV1, shouldEnableAuto, canMergeNow } from './pr-merge-gate.mjs'
+import { mergeDecisionCheck, MERGE_DECISION, decideV1, shouldEnableAuto, canMergeNow, isReviewRunning } from './pr-merge-gate.mjs'
 
 export const isRateLimit = (e) => e.status === 429 || String(e.response?.headers?.['x-ratelimit-remaining']) === '0' || /rate limit/i.test(e.message || '')
 
@@ -101,7 +101,7 @@ export async function v1OffSwitch({ github, core, pr, pull_number }) {
  * The v1 path for one PR (#3501): answer from review alone, publish it as the `Merge decision` check;
  * GitHub waits for CI and merges. `red` is a boolean, `checkState` the CI Gate state.
  */
-export async function decideV1Answer({ github, owner, repo, env, pr, pull_number, go, prComments, red, BOTS, reviewState }) {
+export async function decideV1Answer({ github, owner, repo, env, pr, pull_number, go, prComments, red, BOTS, reviewState, rawRuns = [] }) {
   // #3173: a work-* PR on an epic branch that the reviewer rejected twice (or that needs the owner's call, #3428) is held for the owner,
   // and the owner's `ok` AFTER that hold is the go (no `build:approved` is ever added for it). Pure over prComments: no API call.
   const reviewSt = pr.head.ref.startsWith('work-')
@@ -109,7 +109,7 @@ export async function decideV1Answer({ github, owner, repo, env, pr, pull_number
     : { kind: 'pending' }
   const labels = (pr.labels || []).map(l => l.name)
   const ask = (files) => decideV1({ draft: pr.draft, authorIsPipeline: BOTS.includes(pr.user.login), baseRef: pr.base.ref, headRef: pr.head.ref, labels, go,
-    ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, headSha: pr.head.sha, headReview: reviewSt, red, files })
+    ownerHold: ['final', 'needs-owner'].includes(reviewSt.kind) ? reviewSt : null, headSha: pr.head.sha, headReview: reviewSt, red, files, reviewRunning: isReviewRunning(rawRuns) /* #5634 */ })
   let answer = ask()
   if (answer.needFiles) {
     const fl = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number })
@@ -150,7 +150,7 @@ async function enableAutoOrMerge({ github, core, pr, pull_number, answer, checkS
 /** @returns {Promise<{ answer: object, auto: string | { notEnabled: string }, reviewSt: object }>} — `auto`: what enableAutoOrMerge did (#5129) */
 export async function runV1({ github, core, owner, repo, env, pr, pull_number, go, prComments, rawRuns, red, checkState, BOTS, reviewState }) {
   const { mergeWithRetry, okReplyNote } = makeMergeIo({ github, core, owner, repo, env })
-  const { answer, reviewSt } = await decideV1Answer({ github, owner, repo, env, pr, pull_number, go, prComments, red, BOTS, reviewState })
+  const { answer, reviewSt } = await decideV1Answer({ github, owner, repo, env, pr, pull_number, go, prComments, red, BOTS, reviewState, rawRuns })
   core.info(`#${pull_number} v1 answer: ${answer.code} — ${answer.reason}`)
   const wrote = await publishMergeDecision({ github, owner, repo, pr, rawRuns, appSlug: env.APP_SLUG, answer })
   core.info(`#${pull_number} 'Merge decision' ${wrote}.`)
