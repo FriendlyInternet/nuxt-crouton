@@ -8,7 +8,7 @@
   - Collection name: mainArticles
   - API endpoint: /api/teams/[id]/main-articles
   - Columns composable: useMainArticles()
-  - Column fields: title, summary, topic, position, slug
+  - Column fields: title, summary, topic, position, slug, body
 
   ## Common Modifications
   - Add column: Update columns array in composable
@@ -51,8 +51,11 @@
         collection="mainTopics"
       />
     </template>
+    <template #body-cell="{ row }">
+      <CroutonEditorPreview v-if="t(row.original, 'body')" :content="t(row.original, 'body')" mode="thumbnail" />
+    </template>
     <template #translations-cell="{ row }">
-      <CroutonI18nListCards :item="row.original" :fields="['title', 'summary', 'slug']" />
+      <CroutonI18nListCards :item="row.original" :fields="['title', 'summary', 'slug', 'body']" />
     </template>
   </CroutonCollection>
 </template>

@@ -8,7 +8,7 @@
   - Handles: create, update, delete actions
   - API endpoint: /api/teams/[id]/main-articles
   - Zod schema: useMainArticles() composable
-  - Fields: title, summary, topic, position, slug
+  - Fields: title, summary, topic, position, slug, body
 
   ## Common Modifications
   - Add field: Add UFormField in template, update schema in composable
@@ -56,11 +56,15 @@
 
       <CroutonI18nInput
         v-model="state.translations"
-        :fields="['title', 'summary', 'slug']"
+        :fields="['title', 'summary', 'slug', 'body']"
         :default-values="{
           title: state.title || '',
           summary: state.summary || '',
-          slug: state.slug || ''
+          slug: state.slug || '',
+          body: state.body || ''
+        }"
+        :field-components="{
+          body: 'CroutonPagesEditorBlockEditor'
         }"
         show-ai-translate
         field-type="articles"

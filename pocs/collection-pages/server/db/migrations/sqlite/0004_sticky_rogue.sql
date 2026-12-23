@@ -1,0 +1,1 @@
+ALTER TABLE `main_articles` ADD `body` text;

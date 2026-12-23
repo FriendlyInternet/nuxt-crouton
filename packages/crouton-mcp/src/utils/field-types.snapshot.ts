@@ -248,5 +248,22 @@ export const FIELD_TYPES_SNAPSHOT: Record<string, FieldTypeMapping> = {
     "canonical": "richText",
     "component": "CroutonEditorSimple",
     "translatable": true
+  },
+  "blocks": {
+    "db": "TEXT",
+    "sqlite": {
+      "column": "text"
+    },
+    "zod": "z.string()",
+    "default": "''",
+    "tsType": "string",
+    "seed": {
+      "drizzleSeed": "f.valuesFromArray({ values: [\"{\\\"type\\\":\\\"doc\\\",\\\"content\\\":[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Sample\\\"}]}]}\"] })",
+      "fixture": "`{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Sample ${name} ${i + 1}\"}]}]}`"
+    },
+    "testSample": "\"{\\\"type\\\":\\\"doc\\\",\\\"content\\\":[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Sample\\\"}]}]}\"",
+    "canonical": "blocks",
+    "component": "CroutonPagesEditorBlockEditor",
+    "translatable": true
   }
 }
