@@ -1,14 +1,17 @@
 /**
- * Tests for the accountability scoreboard (#1570).
+ * Tests for "what the reviewers caught" (#1570, #5572).
  *   node --test scripts/eval-ledger/accountability.test.mjs
  *
- * The scoring model is asymmetric and easy to get subtly wrong, so the arithmetic
- * is pinned here: caught −w/+w, escaped heavier, rejected debits the gate, pending
- * moves nothing, and a clean merge earns +1.
+ * Pins the gate scoring (caught +w, escaped +w to the catcher and −w to the gate
+ * that missed it, rejected debits the gate, pending moves nothing), that no author
+ * is scored (#5572), plus reconcile + candidate resolution.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { transactionsFor, validate, dedupKey, SEVERITY_WEIGHT, ESCAPE_MULT } from './findings-schema.mjs'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { transactionsFor, validate, dedupKey, SEVERITY_WEIGHT } from './findings-schema.mjs'
 import { tally } from './accountability.mjs'
 import { reconcile } from './reconcile-findings.mjs'
 import { resolveCandidates } from './ingest-findings.mjs'
@@ -35,25 +38,25 @@ const ledgerRow = (over = {}) => ({
   fix_rounds: null, ref: 'https://x/pull/9', notes: null, ...over,
 })
 
-// ── transactionsFor: the four scoring cases ──────────────────────────────────
-test('caught defect: author −w, gate +w', () => {
+// ── transactionsFor: the four scoring cases (gate only, #5572) ───────────────
+test('caught defect: gate +w, no author transaction', () => {
   const tx = transactionsFor(finding({ severity: 'critical' }))
   const w = SEVERITY_WEIGHT.critical
-  assert.deepEqual(tx.find((t) => t.role === 'author'), { agent: 'task-worker', role: 'author', delta: -w })
-  assert.deepEqual(tx.find((t) => t.role === 'gate'), { agent: 'code-review', role: 'gate', delta: +w })
+  assert.deepEqual(tx, [{ agent: 'code-review', role: 'gate', delta: +w }])
+  assert.equal(tx.some((t) => t.role === 'author'), false)
 })
 
-test('escaped defect: author pays ESCAPE_MULT×w, catcher +w, missed_gate −w', () => {
+test('escaped defect: catcher +w, missed_gate −w, no author transaction', () => {
   const tx = transactionsFor(finding({
     escaped: true, gate: 'human-revert', missed_gate: 'code-review', confirmed_via: 'reverted',
   }))
   const w = SEVERITY_WEIGHT.high
-  assert.deepEqual(tx.find((t) => t.role === 'author'), { agent: 'task-worker', role: 'author', delta: -w * ESCAPE_MULT })
+  assert.equal(tx.some((t) => t.role === 'author'), false)
   assert.deepEqual(tx.find((t) => t.agent === 'human-revert'), { agent: 'human-revert', role: 'gate', delta: +w })
   assert.deepEqual(tx.find((t) => t.agent === 'code-review'), { agent: 'code-review', role: 'gate', delta: -w })
 })
 
-test('rejected (false-positive): gate −w, author untouched', () => {
+test('rejected (false-positive): gate −w, no author transaction', () => {
   const tx = transactionsFor(finding({ status: 'rejected' }))
   assert.equal(tx.length, 1)
   assert.deepEqual(tx[0], { agent: 'code-review', role: 'gate', delta: -SEVERITY_WEIGHT.high })
@@ -63,55 +66,44 @@ test('pending finding scores nothing', () => {
   assert.deepEqual(transactionsFor(finding({ status: 'pending' })), [])
 })
 
-// ── tally: the two leaderboards + clean-merge reward ─────────────────────────
-test('acceptance: confirmed 🔴 code-review → task-worker −5, code-review +5', () => {
-  const { authors, gates } = tally([finding({ severity: 'critical' })], [])
-  assert.equal(authors.find((a) => a.agent === 'task-worker').net, -5)
-  assert.equal(authors.find((a) => a.agent === 'task-worker').defects, 1)
+// ── tally: per-reviewer counts, no author side (#5572) ───────────────────────
+test('acceptance: confirmed 🔴 code-review → code-review +5, one catch', () => {
+  const { gates } = tally([finding({ severity: 'critical' })])
   assert.equal(gates.find((g) => g.agent === 'code-review').net, 5)
   assert.equal(gates.find((g) => g.agent === 'code-review').catches, 1)
 })
 
+test('tally has no authors key', () => {
+  const res = tally([finding()])
+  assert.equal('authors' in res, false)
+  assert.deepEqual(Object.keys(res).sort(), ['gates', 'qualityGates', 'transactions'])
+})
+
 test('pending finding does not move the board', () => {
-  const { authors, gates } = tally([finding({ status: 'pending' })], [])
-  assert.equal(authors.length, 0)
+  const { gates, qualityGates } = tally([finding({ status: 'pending' })])
   assert.equal(gates.length, 0)
+  assert.equal(qualityGates.length, 0)
 })
 
-test('clean merge earns the author +1', () => {
-  const { authors } = tally([], [ledgerRow()])
-  const a = authors.find((x) => x.agent === 'task-worker')
-  assert.equal(a.net, 1)
-  assert.equal(a.clean, 1)
+test('rejected finding counts as a false positive on the gate', () => {
+  const { gates } = tally([finding({ status: 'rejected', severity: 'low' })])
+  const g = gates.find((x) => x.agent === 'code-review')
+  assert.equal(g.falsePositives, 1)
+  assert.equal(g.net, -SEVERITY_WEIGHT.low)
 })
 
-test('a merged run WITH a confirmed defect on its ref earns no clean reward', () => {
-  const ref = 'https://x/pull/42'
-  const { authors } = tally(
-    [finding({ author_ref: ref, severity: 'low' })],
-    [ledgerRow({ ref })],
-  )
-  const a = authors.find((x) => x.agent === 'task-worker')
-  // −1 defect, no +1 clean reward (the merged run is the dirty one).
-  assert.equal(a.clean, 0)
-  assert.equal(a.net, -SEVERITY_WEIGHT.low)
+test('gates sorted best-first by net', () => {
+  const { gates } = tally([
+    finding({ gate: 'a11y', author_ref: 'r1', severity: 'low' }),
+    finding({ gate: 'red-team', author_ref: 'r2', severity: 'critical' }),
+  ])
+  assert.deepEqual(gates.map((g) => g.agent), ['red-team', 'a11y'])
 })
 
-test('reverted / non-merged runs earn no clean reward', () => {
-  const { authors } = tally([], [ledgerRow({ outcome: 'reverted', flow: 'decompose-spike' })])
-  assert.equal(authors.length, 0)
-})
-
-test('authors sorted worst-first by defect-rate; gates best-first by net', () => {
-  const findings = [
-    finding({ author_flow: 'sloppy', author_ref: 'r1', severity: 'high' }),
-    finding({ author_flow: 'sloppy', author_ref: 'r2', severity: 'high' }),
-    finding({ author_flow: 'okay', author_ref: 'r3', severity: 'low' }),
-  ]
-  const ledger = [ledgerRow({ flow: 'okay', ref: 'clean1' }), ledgerRow({ flow: 'okay', ref: 'clean2' })]
-  const { authors } = tally(findings, ledger)
-  assert.equal(authors[0].agent, 'sloppy') // 100% defect rate
-  assert.ok(authors[0].rate > authors[1].rate)
+test('findings.jsonl carries no SEED- example lines', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const text = readFileSync(join(here, '..', '..', 'writeups/loop-station/findings.jsonl'), 'utf8')
+  assert.equal(text.split('\n').some((l) => l.includes('SEED-')), false)
 })
 
 // ── validate: attribution + enum guards ──────────────────────────────────────
@@ -198,15 +190,9 @@ test('dedupKey separates a quality finding from a defect one on the same gate+re
   assert.notEqual(dedupKey({ ...base, class: 'defect' }), dedupKey({ ...base, class: 'quality' }))
 })
 
-test('quality findings stay OUT of the defect board and clean-merge math', () => {
+test('quality findings stay OUT of the defect board', () => {
   const q = finding({ class: 'quality', gate: 'simplify', severity: 'low', author_flow: 'task-worker', author_ref: 'https://x/pull/7' })
-  const { authors, gates, qualityGates } = tally([q], [ledgerRow({ flow: 'task-worker', ref: 'https://x/pull/7' })])
-  const a = authors.find((x) => x.agent === 'task-worker')
-  // Quality did NOT count as a defect: net is the +1 clean reward, defects 0, but qualityFixes 1.
-  assert.equal(a.defects, 0)
-  assert.equal(a.net, 1)
-  assert.equal(a.clean, 1)
-  assert.equal(a.qualityFixes, 1)
+  const { gates, qualityGates } = tally([q])
   // /simplify shows in the quality lane, never the defect gates board.
   assert.equal(gates.find((g) => g.agent === 'simplify'), undefined)
   assert.equal(qualityGates.find((g) => g.agent === 'simplify').net, SEVERITY_WEIGHT.low)

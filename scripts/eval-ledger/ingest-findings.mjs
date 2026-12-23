@@ -4,7 +4,7 @@
 // gate workflows' `loop-station-finding-*` candidate artifacts. Confirmation comes from
 // the DURABLE PR-merge fact, not an ephemeral CI state machine:
 //
-//   PR merged  → the 🔴 that blocked it was fixed → a CONFIRMED caught defect (author −w, gate +w)
+//   PR merged  → the 🔴 that blocked it was fixed → a CONFIRMED caught defect (gate +w)
 //   PR closed  → the defect never shipped          → DROP the candidate (no score)
 //   PR open    → not yet resolved                  → SKIP (a later run re-evaluates)
 //

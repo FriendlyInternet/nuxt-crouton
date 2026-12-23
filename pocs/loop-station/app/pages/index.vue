@@ -70,19 +70,28 @@ const kpis = computed(() => {
       </KoPanel>
     </section>
 
-    <!-- accountability scoreboard (#1570) -->
-    <section>
+    <!-- first build review share, per week (#5559, #5572) -->
+    <section class="grid">
       <KoPanel class="panel">
         <div class="panel__inner">
-          <h2 class="panel__h">Accountability · reviewer +w / author −w
-            <span class="tag">confirmed defects · severity-weighted</span></h2>
-          <AccountabilityBoard :board="data?.accountability ?? { authors: [], gates: [], findingCount: 0 }" />
+          <h2 class="panel__h">Approved at the first build review</h2>
+          <FirstReviewPanel :weeks="data?.firstReviews ?? []" />
+        </div>
+      </KoPanel>
+    </section>
+
+    <!-- what the reviewers caught (#1570, #5572) -->
+    <section class="grid">
+      <KoPanel class="panel">
+        <div class="panel__inner">
+          <h2 class="panel__h">What the reviewers caught <span class="tag">counted in PRs</span></h2>
+          <ReviewCatches :board="data?.accountability ?? { gates: [], qualityGates: [] }" />
         </div>
       </KoPanel>
     </section>
 
     <footer class="foot">
-      Numbers come from writeups/loop-station/history.jsonl (one record per merge); Accountability from findings.jsonl.
+      Numbers come from writeups/loop-station/history.jsonl (one record per merge), first-reviews.json and findings.jsonl.
     </footer>
   </div>
 </template>

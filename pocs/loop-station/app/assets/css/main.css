@@ -1,3 +1,6 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
 /* Loop Station — chassis + screen palette layered on the KO theme tokens.
    The KO theme gives the hardware feel (gray chassis, black LED screens); we add
    the data-viz monospace + a dark page body so panels read like instrument screens. */

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 
 // Loop Station — the WS3 observatory view (#931). A standalone Nuxt app that only
-// renders the committed history.jsonl and the accountability rollup. It reuses the
+// renders the committed history.jsonl, first-reviews.json and the per-reviewer findings count. It reuses the
 // crouton ecosystem's KO hardware theme (Teenage-Engineering inspired) so the
 // observatory reads like a physical instrument — no crouton-core, no DB, no auth.
 export default defineNuxtConfig({

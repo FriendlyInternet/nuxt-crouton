@@ -1,6 +1,6 @@
 /**
- * Loads the staged Loop Station data (public/data/history.jsonl + accountability.json)
- * and shapes it for rendering. ALL real computation already happened in the scripts —
+ * Loads the staged Loop Station data (public/data/history.jsonl, first-reviews.json and
+ * accountability.json) and shapes it for rendering. ALL real computation already happened in the scripts —
  * this only parses JSONL and derives view-model conveniences (the skill-size list).
  * The app never recomputes tokens or redundancy. Usage is not loaded (#5480): it isn't
  * counted for chats or for skills read with the shell, so the page shows size only.
@@ -24,12 +24,14 @@ export interface HistoryRecord {
   artifacts: { path: string; kind: string; name?: string; tokens: number; bytes: number; lines: number }[]
 }
 
-/** One row of the accountability scoreboard (#1570), staged by prepare-data.mjs. */
-export interface AuthorScore { agent: string; net: number; defects: number; clean: number; rate: number; qualityFixes: number }
+/** One full week of first build reviews (#5559), staged by prepare-data.mjs. */
+export interface WeeklyFirstReview { week: string; from: string; reviewed: number; approved: number }
+
+/** One reviewer row of "what the reviewers caught" (#1570, #5572), staged by prepare-data.mjs. */
 export interface GateScore { agent: string; net: number; catches: number; falsePositives: number }
 /** The separate low-weight quality lane (e.g. /simplify) — never dilutes the defect board. */
 export interface QualityGateScore { agent: string; net: number; fixes: number }
-export interface Accountability { authors: AuthorScore[]; gates: GateScore[]; qualityGates: QualityGateScore[]; findingCount: number; generatedAt?: string }
+export interface Accountability { gates: GateScore[]; qualityGates: QualityGateScore[]; generatedAt?: string }
 
 function parseJsonl(text: string): any[] {
   if (!text) return []
@@ -46,11 +48,12 @@ function parseJsonl(text: string): any[] {
   return out
 }
 
-const EMPTY_ACCOUNTABILITY: Accountability = { authors: [], gates: [], qualityGates: [], findingCount: 0 }
+const EMPTY_ACCOUNTABILITY: Accountability = { gates: [], qualityGates: [] }
 const EMPTY = {
   history: [] as HistoryRecord[],
   latest: null as HistoryRecord | null,
   skillSizes: [] as { name: string; tokens: number }[],
+  firstReviews: [] as WeeklyFirstReview[],
   accountability: EMPTY_ACCOUNTABILITY
 }
 
@@ -59,8 +62,9 @@ export function useLoopData() {
   // Fetching during SSR routes through the app (no static match), so we skip the
   // server pass and load in the browser, where the static files resolve cleanly.
   return useAsyncData('loop-station-data', async () => {
-    const [historyText, accountability] = await Promise.all([
+    const [historyText, firstReviews, accountability] = await Promise.all([
       $fetch<string>('/data/history.jsonl', { parseResponse: (t) => t }).catch(() => ''),
+      $fetch<WeeklyFirstReview[]>('/data/first-reviews.json').catch(() => [] as WeeklyFirstReview[]),
       $fetch<Accountability>('/data/accountability.json').catch(() => EMPTY_ACCOUNTABILITY)
     ])
 
@@ -78,6 +82,12 @@ export function useLoopData() {
           }))
           .sort((a, b) => b.tokens - a.tokens)
 
-    return { history, latest, skillSizes, accountability: accountability ?? EMPTY_ACCOUNTABILITY }
+    return {
+      history,
+      latest,
+      skillSizes,
+      firstReviews: Array.isArray(firstReviews) ? firstReviews : [],
+      accountability: accountability ?? EMPTY_ACCOUNTABILITY
+    }
   }, { server: false, default: () => EMPTY })
 }
