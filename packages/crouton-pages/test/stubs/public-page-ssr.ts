@@ -5,6 +5,10 @@
  * import.meta.server = true) with the Nuxt composables stubbed — and
  * deliberately NO global `setResponseHeader`, exactly like the app bundle.
  *
+ * `setupPublicPageSsr({ client: true })` compiles it as the browser bundle
+ * instead (import.meta.client = true), so onMounted runs and the nav pencil is
+ * registered (#4409): `ctx.navActions`, `ctx.canActions`, `ctx.open`.
+ *
  * Each test file sets the fields of the returned `ctx` (page, meta, route,
  * locales, session) before calling `render()`; vitest isolates files, so each
  * file gets its own ctx.
@@ -34,14 +38,14 @@ function requireSfcImport(id: string, rel: string) {
   return sfcImports[id]
 }
 
-async function loadServerSfc(rel: string) {
+async function loadSfc(rel: string, client: boolean) {
   const filename = resolve(__dirname, rel)
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
   const script = compileScript(descriptor, { id: rel, inlineTemplate: true })
   const { code } = await transformWithEsbuild(script.content, filename, {
     loader: 'ts',
     format: 'cjs',
-    define: { 'import.meta.server': 'true', 'import.meta.client': 'false' }
+    define: { 'import.meta.server': String(!client), 'import.meta.client': String(client) }
   })
   const module = { exports: {} as any }
   const load = new Function('require', 'module', 'exports', code)
@@ -60,9 +64,15 @@ export interface PublicPageSsrCtx {
   seo: ReturnType<typeof vi.fn>
   head: ReturnType<typeof vi.fn>
   navigateTo: ReturnType<typeof vi.fn>
+  /** Nav pill actions the page registered (client mode) */
+  navActions: Array<{ id: string, label: string, onSelect: () => void, show: () => boolean }>
+  /** The action lists useCan was asked for */
+  canActions: unknown[]
+  /** useCrouton().open */
+  open: ReturnType<typeof vi.fn>
 }
 
-export async function setupPublicPageSsr() {
+export async function setupPublicPageSsr(opts: { client?: boolean } = {}) {
   const ctx: PublicPageSsrCtx = {
     pageData: null,
     pageMeta: null,
@@ -73,7 +83,10 @@ export async function setupPublicPageSsr() {
     headers: {},
     seo: vi.fn(),
     head: vi.fn(),
-    navigateTo: vi.fn()
+    navigateTo: vi.fn(),
+    navActions: [],
+    canActions: [],
+    open: vi.fn()
   }
 
   // Vue's auto-imports (Nuxt injects them; the compiled SFC sees them as globals)
@@ -101,8 +114,18 @@ export async function setupPublicPageSsr() {
     refresh: vi.fn()
   }))
   vi.stubGlobal('useSession', () => ({ user: ref(ctx.user) }))
-  vi.stubGlobal('useCan', () => ref(ctx.can))
-  vi.stubGlobal('useCroutonNavPill', () => ({ register: () => () => {} }))
+  vi.stubGlobal('useCan', (actions: unknown) => {
+    ctx.canActions.push(actions)
+    return ref(ctx.can)
+  })
+  vi.stubGlobal('useCroutonNavPill', () => ({
+    register: (action: PublicPageSsrCtx['navActions'][number]) => {
+      ctx.navActions.push(action)
+      return () => {}
+    }
+  }))
+  vi.stubGlobal('useCrouton', () => ({ open: ctx.open }))
+  vi.stubGlobal('useCollectionFormLabel', () => ({ formTitle: () => 'Update Article' }))
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { croutonPages: { siteUrl: 'https://x.test' } } }))
   vi.stubGlobal('useSeoMeta', (...args: unknown[]) => ctx.seo(...args))
   vi.stubGlobal('useHead', (...args: unknown[]) => ctx.head(...args))
@@ -113,7 +136,7 @@ export async function setupPublicPageSsr() {
     set value(v: string | undefined) { ctx.headers[name] = v }
   }))
 
-  const PublicPage = await loadServerSfc('../../app/components/PublicPage.vue')
+  const PublicPage = await loadSfc('../../app/components/PublicPage.vue', !!opts.client)
 
   /** Clears per-test state; call from beforeEach. */
   function reset() {
@@ -122,9 +145,14 @@ export async function setupPublicPageSsr() {
     ctx.seo.mockReset()
     ctx.head.mockReset()
     ctx.navigateTo.mockReset()
+    ctx.open.mockReset()
+    ctx.navActions.length = 0
+    ctx.canActions.length = 0
   }
 
-  /** Server-renders the page; returns the errors Vue reported. */
+  let lastWrapper: ReturnType<typeof mount> | null = null
+
+  /** Renders the page; returns the errors Vue reported (and the mounted wrapper). */
   async function render() {
     const errors: unknown[] = []
     const Host = defineComponent({
@@ -132,7 +160,7 @@ export async function setupPublicPageSsr() {
         return () => h(Suspense, null, { default: () => h(PublicPage, { locale: 'fr' }) })
       }
     })
-    mount(Host, {
+    lastWrapper = mount(Host, {
       global: {
         config: { errorHandler: (err: unknown) => { errors.push(err) }, warnHandler: () => {} },
         stubs: { CroutonPagesDraftBar: true, CroutonPagesRenderer: true, UButton: true, UIcon: true }
@@ -142,11 +170,21 @@ export async function setupPublicPageSsr() {
     return errors
   }
 
+  /** The wrapper of the last render() */
+  function wrapper() {
+    return lastWrapper!
+  }
+
   /** The `link` array the page passed to useHead. */
   function headLinks(): Array<{ rel: string, hreflang?: string, href: string }> {
     const arg = ctx.head.mock.calls[0]?.[0]
     return unref(arg?.link) ?? []
   }
 
-  return { ctx, reset, render, headLinks }
+  /** Shared useState values (`editingPageId`, `pageEditing`, …) */
+  function state<T = unknown>(key: string): T | undefined {
+    return states.get(key)?.value
+  }
+
+  return { ctx, reset, render, headLinks, wrapper, state }
 }
