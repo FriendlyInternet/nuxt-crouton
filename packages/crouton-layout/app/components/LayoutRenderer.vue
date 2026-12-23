@@ -46,15 +46,10 @@ import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks, splitSt
 import { siblingKeys } from '../utils/layout-flip'
 import { useLayoutFlip } from '../composables/useLayoutFlip'
 import {
-  ALL_TIERS,
   findPlanPath,
   hideClasses,
   isSubtreeCollapsed,
   tierVisibleChildren,
-  TIER_GROW_CLASS,
-  TIER_ROWS_CLASS,
-  TIER_STACK_CLASS,
-  type LayoutTier,
 } from '../utils/layout-responsive'
 import {
   LAYOUT_VARIANTS_KEY,
@@ -247,10 +242,11 @@ const hasHug = computed(() =>
 
 // --- VIEW-mode layout (#1178, #2567) ----------------------------------------------
 // A read-only (`!interactive`) split is laid out from the declared sizing contract
-// alone — proportions, floors, hug — with no ResizeObserver here and no per-layout
-// generated CSS. Under a published `CroutonLayoutResponsiveRenderer` (`LAYOUT_TIER_PLAN_KEY`,
-// #4866) the per-size values become fixed Tailwind container-query classes + inline
-// `--g/--s/--r-<t>` vars (see `planSizes` below) — still no observer in this component.
+// alone — proportions, floors, hug — with no ResizeObserver here, and this component
+// generates no CSS itself. Under a published `CroutonLayoutResponsiveRenderer`
+// (`LAYOUT_TIER_PLAN_KEY`, #4866) the per-band values become inline `--g/--s/--r-<edge>`
+// vars, switched by one small per-layout `<style>` from the responsive renderer — numbers
+// + id only, no escaped characters (unlike #2567's per-split style, #5576).
 //
 // HORIZONTAL: a wrapping flex row that switches to a stack at the split's own soft
 // floor (the sum of its children's floors). Each fill child's basis is
@@ -272,13 +268,15 @@ const viewStackThreshold = computed(() =>
   viewHorizontal.value ? Math.round(deriveSizing(props.node, blocks.value).softMinWidth) : 0,
 )
 // --- Tier plan (#4866) --------------------------------------------------------
-// A published responsive renderer provides its tier plan: this split (found in
-// `plan.root` by reference) then draws every tier at once — sizes as `--g-<t>`, the
-// stack threshold as `--s-<t>`, row tracks as `--r-<t>` — switched by the literal
-// container-query classes, and its folded panes' wrappers get per-tier hide classes.
+// A published responsive renderer provides its band plan: this split (found in
+// `plan.root` by reference) then draws every band at once — sizes as `--g-<edge>`, the
+// stack threshold as `--s-<edge>`, row tracks as `--r-<edge>` — switched by the classes
+// `g-/k-/r-<id>` of one small per-layout `<style>` from the responsive renderer (numbers +
+// id only, no escaped characters — unlike #2567's per-split style), and its folded panes'
+// wrappers get per-band hide classes `h-<id>-<edge>`.
 // A node not in `plan.root` (or no plan at all) renders exactly as before.
 const tierCtx = inject(LAYOUT_TIER_PLAN_KEY, computed<LayoutTierPlanContext | null>(() => null))
-const planSizes = computed<Record<LayoutTier, number[]> | null>(() => {
+const planSizes = computed<Record<number, number[]> | null>(() => {
   const ctx = tierCtx.value
   if (!ctx || props.node.type !== 'split') return null
   const key = findPlanPath(ctx.plan.root, props.node)
@@ -306,15 +304,15 @@ function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSS
   const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', ...align }
   if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
   const vars: Record<string, string> = {}
-  for (const t of ALL_TIERS) {
-    const kids = tierVisibleChildren(node, plan.collapsed[t])
+  for (const t of plan.tiers) {
+    const kids = tierVisibleChildren(node, plan.collapsed[t] ?? [])
     vars[`--s-${t}`] = kids.length ? `${Math.round(deriveSizing({ ...node, children: kids }, blocks.value).softMinWidth)}px` : '0px'
   }
   return { ...flex, ...vars }
 }
 
 /** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus folded children. */
-function boundedTierRows(node: LayoutSplit, plan: TierPlan, t: LayoutTier): string {
+function boundedTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
   const n = node.children.length
   const set = new Set(plan.collapsed[t])
   // `planSizes[t]` is indexed by the original child position, folded children included.
@@ -333,12 +331,12 @@ function verticalGridStyle(node: LayoutSplit, plan: TierPlan | null): CSSPropert
     return { gridTemplateRows: rows }
   }
   const vars: Record<string, string> = {}
-  for (const t of ALL_TIERS) {
+  for (const t of plan.tiers) {
     if (props.bounded) {
       vars[`--r-${t}`] = boundedTierRows(node, plan, t)
       continue
     }
-    const kids = tierVisibleChildren(node, plan.collapsed[t])
+    const kids = tierVisibleChildren(node, plan.collapsed[t] ?? [])
     vars[`--r-${t}`] = kids.length ? pageRowTracks(kids, blocks.value) : 'none'
   }
   return vars
@@ -356,8 +354,12 @@ const viewGridStyle = computed<CSSProperties>(() => {
   if (viewHorizontal.value) return horizontalGridStyle(props.node, plan, base)
   return { ...base, display: 'grid', ...verticalGridStyle(props.node, plan) }
 })
-/** The grid's per-tier class: stack threshold (horizontal) or row tracks (vertical). */
-const viewGridClass = computed(() => (usePlan.value ? (viewHorizontal.value ? TIER_STACK_CLASS : TIER_ROWS_CLASS) : ''))
+/** The grid's per-band class: stack threshold (horizontal) or row tracks (vertical). */
+const viewGridClass = computed(() => {
+  const ctx = tierCtx.value
+  if (!usePlan.value || !ctx) return ''
+  return viewHorizontal.value ? `k-${ctx.id}` : `r-${ctx.id}`
+})
 
 function viewChildStyle(i: number): CSSProperties {
   if (props.node.type !== 'split' || !viewHorizontal.value) return {}
@@ -383,21 +385,22 @@ function viewChildStyle(i: number): CSSProperties {
   const sizes = planSizes.value
   if (!sizes) return { flexGrow: String(size), ...rest }
   const vars: Record<string, string> = {}
-  for (const t of ALL_TIERS) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
+  for (const t of tierCtx.value!.plan.tiers) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
   return { ...vars, ...rest }
 }
-/** The tiers at which child `i`'s whole subtree is folded (→ its wrapper hides there). */
-function paneHideTiers(i: number): LayoutTier[] {
+/** The bands at which child `i`'s whole subtree is folded (→ its wrapper hides there). */
+function paneHideTiers(i: number): number[] {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx || props.node.type !== 'split') return []
   const child = props.node.children[i]!
-  return ALL_TIERS.filter(t => isSubtreeCollapsed(child, new Set(ctx.plan.collapsed[t])))
+  return ctx.plan.tiers.filter(t => isSubtreeCollapsed(child, new Set(ctx.plan.collapsed[t])))
 }
-/** The wrapper's tier classes: per-tier grow (horizontal fill pane) + per-tier hide. */
+/** The wrapper's band classes: per-band grow (horizontal fill pane) + per-band hide. */
 function viewChildClass(i: number): string {
-  if (!usePlan.value) return ''
-  const grow = viewHorizontal.value && !hugAlongAxis.value[i] ? TIER_GROW_CLASS : ''
-  return [grow, hideClasses(paneHideTiers(i))].filter(Boolean).join(' ')
+  const ctx = tierCtx.value
+  if (!usePlan.value || !ctx) return ''
+  const grow = viewHorizontal.value && !hugAlongAxis.value[i] ? `g-${ctx.id}` : ''
+  return [grow, hideClasses(ctx.id, paneHideTiers(i))].filter(Boolean).join(' ')
 }
 /** After mount: CSS already hides this pane at the measured tier → unmount its content. */
 function hiddenNow(i: number): boolean {

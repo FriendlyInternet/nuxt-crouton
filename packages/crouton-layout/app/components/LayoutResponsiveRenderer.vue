@@ -18,22 +18,25 @@
  * compose: this picks the arrangement; the renderer reflows within each pane.
  *
  * PUBLISHED path (#4866): with `interactive=false` and no `width`, nothing is measured
- * before drawing. The tier plan (`planLayoutTiers`) is rendered ONCE — the server sends
- * every tier at once as Tailwind container-query classes on the named container
- * `layout` (this host), so the right arrangement shows before any script runs. The
- * host's one `useElementSize` only unmounts panes the CSS already hides, after mount.
+ * before drawing. The band plan (`planLayoutTiers`) is rendered ONCE — the server sends
+ * every band at once: this host is a container named from `useId()` (inline
+ * `container: <id> / inline-size`) and its first child is one `<style>` from
+ * `layoutBandCss` (numbers + id only, #5576) that switches the id-scoped classes per band,
+ * so the right arrangement shows before any script runs. A marked tree
+ * (`exactBreakpoints`) changes at its exact widths. The host's one `useElementSize` only
+ * unmounts panes the CSS already hides, after mount.
  *
  * PAGE PANEL (#5015): with `tree.foldedOpen === 'page'` and no `width` (published or view
  * mode, never the editor frame), a folded pane opens in the page-level `CroutonPanel`
  * with a `'block'` entry in `useCrouton()`'s stack instead of the in-box drawer. Both
  * open paths (`openAt`, measured; `openFold`, published) go through `showLeaf`.
  */
-import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, useId, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
-import type { CollapsedPane, LayoutTier, PlanFold } from '../utils/layout-responsive'
+import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { ALL_TIERS, findPlanPath, foldedLeaves, hideClasses, isSubtreeCollapsed, normalizeCollapseStyle, planLayoutTiers, snapTier } from '../utils/layout-responsive'
+import { bandAt, findPlanPath, foldedLeaves, hideClasses, isSubtreeCollapsed, layoutBandCss, normalizeCollapseStyle, planLayoutTiers } from '../utils/layout-responsive'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
@@ -100,12 +103,17 @@ const { resolved, visibleRoot, collapsedPanes, variants, activeBreakpoint } = us
 // browser on the same branch (no hydration mismatch).
 const cssPath = !props.interactive && props.width === undefined
 const plan = computed(() => planLayoutTiers(props.tree))
+// This host's container name (#5576): same on server and client (`useId`), cleaned to
+// letters, digits and `-`; the `cl` prefix makes it start with a letter and never a
+// reserved name (`none`/`and`/`not`/`or`).
+const cqId = `cl${(useId() ?? '').replace(/[^A-Za-z0-9-]/g, '')}`
+const bandCss = computed(() => layoutBandCss(cqId, plan.value.tiers))
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
-// The measured tier, only after mount (width 0 = unknown → every pane stays mounted).
+// The measured band, only after mount (width 0 = unknown → every pane stays mounted).
 // It never decides what is drawn — the CSS does; this only unmounts what CSS hides.
-const currentTier = computed<LayoutTier | null>(() =>
-  cssPath && mounted.value && measured.value > 0 ? snapTier(measured.value) : null,
+const currentTier = computed<number | null>(() =>
+  cssPath && mounted.value && measured.value > 0 ? bandAt(plan.value.tiers, measured.value) : null,
 )
 
 // No per-size widget variants yet (1a): empty on the CSS path AND with a simulated `width`
@@ -113,7 +121,7 @@ const currentTier = computed<LayoutTier | null>(() =>
 // interactive renderer still provides them.
 const activeVariants = computed<Record<string, string>>(() => (cssPath || props.width !== undefined ? {} : variants.value))
 provide(LAYOUT_VARIANTS_KEY, activeVariants)
-provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier: currentTier.value } : null)))
+provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier: currentTier.value, id: cqId } : null)))
 // The known container width → the recursive renderer falls back to it when its own
 // ResizeObserver reads 0 (transform-scaled device frame), so min-width + auto-stack hold.
 provide(LAYOUT_CONTAINER_WIDTH_KEY, effectiveWidth)
@@ -221,24 +229,24 @@ function panesOnEdge(edge: LayoutCollapseEdge) {
 const [DefineTuck, ReuseTuck] = createReusableTemplate<{ pane: CollapsedPane, pick: () => void, extraClass?: string }>()
 
 // --- CSS-path rails (#4866) ---------------------------------------------------
-// Every leaf that folds at SOME tier gets a tab, always in the DOM; each tab hides at the
-// tiers it isn't folded at. A rail hides only where ALL its tabs hide (intersection).
+// Every leaf that folds at SOME band gets a tab, always in the DOM; each tab hides at the
+// bands it isn't folded at. A rail hides only where ALL its tabs hide (intersection).
 function foldPane(fold: PlanFold): CollapsedPane {
   return { blockId: fold.leaf.blockId, ...(fold.label ? { label: fold.label } : {}), recipe: fold.recipe }
 }
-function tabHideTiers(fold: PlanFold): LayoutTier[] {
-  return ALL_TIERS.filter(t => !fold.tiers.includes(t))
+function tabHideTiers(fold: PlanFold): number[] {
+  return plan.value.tiers.filter(t => !fold.tiers.includes(t))
 }
 function foldsOnEdge(edge: LayoutCollapseEdge) {
   return plan.value.folds.map((fold, fi) => ({ fold, fi })).filter(e => e.fold.recipe.edge === edge)
 }
 function railHideClass(edge: LayoutCollapseEdge): string {
   const list = foldsOnEdge(edge)
-  return hideClasses(ALL_TIERS.filter(t => list.every(e => tabHideTiers(e.fold).includes(t))))
+  return hideClasses(cqId, plan.value.tiers.filter(t => list.every(e => tabHideTiers(e.fold).includes(t))))
 }
-// Tiers at which the WHOLE layout is folded (no parent pane wrapper to hide).
-const wholeFoldedTiers = computed<LayoutTier[]>(() =>
-  ALL_TIERS.filter(t => isSubtreeCollapsed(plan.value.root, new Set(plan.value.collapsed[t]))),
+// Bands at which the WHOLE layout is folded (no parent pane wrapper to hide).
+const wholeFoldedTiers = computed<number[]>(() =>
+  plan.value.tiers.filter(t => isSubtreeCollapsed(plan.value.root, new Set(plan.value.collapsed[t]))),
 )
 const contentHidden = computed(() => currentTier.value != null && wholeFoldedTiers.value.includes(currentTier.value))
 
@@ -251,7 +259,7 @@ function railEntries(edge: LayoutCollapseEdge): RailEntry[] {
       key: fold.key,
       pane: foldPane(fold),
       pick: () => openFold(fi),
-      extraClass: hideClasses(tabHideTiers(fold)),
+      extraClass: hideClasses(cqId, tabHideTiers(fold)),
     }))
   }
   return panesOnEdge(edge).map(({ pane, i }) => ({ key: `${pane.blockId}-${i}`, pane, pick: () => peek(i), extraClass: '' }))
@@ -279,7 +287,7 @@ function tuckTitle(pane: CollapsedPane): string {
 // The "Every pane is tucked" message: CSS path → present when the layout is wholly folded at
 // some tier, hidden at every other tier; measured path → when nothing is visible.
 const showMessage = computed(() => (cssPath ? wholeFoldedTiers.value.length > 0 : !visibleRoot.value))
-const messageClass = computed(() => (cssPath ? hideClasses(ALL_TIERS.filter(t => !wholeFoldedTiers.value.includes(t))) : ''))
+const messageClass = computed(() => (cssPath ? hideClasses(cqId, plan.value.tiers.filter(t => !wholeFoldedTiers.value.includes(t))) : ''))
 
 // Store scope (#3650): reuse one above, else provide our own from the whole tree (so the
 // tree's `sources` options apply) — the `CroutonLayoutRenderer` below then finds it, and
@@ -388,8 +396,10 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
   <div
     ref="hostRef"
     class="relative flex h-full w-full"
-    :class="cssPath ? '@container/layout' : ''"
+    :style="cssPath ? { container: `${cqId} / inline-size` } : undefined"
   >
+    <!-- published path (#5576): this layout's band rules — numbers + id only -->
+    <component :is="'style'" v-if="cssPath">{{ bandCss }}</component>
     <!-- one tuck affordance, reused in every rail (measured + CSS paths) -->
     <DefineTuck v-slot="{ pane, pick, extraClass }">
       <UButton
@@ -431,9 +441,9 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
     <!-- gutter-tabs (default), generalised to PER-EDGE rails (#852): each collapsed pane leaves
          to the edge its recipe names, as its chosen affordance (tab / button / dot). The rails
          reserve space so the visible content reflows inside them.
-         PUBLISHED / CSS path (#4866): the same skeleton, but every tier is drawn at once,
-         switched by container-query classes on the `layout` container (this host). Rails come
-         from the plan's folds — each tab hides at the tiers it isn't folded; a rail hides only
+         PUBLISHED / CSS path (#4866): the same skeleton, but every band is drawn at once,
+         switched by the id-scoped classes of this host's band style tag (#5576). Rails come
+         from the plan's folds — each tab hides at the bands it isn't folded; a rail hides only
          where all its tabs do. -->
     <template v-else>
       <div class="flex h-full w-full flex-col">
@@ -446,7 +456,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             <!-- CSS path: the whole plan root; folded panes hide per tier inside it. When the
                  WHOLE layout is folded at a tier, this wrapper hides there (the renderer's grid
                  root has an inline `display`, which would beat a hide class on it). -->
-            <div v-if="cssPath" class="h-full w-full" :class="hideClasses(wholeFoldedTiers)">
+            <div v-if="cssPath" class="h-full w-full" :class="hideClasses(cqId, wholeFoldedTiers)">
               <CroutonLayoutRenderer
                 v-if="!contentHidden"
                 :node="plan.root"

@@ -1,11 +1,11 @@
 /**
  * A PUBLISHED layout (`interactive=false`, no `width`) is drawn once, by the server,
  * for every size at once (#4866, part 2 of #4772): sizes / stacking / rows as inline
- * `--g/--s/--r-<t>` vars switched by container-query classes on the named container
- * `layout`, folded panes and their tabs hidden per tier. Nothing is measured first.
+ * `--g/--s/--r-<t>` vars switched by the id-scoped classes of the host's one band `<style>`
+ * (#5576), folded panes and their tabs hidden per tier. Nothing is measured first.
  *
  * Read the server HTML with `shownAt(el, t)`: an element is shown at tier `t` when
- * neither it nor any ancestor carries `t`'s hide class.
+ * neither it nor any ancestor carries `t`'s hide class (`h-<id>-<t>`).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createSSRApp, defineComponent, h, ref } from 'vue'
@@ -14,7 +14,7 @@ import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crou
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import LayoutRenderer from '../LayoutRenderer.vue'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
-import { ALL_TIERS, TIER_HIDE_CLASS, partitionCollapsed, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../../utils/layout-responsive'
+import { ALL_TIERS, partitionCollapsed, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../../utils/layout-responsive'
 import { pageRowTracks } from '../../utils/layout-viability'
 
 const registry: CroutonLayoutBlockRegistry = {
@@ -54,17 +54,27 @@ function app(tree: LayoutTree) {
   return a
 }
 
+/** The host's container name, read from its inline `container: <id> / inline-size`. */
+function containerId(el: Element): string {
+  const m = (el.firstElementChild?.getAttribute('style') ?? '').match(/container:\s*([A-Za-z0-9-]+)\s*\/\s*inline-size/)
+  return m ? m[1]! : ''
+}
+
+// The container id of the last server render (every class name carries it).
+let hostId = ''
+
 async function ssr(tree: LayoutTree): Promise<{ html: string, el: HTMLElement }> {
   const html = await renderToString(app(tree))
   const el = document.createElement('div')
   el.innerHTML = html
+  hostId = containerId(el)
   return { html, el }
 }
 
 /** Shown at tier `t`: neither it nor an ancestor carries `t`'s hide class. */
 function shownAt(el: Element, t: LayoutTier): boolean {
   for (let e: Element | null = el; e; e = e.parentElement) {
-    if (e.classList.contains(TIER_HIDE_CLASS[t])) return false
+    if (e.classList.contains(`h-${hostId}-${t}`)) return false
   }
   return true
 }
@@ -248,10 +258,13 @@ describe('published layout is drawn by the server at every size (#4866)', () => 
     const pane = el.querySelector('[data-tag="a"]')!.closest('[data-crouton-pane]')!
     expect(cssVar(pane, '--g-0')).toBe('60')
     expect(cssVar(pane, '--g-960')).toBe('30')
-    expect(pane.getAttribute('class')).toContain('@min-[960px]/layout:grow-(--g-960)')
-    expect((el.firstElementChild!.getAttribute('class') ?? '').split(/\s+/)).toContain('@container/layout')
-    expect(html).not.toMatch(/flex-grow:/)
-    expect(html).not.toContain('<style')
+    expect(hostId).toMatch(/^cl[A-Za-z0-9-]+$/)
+    expect((pane.getAttribute('class') ?? '').split(/\s+/)).toContain(`g-${hostId}`)
+    expect(el.firstElementChild!.getAttribute('style')).toMatch(new RegExp(`container:\\s*${hostId}\\s*/\\s*inline-size`))
+    expect(html).not.toContain('@container/layout')
+    // No inline grow: it comes from the one band `<style>` (#5576).
+    for (const s of Array.from(el.querySelectorAll('[style]'))) expect(s.getAttribute('style')).not.toMatch(/flex-grow:/)
+    expect(html.match(/<style/g)).toHaveLength(1)
   })
 
   it('(T6) rails: each tab hides opposite its pane; a rail hides only where all its tabs hide', async () => {
