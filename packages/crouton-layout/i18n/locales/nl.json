@@ -8,9 +8,14 @@
         "wide": "Breed",
         "extraWide": "Extra breed"
       },
-      "editingAt": "Wijzigingen gelden voor {size} en kleinere formaten zonder eigen instelling",
-      "resetSize": "Dit formaat terugzetten",
-      "sizeHasOwn": "Dit formaat heeft een eigen instelling",
+      "countsTo": "Wijzigingen gelden tot {width} px",
+      "countsFromTo": "Wijzigingen gelden van {from} tot {width} px",
+      "makePoint": "Verschuif de lijn of klap een blok in om een breekpunt te maken op {width} px",
+      "baseAbove": "De basis: geldt overal boven {width} px",
+      "baseEverywhere": "De basis: geldt op elke breedte",
+      "pointAt": "Breekpunt op {width} px",
+      "pointWidth": "Breedte van het breekpunt",
+      "removePoint": "Dit breekpunt verwijderen",
       "collapse": "Inklappen",
       "collapsed": "Ingeklapt",
       "containerWidth": "Breedte van de container",
@@ -53,7 +58,7 @@
       "error": "Het blok kon niet worden opgeslagen",
       "disabledEmpty": "Voeg eerst een blok toe",
       "disabledAlready": "Dit vak is al een opgeslagen blok",
-      "disabledSizes": "Zet eerst de formaten terug en klap ingeklapte blokken uit"
+      "disabledSizes": "Verwijder eerst de breekpunten en klap ingeklapte blokken uit"
     }
   }
 }

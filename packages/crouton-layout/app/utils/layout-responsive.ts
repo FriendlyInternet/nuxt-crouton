@@ -293,17 +293,6 @@ export function snapBreakpoints(tree: LayoutTree): LayoutTree {
   return { ...tree, breakpoints: mergeBreakpoints(list, snapTier) }
 }
 
-/**
- * A marked tree (`exactBreakpoints`) as a four-size one (#5584): its checkpoints floored
- * with `snapBreakpoints` and the mark removed. An unmarked tree is returned as-is (same
- * reference). The four-size editor draws and edits this copy until it learns exact widths.
- */
-export function toFourSizes(tree: LayoutTree): LayoutTree {
-  if (!tree.exactBreakpoints) return tree
-  const { exactBreakpoints: _mark, ...rest } = tree
-  return snapBreakpoints(rest)
-}
-
 /** The widest band edge the points editor works with (#5577). */
 const EDITOR_MAX_EDGE = 960
 

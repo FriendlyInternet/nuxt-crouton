@@ -1,13 +1,15 @@
 /**
- * Big-to-small size editing (#5560): an edit at one size counts for that size and the
- * smaller sizes without their own, per field, and never for a bigger size; rewriting a
- * saved layout never changes how any size looks.
+ * Big-to-small editing (#5560): an edit counts for its band and the smaller bands
+ * without their own, per field, and never for anything wider; rewriting a saved layout
+ * never changes how any size looks. Since #5602 the editor edits at a width
+ * (`editAtWidth`); the four sizes are reached at their widest width (479 / 719 / 959 / 960),
+ * the way the editor's shortcut buttons do.
  */
 import { describe, it, expect } from 'vitest'
 import type { LayoutBreakpoint, LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import { ALL_TIERS, planLayoutTiers, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../layout-responsive'
+import { ALL_TIERS, isLeafCollapsed, normalizeCollapseStyle, planLayoutTiers, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../layout-responsive'
 import { applySizes, dropBlock, removeNode } from '../layout-edit'
-import { editAtSize, editEverySize, resetSize, rewriteUnchanged, sizesWithOwn } from '../layout-sizes'
+import { editAtWidth, editEverySize, pointsOf, removePoint, rewriteUnchanged } from '../layout-sizes'
 
 const leaf = (blockId: string, extra: Partial<LayoutLeaf> = {}): LayoutLeaf => ({ type: 'leaf', blockId, ...extra })
 const split = (children: LayoutNode[], sizes?: (number | undefined)[]): LayoutNode => ({
@@ -22,26 +24,37 @@ function widths(tree: LayoutTree): Record<LayoutTier, number[]> {
   const entry = plan.sizes.get('')!
   return Object.fromEntries(ALL_TIERS.map(t => [t, entry[t]!.map(n => Math.round(n * 10) / 10)])) as Record<LayoutTier, number[]>
 }
-const foldsAt = (tree: LayoutTree, t: LayoutTier) => resolveLayoutAtWidth(prepareTiers(tree), t).collapsed.slice().sort()
+/** Root split child widths drawn at each size (works on marked trees too). */
+function widthsBy(tree: LayoutTree): Record<LayoutTier, number[]> {
+  const at = (w: number) => {
+    const root = resolveLayoutAtWidth(prepareTiers(tree), w).root as Extract<LayoutNode, { type: 'split' }>
+    return root.children.map(c => Math.round((c.defaultSize ?? 100 / root.children.length) * 10) / 10)
+  }
+  return Object.fromEntries(ALL_TIERS.map(t => [t, at(t)])) as Record<LayoutTier, number[]>
+}
+const foldsAt = (tree: LayoutTree, w: number) => resolveLayoutAtWidth(prepareTiers(tree), w).collapsed.slice().sort()
+/** The widest width of each size — where the editor's shortcut buttons put the slider. */
+const WIDEST: Record<LayoutTier, number> = { 0: 479, 480: 719, 720: 959, 960: 960 }
 const drag = (tree: LayoutTree, tier: LayoutTier, sizes: number[]) =>
-  editAtSize(tree, tier, v => ({ ...v, root: applySizes(v.root, [], sizes) }))
+  editAtWidth(tree, WIDEST[tier], v => ({ ...v, root: applySizes(v.root, [], sizes) }))
 const fold = (tree: LayoutTree, tier: LayoutTier, id: string) =>
-  editAtSize(tree, tier, v => ({ ...v, collapsed: v.collapsed.includes(id) ? v.collapsed.filter(x => x !== id) : [...v.collapsed, id] }))
+  editAtWidth(tree, WIDEST[tier], v => ({ ...v, collapsed: v.collapsed.includes(id) ? v.collapsed.filter(x => x !== id) : [...v.collapsed, id] }))
 
 const sizeless: LayoutTree = { renderer: 'panes', root: split([leaf('a'), leaf('b')]) }
 
 describe('editAtSize (T1)', () => {
   it('70/30 at 960 is the base; 60/40 at 480 stays below 720; 80/20 at 960 leaves 0/480 alone', () => {
     const s1 = drag(sizeless, 960, [70, 30])
-    expect(widths(s1)).toEqual({ 0: [70, 30], 480: [70, 30], 720: [70, 30], 960: [70, 30] })
+    expect(widthsBy(s1)).toEqual({ 0: [70, 30], 480: [70, 30], 720: [70, 30], 960: [70, 30] })
     expect(s1.breakpoints).toBeUndefined()
 
     const s2 = drag(s1, 480, [60, 40])
-    expect(widths(s2)).toEqual({ 0: [60, 40], 480: [60, 40], 720: [70, 30], 960: [70, 30] })
+    expect(widthsBy(s2)).toEqual({ 0: [60, 40], 480: [60, 40], 720: [70, 30], 960: [70, 30] })
     expect(s2.breakpoints!.map(b => b.minWidth)).toEqual([720])
+    expect(pointsOf(s2)).toEqual([719])
 
     const s3 = drag(s2, 960, [80, 20])
-    expect(widths(s3)).toEqual({ 0: [60, 40], 480: [60, 40], 720: [80, 20], 960: [80, 20] })
+    expect(widthsBy(s3)).toEqual({ 0: [60, 40], 480: [60, 40], 720: [80, 20], 960: [80, 20] })
   })
 
   it('keeps every other key of the tree', () => {
@@ -126,6 +139,31 @@ function drawnAt(tree: LayoutTree, t: LayoutTier) {
     collapseStyle: plan.collapseStyle[t],
   }
 }
+/** What one width draws (marked trees too): widths per split, the folded panes by path, collapse style. */
+function drawnAtWidth(tree: LayoutTree, w: number) {
+  const r = resolveLayoutAtWidth(prepareTiers(tree), w)
+  const ids = new Set(r.collapsed)
+  const nodes = nodesWithPath(r.root, '')
+  return {
+    sizes: nodes.flatMap(({ node }) => (node.type === 'split' ? [splitSizes(node)] : [])),
+    folded: nodes.filter(({ node }) => node.type === 'leaf' && isLeafCollapsed(node, ids)).map(({ path }) => path),
+    collapseStyle: normalizeCollapseStyle(r.collapseStyle),
+  }
+}
+/** A split's child widths (`defaultSize ?? even share`), rounded to 0.1. */
+const splitSizes = (n: Extract<LayoutNode, { type: 'split' }>) =>
+  n.children.map(c => Math.round((c.defaultSize ?? 100 / n.children.length) * 10) / 10)
+/** The child nodes of `n` with their path suffix. */
+function childrenWithPath(n: LayoutNode): { node: LayoutNode, key: string }[] {
+  if (n.type === 'split') return n.children.map((c, i) => ({ node: c, key: String(i) }))
+  return n.type === 'nested' ? [{ node: n.layout.root, key: 'n' }] : []
+}
+/** Every node under `n` (itself first) with its path, in plan order. */
+function nodesWithPath(n: LayoutNode, path: string): { node: LayoutNode, path: string }[] {
+  return [{ node: n, path }, ...childrenWithPath(n).flatMap(c => nodesWithPath(c.node, `${path}.${c.key}`))]
+}
+/** Widths that cover every band edge an edit at a size's widest width could touch. */
+const SAMPLES = [0, 479, 480, 600, 719, 720, 850, 959, 960, 1280]
 const SEEDS = Array.from({ length: 300 }, (_, i) => i + 1)
 
 describe('rewrite and edits never change another size (T2)', () => {
@@ -137,46 +175,47 @@ describe('rewrite and edits never change another size (T2)', () => {
     }
   })
 
-  it('an edit at each size leaves every bigger size as it was, and shows at that size', () => {
+  it('an edit at each size\'s widest width leaves every wider width as it was, and shows at that size', () => {
     for (const seed of SEEDS) {
       const tree = genTree(seed)
       for (const tier of ALL_TIERS) {
         const resized = drag(tree, tier, [20, 30, 50])
         const folded = fold(tree, tier, 'c')
-        for (const t of ALL_TIERS.filter(x => x > tier)) {
-          expect(drawnAt(resized, t), `seed ${seed} drag@${tier} → ${t}`).toEqual(drawnAt(tree, t))
-          expect(drawnAt(folded, t), `seed ${seed} fold@${tier} → ${t}`).toEqual(drawnAt(tree, t))
+        // 960 is the base: it counts for every wider width, so nothing is "wider" there.
+        for (const w of SAMPLES.filter(x => tier < 960 && x > WIDEST[tier])) {
+          expect(drawnAtWidth(resized, w), `seed ${seed} drag@${tier} → ${w}`).toEqual(drawnAtWidth(tree, w))
+          expect(drawnAtWidth(folded, w), `seed ${seed} fold@${tier} → ${w}`).toEqual(drawnAtWidth(tree, w))
         }
-        expect(widths(resized)[tier]).toEqual([20, 30, 50])
+        expect(widthsBy(resized)[tier]).toEqual([20, 30, 50])
         expect(foldsAt(folded, tier).includes('c')).toBe(!foldsAt(tree, tier).includes('c'))
       }
     }
   })
 })
 
-describe('sizesWithOwn and resetSize (T3)', () => {
-  it('after 60/40 at 480 only 480 has its own; resetting it gives 70/30 everywhere and no breakpoints', () => {
+describe('pointsOf and removePoint (T3)', () => {
+  it('after 60/40 at 719 only 719 is a point; removing it gives 70/30 everywhere and no breakpoints', () => {
     const s2 = drag(drag(sizeless, 960, [70, 30]), 480, [60, 40])
-    expect(sizesWithOwn(s2)).toEqual([480])
-    const reset = resetSize(s2, 480)
-    expect(widths(reset)).toEqual({ 0: [70, 30], 480: [70, 30], 720: [70, 30], 960: [70, 30] })
+    expect(pointsOf(s2)).toEqual([719])
+    const reset = removePoint(s2, 719)
+    expect(widthsBy(reset)).toEqual({ 0: [70, 30], 480: [70, 30], 720: [70, 30], 960: [70, 30] })
     expect(reset.breakpoints).toBeUndefined()
-    expect(sizesWithOwn(reset)).toEqual([])
+    expect(pointsOf(reset)).toEqual([])
   })
 
-  it('fold then unfold at 0 leaves no breakpoints, also when the leaf has a source', () => {
+  it('fold then unfold at 479 leaves no breakpoints, also when the leaf has a source', () => {
     for (const base of [sizeless, { renderer: 'panes', root: split([leaf('a', { source: 'bookings' }), leaf('b')]) } as LayoutTree]) {
       const folded = fold(base, 0, 'a')
-      expect(sizesWithOwn(folded)).toEqual([0])
+      expect(pointsOf(folded)).toEqual([479])
       const back = fold(folded, 0, 'a')
       expect(back.breakpoints).toBeUndefined()
       expect(back).toEqual(base)
     }
   })
 
-  it('reset on 960 changes nothing', () => {
+  it('removing a width that is not a point changes nothing', () => {
     const s1 = drag(sizeless, 960, [70, 30])
-    expect(resetSize(s1, 960)).toBe(s1)
+    expect(removePoint(s1, 959)).toBe(s1)
   })
 })
 
@@ -233,12 +272,12 @@ describe('per field (T5)', () => {
   it('fold at 0, then a page-editor drag on tree.root reaches all four sizes', () => {
     const folded = fold(sizeless, 0, 'b')
     const dragged: LayoutTree = { ...folded, root: applySizes(folded.root, [], [65, 35]) }
-    expect(widths(dragged)).toEqual({ 0: [65, 35], 480: [65, 35], 720: [65, 35], 960: [65, 35] })
+    expect(widthsBy(dragged)).toEqual({ 0: [65, 35], 480: [65, 35], 720: [65, 35], 960: [65, 35] })
   })
 
   it('fold at 0, then a drag at 960 → 0 gets the new widths and stays folded', () => {
     const out = drag(fold(sizeless, 0, 'b'), 960, [65, 35])
-    expect(widths(out)[0]).toEqual([65, 35])
+    expect(widthsBy(out)[0]).toEqual([65, 35])
     expect(foldsAt(out, 0)).toEqual(['b'])
     expect(foldsAt(out, 480)).toEqual([])
   })
