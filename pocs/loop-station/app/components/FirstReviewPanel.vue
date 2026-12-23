@@ -26,15 +26,15 @@ const view = computed(() => firstReviewView(props.weeks ?? []))
         <li v-for="r in view.rows" :key="r.from" class="frp__row">
           <span class="frp__lbl">{{ weekLabel(r.from) }}</span>
           <template v-if="r.pct !== null">
-            <span
+            <UProgress
               class="frp__track"
-              role="progressbar"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-valuenow="r.pct"
-              :aria-label="`${weekLabel(r.from)}: ${r.pct}% approved at the first build review`"
-              :aria-valuetext="`${r.approved} of ${r.reviewed} PRs`"
-            ><span class="frp__bar" :style="{ width: `${r.pct}%` }" /></span>
+              :model-value="r.pct"
+              :max="100"
+              size="sm"
+              :ui="{ base: 'frp__base', indicator: 'frp__bar' }"
+              :get-value-label="() => `${weekLabel(r.from)}: ${r.pct}% approved at the first build review`"
+              :get-value-text="() => `${r.approved} of ${r.reviewed} PRs`"
+            />
             <span class="frp__val">{{ r.pct }}%</span>
             <span class="frp__count">{{ r.approved }} of {{ r.reviewed }}</span>
           </template>
@@ -63,8 +63,9 @@ const view = computed(() => firstReviewView(props.weeks ?? []))
   font-size: 12px;
 }
 .frp__lbl { color: var(--ko-text-light); white-space: nowrap; }
-.frp__track { height: 6px; border-radius: 3px; background: #1c1c1c; overflow: hidden; }
-.frp__bar { display: block; height: 100%; background: var(--ko-accent-orange); border-radius: 3px; }
+.frp__track { min-width: 0; }
+.frp__track :deep(.frp__base) { height: 6px; border-radius: 3px; background: #1c1c1c; }
+.frp__track :deep(.frp__bar) { background: var(--ko-accent-orange); border-radius: 3px; }
 .frp__val { font-family: var(--mono); color: var(--ko-text-light); text-align: right; }
 .frp__count { font-family: var(--mono); color: var(--ko-text-muted); text-align: right; white-space: nowrap; }
 .frp__nopr { grid-column: 2 / -1; color: var(--ko-text-label); }
