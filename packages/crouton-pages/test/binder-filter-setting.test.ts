@@ -1,15 +1,37 @@
 // @vitest-environment happy-dom
 /**
  * #5574 — editors set a binder page's filter in the Content tab. Mounts the real
- * ContentBinderConfig.vue and ContentBinderFilterValue.vue (vitest.config.ts compiles them);
+ * ContentBinderConfig.vue and ContentBinderFilterValue.vue (compiled below, as
+ * collection-block-server-load.test.ts does, so vitest.config.ts stays untouched);
  * their Nuxt UI / crouton-core children and auto-imports are stubbed here (T1–T5 of the plan).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, defineComponent, h, ref, Suspense } from 'vue'
-import ContentBinderConfig from '../app/components/Editor/ContentBinderConfig.vue'
-import ContentBinderFilterValue from '../app/components/Editor/ContentBinderFilterValue.vue'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { compileScript, parse } from 'vue/compiler-sfc'
 import { ALL_ITEMS, binderFilterFields, withBinderCollection, withBinderFilter } from '../app/utils/binder-filter'
+
+// vitest.config.ts stubs every .vue outside its MOUNTED_VUE list, so compile the real
+// SFC here (script + inline template) into a cached .ts module and import that.
+async function loadRealSfc(rel: string) {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const file = resolve(here, rel)
+  const name = basename(file, '.vue')
+  const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
+  const { content } = compileScript(descriptor, { id: `binder-filter-5574-${name}`, inlineTemplate: true })
+  // relative imports point back at the source folder; .vue ones stay stubbed by the config
+  const code = content.replace(/from '(\.{1,2}\/[^']+)'/g, (_m, p: string) => `from '${resolve(dirname(file), p)}'`)
+  const out = resolve(here, `../node_modules/.cache/sfc-5574/${name}.ts`)
+  mkdirSync(dirname(out), { recursive: true })
+  writeFileSync(out, code)
+  return (await import(/* @vite-ignore */ out)).default
+}
+
+const ContentBinderConfig = await loadRealSfc('../app/components/Editor/ContentBinderConfig.vue')
+const ContentBinderFilterValue = await loadRealSfc('../app/components/Editor/ContentBinderFilterValue.vue')
 
 const USelect = defineComponent({
   name: 'USelect',

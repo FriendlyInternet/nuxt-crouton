@@ -219,7 +219,7 @@
       "configField": "Config field: {name}",
       "binder": {
         "bindCollection": "Bind Collection",
-        "bindCollectionHelp": "All items from this collection will appear as sub-entries in navigation.",
+        "bindCollectionHelp": "The items this page shows also appear as sub-entries in navigation.",
         "sortField": "Sort Field",
         "sortFieldHelp": "e.g. title, order",
         "sortOrder": "Sort Order",

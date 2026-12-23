@@ -219,7 +219,7 @@
       "configField": "Champ de configuration : {name}",
       "binder": {
         "bindCollection": "Lier une collection",
-        "bindCollectionHelp": "Tous les éléments de cette collection apparaîtront comme sous-entrées dans la navigation.",
+        "bindCollectionHelp": "Les éléments affichés sur cette page apparaissent aussi comme sous-entrées dans la navigation.",
         "sortField": "Champ de tri",
         "sortFieldHelp": "ex. title, order",
         "sortOrder": "Ordre de tri",

@@ -219,7 +219,7 @@
       "configField": "Configuratieveld: {name}",
       "binder": {
         "bindCollection": "Collectie koppelen",
-        "bindCollectionHelp": "Alle items uit deze collectie verschijnen als sub-items in de navigatie.",
+        "bindCollectionHelp": "De items die deze pagina toont, verschijnen ook als sub-items in de navigatie.",
         "sortField": "Sorteerveld",
         "sortFieldHelp": "bijv. title, order",
         "sortOrder": "Sorteervolgorde",
