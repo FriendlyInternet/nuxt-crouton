@@ -22,14 +22,17 @@ Generate a CRUD collection
 | `--config` | string | `-c` |  | Use config file instead of CLI args |
 | `--dialect` | string | `-d` | `sqlite` | Database dialect (only sqlite is supported) |
 | `--dryRun` | boolean |  |  | Preview without writing |
-| `--noTranslations` | boolean |  |  | Skip translation fields |
+| `--translations` | boolean |  | `true` | Generate translation fields (default on; --no-translations to skip) |
+| `--noTranslations` | boolean |  |  | Deprecated alias for --no-translations |
 | `--force` | boolean |  |  | Force generation despite missing dependencies |
-| `--noDb` | boolean |  |  | Skip database table creation |
+| `--db` | boolean |  | `true` | Run the database step (default on; --no-db to skip it) |
+| `--noDb` | boolean |  |  | Deprecated alias for --no-db |
 | `--hierarchy` | boolean |  |  | Enable hierarchy support (parentId, path, depth, order) |
 | `--seed` | boolean |  |  | Generate seed data file using drizzle-seed |
 | `--count` | string |  | `25` | Number of seed records (default: 25) |
 | `--tests` | boolean |  | `false` | Also emit per-collection tests (schema smoke + API handlers); off by default |
-| `--noAutoMerge` | boolean |  |  | Skip the setup questions of extended packages |
+| `--autoMerge` | boolean |  | `true` | Ask the setup questions of extended packages (default on; --no-auto-merge to skip) |
+| `--noAutoMerge` | boolean |  |  | Deprecated alias for --no-auto-merge |
 
 ## config
 
@@ -42,7 +45,12 @@ Generate collections using a config file
 | `--dryRun` | boolean |  |  | Preview without writing |
 | `--force` | boolean |  |  | Force generation |
 | `--tests` | boolean |  | `false` | Also emit per-collection tests (schema smoke + API handlers); off by default |
-| `--noAutoMerge` | boolean |  |  | Skip the setup questions of extended packages |
+| `--db` | boolean |  | `true` | Run the database step (default on; --no-db to skip it) |
+| `--noDb` | boolean |  |  | Deprecated alias for --no-db |
+| `--translations` | boolean |  | `true` | Generate translation fields (default on; --no-translations to skip) |
+| `--noTranslations` | boolean |  |  | Deprecated alias for --no-translations |
+| `--autoMerge` | boolean |  | `true` | Ask the setup questions of extended packages (default on; --no-auto-merge to skip) |
+| `--noAutoMerge` | boolean |  |  | Deprecated alias for --no-auto-merge |
 
 ## init
 

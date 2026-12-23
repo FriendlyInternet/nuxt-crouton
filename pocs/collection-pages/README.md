@@ -13,6 +13,8 @@ Staging: https://collection-pages.pmcp.dev — sign in with the review login, te
 | Topics | `/test1/<locale>/topics` | Binder over `topics` (2 topics), sorted by position |
 | Library | `/test1/<locale>/library` | Parent page: a line of text, then a collection block showing the articles as cards (#5473) |
 | Articles | `/test1/<locale>/library/articles` | Nested binder over `articles` (6 articles), grouped by topic |
+| Nature | `/test1/<locale>/library/nature` (fr nature, es naturaleza, it natura) | Binder over `articles` filtered on topic Nature (3), #4426 |
+| Cities | `/test1/<locale>/library/cities` (fr villes, es ciudades, it citta) | Binder over `articles` filtered on topic Cities (3), #4426 |
 
 An article opens at `/test1/<locale>/library/articles/<slug>` (its slug in that language, #5377).
 

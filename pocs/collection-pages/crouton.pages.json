@@ -58,6 +58,38 @@
         "es": { "title": "Artículos", "slug": "articles" },
         "it": { "title": "Articoli", "slug": "articles" }
       }
+    },
+    {
+      "slug": "nature",
+      "parent": "library",
+      "pageType": "pages:collection-binder",
+      "config": { "collection": "mainArticles", "sortField": "position", "filter": { "field": "topic", "value": "seed:main:topics:nature" } },
+      "order": 1,
+      "showInNavigation": true,
+      "status": "published",
+      "visibility": "public",
+      "translations": {
+        "en": { "title": "Nature", "slug": "nature" },
+        "fr": { "title": "Nature", "slug": "nature" },
+        "es": { "title": "Naturaleza", "slug": "naturaleza" },
+        "it": { "title": "Natura", "slug": "natura" }
+      }
+    },
+    {
+      "slug": "cities",
+      "parent": "library",
+      "pageType": "pages:collection-binder",
+      "config": { "collection": "mainArticles", "sortField": "position", "filter": { "field": "topic", "value": "seed:main:topics:cities" } },
+      "order": 2,
+      "showInNavigation": true,
+      "status": "published",
+      "visibility": "public",
+      "translations": {
+        "en": { "title": "Cities", "slug": "cities" },
+        "fr": { "title": "Villes", "slug": "villes" },
+        "es": { "title": "Ciudades", "slug": "ciudades" },
+        "it": { "title": "Città", "slug": "citta" }
+      }
     }
   ]
 }

@@ -3,7 +3,43 @@
  * ordered by its `order`, with the id / field value as fallback.
  */
 import { describe, it, expect } from 'vitest'
-import { binderListParams, buildBinderGroups, listOf, refItemLabel } from '../app/utils/binder-groups'
+import { binderListParams, binderShowsItem, buildBinderGroups, listOf, refItemLabel } from '../app/utils/binder-groups'
+
+// #4426 — the one rule every place uses to decide whether a binder shows an item
+describe('binderShowsItem (#4426, T1)', () => {
+  const item = { id: 'a1', topic: 'n', tags: ['n'] }
+
+  it('no filter → true', () => {
+    expect(binderShowsItem({ collection: 'articles' }, item)).toBe(true)
+    expect(binderShowsItem({ filter: null }, item)).toBe(true)
+    expect(binderShowsItem(null, item)).toBe(true)
+    expect(binderShowsItem(undefined, item)).toBe(true)
+  })
+
+  it('matching → true', () => {
+    expect(binderShowsItem({ filter: { field: 'topic', value: 'n' } }, item)).toBe(true)
+  })
+
+  it('not matching → false', () => {
+    expect(binderShowsItem({ filter: { field: 'topic', value: 'c' } }, item)).toBe(false)
+  })
+
+  it('half-filled filter → false', () => {
+    expect(binderShowsItem({ filter: { field: 'topic' } }, item)).toBe(false)
+    expect(binderShowsItem({ filter: { value: 'n' } }, item)).toBe(false)
+    expect(binderShowsItem({ filter: {} }, item)).toBe(false)
+    expect(binderShowsItem({ filter: { field: '', value: '' } }, item)).toBe(false)
+    expect(binderShowsItem({ filter: 'topic' }, item)).toBe(false)
+  })
+
+  it('a field holding a list → false', () => {
+    expect(binderShowsItem({ filter: { field: 'tags', value: 'n' } }, item)).toBe(false)
+  })
+
+  it('unknown field → false', () => {
+    expect(binderShowsItem({ filter: { field: 'series', value: 'n' } }, item)).toBe(false)
+  })
+})
 
 const topics = {
   data: [

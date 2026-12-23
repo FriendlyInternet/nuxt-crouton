@@ -107,7 +107,7 @@ describe('collection-pages readable article addresses (#4424)', () => {
 
 describe('collection-pages pages file (#4445)', () => {
   const { pages } = JSON.parse(readFileSync(join(APP, 'crouton.pages.json'), 'utf8')) as {
-    pages: Array<{ slug: string, parent?: string, pageType: string, order: number, status: string, visibility: string, showInNavigation?: boolean, config?: Record<string, string>, translations: Record<string, { title?: string, content?: string }> }>
+    pages: Array<{ slug: string, parent?: string, pageType: string, order: number, status: string, visibility: string, showInNavigation?: boolean, config?: Record<string, unknown>, translations: Record<string, { title?: string, content?: string }> }>
   }
 
   it('has a title in all four languages on every page, all published and public', () => {
@@ -162,5 +162,26 @@ describe('collection-pages pages file (#4445)', () => {
     expect(articles?.parent).toBe('library')
     expect(articles?.pageType).toBe('pages:collection-binder')
     expect(articles?.config).toMatchObject({ collection: 'mainArticles', groupBy: 'topic', sortField: 'position' })
+  })
+
+  // covers: T7
+  it('nests filtered Nature and Cities binders under Library, each filter a seeded topic id (#4426)', () => {
+    const topicIds = (db.prepare('SELECT id FROM main_topics').all() as Array<{ id: string }>).map(r => r.id)
+    const expected = [
+      { slug: 'nature', order: 1, value: 'seed:main:topics:nature', slugs: { en: 'nature', fr: 'nature', es: 'naturaleza', it: 'natura' } },
+      { slug: 'cities', order: 2, value: 'seed:main:topics:cities', slugs: { en: 'cities', fr: 'villes', es: 'ciudades', it: 'citta' } }
+    ]
+    for (const want of expected) {
+      const page = pages.find(p => p.slug === want.slug)
+      expect(page?.parent, want.slug).toBe('library')
+      expect(page?.pageType).toBe('pages:collection-binder')
+      expect(page?.order).toBe(want.order)
+      expect(page?.showInNavigation).toBe(true)
+      expect(page?.config).toEqual({ collection: 'mainArticles', sortField: 'position', filter: { field: 'topic', value: want.value } })
+      expect(topicIds).toContain(want.value)
+      for (const locale of LOCALES) {
+        expect((page?.translations[locale] as { slug?: string })?.slug, `${want.slug}/${locale}`).toBe(want.slugs[locale as keyof typeof want.slugs])
+      }
+    }
   })
 })

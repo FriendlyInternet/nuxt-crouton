@@ -42,7 +42,7 @@ Generate working forms, tables, and TypeScript types in 30 seconds. **Nuxt Crout
 #default
   ```bash [terminal]
   # Generate a complete CRUD collection
-  npx crouton-generate shop products --fields-file product-schema.json
+  npx crouton-generate generate shop products --fields-file product-schema.json
 
   # Generated files:
   # ✅ List.vue - Table/grid/card views

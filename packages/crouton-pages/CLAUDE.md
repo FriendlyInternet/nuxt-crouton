@@ -486,7 +486,8 @@ Components auto-import with `CroutonPages` prefix:
   `subtitle`), both in the page's language (`app/utils/item-seo.ts`); no
   description tag when both are empty (#4421). The item must exist and be readable by
   this visitor the way the renderer fetches it (public binder: the public item endpoint's
-  rules; any other visibility: a team-member session, own rows only for `list: 'own'`),
+  rules; any other visibility: a team-member session, own rows only for `list: 'own'`)
+  and shown by this binder's filter (`binderShowsItem`, #4426),
   otherwise the page answers 404 — after the page's own 401/403 checks (#5296,
   `server/utils/binder-item.ts` `findBinderItem`). The same refusals apply to a slug
   address (`findBinderItemByAddress`, `getBySlug` called without an owner);
@@ -499,7 +500,7 @@ Components auto-import with `CroutonPages` prefix:
 **Building URLs:** always go through `app/utils/page-path.ts` (`buildSlugPath` walks
 the parentId chain → localized slug path; `buildPagePath` adds team/locale prefix; `buildSeoUrl` builds the canonical/og:url/hreflang
 URLs from the team **slug** (`publicTeamSegment`: route param → slug → id), never the bare team id;
-binder list links use `buildBinderBasePath` with `binderListSlug(page)` (the binder's full address, parents included, from the server's `config.binderPath`; falls back to `page.slug`); the menu uses `buildPagePath` + `buildSlugPath`; the page editor's collection block uses `usePageLink().resolve(binder.id)` for the collection's first binder by menu order (`pickCollectionBinder`, `app/utils/collection-block.ts`; no binder → no links); all then `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
+binder list links use `buildBinderBasePath` with `binderListSlug(page)` (the binder's full address, parents included, from the server's `config.binderPath`; falls back to `page.slug`); the menu uses `buildPagePath` + `buildSlugPath`; the page editor's collection block uses, per item, `usePageLink().resolve(binder.id)` for the first binder by menu order whose filter shows that item (`pickCollectionBinder(pages, collection, item)`, `app/utils/collection-block.ts`; no such binder → no link; without an item it only answers whether the collection has any published binder, #4426); all then `buildBinderItemPath(basePath, item, { locale, slugAddresses })` — the item's slug in that language for an opted-in collection (`slugAddresses`, set by the server on the binder page's `config` and on nav rows), else its id. The segment rule is `binderItemSegment` in `app/utils/page-path.ts`, which the server's `itemPathSegments` also calls, so links and `meta.itemPaths` always agree).
 The lookup endpoint returns `meta.fullPath` (canonical nested path) for SEO. Used by
 `useNavigation`, `usePageLink`, the public render route, and the admin "open in
 public" button — keep them all on these helpers so the format never drifts.
@@ -875,7 +876,7 @@ POST / PATCH `[pageId]` / DELETE `[pageId]` record one Activité entry each afte
 
 Collection-binder pages with `visibility: 'public'` and `status: 'published'` automatically expose their bound collection via unauthenticated endpoints. These endpoints:
 - Resolve team by slug or ID
-- Validate a published public binder exists for the requested collection
+- Validate a published public binder exists for the requested collection; serve only the items at least one such binder shows (`config.filter`, `binderShowsItem`; lookup shared in `server/utils/public-binders.ts`) — the item endpoint 404s otherwise (#4426)
 - Resolve the collection's queries through `resolveQueryRegistry` (`@fyit/crouton-core/shared/utils/query-registry`): the app's generated `server/utils/crouton-query-registry.ts` PLUS the entries each owning package registers at runtime (sales, bookings, pages, assets — `server/plugins/query-registry.ts`), app winning on a clash (#2309). `pagesPages` itself is registered the same way
 - Filter items to `status: 'published'` only
 - Strip internal fields via `server/utils/strip-internal-fields.ts`: audit ids (`createdBy`, `updatedBy`, `owner`, `userId`) and every joined user object (`ownerUser`, `createdByUser`, …), recursively through hydrated FK rows and arrays — the registry functions are the admin queries, which join staff emails. Only the public-safe collections of each package are registered at all (see each package's `server/query-registry.ts`)
@@ -886,6 +887,7 @@ Collection-binder pages with `visibility: 'public'` and `status: 'published'` au
 The `CollectionBinderRenderer` auto-switches to public endpoints when not in `/admin/` and the page visibility is `'public'`. On every other visibility (members, admin, hidden, scoped) it reads the team `?ids=` route, so items of a hidden or scoped binder need a member session; without one the item address answers 404. The page collection block (`Blocks/Render/CollectionBlock.vue`) does the same outside `/admin/`: it reads `/api/public/<team>/<collection>` and cuts it to its page size — on the server: it awaits `usePageLink().ready`, then loads the list with `useFetch` (key = team + collection + page size, rows cut in `transform`), so the items and their links are in the page's HTML and the browser doesn't ask again. On public pages it is not wrapped in `<ClientOnly>`; admin views keep `<ClientOnly>` and the members' query (`isClientOnlyBlock`, `app/utils/block-display.ts`, #5517). Tests: `test/collection-block-server-load.test.ts`, `test/block-client-only.test.ts`; with no binder for the collection it shows visitors nothing (in admin views, a hint). An item page renders the collection's own `{Name}Detail`, else `CroutonPagesItemFallback` (title, subtitle, image, back link only) — never the admin `CroutonDetail`, for visitors and signed-in editors alike; a designed item page is epic #4414.
 
 Grouped by a reference field (`config.groupBy` listed in the collection's `references`), each group is headed by the referenced item's title in the page language (translation, then base `title`, then `name`, then id) and ordered by its `order` (`app/utils/binder-groups.ts`, #4449).
+`config.filter = { field, value }` (a single-value reference field and the referenced id) limits the binder to matching items — page, menu, item addresses and public API all use `binderShowsItem` (`app/utils/binder-groups.ts`); a broken filter shows nothing (#4426).
 
 ## Demo Seeding (`@fyit/crouton-pages/seed`)
 

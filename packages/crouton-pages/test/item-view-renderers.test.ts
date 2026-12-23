@@ -96,7 +96,9 @@ vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 't1', teamSlug: ref('t
 vi.stubGlobal('useDomainContext', () => ({ hideTeamInLinks: ref(false), hideLocaleInUrl: ref(false) }))
 vi.stubGlobal('usePageTypes', () => ({ getPageType: () => ({ collection: 'mainArticles' }) }))
 // Public item route answers { data: item }; the team route answers { items: [...] }
-const responseFor = (u: string) => (u.startsWith('/api/public/') ? { data: article } : { items: [article] })
+// `teamRows` lets a test answer the team route with several rows (#4426)
+let teamRows: Record<string, unknown>[] | null = null
+const responseFor = (u: string) => (u.startsWith('/api/public/') ? { data: article } : { items: teamRows ?? [article] })
 const identity = (r: any) => r
 function fakeFetchData(u: string | null, transform: (r: any) => any) {
   if (!u) return null
@@ -173,6 +175,7 @@ let ownDetail: ReturnType<typeof marker>
 
 beforeEach(() => {
   fetchedUrls.length = 0
+  teamRows = null
   fallback = marker('CroutonPagesItemFallback')
   croutonDetail = marker('CroutonDetail')
   ownDetail = marker('MainArticlesDetail')
@@ -203,6 +206,70 @@ describe('CollectionBinderRenderer item mode (#5452)', () => {
     expect(ownDetail.seen.at(-1)).toMatchObject({ item: article, collection: 'mainArticles' })
     expect(wrapper.find('[data-marker="CroutonPagesItemFallback"]').exists()).toBe(false)
     expect(wrapper.find('[data-marker="CroutonDetail"]').exists()).toBe(false)
+  })
+})
+
+// #4426 — a non-public binder's filter is applied in the browser (the server cannot
+// check a collection outside its query list), in list mode and in item mode.
+describe('CollectionBinderRenderer with a filter (#4426)', () => {
+  const cityArticle = { id: 'seed:main:articles:city-lights', title: 'City lights', topic: 'seed:main:topics:cities', position: 1 }
+  const citiesBinder = (config: Record<string, unknown> = {}) => ({
+    ...binderPage,
+    id: 'p3',
+    title: 'Cities',
+    slug: 'library/cities',
+    visibility: 'members',
+    order: 2,
+    config: {
+      collection: 'mainArticles',
+      sortField: 'position',
+      filter: { field: 'topic', value: 'seed:main:topics:cities' },
+      ...config
+    }
+  })
+
+  // covers: T2
+  it('list mode: the nature row is not drawn, the city row is', async () => {
+    formsModule.collectionForms = {}
+    teamRows = [article, cityArticle]
+    const { wrapper, errors } = await render(BinderRenderer, citiesBinder(), { CroutonPagesItemFallback: fallback.component })
+    expect(errors).toEqual([])
+    expect(fetchedUrls).toContain('/api/teams/t1/main-articles')
+    const html = wrapper.html()
+    expect(html).toContain('city-lights')
+    expect(html).not.toContain('forest-walks')
+  })
+
+  // covers: T5b
+  it('item mode on a nature article: the unavailable box, no detail, no item head', async () => {
+    formsModule.collectionForms = { MainArticlesDetail: ownDetail.component }
+    const useHead = vi.mocked((globalThis as any).useHead)
+    const useSeoMeta = vi.mocked((globalThis as any).useSeoMeta)
+    useHead.mockClear()
+    useSeoMeta.mockClear()
+    const page = citiesBinder({ binderItemId: 'seed:main:articles:forest-walks' })
+    const { wrapper, errors } = await render(BinderRenderer, page, { CroutonPagesItemFallback: fallback.component })
+    expect(errors).toEqual([])
+    expect(wrapper.html()).toContain('pages.collection.itemUnavailable')
+    expect(wrapper.find('[data-marker="MainArticlesDetail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-marker="CroutonPagesItemFallback"]').exists()).toBe(false)
+    expect(ownDetail.seen).toHaveLength(0)
+    const title = useHead.mock.calls.at(-1)![0].title
+    expect(Vue.unref(title)).toBe('Cities')
+    const seo = useSeoMeta.mock.calls.at(-1)![0]
+    expect(Vue.unref(seo.ogTitle)).toBe('Cities')
+    expect(seo.description()).toBeUndefined()
+  })
+
+  // covers: T5b
+  it('item mode on a city article: drawn as before', async () => {
+    formsModule.collectionForms = { MainArticlesDetail: ownDetail.component }
+    teamRows = [cityArticle]
+    const page = citiesBinder({ binderItemId: 'seed:main:articles:city-lights' })
+    const { wrapper, errors } = await render(BinderRenderer, page, { CroutonPagesItemFallback: fallback.component })
+    expect(errors).toEqual([])
+    expect(wrapper.html()).not.toContain('pages.collection.itemUnavailable')
+    expect(ownDetail.seen.at(-1)).toMatchObject({ item: cityArticle })
   })
 })
 
