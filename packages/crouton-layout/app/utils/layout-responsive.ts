@@ -304,6 +304,22 @@ export function toFourSizes(tree: LayoutTree): LayoutTree {
   return snapBreakpoints(rest)
 }
 
+/** The widest band edge the points editor works with (#5577). */
+const EDITOR_MAX_EDGE = 960
+
+/**
+ * The tree the points editor edits (#5577), always with exact edges: an unmarked tree is
+ * snapped (`snapBreakpoints`) and marked, so its edges stay 480 / 720 / 960; a marked
+ * tree keeps its rounded widths, a checkpoint above 960 merged at 960. No checkpoints ⇒
+ * the tree as-is (same reference).
+ */
+export function toEditorBands(tree: LayoutTree): LayoutTree {
+  const list = tree.breakpoints ?? []
+  if (list.length === 0) return tree
+  if (!tree.exactBreakpoints) return { ...snapBreakpoints(tree), exactBreakpoints: true }
+  return { ...tree, breakpoints: mergeBreakpoints(list, w => Math.min(exactEdge(w), EDITOR_MAX_EDGE)) }
+}
+
 /** A marked tree's band edge for a checkpoint: its rounded width (below 0.5 ⇒ 0). */
 function exactEdge(w: number): number {
   return Math.round(w)
