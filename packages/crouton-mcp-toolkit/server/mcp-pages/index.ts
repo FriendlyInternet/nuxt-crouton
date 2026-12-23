@@ -62,6 +62,7 @@ export default defineMcpHandler({
     'Then list_pages, then read_page to see the blocks and their indexes. Use edit_page to insert / replace / delete TipTap blocks at an index.',
     'To place a layout: list_layout_blocks first, arrange the blocks into a panes tree ({ renderer: "panes", root: { type: "split", direction: "horizontal", children: [{ type: "leaf", blockId }] } }),',
     'keep it viable at 1280px (every block gets its minWidth — add_layout refuses otherwise), then add phone behaviour (breakpoints / collapse) for any 768 / 375 warnings add_layout returns.',
+    'A paneBlock in edit_page / create_page blocks is checked like add_layout. To change a layout already on a page, read_page, then edit_page replace that block (same attrs, new layout) — add_layout only adds a new one.',
     'To start a new page use create_page (default locale, title, slug, optional parentId / blocks or markdown / settings): it is saved as a DRAFT and never published — the owner publishes it in the Pages admin.',
     'create_page and edit_page take the content as TipTap blocks or as markdown (converted for you: lists, links, images become imageBlock); an image may be an external https URL (stored as a link).',
     'create_page saves a draft at once; edit_page / add_layout change only the open editor, so after editing tell the owner to click Save (Enregistrer), unless they asked you to save: then call save_page.',

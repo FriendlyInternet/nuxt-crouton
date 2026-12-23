@@ -519,8 +519,8 @@ if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () =
     await page.emulateMedia({ colorScheme: 'light' })
     await page.waitForTimeout(300)
 
-    // Open the seeded page: the editor slide-over (where the « + » insert sheet opens). The sheet itself
-    // can't be opened in this fixture: the seeded page's editor stays read-only (contenteditable=false).
+    // Open the seeded page: the editor slide-over (where the « + » insert sheet opens). The « + » insert
+    // sheet itself is not opened by this test (#5615 made the editor editable).
     await page.getByText('Frame fill seed', { exact: true }).first().click()
     await expect(page.locator('[data-slot=content][role=dialog]').last()).toBeVisible({ timeout: 60000 })
     await page.waitForTimeout(500) // slide-in animation

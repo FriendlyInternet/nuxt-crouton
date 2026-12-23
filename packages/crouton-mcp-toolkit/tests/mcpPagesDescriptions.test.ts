@@ -128,3 +128,23 @@ describe('page tool descriptions (#4613)', () => {
     expect(textTypes.filter(type => type !== 'listItem' && !TEXT_NODE_TYPES.includes(type))).toEqual([])
   })
 })
+
+describe('paneBlock layouts through edit_page / create_page (#5617)', () => {
+  // covers: #5617 T7
+  it('only edit_page and create_page take blocks (each is layout-checked)', () => {
+    const { tools } = pagesHandler as unknown as { tools: Def[] }
+    const takesBlocks = tools.filter(t => t.inputSchema && 'blocks' in t.inputSchema).map(t => t.name)
+    expect(takesBlocks, 'a new tool takes blocks: add it to T1 and T2 in mcpPagesLayoutCheck.test.ts first').toEqual(['edit_page', 'create_page'])
+  })
+
+  // covers: #5617 T8
+  it('the tools\' text says how to change a layout already on the page and that create_page checks it', () => {
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    const edit = editPage as unknown as Def
+    const create = createPage as unknown as Def
+    expect(edit.description).toMatch(/read_page, then .*replace/)
+    expect(instructions).toMatch(/read_page, then .*replace/)
+    expect(create.description).toContain('paneBlock')
+    expect(create.description).toContain('checked like add_layout')
+  })
+})

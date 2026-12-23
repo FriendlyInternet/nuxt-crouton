@@ -42,6 +42,7 @@ import {
 } from '../utils/block-inserter'
 import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
 import { checkEditorContent } from '../utils/content-check'
+import { isMarkupString, toEditorDoc } from '../utils/editor-doc'
 import { registerBlockInserter, unregisterBlockInserter } from '../composables/useActiveBlockInserter'
 import type { ContentCheck } from '../utils/content-check'
 
@@ -137,6 +138,22 @@ const editorSchema = shallowRef<Schema | null>(null)
 // its schema, so typing doesn't re-parse the page on every keystroke.
 let lastEmitted: unknown
 
+// ── Stored HTML / plain text (#5615) ─────────────────────────────────────────
+// Content saved before the editor stored JSON is a markup string. It is converted
+// with the running editor's own schema (so images and known blocks survive), and
+// put into the editor without an update event: opening never emits or saves.
+const markupSource = computed(() =>
+  props.contentType === 'json' && !props.yxmlFragment && isMarkupString(props.modelValue)
+    ? props.modelValue
+    : null
+)
+const converted = computed(() =>
+  markupSource.value && editorSchema.value ? toEditorDoc(markupSource.value, editorSchema.value) : null
+)
+// What the running editor holds after the converted doc was put in (its own getJSON,
+// trailing paragraph included), so UEditor's modelValue watcher sees equal content.
+const fed = shallowRef<{ source: string, doc: TipTapDoc } | null>(null)
+
 // A computed (not a watcher): when the language switches to a bad one, the same
 // render that delivers the new content removes UEditor, so UEditor's own
 // modelValue watcher — whose setContent would emit an emptied doc — never runs.
@@ -144,6 +161,11 @@ const contentCheck = computed<'pending' | 'ok' | ContentCheck>(() => {
   if (props.contentType !== 'json') return 'ok'
   const schema = editorSchema.value
   if (!schema) return 'pending'
+  if (markupSource.value) {
+    const c = converted.value
+    if (!c) return 'pending'
+    return c.lost ? { problems: [], attachCollab: false, doc: null } : 'ok'
+  }
   const input = props.yxmlFragment ?? props.modelValue
   if (!props.yxmlFragment && input === lastEmitted) return 'ok'
   const result = checkEditorContent(schema, input)
@@ -277,34 +299,37 @@ const emit = defineEmits<{
 // Empty TipTap document - must have at least one paragraph node
 const emptyDoc: TipTapDoc = { type: 'doc', content: [{ type: 'paragraph' }] }
 
+// Stored markup (HTML) converted to a doc: the doc we last fed back, else the conversion.
+function contentFromMarkup() {
+  const c = converted.value
+  if (!c || c.lost) return emptyDoc
+  return fed.value?.source === markupSource.value ? fed.value.doc : c.doc
+}
+
+// JSON content: parse strings (UEditor expects objects) and never hand over an
+// empty doc (TipTap needs at least one node).
+function contentFromJson(raw: string | TipTapDoc): TipTapDoc {
+  let val: string | TipTapDoc = raw
+  if (typeof val === 'string') {
+    try {
+      val = JSON.parse(val) as TipTapDoc
+    } catch {
+      return emptyDoc
+    }
+  }
+  if (!val?.content?.length) return emptyDoc
+  return val
+}
+
 // Two-way binding for editor content
 // Returns appropriate empty value based on content type
 const content = computed({
   get: () => {
-    if (props.modelValue) {
-      // Parse JSON strings — UEditor expects objects for json content-type
-      let val = props.modelValue
-      if (props.contentType === 'json' && typeof val === 'string') {
-        try {
-          val = JSON.parse(val)
-        } catch {
-          return emptyDoc
-        }
-      }
-      // Ensure JSON docs have at least one node (TipTap requirement)
-      if (props.contentType === 'json' && typeof val === 'object') {
-        const doc = val as TipTapDoc
-        if (!doc.content || doc.content.length === 0) {
-          return emptyDoc
-        }
-      }
-      return val
-    }
-    // Return appropriate empty value for content type
-    if (props.contentType === 'json') {
-      return emptyDoc
-    }
-    return '' // For html and markdown
+    if (markupSource.value) return contentFromMarkup()
+    const isJson = props.contentType === 'json'
+    if (props.modelValue) return isJson ? contentFromJson(props.modelValue) : props.modelValue
+    // Return appropriate empty value for content type ('' for html and markdown)
+    return isJson ? emptyDoc : ''
   },
   set: (value) => {
     const isJsonObject = props.contentType === 'json' && typeof value === 'object'
@@ -388,6 +413,27 @@ watch(() => ueditorRef.value?.editor, (ed) => {
     editor.on('focus', () => publishInserter(true))
   }
 })
+
+// UEditor hands `editable` to TipTap once, at creation (#5615): the editor is created
+// read-only while the content check is pending, so pass every later change on. `false`
+// = no update event. Watching the instance too covers a re-created editor (:key).
+watch(
+  [() => ueditorRef.value?.editor as Editor | undefined, editorEditable],
+  ([ed, on]) => {
+    if (ed && !ed.isDestroyed && ed.isEditable !== on) ed.setEditable(on, false)
+  },
+  { immediate: true }
+)
+
+// Put converted stored HTML into the running editor without an update event (#5615).
+// `sync`, so the editor holds it before UEditor's own modelValue watcher runs — that
+// watcher then compares equal content and does nothing.
+watch(converted, (c) => {
+  const ed = ueditorRef.value?.editor as Editor | undefined
+  if (!c || c.lost || !ed || ed.isDestroyed) return
+  ed.commands.setContent(c.doc as any, { emitUpdate: false })
+  fed.value = { source: markupSource.value!, doc: ed.getJSON() as TipTapDoc }
+}, { flush: 'sync' })
 
 // The active-inserter registration for this editor (#5060). Only while editable.
 const inserterId = Symbol('crouton-editor-blocks')
