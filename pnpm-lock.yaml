@@ -1404,6 +1404,12 @@ importers:
         specifier: ^13.6.0
         version: 13.6.29
     devDependencies:
+      '@tiptap/extension-image':
+        specifier: ^3
+        version: 3.13.0(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))
+      '@tiptap/extension-mention':
+        specifier: ^3
+        version: 3.13.0(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)(@tiptap/suggestion@3.13.0(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2))
       '@tiptap/starter-kit':
         specifier: ^3
         version: 3.13.0

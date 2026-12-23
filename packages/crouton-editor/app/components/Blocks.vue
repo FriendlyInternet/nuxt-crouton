@@ -299,39 +299,37 @@ const emit = defineEmits<{
 // Empty TipTap document - must have at least one paragraph node
 const emptyDoc: TipTapDoc = { type: 'doc', content: [{ type: 'paragraph' }] }
 
+// Stored markup (HTML) converted to a doc: the doc we last fed back, else the conversion.
+function contentFromMarkup() {
+  const c = converted.value
+  if (!c || c.lost) return emptyDoc
+  return fed.value?.source === markupSource.value ? fed.value.doc : c.doc
+}
+
+// JSON content: parse strings (UEditor expects objects) and never hand over an
+// empty doc (TipTap needs at least one node).
+function contentFromJson(raw: string | TipTapDoc): TipTapDoc {
+  let val: string | TipTapDoc = raw
+  if (typeof val === 'string') {
+    try {
+      val = JSON.parse(val) as TipTapDoc
+    } catch {
+      return emptyDoc
+    }
+  }
+  if (!val?.content?.length) return emptyDoc
+  return val
+}
+
 // Two-way binding for editor content
 // Returns appropriate empty value based on content type
 const content = computed({
   get: () => {
-    if (markupSource.value) {
-      const c = converted.value
-      if (!c || c.lost) return emptyDoc
-      return fed.value?.source === markupSource.value ? fed.value.doc : c.doc
-    }
-    if (props.modelValue) {
-      // Parse JSON strings — UEditor expects objects for json content-type
-      let val = props.modelValue
-      if (props.contentType === 'json' && typeof val === 'string') {
-        try {
-          val = JSON.parse(val)
-        } catch {
-          return emptyDoc
-        }
-      }
-      // Ensure JSON docs have at least one node (TipTap requirement)
-      if (props.contentType === 'json' && typeof val === 'object') {
-        const doc = val as TipTapDoc
-        if (!doc.content || doc.content.length === 0) {
-          return emptyDoc
-        }
-      }
-      return val
-    }
-    // Return appropriate empty value for content type
-    if (props.contentType === 'json') {
-      return emptyDoc
-    }
-    return '' // For html and markdown
+    if (markupSource.value) return contentFromMarkup()
+    const isJson = props.contentType === 'json'
+    if (props.modelValue) return isJson ? contentFromJson(props.modelValue) : props.modelValue
+    // Return appropriate empty value for content type ('' for html and markdown)
+    return isJson ? emptyDoc : ''
   },
   set: (value) => {
     const isJsonObject = props.contentType === 'json' && typeof value === 'object'

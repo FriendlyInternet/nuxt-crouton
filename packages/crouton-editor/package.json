@@ -52,6 +52,8 @@
     "yjs": "^13.6.0"
   },
   "devDependencies": {
+    "@tiptap/extension-image": "^3",
+    "@tiptap/extension-mention": "^3",
     "@tiptap/starter-kit": "^3",
     "@vitejs/plugin-vue": "^6.0.0",
     "happy-dom": "catalog:",
