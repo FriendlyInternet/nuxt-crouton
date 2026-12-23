@@ -442,6 +442,7 @@ const stageHeight = computed(() => Math.round(FRAME_H * frameScale.value) + 32)
             v-if="pointHere != null"
             class="ml-auto flex items-center gap-2"
           >
+            <!-- runtime-cost-ok: inputKey bumps only when a typed value did not move the point; the field must remount to show the point again -->
             <UInputNumber
               :key="inputKey"
               :model-value="pointHere"
