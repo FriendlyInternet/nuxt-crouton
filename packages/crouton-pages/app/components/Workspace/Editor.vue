@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { usePageRecord, usePageRecordDeps } from '../../composables/usePageRecord'
+import { useLiveCopy } from '../../composables/useLiveCopy'
+import { canRestorePage, throwAwayAction } from '../../utils/live-copy'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
@@ -117,18 +119,9 @@ try {
   // Collab package not installed
 }
 
-// Collab connection for CroutonI18nInput
-const collabForI18n = computed(() => {
-  if (!collabLocalizedContent || !collabRoomIdForContent.value) return undefined
-  if (!collabLocalizedContent.connected?.value) return undefined
-  return {
-    getXmlFragment: (locale: string) => collabLocalizedContent.getXmlFragment(locale),
-    getContentJson: (locale: string) => collabLocalizedContent.getContentJson(locale),
-    setContentJson: (locale: string, content: unknown, force?: boolean) => collabLocalizedContent.setContentJson(locale, content, force),
-    connection: collabLocalizedContent.connection,
-    user: getCurrentUser()
-  }
-})
+// Collab connection for CroutonI18nInput. Once the live copy has loaded it stays attached
+// while the connection is gone, so the editor is never replaced (#5620).
+const { liveCopy: collabForI18n, connected: liveConnected } = useLiveCopy(collabLocalizedContent, collabRoomIdForContent, getCurrentUser)
 
 // Fetch all pages for parent selector
 const { items: allPages, pending: pagesPending } = await useCollectionQuery('pagesPages')
@@ -398,9 +391,20 @@ const formRef = ref<{ submit: () => Promise<void> } | null>(null)
 const showThrowAwayConfirm = ref(false)
 const isThrowingAway = ref(false)
 async function confirmThrowAway() {
-  const contentWasUnsaved = isContentUnsaved.value
+  // Decided before anything changes (#5620): offline with unsaved text changes nothing,
+  // settings included — the server would reset the room and the reconnect undo it.
+  const throwAway = throwAwayAction({
+    contentUnsaved: isContentUnsaved.value,
+    hasLiveCopy: !!collabForI18n.value,
+    connected: liveConnected.value,
+  })
+  if (throwAway === 'offline') {
+    useNotify().error(t('pages.editor.resetToLastSaveFailed'))
+    showThrowAwayConfirm.value = false
+    return
+  }
   restoreSettings()
-  if (!contentWasUnsaved || !collabForI18n.value) {
+  if (throwAway === 'settings-only') {
     showThrowAwayConfirm.value = false
     restoredVersion.value = null
     return
@@ -453,7 +457,13 @@ try {
 } catch {
   // Auth package not installed or useCan unavailable
 }
-const canRestore = computed(() => action.value === 'update' && !!collabForI18n.value && showBlockEditor.value && canEdit.value)
+const canRestore = computed(() => canRestorePage({
+  isUpdate: action.value === 'update',
+  hasLiveCopy: !!collabForI18n.value,
+  connected: liveConnected.value,
+  showBlockEditor: showBlockEditor.value,
+  canEdit: canEdit.value,
+}))
 
 /** The `[locale, versionId]` pairs of an entry's `metadata.versions` (ignores anything malformed). */
 function eventVersions(event: { metadata?: Record<string, unknown> | null }): Array<[string, string]> {
@@ -492,7 +502,7 @@ function confirmRestore() {
   const version = restoreTarget.value
   const collab = collabForI18n.value
   showRestoreConfirm.value = false
-  if (!version || !collab) return
+  if (!version || !collab || !liveConnected.value) return
   showHistory.value = false
   moreSheet.value = 'closed'
   activeTab.value = 'content'
