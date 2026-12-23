@@ -6,7 +6,8 @@
 # empty folder outside the checkout with a fresh, empty pnpm store. It then proves every @fyit/* in
 # the app's lockfile is OUR tarball (integrity match) and that `/` and `/auth/login` answer, that
 # init's printed Next steps match that block (minus `pnpm dev`), and that one user can sign up (#4950),
-# then generates one collection, checks its number/date/yes-no columns, and checks that a misspelled field type is refused (#5542). Catches what
+# then generates one collection, checks its number/date/yes-no columns, and checks that a misspelled field type is refused (#5542); then restarts `pnpm dev` and, after a clean `pnpm build`, starts
+# `.output/server/index.mjs`, checking `/auth/login` answers 200 each time (#5597). Catches what
 # pack-check can't: a file missing from a layer folder (pack-check only sees that the folder exists).
 #
 # Called by release.yml before every publish (#3395). Logic lives in scripts/clean-room.mjs.
@@ -116,6 +117,38 @@ jobs:
           npm_config_store_dir: ${{ runner.temp }}/clean-store
           npm_config_cache: ${{ runner.temp }}/clean-npm-cache
         run: node scripts/clean-room.mjs generate "$(cat "$RUNNER_TEMP/clean-room-appdir")"
+
+      # The first start after generate once crashed on a schema file NuxtHub left out (#5597).
+      - name: Restart the dev server after generating
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+          npm_config_registry: http://localhost:4873/
+          npm_config_store_dir: ${{ runner.temp }}/clean-store
+          npm_config_cache: ${{ runner.temp }}/clean-npm-cache
+        run: |
+          app=$(cat "$RUNNER_TEMP/clean-room-appdir")
+          pid=$(cat "$RUNNER_TEMP/dev.pid"); pkill -P "$pid" || true; kill "$pid" || true # why: the server may already be gone; the port wait below is the real check
+          fuser -k 3000/tcp || true # why: nothing left on the port is fine; the port wait below is the real check
+          for i in $(seq 60); do ss -ltn 'sport = :3000' | grep -q LISTEN || break; sleep 1; done
+          (cd "$app" && setsid nohup pnpm dev --port 3000 >> "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
+          node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
+
+      # A clean production build hits the same split schema; the sure guard for #5597.
+      - name: Clean build, then start the built app
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+          npm_config_registry: http://localhost:4873/
+          npm_config_store_dir: ${{ runner.temp }}/clean-store
+          npm_config_cache: ${{ runner.temp }}/clean-npm-cache
+        run: |
+          app=$(cat "$RUNNER_TEMP/clean-room-appdir")
+          pid=$(cat "$RUNNER_TEMP/dev.pid"); pkill -P "$pid" || true; kill "$pid" || true # why: the server may already be gone; the port wait below is the real check
+          fuser -k 3000/tcp || true # why: nothing left on the port is fine; the port wait below is the real check
+          for i in $(seq 60); do ss -ltn 'sport = :3000' | grep -q LISTEN || break; sleep 1; done
+          (cd "$app" && rm -rf .nuxt .output node_modules/.cache/nuxt node_modules/@nuxthub/db && pnpm build)
+          # The built server does not read .env, so it gets a throwaway secret here.
+          (cd "$app" && PORT=3000 BETTER_AUTH_SECRET="$(openssl rand -hex 32)" setsid nohup node .output/server/index.mjs >> "$RUNNER_TEMP/dev.log" 2>&1 & echo $! > "$RUNNER_TEMP/dev.pid")
+          node scripts/clean-room.mjs page http://localhost:3000/auth/login 200 '<title>Login</title>' 300
 
       - name: Upload the dev log
         if: failure()
