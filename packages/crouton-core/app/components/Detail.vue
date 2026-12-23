@@ -76,6 +76,14 @@ const subtitle = computed(() => {
   return tContent(props.item, display.subtitle) || undefined
 })
 
+// Rich content for the single preview per field: a blocks field (#5645) uses its
+// stored block JSON in the page language; editor/prose use the raw column.
+function richContent(field: { name: string, type: string }) {
+  if (field.type === 'blocks') return tContent(props.item, field.name) || ''
+  if (field.type === 'editor' || field.type === 'prose') return props.item[field.name] || ''
+  return ''
+}
+
 // Image from display config
 const imageUrl = computed(() => {
   if (!display.image) return null
@@ -229,16 +237,10 @@ function handleEdit() {
                     {{ field.type === 'decimal' ? Number(item[field.name]).toLocaleString(undefined, { minimumFractionDigits: 2 }) : Number(item[field.name]).toLocaleString() }}
                   </span>
 
-                  <!-- Blocks (#5645): stored block JSON, in the page language -->
+                  <!-- Blocks (#5645): stored block JSON, in the page language; Editor / Prose: rich HTML -->
                   <CroutonEditorPreview
-                    v-else-if="field.type === 'blocks' && tContent(item, field.name)"
-                    :content="tContent(item, field.name)"
-                  />
-
-                  <!-- Editor / Prose (rich HTML content) -->
-                  <CroutonEditorPreview
-                    v-else-if="(field.type === 'editor' || field.type === 'prose') && item[field.name]"
-                    :content="item[field.name]"
+                    v-else-if="richContent(field)"
+                    :content="richContent(field)"
                   />
 
                   <!-- Text (longer string content) -->
@@ -336,16 +338,10 @@ function handleEdit() {
                     {{ field.type === 'decimal' ? Number(item[field.name]).toLocaleString(undefined, { minimumFractionDigits: 2 }) : Number(item[field.name]).toLocaleString() }}
                   </span>
 
-                  <!-- Blocks (#5645): stored block JSON, in the page language -->
+                  <!-- Blocks (#5645): stored block JSON, in the page language; Editor / Prose: rich HTML -->
                   <CroutonEditorPreview
-                    v-else-if="field.type === 'blocks' && tContent(item, field.name)"
-                    :content="tContent(item, field.name)"
-                  />
-
-                  <!-- Editor / Prose (rich HTML content) -->
-                  <CroutonEditorPreview
-                    v-else-if="(field.type === 'editor' || field.type === 'prose') && item[field.name]"
-                    :content="item[field.name]"
+                    v-else-if="richContent(field)"
+                    :content="richContent(field)"
                   />
 
                   <!-- String / Text -->
