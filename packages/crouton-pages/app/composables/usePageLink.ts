@@ -74,7 +74,7 @@ export function usePageLink(teamSlug?: MaybeRef<string | null>) {
     if (!team.value || RESERVED_PREFIXES.includes(team.value)) return null as any
     return `/api/teams/${team.value}/pages`
   }, {
-    params: { locale },
+    query: { locale },
     headers: requestHeaders,
     default: () => [],
     transform: (data: any) => data?.data || data || []

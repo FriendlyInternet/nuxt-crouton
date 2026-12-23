@@ -102,7 +102,7 @@ const { data: listResponse, status: listStatus } = await useFetch<any>(() => {
   if (!teamId) return null as any
   return `/api/teams/${teamId}/${apiPath.value}`
 }, {
-  params: computed(() => binderListParams(props.page.config)),
+  query: computed(() => binderListParams(props.page.config)),
   watch: [isItemView, apiPath]
 })
 

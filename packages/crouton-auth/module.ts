@@ -14,7 +14,7 @@ import {
   addPlugin
 } from '@nuxt/kit'
 import { defu } from 'defu'
-import type { CroutonAuthConfig } from './types/config'
+import type { CroutonAuthConfig } from './types/config.ts'
 import { toPublicAuthConfig, serverOAuthRuntimeConfig } from './server/lib/oauth-config.ts'
 
 // Module meta
@@ -259,4 +259,4 @@ export default defineNuxtModule<CroutonAuthConfig>({
 })
 
 // Re-export types
-export type { CroutonAuthConfig } from './types/config'
+export type { CroutonAuthConfig } from './types/config.ts'

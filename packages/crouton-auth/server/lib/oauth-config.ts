@@ -20,7 +20,7 @@ import type {
   OAuthConfig,
   PublicCroutonAuthConfig,
   ServerOAuthProviderConfig
-} from '../../types/config'
+} from '../../types/config.ts'
 
 type ProviderMap = Record<string, object | undefined>
 
