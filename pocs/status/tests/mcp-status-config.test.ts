@@ -1,5 +1,5 @@
 // The status app's real nuxt.config through the toolkit's setup rules (#4715): its own
-// tools are served at /mcp, behind sign-in, with only the `logs` consent line added.
+// tools are served at /mcp, behind sign-in, with only the `status` consent line added (#5652).
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -27,17 +27,19 @@ describe('status MCP config (#4715)', () => {
     expect(plan.appTools?.dir).toBe('mcp-status')
     expect(plan.warnings).toEqual([])
     expect(cfg.extends).toContain('@fyit/crouton-mcp-toolkit')
-    expect(cfg.croutonAuth.mcpScopes).toEqual(['logs'])
+    expect(cfg.croutonAuth.mcpScopes).toEqual(['status'])
+    expect(plan.appTools?.scope).toBe('status')
   })
 
-  it('each locale adds only the logs consent line', () => {
+  // covers: T9 (#5652)
+  it('each locale adds only the status consent line', () => {
     for (const code of ['en', 'fr', 'nl']) {
       const messages = locale(code)
       expect(Object.keys(messages)).toEqual(['auth'])
       expect(Object.keys(messages.auth)).toEqual(['consent'])
       expect(Object.keys(messages.auth.consent)).toEqual(['scopes'])
-      expect(Object.keys(messages.auth.consent.scopes)).toEqual(['logs'])
-      expect(String(messages.auth.consent.scopes.logs).trim()).not.toBe('')
+      expect(Object.keys(messages.auth.consent.scopes)).toEqual(['status'])
+      expect(String(messages.auth.consent.scopes.status).trim()).not.toBe('')
     }
   })
 })

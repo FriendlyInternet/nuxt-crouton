@@ -2,7 +2,7 @@
   "auth": {
     "consent": {
       "scopes": {
-        "logs": "read the browser console logs of preview builds"
+        "status": "read the browser console logs of preview builds, and make draft tickets and start them when you say so"
       }
     }
   }

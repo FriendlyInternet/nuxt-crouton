@@ -5,7 +5,8 @@
  * stubbed as identity, and the toolkit's `signInDeps` is replaced by fixed deps over a jose-signed
  * JWKS (the real sign-in flow runs in mcp-connect-flow.test.ts). The owner check, the tool, the
  * shared Cloudflare read (cf-logs-read.ts) and the mapping run for real; only `$fetch` (Cloudflare)
- * is stubbed — its real request shape is checked in logs-endpoint.test.ts.
+ * is stubbed — its real request shape is checked in logs-endpoint.test.ts. The connector's scope is
+ * `status` since #5652 (it was `logs`).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { createApp, eventHandler, toWebHandler, type H3Event } from 'h3'
@@ -29,6 +30,8 @@ const state = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>
   g.defineMcpHandler = (def: unknown) => def
   g.defineMcpTool = (def: unknown) => def
+  // server/utils/github.ts (the ask/start tools' token reader, #5652) defines a cached fetch at load
+  g.defineCachedFunction = (fn: unknown) => fn
   g.useEvent = () => s.event
   g.useRuntimeConfig = () => s.config
   g.$fetch = (...a: unknown[]) => s.fetch(...a)
@@ -95,7 +98,7 @@ beforeEach(() => {
   state.fetch = fetchSpy
 })
 
-function token(sub: string, scope = 'logs offline_access'): Promise<string> {
+function token(sub: string, scope = 'status offline_access'): Promise<string> {
   return new SignJWT({ sub, aud: `${ORIGIN}/mcp`, azp: 'client_1', client_id: 'client_1', scope, iss: ISSUER })
     .setProtectedHeader({ alg: 'RS256', kid: KID })
     .setIssuedAt()
@@ -148,7 +151,7 @@ describe('status /mcp read_console_logs (#4764)', () => {
   it('no token → 401 with a logs challenge, the tool never runs', async () => {
     const res = await call()
     expect(res.status).toBe(401)
-    expect(res.headers.get('www-authenticate')).toContain('scope="logs offline_access"')
+    expect(res.headers.get('www-authenticate')).toContain('scope="status offline_access"')
     expect(ran).toBe(0)
     expect(fetchSpy).not.toHaveBeenCalled()
   })

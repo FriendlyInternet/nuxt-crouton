@@ -2,7 +2,7 @@
   "auth": {
     "consent": {
       "scopes": {
-        "logs": "lire les journaux de la console du navigateur des versions de prévisualisation"
+        "status": "lire les journaux de la console du navigateur des versions de prévisualisation, et créer des tickets brouillons et les lancer quand vous le dites"
       }
     }
   }
