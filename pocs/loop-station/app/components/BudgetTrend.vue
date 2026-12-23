@@ -31,34 +31,29 @@ const deltaText = computed(() => {
   if (d == null) return `first ${head.value?.tokenizer} point — no comparable previous`
   return d === 0 ? 'no change' : `${k(Math.abs(d))} vs previous ${head.value!.tokenizer} point`
 })
-const deltaClass = computed(() => (head.value?.delta == null || head.value.delta === 0 ? 'is-flat' : head.value.delta > 0 ? 'is-up' : 'is-down'))
+const deltaClass = computed(() => (head.value?.delta == null || head.value.delta === 0 ? 'text-muted' : head.value.delta > 0 ? 'text-error' : 'text-success'))
 const gaps = computed(() => idleStretches(rows.value, tokenizers.value))
 const description = computed(() => describeTrend(props.history))
 </script>
 
 <template>
-  <div class="trend">
-    <div class="trend__head">
-      <div class="trend__big">
-        {{ head ? k(head.tokens) : '—' }} <span class="trend__unit">tok</span>
-      </div>
-      <div
+  <div class="min-w-0 space-y-2">
+    <div class="flex flex-wrap items-baseline gap-3">
+      <p class="text-2xl font-semibold">
+        {{ head ? k(head.tokens) : '—' }} <span class="text-sm font-normal text-muted">tok</span>
+      </p>
+      <p
         v-if="head"
-        class="trend__meta"
+        class="flex flex-wrap items-baseline gap-2 text-sm"
       >
-        <span
-          class="trend__tok"
-          :style="{ color: TOKENIZER_COLORS[head.tokenizer] }"
-        >{{ head.tokenizer }}</span>
-        <span
-          class="trend__delta"
-          :class="deltaClass"
-        ><span aria-hidden="true">{{ deltaGlyph }}</span> {{ deltaText }}</span>
-      </div>
+        <span :style="{ color: TOKENIZER_COLORS[head.tokenizer] }">{{ head.tokenizer }}</span>
+        <span :class="deltaClass"><span aria-hidden="true">{{ deltaGlyph }}</span> {{ deltaText }}</span>
+      </p>
     </div>
     <ClientOnly>
       <div
         v-if="rows.length >= 2"
+        class="w-full min-w-0 overflow-hidden"
         role="img"
         :aria-label="description"
       >
@@ -75,7 +70,7 @@ const description = computed(() => describeTrend(props.history))
       </div>
       <p
         v-else
-        class="trend__empty"
+        class="text-sm text-muted"
       >
         Only {{ rows.length }} data point{{ rows.length === 1 ? '' : 's' }} so far — the trend grows one
         point per merge that touches <code>CLAUDE.md</code> (or a file it imports) / skills / agents.
@@ -83,30 +78,15 @@ const description = computed(() => describeTrend(props.history))
     </ClientOnly>
     <p
       v-if="gaps.length"
-      class="trend__gaps"
+      class="flex flex-wrap gap-3 text-sm text-warning"
     >
       <span
         v-for="g in gaps"
         :key="g.from"
       >no records {{ shortDate(g.from) }} → {{ shortDate(g.to) }} ({{ g.weeks }} weeks, no merges)</span>
     </p>
-    <p class="trend__note">
+    <p class="text-xs text-muted">
       x axis = calendar weeks · one point per week (latest merge that week) · one line per tokenizer
     </p>
   </div>
 </template>
-
-<style scoped>
-.trend { display: grid; gap: 8px; }
-.trend__head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.trend__big { font-family: var(--mono); font-size: 28px; letter-spacing: .02em; }
-.trend__unit { font-size: 12px; color: var(--ko-text); opacity: .8; }
-.trend__meta { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 12px; }
-.trend__tok { font-family: var(--mono); text-transform: uppercase; letter-spacing: .1em; font-size: 12px; }
-.trend__delta { font-family: var(--mono); }
-.is-up { color: var(--ko-accent-red); }
-.is-down { color: var(--ko-accent-green); }
-.is-flat { color: var(--ko-text); opacity: .8; }
-.trend__empty, .trend__note { margin: 0; font-size: 12px; color: var(--ko-text); opacity: .75; }
-.trend__gaps { margin: 0; font-size: 12px; color: var(--ko-accent-orange); display: flex; flex-wrap: wrap; gap: 12px; }
-</style>

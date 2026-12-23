@@ -3,8 +3,9 @@ import type { HistoryRecord } from '~/composables/useLoopData'
 
 const props = defineProps<{ record: HistoryRecord }>()
 
-// Map a deterministic band to a KO LED colour.
-const ledColor = (band: string) => (band === 'green' ? 'green' : band === 'amber' ? 'orange' : 'red')
+// Map a deterministic band to a Nuxt UI badge colour.
+const bandColor = (band: string) => (band === 'green' ? 'success' : band === 'amber' ? 'warning' : 'error')
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 const rows = computed(() => {
   const c = props.record.scorecard
@@ -17,31 +18,15 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <div class="card">
-    <div class="card__overall">
-      <KoLed :color="ledColor(record.scorecard.overall)" state="on" size="lg" />
-      <span class="card__overall-txt">{{ record.scorecard.overall.toUpperCase() }}</span>
-      <span class="card__tokenizer">{{ record.tokenizer }}</span>
-    </div>
-    <div v-for="r in rows" :key="r.key" class="card__row">
-      <KoLed :color="ledColor(r.band)" state="on" size="md" />
-      <span class="card__label">{{ r.label }}</span>
-      <span class="card__detail">{{ r.detail }}</span>
-      <span class="card__band" :class="`band-${r.band}`">{{ r.band }}</span>
-    </div>
-  </div>
+  <ul class="divide-y divide-default text-sm">
+    <li class="flex items-center gap-2 pb-2">
+      <UBadge :color="bandColor(record.scorecard.overall)" variant="subtle" size="lg" :label="capitalize(record.scorecard.overall)" />
+      <span class="ms-auto text-xs text-muted">{{ record.tokenizer }}</span>
+    </li>
+    <li v-for="r in rows" :key="r.key" class="flex items-center gap-2 py-2">
+      <span>{{ r.label }}</span>
+      <span class="text-muted">{{ r.detail }}</span>
+      <UBadge class="ms-auto" :color="bandColor(r.band)" variant="subtle" :label="r.band" />
+    </li>
+  </ul>
 </template>
-
-<style scoped>
-.card { display: flex; flex-direction: column; gap: 11px; }
-.card__overall { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #2a2a2a; }
-.card__overall-txt { font-family: var(--mono); font-size: 18px; font-weight: 700; letter-spacing: .04em; color: var(--ko-text-light); }
-.card__tokenizer { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--ko-text-label); text-transform: uppercase; letter-spacing: .1em; }
-.card__row { display: flex; align-items: center; gap: 10px; }
-.card__label { font-size: 12px; color: var(--ko-text-muted); min-width: 88px; }
-.card__detail { font-family: var(--mono); font-size: 12px; color: var(--ko-text-label); }
-.card__band { margin-left: auto; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
-.band-green { color: #34d399; }
-.band-amber { color: var(--ko-accent-orange); }
-.band-red { color: var(--ko-accent-red); }
-</style>

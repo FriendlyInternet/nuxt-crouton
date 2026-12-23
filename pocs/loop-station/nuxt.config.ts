@@ -1,14 +1,12 @@
 import { execFileSync } from 'node:child_process'
 
 // Loop Station — the WS3 observatory view (#931). A standalone Nuxt app that only
-// renders the committed history.jsonl, first-reviews.json and the per-reviewer findings count. It reuses the
-// crouton ecosystem's KO hardware theme (Teenage-Engineering inspired) so the
-// observatory reads like a physical instrument — no crouton-core, no DB, no auth.
+// renders the committed history.jsonl, first-reviews.json and the per-reviewer findings count.
+// Plain Nuxt UI, in the same style as the status app (#5601) — no crouton-core, no DB, no auth.
 export default defineNuxtConfig({
   // crouton-devtools installs the in-page review overlay (feedback toolkit) on review builds —
   // PR previews must have it (#2070); production builds ship nothing (#2377).
   modules: ['@nuxt/ui', 'nuxt-charts', '@fyit/crouton-devtools'],
-  extends: ['@fyit/crouton-themes/ko'],
   compatibilityDate: '2025-07-15',
   devtools: { enabled: false },
   devServer: { port: 3021 },

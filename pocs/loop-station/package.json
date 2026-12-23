@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@fyit/crouton-devtools": "workspace:*",
-    "@fyit/crouton-themes": "workspace:*",
     "@nuxt/ui": "catalog:",
     "nuxt": "catalog:",
     "nuxt-charts": "^2.2.3",
