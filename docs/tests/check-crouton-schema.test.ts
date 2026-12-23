@@ -7,6 +7,7 @@ import { validateField } from '@fyit/crouton-cli/lib/utils/load-fields.ts'
 import coreManifest from '../../packages/crouton-core/crouton.manifest.ts'
 import assetsManifest from '../../packages/crouton-assets/crouton.manifest.ts'
 import editorManifest from '../../packages/crouton-editor/crouton.manifest.ts'
+import pagesManifest from '../../packages/crouton-pages/crouton.manifest.ts'
 import { checkCroutonSchema, VALID_FIELD_TYPES } from '../server/utils/check-crouton-schema'
 import { EXAMPLE_SCHEMAS } from '../server/utils/example-schemas'
 
@@ -142,9 +143,14 @@ describe('checkCroutonSchema (#3165)', () => {
   })
 
   it('the accepted types are exactly the generator\'s typeMapping from the manifests', () => {
-    const expected = Object.keys(getTypeMapping([coreManifest, assetsManifest, editorManifest])).sort()
+    const expected = Object.keys(getTypeMapping([coreManifest, assetsManifest, editorManifest, pagesManifest])).sort()
     expect([...VALID_FIELD_TYPES].sort()).toEqual(expected)
-    expect(VALID_FIELD_TYPES).toEqual(expect.arrayContaining(['image', 'file', 'reference', 'integer', 'datetime', 'richText']))
+    expect(VALID_FIELD_TYPES).toEqual(expect.arrayContaining(['image', 'file', 'reference', 'integer', 'datetime', 'richText', 'blocks']))
+  })
+
+  // covers: T11
+  it('accepts a blocks field (declared by crouton-pages, #4440)', () => {
+    expect(checkCroutonSchema({ body: { type: 'blocks' } })).toEqual({ errors: [], warnings: [] })
   })
 
   it('a type no manifest declares is still refused', () => {

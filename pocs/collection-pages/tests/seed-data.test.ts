@@ -65,6 +65,32 @@ describe('collection-pages seed data (#4445)', () => {
   })
 })
 
+describe('collection-pages article text (#4440)', () => {
+  // covers: T10
+  it('gives Forest walks a block-document body in base, en and fr, and no es/it one', () => {
+    const row = db.prepare('SELECT body, translations FROM main_articles WHERE slug = ?').get('forest-walks') as { body: string, translations: string }
+    const translations = JSON.parse(row.translations)
+    const texts = { base: row.body, en: translations.en?.body, fr: translations.fr?.body }
+    for (const [where, raw] of Object.entries(texts)) {
+      expect(typeof raw, where).toBe('string')
+      const doc = JSON.parse(raw)
+      expect(doc.type, where).toBe('doc')
+      expect(doc.content.map((n: { type: string }) => n.type), where).toEqual(['heading', 'paragraph', 'paragraph', 'bulletList'])
+    }
+    expect(texts.en).toBe(texts.base)
+    expect(JSON.parse(texts.fr).content[0].content[0].text).toBe('Avant de partir')
+    expect(translations.es).toBeUndefined()
+    expect(translations.it).toBeUndefined()
+  })
+
+  // covers: T10
+  it('leaves the other articles without a text (their page shows nothing extra)', () => {
+    const rows = db.prepare('SELECT slug, body FROM main_articles WHERE slug != ?').all('forest-walks') as Array<{ slug: string, body: string | null }>
+    expect(rows).toHaveLength(5)
+    for (const row of rows) expect(row.body ?? '', row.slug).toBe('')
+  })
+})
+
 describe('collection-pages readable article addresses (#4424)', () => {
   const EXPECTED: Record<string, string> = {
     'forest-walks': 'promenades-en-foret',

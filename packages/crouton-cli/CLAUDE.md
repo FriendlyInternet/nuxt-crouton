@@ -698,6 +698,7 @@ Repeater fields can support per-item translations using `translatableProperties`
 | string | `z.string()` | `string` | `''` |
 | text | `z.string()` | `string` | `''` |
 | richText² | `z.string()` | `string` | `''` |
+| blocks³ | `z.string()` | `string` | `''` |
 | number | `z.number()` | `number` | `0` |
 | decimal | `z.number()` | `number` | `0` |
 | boolean | `z.boolean()` | `boolean` | `false` |
@@ -709,6 +710,8 @@ Repeater fields can support per-item translations using `translatableProperties`
 | array | `z.array(z.string())` | `string[]` | `[]` |
 
 ² Declared by `crouton-editor`'s manifest (TEXT column, `CroutonEditorSimple`); only valid when the app extends crouton-editor
+
+³ Declared by crouton-pages' manifest (TEXT column, `CroutonPagesEditorBlockEditor`); only valid when the app extends crouton-pages
 
 ¹ When `meta.properties` is defined, generates typed item schema (see Translatable Repeater Fields)
 
@@ -1071,7 +1074,7 @@ When modifying the generator, **always check if examples need updating**:
 
 ### Add a new field type
 1. Declare it in the owning package's `crouton.manifest.ts` under `fieldTypes` — `db`, `sqlite`,
-   `zod`, `tsType`, `defaultValue`, **`component`** (the form control), and `translatable: true` if collection-level `translatable` should auto-translate it (string, text, richText). That row is the
+   `zod`, `tsType`, `defaultValue`, **`component`** (the form control), and `translatable: true` if collection-level `translatable` should auto-translate it (string, text, richText, blocks). That row is the
    single source: `getTypeMapping()` (`lib/utils/manifest-loader.ts`) flattens it and `loadFields`
    attaches `zod` / `default` / `tsType` / `component` to every field (#285, #2286).
 2. The generated `_Form.vue` renders `field.component` as-is (`renderDefaultTypeField` in
