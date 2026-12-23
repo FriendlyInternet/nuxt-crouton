@@ -163,6 +163,8 @@ const range = computed(() => {
   const below = pointBelow(simWidth.value)
   return { from: below != null ? below + 1 : MIN, to: simWidth.value }
 })
+/** USlider draws no track or fill of its own: the green shows only where a change counts (`range`). */
+const SLIDER_UI = { track: 'bg-transparent', range: 'bg-transparent' }
 const rangeStyle = computed(() => ({ left: `${pct(range.value.from)}%`, width: `${Math.max(0, pct(range.value.to) - pct(range.value.from))}%` }))
 
 /** The one line under the preview: what a change does here. */
@@ -378,16 +380,24 @@ const stageHeight = computed(() => Math.round(FRAME_H * frameScale.value) + 32)
         class="relative h-9"
         @pointerdown.capture="onSliderPointerDown"
       >
+        <!-- The slider's track, drawn here so the green part sits on it, behind the handle.
+             USlider's own track and fill are transparent (SLIDER_UI); same height (md: 8px) and centre. -->
         <div
-          class="pointer-events-none absolute bottom-0 h-1 rounded-full bg-success"
-          :style="rangeStyle"
-          data-testid="bp-range"
-        />
+          class="pointer-events-none absolute inset-x-0 top-1/2 h-[8px] -translate-y-1/2 overflow-hidden rounded-full bg-accented"
+          aria-hidden="true"
+        >
+          <div
+            class="absolute inset-y-0 rounded-full bg-primary"
+            :style="rangeStyle"
+            data-testid="bp-range"
+          />
+        </div>
         <USlider
           :model-value="simWidth"
           :min="MIN"
           :max="MAX"
           :step="1"
+          :ui="SLIDER_UI"
           :aria-label="t('layout.editor.containerWidth')"
           class="absolute inset-x-0 top-1/2 z-10 w-full -translate-y-1/2"
           @update:model-value="onSlider"
