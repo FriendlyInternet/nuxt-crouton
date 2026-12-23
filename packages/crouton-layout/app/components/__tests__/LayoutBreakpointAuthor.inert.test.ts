@@ -2,7 +2,7 @@
  * #5468 — in the full-screen layout editor's frame (L3 breakpoint author) the blocks are
  * drawn but take no tap: each block's leaf wrapper is `inert` + `pointer-events-none
  * select-none`. The splitter handles and fold tabs stay live, so resizing and unfolding
- * still author the checkpoint at the current size.
+ * still author at the slider's width (#5602: from that width down to the next smaller point).
  *
  * Real entry point: the real `LayoutBreakpointAuthor` → real `LayoutResponsiveRenderer`
  * → real `LayoutRenderer`, with `USplitter` as the reka stand-in from
@@ -164,7 +164,7 @@ describe('LayoutBreakpointAuthor — the frame\'s blocks take no tap (#5468)', (
   })
 
   // covers: T2
-  it('a splitter drag in the frame still writes Wide\'s sizes (and the smaller sizes, never Extra wide, #5560)', async () => {
+  it('a splitter drag in the frame at 800 still writes the sizes from 800 down (never wider, #5560 / #5602)', async () => {
     // Nothing folded here: a resize while a pane is folded writes nothing today, with or
     // without the cover (the drawn split is a rebuilt copy `findNodePath` can't find) —
     // tracked separately, not part of #5468.
@@ -177,8 +177,8 @@ describe('LayoutBreakpointAuthor — the frame\'s blocks take no tap (#5468)', (
     split.vm.$emit('layoutChange', split.props('node') as LayoutSplit, [30, 40, 30])
     await flushPromises()
     const out = lastEmit(w)!
-    for (const width of [0, 480, 720]) expect(drawnAt(out, width).sizes).toEqual([30, 40, 30])
-    expect(drawnAt(out, 960).sizes).toEqual([40, 30, 30])
+    for (const width of [0, 480, 720, 800]) expect(drawnAt(out, width).sizes).toEqual([30, 40, 30])
+    for (const width of [801, 960]) expect(drawnAt(out, width).sizes).toEqual([40, 30, 30])
     w.unmount()
   })
 
@@ -189,8 +189,10 @@ describe('LayoutBreakpointAuthor — the frame\'s blocks take no tap (#5468)', (
     await openTab(w, 'c')!.trigger('click')
     await flushPromises()
     const out = lastEmit(w)!
-    // Unfolded at Wide only: Extra wide is bigger, so it keeps the fold (#5560).
+    // Unfolded from 800 down to the point at 719 only: anything wider keeps the fold (#5560 / #5602).
     expect(drawnAt(out, 720).collapsed).not.toContain('c')
+    expect(drawnAt(out, 800).collapsed).not.toContain('c')
+    expect(drawnAt(out, 801).collapsed).toContain('c')
     expect(drawnAt(out, 960).collapsed).toContain('c')
     w.unmount()
   })

@@ -5,17 +5,17 @@
  *  - `withTreeExtras` (the tree `CroutonLayout` emits) keeps it with breakpoints;
  *  - `piecesToTree` (the compose canvas) carries it from `base`;
  *  - `editEverySize` keeps the exact widths 561 / 851 and the mark; the mark goes when
- *    the last breakpoint does;
- *  - `toFourSizes` turns a marked tree into a four-size one, mark removed.
+ *    the last breakpoint does.
+ * (`toFourSizes` went with the four-size editor, #5602.)
  */
 import { describe, it, expect } from 'vitest'
-import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutLeaf, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { serializeLayoutTree, parseLayoutTree } from '../layout-serialize'
 import { withTreeExtras } from '../layout-tree-extras'
 import { piecesToTree, treeToPieces } from '../layout-compose-bridge'
 import { editEverySize } from '../layout-sizes'
 import { dropBlock, removeNode } from '../layout-edit'
-import { layoutBands, prepareTiers, resolveLayoutAtWidth, snapBreakpoints, toFourSizes } from '../layout-responsive'
+import { layoutBands, prepareTiers, resolveLayoutAtWidth } from '../layout-responsive'
 
 const leaf = (blockId: string, extra: Partial<LayoutLeaf> = {}): LayoutLeaf => ({ type: 'leaf', blockId, ...extra })
 const row = (sizes: number[], ids = ['a', 'b']): LayoutSplit => ({
@@ -124,24 +124,5 @@ describe('editEverySize keeps exact widths and the mark (#5584)', () => {
     const out = editEverySize(unmarked as LayoutTree, r => dropBlock(r, [1], 'c', 'right'))!
     expect(out).not.toHaveProperty('exactBreakpoints')
     expect(out.breakpoints!.map(b => b.minWidth)).toEqual([480, 720])
-  })
-})
-
-describe('toFourSizes (#5584)', () => {
-  it('a marked tree → snapped breakpoints, mark removed', () => {
-    const out = toFourSizes(marked)
-    expect(out).not.toHaveProperty('exactBreakpoints')
-    const { exactBreakpoints: _m, ...unmarked } = marked
-    expect(out).toEqual(snapBreakpoints(unmarked as LayoutTree))
-    expect(out.breakpoints!.map(b => b.minWidth)).toEqual([480, 720])
-    expect(marked.exactBreakpoints).toBe(true)
-  })
-
-  it('an unmarked tree is returned as-is', () => {
-    const { exactBreakpoints: _m, ...unmarked } = marked
-    expect(toFourSizes(unmarked as LayoutTree)).toBe(unmarked)
-    const root: LayoutNode = leaf('a')
-    const bare: LayoutTree = { renderer: 'panes', root }
-    expect(toFourSizes(bare)).toBe(bare)
   })
 })

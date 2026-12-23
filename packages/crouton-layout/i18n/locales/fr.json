@@ -8,9 +8,14 @@
         "wide": "Large",
         "extraWide": "Très large"
       },
-      "editingAt": "Les modifications s'appliquent à {size} et aux tailles plus petites sans réglage propre",
-      "resetSize": "Réinitialiser cette taille",
-      "sizeHasOwn": "Cette taille a son propre réglage",
+      "countsTo": "Les modifications comptent jusqu'à {width} px",
+      "countsFromTo": "Les modifications comptent de {from} à {width} px",
+      "makePoint": "Déplacez la ligne ou repliez un bloc pour créer un point d'arrêt à {width} px",
+      "baseAbove": "La base : compte partout au-dessus de {width} px",
+      "baseEverywhere": "La base : compte à toutes les largeurs",
+      "pointAt": "Point d'arrêt à {width} px",
+      "pointWidth": "Largeur du point d'arrêt",
+      "removePoint": "Supprimer ce point",
       "collapse": "Replier",
       "collapsed": "Replié",
       "containerWidth": "Largeur du conteneur",
@@ -53,7 +58,7 @@
       "error": "Impossible d'enregistrer le bloc",
       "disabledEmpty": "Ajoutez d'abord un bloc",
       "disabledAlready": "Cette zone est déjà un bloc enregistré",
-      "disabledSizes": "Réinitialisez d'abord les tailles et dépliez les blocs repliés"
+      "disabledSizes": "Supprimez d'abord les points d'arrêt et dépliez les blocs repliés"
     }
   }
 }

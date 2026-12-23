@@ -8,9 +8,14 @@
         "wide": "Wide",
         "extraWide": "Extra wide"
       },
-      "editingAt": "Changes apply to {size} and smaller sizes without their own setting",
-      "resetSize": "Reset this size",
-      "sizeHasOwn": "This size has its own setting",
+      "countsTo": "Changes count up to {width} px",
+      "countsFromTo": "Changes count from {from} to {width} px",
+      "makePoint": "Move the line or fold a block to make a breakpoint at {width} px",
+      "baseAbove": "The base: counts everywhere above {width} px",
+      "baseEverywhere": "The base: counts at every width",
+      "pointAt": "Breakpoint at {width} px",
+      "pointWidth": "Breakpoint width",
+      "removePoint": "Remove this breakpoint",
       "collapse": "Collapse",
       "collapsed": "Collapsed",
       "containerWidth": "Container width",
@@ -53,7 +58,7 @@
       "error": "Could not save the block",
       "disabledEmpty": "Add a block first",
       "disabledAlready": "This box is already a saved block",
-      "disabledSizes": "Reset the sizes and unfold folded blocks first"
+      "disabledSizes": "Remove the breakpoints and unfold folded blocks first"
     }
   }
 }

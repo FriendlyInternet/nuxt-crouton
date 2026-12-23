@@ -239,6 +239,11 @@ describe('T4 — Save as block', () => {
     expect(off({ renderer: 'panes', root: two, breakpoints: [{ minWidth: 960, root: ownWidths }] })).toBeDefined()
     expect(off({ renderer: 'panes', root: two, breakpoints: [{ minWidth: 0, collapsed: ['bookings-list'] }] })).toBeDefined()
     expect(off({ renderer: 'panes', root: leaf('bookings-list') })).toBeUndefined()
+    // The exact-widths mark is passed in (#5602): 500 folds, 700 unfolds. As four sizes both
+    // land on 480 and cancel out; at exact widths 500–699 really folds, so Save is off.
+    const foldThenUnfold = [{ minWidth: 500, collapsed: ['bookings-list'] }, { minWidth: 700, collapsed: [] }]
+    expect(off({ renderer: 'panes', root: two, breakpoints: foldThenUnfold })).toBeUndefined()
+    expect(off({ renderer: 'panes', root: two, breakpoints: foldThenUnfold, exactBreakpoints: true })).toBeDefined()
     // A nested node without `ref` (not a saved block) can still be saved.
     expect(off({ renderer: 'panes', root: { type: 'nested', layout: { renderer: 'panes', root: leaf('bookings-list') } } })).toBeUndefined()
   })
