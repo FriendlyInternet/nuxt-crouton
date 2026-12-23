@@ -2578,17 +2578,6 @@
         "count": 3
       }
     },
-    "packages/crouton-i18n/cli/seed.ts": {
-      "crap_critical": {
-        "count": 2
-      },
-      "crap_high": {
-        "count": 2
-      },
-      "crap_moderate": {
-        "count": 2
-      }
-    },
     "packages/crouton-i18n/config-utils.ts": {
       "crap_moderate": {
         "count": 2
@@ -2596,11 +2585,6 @@
     },
     "packages/crouton-i18n/server/__tests__/helpers/teamFixture.ts": {
       "crap_moderate": {
-        "count": 1
-      }
-    },
-    "packages/crouton-i18n/server/api/seed/translations-ui.post.ts": {
-      "crap_critical": {
         "count": 1
       }
     },

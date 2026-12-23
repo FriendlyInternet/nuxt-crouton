@@ -35,6 +35,7 @@ import {
   listBlocks,
   prepareTiers,
   snapTier,
+  toFourSizes,
   LAYOUT_TIERS,
 } from '../utils/layout-responsive'
 import { applySizes, getNode, type NodePath } from '../utils/layout-edit'
@@ -55,7 +56,9 @@ const emit = defineEmits<{ 'update:modelValue': [tree: LayoutTree] }>()
 const { t } = useT()
 const { getBlock } = useCroutonLayoutBlocks()
 
-const tree = computed(() => props.modelValue)
+// Until this editor learns exact widths (8b-4), a marked tree (`exactBreakpoints`) is
+// drawn and edited as a four-size copy, mark removed (#5584). Opening emits nothing.
+const tree = computed(() => toFourSizes(props.modelValue))
 /** Our own last emit — so a `modelValue` that is NOT it (an outside change) ends a drag (#5575). */
 let lastEmitted: LayoutTree | null = null
 function update(next: LayoutTree) {
