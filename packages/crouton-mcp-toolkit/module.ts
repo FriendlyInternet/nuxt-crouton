@@ -13,7 +13,7 @@ import {
 } from '@nuxt/kit'
 import { defu } from 'defu'
 import type { Nuxt } from '@nuxt/schema'
-import type { CroutonMcpToolkitConfig } from './types'
+import type { CroutonMcpToolkitConfig } from './types/index.ts'
 import {
   PAGES_MCP_DIR,
   PAGE_CATALOG_VIRTUAL,
@@ -182,4 +182,4 @@ function logEndpoints(dev: boolean, plan: ToolkitSetupPlan): void {
   }
 }
 
-export type { CroutonMcpToolkitConfig } from './types'
+export type { CroutonMcpToolkitConfig } from './types/index.ts'

@@ -47,7 +47,7 @@ export function useFooterPage(teamSlug?: MaybeRef<string | null>) {
     async () => {
       if (!team.value) return null
       const data = await $fetch<any>(`/api/teams/${team.value}/pages`, {
-        params: { pageType: 'pages:footer', locale: locale.value }
+        query: { pageType: 'pages:footer', locale: locale.value }
       })
       const pages = data?.data || data || []
       return pages[0] || null

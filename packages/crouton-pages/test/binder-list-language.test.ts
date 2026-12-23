@@ -79,7 +79,9 @@ vi.stubGlobal('useCollections', () => ({
 vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 't1', teamSlug: ref('test1') }))
 vi.stubGlobal('useDomainContext', () => ({ hideTeamInLinks: ref(false), hideLocaleInUrl: ref(false) }))
 vi.stubGlobal('usePageTypes', () => ({ getPageType: () => ({ collection: 'mainArticles' }) }))
+const fetchOpts: any[] = []
 vi.stubGlobal('useFetch', async (url: () => string | null, opts: { transform?: (r: any) => any } = {}) => {
+  fetchOpts.push(opts)
   const u = url()
   const raw = u ? { items: [article] } : null
   return {
@@ -141,5 +143,17 @@ describe('CollectionBinderRenderer list mode page language (#5491)', () => {
     expect(title.text()).toBe('Promenades en forêt')
     expect(wrapper.text()).toContain('Un petit guide.')
     expect(wrapper.text()).not.toContain('Forest walks')
+  })
+
+  // #5599 — Nuxt 5 mode drops the `params` option, so the sort travels as `query`
+  // covers: T2
+  it('sends the binder sort/order as query, not params', async () => {
+    fetchOpts.length = 0
+    await render()
+    expect(fetchOpts.length).toBeGreaterThan(0)
+    const query = Vue.toValue(fetchOpts[0].query)
+    expect(query).toEqual(binderGroups.binderListParams(listPage.config))
+    expect(query).toMatchObject({ sort: 'position' })
+    expect('params' in fetchOpts[0]).toBe(false)
   })
 })
