@@ -1,10 +1,20 @@
 import * as Y from 'yjs'
-import { ref, computed, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, toRaw, type Ref, type ComputedRef } from 'vue'
 import { tryOnMounted, tryOnUnmounted } from '@vueuse/core'
 import { useCollabTeamId } from './useCollabTeamId'
 import { isCollabEnabled } from './collabGate'
 import type { CollabConnectionState, CollabRoomMessage, CollabAwarenessState } from '../types/collab'
 import { createCollabAwareness, type CollabAwarenessAdapter } from '../utils/collabAwareness'
+
+/** Token answers that mean "signed out / no access" — retrying won't help (#5619) */
+const REFUSED_STATUSES = new Set([400, 401, 403, 404])
+
+/** The HTTP status of a failed $fetch (ofetch sets both `statusCode` and `status`) */
+function httpStatus(err: unknown): number | null {
+  const e = (err ?? {}) as { statusCode?: unknown, status?: unknown }
+  const status = e.statusCode ?? e.status
+  return typeof status === 'number' ? status : null
+}
 
 export interface UseCollabConnectionOptions {
   /** Unique room identifier. Can be null to create inactive connection. */
@@ -51,7 +61,8 @@ export interface UseCollabConnectionReturn {
  * Low-level composable for managing WebSocket connections to CollabRoom
  *
  * Handles:
- * - WebSocket connection with exponential backoff reconnection
+ * - WebSocket connection with exponential backoff reconnection, a fresh token per
+ *   connect, and an immediate reconnect on tab resume / back online (#5619)
  * - Yjs document sync (binary messages)
  * - Awareness/presence (JSON messages)
  *
@@ -105,6 +116,16 @@ export function useCollabConnection(options: UseCollabConnectionOptions): UseCol
 
   // Track if intentionally disconnected
   let intentionalDisconnect = false
+  // Bumped by every connect()/disconnect(); a connect that awaited the token checks it (#5619)
+  let generation = 0
+  // A token request is in flight
+  let pending = false
+  // Token refused (4xx) — no automatic retry until the user comes back
+  let stopped = false
+  // This instance has applied the room's state at least once (so a later socket is a reconnect)
+  let hadRoomState = false
+  // visibilitychange/online listeners are registered
+  let resumeListening = false
 
   /**
    * Build WebSocket URL from roomId, roomType, and optional teamId.
@@ -137,103 +158,102 @@ export function useCollabConnection(options: UseCollabConnectionOptions): UseCol
     return `${protocol}//${host}/api/collab/${roomId}/ws?${params.toString()}`
   }
 
-  /** Cached collab token for cross-origin auth */
-  let collabToken: string | null = null
-
   /**
-   * Fetch a short-lived collab token from the app (same-origin, cookies sent)
+   * Fetch a short-lived collab token from the app (same-origin, cookies sent).
+   * Called on EVERY connect — the token expires after 60 s, so a cached one makes
+   * every later reconnect fail with 401 (#5619).
    */
-  async function fetchCollabToken(): Promise<string | null> {
+  async function fetchCollabToken(): Promise<{ token: string } | { status: number | null }> {
     try {
       const result = await $fetch<{ token: string, teamId: string }>('/api/collab/token', {
         query: { teamId: requestedTeamId, room: `${requestedTeamId}:${roomType}:${roomId}` }
       })
       resolvedTeamId = result.teamId
-      return result.token
-    } catch {
-      return null
+      return { token: result.token }
+    } catch (err) {
+      return { status: httpStatus(err) }
     }
+  }
+
+  function setError(message: string): void {
+    state.value = { ...state.value, error: new Error(message) }
+  }
+
+  /** In the browser and opted into live sync? Otherwise behave as if collab isn't there (#3810) */
+  function isLiveSyncOn(): boolean {
+    return !isServer && isCollabEnabled(useRuntimeConfig().public.collabWorkerUrl, import.meta.env.DEV)
+  }
+
+  /** May this instance open a socket at all? */
+  function canConnect(): boolean {
+    if (!roomId || !isLiveSyncOn()) return false
+    if (!requestedTeamId) {
+      setError('No team to scope the collab room to')
+      return false
+    }
+    return true
+  }
+
+  /**
+   * One connection at a time: a newer connect() or disconnect() cancels this one (#5619).
+   * Returns this attempt's generation.
+   */
+  function beginAttempt(): number {
+    if (reconnectTimeout) {
+      clearTimeout(reconnectTimeout)
+      reconnectTimeout = null
+    }
+    // Clean up existing connection — its late events are ignored (ws.value !== socket)
+    const old = ws.value
+    ws.value = null
+    old?.close()
+    intentionalDisconnect = false
+    stopped = false
+    addResumeListeners()
+    return ++generation
+  }
+
+  /**
+   * For cross-origin connections, fetch a fresh token. `undefined` = stop this attempt
+   * (cancelled, refused, or a retry is scheduled); `''` = no token needed (same origin).
+   */
+  async function acquireToken(gen: number, workerUrl: string): Promise<string | undefined> {
+    if (!workerUrl) return ''
+    pending = true
+    const result = await fetchCollabToken()
+    if (gen !== generation) return undefined
+    pending = false
+    if ('token' in result) return result.token
+    handleTokenFailure(result.status)
+    return undefined
+  }
+
+  /** A refused token (4xx) stops retrying; anything else (network, 5xx) retries with backoff */
+  function handleTokenFailure(status: number | null): void {
+    if (REFUSED_STATUSES.has(status ?? 0)) {
+      // Signed out or no access — retrying won't help until the user comes back
+      setError(`Collab token refused (${status})`)
+      stopped = true
+      return
+    }
+    setError('Failed to get collab token')
+    scheduleReconnect()
   }
 
   /**
    * Connect to the collaboration room
    */
   async function connect(): Promise<void> {
-    if (isServer || !roomId) return
-    const config = useRuntimeConfig()
-    // Not opted into live sync → behave as if collab isn't there (#3810)
-    if (!isCollabEnabled(config.public.collabWorkerUrl, import.meta.env.DEV)) return
-    if (!requestedTeamId) {
-      state.value = { ...state.value, error: new Error('No team to scope the collab room to') }
-      return
-    }
-
-    // Clean up existing connection
-    if (ws.value) {
-      ws.value.close()
-      ws.value = null
-    }
-
-    intentionalDisconnect = false
-
-    // For cross-origin connections, fetch a collab token first
-    const workerUrl = config.public.collabWorkerUrl as string
-    if (workerUrl && !collabToken) {
-      collabToken = await fetchCollabToken()
-      if (!collabToken) {
-        state.value = { ...state.value, error: new Error('Failed to get collab token') }
-        return
-      }
-    }
-
-    let url = buildWebSocketUrl()
+    if (!canConnect()) return
+    const gen = beginAttempt()
+    const workerUrl = useRuntimeConfig().public.collabWorkerUrl as string
+    const token = await acquireToken(gen, workerUrl)
+    if (token === undefined) return
     // Append token for cross-origin auth
-    if (workerUrl && collabToken) {
-      url += `&token=${encodeURIComponent(collabToken)}`
-    }
-
+    const url = buildWebSocketUrl() + (token ? `&token=${encodeURIComponent(token)}` : '')
     try {
-      const socket = new WebSocket(url)
-      socket.binaryType = 'arraybuffer'
-      ws.value = socket
-
-      socket.onopen = () => {
-        state.value = {
-          connected: true,
-          synced: false,
-          error: null
-        }
-        reconnectAttempts = 0
-        // Re-announce this editor's caret/selection after a (re)connect
-        awareness.resend()
-      }
-
-      socket.onmessage = (event) => {
-        handleMessage(event)
-      }
-
-      socket.onclose = () => {
-        state.value = {
-          ...state.value,
-          connected: false
-        }
-        ws.value = null
-
-        // Attempt reconnect unless intentionally disconnected
-        if (!intentionalDisconnect) {
-          scheduleReconnect()
-        }
-      }
-
-      socket.onerror = (event) => {
-        console.error('[useCollabConnection] WebSocket error:', event)
-        state.value = {
-          ...state.value,
-          error: new Error('WebSocket connection failed')
-        }
-      }
-
-      // Send local Yjs updates to server
+      openSocket(url)
+      // Send local Yjs updates to server (lib0 keeps handlers in a Set — never registered twice)
       ydoc.on('update', handleYjsUpdate)
     } catch (error) {
       console.error('[useCollabConnection] Failed to create WebSocket:', error)
@@ -242,6 +262,92 @@ export function useCollabConnection(options: UseCollabConnectionOptions): UseCol
         error: error instanceof Error ? error : new Error('Failed to connect')
       }
     }
+  }
+
+  /** Create the socket and wire its handlers; events from a replaced socket are ignored */
+  function openSocket(url: string): void {
+    const socket = new WebSocket(url)
+    socket.binaryType = 'arraybuffer'
+    ws.value = socket
+    const isCurrent = () => toRaw(ws.value) === socket
+    // The room's first binary message on a socket is its full state (#5619)
+    let awaitingRoomState = true
+
+    socket.onopen = () => {
+      if (!isCurrent()) return
+      state.value = { connected: true, synced: false, error: null }
+      reconnectAttempts = 0
+      // Re-announce this editor's caret/selection after a (re)connect
+      awareness.resend()
+    }
+
+    socket.onmessage = (event) => {
+      if (!isCurrent()) return
+      const isRoomState = awaitingRoomState && event.data instanceof ArrayBuffer
+      handleMessage(event)
+      if (!isRoomState) return
+      awaitingRoomState = false
+      sendWhatRoomLacks(socket, new Uint8Array(event.data))
+    }
+
+    socket.onclose = () => {
+      if (!isCurrent()) return
+      state.value = { ...state.value, connected: false }
+      ws.value = null
+      // Attempt reconnect unless intentionally disconnected (scheduleReconnect checks)
+      scheduleReconnect()
+    }
+
+    socket.onerror = (event) => {
+      if (!isCurrent()) return
+      console.error('[useCollabConnection] WebSocket error:', event)
+      setError('WebSocket connection failed')
+    }
+  }
+
+  /**
+   * After a reconnect, send what the room lacks (edits made while offline).
+   * Never on the first connect, so filling an empty room still works (#3983).
+   */
+  function sendWhatRoomLacks(socket: WebSocket, roomState: Uint8Array): void {
+    const isReconnect = hadRoomState
+    hadRoomState = true
+    if (!isReconnect) return
+    const diff = Y.encodeStateAsUpdate(ydoc, Y.encodeStateVectorFromUpdate(roomState))
+    // An empty update encodes as [0, 0]
+    if (diff.length > 2) socket.send(diff)
+  }
+
+  /** Is a socket already open/opening, or a token request in flight? */
+  function isConnectingOrOpen(): boolean {
+    const rs = ws.value?.readyState
+    return pending || rs === WebSocket.OPEN || rs === WebSocket.CONNECTING
+  }
+
+  /**
+   * Coming back to the tab or going back online: reconnect at once, with a fresh
+   * backoff — also after a refused token or the retry limit (#5619).
+   */
+  function onResume(): void {
+    if (intentionalDisconnect || document.visibilityState === 'hidden') return
+    if (isConnectingOrOpen()) return
+    reconnectAttempts = 0
+    stopped = false
+    connect()
+  }
+
+  function addResumeListeners(): void {
+    if (resumeListening) return
+    resumeListening = true
+    document.addEventListener('visibilitychange', onResume)
+    window.addEventListener('online', onResume)
+  }
+
+  function removeResumeListeners(): void {
+    if (!resumeListening) return
+    resumeListening = false
+    document.removeEventListener('visibilitychange', onResume)
+    window.removeEventListener('online', onResume)
   }
 
   /**
@@ -312,6 +418,7 @@ export function useCollabConnection(options: UseCollabConnectionOptions): UseCol
    * Schedule a reconnection attempt with exponential backoff
    */
   function scheduleReconnect(): void {
+    if (stopped || intentionalDisconnect) return
     if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
       state.value = {
         ...state.value,
@@ -334,6 +441,9 @@ export function useCollabConnection(options: UseCollabConnectionOptions): UseCol
    */
   function disconnect(): void {
     intentionalDisconnect = true
+    generation++
+    pending = false
+    removeResumeListeners()
 
     if (reconnectTimeout) {
       clearTimeout(reconnectTimeout)

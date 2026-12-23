@@ -82,7 +82,7 @@ Nuxt app (Cloudflare Workers)
 Since the collab worker is a different origin, session cookies aren't sent. `useCollabConnection` handles this automatically:
 
 1. Detects `collabWorkerUrl` is set (cross-origin)
-2. Fetches `/api/collab/token` from the app (same-origin, cookies sent)
+2. Fetches `/api/collab/token` from the app (same-origin, cookies sent) — on every connect, never cached
 3. Server validates session, creates HMAC-signed token
 4. Client passes token as `?token=` query param to worker WebSocket
 5. CollabRoom DO verifies HMAC signature and expiry
@@ -122,7 +122,7 @@ The `type` query parameter differentiates room types:
 - **Nitro cannot proxy WebSocket frames** — The 101 upgrade succeeds but no messages flow. Clients must connect directly to the collab worker in production.
 - **CollabRoom ships as a dedicated Worker** — the DO lives in its own standalone Worker (decoupled deploy lifecycle; the app's Nitro worker doesn't export DO classes), referenced via `script_name`.
 - **`NUXT_PUBLIC_COLLAB_WORKER_URL` is build-time** — It's baked into the client bundle. Changing it requires a rebuild. An empty value in a production build means live sync is off.
-- **Token expiry is 60 seconds** — Enough for initial connection. Reconnections auto-fetch a fresh token.
+- **Token expiry is 60 seconds** — `useCollabConnection` fetches a fresh token on every connect, including reconnects; a 400/401/403/404 from `/api/collab/token` stops retrying until the page becomes visible again or the browser goes back online.
 - **`COLLAB_TOKEN_SECRET` must match** — Both the Nuxt app and collab worker use the same secret for HMAC signing/verification.
 - **Localized content is filled once, never replaced on load** — `useCollabLocalizedContent.setContentJson` returns early when the room already has content, and builds the initial fill in a doc whose client ID is a hash of the content, so two windows filling the same empty room at once merge into one copy instead of duplicating blocks (#3983). Only an explicit `force=true` replaces content.
 
@@ -296,7 +296,7 @@ const { ydoc, yxmlFragment, provider, users } = useCollabEditor({
 
 ### useCollabConnection (Low-Level)
 
-Manages WebSocket connections with exponential backoff reconnection.
+Manages WebSocket connections with exponential backoff reconnection. One connection at a time (a newer `connect()` or `disconnect()` cancels a pending one; old sockets' events are ignored). Coming back to the tab (`visibilitychange`) or going back `online` resets the backoff and reconnects at once. After a reconnect, once the room's full state is applied, it sends only what the room lacks (`Y.encodeStateAsUpdate(ydoc, Y.encodeStateVectorFromUpdate(roomState))`); the first connect never writes (#3983) (#5619).
 
 ```typescript
 const {
