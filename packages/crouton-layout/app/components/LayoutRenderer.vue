@@ -64,6 +64,7 @@ import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
+import { useSplitterFollow, splitterShownSizes } from '../composables/useSplitterFollow'
 
 const props = withDefaults(
   defineProps<{
@@ -210,6 +211,8 @@ const shouldStack = computed(() =>
 )
 
 function onLayout(sizes: number[]) {
+  // The follow pass's own layouts (#5627) are never an edit.
+  if (follow.onLayout(sizes)) return
   if (props.node.type === 'split') emit('layoutChange', props.node, sizes)
 }
 
@@ -239,6 +242,17 @@ const stackedHug = computed<boolean[]>(() =>
 const hasHug = computed(() =>
   props.node.type === 'split' && !inPlace.value && !shouldStack.value && hugAlongAxis.value.some(Boolean),
 )
+
+// --- Follow the shown sizes (#5627) -------------------------------------------------
+// reka reads `defaultSize` only when a panel registers, so a change from outside (a removed
+// breakpoint, another width, a new tree) would leave the drawn line where it was. The
+// interactive USplitter moves its panels there through each pane slot's `resize`; folded in
+// place stays off (`PaneCollapseSync` alone moves those panes).
+const follow = useSplitterFollow({
+  shown: () => (props.node.type === 'split' ? splitterShownSizes(props.node.children) : null),
+  enabled: () => props.interactive && !inPlace.value && !shouldStack.value && !hasHug.value,
+})
+const PaneResize = follow.PaneResize
 
 // --- VIEW-mode layout (#1178, #2567) ----------------------------------------------
 // A read-only (`!interactive`) split is laid out from the declared sizing contract
@@ -640,7 +654,11 @@ const PaneCollapseSync = defineComponent({
       :ui="{ handle: rendererHandleClass(node.direction, interactive) }"
       @layout="onLayout"
     >
-      <template #pane="{ index, collapsed, collapse, expand }">
+      <template #pane="{ index, collapsed, collapse, expand, resize }">
+        <PaneResize
+          :index="index"
+          :resize="resize"
+        />
         <PaneCollapseSync
           v-if="inPlace"
           :want="childCollapsed[index]"
