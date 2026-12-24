@@ -56,6 +56,7 @@ const emit = defineEmits<{ layoutChange: [node: LayoutSplit, sizes: number[]] }>
         class="croutonpane min-h-0 min-w-0 overflow-hidden"
         :style="e.paneStyle"
       >
+        <!-- runtime-cost-ok: one renderer per layout pane (a few per split, not a data list); each pane shows a different child node (#5689) -->
         <CroutonLayoutRenderer
           :node="e.child"
           :interactive="interactive"
