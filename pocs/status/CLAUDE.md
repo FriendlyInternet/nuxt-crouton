@@ -84,7 +84,7 @@ Else it makes ONE issue: labels `type:feat` + `app:<app>` or `poc:<app>` when th
 is the marker `<!-- asked-in-claude:v1 kind=<kind> app=<app or -> -->`, then the provenance header, `## 👤 For humans` and a
 `Dedup-checked:` line. `start_work { number }` adds `plan-first` then `work-this` only to an open issue (not a PR) created by
 the token's account with the marker on its FIRST line (a trailing `\r` ignored) and none of `work-this`, `parked`,
-`status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write".
+`status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write". Never call `fetch` as a property of an object (`gh.fetchImpl(...)`): Cloudflare Workers throw "Illegal invocation" when `fetch` runs with a non-global `this`; take it into a local first (`const { fetchImpl } = gh`). The test fake in `tests/ask-work-core.test.ts` enforces this (#5678).
 A connection registered while the scope was `logs` is refused with `invalid_scope` when it asks for `status`; remove the connector in the Claude app and add it again.
 Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
 `isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.

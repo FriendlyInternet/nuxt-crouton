@@ -120,6 +120,16 @@ function onLayout(sizes: number[]) {
         :class="groupColor(groupIndex)"
       />
       <UBadge size="sm" variant="subtle" color="neutral" data-testid="pane-label">{{ def?.name || node.blockId }}</UBadge>
+      <!-- Folded at the shown width (#5628): the pane stays drawn, with a badge -->
+      <UBadge
+        v-if="node.blockId && editor.folded?.value.includes(node.blockId)"
+        size="sm"
+        variant="subtle"
+        color="warning"
+        data-testid="pane-folded"
+      >
+        {{ t('layout.block.folded') }}
+      </UBadge>
     </div>
 
     <!-- Drop zones (only while dragging from the palette; shared with the nested pane) -->

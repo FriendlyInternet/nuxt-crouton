@@ -14,6 +14,7 @@ import type { LayoutBreakpoint, LayoutNode, LayoutTree } from '@fyit/crouton-cor
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import Layout from '../Layout.vue'
 import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
+import { pointsOf } from '../../utils/layout-sizes'
 
 const blocks: CroutonLayoutBlockRegistry = {
   counter: { id: 'counter', name: 'Counter', description: '', icon: '', component: 'TestCounter' },
@@ -41,14 +42,18 @@ afterEach(() => {
 
 const leaf = (blockId: string, source?: string): LayoutNode => ({ type: 'leaf', blockId, ...(source ? { source } : {}) })
 const split = (...children: LayoutNode[]): LayoutNode => ({ type: 'split', direction: 'horizontal', children })
+const sized = (n: LayoutNode, defaultSize: number): LayoutNode => ({ ...n, defaultSize })
 
 describe('CroutonLayout inline edit (#4762)', () => {
-  it('a resize emits a tree with the same breakpoints and sources', () => {
+  // Changed on purpose (#5628): a resize now counts at ONE width. The width is not measured
+  // here (happy-dom: 0), so it goes to the base — the widest checkpoint — and the main root
+  // (the narrowest version) and the points stay as they were.
+  it('a resize at the base changes the widest checkpoint only, keeping the points and sources', () => {
     let api: LayoutEditApi | undefined
     const EditorPane = defineComponent({ setup() { api = inject(LAYOUT_EDIT_KEY); return () => h('div') } })
     const breakpoints: LayoutBreakpoint[] = [
       { minWidth: 480, label: 'Medium', collapsed: ['counter'] },
-      { minWidth: 720, collapsed: [], root: leaf('counter', 'test') },
+      { minWidth: 720, collapsed: [], root: split(sized(leaf('counter', 'test'), 40), sized(leaf('counter', 'test'), 60)) },
     ]
     const sources = { test: { options: { start: 3 } } }
     const model: LayoutTree = { renderer: 'panes', root: split(leaf('counter', 'test'), leaf('counter', 'test')), breakpoints, sources }
@@ -58,14 +63,15 @@ describe('CroutonLayout inline edit (#4762)', () => {
         stubs: { CroutonLayoutEditorPane: EditorPane, UBadge: true, UButton: true, UIcon: true, UFormField: true, USwitch: true, UInputNumber: true, USelect: true, UInput: true },
       },
     })
+    const before = pointsOf(model)
     api!.resize([], [30, 70])
     const emitted = w.emitted('update:modelValue')!.at(-1)![0] as LayoutTree
-    expect(emitted.breakpoints).toEqual([
-      { minWidth: 480, label: 'Medium', collapsed: ['counter'] },
-      { minWidth: 720, collapsed: [], root: leaf('counter', 'test') },
-    ])
+    const widest = emitted.breakpoints!.at(-1)!
+    expect((widest.root as { children: LayoutNode[] }).children.map(c => c.defaultSize)).toEqual([30, 70])
+    expect(emitted.root).toEqual(model.root)
+    expect(pointsOf(emitted)).toEqual(before)
+    expect(emitted.breakpoints!.find(b => b.minWidth === 480)?.collapsed).toEqual(['counter'])
     expect(emitted.sources).toEqual({ test: { options: { start: 3 } } })
-    expect((emitted.root as { children: LayoutNode[] }).children[0]!.defaultSize).toBe(30)
   })
 
   it('(#5015 S2) an inline edit keeps `foldedOpen: \'page\'`; a tree without it emits none', () => {

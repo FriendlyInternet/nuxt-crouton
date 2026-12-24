@@ -13,6 +13,18 @@
  *   • a live viability badge (every block ≥ its `minWidth` at the target widths),
  *   • a preview toggle that renders the read-only result.
  *
+ * At one width (#5628): the box draws the layout as it is at the shown width
+ * (`resolveLayoutAtWidth(prepareTiers(toEditorBands(tree)), width).root` — same paths and
+ * leaves as `root`, only the sizes differ). `startWidth(own, points)` picks that width from
+ * the measured canvas area: under 480 its own width (an edit counts up to 479, or the
+ * point at or above it), otherwise 960 or more, scaled down to fit (an edit changes the
+ * base). « Tailles » opens the shared width slider (`LayoutWidthSlider` +
+ * `LayoutPointControls`); a splitter drag goes through `useLayoutWidthEdit.onResize`, so
+ * one drag is one edit (#5575) and adding, removing, a group or store-scope change and
+ * the first measurement author nothing (`ignoreReflow`). « Aperçu » draws
+ * `CroutonLayoutResponsiveRenderer` at the same width. The frame is `canvasHeight` high
+ * (or fills its parent), scaled with a transform inside an `overflow-clip` box.
+ *
  * The `LayoutTree` is the single source of truth: every gesture is a pure
  * transform from `utils/layout-edit`, and the result is emitted via v-model so
  * the owner can persist it (see `useCroutonLayoutStore`). The persisted tree is
@@ -20,18 +32,21 @@
  * config is sanitized at render.
  */
 import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
 import type { LayoutTree, LayoutNode, LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
 import {
   removeNode,
-  applySizes,
   setConfig,
   getNode,
   type NodePath,
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
-import { editEverySize, rewriteUnchanged } from '../utils/layout-sizes'
+import { editEverySize, pointsOf, rewriteUnchanged } from '../utils/layout-sizes'
+import { startWidth } from '../utils/layout-start-width'
+import { WIDTH_BASE, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
+import LayoutWidthSlider from './LayoutWidthSlider.vue'
+import LayoutPointControls from './LayoutPointControls.vue'
 import { collectDrawnLayoutStores, liftNestedSources, withDefaultSource } from '../utils/layout-sources'
 import {
   dropWithGroup,
@@ -71,6 +86,11 @@ const props = withDefaults(
     palette?: boolean
     /** While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). */
     inserterActive?: boolean
+    /**
+     * The canvas height as CSS text (`480px`, `max(320px, 90svh)`) (#5628). The scaled box
+     * is `calc(<canvasHeight> * scale)` high. Omitted: the frame fills its parent.
+     */
+    canvasHeight?: string
   }>(),
   { modelValue: null, editable: true, targetWidths: () => [1280, 768, 375], palette: true, inserterActive: false },
 )
@@ -119,10 +139,31 @@ watch(
   },
 )
 
+/** Our own last emit — so a `modelValue` that is NOT it (an outside change) ends a drag (#5575). */
+let lastEmitted: LayoutTree | null = null
+
 function apply(next: LayoutNode | null) {
   root.value = next
-  emit('update:modelValue', next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value, exactBreakpoints.value) : null)
+  const tree = next ? withTreeExtras(next, sources.value, breakpoints.value, foldedOpen.value, exactBreakpoints.value) : null
+  lastEmitted = tree
+  emit('update:modelValue', tree)
 }
+
+/** A whole tree from the width rules (#5628): it takes over `root`, `breakpoints` and `exactBreakpoints`. */
+function emitTree(t: LayoutTree) {
+  root.value = t.root
+  breakpoints.value = t.breakpoints
+  exactBreakpoints.value = t.exactBreakpoints
+  lastEmitted = t
+  emit('update:modelValue', t)
+}
+
+/** The tree being edited, with every extra (never emitted by itself). */
+const editorTree = computed<LayoutTree | null>(() =>
+  root.value
+    ? withTreeExtras(root.value, sources.value, breakpoints.value, foldedOpen.value, exactBreakpoints.value)
+    : null,
+)
 
 /**
  * Run the same structural edit (add, remove) on every size's widths (#5560), so the
@@ -158,6 +199,88 @@ const groups = computed(() => layoutGroups(filledRoot.value))
 const groupIndex = computed(() => new Map(groups.value.map((src, i) => [src, i])))
 provide(LAYOUT_GROUPS_KEY, groupIndex)
 
+// ---- One width at a time (#5628) ------------------------------------------
+/** Read by the width rules while there is no layout; never emitted (no pane, no resize). */
+const EMPTY_TREE: LayoutTree = { renderer: 'panes', root: { type: 'leaf', blockId: '' } }
+// The area AROUND the frame is measured, never the frame itself; rounded down.
+const areaRef = ref<HTMLElement | null>(null)
+const { width: areaW } = useElementSize(areaRef)
+const own = computed(() => Math.floor(areaW.value))
+const treePoints = computed(() => (editorTree.value ? pointsOf(editorTree.value) : []))
+const start = computed(() => startWidth(own.value, treePoints.value))
+// « Tailles »: while open, the slider's width is shown and edited. Opening, sliding and
+// closing emit nothing.
+const sliderOpen = ref(false)
+const sliderWidth = ref(WIDTH_BASE)
+function toggleSizes() {
+  if (!sliderOpen.value) sliderWidth.value = start.value.edit
+  sliderOpen.value = !sliderOpen.value
+}
+const shownWidth = computed(() => (sliderOpen.value ? sliderWidth.value : start.value.shown))
+const editWidth = computed(() => (sliderOpen.value ? sliderWidth.value : start.value.edit))
+
+const {
+  points,
+  pointHere,
+  range,
+  panelText,
+  resolved,
+  onResize,
+  movePointTo,
+  removePointHere,
+  startDrag,
+  ignoreReflow,
+} = useLayoutWidthEdit({
+  tree: () => editorTree.value ?? EMPTY_TREE,
+  shownWidth: () => shownWidth.value,
+  editWidth: () => editWidth.value,
+  modelValue: () => props.modelValue,
+  lastEmitted: () => lastEmitted,
+  update: emitTree,
+})
+
+/** What the box draws: the layout at the shown width (same paths and leaves as `root`). */
+const shownRoot = computed<LayoutNode | null>(() => (root.value ? resolved.value.root : null))
+
+// The frame is the shown width, scaled down when the area is narrower (no transform at 1).
+const scale = computed(() => (areaW.value > 0 ? Math.min(1, areaW.value / shownWidth.value) : 1))
+const clipStyle = computed(() => ({
+  width: `${shownWidth.value * scale.value}px`,
+  height: props.canvasHeight ? `calc(${props.canvasHeight} * ${scale.value})` : '100%',
+}))
+const frameStyle = computed(() => ({
+  width: `${shownWidth.value}px`,
+  height: props.canvasHeight ?? (scale.value === 1 ? '100%' : `calc(100% / ${scale.value})`),
+  ...(scale.value < 1 ? { transform: `scale(${scale.value})`, transformOrigin: 'top left' } : {}),
+}))
+
+/** The line above the box: which width you see. */
+const lineText = computed(() => {
+  if (!sliderOpen.value) {
+    return start.value.shown < 480
+      ? t('layout.block.widthOwn', { width: start.value.edit })
+      : t('layout.block.widthBase', { width: start.value.shown })
+  }
+  const shown = t('layout.block.widthShown', { width: shownWidth.value })
+  const tag = scale.value < 1
+    ? t('layout.block.widthScaled')
+    : shownWidth.value >= WIDTH_BASE
+      ? t('layout.block.widthBaseTag')
+      : t('layout.block.widthPoints', { count: points.value.length })
+  return `${shown} · ${tag}`
+})
+/** What a change does here — without folding, which this box cannot do. */
+const lineHint = computed(() =>
+  pointHere.value == null && editWidth.value < WIDTH_BASE
+    ? t('layout.block.makePointLine', { width: editWidth.value })
+    : panelText.value,
+)
+/** The number field moved the point: the slider follows it. */
+function onMovePoint(v: number) {
+  const p = movePointTo(v)
+  if (p != null) sliderWidth.value = p
+}
+
 // ---- Edit API (provided to every editor pane) -----------------------------
 const dragging = ref(false)
 const selectedPath = ref<string | null>(null)
@@ -169,7 +292,11 @@ const wide = useMediaQuery('(min-width: 1024px)')
 const editApi: LayoutEditApi = {
   dragging,
   selectedPath,
+  // The blocks folded at the shown width: their panes stay drawn with a badge.
+  folded: computed(() => resolved.value.collapsed),
   drop(path, blockId, edge) {
+    // A new block makes the splitter reflow; that is not a drag.
+    ignoreReflow()
     const saved = savedById.value.get(blockId)
     if (saved) {
       // `apply`, not `applyEdit`: `placeSavedBlock` already dropped the keys whose groups left.
@@ -184,12 +311,14 @@ const editApi: LayoutEditApi = {
     applyEdit(dropWithGroup(root.value, path, blockId, edge, getBlock(blockId), storeFeeds, selected))
   },
   remove(path) {
+    ignoreReflow()
     editBreakpoints(r => removeNode(r, path))
     applyEdit(removeNode(root.value, path))
     selectedPath.value = null
   },
+  // A drag counts at the edit width (#5628): the base on a laptop, a point on a phone.
   resize(path, sizes) {
-    if (root.value) apply(applySizes(root.value, path, sizes))
+    onResize(path, sizes)
   },
   select(path) {
     if (!wide.value) {
@@ -335,6 +464,7 @@ const joinableGroups = computed(() =>
 
 function moveSelectedTo(source: string) {
   if (!root.value || selectedPath.value === null) return
+  ignoreReflow()
   applyEdit(setLeafSource(root.value, parsePathKey(selectedPath.value), source))
 }
 function startNewGroup() {
@@ -421,6 +551,8 @@ const editorStores = computed(() =>
 )
 // Keyed by options too: the scope reads its stores once, and a group setting changes them.
 const storesKey = computed(() => JSON.stringify(editorStores.value))
+// A rebuilt store scope remounts the panes; their splitter's reflow is not a drag.
+watch(storesKey, () => ignoreReflow())
 </script>
 
 <template>
@@ -501,40 +633,114 @@ const storesKey = computed(() => JSON.stringify(editorStores.value))
         </p>
       </aside>
 
-      <!-- Canvas -->
-      <div class="relative min-h-0 min-w-0 flex-1">
-        <!-- Preview -->
-        <CroutonLayoutRenderer v-if="previewing && root" :node="root" />
-
-        <!-- Empty drop target -->
+      <!-- Canvas: the width line, then the box at one width (#5628) -->
+      <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <!-- Which width you see; « Tailles » opens the slider for the other widths -->
         <div
-          v-else-if="!root"
-          data-testid="empty-drop"
-          class="flex h-full w-full items-center justify-center p-6"
-          @dragover="allowDrop"
-          @drop="onEmptyDrop"
+          v-if="root && !previewing"
+          data-testid="layout-width-line"
+          class="flex shrink-0 flex-col gap-2 border-b border-default px-3 py-2"
         >
-          <div
-            class="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-default px-10 py-12 text-center text-sm text-muted transition-colors"
-            :class="dragging ? 'border-primary bg-primary/5 text-primary' : ''"
-          >
-            <UIcon name="i-lucide-layout-template" class="size-8" />
-            <span>{{ t('layout.block.dropHere') }}</span>
+          <div class="flex items-center gap-2">
+            <UIcon
+              :name="shownWidth < 480 ? 'i-lucide-smartphone' : 'i-lucide-laptop'"
+              class="size-4 shrink-0 text-muted"
+            />
+            <span
+              class="min-w-0 truncate text-xs text-muted"
+              data-testid="layout-width-text"
+            >{{ lineText }}</span>
+            <div class="flex-1" />
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-ruler"
+              data-testid="layout-sizes-toggle"
+              :aria-expanded="sliderOpen"
+              @click="toggleSizes"
+            >
+              {{ t('layout.block.sizes') }}
+            </UButton>
           </div>
+          <template v-if="sliderOpen">
+            <!-- Shortcuts and ruler: one row on a wide box -->
+            <div class="flex flex-col gap-2 @2xl:flex-row @2xl:items-end [&>*]:min-w-0 @2xl:[&>*]:flex-1">
+              <LayoutWidthSlider
+                v-model:width="sliderWidth"
+                :points="points"
+                :point-here="pointHere"
+                :range="range"
+              />
+            </div>
+            <LayoutPointControls
+              :text="lineHint"
+              :point="pointHere"
+              @move="onMovePoint"
+              @remove="removePointHere"
+            />
+          </template>
         </div>
 
-        <!-- Editable tree holding a saved block: its preview reads the box's data (#5338) -->
-        <!-- runtime-cost-ok: storesKey changes only when a group or a group setting changes; the store scope reads its stores once, so it must rebuild -->
-        <CroutonLayoutStoreScope
-          v-else-if="hasNested"
-          :key="storesKey"
-          :stores="editorStores"
+        <!-- The area around the frame: measured for the starting width and the scale -->
+        <div
+          ref="areaRef"
+          class="relative min-h-0 min-w-0 flex-1"
         >
-          <CroutonLayoutEditorPane :node="root" :path="[]" />
-        </CroutonLayoutStoreScope>
+          <!-- The scaled box: overflow-clip, so tapping a lower block never scrolls it -->
+          <div
+            data-testid="layout-clip"
+            class="overflow-clip"
+            :style="clipStyle"
+          >
+            <!-- The frame: the shown width, scaled to fit; one drag is one edit (#5575) -->
+            <div
+              data-testid="layout-frame"
+              class="@container"
+              :style="frameStyle"
+              @pointerdown.capture="startDrag"
+            >
+              <!-- Preview: the shown width's version -->
+              <CroutonLayoutResponsiveRenderer
+                v-if="previewing && editorTree"
+                :tree="editorTree"
+                :width="shownWidth"
+                :interactive="false"
+                bounded
+              />
 
-        <!-- Editable tree -->
-        <CroutonLayoutEditorPane v-else :node="root" :path="[]" />
+              <!-- Empty drop target -->
+              <div
+                v-else-if="!root"
+                data-testid="empty-drop"
+                class="flex h-full w-full items-center justify-center p-6"
+                @dragover="allowDrop"
+                @drop="onEmptyDrop"
+              >
+                <div
+                  class="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-default px-10 py-12 text-center text-sm text-muted transition-colors"
+                  :class="dragging ? 'border-primary bg-primary/5 text-primary' : ''"
+                >
+                  <UIcon name="i-lucide-layout-template" class="size-8" />
+                  <span>{{ t('layout.block.dropHere') }}</span>
+                </div>
+              </div>
+
+              <!-- Editable tree holding a saved block: its preview reads the box's data (#5338) -->
+              <!-- runtime-cost-ok: storesKey changes only when a group or a group setting changes; the store scope reads its stores once, so it must rebuild -->
+              <CroutonLayoutStoreScope
+                v-else-if="hasNested"
+                :key="storesKey"
+                :stores="editorStores"
+              >
+                <CroutonLayoutEditorPane :node="shownRoot!" :path="[]" />
+              </CroutonLayoutStoreScope>
+
+              <!-- Editable tree -->
+              <CroutonLayoutEditorPane v-else :node="shownRoot!" :path="[]" />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

@@ -886,6 +886,8 @@ defineExpose({
           class="size-6 animate-spin text-muted"
         />
       </div>
+      <!-- The scroll area keeps a stable scrollbar gutter (#5628): a layout box's height follows
+           its width, so with a classic scrollbar the page could otherwise flip between two widths forever. -->
       <UEditor
         ref="ueditorRef"
         v-slot="{ editor, handlers }"
@@ -902,7 +904,7 @@ defineExpose({
         :aria-hidden="editorAriaHidden"
         :ui="{
           root: 'h-full flex flex-col',
-          content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
+          content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto [scrollbar-gutter:stable]'
         }"
         @create="handleEditorCreate as any"
         @update="handleEditorUpdate as any"
