@@ -86,12 +86,22 @@ function validate(formState: Partial<typeof state>): FormError[] {
     errors.push({ name: 'email', message: t('errors.invalidEmail') })
   }
 
-  if (formState.image && !/^(https?|blob):\/\//.test(formState.image)) {
+  if (formState.image && !/^(https?:\/\/|\/images\/)/.test(formState.image)) {
     errors.push({ name: 'image', message: t('account.avatarInvalidUrl') })
   }
 
   return errors
 }
+
+// Preview bound to CroutonImageUpload. The component writes a temporary
+// `blob:` address into its model on crop; the no-op setter throws that away so
+// the form only ever holds the stored address (same pattern as the team logo).
+const imagePreview = computed({
+  get: () => state.image || undefined,
+  set: () => {}
+})
+
+const isUploadingAvatar = ref(false)
 
 // Handle avatar file upload
 async function handleAvatarUpload(file: File | null) {
@@ -99,19 +109,25 @@ async function handleAvatarUpload(file: File | null) {
     state.image = ''
     return
   }
+  isUploadingAvatar.value = true
   try {
     const formData = new FormData()
     formData.append('file', file)
-    const result = await $fetch<{ url: string }>('/api/upload-image', {
+    // /api/upload-image returns the blob pathname; images are served at /images/<pathname>
+    const result = await $fetch<{ pathname?: string }>('/api/upload-image', {
       method: 'POST',
       body: formData
     })
-    if (result?.url) {
-      state.image = result.url
+    if (result?.pathname) {
+      state.image = `/images/${result.pathname}`
+    } else {
+      notify.error(t('account.uploadFailed'), { description: t('account.failedToUploadAvatar'), target: 'toast' })
     }
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : t('account.failedToUploadAvatar')
     notify.error(t('account.uploadFailed'), { description: message, target: 'toast' })
+  } finally {
+    isUploadingAvatar.value = false
   }
 }
 
@@ -126,7 +142,8 @@ async function onSubmit(event: FormSubmitEvent<typeof state>) {
     // Update name and image
     const result = await requireAuthClient().updateUser({
       name: event.data.name,
-      image: event.data.image || undefined
+      // null clears a removed photo; better-auth ignores undefined
+      image: event.data.image ? event.data.image : null
     })
 
     if (result.error) {
@@ -197,9 +214,9 @@ function resetForm() {
       >
         <div class="flex items-center gap-4">
           <CroutonImageUpload
-            v-model="state.image"
+            v-model="imagePreview"
             :crop="{ aspectRatio: 1, circular: true }"
-            class="size-20 !rounded-full [&_button]:!rounded-full [&_button]:!h-20"
+            class="size-20 !rounded-full [&>button]:!rounded-full [&>button]:!h-20"
             @file-selected="handleAvatarUpload"
           />
           <div class="flex-1 min-w-0">
@@ -261,7 +278,7 @@ function resetForm() {
       <div class="flex justify-end gap-3">
         <UButton
           variant="ghost"
-          :disabled="isLoading || !hasChanges"
+          :disabled="isLoading || !hasChanges || isUploadingAvatar"
           @click="resetForm"
         >
           {{ t('common.reset') }}
@@ -269,7 +286,7 @@ function resetForm() {
         <UButton
           type="submit"
           :loading="isLoading"
-          :disabled="!hasChanges"
+          :disabled="!hasChanges || isUploadingAvatar"
         >
           {{ t('common.saveChanges') }}
         </UButton>
