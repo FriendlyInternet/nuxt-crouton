@@ -141,6 +141,19 @@ logged and the webhook still answers 202. Red-check badge: a completed `workflow
 row's `prHeadSha` is the run's head sets `checksRed` (`failure` → true, `success` → false, anything else unchanged)
 and `checksSha`; it never marks dirty. The sync can't repair a missed `workflow_run` (it makes no extra reads).
 
+## Map data
+
+The data for the Map tab (#5704; rules in `server/utils/map-core.ts`). The card sync stores one KV snapshot per team
+(`status-map:<teamId>`, `writeMap` in `cards-sync-run.ts`) built from the full open-issue list plus the chat claims,
+only when the label lists (`complete`), the open list (not `null`) and the claims (not `null`) all read OK — otherwise
+the old snapshot stays. It makes no extra GitHub read; the KV store is passed in by both callers (endpoint and clock).
+Per open issue (PRs dropped): `parent` from `parent_issue_url` (a closed parent → `parent: null` + `closedParent`),
+`blockedBy` from `Blocked-by:` lines (`scripts/lib/parse-blockers.mjs`, open numbers only), epic `progress` from
+`sub_issues_summary`, reduced labels, `chat` (a `CHAT_COLORS` name or null) + `chatId` from `claimsByTicket`, and `work`
+(false with no `type:*` and no `epic` label — kept, so the tab can count hidden ones). `GET /api/status/map` is
+owner-only, reads KV + D1 only, and joins `stage`/`checksRed` (`boardView`), `prNumber` (the row) and `prDraft` (the
+snapshot's `draftPrs`); before the first sync it answers `data: null` plus a text, never a 500.
+
 ## Clock
 
 The Worker's cron (`*/10 * * * *`, in `env.staging.triggers` of `wrangler.jsonc` only, so PR previews and
