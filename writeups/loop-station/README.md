@@ -71,8 +71,15 @@ How many PRs were good at their first build review, week by week.
 
 ```json
 { "readUntil": "<ISO time the last read started>",
-  "rows": [ { "pr": 2981, "ts": "2026-10-28T19:29:02Z", "verdict": "no-go" } ] }
+  "rows": [ { "pr": 2981, "ts": "2026-10-28T19:29:02Z", "verdict": "no-go", "failed": ["5", "6"] } ],
+  "sentBack": [ { "n": 5682, "ts": "2026-12-24T10:00:00Z" } ] }
 ```
+
+- **`failed`** (#5682): on a `no-go` row, the ids of the ❌ checklist items (1–7) of that first
+  review. `go` rows have no `failed` key.
+- **`sentBack`** (#5682): one `{ n, ts }` per owner comment that sent work back — a line starting
+  `**Worker:**`, or a comment starting `not ok`. "By the owner" is checked with `isOwner`
+  (`scripts/lib/owner.mjs`; Bot accounts never count). Deduplicated on `n` + `ts`.
 
 - **Rule:** a PR counts once, by the first `go` or `no-go` our bots gave it, in the week
   (Mon–Sun UTC) of that answer. `needs-owner` is skipped; the next answer counts. A week is
@@ -107,4 +114,37 @@ How many runs each step had per week, how many stored their tokens, and the medi
 
 ```bash
 node scripts/run-tokens.mjs --records-dir <dir> [--out <file>]   # exits 1 on an empty/missing dir
+```
+
+## `epic-blocks.json` — numbers per 10 finished epics (#5682)
+
+The pipeline's numbers per group of 10 finished epics, because weeks can't be compared (one had
+5 finished epics, another 24).
+
+```json
+{ "periods": [ { "n": 9, "from": "2026-12-15T13:45:59Z", "to": "2026-12-18T07:52:09Z",
+    "epics": [5456], "reviewed": 87, "approved": 65, "failed": { "6": 15 },
+    "runs": 765, "repair": 154,
+    "repairBy": { "revise": 73, "fix-ci": 41, "conflict": 5, "ticket-revise": 35 },
+    "sentBack": 37, "tickets": { "count": 0, "median": null },
+    "stages": [ { "stage": "plan", "runs": 3, "withTokens": 0, "median": null } ],
+    "tokens": null } ] }
+```
+
+- **Rule:** a finished epic is an issue labelled `epic`, closed as `completed`. From 2 Nov 2026
+  00:00 UTC they are sorted by closing time, then number, and cut in groups of 10. A period runs
+  from the previous `to` (excluded) to its tenth epic's closing time (included); a leftover group
+  of fewer than 10 is not a period yet. `reviewed`/`approved`/`failed`/`sentBack` come from
+  `first-reviews.json`; `runs`/`repair`/`repairBy`/`stages`/`tokens` from the run records (by
+  `ended_at`, else `ts`). `tickets` = the median tokens of the finished tickets in the period
+  that had a `work` run and whose first run started at or after 22 Dec 2026 08:00 UTC.
+- A period is saved only once `first-reviews.json` was read past its `to`, and a saved period is
+  **never rewritten** — its epics never count again, also when one is reopened. A number that was
+  not measured is `null`, never 0. Times are compared as dates, never as text.
+- **Who writes it:** the `findings` job in `weekly.yml`, every Monday, through `data-pr.sh`, with
+  the new `first-reviews.json` from the local `data/loop-station-first-reviews` branch.
+
+```bash
+node scripts/epic-blocks.mjs --records-dir <dir> --first-reviews <file> [--out <file>]
+# needs GH_TOKEN + GITHUB_REPOSITORY; exits 1 without writing on bad input or a failed gh call
 ```

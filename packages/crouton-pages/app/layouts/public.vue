@@ -35,6 +35,9 @@ const navPillHidden = computed(() => isSinglePage.value || pageChrome.value.hide
 const isEditing = useState<boolean>('pageEditing', () => false)
 const editingPageId = useState<string | null>('editingPageId', () => null)
 
+// An edit panel (crouton form panel or the page drawer) is open → messages show in the status bar (#5685)
+const editPanelOpen = usePublicEditPanelOpen()
+
 // Responsive: hide tree on mobile
 const isDesktop = useMediaQuery('(min-width: 1024px)')
 
@@ -193,6 +196,13 @@ const mainClasses = computed(() => {
 
     <!-- Floating navigation -->
     <CroutonPagesNav />
+
+    <!-- While an edit panel is open, messages show in the status bar, in #teleports so it draws over the panel (#5685; admin does the same, #5077/#5193) -->
+    <ClientOnly>
+      <Teleport v-if="editPanelOpen" to="#teleports">
+        <LazyCroutonStatusBar />
+      </Teleport>
+    </ClientOnly>
 
     <!-- Page content (attributes only: applyLayoutClasses overwrites className) -->
     <main id="main-content" ref="mainRef" tabindex="-1" :class="mainClasses">
