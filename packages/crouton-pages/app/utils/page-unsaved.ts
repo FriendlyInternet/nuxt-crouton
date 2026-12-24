@@ -118,11 +118,24 @@ function isDoc(value: unknown): value is Json {
   return isObject(value) && value.type === 'doc'
 }
 
+function isEmptyParagraph(node: CanonicalNode | undefined): boolean {
+  return !!node && node.type === 'paragraph' && !node.content
+}
+
+/**
+ * Without ONE empty paragraph at the very end (#5660): the editor always adds one after a
+ * last block that isn't a paragraph (a list, an image), so the live copy has it and the
+ * saved text may not. Only the last one, and only when other blocks precede it.
+ */
+function withoutTrailingEmptyParagraph(content: CanonicalNode[]): CanonicalNode[] {
+  return content.length > 1 && isEmptyParagraph(content[content.length - 1]) ? content.slice(0, -1) : content
+}
+
 /** The doc's real blocks, or undefined for a non-doc or an empty page. */
 function docContent(value: unknown): CanonicalNode[] | undefined {
   if (!isDoc(value)) return undefined
   const content = canonicalChildren(value.content)
-  return content && !isOnlyEmptyParagraph(content) ? content : undefined
+  return content && !isOnlyEmptyParagraph(content) ? withoutTrailingEmptyParagraph(content) : undefined
 }
 
 /** Content (a TipTap doc, its JSON string, or null) in the shape the live doc returns. */
