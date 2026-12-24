@@ -13,7 +13,7 @@
  *    renderer free of breakpoint knowledge.
  */
 import { computed, type ComputedRef, type InjectionKey, type MaybeRefOrGetter, type Ref, toValue } from 'vue'
-import type { LayoutCollapseStyle, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutCollapseStyle, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { partitionCollapsed, resolveLayoutAtWidth, type CollapsedPane, type LayoutTierPlan, type ResolvedLayout } from '../utils/layout-responsive'
 
 /** Injected variant map (`blockId` → variant) for the breakpoint in view. */
@@ -51,6 +51,23 @@ export const LAYOUT_CONTAINER_WIDTH_KEY: InjectionKey<Ref<number> | ComputedRef<
  * frame sets it; absent ⇒ false.
  */
 export const LAYOUT_INERT_BLOCKS_KEY: InjectionKey<Ref<boolean> | ComputedRef<boolean>> = Symbol('crouton-layout-inert-blocks')
+
+/**
+ * Buttons at ONE given width (#5689) — provided by `CroutonLayoutResponsiveRenderer` when it
+ * has a `width` (the editors' frame) and some leaf is a button there. The published band plan
+ * (`LAYOUT_TIER_PLAN_KEY`) is not used on that path: the width is known, so a split decides
+ * block-or-button per child from this one list and draws it with plain inline styles.
+ * Absent / null ⇒ unchanged.
+ */
+export interface LayoutWidthButtonsContext {
+  /** `resolved.buttons` at this width (raw ids — match per leaf with `isLeafButton`). */
+  buttons: string[]
+  /** `resolved.collapsed` at this width (folded wins). */
+  collapsed: string[]
+  /** Each drawn node's width at this width (`nodeWidthsAt`) — is a split below its stack width? */
+  widths: Map<LayoutNode, number>
+}
+export const LAYOUT_WIDTH_BUTTONS_KEY: InjectionKey<ComputedRef<LayoutWidthButtonsContext | null>> = Symbol('crouton-layout-width-buttons')
 
 /**
  * In-place collapse context (WS6, #875) — provided by `CroutonLayoutResponsiveRenderer`

@@ -53,19 +53,23 @@ import {
   isSubtreeAway,
   isSubtreeCollapsed,
   partitionCollapsed,
+  widthBandPlan,
   splitStackAt,
   stackClass,
   tierVisibleChildren,
   type HoistedButton,
 } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
+import LayoutWidthSplit, { type LayoutWidthSplitEntry } from './LayoutWidthSplit.vue'
 import {
   LAYOUT_VARIANTS_KEY,
   LAYOUT_COLLAPSE_KEY,
   LAYOUT_CONTAINER_WIDTH_KEY,
   LAYOUT_TIER_PLAN_KEY,
   LAYOUT_INERT_BLOCKS_KEY,
+  LAYOUT_WIDTH_BUTTONS_KEY,
   type LayoutTierPlanContext,
+  type LayoutWidthButtonsContext,
 } from '../composables/useCroutonLayoutResponsive'
 import { LAYOUT_RENDER_CONTEXT_KEY, type LayoutRenderContext } from '../composables/useCroutonLayoutRenderContext'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
@@ -187,7 +191,7 @@ const measureRef = ref<HTMLElement | null>(null)
 const groupRef = ref<HTMLElement | ComponentPublicInstance | null>(null)
 // A plain ref on the VIEW-mode grid wrapper so FLIP can find its `[data-crouton-pane]` children
 // (#1178 view path). Deliberately NOT `groupRef` — it must never reach `useElementSize` (no RO).
-const viewGridRef = ref<HTMLElement | null>(null)
+const viewGridRef = ref<HTMLElement | ComponentPublicInstance | null>(null)
 const { width: groupWidth, height: groupHeight } = useElementSize(measureRef)
 const minWidthFor = computed(() => minWidthResolver(blocks.value))
 
@@ -217,6 +221,11 @@ const shouldStack = computed(() =>
   && !inPlace.value
   && splitStacks(props.node, basisWidth.value, minWidthFor.value),
 )
+
+/** A nested split was resized: pass it up unchanged. */
+function relayLayout(node: LayoutSplit, sizes: number[]) {
+  emit('layoutChange', node, sizes)
+}
 
 function onLayout(sizes: number[]) {
   // The follow pass's own layouts (#5627) are never an edit.
@@ -258,7 +267,7 @@ const hasHug = computed(() =>
 // place stays off (`PaneCollapseSync` alone moves those panes).
 const follow = useSplitterFollow({
   shown: () => (props.node.type === 'split' ? splitterShownSizes(props.node.children) : null),
-  enabled: () => props.interactive && !inPlace.value && !shouldStack.value && !hasHug.value,
+  enabled: () => props.interactive && !inPlace.value && !widthSplit.value && !shouldStack.value && !hasHug.value,
 })
 const PaneResize = follow.PaneResize
 
@@ -286,6 +295,42 @@ const childSizings = computed(() =>
   props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value)) : [],
 )
 const viewHorizontal = computed(() => props.node.type === 'split' && props.node.direction === 'horizontal')
+
+// --- Buttons at a given `width` (#5689) -------------------------------------------
+// The editors draw a layout at a chosen width (« Aperçu », the full-screen editor); the
+// responsive renderer then provides that width's button list (no band plan, no container).
+// A split with a child that is only buttons there draws, per child, its buttons (if away)
+// or its pane — never both — with the view styles in their no-plan form, `bounded` on. Below
+// its own stack width it is a column whose buttons keep their height and place (the
+// published page's `stackedButtonCss`, here as plain inline styles). Null ⇒ unchanged.
+const widthCtx = inject(LAYOUT_WIDTH_BUTTONS_KEY, computed<LayoutWidthButtonsContext | null>(() => null))
+/** Per child: the buttons drawn in its place at this width (`[]` = it draws itself). */
+const widthChildButtons = computed<HoistedButton[][]>(() => {
+  const ctx = widthCtx.value
+  if (!ctx || props.node.type !== 'split') return []
+  const plan = widthBandPlan(ctx)
+  return props.node.children.map(c => hoistedButtons(c, plan))
+})
+const widthSplit = computed(() => widthChildButtons.value.some(b => b.length > 0))
+/** Per child: drawn as nothing of its own at this width (its buttons stand in for it). */
+const widthAway = computed<boolean[]>(() => {
+  const ctx = widthCtx.value
+  if (!widthSplit.value || !ctx || props.node.type !== 'split') return []
+  const c = new Set(ctx.collapsed)
+  const b = new Set(ctx.buttons)
+  return props.node.children.map(ch => isSubtreeAway(ch, c, b))
+})
+/** A horizontal button split below its own stack width → a column (buttons stay in view). */
+const widthStacked = computed(() => {
+  if (!widthSplit.value || !viewHorizontal.value) return false
+  const w = widthCtx.value?.widths.get(props.node) ?? injectedWidth.value
+  return w < viewStackThreshold.value
+})
+/** Template branches: a view-mode split with a button at a given width (#5689), else the view split. */
+const viewWidthSplit = computed(() => !props.interactive && widthSplit.value)
+const viewSplit = computed(() => props.node.type === 'split' && !props.interactive && !inPlace.value)
+/** `bounded` for the view styles: on for a button split at a given width (#5689). */
+const boundedView = computed(() => props.bounded || widthSplit.value)
 const viewStackThreshold = computed(() =>
   viewHorizontal.value ? Math.round(deriveSizing(props.node, blocks.value).softMinWidth) : 0,
 )
@@ -320,7 +365,7 @@ function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSS
   // (stacked) lines packed at the top inside a fixed-height box (crouton-pages PaneBlock).
   // Bounded (#5222): panes stretch to the box (each capped by `viewChildStyle`), and a
   // stacked split scrolls as one inside the box.
-  const align: CSSProperties = props.bounded
+  const align: CSSProperties = boundedView.value
     ? { alignItems: 'stretch', alignContent: 'stretch', overflowY: 'auto' }
     : { alignItems: 'flex-start', alignContent: 'flex-start' }
   const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', ...align }
@@ -363,7 +408,7 @@ function pageTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
 function verticalGridStyle(node: LayoutSplit, plan: TierPlan | null): CSSProperties {
   if (!plan) {
     const n = node.children.length
-    const rows = props.bounded
+    const rows = boundedView.value
       ? boundedRows(node.children.map(c => c.defaultSize ?? 100 / n))
       : pageRowTracks(node.children, blocks.value)
     return { gridTemplateRows: rows }
@@ -383,7 +428,7 @@ const viewGridStyle = computed<CSSProperties>(() => {
   // `minHeight:100%` (not a fixed `height`) so a short page still fills its frame
   // but a tall one grows past it and the frame scrolls as one — no nested scrollbars. (#983)
   // Bounded (#5222): a fixed `height:100%` — the box keeps its height, panes scroll inside.
-  const base: CSSProperties = props.bounded
+  const base: CSSProperties = boundedView.value
     ? { gap: '1px', height: '100%', width: '100%' }
     : { gap: '1px', minHeight: '100%', width: '100%' }
   if (props.node.type !== 'split') return { ...base, display: 'grid' }
@@ -406,7 +451,7 @@ function viewChildStyle(i: number): CSSProperties {
   const fit = childSizings.value[i]!.height === 'hug'
   // Bounded (#5222): cap each pane at the box height. The row wraps, so it is multi-line and a
   // line is as tall as its tallest pane — without the cap a tall block grows the line past the box.
-  const cap: CSSProperties = props.bounded ? { maxHeight: '100%' } : {}
+  const cap: CSSProperties = boundedView.value ? { maxHeight: '100%' } : {}
   const floorStyle: CSSProperties = fit ? { ...cap } : { minHeight: `${Math.round(childSizings.value[i]!.minHeight)}px`, ...cap }
   // A hug pane keeps its content width (no block declares width-hug today).
   if (hugAlongAxis.value[i]) return { flex: '0 0 auto', ...floorStyle }
@@ -425,6 +470,61 @@ function viewChildStyle(i: number): CSSProperties {
   for (const t of tierCtx.value!.plan.tiers) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
   return { ...vars, ...rest }
 }
+/** Given width (#5689): one `auto` row per button, then the pane's `fr` share unless it is away. */
+function widthRows(node: LayoutSplit): string {
+  const n = node.children.length
+  const tracks: string[] = []
+  node.children.forEach((c, i) => {
+    for (const _b of widthChildButtons.value[i] ?? []) tracks.push('auto')
+    if (!widthAway.value[i]) tracks.push(`minmax(0, ${c.defaultSize ?? 100 / n}fr)`)
+  })
+  return tracks.length ? tracks.join(' ') : 'none'
+}
+/** Given width (#5689): the split's own style — the no-plan view style, rows or column added. */
+const widthGridStyle = computed<CSSProperties>(() => {
+  const s = viewGridStyle.value
+  if (props.node.type !== 'split') return s
+  if (!viewHorizontal.value) return { ...s, gridTemplateRows: widthRows(props.node) }
+  return widthStacked.value ? { ...s, flexDirection: 'column', flexWrap: 'nowrap' } : s
+})
+/** Given width (#5689): child `i`'s pane — stacked, the panes share the rest of the height. */
+function widthChildStyle(i: number): CSSProperties {
+  const base = viewChildStyle(i)
+  if (!widthStacked.value) return base
+  const rest = Object.fromEntries(Object.entries(base).filter(([k]) => !['flexGrow', 'flexShrink', 'flexBasis', 'minHeight', 'maxHeight'].includes(k)))
+  return { ...rest, flex: '1 1 0', minHeight: '0' }
+}
+/**
+ * Given width (#5689): the buttons drawn just before child `i`'s pane. Stacked, a run of
+ * consecutive buttons is drawn at its first child, as one wrapping group (`widthGroupStyle`).
+ */
+function widthButtonItems(i: number): LayoutBlockButtonItem[] {
+  const style = viewHorizontal.value ? BUTTON_ITEM_STYLE : BUTTON_COLUMN_STYLE
+  const items = (j: number): LayoutBlockButtonItem[] => (widthChildButtons.value[j] ?? [])
+    .map(b => ({ key: `w-${j}-${b.key}`, blockId: b.leaf.blockId, style, inert: inertBlocks.value }))
+  if (!widthStacked.value) return items(i)
+  if (i > 0 && widthAway.value[i - 1]) return []
+  const out: LayoutBlockButtonItem[] = []
+  for (let j = i; j < widthAway.value.length && widthAway.value[j]; j++) out.push(...items(j))
+  return out
+}
+// Stacked (#5689): a run of buttons is one wrapping row with 6 px around — `stackedButtonCss`'s `-g`.
+const WIDTH_GROUP_STYLE = 'display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:6px'
+/** Given width (#5689): one entry per child for `CroutonLayoutWidthSplit` — its buttons or its pane. */
+const widthEntries = computed<LayoutWidthSplitEntry[]>(() => {
+  if (!widthSplit.value || props.node.type !== 'split') return []
+  return props.node.children.map((child, i) => {
+    const buttons = widthButtonItems(i)
+    return {
+      key: String(i),
+      child,
+      buttons,
+      groupStyle: widthStacked.value && buttons.length ? WIDTH_GROUP_STYLE : null,
+      paneStyle: widthAway.value[i] ? null : widthChildStyle(i),
+    }
+  })
+})
+
 /** The bands at which child `i`'s whole subtree is away — folded or buttons (→ its wrapper hides there). */
 function paneHideTiers(i: number): number[] {
   const ctx = tierCtx.value
@@ -541,6 +641,11 @@ const collapsedPct = computed(() => {
   if (!basis) return 6
   return Math.min(40, Math.max(2, (46 / basis) * 100))
 })
+/** The USplitter's in-place collapse input (null off the in-place path). */
+const splitterCollapse = computed(() => {
+  const c = collapseCtx.value
+  return inPlace.value && c ? { collapsed: childCollapsed.value, pct: collapsedPct.value, style: c.style } : null
+})
 
 // WS6 #875 follow-up: the PANE's own collapse/expand animates, not just the handle.
 // USplitter's panels are sized by inline `flex-grow`; the per-style transition class on
@@ -636,8 +741,19 @@ const PaneCollapseSync = defineComponent({
        (its observer flooded the console). Excludes in-place-collapse (still USplitter).
        Under a published responsive renderer (#4866) the per-size values are tier classes
        + inline `--g/--s/--r-<t>` vars, and folded panes' wrappers carry per-tier hide classes. -->
+  <!-- Split with a button at a GIVEN width (#5689), view mode (« Aperçu »): per child its
+       buttons or its pane, never both — no band plan, plain inline styles, `bounded` on. -->
+  <LayoutWidthSplit
+    v-else-if="viewWidthSplit"
+    ref="viewGridRef"
+    :grid-style="widthGridStyle"
+    :entries="widthEntries"
+    :interactive="false"
+    @layout-change="relayLayout"
+  />
+
   <div
-    v-else-if="node.type === 'split' && !interactive && !inPlace"
+    v-else-if="viewSplit"
     ref="viewGridRef"
     class="croutonviewgrid"
     :class="viewGridClass"
@@ -664,7 +780,7 @@ const PaneCollapseSync = defineComponent({
           :node="child"
           :interactive="false"
           :bounded="bounded"
-          @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+          @layout-change="relayLayout"
         />
       </div>
     </template>
@@ -683,8 +799,19 @@ const PaneCollapseSync = defineComponent({
          full-width vertical stack (responsive reflow, #852 follow-up). The wrapper keeps
          measuring: widen past the fit threshold and it flips back to the USplitter below.
          No resize handles (you don't drag stacked panes). -->
+    <!-- Split with a button at a GIVEN width (#5689), full-screen editor: the same drawing
+         as the view-mode branch above, inside the measured wrapper; its panes stay editable. -->
+    <LayoutWidthSplit
+      v-if="widthSplit"
+      ref="viewGridRef"
+      :grid-style="widthGridStyle"
+      :entries="widthEntries"
+      :interactive="interactive"
+      @layout-change="relayLayout"
+    />
+
     <div
-      v-if="shouldStack"
+      v-else-if="shouldStack"
       ref="groupRef"
       class="flex h-full w-full flex-col gap-px overflow-y-auto"
     >
@@ -699,7 +826,7 @@ const PaneCollapseSync = defineComponent({
           :node="child"
           :interactive="interactive"
           :bounded="bounded"
-          @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+          @layout-change="relayLayout"
         />
       </div>
     </div>
@@ -725,7 +852,7 @@ const PaneCollapseSync = defineComponent({
           :node="child"
           :interactive="interactive"
           :bounded="bounded"
-          @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+          @layout-change="relayLayout"
         />
       </div>
     </div>
@@ -736,7 +863,7 @@ const PaneCollapseSync = defineComponent({
       v-else
       ref="groupRef"
       :orientation="node.direction"
-      :items="rendererSplitterItems(node, panelMin, inPlace && collapseCtx ? { collapsed: childCollapsed, pct: collapsedPct, style: collapseCtx.style } : null)"
+      :items="rendererSplitterItems(node, panelMin, splitterCollapse)"
       :disabled="!interactive"
       class="h-full w-full"
       :ui="{ handle: rendererHandleClass(node.direction, interactive) }"
@@ -758,7 +885,7 @@ const PaneCollapseSync = defineComponent({
           :node="node.children[index]!"
           :interactive="interactive"
           :bounded="bounded"
-          @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+          @layout-change="relayLayout"
         />
       </template>
     </USplitter>

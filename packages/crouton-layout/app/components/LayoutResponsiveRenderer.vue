@@ -36,7 +36,7 @@ import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { awayTiers, bandAt, findPlanPath, foldedLeaves, hideClasses, hoistedButtons, isSubtreeCollapsed, layoutBandCss, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss } from '../utils/layout-responsive'
+import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, isSubtreeCollapsed, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
@@ -44,7 +44,7 @@ import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { useBlockPanelEntry } from '../composables/useBlockPanelEntry'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
-import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY } from '../composables/useCroutonLayoutResponsive'
+import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY, LAYOUT_WIDTH_BUTTONS_KEY, type LayoutWidthButtonsContext } from '../composables/useCroutonLayoutResponsive'
 
 const props = withDefaults(
   defineProps<{
@@ -133,9 +133,31 @@ provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier
 provide(LAYOUT_CONTAINER_WIDTH_KEY, effectiveWidth)
 provide(LAYOUT_INERT_BLOCKS_KEY, toRef(props, 'inertBlocks'))
 
+// --- Buttons at a given `width` (#5689) -----------------------------------------
+// The editors' frame: the width is known, so a block that is a button there is drawn as one
+// from that width's own list — no band plan, no container queries. Null when there is no
+// `width` or no leaf is a button at it (→ everything below draws exactly as before).
+const widthHasButtons = computed(() => props.width !== undefined && hasButtonAt(resolved.value.root, resolved.value))
+const widthButtons = computed<LayoutWidthButtonsContext | null>(() => {
+  const root = visibleRoot.value
+  if (!widthHasButtons.value || !root) return null
+  const r = resolved.value
+  return { buttons: [...r.buttons], collapsed: [...r.collapsed], widths: nodeWidthsAt(root, effectiveWidth.value, r, overlayBlocks.value) }
+})
+provide(LAYOUT_WIDTH_BUTTONS_KEY, widthButtons)
+// The whole layout is buttons at this width (incl. a one-block layout): one wrapping row.
+const widthRootAway = computed(() => {
+  const root = visibleRoot.value
+  return !!root && widthHasButtons.value && isSubtreeAway(root, new Set(resolved.value.collapsed), new Set(resolved.value.buttons))
+})
+const widthRootItems = computed<LayoutBlockButtonItem[]>(() => (widthRootAway.value && visibleRoot.value
+  ? hoistedButtons(visibleRoot.value, widthBandPlan(resolved.value)).map(b => ({ key: `w-${b.key}`, blockId: b.leaf.blockId, inert: props.inertBlocks }))
+  : []))
+
 const collapseStyle = computed(() => normalizeCollapseStyle(resolved.value.collapseStyle))
-// On the CSS path in-place styles are drawn as gutter tabs (#4772 Do 3).
-const inPlace = computed(() => !cssPath && isInPlaceCollapse(collapseStyle.value))
+// On the CSS path in-place styles are drawn as gutter tabs (#4772 Do 3) — and so they are at
+// a given width with a button there (#5689), as on the published page.
+const inPlace = computed(() => !cssPath && !widthHasButtons.value && isInPlaceCollapse(collapseStyle.value))
 
 // Expand = OVERLAY DRAWER (#873/#875 follow-up). Clicking a collapsed pane (gutter tab or
 // in-place handle) peeks it as an overlay sliding over the content — the collapsed zone
@@ -489,7 +511,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             </div>
             <!-- measured path: the survivors, reflowed -->
             <CroutonLayoutRenderer
-              v-else-if="visibleRoot"
+              v-else-if="visibleRoot && !widthRootAway"
               :node="visibleRoot"
               :interactive="interactive"
               :bounded="bounded"
@@ -501,6 +523,11 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
               row
               :items="rootButtonItems"
               :row-class="buttonRowClass"
+            />
+            <!-- given width (#5689): the whole layout is buttons at that width -->
+            <LayoutBlockButton
+              row
+              :items="widthRootItems"
             />
             <div
               v-if="showMessage"

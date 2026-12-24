@@ -633,6 +633,64 @@ export function hoistedButtons(node: LayoutNode, plan: BandPlan & { root?: Layou
     .filter(b => b.tiers.length > 0)
 }
 
+// --- One given width (#5689) ---------------------------------------------------
+//
+// The editors draw a layout at a chosen `width` (« Aperçu », the full-screen editor). The
+// width is known, so there are no bands: one width's resolution reads like a one-band plan,
+// and the per-node band helpers above (`hoistedButtons`, `isSubtreeAway`) answer for it.
+
+/** One width's resolution as a one-band plan (band `0`) for `hoistedButtons` (#5689). */
+export function widthBandPlan(resolved: Pick<ResolvedLayout, 'collapsed' | 'buttons'>): BandPlan {
+  return { tiers: [0], collapsed: { 0: [...resolved.collapsed] }, buttonIds: { 0: [...resolved.buttons] } }
+}
+
+/** Is any leaf under `node` drawn as a button at this width (folded wins)? (#5689) */
+export function hasButtonAt(node: LayoutNode, resolved: Pick<ResolvedLayout, 'collapsed' | 'buttons'>): boolean {
+  if (!resolved.buttons.length) return false
+  const b = new Set(resolved.buttons)
+  const c = new Set(resolved.collapsed)
+  return leavesWithLabel(node).some(({ leaf }) => isLeafButton(leaf, b, c))
+}
+
+/**
+ * Each node's width (px) when `root` is drawn `width` wide (#5689) — decides whether a split
+ * with a button is below its own stack width there (then it is a column, as on the published
+ * page). A vertical split, or a horizontal one below its soft floor (stacked), gives each child
+ * its whole width; side by side, the children drawn as a pane share it by their sizes (a child
+ * that is only buttons takes none). Gaps and the buttons' own width are not counted.
+ */
+export function nodeWidthsAt(
+  root: LayoutNode,
+  width: number,
+  resolved: Pick<ResolvedLayout, 'collapsed' | 'buttons'>,
+  registry: CroutonLayoutBlockRegistry,
+): Map<LayoutNode, number> {
+  const out = new Map<LayoutNode, number>()
+  const away = (ch: LayoutNode) => isSubtreeAway(ch, new Set(resolved.collapsed), new Set(resolved.buttons))
+  const walk = (node: LayoutNode, w: number): void => {
+    out.set(node, w)
+    const widths = childWidthsAt(node, w, away, registry)
+    planChildren(node).forEach((ch, i) => walk(ch, widths[i]!))
+  }
+  walk(root, Math.max(0, width))
+  return out
+}
+
+/** `node`'s children's widths when it is `w` wide (`nodeWidthsAt`): stacked → all `w`, else shared. */
+function childWidthsAt(node: LayoutNode, w: number, away: (n: LayoutNode) => boolean, registry: CroutonLayoutBlockRegistry): number[] {
+  if (node.type !== 'split') return [w]
+  if (node.direction === 'vertical' || w < Math.round(deriveSizing(node, registry).softMinWidth)) return node.children.map(() => w)
+  return sharedWidths(node, w, away)
+}
+
+/** Side by side: the panes share `w` by their sizes; a buttons-only child takes none. */
+function sharedWidths(split: LayoutSplit, w: number, away: (n: LayoutNode) => boolean): number[] {
+  const n = split.children.length
+  const shares = split.children.map(ch => (away(ch) ? 0 : (ch.defaultSize ?? 100 / n)))
+  const total = shares.reduce((a, s) => a + s, 0) || 1
+  return shares.map(s => (w * s) / total)
+}
+
 // --- Band rules (#4866, #5576) --------------------------------------------------
 //
 // The published path draws every band at once and lets CSS pick. The responsive
