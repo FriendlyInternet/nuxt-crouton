@@ -77,10 +77,11 @@ function canonicalBreakpoint(bp: LayoutBreakpoint): Record<string, unknown> {
   const out: Record<string, unknown> = { minWidth: bp.minWidth }
   put(out, 'label', bp.label)
   if (bp.root) out.root = canonicalNode(bp.root)
-  // An explicit `collapsed: []` is a statement ("nothing hidden from here up"), not an
+  // An explicit `collapsed: []` / `buttons: []` is a statement ("nothing hidden from here up"), not an
   // omission — the precedence model is per-field last-wins — so it must survive, unlike
   // the other empties `put` folds away (#2418).
   if (bp.collapsed) out.collapsed = [...bp.collapsed].sort()
+  if (bp.buttons) out.buttons = [...bp.buttons].sort() // #5675; absent stays absent
   put(out, 'variants', sortedRecord(bp.variants))
   put(out, 'collapseStyle', bp.collapseStyle)
   return out

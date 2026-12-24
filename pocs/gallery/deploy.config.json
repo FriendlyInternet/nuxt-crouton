@@ -1,11 +1,16 @@
 {
+  "collab": true,
   "stagingUrl": "https://gallery-staging.pmcp.dev",
   "productionUrl": "https://gallery.pmcp.dev",
   "layerPackages": "@fyit/crouton-core @fyit/crouton-layout @fyit/crouton-i18n @fyit/crouton-ai @fyit/crouton-assets @fyit/crouton-audio @fyit/crouton-bookings @fyit/crouton-charts @fyit/crouton-collab @fyit/crouton-editor @fyit/crouton-email @fyit/crouton-events @fyit/crouton-flow @fyit/crouton-maps @fyit/crouton-pages @fyit/crouton-printing @fyit/crouton-sales @fyit/crouton-three @fyit/crouton-devtools",
   "smoke": {
     "reads": [
       { "path": "/test1/en/welcome", "expectStatus": 200, "expectIncludes": "demo-pagina" },
-      { "path": "/test1/fr/welcome", "expectStatus": 200, "expectIncludes": "Aller au contenu" }
+      { "path": "/test1/fr/welcome", "expectStatus": 200, "expectIncludes": "Aller au contenu" },
+      { "path": "/api/teams/{teamId}/crouton-events" },
+      { "path": "/api/teams/{teamId}/crouton-operations" },
+      { "path": "/__review" },
+      { "path": "/api/collab/token?teamId={teamId}&room={teamId}:pagesPages:smoke", "expectIncludes": "token" }
     ]
   }
 }

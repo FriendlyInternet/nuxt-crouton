@@ -76,15 +76,27 @@ and `croutonAuth.mcpOAuth: true`, `mcpScopes: ['status']` (no generic tools). Th
 plus `more`; same read as `GET /api/status/logs`, shared in `server/utils/cf-logs-read.ts`), and (#5652) `ask_for_work` /
 `start_work` (`tools/ask-for-work.ts`, `tools/start-work.ts`; rules in the pure `server/utils/ask-work-core.ts`, GitHub
 as the owner's `GITHUB_TOKEN`, repo = `runtimeConfig.githubRepo`). `ask_for_work { kind: block|site|other, app?, title,
-description, createAnyway? }` refuses before any GitHub call: title outside 10–140 or description outside 20–4000
+description, blockId?, sight?, createAnyway? }` refuses before any GitHub call: title outside 10–140 or description outside 20–4000
 characters, an e-mail address, `<!--`, a `Packages-approved:` line (any case, leading spaces), an `app` not matching
-`^[a-z0-9][a-z0-9-]{0,39}$`. It then lists every page of the token account's open issues for the same marker (kind + app)
-and searches open titles (epics left out); a match returns the matches and creates nothing unless `createAnyway: true`.
-Else it makes ONE issue: labels `type:feat` + `app:<app>` or `poc:<app>` when that label exists, never `work-this`; body line 1
-is the marker `<!-- asked-in-claude:v1 kind=<kind> app=<app or -> -->`, then the provenance header, `## 👤 For humans` and a
-`Dedup-checked:` line. `start_work { number }` adds `plan-first` then `work-this` only to an open issue (not a PR) created by
+`^[a-z0-9][a-z0-9-]{0,39}$`. For `kind: block` (#5698), `app`, `blockId` (`^[a-z][a-z0-9-]{1,39}$`) and `sight` (10–200
+characters, one line: no `\n`/`\r`/`\u2028`/`\u2029`; same e-mail/`<!--`/`Packages-approved:` rules) are required, and the app
+must be a site with a block preview (`siteFor` in `server/utils/app-urls.ts`: has `deploy.config.json` and depends on
+`@fyit/crouton-pages`; folder and review team come from `app-urls.generated.json`, team per `scripts/review-team.mjs`),
+else "<app> cannot show a block preview; sites that can: …"; other kinds refuse `blockId`/`sight`.
+It then lists every page of the token account's open issues for the same marker (kind + app, and for a block the same
+block id or none) and searches open titles (epics left out; a title hit that is a block ticket for another app or block id
+is not counted); a match returns the matches and creates nothing unless `createAnyway: true`.
+Else it makes ONE issue: labels `type:feat` + `app:<app>` or `poc:<app>` when that label exists (for a block, the label follows the folder:
+`app:` for `apps/`, `poc:` for `pocs/`), never `work-this`; body line 1
+is the marker `<!-- asked-in-claude:v1 kind=<kind> app=<app or -> -->` (a block adds ` block=<blockId>`), then the provenance
+header, `## 👤 For humans` and a `Dedup-checked:` line. A block body has the line `👁 What to look at: <app>
+/admin/<team>/block-preview/<blockId> — you should see <sight>` right after the provenance header (first, so the pipeline's
+first-match reader always takes it), and a `## 🤖 For agents` section of fixed lines (folder only, block-authoring,
+`.global.vue`, `croutonLayoutBlocks` entry, i18n, unit tests, owner looks once at the preview, plan copies the 👁 line)
+before `Dedup-checked:`; none may hold a picture-before-building phrase (`SIGNOFF_PATTERN`, tests enforce it).
+`start_work` accepts a marker with or without `block=`. `start_work { number }` adds `plan-first` then `work-this` only to an open issue (not a PR) created by
 the token's account with the marker on its FIRST line (a trailing `\r` ignored) and none of `work-this`, `parked`,
-`status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write".
+`status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write". Never call `fetch` as a property of an object (`gh.fetchImpl(...)`): Cloudflare Workers throw "Illegal invocation" when `fetch` runs with a non-global `this`; take it into a local first (`const { fetchImpl } = gh`). The test fake in `tests/ask-work-core.test.ts` enforces this (#5678).
 A connection registered while the scope was `logs` is refused with `invalid_scope` when it asks for `status`; remove the connector in the Claude app and add it again.
 Owner-only: every tool first calls `requireMcpOwner()` (`server/utils/mcp-owner.ts`, rule in `mcp-owner-core.ts` →
 `isOwnerSession`), which returns an MCP `isError` result for anyone but `NUXT_STATUS_OWNER_EMAIL` (a second user, e.g.
@@ -107,13 +119,17 @@ re-reads `GET /api/status/board` every 30 s while visible (D1 only, never GitHub
 Rows live in the `items` collection, layer `pipeline` (table `pipeline_items`, one row per issue; a PR folds into the
 issue its body closes). The column is worked out at READ time by `stageOf` in `server/utils/board-core.ts` from the row
 and the current waiting inbox cards (a PR card counts for the row whose `prNumber` it is), first rule wins: closed
-≤ 24 h → done (older: hidden) · `traffic:waiting` → queued · `status:to-test` → test · `epic` → hidden · a waiting
+≤ 24 h → done (older: hidden) · `parked` → hidden · `traffic:waiting` → queued · `status:to-test` → test · `epic` → hidden · a waiting
 card → you · an open PR with no `no-go` on its head → review · `work-this`/`delegate`/`delegate-pi`/`plan:approved`
-(or a `no-go` head) → working · else hidden. Planning and building are one Working column.
+(or a `no-go` head) → working · else hidden. Planning and building are one Working column. An epic gets a new row
+only when its column is To test (`status:to-test`, #5700).
 Writer: the inbox card sync (`writeBoard` in `cards-sync-run.ts`, rules in `boardFromLists`) at the end of every run,
-from the lists it already read — no extra GitHub reads. It writes a new row only when `stageOf` gives a column;
-`stageSince`/`order` move only when the stage changes. Only when every list read succeeded: a row missing from the
-lists gets `closedAt`, a row whose PR is no longer open loses its PR fields, and rows closed > 24 h ago are deleted.
+from the lists it already read plus one read of every open issue (`/issues?state=open`, all pages, #5700). It writes a
+new row only when `stageOf` gives a column; `stageSince`/`order` move only when the stage changes. Only when every list
+read and the open-issue read succeeded: a row whose issue is not open gets `closedAt`; a row whose issue is open but
+in no list takes its current labels, an empty `closedAt` and stage null; a row whose `stageSince` is later than the
+sync's start is left alone; a row whose PR is no longer open loses its PR fields, and rows closed > 24 h ago are
+deleted. A failed open-issue read closes nothing (cards are unaffected).
 A failed board write lands in the sync's `error` and never changes the card counts.
 Second writer: the GitHub webhook (#4350, `server/utils/board-webhook.ts` `writeBoardEvent`, rules in `boardFromEvent`)
 updates the one row an event describes, from the payload alone (never a GitHub read), after the dirty mark: an issue

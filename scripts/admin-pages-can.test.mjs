@@ -32,7 +32,8 @@ const GUARDED = {
   'packages/crouton-core/app/pages/admin/[team]/translations/index.vue': 'translations:manage',
   'packages/crouton-events/app/pages/admin/[team]/activity.vue': 'activity:view',
   'packages/crouton-pages/app/pages/admin/[team]/workspace.vue': 'pages:edit',
-  'packages/crouton-pages/app/pages/admin/[team]/pages-preview.vue': 'pages:edit'
+  'packages/crouton-pages/app/pages/admin/[team]/pages-preview.vue': 'pages:edit',
+  'packages/crouton-pages/app/pages/admin/[team]/block-preview/[blockId].vue': 'pages:edit'
 }
 
 /** Admin pages that never used `team-admin`: they keep `auth` only (no behaviour change). */

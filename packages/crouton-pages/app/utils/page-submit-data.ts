@@ -50,7 +50,7 @@ export type PageSubmitResult =
 /** Regular pages carry no type-specific config, but these page-level flags live there and must survive. */
 const PAGE_LEVEL_CONFIG_KEYS = ['hideNav', 'hideAuthControls', 'headerMedia', 'requiredScope'] as const
 
-function regularPageConfig(config: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
+export function regularPageConfig(config: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
   if (!config) return null
   const kept = Object.fromEntries(
     PAGE_LEVEL_CONFIG_KEYS

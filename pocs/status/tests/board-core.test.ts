@@ -62,7 +62,7 @@ describe('build-review verdicts', () => {
   // covers: T3
   it('the same markers from a non-bot account change nothing', () => {
     expect(latestVerdict([review('no-go', 'abc', HUMAN)])).toEqual({ verdict: null, verdictSha: null })
-    const plan = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [pull({ comments: [review('no-go', 'abc', HUMAN)] })], existing: [], waiting: none, complete: true, now: NOW })
+    const plan = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [pull({ comments: [review('no-go', 'abc', HUMAN)] })], existing: [], waiting: none, complete: true, openIssues: null, now: NOW })
     expect(plan.create[0]).toMatchObject({ verdict: null, stage: 'review' })
   })
 })
@@ -71,7 +71,7 @@ describe('boardFromLists — what the card sync writes', () => {
   // covers: T2
   it('a PR whose body says Closes #12 updates row 12; a PR closing nothing changes nothing', () => {
     const existing = [{ id: 'r12', ...item({ labels: 'work-this', stage: 'working', stageSince: new Date(NOW - HOUR), order: NOW - HOUR }) }]
-    const plan = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [pull(), pull({ number: 41, body: 'no closing line' })], existing, waiting: none, complete: true, now: NOW })
+    const plan = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [pull(), pull({ number: 41, body: 'no closing line' })], existing, waiting: none, complete: true, openIssues: null, now: NOW })
     expect(plan.create).toEqual([])
     expect(plan.update).toHaveLength(1)
     expect(plan.update[0]).toMatchObject({ id: 'r12', patch: { prNumber: 40, prHeadSha: 'abc', prBase: 'main', stage: 'review' } })
@@ -81,20 +81,20 @@ describe('boardFromLists — what the card sync writes', () => {
   // covers: T2
   it('issue labels never overwrite prLabels', () => {
     const existing = [{ id: 'r12', ...item({ labels: 'work-this', prNumber: 40, prHeadSha: 'abc', prBase: 'main', prLabels: 'status:needs-merge', stage: 'review', stageSince: new Date(NOW - HOUR), order: 1 }) }]
-    const plan = boardFromLists({ issues: [issue(12, ['work-this', 'poc:status'])], pulls: [pull({ labels: ['status:needs-merge'] })], existing, waiting: none, complete: true, now: NOW })
+    const plan = boardFromLists({ issues: [issue(12, ['work-this', 'poc:status'])], pulls: [pull({ labels: ['status:needs-merge'] })], existing, waiting: none, complete: true, openIssues: null, now: NOW })
     expect(plan.update[0]!.patch).toEqual({ labels: 'work-this,poc:status', title: 'Issue 12', url: 'https://gh/12' })
     expect(plan.update[0]!.patch).not.toHaveProperty('prLabels')
   })
   // covers: T2
   it('an issue with no pipeline label and no row writes nothing; an epic is never written', () => {
-    const plan = boardFromLists({ issues: [issue(12, ['status:blocked']), issue(13, ['epic', 'work-this'])], pulls: [], existing: [], waiting: none, complete: true, now: NOW })
+    const plan = boardFromLists({ issues: [issue(12, ['status:blocked']), issue(13, ['epic', 'work-this'])], pulls: [], existing: [], waiting: none, complete: true, openIssues: null, now: NOW })
     expect(plan).toEqual({ create: [], update: [], remove: [] })
   })
   // covers: T2
   it('a row in Working whose issue then gets the epic label leaves the board after the write', () => {
     const prev = { id: 'r12', ...item({ title: 'Issue 12', url: 'https://gh/12', labels: 'work-this', stage: 'working', stageSince: new Date(NOW - HOUR), order: NOW - HOUR }) }
     expect(boardView([prev], [], NOW).map(r => r.number)).toEqual([12])
-    const plan = boardFromLists({ issues: [issue(12, ['work-this', 'epic'])], pulls: [], existing: [prev], waiting: none, complete: true, now: NOW })
+    const plan = boardFromLists({ issues: [issue(12, ['work-this', 'epic'])], pulls: [], existing: [prev], waiting: none, complete: true, openIssues: null, now: NOW })
     expect(plan.create).toEqual([])
     expect(plan.update).toHaveLength(1)
     expect(plan.update[0]).toMatchObject({ id: 'r12', patch: { labels: 'work-this,epic' } })
@@ -105,16 +105,42 @@ describe('boardFromLists — what the card sync writes', () => {
   it('stageSince is unchanged when the stage is unchanged, and moves when it changes', () => {
     const since = new Date(NOW - 5 * HOUR)
     const existing = [{ id: 'r12', ...item({ title: 'Issue 12', url: 'https://gh/12', labels: 'work-this', stage: 'working', stageSince: since, order: since.getTime() }) }]
-    const same = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [], existing, waiting: none, complete: true, now: NOW })
+    const same = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [], existing, waiting: none, complete: true, openIssues: null, now: NOW })
     expect(same.update).toEqual([]) // nothing changed → no write at all
-    const moved = boardFromLists({ issues: [issue(12, ['work-this', 'traffic:waiting'])], pulls: [], existing, waiting: none, complete: true, now: NOW })
+    const moved = boardFromLists({ issues: [issue(12, ['work-this', 'traffic:waiting'])], pulls: [], existing, waiting: none, complete: true, openIssues: null, now: NOW })
     expect(moved.update[0]!.patch).toMatchObject({ stage: 'queued', stageSince: new Date(NOW), order: NOW })
   })
   // covers: T2
   it('a PR whose comments failed to read keeps its stored verdict', () => {
     const existing = [{ id: 'r12', ...item({ labels: 'work-this', prNumber: 40, prHeadSha: 'abc', verdict: 'no-go', verdictSha: 'abc', stage: 'working', stageSince: new Date(NOW - HOUR), order: 1 }) }]
-    const plan = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [pull({ readError: true })], existing, waiting: none, complete: true, now: NOW })
+    const plan = boardFromLists({ issues: [issue(12, ['work-this'])], pulls: [pull({ readError: true })], existing, waiting: none, complete: true, openIssues: null, now: NOW })
     expect(plan.update[0]?.patch ?? {}).not.toHaveProperty('verdict')
+  })
+})
+
+describe('#5700 — epics in To test, parked hidden, a row newer than the sync kept', () => {
+  // covers: T1 (#5700)
+  it('an open epic,status:to-test issue with no row creates one row in test; epic,work-this still creates none', () => {
+    const plan = boardFromLists({ issues: [issue(12, ['epic', 'status:to-test']), issue(13, ['epic', 'work-this'])], pulls: [], existing: [], waiting: none, complete: true, openIssues: null, now: NOW })
+    expect(plan.create).toHaveLength(1)
+    expect(plan.create[0]).toMatchObject({ number: 12, stage: 'test' })
+  })
+  // covers: T3 (#5700)
+  it('stageOf gives null for a parked ticket, whatever else it carries', () => {
+    expect(stageOf(item({ labels: 'plan:approved,parked' }), none, NOW)).toBeNull()
+    expect(stageOf(item({ labels: 'work-this,parked' }), none, NOW)).toBeNull()
+    expect(stageOf(item({ labels: 'status:to-test,parked' }), none, NOW)).toBeNull()
+  })
+  // covers: T6 (#5700)
+  it('a row whose stageSince is later than syncStart is not swept; an older one in the same setup is closed', () => {
+    const syncStart = NOW - 60_000
+    const existing = [
+      { id: 'rNew', ...item({ number: 20, labels: 'work-this', stage: 'working', stageSince: new Date(NOW - 30_000), order: 1 }) },
+      { id: 'rOld', ...item({ number: 21, labels: 'work-this', stage: 'working', stageSince: new Date(NOW - HOUR), order: 1 }) }
+    ]
+    const plan = boardFromLists({ issues: [], pulls: [], existing, waiting: none, complete: true, openIssues: [], now: NOW, syncStart })
+    expect(plan.update.find(u => u.id === 'rNew')).toBeUndefined()
+    expect(plan.update.find(u => u.id === 'rOld')).toMatchObject({ patch: { closedAt: new Date(NOW), stage: 'done' } })
   })
 })
 

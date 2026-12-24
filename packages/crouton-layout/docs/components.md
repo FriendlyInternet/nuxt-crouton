@@ -14,6 +14,7 @@ File: `app/components/Layout.vue`
 | `targetWidths` | `number[]` | `[1280, 768, 375]` | no | Container widths the viability badge checks against (px). |
 | `palette` | `boolean` | `true` | no | Show the inner block list. False where an outside Blocks panel takes over (#5091). |
 | `inserterActive` | `boolean` | `false` | no | While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). |
+| `canvasHeight` | `string` | - | no | The canvas height as CSS text (`480px`, `max(320px, 90svh)`) (#5628). The scaled box is `calc(<canvasHeight> * scale)` high. Omitted: the frame fills its parent. |
 
 | Event | Payload |
 | --- | --- |

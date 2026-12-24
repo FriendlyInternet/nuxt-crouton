@@ -42,7 +42,7 @@ import {
 } from '../utils/block-inserter'
 import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
 import { checkEditorContent } from '../utils/content-check'
-import { isMarkupString, toEditorDoc } from '../utils/editor-doc'
+import { isMarkupString, isSameEditorDoc, toEditorDoc } from '../utils/editor-doc'
 import { registerBlockInserter, unregisterBlockInserter } from '../composables/useActiveBlockInserter'
 import type { ContentCheck } from '../utils/content-check'
 
@@ -332,6 +332,11 @@ const content = computed({
     return isJson ? emptyDoc : ''
   },
   set: (value) => {
+    // UEditor sends the doc back on opening (an empty paragraph added after a last
+    // block that isn't one) and on every content swap (block defaults filled in).
+    // Nobody typed that, so it is not an edit (#5669).
+    if (props.contentType === 'json' && !props.yxmlFragment
+      && isSameEditorDoc(editorSchema.value, content.value, value)) return
     const isJsonObject = props.contentType === 'json' && typeof value === 'object'
     const out = isJsonObject ? JSON.stringify(value) : value
     lastEmitted = out
@@ -881,6 +886,8 @@ defineExpose({
           class="size-6 animate-spin text-muted"
         />
       </div>
+      <!-- The scroll area keeps a stable scrollbar gutter (#5628): a layout box's height follows
+           its width, so with a classic scrollbar the page could otherwise flip between two widths forever. -->
       <UEditor
         ref="ueditorRef"
         v-slot="{ editor, handlers }"
@@ -897,7 +904,7 @@ defineExpose({
         :aria-hidden="editorAriaHidden"
         :ui="{
           root: 'h-full flex flex-col',
-          content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto'
+          content: 'flex-1 min-h-0 p-4 pl-10 prose prose-sm dark:prose-invert max-w-none overflow-auto [scrollbar-gutter:stable]'
         }"
         @create="handleEditorCreate as any"
         @update="handleEditorUpdate as any"

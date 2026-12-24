@@ -11,13 +11,15 @@
  */
 import { computed, readonly, ref } from 'vue'
 import { buildPageSubmitData, type PageSubmitData } from '../utils/page-submit-data'
-import { isPageSettingsUnsaved, pickPageSettings, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
+import { keepChangedPageData, withoutPublishedAt } from '../utils/page-submit-changes'
+import { isPageSettingsUnsaved, pickPageSettings, restorePageContent, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
 
 export interface PageRecordDeps {
   /** The page row for an id (list/ids endpoint unwrapped), or null when it does not exist. */
   fetchPage: (id: string) => Promise<Record<string, any> | null>
   create: (data: PageSubmitData) => Promise<any>
-  update: (id: string, data: PageSubmitData) => Promise<any>
+  /** Gets only what changed when the page was loaded with `translations` (#5691). */
+  update: (id: string, data: Partial<PageSubmitData>) => Promise<any>
   deleteItems: (ids: string[]) => Promise<unknown>
   slugify: (text: string) => string
   /** Display name stamped on `updatedByUser` after a save (no re-fetch). */
@@ -95,6 +97,8 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
   const savedByLocale = ref<Record<string, unknown>>({})
   /** The last saved Settings/SEO/toolbar fields, taken from `state` (#5009); null = no baseline (create mode). */
   const savedSettings = ref<PageSettingsSnapshot | null>(null)
+  /** The server row has `translations`; a flat row (none) gets the full request on update (#5691). */
+  const loadedWithTranslations = ref(false)
   const action = computed<'create' | 'update'>(() => (options.pageId() ? 'update' : 'create'))
 
   /** Create mode: back to the defaults, with the pre-filled parent if any. */
@@ -102,6 +106,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     state.value = { ...PAGE_DEFAULTS, parentId: options.defaultParentId?.() ?? null }
     savedByLocale.value = {}
     savedSettings.value = null
+    loadedWithTranslations.value = false
     loadError.value = null
   }
 
@@ -113,6 +118,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
       const pageData = await deps.fetchPage(id)
       if (!pageData) throw new Error('Page not found')
       state.value = { ...PAGE_DEFAULTS, ...pageData }
+      loadedWithTranslations.value = hasTranslations(pageData)
       if (!hasTranslations(pageData)) {
         state.value.translations = translationsFromFlatRow(pageData, options.fallbackLocale() || 'en')
       }
@@ -128,6 +134,33 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     }
   }
 
+  /** Only what differs from the last save, so a setting saved from another window is not undone (#5691). */
+  function updateRequest(data: PageSubmitData, isRegularPage: boolean): Partial<PageSubmitData> {
+    if (!loadedWithTranslations.value || !savedSettings.value) return withoutPublishedAt(data)
+    return keepChangedPageData(data, savedSettings.value, { isRegularPage, slugify: deps.slugify })
+  }
+
+  /** Send an update for the loaded page, then reflect the save locally without a re-fetch. */
+  async function sendUpdate(id: string, data: PageSubmitData, isRegularPage: boolean): Promise<any> {
+    // From state, not the sent data (that carries a made-up slug and drops false flags), and
+    // before the request, so an edit made while it is in flight still reads as unsaved (#5009).
+    const settingsSnapshot = pickPageSettings(state.value)
+    const saved = await deps.update(id, updateRequest(data, isRegularPage))
+    loadedWithTranslations.value = true
+    savedByLocale.value = contentByLocale(data.translations)
+    savedSettings.value = settingsSnapshot
+    state.value.updatedAt = Date.now()
+    state.value.updatedByUser = { name: deps.currentUserName() }
+    return saved
+  }
+
+  /** Create, or update when the page has an id; nothing is sent in update mode without one. */
+  function send(data: PageSubmitData, isRegularPage: boolean): Promise<any> {
+    if (action.value === 'create') return deps.create(data)
+    const id = state.value.id
+    return id ? sendUpdate(id, data, isRegularPage) : Promise.resolve(undefined)
+  }
+
   /** Build the payload (pure, tested) and send it; create or update by mode. */
   async function save(input: PageSaveInput): Promise<PageSaveResult> {
     const built = buildPageSubmitData({ state: state.value, ...input }, { slugify: deps.slugify })
@@ -135,20 +168,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
 
     isSaving.value = true
     try {
-      let saved: any
-      if (action.value === 'create') {
-        saved = await deps.create(built.data)
-      } else if (state.value.id) {
-        // From state, not the sent data (that carries a made-up slug and drops false flags), and
-        // before the request, so an edit made while it is in flight still reads as unsaved (#5009).
-        const settingsSnapshot = pickPageSettings(state.value)
-        saved = await deps.update(state.value.id, built.data)
-        // Reflect the save locally without a re-fetch.
-        savedByLocale.value = contentByLocale(built.data.translations)
-        savedSettings.value = settingsSnapshot
-        state.value.updatedAt = Date.now()
-        state.value.updatedByUser = { name: deps.currentUserName() }
-      }
+      const saved = await send(built.data, input.isRegularPage)
       return { ok: true, page: saved || built.data }
     } catch (error) {
       console.error('Form submission failed:', error)
@@ -171,6 +191,12 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     if (savedSettings.value) restorePageSettings(state.value, savedSettings.value)
   }
 
+  /** Put every locale's content back to the last save (#5669); a locale with none saved loses its `content`. */
+  function restoreContent(): void {
+    if (!state.value.translations || typeof state.value.translations !== 'object') state.value.translations = {}
+    restorePageContent(state.value.translations, savedByLocale.value)
+  }
+
   /** Delete the loaded page; returns its id, or null when there is nothing to delete. */
   async function remove(): Promise<string | null> {
     const id = state.value.id
@@ -181,7 +207,9 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
 
   return {
     state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent,
-    isSettingsUnsaved, restoreSettings,
+    isSettingsUnsaved, restoreSettings, restoreContent,
+    /** The last saved content per locale — the baseline of "not saved" without co-editing (#5669). */
+    savedContents: readonly(savedByLocale),
     /** The last saved settings snapshot — the History card lists what differs from it (#5025). */
     savedSettings: readonly(savedSettings),
   }

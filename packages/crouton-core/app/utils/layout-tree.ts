@@ -147,6 +147,9 @@ function sanitizeBreakpoints(input: unknown, depth: number): LayoutBreakpoint[] 
     }
     const collapsed = stringArray(raw.collapsed)
     if (collapsed) bp.collapsed = collapsed
+    // #5675: like `collapsed`, an explicit `[]` is kept ("no buttons from here up").
+    const buttons = stringArray(raw.buttons)
+    if (buttons) bp.buttons = buttons
     const variants = stringRecord(raw.variants)
     if (variants) bp.variants = variants
     // WS6 #875: only a known LayoutCollapseStyle survives; an unknown value is

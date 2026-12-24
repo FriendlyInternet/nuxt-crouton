@@ -201,6 +201,37 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           bash scripts/data-pr.sh publish loop-station-first-reviews "chore(loop-station): record first build-review answers" writeups/loop-station/first-reviews.json
+      # Weekly tokens per run (#5667) — after the first-reviews PR, so a failure here cannot lose the other two.
+      - name: Branch for the run-tokens data PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash scripts/data-pr.sh start loop-station-run-tokens
+      - name: Record weekly tokens per run
+        run: |
+          git fetch origin pipeline-data # cheap guard: the full checkout should already have it
+          mkdir -p "$RUNNER_TEMP/run-records" && git archive origin/pipeline-data records | tar -x -C "$RUNNER_TEMP/run-records"
+          node scripts/run-tokens.mjs --records-dir "$RUNNER_TEMP/run-records/records"
+      - name: Open run-tokens data PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          bash scripts/data-pr.sh publish loop-station-run-tokens "chore(loop-station): record weekly tokens per run" writeups/loop-station/run-tokens.json
+      # Numbers per 10 finished epics (#5682) — after the run-tokens PR, so a failure here cannot lose the others.
+      - name: Branch for the epic-blocks data PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash scripts/data-pr.sh start loop-station-epic-blocks
+      - name: Record numbers per 10 finished epics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show data/loop-station-first-reviews:writeups/loop-station/first-reviews.json > "$RUNNER_TEMP/first-reviews.json"
+          node scripts/epic-blocks.mjs --records-dir "$RUNNER_TEMP/run-records/records" --first-reviews "$RUNNER_TEMP/first-reviews.json"
+      - name: Open epic-blocks data PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          bash scripts/data-pr.sh publish loop-station-epic-blocks "chore(loop-station): record numbers per 10 epics" writeups/loop-station/epic-blocks.json
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)

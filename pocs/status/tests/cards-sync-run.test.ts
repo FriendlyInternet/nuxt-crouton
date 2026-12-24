@@ -155,17 +155,18 @@ describe('runCardsSync — delivery card names the merged epic PR (#4501)', () =
 
 describe('runCardsSync writes the Pipeline board (#4349)', () => {
   // covers: T5
-  it('makes exactly as many GitHub reads as before the board (20 for the default fixture)', async () => {
+  it('makes 21 GitHub reads for the default fixture (the 20 before the board + the full open-issue list, #5700)', async () => {
     await sync()
-    expect(fetchSpy).toHaveBeenCalledTimes(20) // recorded on main a7ac050 before this change
+    // 20 recorded on main a7ac050 before the board; #5700 adds one read of every open issue.
+    expect(fetchSpy).toHaveBeenCalledTimes(21)
   })
 
   // covers: T5
-  it('upserts one row per pipeline issue, PRs folded into the issue they close, still with 20 reads', async () => {
+  it('upserts one row per pipeline issue, PRs folded into the issue they close, still with 21 reads (#5700)', async () => {
     gh.labelled['work-this'] = [issue(11, ['work-this', 'poc:status']), issue(50, ['work-this'])]
     const out = await sync()
     expect(out.error).toBeUndefined()
-    expect(fetchSpy).toHaveBeenCalledTimes(20)
+    expect(fetchSpy).toHaveBeenCalledTimes(21)
     const byNumber = Object.fromEntries(gh.board.map(r => [r.number, r]))
     expect(Object.keys(byNumber).sort()).toEqual(['11', '50']) // #13 (PR 12's issue) has no pipeline label and no row
     expect(byNumber[11]).toMatchObject({ teamId: 'team1', owner: 'u1', title: 'Issue 11', labels: 'work-this,poc:status', prNumber: 10, prHeadSha: 'sha10', prBase: 'main', stage: 'you' })
@@ -208,6 +209,62 @@ describe('runCardsSync writes the Pipeline board (#4349)', () => {
     expect(gh.board.find(r => r.id === 'r99')!.closedAt).toBeUndefined()
     expect(gh.board.find(r => r.id === 'r98')).toBeDefined()
     expect(boardQueries.deletePipelineItem).not.toHaveBeenCalled()
+  })
+
+  // covers: T2 (#5700)
+  it('an open issue that left every pipeline list keeps closedAt empty and gets stage null, not done', async () => {
+    gh.openOnly = [issue(60, ['status:in-progress'])]
+    const since = new Date(Date.now() - 5 * HOUR)
+    gh.board = [{ id: 'r60', number: 60, labels: 'work-this', stage: 'working', stageSince: since, order: since.getTime() }]
+    const out = await sync()
+    expect(out.error).toBeUndefined()
+    const r60 = gh.board.find(r => r.id === 'r60')
+    expect(r60.closedAt ?? null).toBeNull()
+    expect(r60.stage).toBeNull()
+    expect(r60.labels).toBe('status:in-progress')
+  })
+
+  // covers: T4 (#5700)
+  it('fixes rows already wrong: an open issue stored as done loses closedAt; an open parked ticket stored as working gets stage null', async () => {
+    gh.openOnly = [issue(61, ['type:fix']), issue(62, ['plan:approved', 'parked'])]
+    const since = new Date(Date.now() - 5 * HOUR)
+    gh.board = [
+      { id: 'r61', number: 61, labels: 'work-this', stage: 'done', closedAt: new Date(Date.now() - 2 * HOUR), stageSince: since, order: 1 },
+      { id: 'r62', number: 62, labels: 'plan:approved', stage: 'working', stageSince: since, order: 1 }
+    ]
+    const out = await sync()
+    expect(out.error).toBeUndefined()
+    const r61 = gh.board.find(r => r.id === 'r61')
+    expect(r61.closedAt ?? null).toBeNull()
+    expect(r61.stage).toBeNull()
+    const r62 = gh.board.find(r => r.id === 'r62')
+    expect(r62.closedAt ?? null).toBeNull()
+    expect(r62.stage).toBeNull()
+    expect(r62.labels).toBe('plan:approved,parked')
+  })
+
+  // covers: T5 (#5700)
+  it('an open issue with no pipeline label and no row, closed by open PR 12, still gets no row', async () => {
+    gh.openOnly = [issue(13, ['type:fix'])]
+    const out = await sync()
+    expect(out.error).toBeUndefined()
+    expect(gh.board.find(r => r.number === 13)).toBeUndefined()
+  })
+
+  // covers: T7 (#5700)
+  it('the full open-issue read failed: the board closes, clears and deletes nothing; the cards are still written', async () => {
+    gh.failOpen = true
+    const since = new Date(Date.now() - 5 * HOUR)
+    gh.board = [
+      { id: 'r99', number: 99, labels: 'work-this', stage: 'working', stageSince: since, order: 1 },
+      { id: 'r98', number: 98, labels: 'work-this', stage: 'done', closedAt: new Date(Date.now() - 30 * HOUR) }
+    ]
+    const out = await sync()
+    expect(out.error).toContain('GitHub 500')
+    expect(gh.board.find(r => r.id === 'r99')!.closedAt).toBeUndefined()
+    expect(gh.board.find(r => r.id === 'r98')).toBeDefined()
+    expect(boardQueries.deletePipelineItem).not.toHaveBeenCalled()
+    expect(created.map(c => c.sourceNumber)).toEqual([10, 12])
   })
 
   // covers: T5

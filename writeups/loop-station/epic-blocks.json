@@ -1,0 +1,956 @@
+{
+  "periods": [
+    {
+      "n": 1,
+      "from": "2026-11-02T00:00:00Z",
+      "to": "2026-11-07T18:44:03Z",
+      "epics": [
+        2682,
+        3148,
+        3164,
+        3338,
+        2995,
+        3058,
+        3069,
+        2680,
+        3063,
+        3545
+      ],
+      "reviewed": 148,
+      "approved": 38,
+      "failed": {
+        "1": 71,
+        "2": 9,
+        "3": 20,
+        "4": 20,
+        "5": 80,
+        "6": 82,
+        "7": 12
+      },
+      "runs": 1140,
+      "repair": 342,
+      "repairBy": {
+        "revise": 210,
+        "fix-ci": 108,
+        "conflict": 24,
+        "ticket-revise": 0
+      },
+      "sentBack": 268,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 267,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 24,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 14,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 108,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 177,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 176,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 210,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 40,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 124,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 2,
+      "from": "2026-11-07T18:44:03Z",
+      "to": "2026-11-12T12:17:54Z",
+      "epics": [
+        3557,
+        3523,
+        2986,
+        3330,
+        2784,
+        3714,
+        3047,
+        3267,
+        3074,
+        3665
+      ],
+      "reviewed": 108,
+      "approved": 41,
+      "failed": {
+        "1": 41,
+        "2": 3,
+        "3": 19,
+        "4": 7,
+        "5": 27,
+        "6": 49,
+        "7": 9
+      },
+      "runs": 1082,
+      "repair": 264,
+      "repairBy": {
+        "revise": 170,
+        "fix-ci": 77,
+        "conflict": 16,
+        "ticket-revise": 1
+      },
+      "sentBack": 75,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 243,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 16,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 17,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 77,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 179,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 171,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 170,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 57,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 1,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 151,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 3,
+      "from": "2026-11-12T12:17:54Z",
+      "to": "2026-11-17T11:05:11Z",
+      "epics": [
+        3700,
+        3770,
+        3536,
+        3262,
+        3784,
+        3193,
+        3247,
+        3126,
+        2804,
+        3138
+      ],
+      "reviewed": 67,
+      "approved": 28,
+      "failed": {
+        "1": 7,
+        "2": 3,
+        "3": 12,
+        "4": 7,
+        "5": 13,
+        "6": 28,
+        "7": 2
+      },
+      "runs": 712,
+      "repair": 157,
+      "repairBy": {
+        "revise": 88,
+        "fix-ci": 54,
+        "conflict": 14,
+        "ticket-revise": 1
+      },
+      "sentBack": 41,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 164,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 14,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 3,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 54,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "interpret",
+          "runs": 5,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 129,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 124,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 88,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 26,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 1,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 104,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 4,
+      "from": "2026-11-17T11:05:11Z",
+      "to": "2026-11-19T20:58:23Z",
+      "epics": [
+        3897,
+        4052,
+        4093,
+        3129,
+        3250,
+        3260,
+        3567,
+        3458,
+        3763,
+        4154
+      ],
+      "reviewed": 86,
+      "approved": 58,
+      "failed": {
+        "1": 11,
+        "2": 5,
+        "3": 9,
+        "4": 8,
+        "5": 9,
+        "6": 10,
+        "7": 2
+      },
+      "runs": 805,
+      "repair": 193,
+      "repairBy": {
+        "revise": 103,
+        "fix-ci": 65,
+        "conflict": 10,
+        "ticket-revise": 15
+      },
+      "sentBack": 65,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 183,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 10,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 11,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 65,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "interpret",
+          "runs": 6,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 133,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 131,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 103,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 51,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 15,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 97,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 5,
+      "from": "2026-11-19T20:58:23Z",
+      "to": "2026-12-01T18:11:52Z",
+      "epics": [
+        3940,
+        4103,
+        4385,
+        4384,
+        4388,
+        4332,
+        4619,
+        3288,
+        4095,
+        3109
+      ],
+      "reviewed": 135,
+      "approved": 90,
+      "failed": {
+        "1": 11,
+        "2": 2,
+        "3": 14,
+        "4": 12,
+        "5": 23,
+        "6": 21,
+        "7": 4
+      },
+      "runs": 1519,
+      "repair": 356,
+      "repairBy": {
+        "revise": 156,
+        "fix-ci": 113,
+        "conflict": 28,
+        "ticket-revise": 59
+      },
+      "sentBack": 103,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 285,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 28,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 31,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 113,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "interpret",
+          "runs": 1,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 247,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 245,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 156,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 158,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 59,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 196,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 6,
+      "from": "2026-12-01T18:11:52Z",
+      "to": "2026-12-08T05:27:33Z",
+      "epics": [
+        4626,
+        3944,
+        4697,
+        4132,
+        4438,
+        3896,
+        4101,
+        3042,
+        4679,
+        2561
+      ],
+      "reviewed": 91,
+      "approved": 67,
+      "failed": {
+        "1": 4,
+        "2": 5,
+        "3": 6,
+        "4": 4,
+        "5": 13,
+        "6": 12,
+        "7": 5
+      },
+      "runs": 915,
+      "repair": 234,
+      "repairBy": {
+        "revise": 81,
+        "fix-ci": 72,
+        "conflict": 17,
+        "ticket-revise": 64
+      },
+      "sentBack": 48,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 156,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 17,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 10,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 72,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "interpret",
+          "runs": 1,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 130,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 129,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 81,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 143,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 64,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 112,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 7,
+      "from": "2026-12-08T05:27:33Z",
+      "to": "2026-12-10T05:18:10Z",
+      "epics": [
+        3207,
+        4676,
+        4557,
+        4910,
+        4748,
+        4838,
+        3871,
+        4423,
+        4638,
+        4726
+      ],
+      "reviewed": 67,
+      "approved": 49,
+      "failed": {
+        "1": 3,
+        "2": 3,
+        "3": 3,
+        "5": 6,
+        "6": 8,
+        "7": 3
+      },
+      "runs": 764,
+      "repair": 180,
+      "repairBy": {
+        "revise": 66,
+        "fix-ci": 37,
+        "conflict": 15,
+        "ticket-revise": 62
+      },
+      "sentBack": 55,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 138,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 15,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 18,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 37,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 106,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 104,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 66,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 133,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 62,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 85,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 8,
+      "from": "2026-12-10T05:18:10Z",
+      "to": "2026-12-15T13:45:59Z",
+      "epics": [
+        5036,
+        4837,
+        2553,
+        5054,
+        4605,
+        4442,
+        3391,
+        5048,
+        2558,
+        4604
+      ],
+      "reviewed": 74,
+      "approved": 53,
+      "failed": {
+        "1": 5,
+        "2": 4,
+        "3": 4,
+        "4": 2,
+        "5": 5,
+        "6": 12,
+        "7": 4
+      },
+      "runs": 653,
+      "repair": 122,
+      "repairBy": {
+        "revise": 55,
+        "fix-ci": 40,
+        "conflict": 3,
+        "ticket-revise": 24
+      },
+      "sentBack": 23,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 130,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 3,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 11,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 40,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 117,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 117,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 55,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 69,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 24,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 87,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    },
+    {
+      "n": 9,
+      "from": "2026-12-15T13:45:59Z",
+      "to": "2026-12-18T07:52:09Z",
+      "epics": [
+        5068,
+        4125,
+        4431,
+        3448,
+        5171,
+        5315,
+        5159,
+        3163,
+        5266,
+        5456
+      ],
+      "reviewed": 87,
+      "approved": 65,
+      "failed": {
+        "1": 6,
+        "2": 1,
+        "3": 2,
+        "5": 11,
+        "6": 15,
+        "7": 1
+      },
+      "runs": 765,
+      "repair": 154,
+      "repairBy": {
+        "revise": 73,
+        "fix-ci": 41,
+        "conflict": 5,
+        "ticket-revise": 35
+      },
+      "sentBack": 37,
+      "tickets": {
+        "count": 0,
+        "median": null
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 175,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "conflict",
+          "runs": 5,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "decompose",
+          "runs": 11,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 41,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 114,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan-review",
+          "runs": 114,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "revise",
+          "runs": 73,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 99,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 35,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "work",
+          "runs": 98,
+          "withTokens": 0,
+          "median": null
+        }
+      ],
+      "tokens": null
+    }
+  ]
+}

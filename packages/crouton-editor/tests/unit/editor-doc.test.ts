@@ -9,7 +9,7 @@ import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import Mention from '@tiptap/extension-mention'
 import type { Schema } from '@tiptap/pm/model'
-import { isMarkupString, toEditorDoc } from '../../app/utils/editor-doc'
+import { isMarkupString, isSameEditorDoc, toEditorDoc } from '../../app/utils/editor-doc'
 
 const editor = new Editor({ extensions: [StarterKit, Image, Mention] })
 const schema = editor.schema as unknown as Schema
@@ -65,5 +65,41 @@ describe('isMarkupString (#5615)', () => {
   it('true for HTML and plain text', () => {
     expect(isMarkupString('<p>Hi</p>')).toBe(true)
     expect(isMarkupString('just text')).toBe(true)
+  })
+})
+
+describe('isSameEditorDoc (#5669)', () => {
+  const t = (text: string) => ({ type: 'text', text })
+  const list = { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [t('one')] }] }] }
+  const withList = { type: 'doc', content: [list] }
+
+  it('a trailing empty paragraph after a list is the same doc', () => {
+    expect(isSameEditorDoc(schema, withList, { type: 'doc', content: [list, { type: 'paragraph' }] })).toBe(true)
+  })
+
+  it('a heading without attrs equals the one with its default level, string or object', () => {
+    const bare = { type: 'doc', content: [{ type: 'heading', content: [t('Title')] }] }
+    const filled = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [t('Title')] }] }
+    expect(isSameEditorDoc(schema, JSON.stringify(bare), filled)).toBe(true)
+  })
+
+  it('different text is not the same', () => {
+    const a = { type: 'doc', content: [{ type: 'paragraph', content: [t('a')] }] }
+    const b = { type: 'doc', content: [{ type: 'paragraph', content: [t('b')] }] }
+    expect(isSameEditorDoc(schema, a, b)).toBe(false)
+  })
+
+  it('the only empty paragraph is kept, so an empty doc differs from one with text', () => {
+    const empty = { type: 'doc', content: [{ type: 'paragraph' }] }
+    expect(isSameEditorDoc(schema, empty, { type: 'doc', content: [{ type: 'paragraph' }] })).toBe(true)
+    expect(isSameEditorDoc(schema, empty, withList)).toBe(false)
+  })
+
+  it('no schema, unparseable or unknown nodes → false (the update is still emitted)', () => {
+    expect(isSameEditorDoc(null, withList, withList)).toBe(false)
+    expect(isSameEditorDoc(schema, 'not json', withList)).toBe(false)
+    expect(isSameEditorDoc(schema, 42, 42)).toBe(false)
+    const unknown = { type: 'doc', content: [{ type: 'nope' }] }
+    expect(isSameEditorDoc(schema, unknown, unknown)).toBe(false)
   })
 })

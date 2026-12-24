@@ -159,6 +159,91 @@ export function isLiveContentUnsaved(live: unknown, saved: unknown): boolean {
   return stableStringify(canonicalTiptap(live)) !== stableStringify(canonicalTiptap(saved))
 }
 
+/** undefined, null and '' are the same "no value". */
+const NO_VALUES: unknown[] = [undefined, null, '']
+const isNoValue = (v: unknown) => NO_VALUES.includes(v)
+const normValue = (v: unknown) => (isNoValue(v) ? null : v)
+
+const NOT_JSON = Symbol('not-json')
+/** A string parsed as JSON (NOT_JSON when it isn't), anything else as is. */
+function parseJson(v: unknown): unknown {
+  if (typeof v !== 'string') return v
+  try { return JSON.parse(v) }
+  catch { return NOT_JSON }
+}
+
+/** True for content that is not a TipTap doc (plain text, HTML, a non-doc JSON); false for no value or a doc (#5013). */
+export function isNonDocValue(v: unknown): boolean {
+  if (isNoValue(v)) return false
+  const parsed = parseJson(v)
+  return parsed === NOT_JSON || !isDoc(parsed)
+}
+
+/**
+ * Content compared by meaning, so the live doc's spelling doesn't count; non-doc text
+ * (stored HTML) falls back to a plain compare (#5013). Moved here from the server's
+ * `page-content-save.ts` so the editor uses the same rule (#5669).
+ */
+export function contentChanged(a: unknown, b: unknown): boolean {
+  if (isNonDocValue(a) || isNonDocValue(b)) return normValue(a) !== normValue(b)
+  return isLiveContentUnsaved(b, a)
+}
+
+/*
+ * Content half of "Not saved" per language (#5669). With co-editing it is the live copy of
+ * the editing locale (#4743, unchanged). Without co-editing (`collabLocalizedContent` null)
+ * every language's `translations[loc].content` is compared with its saved content, because
+ * Save writes all languages.
+ */
+export interface UnsavedContentInput {
+  /** The site has live co-editing installed (`collabLocalizedContent` not null). */
+  coEditing: boolean
+  /** The live copy, when connected. */
+  live: { getContentJson: (locale: string) => unknown } | null | undefined
+  editingLocale: string
+  translations: Record<string, { content?: unknown } | null | undefined> | null | undefined
+  /** The last saved content per locale. */
+  saved: Record<string, unknown> | null | undefined
+}
+
+/** The languages whose content is unsaved (sorted); `[]` when everything is saved. */
+export function unsavedContentLocales(input: UnsavedContentInput): string[] {
+  const saved = input.saved ?? {}
+  return input.coEditing
+    ? liveUnsavedLocales(input.live, input.editingLocale, saved)
+    : stateUnsavedLocales(input.translations ?? {}, saved)
+}
+
+/** With co-editing: the editing locale when its live copy differs; nothing without a live copy. */
+function liveUnsavedLocales(live: UnsavedContentInput['live'], loc: string, saved: Record<string, unknown>): string[] {
+  if (!live) return []
+  return isLiveContentUnsaved(live.getContentJson(loc), saved[loc]) ? [loc] : []
+}
+
+/** Without co-editing: every locale whose state content differs from the saved one (sorted). */
+function stateUnsavedLocales(translations: NonNullable<UnsavedContentInput['translations']>, saved: Record<string, unknown>): string[] {
+  const locales = [...new Set([...Object.keys(translations), ...Object.keys(saved)])].sort()
+  return locales.filter(loc => contentChanged(saved[loc], translations[loc]?.content))
+}
+
+/**
+ * Put back every language's content from the last save (#5669): a plain copy of
+ * `saved[loc]`, or no `content` key when nothing was saved for that language.
+ */
+export function restorePageContent(translations: Record<string, any>, saved: Record<string, unknown>): void {
+  const locales = new Set([...Object.keys(translations), ...Object.keys(saved)])
+  for (const loc of locales) restoreLocaleContent(translations, loc, saved[loc])
+}
+
+/** One locale: the saved content as a plain copy, or no `content` key when none was saved. */
+function restoreLocaleContent(translations: Record<string, any>, loc: string, value: unknown): void {
+  if (value === null || value === undefined) {
+    if (isObject(translations[loc])) delete translations[loc].content
+    return
+  }
+  translations[loc] = { ...objectOrEmpty(translations[loc]), content: plainCopy(value) }
+}
+
 /*
  * Settings half of "Not saved" (#5009): the Settings / SEO / toolbar fields write straight
  * into the page state, so the editor keeps a snapshot of them (taken from state on load and
@@ -350,6 +435,8 @@ function localeChanges(loc: string, current: Record<string, unknown>, saved: Rec
  * (locales sorted), then `{ field: 'content', locale: editingLocale }` when the content is
  * unsaved. With no snapshot (create mode) only the content entry can appear. When
  * `restoredVersion` is of the editing locale, the content entry carries its `restoredAt` (#5070).
+ * With `contentLocales` (#5669) there is one content entry per listed locale instead, and
+ * `contentUnsaved` / `editingLocale` no longer decide which.
  */
 export function listPageUnsavedChanges(
   state: Record<string, unknown>,
@@ -357,16 +444,18 @@ export function listPageUnsavedChanges(
   contentUnsaved: boolean,
   editingLocale: string,
   restoredVersion?: { locale: string, createdAt: string | number } | null,
+  contentLocales?: string[],
 ): PageUnsavedChange[] {
   const out = saved ? settingsChanges(pickPageSettings(state), saved) : []
-  if (contentUnsaved) out.push(contentChange(editingLocale, restoredVersion))
+  if (contentLocales) out.push(...contentLocales.map(loc => contentChange(loc, restoredVersion)))
+  else if (contentUnsaved) out.push(contentChange(editingLocale, restoredVersion))
   return out
 }
 
 /** The content entry; named "restored" only when the restored copy is of this locale (#5070). */
-function contentChange(editingLocale: string, restoredVersion?: { locale: string, createdAt: string | number } | null): PageUnsavedChange {
-  const entry: PageUnsavedChange = { field: 'content', locale: editingLocale }
-  return restoredVersion?.locale === editingLocale ? { ...entry, restoredAt: restoredVersion.createdAt } : entry
+function contentChange(locale: string, restoredVersion?: { locale: string, createdAt: string | number } | null): PageUnsavedChange {
+  const entry: PageUnsavedChange = { field: 'content', locale }
+  return restoredVersion?.locale === locale ? { ...entry, restoredAt: restoredVersion.createdAt } : entry
 }
 
 /**
