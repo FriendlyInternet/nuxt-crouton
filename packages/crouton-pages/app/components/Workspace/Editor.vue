@@ -402,11 +402,16 @@ const contentLocales = computed<string[]>(() => {
     live: collabForI18n.value,
     editingLocale: editingLocale.value,
     translations: state.value.translations,
-    saved: savedContents.value,
-    // Stored HTML is compared as the converted doc the live copy was filled with (#5660)
-    compareSaved: saved => savedForCompare(saved, fillSchema.value),
+    saved: savedContents.value && comparableSaved(savedContents.value),
   })
 })
+// With co-editing, the editing language's stored HTML is compared as the converted doc the
+// live copy was filled with (#5660); without it, the saved text as it is.
+function comparableSaved(saved: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  if (!collabLocalizedContent) return saved
+  const loc = editingLocale.value
+  return { ...saved, [loc]: savedForCompare(saved[loc], fillSchema.value) }
+}
 const isContentUnsaved = computed(() => contentLocales.value.length > 0)
 const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
 
