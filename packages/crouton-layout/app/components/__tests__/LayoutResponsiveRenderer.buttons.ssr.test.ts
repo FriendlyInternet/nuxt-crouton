@@ -125,8 +125,9 @@ describe('published layout draws a block as a button (#5687)', () => {
     expect(classes(item)).not.toContain('croutonpane')
     expect(classes(item)).toContain(`h-${id}-480`)
     expect(classes(item)).not.toContain(`h-${id}-0`)
-    // Just before its block's pane, in the same row.
-    expect(item.nextElementSibling).toBe(pane)
+    // Just before its block's pane, in the same row (bounded: inside its `display: contents`
+    // group, which keeps the item a flex sibling of the pane).
+    expect((item.closest('[data-crouton-button-group]') ?? item).nextElementSibling).toBe(pane)
     const button = item.querySelector('button')!
     expect(button.getAttribute('aria-haspopup')).toBe('dialog')
     expect(button.getAttribute('data-icon')).toBe('i-lucide-chart')

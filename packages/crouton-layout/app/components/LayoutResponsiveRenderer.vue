@@ -36,7 +36,7 @@ import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { awayTiers, bandAt, findPlanPath, foldedLeaves, hideClasses, hoistedButtons, isSubtreeCollapsed, layoutBandCss, normalizeCollapseStyle, planLayoutTiers } from '../utils/layout-responsive'
+import { awayTiers, bandAt, findPlanPath, foldedLeaves, hideClasses, hoistedButtons, isSubtreeCollapsed, layoutBandCss, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
@@ -108,7 +108,12 @@ const plan = computed(() => planLayoutTiers(props.tree))
 // letters, digits and `-`; the `cl` prefix makes it start with a letter and never a
 // reserved name (`none`/`and`/`not`/`or`).
 const cqId = `cl${(useId() ?? '').replace(/[^A-Za-z0-9-]/g, '')}`
-const bandCss = computed(() => layoutBandCss(cqId, plan.value.tiers))
+// Bounded (#5687): a stacked split keeps its buttons in view — its rules ride in the same
+// tag. Read from the plan root's wrapper, which is then a container (`''` → no change).
+const stackCss = computed(() => (props.bounded
+  ? stackedButtonCss(cqId, plan.value, (s, t) => splitStackAt(s, plan.value.collapsed[t] ?? [], overlayBlocks.value))
+  : ''))
+const bandCss = computed(() => layoutBandCss(cqId, plan.value.tiers) + stackCss.value)
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
 // The measured band, only after mount (width 0 = unknown → every pane stays mounted).
@@ -469,7 +474,12 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             <!-- CSS path: the whole plan root; folded panes hide per tier inside it. When the
                  WHOLE layout is folded at a tier, this wrapper hides there (the renderer's grid
                  root has an inline `display`, which would beat a hide class on it). -->
-            <div v-if="cssPath" class="h-full w-full" :class="hideClasses(cqId, rootAwayTiers)">
+            <div
+              v-if="cssPath"
+              class="h-full w-full"
+              :class="hideClasses(cqId, rootAwayTiers)"
+              :style="stackCss ? 'container-type:inline-size' : undefined"
+            >
               <CroutonLayoutRenderer
                 v-if="!contentHidden"
                 :node="plan.root"

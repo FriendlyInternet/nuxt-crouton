@@ -2,8 +2,9 @@
 /**
  * CroutonLayoutBlockButton (#5687) — layout blocks drawn as small buttons, at the widths
  * their layout's `buttons` list says (published path). Both renderers draw it: a view split
- * puts the items just before their block's pane (flex siblings — no wrapper), the
- * responsive renderer passes `row` to get one wrapping row (nothing when there are no items).
+ * puts the items just before their block's pane (flex siblings — no wrapper, or a
+ * `display: contents` group in a bounded split, #5687), the responsive renderer passes `row`
+ * to get one wrapping row (nothing when there are no items).
  *
  * Each item is its own `[data-crouton-button]` element carrying the caller's hide classes,
  * holding the registry's icon + name, `neutral` / `soft`, `aria-haspopup="dialog"`. No click
@@ -28,7 +29,12 @@ withDefaults(defineProps<{
   row?: boolean
   /** The row's classes (per-band hide classes); only with `row`. */
   rowClass?: string
-}>(), { row: false, rowClass: '' })
+  /**
+   * A stacked split's group classes (#5687): wraps the items in one `display: contents`
+   * element (no effect on layout) that the split's stacked rule turns into a wrapping row.
+   */
+  group?: string
+}>(), { row: false, rowClass: '', group: '' })
 
 const { blocks, resolveComponentName } = useCroutonLayoutBlocks()
 const { t } = useT()
@@ -84,7 +90,19 @@ const [DefineItem, ReuseItem] = createReusableTemplate<{ item: LayoutBlockButton
       :item="item"
     />
   </div>
-  <template v-else-if="!row">
+  <div
+    v-else-if="group && items.length"
+    data-crouton-button-group
+    :class="group"
+    style="display:contents"
+  >
+    <ReuseItem
+      v-for="item in items"
+      :key="item.key"
+      :item="item"
+    />
+  </div>
+  <template v-else-if="!row && !group">
     <ReuseItem
       v-for="item in items"
       :key="item.key"

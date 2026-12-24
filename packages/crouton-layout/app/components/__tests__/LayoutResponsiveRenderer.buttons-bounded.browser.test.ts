@@ -2,7 +2,8 @@
  * T5 (#5687) — a button in a column inside a fixed-height box, in real Chrome with no
  * script. A bounded vertical split (« Locations » over « Bookings chart ») in a 356×480
  * box, the chart a button: the button keeps its own height (about 32 px, not stretched),
- * the list gets the rest of the box (480 − button − the 1 px gap), and the split's
+ * with 6 px of space around it, the list gets the rest of the box (480 − button − 12 px −
+ * the 1 px gap), and the split's
  * `--r-<band>` gives the button an `auto` track.
  *
  * No skip: if Chrome cannot launch, this test fails (a skipped test reads like a pass).
@@ -108,8 +109,8 @@ describe('T5 a button in a column in a fixed-height box (#5687)', () => {
     expect(s.chartShown).toBe(false)
     expect(Math.abs(s.button.h - 32)).toBeLessThanOrEqual(1)
     expect(Math.abs(s.item.h - 32)).toBeLessThanOrEqual(1)
-    // 480 − button − 1 px gap.
-    expect(Math.abs(s.list.h - (480 - s.item.h - 1))).toBeLessThanOrEqual(1)
+    // 480 − button − its 6 px of space above and below − 1 px gap.
+    expect(Math.abs(s.list.h - (480 - s.item.h - 12 - 1))).toBeLessThanOrEqual(1)
     expect(s.item.y).toBeGreaterThanOrEqual(s.list.y + s.list.h)
   }, 30_000)
 })
