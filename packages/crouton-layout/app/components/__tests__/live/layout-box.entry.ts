@@ -16,14 +16,15 @@ import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 import UBadge from '@nuxt/ui/components/Badge.vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { useActiveLayoutInserter } from '../../../composables/useActiveLayoutInserter'
-import { Empty, clone, installStubs, plainBlock, testBlock } from './stubs'
+import { Empty, clone, fill, installStubs, plainBlock, testBlock } from './stubs'
 
-// « Calendar » needs 520 px and « Bookings chart » 280 px, as in the ticket's T5.
+// « Calendar » needs 520 px and « Bookings chart » 280 px, as in the ticket's T5 —
+// they still fill on both axes; only the width floor differs from a plain block.
 installStubs({
   a: plainBlock('a', 'A'),
   b: plainBlock('b', 'B'),
-  cal: { ...plainBlock('cal', 'Calendar'), minWidth: 520 },
-  chart: { ...plainBlock('chart', 'Bookings chart'), minWidth: 280 }
+  cal: { ...plainBlock('cal', 'Calendar'), sizing: fill, minWidth: 520 },
+  chart: { ...plainBlock('chart', 'Bookings chart'), sizing: fill, minWidth: 280 }
 }, {
   useFetch: () => ({ data: shallowRef([]), refresh: () => {} }),
   useTeamContext: () => ({ getTeamId: () => 'team-1' })
