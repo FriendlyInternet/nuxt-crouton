@@ -10,6 +10,20 @@ const base = { subIssues: [C, C], labels: ['epic'], comments: [], deployed: true
 test('posts when all children closed and deployed', () => {
   assert.equal(decideTestCard(base).post, true)
 })
+test('T1 holds the first card while listed steps are unfinished (#5714)', () => {
+  const d = decideTestCard({ ...base, pendingSteps: 4, pendingReason: 'x' })
+  assert.equal(d.post, false)
+  assert.equal(d.reason, 'x')
+})
+test('T2 posts with pendingSteps 0 or left out (#5714)', () => {
+  assert.equal(decideTestCard({ ...base, pendingSteps: 0 }).post, true)
+  assert.equal(decideTestCard(base).post, true)
+})
+test('T3 status:failed re-test card ignores pendingSteps (#5714)', () => {
+  const d = decideTestCard({ ...base, labels: ['epic', 'status:failed'], fixDeployed: true, pendingSteps: 3 })
+  assert.equal(d.post, true)
+  assert.equal(d.retest, true)
+})
 test('skips while a child is open', () => {
   assert.equal(decideTestCard({ ...base, subIssues: [C, { state: 'open' }] }).post, false)
 })
