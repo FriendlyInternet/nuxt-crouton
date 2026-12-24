@@ -7,35 +7,16 @@
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesVersions } from '../../collections/pages/server/database/schema'
-import { isLiveContentUnsaved } from '../../app/utils/page-unsaved'
+import { contentChanged } from '../../app/utils/page-unsaved'
+
+// Moved to the app side so the editor's "not saved" uses the same rule (#5669)
+export { contentChanged, isNonDocValue } from '../../app/utils/page-unsaved'
 
 const LOCALE_FIELDS = ['title', 'slug', 'content', 'seoTitle', 'seoDescription'] as const
 /** undefined, null and '' are the same "no value". */
 const NO_VALUES: unknown[] = [undefined, null, '']
 const isNoValue = (v: unknown) => NO_VALUES.includes(v)
 const norm = (v: unknown) => (isNoValue(v) ? null : v)
-
-const NOT_JSON = Symbol('not-json')
-/** A string parsed as JSON (NOT_JSON when it isn't), anything else as is. */
-function parseJson(v: unknown): unknown {
-  if (typeof v !== 'string') return v
-  try { return JSON.parse(v) }
-  catch { return NOT_JSON }
-}
-const isDoc = (parsed: unknown) => (parsed as { type?: unknown } | null)?.type === 'doc'
-
-/** True for content that is not a TipTap doc (plain text, a non-doc JSON); false for no value or a doc (#5013). */
-export function isNonDocValue(v: unknown): boolean {
-  if (isNoValue(v)) return false
-  const parsed = parseJson(v)
-  return parsed === NOT_JSON || !isDoc(parsed)
-}
-
-/** Content compared by meaning, so the live doc's spelling doesn't count; non-doc text falls back to a plain compare (#5013). */
-export function contentChanged(a: unknown, b: unknown): boolean {
-  if (isNonDocValue(a) || isNonDocValue(b)) return norm(a) !== norm(b)
-  return isLiveContentUnsaved(b, a)
-}
 
 type Fields = Record<string, any>
 
