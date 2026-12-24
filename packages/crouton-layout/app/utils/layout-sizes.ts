@@ -4,7 +4,7 @@
  *
  * 960 and wider is the base. An edit at a width counts from that width down to the next
  * smaller point, and for the smaller bands that had nothing of their own, per field:
- * widths, folds, variants and collapse style each follow their own chain. Anything wider
+ * widths, folds, buttons, variants and collapse style each follow their own chain. Anything wider
  * is never touched.
  *
  * Internally every function works on "bands": the layout resolved at each band edge,
@@ -25,12 +25,14 @@ import { isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorB
 export interface SizeView {
   root: LayoutNode
   collapsed: string[]
+  /** Pane ids or block ids drawn as a button (#5675); follows the `collapsed` rules. */
+  buttons: string[]
   variants: Record<string, string>
   collapseStyle?: LayoutCollapseStyle
 }
 
-export type SizeField = 'sizes' | 'collapsed' | 'variants' | 'collapseStyle'
-const FIELDS: SizeField[] = ['sizes', 'collapsed', 'variants', 'collapseStyle']
+export type SizeField = 'sizes' | 'collapsed' | 'buttons' | 'variants' | 'collapseStyle'
+const FIELDS: SizeField[] = ['sizes', 'collapsed', 'buttons', 'variants', 'collapseStyle']
 
 /** One width band: the layout as drawn from `lo` up to the next band's `lo`. */
 interface Band { lo: number, view: SizeView }
@@ -111,6 +113,15 @@ const RULES: Record<SizeField, FieldRule> = {
     take: (view, from) => ({ ...view, collapsed: [...from.collapsed] }),
     write: (bp, v, tree) => { bp.collapsed = cleanCollapsed(v.collapsed, knownIds(tree.root)) },
   },
+  // #5675: buttons follow exactly the `collapsed` rules (a set of pane / block ids).
+  buttons: {
+    same: (a, b, tree) => {
+      const ids = knownIds(tree.root)
+      return sameSet(cleanCollapsed(a.buttons, ids), cleanCollapsed(b.buttons, ids))
+    },
+    take: (view, from) => ({ ...view, buttons: [...from.buttons] }),
+    write: (bp, v, tree) => { bp.buttons = cleanCollapsed(v.buttons, knownIds(tree.root)) },
+  },
   variants: {
     same: (a, b) => sameRecord(a.variants, b.variants),
     take: (view, from) => ({ ...view, variants: { ...from.variants } }),
@@ -138,7 +149,7 @@ function bandsAt(tree: LayoutTree, edges: readonly number[]): Band[] {
   const prepared = prepareTiers(tree)
   return edges.map((lo) => {
     const r = resolveLayoutAtWidth(prepared, lo)
-    return { lo, view: withStyle({ root: r.root, collapsed: r.collapsed, variants: r.variants }, r.collapseStyle) }
+    return { lo, view: withStyle({ root: r.root, collapsed: r.collapsed, buttons: r.buttons, variants: r.variants }, r.collapseStyle) }
   })
 }
 
@@ -180,14 +191,22 @@ function withSizes(main: LayoutNode, sized: LayoutNode): LayoutNode {
   return withDefaultSize(withChildSizes(main, sized), sized.defaultSize)
 }
 
-/** Narrow's checkpoint: only folds, variants or a collapse style (never a root). */
+/** Narrow's checkpoint: only folds, buttons, variants or a collapse style (never a root). */
 function baseCheckpoint(v: SizeView, tree: LayoutTree): LayoutBreakpoint {
-  const bp: LayoutBreakpoint = { minWidth: 0 }
-  const folded = cleanCollapsed(v.collapsed, knownIds(tree.root))
-  if (folded.length) bp.collapsed = folded
-  if (Object.keys(v.variants).length) bp.variants = { ...v.variants }
-  if (v.collapseStyle !== undefined) bp.collapseStyle = v.collapseStyle
-  return bp
+  const ids = knownIds(tree.root)
+  return {
+    minWidth: 0,
+    ...nonEmptyIds('collapsed', v.collapsed, ids),
+    ...nonEmptyIds('buttons', v.buttons, ids),
+    ...(Object.keys(v.variants).length ? { variants: { ...v.variants } } : {}),
+    ...(v.collapseStyle !== undefined ? { collapseStyle: v.collapseStyle } : {}),
+  }
+}
+
+/** `{ [key]: ids }` with only known ids, or nothing when none are left. */
+function nonEmptyIds(key: 'collapsed' | 'buttons', list: string[], ids: Set<string>): Partial<LayoutBreakpoint> {
+  const clean = cleanCollapsed(list, ids)
+  return clean.length ? { [key]: clean } : {}
 }
 
 /** The checkpoint at `lo`: only the fields where `v` differs from the band below. */
@@ -317,10 +336,11 @@ export function movePoint(tree: LayoutTree, from: number, to: number): { tree: L
   return { tree: writeBands(t, bands), point }
 }
 
-/** `bp` with `collapsed` / `variants` limited to ids in `ids` (absent fields stay absent). */
+/** `bp` with `collapsed` / `buttons` / `variants` limited to ids in `ids` (absent fields stay absent). */
 function pruneIds(bp: LayoutBreakpoint, ids: Set<string>): LayoutBreakpoint {
   const next = { ...bp }
   if (next.collapsed) next.collapsed = next.collapsed.filter(id => ids.has(id))
+  if (next.buttons) next.buttons = next.buttons.filter(id => ids.has(id))
   if (next.variants) next.variants = Object.fromEntries(Object.entries(next.variants).filter(([id]) => ids.has(id)))
   return next
 }
@@ -338,8 +358,8 @@ const setsSomething = (bp: LayoutBreakpoint) => Object.keys(bp).some(k => k !== 
 /**
  * Run a structural edit (add, remove) on the main root AND on every checkpoint root of
  * the same shape, so per-size widths survive (#5560). A checkpoint root of another
- * shape is dropped (it is never drawn either). Afterwards every checkpoint's `collapsed`
- * and `variants` lose the ids that match no pane id or block id in the new root.
+ * shape is dropped (it is never drawn either). Afterwards every checkpoint's `collapsed`,
+ * `buttons` and `variants` lose the ids that match no pane id or block id in the new root.
  * `sources` are not handled here. `null` when the edit emptied the layout. A marked tree
  * (`exactBreakpoints`, #5584) keeps its exact widths and the mark; the mark goes only
  * when no breakpoints are left.
