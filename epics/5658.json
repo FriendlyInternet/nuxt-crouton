@@ -1,0 +1,42 @@
+{
+  "epic": 5658,
+  "runs": 11,
+  "epicRuns": 5,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51559628159",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": null
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 5667,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5668,
+      "runs": 2,
+      "planRounds": 0,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": null,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 1,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5658#issuecomment-8009661759"
+    ]
+  },
+  "stepLine": "2 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51570376213",
+  "stored_at": "2026-12-24T11:01:27.763Z"
+}
