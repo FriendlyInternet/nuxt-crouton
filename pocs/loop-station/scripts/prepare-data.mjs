@@ -7,6 +7,7 @@
  *
  *   - history.jsonl       ← the committed inventory (writeups/loop-station/history.jsonl)
  *   - first-reviews.json  ← weeklyFirstReviews over writeups/loop-station/first-reviews.json (#5559)
+ *   - run-tokens.json     ← writeups/loop-station/run-tokens.json, as saved by scripts/run-tokens.mjs (#5667, #5668)
  *   - accountability.json ← findings.jsonl, counted per reviewer (#1570, #5572)
  *   - sources.json        ← where the accountability data came from and when it was staged
  *
@@ -44,6 +45,19 @@ try {
 } catch (err) {
   fs.writeFileSync(path.join(OUT, 'first-reviews.json'), '[]\n')
   console.error(`[prepare-data] first-reviews.json unavailable (${err.message}) → empty`)
+}
+
+// ── run-tokens.json (#5667, #5668) — tokens per run, per full week ───────────
+// Already shaped by scripts/run-tokens.mjs; copied as is. Missing or unreadable → empty list.
+try {
+  const src = path.join(REPO, 'writeups', 'loop-station', 'run-tokens.json')
+  const weeks = fs.existsSync(src) ? JSON.parse(fs.readFileSync(src, 'utf8')) : []
+  if (!Array.isArray(weeks)) throw new Error('not a JSON array')
+  fs.writeFileSync(path.join(OUT, 'run-tokens.json'), JSON.stringify(weeks, null, 2) + '\n')
+  console.error(`[prepare-data] run-tokens.json ← writeups/loop-station/run-tokens.json (${weeks.length} full weeks)`)
+} catch (err) {
+  fs.writeFileSync(path.join(OUT, 'run-tokens.json'), '[]\n')
+  console.error(`[prepare-data] run-tokens.json unavailable (${err.message}) → empty`)
 }
 
 // ── accountability.json (#1570, #5572) — what the reviewers caught ───────────

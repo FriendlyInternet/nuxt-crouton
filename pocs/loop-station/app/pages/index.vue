@@ -60,6 +60,14 @@ const kpis = computed(() => {
       <InventoryTable :rows="data?.skillSizes ?? []" />
     </UCard>
 
+    <!-- typical tokens per run, per kind, newest saved week (#5667, #5668) -->
+    <UCard>
+      <template #header>
+        <h2 class="text-base font-semibold">Tokens per run</h2>
+      </template>
+      <RunTokensPanel :weeks="data?.runTokens ?? []" />
+    </UCard>
+
     <!-- first build review share, per week (#5559, #5572) -->
     <UCard>
       <template #header>
@@ -78,7 +86,7 @@ const kpis = computed(() => {
     </UCard>
 
     <footer class="text-center text-xs text-muted">
-      Numbers come from writeups/loop-station/history.jsonl (one record per merge), first-reviews.json and findings.jsonl.
+      Numbers come from writeups/loop-station/history.jsonl (one record per merge), first-reviews.json, run-tokens.json and findings.jsonl.
     </footer>
   </UContainer>
 </template>

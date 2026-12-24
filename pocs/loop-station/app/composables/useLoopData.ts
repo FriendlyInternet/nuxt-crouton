@@ -1,6 +1,6 @@
 /**
- * Loads the staged Loop Station data (public/data/history.jsonl, first-reviews.json and
- * accountability.json) and shapes it for rendering. ALL real computation already happened in the scripts —
+ * Loads the staged Loop Station data (public/data/history.jsonl, first-reviews.json,
+ * run-tokens.json and accountability.json) and shapes it for rendering. ALL real computation already happened in the scripts —
  * this only parses JSONL and derives view-model conveniences (the skill-size list).
  * The app never recomputes tokens or redundancy. Usage is not loaded (#5480): it isn't
  * counted for chats or for skills read with the shell, so the page shows size only.
@@ -26,6 +26,17 @@ export interface HistoryRecord {
 
 /** One full week of first build reviews (#5559), staged by prepare-data.mjs. */
 export interface WeeklyFirstReview { week: string; from: string; reviewed: number; approved: number }
+
+/** One full week of tokens per run (#5667, #5668), written by scripts/run-tokens.mjs, staged by prepare-data.mjs. */
+export interface RunTokensStage { stage: string; runs: number; withTokens: number; median: number | null }
+export interface RunTokensWeek {
+  week: string
+  from: string
+  runs: number
+  withTokens: number
+  tokens: { input: number; output: number; cache_read: number; cache_write: number }
+  stages: RunTokensStage[]
+}
 
 /** One reviewer row of "what the reviewers caught" (#1570, #5572), staged by prepare-data.mjs. */
 export interface GateScore { agent: string; net: number; catches: number; falsePositives: number }
@@ -54,6 +65,7 @@ const EMPTY = {
   latest: null as HistoryRecord | null,
   skillSizes: [] as { name: string; tokens: number }[],
   firstReviews: [] as WeeklyFirstReview[],
+  runTokens: [] as RunTokensWeek[],
   accountability: EMPTY_ACCOUNTABILITY
 }
 
@@ -62,9 +74,10 @@ export function useLoopData() {
   // Fetching during SSR routes through the app (no static match), so we skip the
   // server pass and load in the browser, where the static files resolve cleanly.
   return useAsyncData('loop-station-data', async () => {
-    const [historyText, firstReviews, accountability] = await Promise.all([
+    const [historyText, firstReviews, runTokens, accountability] = await Promise.all([
       $fetch<string>('/data/history.jsonl', { parseResponse: (t) => t }).catch(() => ''),
       $fetch<WeeklyFirstReview[]>('/data/first-reviews.json').catch(() => [] as WeeklyFirstReview[]),
+      $fetch<RunTokensWeek[]>('/data/run-tokens.json').catch(() => [] as RunTokensWeek[]),
       $fetch<Accountability>('/data/accountability.json').catch(() => EMPTY_ACCOUNTABILITY)
     ])
 
@@ -87,6 +100,7 @@ export function useLoopData() {
       latest,
       skillSizes,
       firstReviews: Array.isArray(firstReviews) ? firstReviews : [],
+      runTokens: Array.isArray(runTokens) ? runTokens : [],
       accountability: accountability ?? EMPTY_ACCOUNTABILITY
     }
   }, { server: false, default: () => EMPTY })
