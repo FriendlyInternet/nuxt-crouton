@@ -42,7 +42,7 @@ import {
 } from '../utils/block-inserter'
 import type { BlockSuggestionItem as InserterItem } from '../utils/block-inserter'
 import { checkEditorContent } from '../utils/content-check'
-import { isMarkupString, toEditorDoc } from '../utils/editor-doc'
+import { isMarkupString, isSameEditorDoc, toEditorDoc } from '../utils/editor-doc'
 import { registerBlockInserter, unregisterBlockInserter } from '../composables/useActiveBlockInserter'
 import type { ContentCheck } from '../utils/content-check'
 
@@ -332,6 +332,11 @@ const content = computed({
     return isJson ? emptyDoc : ''
   },
   set: (value) => {
+    // UEditor sends the doc back on opening (an empty paragraph added after a last
+    // block that isn't one) and on every content swap (block defaults filled in).
+    // Nobody typed that, so it is not an edit (#5669).
+    if (props.contentType === 'json' && !props.yxmlFragment
+      && isSameEditorDoc(editorSchema.value, content.value, value)) return
     const isJsonObject = props.contentType === 'json' && typeof value === 'object'
     const out = isJsonObject ? JSON.stringify(value) : value
     lastEmitted = out
