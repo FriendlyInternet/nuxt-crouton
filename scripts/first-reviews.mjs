@@ -10,6 +10,9 @@
 // `updated_at`, never `page=2`: an edit during the read moves a comment to the end and would make a
 // page skip one. Repeats are dropped by comment id. Reads with `gh api` so gh-wait covers it.
 //
+// Also saved (#5682): `failed` on a no-go row (the ids of its ❌ checklist items) and `sentBack`, one
+// `{ n, ts }` per owner comment that sent work back (a `**Worker:**` line, or starting `not ok`).
+//
 //   node scripts/first-reviews.mjs [--out writeups/loop-station/first-reviews.json]
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -18,13 +21,44 @@ import { markerValue } from './lib/marker.mjs'
 import { byPipelineBot } from './lib/pipeline-author.mjs'
 import { VERDICT_RE } from './lib/build-review-rounds.mjs'
 import { isoWeek } from './metrics/rollup.mjs'
+import { isOwner } from './lib/owner.mjs'
+import { readSince, PAGE } from './lib/read-since.mjs'
 
 const START = Date.parse('2026-11-02T00:00:00Z') // first full week with build reviews
 const WEEK = 7 * 864e5
 const FIRST_SINCE = '2026-10-26T00:00:00Z'
-const PAGE = 100
+const ITEM_RE = /^\s*-\s+(✅|❌)\s+\*\*([1-7])\.\s/
+const WORKER = /^\s*\*\*Worker:\*\*/m
+const NOT_OK = /^\s*not ok\b/i
 
-/** PURE. New rows `{ pr, ts, verdict }` for PRs not in `knownRows`, oldest first. */
+/** PURE. The ids of the ❌ checklist items of a build review, sorted: `["5","6"]`. First line per id wins. */
+export function failedItems(body) {
+  const seen = new Map()
+  for (const line of String(body || '').split('\n')) {
+    const m = ITEM_RE.exec(line)
+    if (m && !seen.has(m[2])) seen.set(m[2], m[1])
+  }
+  return [...seen].filter(([, mark]) => mark === '❌').map(([id]) => id).sort((a, b) => Number(a) - Number(b))
+}
+
+/** PURE. New `{ n, ts }` for owner comments that sent work back, not already in `known`, by date then n. */
+export function sentBack(comments = [], known = []) {
+  const seen = new Set(known.map(s => `${s.n}|${s.ts}`))
+  const out = []
+  for (const c of comments) {
+    if (!isOwner({ userLogin: c?.user?.login, userType: c?.user?.type })) continue
+    const body = String(c?.body || '')
+    if (!WORKER.test(body) && !NOT_OK.test(body)) continue
+    const n = Number(String(c.issue_url || '').split('/').pop())
+    const key = `${n}|${c.created_at}`
+    if (!Number.isFinite(n) || seen.has(key)) continue
+    seen.add(key)
+    out.push({ n, ts: c.created_at })
+  }
+  return out.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts) || a.n - b.n)
+}
+
+/** PURE. New rows `{ pr, ts, verdict, failed? }` for PRs not in `knownRows`, oldest first. `failed` only on a no-go with a ❌ line. */
 export function firstReviews(comments = [], knownRows = []) {
   const seen = new Set(knownRows.map(r => r.pr))
   const answers = comments
@@ -37,7 +71,8 @@ export function firstReviews(comments = [], knownRows = []) {
     const pr = Number(String(c.issue_url || '').split('/').pop())
     if (!Number.isFinite(pr) || seen.has(pr)) continue
     seen.add(pr)
-    rows.push({ pr, ts: c.created_at, verdict })
+    const failed = verdict === 'no-go' ? failedItems(c.body) : []
+    rows.push(failed.length ? { pr, ts: c.created_at, verdict, failed } : { pr, ts: c.created_at, verdict })
   }
   return rows
 }
@@ -63,26 +98,20 @@ const defaultGh = (path) =>
 
 /** Every repo issue comment updated since `since`. `gh(path)` returns one parsed page. */
 export async function readComments({ since, gh = defaultGh, repo = process.env.GITHUB_REPOSITORY }) {
-  const byId = new Map()
-  let calls = 0
-  for (;;) {
-    const page = await gh(`repos/${repo}/issues/comments?sort=updated&direction=asc&per_page=${PAGE}&since=${encodeURIComponent(since)}`)
-    calls++
-    if (!Array.isArray(page)) throw new Error(`unexpected response at ${since}`)
-    let added = 0
-    for (const c of page) if (!byId.has(c.id)) { byId.set(c.id, c); added++ }
-    if (page.length < PAGE) break
-    const last = page[page.length - 1].updated_at
-    if (last === since && added === 0) throw new Error(`page did not move forward at ${since}`)
-    since = last
-  }
-  return { comments: [...byId.values()], calls }
+  const { items, calls } = await readSince({
+    since,
+    gh,
+    path: (s) => `repos/${repo}/issues/comments?sort=updated&direction=asc&per_page=${PAGE}&since=${encodeURIComponent(s)}`,
+  })
+  return { comments: items, calls }
 }
 
-/** The file text: one row per line. */
-export function serialize({ readUntil, rows }) {
-  const body = rows.map(r => `    ${JSON.stringify({ pr: r.pr, ts: r.ts, verdict: r.verdict })}`).join(',\n')
-  return `{\n  "readUntil": ${JSON.stringify(readUntil)},\n  "rows": [\n${body}${rows.length ? '\n' : ''}  ]\n}\n`
+/** The file text: one row per line, then one sent-back entry per line. */
+export function serialize({ readUntil, rows, sentBack: back = [] }) {
+  const row = r => JSON.stringify(r.failed ? { pr: r.pr, ts: r.ts, verdict: r.verdict, failed: r.failed } : { pr: r.pr, ts: r.ts, verdict: r.verdict })
+  const list = (xs, f) => xs.map(x => `    ${f(x)}`).join(',\n') + (xs.length ? '\n' : '')
+  return `{\n  "readUntil": ${JSON.stringify(readUntil)},\n  "rows": [\n${list(rows, row)}  ],\n`
+    + `  "sentBack": [\n${list(back, s => JSON.stringify({ n: s.n, ts: s.ts }))}  ]\n}\n`
 }
 
 async function main() {
@@ -98,9 +127,12 @@ async function main() {
   const answers = comments.filter(c => byPipelineBot(c) && /^(go|no-go)$/.test(markerValue(c?.body, VERDICT_RE) || '')).length
   const fresh = firstReviews(comments, known)
   const rows = [...known, ...fresh].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts) || a.pr - b.pr)
-  writeFileSync(`${out}.tmp`, serialize({ readUntil, rows }))
+  const knownBack = prev?.sentBack || []
+  const freshBack = sentBack(comments, knownBack)
+  const back = [...knownBack, ...freshBack].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts) || a.n - b.n)
+  writeFileSync(`${out}.tmp`, serialize({ readUntil, rows, sentBack: back }))
   renameSync(`${out}.tmp`, out)
-  console.log(`first-reviews: ${calls} calls, ${answers} answers, ${fresh.length} new rows`)
+  console.log(`first-reviews: ${calls} calls, ${answers} answers, ${fresh.length} new rows, ${freshBack.length} new sent-back`)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
