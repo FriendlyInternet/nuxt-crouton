@@ -53,6 +53,8 @@ import {
   isSubtreeAway,
   isSubtreeCollapsed,
   partitionCollapsed,
+  splitStackAt,
+  stackClass,
   tierVisibleChildren,
   type HoistedButton,
 } from '../utils/layout-responsive'
@@ -324,10 +326,7 @@ function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSS
   const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', ...align }
   if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
   const vars: Record<string, string> = {}
-  for (const t of plan.tiers) {
-    const kids = tierVisibleChildren(node, plan.collapsed[t] ?? [])
-    vars[`--s-${t}`] = kids.length ? `${Math.round(deriveSizing({ ...node, children: kids }, blocks.value).softMinWidth)}px` : '0px'
-  }
+  for (const t of plan.tiers) vars[`--s-${t}`] = `${splitStackAt(node, plan.collapsed[t] ?? [], blocks.value)}px`
   return { ...flex, ...vars }
 }
 
@@ -396,7 +395,7 @@ const viewGridStyle = computed<CSSProperties>(() => {
 const viewGridClass = computed(() => {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx) return ''
-  return viewHorizontal.value ? `k-${ctx.id}` : `r-${ctx.id}`
+  return viewHorizontal.value ? [`k-${ctx.id}`, stackName.value].filter(Boolean).join(' ') : `r-${ctx.id}`
 })
 
 function viewChildStyle(i: number): CSSProperties {
@@ -440,23 +439,61 @@ function childButtons(i: number): HoistedButton[] {
 }
 // Its own flex item / grid row (#5687): as wide and as tall as the button, never stretched.
 const BUTTON_ITEM_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;min-width:0'
-/** Child `i`'s buttons as items: each hides at every band it is not shown at. */
+// In a fixed-height column (#5687): 6 px of space around the button, inside the box.
+const BUTTON_COLUMN_STYLE = 'flex:0 0 auto;max-width:calc(100% - 12px);align-self:flex-start;min-width:0;margin:6px'
+/**
+ * A bounded horizontal split that draws a button (#5687) gets `stackClass` (+ `-p` / `-g` on
+ * its panes / button groups): the responsive renderer's `stackedButtonCss` turns it into a
+ * column where it is stacked, so its buttons stay in view. `''` otherwise — nothing changes.
+ */
+const stackName = computed(() => {
+  const ctx = tierCtx.value
+  if (!props.bounded || !viewHorizontal.value || !ctx || props.node.type !== 'split') return ''
+  if (!props.node.children.some((_, i) => childButtons(i).length)) return ''
+  return stackClass(ctx.id, findPlanPath(ctx.plan.root, props.node) ?? [])
+})
+/** At band `t`, the first child of the run of buttons that child `j`'s buttons belong to. */
+function runStart(j: number, t: number): number {
+  let s = j
+  while (s > 0 && paneHideTiers(s - 1).includes(t)) s--
+  return s
+}
+/**
+ * The buttons drawn just before child `i`'s pane, each hiding at every band it is not shown
+ * there. Normally child `i`'s own buttons. In a stacked-split group (#5687, `stackName`),
+ * every button whose run of consecutive buttons starts at child `i` at that band, so the
+ * run is one group and shares a line.
+ */
 function childButtonItems(i: number): LayoutBlockButtonItem[] {
   const ctx = tierCtx.value
-  if (!ctx) return []
-  return childButtons(i).map(b => ({
-    key: `b-${b.key}`,
-    blockId: b.leaf.blockId,
-    class: hideClasses(ctx.id, ctx.plan.tiers.filter(t => !b.tiers.includes(t))),
-    style: BUTTON_ITEM_STYLE,
-  }))
+  if (!ctx || props.node.type !== 'split') return []
+  const style = props.bounded && !viewHorizontal.value ? BUTTON_COLUMN_STYLE : BUTTON_ITEM_STYLE
+  const last = stackName.value ? props.node.children.length - 1 : i
+  const items: LayoutBlockButtonItem[] = []
+  for (let j = i; j <= last; j++) {
+    for (const b of childButtons(j)) {
+      const home = b.tiers.filter(t => !stackName.value || runStart(j, t) === i)
+      if (!home.length) continue
+      items.push({ key: `b-${b.key}`, blockId: b.leaf.blockId, class: hideClasses(ctx.id, ctx.plan.tiers.filter(t => !home.includes(t))), style })
+    }
+  }
+  return items
+}
+/** Child `i`'s button group classes (stacked split only): hidden where it shows no button. */
+function childGroupClass(i: number): string {
+  const ctx = tierCtx.value
+  if (!stackName.value || !ctx) return ''
+  const shown = childButtonItems(i).map(it => it.class ?? '')
+  const empty = ctx.plan.tiers.filter(t => shown.every(c => c.split(' ').includes(`h-${ctx.id}-${t}`)))
+  return [`${stackName.value}-g`, hideClasses(ctx.id, empty)].filter(Boolean).join(' ')
 }
 /** The wrapper's band classes: per-band grow (horizontal fill pane) + per-band hide. */
 function viewChildClass(i: number): string {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx) return ''
   const grow = viewHorizontal.value && !hugAlongAxis.value[i] ? `g-${ctx.id}` : ''
-  return [grow, hideClasses(ctx.id, paneHideTiers(i))].filter(Boolean).join(' ')
+  const stack = stackName.value ? `${stackName.value}-p` : ''
+  return [grow, hideClasses(ctx.id, paneHideTiers(i)), stack].filter(Boolean).join(' ')
 }
 /** After mount: CSS already hides this pane at the measured tier → unmount its content. */
 function hiddenNow(i: number): boolean {
@@ -612,7 +649,10 @@ const PaneCollapseSync = defineComponent({
       v-for="(child, i) in node.children"
       :key="i"
     >
-      <LayoutBlockButton :items="childButtonItems(i)" />
+      <LayoutBlockButton
+        :items="childButtonItems(i)"
+        :group="childGroupClass(i)"
+      />
       <div
         data-crouton-pane
         class="croutonpane min-h-0 min-w-0 overflow-hidden"

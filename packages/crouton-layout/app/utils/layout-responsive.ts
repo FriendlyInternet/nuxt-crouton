@@ -28,6 +28,8 @@
  */
 import type { LayoutBreakpoint, LayoutCollapseRecipe, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE, isLayoutCollapseStyle, normalizeCollapseRecipe } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { deriveSizing } from './layout-viability'
 
 /** The effective layout view at one container width — what the renderer draws. */
 export interface ResolvedLayout {
@@ -655,15 +657,57 @@ export function layoutBandCss(id: string, bands: readonly number[]): string {
   const rules = (a: number) =>
     `.g-${id}{flex-grow:var(--g-${a})}.k-${id}{--stack-at:var(--s-${a})}.r-${id}{grid-template-rows:var(--r-${a})}.h-${id}-${a}{display:none}`
   if (bands.length <= 1) return rules(bands[0] ?? 0)
-  return bands.map((a, i) => {
-    const b = bands[i + 1]
-    const query = i === 0
-      ? `(not (min-width: ${b}px))`
-      : b === undefined
-        ? `(min-width: ${a}px)`
-        : `(min-width: ${a}px) and (not (min-width: ${b}px))`
-    return `@container ${id} ${query}{${rules(a)}}`
-  }).join('')
+  return bands.map((a, i) => `@container ${id} ${bandQuery(bands, i)}{${rules(a)}}`).join('')
+}
+
+/** Band `i`'s container condition (`bands.length > 1`): `[bands[i], bands[i+1])`. */
+function bandQuery(bands: readonly number[], i: number): string {
+  const a = bands[i]!
+  const b = bands[i + 1]
+  if (i === 0) return `(not (min-width: ${b}px))`
+  return b === undefined ? `(min-width: ${a}px)` : `(min-width: ${a}px) and (not (min-width: ${b}px))`
+}
+
+/**
+ * The class of a horizontal split (by its plan path) that draws buttons (#5687); its panes
+ * add `-p`, its button groups `-g`. Numbers + id only, like the band classes.
+ */
+export function stackClass(id: string, key: readonly number[]): string {
+  return `t-${id}-r${key.join('-')}`
+}
+
+/**
+ * A fixed-height box keeps its buttons in view (#5687). At every band where a horizontal
+ * split draws a button AND that split is stacked (its width below the band's stack
+ * threshold `stackAt` — the same number as its `--s-<edge>`), the split becomes a column:
+ * each group of consecutive buttons becomes one wrapping row (its own height, its place in
+ * the order, 6 px around each button) and the panes share the rest, their content scrolling
+ * inside. A group hidden at the band (`h-<id>-<edge>`, no button there) stays out. The split's own width is read from
+ * its nearest container (its pane, or the plan root's wrapper), so this is CSS only.
+ * Side by side, and at bands without a button, nothing applies. Only for `bounded`.
+ */
+export function stackedButtonCss(
+  id: string,
+  plan: Pick<LayoutTierPlan, 'tiers' | 'collapsed' | 'buttonIds' | 'root'>,
+  stackAt: (split: LayoutSplit, tier: number) => number,
+): string {
+  const out: string[] = []
+  const walk = (node: LayoutNode, key: number[]): void => {
+    planChildren(node).forEach((c, i) => walk(c, [...key, i]))
+    if (node.type !== 'split' || node.direction !== 'horizontal') return
+    const buttons = node.children.flatMap(c => hoistedButtons(c, plan))
+    const n = stackClass(id, key)
+    plan.tiers.forEach((t, i) => {
+      if (!buttons.some(b => b.tiers.includes(t))) return
+      const inner = `@container (not (min-width: ${stackAt(node, t)}px)){`
+        + `.${n}{flex-direction:column!important;flex-wrap:nowrap!important}`
+        + `.${n}-p{flex:1 1 0!important;min-height:0!important;max-height:none!important}`
+        + `.${n}-g:not(.h-${id}-${t}){display:flex!important;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:6px}}`
+      out.push(plan.tiers.length > 1 ? `@container ${id} ${bandQuery(plan.tiers, i)}{${inner}}` : inner)
+    })
+  }
+  walk(plan.root, [])
+  return out.join('')
 }
 
 /** The hide classes for `edges` (ascending, de-duplicated), space-joined (`''` for none). */
@@ -680,6 +724,15 @@ export function tierVisibleChildren(split: LayoutSplit, collapsedIds: string[]):
   return split.children
     .map(c => partitionCollapsed(c, collapsedIds).visible)
     .filter((c): c is LayoutNode => c !== null)
+}
+
+/**
+ * A horizontal split's stack threshold at one band, in px (its `--s-<edge>`): the soft floor
+ * of the children visible there (`0` when none is). A button's block still counts (#5687).
+ */
+export function splitStackAt(split: LayoutSplit, collapsedIds: string[], registry: CroutonLayoutBlockRegistry): number {
+  const kids = tierVisibleChildren(split, collapsedIds)
+  return kids.length ? Math.round(deriveSizing({ ...split, children: kids }, registry).softMinWidth) : 0
 }
 
 /** List the blocks placed in a layout root (for the authoring controls). */
