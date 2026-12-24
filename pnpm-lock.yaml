@@ -817,7 +817,7 @@ importers:
   packages/crouton-admin:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -879,7 +879,7 @@ importers:
   packages/crouton-analytics:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@nuxt/scripts':
         specifier: ^1.2.1
@@ -898,10 +898,10 @@ importers:
   packages/crouton-assets:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -923,7 +923,7 @@ importers:
   packages/crouton-audio:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@nuxt/icon':
         specifier: ^1.0.0
@@ -1014,7 +1014,7 @@ importers:
   packages/crouton-bookings:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-calendar':
         specifier: workspace:*
@@ -1023,7 +1023,7 @@ importers:
         specifier: workspace:*
         version: link:../crouton-catalog
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-editor':
         specifier: workspace:*
@@ -1032,7 +1032,7 @@ importers:
         specifier: workspace:*
         version: link:../crouton-i18n
       '@fyit/crouton-maps':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-maps
       '@internationalized/date':
         specifier: ^3.0.0
@@ -1060,7 +1060,7 @@ importers:
   packages/crouton-calendar:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1088,10 +1088,10 @@ importers:
   packages/crouton-catalog:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1116,7 +1116,7 @@ importers:
   packages/crouton-charts:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@nuxt/ui':
         specifier: ^4.13.2
@@ -1196,10 +1196,10 @@ importers:
   packages/crouton-collab:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@vueuse/core':
         specifier: ^12.0.0
@@ -1330,7 +1330,7 @@ importers:
   packages/crouton-devtools:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-feedback':
         specifier: workspace:*
@@ -1380,7 +1380,7 @@ importers:
   packages/crouton-editor:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@nuxt/icon':
         specifier: ^1.0.0
@@ -1469,10 +1469,10 @@ importers:
   packages/crouton-events:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1487,7 +1487,7 @@ importers:
   packages/crouton-feedback:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@nuxt/kit':
         specifier: ^4.0.0
@@ -1525,13 +1525,13 @@ importers:
         specifier: ^1.1.4
         version: 1.1.8
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-collab':
         specifier: workspace:*
         version: link:../crouton-collab
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1571,10 +1571,10 @@ importers:
   packages/crouton-i18n:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@nuxtjs/i18n':
         specifier: ^10.6.0
@@ -1602,10 +1602,10 @@ importers:
   packages/crouton-layout:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1654,7 +1654,7 @@ importers:
   packages/crouton-mcp:
     dependencies:
       '@fyit/crouton-cli':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-cli
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.0
@@ -1685,13 +1685,13 @@ importers:
         specifier: 1.7.7
         version: 1.7.7(@better-auth/core@1.7.7(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.0)(better-call@1.4.0(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.5))(@better-auth/utils@0.5.0)(@better-fetch/fetch@1.3.2)(better-auth@1.7.7(@opentelemetry/api@1.9.0)(@prisma/client@5.22.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@cloudflare/workers-types@4.20260702.1)(@libsql/client@0.17.4)(@opentelemetry/api@1.9.0)(@prisma/client@5.22.0)(@types/better-sqlite3@7.6.13)(@types/pg@8.16.0)(better-sqlite3@12.6.2)(kysely@0.29.6)(pg@8.17.1))(mongodb@7.1.0(socks@2.8.7))(pg@8.17.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(vitest@4.1.12)(vue@3.5.46(typescript@5.9.3)))(better-call@1.4.0(zod@4.6.7))
       '@fyit/crouton-collab':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-collab
       '@fyit/crouton-layout':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-layout
       '@fyit/crouton-pages':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-pages
       '@fyit/crouton-themes':
         specifier: workspace:*
@@ -1743,13 +1743,13 @@ importers:
   packages/crouton-pages:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-editor':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-editor
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1774,7 +1774,7 @@ importers:
         specifier: workspace:*
         version: link:../crouton-collab
       '@fyit/crouton-layout':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-layout
       '@vitejs/plugin-vue':
         specifier: ^6.0.0
@@ -1792,7 +1792,7 @@ importers:
   packages/crouton-printing:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@vueuse/core':
         specifier: ^13.3.0
@@ -1817,10 +1817,10 @@ importers:
   packages/crouton-sales:
     dependencies:
       '@fyit/crouton-auth':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-auth
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*
@@ -1912,7 +1912,7 @@ importers:
   packages/crouton-three:
     dependencies:
       '@fyit/crouton-core':
-        specifier: workspace:0.2.3
+        specifier: workspace:0.2.4
         version: link:../crouton-core
       '@fyit/crouton-i18n':
         specifier: workspace:*

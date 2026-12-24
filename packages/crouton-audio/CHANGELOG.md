@@ -1,5 +1,11 @@
 # @fyit/crouton-audio
 
+## 0.2.4
+
+### Patch Changes
+
+- @fyit/crouton-core@0.2.4
+
 ## 0.2.3
 
 ### Patch Changes
