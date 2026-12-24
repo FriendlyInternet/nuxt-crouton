@@ -25,6 +25,7 @@ CMS-like page management system for Nuxt Crouton. Provides:
 | `app/composables/usePageBlocks.ts` | Block manipulation utilities |
 | `app/composables/useFooterPage.ts` | Fetch singleton footer page for current team |
 | `app/composables/useNavPill.ts` | `useCroutonNavPill()` — the **floating-nav action slot**. A shared-state registry (`crouton:navPillActions`, same cross-layer decoupling as `crouton:themePreferenceItems`) any package pushes icon buttons into: `register(action)` → unregister fn; `visibleActions` (filtered by reactive `show`, `order`-sorted). Register **client-side** (actions carry functions — not SSR-serializable). `Nav.vue` renders them in both pills; the pages package is the first consumer (the edit-page pencil, registered in `PublicPage.vue`) |
+| `app/composables/usePublicEditPanel.ts` | `usePublicEditPanelOpen()` — true while a public-page edit panel is open (crouton form panel other than a block panel, or the page drawer `pageEditing`). Read by `layouts/public.vue` (mounts the status bar) and `Nav.vue` (pill `floating-status` off) so exactly one shows messages (#5685). Tested in `test/public-status-bar.test.ts`. |
 | `app/components/PublicPage.vue` | `CroutonPagesPublicPage` - The one public-page renderer (fetch, SEO, layout, inline edit; on a binder item page the nav pencil opens the item's record form instead, #4409; redirects a binder item to its own address (302) and points its canonical/hreflang at the item under its main binder (`meta.mainPaths`, #5594), else at its own address, #5377; on a binder item route (`config.binderItemId`) it leaves title/description/og/twitter to `CollectionBinderRenderer`, which sets them from the item, #4421) shared by `[team]/[locale]/[...slug].vue` and, when `hideLocaleInUrl` is on, `[team]/[...slug].vue`. Takes the page's `locale` as a prop; the routes own their meta; a draft (only `pages:edit` callers receive one) shows `CroutonPagesDraftBar` |
 | `app/components/DraftBar.vue` | `CroutonPagesDraftBar` — the « Brouillon » bar `PublicPage.vue` shows on a draft (only `pages:edit` callers ever receive one): Modifier opens the inline editor, Publier asks then PATCHes `status: 'published'`; robots for a draft come from `app/utils/page-robots.ts` (noindex), the SSR document is `private, no-store` (#5383). Tested in `test/draft-bar.test.ts`. |
 | `app/components/Renderer.vue` | `CroutonPagesRenderer` - Renders page based on type |
@@ -620,6 +621,8 @@ The right pill (bottom-left on full-screen pages) hosts `<CroutonUserPill placem
   on screen), replace-navigates if its address segment changed, and shows "Item Unavailable" if it
   no longer belongs or the reload 404s. Known limit: permission and form use the active team (#4409). Client-only registration, so the button appears just after
   hydration.
+
+While an edit panel is open (`usePublicEditPanelOpen()`: a crouton form panel, `useCrouton().showCrouton`, or the page drawer, `useState('pageEditing')`), the pill gets `:floating-status="false"` and `layouts/public.vue` mounts `<LazyCroutonStatusBar />` in `#teleports`, so a save message draws on top of the panel (#5685). With no panel open, messages show in the pill as before.
 
 ## Common Tasks
 

@@ -118,6 +118,9 @@ const dockBottom = computed(() => pageLayout.value === 'full-screen')
 // inside the frame (#4701). Real pages keep the pill.
 const pagesPreview = useState<boolean>('pagesPreview', () => false)
 
+// While an edit panel is open the layout's status bar shows messages, so the pill keeps quiet (#5685)
+const editPanelOpen = usePublicEditPanelOpen()
+
 // User pill: bottom-left (fixed), or the left end of the dock on full-screen pages.
 // The pill's single root takes the class, so no wrapper div is needed.
 const userPill = computed(() => {
@@ -210,7 +213,7 @@ const userPill = computed(() => {
 
       <!-- User pill: bottom-left (fixed), or the left end of the dock on full-screen pages -->
       <ClientOnly>
-        <CroutonUserPill v-if="userPill" :class="userPill.class" :placement="userPill.placement" :extra-items="manageSiteItems" />
+        <CroutonUserPill v-if="userPill" :class="userPill.class" :placement="userPill.placement" :extra-items="manageSiteItems" :floating-status="!editPanelOpen" />
       </ClientOnly>
 
       <!-- Package-contributed pill actions (e.g. the edit-page pencil).
