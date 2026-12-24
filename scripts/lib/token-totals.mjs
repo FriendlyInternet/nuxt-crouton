@@ -7,7 +7,7 @@
 const PARTS = ['input', 'output', 'cache_read', 'cache_write']
 
 const dayOf = (r) => String(r?.ended_at || r?.ts || '').slice(0, 10)
-const hasTokens = (t) => t && typeof t === 'object' && PARTS.every((k) => typeof t[k] === 'number' && Number.isFinite(t[k]))
+export const hasTokens = (t) => t && typeof t === 'object' && PARTS.every((k) => typeof t[k] === 'number' && Number.isFinite(t[k]))
 const emptyRow = (day, stage) => ({ day, stage, runs: 0, runs_without_tokens: 0, input: 0, output: 0, cache_read: 0, cache_write: 0 })
 
 function addTo(row, rec) {

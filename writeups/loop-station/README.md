@@ -86,3 +86,25 @@ How many PRs were good at their first build review, week by week.
 ```bash
 node scripts/first-reviews.mjs   # needs GH_TOKEN + GITHUB_REPOSITORY; appends new PRs
 ```
+
+## `run-tokens.json` — tokens per run, week by week (#5667)
+
+How many runs each step had per week, how many stored their tokens, and the median tokens per run.
+
+```json
+[ { "week": "2026-W52", "from": "2026-12-21", "runs": 12, "withTokens": 10,
+    "tokens": { "input": 100, "output": 200, "cache_read": 300, "cache_write": 400 },
+    "stages": [ { "stage": "plan", "runs": 3, "withTokens": 2, "median": 250 } ] } ]
+```
+
+- **Rule:** only full weeks (Mon–Sun UTC), by each run's `ended_at` (or `ts`); the running week
+  gives no row. A run without tokens counts in `runs` but is left out of `withTokens` and the
+  median. A run's total is input + output + cache read + cache write; the median is rounded, and
+  `null` for a step with no run that stored tokens. A week with no tokens at all is left out.
+  Weeks already in the file are never rewritten.
+- **Who writes it:** the `findings` job in `weekly.yml`, every Monday, through `data-pr.sh`
+  (an auto-merge data PR), from the run records on the `pipeline-data` branch.
+
+```bash
+node scripts/run-tokens.mjs --records-dir <dir> [--out <file>]   # exits 1 on an empty/missing dir
+```
