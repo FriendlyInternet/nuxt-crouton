@@ -106,6 +106,15 @@ async function call(sub: string) {
 }
 
 describe('status /mcp ask_for_work + start_work (#5652)', () => {
+  // covers: T8 (#5698)
+  it('ask_for_work lists blockId and sight, says they are required for a block, and says to leave mockup wording out', () => {
+    const t = tools.find(x => x.name === 'ask_for_work') as unknown as { description: string, inputSchema: Record<string, unknown> }
+    expect(Object.keys(t.inputSchema)).toEqual(expect.arrayContaining(['blockId', 'sight']))
+    expect(t.description).toMatch(/For a block, blockId and sight are required/)
+    expect(t.description).toMatch(/site that can show a block preview/)
+    expect(t.description).toMatch(/Leave words about mockups or design sign-off out of the title, description and sight/)
+  })
+
   it('both tools are registered on the status handler', () => {
     expect(tools.map(t => t.name)).toEqual(expect.arrayContaining(['ask_for_work', 'start_work']))
   })
@@ -134,7 +143,7 @@ describe('status /mcp ask_for_work + start_work (#5652)', () => {
 
   it('ask_for_work for the owner with a bad input → refused before any GitHub call', async () => {
     state.tool = 'ask_for_work'
-    state.input = { kind: 'block', title: 'A block that shows tide times', description: 'Mail it to someone@example.com when ready.' }
+    state.input = { kind: 'block', app: 'velo', blockId: 'tide-times', sight: 'a block with today\'s tide times', title: 'A block that shows tide times', description: 'Mail it to someone@example.com when ready.' }
     const res = await call('user-owner')
     const body = await res.json() as Result
     expect(body.isError).toBe(true)
