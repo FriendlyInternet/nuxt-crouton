@@ -10,9 +10,11 @@ const LOGIN = 'pmcp'
 interface Call { method: string, path: string, body: any }
 type Route = (path: string, call: Call) => { status: number, json?: unknown } | undefined
 
+// covers: T2
 function fakeGh(route: Route) {
   const calls: Call[] = []
-  const fetchImpl = (async (url: string, init?: RequestInit) => {
+  const fetchImpl = (async function (this: unknown, url: string, init?: RequestInit) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation') // as Cloudflare Workers do (#5678)
     const path = String(url).replace('https://api.github.com', '')
     const call: Call = { method: init?.method ?? 'GET', path, body: init?.body ? JSON.parse(String(init.body)) : undefined }
     calls.push(call)
