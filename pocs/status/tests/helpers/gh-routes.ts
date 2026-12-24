@@ -31,6 +31,10 @@ export const gh = {
   labelled: {} as Record<string, any[]>,
   /** #4349: the `labels=<label>` issue list that answers 500. */
   failList: null as string | null,
+  /** #5700: open issues served only by the full open list (`/issues` with no `labels`), on top of every `labelled` list. */
+  openOnly: [] as any[],
+  /** #5700: the full open list answers 500. */
+  failOpen: false,
   /** #4501: issue number → its events (default none). */
   events: {} as Record<number, unknown[]>,
   /** #4501: hits for the `in:title "Epic #N:"` merged-epic-PR search. */
@@ -103,6 +107,8 @@ export function resetGh() {
   gh.quizComments = {}
   gh.labelled = {}
   gh.failList = null
+  gh.openOnly = []
+  gh.failOpen = false
   gh.events = {}
   gh.epicPrHits = []
   gh.failEpicSearch = false
@@ -176,11 +182,19 @@ function prFilesRoute(url: URL, n: number) {
 }
 const prCommitsRoute = (n: string) => json([{ sha: gh.commitSha[Number(n)] ?? `sha${n}`, parents: [{}], commit: { message: 'feat', committer: { name: 'x', date: '2026-11-01T09:00:00Z' } } }])
 
+/** #5700: every open issue — each `labelled` list merged (deduped by number) plus `openOnly`. */
+function openList() {
+  const out = new Map<number, any>()
+  for (const i of [...Object.values(gh.labelled).flat(), ...gh.openOnly]) if (!out.has(i.number)) out.set(i.number, i)
+  return [...out.values()]
+}
+
 /** Path matcher → response; first match wins. */
 const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response]> = [
   [/\/search\/issues$/, url => searchRoute(url)],
   [/\/issues$/, (url) => {
-    const label = url.searchParams.get('labels') ?? ''
+    const label = url.searchParams.get('labels')
+    if (label === null) return gh.failOpen ? json({ message: 'boom' }, 500) : json(openList())
     return label === gh.failList ? json({ message: 'boom' }, 500) : json(gh.labelled[label] ?? [])
   }],
   [/\/pulls$/, url => pullsRoute(url)],

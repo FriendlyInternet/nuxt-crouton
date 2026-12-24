@@ -107,13 +107,17 @@ re-reads `GET /api/status/board` every 30 s while visible (D1 only, never GitHub
 Rows live in the `items` collection, layer `pipeline` (table `pipeline_items`, one row per issue; a PR folds into the
 issue its body closes). The column is worked out at READ time by `stageOf` in `server/utils/board-core.ts` from the row
 and the current waiting inbox cards (a PR card counts for the row whose `prNumber` it is), first rule wins: closed
-≤ 24 h → done (older: hidden) · `traffic:waiting` → queued · `status:to-test` → test · `epic` → hidden · a waiting
+≤ 24 h → done (older: hidden) · `parked` → hidden · `traffic:waiting` → queued · `status:to-test` → test · `epic` → hidden · a waiting
 card → you · an open PR with no `no-go` on its head → review · `work-this`/`delegate`/`delegate-pi`/`plan:approved`
-(or a `no-go` head) → working · else hidden. Planning and building are one Working column.
+(or a `no-go` head) → working · else hidden. Planning and building are one Working column. An epic gets a new row
+only when its column is To test (`status:to-test`, #5700).
 Writer: the inbox card sync (`writeBoard` in `cards-sync-run.ts`, rules in `boardFromLists`) at the end of every run,
-from the lists it already read — no extra GitHub reads. It writes a new row only when `stageOf` gives a column;
-`stageSince`/`order` move only when the stage changes. Only when every list read succeeded: a row missing from the
-lists gets `closedAt`, a row whose PR is no longer open loses its PR fields, and rows closed > 24 h ago are deleted.
+from the lists it already read plus one read of every open issue (`/issues?state=open`, all pages, #5700). It writes a
+new row only when `stageOf` gives a column; `stageSince`/`order` move only when the stage changes. Only when every list
+read and the open-issue read succeeded: a row whose issue is not open gets `closedAt`; a row whose issue is open but
+in no list takes its current labels, an empty `closedAt` and stage null; a row whose `stageSince` is later than the
+sync's start is left alone; a row whose PR is no longer open loses its PR fields, and rows closed > 24 h ago are
+deleted. A failed open-issue read closes nothing (cards are unaffected).
 A failed board write lands in the sync's `error` and never changes the card counts.
 Second writer: the GitHub webhook (#4350, `server/utils/board-webhook.ts` `writeBoardEvent`, rules in `boardFromEvent`)
 updates the one row an event describes, from the payload alone (never a GitHub read), after the dirty mark: an issue

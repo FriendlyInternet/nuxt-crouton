@@ -6,10 +6,11 @@
 // skipped (listed in `skipped`) and the next sync tries again. A card whose ticket a chat claimed
 // carries `payload.claim` (#4019, server/utils/claim-core.ts).
 // At the end it also writes the Pipeline board (`pipeline_items`, #4349) from the lists it already
-// read — no extra GitHub reads (rules: server/utils/board-core.ts `boardFromLists`).
+// read plus one read of every open issue, used only to tell open from closed (#5700)
+// (rules: server/utils/board-core.ts `boardFromLists`).
 import { createInboxCard, getAllInboxCards, updateInboxCard } from '../../layers/inbox/collections/cards/server/database/queries'
 import { createPipelineItem, deletePipelineItem, getAllPipelineItems, updatePipelineItem } from '../../layers/pipeline/collections/items/server/database/queries'
-import { boardFromLists, closesIssue, type BoardItem, type BoardPlan } from './board-core'
+import { boardFromLists, closesIssue, type BoardIssue, type BoardItem, type BoardPlan } from './board-core'
 import { ghFetch, type GhSource } from './github'
 import { ghGetAll } from './gh-paged'
 import {
@@ -110,12 +111,17 @@ async function readReady(gh: GhSource, n: number, sha: string): Promise<{ data: 
   return { data: { mergeableState: pr.state, checks: { runs: cr.rows, workflowRuns: wr.rows, statuses: st.rows } }, error: null }
 }
 
-/** Every list the sync reads. `complete` is false when any of them failed (then no card is staled). */
+/**
+ * Every list the sync reads. `complete` is false when any of them failed (then no card is staled).
+ * `open` (every open issue, #5700) is only for the board: null when it failed, which stops the
+ * board sweep but is not part of `complete`, so the cards are unaffected.
+ */
 async function readLists(gh: GhSource, note: Note) {
-  const [blocked, toTest, pulls, ...pipeline] = await Promise.all([
+  const [blocked, toTest, pulls, open, ...pipeline] = await Promise.all([
     ghFetch<GhIssue[]>(gh, `/repos/${REPO}/issues?labels=status:blocked&state=open&per_page=100`, { fresh: true }),
     ghFetch<GhIssue[]>(gh, `/repos/${REPO}/issues?labels=status:to-test&state=open&per_page=100`, { fresh: true }),
     ghGetAll<GhPull>(gh, `/repos/${REPO}/pulls?state=open&per_page=100`),
+    ghGetAll<GhIssue>(gh, `/repos/${REPO}/issues?state=open&per_page=100`),
     // Stuck rule `quiet` (#3880): every open pipeline ticket, every page. Labels + updated_at only.
     ...PIPELINE_LABELS.map(l => ghGetAll<GhIssue>(gh, `/repos/${REPO}/issues?labels=${encodeURIComponent(l)}&state=open&per_page=100`))
   ])
@@ -131,8 +137,9 @@ async function readLists(gh: GhSource, note: Note) {
   ])
   const all = [blocked, toTest, pulls, ...pipeline, quizIssues, quizPulls, epicSearch]
   for (const r of all) note(r.error)
+  note(open.error)
   return {
-    blocked: blocked.data ?? [], toTest: toTest.data ?? [], pulls: pulls.data ?? [],
+    blocked: blocked.data ?? [], toTest: toTest.data ?? [], pulls: pulls.data ?? [], open: open.error ? null : (open.data ?? null),
     pipeline: pipeline.flatMap(r => r.data ?? []), quiz: [...(quizIssues.data?.items ?? []), ...(quizPulls.data?.items ?? [])], epics: epicSearch.data?.items ?? [],
     complete: all.every(r => !r.error)
   }
@@ -346,14 +353,19 @@ function waitingIssues(asks: Ask[], prTicket: Collected['prTicket']): Set<number
   return waiting
 }
 
+/** One GitHub issue as the board reads it. */
+const toBoardIssue = (i: GhIssue): BoardIssue => ({
+  number: i.number, title: i.title, html_url: i.html_url, labels: labelNames(i.labels), isPr: !!i.pull_request
+})
+
 /** The board plan from what this sync read, against the stored rows. */
-function planBoard(collected: Collected, asks: Ask[], existing: BoardItem[]): BoardPlan {
+function planBoard(collected: Collected, asks: Ask[], existing: BoardItem[], syncStart: number): BoardPlan {
   const { lists, prItems, prTicket, complete } = collected
   const base = new Map(lists.pulls.map(p => [p.number, p.base?.ref]))
   return boardFromLists({
-    issues: [...lists.blocked, ...lists.toTest, ...lists.pipeline].map(i => ({
-      number: i.number, title: i.title, html_url: i.html_url, labels: labelNames(i.labels), isPr: !!i.pull_request
-    })),
+    issues: [...lists.blocked, ...lists.toTest, ...lists.pipeline].map(toBoardIssue),
+    openIssues: lists.open?.map(toBoardIssue) ?? null,
+    syncStart,
     pulls: prItems.map(p => ({
       number: p.number, body: p.body, labels: p.labels, headSha: p.headSha, base: base.get(p.number), comments: p.comments, readError: p.readError
     })),
@@ -380,8 +392,8 @@ export async function applyBoard(plan: BoardPlan, teamId: string, userId: string
   return failures
 }
 
-async function writeBoard({ teamId, userId, collected, asks, errors }: {
-  teamId: string, userId: string, collected: Collected, asks: Ask[], errors: string[]
+async function writeBoard({ teamId, userId, collected, asks, errors, syncStart }: {
+  teamId: string, userId: string, collected: Collected, asks: Ask[], errors: string[], syncStart: number
 }) {
   let existing: BoardItem[]
   try {
@@ -391,7 +403,7 @@ async function writeBoard({ teamId, userId, collected, asks, errors }: {
     errors.push(`board read failed: ${message(e)}`)
     return
   }
-  const failures = await applyBoard(planBoard(collected, asks, existing), teamId, userId)
+  const failures = await applyBoard(planBoard(collected, asks, existing, syncStart), teamId, userId)
   if (failures.length) errors.push(`${failures.length} board write(s) failed: ${message(failures[0])}`)
 }
 
@@ -424,6 +436,8 @@ export async function runCardsSync(args: { token: string | undefined, teamId: st
 }
 
 async function syncOnce({ token, teamId, userId }: { token: string | undefined, teamId: string, userId: string }, errors: string[]): Promise<CardsSyncOut> {
+  // Before any read: a board row whose stage moved after this (the webhook) is not swept (#5700).
+  const syncStart = Date.now()
   const gh: GhSource = { token }
   const note: Note = (e) => { if (e) errors.push(e) }
 
@@ -463,7 +477,7 @@ async function syncOnce({ token, teamId, userId }: { token: string | undefined, 
   }
   if (failed) errors.push(`${failed} card save(s) failed: ${firstFailure}`)
 
-  await writeBoard({ teamId, userId, collected, asks, errors })
+  await writeBoard({ teamId, userId, collected, asks, errors, syncStart })
 
   const out: CardsSyncOut = { ...counts, stuck: stuckCounts(asks) } as CardsSyncOut
   if (errors.length) out.error = [...new Set(errors)].join('; ')

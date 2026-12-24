@@ -58,6 +58,8 @@ export function stageOf(item: BoardItem, waiting: Set<number>, now: number = Dat
   const closed = ms(item.closedAt)
   if (closed !== null) return now - closed <= DONE_MS ? 'done' : null
   const labels = itemLabels(item)
+  // A parked ticket is on no column (#5700), whatever else it carries.
+  if (labels.has('parked')) return null
   if (labels.has(WAITING_LABEL)) return 'queued'
   if (labels.has('status:to-test')) return 'test'
   if (labels.has('epic')) return null
@@ -158,7 +160,7 @@ function record(plan: BoardPlan, prev: BoardItem | undefined, next: BoardItem) {
   if (Object.keys(patch).length) plan.update.push({ id: prev.id!, patch })
 }
 
-/** Complete lists only: a row missing from them is closed now, or deleted when closed > 24 h ago. */
+/** Complete lists only: a row whose issue is not open is closed now, or deleted when closed > 24 h ago. */
 function sweepMissing(plan: BoardPlan, prev: BoardItem, waiting: Set<number>, now: number) {
   const closed = ms(prev.closedAt)
   if (closed !== null) {
@@ -172,20 +174,30 @@ function sweepMissing(plan: BoardPlan, prev: BoardItem, waiting: Set<number>, no
 }
 
 /**
- * What the card sync writes to the board, from the lists it already read (no extra GitHub reads).
- * One row per issue; a PR folds into the issue its body closes, when that issue is in the lists or
- * already has a row (a PR closing nothing, or a non-pipeline issue, is skipped). A new row is written
- * only when `stageOf` gives a column. Only when every list read succeeded (`complete`): a row missing
- * from the lists gets `closedAt = now`, a row whose PR is no longer open gets its PR fields cleared,
- * and rows closed > 24 h ago are deleted. A PR whose comments failed to read keeps its stored verdict.
+ * What the card sync writes to the board, from the label lists it read plus the full open-issue list
+ * (`openIssues`, #5700). One row per issue; a PR folds into the issue its body closes, when that issue
+ * is in the label lists or already has a row (a PR closing nothing, or a non-pipeline issue, is
+ * skipped). A new row is written only when `stageOf` gives a column. Only when every list read
+ * succeeded (`complete`) and `openIssues` is not null, each stored row missing from the label lists:
+ * - is left alone when its `stageSince` is later than `syncStart` (written while the sync read);
+ * - when its issue is still open, takes its current labels, an empty `closedAt`, no PR fields and the
+ *   stage `stageOf` gives (null for an unlabelled or parked issue);
+ * - when its issue is not open, gets `closedAt = now`, or is deleted when closed > 24 h ago.
+ * A row whose PR is no longer open gets its PR fields cleared. `openIssues` null (the read failed)
+ * → no sweep: nothing is closed, cleared or deleted. A PR whose comments failed to read keeps its
+ * stored verdict.
  */
-export function boardFromLists({ issues, pulls, existing, waiting, complete, now = Date.now() }: {
+export function boardFromLists({ issues, pulls, existing, waiting, complete, openIssues, now = Date.now(), syncStart = now }: {
   issues: BoardIssue[]
   pulls: BoardPull[]
   existing: BoardItem[]
   waiting: Set<number>
   complete: boolean
+  /** Every open issue (PRs are filtered out), or null when that read failed. */
+  openIssues: BoardIssue[] | null
   now?: number
+  /** When the sync started reading; a row whose stage moved after it is not swept. */
+  syncStart?: number
 }): BoardPlan {
   const plan: BoardPlan = { create: [], update: [], remove: [] }
   const rows = firstBy(existing)
@@ -198,9 +210,14 @@ export function boardFromLists({ issues, pulls, existing, waiting, complete, now
     planRow(plan, prev, nextRow(n, prev, open.get(n), prFor.get(n), complete), waiting, now)
   }
 
-  if (!complete) return plan
+  if (!complete || openIssues === null) return plan
+  const stillOpen = firstBy(openIssues.filter(i => !i.isPr))
   for (const prev of rows.values()) {
-    if (!seen.has(prev.number) && prev.id) sweepMissing(plan, prev, waiting, now)
+    if (seen.has(prev.number) || !prev.id) continue
+    if ((ms(prev.stageSince) ?? 0) > syncStart) continue
+    const issue = stillOpen.get(prev.number)
+    if (issue) planRow(plan, prev, nextRow(prev.number, prev, issue, undefined, complete), waiting, now)
+    else sweepMissing(plan, prev, waiting, now)
   }
   return plan
 }
@@ -213,12 +230,12 @@ function firstBy<T extends { number: number }>(list: T[]): Map<number, T> {
 }
 
 /**
- * One listed row: an epic never gets a new row, but an existing row still takes its new labels (so
- * `stageOf` drops it off the board); a new row only when it has a column.
+ * One listed row: an epic gets a new row only in To test (#5700), but an existing row still takes its
+ * new labels (so `stageOf` drops it off the board); a new row only when it has a column.
  */
 function planRow(plan: BoardPlan, prev: BoardItem | undefined, next: BoardItem, waiting: Set<number>, now: number) {
-  if (!prev && itemLabels(next).has('epic')) return
   const stage = stageOf(next, waiting, now)
+  if (!prev && itemLabels(next).has('epic') && stage !== 'test') return
   if (prev || stage) record(plan, prev, withStage(next, prev, stage, now))
 }
 
@@ -291,7 +308,7 @@ function checksEvent(plan: BoardPlan, ev: Extract<BoardEvent, { kind: 'checks' }
 /**
  * What one webhook event writes to the board, against the stored rows (never a GitHub read, never a
  * delete). Same row rules as the sync: a new row only when `stageOf` gives a column (so an issue with
- * no pipeline label adds nothing), never for an epic; `stageSince` moves only when the stage changes.
+ * no pipeline label adds nothing), for an epic only in To test; `stageSince` moves only when the stage changes.
  */
 export function boardFromEvent({ event, existing, waiting, now = Date.now() }: {
   event: BoardEvent
