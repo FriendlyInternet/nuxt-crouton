@@ -28,6 +28,8 @@
  */
 import type { LayoutBreakpoint, LayoutCollapseRecipe, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE, isLayoutCollapseStyle, normalizeCollapseRecipe } from '@fyit/crouton-core/app/types/layout'
+import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
+import { deriveSizing } from './layout-viability'
 
 /** The effective layout view at one container width — what the renderer draws. */
 export interface ResolvedLayout {
@@ -492,6 +494,18 @@ export interface PlanFold {
   tiers: number[]
 }
 
+/** One base leaf drawn as a button at one or more bands (#5687). Folded wins over button. */
+export interface PlanButton {
+  /** The base leaf (by reference — `plan.root`'s own object). */
+  leaf: LayoutLeaf
+  /** `findPlanPath(plan.root, leaf).join('.')`. */
+  key: string
+  /** The enclosing nested-app label, if any. */
+  label?: string
+  /** The band edges this leaf is a button at, ascending. */
+  tiers: number[]
+}
+
 /** Everything a renderer needs to draw a layout at every band without measuring. */
 export interface LayoutTierPlan {
   /** The band edges (`layoutBands`), ascending, starting with `0`. */
@@ -506,6 +520,10 @@ export interface LayoutTierPlan {
   sizes: Map<string, Record<number, number[]>>
   /** Leaves folded at some band, in `partitionCollapsed` order. */
   folds: PlanFold[]
+  /** Raw `buttons` ids per band edge (#5687) — match per leaf with `isLeafButton`. */
+  buttonIds: Record<number, string[]>
+  /** Leaves drawn as a button at some band (#5687), in walk order. */
+  buttons: PlanButton[]
   /** Band edges whose checkpoint `root` was a different shape and was ignored. */
   ignoredShapeTiers: number[]
 }
@@ -521,6 +539,7 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
   const prepared = normalizeTierRoots(snapped)
 
   const collapsed: Record<number, string[]> = {}
+  const buttonIds: Record<number, string[]> = {}
   const collapseStyle: Record<number, LayoutCollapseStyle | undefined> = {}
   const sizes = new Map<string, Record<number, number[]>>()
 
@@ -541,6 +560,7 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
   for (const t of bands) {
     const r = resolveLayoutAtWidth(prepared, t)
     collapsed[t] = r.collapsed
+    buttonIds[t] = r.buttons
     collapseStyle[t] = r.collapseStyle
     walkSizes(r.root, root, t)
   }
@@ -555,7 +575,62 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
     }))
     .filter(f => f.tiers.length > 0)
 
-  return { tiers: bands, root, collapsed, collapseStyle, sizes, folds, ignoredShapeTiers }
+  const buttons: PlanButton[] = leavesWithLabel(root)
+    .map(({ leaf, label }) => ({
+      leaf,
+      key: (findPlanPath(root, leaf) ?? []).join('.'),
+      ...(label ? { label } : {}),
+      tiers: bands.filter(t => isLeafButton(leaf, new Set(buttonIds[t]), new Set(collapsed[t]))),
+    }))
+    .filter(b => b.tiers.length > 0)
+
+  return { tiers: bands, root, collapsed, collapseStyle, sizes, folds, buttonIds, buttons, ignoredShapeTiers }
+}
+
+/**
+ * Is `node` drawn as nothing of its own at one band (#5687)? A leaf is away when it is
+ * folded or a button; a split when every child is. Equals `isSubtreeCollapsed` when the
+ * button set is empty.
+ */
+export function isSubtreeAway(node: LayoutNode, collapsedIds: Set<string>, buttonIds: Set<string>): boolean {
+  if (collapsedIds.size + buttonIds.size === 0) return false
+  // A split is away when every child is — i.e. when every leaf under it is.
+  return leavesWithLabel(node).every(({ leaf }) => isLeafCollapsed(leaf, collapsedIds) || isLeafButton(leaf, buttonIds, collapsedIds))
+}
+
+/** The plan fields the per-node band helpers read. */
+type BandPlan = Pick<LayoutTierPlan, 'tiers' | 'collapsed' | 'buttonIds'>
+
+/** The bands at which `node` is away (folded or all buttons) → its wrapper hides there (#5687). */
+export function awayTiers(node: LayoutNode, plan: BandPlan): number[] {
+  return plan.tiers.filter(t => isSubtreeAway(node, new Set(plan.collapsed[t]), new Set(plan.buttonIds[t] ?? [])))
+}
+
+/** A button drawn in `node`'s place, with the bands it shows at. */
+export interface HoistedButton {
+  leaf: LayoutLeaf
+  /** `findPlanPath(plan.root, leaf).join('.')` (or the walk index when `plan.root` is absent). */
+  key: string
+  tiers: number[]
+}
+
+/**
+ * The buttons drawn in `node`'s place in its parent (#5687): every leaf under `node`, in
+ * walk order, at the bands where it is a button AND the whole of `node` is away. At the
+ * other bands `node` is drawn and its own split draws those buttons, so every block is
+ * drawn exactly once per band. Leaves with no such band are dropped.
+ */
+export function hoistedButtons(node: LayoutNode, plan: BandPlan & { root?: LayoutNode }): HoistedButton[] {
+  const sets = plan.tiers.map(t => ({ t, c: new Set(plan.collapsed[t]), b: new Set(plan.buttonIds[t] ?? []) }))
+  const away = sets.filter(s => s.b.size > 0 && isSubtreeAway(node, s.c, s.b))
+  if (!away.length) return []
+  return leavesWithLabel(node)
+    .map(({ leaf }, i) => ({
+      leaf,
+      key: plan.root ? (findPlanPath(plan.root, leaf) ?? [i]).join('.') : String(i),
+      tiers: away.filter(s => isLeafButton(leaf, s.b, s.c)).map(s => s.t),
+    }))
+    .filter(b => b.tiers.length > 0)
 }
 
 // --- Band rules (#4866, #5576) --------------------------------------------------
@@ -582,15 +657,57 @@ export function layoutBandCss(id: string, bands: readonly number[]): string {
   const rules = (a: number) =>
     `.g-${id}{flex-grow:var(--g-${a})}.k-${id}{--stack-at:var(--s-${a})}.r-${id}{grid-template-rows:var(--r-${a})}.h-${id}-${a}{display:none}`
   if (bands.length <= 1) return rules(bands[0] ?? 0)
-  return bands.map((a, i) => {
-    const b = bands[i + 1]
-    const query = i === 0
-      ? `(not (min-width: ${b}px))`
-      : b === undefined
-        ? `(min-width: ${a}px)`
-        : `(min-width: ${a}px) and (not (min-width: ${b}px))`
-    return `@container ${id} ${query}{${rules(a)}}`
-  }).join('')
+  return bands.map((a, i) => `@container ${id} ${bandQuery(bands, i)}{${rules(a)}}`).join('')
+}
+
+/** Band `i`'s container condition (`bands.length > 1`): `[bands[i], bands[i+1])`. */
+function bandQuery(bands: readonly number[], i: number): string {
+  const a = bands[i]!
+  const b = bands[i + 1]
+  if (i === 0) return `(not (min-width: ${b}px))`
+  return b === undefined ? `(min-width: ${a}px)` : `(min-width: ${a}px) and (not (min-width: ${b}px))`
+}
+
+/**
+ * The class of a horizontal split (by its plan path) that draws buttons (#5687); its panes
+ * add `-p`, its button groups `-g`. Numbers + id only, like the band classes.
+ */
+export function stackClass(id: string, key: readonly number[]): string {
+  return `t-${id}-r${key.join('-')}`
+}
+
+/**
+ * A fixed-height box keeps its buttons in view (#5687). At every band where a horizontal
+ * split draws a button AND that split is stacked (its width below the band's stack
+ * threshold `stackAt` — the same number as its `--s-<edge>`), the split becomes a column:
+ * each group of consecutive buttons becomes one wrapping row (its own height, its place in
+ * the order, 6 px around each button) and the panes share the rest, their content scrolling
+ * inside. A group hidden at the band (`h-<id>-<edge>`, no button there) stays out. The split's own width is read from
+ * its nearest container (its pane, or the plan root's wrapper), so this is CSS only.
+ * Side by side, and at bands without a button, nothing applies. Only for `bounded`.
+ */
+export function stackedButtonCss(
+  id: string,
+  plan: Pick<LayoutTierPlan, 'tiers' | 'collapsed' | 'buttonIds' | 'root'>,
+  stackAt: (split: LayoutSplit, tier: number) => number,
+): string {
+  const out: string[] = []
+  const walk = (node: LayoutNode, key: number[]): void => {
+    planChildren(node).forEach((c, i) => walk(c, [...key, i]))
+    if (node.type !== 'split' || node.direction !== 'horizontal') return
+    const buttons = node.children.flatMap(c => hoistedButtons(c, plan))
+    const n = stackClass(id, key)
+    plan.tiers.forEach((t, i) => {
+      if (!buttons.some(b => b.tiers.includes(t))) return
+      const inner = `@container (not (min-width: ${stackAt(node, t)}px)){`
+        + `.${n}{flex-direction:column!important;flex-wrap:nowrap!important}`
+        + `.${n}-p{flex:1 1 0!important;min-height:0!important;max-height:none!important}`
+        + `.${n}-g:not(.h-${id}-${t}){display:flex!important;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:6px}}`
+      out.push(plan.tiers.length > 1 ? `@container ${id} ${bandQuery(plan.tiers, i)}{${inner}}` : inner)
+    })
+  }
+  walk(plan.root, [])
+  return out.join('')
 }
 
 /** The hide classes for `edges` (ascending, de-duplicated), space-joined (`''` for none). */
@@ -607,6 +724,15 @@ export function tierVisibleChildren(split: LayoutSplit, collapsedIds: string[]):
   return split.children
     .map(c => partitionCollapsed(c, collapsedIds).visible)
     .filter((c): c is LayoutNode => c !== null)
+}
+
+/**
+ * A horizontal split's stack threshold at one band, in px (its `--s-<edge>`): the soft floor
+ * of the children visible there (`0` when none is). A button's block still counts (#5687).
+ */
+export function splitStackAt(split: LayoutSplit, collapsedIds: string[], registry: CroutonLayoutBlockRegistry): number {
+  const kids = tierVisibleChildren(split, collapsedIds)
+  return kids.length ? Math.round(deriveSizing({ ...split, children: kids }, registry).softMinWidth) : 0
 }
 
 /** List the blocks placed in a layout root (for the authoring controls). */

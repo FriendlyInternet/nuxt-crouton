@@ -46,11 +46,19 @@ import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks, splitSt
 import { siblingKeys } from '../utils/layout-flip'
 import { useLayoutFlip } from '../composables/useLayoutFlip'
 import {
+  awayTiers,
   findPlanPath,
   hideClasses,
+  hoistedButtons,
+  isSubtreeAway,
   isSubtreeCollapsed,
+  partitionCollapsed,
+  splitStackAt,
+  stackClass,
   tierVisibleChildren,
+  type HoistedButton,
 } from '../utils/layout-responsive'
+import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import {
   LAYOUT_VARIANTS_KEY,
   LAYOUT_COLLAPSE_KEY,
@@ -318,21 +326,37 @@ function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSS
   const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', ...align }
   if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
   const vars: Record<string, string> = {}
-  for (const t of plan.tiers) {
-    const kids = tierVisibleChildren(node, plan.collapsed[t] ?? [])
-    vars[`--s-${t}`] = kids.length ? `${Math.round(deriveSizing({ ...node, children: kids }, blocks.value).softMinWidth)}px` : '0px'
-  }
+  for (const t of plan.tiers) vars[`--s-${t}`] = `${splitStackAt(node, plan.collapsed[t] ?? [], blocks.value)}px`
   return { ...flex, ...vars }
 }
 
-/** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus folded children. */
+/**
+ * A vertical split's tracks at tier `t`, in DOM order (#5687): per child, one `auto` per
+ * button shown at `t`, then the pane's own track when it is not away at `t`. With no
+ * buttons this is exactly the list of shown panes' tracks.
+ */
+function interleavedTracks(node: LayoutSplit, plan: TierPlan, t: number, paneTrack: (c: LayoutNode, i: number) => string): string {
+  const c = new Set(plan.collapsed[t])
+  const b = new Set(plan.buttonIds?.[t] ?? [])
+  const tracks: string[] = []
+  node.children.forEach((child, i) => {
+    for (const btn of childButtons(i)) if (btn.tiers.includes(t)) tracks.push('auto')
+    if (!isSubtreeAway(child, c, b)) tracks.push(paneTrack(child, i))
+  })
+  return tracks.length ? tracks.join(' ') : 'none'
+}
+
+/** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus away children; a button is `auto` (#5687). */
 function boundedTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
   const n = node.children.length
-  const set = new Set(plan.collapsed[t])
   // `planSizes[t]` is indexed by the original child position, folded children included.
-  const shown = node.children.map((c, i) => ({ c, i })).filter(({ c }) => !isSubtreeCollapsed(c, set))
-  if (!shown.length) return 'none'
-  return boundedRows(shown.map(({ c, i }) => planSizes.value?.[t]?.[i] ?? c.defaultSize ?? 100 / n))
+  return interleavedTracks(node, plan, t, (c, i) => `minmax(0, ${planSizes.value?.[t]?.[i] ?? c.defaultSize ?? 100 / n}fr)`)
+}
+
+/** Page-flow rows at tier `t` (#983): each shown pane's track (its folds pulled), a button is `auto` (#5687). */
+function pageTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
+  const collapsed = plan.collapsed[t] ?? []
+  return interleavedTracks(node, plan, t, c => pageRowTracks([partitionCollapsed(c, collapsed).visible ?? c], blocks.value))
 }
 
 /** A vertical split's row tracks: bounded `fr` shares (#5222) or page-flow tracks (#983). */
@@ -350,8 +374,7 @@ function verticalGridStyle(node: LayoutSplit, plan: TierPlan | null): CSSPropert
       vars[`--r-${t}`] = boundedTierRows(node, plan, t)
       continue
     }
-    const kids = tierVisibleChildren(node, plan.collapsed[t] ?? [])
-    vars[`--r-${t}`] = kids.length ? pageRowTracks(kids, blocks.value) : 'none'
+    vars[`--r-${t}`] = pageTierRows(node, plan, t)
   }
   return vars
 }
@@ -372,7 +395,7 @@ const viewGridStyle = computed<CSSProperties>(() => {
 const viewGridClass = computed(() => {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx) return ''
-  return viewHorizontal.value ? `k-${ctx.id}` : `r-${ctx.id}`
+  return viewHorizontal.value ? [`k-${ctx.id}`, stackName.value].filter(Boolean).join(' ') : `r-${ctx.id}`
 })
 
 function viewChildStyle(i: number): CSSProperties {
@@ -402,19 +425,75 @@ function viewChildStyle(i: number): CSSProperties {
   for (const t of tierCtx.value!.plan.tiers) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
   return { ...vars, ...rest }
 }
-/** The bands at which child `i`'s whole subtree is folded (→ its wrapper hides there). */
+/** The bands at which child `i`'s whole subtree is away — folded or buttons (→ its wrapper hides there). */
 function paneHideTiers(i: number): number[] {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx || props.node.type !== 'split') return []
-  const child = props.node.children[i]!
-  return ctx.plan.tiers.filter(t => isSubtreeCollapsed(child, new Set(ctx.plan.collapsed[t])))
+  return awayTiers(props.node.children[i]!, ctx.plan)
+}
+/** The buttons drawn just before child `i`'s pane (#5687): published plan only. */
+function childButtons(i: number): HoistedButton[] {
+  const ctx = tierCtx.value
+  if (!usePlan.value || !ctx || props.node.type !== 'split') return []
+  return hoistedButtons(props.node.children[i]!, ctx.plan)
+}
+// Its own flex item / grid row (#5687): as wide and as tall as the button, never stretched.
+const BUTTON_ITEM_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;min-width:0'
+// In a fixed-height column (#5687): 6 px of space around the button, inside the box.
+const BUTTON_COLUMN_STYLE = 'flex:0 0 auto;max-width:calc(100% - 12px);align-self:flex-start;min-width:0;margin:6px'
+/**
+ * A bounded horizontal split that draws a button (#5687) gets `stackClass` (+ `-p` / `-g` on
+ * its panes / button groups): the responsive renderer's `stackedButtonCss` turns it into a
+ * column where it is stacked, so its buttons stay in view. `''` otherwise — nothing changes.
+ */
+const stackName = computed(() => {
+  const ctx = tierCtx.value
+  if (!props.bounded || !viewHorizontal.value || !ctx || props.node.type !== 'split') return ''
+  if (!props.node.children.some((_, i) => childButtons(i).length)) return ''
+  return stackClass(ctx.id, findPlanPath(ctx.plan.root, props.node) ?? [])
+})
+/** At band `t`, the first child of the run of buttons that child `j`'s buttons belong to. */
+function runStart(j: number, t: number): number {
+  let s = j
+  while (s > 0 && paneHideTiers(s - 1).includes(t)) s--
+  return s
+}
+/**
+ * The buttons drawn just before child `i`'s pane, each hiding at every band it is not shown
+ * there. Normally child `i`'s own buttons. In a stacked-split group (#5687, `stackName`),
+ * every button whose run of consecutive buttons starts at child `i` at that band, so the
+ * run is one group and shares a line.
+ */
+function childButtonItems(i: number): LayoutBlockButtonItem[] {
+  const ctx = tierCtx.value
+  if (!ctx || props.node.type !== 'split') return []
+  const style = props.bounded && !viewHorizontal.value ? BUTTON_COLUMN_STYLE : BUTTON_ITEM_STYLE
+  const last = stackName.value ? props.node.children.length - 1 : i
+  const items: LayoutBlockButtonItem[] = []
+  for (let j = i; j <= last; j++) {
+    for (const b of childButtons(j)) {
+      const home = b.tiers.filter(t => !stackName.value || runStart(j, t) === i)
+      if (!home.length) continue
+      items.push({ key: `b-${b.key}`, blockId: b.leaf.blockId, class: hideClasses(ctx.id, ctx.plan.tiers.filter(t => !home.includes(t))), style })
+    }
+  }
+  return items
+}
+/** Child `i`'s button group classes (stacked split only): hidden where it shows no button. */
+function childGroupClass(i: number): string {
+  const ctx = tierCtx.value
+  if (!stackName.value || !ctx) return ''
+  const shown = childButtonItems(i).map(it => it.class ?? '')
+  const empty = ctx.plan.tiers.filter(t => shown.every(c => c.split(' ').includes(`h-${ctx.id}-${t}`)))
+  return [`${stackName.value}-g`, hideClasses(ctx.id, empty)].filter(Boolean).join(' ')
 }
 /** The wrapper's band classes: per-band grow (horizontal fill pane) + per-band hide. */
 function viewChildClass(i: number): string {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx) return ''
   const grow = viewHorizontal.value && !hugAlongAxis.value[i] ? `g-${ctx.id}` : ''
-  return [grow, hideClasses(ctx.id, paneHideTiers(i))].filter(Boolean).join(' ')
+  const stack = stackName.value ? `${stackName.value}-p` : ''
+  return [grow, hideClasses(ctx.id, paneHideTiers(i)), stack].filter(Boolean).join(' ')
 }
 /** After mount: CSS already hides this pane at the measured tier → unmount its content. */
 function hiddenNow(i: number): boolean {
@@ -564,22 +643,31 @@ const PaneCollapseSync = defineComponent({
     :class="viewGridClass"
     :style="viewGridStyle"
   >
-    <div
+    <!-- A block drawn as a button at some bands (#5687): its own item just before its
+         pane — not a `croutonpane`, no `data-crouton-pane` (FLIP matches panes by position). -->
+    <template
       v-for="(child, i) in node.children"
       :key="i"
-      data-crouton-pane
-      class="croutonpane min-h-0 min-w-0 overflow-hidden"
-      :class="viewChildClass(i)"
-      :style="viewChildStyle(i)"
     >
-      <CroutonLayoutRenderer
-        v-if="!hiddenNow(i)"
-        :node="child"
-        :interactive="false"
-        :bounded="bounded"
-        @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+      <LayoutBlockButton
+        :items="childButtonItems(i)"
+        :group="childGroupClass(i)"
       />
-    </div>
+      <div
+        data-crouton-pane
+        class="croutonpane min-h-0 min-w-0 overflow-hidden"
+        :class="viewChildClass(i)"
+        :style="viewChildStyle(i)"
+      >
+        <CroutonLayoutRenderer
+          v-if="!hiddenNow(i)"
+          :node="child"
+          :interactive="false"
+          :bounded="bounded"
+          @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+        />
+      </div>
+    </template>
   </div>
 
   <!-- Split, MEASURED wrapper (#3771) — the stacked / hug / USplitter branches all sit inside
