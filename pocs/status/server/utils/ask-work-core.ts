@@ -7,6 +7,7 @@
 import type { GhResult } from './github-core'
 import { ghPost } from './github-core'
 import { tokenLogin } from './cards-answer-core'
+import { blockPreviewApps, siteFor, type BlockSite } from './app-urls'
 
 const GH_API = 'https://api.github.com'
 const PER_PAGE = 100
@@ -16,7 +17,10 @@ export type AskKind = 'block' | 'site' | 'other'
 const KINDS: readonly AskKind[] = ['block', 'site', 'other']
 
 export const APP_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
-export const MARKER_RE = /^<!-- asked-in-claude:v1 kind=(block|site|other) app=([a-z0-9][a-z0-9-]{0,39}|-) -->$/
+export const MARKER_RE = /^<!-- asked-in-claude:v1 kind=(block|site|other) app=([a-z0-9][a-z0-9-]{0,39}|-)(?: block=([a-z][a-z0-9-]{1,39}))? -->$/
+export const BLOCK_ID_RE = /^[a-z][a-z0-9-]{1,39}$/
+// Each one ends the 👁 line for the pipeline's reader (scripts/signoff-surface.mjs LINE has the `m` flag).
+const LINE_BREAK_RE = /[\n\r\u2028\u2029]/
 const EMAIL_RE = /[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/i
 // Same rule as ATTESTATION_RE in scripts/packages-guard.mjs: leading spaces and case ignored.
 const PACKAGES_APPROVED_RE = /^\s*Packages-approved:/im
@@ -27,6 +31,8 @@ export interface AskInput {
   app?: string
   title: string
   description: string
+  blockId?: string
+  sight?: string
   createAnyway?: boolean
 }
 
@@ -44,18 +50,27 @@ interface GhIssue {
 }
 
 /** The marker written as the first line of every ticket this tool makes. */
-export function markerLine(kind: AskKind, app?: string): string {
-  return `<!-- asked-in-claude:v1 kind=${kind} app=${app || '-'} -->`
+export function markerLine(kind: AskKind, app?: string, blockId?: string): string {
+  return `<!-- asked-in-claude:v1 kind=${kind} app=${app || '-'}${blockId ? ` block=${blockId}` : ''} -->`
 }
 
 /** The marker on the body's FIRST line only (a trailing \r ignored); a marker further down does not count. */
-export function parseMarker(body: string | null | undefined): { kind: AskKind, app: string } | null {
+export function parseMarker(body: string | null | undefined): { kind: AskKind, app: string, blockId?: string } | null {
   const first = String(body ?? '').split('\n')[0]!.replace(/\r$/, '')
   const m = MARKER_RE.exec(first)
-  return m ? { kind: m[1] as AskKind, app: m[2]! } : null
+  if (!m) return null
+  return m[3] ? { kind: m[1] as AskKind, app: m[2]!, blockId: m[3] } : { kind: m[1] as AskKind, app: m[2]! }
 }
 
-export interface CheckedAsk { kind: AskKind, app: string | undefined, title: string, description: string }
+export interface CheckedAsk {
+  kind: AskKind
+  app: string | undefined
+  title: string
+  description: string
+  blockId?: string
+  sight?: string
+  site?: BlockSite
+}
 
 const inRange = (text: string, min: number, max: number) => text.length >= min && text.length <= max
 
@@ -79,8 +94,24 @@ function normalizeAsk(input: AskInput): CheckedAsk {
     kind: input.kind as AskKind,
     app,
     title: String(input.title ?? '').trim(),
-    description: String(input.description ?? '').trim()
+    description: String(input.description ?? '').trim(),
+    ...(input.blockId !== undefined ? { blockId: String(input.blockId) } : {}),
+    ...(input.sight !== undefined ? { sight: String(input.sight).trim() } : {})
   }
+}
+
+/** The block-only inputs (#5698): app, blockId and a one-line sight for a block; none of them for other kinds. */
+function blockError(ask: CheckedAsk): string | null {
+  if (ask.kind !== 'block') {
+    return ask.blockId !== undefined || ask.sight !== undefined ? 'blockId and sight are only for kind: block' : null
+  }
+  if (!ask.app) return 'app is required for kind: block'
+  if (ask.blockId === undefined || !BLOCK_ID_RE.test(ask.blockId)) {
+    return 'blockId is required for kind: block: lower-case letters, digits and dashes, starting with a letter (2 to 40), e.g. "opening-hours"'
+  }
+  if (ask.sight === undefined || !inRange(ask.sight, 10, 200)) return 'sight is required for kind: block: 10 to 200 characters'
+  if (LINE_BREAK_RE.test(ask.sight)) return 'sight must be one line: no line breaks'
+  return null
 }
 
 function shapeError(ask: CheckedAsk): string | null {
@@ -94,8 +125,12 @@ function shapeError(ask: CheckedAsk): string | null {
 /** Input rules, checked before any GitHub call. */
 export function checkAskInput(input: AskInput): GhResult<CheckedAsk> {
   const ask = normalizeAsk(input)
-  const error = shapeError(ask) ?? textError([ask.title, ask.description])
-  return error ? { data: null, error } : { data: ask, error: null }
+  const error = shapeError(ask) ?? blockError(ask) ?? textError([ask.title, ask.description, ...(ask.sight !== undefined ? [ask.sight] : [])])
+  if (error) return { data: null, error }
+  if (ask.kind !== 'block') return { data: ask, error: null }
+  const site = siteFor(ask.app!)
+  if (!site) return { data: null, error: `${ask.app} cannot show a block preview; sites that can: ${blockPreviewApps().join(', ')}` }
+  return { data: { ...ask, site }, error: null }
 }
 
 /** A GitHub error with the permission hint on 403/404 (same wording as reply-core's permissionHint). */
@@ -172,19 +207,28 @@ async function markerMatches(gh: Gh, login: string, ask: CheckedAsk): Promise<Gh
   const wantApp = ask.app ?? '-'
   const hits = listed.data!.filter((i) => {
     const m = i.pull_request ? null : parseMarker(i.body)
-    return m?.kind === ask.kind && m.app === wantApp
+    if (m?.kind !== ask.kind || m.app !== wantApp) return false
+    // A block: the same block id, or either one has none (an old marker still matches).
+    return ask.kind !== 'block' || m.blockId === undefined || ask.blockId === undefined || m.blockId === ask.blockId
   })
   return { data: hits, error: null }
 }
 
-/** (b) open issues whose title has the title's words, epics left out. */
-async function titleMatches(gh: Gh, words: string[]): Promise<GhResult<GhIssue[]>> {
+/** A block ticket for another app or block id: not the same ask, whatever its title says. */
+function otherBlock(i: GhIssue, ask: CheckedAsk): boolean {
+  if (ask.kind !== 'block') return false
+  const m = parseMarker(i.body)
+  return m?.kind === 'block' && m.blockId !== undefined && (m.app !== ask.app || m.blockId !== ask.blockId)
+}
+
+/** (b) open issues whose title has the title's words, epics and other blocks left out. */
+async function titleMatches(gh: Gh, words: string[], ask: CheckedAsk): Promise<GhResult<GhIssue[]>> {
   if (!words.length) return { data: [], error: null }
   const q = `${words.join(' ')} repo:${gh.repo} is:issue is:open in:title`
   const s = await getJson<{ items?: GhIssue[] }>(`/search/issues?q=${encodeURIComponent(q)}&per_page=20`, gh.token, gh.fetchImpl)
   if (s.error !== null) return { data: null, error: s.error }
   const items = s.data?.items ?? []
-  return { data: items.filter(i => !i.pull_request && !labelNames(i).includes('epic')), error: null }
+  return { data: items.filter(i => !i.pull_request && !labelNames(i).includes('epic') && !otherBlock(i, ask)), error: null }
 }
 
 /** Both lists, one entry per issue number. */
@@ -199,11 +243,16 @@ function dedupeMatches(issues: GhIssue[]): IssueMatch[] {
   return out
 }
 
-/** `type:feat` plus `app:<app>`, else `poc:<app>`, when that label exists in the repo. */
-async function pickLabels(gh: Gh, app: string | undefined): Promise<GhResult<string[]>> {
+/**
+ * `type:feat` plus `app:<app>`, else `poc:<app>`, when that label exists in the repo. For a block the
+ * label follows the site's folder only (`apps` → `app:`, `pocs` → `poc:`): a label alone does not
+ * say where a site lives.
+ */
+async function pickLabels(gh: Gh, app: string | undefined, dir?: 'apps' | 'pocs'): Promise<GhResult<string[]>> {
   const labels = ['type:feat']
   if (!app) return { data: labels, error: null }
-  for (const name of [`app:${app}`, `poc:${app}`]) {
+  const tries = dir === 'apps' ? [`app:${app}`] : dir === 'pocs' ? [`poc:${app}`] : [`app:${app}`, `poc:${app}`]
+  for (const name of tries) {
     const r = await labelExists(gh.repo, name, gh.token, gh.fetchImpl)
     if (r.error !== null) return { data: null, error: r.error }
     if (r.data) return { data: [...labels, name], error: null }
@@ -211,17 +260,47 @@ async function pickLabels(gh: Gh, app: string | undefined): Promise<GhResult<str
   return { data: labels, error: null }
 }
 
+/**
+ * The fixed lines every block ticket carries (#5698). None may hold a SIGNOFF_PATTERN phrase
+ * (scripts/lib/signoff-route.mjs): the owner's rule of 23 Dec 2026 is one look, on the preview.
+ */
+function blockAgentLines(folder: string, blockId: string): string[] {
+  return [
+    '## 🤖 For agents',
+    '',
+    `- This is a brand-new layout block for \`${folder}\`. It changes nothing that exists.`,
+    `- Change only files under \`${folder}/\`. If it cannot be built without changing something in \`packages/\`, stop and say so on this ticket.`,
+    '- Follow the `block-authoring` skill (`.claude/skills/block-authoring`): the block sizes to its pane with container queries, never to the screen, and declares its `minWidth`.',
+    `- The component is a \`.global.vue\` file in \`${folder}/app/components/\` (the layout renderer finds a block by its component name).`,
+    `- Register it as \`'${blockId}'\` in \`croutonLayoutBlocks\` in \`${folder}/app/app.config.ts\`, with \`id\`, \`name\`, \`description\`, \`icon\`, \`component\`, \`kind\` and \`minWidth\`. That entry puts it in the editor's block list, and in Claude's block list on sites that have Claude's page tools.`,
+    '- Texts the block shows on the page: in every language the site has.',
+    '- Anything that can be computed wrong (dates, countdowns, sums) gets a unit test.',
+    '- The owner looks once, at the preview picture of the address above; the pull request waits for his `ok`. Nothing is drawn for him before the build (his rule of 23 Dec 2026 for a brand-new block).',
+    '- If the address above answers "not found" on the preview, the block is not registered: fix the registration.',
+    '- Plan: end Fix with the "What to look at" line above, copied unchanged. The plan\'s line wins over this one, and without it the pull request is not held.',
+    `- If \`${blockId}\` is already registered by the site or by a package it uses, stop and say so on this ticket: a second entry would change the existing block.`,
+    ''
+  ]
+}
+
 function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, title: number }, matches: IssueMatch[]): string {
   const anyway = matches.length ? `, created anyway: ${matches.map(m => `#${m.number}`).join(', ')}` : ''
+  const block = ask.kind === 'block' && ask.site && ask.blockId ? { site: ask.site, blockId: ask.blockId } : null
+  // Our 👁 line comes before anything the owner or Claude wrote: the pipeline's reader takes the first one.
+  const lookAt = block
+    ? ['', `👁 What to look at: ${ask.app} /admin/${block.site.team}/block-preview/${block.blockId} — you should see ${ask.sight}`]
+    : []
   return [
-    markerLine(ask.kind, ask.app),
+    markerLine(ask.kind, ask.app, block?.blockId),
     '',
     '> 🤖 **Claude app** · asked in the Claude app through the status connector · posted from `pmcp`\'s account',
+    ...lookAt,
     '',
     '## 👤 For humans',
     '',
     ask.description,
     '',
+    ...(block ? blockAgentLines(block.site.folder, block.blockId) : []),
     `_Dedup-checked: searched «${words.join(' ')}» → ${counts.marker} open tickets with this marker, ${counts.title} title matches${anyway}_`
   ].join('\n')
 }
@@ -274,7 +353,7 @@ export async function askForWork(opts: {
   const byMarker = await markerMatches(gh, login.data!, ask)
   if (byMarker.error !== null) return { data: null, error: byMarker.error }
   const words = searchWords(ask.title)
-  const byTitle = await titleMatches(gh, words)
+  const byTitle = await titleMatches(gh, words, ask)
   if (byTitle.error !== null) return { data: null, error: byTitle.error }
 
   const matches = dedupeMatches([...byMarker.data!, ...byTitle.data!])
@@ -283,7 +362,7 @@ export async function askForWork(opts: {
     return { data: { created: false, matches, note }, error: null }
   }
 
-  const labels = await pickLabels(gh, ask.app)
+  const labels = await pickLabels(gh, ask.app, ask.site?.dir)
   if (labels.error !== null) return { data: null, error: labels.error }
   const body = ticketBody(ask, words, { marker: byMarker.data!.length, title: byTitle.data!.length }, matches)
   const made = await createIssue(gh, { title: ask.title, body, labels: labels.data! })

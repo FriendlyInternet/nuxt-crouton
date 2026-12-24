@@ -1,36 +1,63 @@
 {
   "kassa": {
-    "stagingUrl": "https://kassa.pmcp.dev"
+    "stagingUrl": "https://kassa.pmcp.dev",
+    "dir": "apps",
+    "reviewTeam": "test1",
+    "blockPreview": true
   },
   "kdm": {
-    "stagingUrl": "https://kdm.pmcp.dev"
+    "stagingUrl": "https://kdm.pmcp.dev",
+    "dir": "apps",
+    "reviewTeam": "kdm",
+    "blockPreview": true
   },
   "velo": {
-    "stagingUrl": "https://velo.pmcp.dev"
+    "stagingUrl": "https://velo.pmcp.dev",
+    "dir": "apps",
+    "reviewTeam": "test1",
+    "blockPreview": true
   },
   "booking-demo": {
-    "stagingUrl": "https://booking-demo.pmcp.dev"
+    "stagingUrl": "https://booking-demo.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1"
   },
   "collection-pages": {
-    "stagingUrl": "https://collection-pages.pmcp.dev"
+    "stagingUrl": "https://collection-pages.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1",
+    "blockPreview": true
   },
   "crate": {
-    "stagingUrl": "https://crate-staging.pmcp.dev"
+    "stagingUrl": "https://crate-staging.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1"
   },
   "crouton-builder": {
-    "stagingUrl": "https://crouton-builder.pmcp.dev"
+    "stagingUrl": "https://crouton-builder.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1"
   },
   "gallery": {
-    "stagingUrl": "https://gallery-staging.pmcp.dev"
+    "stagingUrl": "https://gallery-staging.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1",
+    "blockPreview": true
   },
   "loop-station": {
     "stagingUrl": "https://loop-station.pmcp.dev",
-    "reviewLogin": false
+    "reviewLogin": false,
+    "dir": "pocs",
+    "reviewTeam": "test1"
   },
   "pins": {
-    "stagingUrl": "https://pins.pmcp.dev"
+    "stagingUrl": "https://pins.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1"
   },
   "status": {
-    "stagingUrl": "https://status.pmcp.dev"
+    "stagingUrl": "https://status.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1"
   }
 }

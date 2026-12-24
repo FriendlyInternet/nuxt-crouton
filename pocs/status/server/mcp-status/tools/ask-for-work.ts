@@ -10,15 +10,21 @@ export default defineMcpTool({
   description: 'Makes ONE draft GitHub ticket for work the owner asked for (a block, a site, or other). '
     + 'First looks for an existing one and returns it instead. '
     + 'Never write clients\' e-mail addresses or secrets: the repo is public. '
-    + 'The ticket does not start.',
+    + 'The ticket does not start. '
+    + 'For a block, blockId and sight are required, and the block must be for a site that can show a block preview '
+    + '(the tool names those sites when it refuses). '
+    + 'Leave words about mockups or design sign-off out of the title, description and sight: '
+    + 'the pipeline reads them as a request for a picture before building.',
   inputSchema: {
     kind: z.enum(['block', 'site', 'other']).describe('What is asked for: a block, a site, or other work'),
     app: z.string().optional().describe('The app it is for, e.g. "velo" (lower-case letters, digits and dashes)'),
     title: z.string().describe('The ticket title, one plain sentence (10 to 140 characters)'),
     description: z.string().describe('What the owner asked for, in his words (20 to 4000 characters)'),
+    blockId: z.string().optional().describe('required for kind block: short id like "opening-hours"'),
+    sight: z.string().optional().describe('required for kind block: one line, what the owner should see on the preview'),
     createAnyway: z.boolean().optional().describe('true only after the owner said none of the returned matches is it')
   },
-  async handler(input: { kind: 'block' | 'site' | 'other', app?: string, title: string, description: string, createAnyway?: boolean }) {
+  async handler(input: { kind: 'block' | 'site' | 'other', app?: string, title: string, description: string, blockId?: string, sight?: string, createAnyway?: boolean }) {
     const { error } = await requireMcpOwner()
     if (error) return error
     const event = useEvent()
