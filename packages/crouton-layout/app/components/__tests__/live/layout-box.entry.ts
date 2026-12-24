@@ -16,43 +16,28 @@ import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 import UBadge from '@nuxt/ui/components/Badge.vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { useActiveLayoutInserter } from '../../../composables/useActiveLayoutInserter'
+import { Empty, clone, installStubs, plainBlock, testBlock } from './stubs'
 
-const g = globalThis as Record<string, unknown>
-// Fill on both axes, so a vertical split is a splitter too. « Calendar » needs 520 px and
-// « Bookings chart » 280 px, as in the ticket's T5.
-const fill = { width: 'fill', height: 'fill' } as const
-const blocks: Record<string, { id: string, name: string, description: string, icon: string, component: string, sizing: typeof fill, minWidth?: number }> = {
-  a: { id: 'a', name: 'A', description: '', icon: '', component: 'TestBlock', sizing: fill },
-  b: { id: 'b', name: 'B', description: '', icon: '', component: 'TestBlock', sizing: fill },
-  cal: { id: 'cal', name: 'Calendar', description: '', icon: '', component: 'TestBlock', sizing: fill, minWidth: 520 },
-  chart: { id: 'chart', name: 'Bookings chart', description: '', icon: '', component: 'TestBlock', sizing: fill, minWidth: 280 }
-}
-// The auto-imported composables, before any component module is loaded.
-g.useT = () => ({ t: (key: string) => key })
-g.useCroutonLayoutStoreRegistry = () => ({ get: () => undefined, list: () => [] })
-g.useCroutonLayoutBlocks = () => ({
-  blocks: shallowRef(blocks),
-  blocksList: shallowRef(Object.values(blocks)),
-  getBlock: (id: string) => blocks[id],
-  checkViability: () => ({ viable: true, violations: [] }),
-  resolveComponentName: (id: string) => blocks[id]?.component ?? null,
-  sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {}
+// « Calendar » needs 520 px and « Bookings chart » 280 px, as in the ticket's T5.
+installStubs({
+  a: plainBlock('a', 'A'),
+  b: plainBlock('b', 'B'),
+  cal: { ...plainBlock('cal', 'Calendar'), minWidth: 520 },
+  chart: { ...plainBlock('chart', 'Bookings chart'), minWidth: 280 }
+}, {
+  useFetch: () => ({ data: shallowRef([]), refresh: () => {} }),
+  useTeamContext: () => ({ getTeamId: () => 'team-1' })
 })
-g.useCrouton = () => ({ croutonStates: shallowRef([]), openBlockPanel: () => null, close: () => {}, removeState: () => {} })
-g.useFetch = () => ({ data: shallowRef([]), refresh: () => {} })
-g.useTeamContext = () => ({ getTeamId: () => 'team-1' })
 
 const { default: Layout } = await import('../../Layout.vue')
 const { default: LayoutEditorPane } = await import('../../LayoutEditorPane.vue')
 const { default: LayoutEditorDropZones } = await import('../../LayoutEditorDropZones.vue')
 const { default: LayoutEditorNestedPane } = await import('../../LayoutEditorNestedPane.vue')
 
-const TestBlock = defineComponent({ render: () => h('div', { class: 'test-block h-full w-full' }) })
-const Empty = defineComponent({ render: () => null })
+const TestBlock = testBlock('test-block h-full w-full')
 
 const emitted: LayoutTree[] = []
 const model = shallowRef<LayoutTree | null>(null)
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const inserter = useActiveLayoutInserter()
 
 ;(window as unknown as Record<string, unknown>).__t = {
