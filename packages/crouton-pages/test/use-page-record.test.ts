@@ -227,3 +227,125 @@ describe('usePageRecord — settings unsaved (#5009)', () => {
     expect(record.state.value.translations.en.title).toBe('Typed')
   })
 })
+
+describe('usePageRecord — save sends only what changed (#5691)', () => {
+  const opts = { showBlockEditor: false, isRegularPage: true, collabContent: null }
+  const fetched = () => ({
+    id: 'p1',
+    pageType: 'pages:regular',
+    status: 'published',
+    visibility: 'public',
+    showInNavigation: true,
+    layout: 'default',
+    parentId: 'p0',
+    config: { hideNav: true },
+    translations: {
+      en: { title: 'Old', slug: 'old', seoTitle: 'S', seoDescription: 'D', content: 'a' },
+      fr: { title: 'Vieux', slug: 'vieux' },
+    },
+  })
+  async function loaded(row: Record<string, any> = fetched()) {
+    const deps = makeDeps({ fetchPage: vi.fn(async () => row) })
+    const { record } = make('p1', deps)
+    await record.load('p1')
+    return { record, deps }
+  }
+  const sentAt = (deps: ReturnType<typeof makeDeps>, i = 0) => deps.update.mock.calls[i]![1] as Record<string, any>
+
+  it('T1 — only the text changed: no title, slug, SEO, page-wide field, config or publishedAt is sent', async () => {
+    // covers: T1
+    const { record, deps } = await loaded({ ...fetched(), publishedAt: '2026-01-01' })
+    record.state.value.translations.en.content = 'a word'
+    expect((await record.save(opts)).ok).toBe(true)
+    const sent = sentAt(deps)
+    for (const key of ['title', 'slug', 'seoTitle', 'seoDescription', 'showInNavigation', 'status', 'pageType', 'config', 'publishedAt', 'parentId', 'layout', 'visibility']) {
+      expect(sent).not.toHaveProperty(key)
+    }
+    expect(sent.translations).toEqual({ en: { content: 'a word' } })
+  })
+
+  it('T2 — only the French title changed: fr.title goes out, en.title and the flat title do not', async () => {
+    // covers: T2
+    const { record, deps } = await loaded()
+    record.state.value.translations.fr.title = 'Nouveau'
+    await record.save(opts)
+    const sent = sentAt(deps)
+    expect(sent.translations.fr).toEqual({ title: 'Nouveau' })
+    expect(sent.translations.en).toEqual({ content: 'a' })
+    expect(sent).not.toHaveProperty('title')
+  })
+
+  it('T3 — settings switched off or emptied are sent; untouched status and layout are not', async () => {
+    // covers: T3
+    const { record, deps } = await loaded()
+    record.state.value.showInNavigation = false
+    record.state.value.translations.en.seoDescription = ''
+    record.state.value.parentId = null
+    await record.save(opts)
+    const sent = sentAt(deps)
+    expect(sent.showInNavigation).toBe(false)
+    expect(sent.translations.en.seoDescription).toBe('')
+    expect(sent.seoDescription).toBe('')
+    expect(sent).toHaveProperty('parentId', null)
+    expect(sent).not.toHaveProperty('status')
+    expect(sent).not.toHaveProperty('layout')
+  })
+
+  it('T4 — a new language sends its title and made-up slug, and no en.title or flat title', async () => {
+    // covers: T4
+    const { record, deps } = await loaded()
+    record.state.value.translations.de = { title: 'Hallo Welt' }
+    await record.save(opts)
+    const sent = sentAt(deps)
+    expect(sent.translations.de).toEqual({ title: 'Hallo Welt', slug: 'hallo-welt' })
+    expect(sent.translations.en).not.toHaveProperty('title')
+    expect(sent).not.toHaveProperty('title')
+  })
+
+  it('T5 — a page loaded without translations sends the full request, but no publishedAt', async () => {
+    // covers: T5
+    const deps = makeDeps({
+      fetchPage: vi.fn(async (id: string) => ({ id, title: 'Flat', slug: 'flat', pageType: 'pages:regular', status: 'published', config: { hideNav: true }, publishedAt: '2026-01-01' })),
+    })
+    const { record } = make('p1', deps)
+    await record.load('p1')
+    await record.save(opts)
+    const sent = sentAt(deps)
+    expect(sent).toMatchObject({ title: 'Flat', slug: 'flat', status: 'published', showInNavigation: true, config: { hideNav: true } })
+    expect(sent).not.toHaveProperty('publishedAt')
+  })
+
+  it('T6 — one config key changed sends the whole config; an unchanged config is not sent', async () => {
+    // covers: T6
+    const { record, deps } = await loaded()
+    await record.save(opts)
+    expect(sentAt(deps, 0)).not.toHaveProperty('config')
+
+    record.state.value.config = { ...record.state.value.config, hideAuthControls: true }
+    await record.save(opts)
+    expect(sentAt(deps, 1).config).toEqual({ hideNav: true, hideAuthControls: true })
+  })
+
+  it('T7 — after a new language is saved, a text-only save does not re-send its made-up slug', async () => {
+    // covers: T7
+    const { record, deps } = await loaded()
+    record.state.value.translations.de = { title: 'Hallo Welt' }
+    await record.save(opts)
+    expect(sentAt(deps, 0).translations.de).toEqual({ title: 'Hallo Welt', slug: 'hallo-welt' })
+
+    record.state.value.translations.en.content = 'a word'
+    await record.save(opts)
+    const second = sentAt(deps, 1)
+    expect(second.translations).not.toHaveProperty('de')
+    expect(second.translations.en).toEqual({ content: 'a word' })
+  })
+
+  it('creating a page still sends everything', async () => {
+    const { record, deps } = make()
+    record.state.value.translations = { en: { title: 'Fresh page' } }
+    await record.save(opts)
+    const sent = deps.create.mock.calls[0]![0] as Record<string, any>
+    expect(sent).toMatchObject({ title: 'Fresh page', slug: 'fresh-page', status: 'draft', showInNavigation: true })
+    expect(sent.translations).toEqual({ en: { title: 'Fresh page', slug: 'fresh-page' } })
+  })
+})
