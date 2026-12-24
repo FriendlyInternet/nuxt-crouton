@@ -1,5 +1,5 @@
 // run-token-stats.mjs — runs, tokens and per-stage median tokens for a set of run records (#5667, #5682).
-// Shared by run-tokens.mjs (per week) and epic-blocks.mjs (per 10 finished epics). Pure.
+// Used by epic-blocks.mjs (per 10 finished epics). Pure.
 //
 // A run without a `tokens` object counts in `runs` but not in `withTokens`, `tokens` or the median.
 // A run's total is input + output + cache read + cache write; the median is rounded, `null` when a

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 
 // Loop Station — the WS3 observatory view (#931). A standalone Nuxt app that only
-// renders the committed history.jsonl, first-reviews.json, run-tokens.json and the per-reviewer findings count.
+// renders the committed epic-blocks.json, history.jsonl and the per-reviewer findings count of the newest period.
 // Plain Nuxt UI, in the same style as the status app (#5601) — no crouton-core, no DB, no auth.
 export default defineNuxtConfig({
   // crouton-devtools installs the in-page review overlay (feedback toolkit) on review builds —
