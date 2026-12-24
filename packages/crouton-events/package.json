@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-events",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Event tracking layer for Nuxt Crouton - Audit trail for all CRUD operations",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -51,8 +51,8 @@
   "peerDependencies": {
     "nuxt": "^4.0.0",
     "@nuxt/ui": "^4.3.0",
-    "@fyit/crouton-auth": "workspace:0.2.3",
-    "@fyit/crouton-core": "workspace:0.2.3"
+    "@fyit/crouton-auth": "workspace:0.2.4",
+    "@fyit/crouton-core": "workspace:0.2.4"
   },
   "scripts": {
     "typecheck": "nuxt prepare --extends @fyit/crouton-core && vue-tsc -b tsconfig.typecheck.json --noEmit && tsc --noEmit -p tsconfig.module.json",

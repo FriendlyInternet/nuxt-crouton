@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-editor",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Rich text editor layer extending nuxt-crouton (wraps Nuxt UI Editor)",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -39,7 +39,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@fyit/crouton-core": "workspace:0.2.3",
+    "@fyit/crouton-core": "workspace:0.2.4",
     "@nuxt/icon": "^1.0.0",
     "@nuxt/ui": "^4.3.0",
     "nuxt": "^4.0.0"

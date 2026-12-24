@@ -15,6 +15,7 @@ const h = vi.hoisted(() => {
   g.defineEventHandler = (fn: any) => fn
   g.getRouterParam = (_e: any, name: string) => ({ team: 't', collection: 'mainArticles', itemId: state.itemId } as any)[name]
   g.getQuery = () => ({})
+  g.useAppConfig = () => ({})
   g.createError = (err: any) => Object.assign(new Error(err?.statusText || 'error'), err, { statusCode: err?.status })
   g.useDB = () => ({
     select: () => {

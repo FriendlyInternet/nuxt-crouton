@@ -13,6 +13,9 @@
  * block asking for the same list at the same time left the block loading forever.
  * (Test: test/public-list-concurrent.test.ts.)
  *
+ * Leaves `blocks` fields out (column and translations, #5645); the item endpoint keeps them.
+ * (Test: test/public-list-blocks.test.ts.)
+ *
  * GET /api/public/[team]/[collection]
  *
  * Query params:
@@ -22,7 +25,7 @@
 import { eq, or } from 'drizzle-orm'
 import { resolveQueryRegistry } from '@fyit/crouton-core/shared/utils/query-registry'
 import { publicBinderConfigs, shownByAnyBinder } from '../../../utils/public-binders'
-import { stripInternalFields } from '../../../utils/strip-internal-fields'
+import { blocksFieldNames, omitBlocksFields, stripInternalFields } from '../../../utils/strip-internal-fields'
 import { appQueryRegistry } from '../../../lib/app-query-registry.js'
 
 export default defineEventHandler(async (event) => {
@@ -112,8 +115,14 @@ export default defineEventHandler(async (event) => {
       return 0
     })
 
-    // ── 7. Strip internal fields ──
-    const data = filtered.map((item: Record<string, unknown>) => stripInternalFields(item))
+    // ── 7. Strip internal fields; leave `blocks` fields out (column and translations, #5645) ──
+    // The item endpoint keeps them.
+    const blocksNames = blocksFieldNames(
+      (useAppConfig() as { croutonCollections?: Record<string, unknown> }).croutonCollections,
+      collectionParam
+    )
+    const data = filtered.map((item: Record<string, unknown>) =>
+      omitBlocksFields(stripInternalFields(item), blocksNames))
 
     return {
       data,

@@ -1,5 +1,5 @@
 {
-  "packages": ["crouton-collab"],
+  "packages": ["crouton-collab", "crouton-pages", "crouton-editor"],
   "collections": [
     {
       "key": "mainItems",

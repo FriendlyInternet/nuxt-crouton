@@ -114,6 +114,45 @@ export function collectionBlockItemHref(
   return buildBinderItemPath(binderAddress, item, { locale, slugAddresses: !!binder.slugAddresses })
 }
 
+const AUTO_COLUMN_SKIP = ['id', 'teamId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']
+
+/**
+ * The table layout's fallback columns, read from the first row: no audit keys,
+ * no joined `*User` objects, no `blocks` fields (stored JSON, #5645), title first,
+ * at most five.
+ */
+export function collectionBlockAutoColumns(
+  rows: any[],
+  titleField: string,
+  fields?: Array<{ name: string, type: string }> | null,
+): Array<{ accessorKey: string, header: string }> {
+  const first = rows?.[0]
+  if (!first) return []
+  const blocks = blocksNames(fields)
+  const keys = Object.keys(first).filter(key => isAutoColumnKey(key, blocks))
+  return titleFirst(keys, titleField)
+    .slice(0, 5) // Limit to first 5 fields for cleaner display
+    .map(key => ({ accessorKey: key, header: columnHeader(key) }))
+}
+
+function blocksNames(fields?: Array<{ name: string, type: string }> | null): Set<string> {
+  return new Set((fields ?? []).filter(f => f?.type === 'blocks').map(f => f.name))
+}
+
+function isAutoColumnKey(key: string, blocks: Set<string>): boolean {
+  return !AUTO_COLUMN_SKIP.includes(key) && !key.endsWith('User') && !blocks.has(key)
+}
+
+/** Title first, so the linked cell is always shown. */
+function titleFirst(keys: string[], titleField: string): string[] {
+  if (!keys.includes(titleField)) return keys
+  return [titleField, ...keys.filter(key => key !== titleField)]
+}
+
+function columnHeader(key: string): string {
+  return key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')
+}
+
 /** Provided by the collection block, injected by its cards. */
 export const COLLECTION_BLOCK_HREF_KEY: InjectionKey<(item: Record<string, unknown>) => string | undefined>
   = Symbol('collectionBlockHref')
