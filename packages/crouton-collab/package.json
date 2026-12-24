@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-collab",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Real-time collaboration layer for Nuxt Crouton using Yjs CRDTs",
   "type": "module",
   "main": "./nuxt.config.ts",
@@ -32,8 +32,8 @@
     "@vueuse/core": "^12.0.0"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.2.3",
-    "@fyit/crouton-core": "workspace:0.2.3",
+    "@fyit/crouton-auth": "workspace:0.2.4",
+    "@fyit/crouton-core": "workspace:0.2.4",
     "nuxt": "^3.0.0 || ^4.0.0"
   },
   "devDependencies": {

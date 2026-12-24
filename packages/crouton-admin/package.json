@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-admin",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Admin dashboard and user management for Nuxt applications using crouton-auth",
   "type": "module",
   "exports": {
@@ -41,7 +41,7 @@
     "vue": "catalog:"
   },
   "peerDependencies": {
-    "@fyit/crouton-auth": "workspace:0.2.3",
+    "@fyit/crouton-auth": "workspace:0.2.4",
     "@nuxt/ui": "^4.3.0",
     "nuxt": "^3.14.0 || ^4.0.0"
   },
