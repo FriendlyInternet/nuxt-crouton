@@ -11,7 +11,7 @@
  */
 import { computed, readonly, ref } from 'vue'
 import { buildPageSubmitData, type PageSubmitData } from '../utils/page-submit-data'
-import { isPageSettingsUnsaved, pickPageSettings, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
+import { isPageSettingsUnsaved, pickPageSettings, restorePageContent, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
 
 export interface PageRecordDeps {
   /** The page row for an id (list/ids endpoint unwrapped), or null when it does not exist. */
@@ -171,6 +171,12 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     if (savedSettings.value) restorePageSettings(state.value, savedSettings.value)
   }
 
+  /** Put every locale's content back to the last save (#5669); a locale with none saved loses its `content`. */
+  function restoreContent(): void {
+    if (!state.value.translations || typeof state.value.translations !== 'object') state.value.translations = {}
+    restorePageContent(state.value.translations, savedByLocale.value)
+  }
+
   /** Delete the loaded page; returns its id, or null when there is nothing to delete. */
   async function remove(): Promise<string | null> {
     const id = state.value.id
@@ -181,7 +187,9 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
 
   return {
     state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent,
-    isSettingsUnsaved, restoreSettings,
+    isSettingsUnsaved, restoreSettings, restoreContent,
+    /** The last saved content per locale — the baseline of "not saved" without co-editing (#5669). */
+    savedContents: readonly(savedByLocale),
     /** The last saved settings snapshot — the History card lists what differs from it (#5025). */
     savedSettings: readonly(savedSettings),
   }

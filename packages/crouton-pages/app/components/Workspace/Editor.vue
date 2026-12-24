@@ -4,7 +4,7 @@ import { useLiveCopy } from '../../composables/useLiveCopy'
 import { canRestorePage, throwAwayAction } from '../../utils/live-copy'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
-import { isLiveContentUnsaved, listPageUnsavedChanges } from '../../utils/page-unsaved'
+import { listPageUnsavedChanges, unsavedContentLocales } from '../../utils/page-unsaved'
 import { livePagePreview } from '../../utils/page-preview'
 import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
@@ -64,7 +64,7 @@ const showAiGenerator = ref(false)
 const {
   state, action, isLoading, isSaving, loadError,
   reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord, savedContent,
-  isSettingsUnsaved, restoreSettings, savedSettings,
+  isSettingsUnsaved, restoreSettings, savedSettings, restoreContent, savedContents,
 } = usePageRecord(
   { pageId: () => props.pageId, defaultParentId: () => props.defaultParentId, fallbackLocale: () => locale.value },
   usePageRecordDeps(() => getCurrentUser().name),
@@ -352,7 +352,9 @@ const showLanguageBar = computed(() => localeOptions.value.length > 1)
 // saved content, OR a Settings/SEO/toolbar field differs from the last save (usePageRecord's
 // snapshot; works without collab too). `liveTick` follows the live fragment's own change events (observeDeep),
 // so a typed edit, Claude's edit_page and a Reset to last save all re-run the compare.
-// Apps without collab have no live copy, so only the settings part applies there.
+// Apps without co-editing (`collabLocalizedContent` null) compare every language's
+// `state.translations[loc].content` with its saved content instead (#5669) — reactive on
+// `state`, so no tick is needed there.
 const liveTick = ref(0)
 watch(
   [collabForI18n, editingLocale],
@@ -367,11 +369,20 @@ watch(
   },
   { immediate: true }
 )
-const isContentUnsaved = computed(() => {
+// The languages whose content is unsaved (#5669): with co-editing only the editing locale's
+// live copy (as before); without it, every language of the page state.
+const contentLocales = computed<string[]>(() => {
   void liveTick.value
-  if (!collabForI18n.value || !contentReady.value || !showBlockEditor.value) return false
-  return isLiveContentUnsaved(collabForI18n.value.getContentJson(editingLocale.value), savedContent(editingLocale.value))
+  if (action.value !== 'update' || !contentReady.value || !showBlockEditor.value) return []
+  return unsavedContentLocales({
+    coEditing: !!collabLocalizedContent,
+    live: collabForI18n.value,
+    editingLocale: editingLocale.value,
+    translations: state.value.translations,
+    saved: savedContents.value,
+  })
 })
+const isContentUnsaved = computed(() => contentLocales.value.length > 0)
 const isUnsaved = computed(() => isContentUnsaved.value || (action.value === 'update' && isSettingsUnsaved.value))
 
 // The kept copy last restored from History (#5070) — the unsaved card names it until Save or Reset.
@@ -379,7 +390,7 @@ const restoredVersion = ref<RestoredVersion | null>(null)
 
 // What is unsaved, field by field — the History panel's unsaved card (#5025). Same checks as isUnsaved.
 const unsavedChanges = computed(() => action.value === 'update'
-  ? listPageUnsavedChanges(state.value, savedSettings.value, isContentUnsaved.value, editingLocale.value, restoredVersion.value)
+  ? listPageUnsavedChanges(state.value, savedSettings.value, isContentUnsaved.value, editingLocale.value, restoredVersion.value, contentLocales.value)
   : [])
 
 // Reset to last save (#4743, #5009): settings go back from the snapshot (this form, all
@@ -404,6 +415,8 @@ async function confirmThrowAway() {
     return
   }
   restoreSettings()
+  // Without co-editing there is no live room to reset: put every language's content back here (#5669)
+  if (!collabLocalizedContent) restoreContent()
   if (throwAway === 'settings-only') {
     showThrowAwayConfirm.value = false
     restoredVersion.value = null

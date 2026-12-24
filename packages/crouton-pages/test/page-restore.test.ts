@@ -197,7 +197,8 @@ describe('Editor.vue wiring (#5070)', () => {
 
   // covers: T6
   it('the unsaved list gets restoredVersion.value', () => {
-    expect(script).toMatch(/listPageUnsavedChanges\([^)]*restoredVersion\.value\)/)
+    // `restoredVersion.value` may be followed by the content locales (#5669)
+    expect(script).toMatch(/listPageUnsavedChanges\([^)]*restoredVersion\.value[,)]/)
   })
 
   // Phone fix round: the confirm opened BEHIND the full-width History slideover, so the tap
