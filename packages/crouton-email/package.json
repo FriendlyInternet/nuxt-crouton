@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-email",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Email infrastructure for Nuxt applications using Vue Email templates and Resend delivery",
   "type": "module",
   "exports": {

@@ -328,11 +328,12 @@ const headingClasses: Record<number, string> = {
           </figure>
 
           <!-- Heading blocks (native TipTap heading nodes) -->
+          <!-- :innerHTML, not v-html: Vue's server compile drops v-html on a dynamic <component> (#5651) -->
           <component
             v-else-if="isHeading(block.type)"
             :is="`h${getHeadingLevel(block)}`"
             :class="headingClasses[getHeadingLevel(block)]"
-            v-html="headingToHtml(block)"
+            :innerHTML="headingToHtml(block)"
           />
 
           <!-- Paragraph blocks (rendered as prose) -->

@@ -73,3 +73,27 @@ describe('tmplWranglerJsonc (#4142)', () => {
     }
   })
 })
+
+// #5650 — the pages image block uploads through core's /api/upload-image too, so a
+// pages (or --site) app needs the BLOB bucket even without the `assets` feature.
+describe('storage with pages (#5650)', () => {
+  const opts = { domain: 'pmcp.dev', outDir: 'pocs/demo', dryRun: true, cf: true }
+
+  // covers: T1
+  it('T1. a pages app and a --site app with no assets get <name>-blob and <name>-staging-blob', async () => {
+    for (const extra of [{ features: ['pages'] }, { site: true }]) {
+      const { files } = await scaffoldApp('demo', { ...opts, ...extra } as any)
+      const w = parse(files.find(f => f.path === 'wrangler.jsonc')!.content)
+      expect(w.r2_buckets, JSON.stringify(extra)).toEqual([{ binding: 'BLOB', bucket_name: 'demo-blob' }])
+      expect(w.env.staging.r2_buckets, JSON.stringify(extra)).toEqual([{ binding: 'BLOB', bucket_name: 'demo-staging-blob' }])
+      const nuxtConfig = files.find(f => f.path === 'nuxt.config.ts')!.content
+      expect(nuxtConfig, JSON.stringify(extra)).toMatch(/blob:\s*true/)
+    }
+  })
+
+  // covers: T2
+  it('T2. an app with neither pages nor assets gets no bucket', async () => {
+    const { files } = await scaffoldApp('demo', { ...opts, features: [] } as any)
+    expect(files.find(f => f.path === 'wrangler.jsonc')!.content).not.toContain('r2_buckets')
+  })
+})

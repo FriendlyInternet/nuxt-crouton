@@ -75,6 +75,22 @@ File: `app/components/LayoutForm.vue`
 | `collection` | `string` | - | no |  |
 | `heading` | `string` | - | no | Optional heading (the composer passes the collection label). |
 
+## CroutonLayoutPointControls
+
+The layout editor's line under the preview: what a change does here, and at a point its number field and remove button
+
+File: `app/components/LayoutPointControls.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `text` | `string` | - | yes | What a change does here (`useLayoutWidthEdit().panelText`). |
+| `point` | `number \| null` | - | yes | The point the slider is on, or null (no field, no remove button). |
+
+| Event | Payload |
+| --- | --- |
+| `move` | `[value: number]` |
+| `remove` | `[]` |
+
 ## CroutonLayoutRenderer
 
 Renders a layout data tree into resizable, nestable panes
@@ -131,3 +147,20 @@ File: `app/components/LayoutStoreScope.vue`
 | Slot | Props |
 | --- | --- |
 | `default` | `{}` |
+
+## CroutonLayoutWidthSlider
+
+The layout editor's width ruler: four size shortcuts, a dot per breakpoint point and the 320–1600 slider (v-model:width)
+
+File: `app/components/LayoutWidthSlider.vue`
+
+| Prop | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `width` | `number` | - | yes |  |
+| `points` | `number[]` | - | yes | The breakpoint points, ascending. |
+| `pointHere` | `number \| null` | - | yes | The point the slider is on, or null. |
+| `range` | `{ from: number; to: number; }` | - | yes | The part of the slider where a change counts now (green). |
+
+| Event | Payload |
+| --- | --- |
+| `update:width` | `[width: number]` |

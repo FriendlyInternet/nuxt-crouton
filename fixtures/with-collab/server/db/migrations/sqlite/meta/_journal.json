@@ -43,6 +43,13 @@
       "when": 1795163574944,
       "tag": "0005_admin_removed_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798058471911,
+      "tag": "0006_left_captain_flint",
+      "breakpoints": true
     }
   ]
 }

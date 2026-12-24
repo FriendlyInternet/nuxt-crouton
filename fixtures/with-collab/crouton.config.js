@@ -4,7 +4,10 @@ export default {
     // Exercises @fyit/crouton-collab (realtime/Yjs). Spike fixture (#210): the
     // surface only asserts a collab UI component mounts single-client without
     // runtime errors — enough to catch boot/scaffolder regressions.
-    collab: true
+    collab: true,
+    // #5639: the pages editor on a live co-editing site — the connection-drop
+    // browser test (e2e/page-editor-offline.smoke.spec.ts) needs both packages.
+    pages: true
   },
 
   // Minimal e2e fixture variant: one simple collection for generic list + CRUD,

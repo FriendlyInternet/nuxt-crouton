@@ -10,9 +10,11 @@
 - `CroutonLayoutBreakpointAuthor`: Breakpoints level of the Crouton Builder: author responsiveness by demonstration
 - `CroutonLayoutCollection`: Data-bound list block for a layout
 - `CroutonLayoutForm`: Data-bound form block: the detail half of a master/detail layout
+- `CroutonLayoutPointControls`: The layout editor's line under the preview: what a change does here, and at a point its number field and remove button
 - `CroutonLayoutRenderer`: Renders a layout data tree into resizable, nestable panes
 - `CroutonLayoutResponsiveRenderer`: Renders a layout tree at the current width, picking the matching breakpoint widths
 - `CroutonLayoutSpikeStats`: Throwaway stats block from the layout spike (#713); goes when the spike does.
 - `CroutonLayoutStoreScope`: Owns the layout store copies that the layouts rendered inside it read; wrap a page's layouts in it.
+- `CroutonLayoutWidthSlider`: The layout editor's width ruler: four size shortcuts, a dot per breakpoint point and the 320–1600 slider (v-model:width)
 
 Props, events and slots: [components.md](components.md)

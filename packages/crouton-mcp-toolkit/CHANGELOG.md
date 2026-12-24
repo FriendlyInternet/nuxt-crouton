@@ -1,5 +1,17 @@
 # @fyit/crouton-mcp-toolkit
 
+## 0.2.4
+
+### Patch Changes
+
+- 18855d1: `edit_page` and `create_page` now check a `paneBlock` layout (at any depth) with the same `checkLayoutForPlacement` as `add_layout`: a broken layout is refused, a good one is stored cleaned and its 768 / 375 warnings returned. The tool text says how to change a layout already on the page (`read_page`, then `edit_page` replace) (#5617).
+  - @fyit/crouton-core@0.2.4
+  - @fyit/crouton-auth@0.2.4
+  - @fyit/crouton-collab@0.2.4
+  - @fyit/crouton-layout@0.2.4
+  - @fyit/crouton-pages@0.2.4
+  - @fyit/crouton-themes@0.2.4
+
 ## 0.2.3
 
 ### Patch Changes
