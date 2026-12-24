@@ -877,7 +877,7 @@ The server plugin sets `event.context.routingMode = 'locale'` which makes `useDo
 |----------|--------|---------|
 | `/api/teams/[id]/pages` | GET | List published pages (for navigation) |
 | `/api/teams/[id]/pages/[...slug]` | GET | Get one page (drafts only for `pages:edit`, #5383) |
-| `/api/public/[team]/[collection]` | GET | Public collection list (no auth, not cached) |
+| `/api/public/[team]/[collection]` | GET | Public collection list (no auth, not cached; leaves `blocks` fields out, column and translations, #5645) |
 | `/api/public/[team]/[collection]/[itemId]` | GET | Public collection item detail (no auth, not cached) |
 
 The page write APIs under `/api/teams/[id]/pages-pages` (POST create, PATCH `[pageId]`, DELETE `[pageId]`, PATCH `reorder`, PATCH `[pageId]/move`) require `requireCan(event, 'pages:edit')` (#4711) — owner/admin by default; a plain member is refused 403. Give members page editing with `teams.roles: { member: ['pages:edit'] }`. Reads (`GET pages-pages`) stay open to any member; `GET [pageId]/versions/[versionId]` (a kept text copy, #5070) also needs `pages:edit`.
