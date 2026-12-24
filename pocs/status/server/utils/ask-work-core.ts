@@ -229,7 +229,8 @@ function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, 
 /** POST /issues with its own fetch: ghPost returns no body, and the number + link are needed. */
 async function createIssue(gh: Gh, payload: { title: string, body: string, labels: string[] }): Promise<GhResult<{ number: number, url: string }>> {
   try {
-    const res = await gh.fetchImpl(`${GH_API}/repos/${gh.repo}/issues`, {
+    const { fetchImpl } = gh
+    const res = await fetchImpl(`${GH_API}/repos/${gh.repo}/issues`, {
       method: 'POST',
       headers: headers(gh.token, true),
       body: JSON.stringify(payload)
