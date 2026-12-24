@@ -222,6 +222,13 @@ export interface LayoutBreakpoint {
   root?: LayoutNode
   /** `blockId`s collapsed to a gutter tab at this breakpoint and up. */
   collapsed?: string[]
+  /**
+   * Pane ids or block ids drawn as a button at this breakpoint and up (#5675).
+   * Same precedence as `collapsed`: the largest active breakpoint that defines it
+   * wins; `[]` = no buttons from here up. A leaf that is folded (collapsed) at a
+   * width is not a button there — folded wins (`isLeafButton` in crouton-layout).
+   */
+  buttons?: string[]
   /** Per-block widget variant override (`blockId` → variant, e.g. list↔cards↔table). */
   variants?: Record<string, string>
   /**

@@ -35,6 +35,11 @@ export interface ResolvedLayout {
   root: LayoutNode
   /** `blockId`s collapsed to a gutter tab at this width. */
   collapsed: string[]
+  /**
+   * Pane ids or block ids shown as a button at this width (#5675). May name a
+   * folded leaf — use `isLeafButton` per leaf, which lets folded win.
+   */
+  buttons: string[]
   /** Per-block widget variant overrides (`blockId` → variant) at this width. */
   variants: Record<string, string>
   /**
@@ -72,6 +77,16 @@ export function isLeafCollapsed(leaf: LayoutLeaf, collapsedIds: Set<string>): bo
   return (!!leaf.id && collapsedIds.has(leaf.id)) || collapsedIds.has(leaf.blockId)
 }
 
+/**
+ * A leaf is drawn as a button when the `buttons` list names its pane id or its
+ * block id (#5675) — unless it is folded at that width (folded wins, whichever id
+ * each list uses).
+ */
+export function isLeafButton(leaf: LayoutLeaf, buttonIds: Set<string>, collapsedIds: Set<string>): boolean {
+  return !isLeafCollapsed(leaf, collapsedIds)
+    && ((!!leaf.id && buttonIds.has(leaf.id)) || buttonIds.has(leaf.blockId))
+}
+
 export function isSubtreeCollapsed(node: LayoutNode, collapsedIds: Set<string>): boolean {
   if (collapsedIds.size === 0) return false
   if (node.type === 'leaf') return isLeafCollapsed(node, collapsedIds)
@@ -84,36 +99,44 @@ export function isSubtreeCollapsed(node: LayoutNode, collapsedIds: Set<string>):
  * breakpoints' min-width-locks-upward precedence over the base tree.
  */
 export function resolveLayoutAtWidth(tree: LayoutTree, width: number): ResolvedLayout {
-  const w = clampWidth(width)
-
-  // Active = authored at or below this width; ascending so "largest" is last.
-  const active = (tree.breakpoints ?? [])
-    .filter(b => Number.isFinite(b.minWidth) && b.minWidth >= 0 && b.minWidth <= w)
-    .slice()
-    .sort((a, b) => a.minWidth - b.minWidth)
-
-  // The largest active breakpoint that *defines* a given field wins it.
-  function largestWith<T>(read: (b: LayoutBreakpoint) => T | undefined): T | undefined {
-    for (let i = active.length - 1; i >= 0; i--) {
-      const v = read(active[i]!)
-      if (v !== undefined) return v
-    }
-    return undefined
-  }
-
-  const rootOverride = largestWith(b => b.root)
-  const collapsed = largestWith(b => b.collapsed)
-  const variants = largestWith(b => b.variants)
-  const collapseStyle = largestWith(b => b.collapseStyle)
-
+  const active = activeBreakpoints(tree, clampWidth(width))
+  const pick = <T>(read: (b: LayoutBreakpoint) => T | undefined) => largestWith(active, read)
   return {
-    root: rootOverride ?? tree.root,
-    collapsed: collapsed ? [...collapsed] : [],
-    variants: variants ? { ...variants } : {},
-    ...(collapseStyle !== undefined ? { collapseStyle } : {}),
-    activeBreakpoint: active.length ? active[active.length - 1]!.minWidth : null,
+    root: pick(b => b.root) ?? tree.root,
+    collapsed: copyList(pick(b => b.collapsed)),
+    // #5675: raw list, not filtered by folds — only `isLeafButton` can match ids per leaf.
+    buttons: copyList(pick(b => b.buttons)),
+    variants: { ...pick(b => b.variants) },
+    ...collapseStyleOf(pick(b => b.collapseStyle)),
+    activeBreakpoint: largestMinWidth(active),
   }
 }
+
+/** The breakpoints authored at or below width `w`, ascending so "largest" is last. */
+function activeBreakpoints(tree: LayoutTree, w: number): LayoutBreakpoint[] {
+  return (tree.breakpoints ?? [])
+    .filter(b => Number.isFinite(b.minWidth) && b.minWidth >= 0 && b.minWidth <= w)
+    .sort((a, b) => a.minWidth - b.minWidth)
+}
+
+/** The largest active breakpoint that *defines* a given field wins it. */
+function largestWith<T>(active: LayoutBreakpoint[], read: (b: LayoutBreakpoint) => T | undefined): T | undefined {
+  for (let i = active.length - 1; i >= 0; i--) {
+    const v = read(active[i]!)
+    if (v !== undefined) return v
+  }
+  return undefined
+}
+
+/** A copy of `list`, or `[]` when absent. */
+const copyList = (list: string[] | undefined): string[] => [...(list ?? [])]
+
+/** `{ collapseStyle }` when authored, else nothing (the resolved view stays faithful). */
+const collapseStyleOf = (style: LayoutCollapseStyle | undefined): { collapseStyle?: LayoutCollapseStyle } =>
+  (style !== undefined ? { collapseStyle: style } : {})
+
+/** The winning (largest) active checkpoint's `minWidth`, or null on the base. */
+const largestMinWidth = (active: LayoutBreakpoint[]): number | null => active.at(-1)?.minWidth ?? null
 
 /** A pane that's been collapsed out of the tree → rendered as a tucked affordance. */
 export interface CollapsedPane {

@@ -454,6 +454,7 @@ below the smallest breakpoint.
 | `label` | `string` | no | Human label for the ruler checkpoint (e.g. `'Tablet'`, `'Desktop'`). |
 | `root` | `LayoutNode` | no | A full arrangement override for this breakpoint — when present it replaces `LayoutTree.root` from `minWidth` up (the "arrange at a width and it locks" demonstration). Omit to keep the base arrangement and only tweak the dials below. |
 | `collapsed` | `string[]` | no | `blockId`s collapsed to a gutter tab at this breakpoint and up. |
+| `buttons` | `string[]` | no | Pane ids or block ids drawn as a button at this breakpoint and up (#5675). Same precedence as `collapsed`: the largest active breakpoint that defines it wins; `[]` = no buttons from here up. A leaf that is folded (collapsed) at a width is not a button there — folded wins (`isLeafButton` in crouton-layout). |
 | `variants` | `Record<string, string>` | no | Per-block widget variant override (`blockId` → variant, e.g. list↔cards↔table). |
 | `collapseStyle` | `LayoutCollapseStyle` | no | Collapse motion for panes collapsed at this breakpoint (WS6, #875). One of the closed `LayoutCollapseStyle` set; absent ⇒ `DEFAULT_COLLAPSE_STYLE` (`gutter-tabs`). |
 
