@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
-// The .vue files the tests mount for real (#4621, #5060, #5092, #5532); every other .vue stays stubbed
-const MOUNTED_VUE = /\/(Blocks\/Properties\/ImageEditor|Blocks\/Render\/ButtonRowBlock|Blocks\/Properties\/ButtonRowEditor|Workspace\/BlocksPanel|Workspace\/SidebarTabs|Editor\/BlockEditorWithPreview|Blocks\/Views\/PaneBlockView)\.vue$/
+// The .vue files the tests mount for real (#4621, #5060, #5092, #5532, #5685); every other .vue stays stubbed
+const MOUNTED_VUE = /\/(Blocks\/Properties\/ImageEditor|Blocks\/Render\/ButtonRowBlock|Blocks\/Properties\/ButtonRowEditor|Workspace\/BlocksPanel|Workspace\/SidebarTabs|Editor\/BlockEditorWithPreview|Blocks\/Views\/PaneBlockView|layouts\/public|components\/Nav)\.vue$/
 
 export default defineConfig({
   plugins: [{
