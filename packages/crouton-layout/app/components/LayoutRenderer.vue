@@ -46,11 +46,17 @@ import { minWidthResolver, panelMinSizePct, deriveSizing, pageRowTracks, splitSt
 import { siblingKeys } from '../utils/layout-flip'
 import { useLayoutFlip } from '../composables/useLayoutFlip'
 import {
+  awayTiers,
   findPlanPath,
   hideClasses,
+  hoistedButtons,
+  isSubtreeAway,
   isSubtreeCollapsed,
+  partitionCollapsed,
   tierVisibleChildren,
+  type HoistedButton,
 } from '../utils/layout-responsive'
+import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import {
   LAYOUT_VARIANTS_KEY,
   LAYOUT_COLLAPSE_KEY,
@@ -325,14 +331,33 @@ function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSS
   return { ...flex, ...vars }
 }
 
-/** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus folded children. */
+/**
+ * A vertical split's tracks at tier `t`, in DOM order (#5687): per child, one `auto` per
+ * button shown at `t`, then the pane's own track when it is not away at `t`. With no
+ * buttons this is exactly the list of shown panes' tracks.
+ */
+function interleavedTracks(node: LayoutSplit, plan: TierPlan, t: number, paneTrack: (c: LayoutNode, i: number) => string): string {
+  const c = new Set(plan.collapsed[t])
+  const b = new Set(plan.buttonIds?.[t] ?? [])
+  const tracks: string[] = []
+  node.children.forEach((child, i) => {
+    for (const btn of childButtons(i)) if (btn.tiers.includes(t)) tracks.push('auto')
+    if (!isSubtreeAway(child, c, b)) tracks.push(paneTrack(child, i))
+  })
+  return tracks.length ? tracks.join(' ') : 'none'
+}
+
+/** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus away children; a button is `auto` (#5687). */
 function boundedTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
   const n = node.children.length
-  const set = new Set(plan.collapsed[t])
   // `planSizes[t]` is indexed by the original child position, folded children included.
-  const shown = node.children.map((c, i) => ({ c, i })).filter(({ c }) => !isSubtreeCollapsed(c, set))
-  if (!shown.length) return 'none'
-  return boundedRows(shown.map(({ c, i }) => planSizes.value?.[t]?.[i] ?? c.defaultSize ?? 100 / n))
+  return interleavedTracks(node, plan, t, (c, i) => `minmax(0, ${planSizes.value?.[t]?.[i] ?? c.defaultSize ?? 100 / n}fr)`)
+}
+
+/** Page-flow rows at tier `t` (#983): each shown pane's track (its folds pulled), a button is `auto` (#5687). */
+function pageTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
+  const collapsed = plan.collapsed[t] ?? []
+  return interleavedTracks(node, plan, t, c => pageRowTracks([partitionCollapsed(c, collapsed).visible ?? c], blocks.value))
 }
 
 /** A vertical split's row tracks: bounded `fr` shares (#5222) or page-flow tracks (#983). */
@@ -350,8 +375,7 @@ function verticalGridStyle(node: LayoutSplit, plan: TierPlan | null): CSSPropert
       vars[`--r-${t}`] = boundedTierRows(node, plan, t)
       continue
     }
-    const kids = tierVisibleChildren(node, plan.collapsed[t] ?? [])
-    vars[`--r-${t}`] = kids.length ? pageRowTracks(kids, blocks.value) : 'none'
+    vars[`--r-${t}`] = pageTierRows(node, plan, t)
   }
   return vars
 }
@@ -402,12 +426,30 @@ function viewChildStyle(i: number): CSSProperties {
   for (const t of tierCtx.value!.plan.tiers) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
   return { ...vars, ...rest }
 }
-/** The bands at which child `i`'s whole subtree is folded (→ its wrapper hides there). */
+/** The bands at which child `i`'s whole subtree is away — folded or buttons (→ its wrapper hides there). */
 function paneHideTiers(i: number): number[] {
   const ctx = tierCtx.value
   if (!usePlan.value || !ctx || props.node.type !== 'split') return []
-  const child = props.node.children[i]!
-  return ctx.plan.tiers.filter(t => isSubtreeCollapsed(child, new Set(ctx.plan.collapsed[t])))
+  return awayTiers(props.node.children[i]!, ctx.plan)
+}
+/** The buttons drawn just before child `i`'s pane (#5687): published plan only. */
+function childButtons(i: number): HoistedButton[] {
+  const ctx = tierCtx.value
+  if (!usePlan.value || !ctx || props.node.type !== 'split') return []
+  return hoistedButtons(props.node.children[i]!, ctx.plan)
+}
+// Its own flex item / grid row (#5687): as wide and as tall as the button, never stretched.
+const BUTTON_ITEM_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;min-width:0'
+/** Child `i`'s buttons as items: each hides at every band it is not shown at. */
+function childButtonItems(i: number): LayoutBlockButtonItem[] {
+  const ctx = tierCtx.value
+  if (!ctx) return []
+  return childButtons(i).map(b => ({
+    key: `b-${b.key}`,
+    blockId: b.leaf.blockId,
+    class: hideClasses(ctx.id, ctx.plan.tiers.filter(t => !b.tiers.includes(t))),
+    style: BUTTON_ITEM_STYLE,
+  }))
 }
 /** The wrapper's band classes: per-band grow (horizontal fill pane) + per-band hide. */
 function viewChildClass(i: number): string {
@@ -564,22 +606,28 @@ const PaneCollapseSync = defineComponent({
     :class="viewGridClass"
     :style="viewGridStyle"
   >
-    <div
+    <!-- A block drawn as a button at some bands (#5687): its own item just before its
+         pane — not a `croutonpane`, no `data-crouton-pane` (FLIP matches panes by position). -->
+    <template
       v-for="(child, i) in node.children"
       :key="i"
-      data-crouton-pane
-      class="croutonpane min-h-0 min-w-0 overflow-hidden"
-      :class="viewChildClass(i)"
-      :style="viewChildStyle(i)"
     >
-      <CroutonLayoutRenderer
-        v-if="!hiddenNow(i)"
-        :node="child"
-        :interactive="false"
-        :bounded="bounded"
-        @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
-      />
-    </div>
+      <LayoutBlockButton :items="childButtonItems(i)" />
+      <div
+        data-crouton-pane
+        class="croutonpane min-h-0 min-w-0 overflow-hidden"
+        :class="viewChildClass(i)"
+        :style="viewChildStyle(i)"
+      >
+        <CroutonLayoutRenderer
+          v-if="!hiddenNow(i)"
+          :node="child"
+          :interactive="false"
+          :bounded="bounded"
+          @layout-change="(n: LayoutSplit, s: number[]) => emit('layoutChange', n, s)"
+        />
+      </div>
+    </template>
   </div>
 
   <!-- Split, MEASURED wrapper (#3771) — the stacked / hug / USplitter branches all sit inside

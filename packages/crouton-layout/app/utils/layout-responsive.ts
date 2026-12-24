@@ -492,6 +492,18 @@ export interface PlanFold {
   tiers: number[]
 }
 
+/** One base leaf drawn as a button at one or more bands (#5687). Folded wins over button. */
+export interface PlanButton {
+  /** The base leaf (by reference — `plan.root`'s own object). */
+  leaf: LayoutLeaf
+  /** `findPlanPath(plan.root, leaf).join('.')`. */
+  key: string
+  /** The enclosing nested-app label, if any. */
+  label?: string
+  /** The band edges this leaf is a button at, ascending. */
+  tiers: number[]
+}
+
 /** Everything a renderer needs to draw a layout at every band without measuring. */
 export interface LayoutTierPlan {
   /** The band edges (`layoutBands`), ascending, starting with `0`. */
@@ -506,6 +518,10 @@ export interface LayoutTierPlan {
   sizes: Map<string, Record<number, number[]>>
   /** Leaves folded at some band, in `partitionCollapsed` order. */
   folds: PlanFold[]
+  /** Raw `buttons` ids per band edge (#5687) — match per leaf with `isLeafButton`. */
+  buttonIds: Record<number, string[]>
+  /** Leaves drawn as a button at some band (#5687), in walk order. */
+  buttons: PlanButton[]
   /** Band edges whose checkpoint `root` was a different shape and was ignored. */
   ignoredShapeTiers: number[]
 }
@@ -521,6 +537,7 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
   const prepared = normalizeTierRoots(snapped)
 
   const collapsed: Record<number, string[]> = {}
+  const buttonIds: Record<number, string[]> = {}
   const collapseStyle: Record<number, LayoutCollapseStyle | undefined> = {}
   const sizes = new Map<string, Record<number, number[]>>()
 
@@ -541,6 +558,7 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
   for (const t of bands) {
     const r = resolveLayoutAtWidth(prepared, t)
     collapsed[t] = r.collapsed
+    buttonIds[t] = r.buttons
     collapseStyle[t] = r.collapseStyle
     walkSizes(r.root, root, t)
   }
@@ -555,7 +573,62 @@ export function planLayoutTiers(tree: LayoutTree): LayoutTierPlan {
     }))
     .filter(f => f.tiers.length > 0)
 
-  return { tiers: bands, root, collapsed, collapseStyle, sizes, folds, ignoredShapeTiers }
+  const buttons: PlanButton[] = leavesWithLabel(root)
+    .map(({ leaf, label }) => ({
+      leaf,
+      key: (findPlanPath(root, leaf) ?? []).join('.'),
+      ...(label ? { label } : {}),
+      tiers: bands.filter(t => isLeafButton(leaf, new Set(buttonIds[t]), new Set(collapsed[t]))),
+    }))
+    .filter(b => b.tiers.length > 0)
+
+  return { tiers: bands, root, collapsed, collapseStyle, sizes, folds, buttonIds, buttons, ignoredShapeTiers }
+}
+
+/**
+ * Is `node` drawn as nothing of its own at one band (#5687)? A leaf is away when it is
+ * folded or a button; a split when every child is. Equals `isSubtreeCollapsed` when the
+ * button set is empty.
+ */
+export function isSubtreeAway(node: LayoutNode, collapsedIds: Set<string>, buttonIds: Set<string>): boolean {
+  if (collapsedIds.size + buttonIds.size === 0) return false
+  // A split is away when every child is — i.e. when every leaf under it is.
+  return leavesWithLabel(node).every(({ leaf }) => isLeafCollapsed(leaf, collapsedIds) || isLeafButton(leaf, buttonIds, collapsedIds))
+}
+
+/** The plan fields the per-node band helpers read. */
+type BandPlan = Pick<LayoutTierPlan, 'tiers' | 'collapsed' | 'buttonIds'>
+
+/** The bands at which `node` is away (folded or all buttons) → its wrapper hides there (#5687). */
+export function awayTiers(node: LayoutNode, plan: BandPlan): number[] {
+  return plan.tiers.filter(t => isSubtreeAway(node, new Set(plan.collapsed[t]), new Set(plan.buttonIds[t] ?? [])))
+}
+
+/** A button drawn in `node`'s place, with the bands it shows at. */
+export interface HoistedButton {
+  leaf: LayoutLeaf
+  /** `findPlanPath(plan.root, leaf).join('.')` (or the walk index when `plan.root` is absent). */
+  key: string
+  tiers: number[]
+}
+
+/**
+ * The buttons drawn in `node`'s place in its parent (#5687): every leaf under `node`, in
+ * walk order, at the bands where it is a button AND the whole of `node` is away. At the
+ * other bands `node` is drawn and its own split draws those buttons, so every block is
+ * drawn exactly once per band. Leaves with no such band are dropped.
+ */
+export function hoistedButtons(node: LayoutNode, plan: BandPlan & { root?: LayoutNode }): HoistedButton[] {
+  const sets = plan.tiers.map(t => ({ t, c: new Set(plan.collapsed[t]), b: new Set(plan.buttonIds[t] ?? []) }))
+  const away = sets.filter(s => s.b.size > 0 && isSubtreeAway(node, s.c, s.b))
+  if (!away.length) return []
+  return leavesWithLabel(node)
+    .map(({ leaf }, i) => ({
+      leaf,
+      key: plan.root ? (findPlanPath(plan.root, leaf) ?? [i]).join('.') : String(i),
+      tiers: away.filter(s => isLeafButton(leaf, s.b, s.c)).map(s => s.t),
+    }))
+    .filter(b => b.tiers.length > 0)
 }
 
 // --- Band rules (#4866, #5576) --------------------------------------------------

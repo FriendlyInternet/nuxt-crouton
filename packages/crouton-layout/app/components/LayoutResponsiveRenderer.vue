@@ -36,7 +36,8 @@ import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { bandAt, findPlanPath, foldedLeaves, hideClasses, isSubtreeCollapsed, layoutBandCss, normalizeCollapseStyle, planLayoutTiers } from '../utils/layout-responsive'
+import { awayTiers, bandAt, findPlanPath, foldedLeaves, hideClasses, hoistedButtons, isSubtreeCollapsed, layoutBandCss, normalizeCollapseStyle, planLayoutTiers } from '../utils/layout-responsive'
+import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
@@ -248,7 +249,19 @@ function railHideClass(edge: LayoutCollapseEdge): string {
 const wholeFoldedTiers = computed<number[]>(() =>
   plan.value.tiers.filter(t => isSubtreeCollapsed(plan.value.root, new Set(plan.value.collapsed[t]))),
 )
-const contentHidden = computed(() => currentTier.value != null && wholeFoldedTiers.value.includes(currentTier.value))
+// Bands at which the whole layout is away — folded or all buttons (#5687): the content
+// wrapper hides there, and the root's buttons show in one wrapping row instead.
+const rootAwayTiers = computed<number[]>(() => awayTiers(plan.value.root, plan.value))
+const contentHidden = computed(() => currentTier.value != null && rootAwayTiers.value.includes(currentTier.value))
+const rootButtons = computed(() => (cssPath ? hoistedButtons(plan.value.root, plan.value) : []))
+const buttonRowClass = computed(() =>
+  hideClasses(cqId, plan.value.tiers.filter(t => !rootButtons.value.some(b => b.tiers.includes(t)))),
+)
+const rootButtonItems = computed<LayoutBlockButtonItem[]>(() => rootButtons.value.map(b => ({
+  key: b.key,
+  blockId: b.leaf.blockId,
+  class: hideClasses(cqId, plan.value.tiers.filter(t => !b.tiers.includes(t))),
+})))
 
 // --- One rail skeleton for both paths ------------------------------------------
 /** One tab in a rail: its pane, what a click does, and (CSS path) its per-tier hide classes. */
@@ -456,7 +469,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             <!-- CSS path: the whole plan root; folded panes hide per tier inside it. When the
                  WHOLE layout is folded at a tier, this wrapper hides there (the renderer's grid
                  root has an inline `display`, which would beat a hide class on it). -->
-            <div v-if="cssPath" class="h-full w-full" :class="hideClasses(cqId, wholeFoldedTiers)">
+            <div v-if="cssPath" class="h-full w-full" :class="hideClasses(cqId, rootAwayTiers)">
               <CroutonLayoutRenderer
                 v-if="!contentHidden"
                 :node="plan.root"
@@ -471,6 +484,13 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
               :interactive="interactive"
               :bounded="bounded"
               @layout-change="onInnerLayout"
+            />
+            <!-- CSS path (#5687): where the whole layout is buttons (incl. a one-block
+                 layout), its buttons show here in one wrapping row. -->
+            <LayoutBlockButton
+              row
+              :items="rootButtonItems"
+              :row-class="buttonRowClass"
             />
             <div
               v-if="showMessage"
