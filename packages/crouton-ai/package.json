@@ -1,6 +1,6 @@
 {
   "name": "@fyit/crouton-ai",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "AI integration layer for Nuxt Crouton",
   "type": "module",
   "main": "./nuxt.config.ts",
