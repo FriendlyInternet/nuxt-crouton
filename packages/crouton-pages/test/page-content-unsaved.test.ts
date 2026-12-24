@@ -210,12 +210,17 @@ describe('Editor.vue wiring (#5669)', () => {
   const src = readFileSync(resolve(__dirname, '../app/components/Workspace/Editor.vue'), 'utf8')
   const script = src.slice(src.indexOf('<script'), src.indexOf('</script>'))
 
+  /** Brace depth after reading `s[i]`, starting from `depth`. */
+  function depthAfter(s: string, i: number, depth: number): number {
+    if (s[i] === '{') depth++
+    else if (s[i] === '}') depth--
+    return depth
+  }
   /** Index of the `}` closing the `{` at `open`. */
   function matchingBrace(s: string, open: number): number {
     let depth = 0
     for (let i = open; i < s.length; i++) {
-      if (s[i] === '{') depth++
-      else if (s[i] === '}') depth--
+      depth = depthAfter(s, i, depth)
       if (depth === 0) return i
     }
     throw new Error('unbalanced braces')
