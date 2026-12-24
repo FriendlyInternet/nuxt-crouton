@@ -9,7 +9,10 @@
  *   signed-out authorize → /auth/login?…&sig=…
  *   connectReturnPath(that query) → the magic-link callbackURL (what /signin?redirect= sends)
  *   the emailed link's verify → 302 to it, session cookie set
- *   that path with the cookie → 302 /auth/consent, scope `logs offline_access`
+ *   that path with the cookie → 302 /auth/consent, scope `status offline_access` (#5652; was `logs`)
+ *
+ * And (#5652) a client registered while the config said `logs` is refused `invalid_scope`
+ * when it asks for `status`: the owner removes the connector in Claude and adds it again.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { createHash, randomBytes } from 'node:crypto'
@@ -59,7 +62,7 @@ describe('signed-out Claude connect through the emailed link (#4715)', () => {
     const authorize = new URL(`${ORIGIN}/api/auth/oauth2/authorize`)
     authorize.search = new URLSearchParams({
       response_type: 'code', client_id: clientId, redirect_uri: CALLBACK,
-      scope: 'logs offline_access', state: 's1',
+      scope: 'status offline_access', state: 's1',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256', resource: `${ORIGIN}/mcp`
     }).toString()
@@ -97,6 +100,32 @@ describe('signed-out Claude connect through the emailed link (#4715)', () => {
     expect(resumed.status).toBe(302)
     const consent = new URL(resumed.headers.get('location')!, ORIGIN)
     expect(consent.pathname, consent.search).toBe('/auth/consent')
-    expect(consent.searchParams.get('scope')).toBe('logs offline_access')
+    expect(consent.searchParams.get('scope')).toBe('status offline_access')
+  })
+
+  // covers: T12 (#5652)
+  it('a client registered under the old logs config asking for status → invalid_scope', async () => {
+    const cfg = (await import('../nuxt.config')).default as unknown as { croutonAuth: Record<string, unknown> & { mcpOAuth?: boolean } }
+    const db = await freshDb()
+    const before = instance(db, true, { ...cfg.croutonAuth, mcpScopes: ['logs'] })
+    const reg = await register(before, { redirect: CALLBACK })
+    const { client_id: clientId } = await reg.json() as { client_id: string }
+    expect(clientId).toBeTruthy()
+
+    // Same database, the app's real (new) config
+    const after = instance(db, !!cfg.croutonAuth.mcpOAuth, cfg.croutonAuth)
+    const verifier = randomBytes(32).toString('base64url')
+    const authorize = new URL(`${ORIGIN}/api/auth/oauth2/authorize`)
+    authorize.search = new URLSearchParams({
+      response_type: 'code', client_id: clientId, redirect_uri: CALLBACK,
+      scope: 'status offline_access', state: 's2',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256', resource: `${ORIGIN}/mcp`
+    }).toString()
+    const res = await after.handler(new Request(authorize, { redirect: 'manual' }))
+    expect(res.status).toBe(302)
+    const back = new URL(res.headers.get('location')!, ORIGIN)
+    expect(`${back.origin}${back.pathname}`).toBe(CALLBACK)
+    expect(back.searchParams.get('error')).toBe('invalid_scope')
   })
 })

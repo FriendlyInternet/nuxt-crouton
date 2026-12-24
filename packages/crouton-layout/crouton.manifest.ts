@@ -28,6 +28,8 @@ export default defineCroutonManifest({
       { name: 'CroutonLayoutRenderer', description: 'Renders a layout data tree into resizable, nestable panes' },
       { name: 'CroutonLayoutResponsiveRenderer', description: 'Renders a layout tree at the current width, picking the matching breakpoint widths' },
       { name: 'CroutonLayoutSpikeStats', description: 'Throwaway stats block from the layout spike (#713); goes when the spike does.' },
+      { name: 'CroutonLayoutWidthSlider', description: 'The layout editor\'s width ruler: four size shortcuts, a dot per breakpoint point and the 320–1600 slider (v-model:width)' },
+      { name: 'CroutonLayoutPointControls', description: 'The layout editor\'s line under the preview: what a change does here, and at a point its number field and remove button' },
       { name: 'CroutonLayoutStoreScope', description: 'Owns the layout store copies that the layouts rendered inside it read; wrap a page\'s layouts in it.' },
     ],
   },

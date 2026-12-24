@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
 import { CROUTON_ITEM_ACTION_KEY } from '../types/table'
 
 interface FieldMeta {
@@ -75,6 +75,14 @@ const subtitle = computed(() => {
   if (!display.subtitle) return undefined
   return tContent(props.item, display.subtitle) || undefined
 })
+
+// Rich content for the single preview per field: a blocks field (#5645) uses its
+// stored block JSON in the page language; editor/prose use the raw column.
+function richContent(field: { name: string, type: string }) {
+  if (field.type === 'blocks') return tContent(props.item, field.name) || ''
+  if (field.type === 'editor' || field.type === 'prose') return props.item[field.name] || ''
+  return ''
+}
 
 // Image from display config
 const imageUrl = computed(() => {
@@ -229,10 +237,10 @@ function handleEdit() {
                     {{ field.type === 'decimal' ? Number(item[field.name]).toLocaleString(undefined, { minimumFractionDigits: 2 }) : Number(item[field.name]).toLocaleString() }}
                   </span>
 
-                  <!-- Editor / Prose (rich HTML content) -->
+                  <!-- Blocks (#5645): stored block JSON, in the page language; Editor / Prose: rich HTML -->
                   <CroutonEditorPreview
-                    v-else-if="(field.type === 'editor' || field.type === 'prose') && item[field.name]"
-                    :content="item[field.name]"
+                    v-else-if="richContent(field)"
+                    :content="richContent(field)"
                   />
 
                   <!-- Text (longer string content) -->
@@ -245,7 +253,7 @@ function handleEdit() {
 
                   <!-- String (default) -->
                   <span
-                    v-else-if="!isEmpty(item[field.name])"
+                    v-else-if="field.type !== 'blocks' && !isEmpty(item[field.name])"
                     class="text-default"
                   >
                     {{ item[field.name] }}
@@ -330,15 +338,15 @@ function handleEdit() {
                     {{ field.type === 'decimal' ? Number(item[field.name]).toLocaleString(undefined, { minimumFractionDigits: 2 }) : Number(item[field.name]).toLocaleString() }}
                   </span>
 
-                  <!-- Editor / Prose (rich HTML content) -->
+                  <!-- Blocks (#5645): stored block JSON, in the page language; Editor / Prose: rich HTML -->
                   <CroutonEditorPreview
-                    v-else-if="(field.type === 'editor' || field.type === 'prose') && item[field.name]"
-                    :content="item[field.name]"
+                    v-else-if="richContent(field)"
+                    :content="richContent(field)"
                   />
 
                   <!-- String / Text -->
                   <span
-                    v-else-if="!isEmpty(item[field.name])"
+                    v-else-if="field.type !== 'blocks' && !isEmpty(item[field.name])"
                     class="text-default text-sm"
                   >
                     {{ item[field.name] }}

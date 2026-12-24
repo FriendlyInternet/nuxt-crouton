@@ -13,11 +13,11 @@ export default defineNuxtConfig({
   extends: ['@fyit/crouton-core', '@fyit/crouton-i18n', '@fyit/crouton-email', '@fyit/crouton-mcp-toolkit', './layers/inbox', './layers/pipeline'],
 
   // Connector for Claude (#4715): only the status app's own tools, at <origin>/mcp,
-  // behind Claude's sign-in (croutonAuth.mcpOAuth below). Tools: server/mcp-status/.
+  // behind Claude's sign-in (croutonAuth.mcpOAuth below), scope `status` (#5652). Tools: server/mcp-status/.
   croutonMcpToolkit: {
     enabled: true,
     genericTools: false,
-    appTools: { dir: 'mcp-status', scope: 'logs' }
+    appTools: { dir: 'mcp-status', scope: 'status' }
   },
   hub: {
     db: 'sqlite',
@@ -40,12 +40,13 @@ export default defineNuxtConfig({
       // Link stays valid 60 minutes (default is 5)
       magicLink: { expiresIn: 3600 }
     },
-    // Claude signs in to <origin>/mcp (#4715); `logs` is the only scope it can ask for
+    // Claude signs in to <origin>/mcp (#4715); `status` is the only scope it can ask for (#5652:
+    // logs + draft tickets; a connection registered under the old `logs` scope gets invalid_scope)
     mcpOAuth: true,
-    mcpScopes: ['logs']
+    mcpScopes: ['status']
   },
 
-  // The status app's own strings: only the consent line for the `logs` scope, merged with the layers'
+  // The status app's own strings: only the consent line for the `status` scope, merged with the layers'
   i18n: {
     locales: [
       { code: 'en', name: 'English', file: 'en.json' },
