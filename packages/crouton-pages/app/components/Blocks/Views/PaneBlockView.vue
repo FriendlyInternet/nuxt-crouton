@@ -16,7 +16,7 @@
  * The composer is wrapped in a non-editable shell (`contenteditable=false`) so
  * TipTap doesn't fight CroutonLayout's own drag/resize handling.
  *
- * The header's **Edit layout** button (#4762) opens the full-screen four-size
+ * The header's **Edit layout** button (#4762) opens the full-screen
  * editor (`PaneLayoutFullscreen`); its Done writes the whole tree back to
  * `attrs.layout`. Disabled until the block holds a valid layout.
  */
@@ -151,17 +151,19 @@ function saveLayout(tree: LayoutTree) {
         />
       </div>
 
-      <!-- Inline composer -->
-      <div :style="{ height: heightStyle }" :data-pane-height="heightStyle">
+      <!-- Inline composer: the box is as high as on the page (`canvas-height`, #5628); the
+           width line and toolbar sit on top, so the block grows by them -->
+      <div :data-pane-height="heightStyle">
         <CroutonLayout
           v-model="layout"
           :palette="!(panelPresent || sheetCanAddLayoutBlocks)"
           :inserter-active="selected"
+          :canvas-height="heightStyle"
         />
       </div>
     </div>
 
-    <!-- Full-screen four-size editor (#4762) -->
+    <!-- Full-screen editor (#4762) -->
     <CroutonPagesBlocksViewsPaneLayoutFullscreen
       v-if="seed"
       v-model:open="editOpen"

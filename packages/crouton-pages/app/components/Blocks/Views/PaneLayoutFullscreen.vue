@@ -3,7 +3,7 @@
  * CroutonPagesBlocksViewsPaneLayoutFullscreen (#4762) — the pane block's
  * full-screen "Edit layout" editor.
  *
- * Opens crouton-layout's four-size `CroutonLayoutBreakpointAuthor` over the page
+ * Opens crouton-layout's full-screen `CroutonLayoutBreakpointAuthor` over the page
  * editor on a working copy of the block's layout. **Done** emits the whole edited
  * tree (or just closes when nothing changed, so the page does not turn "changed");
  * ✕ / Esc close without writing.

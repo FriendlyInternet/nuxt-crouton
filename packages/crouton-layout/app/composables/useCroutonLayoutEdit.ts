@@ -20,6 +20,11 @@ export interface LayoutEditApi {
   resize: (path: NodePath, sizes: number[]) => void
   /** Select the leaf at `path` (opens its config panel). */
   select: (path: NodePath) => void
+  /**
+   * The blocks folded at the width the editor shows (#5628): their pane stays drawn with a
+   * « Replié » badge. Optional, so a host without widths provides none.
+   */
+  folded?: Readonly<Ref<readonly string[]>>
 }
 
 export const LAYOUT_EDIT_KEY: InjectionKey<LayoutEditApi> = Symbol('crouton-layout-edit')

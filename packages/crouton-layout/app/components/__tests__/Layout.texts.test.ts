@@ -185,12 +185,16 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
       // saved blocks (#5338)
       'saveAsBlock', 'savedBlock',
+      // one width at a time (#5628)
+      'widthOwn', 'widthBase', 'widthShown', 'widthScaled', 'widthBaseTag', 'widthPoints', 'sizes', 'makePointLine', 'folded',
     ].sort()
     for (const messages of [en, nl, fr] as Messages[]) {
       const block = (messages.layout as Messages).block as Messages
       expect(leafKeys(block).sort()).toEqual(expected)
     }
     expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou repliez un bloc pour créer un point d\'arrêt à {width} px')
+    expect(lookup(fr as Messages, 'layout.block.widthOwn')).toBe('Votre écran · compte jusqu\'à {width} px')
+    expect(lookup(fr as Messages, 'layout.block.makePointLine')).toBe('Déplacez la ligne pour créer un point d\'arrêt à {width} px')
   })
 
   it('T5 — with the real pane, during a drag and for an unknown block, no English shows', async () => {
