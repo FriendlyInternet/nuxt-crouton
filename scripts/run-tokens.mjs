@@ -6,16 +6,12 @@
 // in `runs` but not in `withTokens` or the median. Weeks already in the file are never rewritten.
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { hasTokens } from './lib/token-totals.mjs'
-import { median } from './lib/run-outcome.mjs'
+import { tokenStats } from './lib/run-token-stats.mjs'
 import { isoWeek } from './metrics/rollup.mjs'
 import { loadRecords } from './epic-numbers-run.mjs'
 
 const DAY = 86400000
-const PARTS = ['input', 'output', 'cache_read', 'cache_write']
 const DEFAULT_OUT = 'writeups/loop-station/run-tokens.json'
-
-const runTotal = (t) => PARTS.reduce((s, k) => s + t[k], 0)
 
 /** Monday 00:00 UTC of the week holding `ms`, in ms. */
 function weekStart(ms) {
@@ -38,7 +34,6 @@ export function weeklyRunTokens(records, { until }) {
 }
 
 const toMs = (t) => (t instanceof Date ? t.getTime() : typeof t === 'number' ? t : Date.parse(t))
-const roundOrNull = (m) => (m === null ? null : Math.round(m))
 
 /** Week start (ms) → records, for weeks that ended by `untilMs`. Undated records are skipped. */
 function groupByFinishedWeek(records, untilMs) {
@@ -54,39 +49,9 @@ function groupByFinishedWeek(records, untilMs) {
   return weeks
 }
 
-/** Stage → { runs, totals[] } where totals are the per-run token totals of runs with tokens. */
-function byStage(recs) {
-  const stages = new Map()
-  for (const rec of recs) {
-    const stage = rec.stage || 'unknown'
-    if (!stages.has(stage)) stages.set(stage, { runs: 0, totals: [] })
-    const s = stages.get(stage)
-    s.runs++
-    if (hasTokens(rec.tokens)) s.totals.push(runTotal(rec.tokens))
-  }
-  return stages
-}
-
-function sumTokens(recs) {
-  const tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
-  for (const rec of recs) for (const k of PARTS) tokens[k] += rec.tokens[k]
-  return tokens
-}
-
+/** One week's row; the counting lives in lib/run-token-stats.mjs (shared with epic-blocks.mjs, #5682). */
 function weekRow(from, recs) {
-  const counted = recs.filter((r) => hasTokens(r.tokens))
-  const stages = byStage(recs)
-  return {
-    week: isoWeek(from),
-    from: new Date(from).toISOString().slice(0, 10),
-    runs: recs.length,
-    withTokens: counted.length,
-    tokens: sumTokens(counted),
-    stages: [...stages.keys()].sort().map((stage) => {
-      const s = stages.get(stage)
-      return { stage, runs: s.runs, withTokens: s.totals.length, median: roundOrNull(median(s.totals)) }
-    }),
-  }
+  return { week: isoWeek(from), from: new Date(from).toISOString().slice(0, 10), ...tokenStats(recs) }
 }
 
 /** Existing entries stay as they are; fresh weeks not yet present are added. Sorted by `from`. */

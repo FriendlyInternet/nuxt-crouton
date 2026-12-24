@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { firstReviews, weeklyFirstReviews, readComments } from './first-reviews.mjs'
+import { firstReviews, weeklyFirstReviews, readComments, failedItems, sentBack, serialize } from './first-reviews.mjs'
 
 const BOT = { login: 'nuxt-harness[bot]' }
 let nextId = 1
@@ -117,6 +117,70 @@ test('weekly.yml findings job publishes first-reviews.json after findings, befor
   const publish = job.indexOf('publish loop-station-first-reviews "chore(loop-station): record first build-review answers" writeups/loop-station/first-reviews.json')
   const save = job.indexOf('name: Save GitHub call count')
   assert.ok(findingsPr > 0 && findingsPr < start && start < run && run < publish && publish < save)
+})
+
+// covers: T7 (#5682)
+const checklist = [
+  '<!-- build-review-sha:abc -->',
+  '<!-- build-review-verdict:no-go -->',
+  '## Build review',
+  '- ✅ **1. Closes the issue** — yes',
+  '- ✅ **2. Scope** — fine, but see the old line `- ❌ **2. Scope** — x` quoted here',
+  '- ✅ **3. Tests** — ok',
+  '- ✅ **4. Docs** — ok',
+  '- ❌ **5. Evidence** — none',
+  '- ❌ **6. Real entry point** — helper only',
+  '- ✅ **7. Lean** — ok',
+  '> - ❌ **7. Lean** — a quoted earlier review',
+].join('\n')
+
+test('failedItems: ❌ on 5 and 6 gives ["5","6"]; a ❌ quoted inside evidence or a quote block is not counted', () => {
+  assert.deepEqual(failedItems(checklist), ['5', '6'])
+  assert.deepEqual(failedItems('- ❌ **6. a**\n- ✅ **6. again**\n- ❌ **10. not an id**'), ['6'])
+  assert.deepEqual(failedItems(''), [])
+})
+
+test('firstReviews: a no-go row carries failed, a go row has no failed key; a plan quoting the marker is no review', () => {
+  const plan = c(9, 'no-go', '2026-11-03T08:00:00Z', { body: '## Plan\n\nquoting:\n<!-- build-review-verdict:no-go -->\n- ❌ **1. x** — y' })
+  const rows = firstReviews([plan, c(9, 'no-go', '2026-11-03T09:00:00Z', { body: checklist }), c(10, 'go', '2026-11-03T10:00:00Z')])
+  assert.deepEqual(rows, [
+    { pr: 9, ts: '2026-11-03T09:00:00Z', verdict: 'no-go', failed: ['5', '6'] },
+    { pr: 10, ts: '2026-11-03T10:00:00Z', verdict: 'go' },
+  ])
+  assert.ok(!('failed' in rows[1]))
+})
+
+// covers: T8 (#5682)
+const say = (n, body, created_at, user = { login: 'pmcp', type: 'User' }) => ({
+  id: nextId++, user, body, created_at, updated_at: created_at, issue_url: `https://api.github.com/repos/o/r/issues/${n}`,
+})
+
+test('sentBack: owner **Worker:** line and "not ok" count; bot, plain Worker:, chat and ok do not; repeats count once', () => {
+  const worker = say(20, '> 🤖 chat\n\n**Worker:** please also fix the docs', '2026-11-04T10:00:00Z')
+  const notOk = say(21, 'Not ok: the button is wrong', '2026-11-04T09:00:00Z')
+  const comments = [
+    worker, notOk,
+    say(22, '**Worker:** from a bot', '2026-11-04T11:00:00Z', { login: 'pmcp', type: 'Bot' }),
+    say(23, 'Worker: plain', '2026-11-04T12:00:00Z'),
+    say(24, 'claiming this ticket for the orange chat', '2026-11-04T13:00:00Z'),
+    say(25, 'ok', '2026-11-04T14:00:00Z'),
+    say(26, 'looks fine\nnot ok later in the text', '2026-11-04T15:00:00Z'),
+    { ...worker, id: nextId++ }, // the same comment read twice (next day's re-read)
+  ]
+  const first = sentBack(comments)
+  assert.deepEqual(first, [{ n: 21, ts: '2026-11-04T09:00:00Z' }, { n: 20, ts: '2026-11-04T10:00:00Z' }])
+  assert.deepEqual(sentBack(comments, first), [])
+})
+
+test('serialize: go rows keep the old bytes; failed and sentBack are written one per line', () => {
+  const text = serialize({
+    readUntil: '2026-12-22T00:00:00Z',
+    rows: [{ pr: 1, ts: 't1', verdict: 'go' }, { pr: 2, ts: 't2', verdict: 'no-go', failed: ['6'] }],
+    sentBack: [{ n: 3, ts: 't3' }],
+  })
+  assert.match(text, /\n {4}\{"pr":1,"ts":"t1","verdict":"go"\},\n/)
+  assert.match(text, /\n {4}\{"pr":2,"ts":"t2","verdict":"no-go","failed":\["6"\]\}\n/)
+  assert.deepEqual(JSON.parse(text).sentBack, [{ n: 3, ts: 't3' }])
 })
 
 test('loop-station-refresh.yml watches first-reviews.json', () => {
