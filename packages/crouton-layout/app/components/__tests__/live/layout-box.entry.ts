@@ -6,6 +6,9 @@
  * itself as the active inserter); every `update:modelValue` is recorded in `emitted` and
  * fed back as the new `modelValue`, as a host's v-model does. `add(blockId)` adds a block
  * the way the outside Blocks panel does (`useActiveLayoutInserter().add`).
+ *
+ * `settings: true` (#5735, opt-in so the other live tests keep their taps): the real
+ * settings sheet (`CroutonLayoutSettingsSheet` → Nuxt UI `UDrawer` / `USlideover`) and `UTabs`.
  */
 import { createApp, defineComponent, h, shallowRef, type Component } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
@@ -14,6 +17,9 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import USlider from '@nuxt/ui/components/Slider.vue'
 import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 import UBadge from '@nuxt/ui/components/Badge.vue'
+import UTabs from '@nuxt/ui/components/Tabs.vue'
+import UDrawer from '@nuxt/ui/components/Drawer.vue'
+import USlideover from '@nuxt/ui/components/Slideover.vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { useActiveLayoutInserter } from '../../../composables/useActiveLayoutInserter'
 import { Empty, clone, fill, installStubs, plainBlock, testBlock } from './stubs'
@@ -34,6 +40,7 @@ const { default: Layout } = await import('../../Layout.vue')
 const { default: LayoutEditorPane } = await import('../../LayoutEditorPane.vue')
 const { default: LayoutEditorDropZones } = await import('../../LayoutEditorDropZones.vue')
 const { default: LayoutEditorNestedPane } = await import('../../LayoutEditorNestedPane.vue')
+const { default: LayoutSettingsSheet } = await import('../../LayoutSettingsSheet.vue')
 
 const TestBlock = testBlock('test-block h-full w-full')
 
@@ -44,7 +51,7 @@ const inserter = useActiveLayoutInserter()
 ;(window as unknown as Record<string, unknown>).__t = {
   emitted,
   resizes: [],
-  mount(cfg: { tree: LayoutTree, canvasHeight?: string }) {
+  mount(cfg: { tree: LayoutTree, canvasHeight?: string, settings?: boolean }) {
     model.value = cfg.tree
     const app = createApp(defineComponent({
       setup: () => () => h(Layout as Component, {
@@ -76,6 +83,7 @@ const inserter = useActiveLayoutInserter()
       CroutonLayoutStoreScope: Empty,
       CroutonLayoutResponsiveRenderer: Empty
     }
+    if (cfg.settings) Object.assign(comps, { CroutonLayoutSettingsSheet: LayoutSettingsSheet, UTabs, UDrawer, USlideover })
     for (const [name, c] of Object.entries(comps)) app.component(name, c)
     app.mount('#app')
   },

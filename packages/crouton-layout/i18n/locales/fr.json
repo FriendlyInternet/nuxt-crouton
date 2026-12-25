@@ -37,14 +37,22 @@
       "widthBaseTag": "la base",
       "widthPoints": "{count} points d'arrêt",
       "sizes": "Tailles",
-      "makePointLine": "Déplacez la ligne pour créer un point d'arrêt à {width} px",
+      "makePointLine": "Déplacez la ligne ou choisissez « Bouton » pour créer un point d'arrêt à {width} px",
       "folded": "Replié",
+      "shownAt": "À cette taille",
+      "shownBlock": "Bloc",
+      "shownButton": "Bouton",
+      "shownBlockLine": "Le bloc est affiché dans la mise en page.",
+      "shownButtonLine": "Un bouton l'ouvre dans un panneau.",
+      "shownFoldedLine": "Ce bloc est replié à cette taille.",
+      "shownRangeTo": "jusqu'à {to} px",
+      "shownRangeFromTo": "de {from} à {to} px",
+      "shownRangeBase": "la base",
       "clear": "Effacer",
       "blocks": "Blocs",
       "noBlocks": "Aucun bloc disponible.",
       "dropHere": "Glissez un bloc ici pour commencer",
       "closeConfig": "Fermer les réglages",
-      "noOptions": "Ce bloc n'a pas de réglages.",
       "group": "Groupe",
       "groupName": "Groupe {n}",
       "startNewGroup": "Commencer un nouveau groupe",
@@ -67,7 +75,7 @@
       "error": "Impossible d'enregistrer le bloc",
       "disabledEmpty": "Ajoutez d'abord un bloc",
       "disabledAlready": "Cette zone est déjà un bloc enregistré",
-      "disabledSizes": "Supprimez d'abord les points d'arrêt et dépliez les blocs repliés"
+      "disabledSizes": "Supprimez d'abord les points d'arrêt, dépliez les blocs repliés et remettez les boutons en blocs"
     }
   }
 }
