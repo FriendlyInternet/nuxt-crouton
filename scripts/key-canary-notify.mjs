@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { isAlerting } from './provider-key-canary.mjs'
+import { sendMail } from './lib/send-mail.mjs'
 
 export const MARKER = '<!-- provider-key-canary -->'
 const STATE_RE = /<!-- provider-key-canary-state: (\{[^\n]*?\}) -->/
@@ -148,22 +149,6 @@ function loadSummary(readFile, path) {
     return JSON.parse(readFile(path))
   } catch {
     return null
-  }
-}
-
-/** Send the mail. → null when Resend accepted it, else the reason it was not sent. */
-async function sendMail(d, env, fetchFn) {
-  const { RESEND_API_KEY: key, EMAIL_FROM: from, EMAIL_TO: to } = env
-  if (!key || !from || !to) return 'RESEND_API_KEY / RESEND_FROM / DIGEST_REPORT_EMAIL not set — the alert was not mailed'
-  try {
-    const res = await fetchFn('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: to.split(',').map((s) => s.trim()).filter(Boolean), subject: d.subject, text: d.text }),
-    })
-    return res?.ok ? null : `mail send answered HTTP ${res?.status}`
-  } catch (e) {
-    return `mail send failed (${e.message})`
   }
 }
 

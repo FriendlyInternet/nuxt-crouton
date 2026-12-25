@@ -1,0 +1,63 @@
+name: Job watch
+
+# #5755 — one mail when a scheduled job breaks, none while everything works.
+#
+# scripts/job-watch.mjs reads the last clock runs of every job in CLOCK_JOBS
+# (pocs/status/server/utils/clock-jobs.ts) and mails once when a job breaks: two failed runs in a
+# row (the last one for jobs that work only on some days), or no run for its period plus 2 hours.
+# The state sits in one standing ticket; mail first, save after, close the ticket when all is well.
+#
+# WHY THIS WORKFLOW HAS ITS OWN GITHUB TIMER: every other scheduled job is started by the status
+# app's clock, and none has a `schedule:`. This one must still run when the clock itself stops —
+# so besides running after every key check (hourly while the clock works), it also wakes once a
+# day on GitHub's own timer. GitHub's timers run hours late (#4133); a late daily run is enough.
+# It is deliberately NOT a CLOCK_JOBS row.
+
+on:
+  workflow_run:
+    workflows: ['Provider key canary']
+    types: [completed]
+  schedule:
+    - cron: '40 9 * * *'
+  workflow_dispatch:
+    inputs:
+      pretend_broken:
+        description: 'a workflow file name (e.g. weekly.yml) to treat as broken for this run only — tests the mail'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+# Two overlapping runs would both read the old saved state and both mail.
+concurrency:
+  group: job-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Check every scheduled job, mail once per change
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ vars.RESEND_FROM }}
+          EMAIL_TO: ${{ vars.DIGEST_REPORT_EMAIL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          PRETEND_BROKEN: ${{ inputs.pretend_broken }}
+        run: node scripts/job-watch.mjs
