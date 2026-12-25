@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, provide, reactive, ref, resolveComponent, watch, markRaw } from 'vue'
-import type { Component } from 'vue'
+import type { Component, Ref } from 'vue'
 import { useThrottleFn } from '@vueuse/core'
 import { VueFlow, useVueFlow, ConnectionMode } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import { MiniMap } from '@vue-flow/minimap'
-import type { Node, GraphNode, NodeDragEvent, OnConnectStartParams, Connection } from '@vue-flow/core'
+import type { Node, GraphNode, NodeDragEvent, OnConnectStartParams, Connection, Edge } from '@vue-flow/core'
+import { resolveEphemeralEdges } from '../lib/ephemeralEdges'
 import type { FlowConfig, FlowPosition, FlowDataMode, NodeTypeRegistration, FlowContainerOptions } from '../types/flow'
 import { useFlowData } from '../composables/useFlowData'
 import { useFlowLayout } from '../composables/useFlowLayout'
@@ -108,8 +109,12 @@ interface Props {
   savedPositions?: Record<string, { x: number; y: number }> | null
   /** Selected node IDs (enables v-model:selected) */
   selected?: string[]
-  /** Additional edges to render alongside parent-derived edges */
-  additionalEdges?: Array<{ id: string; source: string; target: string }>
+  /**
+   * Extra edges. Collection mode: rendered alongside parent-derived edges.
+   * Ephemeral mode: these are the only edges (replaced as a whole on change;
+   * no edge is ever persisted)
+   */
+  additionalEdges?: Edge[]
   /** Color for background dot/line pattern (default: '#aaa') */
   backgroundPatternColor?: string
   /**
@@ -401,6 +406,8 @@ watch(containerRef, (container) => {
 // Handle new connection from @connect on VueFlow template
 function onNewConnection(connection: Connection) {
   connectionCompleted = true
+  // Ephemeral mode never writes data — a connection adds no edge.
+  if (props.dataMode === 'ephemeral') return
 
   if (!connection.source || !connection.target) return
 
@@ -708,17 +715,27 @@ const edgeType = computed(() => props.flowConfig?.edgeType || 'default')
 const defaultEdgeOptions = computed(() => ({ type: edgeType.value }))
 
 // Edges ref — v-model:edges lets Vue Flow manage connect/delete directly
-const finalEdges = ref<Array<{ id: string; source: string; target: string; type?: string }>>([])
+// Typed via a cast: `ref<Edge[]>` makes TS unwrap Vue Flow's Edge union too deeply (TS2589).
+const finalEdges = ref([]) as Ref<Edge[]>
 
 // Sync data-derived edges into the ref when rows change
 // Merges with current state: adds new data edges, removes stale data edges, keeps user edges
 let lastDataEdgeIds = new Set<string>()
 
 watch(
-  [dataEdges, syncEdges, () => props.additionalEdges, () => props.dataMode],
+  [
+    dataEdges,
+    syncEdges,
+    () => props.additionalEdges,
+    () => props.dataMode,
+    edgeType,
+    // Re-apply when the node set changes: Vue Flow drops edges whose nodes are
+    // missing and writes the shorter list back through v-model:edges.
+    () => finalNodes.value.map(n => n.id).join('|'),
+  ],
   () => {
     if (props.dataMode === 'ephemeral') {
-      finalEdges.value = []
+      finalEdges.value = resolveEphemeralEdges(props.additionalEdges, edgeType.value)
       lastDataEdgeIds = new Set()
       return
     }
@@ -869,11 +886,13 @@ onEdgeClick(({ edge }) => {
 
 // Handle edge double-click — delete the connection
 onEdgeDoubleClick(({ edge }) => {
+  if (props.dataMode === 'ephemeral') return
   deleteEdge(edge)
 })
 
 // Handle edge removal via keyboard (select + backspace/delete) or v-model
 onEdgesChange((changes) => {
+  if (props.dataMode === 'ephemeral') return
   const removedIds = changes
     .filter(c => c.type === 'remove')
     .map(c => c.id)
@@ -886,6 +905,7 @@ onEdgesChange((changes) => {
 })
 
 function deleteEdge(edge: { id: string; source: string; target: string }) {
+  if (props.dataMode === 'ephemeral') return
   const targetRow = rowsRef.value.find(r => (r as any).id === edge.target)
   const isParentEdge = targetRow?.[props.parentField] === edge.source
 

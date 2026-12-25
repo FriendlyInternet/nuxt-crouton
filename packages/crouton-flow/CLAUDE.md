@@ -165,9 +165,9 @@ When `sync` is enabled:
 | `draggable` | `boolean` | `true` | Enable node dragging |
 | `nodeTypeComponents` | `Record<string, NodeTypeRegistration>` | - | Custom node type components (key = type, value = { component, isContainer? }) |
 | `containerOptions` | `{ enabled: boolean }` | - | Enable container detection on drag stop |
-| `dataMode` | `'collection' \| 'ephemeral'` | `'collection'` | Data mode — 'ephemeral' skips collection mutations |
+| `dataMode` | `'collection' \| 'ephemeral'` | `'collection'` | Data mode — 'ephemeral': rows are ready-made Vue Flow nodes; shows `additionalEdges`; no edge or connection is ever written |
 | `selected` | `string[]` | - | Selected node IDs (enables `v-model:selected`) |
-| `additionalEdges` | `Array<{ id, source, target }>` | `[]` | Extra edges rendered alongside parent-derived edges (e.g. multi-parent synthesis connections) |
+| `additionalEdges` | `Edge[]` (Vue Flow edge) | `[]` | Collection mode: rendered alongside parent-derived edges (e.g. multi-parent synthesis connections), normalised to the configured edge type. Ephemeral mode: the only edges shown, replaced as a whole on change, never persisted; default `zIndex` 5 (above group nodes at 0 and nested groups at +1 per level), default `deletable` false, `type` falls back to `flowConfig.edgeType` — caller values win |
 | `defaultNodeComponent` | `Component` | - | Explicit node component for the default render path (overrides `{Collection}Node` name resolution). Used by `CroutonFlowSiteFlow` to inject its page card. Ghost nodes still render as ghosts. |
 | `focusBounds` | `{ x, y, width, height } \| null` | - | Camera focus — set a rect (flow coords) to zoom onto that area, clear it to fit the whole board. Deterministic (no re-measure): maps the rect's WIDTH to a constant fraction (~0.86) of the canvas width via `setCenter`, so scrubbing the rect to a wider device zooms OUT and the content stays ~the same on-screen size (responsive-preview feel). View transform only. Exposes `fitView` / `fitBounds` / `setCenter` via template ref. |
 
