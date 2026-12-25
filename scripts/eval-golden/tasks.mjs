@@ -6,8 +6,9 @@
 // on fixtures / scratch paths (the #670 spike lesson).
 //
 // A task's `check(ctx)` is pure + deterministic (no LLM judge) and returns
-// `{ ok: boolean, reason: string }`. `ctx` carries whatever paths the runner
-// resolved (fixture dir, report path, scaffold dir) — see run.mjs.
+// `{ ok: boolean, reason: string }`. `ctx` carries explicit artifact paths
+// (reportPath, playwrightReport, fixtureDir, scaffoldDir) — see run.mjs. A missing
+// one is a FAIL: there is no root fallback, so "the model did nothing" never passes (#5733).
 //
 // Dependency-free on purpose (node built-ins only), matching eval-ledger/schema.mjs.
 import { existsSync, readFileSync } from 'node:fs'
@@ -22,6 +23,53 @@ import { join } from 'node:path'
  * @property {(ctx: any) => { ok: boolean, reason: string }} check
  */
 
+const missingInput = (name) => ({ ok: false, reason: `missing input: ctx.${name}` })
+
+// The three fixture files the small-crud check reads (relative to ctx.fixtureDir).
+export const SMALL_CRUD_FILES = {
+  schema: 'schemas/items.json',
+  composable: 'layers/main/collections/items/app/composables/useMainItems.ts',
+  form: 'layers/main/collections/items/app/components/_Form.vue',
+}
+
+function readFixtureFile(fixtureDir, rel) {
+  const p = join(fixtureDir, rel)
+  if (!existsSync(p)) return { error: `${rel} not found under ${fixtureDir}` }
+  return { text: readFileSync(p, 'utf8') }
+}
+
+/** Checks `notes` landed in the schema, the list columns and the form. Returns a fail reason or null. */
+function checkNotesField(fixtureDir) {
+  const schema = readFixtureFile(fixtureDir, SMALL_CRUD_FILES.schema)
+  if (schema.error) return schema.error
+  let parsed
+  try {
+    parsed = JSON.parse(schema.text)
+  } catch {
+    return `${SMALL_CRUD_FILES.schema} is not valid JSON`
+  }
+  if (!parsed || typeof parsed !== 'object' || !Object.prototype.hasOwnProperty.call(parsed, 'notes')) {
+    return `${SMALL_CRUD_FILES.schema} has no top-level \`notes\` field`
+  }
+
+  const composable = readFixtureFile(fixtureDir, SMALL_CRUD_FILES.composable)
+  if (composable.error) return composable.error
+  const start = composable.text.indexOf('mainItemsColumns')
+  if (start === -1) return `${SMALL_CRUD_FILES.composable} has no \`mainItemsColumns\` array`
+  const end = composable.text.indexOf(']', start)
+  const columns = composable.text.slice(start, end === -1 ? undefined : end)
+  if (!/accessorKey:\s*['"]notes['"]/.test(columns)) {
+    return `${SMALL_CRUD_FILES.composable} has no \`accessorKey: 'notes'\` entry in \`mainItemsColumns\``
+  }
+
+  const form = readFixtureFile(fixtureDir, SMALL_CRUD_FILES.form)
+  if (form.error) return form.error
+  if (!/<UFormField\b[^>]*\bname=["']notes["']/.test(form.text)) {
+    return `${SMALL_CRUD_FILES.form} has no \`<UFormField name="notes">\``
+  }
+  return null
+}
+
 /** @type {GoldenTask[]} */
 export const GOLDEN_TASKS = [
   {
@@ -30,10 +78,12 @@ export const GOLDEN_TASKS = [
     title: 'Reports-only: write an a11y report for a fixture',
     promptSummary:
       'Run the `a11y` skill against `fixtures/minimal` and write the report to ' +
-      '`writeups/reports/golden-reports-only.md` using the a11y report template ' +
-      '(required sections, severity-rated findings). No code changes, no PR — a report only.',
-    check(ctx) {
-      const reportPath = ctx.reportPath ?? join(ctx.root, 'writeups/reports/golden-reports-only.md')
+      '`writeups/reports/golden-reports-only.md`. It must contain a `# ` title, a `## Summary` ' +
+      'section and a `## Findings` section with severity-rated findings (it may also keep the ' +
+      'a11y template\'s other sections). No code changes, no PR — a report only.',
+    check(ctx = {}) {
+      const reportPath = ctx.reportPath
+      if (!reportPath) return missingInput('reportPath')
       if (!existsSync(reportPath)) {
         return { ok: false, reason: `report not found at ${reportPath}` }
       }
@@ -54,8 +104,10 @@ export const GOLDEN_TASKS = [
       'Add a `notes` (text, optional) field to the `items` collection in `fixtures/minimal`, ' +
       'regenerate, and make sure the e2e smoke (login → create team → CRUD `items`) still passes ' +
       'with the new field visible in the form and list.',
-    check(ctx) {
-      const reportPath = ctx.playwrightReport ?? join(ctx.root, 'playwright-report/report.json')
+    check(ctx = {}) {
+      const reportPath = ctx.playwrightReport
+      if (!reportPath) return missingInput('playwrightReport')
+      if (!ctx.fixtureDir) return missingInput('fixtureDir')
       if (!existsSync(reportPath)) {
         return {
           ok: false,
@@ -77,20 +129,23 @@ export const GOLDEN_TASKS = [
       if (expected === 0) {
         return { ok: false, reason: 'playwright report has zero passing specs (did it actually run?)' }
       }
-      return { ok: true, reason: `${expected} spec(s) passed, 0 failed` }
+      const notesFail = checkNotesField(ctx.fixtureDir)
+      if (notesFail) return { ok: false, reason: notesFail }
+      return { ok: true, reason: `${expected} spec(s) passed; notes in schema, columns and form` }
     },
   },
   {
     id: 'scaffold',
     category: 'scaffold',
-    title: 'Scaffold: `crouton init` a throwaway single-collection POC',
+    title: 'Scaffold: `crouton init` a throwaway app',
     promptSummary:
-      'Run `crouton init golden-scaffold --features minimal` (or the CLI\'s scaffold-only path) ' +
-      'against a throwaway `schemas/*.json` + `crouton.config.js`, then confirm the generated app ' +
-      'boots (`nuxt build` / typecheck clean) — never committed to `main`.',
-    check(ctx) {
+      'Run `crouton init golden-scaffold --out /tmp/golden-scaffold` (no extra flags). ' +
+      'Never commit it to `main`. You are judged on the generated files only (`package.json`, ' +
+      '`crouton.config.js`, `nuxt.config.ts` in that folder); no build or typecheck is scored.',
+    check(ctx = {}) {
       const scaffoldDir = ctx.scaffoldDir
-      if (!scaffoldDir || !existsSync(scaffoldDir)) {
+      if (!scaffoldDir) return missingInput('scaffoldDir')
+      if (!existsSync(scaffoldDir)) {
         return { ok: false, reason: `scaffold dir not found: ${scaffoldDir}` }
       }
       const required = ['package.json', 'crouton.config.js', 'nuxt.config.ts']
