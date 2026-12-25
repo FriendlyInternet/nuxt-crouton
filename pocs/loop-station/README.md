@@ -6,22 +6,23 @@ It **only renders** — all compute lives in the WS1/WS2 scripts under
 
 ## What it shows
 
-- **Context budget · CLAUDE.md** — always-on token trend per merge (`nuxt-charts` LineChart).
-- **Scorecard** — length / redundancy / drift-risk bands as coloured badges (green/amber/red).
-- **Biggest skills · size** — the largest skills by tokens. Size only: usage isn't
-  counted for chats or for skills read with the shell, so no usage is shown (#5480).
-- **Tokens per run** — for the newest saved week, the typical (median) tokens of one run of
-  each kind, heaviest first, plus how many runs saved their tokens (from `run-tokens.json`, #5667, #5668).
-- **Approved at the first build review** — share of PRs whose first build review said go,
-  per full week (from `first-reviews.json`, #5559).
+- **One summary line** — for the newest period of 10 finished epics: how many of the four
+  answers got better, stayed about the same or got worse than the 30 epics before (#5683).
+- **Four questions**, one card each: is the work right the first time (and the most common
+  reasons it was not), how much of the work is repair (by kind), what a finished ticket costs
+  (per kind of run; "Not measured before 22 December." until it is), and how often finished
+  work was sent back (per 100 PRs). Each card gives the number, the direction, "What to do:"
+  and a small line chart with one point per period. All text and every direction come from
+  `app/utils/questions.ts` (tested).
+- **The text every run starts with** — the always-on token trend per merge (`nuxt-charts` LineChart).
 - **What the reviewers caught** — PRs with a serious problem / with clean-ups, per
-  reviewer, counted once per PR at merge (#5572).
+  reviewer, for the newest period only (#5572, #5683).
 
 ## Stack (ecosystem reuse, no crouton-core)
 
 A standalone Nuxt app — **no DB, no auth, no crouton-core** (it's a static viewer):
 
-- **`@nuxt/ui`** — plain Nuxt UI parts (`UCard`, `UBadge`, `UTable`, `UProgress`), in the
+- **`@nuxt/ui`** — plain Nuxt UI parts (`UCard`, `UTable`), in the
   same style as the status app, so the panels can later move there unchanged (#5601).
 - **`nuxt-charts`** — the charting module `crouton-charts` wraps; used directly
   here since there's no collection to bind to.
@@ -34,11 +35,10 @@ A standalone Nuxt app — **no DB, no auth, no crouton-core** (it's a static vie
 `scripts/prepare-data.mjs` runs before `dev`/`build` and stages into `public/data/`:
 
 - `history.jsonl` ← the committed WS1 inventory (`writeups/loop-station/history.jsonl`).
-- `first-reviews.json` ← `weeklyFirstReviews` over `writeups/loop-station/first-reviews.json`.
-- `run-tokens.json` ← `writeups/loop-station/run-tokens.json` as saved by `scripts/run-tokens.mjs`
+- `epic-blocks.json` ← `writeups/loop-station/epic-blocks.json` as saved by `scripts/epic-blocks.mjs`
   (empty list when missing).
-- `accountability.json` ← `writeups/loop-station/findings.jsonl`, counted per reviewer
-  (no eval ledger).
+- `accountability.json` ← `writeups/loop-station/findings.jsonl`, counted per reviewer for the
+  newest period only (no eval ledger).
 - `sources.json` ← where the accountability data came from and when it was staged;
   the page itself doesn't read it.
 
@@ -55,8 +55,8 @@ pnpm --filter loop-station cf:staging # via /poc-deploy for a staging URL
 ## Handoff — compose this with the layout builder (future direction)
 
 This dashboard is a **prime candidate for the crouton layout builder.** The page
-is deliberately built from independent, self-contained panels — `BudgetTrend`,
-`Scorecard`, `InventoryTable`, `RunTokensPanel`, `FirstReviewPanel` and `ReviewCatches` — currently arranged by
+is deliberately built from independent, self-contained panels — `QuestionCard`,
+`BudgetTrend` and `ReviewCatches` — currently arranged by
 hand in `app/pages/index.vue`.
 
 The next iteration should **register these panels as placeable layout blocks**
@@ -76,7 +76,7 @@ one, and so on:
 
 So a "layout" is itself a placeable unit (a node in the `layout_configs` tree),
 and bigger layouts are layouts-of-layouts — exactly the recursive container tree
-the layout engine already models. The Loop Station's six panels are a clean first
+the layout engine already models. The Loop Station's panels are a clean first
 real test case for that compose-and-nest interaction.
 
 > Note the boundary: this is the **layout** builder arranging *view panels* — not

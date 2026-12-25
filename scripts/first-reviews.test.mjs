@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { firstReviews, weeklyFirstReviews, readComments, failedItems, sentBack, serialize } from './first-reviews.mjs'
+import { firstReviews, readComments, failedItems, sentBack, serialize } from './first-reviews.mjs'
 
 const BOT = { login: 'nuxt-harness[bot]' }
 let nextId = 1
@@ -42,33 +42,6 @@ test('firstReviews: a PR already known is not added again; new rows come oldest 
   assert.deepEqual(rows.map(r => r.pr), [5, 6])
 })
 
-// covers: T2
-const rows = [
-  { pr: 1, ts: '2026-10-28T12:00:00Z', verdict: 'go' },   // week of 26 Oct: never shown
-  { pr: 2, ts: '2026-11-02T00:00:00Z', verdict: 'go' },   // Monday 00:00 → week of 2 Nov
-  { pr: 3, ts: '2026-11-08T23:59:59Z', verdict: 'no-go' }, // Sunday 23:59:59 → week of 2 Nov
-  { pr: 4, ts: '2026-11-14T15:00:00Z', verdict: 'go' },   // Saturday → week of 9 Nov
-]
-
-test('weeklyFirstReviews: a Wednesday readUntil leaves that week out', () => {
-  const w = weeklyFirstReviews({ readUntil: '2026-11-11T12:00:00Z', rows })
-  assert.deepEqual(w, [{ week: '2026-W45', from: '2026-11-02', reviewed: 2, approved: 1 }])
-})
-
-test('weeklyFirstReviews: Monday 06:30 includes last week; Sunday 23:59:59 counts; oldest first', () => {
-  const w = weeklyFirstReviews({ readUntil: '2026-11-16T06:30:00Z', rows })
-  assert.deepEqual(w, [
-    { week: '2026-W45', from: '2026-11-02', reviewed: 2, approved: 1 },
-    { week: '2026-W46', from: '2026-11-09', reviewed: 1, approved: 1 },
-  ])
-  assert.ok(!w.some(x => x.from === '2026-10-26'))
-})
-
-test('weeklyFirstReviews: a full week with no answers shows 0', () => {
-  const w = weeklyFirstReviews({ readUntil: '2026-11-23T00:00:00Z', rows })
-  assert.deepEqual(w.at(-1), { week: '2026-W47', from: '2026-11-16', reviewed: 0, approved: 0 })
-})
-
 // covers: T3
 const page = (n, from, t) => Array.from({ length: n }, (_, i) => ({ id: from + i, updated_at: t(i) }))
 
@@ -97,10 +70,8 @@ test('readComments: a full page that does not move forward throws', async () => 
 })
 
 // covers: T4
-test('the committed file gives 98 approved of 133 reviewed for the week of 14 Dec', () => {
+test('the committed file has each PR once', () => {
   const f = JSON.parse(readFileSync(new URL('../writeups/loop-station/first-reviews.json', import.meta.url), 'utf8'))
-  const w = weeklyFirstReviews(f).find(x => x.from === '2026-12-14')
-  assert.deepEqual([w.approved, w.reviewed], [98, 133])
   assert.equal(new Set(f.rows.map(r => r.pr)).size, f.rows.length)
 })
 
@@ -183,6 +154,6 @@ test('serialize: go rows keep the old bytes; failed and sentBack are written one
   assert.deepEqual(JSON.parse(text).sentBack, [{ n: 3, ts: 't3' }])
 })
 
-test('loop-station-refresh.yml watches first-reviews.json', () => {
-  assert.match(wf('loop-station-refresh.yml'), /paths:[\s\S]*- writeups\/loop-station\/first-reviews\.json/)
+test('loop-station-refresh.yml watches epic-blocks.json', () => {
+  assert.match(wf('loop-station-refresh.yml'), /paths:[\s\S]*- writeups\/loop-station\/epic-blocks\.json/)
 })

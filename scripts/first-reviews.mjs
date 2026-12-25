@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // first-reviews.mjs — save the first build-review answer of every PR (#5559).
 //
-// Rule: a PR counts once, by the first `go` or `no-go` our bots gave it, in the week of that
-// answer. `needs-owner` is skipped (the next answer counts). A week is shown only when all of it
-// has been read (it ended before `readUntil`).
+// Rule: a PR counts once, by the first `go` or `no-go` our bots gave it, at the time of that
+// answer. `needs-owner` is skipped (the next answer counts). `scripts/epic-blocks.mjs` puts each
+// answer in the period of 10 finished epics its time falls in (#5682, #5683).
 //
 // Reads the repo's issue comments sorted by update time, oldest first, from one day before the
 // file's `readUntil` (from 2026-10-26 without a file). Paging continues with `since` = the last
@@ -20,12 +20,9 @@ import { fileURLToPath } from 'node:url'
 import { markerValue } from './lib/marker.mjs'
 import { byPipelineBot } from './lib/pipeline-author.mjs'
 import { VERDICT_RE } from './lib/build-review-rounds.mjs'
-import { isoWeek } from './metrics/rollup.mjs'
 import { isOwner } from './lib/owner.mjs'
 import { readSince, PAGE } from './lib/read-since.mjs'
 
-const START = Date.parse('2026-11-02T00:00:00Z') // first full week with build reviews
-const WEEK = 7 * 864e5
 const FIRST_SINCE = '2026-10-26T00:00:00Z'
 const ITEM_RE = /^\s*-\s+(✅|❌)\s+\*\*([1-7])\.\s/
 const WORKER = /^\s*\*\*Worker:\*\*/m
@@ -75,22 +72,6 @@ export function firstReviews(comments = [], knownRows = []) {
     rows.push(failed.length ? { pr, ts: c.created_at, verdict, failed } : { pr, ts: c.created_at, verdict })
   }
   return rows
-}
-
-/** PURE. Full weeks (Mon–Sun UTC) from 2 Nov 2026 that ended before `readUntil`, oldest first. */
-export function weeklyFirstReviews({ readUntil, rows = [] }) {
-  const until = Date.parse(readUntil)
-  const out = []
-  for (let m = START; m + WEEK <= until; m += WEEK) {
-    const inWeek = rows.filter(r => { const t = Date.parse(r.ts); return t >= m && t < m + WEEK })
-    out.push({
-      week: isoWeek(m),
-      from: new Date(m).toISOString().slice(0, 10),
-      reviewed: inWeek.length,
-      approved: inWeek.filter(r => r.verdict === 'go').length,
-    })
-  }
-  return out
 }
 
 const defaultGh = (path) =>
