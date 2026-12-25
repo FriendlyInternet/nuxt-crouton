@@ -305,7 +305,7 @@ describe('block button tap (#5688)', () => {
   })
 
   // covers: T7
-  it('(T7) only the published path opens: inert does nothing, a `width` draws no button and provides null', async () => {
+  it('(T7) only the published path opens: inert does nothing, a `width` provides null', async () => {
     // (a) published but inert: the button is drawn, the tap does nothing and emits nothing.
     width.value = 300
     const inert = mount(LayoutResponsiveRenderer, { props: { tree: buttonTree(), interactive: false, inertBlocks: true }, global })
@@ -319,7 +319,8 @@ describe('block button tap (#5688)', () => {
     inert.unmount()
 
     // (b) editor frame (`width` given; `interactive: false` so the stubbed splitter isn't
-    // used): no button at all; a block reads the key as null.
+    // used): since #5689 the frame draws the button too, but a tap opens nothing and emits
+    // nothing; at a width where it is a block, the block reads the key as null.
     const frameTree: LayoutTree = {
       renderer: 'panes',
       root: split(p('p1', 'one'), { type: 'leaf', blockId: 'probe', id: 'p2' }),
@@ -327,10 +328,20 @@ describe('block button tap (#5688)', () => {
     }
     const frame = mount(LayoutResponsiveRenderer, { props: { tree: frameTree, width: 300, interactive: false }, global })
     await flush()
-    expect(frame.find('[data-crouton-button]').exists()).toBe(false)
-    expect(frame.find('.probe-block').exists()).toBe(true)
-    expect(probeValue).toBeNull()
+    const frameBtn = frame.find('[data-crouton-button] button')
+    expect(frameBtn.exists()).toBe(true)
+    await frameBtn.trigger('click')
+    await flush()
+    expect(vm(frame).openLeaf).toBeNull()
+    expect(stack.openBlockPanel).toHaveBeenCalledTimes(0)
+    expect(frame.emitted('expand')).toBeUndefined()
     frame.unmount()
+    const wide = mount(LayoutResponsiveRenderer, { props: { tree: frameTree, width: 600, interactive: false }, global })
+    await flush()
+    expect(wide.find('[data-crouton-button]').exists()).toBe(false)
+    expect(wide.find('.probe-block').exists()).toBe(true)
+    expect(probeValue).toBeNull()
+    wide.unmount()
 
     // (c) the same tree published, not inert → the tap opens it.
     const live = mount(LayoutResponsiveRenderer, { props: { tree: buttonTree(), interactive: false }, global })
