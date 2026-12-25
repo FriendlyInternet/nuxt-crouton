@@ -255,3 +255,22 @@ describe('POST /api/cards/sync', () => {
     expect(fileUrls.some(u => u.includes('page=2'))).toBe(true)
   })
 })
+
+// T3 (#5736): only a run that reaches runCardsSync writes the read-at record.
+describe('POST /api/cards/sync — read-at record', () => {
+  // covers: T3
+  it('a throttled call answers throttled and writes no read-at record', async () => {
+    await kv.setItem('cards-sync:last:team1', Date.now())
+    const r = await run()
+    expect(r.body).toMatchObject({ throttled: true })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(await kv.getItem('cards-sync:finished:team1')).toBeNull()
+  })
+
+  // covers: T3
+  it('an unthrottled call writes the record', async () => {
+    const r = await run()
+    expect(r.body.throttled).toBeUndefined()
+    expect(await kv.getItem('cards-sync:finished:team1')).toMatchObject({ ok: true, problems: null })
+  })
+})

@@ -3,6 +3,7 @@
 // "Due" has one definition: `dueJobs` (clock-jobs.ts). lastDue / nextDue walk 10-minute slots with it.
 import { dueJobs, type ClockJob } from './clock-jobs'
 import type { CardsSyncRecord } from './cards-sync-clock'
+import { READ_FRESH_MS } from '../../shared/read-at'
 
 const SLOT_MS = 10 * 60_000
 /** A clock run must be created within this long after the slot start; also the grace before "missed". */
@@ -172,7 +173,7 @@ export function unknownStatus(job: ClockJob, now: Date, error: string): JobStatu
 export const CARDS_SYNC_SINCE = '2026-11-19T16:00:00Z'
 const SYNC_SLOT_MS = 30 * 60_000
 /** A clock sync record older than this is a miss (one :00/:30 slot + 10 min of grace). */
-const SYNC_FRESH_MS = 40 * 60_000
+const SYNC_FRESH_MS = READ_FRESH_MS
 
 /**
  * The Clock tab's 14th row: the inbox stuck check, built from the clock sync's KV record
