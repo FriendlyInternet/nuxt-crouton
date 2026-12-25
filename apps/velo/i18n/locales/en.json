@@ -12,5 +12,8 @@
     "revoke": "Revoke",
     "revokeFailed": "Revoking failed",
     "loadFailed": "Could not load your connections"
+  },
+  "todayDate": {
+    "label": "Today"
   }
 }
