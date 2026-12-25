@@ -4,12 +4,12 @@
   <UModal
     v-for="(state, index) in modalStates"
     :key="state.id"
-    v-model:open="state.isOpen"
+    :open="state.isOpen"
     :title="getFormTitle(state)"
     :description="getFormDescription(state)"
     size="lg"
     :ui="{ body: 'p-3 sm:p-4 [--crouton-panel-pad:0.75rem] sm:[--crouton-panel-pad:1rem]' }"
-    @update:open="(val: boolean) => handleClose(state.id, val)"
+    @update:open="(val: boolean) => requestClose(state, val)"
     @after:leave="() => handleAfterLeave(state.id)"
   >
     <template #actions>
@@ -39,15 +39,20 @@
         class="h-full w-full"
       />
 
-      <CroutonFormDynamicLoader
+      <FormGuardScope
         v-else
-        :key="`${state.collection}-${state.action}-${state.activeItem?.id || 'new'}-${state.id}`"
-        :collection="state.collection ?? undefined"
-        :loading="state.loading"
-        :action="state.action"
-        :items="state.items"
-        :active-item="state.activeItem"
-      />
+        :state-id="state.id"
+        :label="getFormTitle(state)"
+      >
+        <CroutonFormDynamicLoader
+          :key="`${state.collection}-${state.action}-${state.activeItem?.id || 'new'}-${state.id}`"
+          :collection="state.collection ?? undefined"
+          :loading="state.loading"
+          :action="state.action"
+          :items="state.items"
+          :active-item="state.activeItem"
+        />
+      </FormGuardScope>
     </template>
   </UModal>
 
@@ -95,11 +100,13 @@
   </UModal>
 
   <!-- Side-panel record forms — the shared CroutonPanel (#5047). Panel owns the
-       look, the expand and ✕ buttons; ✕/Esc set isOpen=false, after:leave removes it. -->
+       look, the expand and ✕ buttons; ✕/Esc/outside tap ask requestClose (#5712),
+       after:leave removes it. -->
   <CroutonPanel
     v-for="state in slideoverStates"
     :key="state.id"
-    v-model:open="state.isOpen"
+    :open="state.isOpen"
+    @update:open="(val: boolean | undefined) => requestClose(state, !!val)"
     v-model:expanded="state.isExpanded"
     :title="getFormTitle(state)"
     :description="getFormDescription(state)"
@@ -148,15 +155,20 @@
           v-if="state.loading !== 'notLoading'"
           class="h-full w-full"
         />
-        <CroutonFormDynamicLoader
+        <FormGuardScope
           v-else
-          :key="`${state.collection}-${state.action}-${state.activeItem?.id || 'new'}-${state.id}`"
-          :collection="state.collection"
-          :loading="state.loading"
-          :action="state.action"
-          :items="state.items"
-          :active-item="state.activeItem"
-        />
+          :state-id="state.id"
+          :label="getFormTitle(state)"
+        >
+          <CroutonFormDynamicLoader
+            :key="`${state.collection}-${state.action}-${state.activeItem?.id || 'new'}-${state.id}`"
+            :collection="state.collection"
+            :loading="state.loading"
+            :action="state.action"
+            :items="state.items"
+            :active-item="state.activeItem"
+          />
+        </FormGuardScope>
       </div>
     </template>
   </CroutonPanel>
@@ -181,7 +193,9 @@
 </template>
 
 <script setup lang="ts">
+import { defineComponent, onBeforeUnmount, provide } from 'vue'
 import type { CroutonState } from '../composables/useCrouton'
+import { recordFormGuardKey, type RecordFormGuard } from '../utils/record-form-guard'
 
 // Use the composables - destructure only needed properties
 const { croutonStates, close, closeAll, removeState } = useCrouton()
@@ -247,7 +261,46 @@ const getFormTitle = (state: CroutonState): string => {
 const getFormDescription = (state: CroutonState): string =>
   t(`form.descriptions.${state.action || 'manage'}`, { collection: getCollectionName(state.collection) })
 
-// Simple close handler for modals/dialogs
+// Leave guards of the open modal / side-panel forms, by state id (#5712). Each form's
+// CroutonFormActionButton registers its own through the FormGuardScope around it.
+const guards = new Map<string, RecordFormGuard>()
+
+const FormGuardScope = defineComponent({
+  name: 'CroutonFormGuardScope',
+  props: {
+    stateId: { type: String, required: true },
+    label: { type: String, default: '' }
+  },
+  setup(props, { slots }) {
+    provide(recordFormGuardKey, {
+      label: () => props.label,
+      register: (guard) => {
+        if (guard) guards.set(props.stateId, guard)
+        else guards.delete(props.stateId)
+      }
+    })
+    onBeforeUnmount(() => { guards.delete(props.stateId) })
+    return () => slots.default?.()
+  }
+})
+
+// A close made by the person (✕, Esc, outside tap) on a modal or side panel: a form with
+// touched changes asks first; close()/closeAll() from code set isOpen directly and never ask.
+// `closing` stops a second ✕ during the ask from running the answer (e.g. save) twice.
+const closing = new Set<string>()
+async function requestClose(state: CroutonState, open: boolean): Promise<void> {
+  if (open || closing.has(state.id)) return
+  const guard = guards.get(state.id)
+  closing.add(state.id)
+  try {
+    if (guard && !(await guard.confirmLeave())) return
+  } finally {
+    closing.delete(state.id)
+  }
+  state.isOpen = false
+}
+
+// Simple close handler for dialogs (delete only)
 const handleClose = (stateId: string, isOpen: boolean): void => {
   if (!isOpen) {
     const state = croutonStates.value.find(s => s.id === stateId)
