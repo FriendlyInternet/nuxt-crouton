@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// The dashboard: Apps · To test · Decisions · Changelog · Clock · Pipeline. The page fetches and owns the filter
+// The dashboard: Apps · To test · Decisions · Changelog · Clock · Pipeline · Map. The page fetches and owns the filter
 // state (so it survives switching tabs); each tab is its own component in components/dashboard/.
 import { sortClockRows } from '~/utils/dashboard'
 import { REREAD_MS, rereadDue } from '~/utils/inbox-core'
-import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, OpenQuestion, ToTestGroup, ToTestItem } from '~/utils/dashboard'
+import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, MapViewNode, OpenQuestion, ToTestGroup, ToTestItem } from '~/utils/dashboard'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -13,7 +13,8 @@ const TABS = [
   { label: 'Decisions', slot: 'decisions', icon: 'i-lucide-scale' },
   { label: 'Changelog', slot: 'changelog', icon: 'i-lucide-list' },
   { label: 'Clock', slot: 'clock', icon: 'i-lucide-clock' },
-  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' }
+  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' },
+  { label: 'Map', slot: 'map', icon: 'i-lucide-map' }
 ]
 // On a phone (below sm) the tabs show their icon only, plus the label on the selected tab.
 const activeTab = ref('apps')
@@ -37,14 +38,19 @@ const boardRows = computed(() => boardRes.value?.data ?? [])
 const boardUpdatedAt = ref<number | null>(null)
 watch(boardRes, () => { boardUpdatedAt.value = Date.now() })
 onMounted(() => { if (boardRes.value) boardUpdatedAt.value = Date.now() })
+// --- Map (#5749) --- same 30 s re-read as the board (KV + D1 only, no GitHub).
+const { data: mapRes, status: mapStatus, refresh: refreshMap } = await useFetch<{ data: { nodes: MapViewNode[], updatedAt: string | null } | null, error: string | null }>('/api/status/map', { lazy: true })
+const mapNodes = computed(() => mapRes.value?.data?.nodes ?? null)
+
 const visibility = useDocumentVisibility()
-function rereadBoard() {
-  if (!rereadDue({ visible: visibility.value === 'visible', busy: boardStatus.value === 'pending' })) return
-  refreshBoard()
+function reread() {
+  const visible = visibility.value === 'visible'
+  if (rereadDue({ visible, busy: boardStatus.value === 'pending' })) refreshBoard()
+  if (rereadDue({ visible, busy: mapStatus.value === 'pending' })) refreshMap()
 }
-useIntervalFn(rereadBoard, REREAD_MS)
+useIntervalFn(reread, REREAD_MS)
 watch(visibility, (v) => {
-  if (v === 'visible') rereadBoard()
+  if (v === 'visible') reread()
 })
 
 // --- Apps ---
@@ -113,6 +119,9 @@ const filteredRows = computed(() => {
       </template>
       <template #pipeline>
         <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :updated-at="boardUpdatedAt" />
+      </template>
+      <template #map>
+        <DashboardMapTab :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
       </template>
     </UTabs>
   </UContainer>

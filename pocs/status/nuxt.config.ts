@@ -10,7 +10,10 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
-  extends: ['@fyit/crouton-core', '@fyit/crouton-i18n', '@fyit/crouton-email', '@fyit/crouton-mcp-toolkit', './layers/inbox', './layers/pipeline'],
+  // crouton-flow draws the Map tab (#5749, CroutonFlow in ephemeral mode). It pulls in crouton-collab;
+  // live sync stays off because this app doesn't opt in. It also brings its admin Flows page + API,
+  // whose `flow_configs` table is in this app's migrations for that reason.
+  extends: ['@fyit/crouton-core', '@fyit/crouton-i18n', '@fyit/crouton-email', '@fyit/crouton-mcp-toolkit', '@fyit/crouton-flow', './layers/inbox', './layers/pipeline'],
 
   // Connector for Claude (#4715): only the status app's own tools, at <origin>/mcp,
   // behind Claude's sign-in (croutonAuth.mcpOAuth below), scope `status` (#5652). Tools: server/mcp-status/.
