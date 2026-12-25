@@ -23,23 +23,34 @@ export const CARD_MARKER = '<!-- test-card -->'
  *                             deployed staging sha (#4039)
  *   fixClosedAt: string|null  (status:failed only) ISO close time of that fix issue; a card newer
  *                             than it means the re-test card was already posted
+ *   pendingSteps: number      unfinished steps (pendingDetail); > 0 holds the first card (#5714)
+ *   pendingReason: string     its reason, shown in the log
  */
-export function decideTestCard({ subIssues = [], labels = [], comments = [], deployed = false, fixDeployed = false, fixClosedAt = null } = {}) {
+export function decideTestCard({ subIssues = [], labels = [], comments = [], deployed = false, fixDeployed = false, fixClosedAt = null, pendingSteps = 0, pendingReason = '' } = {}) {
   if (labels.includes('status:to-test')) return { post: false, reason: 'already status:to-test' }
-  if (labels.includes('status:failed')) {
-    const openKids = subIssues.filter(s => s.state !== 'closed').length
-    if (openKids > 0) return { post: false, reason: `not ok fix still open — ${openKids} child issue(s) open` }
-    if (fixClosedAt && comments.some(c => (c.body || '').includes(CARD_MARKER) && Date.parse(c.created_at) > Date.parse(fixClosedAt))) {
-      return { post: false, reason: 'fresh card already posted for this fix' }
-    }
-    if (!fixDeployed) return { post: false, reason: 'not ok fix not on staging yet' }
-    return { post: true, reason: 'fix landed after a not ok — fresh card', retest: true }
+  if (labels.includes('status:failed')) return decideRetestCard({ subIssues, comments, fixDeployed, fixClosedAt })
+  return decideNewCard({ subIssues, labels, comments, deployed, pendingSteps, pendingReason })
+}
+
+/** The re-test card after a `not ok` fix (#4039). PURE; called by decideTestCard. */
+function decideRetestCard({ subIssues, comments, fixDeployed, fixClosedAt }) {
+  const openKids = subIssues.filter(s => s.state !== 'closed').length
+  if (openKids > 0) return { post: false, reason: `not ok fix still open — ${openKids} child issue(s) open` }
+  if (fixClosedAt && comments.some(c => (c.body || '').includes(CARD_MARKER) && Date.parse(c.created_at) > Date.parse(fixClosedAt))) {
+    return { post: false, reason: 'fresh card already posted for this fix' }
   }
+  if (!fixDeployed) return { post: false, reason: 'not ok fix not on staging yet' }
+  return { post: true, reason: 'fix landed after a not ok — fresh card', retest: true }
+}
+
+/** The first card for an epic. PURE; called by decideTestCard. */
+function decideNewCard({ subIssues, labels, comments, deployed, pendingSteps, pendingReason }) {
   if (comments.some(c => (c.body || '').includes(CARD_MARKER))) return { post: false, reason: 'card already posted' }
   if (labels.includes('status:verified')) return { post: false, reason: 'already answered' }
   if (subIssues.length === 0) return { post: false, reason: 'epic has no sub-issues' }
   const open = subIssues.filter(s => s.state !== 'closed').length
   if (open > 0) return { post: false, reason: `${open} child issue(s) still open` }
+  if (pendingSteps > 0) return { post: false, reason: pendingReason || `${pendingSteps} step(s) not finished` }
   if (!deployed) return { post: false, reason: 'merged result not on staging yet' }
   return { post: true, reason: `all ${subIssues.length} children closed + deployed to staging` }
 }
