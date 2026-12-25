@@ -7,6 +7,7 @@ import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/
 import { listPageUnsavedChanges, unsavedContentLocales } from '../../utils/page-unsaved'
 import { livePagePreview } from '../../utils/page-preview'
 import { collabContentForSave, planLiveCopyFill, savedForCompare } from '../../utils/live-copy-html'
+import { discardLiveContent } from '../../utils/page-reset'
 import type { Schema } from '@tiptap/pm/model'
 import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
@@ -426,7 +427,8 @@ const unsavedChanges = computed(() => action.value === 'update'
 // Reset to last save (#4743, #5009): settings go back from the snapshot (this form, all
 // locales); when the content was unsaved, the server resets this locale's live room to the
 // saved content. That update reaches this editor too, observeDeep fires, and the
-// dot goes away on its own.
+// dot goes away on its own. A page stored as HTML is refused (409 + the stored text)
+// and converted back here; settings go back only once the text did (#5697).
 // The History unsaved card's Save submits the same form as the toolbar Save (#5025).
 const formRef = ref<{ submit: () => Promise<void> } | null>(null)
 const showThrowAwayConfirm = ref(false)
@@ -444,26 +446,32 @@ async function confirmThrowAway() {
     showThrowAwayConfirm.value = false
     return
   }
-  restoreSettings()
   // Without co-editing there is no live room to reset: put every language's content back here (#5669)
   if (!collabLocalizedContent) restoreContent()
   if (throwAway === 'settings-only') {
+    restoreSettings()
     showThrowAwayConfirm.value = false
     restoredVersion.value = null
     return
   }
   isThrowingAway.value = true
   try {
+    const locale = editingLocale.value
     // A plain string: the typed route map would match it to the GET-only `[...slug]` route
     const url: string = `/api/teams/${getTeamId()}/pages/${props.pageId}/discard-live`
-    await $fetch(url, {
-      method: 'POST',
-      body: { locale: editingLocale.value }
+    const result = await discardLiveContent({
+      locale,
+      post: () => $fetch(url, { method: 'POST', body: { locale } }),
+      schema: () => fillSchema.value,
+      setContentJson: (l, d, f) => collabLocalizedContent.setContentJson(l, d, f),
+      restoreSettings,
     })
-    showThrowAwayConfirm.value = false
-    restoredVersion.value = null
-  } catch {
-    useNotify().error(t('pages.editor.resetToLastSaveFailed'))
+    if (result === 'done') {
+      showThrowAwayConfirm.value = false
+      restoredVersion.value = null
+    } else {
+      useNotify().error(t('pages.editor.resetToLastSaveFailed'))
+    }
   } finally {
     isThrowingAway.value = false
   }

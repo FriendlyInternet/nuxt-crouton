@@ -95,6 +95,22 @@ describe('page-live-source (#3982)', () => {
     expect(await getStoredPageContentForMcp('team_A', 'pA', 'nl')).toEqual({ id: 'pA', locale: 'nl', content: null })
   })
 
+  it('getStoredPageContentForMcp: stored HTML / plain text are marked unreadable with their text (#5697 T2)', async () => {
+    h.rows[0].translations.en = { content: '<p>Old</p>' }
+    h.rows[0].translations.de = { content: 'Just words' }
+    expect(await getStoredPageContentForMcp('team_A', 'pA', 'en')).toEqual({
+      id: 'pA', locale: 'en', content: null, unreadable: true, text: '<p>Old</p>'
+    })
+    expect(await getStoredPageContentForMcp('team_A', 'pA', 'de')).toEqual({
+      id: 'pA', locale: 'de', content: null, unreadable: true, text: 'Just words'
+    })
+    // A JSON doc and no text: exactly today's object, no extra keys
+    const docRead = await getStoredPageContentForMcp('team_A', 'pA', 'fr')
+    expect(Object.keys(docRead!).sort()).toEqual(['content', 'id', 'locale'])
+    const none = await getStoredPageContentForMcp('team_A', 'pA', 'nl')
+    expect(Object.keys(none!).sort()).toEqual(['content', 'id', 'locale'])
+  })
+
   it('listTeamPagesForMcp filters by teamId and lists title/slug per locale', async () => {
     const pages = await listTeamPagesForMcp('team_A')
     expect(h.wheres[0]).toEqual({ op: 'eq', a: 'teamId', b: 'team_A' })
