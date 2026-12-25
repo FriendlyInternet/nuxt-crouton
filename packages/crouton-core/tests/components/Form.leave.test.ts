@@ -33,19 +33,19 @@ const croutonStates = ref<CroutonState[]>([])
 const removeState = (id: string): void => {
   croutonStates.value = croutonStates.value.filter(s => s.id !== id)
 }
-// fallow-ignore-next-line complexity -- a line-for-line copy of useCrouton.ts close(); kept identical on purpose
-const close = (stateId?: string): void => {
-  if (stateId) {
-    const state = croutonStates.value.find(s => s.id === stateId)
-    if (state) state.isOpen = false
-    return
-  }
+const closeById = (stateId: string): void => {
+  const state = croutonStates.value.find(s => s.id === stateId)
+  if (state) state.isOpen = false
+}
+const closeTop = (): void => {
   const top = croutonStates.value[croutonStates.value.length - 1]
-  if (top?.justSaved) {
-    top.justSaved = false
-    return
-  }
-  if (top) top.isOpen = false
+  if (!top) return
+  if (top.justSaved) top.justSaved = false
+  else top.isOpen = false
+}
+const close = (stateId?: string): void => {
+  if (stateId) closeById(stateId)
+  else closeTop()
 }
 
 // ── useOverlay stand-in: one handle for the whole file (the guard keeps it in a module variable) ──
