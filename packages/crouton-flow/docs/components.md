@@ -31,7 +31,7 @@ File: `app/components/Flow.vue`
 | `dataMode` | `FlowDataMode` | `"collection"` | no | Data mode: 'collection' (default) or 'ephemeral' (skip collection mutations) |
 | `savedPositions` | `Record<string, { x: number; y: number; }> \| null` | - | no | Pre-loaded node positions from flow_configs (avoids extra fetch) |
 | `selected` | `string[]` | - | no | Selected node IDs (enables v-model:selected) |
-| `additionalEdges` | `{ id: string; source: string; target: string; }[]` | - | no | Additional edges to render alongside parent-derived edges |
+| `additionalEdges` | `Edge[]` | - | no | Extra edges. Collection mode: rendered alongside parent-derived edges. Ephemeral mode: these are the only edges (replaced as a whole on change; no edge is ever persisted) |
 | `backgroundPatternColor` | `string` | - | no | Color for background dot/line pattern (default: '#aaa') |
 | `defaultNodeComponent` | `Component` | - | no | Explicit component for the default node render path. When set it overrides the by-collection-name resolution (`{Collection}Node`) — the only way a wrapper in this prefixed package (e.g. CroutonFlowSiteFlow's page card) can inject its own node card, since the `CroutonFlow` component prefix makes the by-name lookup unreachable. Ghost nodes still render as ghosts. |
 | `focusBounds` | `{ x: number; y: number; width: number; height: number; } \| null` | - | no | Camera focus: a rectangle (flow coords) to frame — set it to zoom the canvas onto that area (e.g. a node the host is rendering at a specific size), clear it (null/undefined) to fit the whole board. Deterministic (fitBounds) — pass the rect the focused node WILL occupy and the camera frames it without waiting for Vue Flow to re-measure. View transform only. |
