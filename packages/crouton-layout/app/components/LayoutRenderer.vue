@@ -474,7 +474,7 @@ function childButtonItems(i: number): LayoutBlockButtonItem[] {
     for (const b of childButtons(j)) {
       const home = b.tiers.filter(t => !stackName.value || runStart(j, t) === i)
       if (!home.length) continue
-      items.push({ key: `b-${b.key}`, blockId: b.leaf.blockId, class: hideClasses(ctx.id, ctx.plan.tiers.filter(t => !home.includes(t))), style })
+      items.push({ key: `b-${b.key}`, blockId: b.leaf.blockId, leaf: b.leaf, class: hideClasses(ctx.id, ctx.plan.tiers.filter(t => !home.includes(t))), style })
     }
   }
   return items
