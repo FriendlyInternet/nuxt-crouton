@@ -12,8 +12,5 @@
     "revoke": "Révoquer",
     "revokeFailed": "La révocation a échoué",
     "loadFailed": "Impossible de charger vos connexions"
-  },
-  "todayDate": {
-    "label": "Aujourd'hui"
   }
 }
