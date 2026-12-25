@@ -693,6 +693,7 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 | `hideDefaultColumns` | `{ select?: boolean createdAt?: boolean updatedAt?: boolean createdBy?: boolean updatedBy?: boolean presence?: boolean actions?: boolean }` | no |  |
 | `stateless` | `boolean` | no | Stateless mode: no config lookup, no mutations, just renders data |
 | `showCollabPresence` | `boolean \| CollabPresenceConfig` | no | Show collaboration presence badges per row Requires |
+| `emptyText` | `string` | no | Own "nothing here yet" text, replacing the general empty text (table/list/grid/cards). Table: shown only when there are no rows at all; a search with no matches keeps the general text (#5310). |
 
 _Source: `packages/crouton-core/app/types/table.ts`_
 
@@ -768,7 +769,7 @@ _Source: `packages/crouton-core/app/types/table.ts`_
 
 _Source: `packages/crouton-core/app/types/table.ts`_
 
-**Also exported from `packages/crouton-core/app/types/table.ts`:** `CROUTON_ITEM_ACTION_KEY`, `CROUTON_VIEWER_HEADER_KEY`, `CROUTON_TABS_PANEL_KEY`, `layoutPresets`
+**Also exported from `packages/crouton-core/app/types/table.ts`:** `CROUTON_ITEM_ACTION_KEY`, `CROUTON_VIEWER_HEADER_KEY`, `CROUTON_VIEWER_EMPTY_KEY`, `CROUTON_TABS_PANEL_KEY`, `layoutPresets`
 
 ## CroutonTabsVariant
 

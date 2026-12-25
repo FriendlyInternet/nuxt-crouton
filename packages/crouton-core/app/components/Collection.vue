@@ -12,6 +12,7 @@
     :sortable="sortable"
     :stateless="stateless"
     :show-collab-presence="showCollabPresence"
+    :empty-text="ownEmptyText"
     class="h-full"
     @update:page="emit('update:page', $event)"
     @update:page-count="emit('update:pageCount', $event)"
@@ -105,12 +106,20 @@
         v-else
         class="text-center text-muted p-8"
       >
-        <p class="text-lg font-medium">
-          {{ t('collection.noItemsYet') }}
+        <p
+          v-if="ownEmptyText"
+          class="text-lg font-medium"
+        >
+          {{ ownEmptyText }}
         </p>
-        <p class="text-sm mt-1">
-          {{ t('collection.createFirstItem', { collection }) }}
-        </p>
+        <template v-else>
+          <p class="text-lg font-medium">
+            {{ t('collection.noItemsYet') }}
+          </p>
+          <p class="text-sm mt-1">
+            {{ t('collection.createFirstItem', { collection }) }}
+          </p>
+        </template>
       </div>
 
       <!-- Pagination -->
@@ -180,12 +189,20 @@
       v-else
       class="text-center text-muted p-8"
     >
-      <p class="text-lg font-medium">
-        {{ t('collection.noItemsYet') }}
+      <p
+        v-if="ownEmptyText"
+        class="text-lg font-medium"
+      >
+        {{ ownEmptyText }}
       </p>
-      <p class="text-sm mt-1">
-        {{ t('collection.createFirstItem', { collection }) }}
-      </p>
+      <template v-else>
+        <p class="text-lg font-medium">
+          {{ t('collection.noItemsYet') }}
+        </p>
+        <p class="text-sm mt-1">
+          {{ t('collection.createFirstItem', { collection }) }}
+        </p>
+      </template>
     </div>
 
     <!-- Pagination -->
@@ -271,7 +288,7 @@
 <script lang="ts" setup>
 import { computed, resolveComponent, provide, inject, type Component } from 'vue'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
-import { CROUTON_ITEM_ACTION_KEY } from '../types/table'
+import { CROUTON_ITEM_ACTION_KEY, CROUTON_VIEWER_EMPTY_KEY } from '../types/table'
 import { useBreakpoints, breakpointsTailwind, useMounted } from '@vueuse/core'
 import type { ListProps, LayoutType, ResponsiveLayout, layoutPresets, HierarchyConfig, SortableOptions, KanbanConfig, CollabPresenceConfig, GridSize } from '../types/table'
 import { layoutPresets as presets } from '../types/table'
@@ -305,6 +322,15 @@ const props = withDefaults(defineProps<ListProps>(), {
     actions: false
   })
 })
+
+// The one place that decides the "nothing here yet" text (#5310): our own prop, else the
+// enclosing CollectionViewer's — only when it is for this same collection.
+const viewerEmpty = inject(CROUTON_VIEWER_EMPTY_KEY, undefined)
+const ownEmptyText = computed(() =>
+  props.emptyText
+  || (viewerEmpty?.value.collection === props.collection ? viewerEmpty.value.text : undefined)
+  || undefined
+)
 
 const emit = defineEmits<{
   'move': [payload: { id: string; newParentId: string | null; newOrder: number }]

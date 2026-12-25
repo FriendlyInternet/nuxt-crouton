@@ -97,6 +97,7 @@ File: `app/components/Collection.vue`
 | `hideDefaultColumns` | `{ select?: boolean \| undefined; createdAt?: boolean \| undefined; updatedAt?: boolean \| undefined; createdBy?: boolean \| undefined; updatedBy?: boolean \| undefined; presence?: boolean \| undefined; acti…` | `{ select: false, createdAt: false, updatedAt: false, createdBy: false, updatedBy: false, presence: false, actions: false }` | no |  |
 | `stateless` | `boolean` | `false` | no | Stateless mode: no config lookup, no mutations, just renders data |
 | `showCollabPresence` | `boolean \| CollabPresenceConfig` | `false` | no | Show collaboration presence badges per row Requires |
+| `emptyText` | `string` | - | no | Own "nothing here yet" text, replacing the general empty text (table/list/grid/cards). Table: shown only when there are no rows at all; a search with no matches keeps the general text (#5310). |
 
 | Event | Payload |
 | --- | --- |
@@ -121,6 +122,7 @@ File: `app/components/CollectionViewer.vue`
 | --- | --- | --- | --- | --- |
 | `collectionName` | `string` | - | yes |  |
 | `defaultLayout` | `"table" \| "list" \| "grid" \| "cards" \| "tree" \| "kanban" \| "workspace"` | `"table"` | no |  |
+| `emptyText` | `string` | - | no | Own "nothing here yet" text for this collection's list (table/list/grid/cards) — #5310 |
 
 | Slot | Props |
 | --- | --- |

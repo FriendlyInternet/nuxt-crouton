@@ -40,6 +40,7 @@
         v-model:column-visibility="columnVisibility"
         :data="slicedRows"
         :columns="allColumns as any"
+        :empty="emptyText && !rows?.length ? emptyText : undefined"
         class="shrink-0"
         :ui="tableStyles"
       >
