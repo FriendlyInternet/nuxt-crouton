@@ -51,8 +51,9 @@ exact word they reply.
      per-ticket verdicts, add the `tickets:rolling` label; write any missing ticket by hand. A rolling
      epic counts as finished (epic→main PR, postmortem) only when every step has a closed ticket.
      An epic whose own text has a steps heading (`## Steps …`) with a numbered list also waits until
-     it has at least as many sub-issues as listed steps (strike a dropped step through, or close it
-     with `/close-epic`) (#4936).
+     every listed step is covered: a sub-issue marked `step=<k>` covers step k once, `step=none` and
+     split tickets cover none, and an unmarked sub-issue counts as one (strike a dropped step
+     through, or close it with `/close-epic`) (#4936, #5720).
      The issue-close job finds the epic from the closed ticket's pipeline line, else from GitHub's
      parent link (nearest open parent with an `epic/<n>-*` branch, same rule as the worker), else
      the ticket's own number (`scripts/epic-ready-pr.mjs`).
