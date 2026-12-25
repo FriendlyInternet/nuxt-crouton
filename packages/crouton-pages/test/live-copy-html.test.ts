@@ -156,6 +156,13 @@ describe('source guard — T5 (#5660)', () => {
     expect(src).toContain('CroutonPagesEditorSchemaProbe')
     expect(src).not.toContain('JSON.parse(data.content)')
   })
+  it('the "not saved" baseline is converted and Reset goes through discardLiveContent (#5669 + #5660, #5697 T6)', () => {
+    const src = read('../app/components/Workspace/Editor.vue')
+    expect(src).toContain('unsavedContentLocales(')
+    expect(src).toMatch(/savedForCompare\(saved\[loc\], fillSchema\.value\)/)
+    expect(src).toContain('discardLiveContent(')
+    expect(src).toContain("from '../../utils/page-reset'")
+  })
   it('the content editor and the schema probe share one extension list', () => {
     expect(read('../app/components/Editor/BlockEditorWithPreview.vue')).toContain('usePageBlockExtensions()')
     expect(read('../app/components/Editor/SchemaProbe.vue')).toContain('usePageBlockExtensions()')

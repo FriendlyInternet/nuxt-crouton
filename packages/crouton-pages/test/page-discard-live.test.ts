@@ -194,6 +194,32 @@ describe('POST discard-live — throw away on page P, locale L (#4743 T2)', () =
   })
 })
 
+describe('POST discard-live — a page stored as HTML (#5697 T1)', () => {
+  it('refuses with 409 carrying the stored text; the live copy is left as it was', async () => {
+    h.rows[0].translations.en.content = '<p>Old stored text</p>'
+    const before = json(roomP, 'content-en')
+    await expect(call('P', 'en')).rejects.toMatchObject({
+      status: 409,
+      data: { locale: 'en', content: '<p>Old stored text</p>' }
+    })
+    expect(json(roomP, 'content-en')).toEqual(before)
+    expect(h.roomCalls).toEqual([])
+    expect(h.dbWrites).toEqual([])
+  })
+
+  it('plain text is refused the same way', async () => {
+    h.rows[0].translations.en.content = 'Just words'
+    await expect(call('P', 'en')).rejects.toMatchObject({ status: 409, data: { content: 'Just words' } })
+    expect(h.roomCalls).toEqual([])
+  })
+
+  it('no stored text still empties the live copy, as before', async () => {
+    h.rows[0].translations.en.content = ''
+    await expect(call('P', 'en')).resolves.toEqual({ data: { pageId: 'P', locale: 'en' }, error: null })
+    expect(json(roomP, 'content-en')).toEqual({ type: 'doc', content: [] })
+  })
+})
+
 describe('POST discard-live — refused without edit access, nothing changes (#4743 T3)', () => {
   it('a plain member (no pages:edit) → 403', async () => {
     h.role = 'member'
