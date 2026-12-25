@@ -132,11 +132,13 @@
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 import { collectionForms } from '#build/crouton-collection-forms.mjs'
 import type { CroutonItemAction, PageHeaderAction } from '../types/table'
-import { CROUTON_VIEWER_HEADER_KEY } from '../types/table'
+import { CROUTON_VIEWER_EMPTY_KEY, CROUTON_VIEWER_HEADER_KEY } from '../types/table'
 
 interface Props {
   collectionName: string
   defaultLayout?: 'table' | 'list' | 'grid' | 'cards' | 'tree' | 'kanban' | 'workspace'
+  /** Own "nothing here yet" text for this collection's list (table/list/grid/cards) — #5310 */
+  emptyText?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -178,6 +180,8 @@ const showInlineEditor = computed(() =>
 provideSelectionItemActions(() => props.collectionName, selections)
 // The viewer's bar owns title + actions, so TableHeader draws nothing (#4636, #4749)
 provide(CROUTON_VIEWER_HEADER_KEY, true)
+// The generated List sits between us and CroutonCollection, so the empty text goes down by provide (#5310)
+provide(CROUTON_VIEWER_EMPTY_KEY, computed(() => ({ collection: props.collectionName, text: props.emptyText })))
 const handleItemAction: CroutonItemAction = (action, ids, initialData) => selection.value.act(action, ids, initialData)
 
 const headerActions = computed<PageHeaderAction[]>(() => [

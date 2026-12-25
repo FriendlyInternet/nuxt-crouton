@@ -65,7 +65,8 @@ export default defineNuxtConfig({
 | `app/app.vue` | Root app; `titleTemplate` = "<page> \| <site.name>" from `useSiteConfig()` (bare page title when no `site.name`; never the team slug, #4421); mounts `LazyCroutonForm` only while `croutonStates` is non-empty, so visitors never download the form container (#4429) |
 | `modules/editor-no-prefetch.ts` | Build-only: finds client chunks holding editor (TipTap/ProseMirror) or live-sync (Yjs) code and turns their `<link rel="prefetch">` off in `build:manifest`, so visitors don't download them when the page goes idle (#4429). Preload and on-demand loading are untouched |
 | `modules/hub-schema-chunks.ts` | Copies every `.mjs` NuxtHub writes to `<buildDir>/hub/db` (except `schema.mjs`, which NuxtHub copies) into `node_modules/@nuxthub/db`, then fails naming any `./` import still missing — NuxtHub copies only `schema.mjs`, so a split schema crashed the first start after `generate` and clean builds (#5597). Delete once `@nuxthub/core` copies all its files |
-| `app/components/Collection.vue` | Multi-layout display (table, list, grid, tree, kanban) |
+| `app/components/Collection.vue` | Multi-layout display (table, list, grid, tree, kanban); `emptyText` (or the enclosing `CollectionViewer`'s, same collection only) replaces the general empty text in table/list/grid/cards — in table only when there are no rows at all, a search with no matches keeps the general text (#5310) |
+| `app/components/CollectionViewer.vue` | `CroutonCollectionViewer` — a collection's admin page: `CroutonPageHeader`, layout switch, the generated List, inline editor. Props: `collectionName`, `defaultLayout?`, `emptyText?` (own "nothing here yet" text, passed down to its `CroutonCollection` via `CROUTON_VIEWER_EMPTY_KEY`, #5310) |
 | `app/components/Kanban.vue` | `CroutonKanban` — kanban layout (one `CroutonKanbanColumn` per group, SortableJS drag). `readonly` (default off, #4348): no dragging, no `move`, no Edit/Delete on default cards; clicks still emit `select` |
 | `app/components/FormRepeater.vue` | `CroutonFormRepeater` — repeatable rows (SortableJS drag). Each row has a ⋮ menu with Move up / Move down / Remove; drag and menu share one `moveItem`, focus returns to the moved row's menu, and a hidden `aria-live` line announces the new position (#4470) |
 | `app/components/CollectionSkeleton.vue` | `CroutonCollectionSkeleton` — layout-aware shimmer (table/list/grid) used as the `<Suspense>` fallback in `CollectionViewer` so the viewer reveals the populated result at once instead of flashing a loader + filling in row-by-row |
@@ -507,6 +508,9 @@ mode its editor panel registers as the on-screen editor.
 All child components (Table, DefaultCard, RedirectsCard, KanbanColumn, Detail, ItemCardMini, TableHeader)
 inject this handler instead of calling `crouton.open()` directly. This allows the container type
 to be changed without modifying any layout component.
+
+It also provides `CROUTON_VIEWER_EMPTY_KEY` (`{ collection, text }` from its `emptyText` prop); `CroutonCollection`
+uses the text only when the collection matches (#5310).
 
 Components fall back to `crouton.open()` when used outside CollectionViewer (no inject available).
 Delete actions always use modal overlay regardless of container type.

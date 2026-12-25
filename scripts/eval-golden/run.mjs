@@ -13,10 +13,12 @@
 //     --harness pi --report-path writeups/reports/golden-reports-only.md
 //
 //   node scripts/eval-golden/run.mjs --task small-crud --model ollama/qwen2.5-coder \
-//     --harness pi --playwright-report playwright-report/report.json
+//     --harness pi --playwright-report playwright-report/report.json --fixture-dir fixtures/minimal
 //
 //   node scripts/eval-golden/run.mjs --task scaffold --model anthropic/claude-haiku-4-5 \
 //     --harness pi --scaffold-dir /tmp/golden-scaffold
+//
+//   Every artifact path the task reads is required — a missing one is a FAIL (no root fallback).
 //
 //   --dry-run   run the check and print the verdict, but don't append to the ledger.
 //   --ledger    override the ledger path (passed through to append.mjs).
@@ -58,9 +60,9 @@ if (!task) {
 }
 
 const ctx = {
-  root: ROOT,
   reportPath: args['report-path'] ? resolve(process.cwd(), String(args['report-path'])) : undefined,
   playwrightReport: args['playwright-report'] ? resolve(process.cwd(), String(args['playwright-report'])) : undefined,
+  fixtureDir: args['fixture-dir'] ? resolve(process.cwd(), String(args['fixture-dir'])) : undefined,
   scaffoldDir: args['scaffold-dir'] ? String(args['scaffold-dir']) : undefined,
 }
 
