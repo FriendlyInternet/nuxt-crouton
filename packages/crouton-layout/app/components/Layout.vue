@@ -42,9 +42,10 @@ import {
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
-import { editEverySize, pointsOf, rewriteUnchanged } from '../utils/layout-sizes'
+import { editEverySize, pointsOf, rewriteUnchanged, setShownAs } from '../utils/layout-sizes'
+import { isLeafButton, isLeafCollapsed } from '../utils/layout-responsive'
 import { startWidth } from '../utils/layout-start-width'
-import { WIDTH_BASE, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
+import { WIDTH_BASE, WIDTH_MIN, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
 import LayoutWidthSlider from './LayoutWidthSlider.vue'
 import LayoutPointControls from './LayoutPointControls.vue'
 import { collectDrawnLayoutStores, liftNestedSources, withDefaultSource } from '../utils/layout-sources'
@@ -294,6 +295,8 @@ const editApi: LayoutEditApi = {
   selectedPath,
   // The blocks folded at the shown width: their panes stay drawn with a badge.
   folded: computed(() => resolved.value.collapsed),
+  // The pane ids / block ids drawn as a button at the shown width (#5735).
+  buttons: computed(() => resolved.value.buttons),
   drop(path, blockId, edge) {
     // A new block makes the splitter reflow; that is not a drag.
     ignoreReflow()
@@ -467,6 +470,42 @@ function moveSelectedTo(source: string) {
   ignoreReflow()
   applyEdit(setLeafSource(root.value, parsePathKey(selectedPath.value), source))
 }
+// ---- Block or button at this size (#5735) ----------------------------------
+/** The widths the choice counts for: the base, up to the edit width, or from the point below. */
+const shownRangeText = computed(() => {
+  if (editWidth.value >= WIDTH_BASE) return t('layout.block.shownRangeBase')
+  return range.value.from === WIDTH_MIN
+    ? t('layout.block.shownRangeTo', { to: range.value.to })
+    : t('layout.block.shownRangeFromTo', { from: range.value.from, to: range.value.to })
+})
+/** How the selected leaf is shown at the shown width: folded ⇒ neither choice. */
+const shownAs = computed<'block' | 'button' | undefined>(() => {
+  const leaf = selectedLeaf.value
+  if (!leaf) return undefined
+  const c = new Set(resolved.value.collapsed)
+  if (isLeafCollapsed(leaf, c)) return undefined
+  return isLeafButton(leaf, new Set(resolved.value.buttons), c) ? 'button' : 'block'
+})
+const shownItems = computed(() => [
+  { label: t('layout.block.shownBlock'), value: 'block' },
+  { label: t('layout.block.shownButton'), value: 'button' },
+])
+const shownLine = computed(() =>
+  shownAs.value === 'button'
+    ? t('layout.block.shownButtonLine')
+    : shownAs.value === 'block' ? t('layout.block.shownBlockLine') : t('layout.block.shownFoldedLine'),
+)
+/** Choose block or button at the edit width, like a drag; one emit, the selection stays. */
+function setShown(v: string | number) {
+  if (!editorTree.value || selectedPath.value === null) return
+  if (v !== 'block' && v !== 'button') return
+  const next = setShownAs(editorTree.value, parsePathKey(selectedPath.value), editWidth.value, v)
+  if (next === editorTree.value) return
+  // The box is drawn again; that is not a drag.
+  ignoreReflow()
+  emitTree(next)
+}
+
 function startNewGroup() {
   if (!selectedStoreId.value) return
   moveSelectedTo(newGroupSource(root.value, sources.value, selectedStoreId.value))
@@ -751,6 +790,35 @@ watch(storesKey, () => ignoreReflow())
       @update:open="onSheetOpen"
     >
       <div data-testid="config-panel" class="flex flex-col">
+        <!-- At this size (#5735): the leaf as a block or a button at the edit width -->
+        <section
+          v-if="selectedLeaf"
+          data-testid="shown-as-section"
+          class="mb-3 flex flex-col gap-2 border-b border-default pb-3"
+        >
+          <div class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-xs font-semibold uppercase tracking-wide text-muted">{{ t('layout.block.shownAt') }}</span>
+            <span
+              class="text-xs text-muted"
+              data-testid="shown-as-range"
+            >{{ shownRangeText }}</span>
+          </div>
+          <UTabs
+            :items="shownItems"
+            :model-value="shownAs"
+            :content="false"
+            size="xs"
+            data-testid="shown-as-tabs"
+            @update:model-value="setShown"
+          />
+          <p
+            class="text-xs text-muted"
+            data-testid="shown-as-line"
+          >
+            {{ shownLine }}
+          </p>
+        </section>
+
         <!-- Group (#5264): the leaf's source; blocks in one group share one set of data -->
         <section
           v-if="selectedSource"
@@ -858,9 +926,6 @@ watch(storesKey, () => ignoreReflow())
             />
           </UFormField>
         </div>
-        <p v-else-if="selectedLeaf && !selectedSource" class="text-xs text-muted">
-          {{ t('layout.block.noOptions') }}
-        </p>
 
         <USeparator class="my-3" />
         <UButton

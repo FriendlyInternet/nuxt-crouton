@@ -587,7 +587,7 @@ jobs:
         if: needs.changes.outputs.scripts == 'true'
         # lib/ was outside the glob, so its 8 suites never ran in CI (#2608).
         # Loop Station's suites (pi-telemetry feeds the token records) joined in #5503; eval-ledger in #5572.
-        run: node --test scripts/*.test.mjs scripts/lib/*.test.mjs scripts/metrics/*.test.mjs scripts/eval-ledger/*.test.mjs .claude/skills/loop-station/*.test.mjs .claude/skills/loop-station/lib/*.test.mjs
+        run: node --test scripts/*.test.mjs scripts/lib/*.test.mjs scripts/metrics/*.test.mjs scripts/eval-ledger/*.test.mjs scripts/eval-golden/*.test.mjs .claude/skills/loop-station/*.test.mjs .claude/skills/loop-station/lib/*.test.mjs
 
       # (#3452) No `if: IS_CODE` on purpose: a workflow-only PR is the one that grows inline blocks.
       - name: Inline workflow block size (#3452)

@@ -35,6 +35,8 @@ export const gh = {
   openOnly: [] as any[],
   /** #5700: the full open list answers 500. */
   failOpen: false,
+  /** #5736: GitHub is down — every path answers 500. */
+  down: false,
   /** #4501: issue number → its events (default none). */
   events: {} as Record<number, unknown[]>,
   /** #4501: hits for the `in:title "Epic #N:"` merged-epic-PR search. */
@@ -109,6 +111,7 @@ export function resetGh() {
   gh.failList = null
   gh.openOnly = []
   gh.failOpen = false
+  gh.down = false
   gh.events = {}
   gh.epicPrHits = []
   gh.failEpicSearch = false
@@ -215,6 +218,7 @@ const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response]> = [
 /** Fake GitHub as a global `fetch`: answers from ROUTES, 404 otherwise. */
 export const fetchSpy = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
   const url = new URL(String(input))
+  if (gh.down) return json({ message: 'boom' }, 500)
   for (const [re, route] of ROUTES) {
     const m = re.exec(url.pathname)
     if (m) return route(url, m)

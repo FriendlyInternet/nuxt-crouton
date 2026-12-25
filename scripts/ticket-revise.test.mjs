@@ -252,3 +252,27 @@ test('#5122 T6 wiring: ticket-revise.yml posts the epic note through `ticket-rev
   assert.match(yml, /gh issue comment "\$EPIC" --body "\$\(node scripts\/ticket-revise\.mjs note "\$LIST"\)"/)
   assert.doesNotMatch(yml, /printf "\$\{HEAD\}"'🔁 Rewrote/)
 })
+
+test('#5731 T1 a numbered multi-gap FAIL line survives parse → render → findingsFor whole, (1) included', () => {
+  const v = verdictFile({ 1: ['3'] }).replace('- 3: FAIL — evidence for #1 item 3', '- 3: FAIL (1) `foo.mjs:1` wrong (2) bar')
+  const c = renderComment(decide(tickets, v))
+  assert.ok(findingsFor(c, 1).includes('(1) `foo.mjs:1` wrong (2) bar'), findingsFor(c, 1))
+})
+
+test('#5731 T2 validate: the own pipeline line is frozen; quoted examples may only be removed (rule)', () => {
+  const QUOTED = '`<!-- pipeline: epic=… -->`'
+  const old = OLD.replace('- edit `a.mjs`', `- edit \`a.mjs\` (example: ${QUOTED})`)
+  assert.deepEqual(validate(old, OLD), { ok: true, errors: [] }, 'removing a quoted example is fine')
+  const cases = {
+    changed: [old, old.replace('dispatch=work-this -->', 'dispatch=decompose -->'), /marker was changed/],
+    dropped: [old, old.replace(/\n<!-- pipeline:[^>]*-->/, ''), /marker was dropped/],
+    added: [OLD.replace(/\n<!-- pipeline:[^>]*-->/, ''), OLD, /marker was added/],
+    'new quoted example': [OLD, old, /quoted `<!-- pipeline: … -->` example was added or changed/],
+  }
+  for (const [name, [a, b, re]] of Object.entries(cases)) {
+    const r = validate(a, b)
+    assert.equal(r.ok, false, name)
+    assert.equal(r.errors.length, 1, `${name}: ${r.errors.join(' | ')}`)
+    assert.match(r.errors[0], re, name)
+  }
+})

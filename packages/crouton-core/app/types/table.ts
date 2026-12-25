@@ -1,4 +1,4 @@
-import type { InjectionKey } from 'vue'
+import type { ComputedRef, InjectionKey } from 'vue'
 import type { ButtonProps } from '@nuxt/ui'
 
 // Table component types
@@ -40,6 +40,13 @@ export const CROUTON_ITEM_ACTION_KEY: InjectionKey<CroutonItemAction> = Symbol('
  * buttons, so TableHeader renders nothing there. Standalone lists show their own (#4636, #4749).
  */
 export const CROUTON_VIEWER_HEADER_KEY: InjectionKey<boolean> = Symbol('croutonViewerHeader')
+
+/**
+ * Provided by CollectionViewer from its `emptyText` prop: `{ collection, text }`.
+ * CroutonCollection uses `text` as its "nothing here yet" text only when its own
+ * collection matches, so a different collection nested inside keeps the general text (#5310).
+ */
+export const CROUTON_VIEWER_EMPTY_KEY: InjectionKey<ComputedRef<{ collection: string, text?: string }>> = Symbol('croutonViewerEmpty')
 
 /**
  * Provided `true` by CroutonTabsPanel: its top bar already holds the sidebar toggle,
@@ -192,6 +199,11 @@ export interface CollectionProps {
    * Set to true for defaults, or provide CollabPresenceConfig for custom settings
    */
   showCollabPresence?: boolean | CollabPresenceConfig
+  /**
+   * Own "nothing here yet" text, replacing the general empty text (table/list/grid/cards).
+   * Table: shown only when there are no rows at all; a search with no matches keeps the general text (#5310).
+   */
+  emptyText?: string
 }
 
 // Keep aliases for backward compatibility

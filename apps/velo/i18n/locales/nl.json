@@ -12,8 +12,5 @@
     "revoke": "Intrekken",
     "revokeFailed": "Intrekken mislukt",
     "loadFailed": "Kon je verbindingen niet laden"
-  },
-  "todayDate": {
-    "label": "Vandaag"
   }
 }

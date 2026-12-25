@@ -85,6 +85,7 @@ Shared chrome for editor-block NodeViews (#2414): selected border, label row, ed
 | `hideDefaultColumns` | `{ select?: boolean \| undefined; createdAt?: boolean \| undefined; updatedAt?: boolean \| undefined; createdBy?: boolean \| undefined; updatedBy?: boolean \| undefined; presence?: boolean \| undefined; actions?: boolean \| undefined; }` | no |  |
 | `stateless` | `boolean` | no | Stateless mode: no config lookup, no mutations, just renders data |
 | `showCollabPresence` | `boolean \| CollabPresenceConfig` | no | Show collaboration presence badges per row Requires |
+| `emptyText` | `string` | no | Own "nothing here yet" text, replacing the general empty text (table/list/grid/cards). Table: shown only when there are no rows at all; a search with no matches keeps the general text (#5310). |
 
 ## CroutonCollectionSkeleton
 
@@ -101,6 +102,7 @@ CroutonCollectionSkeleton Layout-aware loading placeholder for the collection vi
 | --- | --- | --- | --- |
 | `collectionName` | `string` | yes |  |
 | `defaultLayout` | `"list" \| "grid" \| "table" \| "cards" \| "tree" \| "kanban" \| "workspace"` | no |  |
+| `emptyText` | `string` | no | Own "nothing here yet" text for this collection's list (table/list/grid/cards) — #5310 |
 
 ## CroutonConfirmButton
 
@@ -563,6 +565,7 @@ CroutonSubBar — a thin, presentational secondary bar that sits under a primary
 | `hideDefaultColumns` | `{ select?: boolean \| undefined; createdAt?: boolean \| undefined; updatedAt?: boolean \| undefined; createdBy?: boolean \| undefined; updatedBy?: boolean \| undefined; presence?: boolean \| undefined; actions?: boolean \| undefined; }` | no |  |
 | `stateless` | `boolean` | no | Stateless mode: no config lookup, no mutations, just renders data |
 | `showCollabPresence` | `boolean \| CollabPresenceConfig` | no | Show collaboration presence badges per row Requires |
+| `emptyText` | `string` | no | Own "nothing here yet" text, replacing the general empty text (table/list/grid/cards). Table: shown only when there are no rows at all; a search with no matches keeps the general text (#5310). |
 
 ## CroutonTableActions
 

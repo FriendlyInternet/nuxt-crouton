@@ -102,6 +102,33 @@ export interface BoardRow {
   order: number
 }
 
+/** One issue on the Map tab (mirrors MapViewNode in server/utils/map-core.ts, #5704). */
+export interface MapViewNode {
+  number: number
+  title: string
+  url: string
+  kind: 'epic' | 'ticket'
+  /** The open epic this is a sub-issue of, else null. */
+  parent: number | null
+  /** Set when the parent exists but is closed / not in the open list. */
+  closedParent?: number
+  /** Open issues named on a `Blocked-by:` line. */
+  blockedBy: number[]
+  labels: MapViewLabels
+  /** Epic only: its sub-issues done / total. */
+  progress: MapViewProgress | null
+  chat: string | null
+  chatId: string | null
+  /** False for an issue with no `type:*` and no `epic` label (hidden and counted). */
+  work: boolean
+  stage: BoardRow['column'] | null
+  checksRed: boolean
+  prNumber: number | null
+  prDraft: boolean
+}
+export interface MapViewLabels { parked: boolean, toTest: boolean, blocked: boolean, chore: boolean, area: string | null }
+export interface MapViewProgress { done: number, total: number }
+
 /** How long since `iso`, short: "5 min", "3 h", "2 d"; "" when unknown. */
 export function shortAge(iso: string | null | undefined, now: number = Date.now()): string {
   const t = iso ? Date.parse(iso) : Number.NaN

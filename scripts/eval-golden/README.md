@@ -10,9 +10,9 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 
 | id | category | what a candidate model is asked to do | deterministic check |
 |---|---|---|---|
-| `reports-only` | reports-only | write an a11y report for `fixtures/minimal` to a fixed path, using the report template's required sections | the file exists and has `# `, `## Summary`, `## Findings` |
-| `small-crud` | small-crud | add a field to a fixture collection, regenerate, keep the e2e smoke green | the fixture's Playwright JSON report has 0 failed / ≥1 passed spec |
-| `scaffold` | scaffold | `crouton init` a throwaway single-collection POC | the scaffold dir has `package.json` + `crouton.config.js` + `nuxt.config.ts` |
+| `reports-only` | reports-only | write an a11y report for `fixtures/minimal` to a fixed path, with a `# ` title, a `## Summary` and a `## Findings` section | the file exists and has `# `, `## Summary`, `## Findings` |
+| `small-crud` | small-crud | add a `notes` field to the fixture's `items` collection, regenerate, keep the e2e smoke green | the fixture's Playwright JSON report has 0 failed / ≥1 passed spec, and, under `--fixture-dir`, `notes` is in `schemas/items.json`, in `mainItemsColumns` (useMainItems.ts) and in a `UFormField name="notes"` (_Form.vue) |
+| `scaffold` | scaffold | `crouton init golden-scaffold --out /tmp/golden-scaffold` — judged on files only, no build | the scaffold dir has `package.json` + `crouton.config.js` + `nuxt.config.ts` |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -33,6 +33,7 @@ gather→verify discipline as the rest of the eval-ledger tooling.
    # small-crud (after `pnpm test:e2e` against fixtures/minimal, --reporter=json)
    node scripts/eval-golden/run.mjs --task small-crud \
      --playwright-report playwright-report/report.json \
+     --fixture-dir fixtures/minimal \
      --model ollama/qwen2.5-coder --harness pi
 
    # scaffold
@@ -40,6 +41,8 @@ gather→verify discipline as the rest of the eval-ledger tooling.
      --scaffold-dir /tmp/golden-scaffold \
      --model anthropic/claude-haiku-4-5 --harness pi
    ```
+
+   Every artifact path is required; a missing one is a FAIL (there is no repo-root fallback).
 
 3. **Read the result.** `run.mjs` prints `PASS`/`FAIL` + reason, and (unless
    `--dry-run`) appends a row to the WS6b.1 ledger tagged `flow: golden-<task>` via
@@ -61,7 +64,7 @@ applies)"** for `@pmcp` to add.
 ## Tests
 
 ```bash
-node scripts/eval-golden/tasks.test.mjs   # 11/11, dependency-free
+node --test scripts/eval-golden/*.test.mjs   # run in CI's scripts job
 ```
 
 ## Notes

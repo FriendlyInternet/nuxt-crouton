@@ -105,7 +105,7 @@ export function parsePlanSection(body) {
   if (!['go', 'no-go', 'needs-owner'].includes(stated)) errors.push('plan: Verdict must be go, no-go or needs-owner')
   const items = {}
   for (const line of section(chunk, 'Rubric').split('\n')) {
-    const r = line.match(/^\s*(?:[-*]\s+)?\**(P[1-4])\**[.:)]?\s*[^\n]*?\b(PASS|FAIL)\b\W*(.*)$/i)
+    const r = line.match(/^\s*(?:[-*]\s+)?\**(P[1-4])\**[.:)]?\s*[^\n]*?\b(PASS|FAIL)\b[\s*:.)—–-]*(.*)$/i)
     if (r) items[r[1].toUpperCase()] = { pass: r[2].toUpperCase() === 'PASS', evidence: r[3].replace(/\*\*/g, '').trim() }
   }
   for (const id of PLAN_IDS) {
@@ -134,7 +134,7 @@ export function parseVerdicts(body, { subject = '' } = {}) {
     if (stated === 'plan-wrong' && !why) errors.push(`#${n}: plan-wrong needs a Why section`)
     const items = {}
     for (const line of section(chunk, 'Rubric').split('\n')) {
-      const m = line.match(/^\s*(?:[-*]\s+)?\**(10|[1-9])\**[.:)]?\s*[^\n]*?\b(PASS|FAIL)\b\W*(.*)$/i)
+      const m = line.match(/^\s*(?:[-*]\s+)?\**(10|[1-9])\**[.:)]?\s*[^\n]*?\b(PASS|FAIL)\b[\s*:.)—–-]*(.*)$/i)
       if (m) items[m[1]] = { pass: m[2].toUpperCase() === 'PASS', evidence: m[3].replace(/\*\*/g, '').trim() }
     }
     for (const id of IDS) {

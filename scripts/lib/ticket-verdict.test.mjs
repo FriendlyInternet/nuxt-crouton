@@ -177,3 +177,16 @@ test('T4 (#4353): a Suggested title line is carried through and never changes th
   assert.equal(d.tickets[1].suggestedTitle, '')
   assert.match(renderComment(d), /💡 Suggested title: Cancelling a booking works again/)
 })
+
+test('#5731 T3 a numbered FAIL keeps its first bracket; a missing item is still refused (rule)', () => {
+  const one = fx('clean.verdict.md').split(/(?=^## Ticket #2)/m)[0]
+  const t3 = one.replace('- 3: PASS — single call site checked', '- 3: FAIL — (1) `a` (2) b').replace('go\n### Rubric', 'no-go\n### Rubric')
+  const v = parseVerdicts(t3)
+  assert.equal(v.ok, true, v.errors.join())
+  assert.match(v.tickets[1].items['3'].evidence, /^\(1\) `a`/)
+  const plan = `<!-- ticket-review:v1 -->\n## Plan\n### Verdict\nno-go\n### Rubric\n- P1: FAIL (1) misses x (2) misses y\n- P2: PASS — ok\n- P3: PASS — ok\n- P4: PASS — ok\n`
+  assert.match(parseVerdicts(plan, { subject: 'plan' }).plan.items.P1.evidence, /^\(1\) misses x \(2\) misses y$/)
+  const no9 = t3.replace(/^- 9:.*\n/m, '')
+  assert.equal(parseVerdicts(no9).ok, false)
+  assert.match(parseVerdicts(no9).errors.join(), /rubric item 9 missing/)
+})
