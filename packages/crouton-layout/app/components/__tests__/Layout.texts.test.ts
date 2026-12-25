@@ -171,7 +171,10 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     api().select([])
     await nextTick()
     expect(wrapper.find('[data-testid="config-panel"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Ce bloc n\'a pas de réglages.')
+    // #5735: every leaf has « À cette taille » now, so the no-settings line is gone.
+    expect(wrapper.text()).toContain('À cette taille')
+    expect(wrapper.text()).toContain('Le bloc est affiché dans la mise en page.')
+    expect(wrapper.text()).not.toContain('Ce bloc n\'a pas de réglages.')
     // The sheet's own ✕ carries the label (#5546).
     expect(wrapper.find('[data-stub="slideover"] button[aria-label="Fermer les réglages"]').exists()).toBe(true)
     wrapper.unmount()
@@ -180,13 +183,16 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
   it('T3 — en, nl and fr carry the same layout.block keys; fr makePoint names the width', () => {
     const expected = [
       'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
-      'closeConfig', 'noOptions', 'empty', 'replace', 'unknownBlock', 'remove',
+      'closeConfig', 'empty', 'replace', 'unknownBlock', 'remove',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',
       // saved blocks (#5338)
       'saveAsBlock', 'savedBlock',
       // one width at a time (#5628)
       'widthOwn', 'widthBase', 'widthShown', 'widthScaled', 'widthBaseTag', 'widthPoints', 'sizes', 'makePointLine', 'folded',
+      // block or button at this size (#5735)
+      'shownAt', 'shownBlock', 'shownButton', 'shownBlockLine', 'shownButtonLine', 'shownFoldedLine',
+      'shownRangeTo', 'shownRangeFromTo', 'shownRangeBase',
     ].sort()
     for (const messages of [en, nl, fr] as Messages[]) {
       const block = (messages.layout as Messages).block as Messages
@@ -194,7 +200,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     }
     expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou repliez un bloc pour créer un point d\'arrêt à {width} px')
     expect(lookup(fr as Messages, 'layout.block.widthOwn')).toBe('Votre écran · compte jusqu\'à {width} px')
-    expect(lookup(fr as Messages, 'layout.block.makePointLine')).toBe('Déplacez la ligne pour créer un point d\'arrêt à {width} px')
+    expect(lookup(fr as Messages, 'layout.block.makePointLine')).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à {width} px')
   })
 
   it('T5 — with the real pane, during a drag and for an unknown block, no English shows', async () => {

@@ -37,14 +37,22 @@
       "widthBaseTag": "de basis",
       "widthPoints": "{count} breekpunten",
       "sizes": "Formaten",
-      "makePointLine": "Verschuif de lijn om een breekpunt te maken op {width} px",
+      "makePointLine": "Verschuif de lijn of kies „Knop” om een breekpunt te maken op {width} px",
       "folded": "Ingeklapt",
+      "shownAt": "Op dit formaat",
+      "shownBlock": "Blok",
+      "shownButton": "Knop",
+      "shownBlockLine": "Het blok staat in de indeling.",
+      "shownButtonLine": "Een knop opent het in een paneel.",
+      "shownFoldedLine": "Dit blok is ingeklapt op dit formaat.",
+      "shownRangeTo": "tot {to} px",
+      "shownRangeFromTo": "van {from} tot {to} px",
+      "shownRangeBase": "de basis",
       "clear": "Wissen",
       "blocks": "Blokken",
       "noBlocks": "Geen blokken beschikbaar.",
       "dropHere": "Sleep hier een blok om te beginnen",
       "closeConfig": "Instellingen sluiten",
-      "noOptions": "Dit blok heeft geen instellingen.",
       "group": "Groep",
       "groupName": "Groep {n}",
       "startNewGroup": "Nieuwe groep starten",
@@ -67,7 +75,7 @@
       "error": "Het blok kon niet worden opgeslagen",
       "disabledEmpty": "Voeg eerst een blok toe",
       "disabledAlready": "Dit vak is al een opgeslagen blok",
-      "disabledSizes": "Verwijder eerst de breekpunten en klap ingeklapte blokken uit"
+      "disabledSizes": "Verwijder eerst de breekpunten, klap ingeklapte blokken uit en maak knoppen weer blokken"
     }
   }
 }

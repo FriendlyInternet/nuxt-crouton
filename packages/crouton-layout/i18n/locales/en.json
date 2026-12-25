@@ -37,14 +37,22 @@
       "widthBaseTag": "the base",
       "widthPoints": "{count} breakpoints",
       "sizes": "Sizes",
-      "makePointLine": "Move the line to make a breakpoint at {width} px",
+      "makePointLine": "Move the line or choose “Button” to make a breakpoint at {width} px",
       "folded": "Folded",
+      "shownAt": "At this size",
+      "shownBlock": "Block",
+      "shownButton": "Button",
+      "shownBlockLine": "The block is shown in the layout.",
+      "shownButtonLine": "A button opens it in a panel.",
+      "shownFoldedLine": "This block is folded at this size.",
+      "shownRangeTo": "up to {to} px",
+      "shownRangeFromTo": "from {from} to {to} px",
+      "shownRangeBase": "the base",
       "clear": "Clear",
       "blocks": "Blocks",
       "noBlocks": "No blocks registered.",
       "dropHere": "Drag a block here to start",
       "closeConfig": "Close settings",
-      "noOptions": "This block has no configurable options.",
       "group": "Group",
       "groupName": "Group {n}",
       "startNewGroup": "Start a new group",
@@ -67,7 +75,7 @@
       "error": "Could not save the block",
       "disabledEmpty": "Add a block first",
       "disabledAlready": "This box is already a saved block",
-      "disabledSizes": "Remove the breakpoints and unfold folded blocks first"
+      "disabledSizes": "Remove the breakpoints, unfold folded blocks and turn buttons back into blocks first"
     }
   }
 }
