@@ -2642,6 +2642,9 @@ importers:
 
   pocs/status:
     dependencies:
+      '@fyit/crouton-collab':
+        specifier: workspace:*
+        version: link:../../packages/crouton-collab
       '@fyit/crouton-core':
         specifier: workspace:*
         version: link:../../packages/crouton-core
