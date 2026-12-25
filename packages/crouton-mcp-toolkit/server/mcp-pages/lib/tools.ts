@@ -74,7 +74,7 @@ export interface PagesToolCreateInput extends PagesToolCreateSettings {
 
 export interface PagesToolPageSource {
   listTeamPagesForMcp: (teamId: string) => Promise<unknown[]>
-  getStoredPageContentForMcp: (teamId: string, pageId: string, locale: string) => Promise<{ id: string, locale: string, content: unknown } | null>
+  getStoredPageContentForMcp: (teamId: string, pageId: string, locale: string) => Promise<{ id: string, locale: string, content: unknown, unreadable?: true } | null>
   /** crouton-pages' one write: a NEW draft page (#4193). */
   createPageForMcp: (teamId: string, userId: string, input: PagesToolCreateInput) => Promise<{
     data: { pageId: string } | null
@@ -241,6 +241,8 @@ export function fail(message: string): PagesToolResult {
 export const NO_ACCESS_ERROR = 'Pas accès : connectez-vous via <origin>/mcp'
 const TEAM_NO_ACCESS_ERROR = 'pas accès aux pages de cette équipe'
 const PAGE_NOT_FOUND_ERROR = 'page not found'
+/** The saved text is not in the editor's format (stored HTML / plain text, #5697): read gives no blocks, edits refuse (#5729). */
+export const UNREADABLE_PAGE_NOTE = 'This page has text in another format (stored as HTML). Open it in the page editor and save it once before these tools can read or change it. If the editor shows a warning there, these tools can\'t change this page.'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -459,21 +461,30 @@ export const MARKDOWN_INPUT_TEXT = 'Markdown text instead of blocks: headings, p
  * same deterministic seed the editor runs (#3983), so the two merge into one
  * copy — then apply the edit.
  */
+function seedEmptyLocale(doc: Y.Doc, name: string, stored: unknown, unreadable: boolean): void {
+  if (hasFragmentContent(doc.getXmlFragment(name))) return
+  // Seeding would drop the stored HTML and the edit would replace it (#5729): refuse, write nothing, send no presence.
+  if (unreadable) throw new Error(UNREADABLE_PAGE_NOTE)
+  seedFromStored(doc, name, stored)
+}
+
+function seedFromStored(doc: Y.Doc, name: string, stored: unknown): void {
+  const fragment = doc.getXmlFragment(name)
+  if (fragment.length > 0) fragment.delete(0, fragment.length)
+  const content = parseStored(stored)
+  if (content) seedYFragment(doc, name, content)
+}
+
 async function editLive(
   page: PageContext,
   op: FragmentEditOp,
   deps: PagesToolDeps,
   extra: Record<string, unknown> = {}
 ): Promise<PagesToolResult> {
-  const { ctx, teamId, pageId, locale, stored } = page
+  const { ctx, teamId, pageId, locale, stored, unreadable } = page
   const name = fragmentName(locale)
   const out = await deps.room.updateCollabRoomDoc(roomRef(teamId, ctx, pageId), (doc) => {
-    const fragment = doc.getXmlFragment(name)
-    if (!hasFragmentContent(fragment)) {
-      if (fragment.length > 0) fragment.delete(0, fragment.length)
-      const content = parseStored(stored)
-      if (content) seedYFragment(doc, name, content)
-    }
+    seedEmptyLocale(doc, name, stored, unreadable)
     editYFragment(doc.getXmlFragment(name), op)
   }, { presence: doc => claudePresence(ctx, doc, name, op) })
   if (out.error || !out.doc) return fail(out.error ?? 'live edit failed')
@@ -492,6 +503,8 @@ interface PageContext {
   locale: string
   /** The saved content of that locale (seed source). */
   stored: unknown
+  /** The saved text is not in the editor's format (stored HTML / plain text, #5697). */
+  unreadable: boolean
 }
 
 /**
@@ -525,7 +538,7 @@ async function withPage(
   return withTeam(ctx, args.team, deps, async (access, teamId) => {
     const stored = await deps.pages.getStoredPageContentForMcp(teamId, args.pageId, args.locale)
     if (!stored) return fail(PAGE_NOT_FOUND_ERROR)
-    return run({ ctx: access, teamId, pageId: args.pageId, locale: args.locale, stored: stored.content })
+    return run({ ctx: access, teamId, pageId: args.pageId, locale: args.locale, stored: stored.content, unreadable: stored.unreadable === true })
   })
 }
 
@@ -558,16 +571,22 @@ export async function readPageTool(
   args: { team: string, pageId: string, locale: string },
   deps: PagesToolDeps
 ): Promise<PagesToolResult> {
-  return withPage(ctx, args, deps, async ({ ctx: access, teamId, pageId, locale, stored }) => {
+  return withPage(ctx, args, deps, async ({ ctx: access, teamId, pageId, locale, stored, unreadable }) => {
     const live = await deps.room.readCollabRoomDoc(roomRef(teamId, access, pageId))
     const fragment = live.doc?.getXmlFragment(fragmentName(locale))
     if (fragment && hasFragmentContent(fragment)) {
       const doc = yFragmentToTiptap(fragment)
       return ok({ source: 'live', blocks: blockList(doc), doc })
     }
-    const doc = (parseStored(stored) as { content?: TiptapNode[] } | null) ?? { type: 'doc', content: [] }
-    return ok({ source: 'stored', blocks: blockList(doc), doc, ...(live.error ? { liveError: live.error } : {}) })
+    return ok({ ...storedAnswer(stored, unreadable), ...(live.error ? { liveError: live.error } : {}) })
   })
+}
+
+/** read_page's answer from the saved page; the flag, not `stored === null`, because plain text like "2024" parses to a number (#5729). */
+function storedAnswer(stored: unknown, unreadable: boolean): Record<string, unknown> {
+  if (unreadable) return { source: 'stored', blocks: [], doc: { type: 'doc', content: [] }, note: UNREADABLE_PAGE_NOTE }
+  const doc = (parseStored(stored) as { content?: TiptapNode[] } | null) ?? { type: 'doc', content: [] }
+  return { source: 'stored', blocks: blockList(doc), doc }
 }
 
 export async function editPageTool(

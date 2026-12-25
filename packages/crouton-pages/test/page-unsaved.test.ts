@@ -12,6 +12,12 @@ import * as Y from 'yjs'
 import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
 import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, PAGE_SETTINGS_FIELDS, PAGE_SETTINGS_LOCALE_FIELDS, PAGE_UNSAVED_FIELD_LABELS, pageUnsavedFieldLabelKey, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
 import { usePageRecord } from '../app/composables/usePageRecord'
+import { savedForCompare } from '../app/utils/live-copy-html'
+import { isVersionAlreadySaved } from '../app/utils/page-restore'
+import { contentChanged } from '../server/utils/page-content-save'
+import { Editor, Node } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import type { Schema } from '@tiptap/pm/model'
 import { slugify } from '../../crouton-core/shared/utils/slugify'
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
@@ -91,6 +97,73 @@ describe('canonicalTiptap', () => {
     expect(canonicalTiptap('not json')).toEqual({ type: 'doc' })
     expect(canonicalTiptap(undefined)).toEqual({ type: 'doc' })
     expect(canonicalTiptap({ type: 'paragraph' })).toEqual({ type: 'doc' })
+  })
+})
+
+/**
+ * #5660 browser check T6 — the editor always adds an empty paragraph after a last block
+ * that isn't a paragraph (a list, an image). The live copy has it, the saved text doesn't,
+ * so ONE empty paragraph at the very end is ignored on both sides.
+ */
+describe('isLiveContentUnsaved — the editor\'s trailing empty paragraph (#5660 T6)', () => {
+  const list = { type: 'bulletList', content: [{ type: 'listItem', content: [para(text('Item'))] }] }
+  const image = { type: 'image', attrs: { src: 'a.png' } }
+  /** The live copy of `saved` after the editor appended its trailing empty paragraph. */
+  const liveWithTrailing = (saved: Record<string, any>) => liveOf(doc(...saved.content, { type: 'paragraph' }))
+
+  it('saved ends in a list, live is the same plus one empty paragraph → not unsaved', () => {
+    const saved = doc(para(text('Intro')), list)
+    expect(isLiveContentUnsaved(liveWithTrailing(saved), saved)).toBe(false)
+    expect(isLiveContentUnsaved(liveWithTrailing(saved), JSON.stringify(saved))).toBe(false)
+  })
+
+  it('saved ends in an image, live is the same plus one empty paragraph → not unsaved', () => {
+    const saved = doc(para(text('Intro')), image)
+    expect(isLiveContentUnsaved(liveWithTrailing(saved), saved)).toBe(false)
+  })
+
+  it('stored HTML ending in a list or an image, through savedForCompare → not unsaved', () => {
+    const Image = Node.create({
+      name: 'image', group: 'block', atom: true,
+      addAttributes: () => ({ src: { default: null } }),
+      parseHTML: () => [{ tag: 'img[src]' }],
+      renderHTML: ({ HTMLAttributes }) => ['img', HTMLAttributes],
+    })
+    const editor = new Editor({ extensions: [StarterKit, Image] })
+    try {
+      const schema = editor.schema as unknown as Schema
+      for (const html of ['<p>Intro</p><ul><li><p>Item</p></li></ul>', '<p>Intro</p><img src="a.png">']) {
+        const saved = savedForCompare(html, schema) as Record<string, any>
+        expect(saved.type).toBe('doc')
+        expect(saved.content.at(-1).type).not.toBe('paragraph')
+        expect(isLiveContentUnsaved(liveWithTrailing(saved), saved)).toBe(false)
+      }
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('live has an empty paragraph in the middle that saved doesn\'t → unsaved', () => {
+    const saved = doc(para(text('A')), para(text('B')))
+    expect(isLiveContentUnsaved(liveOf(doc(para(text('A')), { type: 'paragraph' }, para(text('B')))), saved)).toBe(true)
+  })
+
+  it('live has text in the last paragraph that saved doesn\'t → unsaved', () => {
+    const saved = doc(para(text('Intro')), list)
+    expect(isLiveContentUnsaved(liveOf(doc(para(text('Intro')), list, para(text('More')))), saved)).toBe(true)
+  })
+
+  it('two empty paragraphs at the end vs none → unsaved (only one is ignored)', () => {
+    const saved = doc(para(text('Intro')), list)
+    expect(isLiveContentUnsaved(liveOf(doc(para(text('Intro')), list, { type: 'paragraph' }, { type: 'paragraph' })), saved)).toBe(true)
+  })
+
+  it('Save\'s change check and History\'s "already saved" follow the same rule', () => {
+    const saved = doc(para(text('Intro')), list)
+    const live = liveWithTrailing(saved)
+    expect(contentChanged(JSON.stringify(saved), JSON.stringify(live))).toBe(false)
+    expect(contentChanged(JSON.stringify(saved), JSON.stringify(doc(para(text('Intro')), list, para(text('More')))))).toBe(true)
+    expect(isVersionAlreadySaved(live, JSON.stringify(saved))).toBe(true)
   })
 })
 

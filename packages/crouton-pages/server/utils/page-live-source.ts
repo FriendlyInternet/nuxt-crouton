@@ -17,7 +17,7 @@ import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesPages } from '../../collections/pages/server/database/schema'
 import { createPagesPage, reorderSiblingsPagesPages, updatePagesPage, updatePositionPagesPage } from '../../collections/pages/server/database/queries'
-import { contentChanged, keepPageVersions, pageActivityMetadata, trimForActivity } from './page-content-save'
+import { contentChanged, isNonDocValue, keepPageVersions, pageActivityMetadata, trimForActivity } from './page-content-save'
 
 type Translations = Record<string, { title?: string, slug?: string, content?: unknown, [key: string]: unknown } | undefined>
 
@@ -34,6 +34,10 @@ export interface McpStoredPageContent {
   locale: string
   /** The saved TipTap doc for that locale, or null when it has none. */
   content: unknown | null
+  /** Only when the stored text is not in the editor format (stored HTML / plain text, #5697). */
+  unreadable?: true
+  /** Only when the stored text is not in the editor format: that text as stored (#5697). */
+  text?: string
 }
 
 function parseContent(content: unknown): unknown | null {
@@ -101,8 +105,17 @@ export async function getStoredPageContentForMcp(
 
   const row = (rows as Array<{ id: string, translations: Translations | null }>)[0]
   if (!row) return null
-  return { id: row.id, locale, content: parseContent(row.translations?.[locale]?.content) }
+  return storedContent(row.id, locale, row.translations?.[locale]?.content)
 }
+
+/** HTML and "no text" both parse to null; callers that put the text back must tell them apart (#5697). */
+function storedContent(id: string, locale: string, raw: unknown): McpStoredPageContent {
+  const stored = { id, locale, content: parseContent(raw) }
+  if (!isNonDocValue(raw)) return stored
+  return { ...stored, unreadable: true, text: asText(raw) }
+}
+
+const asText = (raw: unknown): string => (typeof raw === 'string' ? raw : JSON.stringify(raw))
 
 /** Every page setting a person can give a new page in the admin, except publishing. */
 export interface McpCreatePageSettings {

@@ -19,6 +19,7 @@ import {
   editPageTool,
   addLayoutTool,
   listLayoutBlocksTool,
+  UNREADABLE_PAGE_NOTE,
   type PagesToolDeps
 } from '../server/mcp-pages/lib/tools'
 
@@ -33,6 +34,30 @@ const pages = [
   { id: 'pB', teamId: 'team_B', content: JSON.stringify(storedHome) },
   { id: 'pZ', teamId: 'team_Z', content: JSON.stringify(storedHome) }
 ]
+
+/** #5729: stored HTML, stored plain text that parses to a number, and a truly empty page (readable by id, not listed, so list_pages stays as above). */
+const oddPages = [
+  { id: 'pH', teamId: 'team_A', content: '<p>Old</p>' },
+  { id: 'pN', teamId: 'team_A', content: '2024' },
+  { id: 'pE', teamId: 'team_A', content: '' }
+]
+
+/** Mirrors crouton-pages' storedContent (#5697): '' → null; non-JSON → null + unreadable; JSON that is not a doc object → value + unreadable. */
+const NOT_JSON = Symbol('not json')
+function parseOrNotJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return NOT_JSON
+  }
+}
+const isDocObject = (v: unknown) => (v as { type?: unknown } | null)?.type === 'doc'
+function storedFor(id: string, locale: string, raw: string) {
+  if (raw === '') return { id, locale, content: null }
+  const parsed = parseOrNotJson(raw)
+  if (isDocObject(parsed)) return { id, locale, content: parsed }
+  return { id, locale, content: parsed === NOT_JSON ? null : parsed, unreadable: true as const }
+}
 
 /** team_A: user_1 is admin · team_B: not a member · team_Z: plain member. */
 const teams = [
@@ -76,8 +101,8 @@ function makeDeps() {
     pages: {
       listTeamPagesForMcp: vi.fn(async (teamId: string) => pages.filter(p => p.teamId === teamId).map(p => ({ id: p.id }))),
       getStoredPageContentForMcp: vi.fn(async (teamId: string, pageId: string, locale: string) => {
-        const p = pages.find(x => x.id === pageId && x.teamId === teamId)
-        return p ? { id: p.id, locale, content: JSON.parse(p.content) } : null
+        const p = [...pages, ...oddPages].find(x => x.id === pageId && x.teamId === teamId)
+        return p ? storedFor(p.id, locale, p.content) : null
       }),
       // create_page has its own suite (mcpPagesCreate.test.ts); unused here
       createPageForMcp: vi.fn(async () => ({ data: null, error: null }))
@@ -356,5 +381,83 @@ describe('Claude presence sent with an edit (#4094)', () => {
     const { deps, room, rooms } = makeDeps()
     await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 1, layout: calendarBesideBookings }, deps)
     expect(lastPresence(room, rooms).presence.block).toEqual({ index: 1, type: 'paneBlock' })
+  })
+})
+
+describe('A page stored as HTML (#5729)', () => {
+  const roomKey = (pageId: string) => `team_A:pagesPages:pagesPages-${pageId}`
+  const liveBlocks = (rooms: Map<string, Y.Doc>, pageId: string) => {
+    const doc = rooms.get(roomKey(pageId))
+    return doc ? yFragmentToTiptap(doc.getXmlFragment('content-fr')).content ?? [] : []
+  }
+  /** The room helper threw inside mutate: it answered { doc: null, error }, so nothing was sent (no update, no presence). */
+  async function expectRefusedWithoutSending(room: ReturnType<typeof makeDeps>['room']) {
+    const result = await room.updateCollabRoomDoc.mock.results.at(-1)!.value
+    expect(result).toEqual({ doc: null, error: UNREADABLE_PAGE_NOTE })
+  }
+
+  // covers: T1
+  it('edit_page insert, replace and delete on stored HTML with an empty live copy are refused with the note', async () => {
+    const { deps, room, rooms } = makeDeps()
+    const ops = [
+      { action: 'insert' as const, index: 0, blocks: [heading('New')] },
+      { action: 'replace' as const, index: 0, blocks: [heading('New')] },
+      { action: 'delete' as const, index: 0 }
+    ]
+    for (const op of ops) {
+      const res = await editPageTool(ctxA, { team: A, pageId: 'pH', locale: 'fr', ...op }, deps)
+      expect(res.isError).toBe(true)
+      expect(res.content[0]!.text).toBe(UNREADABLE_PAGE_NOTE)
+      await expectRefusedWithoutSending(room)
+      expect(liveBlocks(rooms, 'pH')).toEqual([])
+    }
+    expect(room.updateCollabRoomDoc).toHaveBeenCalledTimes(3)
+    expectNoRecordWrites()
+  })
+
+  // covers: T1
+  it('stored HTML with a live copy that has content reads and edits the live copy as before', async () => {
+    const { deps, rooms } = makeDeps()
+    const doc = new Y.Doc()
+    tiptapToYFragment({ type: 'doc', content: [heading('Typed live')] }, doc.getXmlFragment('content-fr'))
+    rooms.set(roomKey('pH'), doc)
+    const read = json(await readPageTool(ctxA, { team: A, pageId: 'pH', locale: 'fr' }, deps))
+    expect(read.source).toBe('live')
+    expect(read.note).toBeUndefined()
+    const res = await editPageTool(ctxA, { team: A, pageId: 'pH', locale: 'fr', action: 'insert', index: 1, blocks: [heading('Added')] }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(liveBlocks(rooms, 'pH')).toEqual([heading('Typed live'), heading('Added')])
+  })
+
+  // covers: T1
+  it('a truly empty page (no saved text, no flag) still accepts an edit_page insert', async () => {
+    const { deps, rooms } = makeDeps()
+    const res = await editPageTool(ctxA, { team: A, pageId: 'pE', locale: 'fr', action: 'insert', index: 0, blocks: [heading('First')] }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(liveBlocks(rooms, 'pE')).toEqual([heading('First')])
+  })
+
+  // covers: T2
+  it('add_layout on stored HTML with an empty live copy is refused with the note', async () => {
+    const { deps, room, rooms } = makeDeps()
+    const res = await addLayoutTool(ctxA, { team: A, pageId: 'pH', locale: 'fr', index: 0, layout: calendarBesideBookings }, deps)
+    expect(res.isError).toBe(true)
+    expect(res.content[0]!.text).toBe(UNREADABLE_PAGE_NOTE)
+    await expectRefusedWithoutSending(room)
+    expect(liveBlocks(rooms, 'pH')).toEqual([])
+  })
+
+  // covers: T3
+  it('read_page on stored HTML or stored plain text "2024" gives no blocks and the note', async () => {
+    const { deps } = makeDeps()
+    for (const pageId of ['pH', 'pN']) {
+      const res = await readPageTool(ctxA, { team: A, pageId, locale: 'fr' }, deps)
+      expect(res.isError).toBeUndefined()
+      const body = json(res)
+      expect(body.source).toBe('stored')
+      expect(body.blocks).toEqual([])
+      expect(body.doc).toEqual({ type: 'doc', content: [] })
+      expect(body.note).toBe(UNREADABLE_PAGE_NOTE)
+    }
   })
 })

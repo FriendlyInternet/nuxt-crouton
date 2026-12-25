@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, markRaw, provide, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import type * as Y from 'yjs'
 import { useBreakpoints, breakpointsTailwind } from '@vueuse/core'
 import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
 import { useLayoutTouchDrag } from '@fyit/crouton-layout/app/composables/useLayoutTouchDrag'
-import { PageBlocks } from '../../editor/extensions/page-blocks'
+import { usePageBlockExtensions } from '../../composables/usePageBlockExtensions'
 /**
  * Page Block Editor with Preview
  *
@@ -12,9 +12,9 @@ import { PageBlocks } from '../../editor/extensions/page-blocks'
  * Uses tabs to switch between editor and preview.
  * Supports real-time collaboration via Yjs when yxmlFragment is provided.
  *
- * IMPORTANT: Extensions are created per-component-instance to avoid TipTap's
- * "Adding different instances of a keyed plugin" error that occurs when
- * module-level extensions are reused across editor remounts or HMR reloads.
+ * IMPORTANT: Extensions are created per-component-instance (usePageBlockExtensions)
+ * to avoid TipTap's "Adding different instances of a keyed plugin" error that occurs
+ * when module-level extensions are reused across editor remounts or HMR reloads.
  */
 import { getBlockMenuItems } from '../../utils/block-registry'
 import { contentPreviewPage } from '../../utils/preview-frame'
@@ -25,15 +25,8 @@ const { blockName, blockDescription } = useBlockI18n()
 // Get addon blocks from croutonBlocks registry (chart, map, etc.)
 const { blocksList: addonBlocks } = useCroutonBlocks()
 
-// Create extensions once per component instance, wrapped in markRaw to prevent
-// Vue's reactivity system from proxying TipTap internals
-// Note: enableSlashCommands is false because we use UEditorSuggestionMenu instead
-const pageBlockExtensions = markRaw([
-  PageBlocks.configure({
-    enableSlashCommands: false,
-    addonBlocks: addonBlocks.value
-  })
-])
+// One extension list, shared with Editor/SchemaProbe.vue so both build the same schema (#5660)
+const pageBlockExtensions = usePageBlockExtensions()
 
 /** TipTap JSON document structure */
 type TipTapDoc = { type: 'doc'; content: unknown[] }
