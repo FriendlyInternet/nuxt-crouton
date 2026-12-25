@@ -5,8 +5,9 @@
  * the server HTML holds BOTH the chart pane (hidden in band 0) and its button (hidden from
  * 480, `aria-haspopup="dialog"`), and hydrates without a warning. After mount at 356 px the
  * chart pane's block is unmounted while its store lives on in the layout's scope. Clicking
- * the button does nothing yet — it never emits `expand`. An unknown id draws the fallback
- * text, not a button.
+ * the button opens the block (#5688 — through `showLeaf`, which emits `expand`; the full
+ * tap contract is in `LayoutResponsiveRenderer.button-tap.test.ts`). An unknown id draws
+ * the fallback text, not a button.
  *
  * `useElementSize` is swapped for a controllable width (0 on the server and at hydration,
  * like a real first paint); everything else is the real module.
@@ -139,7 +140,7 @@ describe('published layout draws a block as a button (#5687)', () => {
     expect(el.querySelector('[data-crouton-button-row]')).toBeNull()
   })
 
-  it('(T2) hydrates without a warning; after mount at 356 px the chart block is gone, its store kept, and a click emits nothing', async () => {
+  it('(T2) hydrates without a warning; after mount at 356 px the chart block is gone, its store kept, and a click opens it (#5688)', async () => {
     const html = await renderToString(app(TREE))
     const el = document.createElement('div')
     el.innerHTML = html
@@ -170,7 +171,8 @@ describe('published layout draws a block as a button (#5687)', () => {
 
     el.querySelector<HTMLButtonElement>('[data-crouton-button] button')!.click()
     await nextTick()
-    expect(expand).not.toHaveBeenCalled()
+    // #5688: the tap now opens the block on the published path (was "emits nothing" in #5687).
+    expect(expand).toHaveBeenCalledWith('bookings-chart')
 
     // Back to a wide box: the block is mounted again, fed from the same store.
     width.value = 1000

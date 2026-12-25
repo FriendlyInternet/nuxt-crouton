@@ -7,11 +7,15 @@
  * to get one wrapping row (nothing when there are no items).
  *
  * Each item is its own `[data-crouton-button]` element carrying the caller's hide classes,
- * holding the registry's icon + name, `neutral` / `soft`, `aria-haspopup="dialog"`. No click
- * yet (the tap opens the block in a later ticket) — and it never emits `expand`. An id the
+ * holding the registry's icon + name, `neutral` / `soft`, `aria-haspopup="dialog"`. A tap
+ * opens the item's leaf through `LAYOUT_BUTTON_OPEN_KEY` (published path only, #5688);
+ * elsewhere (or with `inertBlocks`) it does nothing. It never emits `expand`. An id the
  * registry does not know draws the same fallback text as an unknown leaf, not a button.
  */
+import { computed, inject, ref } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
+import type { LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
+import { LAYOUT_BUTTON_OPEN_KEY, LAYOUT_INERT_BLOCKS_KEY } from '../composables/useCroutonLayoutResponsive'
 
 export interface LayoutBlockButtonItem {
   key: string
@@ -21,6 +25,8 @@ export interface LayoutBlockButtonItem {
   class?: string
   /** The item's inline style. */
   style?: string
+  /** The plan's own leaf (by reference) — opened on tap (#5688). */
+  leaf?: LayoutLeaf
 }
 
 withDefaults(defineProps<{
@@ -35,6 +41,15 @@ withDefaults(defineProps<{
    */
   group?: string
 }>(), { row: false, rowClass: '', group: '' })
+
+const openButton = inject(LAYOUT_BUTTON_OPEN_KEY, computed(() => null))
+const inert = inject(LAYOUT_INERT_BLOCKS_KEY, ref(false))
+
+/** Published path only: open the item's leaf; null key or inert → nothing. */
+function tap(item: LayoutBlockButtonItem) {
+  if (inert.value || !item.leaf) return
+  openButton.value?.(item.leaf)
+}
 
 const { blocks, resolveComponentName } = useCroutonLayoutBlocks()
 const { t } = useT()
@@ -69,6 +84,7 @@ const [DefineItem, ReuseItem] = createReusableTemplate<{ item: LayoutBlockButton
         :icon="icon(item.blockId)"
         :label="label(item.blockId)"
         aria-haspopup="dialog"
+        @click="tap(item)"
       />
       <div
         v-else
