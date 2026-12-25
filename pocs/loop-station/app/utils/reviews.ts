@@ -11,7 +11,8 @@ export interface CaughtRow { label: string; prs: number }
 const LABELS: Record<string, string> = {
   'a11y': 'accessibility',
   'frontend-review': 'page code',
-  'red-team': 'security'
+  'red-team': 'security',
+  'simplify': 'code clean-up'
 }
 const DROPPED = new Set(['human-revert', 'revert'])
 

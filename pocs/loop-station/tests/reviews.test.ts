@@ -24,10 +24,10 @@ describe('caughtRows', () => {
     expect(serious).toEqual([{ label: 'accessibility', prs: 4 }])
   })
 
-  it('puts simplify under clean-ups, counted in fixes', () => {
+  it('puts simplify under clean-ups as "code clean-up", counted in fixes', () => {
     const { serious, cleanups } = caughtRows([], [q('simplify', 499)])
     expect(serious).toEqual([])
-    expect(cleanups).toEqual([{ label: 'simplify', prs: 499 }])
+    expect(cleanups).toEqual([{ label: 'code clean-up', prs: 499 }])
   })
 
   it('orders by PRs, highest first', () => {
