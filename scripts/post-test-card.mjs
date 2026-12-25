@@ -6,7 +6,8 @@
  *   GITHUB_TOKEN=... DEPLOYED_SHA=<sha> node scripts/post-test-card.mjs            # dry-run
  *   GITHUB_TOKEN=... DEPLOYED_SHA=<sha> APPLY=true node scripts/post-test-card.mjs # write
  *
- * For each open `epic`: all sub-issues closed AND the epic's merged epic/N-* → main PR — or, with
+ * For each open `epic`: all sub-issues closed AND no listed step unfinished (`pendingDetail`, the
+ * same check closing uses — #5714) AND the epic's merged epic/N-* → main PR — or, with
  * no epic PR, every ticket's merged work-<n> → main PR (#4912) — is contained in DEPLOYED_SHA (compare API) → one card per epic (marker-guarded), plus one fresh card
  * after a `not ok` fix's merge commit is in DEPLOYED_SHA (#4039) + `status:to-test`. The decision
  * itself is the pure decideTestCard() in test-card.mjs.
@@ -20,6 +21,7 @@ import { pathToFileURL } from 'node:url'
 import { decideTestCard, buildCard, buildTestMail, extractChecks, extractSummary, deriveApps, buildEvidence } from './test-card.mjs'
 import { loadApps } from './deploy-detect.mjs'
 import { epicMainState, allPages } from './lib/epic-on-main.mjs'
+import { pendingDetail } from './lib/epic-steps.mjs'
 
 const REPO = process.env.DIGEST_REPO || 'FriendlyInternet/nuxt-crouton'
 const [OWNER, NAME] = REPO.split('/')
@@ -47,6 +49,15 @@ const labelNames = it => (it.labels || []).map(l => (typeof l === 'string' ? l :
 
 // epicMainState lives in lib/epic-on-main.mjs (#5052); re-exported for existing importers.
 export { epicMainState }
+
+/**
+ * The first-card decision (#5714): decideTestCard plus the epic's unfinished steps — the same
+ * pendingDetail check epic-auto-close.mjs uses before closing. PURE.
+ */
+export function decideFirstCard({ epic, labels = [], subIssues = [], comments = [], deployed = false } = {}) {
+  const p = pendingDetail({ labels, comments, subIssues, body: epic?.body || '' })
+  return decideTestCard({ subIssues, labels, comments, deployed, pendingSteps: p.pending, pendingReason: p.reason })
+}
 
 // Is this commit contained in the deployed commit?
 async function isContained(sha) {
@@ -209,9 +220,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   for (const e of epics) {
     const labels = labelNames(e)
     const subIssues = await gh(`/repos/${OWNER}/${NAME}/issues/${e.number}/sub_issues?per_page=100`).catch(() => [])
-    const comments = await gh(`/repos/${OWNER}/${NAME}/issues/${e.number}/comments?per_page=100`).catch(() => [])
+    const comments = await ghAll(`/repos/${OWNER}/${NAME}/issues/${e.number}/comments?per_page=100`).catch(() => [])
     // Only pay for the PR/compare lookups once the cheap checks pass.
-    const cheap = decideTestCard({ subIssues, labels, comments, deployed: true, fixDeployed: true })
+    const cheap = labels.includes('status:failed')
+      ? decideTestCard({ subIssues, labels, comments, deployed: true, fixDeployed: true })
+      : decideFirstCard({ epic: e, labels, subIssues, comments, deployed: true })
     if (!cheap.post) { console.log(`  #${e.number} skip — ${cheap.reason}`); continue }
     let d
     let fixIssue
@@ -236,7 +249,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       d = decideTestCard({ subIssues, labels, comments, deployed: false, fixDeployed: fix.fixDeployed, fixClosedAt: fix.fixClosedAt })
     } else {
       const deployed = await isDeployed(main, isContained)
-      d = decideTestCard({ subIssues, labels, comments, deployed })
+      d = decideFirstCard({ epic: e, labels, subIssues, comments, deployed })
     }
     if (!d.post) { console.log(`  #${e.number} skip — ${d.reason}`); continue }
     const hasApp = labels.some(n => n.startsWith('app:') || n.startsWith('poc:'))

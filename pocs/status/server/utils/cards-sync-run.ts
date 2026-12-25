@@ -7,7 +7,9 @@
 // carries `payload.claim` (#4019, server/utils/claim-core.ts).
 // At the end it also writes the Pipeline board (`pipeline_items`, #4349) from the lists it already
 // read plus one read of every open issue, used only to tell open from closed (#5700)
-// (rules: server/utils/board-core.ts `boardFromLists`).
+// (rules: server/utils/board-core.ts `boardFromLists`), and, when a KV store is passed, the Map
+// snapshot (server/utils/map-core.ts, #5704) from the same lists — no extra GitHub read.
+import type { Storage } from 'unstorage'
 import { createInboxCard, getAllInboxCards, updateInboxCard } from '../../layers/inbox/collections/cards/server/database/queries'
 import { createPipelineItem, deletePipelineItem, getAllPipelineItems, updatePipelineItem } from '../../layers/pipeline/collections/items/server/database/queries'
 import { boardFromLists, closesIssue, type BoardIssue, type BoardItem, type BoardPlan } from './board-core'
@@ -20,6 +22,7 @@ import {
   type GhUser, type GhWorkflowRun, type PrChecks, type QuizItem, type SyncItem
 } from './cards-sync-core'
 import { MAX_HOPS, activeClaim, applyClaims, claimsByTicket, type CardClaim } from './claim-core'
+import { mapKey, mapNodes, type MapSnapshot } from './map-core'
 
 const REPO = 'FriendlyInternet/nuxt-crouton'
 /** A team's sync is skipped when its last one started < 60 s ago (endpoint and clock share the key). */
@@ -27,7 +30,8 @@ export const THROTTLE_MS = 60_000
 const QUIZ_DAYS = 14
 
 interface GhLabel { name?: string }
-interface GhIssue { number: number, title: string, body: string | null, html_url: string, state?: string, user?: GhUser, labels?: GhLabel[], pull_request?: { merged_at?: string | null } | null, updated_at?: string }
+interface GhIssue { number: number, title: string, body: string | null, html_url: string, state?: string, user?: GhUser, labels?: GhLabel[], pull_request?: { merged_at?: string | null } | null, updated_at?: string
+  parent_issue_url?: string | null, sub_issues_summary?: { total?: number, completed?: number } | null }
 interface GhPull extends GhIssue { head?: { sha?: string, ref?: string, repo?: { full_name?: string } | null }, base?: { ref?: string }, draft?: boolean }
 type Note = (e: string | null | undefined) => void
 
@@ -407,6 +411,28 @@ async function writeBoard({ teamId, userId, collected, asks, errors, syncStart }
   if (failures.length) errors.push(`${failures.length} board write(s) failed: ${message(failures[0])}`)
 }
 
+/**
+ * The Map snapshot (#5704), only when the label lists, the full open list and the claims all read OK
+ * (a failed open list is `open: null`, not part of `complete`). Never throws: a failed write lands in `errors`.
+ */
+async function writeMap({ teamId, store, collected, byTicket, errors }: {
+  teamId: string, store?: Storage, collected: Collected, byTicket: Record<number, CardClaim> | null, errors: string[]
+}) {
+  const { lists, prItems } = collected
+  if (!store || !lists.complete || lists.open === null || byTicket === null) return
+  try {
+    const snapshot: MapSnapshot = {
+      nodes: mapNodes({ open: lists.open, claims: byTicket }),
+      draftPrs: prItems.filter(p => p.draft).map(p => p.number),
+      updatedAt: new Date().toISOString()
+    }
+    await store.setItem(mapKey(teamId), snapshot)
+  } catch (e) {
+    console.error('[cards-sync] map write failed', e)
+    errors.push(`map write failed: ${message(e)}`)
+  }
+}
+
 export interface CardsSyncOut {
   created: number
   updated: number
@@ -425,7 +451,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e)) || 
  * other throw (a D1 read, a JS error) answers zero counts — both land in `error`. Counts cover
  * successful saves only; a failed save is tried again by the next sync (the plan is rebuilt each time).
  */
-export async function runCardsSync(args: { token: string | undefined, teamId: string, userId: string }): Promise<CardsSyncOut> {
+type SyncArgs = { token: string | undefined, teamId: string, userId: string, store?: Storage }
+
+export async function runCardsSync(args: SyncArgs): Promise<CardsSyncOut> {
   const errors: string[] = []
   try {
     return await syncOnce(args, errors)
@@ -435,7 +463,7 @@ export async function runCardsSync(args: { token: string | undefined, teamId: st
   }
 }
 
-async function syncOnce({ token, teamId, userId }: { token: string | undefined, teamId: string, userId: string }, errors: string[]): Promise<CardsSyncOut> {
+async function syncOnce({ token, teamId, userId, store }: SyncArgs, errors: string[]): Promise<CardsSyncOut> {
   // Before any read: a board row whose stage moved after this (the webhook) is not swept (#5700).
   const syncStart = Date.now()
   const gh: GhSource = { token }
@@ -478,6 +506,7 @@ async function syncOnce({ token, teamId, userId }: { token: string | undefined, 
   if (failed) errors.push(`${failed} card save(s) failed: ${firstFailure}`)
 
   await writeBoard({ teamId, userId, collected, asks, errors, syncStart })
+  await writeMap({ teamId, store, collected, byTicket, errors })
 
   const out: CardsSyncOut = { ...counts, stuck: stuckCounts(asks) } as CardsSyncOut
   if (errors.length) out.error = [...new Set(errors)].join('; ')
