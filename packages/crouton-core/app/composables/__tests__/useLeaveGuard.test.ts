@@ -60,6 +60,8 @@ interface ScreenOptions {
   /** Set the active team from the URL on every navigation, as team-context.global.ts does */
   activeTeam?: Ref<string>
   log?: string[]
+  /** Passed through to useLeaveGuard (#5712) */
+  routeGuard?: boolean
 }
 
 async function mountScreen(
@@ -75,7 +77,8 @@ async function mountScreen(
         hasChanges: o.hasChanges,
         save: o.save ?? (async () => {}),
         discard: o.discard,
-        label: 'Look and feel'
+        label: 'Look and feel',
+        ...(o.routeGuard === undefined ? {} : { routeGuard: o.routeGuard })
       })
       Object.assign(extra, api)
       return () => h('div', { class: 'screen' }, 'look')
@@ -224,6 +227,59 @@ describe('useLeaveGuard (T1)', () => {
     resolve('stay')
     expect(await first).toBe(false)
     expect(await second).toBe(false)
+  })
+})
+
+describe('useLeaveGuard outside a page: routeGuard false (#5712 T1)', () => {
+  it('registers no route guard, still warns on unload only while changed, confirmLeave asks as before', async () => {
+    const guard = await loadGuard()
+    const calls = stubOverlay(['stay', 'discard'])
+    const hasChanges = ref(true)
+    const discard = vi.fn()
+    const extra: { confirmLeave?: () => Promise<boolean> } = {}
+    const { router } = await mountScreen(guard, { hasChanges, discard, routeGuard: false }, extra)
+
+    // beforeunload only while there are changes
+    expect(fireBeforeUnload()).toBe(true)
+    hasChanges.value = false
+    await nextTick()
+    expect(fireBeforeUnload()).toBe(false)
+    hasChanges.value = true
+    await nextTick()
+    expect(fireBeforeUnload()).toBe(true)
+
+    // confirmLeave still asks and answers
+    expect(await extra.confirmLeave!()).toBe(false)
+    expect(await extra.confirmLeave!()).toBe(true)
+    expect(discard).toHaveBeenCalledOnce()
+    expect(calls.opens).toBe(2)
+
+    // No route guard: a navigation with changes leaves with no dialog
+    const failure = await router.push('/pages')
+    expect(failure).toBeUndefined()
+    expect(router.currentRoute.value.path).toBe('/pages')
+    expect(calls.opens).toBe(2)
+  })
+
+  it('save that resolves after a delay: confirmLeave waits for it, then returns true', async () => {
+    const guard = await loadGuard()
+    stubOverlay(['save'])
+    const hasChanges = ref(true)
+    let saved = false
+    const save = vi.fn(() => new Promise<void>((resolve) => {
+      setTimeout(() => {
+        saved = true
+        hasChanges.value = false
+        resolve()
+      }, 50)
+    }))
+    const extra: { confirmLeave?: () => Promise<boolean> } = {}
+    await mountScreen(guard, { hasChanges, save, routeGuard: false }, extra)
+
+    const answer = await extra.confirmLeave!()
+    expect(saved).toBe(true)
+    expect(answer).toBe(true)
+    expect(save).toHaveBeenCalledOnce()
   })
 })
 
