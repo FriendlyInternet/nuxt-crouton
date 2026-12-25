@@ -1776,6 +1776,9 @@ importers:
       '@fyit/crouton-layout':
         specifier: workspace:0.2.4
         version: link:../crouton-layout
+      '@tiptap/starter-kit':
+        specifier: ^3
+        version: 3.13.0
       '@vitejs/plugin-vue':
         specifier: ^6.0.0
         version: 6.0.10(vite@8.4.1)(vue@3.5.46(typescript@5.9.3))
