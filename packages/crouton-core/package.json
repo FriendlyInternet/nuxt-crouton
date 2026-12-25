@@ -101,6 +101,7 @@
     "@types/sortablejs": "^1.15.8",
     "@vitest/coverage-v8": "catalog:",
     "happy-dom": "catalog:",
+    "reka-ui": "2.11.0",
     "tsx": "^4.19.2",
     "unbuild": "^3.6.1",
     "vitest": "catalog:",

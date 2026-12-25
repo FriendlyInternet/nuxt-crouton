@@ -33,6 +33,7 @@ const croutonStates = ref<CroutonState[]>([])
 const removeState = (id: string): void => {
   croutonStates.value = croutonStates.value.filter(s => s.id !== id)
 }
+// fallow-ignore-next-line complexity -- a line-for-line copy of useCrouton.ts close(); kept identical on purpose
 const close = (stateId?: string): void => {
   if (stateId) {
     const state = croutonStates.value.find(s => s.id === stateId)
