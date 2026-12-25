@@ -34,6 +34,11 @@ export interface LeaveGuardOptions {
   discard?: () => void
   /** The screen's name, shown in the dialog */
   label: MaybeRefOrGetter<string>
+  /**
+   * Ask on route leave (default true). false outside a page, e.g. a record form in
+   * Form.vue — no route guard; `beforeunload` and `confirmLeave()` stay (#5712)
+   */
+  routeGuard?: boolean
 }
 
 type OverlayHandle = ReturnType<ReturnType<typeof useOverlay>['create']>
@@ -78,7 +83,7 @@ export function useLeaveGuard(options: LeaveGuardOptions) {
     return onAnswer[answer]()
   }
 
-  onBeforeRouteLeave(() => confirmLeave())
+  if (options.routeGuard !== false) onBeforeRouteLeave(() => confirmLeave())
 
   // Listener exists only while there are changes; removed when clean and on unmount
   useEventListener(
