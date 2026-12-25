@@ -1,6 +1,6 @@
 {
   "as_of": "2026-12-25T12:21:18Z",
-  "data_commit": "877b6c2bfebcb533262888abcebe802f144fc286",
+  "data_commit": "4cf7fc89cddbd744000c2c17f0ea861f8b24e8ca",
   "gh_calls": {
     "by_hour": {
       "2026-12-19T00": {
@@ -2404,18 +2404,29 @@
       },
       "2026-12-25T14": {
         "by_workflow": {
-          "automerge-epic-subpr": 48,
-          "build-review": 16,
+          "automerge-epic-subpr": 50,
+          "build-review": 32,
           "deploy-apps": 0,
           "deploy-pocs": 0,
+          "pipeline-metrics": 7,
           "preview-screenshot": 9,
           "work-issue-pidev": 52
         },
-        "core": 95,
+        "core": 116,
         "graphql": 0,
-        "other": 30,
+        "other": 34,
         "search": 0,
-        "total": 125
+        "total": 150
+      },
+      "2026-12-25T15": {
+        "by_workflow": {
+          "automerge-epic-subpr": 17
+        },
+        "core": 17,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 17
       }
     },
     "by_week": {
@@ -3186,25 +3197,25 @@
       },
       "2026-W52": {
         "automerge-epic-subpr": {
-          "core": 11738,
+          "core": 11757,
           "graphql": 12,
-          "jobs": 1340,
+          "jobs": 1342,
           "other": 0,
           "paged": 41,
           "refused": 0,
           "search": 0,
-          "total": 11750,
+          "total": 11769,
           "w": 0
         },
         "build-review": {
-          "core": 4510,
+          "core": 4522,
           "graphql": 0,
-          "jobs": 455,
-          "other": 1136,
-          "paged": 1118,
+          "jobs": 457,
+          "other": 1140,
+          "paged": 1119,
           "refused": 0,
           "search": 1,
-          "total": 5647,
+          "total": 5663,
           "w": 0
         },
         "decompose-on-issue-pidev": {
@@ -3318,14 +3329,14 @@
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 12553,
+          "core": 12560,
           "graphql": 0,
-          "jobs": 110,
+          "jobs": 111,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 12553,
+          "total": 12560,
           "w": 0
         },
         "postmortem": {
