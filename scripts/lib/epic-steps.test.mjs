@@ -11,7 +11,7 @@ import {
   normalizeSteps, renderSteps, parseSteps, stepsPending, narrowToSubject, splitVerdict, nextAction,
   countRounds, planWrongOnRecord, stepOf, subjectMarker, PlanError, isHarnessBot, HARNESS_BOT,
   PLAN_WRONG_MARKER, PLAN_GO_MARKER, ROLLING_LABEL, stepClosed,
-  ticketOutcome, stepStates, stepSummary, stepsToWrite, bodySteps, pendingDetail,
+  ticketOutcome, stepStates, stepSummary, stepsToWrite, bodySteps, pendingDetail, bodyStepNumbers,
 } from './epic-steps.mjs'
 import { isHarnessBot as reExported } from '../ticket-revise.mjs'
 
@@ -365,4 +365,82 @@ test('#4936 T7: decoys are not counted', () => {
 
 test('#4936 T8: a struck-through item is not counted', () => {
   assert.equal(bodySteps('## Steps\n1. Auth\n2. Profile\n3. ~~Bookings~~\n4. Billing\n'), 3)
+})
+
+// ── #5720: the epic text counts STEPS covered, not tickets ────────────────────────────────────────────────
+// A ticket marked `step=<k>` covers listed step k once; `step=none`, a split, or an unlisted number
+// covers nothing; an unmarked ticket still counts as one step (the #4936 behaviour).
+const listBody = (n) => `## Steps\n${Array.from({ length: n }, (_, i) => `${i + 1}. step ${i + 1}`).join('\n')}\n`
+const NONE = (number) => ({ number, state: 'closed', body: 'extra fix\n<!-- pipeline: epic=9 depth=1 step=none -->' })
+
+// covers: T1
+test('#5720 T1: 10 listed steps, 13 closed tickets marked with steps 1–5 only → 5 pending', () => {
+  const marks = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 1, 2, 3]
+  const subIssues = marks.map((k, i) => sub(100 + i, 'closed', k))
+  const args = { labels: ['epic'], subIssues, body: listBody(10) }
+  assert.equal(stepsPending(args), 5)
+  assert.match(pendingDetail(args).reason, /5 of 10 step\(s\) in the epic text have no ticket yet/)
+})
+
+// covers: T2
+test('#5720 T2: 4 steps, 4 unmarked closed tickets → 0, as before', () => {
+  const subIssues = [1, 2, 3, 4].map((i) => sub(i, 'closed'))
+  assert.equal(stepsPending({ labels: ['epic'], subIssues, body: listBody(4) }), 0)
+})
+
+// covers: T3
+test('#5720 T3: 3 steps, tickets marked 1, 2 and step=none → 1', () => {
+  const subIssues = [sub(1, 'closed', 1), sub(2, 'closed', 2), NONE(3)]
+  assert.equal(stepsPending({ labels: ['epic'], subIssues, body: listBody(3) }), 1)
+})
+
+// covers: T4
+test('#5720 T4: 2 steps, a ticket marked 1 plus its split → 1', () => {
+  const split = { number: 2, state: 'closed', body: 'part two\n<!-- plan-split:v1 from #1 plan=abc -->\n<!-- pipeline: epic=9 depth=1 step=1 -->' }
+  assert.equal(stepsPending({ labels: ['epic'], subIssues: [sub(1, 'closed', 1), split], body: listBody(2) }), 1)
+  // an unmarked split counts 0 too (the original already counts for its step)
+  const bare = { number: 3, state: 'closed', body: '<!-- plan-split:v1 from #1 plan=abc -->' }
+  assert.equal(stepsPending({ labels: ['epic'], subIssues: [sub(1, 'closed'), bare], body: listBody(2) }), 1)
+})
+
+// covers: T5
+test('#5720 T5: a rolling epic with a readable bot list and marked tickets keeps the bot-list count', () => {
+  const s = steps4()
+  const subIssues = [sub(11, 'closed', 0), sub(12, 'closed', 1)]
+  const args = { labels: ['epic', ROLLING_LABEL], comments: [listComment(s)], subIssues, body: listBody(6) }
+  const expected = stepStates(s, subIssues).filter((x) => x.state === 'open' || x.state === 'no-ticket').length
+  assert.equal(expected, 2)
+  assert.equal(stepsPending(args), expected)
+  assert.match(pendingDetail(args).reason, /2 of 4 step\(s\) not finished/)
+})
+
+// covers: T6
+test('#5720 T6: a struck-through step is in neither count; a ticket marked with it covers nothing', () => {
+  const body = '## Steps\n1. a\n2. ~~b~~\n3. c\n'
+  assert.deepEqual(bodyStepNumbers(body), [1, 3])
+  assert.equal(stepsPending({ labels: ['epic'], subIssues: [sub(1, 'closed', 1), sub(2, 'closed', 2)], body }), 1)
+})
+
+// covers: T7
+test('#5720 T7: 3 steps, tickets marked 1, 2 and 9 (unlisted) → 1', () => {
+  const subIssues = [sub(1, 'closed', 1), sub(2, 'closed', 2), sub(3, 'closed', 9)]
+  assert.equal(stepsPending({ labels: ['epic'], subIssues, body: listBody(3) }), 1)
+})
+
+// covers: T8
+test('#5720 T8: a step=none ticket quoting a step block in backticks covers nothing', () => {
+  const quoting = { number: 2, state: 'closed', body: 'Like `<!-- pipeline: epic=9 step=2 -->` on #1.\n\n<!-- pipeline: epic=9 depth=1 step=none -->' }
+  assert.equal(stepsPending({ labels: ['epic'], subIssues: [sub(1, 'closed', 1), quoting], body: listBody(2) }), 1)
+})
+
+// covers: T9
+test('#5720 T9: 4 steps, marks 1 and 1 plus one unmarked ticket → 2', () => {
+  const subIssues = [sub(1, 'closed', 1), sub(2, 'closed', 1), sub(3, 'closed')]
+  assert.equal(stepsPending({ labels: ['epic'], subIssues, body: listBody(4) }), 2)
+})
+
+// covers: T10
+test('#5720 T10: sub-issues without a body or number count one each, no throw', () => {
+  const subIssues = [{ state: 'closed' }, { state: 'closed' }]
+  assert.equal(stepsPending({ labels: ['epic'], subIssues, body: listBody(3) }), 1)
 })

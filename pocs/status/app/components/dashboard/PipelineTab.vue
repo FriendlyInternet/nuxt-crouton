@@ -6,17 +6,9 @@
 import type { Component } from 'vue'
 import { shortAge } from '~/utils/dashboard'
 import type { BoardRow } from '~/utils/dashboard'
+import { PIPELINE_COLUMNS } from '~/utils/pipeline-columns'
 
 const props = defineProps<{ error?: string | null, pending: boolean, rows: BoardRow[], updatedAt: number | null }>()
-
-const COLUMNS = [
-  { value: 'queued', label: 'Queued', icon: 'i-lucide-hourglass' },
-  { value: 'working', label: 'Working', icon: 'i-lucide-hammer' },
-  { value: 'review', label: 'In review', icon: 'i-lucide-eye' },
-  { value: 'you', label: 'Waits on you', icon: 'i-lucide-hand' },
-  { value: 'test', label: 'To test', icon: 'i-lucide-flask-conical' },
-  { value: 'done', label: 'Done today', icon: 'i-lucide-check' }
-]
 
 const PipelineCard = resolveComponent('DashboardPipelineCard') as Component
 
@@ -40,7 +32,7 @@ const updated = computed(() => (props.updatedAt ? `${Math.max(0, Math.round((now
         collection="pipelineItems"
         group-field="column"
         order-field="order"
-        :columns="COLUMNS"
+        :columns="PIPELINE_COLUMNS"
         :card-component="PipelineCard"
         readonly
       />

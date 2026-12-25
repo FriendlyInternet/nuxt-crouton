@@ -25,6 +25,7 @@
  */
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { parsePipelineBlock } from '../pipeline-context.mjs'
 
 export const HARNESS_BOT = 'nuxt-harness[bot]'
 /** PURE. Is this comment the harness bot's own? A bare string has no author, so it never is. */
@@ -186,17 +187,26 @@ export function stepClosed(k, steps = [], issues = []) {
  * 0 when there is no steps heading. Only the first steps heading counts.
  */
 export function bodySteps(body = '') {
+  return bodyStepNumbers(body).length
+}
+
+/**
+ * PURE (#5720). The numbers typed on the counted step items of the epic's own text, in order — the
+ * same heading, fence and strike rules as bodySteps (a struck-through item is in neither). `[]` when
+ * there is no steps heading.
+ */
+export function bodyStepNumbers(body = '') {
   const lines = unfencedLines(body)
   const start = lines.findIndex((l) => stepsHeadingLevel(l) > 0)
-  if (start < 0) return 0
+  if (start < 0) return []
   const level = stepsHeadingLevel(lines[start])
-  let n = 0
+  const out = []
   for (const line of lines.slice(start + 1)) {
     const lv = headingLevel(line)
     if (lv && lv <= level) break
-    if (isCountedItem(line)) n++
+    if (isCountedItem(line)) out.push(Number(line.match(/^(\d+)[.)]/)[1]))
   }
-  return n
+  return out
 }
 
 /** The lines of a markdown text outside ``` / ~~~ fences (fence lines dropped too). */
@@ -225,13 +235,40 @@ function isCountedItem(line) {
   return !!item && !/^~~.*~~$/.test(item[1].trim())
 }
 
+/** A split ticket's marker (plan-split.mjs SPLIT_MARKER), anywhere in its body (#5720). */
+const SPLIT_RE = /<!--\s*plan-split:v1\b/
+
+/** How a sub-issue counts against the epic text's list: 'split' | 'unmarked' | 'none' | <number>. */
+function subIssueMark(issue) {
+  const text = (issue && issue.body) || ''
+  if (SPLIT_RE.test(text)) return 'split'
+  const k = parsePipelineBlock(text).step
+  return k === undefined || k === null ? 'unmarked' : k
+}
+
+/** Distinct listed steps marked on sub-issues, plus one per unmarked sub-issue (#5720). */
+function stepsCovered(listed, subIssues) {
+  const set = new Set(listed)
+  const covered = new Set()
+  let unmarked = 0
+  for (const i of subIssues || []) {
+    const k = subIssueMark(i)
+    if (k === 'unmarked') unmarked++
+    else if (set.has(k)) covered.add(k)
+  }
+  return covered.size + unmarked
+}
+
 /**
  * PURE. How many steps of an epic are not finished?
  *  - a `tickets:rolling` epic with an unreadable step-list comment → 1 (never counts as finished);
  *  - a `tickets:rolling` epic with a readable bot step list → steps with no ticket or an open one
  *    (the bot list wins; the epic text is ignored);
  *  - otherwise, when the epic's own text has a steps heading (bodySteps, #4936) → listed steps minus
- *    sub-issues (open or closed), never below 0 — a step split into several tickets never holds it;
+ *    covered steps (distinct listed `step=<k>` marks on sub-issues, open or closed) minus unmarked
+ *    sub-issues, never below 0. A sub-issue marked `step=none` (an extra ticket), a split ticket
+ *    (`plan-split:v1`), or one marked with an unlisted/struck-through number counts 0; two tickets
+ *    marked with the same step cover it once (#4936, #5720);
  *  - else 0 (fail open: "every sub-issue closed" is the finish line).
  */
 export function stepsPending({ labels = [], comments = [], subIssues = [], body = '' } = {}) {
@@ -249,9 +286,10 @@ export function pendingDetail({ labels = [], comments = [], subIssues = [], body
       return { pending, reason: `${pending} of ${steps.length} step(s) not finished` }
     }
   }
-  const n = bodySteps(body)
+  const listed = bodyStepNumbers(body)
+  const n = listed.length
   if (n > 0) {
-    const pending = Math.max(0, n - (subIssues || []).length)
+    const pending = Math.max(0, n - stepsCovered(listed, subIssues))
     return { pending, reason: `${pending} of ${n} step(s) in the epic text have no ticket yet` }
   }
   if (!rolling) return { pending: 0, reason: 'not a rolling epic' }

@@ -44,8 +44,9 @@ const BLOCK_RE = /<!--\s*pipeline:\s*([^>]*?)\s*-->/i
 const LEGACY_RE = /^[ \t]*pipeline:\s*(.+?)\s*$/im
 
 // Keys we understand. Anything else in the block is ignored (forward-compatible).
-// `step` (#3846): which step of a rolling epic's step list this ticket builds. Only present on
-// rolling tickets, so it is set on the parsed object only when the block carries it.
+// `step` (#3846, #5720): which listed step this ticket builds (a rolling epic's bot list, or the
+// epic text's list). Set on the parsed object only when the block carries it. `step=none` reads as
+// the string 'none' (an extra ticket, so it survives a rewrite); other non-numbers read as null.
 const INT_KEYS = new Set(['epic', 'depth', 'step'])
 const STR_KEYS = new Set(['epic_branch', 'dispatch', 'base'])
 
@@ -83,7 +84,9 @@ function parseTokens(tokenStr) {
     if (eq < 1) continue
     const key = tok.slice(0, eq)
     const raw = tok.slice(eq + 1)
-    if (INT_KEYS.has(key)) {
+    if (key === 'step' && raw === 'none') {
+      out.step = 'none'
+    } else if (INT_KEYS.has(key)) {
       const n = Number.parseInt(raw, 10)
       out[key] = Number.isFinite(n) ? n : null
     } else if (STR_KEYS.has(key)) {

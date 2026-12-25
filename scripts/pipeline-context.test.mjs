@@ -151,6 +151,14 @@ test('step=<k> parses and formats only when present (#3846 rolling tickets)', ()
   assert.equal(formatPipelineBlock({ epic: 9, depth: 1 }), '<!-- pipeline: epic=9 depth=1 -->')
 })
 
+// covers: T11
+test('step=none reads as \'none\' and survives a rewrite; other non-numbers stay null (#5720)', () => {
+  assert.equal(parsePipelineBlock('<!-- pipeline: epic=9 step=none -->').step, 'none')
+  assert.equal(parsePipelineBlock('<!-- pipeline: epic=9 step=x -->').step, null)
+  const out = writePipelineBlock('extra\n\n<!-- pipeline: epic=9 step=none -->', { depth: 1 })
+  assert.ok(out.endsWith('<!-- pipeline: epic=9 depth=1 step=none -->'), out)
+})
+
 test('base=main parses and formats (#3504)', () => {
   assert.equal(parsePipelineBlock('<!-- pipeline: epic=1 base=main -->').base, 'main')
   assert.equal(formatPipelineBlock({ epic: 1, base: 'main' }), '<!-- pipeline: epic=1 base=main -->')

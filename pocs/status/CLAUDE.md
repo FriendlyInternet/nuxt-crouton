@@ -153,6 +153,9 @@ Per open issue (PRs dropped): `parent` from `parent_issue_url` (a closed parent 
 (false with no `type:*` and no `epic` label — kept, so the tab can count hidden ones). `GET /api/status/map` is
 owner-only, reads KV + D1 only, and joins `stage`/`checksRed` (`boardView`), `prNumber` (the row) and `prDraft` (the
 snapshot's `draftPrs`); before the first sync it answers `data: null` plus a text, never a 500.
+The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app/utils/map-layout.ts`, #5744): it
+hides parked and non-work issues (counted), draws epics as groups and other tickets as cards, and returns Vue Flow
+nodes plus blocker→waiter edges. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
 
 ## Clock
 

@@ -219,6 +219,8 @@ A ticket that must run while a same-package ticket is open — because that one 
 
 The epic body must carry a `Dedup-checked:` line (the script refuses otherwise). Running the script already starts the work: every child with no `Blocked-by` gets `work-this` immediately, and the wave scheduler releases the rest as their blockers close. Do NOT label the epic `delegate-pi` afterwards — that runs the decomposer on an epic that already has children and dispatches the unblocked ones a second time. Use `--dry-run` to look before anything starts. It reuses `apply-decompose-plan.mjs`; tests: `scripts/epic-scaffold.test.mjs`.
 
+A ticket written by hand under an epic with a step list carries `epic=<N> step=<k>` in its hidden line. `<k>` is the number typed in the epic's own list, or the number in the bot's step-list comment if there is one (that one starts at 0). An extra ticket (a fix, a follow-up that builds no listed step) uses `step=none`, so it does not make the epic look further along than it is (#5720). Start it with `work-this` on the ticket itself, not on the epic: `resume-decomposed.mjs` skips a marked ticket when the label goes on the epic.
+
 ## Labels-as-code
 
 The label taxonomy lives in **`.github/labels.yml`** and mirrors the workspace: `pkg:*` for every `packages/*`, `app:*` for every `apps/*`, `worker:*` for `workers/*`, plus `type:*` and meta labels. It's synced **non-destructively** by `.github/workflows/labels.yml` (`skip_delete`) on changes to `main` or via `workflow_dispatch`.
