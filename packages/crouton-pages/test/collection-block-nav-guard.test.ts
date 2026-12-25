@@ -13,6 +13,7 @@ import { RESERVED_PREFIXES } from '../app/utils/reserved-prefixes'
 import { useNavigation } from '../app/composables/useNavigation'
 import { usePageLink } from '../app/composables/usePageLink'
 import { collectionBlockItemHref, pickCollectionBinder } from '../app/utils/collection-block'
+import { createFakeAsyncData } from './helpers/nuxt-async-data'
 
 const articles = [
   { id: 'seed:main:articles:forest-walks', title: 'Forest walks', slug: 'forest-walks', translations: { fr: { slug: 'promenades-en-foret' } } },
@@ -44,7 +45,7 @@ function stagingPages(slugAddresses: boolean) {
 const g = globalThis as Record<string, unknown>
 const STUBS = [
   'ref', 'computed', 'watch', 'toValue', 'RESERVED_PREFIXES', 'useRoute', 'useT', 'useI18n', 'useCollections',
-  'useTeamContext', 'useDomainContext', 'useRuntimeConfig', 'useFetch', 'useMutationListener', '$fetch'
+  'useTeamContext', 'useDomainContext', 'useRuntimeConfig', 'useFetch', 'useAsyncData', 'useMutationListener', '$fetch'
 ]
 const fetched: string[] = []
 
@@ -73,6 +74,8 @@ function stubNuxt(pages: unknown[]) {
   g.useDomainContext = () => ({ hideTeamInLinks: ref(false), hideLocaleInUrl: ref(false) })
   g.useRuntimeConfig = () => ({ public: { croutonPages: { defaultLocale: 'en' }, crouton: {} } })
   g.useFetch = () => ({ data: ref(pages), pending: ref(false), refresh: () => {} })
+  // The menu's binder lists go through useAsyncData (#5723)
+  g.useAsyncData = createFakeAsyncData().useAsyncData
   g.useMutationListener = () => {}
   g.$fetch = async (url: string) => {
     fetched.push(url)

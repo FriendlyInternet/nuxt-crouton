@@ -3,6 +3,8 @@
  *
  * Builds navigation from published pages in the pagesPages collection.
  * Supports hierarchical navigation with parent-child relationships.
+ * A collection binder's items are loaded with useAsyncData (key
+ * `crouton-pages:nav-binders:<team>`), so they are in the server's HTML (#5723).
  *
  * @example
  * ```vue
@@ -43,7 +45,7 @@ export interface NavigationItem {
 }
 
 import { buildBinderItemPath, buildPagePath, buildSlugPath, type MinimalPage } from '../utils/page-path'
-import { binderListParams, binderShowsItem, listOf } from '../utils/binder-groups'
+import { binderListParams, binderShowsItem, listOf, navBinderRow } from '../utils/binder-groups'
 
 // Published pages that should show in navigation.
 // Footer pages are excluded — they are rendered separately via useFooterPage().
@@ -55,6 +57,26 @@ function isNavPage(p: any): boolean {
     p.showInNavigation !== false &&
     p.visibility !== 'hidden' &&
     p.pageType !== 'pages:footer'
+}
+
+// A published binder page with a collection that shows in navigation.
+function isNavBinder(p: any): boolean {
+  return p.pageType === 'pages:collection-binder' && !!p.config?.collection && isShownPublished(p)
+}
+
+function isShownPublished(p: any): boolean {
+  return p.status === 'published' && p.showInNavigation !== false
+}
+
+// Binder pages whose collection items show in the menu.
+function navBinders(pages: unknown): any[] {
+  return Array.isArray(pages) ? pages.filter(isNavBinder) : []
+}
+
+// The binder filter's field, when it names one.
+function filterFieldOf(config: any): string | undefined {
+  const field = config?.filter?.field
+  return typeof field === 'string' ? field : undefined
 }
 
 // Build the tree. A page whose parent isn't in the nav set is excluded
@@ -130,8 +152,9 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
   // admin's members/admin pages never reach the nav.
   const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 
-  // Fetch published pages for the team with locale for translated titles/slugs
-  const { data: pages, pending: isLoading, refresh } = useFetch(() => {
+  // Fetch published pages for the team with locale for translated titles/slugs.
+  // The whole return is kept so the binder lists can wait for it (#5723).
+  const pagesFetch = useFetch(() => {
     if (!team.value || RESERVED_PREFIXES.includes(team.value)) return null as any
     return `/api/teams/${team.value}/pages`
   }, {
@@ -140,46 +163,77 @@ export function useNavigation(teamSlug?: MaybeRef<string | null>) {
     default: () => [],
     transform: (data: any) => data?.data || data || []
   })
+  const { data: pages, pending: isLoading, refresh } = pagesFetch
 
-  // Map of binder pageId → raw list rows. Titles and paths are built in the
+  // Binder pageId → trimmed list rows, loaded with useAsyncData so the server waits
+  // for them and the browser reuses the result (#5723). The key holds the team only:
+  // the page list isn't loaded yet when the key is made on the server, so binder ids
+  // (or the language) would give the browser another key. Every useNavigation() on a
+  // page shares one entry: `dedupe: 'defer'` joins a running load, and getCachedData
+  // hands back the stored result for the first load on the server or while
+  // hydrating — never for a manual refresh. Titles and paths are built in the
   // `navigation` computed so they follow the current language (#4450).
-  const binderRawItems = ref<Record<string, any[]>>({})
+  const binderKey = computed(() => `crouton-pages:nav-binders:${team.value ?? ''}`)
+  const { data: binderData, refresh: refreshBinders } = useAsyncData(binderKey, loadAllBinders, {
+    default: () => ({}),
+    dedupe: 'defer',
+    getCachedData: (key: string, nuxtApp: any, ctx: { cause: string }) =>
+      ctx.cause === 'initial' && (import.meta.server || nuxtApp.isHydrating) ? nuxtApp.payload.data[key] : undefined
+  })
+  const binderRawItems = computed<Record<string, any[]>>(() => (binderData.value as Record<string, any[]> | null) ?? {})
 
-  // Refresh navigation when pages collection is mutated (reorder, move, create, update, delete)
-  useMutationListener((event) => {
+  // Refresh navigation when pages collection is mutated (reorder, move, create, update, delete):
+  // first the page list, then the binder lists.
+  useMutationListener(async (event) => {
     if (event?.collection === 'pagesPages') {
-      refresh()
-      binderRawItems.value = {} // clear cached binder items on mutation
+      await refresh()
+      await refreshBinders()
     }
   })
 
-  // When pages load, fetch collection items for any binder pages
-  watch(pages, async (newPages) => {
-    if (!newPages || !team.value) return
+  // In the browser, a binder that only shows up later (the team became known, a page
+  // was published) gets its items then. A language switch keeps the same ids → no fetch.
+  watchLateBinders()
+  function watchLateBinders() {
+    // Checks `import.meta.server`, not `import.meta.client`: vitest only defines the former
+    if (import.meta.server) return
+    watch(() => navBinders(pages.value).map(b => b.id).join(','), (ids) => {
+      if (ids && ids.split(',').some(id => !(id in binderRawItems.value))) refreshBinders()
+    })
+  }
 
-    const binders = (newPages as any[]).filter((p: any) =>
-      p.pageType === 'pages:collection-binder' &&
-      p.config?.collection &&
-      p.status === 'published' &&
-      p.showInNavigation !== false
-    )
+  // All of the team's binder lists: { [binderId]: rows }. No team or a reserved prefix → no request.
+  async function loadAllBinders(): Promise<Record<string, any[]>> {
+    const t = team.value
+    if (!t || RESERVED_PREFIXES.includes(t)) return {}
+    await pagesFetch
+    const binders = navBinders(pages.value)
+    const lists = await Promise.all(binders.map(loadBinderRows))
+    return Object.fromEntries(binders.map((b, i) => [b.id, lists[i]!]))
+  }
 
-    // Each binder's list is fetched once; an already-loaded binder is skipped.
-    await Promise.all(binders.filter(b => !binderRawItems.value[b.id]).map(loadBinderItems))
-  }, { immediate: true })
+  // Fetch one binder's list, trimmed to the fields the menu reads. A failed list → no items.
+  async function loadBinderRows(binder: any): Promise<any[]> {
+    const apiPath = collections.getConfig(binder.config.collection)?.apiPath
+    if (!apiPath) return []
 
-  // Fetch one binder's list and store the raw rows.
-  async function loadBinderItems(binder: any) {
-    const colConfig = collections.getConfig(binder.config.collection)
-    if (!colConfig?.apiPath) return
-
+    const url = binderListUrl(binder, apiPath)
+    const titleField = titleFieldOf(binder.config.collection)
+    const filterField = filterFieldOf(binder.config)
     try {
-      // Same sort/order as the binder page's own list, so the menu matches it (#4450).
-      const response = await $fetch<any>(binderListUrl(binder, colConfig.apiPath), { query: binderListParams(binder.config) })
-      binderRawItems.value[binder.id] = listOf(response)
+      const response = await $fetch<any>(url, binderRequestOptions(binder, url))
+      return listOf(response).map(item => navBinderRow(item, titleField, filterField))
     } catch {
-      binderRawItems.value[binder.id] = []
+      return []
     }
+  }
+
+  // Same sort/order as the binder page's own list, so the menu matches it (#4450).
+  // A non-public binder's team request carries the visitor's cookie on the server.
+  function binderRequestOptions(binder: any, url: string): Record<string, any> {
+    const opts: Record<string, any> = { query: binderListParams(binder.config) }
+    if (requestHeaders && url.startsWith('/api/teams/')) opts.headers = requestHeaders
+    return opts
   }
 
   // Use public endpoint when binder page visibility is public and we're on a public route
