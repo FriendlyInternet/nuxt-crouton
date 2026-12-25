@@ -221,7 +221,7 @@ test('T10 — weekly.yml findings runs the epic-blocks steps in order and reads 
   const wf = readFileSync(join(ROOT, '.github/workflows/weekly.yml'), 'utf8')
   const job = wf.slice(wf.indexOf('\n  findings:'), wf.indexOf('\n  advisor:'))
   const order = [
-    'publish loop-station-run-tokens',
+    'publish loop-station-first-reviews "chore(loop-station): record first build-review answers" writeups/loop-station/first-reviews.json',
     'data-pr.sh start loop-station-epic-blocks',
     'git show data/loop-station-first-reviews:writeups/loop-station/first-reviews.json > "$RUNNER_TEMP/first-reviews.json"',
     'node scripts/epic-blocks.mjs --records-dir "$RUNNER_TEMP/run-records/records" --first-reviews "$RUNNER_TEMP/first-reviews.json"',
@@ -232,4 +232,8 @@ test('T10 — weekly.yml findings runs the epic-blocks steps in order and reads 
   assert.doesNotMatch(job, /--first-reviews\s+"?writeups\/loop-station\/first-reviews\.json/)
   const step = job.slice(job.indexOf('name: Record numbers per 10 finished epics'), job.indexOf('name: Open epic-blocks data PR'))
   assert.match(step, /GH_TOKEN: \$\{\{ github\.token \}\}/)
+  // #5683: the run-tokens steps are gone, so the epic-blocks step unpacks the run records itself.
+  const unpack = step.indexOf('mkdir -p "$RUNNER_TEMP/run-records" && git archive origin/pipeline-data records | tar -x -C "$RUNNER_TEMP/run-records"')
+  assert.ok(unpack >= 0, 'unpack line missing from the epic-blocks step')
+  assert.ok(unpack < step.indexOf('node scripts/epic-blocks.mjs'), 'unpack must come before node scripts/epic-blocks.mjs')
 })

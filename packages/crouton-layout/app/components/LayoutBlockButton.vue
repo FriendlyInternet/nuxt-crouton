@@ -9,7 +9,8 @@
  * Each item is its own `[data-crouton-button]` element carrying the caller's hide classes,
  * holding the registry's icon + name, `neutral` / `soft`, `aria-haspopup="dialog"`. A tap
  * opens the item's leaf through `LAYOUT_BUTTON_OPEN_KEY` (published path only, #5688);
- * elsewhere (or with `inertBlocks`) it does nothing. It never emits `expand`. An id the
+ * elsewhere (or with `inertBlocks`) it does nothing. It never emits `expand`. The editors'
+ * frame (a given `width`, #5689) draws it too, `inert` there. An id the
  * registry does not know draws the same fallback text as an unknown leaf, not a button.
  */
 import { computed, inject, ref } from 'vue'
@@ -25,6 +26,8 @@ export interface LayoutBlockButtonItem {
   class?: string
   /** The item's inline style. */
   style?: string
+  /** Editor frame (#5468, #5689): the button takes no tap/focus (`inert`, no pointer events). */
+  inert?: boolean
   /** The plan's own leaf (by reference) — opened on tap (#5688). */
   leaf?: LayoutLeaf
 }
@@ -65,6 +68,12 @@ function icon(blockId: string): string | undefined {
   return blocks.value[blockId]?.icon || undefined
 }
 
+/** The item element's attributes: its classes + style, and (editor frame) `inert`. */
+function itemAttrs(item: LayoutBlockButtonItem): Record<string, unknown> {
+  if (!item.inert) return { class: item.class, style: item.style }
+  return { class: [item.class, 'pointer-events-none select-none'], style: item.style, inert: true }
+}
+
 const [DefineItem, ReuseItem] = createReusableTemplate<{ item: LayoutBlockButtonItem }>()
 </script>
 
@@ -72,8 +81,7 @@ const [DefineItem, ReuseItem] = createReusableTemplate<{ item: LayoutBlockButton
   <DefineItem v-slot="{ item }">
     <div
       data-crouton-button
-      :class="item.class"
-      :style="item.style"
+      v-bind="itemAttrs(item)"
     >
       <UButton
         v-if="known(item.blockId)"

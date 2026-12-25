@@ -6,8 +6,7 @@ on:
     paths:
       - writeups/loop-station/history.jsonl
       - writeups/loop-station/findings.jsonl
-      - writeups/loop-station/first-reviews.json
-      - writeups/loop-station/run-tokens.json
+      - writeups/loop-station/epic-blocks.json
   workflow_dispatch:
 
 permissions:

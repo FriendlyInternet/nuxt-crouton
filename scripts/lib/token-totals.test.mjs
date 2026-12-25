@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { totalTokens, formatTotals } from './token-totals.mjs'
+import { totalTokens, formatTotals, hasTokens } from './token-totals.mjs'
 
 const tk = (input, output, cache_read, cache_write) => ({ input, output, cache_read, cache_write })
 const records = [
@@ -28,4 +28,11 @@ test('#5478 formatTotals renders a header + one line per row; empty → a plain 
   assert.match(out[0], /^day\s+stage\s+runs\s+runs_without_tokens\s+input\s+output\s+cache_read\s+cache_write$/)
   assert.match(out[3], /2026-12-18\s+TOTAL\s+3\s+1\s+110\s+25\s+1000\s+50$/)
   assert.equal(formatTotals([]), 'no run records in range')
+})
+
+// Moved from scripts/run-tokens.test.mjs T9 (#5683): epic-blocks.mjs still uses hasTokens.
+test('hasTokens is exported and rejects a token object missing cache_write', () => {
+  assert.equal(typeof hasTokens, 'function')
+  assert.ok(hasTokens(tk(1, 2, 3, 4)))
+  assert.ok(!hasTokens({ input: 1, output: 2, cache_read: 3 }))
 })

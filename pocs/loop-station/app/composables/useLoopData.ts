@@ -1,9 +1,7 @@
 /**
- * Loads the staged Loop Station data (public/data/history.jsonl, first-reviews.json,
- * run-tokens.json and accountability.json) and shapes it for rendering. ALL real computation already happened in the scripts —
- * this only parses JSONL and derives view-model conveniences (the skill-size list).
- * The app never recomputes tokens or redundancy. Usage is not loaded (#5480): it isn't
- * counted for chats or for skills read with the shell, so the page shows size only.
+ * Loads the staged Loop Station data (public/data/epic-blocks.json, history.jsonl and
+ * accountability.json) for rendering. ALL counting already happened in the scripts —
+ * this only parses the files. What the numbers mean is decided in utils/questions.ts (#5683).
  */
 
 export interface HistoryRecord {
@@ -24,18 +22,25 @@ export interface HistoryRecord {
   artifacts: { path: string; kind: string; name?: string; tokens: number; bytes: number; lines: number }[]
 }
 
-/** One full week of first build reviews (#5559), staged by prepare-data.mjs. */
-export interface WeeklyFirstReview { week: string; from: string; reviewed: number; approved: number }
+/** One kind of run in a period (#5682); `median` is null when no run of that kind saved tokens. */
+export interface EpicStage { stage: string; runs: number; withTokens: number; median: number | null }
 
-/** One full week of tokens per run (#5667, #5668), written by scripts/run-tokens.mjs, staged by prepare-data.mjs. */
-export interface RunTokensStage { stage: string; runs: number; withTokens: number; median: number | null }
-export interface RunTokensWeek {
-  week: string
+/** One period of 10 finished epics, as saved by scripts/epic-blocks.mjs (#5682). */
+export interface EpicPeriod {
+  n: number
   from: string
+  to: string
+  epics: number[]
+  reviewed: number
+  approved: number
+  failed: Record<string, number>
   runs: number
-  withTokens: number
-  tokens: { input: number; output: number; cache_read: number; cache_write: number }
-  stages: RunTokensStage[]
+  repair: number
+  repairBy: Record<string, number>
+  sentBack: number
+  tickets: { count: number; median: number | null }
+  stages: EpicStage[]
+  tokens: unknown
 }
 
 /** One reviewer row of "what the reviewers caught" (#1570, #5572), staged by prepare-data.mjs. */
@@ -62,10 +67,7 @@ function parseJsonl(text: string): any[] {
 const EMPTY_ACCOUNTABILITY: Accountability = { gates: [], qualityGates: [] }
 const EMPTY = {
   history: [] as HistoryRecord[],
-  latest: null as HistoryRecord | null,
-  skillSizes: [] as { name: string; tokens: number }[],
-  firstReviews: [] as WeeklyFirstReview[],
-  runTokens: [] as RunTokensWeek[],
+  periods: [] as EpicPeriod[],
   accountability: EMPTY_ACCOUNTABILITY
 }
 
@@ -74,33 +76,15 @@ export function useLoopData() {
   // Fetching during SSR routes through the app (no static match), so we skip the
   // server pass and load in the browser, where the static files resolve cleanly.
   return useAsyncData('loop-station-data', async () => {
-    const [historyText, firstReviews, runTokens, accountability] = await Promise.all([
+    const [historyText, epicBlocks, accountability] = await Promise.all([
       $fetch<string>('/data/history.jsonl', { parseResponse: (t) => t }).catch(() => ''),
-      $fetch<WeeklyFirstReview[]>('/data/first-reviews.json').catch(() => [] as WeeklyFirstReview[]),
-      $fetch<RunTokensWeek[]>('/data/run-tokens.json').catch(() => [] as RunTokensWeek[]),
+      $fetch<{ periods: EpicPeriod[] }>('/data/epic-blocks.json').catch(() => ({ periods: [] as EpicPeriod[] })),
       $fetch<Accountability>('/data/accountability.json').catch(() => EMPTY_ACCOUNTABILITY)
     ])
 
-    const history = parseJsonl(historyText) as HistoryRecord[]
-    const latest = history[history.length - 1] || null
-
-    // Skill sizes from the newest inventory record, biggest first.
-    const skillSizes = !latest
-      ? []
-      : latest.artifacts
-          .filter((a) => a.kind === 'skill')
-          .map((a) => ({
-            name: a.name || a.path.split('/').slice(-2, -1)[0] || a.path,
-            tokens: a.tokens
-          }))
-          .sort((a, b) => b.tokens - a.tokens)
-
     return {
-      history,
-      latest,
-      skillSizes,
-      firstReviews: Array.isArray(firstReviews) ? firstReviews : [],
-      runTokens: Array.isArray(runTokens) ? runTokens : [],
+      history: parseJsonl(historyText) as HistoryRecord[],
+      periods: Array.isArray(epicBlocks?.periods) ? epicBlocks.periods : [],
       accountability: accountability ?? EMPTY_ACCOUNTABILITY
     }
   }, { server: false, default: () => EMPTY })
