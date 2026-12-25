@@ -6,9 +6,8 @@
  * their output into public/data/ for the app to fetch:
  *
  *   - history.jsonl       ← the committed inventory (writeups/loop-station/history.jsonl)
- *   - first-reviews.json  ← weeklyFirstReviews over writeups/loop-station/first-reviews.json (#5559)
- *   - run-tokens.json     ← writeups/loop-station/run-tokens.json, as saved by scripts/run-tokens.mjs (#5667, #5668)
- *   - accountability.json ← findings.jsonl, counted per reviewer (#1570, #5572)
+ *   - epic-blocks.json    ← writeups/loop-station/epic-blocks.json, as saved (#5682)
+ *   - accountability.json ← findings.jsonl in the newest period, counted per reviewer (#5683)
  *   - sources.json        ← where the accountability data came from and when it was staged
  *
  * Runs before dev/build. Defensive: a missing source degrades to an empty file
@@ -34,35 +33,27 @@ if (fs.existsSync(historySrc)) {
   console.error('[prepare-data] history.jsonl: source missing → empty')
 }
 
-// ── first-reviews.json (#5559) — approved at the first build review, per full week ─
-// weeklyFirstReviews is pure; importing first-reviews.mjs does not run its CLI (no gh).
+// ── epic-blocks.json (#5682, #5683) — the numbers per 10 finished epics ──────
+// Already shaped by scripts/epic-blocks.mjs; copied as is. Missing or unreadable → no periods.
+let periods = []
 try {
-  const { weeklyFirstReviews } = await import(path.join(REPO, 'scripts', 'first-reviews.mjs'))
-  const src = path.join(REPO, 'writeups', 'loop-station', 'first-reviews.json')
-  const weeks = weeklyFirstReviews(JSON.parse(fs.readFileSync(src, 'utf8')))
-  fs.writeFileSync(path.join(OUT, 'first-reviews.json'), JSON.stringify(weeks, null, 2) + '\n')
-  console.error(`[prepare-data] first-reviews.json ← weeklyFirstReviews (${weeks.length} full weeks)`)
+  const src = path.join(REPO, 'writeups', 'loop-station', 'epic-blocks.json')
+  const file = fs.existsSync(src) ? JSON.parse(fs.readFileSync(src, 'utf8')) : { periods: [] }
+  if (!Array.isArray(file?.periods)) throw new Error('no periods list')
+  periods = file.periods
+  fs.writeFileSync(path.join(OUT, 'epic-blocks.json'), JSON.stringify(file, null, 2) + '\n')
+  console.error(`[prepare-data] epic-blocks.json ← writeups/loop-station/epic-blocks.json (${periods.length} periods)`)
 } catch (err) {
-  fs.writeFileSync(path.join(OUT, 'first-reviews.json'), '[]\n')
-  console.error(`[prepare-data] first-reviews.json unavailable (${err.message}) → empty`)
-}
-
-// ── run-tokens.json (#5667, #5668) — tokens per run, per full week ───────────
-// Already shaped by scripts/run-tokens.mjs; copied as is. Missing or unreadable → empty list.
-try {
-  const src = path.join(REPO, 'writeups', 'loop-station', 'run-tokens.json')
-  const weeks = fs.existsSync(src) ? JSON.parse(fs.readFileSync(src, 'utf8')) : []
-  if (!Array.isArray(weeks)) throw new Error('not a JSON array')
-  fs.writeFileSync(path.join(OUT, 'run-tokens.json'), JSON.stringify(weeks, null, 2) + '\n')
-  console.error(`[prepare-data] run-tokens.json ← writeups/loop-station/run-tokens.json (${weeks.length} full weeks)`)
-} catch (err) {
-  fs.writeFileSync(path.join(OUT, 'run-tokens.json'), '[]\n')
-  console.error(`[prepare-data] run-tokens.json unavailable (${err.message}) → empty`)
+  periods = []
+  fs.writeFileSync(path.join(OUT, 'epic-blocks.json'), '{"periods":[]}\n')
+  console.error(`[prepare-data] epic-blocks.json unavailable (${err.message}) → empty`)
 }
 
 // ── accountability.json (#1570, #5572) — what the reviewers caught ───────────
 // Compute stays in the scripts (observatory boundary): count findings per reviewer
-// here, stage the ROLLUP for the app to render. Defensive — a missing source
+// here, stage the ROLLUP for the app to render. Only findings in the newest period count
+// (#5683): `ts` after its `from`, up to and including its `to` — the window epic-blocks uses.
+// No period → an empty board. Defensive — a missing source
 // degrades to an empty board, never a failed build.
 let accountabilitySource = null
 try {
@@ -72,14 +63,18 @@ try {
   ])
   const findingsSrc = path.join(REPO, 'writeups', 'loop-station', 'findings.jsonl')
   const findingsText = fs.existsSync(findingsSrc) ? fs.readFileSync(findingsSrc, 'utf8') : ''
-  const { records: findings } = parseFindings(findingsText)
+  const { records: all } = parseFindings(findingsText)
+  const newest = periods[periods.length - 1]
+  const from = newest ? Date.parse(newest.from) : NaN
+  const to = newest ? Date.parse(newest.to) : NaN
+  const findings = all.filter((f) => { const t = Date.parse(f.ts); return t > from && t <= to })
   const { gates, qualityGates } = tally(findings)
   fs.writeFileSync(
     path.join(OUT, 'accountability.json'),
     JSON.stringify({ gates, qualityGates, generatedAt: new Date().toISOString() }, null, 2) + '\n'
   )
   accountabilitySource = findings.length > 0 ? 'committed' : 'empty'
-  console.error(`[prepare-data] accountability.json ← findings (${findings.length} findings, ${gates.length} gates, ${qualityGates.length} quality gates)`)
+  console.error(`[prepare-data] accountability.json ← findings in the newest period (${findings.length} of ${all.length} findings, ${gates.length} gates, ${qualityGates.length} quality gates)`)
 } catch (err) {
   fs.writeFileSync(path.join(OUT, 'accountability.json'), JSON.stringify({ gates: [], qualityGates: [] }) + '\n')
   console.error(`[prepare-data] accountability.json unavailable (${err.message}) → empty`)

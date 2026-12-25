@@ -67,7 +67,7 @@ node scripts/eval-ledger/accountability.mjs
 
 ## `first-reviews.json` — first build-review answer per PR (#5559)
 
-How many PRs were good at their first build review, week by week.
+The first build-review answer per PR; `epic-blocks.json` counts them per 10 finished epics.
 
 ```json
 { "readUntil": "<ISO time the last read started>",
@@ -81,39 +81,15 @@ How many PRs were good at their first build review, week by week.
   `**Worker:**`, or a comment starting `not ok`. "By the owner" is checked with `isOwner`
   (`scripts/lib/owner.mjs`; Bot accounts never count). Deduplicated on `n` + `ts`.
 
-- **Rule:** a PR counts once, by the first `go` or `no-go` our bots gave it, in the week
-  (Mon–Sun UTC) of that answer. `needs-owner` is skipped; the next answer counts. A week is
-  shown only once all of it was read (it ended before `readUntil`); weeks start at 2 Nov 2026.
+- **Rule:** a PR counts once, by the first `go` or `no-go` our bots gave it, at the time of that
+  answer; `needs-owner` is skipped and the next answer counts. `epic-blocks.json` puts each answer
+  in the period of 10 finished epics its time falls in.
 - **Who writes it:** the `findings` job in `weekly.yml`, every Monday, through `data-pr.sh`
   (an auto-merge data PR). Each run re-reads from one day before `readUntil`, so a missed week
   is caught up by itself.
-- `weeklyFirstReviews({ readUntil, rows })` in `scripts/first-reviews.mjs` gives the weekly
-  `{ week, from, reviewed, approved }` list.
 
 ```bash
 node scripts/first-reviews.mjs   # needs GH_TOKEN + GITHUB_REPOSITORY; appends new PRs
-```
-
-## `run-tokens.json` — tokens per run, week by week (#5667)
-
-How many runs each step had per week, how many stored their tokens, and the median tokens per run.
-
-```json
-[ { "week": "2026-W52", "from": "2026-12-21", "runs": 12, "withTokens": 10,
-    "tokens": { "input": 100, "output": 200, "cache_read": 300, "cache_write": 400 },
-    "stages": [ { "stage": "plan", "runs": 3, "withTokens": 2, "median": 250 } ] } ]
-```
-
-- **Rule:** only full weeks (Mon–Sun UTC), by each run's `ended_at` (or `ts`); the running week
-  gives no row. A run without tokens counts in `runs` but is left out of `withTokens` and the
-  median. A run's total is input + output + cache read + cache write; the median is rounded, and
-  `null` for a step with no run that stored tokens. A week with no tokens at all is left out.
-  Weeks already in the file are never rewritten.
-- **Who writes it:** the `findings` job in `weekly.yml`, every Monday, through `data-pr.sh`
-  (an auto-merge data PR), from the run records on the `pipeline-data` branch.
-
-```bash
-node scripts/run-tokens.mjs --records-dir <dir> [--out <file>]   # exits 1 on an empty/missing dir
 ```
 
 ## `epic-blocks.json` — numbers per 10 finished epics (#5682)
@@ -142,7 +118,8 @@ The pipeline's numbers per group of 10 finished epics, because weeks can't be co
   **never rewritten** — its epics never count again, also when one is reopened. A number that was
   not measured is `null`, never 0. Times are compared as dates, never as text.
 - **Who writes it:** the `findings` job in `weekly.yml`, every Monday, through `data-pr.sh`, with
-  the new `first-reviews.json` from the local `data/loop-station-first-reviews` branch.
+  the new `first-reviews.json` from the local `data/loop-station-first-reviews` branch, and the run
+  records it unpacks itself from the `pipeline-data` branch.
 
 ```bash
 node scripts/epic-blocks.mjs --records-dir <dir> --first-reviews <file> [--out <file>]
