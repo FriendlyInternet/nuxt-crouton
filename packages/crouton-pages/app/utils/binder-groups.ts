@@ -20,7 +20,14 @@
  *   only when `item[field] === value`; anything else (half-filled, unknown field,
  *   a list value) → no, so a broken filter shows nothing, never everything. The
  *   page, menu, item addresses, collection block and public API all use it.
+ * - `navBinderRow` trims a list row to what the menu reads (#5723): `id`, `order`,
+ *   `title`, `name`, the display title field, `slug`, the binder's filter field, and
+ *   per language in `translations` only the title field and `slug` (a JSON-string
+ *   `translations` is parsed; empty languages dropped). The rest of a team-list row
+ *   (long texts, joined users' names and e-mails) never goes into the page data.
  */
+
+import { parseJsonObject } from './page-path'
 
 export type BinderItem = Record<string, any>
 
@@ -57,6 +64,29 @@ export function binderShowsItem(config: Record<string, any> | null | undefined, 
   if (filter == null) return true
   const valid = validFilter(filter)
   return !!valid && Object(item)[valid.field] === valid.value
+}
+
+function pickPresent(source: Record<string, any>, keys: string[]): Record<string, any> {
+  const out: Record<string, any> = {}
+  for (const key of keys) {
+    if (key in source) out[key] = source[key]
+  }
+  return out
+}
+
+/** Per language only the title field and `slug`; languages left empty are dropped. */
+function navTranslations(value: unknown, titleField: string): Record<string, Record<string, any>> {
+  const kept = Object.entries(parseJsonObject(value))
+    .map(([loc, fields]) => [loc, pickPresent(Object(fields), [titleField, 'slug'])] as const)
+  return Object.fromEntries(kept.filter(([, fields]) => Object.keys(fields).length))
+}
+
+export function navBinderRow(item: BinderItem, titleField: string, filterField?: string): BinderItem {
+  const row = Object(item) as Record<string, any>
+  const keys = ['id', 'order', 'title', 'name', titleField, 'slug', filterField].filter((k): k is string => !!k)
+  const out = pickPresent(row, keys)
+  if ('translations' in row) out.translations = navTranslations(row.translations, titleField)
+  return out
 }
 
 export function listOf(res: unknown): BinderItem[] {
