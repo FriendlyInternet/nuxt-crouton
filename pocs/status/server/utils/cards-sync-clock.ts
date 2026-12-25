@@ -67,7 +67,7 @@ export async function clockCardsSync(env: Record<string, unknown>, deps: CardsSy
     if (Date.now() - last < THROTTLE_MS) return { at, ok: true, throttled: true }
     await store.setItem(key, Date.now())
 
-    const out = await deps.run({ token, teamId: owner.teamId, userId: owner.userId })
+    const out = await deps.run({ token, teamId: owner.teamId, userId: owner.userId, store })
     return {
       at,
       ok: true,

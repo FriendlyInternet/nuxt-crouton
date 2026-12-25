@@ -205,7 +205,7 @@ describe('clockCardsSync', () => {
     const run = vi.fn(async () => ({ ...out, error: 'GitHub 500' }))
     const rec = await (await clockCardsSync())({ GITHUB_TOKEN: 'tk', NUXT_STATUS_OWNER_EMAIL: 'o@x.test' }, { findOwnerTeam: find, store: () => kv, run })
     expect(find).toHaveBeenCalledWith('o@x.test')
-    expect(run).toHaveBeenCalledWith({ token: 'tk', teamId: 'team1', userId: 'u1' })
+    expect(run).toHaveBeenCalledWith({ token: 'tk', teamId: 'team1', userId: 'u1', store: kv })
     expect(rec).toMatchObject({ ok: true, counts: out, readErrors: 'GitHub 500' })
     expect(Number(await kv.getItem('cards-sync:last:team1'))).toBeGreaterThan(Date.now() - 5_000)
   })
