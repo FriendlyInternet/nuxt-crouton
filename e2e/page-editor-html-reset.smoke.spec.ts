@@ -47,7 +47,22 @@ function openDb(): any {
   } catch {
     mod = createRequire(__filename)('@libsql/client')
   }
-  return mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` })
+  return waitOnLocks(mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` }))
+}
+
+/**
+ * Wait up to 10 s for the dev server's write lock instead of failing at once with
+ * SQLITE_BUSY (live co-editing writes the same file while the cleanup deletes the seed).
+ * Every execute waits for the PRAGMA first.
+ */
+function waitOnLocks(client: any): any {
+  const ready = client.execute('PRAGMA busy_timeout = 10000')
+  const execute = client.execute.bind(client)
+  client.execute = async (stmt: unknown) => {
+    await ready
+    return execute(stmt)
+  }
+  return client
 }
 
 async function storedTranslations(): Promise<string> {

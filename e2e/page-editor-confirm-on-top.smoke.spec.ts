@@ -27,7 +27,11 @@ import { config, ensureAuthed, TEAM_FILE, FIXTURE } from './helpers'
 const SEED = 'confirm-on-top-seed'
 const TITLE = 'Confirm on top seed'
 const HTML = '<p>Seed text</p>'
-const EDITOR = '.crouton-editor-blocks .ProseMirror'
+// `:visible` — below the lg breakpoint CroutonWorkspaceLayout renders the editor twice: in the
+// laptop panel (hidden with CSS, earlier in the DOM) and in the phone slide-over. Only the
+// slide-over copy is on screen, so every lookup skips the hidden copy.
+const EDITOR = '.crouton-editor-blocks .ProseMirror:visible'
+const MORE = '[data-review="editor-more"]:visible'
 const LAPTOP = { width: 1280, height: 800 }
 const PHONE = { width: 390, height: 844 }
 
@@ -49,7 +53,22 @@ function openDb(): any {
   } catch {
     mod = createRequire(__filename)('@libsql/client')
   }
-  return mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` })
+  return waitOnLocks(mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` }))
+}
+
+/**
+ * Wait up to 10 s for the dev server's write lock instead of failing at once with
+ * SQLITE_BUSY: live co-editing and the save write the same file while a step reads it or
+ * the cleanup deletes the seed. Every execute waits for the PRAGMA first.
+ */
+function waitOnLocks(client: any): any {
+  const ready = client.execute('PRAGMA busy_timeout = 10000')
+  const execute = client.execute.bind(client)
+  client.execute = async (stmt: unknown) => {
+    await ready
+    return execute(stmt)
+  }
+  return client
 }
 
 async function storedTranslations(): Promise<string> {
@@ -57,6 +76,11 @@ async function storedTranslations(): Promise<string> {
   try {
     const res = await db.execute({ sql: 'select translations from pages_pages where id = ?', args: [SEED] })
     return String(res.rows[0]?.translations ?? '')
+  } catch (err: any) {
+    // The dev server may be mid-write (the save, its History line): report "not there yet"
+    // so expect.poll retries instead of failing on the first SQLITE_BUSY.
+    if (/SQLITE_BUSY|database is locked/.test(String(err?.code ?? err?.message ?? err))) return ''
+    throw err
   } finally {
     db.close()
   }
@@ -94,7 +118,7 @@ async function typeAtEnd(page: Page, editor: ReturnType<Page['locator']>, word: 
 
 /** Laptop: ⋯ is a dropdown menu, History a slide-over. Returns the open History panel. */
 async function openHistoryLaptop(page: Page) {
-  await page.locator('[data-review="editor-more"]').first().click()
+  await page.locator(MORE).first().click()
   await page.getByRole('menuitem', { name: 'History' }).click()
   const panel = page.getByRole('dialog').filter({ hasText: 'Page history' })
   await expect(panel).toBeVisible()
@@ -103,8 +127,8 @@ async function openHistoryLaptop(page: Page) {
 
 /** Phone: ⋯ is a bottom sheet; History is its second screen. Returns that screen. */
 async function openHistoryPhone(page: Page) {
-  await page.locator('[data-review="editor-more"]').first().click()
-  await page.locator('[data-review="editor-more-history"]').click()
+  await page.locator(MORE).first().click()
+  await page.locator('[data-review="editor-more-history"]:visible').click()
   const panel = page.locator('[data-review="editor-more-panel-history"]')
   await expect(panel).toBeVisible()
   return panel
@@ -124,6 +148,14 @@ async function resetFromHistory(page: Page, history: ReturnType<Page['locator']>
   const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes(`/pages/${SEED}/discard-live`))
   await page.locator('[data-review="editor-throw-away-confirm"]').click()
   await sent
+}
+
+/** Click Save and wait for the page's PATCH to reply OK. */
+async function saveAndWait(page: Page, save: ReturnType<Page['locator']>) {
+  const reply = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes(`/pages-pages/${SEED}`), { timeout: 60000 })
+  await save.click()
+  const res = await reply
+  expect(res.ok(), `save failed: ${res.status()}`).toBeTruthy()
 }
 
 async function removeSeed(): Promise<void> {
@@ -198,12 +230,15 @@ if (FIXTURE === 'with-collab') test.describe('Reset / Restore questions open on 
 
     // Two saves: each keeps a copy of the NEW text, and the copy equal to the saved text
     // offers no Restore button ("already saved") — so the older copy (A) is the one to restore.
+    // Wait for the save's reply, not a poll of the sqlite file: the PATCH writes the page, its
+    // kept copy and its History line before replying, and reading the file mid-save can make the
+    // server's History write fail with SQLITE_BUSY (one line instead of two).
     await typeAtEnd(page, editor, 'Alphaword')
-    await save.click()
-    await expect.poll(async () => storedTranslations(), { message: 'A was saved', timeout: 30000 }).toContain('Alphaword')
+    await saveAndWait(page, save)
+    expect(await storedTranslations(), 'A was saved').toContain('Alphaword')
     await typeAtEnd(page, editor, 'Betaword')
-    await save.click()
-    await expect.poll(async () => storedTranslations(), { message: 'B was saved', timeout: 30000 }).toContain('Betaword')
+    await saveAndWait(page, save)
+    expect(await storedTranslations(), 'B was saved').toContain('Betaword')
 
     const history = await openHistoryPhone(page)
     // The History line is written after the save's reply, so wait for both
