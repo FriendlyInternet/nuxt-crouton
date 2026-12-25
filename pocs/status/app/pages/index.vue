@@ -11,6 +11,7 @@ import CardsIssue from '~/components/cards/Issue.vue'
 import CardsDelivery from '~/components/cards/Delivery.vue'
 import CardsQuizCard from '~/components/cards/QuizCard.vue'
 import CardsPlaceholder from '~/components/cards/Placeholder.vue'
+import type { ReadAtRecord } from '~~/shared/read-at'
 import { REREAD_MS, cardView, errorText, nothingWaits, refreshInbox, relistInbox, rereadDue, submitAnswer, waitingCards, type InboxCard, type InboxLoadState, type SendAnswer } from '~/utils/inbox-core'
 
 definePageMeta({ middleware: 'auth' })
@@ -114,6 +115,17 @@ async function loadWaits() {
     // keep the old value
   }
 }
+// When the card sync last read GitHub (#5736, components/ReadAt.vue). undefined until the first answer;
+// a failed read keeps the last value. Read on load and on the 30 s re-read, as `loadWaits`.
+const readAt = ref<ReadAtRecord | null | undefined>(undefined)
+async function loadReadAt() {
+  try {
+    const res = await $fetch<{ data: ReadAtRecord | null }>('/api/cards/read-at')
+    readAt.value = res?.data ?? null
+  } catch {
+    // keep the old value
+  }
+}
 const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
 const waitTitle = computed(() => {
   const n = waits.value.jobs.length
@@ -123,6 +135,7 @@ const waitTitle = computed(() => {
 onMounted(() => {
   refresh()
   loadWaits()
+  loadReadAt()
 })
 
 // Pick up cards the clock synced after a GitHub change, without a reload (stored list only).
@@ -130,6 +143,7 @@ const visibility = useDocumentVisibility()
 function reread() {
   if (!rereadDue({ visible: visibility.value === 'visible', busy: refreshing.value || loading.value })) return
   loadWaits()
+  loadReadAt()
   relistInbox({
     list: () => $fetch<InboxCard[]>(listUrl),
     sync: () => Promise.resolve(null),
@@ -151,6 +165,7 @@ watch(visibility, (v) => {
     </div>
 
     <div class="space-y-4">
+      <ReadAt :read-at="readAt" />
       <UAlert
         v-if="waits.jobs.length > 0"
         color="warning"

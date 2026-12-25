@@ -23,6 +23,7 @@ import {
 } from './cards-sync-core'
 import { MAX_HOPS, activeClaim, applyClaims, claimsByTicket, type CardClaim } from './claim-core'
 import { mapKey, mapNodes, type MapSnapshot } from './map-core'
+import { cardsSyncFinishedKey, type ReadAtRecord } from '../../shared/read-at'
 
 const REPO = 'FriendlyInternet/nuxt-crouton'
 /** A team's sync is skipped when its last one started < 60 s ago (endpoint and clock share the key). */
@@ -145,7 +146,9 @@ async function readLists(gh: GhSource, note: Note) {
   return {
     blocked: blocked.data ?? [], toTest: toTest.data ?? [], pulls: pulls.data ?? [], open: open.error ? null : (open.data ?? null),
     pipeline: pipeline.flatMap(r => r.data ?? []), quiz: [...(quizIssues.data?.items ?? []), ...(quizPulls.data?.items ?? [])], epics: epicSearch.data?.items ?? [],
-    complete: all.every(r => !r.error)
+    complete: all.every(r => !r.error),
+    // At least one list came back (#5736): false on a GitHub outage or with no token.
+    anyRead: [...all, open].some(r => !r.error)
   }
 }
 
@@ -455,21 +458,45 @@ type SyncArgs = { token: string | undefined, teamId: string, userId: string, sto
 
 export async function runCardsSync(args: SyncArgs): Promise<CardsSyncOut> {
   const errors: string[] = []
+  const seen = { anyRead: false }
+  let out: CardsSyncOut
+  let threw = false
   try {
-    return await syncOnce(args, errors)
+    out = await syncOnce(args, errors, seen)
   } catch (e) {
+    threw = true
     console.error('[cards-sync]', e)
-    return { created: 0, updated: 0, stale: 0, answered: 0, stuck: { ...NO_STUCK }, error: [...new Set([...errors, message(e)])].join('; ') }
+    out = { created: 0, updated: 0, stale: 0, answered: 0, stuck: { ...NO_STUCK }, error: [...new Set([...errors, message(e)])].join('; ') }
+  }
+  await recordRead(args.store, args.teamId, { ok: !threw && seen.anyRead, problems: out.error ?? null })
+  return out
+}
+
+/**
+ * Store when this run finished reading GitHub (#5736) in KV `cards-sync:finished:<team>`. `lastOkAt`
+ * carries over from the previous record when the run was not ok. Never throws: a failed KV write is logged.
+ */
+export async function recordRead(store: Storage | undefined, teamId: string, r: { ok: boolean, problems: string | null }): Promise<void> {
+  if (!store) return
+  try {
+    const key = cardsSyncFinishedKey(teamId)
+    const prev = await store.getItem<ReadAtRecord>(key)
+    const at = new Date().toISOString()
+    const record: ReadAtRecord = { at, ok: r.ok, problems: r.problems, lastOkAt: r.ok ? at : (prev?.lastOkAt ?? null) }
+    await store.setItem(key, record)
+  } catch (e) {
+    console.error('[cards-sync] read-at write failed', e)
   }
 }
 
-async function syncOnce({ token, teamId, userId, store }: SyncArgs, errors: string[]): Promise<CardsSyncOut> {
+async function syncOnce({ token, teamId, userId, store }: SyncArgs, errors: string[], seen: { anyRead: boolean } = { anyRead: false }): Promise<CardsSyncOut> {
   // Before any read: a board row whose stage moved after this (the webhook) is not swept (#5700).
   const syncStart = Date.now()
   const gh: GhSource = { token }
   const note: Note = (e) => { if (e) errors.push(e) }
 
   const [collected, byTicket] = await Promise.all([collectFromGitHub(gh, note), readClaims(gh, note)])
+  seen.anyRead = collected.lists.anyRead
   const { unreadable, complete: listsComplete, prTicket } = collected
   const existing = (await getAllInboxCards(teamId)) as unknown as ExistingCard[]
   // Chat-claim badge (#4019): `payload.claim` on every ask whose ticket (or parent epic) is claimed.
