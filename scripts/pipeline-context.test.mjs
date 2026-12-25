@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePipelineBlock, formatPipelineBlock, writePipelineBlock } from './pipeline-context.mjs'
+import { parsePipelineBlock, formatPipelineBlock, writePipelineBlock, ownPipelineLine } from './pipeline-context.mjs'
 
 const BRANCH = 'epic/1685-single-use-pipeline'
 
@@ -162,4 +162,12 @@ test('step=none reads as \'none\' and survives a rewrite; other non-numbers stay
 test('base=main parses and formats (#3504)', () => {
   assert.equal(parsePipelineBlock('<!-- pipeline: epic=1 base=main -->').base, 'main')
   assert.equal(formatPipelineBlock({ epic: 1, base: 'main' }), '<!-- pipeline: epic=1 base=main -->')
+})
+
+test('#5731 T4 ownPipelineLine: the raw first wrapped block outside code, never a quoted one, null when none', () => {
+  const own = '<!--  pipeline: epic=10 depth=1 -->'
+  assert.equal(ownPipelineLine(`Quoted: \`<!-- pipeline: epic=99 -->\`\n\n${own}`), own)
+  assert.equal(ownPipelineLine('Only quoted: `<!-- pipeline: epic=99 -->`'), null)
+  assert.equal(ownPipelineLine('no line at all'), null)
+  assert.equal(ownPipelineLine(undefined), null)
 })
