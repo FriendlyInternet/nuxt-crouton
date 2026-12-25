@@ -9,11 +9,13 @@ import { stepsPending, stepSummary, stepsToWrite, nextStepMarker, isHarnessBot }
 import { walkAncestors, chooseEpicBase } from './epic-base.mjs'
 
 /**
- * #4828: a hand-attached or plan-split ticket carries no epic in its pipeline line. Ask GitHub's
- * parent link (same rule as the worker, #3504). Returns { epic, epic_branch } or null; never throws.
+ * #4828/#5741: when the pipeline line has no branch and no base, ask GitHub's parent link (the
+ * same rule as the worker, #3504). An `epic=` in the line no longer stops the lookup, because
+ * split children name the epic above their real parent. Returns { epic, epic_branch } or null;
+ * never throws.
  */
 async function epicFromParentLink({ github, core }, owner, repo, closed, block) {
-  if (block.epic || block.epic_branch || block.base) return null
+  if (block.epic_branch || block.base) return null
   const labels = (closed.labels || []).map(l => (typeof l === 'string' ? l : l?.name))
   if (labels.includes('epic')) return null
   const api = async (path) => {

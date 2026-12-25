@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createStorage, type Storage } from 'unstorage'
+import memory from 'unstorage/drivers/memory'
 import { OLD, boardMock, boardQueries, fetchSpy, gh, resetGh } from './helpers/gh-routes'
 
 // T2 (#4234): runCardsSync — the sync with no request, as the clock calls it — reads GitHub with the
@@ -11,8 +13,9 @@ import { OLD, boardMock, boardQueries, fetchSpy, gh, resetGh } from './helpers/g
 let created: any[]
 const createInboxCard = vi.fn(async (c: any) => { created.push(c); return c })
 const updateInboxCard = vi.fn(async () => ({}))
+const getAllInboxCards = vi.fn(async (..._a: unknown[]) => gh.existingCards)
 vi.mock('../layers/inbox/collections/cards/server/database/queries', () => ({
-  getAllInboxCards: vi.fn(async () => gh.existingCards),
+  getAllInboxCards: (...a: unknown[]) => (getAllInboxCards as any)(...a),
   createInboxCard: (...a: unknown[]) => (createInboxCard as any)(...a),
   updateInboxCard: (...a: unknown[]) => (updateInboxCard as any)(...a)
 }))
@@ -32,6 +35,8 @@ beforeEach(() => {
   created = []
   createInboxCard.mockClear()
   updateInboxCard.mockClear()
+  getAllInboxCards.mockReset()
+  getAllInboxCards.mockImplementation(async () => gh.existingCards)
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -371,4 +376,83 @@ describe('runCardsSync — ready cards (#5007)', () => {
       expect(updateInboxCard.mock.calls.some((c: any[]) => c[0] === 'r1')).toBe(false)
     })
   }
+})
+
+// T2 (#5736): every run that reaches runCardsSync ends by writing KV `cards-sync:finished:<team>`
+// (a real memory unstorage as `store`; `gh.down` = every GitHub read answers 500).
+describe('runCardsSync records when GitHub was read (#5736)', () => {
+  const KEY = 'cards-sync:finished:team1'
+  let kv: Storage
+  beforeEach(() => { kv = createStorage({ driver: memory() }) })
+  const syncWith = async (store: Storage | undefined, opts: { token?: string } = { token: 't' }) =>
+    (await runCardsSync())({ token: opts.token, teamId: 'team1', userId: 'u1', store })
+  const record = () => kv.getItem<any>(KEY)
+
+  // covers: T2
+  it('every list read → ok, no problems, lastOkAt = at', async () => {
+    const before = Date.now()
+    await syncWith(kv)
+    const r = await record()
+    expect(r).toMatchObject({ ok: true, problems: null })
+    expect(r.lastOkAt).toBe(r.at)
+    expect(new Date(r.at).getTime()).toBeGreaterThanOrEqual(before - 1000)
+  })
+
+  // covers: T2
+  it('one failed list among good ones → ok with the problems text', async () => {
+    gh.failList = 'status:blocked'
+    const out = await syncWith(kv)
+    const r = await record()
+    expect(r.ok).toBe(true)
+    expect(r.problems).toContain('GitHub 500')
+    expect(r.problems).toBe(out.error)
+    expect(r.lastOkAt).toBe(r.at)
+  })
+
+  // covers: T2
+  it('GitHub down (every list fails) → ok false, the previous lastOkAt is kept', async () => {
+    await kv.setItem(KEY, { at: '2026-12-25T08:00:00.000Z', ok: true, problems: null, lastOkAt: '2026-12-25T08:00:00.000Z' })
+    gh.down = true
+    await syncWith(kv)
+    const r = await record()
+    expect(r.ok).toBe(false)
+    expect(r.lastOkAt).toBe('2026-12-25T08:00:00.000Z')
+    expect(r.at).not.toBe('2026-12-25T08:00:00.000Z')
+    expect(r.problems).toContain('GitHub 500')
+  })
+
+  // covers: T2
+  it('no token → ok false, lastOkAt null', async () => {
+    await syncWith(kv, {})
+    const r = await record()
+    expect(r).toMatchObject({ ok: false, lastOkAt: null })
+    expect(r.problems).toContain('GITHUB_TOKEN is not configured')
+  })
+
+  // covers: T2
+  it('a run that throws (the card read rejects) → ok false with the message', async () => {
+    getAllInboxCards.mockRejectedValueOnce(new Error('D1 is down'))
+    const out = await syncWith(kv)
+    expect(out.created).toBe(0)
+    const r = await record()
+    expect(r.ok).toBe(false)
+    expect(r.problems).toContain('D1 is down')
+    expect(r.lastOkAt).toBeNull()
+  })
+
+  // covers: T2
+  it('a failing read-at write leaves the sync answer unchanged', async () => {
+    const failing = createStorage({ driver: memory() })
+    const setItem = failing.setItem.bind(failing)
+    failing.setItem = (async (key: string, value: any) => {
+      if (key === KEY) throw new Error('KV down')
+      return setItem(key, value)
+    }) as typeof failing.setItem
+    const withFailing = await syncWith(failing)
+    resetGh()
+    created = []
+    const withNone = await syncWith(undefined)
+    expect(withFailing).toEqual(withNone)
+    expect(await failing.getItem(KEY)).toBeNull()
+  })
 })

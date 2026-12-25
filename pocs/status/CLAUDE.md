@@ -15,6 +15,12 @@ item's cards untouched when its GitHub read fails. A failed card save never stop
 answers 200 with `error` (how many saves failed and the first message), and the inbox shows it as "Refreshed with
 problems". Rules live in `server/utils/cards-sync-core.ts` (copies of `scripts/`
 logic — keep in step).
+Every run that reaches `runCardsSync` (not a throttled one) ends by writing KV `cards-sync:finished:<team>` =
+`{ at, ok, problems, lastOkAt }` (#5736; `ok` = no throw and at least one list read; a failed KV write is only logged;
+type, key and the 40-min `READ_FRESH_MS` in `shared/read-at.ts`). `GET /api/status/board` returns it as `readAt`, and the
+owner-only `GET /api/cards/read-at` returns it as `data`. `ReadAt.vue` (rule: `readAtLine` in `app/utils/read-at.ts`)
+shows it at the top of the inbox and the Pipeline tab: a warning when nothing was read or the last good read is > 40 min
+old, otherwise 'GitHub read at HH:mm · N minutes ago' (Europe/Brussels), with '· with problems' when some read failed.
 A review card on a PR that changes `packages/<name>/` carries `payload.packages = [{ name, why, approval }]` (why = the
 closed issue's 👤 For humans section — for an `epic/<n>-…` PR, the epic issue's —, approval = its `Packages-approved:` line); the card shows one ⚠️ line per package
 (`app/utils/package-lines.ts`, `app/components/cards/Packages.vue`).
@@ -115,7 +121,8 @@ token audience is `<BETTER_AUTH_URL>/mcp`, not a PR preview host.
 The **Pipeline** tab (#4349, `components/dashboard/PipelineTab.vue` + `PipelineCard.vue`) shows every open pipeline
 ticket as a card in one of six columns: Queued · Working · In review · Waits on you · To test · Done today. It is a
 read-only `CroutonKanban` (`readonly`, cards can't be dragged); tapping a card opens the ticket on GitHub. The page
-re-reads `GET /api/status/board` every 30 s while visible (D1 only, never GitHub).
+re-reads `GET /api/status/board` every 30 s while visible (D1 plus the KV read-at record, never GitHub); the top line
+says when the card sync last read GitHub (`readAt`), not when the page re-read.
 Rows live in the `items` collection, layer `pipeline` (table `pipeline_items`, one row per issue; a PR folds into the
 issue its body closes). The column is worked out at READ time by `stageOf` in `server/utils/board-core.ts` from the row
 and the current waiting inbox cards (a PR card counts for the row whose `prNumber` it is), first rule wins: closed

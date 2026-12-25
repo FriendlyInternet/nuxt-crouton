@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { runEpicReadyPr, nextStepComment, resolveEpicAndBranch } from './epic-ready-pr.mjs'
+import { chooseEpicBase } from './epic-base.mjs'
 
 const BLOCK = (epic, branch) => `<!-- pipeline: epic=${epic} epic_branch=${branch} -->`
 
@@ -347,4 +348,64 @@ test('E9. a line with only base=main → today\'s result, no parent call', async
   const r = await resolve(w)
   assert.deepEqual(r, { skip: 'no epic branch' })
   assert.equal(parentReqs(w).length, 0)
+})
+
+// ── #5741: a line naming an epic but no branch (split children) still asks the parent link ──
+// covers: T1
+test('E10. the 24 Dec replay: split child names the grand-epic, open parent with a branch → that parent, one PR into main', async () => {
+  const o = {
+    issue: { number: 5667, body: '<!-- pipeline: epic=5479 -->' },
+    parents: { 5667: { number: 5658, state: 'open' } },
+    refsByPrefix: { 'epic/5658-': ref('epic/5658--v1-x') },
+  }
+  const r = await resolve(world(o))
+  assert.equal(r.epicNumber, 5658)
+  assert.equal(r.epicBranch, 'epic/5658--v1-x')
+  const w = world(o)
+  await run(w)
+  assert.equal(w.calls.create.length, 1)
+  assert.equal(w.calls.create[0].head, 'epic/5658--v1-x')
+  assert.equal(w.calls.create[0].base, 'main')
+})
+// covers: T2
+test('E11. parent is the line\'s own epic → same epic and branch, via the parent lookup', async () => {
+  const w = world({ issue: { number: 1, body: '<!-- pipeline: epic=100 -->' }, parents: { 1: { number: 100, state: 'open' } }, refsByPrefix: { 'epic/100-': ref('epic/100-x') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 100)
+  assert.equal(r.epicBranch, 'epic/100-x')
+  assert.equal(parentReqs(w).length, 1)
+})
+// covers: T3
+test('E12. open parent with no branch and no grandparent → the line\'s epic branch', async () => {
+  const w = world({ issue: { number: 1, body: '<!-- pipeline: epic=100 -->' }, parents: { 1: { number: 200, state: 'open' } }, refsByPrefix: { 'epic/100-': ref('epic/100-x') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 100)
+  assert.equal(r.epicBranch, 'epic/100-x')
+  assert.equal(parentReqs(w).length, 2)
+})
+// covers: T4
+test('E13. parent read fails with 500 → the line\'s epic branch, reason logged', async () => {
+  const w = world({ issue: { number: 1, body: '<!-- pipeline: epic=100 -->' }, requestFail: { 1: Object.assign(new Error('Server Error'), { status: 500 }) }, refsByPrefix: { 'epic/100-': ref('epic/100-x') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 100)
+  assert.equal(r.epicBranch, 'epic/100-x')
+  assert.ok(w.log.some(m => /parent link not used: parent read failed: HTTP 500 Server Error/.test(m)), w.log.join('\n'))
+})
+// covers: T5
+test('E14. closed parent with no grandparent → the line\'s epic branch', async () => {
+  const w = world({ issue: { number: 1, body: '<!-- pipeline: epic=100 -->' }, parents: { 1: { number: 200, state: 'closed' } }, refsByPrefix: { 'epic/100-': ref('epic/100-x'), 'epic/200-': ref('epic/200-y') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 100)
+  assert.equal(r.epicBranch, 'epic/100-x')
+  assert.equal(parentReqs(w).length, 2)
+})
+// covers: T6
+test('E15. a line naming the ticket itself, open parent with a branch → that parent, same as the worker\'s chooseEpicBase', async () => {
+  const w = world({ issue: { number: 50, body: '<!-- pipeline: epic=50 -->' }, parents: { 50: { number: 300, state: 'open' } }, refsByPrefix: { 'epic/300-': ref('epic/300-p') } })
+  const r = await resolve(w)
+  assert.equal(r.epicNumber, 300)
+  assert.equal(r.epicBranch, 'epic/300-p')
+  const c = chooseEpicBase({ block: { epic: 50 }, ancestors: [{ number: 300, state: 'open', branch: 'epic/300-p' }] })
+  assert.equal(c.epic, r.epicNumber)
+  assert.equal(c.epic_branch, r.epicBranch)
 })

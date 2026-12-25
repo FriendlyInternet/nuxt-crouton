@@ -3,6 +3,7 @@
 // state (so it survives switching tabs); each tab is its own component in components/dashboard/.
 import { sortClockRows } from '~/utils/dashboard'
 import { REREAD_MS, rereadDue } from '~/utils/inbox-core'
+import type { ReadAtRecord } from '~~/shared/read-at'
 import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, MapViewNode, OpenQuestion, ToTestGroup, ToTestItem } from '~/utils/dashboard'
 
 definePageMeta({ middleware: 'auth' })
@@ -32,12 +33,9 @@ const { data: clockRes, status: clockStatus } = await useFetch<{ data: ClockRow[
 // --- Clock ---
 const clockRows = computed(() => sortClockRows(clockRes.value?.data ?? []))
 
-// --- Pipeline (#4349) --- re-read every 30 s while the page is visible, as the inbox does (D1 only, no GitHub).
-const { data: boardRes, status: boardStatus, refresh: refreshBoard } = await useFetch<{ data: BoardRow[] | null, error: string | null }>('/api/status/board', { lazy: true })
+// --- Pipeline (#4349) --- re-read every 30 s while the page is visible, as the inbox does (D1 + KV, no GitHub).
+const { data: boardRes, status: boardStatus, refresh: refreshBoard } = await useFetch<{ data: BoardRow[] | null, error: string | null, readAt: ReadAtRecord | null }>('/api/status/board', { lazy: true })
 const boardRows = computed(() => boardRes.value?.data ?? [])
-const boardUpdatedAt = ref<number | null>(null)
-watch(boardRes, () => { boardUpdatedAt.value = Date.now() })
-onMounted(() => { if (boardRes.value) boardUpdatedAt.value = Date.now() })
 // --- Map (#5749) --- same 30 s re-read as the board (KV + D1 only, no GitHub).
 const { data: mapRes, status: mapStatus, refresh: refreshMap } = await useFetch<{ data: { nodes: MapViewNode[], updatedAt: string | null } | null, error: string | null }>('/api/status/map', { lazy: true })
 const mapNodes = computed(() => mapRes.value?.data?.nodes ?? null)
@@ -118,7 +116,7 @@ const filteredRows = computed(() => {
         <DashboardClockTab :error="clockRes?.error" :pending="clockStatus === 'pending'" :rows="clockRows" />
       </template>
       <template #pipeline>
-        <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :updated-at="boardUpdatedAt" />
+        <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :read-at="boardRes?.readAt" />
       </template>
       <template #map>
         <DashboardMapTab :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
