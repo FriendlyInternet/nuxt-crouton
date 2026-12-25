@@ -63,6 +63,7 @@
     "scheduled": [
       "canary.yml",
       "docs-eval.yml",
+      "eval-golden.yml",
       "epic-digest.yml",
       "housekeeping.yml",
       "loop-station-inventory.yml",
