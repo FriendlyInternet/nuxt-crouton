@@ -29,13 +29,15 @@
  * PAGE PANEL (#5015): with `tree.foldedOpen === 'page'` and no `width` (published or view
  * mode, never the editor frame), a folded pane opens in the page-level `CroutonPanel`
  * with a `'block'` entry in `useCrouton()`'s stack instead of the in-box drawer. Both
- * open paths (`openAt`, measured; `openFold`, published) go through `showLeaf`.
+ * open paths (`openAt`, measured; `openFold`, published) go through `showLeaf`. A block
+ * button (#5688) always opens over the page on the published path, whatever `foldedOpen`
+ * says (`openButton`, provided under `LAYOUT_BUTTON_OPEN_KEY`; null off that path).
  */
 import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, useId, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
 import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import { isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
+import { DEFAULT_COLLAPSE_RECIPE, isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, isSubtreeCollapsed, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
@@ -44,7 +46,7 @@ import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { useBlockPanelEntry } from '../composables/useBlockPanelEntry'
 import { findNodePath, type NodePath } from '../utils/layout-edit'
-import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY, LAYOUT_WIDTH_BUTTONS_KEY, type LayoutWidthButtonsContext } from '../composables/useCroutonLayoutResponsive'
+import { useCroutonLayoutResponsive, LAYOUT_VARIANTS_KEY, LAYOUT_COLLAPSE_KEY, LAYOUT_CONTAINER_WIDTH_KEY, LAYOUT_TIER_PLAN_KEY, LAYOUT_INERT_BLOCKS_KEY, LAYOUT_WIDTH_BUTTONS_KEY, LAYOUT_BUTTON_OPEN_KEY, type LayoutWidthButtonsContext } from '../composables/useCroutonLayoutResponsive'
 
 const props = withDefaults(
   defineProps<{
@@ -175,6 +177,9 @@ const openPane = shallowRef<CollapsedPane | null>(null)
 // The open leaf's path in the root it came from — used to re-find it when a width change
 // swaps every leaf object (a checkpoint's saved `root` copy, `resolveLayoutAtWidth`).
 let openKey: string | null = null
+// What opened the CSS-path leaf (#5688): a fold tab or a block button — the tier
+// close-watch checks the matching plan list.
+let openFrom: 'fold' | 'button' | null = null
 const overlayEdge = ref<LayoutCollapseEdge>('right')
 
 // Page mode (#5015): the layout opens its folds over the whole page — never in the editor
@@ -199,15 +204,20 @@ function pathKey(leaf: LayoutLeaf): string | null {
 }
 /**
  * The one open step both paths share (measured `openAt`, published `openFold`): point the
- * drawer at `leaf`, then — in page mode — open (or reuse) the page panel's stack entry.
+ * drawer at `leaf`, then — when `page` (default: page mode; a block button forces it on the
+ * published path, #5688) — open (or reuse) the page panel's stack entry.
  */
-function showLeaf(leaf: LayoutLeaf, pane: CollapsedPane, key: string | null) {
+function showLeaf(leaf: LayoutLeaf, pane: CollapsedPane, key: string | null, page = pageMode.value) {
   overlayEdge.value = pane.recipe.edge ?? 'right'
   openPane.value = pane
   openLeaf.value = leaf
   openKey = key
   emit('expand', leaf.blockId)
-  if (!pageMode.value) return
+  if (!page) {
+    // An old panel id (a button's panel still open) would hide the in-box drawer: clear it.
+    if (panelId.value) onEntryAfterLeave()
+    return
+  }
   // A panel already open (another tab tapped meanwhile) keeps its entry; only the leaf swaps.
   if (panelId.value && panelEntry.value?.isOpen) return
   panelExpanded.value = false
@@ -219,6 +229,7 @@ function openAt(i: number) {
   const pane = collapsedPanes.value[i]
   const leaf = foldedLeafList.value[i]
   if (!pane || !leaf) return
+  openFrom = 'fold'
   showLeaf(leaf, pane, pathKey(leaf))
 }
 /** A rail tab was clicked: `i` indexes `collapsedPanes` (and `foldedLeafList`). */
@@ -226,6 +237,7 @@ function peek(i: number) { openAt(i) }
 function close() {
   openLeaf.value = null
   openKey = null
+  openFrom = null
   closeEntry()
 }
 // The drawer takes focus when it opens so Esc reaches it (#4853). Esc is handled on the
@@ -287,6 +299,7 @@ const buttonRowClass = computed(() =>
 const rootButtonItems = computed<LayoutBlockButtonItem[]>(() => rootButtons.value.map(b => ({
   key: b.key,
   blockId: b.leaf.blockId,
+  leaf: b.leaf,
   class: hideClasses(cqId, plan.value.tiers.filter(t => !b.tiers.includes(t))),
 })))
 
@@ -382,10 +395,29 @@ watch([foldedLeafList, () => resolved.value.root], ([list]) => {
 function openFold(fi: number) {
   const f = plan.value.folds[fi]
   if (!f) return
+  openFrom = 'fold'
   showLeaf(f.leaf, foldPane(f), f.key)
 }
+// A block button (#5688): open its leaf (the plan's own object) over the page, from the
+// right, titled with the registry name (no `label` → `blockName`).
+function openButton(leaf: LayoutLeaf) {
+  openFrom = 'button'
+  showLeaf(
+    leaf,
+    { blockId: leaf.blockId, recipe: { ...DEFAULT_COLLAPSE_RECIPE, edge: 'right' } },
+    (findPlanPath(plan.value.root, leaf) ?? []).join('.'),
+    props.width === undefined,
+  )
+}
+provide(LAYOUT_BUTTON_OPEN_KEY, computed(() => (cssPath ? openButton : null)))
 watch([currentTier, plan], ([t, p]) => {
   if (!cssPath || !openLeaf.value || t == null) return
+  if (openFrom === 'button') {
+    // Stays open while the band still shows it as a button; closes once drawn or folded.
+    const b = p.buttons.find(x => x.leaf === openLeaf.value)
+    if (!b || !b.tiers.includes(t)) close()
+    return
+  }
   const f = p.folds.find(x => x.leaf === openLeaf.value)
   if (!f || !f.tiers.includes(t)) close()
 })
@@ -415,12 +447,14 @@ const overlayTransition = computed(() => `mq-drawer-${overlayEdge.value}`)
 function onPanelAfterLeave() {
   onEntryAfterLeave()
   openKey = null
+  openFrom = null
 }
 watch(() => !!panelEntry.value?.isOpen, (isOpen) => {
   // Keep `panelId` here — `after:leave` still needs it.
   if (panelId.value && !isOpen) {
     openLeaf.value = null
     openKey = null
+    openFrom = null
   }
 })
 const panelTitle = computed(() => {

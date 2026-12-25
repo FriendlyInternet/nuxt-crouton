@@ -13,7 +13,7 @@
  *    renderer free of breakpoint knowledge.
  */
 import { computed, type ComputedRef, type InjectionKey, type MaybeRefOrGetter, type Ref, toValue } from 'vue'
-import type { LayoutCollapseStyle, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { partitionCollapsed, resolveLayoutAtWidth, type CollapsedPane, type LayoutTierPlan, type ResolvedLayout } from '../utils/layout-responsive'
 
 /** Injected variant map (`blockId` → variant) for the breakpoint in view. */
@@ -86,6 +86,13 @@ export interface LayoutCollapseContext {
   expand: (blockId: string) => void
 }
 export const LAYOUT_COLLAPSE_KEY: InjectionKey<ComputedRef<LayoutCollapseContext | null>> = Symbol('crouton-layout-collapse')
+
+/**
+ * Open a block button's leaf (#5688) — provided by `CroutonLayoutResponsiveRenderer`,
+ * each instance its own. Published path only; `null` elsewhere (a `width`, or
+ * `interactive`), so `CroutonLayoutBlockButton`'s tap does nothing there.
+ */
+export const LAYOUT_BUTTON_OPEN_KEY: InjectionKey<ComputedRef<((leaf: LayoutLeaf) => void) | null>> = Symbol('crouton-layout-button-open')
 
 export interface UseLayoutResponsive {
   /** The full resolution at the current width (root + dials + active checkpoint). */

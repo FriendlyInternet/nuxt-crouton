@@ -3,7 +3,8 @@
 //   node --test scripts/post-test-card.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { findFixDeployed, isDeployed, epicMainState } from './post-test-card.mjs'
+import { findFixDeployed, isDeployed, epicMainState, decideFirstCard } from './post-test-card.mjs'
+import { normalizeSteps, renderSteps } from './lib/epic-steps.mjs'
 
 const SHA = '56cab5998f4bd02e0969489841943ceafedfc5b2'
 const fixIssue = { number: 3046, state: 'closed', title: 'Fix: test of #2804 failed — tested on velo staging', closed_at: '2026-11-12T12:18:13Z' }
@@ -150,4 +151,27 @@ test('derivedApps: reads every PR (all pages) and narrows to the app the epic na
   assert.equal(buildCard({ epicNumber: 1, title: 'T', checks: ['a'], ...card }), before)
   const mailBefore = buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], app: 'Kassa', loginUrl: stubLogin(stubInfo(['app:kassa'])) })
   assert.deepEqual(buildTestMail({ epicNumber: 1, title: 'T', checks: ['a'], ...mail }), mailBefore)
+})
+
+// decideFirstCard (#5714): the first card waits for every listed step, like closing does.
+test('T4 decideFirstCard: 10 listed steps, 6 closed tickets → no card; 4 struck through → card', () => {
+  const letters = 'abcdefghij'.split('')
+  const body = `## Steps\n${letters.map((l, i) => `${i + 1}. ${l}`).join('\n')}\n`
+  const subIssues = Array.from({ length: 6 }, () => ({ state: 'closed' }))
+  const held = decideFirstCard({ epic: { body }, labels: ['epic'], subIssues, comments: [], deployed: true })
+  assert.equal(held.post, false)
+  assert.match(held.reason, /4 of 10 step\(s\) in the epic text have no ticket yet/)
+  const struck = `## Steps\n${letters.map((l, i) => (i >= 6 ? `${i + 1}. ~~${l}~~` : `${i + 1}. ${l}`)).join('\n')}\n`
+  assert.equal(decideFirstCard({ epic: { body: struck }, labels: ['epic'], subIssues, comments: [], deployed: true }).post, true)
+})
+
+test('T5 decideFirstCard: rolling epic, bot step list with a step without a ticket → no card', () => {
+  const steps = normalizeSteps([
+    { title: 'One', goal: 'g1', proves: 'p1', ticket: 11 },
+    { title: 'Two', goal: 'g2', proves: 'p2', ticket: null }
+  ])
+  const comments = [{ user: { type: 'Bot', login: 'nuxt-harness[bot]' }, body: renderSteps(steps) }]
+  const d = decideFirstCard({ epic: { body: '' }, labels: ['epic', 'tickets:rolling'], subIssues: [{ number: 11, state: 'closed', body: '' }], comments, deployed: true })
+  assert.equal(d.post, false)
+  assert.match(d.reason, /1 of 2 step\(s\) not finished/)
 })
