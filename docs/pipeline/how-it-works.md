@@ -231,6 +231,7 @@ The table below is generated from the workflow files and the grouping in
 | --- | --- | --- |
 | [canary.yml](../../.github/workflows/canary.yml) | Canary rig (worker pipeline) | `workflow_dispatch` |
 | [docs-eval.yml](../../.github/workflows/docs-eval.yml) | Docs eval | `workflow_dispatch` |
+| [eval-golden.yml](../../.github/workflows/eval-golden.yml) | Model test set | `workflow_dispatch` |
 | [epic-digest.yml](../../.github/workflows/epic-digest.yml) | epic-digest | `workflow_dispatch` |
 | [housekeeping.yml](../../.github/workflows/housekeeping.yml) | housekeeping | `workflow_dispatch` |
 | [loop-station-inventory.yml](../../.github/workflows/loop-station-inventory.yml) | loop-station-inventory | `push`, `workflow_dispatch` |
