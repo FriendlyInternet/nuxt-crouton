@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import * as Y from 'yjs'
 import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
+import { createPageUnder, pageLeaveHasChanges } from '../app/utils/page-unsaved'
 import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, PAGE_SETTINGS_FIELDS, PAGE_SETTINGS_LOCALE_FIELDS, PAGE_UNSAVED_FIELD_LABELS, pageUnsavedFieldLabelKey, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
 import { usePageRecord } from '../app/composables/usePageRecord'
 import { savedForCompare } from '../app/utils/live-copy-html'
@@ -620,5 +621,50 @@ describe('the whole page config is in the compare (#5607)', () => {
       const missing = [...keys].filter(k => typeof k.split('.').reduce((o: any, part) => o?.[part], messages) !== 'string')
       expect(missing, loc).toEqual([])
     }
+  })
+})
+
+describe('pageLeaveHasChanges — when leaving a page in the workspace asks (#5740 T3)', () => {
+  const saved = { isNew: false, settingsUnsaved: false, contentUnsaved: false, coEditing: false }
+
+  it('a saved page with nothing changed does not ask', () => {
+    expect(pageLeaveHasChanges(saved)).toBe(false)
+  })
+
+  it('a Settings/SEO field changed asks, with or without co-editing', () => {
+    expect(pageLeaveHasChanges({ ...saved, settingsUnsaved: true })).toBe(true)
+    expect(pageLeaveHasChanges({ ...saved, settingsUnsaved: true, coEditing: true })).toBe(true)
+  })
+
+  it('changed text asks only without co-editing', () => {
+    expect(pageLeaveHasChanges({ ...saved, contentUnsaved: true, coEditing: true })).toBe(false)
+    expect(pageLeaveHasChanges({ ...saved, contentUnsaved: true, coEditing: false })).toBe(true)
+  })
+
+  it('a new page with a title typed does not ask', () => {
+    expect(pageLeaveHasChanges({ isNew: true, settingsUnsaved: true, contentUnsaved: true, coEditing: false })).toBe(false)
+  })
+})
+
+describe('createPageUnder — « + » under a parent waits for the answer (#5740 T3)', () => {
+  it('create() sees the picked parent, and the grey row is shown after', async () => {
+    let parent: string | null = 'previous'
+    const seen: Array<string | null> = []
+    const order: string[] = []
+    const ok = await createPageUnder('p-9', {
+      setParent: (id) => { parent = id },
+      create: async () => { seen.push(parent); order.push('create'); return true },
+      setGhost: (id) => { order.push(`ghost:${id}`) },
+    })
+    expect(ok).toBe(true)
+    expect(seen).toEqual(['p-9'])
+    expect(order).toEqual(['create', 'ghost:p-9'])
+  })
+
+  it('create() answered no: no grey row', async () => {
+    const setGhost = vi.fn()
+    const ok = await createPageUnder('p-9', { setParent: () => {}, create: async () => false, setGhost })
+    expect(ok).toBe(false)
+    expect(setGhost).not.toHaveBeenCalled()
   })
 })

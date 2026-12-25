@@ -706,7 +706,7 @@ WorkspaceEditor - Generic inline editor for workspace layout Loads item data and
 
 ## CroutonWorkspaceLayout
 
-CroutonWorkspaceLayout - Reusable split-panel workspace shell Provides the shared layout and state management for page-level workspaces: - Resizable sidebar (UDashboardPanel) + content panel - Selection state machine (view → create → edit) - URL query param sync (?item=<id>) - Mobile: sidebar only, content opens in USlideover - Keyboard shortcuts (N to create, / to search) Consumers provide their 
+CroutonWorkspaceLayout - Reusable split-panel workspace shell Provides the shared layout and state management for page-level workspaces: - Resizable sidebar (UDashboardPanel) + content panel - Selection state machine (view → create → edit) - URL query param sync (?item=<id>) - Mobile: sidebar only, content opens in USlideover - Keyboard shortcuts (N to create, / to search) - Leave guard (#5740): c
 
 | Prop | Type | Required | Description |
 | --- | --- | --- | --- |
