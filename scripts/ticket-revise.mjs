@@ -7,7 +7,10 @@
  *
  * Rule: the reviser only rewrites tickets the reviewer sent back (never a `go` one), and never adds,
  * removes or changes a `Packages-approved:` / `Workflow-change:` / `Blocked-by:` / `Unblocks:` line,
- * the `<!-- pipeline: … -->` marker or the 🧪 section. `validate` is the trusted guard for that.
+ * the issue's own `<!-- pipeline: … -->` line or the 🧪 section. `validate` is the trusted guard for that.
+ * Quoted examples of that line (inside backticks) may only be REMOVED, never added or changed (#5731):
+ * stepOf (lib/epic-steps.mjs), plan-held.mjs and comment-route.mjs read quoted ones too, so a new
+ * quoted example could re-route the ticket, while dropping one is a harmless clean-up.
  *
  *   node scripts/ticket-revise.mjs route <decision.json> <comments.json> → "go|revise|hold <round>"
  *   node scripts/ticket-revise.mjs sent-back <decision.json>         → JSON array of ticket numbers
@@ -30,6 +33,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { recordMarker, ownerText } from './lib/reply-record.mjs'
 import { isBareApproval } from './approval.mjs'
+import { ownPipelineLine } from './pipeline-context.mjs'
 import {
   HARNESS_BOT, isHarnessBot, VERDICT_MARKER, MAX_ROUNDS, countRounds as countSubjectRounds, verdictCommentsFor,
 } from './lib/epic-steps.mjs'
@@ -95,6 +99,32 @@ const FROZEN = [
 ]
 const MARKER_RE = /<!--\s*pipeline:\s*[^>]*?-->/gi
 
+/** PURE. (a) The issue's own pipeline line is frozen byte-for-byte (#5731) → an error string or ''. */
+function ownLineError(oldOwn, newOwn) {
+  if (oldOwn === newOwn) return ''
+  if (newOwn === null) return 'the `<!-- pipeline: … -->` marker was dropped'
+  if (oldOwn === null) return 'the `<!-- pipeline: … -->` marker was added'
+  return 'the `<!-- pipeline: … -->` marker was changed'
+}
+
+/** The marker-shaped strings of `body` other than its own line. */
+function quotedMarkers(body) {
+  const all = body.match(MARKER_RE) || []
+  const own = ownPipelineLine(body)
+  const i = own === null ? -1 : all.indexOf(own)
+  return i < 0 ? all : [...all.slice(0, i), ...all.slice(i + 1)]
+}
+
+/** PURE. (b) Does the new body carry a quoted marker the old one did not (compared as a multiset)? */
+function quotedAdded(oldBody, newBody) {
+  const pool = quotedMarkers(oldBody)
+  return quotedMarkers(newBody).some((m) => {
+    const i = pool.indexOf(m)
+    if (i >= 0) pool.splice(i, 1)
+    return i < 0
+  })
+}
+
 /** PURE. May the reviser's new body replace the old one? → { ok, errors }. */
 export function validate(oldBody, newBody) {
   const errors = []
@@ -103,10 +133,9 @@ export function validate(oldBody, newBody) {
   for (const [name, re] of FROZEN) {
     if (!same(linesOf(oldBody, re), linesOf(next, re))) errors.push(`a \`${name}\` line was added, removed or changed`)
   }
-  const oldMarker = String(oldBody || '').match(MARKER_RE) || []
-  const newMarker = next.match(MARKER_RE) || []
-  if (!newMarker.length && oldMarker.length) errors.push('the `<!-- pipeline: … -->` marker was dropped')
-  else if (!same([...oldMarker].sort(), [...newMarker].sort())) errors.push('the `<!-- pipeline: … -->` marker was changed')
+  const ownError = ownLineError(ownPipelineLine(oldBody), ownPipelineLine(next))
+  if (ownError) errors.push(ownError)
+  if (quotedAdded(String(oldBody || ''), next)) errors.push('a quoted `<!-- pipeline: … -->` example was added or changed — stepOf / plan-held / isPipelineOwned read quoted ones too')
   if (!/^##\s+🧪/m.test(next)) errors.push('the `## 🧪` section is missing')
   return { ok: errors.length === 0, errors }
 }

@@ -70,6 +70,15 @@ function matchOutsideCode(body, re) {
   return null
 }
 
+/**
+ * PURE. The raw text of the issue's OWN `<!-- pipeline: … -->` line — the first wrapped block
+ * outside a code span or fence — or null (#5731). Quoted examples in backticks are not it.
+ */
+export function ownPipelineLine(body) {
+  const m = matchOutsideCode(String(body || ''), BLOCK_RE)
+  return m ? m[0] : null
+}
+
 /** Replace one regex match (from matchOutsideCode) with `text`. */
 function spliceMatch(body, m, text) {
   return body.slice(0, m.index) + text + body.slice(m.index + m[0].length)
