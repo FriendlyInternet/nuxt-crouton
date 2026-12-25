@@ -17,9 +17,10 @@
  *
  * Pure (no Vue, no DOM).
  */
-import type { LayoutBreakpoint, LayoutCollapseStyle, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import type { LayoutBreakpoint, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE } from '@fyit/crouton-core/app/types/layout'
-import { isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands } from './layout-responsive'
+import { isLeafButton, isLeafCollapsed, isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands } from './layout-responsive'
+import { getNode, type NodePath } from './layout-edit'
 
 /** The layout as one size draws it. */
 export interface SizeView {
@@ -372,4 +373,124 @@ export function editEverySize(tree: LayoutTree, op: (root: LayoutNode) => Layout
     .map(bp => pruneIds(editCheckpointRoot(bp, op, newRoot), ids))
     .filter(setsSomething)
   return withBreakpoints(tree, newRoot, breakpoints)
+}
+
+// --- Block or button (#5735) ---------------------------------------------------------
+
+/** Every leaf under `root` in plan order (nested boxes included). */
+function leavesInOrder(root: LayoutNode): LayoutLeaf[] {
+  const out: LayoutLeaf[] = []
+  const walk = (n: LayoutNode) => {
+    if (n.type === 'leaf') out.push(n)
+    planChildren(n).forEach(walk)
+  }
+  walk(root)
+  return out
+}
+
+/** A copy of `root` where leaf `k` (plan order) takes the id `ids.get(k)`, when there is one. */
+function withLeafIds(root: LayoutNode, ids: Map<number, string>): LayoutNode {
+  let k = 0
+  const walk = (n: LayoutNode): LayoutNode => (n.type === 'leaf' ? withId(n, ids.get(k++)) : mapPlanChildren(n, walk))
+  return walk(root)
+}
+
+/** `leaf` with `id`, or `leaf` itself when there is none. */
+const withId = (leaf: LayoutLeaf, id: string | undefined): LayoutLeaf => (id ? { ...leaf, id } : leaf)
+
+/** A copy of `n` with `fn` run on each of its plan children (split children, a nested sub-root). */
+function mapPlanChildren(n: LayoutNode, fn: (c: LayoutNode) => LayoutNode): LayoutNode {
+  if (n.type === 'split') return { ...n, children: n.children.map(fn) }
+  return n.type === 'nested' ? { ...n, layout: { ...n.layout, root: fn(n.layout.root) } } : n
+}
+
+const randomPaneId = () => 'p' + Math.random().toString(36).slice(2, 10)
+
+/** A made id that no id in `known` uses; it joins `known`. */
+function uniqueId(known: Set<string>, makeId: () => string): string {
+  let id = makeId()
+  while (known.has(id)) id = makeId()
+  known.add(id)
+  return id
+}
+
+/** The leaf at `path`, or null when it is not a leaf. */
+function leafAt(root: LayoutNode, path: NodePath): LayoutLeaf | null {
+  const node = getNode(root, path)
+  return node?.type === 'leaf' ? node : null
+}
+
+/** Is `leaf` already drawn that way at the width `r` resolves (not folded, and block / button)? */
+function isShownAs(leaf: LayoutLeaf, r: { collapsed: string[], buttons: string[] }, as: 'block' | 'button'): boolean {
+  const c = new Set(r.collapsed)
+  return !isLeafCollapsed(leaf, c) && isLeafButton(leaf, new Set(r.buttons), c) === (as === 'button')
+}
+
+/** Does `buttons` or `collapsed` name `blockId` (so every copy of that block)? */
+function namesBlockId(blockId: string, r: { collapsed: string[], buttons: string[] }): boolean {
+  return r.buttons.includes(blockId) || r.collapsed.includes(blockId)
+}
+
+/**
+ * The leaves (plan-order index) that need a fresh pane id: the tapped one, and — when a list
+ * names its block id — the other copies of that block. Leaves with an id are skipped.
+ */
+function leavesNeedingId(leaves: LayoutLeaf[], tapped: number, namesBlock: boolean): number[] {
+  const blockId = leaves[tapped]!.blockId
+  const wanted = (l: LayoutLeaf, k: number) => k === tapped || (namesBlock && l.blockId === blockId)
+  return leaves.flatMap((l, k) => (!l.id && wanted(l, k) ? [k] : []))
+}
+
+/** The pane ids of the other copies of the tapped leaf's block. */
+function copyIds(leaves: LayoutLeaf[], tapped: number, paneId: (k: number) => string | undefined): string[] {
+  const blockId = leaves[tapped]!.blockId
+  return leaves
+    .map((l, k) => (k !== tapped && l.blockId === blockId ? paneId(k) : undefined))
+    .filter((id): id is string => !!id)
+}
+
+/** `v` with the pane `own` out of `collapsed` and in / out of `buttons`; a block id gives way to `copies`. */
+function withShownAs(v: SizeView, blockId: string, own: string, copies: string[], as: 'block' | 'button'): SizeView {
+  const collapsed = swapBlockId(v.collapsed, blockId, copies).filter(id => id !== own)
+  const swapped = swapBlockId(v.buttons, blockId, copies).filter(id => id !== own)
+  return { ...v, collapsed, buttons: as === 'button' ? [...swapped, own] : swapped }
+}
+
+/** `list` without `blockId`, plus `copies` in its place when it named `blockId`. */
+function swapBlockId(list: string[], blockId: string, copies: string[]): string[] {
+  if (!list.includes(blockId)) return list
+  return [...new Set([...list.filter(id => id !== blockId), ...copies])]
+}
+
+/**
+ * Show the leaf at `path` as a block or as a button at `width` (#5735). The lists name it by
+ * its pane id: a leaf without one gets a fresh id (no pane id or block id in the tree uses it),
+ * set at every size at once (`editEverySize`), so the widths saved per size survive. When a
+ * list names its block id at that width, the other copies get an id too and take that entry's
+ * place there, so they stay as they were. Then `editAtWidth` adds / removes the pane id in
+ * `buttons` and takes it out of `collapsed` (folded wins over a button, #5675). Already shown
+ * that way (or not a leaf) ⇒ same reference.
+ */
+export function setShownAs(
+  tree: LayoutTree,
+  path: NodePath,
+  width: number,
+  as: 'block' | 'button',
+  makeId: () => string = randomPaneId,
+): LayoutTree {
+  const leaf = leafAt(tree.root, path)
+  if (!leaf) return tree
+  const r = resolveLayoutAtWidth(prepareTiers(toEditorBands(tree)), width)
+  if (isShownAs(leaf, r, as)) return tree
+
+  const leaves = leavesInOrder(tree.root)
+  const tapped = leaves.indexOf(leaf)
+  const namesBlock = namesBlockId(leaf.blockId, r)
+  const known = knownIds(tree.root)
+  const ids = new Map(leavesNeedingId(leaves, tapped, namesBlock).map(k => [k, uniqueId(known, makeId)] as const))
+  const t1 = ids.size ? editEverySize(tree, root => withLeafIds(root, ids))! : tree
+
+  const paneId = (k: number) => ids.get(k) ?? leaves[k]!.id
+  const copies = copyIds(leaves, tapped, paneId)
+  return editAtWidth(t1, width, v => withShownAs(v, leaf.blockId, paneId(tapped)!, copies, as))
 }

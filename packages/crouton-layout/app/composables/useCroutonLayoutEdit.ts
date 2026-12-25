@@ -25,6 +25,11 @@ export interface LayoutEditApi {
    * « Replié » badge. Optional, so a host without widths provides none.
    */
   folded?: Readonly<Ref<readonly string[]>>
+  /**
+   * The pane ids / block ids drawn as a button at the shown width (#5735): such a leaf draws
+   * an inert `CroutonLayoutBlockButton` in its pane. Optional, like `folded`.
+   */
+  buttons?: Readonly<Ref<readonly string[]>>
 }
 
 export const LAYOUT_EDIT_KEY: InjectionKey<LayoutEditApi> = Symbol('crouton-layout-edit')

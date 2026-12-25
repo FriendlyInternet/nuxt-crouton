@@ -11,10 +11,18 @@
  *
  * Edits are delegated to the `LayoutEditApi` provided by CroutonLayout (keyed by
  * this pane's `path`), so the tree stays the single source of truth.
+ *
+ * Block or button (#5735): a leaf the shown width draws as a button (`editor.buttons`,
+ * `isLeafButton`) draws an inert `CroutonLayoutBlockButton` in its pane — no label, no dot,
+ * the tap still selects. A split with a button skips `USplitter` (no handle there): a button
+ * child takes its own size, the others share the rest; stacked, runs of buttons share a row.
  */
 import { computed, inject, ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
+import { hasButtonAt, isLeafButton, isLeafCollapsed, isSubtreeButtons } from '../utils/layout-responsive'
+import LayoutEditorButtonPane from './LayoutEditorButtonPane.vue'
+import LayoutEditorButtonSplit from './LayoutEditorButtonSplit.vue'
 import { deriveSizing, minWidthResolver, panelMinSizePct, splitStacks } from '../utils/layout-viability'
 import { editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
@@ -35,6 +43,23 @@ const safeConfig = computed<Record<string, unknown>>(() =>
 )
 const def = computed(() => (props.node.type === 'leaf' ? getBlock(props.node.blockId) : undefined))
 const selected = computed(() => editor.selectedPath.value === pathKey(props.path))
+
+// What the shown width folds / draws as a button (#5628, #5735): pane id or block id.
+const cSet = computed(() => new Set(editor.folded?.value ?? []))
+const bSet = computed(() => new Set(editor.buttons?.value ?? []))
+const isFolded = computed(() => props.node.type === 'leaf' && isLeafCollapsed(props.node, cSet.value))
+/** The leaf, when the shown width draws it as a button (`CroutonLayoutEditorButtonPane`). */
+const buttonLeaf = computed(() =>
+  props.node.type === 'leaf' && isLeafButton(props.node, bSet.value, cSet.value) ? props.node : null,
+)
+/** A split that draws a button at this width: no splitter, no handle (#5735). */
+const buttonsHere = computed(() =>
+  props.node.type === 'split' && hasButtonAt(props.node, { collapsed: [...cSet.value], buttons: [...bSet.value] }),
+)
+/** Per child: is every leaf under it a button here (it takes its button's size)? */
+const childButtons = computed<boolean[]>(() =>
+  props.node.type === 'split' ? props.node.children.map(c => isSubtreeButtons(c, cSet.value, bSet.value)) : [],
+)
 
 // Group dot (#5264): editor only — the published renderer never provides the key.
 const groups = inject(LAYOUT_GROUPS_KEY, null)
@@ -67,7 +92,7 @@ const stackedHug = computed<boolean[]>(() =>
 // Follow the shown sizes (#5627): a new `node` moves the splitter without an edit.
 const follow = useSplitterFollow({
   shown: () => (props.node.type === 'split' ? splitterShownSizes(props.node.children) : null),
-  enabled: () => !stacked.value,
+  enabled: () => !stacked.value && !buttonsHere.value,
 })
 const PaneResize = follow.PaneResize
 /** The splitter's layout: written only when it is not the follow pass and not the sizes already shown. */
@@ -81,9 +106,16 @@ function onLayout(sizes: number[]) {
 </script>
 
 <template>
+  <!-- A leaf drawn as a button at the shown width (#5735): as big as its button, tap selects -->
+  <LayoutEditorButtonPane
+    v-if="buttonLeaf"
+    :node="buttonLeaf"
+    :path="path"
+  />
+
   <!-- Leaf: block preview + edit chrome -->
   <div
-    v-if="node.type === 'leaf'"
+    v-else-if="node.type === 'leaf'"
     data-testid="editor-pane"
     :data-path="path.join('.')"
     :data-block-id="node.blockId"
@@ -120,9 +152,9 @@ function onLayout(sizes: number[]) {
         :class="groupColor(groupIndex)"
       />
       <UBadge size="sm" variant="subtle" color="neutral" data-testid="pane-label">{{ def?.name || node.blockId }}</UBadge>
-      <!-- Folded at the shown width (#5628): the pane stays drawn, with a badge -->
+      <!-- Folded at the shown width (#5628): the pane stays drawn, with a badge (pane id or block id) -->
       <UBadge
-        v-if="node.blockId && editor.folded?.value.includes(node.blockId)"
+        v-if="isFolded"
         size="sm"
         variant="subtle"
         color="warning"
@@ -152,8 +184,17 @@ function onLayout(sizes: number[]) {
     ref="measureRef"
     class="h-full w-full"
   >
+    <!-- A split with a button at this width (#5735): no splitter, so no handle here -->
+    <LayoutEditorButtonSplit
+      v-if="buttonsHere"
+      :node="node"
+      :path="path"
+      :stacked="stacked"
+      :child-buttons="childButtons"
+      :stacked-hug="stackedHug"
+    />
     <div
-      v-if="stacked"
+      v-else-if="stacked"
       data-testid="editor-stack"
       class="flex h-full w-full flex-col gap-px overflow-y-auto"
     >

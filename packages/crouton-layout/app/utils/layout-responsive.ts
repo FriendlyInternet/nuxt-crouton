@@ -598,6 +598,15 @@ export function isSubtreeAway(node: LayoutNode, collapsedIds: Set<string>, butto
   return leavesWithLabel(node).every(({ leaf }) => isLeafCollapsed(leaf, collapsedIds) || isLeafButton(leaf, buttonIds, collapsedIds))
 }
 
+/**
+ * Is every leaf under `node` drawn as a button at one width (#5735)? A folded leaf is not a
+ * button (folded wins), unlike `isSubtreeAway`. Empty sets ⇒ false.
+ */
+export function isSubtreeButtons(node: LayoutNode, collapsedIds: Set<string>, buttonIds: Set<string>): boolean {
+  if (buttonIds.size === 0) return false
+  return leavesWithLabel(node).every(({ leaf }) => isLeafButton(leaf, buttonIds, collapsedIds))
+}
+
 /** The plan fields the per-node band helpers read. */
 type BandPlan = Pick<LayoutTierPlan, 'tiers' | 'collapsed' | 'buttonIds'>
 
