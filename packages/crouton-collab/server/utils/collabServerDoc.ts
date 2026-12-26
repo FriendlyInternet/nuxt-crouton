@@ -16,7 +16,8 @@
  */
 import * as Y from 'yjs'
 import { signCollabToken } from './collabToken'
-import { getOrCreateRoom } from './collabRoomStore'
+import { getOrCreateRoom, getAllRooms } from './collabRoomStore'
+import { signInternalRequest } from './internalSignature'
 import { COLLAB_PRESENCE_HEADER, encodeServerPresence, type CollabServerPresence } from './collabServerPresence'
 
 export interface CollabRoomRef {
@@ -159,6 +160,102 @@ export async function readCollabRoomDoc(
   } catch (error) {
     return { doc: null, error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+export interface CollabStoredRoomState {
+  /** Room id within the type, e.g. `pagesPages-<pageId>` (no team prefix). */
+  roomId: string
+  /** Last persist time (ms); `null` in local dev. */
+  updatedAt: number | null
+  /** The room's Yjs state as an update (apply with `Y.applyUpdate`). */
+  state: Uint8Array
+}
+
+export type ListCollabRoomStatesResult =
+  | { available: true, rooms: CollabStoredRoomState[], truncated: boolean }
+  | { available: false, reason: string }
+
+const LIST_ROOMS_TIMEOUT_MS = 5000
+
+function fromBase64(s: string): Uint8Array {
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0))
+}
+
+/**
+ * Every stored room of one type for one team, in one signed request to the collab
+ * Worker (`POST /_crouton/rooms`, #5815). Never throws: any non-200 (an older
+ * Worker answers 401), a timeout, no secret or no worker URL comes back as
+ * `{ available: false, reason }` — never as an empty list. Local dev reads the
+ * in-process rooms (`collabRoomStore`).
+ */
+export async function listCollabRoomStates(
+  ref: { teamId: string, roomType: string },
+  options: CollabServerDocOptions = {}
+): Promise<ListCollabRoomStatesResult> {
+  try {
+    const { workerUrl, allowLocal } = resolveMode(options)
+    if (workerUrl) return await listViaWorker(ref, workerUrl, options)
+    if (!allowLocal) return { available: false, reason: COLLAB_NOT_LIVE_ERROR }
+    return listLocalRooms(ref)
+  } catch (error) {
+    return { available: false, reason: errorReason(error) }
+  }
+}
+
+const errorReason = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
+interface ListRoomsAnswer {
+  rooms?: { roomId: string, updatedAt: number | null, state: string }[]
+  truncated?: boolean
+}
+
+async function listViaWorker(
+  ref: { teamId: string, roomType: string },
+  workerUrl: string,
+  options: CollabServerDocOptions
+): Promise<ListCollabRoomStatesResult> {
+  const secret = options.secret ?? process.env.COLLAB_TOKEN_SECRET
+  if (!secret) return { available: false, reason: 'no COLLAB_TOKEN_SECRET' }
+  const res = await postSignedList(ref, workerUrl, secret, options.fetch)
+  if (res.status !== 200) return { available: false, reason: `collab worker answered ${res.status}` }
+  return decodeListAnswer(await res.json() as ListRoomsAnswer | null)
+}
+
+async function postSignedList(
+  ref: { teamId: string, roomType: string },
+  workerUrl: string,
+  secret: string,
+  doFetch: typeof fetch = fetch
+): Promise<Response> {
+  const body = JSON.stringify({ purpose: 'list-rooms', teamId: ref.teamId, roomType: ref.roomType })
+  const ts = String(Date.now())
+  const sig = await signInternalRequest(secret, ts, body)
+  return doFetch(`${workerBase(workerUrl)}/_crouton/rooms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-crouton-timestamp': ts, 'x-crouton-signature': sig },
+    body,
+    signal: AbortSignal.timeout(LIST_ROOMS_TIMEOUT_MS)
+  })
+}
+
+function decodeListAnswer(json: ListRoomsAnswer | null): ListCollabRoomStatesResult {
+  if (!Array.isArray(json?.rooms)) return { available: false, reason: 'collab worker answered without rooms' }
+  return {
+    available: true,
+    rooms: json.rooms.map(r => ({ roomId: r.roomId, updatedAt: r.updatedAt ?? null, state: fromBase64(r.state) })),
+    truncated: Boolean(json.truncated)
+  }
+}
+
+/** Local keys are `${roomType}:${teamId}:${roomId}`. */
+function listLocalRooms(ref: { teamId: string, roomType: string }): ListCollabRoomStatesResult {
+  const keyPrefix = `${ref.roomType}:${ref.teamId}:`
+  const rooms: CollabStoredRoomState[] = []
+  for (const [key, room] of getAllRooms()) {
+    if (!key.startsWith(keyPrefix)) continue
+    rooms.push({ roomId: key.slice(keyPrefix.length), updatedAt: null, state: Y.encodeStateAsUpdate(room.doc) })
+  }
+  return { available: true, rooms, truncated: false }
 }
 
 /**
