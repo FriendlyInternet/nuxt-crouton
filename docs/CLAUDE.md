@@ -22,8 +22,7 @@ rules as the rest of the monorepo (`<script setup lang="ts">`, pnpm, Nuxt UI v4 
 | `content.config.ts` | Nuxt Content collection config. |
 | `app/` | App shell, layouts, components for the site. |
 | `server/mcp/` | The **Docs MCP** server (`tools/`, `resources/`, `prompts/`) — see root CLAUDE.md "MCP Servers". |
-| `server/api/changelogs/` + `scripts/sync-changelogs.ts` | Changelog ingestion (`pnpm --filter @crouton/docs …`). |
-| `public/`, `data/` | Static assets and data. |
+| `public/` | Static assets. |
 
 ## Commands
 
