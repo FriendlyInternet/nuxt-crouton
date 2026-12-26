@@ -7,6 +7,8 @@ import {
   rendererHandleClass,
   collapseAction,
   hugPaneStyle,
+  drawnRowSizes,
+  editorRowItems,
 } from '../layout-splitter-items'
 import { panelMinSizePct } from '../layout-viability'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
@@ -16,6 +18,65 @@ const leaf = (id: string, extra: Partial<LayoutNode> = {}): LayoutNode =>
 
 const split = (children: LayoutNode[], direction: 'horizontal' | 'vertical' = 'horizontal'): LayoutSplit =>
   ({ id: 's', type: 'split', direction, children } as LayoutSplit)
+
+// #5795 T10 — the page editor's row: a button takes its own width, the panes share the rest,
+// a pane is raised to its minimum from the other panes.
+describe('drawnRowSizes (#5795)', () => {
+  const round = (s: number[]) => s.map(v => Math.round(v * 10) / 10)
+
+  it('no button and no floor: the saved shares (scaled to 100)', () => {
+    expect(round(drawnRowSizes({ shares: [30, 70], button: [false, false], buttonPct: [0, 0], minPct: [0, 0] }))).toEqual([30, 70])
+    expect(round(drawnRowSizes({ shares: [20, 20], button: [], buttonPct: [], minPct: [] }))).toEqual([50, 50])
+  })
+
+  it('a button takes its own %; the panes share the rest by their saved shares', () => {
+    // A 50/50 row with the chart a button 11.5 % wide: A takes the other 88.5.
+    expect(round(drawnRowSizes({ shares: [50, 50], button: [false, true], buttonPct: [10, 11.5], minPct: [0, 28] }))).toEqual([88.5, 11.5])
+    // Three: the button 10 %, the two panes split 90 as 30:30.
+    expect(round(drawnRowSizes({ shares: [30, 40, 30], button: [false, true, false], buttonPct: [0, 10, 0], minPct: [0, 0, 0] }))).toEqual([45, 10, 45])
+  })
+
+  it('a buttons-only sub-split is treated like a button', () => {
+    expect(round(drawnRowSizes({ shares: [40, 30, 30], button: [false, true, false], buttonPct: [0, 20, 0], minPct: [0, 0, 0] }))).toEqual([45.7, 20, 34.3])
+  })
+
+  it('85/15 at 1000 with a 280 px floor: 72/28 (raised from the other pane)', () => {
+    expect(round(drawnRowSizes({ shares: [85, 15], button: [false, false], buttonPct: [10, 10], minPct: [0, 28] }))).toEqual([72, 28])
+  })
+
+  it('the room comes from the other panes by what they have above their own minimum', () => {
+    // c needs 30: 20 more, taken from a (slack 50) and b (slack 30 → 20 above its 10) as 50:20.
+    const s = drawnRowSizes({ shares: [50, 40, 10], button: [false, false, false], buttonPct: [0, 0, 0], minPct: [0, 20, 30] })
+    expect(round(s)).toEqual([35.7, 34.3, 30])
+    expect(s.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 6)
+  })
+})
+
+describe('editorRowItems (#5795)', () => {
+  const row = split([leaf('a'), leaf('chart'), split([leaf('b'), leaf('c')])])
+  const items = editorRowItems(row, () => 10, {
+    foldable: [false, true, false],
+    fixed: [false, false, true],
+    buttonPct: [0, 11.5, 20],
+    drawn: [68.5, 11.5, 20],
+  })
+
+  it('draws at the drawn sizes', () => {
+    expect(items.map(i => i.defaultSize)).toEqual([68.5, 11.5, 20])
+  })
+
+  it('a foldable leaf is collapsible at its button width; the others are not', () => {
+    expect(items[1]).toMatchObject({ collapsible: true, collapsedSize: 11.5, minSize: 10 })
+    expect(items[0]!.collapsible).toBeUndefined()
+    expect(items[2]!.collapsible).toBeUndefined()
+  })
+
+  it('a fixed child (buttons-only sub-split) has minSize === maxSize, its button width', () => {
+    expect(items[2]!.minSize).toBe(20)
+    expect(items[2]!.maxSize).toBe(20)
+    expect(items[0]!.maxSize).toBeUndefined()
+  })
+})
 
 describe('composeSplitterItems', () => {
   it('uses the authored defaultSize', () => {

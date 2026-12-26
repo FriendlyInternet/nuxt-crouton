@@ -2,7 +2,8 @@
  * #5735 T9 (the pane half of T4) — in the page editor a copy folded by its PANE id keeps
  * the « Replié » badge; a leaf in `editor.buttons` draws one inert published button
  * (`[data-crouton-button]`) in its pane, with no name label and no group dot, and a tap on
- * the pane still selects it. A split with a button draws no splitter.
+ * the pane still selects it. A row with a button and a pane draws a splitter (#5795); a row of
+ * only buttons draws none.
  *
  * Mounts the real `LayoutEditorPane.vue` and the real `LayoutBlockButton.vue` under an edit
  * API provided at `LAYOUT_EDIT_KEY`, as `Layout.vue` provides it.
@@ -98,18 +99,22 @@ describe('LayoutEditorPane — block or button at the shown width (#5735)', () =
     expect(wrapper.find('[data-testid="group-dot"]').exists()).toBe(true)
   })
 
-  it('a split with a button draws no splitter; each child keeps its own path', () => {
+  it('a split with a button draws a splitter (#5795); a row of only buttons draws none, each child keeps its own path', () => {
     const split: LayoutNode = {
       type: 'split',
       direction: 'horizontal',
       children: [{ type: 'leaf', blockId: 'cal', id: 'p1' }, { type: 'leaf', blockId: 'cal', id: 'p2' }],
     }
     const { wrapper } = render(split, { buttons: ['p1'] })
-    expect(wrapper.find('[data-testid="splitter"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="editor-button-split"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-testid="editor-pane"]').map(p => p.attributes('data-path'))).toEqual(['0.0', '0.1'])
-    expect(wrapper.findAll('[data-crouton-button]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="splitter"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="editor-button-split"]').exists()).toBe(false)
     // Without a button it is the splitter of today.
     expect(render(split, { buttons: [] }).wrapper.find('[data-testid="splitter"]').exists()).toBe(true)
+    // Only buttons: no splitter, no handle.
+    const only = render(split, { buttons: ['p1', 'p2'] }).wrapper
+    expect(only.find('[data-testid="splitter"]').exists()).toBe(false)
+    expect(only.find('[data-testid="editor-button-split"]').exists()).toBe(true)
+    expect(only.findAll('[data-testid="editor-pane"]').map(p => p.attributes('data-path'))).toEqual(['0.0', '0.1'])
+    expect(only.findAll('[data-crouton-button]')).toHaveLength(2)
   })
 })

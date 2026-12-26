@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /**
- * CroutonLayoutEditorButtonSplit (#5735) — one split in the page editor at a width where it
- * draws a button: no `USplitter`, so there is no handle to drag here. Side by side, a child
+ * CroutonLayoutEditorButtonSplit (#5735) — one split in the page editor that draws a button and
+ * has no line (#5795): stacked with a button, a row of only buttons, or a vertical split with a
+ * direct buttons-only child. A side-by-side row with a pane keeps its `USplitter` instead
+ * (`CroutonLayoutEditorPane`). No `USplitter` here, so no handle to drag. Side by side, a child
  * that is only buttons takes its own size (`flex: 0 0 auto`) and the others share the rest by
  * their sizes. Stacked (`stacked`), consecutive button children share one wrapping row
  * (`editor-button-row`), Fill children grow into the free height (still at least `min-h-72`)

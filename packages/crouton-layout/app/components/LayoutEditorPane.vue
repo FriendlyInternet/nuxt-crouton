@@ -14,20 +14,29 @@
  *
  * Block or button (#5735): a leaf the shown width draws as a button (`editor.buttons`,
  * `isLeafButton`) draws an inert `CroutonLayoutBlockButton` in its pane — no label, no dot,
- * the tap still selects. A split with a button skips `USplitter` (no handle there): a button
- * child takes its own size, the others share the rest; stacked, runs of buttons share a row.
+ * the tap still selects.
+ *
+ * Rows with a button (#5795): a side-by-side row with at least one pane keeps its `USplitter`.
+ * A leaf that is a button, or whose `minWidth` is wider than its button, is `collapsible` at its
+ * button's measured width: dragging a line past halfway folds the block into its button, and
+ * dragging back opens it (saved through `editor.resize(path, sizes, as)` → `resizeRow`). A
+ * buttons-only sub-split is held at its measured width. The row is drawn at `drawnRowSizes`:
+ * each button its own width, every pane at least its smallest width. Only a stacked row with a
+ * button, a row of only buttons, and a vertical split with a direct buttons-only child skip the
+ * splitter for `CroutonLayoutEditorButtonSplit` (no handle there).
  */
-import { computed, inject, ref } from 'vue'
-import { useElementSize } from '@vueuse/core'
+import { computed, inject, ref, shallowRef } from 'vue'
+import { useElementSize, useResizeObserver } from '@vueuse/core'
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
 import { hasButtonAt, isLeafButton, isLeafCollapsed, isSubtreeButtons } from '../utils/layout-responsive'
 import LayoutEditorButtonPane from './LayoutEditorButtonPane.vue'
 import LayoutEditorButtonSplit from './LayoutEditorButtonSplit.vue'
 import { deriveSizing, minWidthResolver, panelMinSizePct, splitStacks } from '../utils/layout-viability'
-import { editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
+import { drawnRowSizes, editorRowItems, editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
 import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
-import { useSplitterFollow, splitterSameSizes, splitterShownSizes } from '../composables/useSplitterFollow'
+import { useSplitterFollow, splitterSameSizes } from '../composables/useSplitterFollow'
+import type { RowChildAs } from '../utils/layout-sizes'
 
 const props = defineProps<{ node: LayoutNode, path: number[] }>()
 
@@ -52,14 +61,12 @@ const isFolded = computed(() => props.node.type === 'leaf' && isLeafCollapsed(pr
 const buttonLeaf = computed(() =>
   props.node.type === 'leaf' && isLeafButton(props.node, bSet.value, cSet.value) ? props.node : null,
 )
-/** A split that draws a button at this width: no splitter, no handle (#5735). */
-const buttonsHere = computed(() =>
-  props.node.type === 'split' && hasButtonAt(props.node, { collapsed: [...cSet.value], buttons: [...bSet.value] }),
-)
 /** Per child: is every leaf under it a button here (it takes its button's size)? */
 const childButtons = computed<boolean[]>(() =>
   props.node.type === 'split' ? props.node.children.map(c => isSubtreeButtons(c, cSet.value, bSet.value)) : [],
 )
+/** A side-by-side split (the only kind whose children fold into a button by dragging). */
+const horizontal = computed(() => props.node.type === 'split' && props.node.direction === 'horizontal')
 
 // Group dot (#5264): editor only — the published renderer never provides the key.
 const groups = inject(LAYOUT_GROUPS_KEY, null)
@@ -84,24 +91,116 @@ function panelMin(child: LayoutNode): number {
 // Stack a horizontal split that doesn't fit side by side, at the page's own threshold (#5504).
 // Display only: `direction` and sizes in the tree stay as saved, and there is no handle.
 const stacked = computed(() => splitStacks(props.node, groupWidth.value, minWidthFor.value))
+/**
+ * A split drawn without a splitter, as `CroutonLayoutEditorButtonSplit` (#5735, #5795): stacked
+ * with a button, a row of only buttons, or a vertical split with a direct buttons-only child.
+ * Every other split is the `USplitter` — a row with one pane keeps its lines.
+ */
+const buttonSplitHere = computed(() => {
+  if (props.node.type !== 'split') return false
+  if (stacked.value) return hasButtonAt(props.node, { collapsed: [...cSet.value], buttons: [...bSet.value] })
+  if (horizontal.value) return childButtons.value.length > 0 && childButtons.value.every(Boolean)
+  return childButtons.value.some(Boolean)
+})
 // A Fit pane is as tall as what it shows; Fill panes and sub-splits keep the 288px floor (#5099).
 const stackedHug = computed<boolean[]>(() =>
   props.node.type === 'split' ? props.node.children.map(c => deriveSizing(c, blocks.value).height === 'hug') : [],
 )
 
-// Follow the shown sizes (#5627): a new `node` moves the splitter without an edit.
+// ---- Buttons in a row (#5795) ----------------------------------------------
+/** Before a button is measured, it is taken as this wide (px). */
+const BUTTON_START_PX = 100
+/** The `w-1` handle between two panels (px): the panels share the rest. */
+const HANDLE_PX = 4
+/** Per child index: the drawn width (px, padding included) of that child shown as buttons. */
+const buttonPx = ref<Record<number, number>>({})
+const buttonPxAt = (i: number) => buttonPx.value[i] ?? BUTTON_START_PX
+// One observer over the measure wrappers of the children shown as buttons. A 0 (a target
+// that is being swapped) is never kept (#3771).
+const measureEls = shallowRef<HTMLElement[]>([])
+const measureAt = new Map<number, HTMLElement>()
+function setMeasure(i: number, el: unknown) {
+  const next = el instanceof HTMLElement && childButtons.value[i] ? el : null
+  if ((measureAt.get(i) ?? null) === next) return
+  if (next) measureAt.set(i, next)
+  else measureAt.delete(i)
+  measureEls.value = [...measureAt.values()]
+}
+useResizeObserver(measureEls, (entries) => {
+  for (const entry of entries) {
+    const i = Number((entry.target as HTMLElement).dataset.index)
+    const w = entry.borderBoxSize?.[0]?.inlineSize ?? (entry.target as HTMLElement).getBoundingClientRect().width
+    if (Number.isInteger(i) && w > 0 && Math.abs((buttonPx.value[i] ?? 0) - w) > 0.5) buttonPx.value = { ...buttonPx.value, [i]: w }
+  }
+})
+
+/** The pane slot's wrapper: a child shown as buttons is measured at its own width (`w-max`). */
+function measureAttrs(i: number): Record<string, string | number> {
+  if (!childButtons.value[i]) return { 'data-index': i, 'class': 'h-full w-full' }
+  return { 'data-index': i, 'data-testid': 'editor-button-measure', 'class': 'h-full w-max' }
+}
+
+/** Per child: its button width in percent of the row (what the panels share). */
+const buttonPct = computed<number[]>(() => {
+  if (props.node.type !== 'split') return []
+  const panels = groupWidth.value - HANDLE_PX * (props.node.children.length - 1)
+  return props.node.children.map((_c, i) => (panels > 0 ? Math.min(90, (buttonPxAt(i) / panels) * 100) : 0))
+})
+/** Per child: a leaf that folds into its button by dragging (a button now, or wider than its button). */
+const foldable = computed<boolean[]>(() => {
+  if (props.node.type !== 'split' || !horizontal.value) return []
+  return props.node.children.map((c, i) => c.type === 'leaf' && !isLeafCollapsed(c, cSet.value)
+    && (isLeafButton(c, bSet.value, cSet.value) || minWidthFor.value(c.blockId) > buttonPxAt(i)))
+})
+/** Per child: a buttons-only sub-split, drawn at its own width and never dragged. */
+const fixed = computed<boolean[]>(() => {
+  if (props.node.type !== 'split' || !horizontal.value) return []
+  return props.node.children.map((c, i) => c.type !== 'leaf' && !!childButtons.value[i])
+})
+/** The sizes the splitter draws: each button its own width, every pane at least its smallest width. */
+const drawn = computed<number[]>(() => {
+  if (props.node.type !== 'split') return []
+  const n = props.node.children.length
+  const mins = editorSplitterItems(props.node, panelMin).map(item => item.minSize ?? 0)
+  return drawnRowSizes({
+    shares: props.node.children.map(c => c.defaultSize ?? 100 / n),
+    button: horizontal.value ? childButtons.value : [],
+    buttonPct: buttonPct.value,
+    minPct: mins,
+  })
+})
+const rowItems = computed(() =>
+  props.node.type === 'split'
+    ? editorRowItems(props.node, panelMin, { foldable: foldable.value, fixed: fixed.value, buttonPct: buttonPct.value, drawn: drawn.value })
+    : [],
+)
+
+// Follow the drawn sizes (#5627): a new `node` moves the splitter without an edit; so does a
+// new constraint (a measured button, another width), #5795.
 const follow = useSplitterFollow({
-  shown: () => (props.node.type === 'split' ? splitterShownSizes(props.node.children) : null),
-  enabled: () => !stacked.value && !buttonsHere.value,
+  shown: () => (props.node.type === 'split' ? drawn.value : null),
+  enabled: () => !stacked.value && !buttonSplitHere.value,
+  constraints: () => rowItems.value.map(it => [it.minSize, it.maxSize, it.collapsible, it.collapsedSize]),
 })
 const PaneResize = follow.PaneResize
-/** The splitter's layout: written only when it is not the follow pass and not the sizes already shown. */
+
+/** How a child ends after a drag: a button at its folded size, else a block; none for a sub-split, a nested box or a folded block. */
+function childAs(c: LayoutNode, i: number, size: number | undefined): RowChildAs {
+  if (c.type !== 'leaf' || isLeafCollapsed(c, cSet.value)) return undefined
+  return foldable.value[i] && size != null && Math.abs(size - buttonPct.value[i]!) <= 0.5 ? 'button' : 'block'
+}
+
+/** The splitter's layout: written only when it is not the follow pass and not the sizes already drawn. */
 function onLayout(sizes: number[]) {
   if (follow.onLayout(sizes)) return
   if (props.node.type !== 'split') return
-  const n = props.node.children.length
-  if (splitterSameSizes(sizes, props.node.children.map(c => c.defaultSize ?? 100 / n))) return
-  editor.resize(props.path, sizes)
+  if (splitterSameSizes(sizes, drawn.value)) return
+  if (!horizontal.value) {
+    editor.resize(props.path, sizes)
+    return
+  }
+  const node = props.node
+  editor.resize(props.path, sizes, node.children.map((c, i) => childAs(c, i, sizes[i])))
 }
 </script>
 
@@ -184,9 +283,10 @@ function onLayout(sizes: number[]) {
     ref="measureRef"
     class="h-full w-full"
   >
-    <!-- A split with a button at this width (#5735): no splitter, so no handle here -->
+    <!-- Stacked with a button, only buttons, or a vertical split with a direct buttons-only
+         child (#5735, #5795): no splitter, so no handle here -->
     <LayoutEditorButtonSplit
-      v-if="buttonsHere"
+      v-if="buttonSplitHere"
       :node="node"
       :path="path"
       :stacked="stacked"
@@ -213,7 +313,7 @@ function onLayout(sizes: number[]) {
     <USplitter
       v-else
       :orientation="node.direction"
-      :items="editorSplitterItems(node, panelMin)"
+      :items="rowItems"
       class="h-full w-full"
       :ui="{ handle: `bg-border hover:bg-primary transition-colors ${splitterHandleClass(node.direction, '1')}` }"
       @layout="onLayout"
@@ -223,10 +323,16 @@ function onLayout(sizes: number[]) {
           :index="index"
           :resize="resize"
         />
-        <CroutonLayoutEditorPane
-          :node="node.children[index]!"
-          :path="[...path, index]"
-        />
+        <!-- A child shown as buttons is measured at its own width (`w-max`, #5795) -->
+        <div
+          :ref="el => setMeasure(index, el)"
+          v-bind="measureAttrs(index)"
+        >
+          <CroutonLayoutEditorPane
+            :node="node.children[index]!"
+            :path="[...path, index]"
+          />
+        </div>
       </template>
     </USplitter>
   </div>

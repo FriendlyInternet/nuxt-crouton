@@ -4,12 +4,14 @@
  *
  *  - the breakpoint points (`pointsOf`), the point the edit width is on, the green range
  *    where a change counts, and the one-line panel text;
- *  - editing at a width (`editAtWidth`), a splitter resize (`onResize`), moving and
- *    removing a point;
+ *  - editing at a width (`editAtWidth`), a splitter resize (`onResize`, with an optional
+ *    state per child that folds a block into its button or opens it, `resizeRow`, #5795),
+ *    moving and removing a point;
  *  - one drag is one edit (#5575): every splitter step during a press counts from the
  *    tree as it was at pointer-down, until pointer up/cancel, a shown-width change, a
  *    move/remove, or an outside `modelValue` — one that is not the object the host last
- *    emitted (`toRaw` on both; never a composed tree);
+ *    emitted (`toRaw` on both; never a composed tree); a pane id made during a drag is the
+ *    same in every step of it (`memoPaneIds`);
  *  - the windows in which the splitter's reflow authors nothing: 600 ms at the start, and
  *    400 ms after every shown-width change, move, remove or fold (`ignoreReflow`).
  *
@@ -20,7 +22,7 @@ import { useEventListener } from '@vueuse/core'
 import type { LayoutTree, LayoutCollapseStyle, LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import { prepareTiers, resolveLayoutAtWidth, toEditorBands } from '../utils/layout-responsive'
 import { applySizes, getNode, type NodePath } from '../utils/layout-edit'
-import { editAtWidth, movePoint, pointsOf, removePoint } from '../utils/layout-sizes'
+import { editAtWidth, memoPaneIds, movePoint, pointsOf, removePoint, resizeRow, rowAsDiffers, type RowChildAs } from '../utils/layout-sizes'
 
 /** The ruler's range. */
 export const WIDTH_MIN = 320
@@ -68,11 +70,16 @@ export function useLayoutWidthEdit(opts: LayoutWidthEditOptions) {
   // One drag is one edit (#5575): without a pointer (arrow keys on a handle) `dragBase`
   // is null and each step is its own edit.
   let dragBase: LayoutTree | null = null
+  // A pane id made during a drag (a leaf folded into its button, #5795) stays the same id
+  // for every step of that drag: one memo per drag.
+  let dragIds = memoPaneIds()
   function startDrag() {
     dragBase = opts.tree()
+    dragIds = memoPaneIds()
   }
   function endDrag() {
     dragBase = null
+    dragIds = memoPaneIds()
   }
   const win = typeof window !== 'undefined' ? window : null
   useEventListener(win, 'pointerup', endDrag)
@@ -147,12 +154,31 @@ export function useLayoutWidthEdit(opts: LayoutWidthEditOptions) {
   // from this width down to the next smaller point (#5602). The renderer hands us the
   // resized split's path within the resolved root; the view at this width is structurally
   // identical, so the path applies there.
-  function onResize(path: NodePath, sizes: number[]) {
+  // With `as` (the page editor's row, #5795) a drag can also fold a block into its button or
+  // open it again: `resizeRow` saves the states and the shares; without it (the full-screen
+  // editor) the sizes are saved as they are.
+  function onResize(path: NodePath, sizes: number[], as?: readonly RowChildAs[]) {
     // Ignore reflow-induced resizes that ride a width change (see ignoreReflow).
-    if (Date.now() < ignoreUntil) return
-    // Sizes equal to the ones shown are a reflow, not a drag: emit nothing.
-    if (isShownSizes(getNode(resolved.value.root, path), sizes)) return
-    opts.update(editAtWidth(dragBase ?? opts.tree(), opts.editWidth(), v => ({ ...v, root: applySizes(v.root, path, sizes) })))
+    if (Date.now() < ignoreUntil || isReflow(path, sizes, as)) return
+    opts.update(resizedTree(path, sizes, as))
+  }
+
+  /** Sizes equal to the ones shown, with every state as shown, are a reflow, not a drag. */
+  function isReflow(path: NodePath, sizes: number[], as?: readonly RowChildAs[]): boolean {
+    const node = getNode(resolved.value.root, path)
+    return isShownSizes(node, sizes) && !(as && rowAsDiffers(node, as, resolved.value))
+  }
+
+  /** The tree after a resize step, counted from the tree at pointer-down. */
+  function resizedTree(path: NodePath, sizes: number[], as?: readonly RowChildAs[]): LayoutTree {
+    const base = dragBase ?? opts.tree()
+    if (!as) return editAtWidth(base, opts.editWidth(), v => ({ ...v, root: applySizes(v.root, path, sizes) }))
+    return resizeRow(base, opts.editWidth(), path, sizes, as, stepIds())
+  }
+
+  /** The id maker for one step: the drag's memo; without a pointer (arrow keys) a fresh one per step. */
+  function stepIds(): (key: string) => string {
+    return dragBase ? dragIds : memoPaneIds()
   }
 
   /** Move the point here to `value`. Returns the new point, or null when nothing changed (nothing emitted). */
