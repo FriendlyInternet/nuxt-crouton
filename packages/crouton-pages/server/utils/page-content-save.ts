@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesVersions } from '../../collections/pages/server/database/schema'
-import { contentChanged } from '../../app/utils/page-unsaved'
+import { contentByLocale, contentChanged, listPageUnsavedChanges, pickPageSettings, rowTranslations, unsavedContentLocales, type PageUnsavedChange } from '../../app/utils/page-unsaved'
 
 // Moved to the app side so the editor's "not saved" uses the same rule (#5669)
 export { contentChanged, isNonDocValue } from '../../app/utils/page-unsaved'
@@ -143,8 +143,40 @@ function compact<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => Boolean(v))) as Partial<T>
 }
 
-/** History metadata for one save: the page name, the changed languages and their version copies (#5013, #5053). */
-export function pageActivityMetadata(input: PageActivityMetadataInput): { itemTitle?: string, locales?: string[], versions?: Record<string, string> } {
+const isRecord = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object'
+
+/**
+ * The fields this save changed in the stored page, in the unsaved card's order and shape (#5798):
+ * the row before vs the saved row, a flat row filed under the default language first.
+ * undefined when nothing changed or there is no row from before.
+ */
+function pageActivityFields(before: unknown, after: unknown, defaultLocale: string): PageUnsavedChange[] | undefined {
+  if (!isRecord(before) || !isRecord(after)) return undefined
+  const prev = { ...before, translations: rowTranslations(before, defaultLocale) }
+  const next = { ...after, translations: rowTranslations(after, defaultLocale) }
+  const contentLocales = unsavedContentLocales({ coEditing: false, live: null, editingLocale: defaultLocale, translations: next.translations, saved: contentByLocale(prev.translations) })
+  const fields = listPageUnsavedChanges(next, pickPageSettings(prev), false, defaultLocale, null, contentLocales)
+  return fields.length ? fields : undefined
+}
+
+/** A type, not an interface, so it stays assignable to the hook's `Record<string, unknown>`. */
+export type PageActivityMetadata = {
+  itemTitle?: string
+  locales?: string[]
+  versions?: Record<string, string>
+  /** The fields the save changed (#5798). */
+  fields?: PageUnsavedChange[]
+}
+
+/** History metadata for one save: the page name, the changed languages, their version copies and the changed fields (#5013, #5053, #5798). */
+export function pageActivityMetadata(input: PageActivityMetadataInput): PageActivityMetadata {
   const src: Record<string, any> = input.next ?? input.prev ?? {}
-  return compact({ itemTitle: pageTitle(src, input), locales: input.locales, versions: input.versions })
+  let fields: PageUnsavedChange[] | undefined
+  try {
+    fields = pageActivityFields(input.before, input.result, input.defaultLocale)
+  }
+  catch (err) {
+    console.error('[pages-pages] History fields failed:', err)
+  }
+  return compact({ itemTitle: pageTitle(src, input), locales: input.locales, versions: input.versions, fields })
 }

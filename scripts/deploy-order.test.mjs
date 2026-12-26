@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseJsonc } from './lib/wrangler-d1.mjs'
-import { decideOrder, orderLine, planSteps, runSteps, isRealDatabaseId } from './deploy-order.mjs'
+import { decideOrder, orderLine, planSteps, runSteps, isRealDatabaseId, migratesOutsideWrapper } from './deploy-order.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..')
@@ -158,11 +158,9 @@ const ROLLOUT = ['booking-demo', 'crate', 'crouton-builder', 'gallery', 'notes',
 // #4389 — velo and kassa, with real ids committed (no pre-sync).
 const APPS = ['velo', 'kassa']
 const DEPLOY_SCRIPTS = ['cf:staging', 'cf:deploy']
-const SWITCH_HINT = 'switch cf:staging/cf:deploy to scripts/deploy-order.mjs (copy pocs/pins/package.json) — the crouton init --poc scaffold still writes the old order'
+const SWITCH_HINT = 'switch cf:staging/cf:deploy to scripts/deploy-order.mjs (copy pocs/pins/package.json)'
 
 // Folders under pocs/ and apps/ whose cf:staging or cf:deploy still migrates outside a --migrate "…" argument.
-const migratesOutsideWrapper = (body) =>
-  typeof body === 'string' && /d1 migrations apply/.test(body.replace(/--migrate "[^"]*"/g, ''))
 
 function usesOldOrder (folder) {
   const file = join(repo, folder, 'package.json')

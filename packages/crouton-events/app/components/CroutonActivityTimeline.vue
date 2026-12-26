@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNow } from '@vueuse/core'
-import type { CroutonEvent, EventOperation } from '../types/events'
+import type { ActivityLineChange, CroutonEvent, EventOperation } from '../types/events'
 
 const props = withDefaults(defineProps<{
   events: CroutonEvent[]
@@ -8,11 +8,18 @@ const props = withDefaults(defineProps<{
   emptyMessage?: string
   /** Show a badge per `metadata.locales` entry on each line (e.g. "FR") */
   showLocales?: boolean
+  /**
+   * A line's changes (#5798): when it gives any, they replace the line's title (each with
+   * its own language badge, `detail` under it), and the field count and `metadata.locales`
+   * badges are left out. Nothing or `[]` → the line is unchanged.
+   */
+  lineChanges?: (event: CroutonEvent) => ActivityLineChange[] | null | undefined
 }>(), {
   events: () => [],
   loading: false,
   emptyMessage: undefined,
-  showLocales: false
+  showLocales: false,
+  lineChanges: undefined
 })
 
 const emit = defineEmits<{
@@ -47,13 +54,15 @@ const items = computed(() => [...(props.events || [])]
     // #5100: a row an AI connection saved names the app
     const agent = agentLabel(event, t)
     const whoText = agent ? `${who} · ✧ ${t('events.log.viaAgent', { name: agent })}` : who
-    const fieldCount = event.operation === 'update' ? (event.changes?.length || 0) : 0
-    const rawLocales = event.metadata?.locales
-    const locales = Array.isArray(rawLocales) ? rawLocales.map(l => String(l).toUpperCase()) : []
+    const changes = props.lineChanges?.(event) ?? []
+    const named = changes.length > 0
+    const fieldCount = event.operation === 'update' && !named ? (event.changes?.length || 0) : 0
+    const locales = named ? [] : badgeLocales(event)
     return {
       value: event.id,
       event,
       locales,
+      changes,
       icon: style.icon,
       title: itemTitle ? `${label} · ${itemTitle}` : label,
       description: fieldCount ? `${whoText} · ${t('events.log.fieldsChanged', fieldCount)}` : whoText,
@@ -63,6 +72,12 @@ const items = computed(() => [...(props.events || [])]
       ui: { indicator: style.indicator }
     }
   }))
+
+/** The uppercased `metadata.locales` badges, or none when `show-locales` is off. */
+function badgeLocales(event: CroutonEvent): string[] {
+  const raw = event.metadata?.locales
+  return props.showLocales && Array.isArray(raw) ? raw.map(l => String(l).toUpperCase()) : []
+}
 
 function onSelect(_e: Event, item: { event?: CroutonEvent }) {
   if (item.event) emit('eventClick', item.event)
@@ -102,19 +117,18 @@ function onSelect(_e: Event, item: { event?: CroutonEvent }) {
       @select="onSelect"
     >
       <template #title="{ item }">
-        <span class="inline-flex flex-wrap items-center gap-1">
+        <CroutonActivityLineChanges v-if="item.changes.length" :changes="item.changes" />
+        <span v-else class="inline-flex flex-wrap items-center gap-1">
           <span>{{ item.title }}</span>
-          <template v-if="showLocales">
-            <UBadge
-              v-for="code in item.locales"
-              :key="code"
-              :label="code"
-              size="xs"
-              variant="subtle"
-              color="neutral"
-              data-locale-badge
-            />
-          </template>
+          <UBadge
+            v-for="code in item.locales"
+            :key="code"
+            :label="code"
+            size="xs"
+            variant="subtle"
+            color="neutral"
+            data-locale-badge
+          />
         </span>
       </template>
       <template v-if="$slots['item-actions']" #description="{ item }">

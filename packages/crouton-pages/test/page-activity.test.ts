@@ -48,6 +48,10 @@ const h = vi.hoisted(() => {
     versionTable: null as Array<Record<string, any>> | null,
     /** Number of pagesVersions selects run. */
     versionReads: 0,
+    /** The PATCH's plain "before" read (the select without `leftJoin`) throws (#5798). */
+    beforeThrows: false,
+    /** `listPageUnsavedChanges` throws, so building History's `fields` fails (#5798). */
+    fieldsThrow: false,
     ctx: () => ({ team: { id: 'team_1' }, user: { id: 'u1' }, membership: { role: h.role } })
   }
 })
@@ -68,6 +72,16 @@ vi.mock('../collections/pages/server/database/schema', () => ({
   pagesVersions: h.PV
 }))
 vi.mock('nanoid', () => ({ nanoid: () => 'v' + (++h.seq) }))
+vi.mock('../app/utils/page-unsaved', async orig => {
+  const real = await orig() as Record<string, any>
+  return {
+    ...real,
+    listPageUnsavedChanges: (...a: any[]) => {
+      if (h.fieldsThrow) throw new Error('fields failed')
+      return real.listPageUnsavedChanges(...a)
+    }
+  }
+})
 vi.mock('../collections/pages/server/database/queries', async orig => ({
   ...(await orig() as object),
   createPagesPage: h.create
@@ -106,6 +120,7 @@ function installDb() {
     }
     const select = () => {
       let versions = false
+      let joined = false
       let cond: any = null
       const tableRows = () => h.versionTable!.filter(r => flat(cond).every((leaf: any) =>
         leaf?.op !== 'eq' || r[String(leaf.a).replace(/^pv\./, '')] === leaf.b))
@@ -113,11 +128,13 @@ function installDb() {
       const rows = () => (versions ? versionRows() : [row()])
       const chain: any = {
         from: (t: any) => { versions = t === h.PV; if (versions) h.versionReads++; return chain },
-        leftJoin: () => chain,
+        leftJoin: () => { joined = true; return chain },
         where: (c: any) => { if (versions) { h.versionWheres.push(c); cond = c } return chain },
         orderBy: () => chain,
         limit: async () => rows(),
-        then: (res: any) => Promise.resolve(rows()).then(res)
+        then: (res: any, rej: any) => (h.beforeThrows && !versions && !joined
+          ? Promise.reject(new Error('before read failed'))
+          : Promise.resolve(rows())).then(res, rej)
       }
       return chain
     }
@@ -156,6 +173,8 @@ beforeEach(() => {
   h.role = 'admin'
   h.versionTable = null
   h.versionReads = 0
+  h.beforeThrows = false
+  h.fieldsThrow = false
   installDb()
 })
 
@@ -439,7 +458,8 @@ describe('History gets the page name and only the real changes (#5013)', () => {
   it('a save without translations is named by the stored English title', async () => {
     h.stored = stored()
     await patch({ showInNavigation: true })
-    expect(activityCalls()[0].metadata).toEqual({ itemTitle: 'Home' })
+    // The fake's before row is a draft and its saved row published, hence `status` (#5798)
+    expect(activityCalls()[0].metadata).toEqual({ itemTitle: 'Home', fields: [{ field: 'showInNavigation' }, { field: 'status' }] })
   })
 
   // covers: T12
@@ -463,6 +483,120 @@ describe('History gets the page name and only the real changes (#5013)', () => {
     }
     const after = activityCalls()[0].after
     for (const k of ['title', 'content', 'seoTitle']) expect(after).not.toHaveProperty(k)
+  })
+})
+
+describe('History names the fields each save changed (#5798)', () => {
+  const patch = (body: any) => (patchHandler as any)({ __params: { pageId: 'p1' }, __body: body })
+  const stored = () => ({
+    en: { title: 'Home', slug: 'home', content: storedDoc('Hello') },
+    fr: { title: 'Accueil', slug: 'accueil', content: storedDoc('Bonjour') },
+    nl: { title: 'Thuis', slug: 'thuis', content: storedDoc('Hallo') }
+  })
+  /** A published row, so the fake's published saved row shows no false status change. */
+  const published = () => { h.row = { status: 'published' }; h.stored = stored() }
+  const fields = () => activityCalls()[0].metadata.fields
+
+  // covers: T1
+  it('a title changed in one language → that title with from/to', async () => {
+    published()
+    await patch({ translations: { fr: { title: 'Accueil 2', slug: 'accueil' } } })
+    expect(fields()).toEqual([{ field: 'title', locale: 'fr', from: 'Accueil', to: 'Accueil 2' }])
+  })
+
+  // covers: T2
+  it('text changed in two languages → two content entries, with no text in them', async () => {
+    published()
+    await patch({ translations: { fr: { content: liveDoc('Salut') }, nl: { content: liveDoc('Hoi') } } })
+    expect(fields()).toEqual([{ field: 'content', locale: 'fr' }, { field: 'content', locale: 'nl' }])
+  })
+
+  // covers: T3
+  it('a setting changed → the setting, no language', async () => {
+    published()
+    await patch({ showInNavigation: true })
+    expect(fields()).toEqual([{ field: 'showInNavigation' }])
+  })
+
+  // covers: T4
+  it('text and a setting together → both, setting first (the helper\'s order)', async () => {
+    published()
+    await patch({ showInNavigation: true, translations: { fr: { content: liveDoc('Salut') } } })
+    expect(fields()).toEqual([{ field: 'showInNavigation' }, { field: 'content', locale: 'fr' }])
+  })
+
+  // covers: T5
+  it('the rule: a full resend with nothing changed has no fields', async () => {
+    h.row = { status: 'published', title: 'Home', slug: 'home', content: storedDoc('Hello'), seoTitle: null, config: {} }
+    h.stored = stored()
+    await patch({
+      title: 'Home', slug: 'home', content: liveDoc('Hello'), seoTitle: '', config: null, status: 'published',
+      translations: {
+        en: { title: 'Home', slug: 'home', content: liveDoc('Hello'), seoTitle: null, seoDescription: '' },
+        fr: { title: 'Accueil', slug: 'accueil', content: liveDoc('Bonjour') },
+        nl: { title: 'Thuis', slug: 'thuis', content: liveDoc('Hallo') }
+      }
+    })
+    expect(activityCalls()[0].metadata).not.toHaveProperty('fields')
+  })
+
+  // covers: T5
+  it('the rule: one save changing FR text, NL text and the status → exactly those three', async () => {
+    h.stored = stored() // the fake's before row is a draft, its saved row published
+    await patch({ status: 'published', translations: { fr: { content: liveDoc('Salut') }, nl: { content: liveDoc('Hoi') } } })
+    expect(fields()).toEqual([{ field: 'status' }, { field: 'content', locale: 'fr' }, { field: 'content', locale: 'nl' }])
+  })
+
+  // covers: T5
+  it('the rule: a removed language → its title, web address and text', async () => {
+    published()
+    await patch({ translations: { fr: null } })
+    expect(fields()).toEqual([
+      { field: 'title', locale: 'fr', from: 'Accueil', to: '' },
+      { field: 'slug', locale: 'fr', from: 'accueil', to: '' },
+      { field: 'content', locale: 'fr' }
+    ])
+  })
+
+  // covers: T6
+  it('a page stored without translations, first save with one setting changed → only that setting', async () => {
+    h.row = { status: 'published', title: 'Home', slug: 'home', content: storedDoc('Hello') }
+    await patch({ showInNavigation: true, translations: { en: { title: 'Home', slug: 'home', content: liveDoc('Hello') } } })
+    expect(fields()).toEqual([{ field: 'showInNavigation' }])
+  })
+
+  // covers: T7
+  it('no row from before (the read failed) → the save works, the entry has no fields', async () => {
+    const body = { translations: { fr: { title: 'Accueil 2', slug: 'accueil' } } }
+    published()
+    await patch(body)
+    expect(fields()).toEqual([{ field: 'title', locale: 'fr', from: 'Accueil', to: 'Accueil 2' }])
+
+    h.callHook.mockClear()
+    h.beforeThrows = true
+    const result: any = await patch(body)
+    expect(result).toMatchObject({ id: 'p1', status: 'published' })
+    const meta = activityCalls()[0].metadata
+    expect(meta.itemTitle).toBe('Accueil 2')
+    expect(meta).not.toHaveProperty('fields')
+  })
+
+  // covers: T8
+  it('building fields throws → the save works, the rest of the entry is there', async () => {
+    const body = { translations: { fr: { content: liveDoc('Salut') } } }
+    published()
+    await patch(body)
+    expect(fields()).toEqual([{ field: 'content', locale: 'fr' }])
+
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.callHook.mockClear()
+    h.fieldsThrow = true
+    const result: any = await patch(body)
+    expect(result).toMatchObject({ id: 'p1', status: 'published' })
+    const meta = activityCalls()[0].metadata
+    expect(meta).toMatchObject({ itemTitle: 'Accueil', locales: ['fr'], versions: { fr: expect.any(String) } })
+    expect(meta).not.toHaveProperty('fields')
+    expect(err).toHaveBeenCalledWith('[pages-pages] History fields failed:', expect.any(Error))
   })
 })
 
