@@ -812,7 +812,9 @@ no mocks), so it stays green for any schema — the unit-level complement to the
   fields → non-empty `z.array(z.string()).min(1)`. Auto/system + hierarchy
   fields are excluded; output is deterministic (no `Date.now()`/`Math.random()`).
 - `scaffold-app`/`crouton init` emit a `vitest.config.ts` + `test` script + the
-  `vitest` devDep, so `pnpm test` runs these out of the box (#789).
+  `vitest` devDep, so `pnpm test` runs these out of the box (#789). The script is
+  `vitest run --passWithNoTests`: generated tests are opt-in (`--tests`, #2286), so
+  a fresh app has none and `pnpm test` still exits 0; a failing test still fails it (#5840).
 
 ### API route handler test (#791)
 

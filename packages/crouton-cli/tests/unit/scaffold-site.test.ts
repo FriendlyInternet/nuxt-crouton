@@ -1,5 +1,9 @@
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scaffoldApp } from '../../lib/scaffold-app.ts'
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 
 // #4263 — `crouton init --site`: a small public site in one command. It copies
 // kdm's working settings (one team `test1`, one locale `en` with plain
@@ -40,5 +44,13 @@ describe('scaffoldApp --site (#4263)', () => {
     const nuxt = find(files, 'nuxt.config.ts')
     expect(nuxt.match(/'@fyit\/crouton-pages'/g)).toHaveLength(1)
     expect(find(files, 'package.json').match(/"@fyit\/crouton-pages"/g)).toHaveLength(1)
+  })
+
+  // covers: T1
+  it('writes a test script that passes with no tests yet, as an app and as a poc (#5840)', async () => {
+    const app = await scaffoldApp('demo-site', { site: true, dryRun: true, outDir: '/tmp/crouton-site' })
+    expect(JSON.parse(find(app.files, 'package.json')).scripts.test).toBe('vitest run --passWithNoTests')
+    const poc = await scaffoldApp('demo-site', { site: true, dryRun: true, cwd: repoRoot, outDir: 'pocs/demo-site' })
+    expect(JSON.parse(find(poc.files, 'package.json')).scripts.test).toBe('vitest run --passWithNoTests')
   })
 })
