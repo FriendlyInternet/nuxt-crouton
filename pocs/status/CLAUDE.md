@@ -67,6 +67,7 @@ A `quiz` card takes `{ answer: '1B 2A 3C' }` instead of a verdict: one A/B/C/? p
 The quiz card is `app/components/cards/QuizCard.vue`; a quiz with no readable `payload.questions` stays a placeholder.
 The delivery card (`app/components/cards/Delivery.vue`, rules in `app/utils/delivery-core.ts`) opens the app
 signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.app` → only the epic link.
+It also prints `payload.what` (the first line of the epic's "For humans" text, ≤280 chars, set by `whatChanged` in `server/utils/cards-sync-core.ts`; no key when the epic has none) as "What changed", and `payload.steps` as a numbered "How to check" list, both as plain text and only when present (`deliveryText`, #5816).
 
 Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`);
 `/apps` is the six-tab page (Apps, Decisions, Changelog, Clock, Pipeline, Map).

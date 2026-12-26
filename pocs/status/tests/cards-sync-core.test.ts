@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  EPIC_SYNC_MARKER, SIGNOFF_PREVIEW_MARKER, cardKey, changesFromFiles, changesPayload, collectAsks, planSync, stuckCounts,
+  EPIC_SYNC_MARKER, SIGNOFF_PREVIEW_MARKER, cardKey, changesFromFiles, changesPayload, collectAsks, planSync, stuckCounts, whatChanged,
   type Ask, type EpicSyncItem, type ExistingCard, type GhComment, type GhCommit, type GhEvent, type GhUser, type QuizItem, type SyncItem
 } from '../server/utils/cards-sync-core'
 
@@ -631,5 +631,37 @@ describe('delivery card → payload.changes (#4501)', () => {
     expect(collectAsks({ items: [deliveryEpic()] }).asks[0]!.payload).not.toHaveProperty('changes')
     const empty = collectAsks({ items: [{ ...deliveryEpic(), epicPr: { number: 4486, files: [], count: 1 } }] }).asks[0]!
     expect(empty.payload).not.toHaveProperty('changes')
+  })
+})
+
+describe('whatChanged + delivery payload.what (#5816)', () => {
+  const humans = '## Hypothesis\nWe think\n\n## 👤 For humans\n\n  \n  A new **Map** tab in the status app.  \nSecond line.\n\n## 🤖 For agents\nscope'
+
+  // covers: T1
+  it('returns the first non-empty line under For humans, skipping blank lines, trimmed', () => {
+    expect(whatChanged(humans)).toBe('A new **Map** tab in the status app.')
+  })
+
+  // covers: T1
+  it('null for no heading, an empty section, null or undefined', () => {
+    expect(whatChanged('## How to test\n1. Open it')).toBeNull()
+    expect(whatChanged('## 👤 For humans\n\n   \n## Next\ntext')).toBeNull()
+    expect(whatChanged(null)).toBeNull()
+    expect(whatChanged(undefined)).toBeNull()
+  })
+
+  // covers: T1
+  it('cuts a 400-char line to 280', () => {
+    const long = 'x'.repeat(400)
+    expect(whatChanged(`## For humans\n${long}`)).toBe('x'.repeat(280))
+  })
+
+  // covers: T1
+  it('a delivery ask from an epic with For humans carries payload.what; without one has no what key', () => {
+    const withText = collectAsks({ items: [{ ...deliveryEpic(), body: `${humans}\n\n## 🧪 How to test\n1. Open \`/admin/bookings\`` }] }).asks[0]!
+    expect(withText.kind).toBe('delivery')
+    expect(withText.payload.what).toBe('A new **Map** tab in the status app.')
+    const without = collectAsks({ items: [deliveryEpic()] }).asks[0]!
+    expect('what' in without.payload).toBe(false)
   })
 })
