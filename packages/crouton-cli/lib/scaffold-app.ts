@@ -134,6 +134,8 @@ interface ScaffoldVars {
   blob: boolean
   /** `--site` (#4263): one team (`test1`), one locale (`en`) with plain addresses. */
   site: boolean
+  /** `--site` inside this repo (#5770): Claude's page tools behind sign-in, live sync, smoke reads. */
+  claudeTools: boolean
   /** `--site` owner (#5192): written to `.env` as `CROUTON_OWNER_EMAIL`. */
   ownerEmail?: string
   /** A preserved config's collection sets `seed` — the generated seed.ts imports drizzle-seed (#4377). */
@@ -243,6 +245,25 @@ const CF_NITRO_BLOCK = `
     }
   }`
 
+// --site inside this repo (#5770): Claude's page tools behind sign-in, copied from apps/kdm.
+// Both fragments are '' otherwise, so every other scaffold is unchanged.
+const CLAUDE_TOOLS_NUXT = {
+  true: {
+    mcpToolkitBlock: `
+  // Claude's page tools at <origin>/mcp (croutonAuth.mcpOAuth is on below); Claude signs in there, no key.
+  croutonMcpToolkit: {
+    enabled: true,
+    genericTools: false,
+    pages: true
+  },
+`,
+    mcpOAuthBlock: `,
+    // Claude / ChatGPT sign in to <origin>/mcp
+    mcpOAuth: true`
+  },
+  false: { mcpToolkitBlock: '', mcpOAuthBlock: '' }
+} as const
+
 function tmplNuxtConfig(vars: ScaffoldVars): string {
   const extendsArr = vars.extends.map(p => `    '${p}'`).join(',\n')
   const nitroBlock = vars.cf ? CF_NITRO_BLOCK : ''
@@ -292,6 +313,7 @@ const cfStubs = resolve(__dirname, 'server/utils/_cf-stubs')
     }
   },`
     : ''
+  const { mcpToolkitBlock, mcpOAuthBlock } = CLAUDE_TOOLS_NUXT[`${!!vars.claudeTools}` as const]
 
   return `${cfImports}// https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -309,12 +331,12 @@ ${extendsArr}
 ${emailBlock}
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
   ogImage: { enabled: false },
-
+${mcpToolkitBlock}
   // Disable passkeys for Cloudflare Workers (tsyringe incompatibility)
   croutonAuth: {
     methods: {
       passkeys: false
-    }${teamsBlock}
+    }${teamsBlock}${mcpOAuthBlock}
   },${pagesRuntimeBlock}
 ${nitroBlock}
 })
@@ -365,18 +387,43 @@ ${localesBlock}  // Collections to generate (add your collections here)
 // `<name>.<zone>`, so stagingUrl is `https://<name>.<zone>` and no productionUrl is written. That
 // is also what scripts/scaffold-poc-deploy.mjs derives from the route, so the two tools agree.
 export function tmplDeployConfig(vars: ScaffoldVars): string {
-  const config: Record<string, string> = {}
-  if (vars.poc && vars.domain) {
-    config.stagingUrl = `https://${vars.name}.${vars.domain}`
-  } else if (vars.domain) {
-    config.stagingUrl = `https://${vars.name}-staging.${vars.domain}`
-    config.productionUrl = `https://${vars.name}.${vars.domain}`
-  } else {
-    config.stagingUrl = ''
-  }
-  config.layerPackages = vars.extends.join(' ')
+  const { head, tail } = CLAUDE_TOOLS_DEPLOY[`${!!vars.claudeTools}` as const]
+  const config = { ...head, ...deployUrls(vars), layerPackages: vars.extends.join(' '), ...tail }
   return JSON.stringify(config, null, 2) + '\n'
 }
+
+function deployUrls(vars: ScaffoldVars): Record<string, string> {
+  if (vars.poc && vars.domain) return { stagingUrl: `https://${vars.name}.${vars.domain}` }
+  if (vars.domain) return { stagingUrl: `https://${vars.name}-staging.${vars.domain}`, productionUrl: `https://${vars.name}.${vars.domain}` }
+  return { stagingUrl: '' }
+}
+
+// #5770: a --site inside this repo ships the live-sync Worker (deploy-app.yml reads `collab`),
+// and checks Claude's page tools, their sign-in and the live-sync token after every deploy.
+const CLAUDE_TOOLS_DEPLOY = {
+  true: {
+    head: { collab: true },
+    tail: {
+      smoke: {
+        reads: [
+          { path: '/mcp', expectStatus: 401 },
+          { path: '/mcp/pages', expectStatus: 404 },
+          { path: '/.well-known/oauth-authorization-server' },
+          { path: '/.well-known/oauth-protected-resource' },
+          { path: '/api/auth/oauth2/get-consents' },
+          { path: '/api/collab/token?teamId={teamId}&room={teamId}:pagesPages:smoke', expectIncludes: 'token' }
+        ]
+      }
+    }
+  },
+  false: { head: {}, tail: {} }
+} as const
+
+// #5770: a --site inside this repo reaches the live-sync Worker → global_fetch_strictly_public.
+const COMPAT_FLAGS = {
+  true: '["nodejs_compat", "global_fetch_strictly_public"]',
+  false: '["nodejs_compat"]'
+} as const
 
 export function tmplWranglerJsonc(vars: ScaffoldVars): string {
   // Workers (static-assets), id-LESS so the first `pnpm cf:deploy` auto-provisions D1+KV;
@@ -394,6 +441,7 @@ export function tmplWranglerJsonc(vars: ScaffoldVars): string {
   const prodBlob = vars.blob
     ? `,\n  "r2_buckets": [\n    { "binding": "BLOB", "bucket_name": "${vars.name}-blob" }\n  ]`
     : ''
+  const compatFlags = COMPAT_FLAGS[`${!!vars.claudeTools}` as const]
   const stagingBlob = vars.blob
     ? `,\n      "r2_buckets": [\n        { "binding": "BLOB", "bucket_name": "${vars.name}-staging-blob" }\n      ]`
     : ''
@@ -408,7 +456,7 @@ export function tmplWranglerJsonc(vars: ScaffoldVars): string {
   // auto-provisions them; \`pnpm sync:ids\` then writes the ids back here.
   "name": "${vars.name}",
   "compatibility_date": "2024-09-02",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ${compatFlags},
 ${prodRoute}
   "d1_databases": [
     {
@@ -746,8 +794,13 @@ async function resolveScaffoldContext(
     consola.info(`  • crouton.config.js uses fields that need ${modules[f]?.package ?? f} — adding ${f}`)
     featureNames.push(f)
   }
-  // --site needs crouton-pages (#4263); without it the feature list is untouched.
-  const names = site && !featureNames.includes('pages') ? [...featureNames, 'pages'] : featureNames
+  // --site needs crouton-pages (#4263); inside this repo also Claude's page tools (#5770).
+  // Without --site the feature list is untouched.
+  const claudeTools = !!site && depVersion === 'workspace:*'
+  const names = [...featureNames]
+  for (const f of site ? ['pages', ...(claudeTools ? ['collab', 'mcp-toolkit'] : [])] : []) {
+    if (!names.includes(f)) names.push(f)
+  }
   const features = resolveFeatures(names, modules)
   // Core always; every other resolved feature by its manifest's package name, unless
   // core already bundles it (#2286 — the manifest is the package's self-description).
@@ -764,7 +817,7 @@ async function resolveScaffoldContext(
   const poc = (outDir || '').startsWith('pocs/')
   // #5650: the pages image block uploads through core's /api/upload-image too (`--site` adds pages above).
   const blob = features.includes('assets') || features.includes('pages')
-  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
+  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, claudeTools, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
   return { vars, frameworkPackages, features, authSecret: randomBytes(32).toString('hex') }
 }
 
