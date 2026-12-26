@@ -4,7 +4,10 @@
  *
  * Uses CroutonWorkspaceLayout for the split-panel shell.
  * Adds page-specific logic: ghost pages, createParentId, custom sidebar/editor.
+ * The list only reads the selection (:model-value): every change goes through the
+ * layout, which asks the editor's leave guard first (#5740).
  */
+import { createPageUnder } from '../../../utils/page-unsaved'
 
 definePageMeta({
   layout: 'admin',
@@ -24,7 +27,7 @@ const createParentId = ref<string | null>(null)
 const { setGhost, clearGhost } = useGhostPage()
 
 // Workspace layout ref for programmatic control
-const layoutRef = ref<{ select: (item: any) => void; create: () => void; focusSearch: () => void } | null>(null)
+const layoutRef = ref<{ select: (item: any) => Promise<boolean>; create: () => Promise<boolean>; focusSearch: () => void } | null>(null)
 
 // Handle page selection from sidebar
 function handleSelectPage(page: any) {
@@ -35,9 +38,12 @@ function handleSelectPage(page: any) {
 function handleCreate(parentId?: string | null) {
   // Guard against PointerEvent being passed from @click handlers
   const resolvedParentId = (parentId && typeof parentId === 'string') ? parentId : null
-  createParentId.value = resolvedParentId
-  setGhost(resolvedParentId)
-  layoutRef.value?.create()
+  // Parent before create() (the editor reads it on mount); grey row only once it opened
+  return createPageUnder(resolvedParentId, {
+    setParent: (id) => { createParentId.value = id },
+    create: () => layoutRef.value?.create() ?? Promise.resolve(false),
+    setGhost,
+  })
 }
 
 // Handle save - clear ghost
@@ -75,7 +81,7 @@ function handleCancel(onCancel: () => void) {
 
     <template #sidebar="{ selectedId, onSelect, onCreate }">
       <CroutonPagesWorkspaceSidebarTabs
-        v-model="selectedPageId"
+        :model-value="selectedPageId"
         @select="handleSelectPage"
         @create="handleCreate"
       />

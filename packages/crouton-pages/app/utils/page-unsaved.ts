@@ -482,6 +482,44 @@ function objectOrEmpty(value: unknown): Json {
   return isObject(value) ? value : {}
 }
 
+/*
+ * Leave guard in the workspace (#5740): when leaving the shown page asks first, and how
+ * « + » under a parent waits for that answer.
+ */
+
+export interface PageLeaveInput {
+  /** A new page (create mode) never asks */
+  isNew: boolean
+  /** A Settings / SEO / title / slug field differs from the last save */
+  settingsUnsaved: boolean
+  /** The text differs from the last save */
+  contentUnsaved: boolean
+  /** The site has live co-editing: the text is shared with the room, so it doesn't count */
+  coEditing: boolean
+}
+
+/** Leaving this page should ask: a saved page with unsaved settings, or unsaved text without co-editing. */
+export function pageLeaveHasChanges(input: PageLeaveInput): boolean {
+  return !input.isNew && (input.settingsUnsaved || (!input.coEditing && input.contentUnsaved))
+}
+
+export interface CreatePageUnderDeps {
+  /** Sets the parent the new page gets (read by the editor when it mounts) */
+  setParent: (parentId: string | null) => void
+  /** Asks the layout to open a new page; resolves whether it did */
+  create: () => Promise<boolean | undefined> | boolean | undefined
+  /** Shows the grey placeholder row under the parent */
+  setGhost: (parentId: string | null) => void
+}
+
+/** « + » under `parentId`: the parent is set before `create()`, the grey row only once it opened. */
+export async function createPageUnder(parentId: string | null, deps: CreatePageUnderDeps): Promise<boolean> {
+  deps.setParent(parentId)
+  const ok = (await deps.create()) ?? false
+  if (ok) deps.setGhost(parentId)
+  return ok
+}
+
 /** Copy `keys` from `source` onto `target` (a missing source key is removed); returns `target`. */
 function restoreKeys(target: Json, source: Json, keys: readonly string[]): Json {
   for (const key of keys) {

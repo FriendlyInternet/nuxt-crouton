@@ -4,7 +4,7 @@ import { useLiveCopy } from '../../composables/useLiveCopy'
 import { canRestorePage, throwAwayAction } from '../../utils/live-copy'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
-import { listPageUnsavedChanges, unsavedContentLocales } from '../../utils/page-unsaved'
+import { listPageUnsavedChanges, pageLeaveHasChanges, unsavedContentLocales } from '../../utils/page-unsaved'
 import { livePagePreview } from '../../utils/page-preview'
 import { collabContentForSave, planLiveCopyFill, savedForCompare } from '../../utils/live-copy-html'
 import { discardLiveContent } from '../../utils/page-reset'
@@ -481,6 +481,20 @@ async function confirmThrowAway() {
 const currentTitle = computed(() => {
   const tr = state.value.translations as Record<string, { title?: string }> | undefined
   return tr?.[editingLocale.value]?.title || ''
+})
+
+// Ask before leaving a saved page with unsaved changes (#5740) — only inside
+// CroutonWorkspaceLayout (the public drawer gets null). Co-edited text doesn't count.
+const leaveHasChanges = computed(() => pageLeaveHasChanges({
+  isNew: action.value !== 'update',
+  settingsUnsaved: isSettingsUnsaved.value,
+  contentUnsaved: isContentUnsaved.value,
+  coEditing: !!collabLocalizedContent,
+}))
+useWorkspaceLeaveGuard({
+  hasChanges: leaveHasChanges,
+  save: () => formRef.value?.submit() ?? Promise.resolve(),
+  label: () => currentTitle.value || t('pages.untitled'),
 })
 
 // SEO fields are translatable too — they follow the shared editing locale.
