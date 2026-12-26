@@ -110,6 +110,7 @@ Client Browser
   v
 Collab Worker (this worker)
   |  Routes /{roomKey}/{action} to correct DO instance
+  |  (POST /_crouton/rooms — signed by the app server — lists one team's stored rooms; never a room)
   v
 CollabRoom Durable Object
   |-- WebSocket sync (Yjs CRDTs)
