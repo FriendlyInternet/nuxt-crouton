@@ -94,6 +94,33 @@ describe('useSplitterFollow (#5627)', () => {
     t.stop()
   })
 
+  // #5795: a new constraint makes reka lay out again on its own; that is never an edit.
+  it('a constraint change swallows layouts until the next tick, then always follows to the shown sizes', async () => {
+    const shown = ref<number[] | null>([50, 50])
+    const min = ref(10)
+    const scope = effectScope()
+    const follow = scope.run(() => useSplitterFollow({ shown: () => shown.value, enabled: () => true, constraints: () => [min.value] }))!
+    const split = fakeSplitter([50, 50])
+    split.connect(follow.onLayout)
+    follow.register(0, split.resize(0))
+    follow.register(1, split.resize(1))
+    // The splitter already drew 50/50 (as the shown sizes).
+    expect(follow.onLayout([50, 50])).toBe(false)
+
+    min.value = 30
+    // reka re-sizes in that render: swallowed.
+    expect(follow.onLayout([30, 70])).toBe(true)
+    split.sizes.splice(0, 2, 30, 70)
+    await nextTick()
+    await nextTick()
+    // The follow pass ran even though the shown sizes did not change, and put the line back.
+    expect(split.sizes).toEqual([50, 50])
+    expect(split.seen.every(s => s.swallowed)).toBe(true)
+    // After it, a layout is an edit again.
+    expect(follow.onLayout([60, 40])).toBe(false)
+    scope.stop()
+  })
+
   it('splitterShownSizes scales to 100 and fills a missing size with 100 / n', () => {
     expect(splitterShownSizes([{ defaultSize: 30 }, { defaultSize: 30 }])).toEqual([50, 50])
     expect(splitterShownSizes([{ defaultSize: 150 }, {}])).toEqual([75, 25])

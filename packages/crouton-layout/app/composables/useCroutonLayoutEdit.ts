@@ -1,5 +1,6 @@
 import type { InjectionKey, Ref } from 'vue'
 import type { NodePath, DropEdge } from '../utils/layout-edit'
+import type { RowChildAs } from '../utils/layout-sizes'
 
 /**
  * The edit API the editable `CroutonLayout` provides to every recursive
@@ -16,8 +17,12 @@ export interface LayoutEditApi {
   drop: (path: NodePath, blockId: string, edge: DropEdge) => void
   /** Remove the pane at `path` (collapses its parent split). */
   remove: (path: NodePath) => void
-  /** Persist USplitter resize results for the split at `path`. */
-  resize: (path: NodePath, sizes: number[]) => void
+  /**
+   * Persist USplitter resize results for the split at `path`. `as` (#5795, the page editor's
+   * row): per child, `'block'` / `'button'` as the drag leaves it (none for a sub-split, a
+   * nested box or a folded block) — a drag can fold a block into its button and back.
+   */
+  resize: (path: NodePath, sizes: number[], as?: readonly RowChildAs[]) => void
   /** Select the leaf at `path` (opens its config panel). */
   select: (path: NodePath) => void
   /**

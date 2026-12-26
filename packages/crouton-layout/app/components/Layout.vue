@@ -329,8 +329,9 @@ const editApi: LayoutEditApi = {
     selectedPath.value = null
   },
   // A drag counts at the edit width (#5628): the base on a laptop, a point on a phone.
-  resize(path, sizes) {
-    onResize(path, sizes)
+  // `as` (#5795): a drag can fold a block into its button and open it again.
+  resize(path, sizes, as) {
+    onResize(path, sizes, as)
   },
   select(path) {
     if (!wide.value) {
@@ -517,8 +518,8 @@ function setWidth(v: number | null | undefined) {
     widthKey.value++
     return
   }
-  // The field re-sends the unchanged value on every blur and on Enter: nothing to do (before
-  // clamping, or a row with a button showing 14 under its least of 22 would save 22).
+  // The field re-sends the unchanged value on every blur and on Enter: nothing to do (checked
+  // before clamping, so the value shown is never saved again).
   if (Math.round(v) === share.value) return
   const typed = clampShare(share, v)
   // Kept back to the value already shown (5 where the least is shown): show it again.
@@ -876,8 +877,8 @@ watch(storesKey, () => ignoreReflow())
               :key="widthKey"
               data-testid="width-share"
               :model-value="widthShare.value"
-              :min="Math.min(widthShare.least, widthShare.value)"
-              :max="Math.max(widthShare.most, widthShare.value)"
+              :min="widthShare.least"
+              :max="widthShare.most"
               :step="1"
               size="xs"
               @update:model-value="setWidth"

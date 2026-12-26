@@ -42,6 +42,102 @@ export function editorSplitterItems(
   return composeSplitterItems(split).map((item, i) => ({ ...item, minSize: mins[i] }))
 }
 
+/** What the page editor's row knows per child to draw it (#5795). */
+export interface EditorRowShape {
+  /** A leaf that folds into its button by dragging (`collapsible` at its button's width). */
+  foldable: boolean[]
+  /** A buttons-only sub-split: held at its button width, never dragged (`minSize = maxSize`). */
+  fixed: boolean[]
+  /** Each child's width when drawn as buttons, in percent of the row. */
+  buttonPct: number[]
+  /** The drawn sizes (`drawnRowSizes`), the splitter's `defaultSize`. */
+  drawn: number[]
+}
+
+/**
+ * The page editor's row (#5795): `editorSplitterItems` drawn at `drawn`, plus a foldable leaf
+ * `collapsible` at its button's width (reka folds it once a drag gets it halfway between that
+ * and its `minSize`), and a buttons-only sub-split pinned at its button width.
+ */
+export function editorRowItems(
+  split: LayoutSplit,
+  minFor: (child: LayoutNode) => number,
+  shape: EditorRowShape,
+): SplitterItem[] {
+  return editorSplitterItems(split, minFor).map((item, i) => {
+    const next: SplitterItem = { ...item, defaultSize: shape.drawn[i] ?? item.defaultSize }
+    const pct = shape.buttonPct[i]!
+    if (shape.fixed[i]) return { ...next, minSize: pct, maxSize: pct }
+    if (shape.foldable[i]) return { ...next, collapsible: true, collapsedSize: pct }
+    return next
+  })
+}
+
+/**
+ * The sizes a row is drawn at (#5795), in percent, adding up to 100: each button child
+ * (`button[i]`, a button leaf or a buttons-only sub-split) takes its own `buttonPct`, the other
+ * children (the panes) share the rest by their saved `shares`. Then a pane under its `minPct` is
+ * raised to it, and the room comes from the other panes in proportion to what they have above
+ * their own minimum — so a small saved share never draws a block under its smallest width,
+ * where the splitter would fold it. With no button and no floor it returns the saved shares
+ * (scaled to 100).
+ */
+export function drawnRowSizes(o: { shares: number[], button: boolean[], buttonPct: number[], minPct: number[] }): number[] {
+  const n = o.shares.length
+  const idx = Array.from({ length: n }, (_, i) => i)
+  const panes = idx.filter(i => !o.button[i])
+  const buttonSum = idx.reduce((s, i) => s + (o.button[i] ? o.buttonPct[i]! : 0), 0)
+  const rest = Math.max(0, 100 - buttonSum)
+  const shareSum = panes.reduce((s, i) => s + Math.max(0, o.shares[i]!), 0)
+  const out = idx.map(i => (o.button[i]
+    ? o.buttonPct[i]!
+    : shareSum > 0 ? (Math.max(0, o.shares[i]!) / shareSum) * rest : rest / panes.length))
+  raiseToMins(out, panes, o.minPct)
+  // The floors don't fit: scale the panes back into the rest (the splitter cannot meet them either).
+  const paneSum = panes.reduce((s, i) => s + out[i]!, 0)
+  if (paneSum > rest + 1e-6) {
+    for (const i of panes) out[i] = (out[i]! * rest) / paneSum
+  }
+  return out
+}
+
+/** Raise each pane in `out` under its minimum to it; the other panes give the room, by their slack. */
+function raiseToMins(out: number[], panes: number[], minPct: number[]): void {
+  const raised = new Set<number>()
+  for (let pass = 0; pass < panes.length; pass++) {
+    const need = raiseLow(out, panes, minPct, raised)
+    if (need <= 0 || !giveRoom(out, panes.filter(i => !raised.has(i)), minPct, need)) return
+  }
+}
+
+/** A pane's minimum, 0 when it has none. */
+const floorOf = (minPct: number[], i: number) => minPct[i] ?? 0
+
+/** Raise every not-yet-raised pane under its minimum to it; returns how much was added. */
+function raiseLow(out: number[], panes: number[], minPct: number[], raised: Set<number>): number {
+  let need = 0
+  for (const i of panes) {
+    const gap = floorOf(minPct, i) - out[i]!
+    if (raised.has(i) || gap <= 1e-9) continue
+    need += gap
+    out[i] = out[i]! + gap
+    raised.add(i)
+  }
+  return need
+}
+
+/** Take `need` from the `donors` by what they have above their minimum; false when they have none. */
+function giveRoom(out: number[], donors: number[], minPct: number[], need: number): boolean {
+  const slack = donors.map(i => Math.max(0, out[i]! - floorOf(minPct, i)))
+  const total = slack.reduce((a, b) => a + b, 0)
+  if (total <= 0) return false
+  const take = Math.min(need, total)
+  donors.forEach((i, k) => {
+    out[i] = out[i]! - (slack[k]! / total) * take
+  })
+  return true
+}
+
 /** `mins` unchanged when they fit in 100 %; else scaled to fit (rounded down to 0.01). */
 function fitMinSizes(mins: number[]): number[] {
   const total = mins.reduce((a, b) => a + b, 0)

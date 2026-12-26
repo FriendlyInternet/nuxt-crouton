@@ -157,15 +157,16 @@ describe('T3 — least and most (#5763)', () => {
     expect(clampShare(share, 95)).toBe(63)
   })
 
-  it('in a row with a button: shows 14 (under its least of 22); typing 5 gives 22, saved 15.4/30/54.6', () => {
+  // #5795: a row with a button is drawn with the splitter, so the value is kept at the least too.
+  it('in a row with a button: shows 22 (its least, not the plain 14); typing 5 gives 22, the value already shown', () => {
     const root = row([leaf('loc', 10), leaf('bookings-filters', 30), leaf('chart', 60)])
     const sets = { collapsed: [], buttons: ['bookings-filters'] }
     const share = leafShareAt(root, [0], 1000, sets, registry)!
-    expect(share.value).toBe(14)
+    expect(share.value).toBe(22)
     expect(share.least).toBe(22)
     expect(share.neighbour).toBe(2)
-    const typed = clampShare(share, 5)
-    expect(typed).toBe(22)
-    expectSizes(sizesForShare(root, share, typed, sets), [15.4, 30, 54.6])
+    expect(clampShare(share, 5)).toBe(share.value)
+    // The percent stays a share of the panes: 30 typed gives the panes 30/70 of their 70.
+    expectSizes(sizesForShare(root, share, 30, sets), [21, 30, 49])
   })
 })
