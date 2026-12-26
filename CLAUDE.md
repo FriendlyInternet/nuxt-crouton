@@ -38,6 +38,8 @@ Every task is a GitHub issue (see `### GitHub Issue Tracking` below):
 
 **DEDUP-BEFORE-CREATE (HARD GATE):** run the `issue-dedup` skill before any `issue_write` create and reuse an existing match; the `require-issue-dedup` hook blocks a create lacking a `Dedup-checked:` line. (#297)
 
+**EPIC INITIATIVE:** an epic carries exactly one `initiative:*` label from `.github/labels.yml`, or a body line `Initiative: none — <why>` — never both. `epic-scaffold.mjs` and the `require-issue-dedup` hook refuse one without; the splitter copies the parent epic's label onto a ticket it turns into an epic. A new initiative is the owner's call. (#5818)
+
 Work lands via a PR the pipeline opens (`Closes #NN` in the PR body). Issue rules, links, typed brief, mentions: `AGENTS.md` → *Issues* and the `owner-brief` skill (the `require-owner-brief` hook enforces the brief; it also holds the `@`-mention detail).
 
 **Agent comments LEAD with a 🤖 provenance header** (`require-comment-provenance` hook), by who the comment posts as:

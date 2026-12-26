@@ -194,6 +194,8 @@ concern.)
 - **Search before creating** — sessions are ephemeral; continue an existing epic, don't duplicate.
 - **Map every issue to a real component**, never "root". One `type:*`; an epic carries `epic`. Add a
   new component's label when you add the component.
+- **An epic names the initiative it serves** — the goal it moves forward — or says on purpose that it
+  has none, and why. A ticket follows its epic.
 - **Status the moment you start** (`in-progress`), `blocked` when waiting, drop on close.
 - **Recurring chores are standalone**, never sub-issues of a deliverable epic (a never-closing child
   pins the epic open forever).

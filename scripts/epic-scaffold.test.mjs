@@ -17,7 +17,7 @@ import { PlanError } from './apply-decompose-plan.mjs'
 const PLAN = (over = {}) => ({
   title: 'Ship the thing',
   body: 'Goal.\n\n## 🧪 How to test\n1. Open the app\n2. Check the thing\n\nDedup-checked: searched «thing» → none',
-  labels: ['pkg:crouton-core'],
+  labels: ['pkg:crouton-core', 'initiative:maintenance'],
   children: [
     { title: 'A', body: 'first', labels: ['type:feat', 'pkg:crouton-core'] },
     { title: 'B', body: 'second', labels: ['type:feat'], blockedBy: [0] },
@@ -34,6 +34,19 @@ test('refuses an epic body without a How to test section', () => {
     () => parseScaffoldPlan(PLAN({ body: 'Goal.\n\nDedup-checked: searched «x» → none' })),
     e => e instanceof PlanError && /How to test/.test(e.message),
   )
+})
+
+test('refuses an epic with no initiative, with two, and with label + none-line (#5818)', () => {
+  const refuse = over => assert.throws(() => parseScaffoldPlan(PLAN(over)), e => e instanceof PlanError && /initiative/i.test(e.message))
+  refuse({ labels: ['pkg:crouton-core'] })
+  refuse({ labels: ['initiative:maintenance', 'initiative:velo-launch'] })
+  refuse({ labels: ['initiative:maintenance'], body: `${PLAN().body}\nInitiative: none — trial epic` })
+})
+
+test('accepts one initiative label, or an `Initiative: none — <why>` line (#5818)', () => {
+  assert.ok(parseScaffoldPlan(PLAN()).labels.includes('initiative:maintenance'))
+  const p = parseScaffoldPlan(PLAN({ labels: ['pkg:crouton-core'], body: `${PLAN().body}\nInitiative: none — trial epic` }))
+  assert.ok(p.labels.includes('epic'))
 })
 
 test('adds the epic label and derives the slug', () => {

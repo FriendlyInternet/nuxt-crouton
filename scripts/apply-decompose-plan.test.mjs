@@ -613,3 +613,27 @@ test('titleSlug matches the old bash sed (cut to 40, no trailing dash)', () => {
   assert.equal(titleSlug('V1: the layout editor works in the four layouts'), 'v1-the-layout-editor-works-in-the-four-l')
   assert.equal(titleSlug('--Hello, World--'), 'hello-world')
 })
+
+// ── #5818: a split copies the epic-above initiative onto the target ──
+test('#5818 a split with ctx.initiative labels the target epic + that initiative (index 0 and 1)', () => {
+  const acts = planToActions({ leaf: false, children: [CHILD()] }, { ...CTX, initiative: 'initiative:maintenance' })
+  assert.deepEqual(acts[0], { type: 'ensure-label', issue: CTX.target, label: 'epic' })
+  assert.deepEqual(acts[1], { type: 'ensure-label', issue: CTX.target, label: 'initiative:maintenance' })
+})
+
+test('#5818 a rolling split gets the initiative too', () => {
+  const acts = planToActions(ROLLING(), { ...CTX, initiative: 'initiative:maintenance' })
+  assert.deepEqual(acts.filter(a => a.type === 'ensure-label').map(a => a.label), ['epic', 'initiative:maintenance', 'tickets:rolling'])
+})
+
+test('#5818 no initiative (unset or empty) → exactly one ensure-label, as before', () => {
+  for (const ctx of [CTX, { ...CTX, initiative: '' }]) {
+    assert.equal(planToActions({ leaf: false, children: [CHILD()] }, ctx).filter(a => a.type === 'ensure-label').length, 1)
+  }
+})
+
+test('#5818 a leaf and a signoff plan never get the initiative', () => {
+  for (const plan of [{ leaf: true, children: [] }, parsePlan({ signoff: { summary: 's', questions: ['q'] } })]) {
+    assert.equal(planToActions(plan, { ...CTX, initiative: 'initiative:maintenance' }).some(a => a.type === 'ensure-label'), false)
+  }
+})
