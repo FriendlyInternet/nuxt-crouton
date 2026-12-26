@@ -64,7 +64,7 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
 |---|---|---|
 | `task` | `all`, `reports-only`, `small-crud`, `scaffold` | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
-| `tier` | a tier from `.claude/pipeline-models.json` (resolved by `scripts/resolve-pipeline-model.mjs`; no model name in the workflow) | `build` |
+| `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
 
 **Jobs** (the decisions live in `dispatch.mjs`, tested by `dispatch.test.mjs`)
@@ -75,8 +75,8 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
    (`dispatch.mjs prompt`: no commits, how to call the crouton CLI, and for `small-crud`
    "no browser here, write the migration"). The job has a shell for the model, so it holds
    **no write scope, no app token and no saved git credentials**, and never runs in a
-   container. It uploads only what the task produced, a `row.json` (seconds, token line)
-   and the redacted pi session (3 days).
+   container. It uploads only what the task produced, a `row.json` (seconds, token line,
+   `pi_version`, `bridge_version`) and the redacted pi session (3 days).
 3. `score` — one per row, **no model and no secret**, on a fresh checkout. Only this job
    decides PASS, from files the model could not edit; the upload is read as data. For
    `small-crud` it copies in exactly `schemas/items.json` and **new**
@@ -87,11 +87,24 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
    `run.mjs --dry-run` with the model's own fixture as `--fixture-dir`. A missing upload
    is FAIL `no upload`.
 4. `summary` — one table in the run summary and `eval-golden-summary.json` (task, run,
-   verdict, reason, seconds, tokens, model, tier). Red on any FAIL, or when the number of
-   scored rows differs from the matrix.
+   verdict, reason, seconds, tokens, model, candidate, pi_version, bridge_version); the header
+   names the model, the candidate, the pi version and the pi-claude-bridge version (`not run`
+   when pi was skipped). Red on any FAIL, or when
+   the number of scored rows differs from the matrix.
 
 `--dry-run` on purpose: nothing is written to the ledger (that would need a write token);
 rows can be added from the summary artifact later.
+
+**Test-set pi pair** (#5791). The `work` job runs a newer pi *together with* a newer Claude
+link add-on than the pipeline: `pi-claude-bridge@0.9.3` does not pass the system prompt on
+under pi 1.11.0, so the model got no context and did nothing. Both versions live once, in
+`pins.json` (`pi`, `pi-claude-bridge`). Before `setup-pi`, the job runs
+`bridge-pin.mjs rewrite --settings .pi/settings.json`, which changes only the
+`npm:pi-claude-bridge@…` entry **in that job's checkout** and fails if the entry is missing.
+The committed `.pi/settings.json` and `setup-pi`'s default stay on pi 1.5.0 with
+`pi-claude-bridge@0.9.3` for the pipeline (`pi-pin.test.mjs` checks both, and that no other
+workflow rewrites the settings). The bridge version in `row.json` is read from what pi
+installed under `.pi/npm` (`bridge-pin.mjs installed`), not from the config.
 
 **Known limits**
 
@@ -102,7 +115,7 @@ rows can be added from the summary artifact later.
   `model: haiku`. pi-subagents discovers project agents under `.pi/agents` (which does not
   exist), not `.claude/agents`, so pi cannot start that agent by name. Whether Claude Code
   under claude-bridge starts its own Haiku subagent is not known; the redacted pi session
-  upload shows it. The table names the **tier's** model as the one being measured.
+  upload shows it. The table names the **candidate's** model as the one being measured.
 
 ## Tests
 
