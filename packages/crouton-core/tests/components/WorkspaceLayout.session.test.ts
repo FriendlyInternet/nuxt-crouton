@@ -338,3 +338,112 @@ describe('WorkspaceLayout leave gate (#5740 T1)', () => {
     expect(wrapper.vm.mode).toBe('edit')
   })
 })
+
+/*
+ * #5775 T3 — a new item's ✕ (the content slot's `onCancel`) asks the guards too, and the new
+ * page's « save and continue » (a guard save that never calls `onSave`) lets the exit go on.
+ */
+describe('WorkspaceLayout leave gate on a new item (#5775 T3)', () => {
+  beforeEach(() => {
+    routerReplace.mockClear()
+    isMobile.value = false
+  })
+
+  afterEach(() => {
+    for (const w of gatedMounted) w.unmount()
+    gatedMounted = []
+  })
+
+  /** Mount with `guards` and open a new item (nothing is registered before it, so create acts at once). */
+  async function openNew(guards: Guard[]) {
+    const m = mountGated({ guards })
+    expect(await m.wrapper.vm.create()).toBe(true)
+    await flushPromises()
+    expect(m.wrapper.vm.mode).toBe('create')
+    for (const g of guards) g.calls = 0
+    routerReplace.mockClear()
+    return m
+  }
+
+  it('cancel in create mode, guard says no: still in create mode, onCancel resolves false', async () => {
+    const g = makeGuard(false)
+    const { wrapper, state } = await openNew([g])
+    expect(await state.content.onCancel()).toBe(false)
+    expect(g.calls).toBe(1)
+    expect(wrapper.vm.mode).toBe('create')
+  })
+
+  it('(regression) cancel in create mode with a yes guard, or no guard: back to view', async () => {
+    const g = makeGuard(true)
+    const asked = await openNew([g])
+    expect(await asked.state.content.onCancel()).toBe(true)
+    expect(g.calls).toBe(1)
+    expect(asked.wrapper.vm.mode).toBe('view')
+    expect(asked.wrapper.vm.selectedId).toBe(null)
+
+    const free = mountGated()
+    await free.wrapper.vm.create()
+    const cancelled = free.state.content.onCancel()
+    expect(free.wrapper.vm.mode).toBe('view')
+    expect(await cancelled).toBe(true)
+  })
+
+  it('cancel outside create mode: false, nothing asked, nothing changes', async () => {
+    const g = makeGuard(true)
+    const { wrapper, state } = await openFirst([g])
+    expect(await state.content.onCancel()).toBe(false)
+    expect(g.calls).toBe(0)
+    expect(wrapper.vm.mode).toBe('edit')
+    expect(wrapper.vm.selectedId).toBe('p1')
+  })
+
+  it('a yes guard whose save never calls onSave, then select B: B is shown', async () => {
+    const g = makeGuard(true)
+    const { wrapper, state } = await openNew([g])
+    const before = state.content.sessionKey
+    // The stub guard answers yes and never calls the slot's onSave (the new-page guard save)
+    expect(await wrapper.vm.select('pB')).toBe(true)
+    await flushPromises()
+    expect(g.calls).toBe(1)
+    expect(wrapper.vm.mode).toBe('edit')
+    expect(wrapper.vm.selectedId).toBe('pB')
+    // One new session, from the select only — no create-save session bump
+    expect(state.content.sessionKey).toBe(before + 1)
+  })
+
+  it('a yes guard whose save never calls onSave, no exit applied (held route leave): still create, no new session, URL untouched', async () => {
+    let confirmLeave!: () => Promise<boolean>
+    const RouteGuardedContent = defineComponent({
+      setup() {
+        const scope = inject(workspaceLeaveGuardKey, null)!
+        confirmLeave = () => Promise.resolve(true)
+        const off = scope.add({ confirmLeave })
+        onBeforeUnmount(off)
+        return () => h('div', 'content')
+      },
+    })
+    const state: { content: any } = { content: null }
+    const wrapper = mount(WorkspaceLayout, {
+      props: { modelValue: null },
+      slots: {
+        content: (props: any) => {
+          state.content = props
+          return h(RouteGuardedContent, { key: props.sessionKey })
+        },
+      },
+      global: { stubs: gatedStubs({ last: null }), mocks: { $t: (k: string) => k } },
+    }) as any
+    gatedMounted.push(wrapper)
+    await wrapper.vm.create()
+    await flushPromises()
+    const before = state.content.sessionKey
+    routerReplace.mockClear()
+
+    // The route guard runs the content's own confirmLeave; the layout is not asked to move
+    expect(await confirmLeave()).toBe(true)
+    await flushPromises()
+    expect(wrapper.vm.mode).toBe('create')
+    expect(state.content.sessionKey).toBe(before)
+    expect(routerReplace).not.toHaveBeenCalled()
+  })
+})

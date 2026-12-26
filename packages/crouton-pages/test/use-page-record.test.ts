@@ -228,6 +228,63 @@ describe('usePageRecord — settings unsaved (#5009)', () => {
   })
 })
 
+describe('usePageRecord — a new page that changed asks before leaving (#5775 T2)', () => {
+  const opts = { showBlockEditor: false, isRegularPage: true, collabContent: null }
+
+  it('(regression) an untouched new page has not changed, with or without a parent', () => {
+    for (const parent of [null, 'parent-9']) {
+      const { record } = make(null, makeDeps(), parent)
+      record.reset()
+      expect(record.isNewPageChanged.value).toBe(false)
+    }
+  })
+
+  it('a typed title counts; savedSettings stays null and isSettingsUnsaved false', () => {
+    const { record } = make(null, makeDeps(), 'parent-9')
+    record.reset()
+    record.state.value.translations = { en: { title: 'Typed' } }
+    expect(record.isNewPageChanged.value).toBe(true)
+    expect(record.savedSettings.value).toBeNull()
+    expect(record.isSettingsUnsaved.value).toBe(false)
+  })
+
+  it('after a successful create it is false, also when the title changed during the request', async () => {
+    let release!: (v: any) => void
+    const deps = makeDeps({ create: vi.fn(() => new Promise(r => { release = r })) })
+    const { record } = make(null, deps)
+    record.reset()
+    record.state.value.translations = { en: { title: 'First' } }
+    const pending = record.save(opts)
+    record.state.value.translations.en.title = 'First, edited'
+    release({ id: 'new-1' })
+    expect((await pending).ok).toBe(true)
+    expect(record.isNewPageChanged.value).toBe(false)
+    expect(deps.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('after a failed create, or an empty-title save, it stays true', async () => {
+    const failing = make(null, makeDeps({ create: vi.fn(async () => { throw new Error('500') }) }))
+    failing.record.reset()
+    failing.record.state.value.translations = { en: { title: 'Typed' } }
+    expect((await failing.record.save(opts)).ok).toBe(false)
+    expect(failing.record.isNewPageChanged.value).toBe(true)
+
+    const empty = make()
+    empty.record.reset()
+    empty.record.state.value.translations = { en: { content: '<p>Only text</p>' } }
+    expect(await empty.record.save(opts)).toEqual({ ok: false, reason: 'title-required' })
+    expect(empty.record.isNewPageChanged.value).toBe(true)
+    expect(empty.deps.create).not.toHaveBeenCalled()
+  })
+
+  it('a loaded page never reads as a changed new page', async () => {
+    const { record } = make('p1')
+    await record.load('p1')
+    record.state.value.translations.en.title = 'Edited'
+    expect(record.isNewPageChanged.value).toBe(false)
+  })
+})
+
 describe('usePageRecord — save sends only what changed (#5691)', () => {
   const opts = { showBlockEditor: false, isRegularPage: true, collabContent: null }
   const fetched = () => ({
