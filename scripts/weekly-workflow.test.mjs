@@ -23,3 +23,15 @@ test('every claude-code-action step allows the harness bot', () => {
     assert.ok(m[1].includes('nuxt-harness[bot]'), `step at line ${start + 1} omits nuxt-harness[bot]`)
   }
 })
+
+// #5756: the AI step is continue-on-error, so the job only ends red if a final step reads its outcome.
+test('the last step of job advisor ends red when the AI step failed', () => {
+  const start = lines.findIndex(l => /^ {2}advisor:/.test(l))
+  assert.ok(start >= 0, 'job advisor not found')
+  const rel = lines.slice(start + 1).findIndex(l => /^ {2}\S/.test(l))
+  const job = lines.slice(start, rel < 0 ? lines.length : start + 1 + rel)
+  const lastStep = job.findLastIndex(l => /^ {6}- /.test(l))
+  const step = job.slice(lastStep).join('\n')
+  assert.match(step, /steps\.llm\.outcome == 'failure'/)
+  assert.match(step, /exit 1/)
+})

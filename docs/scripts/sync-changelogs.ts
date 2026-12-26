@@ -16,6 +16,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { syncFailure } from './sync-changelogs-rule'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -109,10 +110,8 @@ async function fetchGitHubReleases(repo: string): Promise<GitHubRelease[]> {
   )
 
   if (!response.ok) {
-    if (response.status === 403) {
-      console.warn(`Rate limited for ${repo}, skipping...`)
-      return []
-    }
+    // A 403 is counted as a failed package, not skipped silently (#5756).
+    if (response.status === 403) throw new Error(`Rate limited for ${repo} (403)`)
     throw new Error(`GitHub API error for ${repo}: ${response.status}`)
   }
 
@@ -136,6 +135,10 @@ Version: {tagName}
 Release notes:
 {body}`
 
+// Counted so a run where every AI summary failed ends red (#5756).
+let summariesTried = 0
+let summariesFailed = 0
+
 async function generateAISummary(
   packageName: string,
   tagName: string,
@@ -153,6 +156,7 @@ async function generateAISummary(
       relevanceScore: 50
     }
   }
+  summariesTried++
 
   const prompt = SUMMARY_PROMPT
     .replace('{packageName}', packageName)
@@ -178,6 +182,7 @@ async function generateAISummary(
     })
 
     if (!response.ok) {
+      summariesFailed++
       console.warn(`AI API error: ${response.status}`)
       return {
         summary: 'AI summary unavailable. See full release notes.',
@@ -202,6 +207,7 @@ async function generateAISummary(
     }
   }
   catch (error) {
+    summariesFailed++
     console.error('AI summary failed:', error)
     return {
       summary: 'AI summary failed. See full release notes.',
@@ -302,6 +308,13 @@ async function syncChangelogs() {
   console.log(`  New releases: ${newCount}`)
   console.log(`  Errors: ${errorCount}`)
   console.log(`  Total releases: ${data.releases.length}`)
+  console.log(`  AI summaries: ${summariesTried - summariesFailed}/${summariesTried}`)
+
+  const reason = syncFailure({ packages: packages.length, failedPackages: errorCount, summariesTried, summariesFailed })
+  if (reason) {
+    console.error(`::error::Changelog sync: ${reason}`)
+    process.exit(1)
+  }
 }
 
 // Run
