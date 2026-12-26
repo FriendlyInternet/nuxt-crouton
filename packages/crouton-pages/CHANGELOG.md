@@ -1,5 +1,18 @@
 # @fyit/crouton-pages
 
+## 1.0.0
+
+### Patch Changes
+
+- 68b310b: Add `/admin/[team]/block-preview/[blockId]`: shows one registered layout block by itself, as the only content of an unsaved in-memory page, behind the `pages:edit` guard (#5686).
+- Updated dependencies [a5fc4e4]
+  - @fyit/crouton-layout@1.0.0
+  - @fyit/crouton-core@1.0.0
+  - @fyit/crouton-auth@1.0.0
+  - @fyit/crouton-collab@1.0.0
+  - @fyit/crouton-editor@1.0.0
+  - @fyit/crouton-i18n@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes

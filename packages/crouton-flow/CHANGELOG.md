@@ -1,5 +1,15 @@
 # @fyit/crouton-flow
 
+## 1.0.0
+
+### Patch Changes
+
+- 92f13e7: Ephemeral mode now shows `additionalEdges` (typed as Vue Flow `Edge[]`, default `zIndex` 5 so lines sit above groups, default `deletable: false`), and never writes an edge or connection to the collection API (#5706).
+  - @fyit/crouton-core@1.0.0
+  - @fyit/crouton-auth@1.0.0
+  - @fyit/crouton-collab@1.0.0
+  - @fyit/crouton-i18n@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes
