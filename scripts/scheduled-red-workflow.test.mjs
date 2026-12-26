@@ -8,8 +8,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const read = f => readFileSync(`.github/workflows/${f}`, 'utf8')
+// The last real step: a gh-wait job must end with `Save GitHub call count` (C12, #4776), so a
+// trailing save step is skipped and the step before it is the one judged.
 const lastStep = text => {
-  const lines = text.split('\n')
+  let lines = text.split('\n')
+  const save = lines.findLastIndex(l => /^ {6}- name: Save GitHub call count\s*$/.test(l))
+  if (save >= 0 && lines.slice(save + 1).every(l => !/^ {6}- /.test(l))) lines = lines.slice(0, save)
   const i = lines.findLastIndex(l => /^ {6}- /.test(l))
   return lines.slice(i).join('\n')
 }
