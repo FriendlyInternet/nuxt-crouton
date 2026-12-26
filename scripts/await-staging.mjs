@@ -13,10 +13,12 @@ const GRACE_MS = 5 * 60_000
 
 /**
  * Pure decision. `pushRuns`: push-to-main runs of deploy-apps.yml ({id, head_sha, status,
- * conclusion, created_at}); `jobsBySha[sha]`: jobs ({name, conclusion}) of that sha's push run.
+ * conclusion, created_at}); `jobsBySha[sha]`: jobs ({name, conclusion, run_attempt}) of that sha's
+ * push run. `mainSha`: main's newest commit (#5761) — a staging job started again builds main, not
+ * `sha`, so its green result only vouches for `sha` while main has not moved on.
  * @returns {{action: 'wait'|'go'|'refuse', reason: string}}
  */
-export function decide({ app, sha, dispatchCreatedAt, pushRuns, jobsBySha, commitDate }) {
+export function decide({ app, sha, dispatchCreatedAt, pushRuns, jobsBySha, commitDate, mainSha }) {
   const t = Date.parse(dispatchCreatedAt)
   // A run for this very commit always counts, even if created after the dispatch.
   const earlier = pushRuns.filter(r => r.head_sha === sha || Date.parse(r.created_at) <= t)
@@ -33,6 +35,10 @@ export function decide({ app, sha, dispatchCreatedAt, pushRuns, jobsBySha, commi
   const jobs = jobsBySha[sha] || []
   const appJob = jobs.find(j => j.name.startsWith(`deploy (${app}, staging,`))
   if (appJob) {
+    // The JOB's attempt, not the run's: "Re-run failed jobs" raises the run's number for every site.
+    if (appJob.conclusion === 'success' && Number(appJob.run_attempt) > 1 && mainSha && mainSha !== sha) {
+      return { action: 'refuse', reason: `staging was started again with newer code than this commit; start production again from main's newest commit` }
+    }
     return appJob.conclusion === 'success'
       ? { action: 'go', reason: `staging deploy of ${app} at ${sha} succeeded` }
       : { action: 'refuse', reason: `staging deploy of ${sha} for ${app} was ${appJob.conclusion} — fix or re-run it, then re-dispatch (or use skip_staging_smoke)` }
@@ -57,10 +63,11 @@ async function main() {
   const deadline = Date.now() + DEADLINE_MS
   for (;;) {
     const { workflow_runs } = await api('actions/workflows/deploy-apps.yml/runs?event=push&branch=main&per_page=30')
+    const mainSha = (await api('commits/main')).sha
     const jobsBySha = {}
     const mine = workflow_runs.find(r => r.head_sha === sha)
     if (mine) jobsBySha[sha] = (await api(`actions/runs/${mine.id}/jobs?per_page=100`)).jobs
-    const d = decide({ app, sha, dispatchCreatedAt: me.created_at, pushRuns: workflow_runs, jobsBySha, commitDate })
+    const d = decide({ app, sha, dispatchCreatedAt: me.created_at, pushRuns: workflow_runs, jobsBySha, commitDate, mainSha })
     console.log(`${d.action}: ${d.reason}`)
     if (d.action === 'go') return
     if (d.action === 'refuse') {

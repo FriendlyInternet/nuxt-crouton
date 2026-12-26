@@ -79,3 +79,31 @@ test('same-commit run created after the dispatch and still running -> wait', () 
   const commitDate = new Date(Date.now() - 6 * 60_000).toISOString()
   assert.equal(decide({ ...base, pushRuns, jobsBySha: {}, commitDate }).action, 'wait')
 })
+
+// ── #5761: a staging job started again builds main's newest code, not this commit ──
+const attempt = (j, run_attempt) => ({ ...j, run_attempt })
+const NEWER = 'bbb11111'
+
+// covers: T9
+test('#5761 T9: this app\'s green job is attempt 2 and main moved on -> refuse', () => {
+  const pushRuns = [run(2, SHA, 'completed', 'success')]
+  const d = decide({ ...base, pushRuns, jobsBySha: { [SHA]: [attempt(job('velo', 'success'), 2)] }, mainSha: NEWER })
+  assert.equal(d.action, 'refuse')
+  assert.match(d.reason, /started again with newer code/)
+})
+test('#5761 T9: attempt 2 with main unchanged -> go', () => {
+  const pushRuns = [run(2, SHA, 'completed', 'success')]
+  assert.equal(decide({ ...base, pushRuns, jobsBySha: { [SHA]: [attempt(job('velo', 'success'), 2)] }, mainSha: SHA }).action, 'go')
+})
+test('#5761 T9: another app\'s job was re-run, this app\'s job is still attempt 1 -> go', () => {
+  const pushRuns = [run(2, SHA, 'completed', 'success')]
+  const jobsBySha = { [SHA]: [attempt(job('fanfare', 'success'), 2), attempt(job('velo', 'success'), 1)] }
+  assert.equal(decide({ ...base, pushRuns, jobsBySha, mainSha: NEWER }).action, 'go')
+})
+test('#5761 T9: attempt 1, no attempt, or no mainSha -> as today', () => {
+  const pushRuns = [run(2, SHA, 'completed', 'success')]
+  assert.equal(decide({ ...base, pushRuns, jobsBySha: { [SHA]: [attempt(job('velo', 'success'), 1)] }, mainSha: NEWER }).action, 'go')
+  assert.equal(decide({ ...base, pushRuns, jobsBySha: { [SHA]: [job('velo', 'success')] }, mainSha: NEWER }).action, 'go')
+  assert.equal(decide({ ...base, pushRuns, jobsBySha: { [SHA]: [attempt(job('velo', 'success'), 2)] } }).action, 'go')
+  assert.equal(decide({ ...base, pushRuns, jobsBySha: { [SHA]: [attempt(job('velo', 'failure'), 2)] }, mainSha: NEWER }).action, 'refuse')
+})
