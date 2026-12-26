@@ -43,6 +43,7 @@ import { okAsk } from './lib/ok-ask.mjs'
 import { writePipelineBlock, parsePipelineBlock } from './pipeline-context.mjs'
 import { splitterContext, walkAncestors, readEpicBranch } from './epic-base.mjs'
 import { epicBranchName } from './lib/pipeline-version.mjs'
+import { initiativeForSplit, INITIATIVE_PREFIX, NONE_RE } from './lib/initiative-rule.mjs'
 import { shouldReview, APPROVED_LABEL } from './lib/ticket-verdict.mjs'
 import { SIGNOFF_MARKER, HOLD_HEADING, signoffRoute } from './lib/signoff-route.mjs'
 import { diagramEditUrl, DIAGRAM_BRANCH } from './lib/diagram-edit-link.mjs'
@@ -192,12 +193,12 @@ export function buildChildBody(body, { epic, childDepth, epic_branch, dispatch =
 /**
  * PURE: given a validated plan + context + the repo's known labels, produce the ordered list of
  * gh operations to perform. Deterministic and fully unit-testable; runActions executes it.
- *   ctx = { target, epic, depth, epic_branch, knownLabels }
+ *   ctx = { target, epic, depth, epic_branch, knownLabels, initiative }
  * childDepth = depth + 1. The depth cap (labelForChild) forces `work-this` at MAX_DEPTH so a
  * delegate-pi chain always terminates.
  */
 export function planToActions(plan, ctx) {
-  const { target, epic, depth = 0, epic_branch, knownLabels = [], reviewTickets = false } = ctx
+  const { target, epic, depth = 0, epic_branch, knownLabels = [], reviewTickets = false, initiative = '' } = ctx
   const childDepth = (Number.isFinite(depth) ? depth : 0) + 1
   const actions = []
   if (plan.signoff) {
@@ -216,6 +217,8 @@ export function planToActions(plan, ctx) {
   // comments did nothing until the label was added by hand. `ensure-label`, not `add-label`:
   // this must not force a fresh `labeled` event (that remove-then-add is for trigger labels).
   actions.push({ type: 'ensure-label', issue: target, label: 'epic' })
+  // #5818: a ticket turned into an epic follows the epic above it — copy its one initiative down.
+  if (initiative) actions.push({ type: 'ensure-label', issue: target, label: initiative })
   if (plan.rolling) return rollingActions(plan, { target, epic, childDepth, epic_branch, knownLabels }, actions)
   // ORDERING (#1750). Two passes, and the split matters: a `Blocked-by: #N` line can only be
   // written once N exists, so EVERY child must be created before ANY dependency is recorded or
@@ -639,6 +642,23 @@ function hasLabel(repo, n, label) {
   } catch { return false }
 }
 
+/** #5818: the initiative label to copy onto a split target from its epic ('' = none), warning when none was found. */
+function splitInitiative({ repo, target, epic, targetLabels, targetBody }) {
+  const ownInitiative = targetLabels.some(l => l.startsWith(INITIATIVE_PREFIX)) || NONE_RE.test(targetBody)
+  if (ownInitiative) return ''
+  let epicLabels = []
+  if (Number(epic) !== Number(target)) {
+    try {
+      epicLabels = `${realExec('gh', ['api', issueApi(repo, epic), '-q', '[.labels[].name]|join(",")'])}`.trim().split(',').filter(Boolean)
+    } catch (e) {
+      console.error(`::warning::could not read labels of epic #${epic}: ${`${e.message || e}`.split('\n')[0]}`)
+    }
+  }
+  const initiative = initiativeForSplit({ target, epic, targetLabels, targetBody, epicLabels })
+  if (!initiative) console.error(`::warning::#${target} was split into an epic but no initiative was found to copy down — it shows as "None" in the digest`)
+  return initiative
+}
+
 /** Does the issue have sub-issues? A failed lookup answers true (the rolling guard then asks for the label). */
 function hasChildren(repo, n) {
   try { return Number(realExec('gh', ['api', issueApi(repo, n, '/sub_issues?per_page=1'), '-q', 'length'])) > 0 } catch { return true }
@@ -716,7 +736,7 @@ export function ensureEpicBranch({ repo, target, title = '', ctx, exec = realExe
 async function resolveContext(plan, args, target) {
   let issue = { body: '', title: '' }
   try {
-    issue = JSON.parse(realExec('gh', ['issue', 'view', String(target), '--repo', args.repo, '--json', 'body,title'])) // gh-graphql-ok: main() runs only in CI
+    issue = JSON.parse(realExec('gh', ['issue', 'view', String(target), '--repo', args.repo, '--json', 'body,title,labels'])) // gh-graphql-ok: main() runs only in CI
   } catch (e) {
     console.error(`::warning::could not read #${target}: ${e.message}`)
   }
@@ -730,7 +750,11 @@ async function resolveContext(plan, args, target) {
   const r = splitterContext({ issue: target, block, ancestors, readError, plan: kind, ownBranch: own.branch || '' })
   const made = ensureEpicBranch({ repo: args.repo, target, title: issue.title || '', ctx: r })
   if (made.created) console.error(`created epic branch ${made.epic_branch}`)
-  return { r, block, epic_branch: made.epic_branch, warnings: [r.warning, made.warning].filter(Boolean) }
+  return {
+    r, block, epic_branch: made.epic_branch, warnings: [r.warning, made.warning].filter(Boolean),
+    targetLabels: (issue.labels || []).map(l => l.name || l),
+    targetBody: issue.body || '',
+  }
 }
 
 async function main(argv) {
@@ -741,7 +765,7 @@ async function main(argv) {
   }
   const plan = withSignoffFallback(parsePlan(readFileSync(args._[1], 'utf8')), args)
   const target = Number(args.target)
-  const { r, block, epic_branch, warnings } = await resolveContext(plan, args, target)
+  const { r, block, epic_branch, warnings, targetLabels, targetBody } = await resolveContext(plan, args, target)
   const ctx = {
     target,
     // --epic / --epic-branch / --depth stay as optional overrides for old invocations.
@@ -751,6 +775,7 @@ async function main(argv) {
     knownLabels: knownLabelsFromFile(),
   }
   for (const w of warnings) console.error(`::warning::${w}`)
+  if (!plan.leaf && !plan.signoff) ctx.initiative = splitInitiative({ repo: args.repo, target, epic: ctx.epic, targetLabels, targetBody })
   console.error(`context: epic=${ctx.epic} depth=${ctx.depth} epic_branch=${ctx.epic_branch} source=${r.source} createBranch=${r.createBranch}`)
   console.log(`EPIC_BRANCH ${ctx.epic_branch}`)
   ctx.reviewTickets = needsTicketReview(plan, ctx, { hasLabel: (n, l) => hasLabel(args.repo, n, l), hasChildren: (n) => hasChildren(args.repo, n) }) === true

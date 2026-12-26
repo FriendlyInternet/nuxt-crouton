@@ -10,10 +10,14 @@
 // It can't verify the search actually happened (a hook sees only the tool input), only that
 // the agent attested — exactly like require-comment-provenance.mjs checks for a 🤖 header.
 //
-// Pass: method !== 'create' (updates/etc. are untouched), OR the body contains "Dedup-checked:".
-// Block: exit 2 with a reminder (PreToolUse exit 2 cancels the call, stderr → the agent).
+// Pass: method !== 'create' (updates/etc. are untouched), OR the body contains "Dedup-checked:"
+//   (and, for an epic, test steps plus exactly one `initiative:*` label or an
+//   `Initiative: none — <why>` line, #5818).
+// Block: exit 2 with a reminder (PreToolUse exit 2 cancels the call, stderr → the agent) — no
+//   dedup line, or an epic with no test steps, or an epic with no / two initiatives.
 
 import { hasTestSteps } from '../../scripts/test-card.mjs'
+import { checkInitiative } from '../../scripts/lib/initiative-rule.mjs'
 
 let raw = ''
 process.stdin.on('data', c => { raw += c })
@@ -30,6 +34,12 @@ process.stdin.on('end', () => {
     const labels = Array.isArray(input.labels) ? input.labels : []
     if (labels.includes('epic') && !hasTestSteps(body)) {
       process.stderr.write('Blocked: epic body has no "## 🧪 How to test" section with steps — write 2–3 steps the owner can do on a phone\n')
+      process.exit(2)
+    }
+    // An epic names the initiative it serves, or says on purpose it has none (#5818).
+    const ir = checkInitiative({ labels, body })
+    if (!ir.ok) {
+      process.stderr.write(`Blocked: epic ${ir.message}\n`)
       process.exit(2)
     }
     process.exit(0) // attested → allow

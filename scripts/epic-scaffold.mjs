@@ -9,7 +9,7 @@
 // / runActions) — the decomposer-side half — rather than re-implementing child creation.
 //
 // THE PLAN (JSON):
-//   { "title": "...", "body": "... Dedup-checked: ...", "labels": ["epic","pkg:x"],
+//   { "title": "...", "body": "... Dedup-checked: ...", "labels": ["epic","pkg:x","initiative:<goal>"],
 //     "slug": "optional-branch-slug",
 //     "packagesApproved": "optional — string, or { why, packages: [...] }: stamps every child with
 //        `Packages-approved: …` and (object form) one `pkg:<name>` label per package (#2778)",
@@ -17,6 +17,7 @@
 //
 // The epic body MUST carry a `Dedup-checked:` line — this must not become a way around the
 // dedup gate (require-issue-dedup hook, #297).
+// The epic carries exactly one `initiative:*` label or an `Initiative: none — <why>` line (#5818).
 //
 //   node scripts/epic-scaffold.mjs [--dry-run] plan.json [--repo O/R]
 //
@@ -32,6 +33,7 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { shouldReview } from './lib/ticket-verdict.mjs'
 import { hasTestSteps } from './test-card.mjs'
+import { checkInitiative } from './lib/initiative-rule.mjs'
 import { parsePlan, planToActions, runActions, ghCreateIssue, PlanError } from './apply-decompose-plan.mjs'
 
 export const NO_TEST_STEPS_MSG = 'epic body has no "## 🧪 How to test" section with steps — write 2–3 steps the owner can do on a phone'
@@ -67,6 +69,8 @@ export function parseScaffoldPlan(raw) {
   }).children
   const labels = Array.isArray(p.labels) ? p.labels.filter(l => typeof l === 'string' && l) : []
   if (!labels.includes('epic')) labels.unshift('epic')
+  const ir = checkInitiative({ labels, body: p.body })
+  if (!ir.ok) throw new PlanError(`epic ${ir.message}`)
   return { title: p.title.trim(), body: p.body, labels, slug: slugify(p.slug || p.title), children }
 }
 
