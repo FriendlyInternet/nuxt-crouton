@@ -46,7 +46,7 @@ export default defineMcpTool({
   description: 'Create a new page as a DRAFT (never published) in a team, in the app\'s default locale, with its title, slug, optional parent, content and settings (who can see it, SEO, navigation). '
     + 'Saves the new page as a DRAFT right away (no Save needed). Give the content as blocks or as markdown (converted for you), not both. '
     + `${COMMON_BLOCKS_TEXT} `
-    + 'Call list_page_options to see every page type and block this site offers (a block type the site doesn\'t have is refused). A layout block (paneBlock) in blocks is checked like add_layout. The owner publishes it in the Pages admin; set_home_page makes it the team\'s home page. Change its settings later with update_page_settings; move it with move_page. Returns { pageId }.',
+    + 'Call list_page_options to see every page type and block this site offers (a block type the site doesn\'t have is refused). A layout block (paneBlock) in blocks is checked like add_layout. The owner publishes it in the Pages admin; set_home_page makes it the team\'s home page. Change its settings later with update_page_settings; move it with move_page. Returns { pageId }, plus `warnings` and `notes` when a layout block has any.',
   inputSchema: createPageInputSchema,
   async handler(args) {
     return createPageTool(pagesAccess(), args as Parameters<typeof createPageTool>[1], pagesToolDeps())

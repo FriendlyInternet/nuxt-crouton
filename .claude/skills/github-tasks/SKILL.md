@@ -188,7 +188,7 @@ A PR opened by hand that touches only `packages/**` gets no preview Worker unles
 
 ## Structure
 
-- **Epic** — one tracking issue per initiative. Body: goals, a checklist of workstreams, links to design docs. Labels: `epic` + the primary `pkg:`/`app:` it spans.
+- **Epic** — one tracking issue per multi-step piece of work. Body: goals, a checklist of workstreams, links to design docs. Labels: `epic` + the primary `pkg:`/`app:` it spans + exactly one `initiative:*` (the goal it serves), or a body line `Initiative: none — <why>`.
 - **Child issues** — one per workstream, each linked as a **sub-issue** of the epic so GitHub shows a progress bar.
 - Keep issue bodies tight: scope, acceptance criteria, links to `docs/`, and the required **`## 🧪 How to test`** section (above).
 
@@ -231,7 +231,7 @@ To add or change a label: edit `.github/labels.yml`, commit, and let the workflo
 
 GitHub issues slot into the repo's task-execution flow (see `CLAUDE.md`):
 
-1. **Check for existing work FIRST, then pick / open an issue** — the issue is the unit of work. Because sessions are ephemeral and a teammate (or a past you) may already have opened the epic/tasks, **always search before creating**. This is no longer a soft step: run the **`issue-dedup`** skill (it searches open **and** recently-closed work by `epic` label + keywords, surfaces matches, and forces a **reuse / replace / new** decision), and the **`require-issue-dedup` PreToolUse hook blocks any `issue_write` create whose body lacks a `Dedup-checked:` attestation line**. If a matching epic or task already exists, continue *that* one (assign yourself, set `status:in-progress`) instead of opening a duplicate. Only when nothing matches do you open a new epic + sub-issues for a multi-step initiative. (Then, when you *pick up* an issue, the sibling **`issue-sanity-check`** skill is your pessimistic go/no-go — see CLAUDE.md step 1.)
+1. **Check for existing work FIRST, then pick / open an issue** — the issue is the unit of work. Because sessions are ephemeral and a teammate (or a past you) may already have opened the epic/tasks, **always search before creating**. This is no longer a soft step: run the **`issue-dedup`** skill (it searches open **and** recently-closed work by `epic` label + keywords, surfaces matches, and forces a **reuse / replace / new** decision), and the **`require-issue-dedup` PreToolUse hook blocks any `issue_write` create whose body lacks a `Dedup-checked:` attestation line**. If a matching epic or task already exists, continue *that* one (assign yourself, set `status:in-progress`) instead of opening a duplicate. Only when nothing matches do you open a new epic + sub-issues for a multi-step piece of work. (Then, when you *pick up* an issue, the sibling **`issue-sanity-check`** skill is your pessimistic go/no-go — see CLAUDE.md step 1.)
 2. **Mark in progress — do this the moment you START, not after.** Apply the `status:in-progress` label (swap to `status:blocked` when waiting; remove the status label on close).
 3. **Branch + do the work** — work on a feature branch; follow `CLAUDE.md` patterns; run `pnpm typecheck`.
 4. **Commit** — use the `/commit` skill, referencing the issue in the body (e.g. `(#NN)`).
@@ -248,6 +248,6 @@ Work lands via **PRs**, not direct pushes to `main`. Issues are the source of tr
 | New feature in a package | `type:feat` `pkg:<name>` |
 | Feature touching a package + app schema/config | `type:feat` `pkg:<name>` `app:<name>` |
 | App/deployment/ops/CI work | `type:chore`/`type:docs` `app:<name>` |
-| Cross-cutting initiative | `epic` `pkg:<name>` (+ `app:<name>`) |
+| Cross-cutting epic | `epic` `initiative:<goal>` `pkg:<name>` (+ `app:<name>`) |
 | Harness / skill / agent / method change (`.claude/**`, `AGENTS.md`) | `type:docs`/`type:chore` `meta:agents` (+ `epic` if an epic) |
 | Time-boxed proof-of-concept | `spike` `type:feat` `<component>` |

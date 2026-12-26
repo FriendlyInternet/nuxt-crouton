@@ -1,8 +1,8 @@
 name: Model test set
-run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · tier ${{ inputs.tier }}${{ inputs.skip_model && ' · model skipped' || '' }}"
+run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate ${{ inputs.candidate }}${{ inputs.skip_model && ' · model skipped' || '' }}"
 
 # #5758 (epic #5732, step 2) — start the three golden tasks (scripts/eval-golden/tasks.mjs) by hand
-# for one model tier and get a PASS/FAIL table with seconds and tokens. Manual only; never scheduled.
+# for one candidate model and get a PASS/FAIL table with seconds and tokens. Manual only; never scheduled.
 #
 #   plan     checks the inputs and builds the task × run matrix (scripts/eval-golden/dispatch.mjs)
 #   work     the model does the task. It has a shell, so this job holds NO write scope, NO app
@@ -12,7 +12,10 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · tier ${{ i
 #   summary  one table in the run summary + eval-golden-summary.json; red on any FAIL or a missing row.
 #
 # `--dry-run` on purpose: nothing is written to the eval ledger (that needs a write token).
-# No model name here: the tier is resolved through scripts/resolve-pipeline-model.mjs.
+# No model name here: the candidate is resolved through scripts/eval-golden/candidates.mjs (a tier
+# candidate via .claude/pipeline-models.json). The work job runs its own pi + pi-claude-bridge pair
+# (scripts/eval-golden/pins.json): it rewrites the bridge entry of .pi/settings.json in its own
+# checkout only; every other workflow stays on setup-pi's default pi and the committed bridge (#5791).
 #
 # Workflow-change: adds the manual eval-golden.yml model-test workflow (#5758).
 
@@ -29,10 +32,10 @@ on:
         type: choice
         options: ['1', '2', '3']
         default: '1'
-      tier:
-        description: Model tier from .claude/pipeline-models.json
+      candidate:
+        description: Candidate from scripts/eval-golden/candidates.json
         type: choice
-        options: [build, light, default, hard, review, plan, decompose]
+        options: [build, light, default, hard, review, plan, decompose, haiku-5-5]
         default: build
       skip_model:
         description: Skip the model (every row must then read FAIL; spends no plan usage)
@@ -68,11 +71,8 @@ jobs:
         run: node scripts/eval-golden/dispatch.mjs matrix --task "$TASK" --runs "$RUNS" | tee -a "$GITHUB_OUTPUT"
       - id: model
         env:
-          TIER: ${{ inputs.tier }}
-        run: |
-          MODEL="$(node scripts/resolve-pipeline-model.mjs "$TIER")"
-          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
-          echo "tier $TIER → $MODEL (from .claude/pipeline-models.json)"
+          CANDIDATE: ${{ inputs.candidate }}
+        run: node scripts/eval-golden/candidates.mjs "$CANDIDATE" | tee -a "$GITHUB_OUTPUT"
 
   # ── The model works. No write scope, no app token, no saved git credentials (#5758). ────────
   work:
@@ -88,7 +88,7 @@ jobs:
     env:
       TASK: ${{ matrix.task }}
       RUN: ${{ matrix.run }}
-      TIER: ${{ inputs.tier }}
+      CANDIDATE: ${{ inputs.candidate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,34 +109,51 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/eg" && mkdir -p "$RUNNER_TEMP/eg/.claude/skills" "$RUNNER_TEMP/eg/scripts"
           cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/"
-          cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs "$RUNNER_TEMP/eg/"
+          cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
           cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
           cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
 
       - name: Resolve the model
         id: model
-        run: |
-          MODEL="$(node scripts/resolve-pipeline-model.mjs "$TIER")"
-          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
-          echo "tier $TIER → $MODEL"
+        run: node scripts/eval-golden/candidates.mjs "$CANDIDATE" | tee -a "$GITHUB_OUTPUT"
+
+      # The test set's pi + pi-claude-bridge pair, written once in pins.json (#5791).
+      - name: Read the test-set pins
+        id: pins
+        run: node scripts/eval-golden/bridge-pin.mjs versions | tee -a "$GITHUB_OUTPUT"
+      # This checkout only, before setup-pi's preflight installs what .pi/settings.json lists (#5791).
+      - name: Point this checkout at the test-set pi-claude-bridge
+        env:
+          BRIDGE: ${{ steps.pins.outputs.bridge }}
+        run: node scripts/eval-golden/bridge-pin.mjs rewrite --settings .pi/settings.json --version "$BRIDGE"
 
       - name: Set up pi + Claude CLI (subscription)
         if: ${{ !inputs.skip_model }}
         uses: ./.github/actions/setup-pi
         with:
           oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          pi-version: ${{ steps.pins.outputs.pi }}
+
+      # Before pi runs, and independent of it: a failed pi run still records which pi it was.
+      - name: Record the pi version
+        if: ${{ !inputs.skip_model }}
+        # why: the bridge version is read from what pi installed; none installed reads null in row.json, never a guess
+        run: |
+          pi --version > "$RUNNER_TEMP/pi-version"
+          node "$RUNNER_TEMP/eg/bridge-pin.mjs" installed --dir .pi/npm > "$RUNNER_TEMP/bridge-version" || true
 
       - name: The model works the task
         id: pi
         if: ${{ !inputs.skip_model }}
         env:
+          PI_PROVIDER: ${{ steps.model.outputs.provider }}
           PI_MODEL: ${{ steps.model.outputs.model }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           set -uo pipefail
           start=$(date +%s)
           node "$RUNNER_TEMP/eg/dispatch.mjs" prompt --task "$TASK" \
-            | timeout 35m pi --print --approve --session-dir "$RUNNER_TEMP/pi-session" --provider claude-bridge --model "$PI_MODEL" --skill .claude/skills
+            | timeout 35m pi --print --approve --session-dir "$RUNNER_TEMP/pi-session" --provider "$PI_PROVIDER" --model "$PI_MODEL" --skill .claude/skills
           status=$?
           echo $(( $(date +%s) - start )) > "$RUNNER_TEMP/seconds"
           echo "pi exited $status after $(cat "$RUNNER_TEMP/seconds")s"
@@ -158,7 +175,8 @@ jobs:
           MODEL_RAN: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
         run: |
           node "$RUNNER_TEMP/eg/dispatch.mjs" row --task "$TASK" --run "$RUN" --seconds-file "$RUNNER_TEMP/seconds" \
-            --usage-file "$RUNNER_TEMP/usage.txt" --model-ran "$MODEL_RAN" --model "$MODEL" --tier "$TIER" --out row-out/row.json
+            --usage-file "$RUNNER_TEMP/usage.txt" --model-ran "$MODEL_RAN" --model "$MODEL" --candidate "$CANDIDATE" \
+            --pi-version-file "$RUNNER_TEMP/pi-version" --bridge-version-file "$RUNNER_TEMP/bridge-version" --out row-out/row.json
       - name: Upload row.json
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -344,10 +362,10 @@ jobs:
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           MODEL: ${{ needs.plan.outputs.model }}
-          TIER: ${{ inputs.tier }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           node scripts/eval-golden/dispatch.mjs summary --dir "$RUNNER_TEMP/results" --matrix "$MATRIX" \
-            --model "$MODEL" --tier "$TIER" --out eval-golden-summary.json
+            --model "$MODEL" --candidate "$CANDIDATE" --out eval-golden-summary.json
       - name: Upload the summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

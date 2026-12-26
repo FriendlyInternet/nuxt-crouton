@@ -14,7 +14,18 @@ test('epic without How to test is blocked', () => {
 })
 
 test('epic with How to test passes', () => {
+  const r = run({ method: 'create', labels: ['epic', 'initiative:maintenance'], body: `Goal\n\n## 🧪 How to test\n1. Open it\n\n${DEDUP}` })
+  assert.equal(r.status, 0)
+})
+
+test('epic with no initiative is blocked (#5818)', () => {
   const r = run({ method: 'create', labels: ['epic'], body: `Goal\n\n## 🧪 How to test\n1. Open it\n\n${DEDUP}` })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /initiative/)
+})
+
+test('epic with `Initiative: none — <why>` passes (#5818)', () => {
+  const r = run({ method: 'create', labels: ['epic'], body: `Goal\n\nInitiative: none — trial\n\n## 🧪 How to test\n1. Open it\n\n${DEDUP}` })
   assert.equal(r.status, 0)
 })
 

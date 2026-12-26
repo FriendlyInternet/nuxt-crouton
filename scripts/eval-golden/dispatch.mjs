@@ -11,11 +11,13 @@
 //   node scripts/eval-golden/dispatch.mjs matrix  --task all --runs 1          → matrix=… count=…
 //   node scripts/eval-golden/dispatch.mjs prompt  --task small-crud             → the prompt (stdout)
 //   node scripts/eval-golden/dispatch.mjs row     --task T --run N --seconds-file F --usage-file U
-//                                                 --model-ran true --model M --tier X --out row.json
+//                                                 --model-ran true --model M --candidate C
+//                                                 --pi-version-file V --bridge-version-file B --out row.json
+//                                                 (B: what bridge-pin.mjs installed printed, #5791)
 //   node scripts/eval-golden/dispatch.mjs prepare --upload <dir> --fixture fixtures/minimal
 //   node scripts/eval-golden/dispatch.mjs score   --task T --run N --upload <dir>
 //                                                 --exit-file F --line-file L --out verdict.json
-//   node scripts/eval-golden/dispatch.mjs summary --dir <artifacts> --matrix <json> --model M --tier X
+//   node scripts/eval-golden/dispatch.mjs summary --dir <artifacts> --matrix <json> --model M --candidate C
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -92,7 +94,7 @@ export function formatTokens(usageText) {
 }
 
 /** The row.json the `work` job writes: informational only (seconds, tokens), never the verdict. */
-export function rowRecord({ task, run, seconds, usageText, modelRan, model, tier }) {
+export function rowRecord({ task, run, seconds, usageText, modelRan, model, candidate, piVersionText, bridgeVersionText }) {
   const s = seconds === undefined || seconds === null || String(seconds).trim() === '' ? NaN : Number(seconds)
   const usageLine = String(usageText || '').split('\n').map((l) => l.trim()).find((l) => l.startsWith('usage=')) || null
   return {
@@ -103,7 +105,11 @@ export function rowRecord({ task, run, seconds, usageText, modelRan, model, tier
     tokens: formatTokens(usageText),
     modelRan: Boolean(modelRan),
     model: model || null,
-    tier: tier || null,
+    candidate: candidate || null,
+    // `pi --version` output, trimmed; null when pi never ran (never a guessed version, #5791)
+    pi_version: String(piVersionText ?? '').trim() || null,
+    // the pi-claude-bridge version pi installed under .pi/npm (bridge-pin.mjs installed); null when not run
+    bridge_version: String(bridgeVersionText ?? '').trim() || null,
   }
 }
 
@@ -168,7 +174,7 @@ const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')
  * row.json (matched on task + run), never from arrival order. `failed` when any row is FAIL or the
  * number of verdicts differs from the matrix.
  */
-export function summarize({ matrix, verdicts, rows, model, tier }) {
+export function summarize({ matrix, verdicts, rows, model, candidate }) {
   const entries = Array.isArray(matrix) ? matrix : (matrix?.include || [])
   const vBy = new Map((verdicts || []).map((v) => [key(v), v]))
   const rBy = new Map((rows || []).map((r) => [key(r), r]))
@@ -183,12 +189,17 @@ export function summarize({ matrix, verdicts, rows, model, tier }) {
       seconds: r && Number.isFinite(r.seconds) ? r.seconds : null,
       tokens: r ? formatTokens(r.usage) : NOT_REPORTED,
       model: model || null,
-      tier: tier || null,
+      candidate: candidate || null,
+      pi_version: r?.pi_version ?? null,
+      bridge_version: r?.bridge_version ?? null,
     }
   })
+  const distinct = (k) => [...new Set(out.map((r) => r[k]).filter((v) => v !== null && v !== undefined && v !== ''))]
+  const versions = distinct('pi_version')
+  const bridges = distinct('bridge_version')
   const failed = out.some((r) => r.verdict !== 'PASS') || (verdicts || []).length !== entries.length
   const table = [
-    `### Model test set — ${model || 'unknown model'} (tier \`${tier || '?'}\`)`,
+    `### Model test set — ${model || 'unknown model'} (candidate \`${candidate || '?'}\`, pi ${versions.join(', ') || 'not run'}, pi-claude-bridge ${bridges.join(', ') || 'not run'})`,
     '',
     '| task | run | verdict | reason | seconds | tokens |',
     '|---|---|---|---|---|---|',
@@ -197,7 +208,7 @@ export function summarize({ matrix, verdicts, rows, model, tier }) {
     `${(verdicts || []).length} of ${entries.length} row(s) scored · ${failed ? 'red' : 'green'}`,
     '',
   ].join('\n')
-  return { table, json: { model: model || null, tier: tier || null, failed, rows: out }, failed }
+  return { table, json: { model: model || null, candidate: candidate || null, pi_versions: versions, bridge_versions: bridges, failed, rows: out }, failed }
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
@@ -214,6 +225,13 @@ function parseArgs(argv) {
 }
 
 const readIf = (p) => (p && existsSync(p) ? readFileSync(p, 'utf8') : '')
+const readQuiet = (p) => {
+  try {
+    return typeof p === 'string' ? readIf(p) : ''
+  } catch {
+    return ''
+  }
+}
 
 /** Every `<name>` file under dir (any depth), parsed as JSON; unreadable ones skipped. */
 function collect(dir, name) {
@@ -257,7 +275,10 @@ export function main(argv, env = process.env) {
         seconds: a['seconds-file'] ? readIf(a['seconds-file']).trim() : a.seconds,
         usageText: readIf(a['usage-file']),
         modelRan: a['model-ran'] === 'true' || a['model-ran'] === true,
-        model: a.model, tier: a.tier,
+        model: a.model, candidate: a.candidate,
+        // a missing or unreadable file reads '' and is stored as null
+        piVersionText: readQuiet(a['pi-version-file']),
+        bridgeVersionText: readQuiet(a['bridge-version-file']),
       })
       writeJson(a.out, rec)
       console.log(JSON.stringify(rec))
@@ -280,7 +301,7 @@ export function main(argv, env = process.env) {
         matrix: JSON.parse(String(a.matrix)),
         verdicts: collect(a.dir, 'verdict.json'),
         rows: collect(a.dir, 'row.json'),
-        model: a.model, tier: a.tier,
+        model: a.model, candidate: a.candidate,
       })
       if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, s.table)
       writeJson(a.out || 'eval-golden-summary.json', s.json)

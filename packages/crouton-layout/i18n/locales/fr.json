@@ -26,8 +26,6 @@
       "expandBlock": "Ouvrir {name}"
     },
     "block": {
-      "viable": "Valide",
-      "tooNarrow": "Trop étroit : {count}",
       "edit": "Modifier",
       "preview": "Aperçu",
       "widthOwn": "Votre écran · compte jusqu'à {width} px",
