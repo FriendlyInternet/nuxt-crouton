@@ -12,6 +12,7 @@
  *
  * Request flow:
  *   Client → wss://{{APP_NAME}}-collab.workers.dev/{roomKey}/ws → this worker → CollabRoom DO
+ *   App server → POST /_crouton/rooms (signed, no CORS) → lists one team's stored rooms (#5815)
  *
  * Setup:
  *   1. Copy this directory to workers/{{APP_NAME}}-collab/
@@ -24,6 +25,7 @@
 // Resolves in place (packages/crouton-collab/worker-template/src). The deploy workflow
 // deploys this template directly via `"collab": true`; a manual copy must adjust the path.
 export { CollabRoom } from '../../server/durable-objects/CollabRoom'
+import { LIST_ROOMS_PATH, handleListRooms } from './listRooms'
 
 interface Env {
   COLLAB_ROOMS: DurableObjectNamespace
@@ -56,6 +58,8 @@ function corsHeaders(origin: string | null): Record<string, string> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
+    // Server-to-server listing — never a room, never CORS (#5815)
+    if (url.pathname === LIST_ROOMS_PATH) return handleListRooms(request, env)
     const origin = request.headers.get('Origin')
 
     // Handle CORS preflight
