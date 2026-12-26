@@ -66,6 +66,7 @@
       "eval-golden.yml",
       "epic-digest.yml",
       "housekeeping.yml",
+      "job-watch.yml",
       "loop-station-inventory.yml",
       "loop-station-refresh.yml",
       "pi-key-canary.yml",

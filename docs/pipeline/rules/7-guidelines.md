@@ -109,7 +109,7 @@ One file sets the models, `.claude/pipeline-models.json`. A check fails a workfl
 
 ## Scheduled jobs
 
-The status app has a clock that ticks every 10 minutes and starts 13 jobs. No workflow has its own timer. A missed moment is skipped. The staging deploy switches the clock on. Why: GitHub ran only 26 of about 180 planned runs. ([#4133](https://github.com/FriendlyInternet/nuxt-crouton/issues/4133), clock-jobs.ts) Times are UTC.
+The status app has a clock that ticks every 10 minutes and starts 13 jobs. No clock job has its own timer. The one exception is the job watch (below): it must still run when the clock stops. A missed moment is skipped. The staging deploy switches the clock on. Why: GitHub ran only 26 of about 180 planned runs. ([#4133](https://github.com/FriendlyInternet/nuxt-crouton/issues/4133), clock-jobs.ts) Times are UTC.
 
 - **Every hour, :17: merge check.** PRs where something changed; all of them at least every 6 hours. Why: your `ok` once waited for hours. ([#3361](https://github.com/FriendlyInternet/nuxt-crouton/issues/3361))
 - **Every hour, :23: pipeline numbers.** Saves the run history. Why: GitHub deletes it after 90 days. ([#3679](https://github.com/FriendlyInternet/nuxt-crouton/issues/3679))
@@ -124,6 +124,7 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 - **Monday 06:30: weekly chores.** Usage numbers, findings, the adviser, and cleaning merged branches (a dry run unless a repo setting is on). ([#2892](https://github.com/FriendlyInternet/nuxt-crouton/issues/2892)) On 7 December the adviser's AI was refused: "initiated by non-human actor". The raw findings were posted instead, and the run was green. The step now allows the pipeline bot ([#5145](https://github.com/FriendlyInternet/nuxt-crouton/issues/5145)).
 - **First of the month, 05:00: skills email.** Why: notice unused or extra skills. ([#838](https://github.com/FriendlyInternet/nuxt-crouton/issues/838))
 - **The same clock refreshes the status app's inbox.** Every half hour, or when something changed on GitHub.
+- **Job watch: after every key check, and daily 09:40 on GitHub's own timer.** One mail when a scheduled job breaks (two failed runs in a row, or the last run for jobs that work only on some days, or no run for its period plus 2 hours), one mail when the clock stops; silent while all works; the standing ticket closes when all is well. Why: the weekly advice failed four Mondays with nobody told. ([#5755](https://github.com/FriendlyInternet/nuxt-crouton/issues/5755), job-watch.mjs)
 
 ## Started by hand, or beside the path
 
