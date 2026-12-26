@@ -592,6 +592,9 @@ export function formatA11yViolations(violations: A11yViolation[]): string {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const consoleGuard = require('./console-guard.cjs') as typeof import('./console-guard.cjs')
 
+/** The fixture's local sqlite file; waits up to 10 s for the dev server's write lock (#5789). */
+export const { openDb } = require('./open-db.cjs') as typeof import('./open-db.cjs')
+
 /**
  * The shared `test`: identical to Playwright's, plus an auto fixture that collects
  * the page's console warnings/errors and uncaught page errors, and fails the test at

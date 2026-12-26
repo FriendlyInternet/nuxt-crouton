@@ -7,7 +7,7 @@
  * The list only reads the selection (:model-value): every change goes through the
  * layout, which asks the editor's leave guard first (#5740).
  */
-import { createPageUnder } from '../../../utils/page-unsaved'
+import { createPageUnder, ghostRowCleared } from '../../../utils/page-unsaved'
 
 definePageMeta({
   layout: 'admin',
@@ -27,7 +27,14 @@ const createParentId = ref<string | null>(null)
 const { setGhost, clearGhost } = useGhostPage()
 
 // Workspace layout ref for programmatic control
-const layoutRef = ref<{ select: (item: any) => Promise<boolean>; create: () => Promise<boolean>; focusSearch: () => void } | null>(null)
+const layoutRef = ref<{ select: (item: any) => Promise<boolean>; create: () => Promise<boolean>; focusSearch: () => void; mode: 'view' | 'create' | 'edit' } | null>(null)
+
+// The grey row goes when the layout leaves create mode — by any exit (✕, select, Save, a
+// guard's yes) — or when the page is left (route leave); « Rester » keeps it (#5775).
+watch(() => layoutRef.value?.mode, (next, prev) => {
+  if (ghostRowCleared(prev, next)) clearGhost()
+})
+onBeforeUnmount(clearGhost)
 
 // Handle page selection from sidebar
 function handleSelectPage(page: any) {
@@ -46,17 +53,6 @@ function handleCreate(parentId?: string | null) {
   })
 }
 
-// Handle save - clear ghost
-function handleSave(savedItem: any, onSave: (item: any) => void) {
-  clearGhost()
-  onSave(savedItem)
-}
-
-// Handle cancel - clear ghost
-function handleCancel(onCancel: () => void) {
-  clearGhost()
-  onCancel()
-}
 </script>
 
 <template>
@@ -93,9 +89,9 @@ function handleCancel(onCancel: () => void) {
         :page-id="selectedId"
         :default-parent-id="mode === 'create' ? createParentId : null"
         show-back
-        @save="(item: any) => handleSave(item, onSave)"
+        @save="onSave"
         @delete="onDelete"
-        @cancel="() => handleCancel(onCancel)"
+        @cancel="onCancel"
         @back="onClose"
       />
     </template>

@@ -49,6 +49,35 @@ test('the urgent label exists with a short description (#3403)', () => {
   assert.ok(u.description && [...u.description].length <= 100)
 })
 
+const INITIATIVES = [
+  'initiative:layout-engine',
+  'initiative:pages-experience',
+  'initiative:dev-from-phone',
+  'initiative:site-from-conversation',
+  'initiative:pipeline-hands-off',
+  'initiative:cheaper-models',
+  'initiative:velo-launch',
+  'initiative:music-tagging',
+  'initiative:maintenance',
+]
+
+// covers: T1
+test('all nine initiative labels exist with a description (#5803)', () => {
+  for (const name of INITIATIVES) {
+    const l = labels.find(x => x.name === name)
+    assert.ok(l, `${name} missing from labels.yml`)
+    assert.ok(l.description && l.description.trim().length > 0, `${name} has no description`)
+  }
+})
+
+// covers: T2
+test('every initiative:* name is lower case letters, digits and dashes (#5803)', () => {
+  const found = labels.filter(l => l.name.startsWith('initiative:'))
+  assert.ok(found.length >= 9, `only ${found.length} initiative:* labels found`)
+  const bad = found.map(l => l.name).filter(n => !/^initiative:[a-z0-9-]+$/.test(n))
+  assert.deepEqual(bad, [])
+})
+
 test('label names are unique', () => {
   const seen = new Set()
   const dupes = labels.map(l => l.name.toLowerCase()).filter(n => seen.has(n) || !seen.add(n))

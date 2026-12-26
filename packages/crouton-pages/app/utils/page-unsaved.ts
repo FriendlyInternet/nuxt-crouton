@@ -488,8 +488,10 @@ function objectOrEmpty(value: unknown): Json {
  */
 
 export interface PageLeaveInput {
-  /** A new page (create mode) never asks */
+  /** A new page (create mode): asks only when `newPageChanged` (#5775) */
   isNew: boolean
+  /** A new page differs from its untouched baseline (`newPageHasChanges`) and was not created yet */
+  newPageChanged?: boolean
   /** A Settings / SEO / title / slug field differs from the last save */
   settingsUnsaved: boolean
   /** The text differs from the last save */
@@ -498,9 +500,48 @@ export interface PageLeaveInput {
   coEditing: boolean
 }
 
-/** Leaving this page should ask: a saved page with unsaved settings, or unsaved text without co-editing. */
+/**
+ * Leaving this page should ask: a new page once anything was typed (co-editing ignored, #5775);
+ * a saved page with unsaved settings, or unsaved text without co-editing.
+ */
 export function pageLeaveHasChanges(input: PageLeaveInput): boolean {
-  return !input.isNew && (input.settingsUnsaved || (!input.coEditing && input.contentUnsaved))
+  return input.isNew
+    ? !!input.newPageChanged
+    : (input.settingsUnsaved || (!input.coEditing && input.contentUnsaved))
+}
+
+/**
+ * A new page differs from what it looked like untouched (#5775): a settings / title / slug /
+ * SEO field differs from `baseline`, or any language has text. On every site — a new page has
+ * no live room yet, so its text only lives in `state`. An empty TipTap doc counts as no text.
+ */
+export function newPageHasChanges(state: Record<string, any>, baseline: PageSettingsSnapshot | null | undefined): boolean {
+  if (isPageSettingsUnsaved(state, baseline)) return true
+  return unsavedContentLocales({ coEditing: false, live: null, editingLocale: '', translations: state.translations, saved: {} }).length > 0
+}
+
+/**
+ * Whether the editor emits `save` after a successful submit (#5775): not when the leave
+ * guard's « Enregistrer et continuer » created a new page — the person goes where they tapped,
+ * so the layout must not open the new page. The Save button, and any saved page, still emit.
+ */
+export function emitsSaveAfterSubmit(input: { fromLeaveGuard: boolean, isNew: boolean }): boolean {
+  return !(input.fromLeaveGuard && input.isNew)
+}
+
+/** Run the leave guard's submit with the flag set while it runs; cleared after, also on a throw (#5775). */
+export async function submitForLeave(deps: { setFlag: (value: boolean) => void, submit: () => Promise<unknown> | unknown }): Promise<void> {
+  deps.setFlag(true)
+  try {
+    await deps.submit()
+  } finally {
+    deps.setFlag(false)
+  }
+}
+
+/** The grey new-page row goes when the layout leaves create mode (#5775); staying in create keeps it. */
+export function ghostRowCleared(prevMode: string | null | undefined, nextMode: string | null | undefined): boolean {
+  return prevMode === 'create' && nextMode !== 'create'
 }
 
 export interface CreatePageUnderDeps {

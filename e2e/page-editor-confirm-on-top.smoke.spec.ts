@@ -21,8 +21,9 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
-import { config, ensureAuthed, TEAM_FILE, FIXTURE } from './helpers'
+import { config, ensureAuthed, openDb, TEAM_FILE, FIXTURE } from './helpers'
+
+const FIXTURE_DIR = join(__dirname, '..', 'fixtures', FIXTURE)
 
 const SEED = 'confirm-on-top-seed'
 const TITLE = 'Confirm on top seed'
@@ -43,44 +44,11 @@ function headers(base: string) {
   return { Origin: base, Referer: `${base}/` }
 }
 
-/** The fixture's local sqlite file (see document-scroll.smoke.spec.ts). */
-function openDb(): any {
-  const dir = join(__dirname, '..', 'fixtures', FIXTURE)
-  const req = createRequire(join(dir, 'package.json'))
-  let mod: any
-  try {
-    mod = req('@libsql/client')
-  } catch {
-    mod = createRequire(__filename)('@libsql/client')
-  }
-  return waitOnLocks(mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` }))
-}
-
-/**
- * Wait up to 10 s for the dev server's write lock instead of failing at once with
- * SQLITE_BUSY: live co-editing and the save write the same file while a step reads it or
- * the cleanup deletes the seed. Every execute waits for the PRAGMA first.
- */
-function waitOnLocks(client: any): any {
-  const ready = client.execute('PRAGMA busy_timeout = 10000')
-  const execute = client.execute.bind(client)
-  client.execute = async (stmt: unknown) => {
-    await ready
-    return execute(stmt)
-  }
-  return client
-}
-
 async function storedTranslations(): Promise<string> {
-  const db = openDb()
+  const db = openDb(FIXTURE_DIR)
   try {
     const res = await db.execute({ sql: 'select translations from pages_pages where id = ?', args: [SEED] })
     return String(res.rows[0]?.translations ?? '')
-  } catch (err: any) {
-    // The dev server may be mid-write (the save, its History line): report "not there yet"
-    // so expect.poll retries instead of failing on the first SQLITE_BUSY.
-    if (/SQLITE_BUSY|database is locked/.test(String(err?.code ?? err?.message ?? err))) return ''
-    throw err
   } finally {
     db.close()
   }
@@ -159,7 +127,7 @@ async function saveAndWait(page: Page, save: ReturnType<Page['locator']>) {
 }
 
 async function removeSeed(): Promise<void> {
-  const db = openDb()
+  const db = openDb(FIXTURE_DIR)
   try {
     await db.execute({ sql: 'delete from pages_pages where id = ?', args: [SEED] })
     await db.execute({ sql: 'delete from pages_versions where pageId = ?', args: [SEED] })
@@ -175,7 +143,7 @@ if (FIXTURE === 'with-collab') test.describe('Reset / Restore questions open on 
     await ensureAuthed(page, baseURL || 'http://localhost:3000')
     await page.close()
     await removeSeed()
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     try {
       const team = await db.execute({ sql: 'select id from organization where slug = ?', args: [teamSlug()] })
       const user = await db.execute({ sql: 'select id from user where email = ?', args: [config.testUser.email] })
