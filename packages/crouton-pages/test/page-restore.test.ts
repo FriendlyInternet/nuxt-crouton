@@ -201,16 +201,24 @@ describe('Editor.vue wiring (#5070)', () => {
     expect(script).toMatch(/listPageUnsavedChanges\([^)]*restoredVersion\.value[,)]/)
   })
 
-  // Phone fix round: the confirm opened BEHIND the full-width History slideover, so the tap
-  // "did nothing". Both teleport to <body> in template order with the same z-index, so the
-  // confirm must be declared after the History slideover to open on top of it.
-  it('the restore confirm is declared after the History slideover, so it opens on top', () => {
+  // #5760: the Reset and Restore questions opened BEHIND History. All overlays teleport to
+  // <body> with the same z-index, so the last one added wins — and on phones History lives in
+  // the toolbar's ⋯ sheet (`UDrawer v-if="isPhone"`), added after page load, so template order
+  // can't put a question on top. Mounting each question only while open (v-if) adds it to
+  // <body> last, on top of History and the phone sheet.
+  // covers: T1
+  it('the Reset and Restore questions are mounted only while open, so they open on top', () => {
     const template = src.slice(src.indexOf('</script>'))
-    const historyOpen = template.indexOf('<USlideover v-model:open="showHistory"')
-    const historyClose = template.indexOf('</USlideover>', historyOpen)
-    const confirm = template.indexOf('<CroutonPagesEditorRestoreVersionModal')
-    expect(historyOpen, 'History slideover in Editor.vue').toBeGreaterThan(-1)
-    expect(confirm, 'restore confirm in Editor.vue').toBeGreaterThan(-1)
-    expect(confirm).toBeGreaterThan(historyClose)
+    const openingTag = (needle: string) => {
+      const at = template.indexOf(needle)
+      expect(at, `${needle} in Editor.vue`).toBeGreaterThan(-1)
+      const start = template.lastIndexOf('<', at)
+      return template.slice(start, template.indexOf('>', at) + 1)
+    }
+    const reset = openingTag('v-model:open="showThrowAwayConfirm"')
+    expect(reset.startsWith('<UModal')).toBe(true)
+    expect(reset).toContain('v-if="showThrowAwayConfirm"')
+    const restore = openingTag('<CroutonPagesEditorRestoreVersionModal')
+    expect(restore).toContain('v-if="showRestoreConfirm"')
   })
 })

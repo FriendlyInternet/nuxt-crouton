@@ -6,9 +6,12 @@
  * wrote the empty page over the stored text.
  *
  *   T5 — a page whose `en` content is `<p>Old stored text</p>` opens with its text;
- *        type a word, Reset to last save → the old text is there, the word is gone and
- *        nothing reads as unsaved (Reset is disabled again); type again, Save, reload →
- *        the old text and the new word are both there.
+ *        type a word, Reset to last save (opened from History) → the old text is there,
+ *        the word is gone and nothing reads as unsaved (History's unsaved card is gone);
+ *        type again, Save, reload → the old text and the new word are both there.
+ *
+ * with-collab has the activity log (crouton-events, #5760), so the toolbar shows one plain
+ * Save and Reset lives in History's unsaved card — there is no Save menu.
  *
  * The page is inserted straight into the fixture's local sqlite (as
  * page-editor-html / page-editor-offline do) and removed afterwards.
@@ -44,7 +47,22 @@ function openDb(): any {
   } catch {
     mod = createRequire(__filename)('@libsql/client')
   }
-  return mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` })
+  return waitOnLocks(mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` }))
+}
+
+/**
+ * Wait up to 10 s for the dev server's write lock instead of failing at once with
+ * SQLITE_BUSY (live co-editing writes the same file while the cleanup deletes the seed).
+ * Every execute waits for the PRAGMA first.
+ */
+function waitOnLocks(client: any): any {
+  const ready = client.execute('PRAGMA busy_timeout = 10000')
+  const execute = client.execute.bind(client)
+  client.execute = async (stmt: unknown) => {
+    await ready
+    return execute(stmt)
+  }
+  return client
 }
 
 async function storedTranslations(): Promise<string> {
@@ -87,12 +105,13 @@ async function typeAtEnd(page: Page, editor: ReturnType<Page['locator']>, word: 
   await expect(editor).toContainText(`Old stored text ${word}`)
 }
 
-/** The "Reset to last save" item of Save's menu (disabled = nothing unsaved). */
-async function resetItem(page: Page) {
-  await page.locator('[data-review="editor-save-menu"]').first().click()
-  const item = page.getByRole('menuitem', { name: 'Reset to last save' })
-  await expect(item).toBeVisible()
-  return item
+/** Open History from the laptop ⋯ menu; returns the open History panel. */
+async function openHistory(page: Page) {
+  await page.locator('[data-review="editor-more"]').first().click()
+  await page.getByRole('menuitem', { name: 'History' }).click()
+  const panel = page.getByRole('dialog').filter({ hasText: 'Page history' })
+  await expect(panel).toBeVisible()
+  return panel
 }
 
 if (FIXTURE === 'with-collab') test.describe('Reset to last save on a page stored as HTML (with-collab, #5697)', () => {
@@ -130,6 +149,8 @@ if (FIXTURE === 'with-collab') test.describe('Reset to last save on a page store
   test('Reset brings the old text back and drops the typed word; Save + reload keeps old text and the new word', async ({ page, baseURL }) => {
     test.setTimeout(300000)
     const base = baseURL || 'http://localhost:3000'
+    // Laptop width: ⋯ is a dropdown menu and History a slide-over
+    await page.setViewportSize({ width: 1280, height: 800 })
     await ensureAuthed(page, base)
     await activateFixtureTeam(page, base)
 
@@ -141,10 +162,12 @@ if (FIXTURE === 'with-collab') test.describe('Reset to last save on a page store
 
     // 2 — type a word, then Reset to last save
     await typeAtEnd(page, editor, THROWN)
-    const item = await resetItem(page)
-    await expect(item).not.toHaveAttribute('aria-disabled', 'true')
+    const history = await openHistory(page)
+    const card = history.locator('[data-review="history-unsaved-card"]')
+    await expect(card).toBeVisible({ timeout: 30000 })
     const refused = page.waitForResponse(r => r.url().includes(`/pages/${SEED}/discard-live`))
-    await item.click()
+    await card.getByRole('button', { name: 'Reset to last save' }).click()
+    // A normal click: Playwright refuses it while History covers the question (#5760)
     await page.locator('[data-review="editor-throw-away-confirm"]').click()
     // The server hands the stored HTML back instead of emptying the live copy
     expect((await refused).status()).toBe(409)
@@ -153,12 +176,10 @@ if (FIXTURE === 'with-collab') test.describe('Reset to last save on a page store
     await expect(editor).toContainText('Old stored text', { timeout: 30000 })
     await expect(editor).not.toContainText(THROWN)
     await expect(page.getByText("Couldn't reset to the last save")).toHaveCount(0)
-    await expect.poll(async () => {
-      const again = await resetItem(page)
-      const disabled = await again.getAttribute('aria-disabled')
-      await page.keyboard.press('Escape')
-      return disabled
-    }, { message: 'Reset to last save is disabled again (nothing unsaved)', timeout: 30000 }).toBe('true')
+    // Nothing unsaved again: History's unsaved card is gone
+    await expect(history.locator('[data-review="history-unsaved-card"]'), 'nothing unsaved again').toHaveCount(0, { timeout: 30000 })
+    await page.keyboard.press('Escape')
+    await expect(history).toBeHidden()
     // Reset never writes the record
     expect(await storedTranslations()).toContain('Old stored text')
     expect(await storedTranslations()).not.toContain(THROWN)
