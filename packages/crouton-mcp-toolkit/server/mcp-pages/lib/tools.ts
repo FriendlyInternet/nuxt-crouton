@@ -25,7 +25,8 @@
  *   top-level block type the site's editor doesn't have (the #4606 catalog), and
  *   check every `paneBlock` layout, at any depth, with `checkLayout` (as
  *   `add_layout` does): refused → `layout refused: …`, else the cleaned tree is
- *   stored and its 768 / 375 warnings returned (#5617).
+ *   stored and its warnings (ignored parts) and notes (rows below each other)
+ *   returned (#5617, #5821).
  *
  * The tool files in `server/mcp-pages/tools/` are thin glue that build `deps` from
  * crouton-pages / crouton-collab / crouton-layout / crouton-auth and call these.
@@ -164,7 +165,10 @@ export interface PagesToolLayoutCheck {
   ok: boolean
   tree?: unknown
   errors: string[]
+  /** Parts of the layout the page would ignore (never refuse). */
   warnings: string[]
+  /** Per width, the blocks that go below each other there (information, #5821). */
+  notes: string[]
 }
 
 export interface PagesToolTeam {
@@ -387,17 +391,22 @@ function invalidBlocks(blocks: unknown[] | undefined, deps: PagesToolDeps): stri
 function checkLayoutBlocks(
   blocks: unknown[] | undefined,
   deps: PagesToolDeps
-): { blocks?: unknown[], warnings: string[], error?: string } {
-  if (blocks === undefined) return { warnings: [] }
-  const acc: LayoutWalk = { warnings: [], errors: [] }
+): { blocks?: unknown[], warnings: string[], notes: string[], error?: string } {
+  if (blocks === undefined) return { warnings: [], notes: [] }
+  const acc: LayoutWalk = { warnings: [], notes: [], errors: [] }
   const cleaned = blocks.map((block, i) => walkLayoutNode(block, `blocks[${i}]`, deps, acc))
-  if (acc.errors.length) return { warnings: [], error: acc.errors[0] }
-  return { blocks: cleaned, warnings: acc.warnings }
+  if (acc.errors.length) return { warnings: [], notes: [], error: acc.errors[0] }
+  return { blocks: cleaned, warnings: acc.warnings, notes: acc.notes }
 }
 
 /** `{ warnings }` when there are any, else nothing (the key stays absent). */
 function warningsField(warnings: string[]): { warnings?: string[] } {
   return warnings.length ? { warnings } : {}
+}
+
+/** `{ notes }` when there are any, else nothing (the key stays absent, #5821). */
+function notesField(notes: string[]): { notes?: string[] } {
+  return notes.length ? { notes } : {}
 }
 
 function isLayoutNode(node: unknown): node is LayoutNode {
@@ -410,7 +419,7 @@ function paneLayout(node: LayoutNode): unknown {
   return node.attrs?.layout ?? undefined
 }
 
-interface LayoutWalk { warnings: string[], errors: string[] }
+interface LayoutWalk { warnings: string[], notes: string[], errors: string[] }
 interface LayoutNode { type?: unknown, attrs?: Record<string, unknown>, content?: unknown }
 
 /** One node: check its own layout (if a paneBlock has one), then its children. Returns a copy. */
@@ -431,6 +440,7 @@ function checkPaneNode(node: LayoutNode, path: string, deps: PagesToolDeps, acc:
     return node
   }
   acc.warnings.push(...check.warnings)
+  acc.notes.push(...check.notes)
   return { ...node, attrs: { ...node.attrs, layout: check.tree } }
 }
 
@@ -440,6 +450,21 @@ function resolveBlocks(args: { blocks?: unknown[], markdown?: string }): { block
   if (args.markdown !== undefined) return { blocks: markdownToBlocks(args.markdown) }
   return { blocks: args.blocks }
 }
+
+/**
+ * One short layout with something chosen at a width (#5821): the chart is a button
+ * below 480 px and a block from there. Valid JSON with real crouton-bookings block
+ * ids; the server instructions, `add_layout` and `edit_page` carry this exact string
+ * and mcpPagesDescriptions.test.ts runs it through the real check.
+ */
+export const LAYOUT_BREAKPOINT_EXAMPLE = '{ "renderer": "panes", "exactBreakpoints": true, "root": { "type": "split", "direction": "horizontal", "children": [{ "type": "leaf", "blockId": "bookings-locations" }, { "type": "leaf", "id": "chart", "blockId": "bookings-chart" }] }, "breakpoints": [{ "minWidth": 0, "buttons": ["chart"] }, { "minWidth": 480, "buttons": [] }] }'
+
+/**
+ * How to choose something at a width (#5821), in one sentence for `add_layout` /
+ * `edit_page`, followed by the example.
+ */
+export const LAYOUT_WIDTHS_TEXT = 'Blocks that do not fit side by side go below each other by themselves. To choose something at a width, add `breakpoints` and always send `exactBreakpoints: true` (without it a width is rounded down to 0, 480, 720 or 960); a breakpoint counts from its `minWidth` up until a larger one sets the same field; keep `minWidth` at 960 or less; a block named in `buttons` (its pane `id` or its block id) is drawn as a button that opens the block when clicked; a breakpoint `root` repeats the same blocks, order and `id`s, only `defaultSize` may differ. '
+  + `Example (the chart is a button below 480 px, a block from there): ${LAYOUT_BREAKPOINT_EXAMPLE}`
 
 /**
  * The common blocks, named in the `create_page` / `edit_page` descriptions so
@@ -601,7 +626,7 @@ export async function editPageTool(
     if (bad) return fail(bad)
     const layouts = checkLayoutBlocks(blocks, deps)
     if (layouts.error) return fail(layouts.error)
-    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks: layouts.blocks }, deps, warningsField(layouts.warnings))
+    return editLive(page, { action: args.action, index: args.index, count: args.count, blocks: layouts.blocks }, deps, { ...warningsField(layouts.warnings), ...notesField(layouts.notes) })
   })
 }
 
@@ -666,6 +691,7 @@ export async function createPageTool(
       pageId: out.data.pageId,
       status: 'draft',
       ...warningsField(prep.warnings),
+      ...notesField(prep.notes),
       note: 'Created as a draft. Nothing is public until someone publishes it in the Pages admin.'
     })
   })
@@ -678,13 +704,13 @@ export async function createPageTool(
 function prepareCreateInput(
   args: PagesToolCreateInput & { team: string },
   deps: PagesToolDeps
-): { error: string } | { error?: undefined, input: PagesToolCreateInput, warnings: string[] } {
+): { error: string } | { error?: undefined, input: PagesToolCreateInput, warnings: string[], notes: string[] } {
   const { blocks, error } = resolveBlocks(args)
   const refused = error ?? createInputRefusal(args, blocks, deps)
   if (refused) return { error: refused }
   const layouts = checkLayoutBlocks(blocks, deps)
   if (layouts.error) return { error: layouts.error }
-  return { input: createInputFrom(args, layouts.blocks), warnings: layouts.warnings }
+  return { input: createInputFrom(args, layouts.blocks), warnings: layouts.warnings, notes: layouts.notes }
 }
 
 /** The page source's input: the args without team / markdown, with the checked blocks. */
@@ -897,6 +923,6 @@ export async function addLayoutTool(
     const check = deps.checkLayout(args.layout, deps.registry)
     if (!check.ok || !check.tree) return fail(`layout refused: ${check.errors.join('; ')}`)
     const paneBlock = { type: 'paneBlock', attrs: { layout: check.tree, height: args.height ?? DEFAULT_PANE_HEIGHT } }
-    return editLive(page, { action: 'insert', index: args.index, blocks: [paneBlock] }, deps, { warnings: check.warnings })
+    return editLive(page, { action: 'insert', index: args.index, blocks: [paneBlock] }, deps, { warnings: check.warnings, ...notesField(check.notes) })
   })
 }

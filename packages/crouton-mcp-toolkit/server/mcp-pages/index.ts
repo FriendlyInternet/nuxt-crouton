@@ -43,6 +43,7 @@ import addRedirect from './tools/add-redirect'
 import updateRedirect from './tools/update-redirect'
 import listTranslations from './tools/list-translations'
 import setTranslation from './tools/set-translation'
+import { LAYOUT_BREAKPOINT_EXAMPLE } from './lib/tools'
 
 /**
  * The request as the sign-in check reads it (URL + `Authorization`). Built by hand
@@ -61,7 +62,9 @@ export default defineMcpHandler({
     'list_page_options lists this site\'s page types and the blocks a page can hold (text, images, embeds, package blocks), each with its fields and an example node.',
     'Then list_pages, then read_page to see the blocks and their indexes. Use edit_page to insert / replace / delete TipTap blocks at an index.',
     'To place a layout: list_layout_blocks first, arrange the blocks into a panes tree ({ renderer: "panes", root: { type: "split", direction: "horizontal", children: [{ type: "leaf", blockId }] } }),',
-    'keep it viable at 1280px (every block gets its minWidth — add_layout refuses otherwise), then add phone behaviour (breakpoints / collapse) for any 768 / 375 warnings add_layout returns.',
+    'add_layout refuses it only when it is not a layout or a block id is unknown. It returns `warnings` for parts the page would ignore (a name in `buttons` that is no pane id or block id of the layout, a breakpoint `root` with another shape) — fix them — and `notes` for blocks that go below each other at a width, which the page does by itself: tell the owner, there is nothing to fix.',
+    'To choose something at a width, add `breakpoints` and always send `exactBreakpoints: true` (without it a width is rounded down to 0, 480, 720 or 960). A breakpoint counts from its `minWidth` up, until a larger one sets the same field; keep `minWidth` at 960 or less. A block named in `buttons` (its pane `id` or its block id) is drawn as a button that opens the block when clicked. A breakpoint `root` repeats the same blocks, order and `id`s; only `defaultSize` may differ.',
+    `Example, the chart a button below 480 px and a block from there: ${LAYOUT_BREAKPOINT_EXAMPLE}`,
     'A paneBlock in edit_page / create_page blocks is checked like add_layout. To change a layout already on a page, read_page, then edit_page replace that block (same attrs, new layout) — add_layout only adds a new one.',
     'To start a new page use create_page (default locale, title, slug, optional parentId / blocks or markdown / settings): it is saved as a DRAFT and never published — the owner publishes it in the Pages admin.',
     'create_page and edit_page take the content as TipTap blocks or as markdown (converted for you: lists, links, images become imageBlock); an image may be an external https URL (stored as a link).',
