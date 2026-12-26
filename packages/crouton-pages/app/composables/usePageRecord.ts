@@ -12,7 +12,7 @@
 import { computed, readonly, ref } from 'vue'
 import { buildPageSubmitData, type PageSubmitData } from '../utils/page-submit-data'
 import { keepChangedPageData, withoutPublishedAt } from '../utils/page-submit-changes'
-import { isPageSettingsUnsaved, pickPageSettings, restorePageContent, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
+import { isPageSettingsUnsaved, newPageHasChanges, pickPageSettings, restorePageContent, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
 
 export interface PageRecordDeps {
   /** The page row for an id (list/ids endpoint unwrapped), or null when it does not exist. */
@@ -99,6 +99,10 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
   const savedSettings = ref<PageSettingsSnapshot | null>(null)
   /** The server row has `translations`; a flat row (none) gets the full request on update (#5691). */
   const loadedWithTranslations = ref(false)
+  /** What an untouched new page looks like (#5775) — read only by the leave rule; null in update mode. */
+  const newPageBaseline = ref<PageSettingsSnapshot | null>(null)
+  /** This new page was created by a save (#5775): the leave rule stops asking, whatever changed meanwhile. */
+  const created = ref(false)
   const action = computed<'create' | 'update'>(() => (options.pageId() ? 'update' : 'create'))
 
   /** Create mode: back to the defaults, with the pre-filled parent if any. */
@@ -106,6 +110,8 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     state.value = { ...PAGE_DEFAULTS, parentId: options.defaultParentId?.() ?? null }
     savedByLocale.value = {}
     savedSettings.value = null
+    newPageBaseline.value = pickPageSettings(state.value)
+    created.value = false
     loadedWithTranslations.value = false
     loadError.value = null
   }
@@ -115,6 +121,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     isLoading.value = true
     loadError.value = null
     try {
+      newPageBaseline.value = null // update mode: the leave rule uses savedSettings
       const pageData = await deps.fetchPage(id)
       if (!pageData) throw new Error('Page not found')
       state.value = { ...PAGE_DEFAULTS, ...pageData }
@@ -154,9 +161,20 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
     return saved
   }
 
+  /**
+   * Create the new page. No snapshot before the request (#5775): once it succeeds the leave
+   * rule is false, so typing or the auto-slug during the request cannot keep it dirty and lead
+   * to a second create. A failed create leaves `created` false.
+   */
+  async function sendCreate(data: PageSubmitData): Promise<any> {
+    const saved = await deps.create(data)
+    created.value = true
+    return saved
+  }
+
   /** Create, or update when the page has an id; nothing is sent in update mode without one. */
   function send(data: PageSubmitData, isRegularPage: boolean): Promise<any> {
-    if (action.value === 'create') return deps.create(data)
+    if (action.value === 'create') return sendCreate(data)
     const id = state.value.id
     return id ? sendUpdate(id, data, isRegularPage) : Promise.resolve(undefined)
   }
@@ -186,6 +204,9 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
   /** True when a Settings/SEO/toolbar field differs from the last save (#5009). */
   const isSettingsUnsaved = computed(() => isPageSettingsUnsaved(state.value, savedSettings.value))
 
+  /** A new page, not yet created, differs from its untouched baseline — leaving it asks (#5775). */
+  const isNewPageChanged = computed(() => action.value === 'create' && !created.value && newPageHasChanges(state.value, newPageBaseline.value))
+
   /** Put every Settings/SEO/toolbar field back to the last save (all locales); no-op without a baseline. */
   function restoreSettings(): void {
     if (savedSettings.value) restorePageSettings(state.value, savedSettings.value)
@@ -207,7 +228,7 @@ export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) 
 
   return {
     state, action, isLoading, isSaving, loadError, reset, load, save, remove, savedContent,
-    isSettingsUnsaved, restoreSettings, restoreContent,
+    isSettingsUnsaved, isNewPageChanged, restoreSettings, restoreContent,
     /** The last saved content per locale — the baseline of "not saved" without co-editing (#5669). */
     savedContents: readonly(savedByLocale),
     /** The last saved settings snapshot — the History card lists what differs from it (#5025). */
