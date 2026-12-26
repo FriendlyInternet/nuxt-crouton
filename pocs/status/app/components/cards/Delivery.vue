@@ -2,7 +2,7 @@
 // A delivery card ("try it"): open the app already signed in, then Works / Not ok + note.
 // Thin on purpose — the link and the result rules live in utils/delivery-core.ts.
 import type { InboxCard } from '~/utils/inbox-core'
-import { deliveryOpenLink } from '~/utils/delivery-core'
+import { deliveryOpenLink, deliveryText } from '~/utils/delivery-core'
 
 const props = defineProps<{
   card: InboxCard
@@ -10,10 +10,21 @@ const props = defineProps<{
 }>()
 
 const openLink = computed(() => deliveryOpenLink(props.card))
+const text = computed(() => deliveryText(props.card))
 </script>
 
 <template>
   <CardsBody :card="card">
+    <div v-if="text.what" class="space-y-1">
+      <p class="text-xs font-semibold text-muted">What changed</p>
+      <p class="text-sm">{{ text.what }}</p>
+    </div>
+    <div v-if="text.steps.length" class="space-y-1">
+      <p class="text-xs font-semibold text-muted">How to check</p>
+      <ol class="list-decimal ps-5 text-sm space-y-0.5">
+        <li v-for="(s, idx) in text.steps" :key="idx">{{ s }}</li>
+      </ol>
+    </div>
     <UButton
       v-if="openLink"
       block
