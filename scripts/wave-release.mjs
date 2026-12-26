@@ -52,7 +52,6 @@ async function postHoldOnce({ github, context }, it, ref, doneNumber) {
  * #5203: the one-time question on a dependent (a blocker closed as not planned; since #5805 also
  * "nobody said yes yet"). Each kind of question has its own marker, so one never hides another.
  */
-export const ASK_MARKER = '<!-- can-start:blocker-not-planned -->'
 async function postAskOnce({ github, context }, it, decision) {
   const { owner, repo } = context.repo
   const marker = `<!-- can-start:${decision.reason} -->`
