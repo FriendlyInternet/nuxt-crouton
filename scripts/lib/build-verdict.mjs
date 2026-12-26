@@ -14,6 +14,7 @@
  *   ### Question          (only for needs-owner: ONE yes/no question)
  *   ### Outside review    (only when the outside reviewer has High findings, #4318)
  *   - Q1: fixed in <commit> — … | - Q1: not a problem because …
+ *   ### For the owner     (always; one plain sentence, see owner-ask.mjs OWNER_ASK_RULE — never required, #5817)
  *
  * Two layers, so a lenient model cannot wave a bad PR through:
  *  - `precheck(diff, ticket)` is DETERMINISTIC, read from `git diff -C --find-copies-harder`:
@@ -40,6 +41,7 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { OUTSIDE_REVIEW_WAIT_MIN } from './outside-review.mjs'
 import { okAsk } from './ok-ask.mjs'
+import { askParts, cleanAsk, missingAskWarning, statedAsk, withAskLine } from './owner-ask.mjs'
 
 export const REVIEW_MARKER = '<!-- build-review:v1 -->'
 export const MAX_ROUNDS = 2
@@ -124,7 +126,7 @@ export function parseVerdict(body) {
     const m = line.match(ANSWER)
     if (m) answers[m[1].toUpperCase()] = m[2].replace(/\*\*/g, '').trim()
   }
-  return { ok: errors.length === 0, errors, stated, items, answers, question: section(body, 'Question') }
+  return { ok: errors.length === 0, errors, stated, items, answers, question: section(body, 'Question'), ask: section(body, 'For the owner') }
 }
 
 /** PURE. Split a unified git diff into per-file facts. */
@@ -214,7 +216,13 @@ export function decide(diff, ticket, verdictBody, outside = NO_OUTSIDE) {
   else verdict = 'go'
   if (verdict === 'needs-owner' && !v.question) errors.push('needs-owner needs a Question section')
   if (errors.length) return { ok: false, errors }
-  return { ok: true, verdict, stated: v.stated, items, failed, question: v.question, overridden: Object.keys(floor), outside: seen }
+  // #5817: an overridden verdict is about something else than the reviewer's sentence, so drop it.
+  return { ok: true, verdict, stated: v.stated, items, failed, question: v.question, ask: statedAsk(v, verdict), overridden: Object.keys(floor), outside: seen }
+}
+
+/** PURE. Does this comment ask the owner something? (go waiting for `ok`, final no-go, needs-owner — #5817) */
+export function asksOwner(d, { round = 1, needsOk = false } = {}) {
+  return (d.verdict === 'go' && needsOk) || (d.verdict === 'no-go' && round >= MAX_ROUNDS) || d.verdict === 'needs-owner'
 }
 
 /** PURE. The one visible "Outside review" line (+ the seen-marker the merge check reads, #4318). */
@@ -245,14 +253,15 @@ export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk 
     ...(answered.length ? ['', 'Outside review answers:', ...answered] : []),
   ].join('\n')
   const reasons = d.failed.map((id) => `- ${ITEMS.find((r) => r.id === id).name.split(' (')[0]}: ${d.items[id].evidence}`).join('\n')
-  const head = {
+  const ask = askParts(d.ask, { asks: asksOwner(d, { round, needsOk }), hiddenAnyway: d.verdict === 'go' })
+  const head = withAskLine({
     go: '✅ **Build checked against its ticket** — nothing wrong found, safe to merge.\n**Next:** ' + (needsOk ? `${okAsk(effect)}.` : 'none.'),
     'no-go': final
       ? `🔴 **Build rejected twice** — ${d.failed.length} problem(s) remain. Held for you.\n${asIs}${okAgain ? `\n${okAgain}` : ''}`
       : `🔴 **Build sent back** (round ${round} of ${MAX_ROUNDS}) — ${d.failed.length} problem(s) found.\n**Worker:** fix these, then push again:\n${reasons}`,
     'needs-owner': `🔀 **Needs your call** — ${d.question}\n${asIs}`,
-  }[d.verdict]
-  return `${REVIEW_MARKER}\n${final ? `${FINAL_MARKER}\n` : ''}<!-- build-review-verdict:${d.verdict} -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review${model ? ` on \`${model}\`` : ''}_\n\n${head}\n${outsideLine(o)}\n\n<details><summary>Review checklist</summary>\n\n${lines}\n\n</details>\n`
+  }[d.verdict], ask.line)
+  return `${REVIEW_MARKER}\n${final ? `${FINAL_MARKER}\n` : ''}<!-- build-review-verdict:${d.verdict} -->\n${ask.hidden}> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review${model ? ` on \`${model}\`` : ''}_\n\n${head}\n${outsideLine(o)}\n\n<details><summary>Review checklist</summary>\n\n${lines}\n\n</details>\n`
 }
 
 /**
@@ -337,6 +346,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try { d = decide(readFileSync(diffFile, 'utf8'), readFileSync(ticketFile, 'utf8'), readFileSync(verdictFile, 'utf8'), outside) }
   catch (e) { console.error(e.message); writeErrors(e.message); process.exit(1) }
   if (!d.ok) { console.error(d.errors.join('\n')); writeErrors(d.errors.join('\n')) }
+  if (render && d.ok) {
+    const w = missingAskWarning(asksOwner(d, { round: Number(round) || 1, needsOk }), cleanAsk(d.ask))
+    if (w) console.error(w)
+  }
   console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '', okAgain: okAgain || '', needsOk, base }) : JSON.stringify(d))
   process.exit(d.ok ? 0 : 1)
 }
