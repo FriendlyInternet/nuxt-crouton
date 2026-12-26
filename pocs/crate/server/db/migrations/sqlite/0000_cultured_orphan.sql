@@ -1,74 +1,3 @@
-CREATE TABLE `crate_changes` (
-	`id` text PRIMARY KEY NOT NULL,
-	`teamId` text NOT NULL,
-	`owner` text NOT NULL,
-	`groupId` text NOT NULL,
-	`trackId` text NOT NULL,
-	`before` text,
-	`after` text,
-	`summary` text,
-	`undoOf` text,
-	`createdAt` integer NOT NULL,
-	`updatedAt` integer NOT NULL,
-	`createdBy` text NOT NULL,
-	`updatedBy` text NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE `crate_lookups` (
-	`id` text PRIMARY KEY NOT NULL,
-	`teamId` text NOT NULL,
-	`owner` text NOT NULL,
-	`trackId` text NOT NULL,
-	`fetchedAt` integer NOT NULL,
-	`results` text,
-	`createdAt` integer NOT NULL,
-	`updatedAt` integer NOT NULL,
-	`createdBy` text NOT NULL,
-	`updatedBy` text NOT NULL
-);
---> statement-breakpoint
-CREATE UNIQUE INDEX `crate_lookups_team_track_id_idx` ON `crate_lookups` (`teamId`,`trackId`);--> statement-breakpoint
-CREATE TABLE `crate_piles` (
-	`id` text PRIMARY KEY NOT NULL,
-	`teamId` text NOT NULL,
-	`owner` text NOT NULL,
-	`parentId` text,
-	`path` text NOT NULL,
-	`depth` integer NOT NULL,
-	`order` integer NOT NULL,
-	`name` text NOT NULL,
-	`createdAt` integer NOT NULL,
-	`updatedAt` integer NOT NULL,
-	`createdBy` text NOT NULL,
-	`updatedBy` text NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE `crate_tracks` (
-	`id` text PRIMARY KEY NOT NULL,
-	`teamId` text NOT NULL,
-	`owner` text NOT NULL,
-	`rekordboxId` text NOT NULL,
-	`name` text NOT NULL,
-	`artist` text,
-	`album` text,
-	`genre` text,
-	`year` integer,
-	`bpm` real,
-	`tonality` text,
-	`durationSec` integer,
-	`label` text,
-	`dateAdded` integer,
-	`location` text NOT NULL,
-	`audioPath` text,
-	`tags` text,
-	`originalComments` text,
-	`createdAt` integer NOT NULL,
-	`updatedAt` integer NOT NULL,
-	`createdBy` text NOT NULL,
-	`updatedBy` text NOT NULL
-);
---> statement-breakpoint
-CREATE UNIQUE INDEX `crate_tracks_team_rekordbox_id_idx` ON `crate_tracks` (`teamId`,`rekordboxId`);--> statement-breakpoint
 CREATE TABLE `account` (
 	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
@@ -97,6 +26,7 @@ CREATE TABLE `auth_email_log` (
 	`error` text,
 	`sentAt` integer,
 	`metadata` text,
+	`providerId` text,
 	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
@@ -104,6 +34,7 @@ CREATE INDEX `auth_email_log_org_idx` ON `auth_email_log` (`organizationId`);-->
 CREATE INDEX `auth_email_log_type_idx` ON `auth_email_log` (`emailType`);--> statement-breakpoint
 CREATE INDEX `auth_email_log_status_idx` ON `auth_email_log` (`status`);--> statement-breakpoint
 CREATE INDEX `auth_email_log_recipient_idx` ON `auth_email_log` (`recipientEmail`);--> statement-breakpoint
+CREATE INDEX `auth_email_log_provider_idx` ON `auth_email_log` (`providerId`);--> statement-breakpoint
 CREATE INDEX `auth_email_log_created_idx` ON `auth_email_log` (`createdAt`);--> statement-breakpoint
 CREATE TABLE `domain` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -118,10 +49,11 @@ CREATE TABLE `domain` (
 	FOREIGN KEY (`organizationId`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `domain_domain_unique` ON `domain` (`domain`);--> statement-breakpoint
 CREATE INDEX `domain_org_idx` ON `domain` (`organizationId`);--> statement-breakpoint
 CREATE INDEX `domain_domain_idx` ON `domain` (`domain`);--> statement-breakpoint
 CREATE INDEX `domain_status_idx` ON `domain` (`status`);--> statement-breakpoint
+CREATE UNIQUE INDEX `domain_org_domain_uniq` ON `domain` (`organizationId`,`domain`);--> statement-breakpoint
+CREATE UNIQUE INDEX `domain_verified_uniq` ON `domain` (`domain`) WHERE "domain"."status" = 'verified';--> statement-breakpoint
 CREATE TABLE `invitation` (
 	`id` text PRIMARY KEY NOT NULL,
 	`email` text NOT NULL,
@@ -139,6 +71,16 @@ CREATE TABLE `invitation` (
 CREATE INDEX `invitation_email_idx` ON `invitation` (`email`);--> statement-breakpoint
 CREATE INDEX `invitation_org_idx` ON `invitation` (`organizationId`);--> statement-breakpoint
 CREATE INDEX `invitation_status_idx` ON `invitation` (`status`);--> statement-breakpoint
+CREATE TABLE `jwks` (
+	`id` text PRIMARY KEY NOT NULL,
+	`publicKey` text NOT NULL,
+	`privateKey` text NOT NULL,
+	`createdAt` integer NOT NULL,
+	`expiresAt` integer,
+	`alg` text,
+	`crv` text
+);
+--> statement-breakpoint
 CREATE TABLE `member` (
 	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
@@ -152,6 +94,157 @@ CREATE TABLE `member` (
 CREATE INDEX `member_user_idx` ON `member` (`userId`);--> statement-breakpoint
 CREATE INDEX `member_org_idx` ON `member` (`organizationId`);--> statement-breakpoint
 CREATE INDEX `member_user_org_idx` ON `member` (`userId`,`organizationId`);--> statement-breakpoint
+CREATE TABLE `oauthAccessToken` (
+	`id` text PRIMARY KEY NOT NULL,
+	`token` text NOT NULL,
+	`clientId` text NOT NULL,
+	`sessionId` text,
+	`userId` text,
+	`referenceId` text,
+	`authorizationCodeId` text,
+	`resources` text,
+	`requestedUserInfoClaims` text,
+	`refreshId` text,
+	`expiresAt` integer NOT NULL,
+	`createdAt` integer NOT NULL,
+	`revoked` integer,
+	`confirmation` text,
+	`scopes` text NOT NULL,
+	FOREIGN KEY (`clientId`) REFERENCES `oauthClient`(`clientId`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`sessionId`) REFERENCES `session`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`userId`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`refreshId`) REFERENCES `oauthRefreshToken`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `oauthAccessToken_token_unique` ON `oauthAccessToken` (`token`);--> statement-breakpoint
+CREATE INDEX `oauth_access_token_client_idx` ON `oauthAccessToken` (`clientId`);--> statement-breakpoint
+CREATE INDEX `oauth_access_token_session_idx` ON `oauthAccessToken` (`sessionId`);--> statement-breakpoint
+CREATE INDEX `oauth_access_token_user_idx` ON `oauthAccessToken` (`userId`);--> statement-breakpoint
+CREATE INDEX `oauth_access_token_code_idx` ON `oauthAccessToken` (`authorizationCodeId`);--> statement-breakpoint
+CREATE INDEX `oauth_access_token_refresh_idx` ON `oauthAccessToken` (`refreshId`);--> statement-breakpoint
+CREATE TABLE `oauthClient` (
+	`id` text PRIMARY KEY NOT NULL,
+	`clientId` text NOT NULL,
+	`clientSecret` text,
+	`clientDiscoveryId` text,
+	`disabled` integer DEFAULT false,
+	`skipConsent` integer,
+	`enableEndSession` integer,
+	`subjectType` text,
+	`scopes` text,
+	`clientCredentialsScopes` text,
+	`userId` text,
+	`createdAt` integer,
+	`updatedAt` integer,
+	`name` text,
+	`uri` text,
+	`icon` text,
+	`contacts` text,
+	`tos` text,
+	`policy` text,
+	`softwareId` text,
+	`softwareVersion` text,
+	`softwareStatement` text,
+	`redirectUris` text NOT NULL,
+	`postLogoutRedirectUris` text,
+	`backchannelLogoutUri` text,
+	`backchannelLogoutSessionRequired` integer,
+	`tokenEndpointAuthMethod` text,
+	`applicationType` text,
+	`jwks` text,
+	`jwksUri` text,
+	`grantTypes` text,
+	`responseTypes` text,
+	`requirePKCE` integer,
+	`dpopBoundAccessTokens` integer DEFAULT false,
+	`referenceId` text,
+	`metadata` text,
+	FOREIGN KEY (`userId`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `oauthClient_clientId_unique` ON `oauthClient` (`clientId`);--> statement-breakpoint
+CREATE INDEX `oauth_client_user_idx` ON `oauthClient` (`userId`);--> statement-breakpoint
+CREATE TABLE `oauthClientAssertion` (
+	`id` text PRIMARY KEY NOT NULL,
+	`expiresAt` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `oauthClientResource` (
+	`id` text PRIMARY KEY NOT NULL,
+	`clientId` text NOT NULL,
+	`resourceId` text NOT NULL,
+	`metadata` text,
+	`createdAt` integer,
+	FOREIGN KEY (`clientId`) REFERENCES `oauthClient`(`clientId`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`resourceId`) REFERENCES `oauthResource`(`identifier`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `oauth_client_resource_unique_idx` ON `oauthClientResource` (`clientId`,`resourceId`);--> statement-breakpoint
+CREATE INDEX `oauth_client_resource_resource_idx` ON `oauthClientResource` (`resourceId`);--> statement-breakpoint
+CREATE TABLE `oauthConsent` (
+	`id` text PRIMARY KEY NOT NULL,
+	`clientId` text NOT NULL,
+	`userId` text,
+	`referenceId` text,
+	`resources` text,
+	`requestedUserInfoClaims` text,
+	`scopes` text NOT NULL,
+	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
+	FOREIGN KEY (`clientId`) REFERENCES `oauthClient`(`clientId`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`userId`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `oauth_consent_client_idx` ON `oauthConsent` (`clientId`);--> statement-breakpoint
+CREATE INDEX `oauth_consent_user_idx` ON `oauthConsent` (`userId`);--> statement-breakpoint
+CREATE TABLE `oauthRefreshToken` (
+	`id` text PRIMARY KEY NOT NULL,
+	`token` text NOT NULL,
+	`clientId` text NOT NULL,
+	`sessionId` text,
+	`userId` text NOT NULL,
+	`referenceId` text,
+	`authorizationCodeId` text,
+	`resources` text,
+	`requestedUserInfoClaims` text,
+	`expiresAt` integer NOT NULL,
+	`createdAt` integer NOT NULL,
+	`revoked` integer,
+	`rotatedAt` integer,
+	`rotationReplayResponse` text,
+	`rotationReplayExpiresAt` integer,
+	`authTime` integer,
+	`confirmation` text,
+	`scopes` text NOT NULL,
+	FOREIGN KEY (`clientId`) REFERENCES `oauthClient`(`clientId`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`sessionId`) REFERENCES `session`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`userId`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `oauthRefreshToken_token_unique` ON `oauthRefreshToken` (`token`);--> statement-breakpoint
+CREATE INDEX `oauth_refresh_token_client_idx` ON `oauthRefreshToken` (`clientId`);--> statement-breakpoint
+CREATE INDEX `oauth_refresh_token_session_idx` ON `oauthRefreshToken` (`sessionId`);--> statement-breakpoint
+CREATE INDEX `oauth_refresh_token_user_idx` ON `oauthRefreshToken` (`userId`);--> statement-breakpoint
+CREATE INDEX `oauth_refresh_token_code_idx` ON `oauthRefreshToken` (`authorizationCodeId`);--> statement-breakpoint
+CREATE TABLE `oauthResource` (
+	`id` text PRIMARY KEY NOT NULL,
+	`identifier` text NOT NULL,
+	`name` text NOT NULL,
+	`accessTokenTtl` integer,
+	`refreshTokenTtl` integer,
+	`signingAlgorithm` text,
+	`signingKeyId` text,
+	`allowedScopes` text,
+	`customClaims` text,
+	`dpopBoundAccessTokensRequired` integer DEFAULT false,
+	`disabled` integer DEFAULT false,
+	`createdAt` integer,
+	`updatedAt` integer,
+	`policyVersion` integer DEFAULT 1,
+	`metadata` text
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `oauthResource_identifier_unique` ON `oauthResource` (`identifier`);--> statement-breakpoint
 CREATE TABLE `organization` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,
@@ -169,6 +262,19 @@ CREATE INDEX `organization_slug_idx` ON `organization` (`slug`);--> statement-br
 CREATE INDEX `organization_owner_idx` ON `organization` (`ownerId`);--> statement-breakpoint
 CREATE INDEX `organization_default_idx` ON `organization` (`isDefault`);--> statement-breakpoint
 CREATE INDEX `organization_personal_idx` ON `organization` (`personal`);--> statement-breakpoint
+CREATE TABLE `organizationRole` (
+	`id` text PRIMARY KEY NOT NULL,
+	`organizationId` text NOT NULL,
+	`role` text NOT NULL,
+	`permission` text NOT NULL,
+	`createdAt` integer NOT NULL,
+	`updatedAt` integer,
+	`removedActions` text,
+	FOREIGN KEY (`organizationId`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `organizationRole_organizationId_idx` ON `organizationRole` (`organizationId`);--> statement-breakpoint
+CREATE INDEX `organizationRole_role_idx` ON `organizationRole` (`role`);--> statement-breakpoint
 CREATE TABLE `passkey` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text,
@@ -187,6 +293,14 @@ CREATE TABLE `passkey` (
 CREATE UNIQUE INDEX `passkey_credentialID_unique` ON `passkey` (`credentialID`);--> statement-breakpoint
 CREATE INDEX `passkey_user_idx` ON `passkey` (`userId`);--> statement-breakpoint
 CREATE INDEX `passkey_credential_idx` ON `passkey` (`credentialID`);--> statement-breakpoint
+CREATE TABLE `rateLimit` (
+	`id` text PRIMARY KEY NOT NULL,
+	`key` text NOT NULL,
+	`count` integer NOT NULL,
+	`lastRequest` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `rateLimit_key_unique` ON `rateLimit` (`key`);--> statement-breakpoint
 CREATE TABLE `scopedAccessGrant` (
 	`id` text PRIMARY KEY NOT NULL,
 	`organizationId` text NOT NULL,
@@ -370,4 +484,16 @@ CREATE TABLE `crouton_redirects` (
 	`updatedBy` text NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `crouton_redirects_team_from_path_idx` ON `crouton_redirects` (`teamId`,`fromPath`);
+CREATE UNIQUE INDEX `crouton_redirects_team_from_path_idx` ON `crouton_redirects` (`teamId`,`fromPath`);--> statement-breakpoint
+CREATE TABLE `layout_configs` (
+	`id` text NOT NULL,
+	`teamId` text NOT NULL,
+	`name` text NOT NULL,
+	`renderer` text NOT NULL,
+	`tree` text,
+	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
+	PRIMARY KEY(`teamId`, `id`)
+);
+--> statement-breakpoint
+CREATE INDEX `layout_configs_team_idx` ON `layout_configs` (`teamId`);
