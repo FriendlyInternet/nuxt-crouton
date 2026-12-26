@@ -1,0 +1,77 @@
+{
+  "epic": 5703,
+  "runs": 33,
+  "epicRuns": 8,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51678358906",
+      "workflow": "decompose-on-issue-pidev.yml",
+      "stage": "decompose",
+      "child": 5704
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51791737973",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 5749
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 5704,
+      "runs": 5,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 1
+    },
+    {
+      "issue": 5706,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5744,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    },
+    {
+      "issue": 5749,
+      "runs": 7,
+      "planRounds": 0,
+      "buildRounds": 2,
+      "revises": 2,
+      "silent": 1
+    },
+    {
+      "issue": 5777,
+      "runs": 5,
+      "planRounds": 2,
+      "buildRounds": 0,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": 43.7,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 6,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5703#issuecomment-8048106847",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5704#issuecomment-8048271659",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5706#issuecomment-8060678027",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5744#issuecomment-8063294470",
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5777#issuecomment-8098082279",
+      "https://github.com/FriendlyInternet/nuxt-crouton/pull/5754#issuecomment-8065277767"
+    ]
+  },
+  "stepLine": "5 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51987136253",
+  "stored_at": "2026-12-26T18:13:19.191Z"
+}
