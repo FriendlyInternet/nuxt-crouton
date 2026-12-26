@@ -1,5 +1,13 @@
 # @fyit/crouton-core
 
+## 1.0.0
+
+### Patch Changes
+
+- @fyit/crouton-admin@1.0.0
+- @fyit/crouton-auth@1.0.0
+- @fyit/crouton-i18n@1.0.0
+
 ## 0.2.4
 
 ### Patch Changes
