@@ -3,8 +3,10 @@
 // Brussels day headers. `search`, `area` and `showChores` live on the page so they survive switching tabs.
 import { groupByDay } from '~/utils/dashboard'
 import type { ChangelogRow } from '~/utils/dashboard'
+import type { ReadAtRecord } from '~~/shared/read-at'
 
-const props = defineProps<{ error?: string | null, pending: boolean, areas: string[], rows: ChangelogRow[] }>()
+// `readAt` = when GitHub was read (ReadAt.vue); a GitHub error shows in that line, not as a box.
+const props = defineProps<{ pending: boolean, areas: string[], rows: ChangelogRow[], readAt?: ReadAtRecord | null }>()
 const search = defineModel<string>('search', { default: '' })
 const area = defineModel<string | null>('area', { default: null })
 const showChores = defineModel<boolean>('showChores', { default: false })
@@ -22,11 +24,12 @@ function toggle(n: number) {
 
 <template>
   <div class="space-y-4 py-4">
+    <ReadAt :read-at="readAt" />
     <UInput v-model="search" icon="i-lucide-search" placeholder="Search changes" class="w-full" aria-label="Search changes" />
     <DashboardChipFilter v-if="areas.length" v-model="area" :options="areas" />
     <USwitch v-model="showChores" label="Show chores" size="sm" />
 
-    <DashboardLoadState :error="error" :pending="pending" :empty="rows.length ? null : 'No changes yet.'" />
+    <DashboardLoadState :pending="pending" :empty="rows.length ? null : 'No changes yet.'" />
 
     <section v-for="g in groups" :key="g.day" class="space-y-1">
       <h3 class="px-1 pt-2 text-xs font-medium text-muted">
