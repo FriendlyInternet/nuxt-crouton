@@ -170,11 +170,13 @@ function handleDelete() {
   mode.value = 'view'
 }
 
-function handleCancel() {
-  if (mode.value === 'create') {
+// Leaving create mode (a new item's ✕) asks the guards too (#5775); outside create mode: false, nothing asked.
+function handleCancel(): Promise<boolean> {
+  if (mode.value !== 'create') return Promise.resolve(false)
+  return guards.request(() => {
     mode.value = 'view'
     selectedId.value = null
-  }
+  })
 }
 
 // Show content panel?

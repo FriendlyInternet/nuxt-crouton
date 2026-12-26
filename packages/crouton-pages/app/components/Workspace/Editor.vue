@@ -4,7 +4,7 @@ import { useLiveCopy } from '../../composables/useLiveCopy'
 import { canRestorePage, throwAwayAction } from '../../utils/live-copy'
 import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
-import { listPageUnsavedChanges, pageLeaveHasChanges, unsavedContentLocales } from '../../utils/page-unsaved'
+import { emitsSaveAfterSubmit, listPageUnsavedChanges, pageLeaveHasChanges, submitForLeave, unsavedContentLocales } from '../../utils/page-unsaved'
 import { livePagePreview } from '../../utils/page-preview'
 import { historyLineChanges } from '../../utils/page-history'
 import { collabContentForSave, planLiveCopyFill, savedForCompare } from '../../utils/live-copy-html'
@@ -69,7 +69,7 @@ const showAiGenerator = ref(false)
 const {
   state, action, isLoading, isSaving, loadError,
   reset: resetRecord, load: loadRecord, save: saveRecord, remove: removeRecord, savedContent,
-  isSettingsUnsaved, restoreSettings, savedSettings, restoreContent, savedContents,
+  isSettingsUnsaved, isNewPageChanged, restoreSettings, savedSettings, restoreContent, savedContents,
 } = usePageRecord(
   { pageId: () => props.pageId, defaultParentId: () => props.defaultParentId, fallbackLocale: () => locale.value },
   usePageRecordDeps(() => getCurrentUser().name),
@@ -300,6 +300,9 @@ const isBinderPage = computed(() => selectedPageType.value?.fullId === 'pages:co
 
 // Form submission
 async function handleSubmit() {
+  // Decided before the save (#5775): the leave guard's save on a new page creates it without
+  // emitting `save`, so the layout doesn't open it and the person goes where they tapped.
+  const shouldEmit = emitsSaveAfterSubmit({ fromLeaveGuard: submittingForLeave, isNew: action.value !== 'update' })
   // Live collab fragments (locale → TipTap JSON) win over the form's content while the
   // block editor is open; the record takes them as plain data.
   // Nothing while the live copy is held (#5660): Save keeps the stored text.
@@ -320,7 +323,7 @@ async function handleSubmit() {
   // Optional calls: without crouton-events the History component is a stub with no refresh.
   historyRef.value?.refresh?.()
   setTimeout(() => historyRef.value?.refresh?.(), 1000)
-  emit('save', result.page)
+  if (shouldEmit) emit('save', result.page)
 }
 
 // Delete handler — confirmation is the two-step "Delete? → confirm" in the
@@ -489,17 +492,24 @@ const currentTitle = computed(() => {
   return tr?.[editingLocale.value]?.title || ''
 })
 
-// Ask before leaving a saved page with unsaved changes (#5740) — only inside
-// CroutonWorkspaceLayout (the public drawer gets null). Co-edited text doesn't count.
+// Ask before leaving a saved page with unsaved changes (#5740), or a new page once anything
+// was typed (#5775) — only inside CroutonWorkspaceLayout (the public drawer gets null).
+// Co-edited text doesn't count on a saved page.
 const leaveHasChanges = computed(() => pageLeaveHasChanges({
   isNew: action.value !== 'update',
+  newPageChanged: isNewPageChanged.value,
   settingsUnsaved: isSettingsUnsaved.value,
   contentUnsaved: isContentUnsaved.value,
   coEditing: !!collabLocalizedContent,
 }))
+// True only while the leave guard's save runs (#5775); the Save buttons never set it.
+let submittingForLeave = false
 useWorkspaceLeaveGuard({
   hasChanges: leaveHasChanges,
-  save: () => formRef.value?.submit() ?? Promise.resolve(),
+  save: () => submitForLeave({
+    setFlag: (v) => { submittingForLeave = v },
+    submit: () => formRef.value?.submit() ?? Promise.resolve(),
+  }),
   label: () => currentTitle.value || t('pages.untitled'),
 })
 
