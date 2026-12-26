@@ -44,6 +44,9 @@ go | no-go | needs-owner
 (only when the outside reviewer has High findings: one line each)
 - Q1: fixed in <commit> — what fixed it
 - Q2: not a problem because <reason>
+### For the owner
+(Always write this section, whatever the verdict. go: `Merge: …`. no-go or needs-owner: `Choose: …`.)
+One plain sentence for the owner, who reads it on a phone and has not seen this ticket: what it is about and what he has to do. Start with the kind of action and a colon (Test, Merge, Choose, Look, Do). At most 160 characters, no ticket numbers, no file names, no pipeline words.
 
 Indent every list line under its rubric line; never start a list line at column 0 with a number.
 
