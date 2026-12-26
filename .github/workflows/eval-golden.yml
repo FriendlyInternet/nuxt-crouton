@@ -225,6 +225,10 @@ jobs:
     name: score (${{ matrix.task }} #${{ matrix.run }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # why: in a container job GitHub's default shell is sh, and the Score step uses bash arrays (#5773)
+    defaults:
+      run:
+        shell: bash
     # small-crud runs the browser tests in the version-matched Playwright image, like e2e.yml.
     container: ${{ matrix.task == 'small-crud' && 'mcr.microsoft.com/playwright:v1.64.0-jammy' || '' }}
     strategy:
