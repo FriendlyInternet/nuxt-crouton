@@ -87,7 +87,6 @@ const bookingsBesideCalendar = split('bookings-list', 'calendar')
 
 const badLayouts: Array<[string, unknown]> = [
   ['an unknown block id', { renderer: 'panes', root: { type: 'leaf', blockId: 'nope' } }],
-  ['four calendars in one row (not viable at 1280)', split('calendar', 'calendar', 'calendar', 'calendar')],
   ['an object that is not a layout', { hello: 'world' }],
   ['a string', 'calendar next to map']
 ]
@@ -152,7 +151,7 @@ describe('#5617 — a paneBlock layout in edit_page / create_page is checked lik
   })
 
   // covers: T4
-  it('a layout already on the page is changed in place with edit_page replace, with add_layout\'s warnings', async () => {
+  it('a layout already on the page is changed in place with edit_page replace, with add_layout\'s notes', async () => {
     const { deps, rooms } = makeDeps()
     await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 1, layout: calendarBesideBookings }, deps)
     const res = await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'replace', index: 1, blocks: [pane(bookingsBesideCalendar, { height: 600 })] }, deps)
@@ -164,20 +163,22 @@ describe('#5617 — a paneBlock layout in edit_page / create_page is checked lik
     expect(live.content[1]!.attrs?.height).toBe(600)
     const layout = live.content[1]!.attrs?.layout as { root: { children: Array<{ blockId: string }> } }
     expect(layout.root.children.map(c => c.blockId)).toEqual(['bookings-list', 'calendar'])
-    const expected = checkLayoutForPlacement(bookingsBesideCalendar, registry).warnings
+    const expected = checkLayoutForPlacement(bookingsBesideCalendar, registry).notes
     expect(expected.length).toBeGreaterThan(0)
-    expect(json(res).warnings).toEqual(expected)
+    expect(json(res).notes).toEqual(expected)
+    expect('warnings' in json(res)).toBe(false)
   })
 
   // covers: T5
-  it('create_page stores the cleaned tree and returns the warnings', async () => {
+  it('create_page stores the cleaned tree and returns the notes', async () => {
     const { deps } = makeDeps()
     const res = await createPageTool(ctxA, { team: A, locale: 'fr', title: 'X', slug: 'x', blocks: [pane(calendarBesideBookings)] }, deps)
     expect(res.isError).toBeUndefined()
     const check = checkLayoutForPlacement(calendarBesideBookings, registry)
     const sent = (deps.pages.createPageForMcp as any).mock.calls[0][2].blocks
     expect(sent[0].attrs.layout).toEqual(check.tree)
-    expect(json(res).warnings.length).toBeGreaterThan(0)
+    expect(json(res).notes).toEqual(check.notes)
+    expect(json(res).notes.length).toBeGreaterThan(0)
   })
 
   // covers: T6
@@ -186,6 +187,63 @@ describe('#5617 — a paneBlock layout in edit_page / create_page is checked lik
     const res = await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [para('hi')] }, deps)
     expect(res.isError).toBeUndefined()
     expect('warnings' in json(res)).toBe(false)
+    expect('notes' in json(res)).toBe(false)
     expect(checkLayout).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * #5821 T5 — the check follows the page: it refuses only a non-layout or an unknown
+ * block; `warnings` (what the page ignores) and `notes` (rows that go below each
+ * other) travel back from add_layout, edit_page and create_page.
+ */
+describe('#5821 — warnings and notes travel back from the layout tools', () => {
+  // A misspelt button name (a warning) on two blocks that stack at 768 and 375 (notes).
+  const both = { ...calendarBesideBookings, breakpoints: [{ minWidth: 0, buttons: ['chrat'] }] }
+  const lone = { renderer: 'panes', root: { type: 'leaf', blockId: 'calendar' } }
+  const expected = () => checkLayoutForPlacement(both, registry)
+
+  it('the real check gives this layout both', () => {
+    expect(expected().ok).toBe(true)
+    expect(expected().warnings).toEqual(['buttons at 0px: "chrat" is not in this layout — the page ignores it'])
+    expect(expected().notes).toHaveLength(2)
+  })
+
+  it('add_layout places it and returns warnings and notes; with no notes there is no notes key', async () => {
+    const { deps, rooms } = makeDeps()
+    const res = await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 0, layout: both }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(json(res)).toMatchObject({ warnings: expected().warnings, notes: expected().notes })
+    expect(liveDoc(rooms).content[0]!.type).toBe('paneBlock')
+    const alone = json(await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 0, layout: lone }, deps))
+    expect(alone.warnings).toEqual([])
+    expect('notes' in alone).toBe(false)
+  })
+
+  it('edit_page places it and returns warnings and notes; with none, neither key', async () => {
+    const { deps, rooms } = makeDeps()
+    const res = await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [pane(both)] }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(json(res)).toMatchObject({ warnings: expected().warnings, notes: expected().notes })
+    expect(liveDoc(rooms).content[0]!.type).toBe('paneBlock')
+    const alone = json(await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [pane(lone)] }, deps))
+    expect('warnings' in alone).toBe(false)
+    expect('notes' in alone).toBe(false)
+  })
+
+  it('create_page creates it and returns warnings and notes', async () => {
+    const { deps } = makeDeps()
+    const res = await createPageTool(ctxA, { team: A, locale: 'fr', title: 'X', slug: 'x', blocks: [pane(both)] }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(json(res)).toMatchObject({ warnings: expected().warnings, notes: expected().notes })
+    expect(deps.pages.createPageForMcp).toHaveBeenCalledTimes(1)
+  })
+
+  it('four calendars in one row are placed, not refused', async () => {
+    const { deps, rooms } = makeDeps()
+    const res = await editPageTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', action: 'insert', index: 0, blocks: [pane(split('calendar', 'calendar', 'calendar', 'calendar'))] }, deps)
+    expect(res.isError).toBeUndefined()
+    expect(json(res).notes).toHaveLength(3)
+    expect(liveDoc(rooms).content[0]!.type).toBe('paneBlock')
   })
 })

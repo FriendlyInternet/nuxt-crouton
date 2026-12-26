@@ -36,7 +36,7 @@ const deps = vi.hoisted(() => {
       pages: { listTeamPagesForMcp: spy('listTeamPagesForMcp'), getStoredPageContentForMcp: spy('getStoredPageContentForMcp'), createPageForMcp: spy('createPageForMcp'), setHomePageForMcp: spy('setHomePageForMcp'), updatePageSettingsForMcp: spy('updatePageSettingsForMcp'), movePageForMcp: spy('movePageForMcp'), savePageContentForMcp: spy('savePageContentForMcp') },
       room: { readCollabRoomDoc: spy('readCollabRoomDoc'), updateCollabRoomDoc: spy('updateCollabRoomDoc') },
       registry: {},
-      checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [] }),
+      checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [], notes: [] }),
       defaultLocale: 'en',
       pageTypes: ['pages:regular']
     }),

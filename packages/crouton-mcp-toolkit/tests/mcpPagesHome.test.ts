@@ -56,7 +56,7 @@ function makeDeps() {
       updateCollabRoomDoc: vi.fn(async () => ({ doc: null, error: 'unused' }))
     },
     registry: {},
-    checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [] }),
+    checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [], notes: [] }),
     defaultLocale: 'en',
     pageTypes: ['pages:regular']
   }
