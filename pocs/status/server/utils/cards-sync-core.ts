@@ -540,6 +540,14 @@ export function forHumans(body: string | null | undefined): string | null {
   return text || null
 }
 
+/** The first non-empty line of the `… For humans` text, trimmed, ≤280 chars. No section → null (#5816). */
+export function whatChanged(body: string | null | undefined): string | null {
+  const text = forHumans(body)
+  if (!text) return null
+  const line = text.split(/\r?\n/).map(l => l.trim()).find(l => l !== '')
+  return line ? line.slice(0, 280) : null
+}
+
 /** The first `Packages-approved:` line outside fences and code spans, prefix removed (copy of collectApprovalLines). */
 export function approvalLine(...bodies: Array<string | null | undefined>): string | null {
   for (const b of bodies) {
@@ -950,6 +958,8 @@ function deliveryAsk(i: SyncItem): Ask {
   const app = appFromLabels(i.labels)
   const payload: Record<string, unknown> = { steps, to: extractTargetPath(steps) }
   if (app) payload.app = app
+  const what = whatChanged(i.body)
+  if (what) payload.what = what
   const ch = i.epicPr ? changesFromFiles(i.epicPr.files) : null
   if (ch && i.epicPr) payload.changes = { ...ch, pr: i.epicPr.number, prCount: i.epicPr.count }
   return { ...base(i), kind: 'delivery', sourceCommentId: askedAt, ask: 'Try it, then reply ok or not ok.', payload, askedAt }

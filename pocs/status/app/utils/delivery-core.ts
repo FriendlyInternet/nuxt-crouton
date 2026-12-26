@@ -19,6 +19,18 @@ export function deliveryOpenLink(card: Pick<InboxCard, 'payload' | 'sourceNumber
   return loginHrefFor({ app, number: card.sourceNumber, title: card.title, steps: strings(card.payload?.steps), to })
 }
 
+/**
+ * The text a delivery card prints (#5816): `what` = payload.what when it is a non-empty string,
+ * `steps` = payload.steps strings with empty ones dropped. A null payload → nothing to print.
+ */
+export function deliveryText(card: Pick<InboxCard, 'payload'>): { what: string | null, steps: string[] } {
+  const what = card.payload?.what
+  return {
+    what: typeof what === 'string' && what.trim() ? what : null,
+    steps: strings(card.payload?.steps).filter(s => s.trim() !== '')
+  }
+}
+
 /** Error text for a result that must not be sent, or null when it is fine. */
 export function validateDelivery(verdict: unknown, note: unknown): string | null {
   if (verdict !== 'works' && verdict !== 'not-ok') return 'Pick Works or Not ok.'

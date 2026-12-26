@@ -10,6 +10,7 @@
  *   ### Rubric
  *   - 1: PASS|FAIL — one line of evidence        (ids: 1 1b 2 3 4 5 6 7 8 9)
  *   ### Question          (only for needs-owner: ONE yes/no question)
+ *   ### For the owner     (only for no-go and needs-owner; never required, #5817)
  *
  * Items 8 (rule stated and tested) and 9 (contradicts the record) are judged by the reviewer alone.
  * Item 7 is "no owner decision needed": PASS = none needed, FAIL = the owner must decide.
@@ -28,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import { parsePlan } from './plan-shape.mjs'
 import { recordMarker } from './reply-record.mjs'
 import { MOCKUP_MISSING_QUESTION } from './signoff-route.mjs'
+import { MOCKUP_MISSING_ASK, SIGNOFF_ASK, askParts, cleanAsk, missingAskWarning, statedAsk, withAskLine } from './owner-ask.mjs'
 
 export const REVIEW_MARKER = '<!-- plan-review:v1 -->'
 export const RUBRIC = [
@@ -66,7 +68,7 @@ export function parseVerdict(body) {
     else if (!items[id].evidence) errors.push(`rubric item ${id} has no evidence`)
   }
   const question = section(body, 'Question')
-  return { ok: errors.length === 0, errors, stated, items, question }
+  return { ok: errors.length === 0, errors, stated, items, question, ask: section(body, 'For the owner') }
 }
 
 /** PURE. Deterministic floor from the plan text alone. Returns { id: {pass, evidence} } for failures only. */
@@ -122,18 +124,19 @@ export function decide(planBody, verdictBody, { mockup = 'none' } = {}) {
   if (mockup === 'missing') {
     const notes = planNotes(planBody)
     if (v.question) notes['7'] = `reviewer also asked: ${v.question.replace(/\s+/g, ' ').trim()}`
-    return { ok: true, verdict: 'needs-owner', stated: v.stated, items, failed, question: MOCKUP_MISSING_QUESTION, overridden: Object.keys(floor), notes }
+    return { ok: true, verdict: 'needs-owner', stated: v.stated, items, failed, question: MOCKUP_MISSING_QUESTION, ask: MOCKUP_MISSING_ASK, overridden: Object.keys(floor), notes }
   }
   // A pending design sign-off is a hold, never a pass or a rejection (#3238).
   if (pendingSignoff(planBody)) {
-    return { ok: true, verdict: 'needs-owner', stated: v.stated, items, failed, question: SIGNOFF_QUESTION, overridden: Object.keys(floor), notes: planNotes(planBody) }
+    return { ok: true, verdict: 'needs-owner', stated: v.stated, items, failed, question: SIGNOFF_QUESTION, ask: SIGNOFF_ASK, overridden: Object.keys(floor), notes: planNotes(planBody) }
   }
   if (v.stated === 'go' && verdict !== 'go' && !Object.keys(floor).length) {
     errors.push(`reviewer said go but its own rubric fails: ${failed.join(', ')}`)
   }
   if (verdict === 'needs-owner' && !v.question) errors.push('needs-owner needs a Question section')
   if (errors.length) return { ok: false, errors }
-  return { ok: true, verdict, stated: v.stated, items, failed, question: v.question, overridden: Object.keys(floor), notes: planNotes(planBody) }
+  // #5817: an overridden verdict is about something else than the reviewer's sentence, so drop it.
+  return { ok: true, verdict, stated: v.stated, items, failed, question: v.question, ask: statedAsk(v, verdict), overridden: Object.keys(floor), notes: planNotes(planBody) }
 }
 
 export const MAX_ROUNDS = 3
@@ -151,19 +154,25 @@ export function holdOrRetry({ round, failedChecks = [] }) {
 export const QUESTION_RECORD = (question) => ({ kind: 'plan-question', question, accepts: ['ok', 'other'], starts: { ok: 'replan-with-yes', other: 'replan-with-feedback' } })
 export const REJECTED_RECORD = { kind: 'plan-rejected', question: 'override the plan review?', accepts: ['ok: <reason>', 'approval', 'other'], starts: { 'ok: <reason>': 'approve-plan', approval: 'plan-needs-reason', other: 'replan-with-feedback' } }
 
+/** PURE. Does this comment ask the owner something? (needs-owner, or a no-go that is held — #5817) */
+export function asksOwner(d, { round = 1 } = {}) {
+  return d.verdict === 'needs-owner' || (d.verdict === 'no-go' && holdOrRetry({ round, failedChecks: d.failed }) === 'hold')
+}
+
 /** PURE. The typed-brief comment (plain language, depth collapsed). */
 export function renderComment(d, { round = 1, model = '' } = {}) {
   const final = d.verdict === 'no-go' && holdOrRetry({ round, failedChecks: d.failed }) === 'hold'
+  const ask = askParts(d.ask, { asks: asksOwner(d, { round }) })
   const lines = RUBRIC.map((r) => `- ${d.items[r.id].pass ? '✅' : '❌'} **${r.id}. ${r.name}** — ${d.items[r.id].evidence}${d.notes?.[r.id] ? `\n  - _Declared:_ ${d.notes[r.id]}` : ''}`).join('\n')
-  const head = {
+  const head = withAskLine({
     go: '✅ **Plan approved** — safe to build from it.\n**Next:** none, the build can start.',
     'no-go': final
       ? `🔴 **Plan rejected after ${round} round${round === 1 ? '' : 's'}** — the planner could not fix ${d.failed.filter((i) => i !== '7').length} check(s). Held for you.\n**Needs:** answer — reply with guidance on how the plan should change.`
       : `🔴 **Plan sent back** (round ${round} of ${MAX_ROUNDS}) — ${d.failed.filter((i) => i !== '7').length} check(s) failed. The planner is re-run with these reasons.`,
     'needs-owner': `🔀 **Needs your call** — ${d.question}\n**Needs:** answer`,
-  }[d.verdict]
+  }[d.verdict], ask.line)
   const record = d.verdict === 'needs-owner' ? QUESTION_RECORD(d.question) : final ? REJECTED_RECORD : null
-  return `${REVIEW_MARKER}\n<!-- plan-review-verdict:${d.verdict} -->\n${record ? recordMarker(record) + '\n' : ''}> 🤖 **pi.dev harness** · agent pipeline (CI) · _plan review${model ? ` on \`${model}\`` : ''}_\n\n${head}\n\n<details><summary>Review checklist</summary>\n\n${lines}\n\n</details>\n`
+  return `${REVIEW_MARKER}\n<!-- plan-review-verdict:${d.verdict} -->\n${record ? recordMarker(record) + '\n' : ''}${ask.hidden}> 🤖 **pi.dev harness** · agent pipeline (CI) · _plan review${model ? ` on \`${model}\`` : ''}_\n\n${head}\n\n<details><summary>Review checklist</summary>\n\n${lines}\n\n</details>\n`
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -183,6 +192,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!d.ok || d.verdict !== 'no-go') { console.error('route needs a no-go decision'); process.exit(1) }
     console.log(holdOrRetry({ round: Number(round) || 1, failedChecks: d.failed }))
     process.exit(0)
+  }
+  if (render && d.ok) {
+    const w = missingAskWarning(asksOwner(d, { round: Number(round) || 1 }), cleanAsk(d.ask))
+    if (w) console.error(w)
   }
   console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '' }) : JSON.stringify(d))
   process.exit(d.ok ? 0 : 1)

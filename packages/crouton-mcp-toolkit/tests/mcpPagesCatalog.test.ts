@@ -93,7 +93,7 @@ function makeDeps(catalog: PageCatalog, pageTypes: string[]) {
       })
     },
     registry: {},
-    checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [] }),
+    checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [], notes: [] }),
     defaultLocale: 'en',
     pageTypes,
     catalog

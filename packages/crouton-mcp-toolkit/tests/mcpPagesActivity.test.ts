@@ -218,7 +218,7 @@ function makeDeps() {
     },
     activity,
     registry: {},
-    checkLayout: () => ({ ok: true, tree: { type: 'block', id: 'x' }, errors: [], warnings: [] }),
+    checkLayout: () => ({ ok: true, tree: { type: 'block', id: 'x' }, errors: [], warnings: [], notes: [] }),
     defaultLocale: 'en',
     pageTypes: ['pages:regular']
   }

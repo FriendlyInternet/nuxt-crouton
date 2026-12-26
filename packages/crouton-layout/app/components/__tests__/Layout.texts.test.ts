@@ -63,13 +63,13 @@ const blocks: CroutonLayoutBlockRegistry = {
   a: { id: 'a', name: 'A', description: '', icon: '', component: 'TestBlock' },
 }
 
-function stubBlocks(opts: { list?: CroutonLayoutBlockDefinition[], viable?: boolean } = {}) {
-  const viable = opts.viable ?? true
+function stubBlocks(opts: { list?: CroutonLayoutBlockDefinition[] } = {}) {
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(blocks),
     blocksList: ref(opts.list ?? Object.values(blocks)),
     getBlock: (id: string) => blocks[id],
-    checkViability: () => (viable ? { viable: true, violations: [] } : { viable: false, violations: [{}] }),
+    // Not viable: the box must still show no label (#5821 T7).
+    checkViability: () => ({ viable: false, violations: [{}] }),
     resolveComponentName: (id: string) => blocks[id]?.component ?? null,
     sanitizeConfig: (_id: string, c?: Record<string, unknown>) => c ?? {},
   }))
@@ -162,15 +162,26 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     empty.unmount()
   })
 
-  it('T2 — viability badge and the no-settings panel are French', async () => {
-    stubBlocks({ viable: false })
-    const narrow = mountStubbedPane(tree(leaf('a'))).wrapper
-    expect(narrow.text()).toContain('Trop étroit : 1')
-    narrow.unmount()
+  it('T7 (#5821) — the toolbar shows no « Valide » / « Trop étroit » label, even for a row that does not fit; its buttons stay', async () => {
+    const row: LayoutNode = { type: 'split', direction: 'horizontal', children: [leaf('a'), leaf('a'), leaf('a')] }
+    for (const model of [tree(leaf('a')), tree(row), null]) {
+      const { wrapper } = mountStubbedPane(model)
+      const text = wrapper.text()
+      expect(text).not.toContain('Valide')
+      expect(text).not.toContain('Trop étroit')
+      expect(text).toContain('Aperçu')
+      // « Tailles » sits on the width line, drawn once the box holds a layout.
+      if (model) expect(text).toContain('Tailles')
+      wrapper.unmount()
+    }
+    for (const messages of [en, nl, fr] as Messages[]) {
+      expect(lookup(messages, 'layout.block.viable')).toBeUndefined()
+      expect(lookup(messages, 'layout.block.tooNarrow')).toBeUndefined()
+    }
+  })
 
-    stubBlocks({ viable: true })
+  it('T2 — the no-settings panel is French', async () => {
     const { wrapper, api } = mountStubbedPane(tree(leaf('a')))
-    expect(wrapper.text()).toContain('Valide')
     api().select([])
     await nextTick()
     expect(wrapper.find('[data-testid="config-panel"]').exists()).toBe(true)
@@ -185,7 +196,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
 
   it('T3 — en, nl and fr carry the same layout.block keys; fr makePoint names the width', () => {
     const expected = [
-      'viable', 'tooNarrow', 'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
+      'edit', 'preview', 'clear', 'blocks', 'noBlocks', 'dropHere',
       'closeConfig', 'empty', 'replace', 'unknownBlock', 'remove',
       // groups (#5264)
       'group', 'groupName', 'startNewGroup', 'joinGroup', 'groupSettings',

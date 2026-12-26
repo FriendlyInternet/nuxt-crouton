@@ -6,7 +6,8 @@
  * crouton-pages' real `blockRegistry`.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { COMMON_BLOCKS_TEXT } from '../server/mcp-pages/lib/tools'
+import { COMMON_BLOCKS_TEXT, LAYOUT_BREAKPOINT_EXAMPLE } from '../server/mcp-pages/lib/tools'
+import { checkLayoutForPlacement } from '@fyit/crouton-layout/app/utils/layout-placement-check'
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>
@@ -146,5 +147,40 @@ describe('paneBlock layouts through edit_page / create_page (#5617)', () => {
     expect(instructions).toMatch(/read_page, then .*replace/)
     expect(create.description).toContain('paneBlock')
     expect(create.description).toContain('checked like add_layout')
+  })
+})
+
+describe('the layout texts follow the page (#5821)', () => {
+  // covers: #5821 T6
+  it('the instructions, add_layout and edit_page name buttons and exactBreakpoints, carry the example and never say "viable" or "768 / 375"', () => {
+    const { instructions } = pagesHandler as unknown as { instructions: string }
+    const texts: Array<[string, string]> = [
+      ['instructions', instructions],
+      ['add_layout', (addLayout as unknown as Def).description],
+      ['edit_page', (editPage as unknown as Def).description]
+    ]
+    for (const [name, text] of texts) {
+      expect(text, name).toContain('`buttons`')
+      expect(text, name).toContain('exactBreakpoints: true')
+      expect(text, name).toContain('`warnings`')
+      expect(text, name).toContain('`notes`')
+      expect(text, name).toContain(LAYOUT_BREAKPOINT_EXAMPLE)
+      expect(text, name).not.toMatch(/viable/i)
+      expect(text, name).not.toContain('768 / 375')
+      // `collapsed` is on its way out (step 10d): not advertised.
+      expect(text, name).not.toContain('collapsed')
+    }
+    expect((createPage as unknown as Def).description).toContain('Returns { pageId }, plus `warnings` and `notes` when a layout block has any.')
+  })
+
+  // covers: #5821 T6
+  it('the example passes the real check with the real crouton-bookings blocks and no warnings', async () => {
+    // app.config calls the Nuxt auto-import `defineAppConfig` (identity at runtime).
+    ;(globalThis as Record<string, unknown>).defineAppConfig = (c: unknown) => c
+    const registry = (await import('../../crouton-bookings/app/app.config')).default.croutonLayoutBlocks
+    const res = checkLayoutForPlacement(JSON.parse(LAYOUT_BREAKPOINT_EXAMPLE), registry)
+    expect(res).toMatchObject({ ok: true, errors: [], warnings: [] })
+    // The chart is a button below 480, so nothing goes below each other.
+    expect(res.notes).toEqual([])
   })
 })

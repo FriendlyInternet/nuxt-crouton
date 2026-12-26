@@ -72,7 +72,7 @@ function makeDeps(signal: (teamId: string, collection: string) => Promise<unknow
     },
     sync,
     registry: {},
-    checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [] }),
+    checkLayout: () => ({ ok: false, errors: ['unused'], warnings: [], notes: [] }),
     defaultLocale: 'en',
     pageTypes: ['pages:regular']
   }

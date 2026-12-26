@@ -26,8 +26,6 @@
       "expandBlock": "{name} openen"
     },
     "block": {
-      "viable": "In orde",
-      "tooNarrow": "Te smal: {count}",
       "edit": "Bewerken",
       "preview": "Voorbeeld",
       "widthOwn": "Je scherm · telt tot {width} px",

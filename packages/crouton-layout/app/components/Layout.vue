@@ -10,7 +10,6 @@
  *   • a per-block settings sheet (`CroutonLayoutSettingsSheet`, driven by the block's
  *     `configSchema`) — bottom drawer on a phone, right slideover from lg, outside the
  *     box (#5546),
- *   • a live viability badge (every block ≥ its `minWidth` at the target widths),
  *   • a preview toggle that renders the read-only result.
  *
  * At one width (#5628): the box draws the layout as it is at the shown width
@@ -83,8 +82,6 @@ const props = withDefaults(
     modelValue?: LayoutTree | null
     /** When false, render the read-only result only (no palette / edit chrome). */
     editable?: boolean
-    /** Container widths the viability badge checks against (px). */
-    targetWidths?: number[]
     /** Show the inner block list. False where an outside Blocks panel takes over (#5091). */
     palette?: boolean
     /** While editable + true, publish this layout through `useActiveLayoutInserter` (#5091). */
@@ -95,12 +92,12 @@ const props = withDefaults(
      */
     canvasHeight?: string
   }>(),
-  { modelValue: null, editable: true, targetWidths: () => [1280, 768, 375], palette: true, inserterActive: false },
+  { modelValue: null, editable: true, palette: true, inserterActive: false },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [LayoutTree | null] }>()
 
-const { blocks, blocksList, getBlock, checkViability } = useCroutonLayoutBlocks()
+const { blocks, blocksList, getBlock } = useCroutonLayoutBlocks()
 const { t } = useT()
 const storeRegistry = useCroutonLayoutStoreRegistry()
 const storeFeeds: StoreFeeds = (storeId, blockId) => !!storeRegistry.get(storeId)?.feeds?.[blockId]
@@ -408,13 +405,6 @@ function allowDrop(e: DragEvent) {
 // ---- Preview toggle --------------------------------------------------------
 const previewing = ref(false)
 
-// ---- Viability badge -------------------------------------------------------
-const viability = computed(() =>
-  root.value
-    ? checkViability({ renderer: 'panes', root: root.value }, props.targetWidths)
-    : { viable: true, violations: [] },
-)
-
 // ---- Config panel for the selected leaf ------------------------------------
 const selectedNode = computed<LayoutNode | null>(() =>
   selectedPath.value !== null && root.value
@@ -655,13 +645,7 @@ watch(storesKey, () => ignoreReflow())
   <div v-else ref="layoutRoot" class="crouton-layout @container flex h-full w-full flex-col">
     <!-- Toolbar -->
     <div class="flex flex-wrap items-center gap-2 border-b border-default px-3 py-2">
-      <UBadge
-        :color="viability.viable ? 'success' : 'warning'"
-        variant="subtle"
-        :icon="viability.viable ? 'i-lucide-check' : 'i-lucide-triangle-alert'"
-      >
-        {{ viability.viable ? t('layout.block.viable') : t('layout.block.tooNarrow', { count: viability.violations.length }) }}
-      </UBadge>
+      <!-- No viability label (#5821): the page stacks rows itself, so it would always say « Valide ». -->
       <div class="flex-1" />
       <UButton
         size="xs"

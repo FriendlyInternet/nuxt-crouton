@@ -51,7 +51,7 @@ function makeDeps(doc: Y.Doc | null, opts: { translations?: Record<string, unkno
     },
     activity: { record: vi.fn(async () => {}) },
     registry: {},
-    checkLayout: () => ({ ok: true, errors: [], warnings: [] }),
+    checkLayout: () => ({ ok: true, errors: [], warnings: [], notes: [] }),
     defaultLocale: 'fr',
     supportedLocales: opts.supportedLocales ?? ['fr', 'nl'],
     pageTypes: ['pages:regular']
