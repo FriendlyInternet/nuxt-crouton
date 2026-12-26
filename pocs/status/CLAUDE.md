@@ -165,7 +165,8 @@ Per open issue (PRs dropped): `parent` from `parent_issue_url` (a closed parent 
 owner-only, reads KV + D1 only, and joins `stage`/`checksRed` (`boardView`), `prNumber` (the row) and `prDraft` (the
 snapshot's `draftPrs`); before the first sync it answers `data: null` plus a text, never a 500.
 The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app/utils/map-layout.ts`, #5744): it
-hides parked and non-work issues (counted), draws epics as groups and other tickets as cards, and returns Vue Flow
+hides non-work issues (counted) and parked ones (counted; with `showParked` they are laid out as a separate dimmed set
+below, `data.parked: true`, and the not-parked part keeps its exact positions), draws epics as groups and other tickets as cards, and returns Vue Flow
 nodes plus blocker→waiter edges. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
 
 ## Map tab
@@ -174,13 +175,18 @@ The **Map** tab (#5749, last tab, `components/dashboard/MapTab.vue`) draws the m
 Data → layout → canvas: the page (`apps.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible (same
 `reread` as the board); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
 `CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
-minimap, no fit on mount. Node types: `mapGroup` → `MapGroupNode.vue` (an epic box: number link, chat dot, "To test", what it
+minimap, no fit on mount. No overview map on purpose: on a phone the column is ~524×5,000, so a minimap draws it ~15 px
+wide and Vue Flow's minimap ignores touch; "Running now" does that job (#5777). Node types: `mapGroup` → `MapGroupNode.vue` (an epic box: number link, chat dot, "To test", what it
 waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
 card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
 colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`;
-the handles only anchor the lines (invisible). Start view: `focusBounds` is set once after mount to a rectangle as wide as the
-column with the canvas's height-to-width ratio, so the column fills the width with its top (the running work) at the top; a
-re-read never moves the map. Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
+the handles only anchor the lines (invisible). Show parked (a page-level switch in `apps.vue`, kept for the visit, off at
+first) adds the parked set dimmed (`opacity-60`) at the bottom; the counts line then says they are shown. Lines are 2 px
+with a matching arrowhead in one colour (`EDGE_COLOR`, `EDGE_WIDTH`). Start view: `focusBounds` is set on first load only,
+to a rectangle as wide as the not-parked column with the canvas's height-to-width ratio, so the column fills the width with
+its top (the running work) at the top; neither the "Show parked" switch nor the 30 s re-read moves the camera. The
+"Running now" button (bottom-left) sets a fresh rectangle for the same start view, so the camera returns even when the
+numbers are unchanged. Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
 (`/api/crouton-flow/teams/[id]/flows/…`), whose `flow_configs` table is in migration `0009` (and crouton-collab's
 `/api/collab/*` routes; live sync stays off).
 
