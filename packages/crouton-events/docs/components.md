@@ -11,6 +11,7 @@ File: `app/components/CroutonActivityItemHistory.vue`
 | --- | --- | --- | --- | --- |
 | `collectionName` | `string` | - | yes | The collection the item belongs to, as logged (e.g. `pagesPages`) |
 | `itemId` | `string` | - | yes | The item's id |
+| `lineChanges` | `((event: CroutonEvent) => ActivityLineChange[] \| null \| undefined)` | - | no | Passed to the timeline: a line's changes, which replace its title and field count (#5798) |
 
 | Slot | Props |
 | --- | --- |

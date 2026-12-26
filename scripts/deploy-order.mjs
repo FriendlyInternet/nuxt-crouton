@@ -27,6 +27,9 @@ import { parseJsonc, PROD_ENVS } from './lib/wrangler-d1.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** True when a cf:staging/cf:deploy body still migrates outside a --migrate "…" argument (the old order, #4367/#5792). */
+export const migratesOutsideWrapper = (body) => typeof body === 'string' && /d1 migrations apply/.test(body.replace(/--migrate "[^"]*"/g, ''))
+
 /** True only for a non-zero UUID — rejects undefined, '' and placeholders. */
 export function isRealDatabaseId(id) {
   return typeof id === 'string' && UUID.test(id) && /[1-9a-f]/i.test(id.replace(/-/g, ''))

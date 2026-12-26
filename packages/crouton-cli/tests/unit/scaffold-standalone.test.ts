@@ -77,8 +77,9 @@ describe('scaffoldApp standalone mode (#3392)', () => {
         'typecheck': 'nuxt typecheck',
         'test': 'vitest run',
         'postinstall': 'nuxt prepare 2>/dev/null || true',
-        'cf:deploy': 'NITRO_PRESET=cloudflare_module nuxt build && npx wrangler --cwd .output deploy && node scripts/sync-wrangler-ids.mjs && npx wrangler d1 migrations apply my-app-db --remote',
-        'cf:staging': 'NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/inject-wrangler-env.mjs && npx wrangler deploy --config .output/server/wrangler.json --env staging && node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs && npx wrangler d1 migrations apply my-app-staging-db --env staging --remote',
+        // #5792 — apps/<name> inside this repo deploys through scripts/deploy-order.mjs
+        'cf:deploy': 'NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node ../../scripts/deploy-order.mjs --deploy "npx wrangler --cwd .output deploy" --resync "node scripts/sync-wrangler-ids.mjs" --migrate "npx wrangler d1 migrations apply my-app-db --remote"',
+        'cf:staging': 'NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs && node ../../scripts/deploy-order.mjs --env staging --deploy "npx wrangler deploy --config .output/server/wrangler.json --env staging" --resync "node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs" --migrate "npx wrangler d1 migrations apply my-app-staging-db --env staging --remote"',
         'sync:ids': 'node scripts/sync-wrangler-ids.mjs',
         'db:generate': 'drizzle-kit generate',
         'db:migrate': 'npx wrangler d1 migrations apply my-app-db --local',

@@ -1,20 +1,22 @@
 <script setup lang="ts">
 /**
  * One item's change history (#4935) — the Activité log filtered to a single record.
- * Newest first, with a language badge per line (`metadata.locales`). Tapping a line
- * opens its detail. A user without `activity:view` (403) sees a quiet empty state,
+ * Newest first, with a language badge per line (`metadata.locales`). With `line-changes`
+ * a line can name what its save changed instead (#5798). Tapping a line opens its detail. A user without `activity:view` (403) sees a quiet empty state,
  * not an error.
  *
  * @example
  * <CroutonActivityItemHistory collection-name="pagesPages" :item-id="page.id" />
  */
-import type { CroutonEvent } from '../types/events'
+import type { ActivityLineChange, CroutonEvent } from '../types/events'
 
 const props = defineProps<{
   /** The collection the item belongs to, as logged (e.g. `pagesPages`) */
   collectionName: string
   /** The item's id */
   itemId: string
+  /** Passed to the timeline: a line's changes, which replace its title and field count (#5798) */
+  lineChanges?: (event: CroutonEvent) => ActivityLineChange[] | null | undefined
 }>()
 
 defineSlots<{
@@ -67,6 +69,7 @@ defineExpose({ refresh })
       :loading="pending"
       :empty-message="t('events.history.empty')"
       show-locales
+      :line-changes="lineChanges"
       @event-click="open"
     >
       <template v-if="$slots['item-actions']" #item-actions="{ event }">
