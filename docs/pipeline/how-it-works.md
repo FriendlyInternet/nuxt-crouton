@@ -18,7 +18,7 @@ exact word they reply.
      `ticket-review.yml -f subject=<n>` for that ticket alone (#4456); on go it puts `work-this`
      back (also when it carries a leftover `delegate`; only `work-this` or `status:in-progress`
      count as already started, #4882), or, if a `Blocked-by:` ticket is still open, notes "waits for #N" and the blocker's close
-     starts it.
+     starts it if it has a yes (otherwise one question, #5805).
    - a. The issue already has `plan:approved` → straight to the build (step 4) **with the same
      approved plan** (`handoff-exec.mjs plan-build` with `orPlain`, #4953); only if no approved plan
      exists, or the ticket was reopened after it, does it build without one. To build from a

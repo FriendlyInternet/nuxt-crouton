@@ -160,7 +160,8 @@ reinventing CMS bits that already shipped.
    - **Encode dependency order as a machine-readable `Blocked-by:` line** in the body of
      each dependent workstream — e.g. `Blocked-by: #455` (or `Blocked-by: #275, #276` for a
      fan-in). The **wave scheduler** (`schedule-waves.yml`, #283) reads this to auto-release
-     the next wave when **all** its blockers close — that's the baton pass that removes the
+     the next wave when **all** its blockers close and it has a yes (#5805); a hand-written
+     waiting ticket without one gets a question instead. Never type a saved start by hand — that's the baton pass that removes the
      manual per-wave `delegate`. Put it on its own line; list every blocker. (Prose like
      "depends on #N" is unparseable — use the exact `Blocked-by:` form.)
 6. **Plan-review gate (#351) — for risky epics, pause before spawning.** If the epic

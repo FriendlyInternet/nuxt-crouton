@@ -99,7 +99,7 @@ export function gateRelease({ ticket, verdict, blockerStates = {} }) {
   const waiting = parseBlockers(ticket.body).filter((b) => blockerStates[b] !== 'closed')
   if (!waiting.length) return [{ kind: 'unlabel', issue: n, label: TRIGGER }, { kind: 'label', issue: n, label: TRIGGER }]
   const list = waiting.map((b) => `#${b}`).join(', ')
-  return [{ kind: 'comment', issue: n, text: note(`✅ Ticket review approved; waits for ${list} — it starts by itself when ${waiting.length > 1 ? 'they close' : 'it closes'}.`) }]
+  return [{ kind: 'comment', issue: n, text: note(`✅ Ticket review approved; waits for ${list}. When ${waiting.length > 1 ? 'they close' : 'it closes'}, this ticket starts if it has a yes; otherwise you get one question.`) }]
 }
 
 const lines = (out) => String(out).split('\n').map((l) => l.trim()).filter(Boolean).map((l) => JSON.parse(l))

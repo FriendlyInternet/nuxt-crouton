@@ -351,9 +351,11 @@ test('T8 (b) go, a blocker still open → one comment on the ticket naming it, n
   assert.equal(lines.length, 1)
   assert.equal(lines[0].kind, 'comment'); assert.equal(lines[0].issue, 21)
   assert.match(lines[0].text, /^<!-- pipeline-note -->/)
-  assert.match(lines[0].text, /approved; waits for #12 — it starts by itself when it closes/)
+  // #5805 T6: the release starts it only with a yes, so the note no longer promises a start
+  assert.match(lines[0].text, /approved; waits for #12\. When it closes, this ticket starts if it has a yes; otherwise you get one question\./)
+  assert.doesNotMatch(lines[0].text, /starts by itself/)
   assert.doesNotMatch(lines[0].text, /@\w/)
-  assert.match(gateRelease({ ...goFixtures[2], verdict: 'go' })[0].text, /waits for #13 — /)
+  assert.match(gateRelease({ ...goFixtures[2], verdict: 'go' })[0].text, /waits for #13\. /)
 })
 // covers: T8
 test('T8 (d) no-go → no release lines; through reviewActions on a non-rolling epic → the rewrite round, no label', () => {
@@ -386,10 +388,11 @@ test('T8 a go never ends silent: every go re-adds work-this on the ticket or com
 })
 
 // ── T9: then the blocker closes ──
-function waveWorld({ found = [], issues = {} } = {}) {
+// `events` = the ticket's timeline (#5805: the release needs a yes in it, or a saved start).
+function waveWorld({ found = [], issues = {}, events = [] } = {}) {
   const calls = { addLabels: [], comments: [] }
   const github = {
-    paginate: async (fn) => (fn === github.rest.search.issuesAndPullRequests ? found : []),
+    paginate: async (fn) => (fn === github.rest.search.issuesAndPullRequests ? found : fn === github.rest.issues.listEventsForTimeline ? events : []),
     request: async () => ({ data: [] }),
     rest: {
       search: { issuesAndPullRequests: () => {} },
@@ -407,9 +410,16 @@ function waveWorld({ found = [], issues = {} } = {}) {
 }
 // covers: T9
 test('T9 the held ticket is released by the real wave release when #12 closes, and the gate then lets it build', async () => {
-  const w = waveWorld({ found: [{ number: 11, body: 'Rule: x.\nBlocked-by: #12', labels: [] }], issues: { 12: { state: 'closed' } } })
+  // #5805: the review was started by a person adding work-this (the gate then took it off) — that is the yes
+  const road = [{ event: 'labeled', label: { name: 'work-this' }, actor: { login: 'pmcp' } }, { event: 'unlabeled', label: { name: 'work-this' }, actor: { login: 'nuxt-harness[bot]' } }]
+  const w = waveWorld({ found: [{ number: 11, body: 'Rule: x.\nBlocked-by: #12', labels: [] }], issues: { 12: { state: 'closed' } }, events: road })
   await releaseReady(w, { onlyBlockedBy: 12 })
   assert.deepEqual(w.calls.addLabels.map((a) => [a.issue_number, a.labels]), [[11, ['delegate']]])
+  // a review started by command / the epic review leaves no yes → one question, no label (#5805)
+  const w0 = waveWorld({ found: [{ number: 11, body: 'Rule: x.\nBlocked-by: #12', labels: [] }], issues: { 12: { state: 'closed' } } })
+  await releaseReady(w0, { onlyBlockedBy: 12 })
+  assert.equal(w0.calls.addLabels.length, 0)
+  assert.match(w0.calls.comments[0].body, /^<!-- can-start:no-yes -->/)
   const w2 = waveWorld({ found: [{ number: 11, body: 'Rule: x.\nBlocked-by: #12\n<!-- pipeline: dispatch=work-this -->', labels: [] }], issues: { 12: { state: 'closed' } } })
   await releaseReady(w2, { onlyBlockedBy: 12 })
   assert.deepEqual(w2.calls.addLabels.map((a) => a.labels), [['work-this']])

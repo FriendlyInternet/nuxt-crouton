@@ -29,14 +29,19 @@
 // the leaf-vs-split classification it already made would otherwise be thrown away — so the wave
 // scheduler released everything with `delegate`, spending a whole decompose run to re-derive
 // `{"leaf": true}`, and able to re-classify the child differently than its parent planned. Record
-// the intended label here instead. Absent → callers fall back to `delegate`, so hand-written
-// `Blocked-by:` edges and every pre-existing epic behave exactly as before.
+// the intended label here instead. A recognised value (see RELEASABLE) is also the ticket's yes.
+// Absent → the release needs `work-this` in the ticket's history (#5805), then falls back to `delegate`.
 //
 // This module is PURE + unit-tested (pipeline-context.test.mjs). The workflows shell out to
 // the CLI at the bottom for the values they need (e.g. `... read epic_branch < body.txt`).
 
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+
+// Allow-list, not passthrough: the body is model-authored, and `dispatch` becomes a label that
+// starts a run. Anything unrecognised falls back to `delegate` and is not a yes (#1923, #5805).
+// Lives here (not wave-gate.mjs) so can-start.mjs can read it without an import cycle.
+export const RELEASABLE = new Set(['work-this', 'delegate-pi', 'delegate'])
 
 // The wrapped, canonical block: `<!-- pipeline: k=v k=v ... -->`. Tolerant of extra inner
 // whitespace. The legacy fallback below matches the bare `pipeline: ...` line WS1 emitted.

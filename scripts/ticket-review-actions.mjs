@@ -300,8 +300,8 @@ function gatherHold(epic, lines) {
 
 /**
  * CLI: the state of each `Blocked-by:` number of a ticket subject (#4456) — from subs.json for a
- * sibling, else one `gh api` read. A failed read counts as `open` (the ticket waits; the wave release
- * in on-issue-close.yml starts it when the blocker closes).
+ * sibling, else one `gh api` read. A failed read counts as `open` (the ticket waits; when the blocker
+ * closes, the wave release in on-issue-close.yml starts it if it has a yes, else asks once — #5805).
  */
 function readBlockerStates(subject, subIssues) {
   if (!isTicketSubject(subject)) return {}

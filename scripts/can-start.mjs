@@ -11,7 +11,10 @@
 //   2. path 'release' and label `status:blocked`       → wait  (on-hold)
 //   3. any blocker still open                          → wait  (blockers-open)
 //   4. any blocker closed as not planned / duplicate   → ask   (blocker-not-planned)
-//   5. otherwise                                       → start (ready)
+//   5. path 'release' and not approved (no yes)        → ask   (no-yes, #5805)
+//   6. otherwise                                       → start (ready)
+// A yes (`hasYes`, #5805) = a saved start (`dispatch=` in the hidden pipeline line), or `work-this`
+// added by a person or the pipeline's app and not taken off by a person since.
 // A `missing` blocker (404) never holds: an issue nobody can read must not park a ticket forever.
 // `status:blocked` is NOT checked on the `work-this` path: holds add it mid-run and several flows
 // re-add `work-this` while it is still on (#5203 "Considered & rejected").
@@ -26,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import { botActorAllowed } from './pipeline-loop-guard.mjs'
 import { parseBlockers } from './lib/parse-blockers.mjs'
 import { ticketOutcome } from './lib/epic-steps.mjs'
+import { parsePipelineBlock, RELEASABLE } from './pipeline-context.mjs'
 
 export const TRIGGER = 'work-this'
 const PROVENANCE = '> 🤖 **pi.dev harness** · agent pipeline (CI) · _readiness check (#5203)_'
@@ -33,12 +37,35 @@ const names = (ls) => (ls || []).map((l) => (typeof l === 'string' ? l : l?.name
 const refs = (bs) => bs.map((b) => `#${b.number}`).join(', ')
 
 /**
+ * PURE (#5805). Did anyone say yes to this ticket?
+ * `events` = the issue's timeline in order ({ event, label: { name }, actor: { login } }).
+ * A saved start in the hidden line (an allow-listed `dispatch=`) is a yes. Otherwise the last word
+ * in the `work-this` history wins: added by a person or the pipeline's app → yes (a label added by
+ * any other bot is ignored); taken off by a person → no. A removal by a bot is ignored, because
+ * the pipeline takes `work-this` off all the time.
+ */
+export function hasYes({ body = '', events = [] } = {}) {
+  if (RELEASABLE.has(parsePipelineBlock(body || '').dispatch)) return true
+  let yes = false
+  for (const e of events || []) {
+    if (!e || (e.event !== 'labeled' && e.event !== 'unlabeled') || e.label?.name !== TRIGGER) continue
+    const login = e.actor?.login
+    if (e.event === 'labeled') {
+      if (botActorAllowed(login)) yes = true
+    } else if (typeof login === 'string' && login && !login.endsWith('[bot]')) {
+      yes = false
+    }
+  }
+  return yes
+}
+
+/**
  * PURE. → { action: 'start'|'wait'|'ask', reason, whatMustChange }.
  * `blockers` = [{ number, state: 'open'|'closed'|'missing', stateReason }], one per number
  * `parseBlockers(body)` returns — the caller builds the list; it is trusted as given (`body` is
  * accepted for the callers' convenience but not re-read here).
  */
-export function canStart({ labels = [], blockers = [], path = 'start' } = {}) {
+export function canStart({ labels = [], blockers = [], path = 'start', approved = false } = {}) {
   const ls = names(labels)
   if (ls.includes('parked')) {
     return { action: 'wait', reason: 'parked', whatMustChange: 'remove `parked`, then add `work-this` again' }
@@ -53,6 +80,9 @@ export function canStart({ labels = [], blockers = [], path = 'start' } = {}) {
     const lines = dropped.map((b) => `\`Blocked-by: #${b.number}\``).join(', ')
     return { action: 'ask', reason: 'blocker-not-planned', whatMustChange: `delete the ${lines} line to go ahead` }
   }
+  if (path === 'release' && !approved) {
+    return { action: 'ask', reason: 'no-yes', whatMustChange: 'add `work-this`' }
+  }
   return { action: 'start', reason: 'ready', whatMustChange: '' }
 }
 
@@ -64,6 +94,9 @@ export function formatNote(decision) {
     const owner = process.env.OWNER_LOGIN || 'pmcp'
     const which = (String(d.whatMustChange || '').match(/#\d+/g) || []).join(', ') || 'A blocker'
     text = `@${owner} ❓ ${which} was closed as not planned. Still go ahead? To go ahead: ${d.whatMustChange}, then add \`work-this\` again.`
+  } else if (d.reason === 'no-yes') {
+    const owner = process.env.OWNER_LOGIN || 'pmcp'
+    text = `@${owner} ❓ This ticket can start now: what it waited for is done. Nobody said yes to it yet. To start it, add \`work-this\`.`
   } else if (d.reason === 'parked') {
     text = `⏸️ Parked — this ticket does not start while it has \`parked\`. To let it go: ${d.whatMustChange}.`
   } else if (d.reason === 'on-hold') {

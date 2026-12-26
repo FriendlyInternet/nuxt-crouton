@@ -17,7 +17,7 @@
  *   node --test scripts/wave-gate.test.mjs
  */
 
-import { parsePipelineBlock } from './pipeline-context.mjs'
+import { parsePipelineBlock, RELEASABLE } from './pipeline-context.mjs'
 import { canStart } from './can-start.mjs'
 import { parseBlockers } from './lib/parse-blockers.mjs'
 
@@ -64,6 +64,9 @@ export function summarizeChecks(checkRuns = []) {
  *
  * `blockers` = [{ number, state: 'open'|'closed'|'missing', stateReason }] (#5203, was `blockerStates`).
  *
+ * `approved` (#5805) = the ticket has a yes (can-start.mjs `hasYes`: a saved start, or `work-this`
+ * in its history). Left out → not approved, so the release asks once instead of starting a draft.
+ *
  * `branchStatus` is `summarizeChecks` over the epic branch head, or `unknown` when the work
  * did not land on an `epic/*` branch at all (nothing to gate on).
  *
@@ -72,14 +75,15 @@ export function summarizeChecks(checkRuns = []) {
  * and this workflow has no timer to rescue it — the failure mode we are fixing is a SILENT
  * bad release, not a slow one.
  */
-export function shouldRelease({ blockers = [], labels = [], branchStatus = 'unknown', body = '', hasSubIssues = false } = {}) {
+export function shouldRelease({ blockers = [], labels = [], branchStatus = 'unknown', body = '', hasSubIssues = false, approved = false } = {}) {
   if (isDispatched(labels)) return { release: false, reason: 'already-dispatched' }
   // #4662: an issue already split into sub-issues is an epic, not a leaf — never re-release it.
   if (hasSubIssues) return { release: false, reason: 'already-split' }
   if (!blockers.length) return { release: false, reason: 'no-blockers' }
   // #5203: the same readiness check the `work-this` start runs — open blockers wait, a blocker closed
-  // as not planned / duplicate asks the owner, `parked` and `status:blocked` hold.
-  const c = canStart({ labels, body, blockers, path: 'release' })
+  // as not planned / duplicate asks the owner, `parked` and `status:blocked` hold, and since #5805
+  // a ticket nobody said yes to asks once.
+  const c = canStart({ labels, body, blockers, path: 'release', approved })
   if (c.action !== 'start') return { release: false, reason: c.reason, ask: c.action === 'ask', whatMustChange: c.whatMustChange }
   if (branchStatus === 'failure') return { release: false, reason: 'branch-red' }
   return {
@@ -100,16 +104,15 @@ export function shouldRelease({ blockers = [], labels = [], branchStatus = 'unkn
  * and re-derived by a whole extra decompose run (measured on the #1750 live-fire: #1919/#1920
  * each cost one). Worse, the re-derivation is a judgement call that can come back DIFFERENT,
  * quietly re-shaping a tree its parent already planned. So if the child recorded its intended
- * label, honour it; otherwise fall back and behave exactly as before.
+ * label, honour it; otherwise fall back to `delegate`. (Since #5805 the release only gets here
+ * with a yes — a saved start, or `work-this` in the ticket's history.)
  */
 export function releaseLabel(body = '') {
   const { dispatch } = parsePipelineBlock(body)
   return RELEASABLE.has(dispatch) ? dispatch : 'delegate'
 }
 
-// Allow-list, not passthrough: the body is model-authored, and this value becomes a label that
-// dispatches a run. Anything unrecognised falls back to `delegate` rather than being applied.
-const RELEASABLE = new Set(['work-this', 'delegate-pi', 'delegate'])
+// RELEASABLE (the allow-list) lives in pipeline-context.mjs (#5805) so can-start.mjs can use it too.
 
 /** The comment posted when a wave is held because its branch is red. */
 export function formatHoldComment({ issueNumber, branch, doneNumber }) {

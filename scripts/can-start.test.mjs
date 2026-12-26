@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { canStart, formatNote, runStart } from './can-start.mjs'
+import { canStart, formatNote, runStart, hasYes } from './can-start.mjs'
 import { parseBlockers } from './wave-gate.mjs'
 
 const open = (number) => ({ number, state: 'open', stateReason: null })
@@ -84,6 +84,41 @@ test('formatNote: marker + provenance; only the ask mentions the owner', () => {
   const ask = formatNote(canStart({ blockers: [closed(10, 'not_planned')] }))
   assert.match(ask, /^<!-- can-start:blocker-not-planned -->/)
   assert.match(ask, /\n@\S+ ❓ #10 was closed as not planned\. Still go ahead\? To go ahead: delete the `Blocked-by: #10` line to go ahead, then add `work-this` again\./)
+})
+
+// ── #5805: hasYes + rule no-yes (T2) ──
+const ev = (event, login) => ({ event, label: { name: 'work-this' }, actor: { login } })
+// covers: #5805 T2
+for (const [name, input, expected] of [
+  ['added by a person → yes', { events: [ev('labeled', 'pmcp')] }, true],
+  ['added by nuxt-harness[bot] → yes', { events: [ev('labeled', 'nuxt-harness[bot]')] }, true],
+  ['added by other[bot] → no', { events: [ev('labeled', 'other[bot]')] }, false],
+  ['added by a person, taken off by the app → yes', { events: [ev('labeled', 'pmcp'), ev('unlabeled', 'nuxt-harness[bot]')] }, true],
+  ['taken off by a person → no', { events: [ev('labeled', 'pmcp'), ev('unlabeled', 'pmcp')] }, false],
+  ['added again after a person took it off → yes', { events: [ev('labeled', 'pmcp'), ev('unlabeled', 'pmcp'), ev('labeled', 'pmcp')] }, true],
+  ['saved start dispatch=work-this → yes', { body: 'Blocked-by: #1\n<!-- pipeline: epic=1 depth=1 dispatch=work-this -->' }, true],
+  ['saved start dispatch=bogus → no', { body: 'Blocked-by: #1\n<!-- pipeline: epic=1 depth=1 dispatch=bogus -->' }, false],
+]) {
+  test(`hasYes: ${name}`, () => assert.equal(hasYes(input), expected))
+}
+// covers: #5805 T2
+test('hasYes: other labels and other events are ignored; nothing at all → no', () => {
+  assert.equal(hasYes({}), false)
+  assert.equal(hasYes({ events: [{ event: 'labeled', label: { name: 'delegate' }, actor: { login: 'pmcp' } }, { event: 'commented', actor: { login: 'pmcp' } }] }), false)
+})
+// covers: #5805 T2
+test('C13 release path, blockers done, not approved → ask / no-yes; approved → start; start path unchanged', () => {
+  assert.deepEqual(canStart({ blockers: [closed(10)], path: 'release' }), { action: 'ask', reason: 'no-yes', whatMustChange: 'add `work-this`' })
+  assert.equal(canStart({ blockers: [closed(10)], path: 'release', approved: true }).action, 'start')
+  assert.equal(canStart({ blockers: [closed(10)], path: 'start' }).action, 'start')
+  // an open blocker still waits before the yes is asked about
+  assert.equal(canStart({ blockers: [open(10)], path: 'release' }).reason, 'blockers-open')
+})
+// covers: #5805 T2
+test('formatNote no-yes: marker, mentions the owner, says how to start', () => {
+  const n = formatNote(canStart({ blockers: [closed(10)], path: 'release' }))
+  assert.match(n, /^<!-- can-start:no-yes -->/)
+  assert.match(n, /\n@\S+ ❓ This ticket can start now: what it waited for is done\. Nobody said yes to it yet\. To start it, add `work-this`\./)
 })
 
 // ── runStart, the CLI core (T2) ── an in-process gh stub, like ticket-review-gate.test.mjs.
