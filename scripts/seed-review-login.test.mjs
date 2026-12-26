@@ -108,6 +108,7 @@ test('second run (redeploy) revokes nothing', () => {
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import net from 'node:net'
 import {
   isMissingSecretError, signUpDecision, SIGNUP_RETRY_DELAYS_MS, retryDelays
 } from './seed-review-login.mjs'
@@ -158,13 +159,26 @@ test('#3474 other sign-up error is not retried → non-zero', async () => {
   assert.equal(r.code, 1)
   assert.equal(r.signUpCalls, 1)
 })
+// covers: T1
+// The unreachable port stays occupied for the whole test by a server that drops every
+// connection — closing it first let the OS hand the same port to runSeed's mock (#5789).
 test('#3474 unreachable Worker → non-zero', async () => {
-  const s = createServer()
-  await new Promise(r => s.listen(0, '127.0.0.1', r))
-  const port = s.address().port
-  await new Promise(r => s.close(r))
-  const r = await runSeed(() => ({ status: 200, body: {} }), `http://127.0.0.1:${port}`)
+  let conns = 0
+  const blocker = net.createServer((c) => {
+    conns++
+    c.destroy()
+  })
+  await new Promise(r => blocker.listen(0, '127.0.0.1', r))
+  const port = blocker.address().port
+  let r
+  try {
+    r = await runSeed(() => ({ status: 200, body: {} }), `http://127.0.0.1:${port}`)
+  } finally {
+    await new Promise(res => blocker.close(res))
+  }
   assert.equal(r.code, 1)
+  assert.equal(conns, 3)
+  assert.equal(r.signUpCalls, 0)
 })
 test('#3474 invalid --url → non-zero', async () => {
   const r = await runSeed(() => ({ status: 200, body: {} }), 'not-a-url')
