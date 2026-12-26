@@ -131,6 +131,7 @@ test('--list-files on a real merge commit prints the merged files', () => {
 })
 
 // #4139 T4 — the workflow wiring.
+// covers: T2 (#5833)
 test('ci.yml: push lists files via --list-files and the scripts suites gate on the scripts output', () => {
   const yml = readFileSync('.github/workflows/ci.yml', 'utf8')
   const changes = job(yml, 'changes')
@@ -139,7 +140,7 @@ test('ci.yml: push lists files via --list-files and the scripts suites gate on t
   assert.match(changes, /BEFORE: \$\{\{ github\.event\.before \}\}/)
   assert.doesNotMatch(changes, /git show --name-only --pretty=format: HEAD/)
   const nodeChecks = job(yml, 'node-checks')
-  const step = nodeChecks.slice(nodeChecks.indexOf('- name: Run scripts/*.test.mjs'))
+  const step = nodeChecks.slice(nodeChecks.indexOf('- name: Run script and agent-file tests'))
   assert.match(step.match(/^ {8}if: (.*)$/m)[1], /^needs\.changes\.outputs\.scripts == 'true'$/)
 })
 
