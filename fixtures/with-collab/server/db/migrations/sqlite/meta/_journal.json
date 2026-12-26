@@ -50,6 +50,13 @@
       "when": 1798058471911,
       "tag": "0006_left_captain_flint",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798203177455,
+      "tag": "0007_calm_vargas",
+      "breakpoints": true
     }
   ]
 }

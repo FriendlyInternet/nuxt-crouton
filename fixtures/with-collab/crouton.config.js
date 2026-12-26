@@ -7,7 +7,10 @@ export default {
     collab: true,
     // #5639: the pages editor on a live co-editing site — the connection-drop
     // browser test (e2e/page-editor-offline.smoke.spec.ts) needs both packages.
-    pages: true
+    pages: true,
+    // #5760: an activity log, so the page editor shows History — the browser tests check the
+    // Reset/Restore questions opened from History land on top of it.
+    events: true
   },
 
   // Minimal e2e fixture variant: one simple collection for generic list + CRUD,

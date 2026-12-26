@@ -9,6 +9,7 @@ import { livePagePreview } from '../../utils/page-preview'
 import { collabContentForSave, planLiveCopyFill, savedForCompare } from '../../utils/live-copy-html'
 import { discardLiveContent } from '../../utils/page-reset'
 import type { Schema } from '@tiptap/pm/model'
+import { createReusableTemplate } from '@vueuse/core'
 import { isVersionAlreadySaved, parseVersionContent, restorePageVersion, type KeptVersion, type RestoreConfirmState, type RestoredVersion } from '../../utils/page-restore'
 /**
  * Workspace Editor - Inline Page Editor
@@ -371,6 +372,7 @@ const localeOptions = computed(() =>
 )
 // Multi-locale apps only: a single-locale app needs no selector.
 const showLanguageBar = computed(() => localeOptions.value.length > 1)
+const toolbarLocaleOptions = computed(() => showLanguageBar.value ? localeOptions.value : [])
 
 // Unsaved (#4743, #5009) — the "not saved yet" dot (on the History icon, or on Save without Activité, #5025): the live copy of the editing locale differs from the
 // saved content, OR a Settings/SEO/toolbar field differs from the last save (usePageRecord's
@@ -431,6 +433,9 @@ const unsavedChanges = computed(() => action.value === 'update'
 // and converted back here; settings go back only once the text did (#5697).
 // The History unsaved card's Save submits the same form as the toolbar Save (#5025).
 const formRef = ref<{ submit: () => Promise<void> } | null>(null)
+function submitForm() {
+  formRef.value?.submit()
+}
 const showThrowAwayConfirm = ref(false)
 const isThrowingAway = ref(false)
 async function confirmThrowAway() {
@@ -512,6 +517,8 @@ const showHistory = ref(false)
 const moreSheet = ref<'closed' | 'menu' | 'history' | 'preview'>('closed')
 // The History list, refreshed after a save (#5025); the core stub exposes nothing
 const historyRef = ref<{ refresh?: () => unknown } | null>(null)
+// History's body is written once and shown in the phone ⋯ sheet or the laptop slide-over
+const [DefineHistoryBody, ReuseHistoryBody] = createReusableTemplate()
 
 // « Restaurer cette version » (#5070): History entries with kept text copies
 // (`metadata.versions`, #5053) get a button per language. Only where restoring shows:
@@ -536,6 +543,11 @@ function eventVersions(event: { metadata?: Record<string, unknown> | null }): Ar
   if (!versions || typeof versions !== 'object' || Array.isArray(versions)) return []
   return Object.entries(versions as Record<string, unknown>)
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
+}
+
+/** The versions an entry offers to restore: none while restore isn't possible (the buttons then render nothing). */
+function restorableVersions(event: { metadata?: Record<string, unknown> | null }): Array<[string, string]> {
+  return canRestore.value ? eventVersions(event) : []
 }
 
 const showRestoreConfirm = ref(false)
@@ -619,6 +631,32 @@ defineExpose({ state })
 
 <template>
   <div class="h-full flex flex-col">
+    <!-- History's body, defined once (#5760): the unsaved card (#5025) + the activity log with
+         Restore buttons. Reused in the phone ⋯ sheet and the laptop History slide-over. -->
+    <DefineHistoryBody>
+      <CroutonPagesEditorUnsavedCard
+        v-if="isUnsaved"
+        class="mb-4"
+        :changes="unsavedChanges"
+        :is-saving="isSaving"
+        @save="submitForm"
+        @reset-to-save="showThrowAwayConfirm = true"
+      />
+      <CroutonActivityItemHistory
+        v-if="state.id"
+        ref="historyRef"
+        collection-name="pagesPages"
+        :item-id="state.id"
+      >
+        <template #item-actions="{ event }">
+          <CroutonPagesEditorRestoreVersionButtons
+            :versions="restorableVersions(event)"
+            @restore="openRestoreConfirm"
+          />
+        </template>
+      </CroutonActivityItemHistory>
+    </DefineHistoryBody>
+
     <!-- Hidden real editor that hands out the schema stored HTML is converted with (#5660) -->
     <CroutonPagesEditorSchemaProbe v-if="needsSchema" @schema="fillSchema = $event" />
 
@@ -671,7 +709,7 @@ defineExpose({ state })
         :public-url="publicUrl"
         v-model:editing-locale="editingLocale"
         v-model:sheet="moreSheet"
-        :locale-options="showLanguageBar ? localeOptions : []"
+        :locale-options="toolbarLocaleOptions"
         @show-ai-generator="showAiGenerator = true"
         @show-preview="showPreview = true"
         @cancel="emit('cancel')"
@@ -691,28 +729,7 @@ defineExpose({ state })
         <!-- Phone ⋯ sheet second screens (#5196): the same History and Preview as the
              slide-overs below, shown inside the sheet -->
         <template #history>
-          <CroutonPagesEditorUnsavedCard
-            v-if="isUnsaved"
-            class="mb-4"
-            :changes="unsavedChanges"
-            :is-saving="isSaving"
-            @save="formRef?.submit()"
-            @reset-to-save="showThrowAwayConfirm = true"
-          />
-          <CroutonActivityItemHistory
-            v-if="state.id"
-            ref="historyRef"
-            collection-name="pagesPages"
-            :item-id="state.id"
-          >
-            <template #item-actions="{ event }">
-              <CroutonPagesEditorRestoreVersionButtons
-                v-if="canRestore"
-                :versions="eventVersions(event)"
-                @restore="openRestoreConfirm"
-              />
-            </template>
-          </CroutonActivityItemHistory>
+          <ReuseHistoryBody />
         </template>
         <template #preview>
           <CroutonPagesEditorPreviewFrame class="flex-1 min-h-0" :page="previewPage" :locale="editingLocale" />
@@ -774,8 +791,10 @@ defineExpose({ state })
       </div>
     </UForm>
 
-    <!-- Reset to last save confirm (#4743) -->
+    <!-- Reset to last save confirm (#4743). Mounted only while open (v-if), so it teleports after
+         History and the phone ⋯ sheet and opens on top (#5760). -->
     <UModal
+      v-if="showThrowAwayConfirm"
       v-model:open="showThrowAwayConfirm"
       :title="t('pages.editor.resetToLastSaveConfirmTitle')"
       :description="t('pages.editor.resetToLastSaveConfirmBody')"
@@ -819,37 +838,17 @@ defineExpose({ state })
           </div>
           <div class="flex-1 overflow-auto p-4 pb-[calc(1rem+var(--crouton-pill-space,0px))]">
             <!-- Unsaved card (#5025): what changed since the last save, with Save + Reset -->
-            <CroutonPagesEditorUnsavedCard
-              v-if="isUnsaved"
-              class="mb-4"
-              :changes="unsavedChanges"
-              :is-saving="isSaving"
-              @save="formRef?.submit()"
-              @reset-to-save="showThrowAwayConfirm = true"
-            />
-            <CroutonActivityItemHistory
-              v-if="state.id"
-              ref="historyRef"
-              collection-name="pagesPages"
-              :item-id="state.id"
-            >
-              <template #item-actions="{ event }">
-                <CroutonPagesEditorRestoreVersionButtons
-                  v-if="canRestore"
-                  :versions="eventVersions(event)"
-                  @restore="openRestoreConfirm"
-                />
-              </template>
-            </CroutonActivityItemHistory>
+            <ReuseHistoryBody />
           </div>
         </div>
       </template>
     </USlideover>
 
-    <!-- Restore a kept text copy confirm (#5070). Declared AFTER the History slideover: both
-         teleport to <body> in template order with the same z-index, so one declared earlier
-         opens behind History — on a phone, where History is full width, fully hidden. -->
+    <!-- Restore a kept text copy confirm (#5070). Mounted only while open (v-if), so it teleports
+         after History and the phone ⋯ sheet and opens on top (#5760); template order no longer
+         matters. -->
     <CroutonPagesEditorRestoreVersionModal
+      v-if="showRestoreConfirm"
       v-model:open="showRestoreConfirm"
       :state="restoreState"
       :version="restoreTarget"
