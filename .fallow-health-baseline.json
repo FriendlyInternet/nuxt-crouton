@@ -11,11 +11,6 @@
         "count": 1
       }
     },
-    "docs/app/pages/changelogs/index.vue": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
     "docs/server/mcp/tools/validate-schema.ts": {
       "complexity_critical": {
         "count": 1

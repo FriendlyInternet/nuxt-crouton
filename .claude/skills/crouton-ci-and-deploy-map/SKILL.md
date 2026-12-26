@@ -69,7 +69,7 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 
 ### Digests & scheduled reports (real cadence in §4)
 
-`epic-digest.yml` · `housekeeping.yml` · `skills-digest.yml` · `label-ready-epics.yml` · `weekly.yml` (Monday: `usage` → `findings` → `advisor`, plus the `cleanup` branch janitor) · `loop-station-inventory.yml` (push-triggered; **commits** to `writeups/loop-station/history.jsonl`) · `sync-changelogs.yml` · `docs-eval.yml` (manual: asks Claude the 20 docs questions, #3169).
+`epic-digest.yml` · `housekeeping.yml` · `skills-digest.yml` · `label-ready-epics.yml` · `weekly.yml` (Monday: `usage` → `findings` → `advisor`, plus the `cleanup` branch janitor) · `loop-station-inventory.yml` (push-triggered; **commits** to `writeups/loop-station/history.jsonl`) · `docs-eval.yml` (manual: asks Claude the 20 docs questions, #3169).
 
 ### Housekeeping / ops (event-driven or dispatch-only)
 
@@ -174,7 +174,7 @@ Flow for pins, booking-demo, crate, crouton-builder, gallery, notes, snippets an
 ### Three auth rules every agent workflow obeys
 
 1. **The token-cascade rule** (the single most repeated fact across these files): GitHub suppresses workflow triggers for events initiated by the built-in `GITHUB_TOKEN`. Any mutation that must trigger a downstream workflow (apply `delegate` → decompose fires; merge → schedule-waves; close → strip-status; push → CI re-runs) is done with a **Harness App installation token**. Read-only or chain-terminal steps deliberately use `GITHUB_TOKEN`.
-2. **No direct pushes to `main`** (#3490, supersedes the #1133 ruleset-bypass rule): the `main` ruleset requires a PR and bypass is ruleset-wide (it would also let the App merge a red PR). The data writers — `loop-station-inventory` · `loop-station-usage` · `loop-station-findings` · `sync-changelogs` — land their file via `scripts/data-pr.sh` (fixed branch `data/<name>`, App-token PR, auto-merge once `CI Gate`/`E2E Gate` pass; no `[skip ci]`, which would also skip the PR checks). `loop-station-refresh.yml` redeploys the page after the data merges. Nothing pushes to `main`, so the App should not be on the bypass list.
+2. **No direct pushes to `main`** (#3490, supersedes the #1133 ruleset-bypass rule): the `main` ruleset requires a PR and bypass is ruleset-wide (it would also let the App merge a red PR). The data writers — `loop-station-inventory` · `loop-station-usage` · `loop-station-findings` — land their file via `scripts/data-pr.sh` (fixed branch `data/<name>`, App-token PR, auto-merge once `CI Gate`/`E2E Gate` pass; no `[skip ci]`, which would also skip the PR checks). `loop-station-refresh.yml` redeploys the page after the data merges. Nothing pushes to `main`, so the App should not be on the bypass list.
 3. **Job-level permissions only**: job-level `permissions` fully OVERRIDES (does not merge with) a workflow-level block, so `id-token: write` must sit on the job or the claude-code-action OIDC request fails. Stated verbatim in several workflows (e.g. `resume-on-comment.yml`).
 
 Also: `anthropics/claude-code-action` is pinned to one SHA across several workflows with "keep in sync when bumping" — a manual multi-file sync liability; grep for the pin and check all of them when bumping (re-verify block).
@@ -190,7 +190,6 @@ Do not trust "daily" labels; the truth is `on.schedule` + `.github/digests.yml`.
 | `label-ready-epics.yml` | `0 5 * * *` | Daily (labels only when `vars.LABEL_READY_EPICS_APPLY` allows) |
 | `skills-digest.yml` | `0 5 1 * *` | **Monthly (1st)** — cron fires on the 1st; `.github/digests.yml` `monthly:1` is a second guard |
 | `housekeeping.yml` | `0 6 * * *` | Daily per digests.yml (`schedule: daily`) |
-| `sync-changelogs.yml` | `0 6 * * *` | Daily |
 | `weekly.yml` | `30 6 * * 1` | Weekly Mon — ordered jobs: `usage` → `findings` → `advisor`; `cleanup` (dry-run by default) alongside |
 
 **Cadence-as-data rule**: for the digests, never edit a workflow's `cron` to change cadence — edit `.github/digests.yml` (the daily cron is a cheap wake-up; `.claude/skills/housekeeping/schedule.mjs` exits early on non-send days).

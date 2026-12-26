@@ -44,6 +44,8 @@ describe('scaffoldApp standalone mode (#3392)', () => {
     expect(pkg.devDependencies.wrangler).toBeUndefined()
     expect(find(result.files, 'wrangler.jsonc')).toBeUndefined()
     expect(find(result.files, 'nuxt.config.ts')).toContain("db: 'sqlite'")
+    // covers: T1 — #5840: a fresh app has no tests, so its test script must pass with none
+    expect(pkg.scripts.test).toBe('vitest run --passWithNoTests')
   })
 
   it('T2 — --cf outside the repo adds wrangler + wrangler.jsonc, deps still ^<cli version>', async () => {
@@ -75,7 +77,7 @@ describe('scaffoldApp standalone mode (#3392)', () => {
         'generate': 'nuxt generate',
         'preview': 'nuxt preview',
         'typecheck': 'nuxt typecheck',
-        'test': 'vitest run',
+        'test': 'vitest run --passWithNoTests',
         'postinstall': 'nuxt prepare 2>/dev/null || true',
         // #5792 — apps/<name> inside this repo deploys through scripts/deploy-order.mjs
         'cf:deploy': 'NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node ../../scripts/deploy-order.mjs --deploy "npx wrangler --cwd .output deploy" --resync "node scripts/sync-wrangler-ids.mjs" --migrate "npx wrangler d1 migrations apply my-app-db --remote"',

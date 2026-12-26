@@ -74,7 +74,6 @@
       "pipeline-review.yml",
       "quality-digest.yml",
       "skills-digest.yml",
-      "sync-changelogs.yml",
       "weekly.yml"
     ]
   }

@@ -19,7 +19,8 @@
  * Two layers, so a lenient model cannot wave a bad PR through:
  *  - `precheck(diff, ticket)` is DETERMINISTIC, read from `git diff -C --find-copies-harder`:
  *    item 2 fails on a copy whose original is left behind (source named in the ticket or in a package the diff also edits)
- *    — except a copy into a scope the diff creates from an untouched scope (#4143); item 3 fails on
+ *    — except a copy into a scope the diff creates from an untouched scope (#4143); for a new apps/ or pocs/ scope also
+ *    from a touched scope when the source file itself is unchanged and not named in the ticket (#5841); item 3 fails on
  *    an edit to a quality gate (`.fallow*`, lint/test config, the CI workflow) or a newly skipped
  *    test — unless the ticket names that file. A copied (new) file is not a gate edit (#4143). Exemptions (#3550): a workflow file when the ticket
  *    says `Workflow-change: yes`; a copied drizzle `meta/NNNN_snapshot.json`; skip-like text inside a
@@ -154,7 +155,9 @@ export function precheck(diff, ticket = '') {
   // behind" when its source is named in the ticket or sits in a package the diff also edits (#3160).
   // #4143: a copy's destination is always a new file, so it is never a gate edit; and a copy into a
   // scope the diff CREATES (its own package.json new, every file in it new) from an untouched scope
-  // is a scaffold mirroring a starter file, not a move.
+  // is a scaffold mirroring a starter file, not a move. #5841: a new apps/ or pocs/ scope may also
+  // mirror from a TOUCHED scope (a new site edits the status app's site list) when the source file
+  // itself is unchanged and the ticket does not name it; a new packages/ scope keeps the strict rule.
   const isNew = (f) => f.status === 'added' || f.status === 'copied'
   const scopeOf = (p) => {
     const seg = p.split('/')
@@ -167,7 +170,10 @@ export function precheck(diff, ticket = '') {
     .filter((f) => isNew(f) && scopeOf(f.path) && f.path === `${scopeOf(f.path)}/package.json`)
     .map((f) => scopeOf(f.path))
     .filter((s) => files.every((f) => scopeOf(f.path) !== s || isNew(f))))
-  const scaffold = (f) => created.has(scopeOf(f.path)) && scopeOf(f.from) !== scopeOf(f.path) && !touched.has(scopeOf(f.from))
+  const changed = new Set(files.filter((f) => !isNew(f)).flatMap((f) => [f.from, f.path]))
+  const scaffold = (f) => created.has(scopeOf(f.path)) && scopeOf(f.from) !== scopeOf(f.path) && (
+    !touched.has(scopeOf(f.from))
+    || (/^(apps|pocs)\//.test(f.path) && !changed.has(f.from) && !ticket.includes(f.from)))
   const copies = files.filter((f) => f.status === 'copied' && !MIGRATION_SNAPSHOT.test(f.path) && !scaffold(f) && (ticket.includes(f.from) || touched.has(scopeOf(f.from))))
   if (copies.length) {
     fails['2'] = { pass: false, evidence: `copied, original left behind: ${copies.map((f) => `${f.from} → ${f.path}`).join('; ')}` }
