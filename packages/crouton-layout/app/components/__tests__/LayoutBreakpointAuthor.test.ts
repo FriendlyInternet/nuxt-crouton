@@ -20,7 +20,7 @@ import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/la
 import { createLayoutStoreRegistry } from '@fyit/crouton-core/app/utils/layout-store-registry'
 import LayoutBreakpointAuthor from '../LayoutBreakpointAuthor.vue'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
-import { prepareTiers, resolveLayoutAtWidth, toEditorBands } from '../../utils/layout-responsive'
+import { isLeafButton, prepareTiers, resolveLayoutAtWidth, toEditorBands } from '../../utils/layout-responsive'
 import { editAtWidth, pointsOf } from '../../utils/layout-sizes'
 import { applySizes } from '../../utils/layout-edit'
 import { LAYOUT_VARIANTS_KEY } from '../../composables/useCroutonLayoutResponsive'
@@ -159,8 +159,8 @@ const lastEmit = (w: W) => {
 }
 const emitCount = (w: W) => (w.emitted('update:modelValue') ?? []).length
 const buttonByText = (w: W, text: string) => w.findAll('button').filter(b => b.text().trim() === text)
-/** The per-pane collapse toggle, in block order (a, b). */
-const collapseToggles = (w: W) => w.findAll('button').filter(b => ['Collapse', 'Collapsed'].includes(b.text().trim()))
+/** Choose « Button » in row `i` (leaf order a, b) — #5832, was the per-pane collapse toggle. */
+const chooseButton = (w: W, i: number) => w.findAll('[data-testid="bp-leaf-row"]')[i]!.find('.u-tab[data-value="button"]').trigger('click')
 const tabs = (w: W) => w.findAll('button').filter(b => (b.attributes('title') ?? '').startsWith('Open '))
 const simW = (w: W) => Number(w.find('[data-testid="bp-width"]').text().replace('px', ''))
 const dots = (w: W) => w.findAll('[data-testid="bp-point"]')
@@ -186,6 +186,13 @@ async function feedBack(w: W) {
 const widthsAt = (tree: LayoutTree, t: number) =>
   ((resolveLayoutAtWidth(prepareTiers(tree), t).root as { children: LayoutLeaf[] }).children).map(c => c.defaultSize)
 const foldsAt = (tree: LayoutTree, t: number) => resolveLayoutAtWidth(prepareTiers(tree), t).collapsed
+/** The block ids drawn as a button at `t` (`isLeafButton` per leaf of the shown row). */
+const buttonsAt = (tree: LayoutTree, t: number) => {
+  const r = resolveLayoutAtWidth(prepareTiers(toEditorBands(tree)), t)
+  const b = new Set(r.buttons)
+  const c = new Set(r.collapsed)
+  return (r.root as { children: LayoutLeaf[] }).children.filter(l => isLeafButton(l, b, c)).map(l => l.blockId)
+}
 
 describe('LayoutBreakpointAuthor (#5602) — frame tree and controls', () => {
   it('(#4853 T11) the frame gets prepareTiers(toEditorBands(tree)): an old 812 → 720, leaf keeps the main config; nothing emitted on mount', async () => {
@@ -271,7 +278,7 @@ describe('LayoutBreakpointAuthor (#5602 T8) — points on the slider', () => {
     expect(panelText(w)).toBe('Changes count from 561 to 850 px')
     expect(dotAt(w, 850).attributes('aria-current')).toBe('true')
     await slideTo(w, 700)
-    expect(panelText(w)).toBe('Move the line or fold a block to make a breakpoint at 700 px')
+    expect(panelText(w)).toBe('Move the line or choose “Button” to make a breakpoint at 700 px')
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
@@ -437,7 +444,7 @@ describe('LayoutBreakpointAuthor (#5602 T9) — moving and removing a point', ()
     // The splitter re-emits the old 50/50 while it reflows → ignored.
     frame(w).vm.$emit('layoutChange', [], [50, 50])
     expect(emitCount(w)).toBe(1)
-    expect(panelText(w)).toBe('Move the line or fold a block to make a breakpoint at 850 px')
+    expect(panelText(w)).toBe('Move the line or choose “Button” to make a breakpoint at 850 px')
   })
 })
 
@@ -456,25 +463,31 @@ describe('LayoutBreakpointAuthor (#5560 → #5602) — big to small at a width',
     expect(widthsAt(out, 0)).toEqual([60, 40])
   })
 
-  it('(T6) folding a block at « Narrow » (479) leaves 480 and wider unfolded', async () => {
+  it('(T6) « Button » for a block at « Narrow » (479) leaves 480 and wider a block', async () => {
     const tree: LayoutTree = { renderer: 'panes', root: pair([50, 50]) }
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 479 }, global: globalWith(FrameStub) })
-    await collapseToggles(w)[1]!.trigger('click')
+    await chooseButton(w, 1)
     const out = lastEmit(w)!
-    expect(foldsAt(out, 0)).toEqual(['b'])
-    expect(foldsAt(out, 479)).toEqual(['b'])
-    for (const t of [480, 720, 960]) expect(foldsAt(out, t)).toEqual([])
+    expect(buttonsAt(out, 0)).toEqual(['b'])
+    expect(buttonsAt(out, 479)).toEqual(['b'])
+    for (const t of [480, 720, 960]) expect(buttonsAt(out, t)).toEqual([])
+    for (const t of [0, 479, 960]) expect(foldsAt(out, t)).toEqual([])
     expect(pointsOf(out)).toEqual([479])
   })
 
-  it('(T7) a fold below a point keeps the point\'s own widths and leaves wider alone (per setting)', async () => {
+  it('(T7) a button below a point keeps the point\'s own widths and leaves wider alone (per setting)', async () => {
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: s3, initialWidth: 850 }, global: globalWith(FrameStub) })
-    await collapseToggles(w)[1]!.trigger('click')
+    await chooseButton(w, 1)
     const out = lastEmit(w)!
-    expect(foldsAt(out, 850)).toEqual(['b'])
-    expect(foldsAt(out, 560)).toEqual(['b'])
+    expect(buttonsAt(out, 850)).toEqual(['b'])
+    expect(buttonsAt(out, 560)).toEqual(['b'])
     expect(widthsAt(out, 560)).toEqual([40, 60])
-    expect(foldsAt(out, 851)).toEqual([])
+    expect(buttonsAt(out, 851)).toEqual([])
+  })
+
+  it('(#5015, kept by #5832) en, nl and fr keep expandBlock, which the fold tab still uses', () => {
+    for (const m of [en, nl, fr]) expect(lookup(m as Messages, 'layout.editor.expandBlock')).toBeTruthy()
+    expect(lookup(nl as Messages, 'layout.editor.expandBlock')).toBe('{name} openen')
   })
 
   it('(T7) a layoutChange with the sizes already shown emits nothing', () => {
@@ -539,7 +552,7 @@ describe('LayoutBreakpointAuthor (#4972) — phone layout, translations, block n
   it('(#4972 P2b) the panel line in French: no point yet, the base without points, a point without a smaller one', () => {
     stubT(fr)
     let w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 479 }, global: globalWith(FrameStub) })
-    expect(panelText(w)).toBe('Déplacez la ligne ou repliez un bloc pour créer un point d\'arrêt à 479 px')
+    expect(panelText(w)).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à 479 px')
     w.unmount()
     w = mount(LayoutBreakpointAuthor, { props: { modelValue: simpleTree, initialWidth: 1200 }, global: globalWith(FrameStub) })
     expect(panelText(w)).toBe('La base : compte à toutes les largeurs')
@@ -594,18 +607,21 @@ describe('LayoutBreakpointAuthor (#4853) — with the real frame', () => {
     }
   })
 
-  it('(#4853 T14) a fold at 800 on an old 812 tree makes a point at 800: 720–800 changes, 801 and wider do not', async () => {
+  it('(#4853 T14) « Button » at 800 on an old 812 tree makes a point at 800: up to 800 changes, 801 and wider do not', async () => {
     const tree: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 812, collapsed: ['a'] }] }
     const w = mount(LayoutBreakpointAuthor, { props: { modelValue: tree, initialWidth: 800 }, global: real() })
-    await collapseToggles(w)[1]!.trigger('click') // pane b
+    await chooseButton(w, 1) // pane b
     const out = lastEmit(w)!
     expect(out.exactBreakpoints).toBe(true)
     expect(pointsOf(out)).toEqual([719, 800])
 
     await w.setProps({ modelValue: out })
+    for (const width of [720, 800]) expect(buttonsAt(out, width)).toEqual(['b'])
+    for (const width of [801, 959, 1200]) expect(buttonsAt(out, width)).toEqual([])
+    // No band below had buttons of its own, so it follows (per field, #5560); its folds stay its own.
+    expect(buttonsAt(out, 719)).toEqual(['b'])
     const frame = frameTreeOf(w)
-    for (const width of [720, 800]) expect(resolveLayoutAtWidth(frame, width).collapsed.slice().sort()).toEqual(['a', 'b'])
-    for (const width of [801, 959, 1200]) expect(resolveLayoutAtWidth(frame, width).collapsed).toEqual(['a'])
+    for (const width of [720, 800, 801, 1200]) expect(resolveLayoutAtWidth(frame, width).collapsed).toEqual(['a'])
     expect(resolveLayoutAtWidth(frame, 719).collapsed).toEqual([])
     expect(dotWidths(w)).toEqual([719, 800])
   })
@@ -633,49 +649,12 @@ describe('LayoutBreakpointAuthor (#4853) — with the real frame', () => {
     for (const bp of frameTreeOf(w).breakpoints ?? []) expect(bp).not.toHaveProperty('collapseStyle')
     expect(tabs(w).map(t => t.attributes('title'))).toContain('Open a')
 
-    await collapseToggles(w)[1]!.trigger('click') // pane b
-    const at720 = lastEmit(w)!.breakpoints!.find(b => b.minWidth === 720)!
-    expect(at720.collapsed).toEqual(['a', 'b'])
-    expect(at720.collapseStyle).toBe('crt-power-down')
-  })
-})
-
-describe('LayoutBreakpointAuthor (#5015 L3) — where folded blocks open', () => {
-  const tab = (w: W, value: string) => w.find(`.u-tab[data-value="${value}"]`)
-  const base: LayoutTree = { renderer: 'panes', root: pair([50, 50]), breakpoints: [{ minWidth: 0, collapsed: ['b'] }] }
-
-  it('(T7) shows the setting with the hint; "Inside the layout" is selected by default', () => {
-    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: base, initialWidth: 400 }, global: globalWith(FrameStub) })
-    expect(w.text()).toContain('Folded blocks open')
-    expect(w.text()).toContain('For the whole layout, at every size')
-    expect(tab(w, 'layout').text()).toBe('Inside the layout')
-    expect(tab(w, 'page').text()).toBe('Over the page')
-    expect(tab(w, 'layout').attributes('aria-selected')).toBe('true')
-  })
-
-  it('(T7) choosing "Over the page" emits the same tree plus foldedOpen: page', async () => {
-    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: base, initialWidth: 400 }, global: globalWith(FrameStub) })
-    await tab(w, 'page').trigger('click')
-    expect(lastEmit(w)).toEqual({ ...base, foldedOpen: 'page' })
-  })
-
-  it('(T7) choosing "Inside the layout" emits a tree without the key (deep-equal to the original)', async () => {
-    const w = mount(LayoutBreakpointAuthor, { props: { modelValue: { ...base, foldedOpen: 'page' }, initialWidth: 400 }, global: globalWith(FrameStub) })
-    expect(tab(w, 'page').attributes('aria-selected')).toBe('true')
-    await tab(w, 'layout').trigger('click')
+    await chooseButton(w, 1) // pane b
     const out = lastEmit(w)!
-    expect(out).toEqual(base)
-    expect('foldedOpen' in out).toBe(false)
-  })
-
-  it('(T7) en, nl and fr have the five new keys', () => {
-    for (const m of [en, nl, fr]) {
-      for (const k of ['foldedOpen', 'foldedOpenLayout', 'foldedOpenPage', 'foldedOpenHint', 'expandBlock']) {
-        expect(lookup(m as Messages, `layout.editor.${k}`), k).toBeTruthy()
-      }
-    }
-    expect(lookup(fr as Messages, 'layout.editor.foldedOpenPage')).toBe('Par-dessus la page')
-    expect(lookup(nl as Messages, 'layout.editor.expandBlock')).toBe('{name} openen')
+    const at720 = out.breakpoints!.find(b => b.minWidth === 720)!
+    expect(at720.collapsed).toEqual(['a'])
+    expect(at720.collapseStyle).toBe('crt-power-down')
+    expect(buttonsAt(out, 800)).toEqual(['b'])
   })
 })
 

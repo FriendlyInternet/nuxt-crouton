@@ -414,11 +414,17 @@ function uniqueId(known: Set<string>, makeId: () => string): string {
   return id
 }
 
-/** The leaf at `path`, or null when it is not a leaf. */
+/**
+ * The leaf at the plan path `path` (#5832): a split's child index, step `0` for a nested
+ * box's root. Null when the path doesn't exist or doesn't end on a leaf. On split-only
+ * paths this is `getNode`, which stops at a nested box.
+ */
 function leafAt(root: LayoutNode, path: NodePath): LayoutLeaf | null {
-  const node = getNode(root, path)
-  return node?.type === 'leaf' ? node : null
+  const node = path.reduce<LayoutNode | undefined>((n, i) => n && planChildren(n)[i], root)
+  return asLeaf(node)
 }
+
+const asLeaf = (node: LayoutNode | undefined): LayoutLeaf | null => (node?.type === 'leaf' ? node : null)
 
 /** Is `leaf` already drawn that way at the width `r` resolves (not folded, and block / button)? */
 function isShownAs(leaf: LayoutLeaf, r: { collapsed: string[], buttons: string[] }, as: 'block' | 'button'): boolean {

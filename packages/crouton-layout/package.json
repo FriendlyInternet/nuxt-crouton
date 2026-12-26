@@ -13,6 +13,7 @@
     "./app/utils/layout-sources": "./app/utils/layout-sources.ts",
     "./app/utils/layout-serialize": "./app/utils/layout-serialize.ts",
     "./app/utils/layout-responsive": "./app/utils/layout-responsive.ts",
+    "./app/utils/layout-folds": "./app/utils/layout-folds.ts",
     "./app/utils/layout-ticket": "./app/utils/layout-ticket.ts",
     "./app/utils/layout-compose-bridge": "./app/utils/layout-compose-bridge.ts",
     "./app/utils/layout-snap": "./app/utils/layout-snap.ts",
