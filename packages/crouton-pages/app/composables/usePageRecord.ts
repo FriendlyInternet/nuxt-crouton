@@ -12,7 +12,7 @@
 import { computed, readonly, ref } from 'vue'
 import { buildPageSubmitData, type PageSubmitData } from '../utils/page-submit-data'
 import { keepChangedPageData, withoutPublishedAt } from '../utils/page-submit-changes'
-import { isPageSettingsUnsaved, newPageHasChanges, pickPageSettings, restorePageContent, restorePageSettings, type PageSettingsSnapshot } from '../utils/page-unsaved'
+import { contentByLocale, isPageSettingsUnsaved, newPageHasChanges, pickPageSettings, restorePageContent, restorePageSettings, translationsFromFlatRow, type PageSettingsSnapshot } from '../utils/page-unsaved'
 
 export interface PageRecordDeps {
   /** The page row for an id (list/ids endpoint unwrapped), or null when it does not exist. */
@@ -61,31 +61,8 @@ export const PAGE_DEFAULTS = {
 
 type PageState = Record<string, any> & { id?: string | null }
 
-/** A flat API row (no `translations` column) is filed under one locale. */
-function translationsFromFlatRow(row: Record<string, any>, locale: string): Record<string, Record<string, string>> {
-  const pick = (key: string) => row[key] || ''
-  return {
-    [locale]: {
-      title: pick('title'),
-      slug: pick('slug'),
-      seoTitle: pick('seoTitle'),
-      seoDescription: pick('seoDescription'),
-      content: pick('content'),
-    },
-  }
-}
-
 function hasTranslations(row: Record<string, any>): boolean {
   return !!row.translations && Object.keys(row.translations).length > 0
-}
-
-/** locale → saved content, from a record's translations (#4743). */
-function contentByLocale(translations: unknown): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [loc, data] of Object.entries((translations ?? {}) as Record<string, { content?: unknown } | undefined>)) {
-    out[loc] = data?.content ?? null
-  }
-  return out
 }
 
 export function usePageRecord(options: PageRecordOptions, deps: PageRecordDeps) {

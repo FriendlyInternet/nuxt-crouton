@@ -18,6 +18,13 @@ export interface CroutonEvent {
   metadata?: Record<string, unknown>
 }
 
+/** One change a timeline line names instead of its title (#5798), e.g. « Titre FR » with « old » → « new ». */
+export interface ActivityLineChange {
+  label: string
+  locale?: string
+  detail?: string
+}
+
 export interface FilterState {
   collectionName?: string
   operation?: EventOperation | ''

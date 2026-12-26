@@ -17,7 +17,7 @@ import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { pagesPages } from '../../collections/pages/server/database/schema'
 import { createPagesPage, reorderSiblingsPagesPages, updatePagesPage, updatePositionPagesPage } from '../../collections/pages/server/database/queries'
-import { contentChanged, isNonDocValue, keepPageVersions, pageActivityMetadata, trimForActivity } from './page-content-save'
+import { contentChanged, isNonDocValue, keepPageVersions, pageActivityMetadata, trimForActivity, type PageActivityMetadata } from './page-content-save'
 
 type Translations = Record<string, { title?: string, slug?: string, content?: unknown, [key: string]: unknown } | undefined>
 
@@ -359,8 +359,8 @@ export interface McpSavePageContentResult {
   saved: string[]
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
-  /** History metadata: `itemTitle`, `locales`, `versions` (as the editor's Save records). */
-  metadata: { itemTitle?: string, locales?: string[], versions?: Record<string, string> }
+  /** History metadata: `itemTitle`, `locales`, `versions`, `fields` (as the editor's Save records, #5798). */
+  metadata: PageActivityMetadata
 }
 
 /**
