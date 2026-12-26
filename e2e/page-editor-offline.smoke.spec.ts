@@ -16,8 +16,9 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
-import { config, ensureAuthed, AUTH_FILE, TEAM_FILE, FIXTURE } from './helpers'
+import { config, ensureAuthed, openDb, AUTH_FILE, TEAM_FILE, FIXTURE } from './helpers'
+
+const FIXTURE_DIR = join(__dirname, '..', 'fixtures', FIXTURE)
 
 const SEED = 'offline-edit-seed'
 const TITLE = 'Offline edit seed'
@@ -35,21 +36,8 @@ function headers(base: string) {
   return { Origin: base, Referer: `${base}/` }
 }
 
-/** The fixture's local sqlite file (see document-scroll.smoke.spec.ts). */
-function openDb(): any {
-  const dir = join(__dirname, '..', 'fixtures', FIXTURE)
-  const req = createRequire(join(dir, 'package.json'))
-  let mod: any
-  try {
-    mod = req('@libsql/client')
-  } catch {
-    mod = createRequire(__filename)('@libsql/client')
-  }
-  return mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` })
-}
-
 async function storedTranslations(): Promise<string> {
-  const db = openDb()
+  const db = openDb(FIXTURE_DIR)
   try {
     const res = await db.execute({ sql: 'select translations from pages_pages where id = ?', args: [SEED] })
     return String(res.rows[0]?.translations ?? '')
@@ -123,7 +111,7 @@ if (FIXTURE === 'with-collab') test.describe('page editor while the live connect
     const page = await browser.newPage()
     await ensureAuthed(page, baseURL || 'http://localhost:3000')
     await page.close()
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     try {
       const team = await db.execute({ sql: 'select id from organization where slug = ?', args: [teamSlug()] })
       const user = await db.execute({ sql: 'select id from user where email = ?', args: [config.testUser.email] })
@@ -145,7 +133,7 @@ if (FIXTURE === 'with-collab') test.describe('page editor while the live connect
   })
 
   test.afterAll(() => {
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     return db.execute({ sql: 'delete from pages_pages where id = ?', args: [SEED] }).finally(() => db.close())
   })
 
