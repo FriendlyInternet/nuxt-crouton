@@ -11,7 +11,10 @@ export default defineEventHandler(async (event) => {
     event,
     `/repos/${REPO}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`
   )
-  if (error || !data) return { data: null, error: error ?? 'No data from GitHub' }
+  if (error || !data) { // readAt: when GitHub was read (#5781); the label lookup's misses stay silent
+    const failed = error ?? 'No data from GitHub'
+    return { data: null, error: failed, readAt: ghReadAt(event, failed) }
+  }
 
   let issues: Map<number, string[]> | null = null
   const path1 = issueSearchPath(data)
@@ -27,5 +30,5 @@ export default defineEventHandler(async (event) => {
       issues = issueLabelMap(all)
     }
   }
-  return { data: buildChangelog(data, new Date(), 30, issues), error: null }
+  return { data: buildChangelog(data, new Date(), 30, issues), error: null, readAt: ghReadAt(event, null) }
 })

@@ -22,8 +22,8 @@ const cards = computed(() => props.rows.map(r => ({ ...r, age: shortAge(r.since,
 
 <template>
   <div class="space-y-3 py-4">
-    <DashboardLoadState :error="error" :pending="pending && !rows.length" :empty="pending || rows.length || error ? null : 'Nothing in the pipeline right now.'" />
     <ReadAt :read-at="readAt" />
+    <DashboardLoadState :error="error" :pending="pending && !rows.length" :empty="pending || rows.length || error ? null : 'Nothing in the pipeline right now.'" />
     <p class="text-xs text-muted">
       {{ rows.length }} {{ rows.length === 1 ? 'ticket' : 'tickets' }}
     </p>
