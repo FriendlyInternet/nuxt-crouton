@@ -108,6 +108,8 @@ const expanded = ref<string | null>(null)
 const search = ref('')
 const areaFilter = ref<string | null>(null)
 const showChores = ref(false)
+// Map tab's "Show parked" (#5777): kept here because UTabs unmounts a hidden tab; for the visit only.
+const showParked = ref(false)
 const rows = computed(() => changelogRes.value?.data ?? [])
 // Chores are hidden unless "Show chores" is on; the area chips count only what is shown.
 const shownRows = computed(() => rows.value.filter(r => showChores.value || r.kind !== 'chore'))
@@ -141,7 +143,7 @@ const filteredRows = computed(() => {
         <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :read-at="boardRes?.readAt" />
       </template>
       <template #map>
-        <DashboardMapTab :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
+        <DashboardMapTab v-model:show-parked="showParked" :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
       </template>
     </UTabs>
   </UContainer>

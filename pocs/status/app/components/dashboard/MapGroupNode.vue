@@ -2,7 +2,7 @@
 // An epic (or any issue with shown children) on the Map tab (#5749): a box in its chat's colour with
 // the number, chat, "To test", what it waits on, the title and the progress bar. Its cards and inner
 // groups are separate Vue Flow child nodes drawn inside it; the box fills the size mapLayout gave it.
-// The handles only anchor the connector lines: not connectable, not visible.
+// The handles only anchor the connector lines: not connectable, not visible. A parked box is dimmed (#5777).
 import { Handle, Position } from '@vue-flow/core'
 import type { FlowNode } from '~/utils/map-layout'
 import { chatHex } from '~/utils/chat-colors'
@@ -17,7 +17,7 @@ const waits = computed(() => props.data.labels.blocked || props.data.statusText.
 </script>
 
 <template>
-  <div class="size-full rounded-lg border-2 border-default bg-muted/40 p-3" :style="box">
+  <div class="size-full rounded-lg border-2 border-default bg-muted/40 p-3" :class="{ 'opacity-60': data.parked }" :style="box">
     <Handle type="target" :position="Position.Top" :connectable="false" class="opacity-0" />
     <div class="flex flex-wrap items-center gap-1 text-xs">
       <a :href="data.url" target="_blank" rel="noopener" class="font-medium text-highlighted hover:underline">#{{ data.number }}</a>

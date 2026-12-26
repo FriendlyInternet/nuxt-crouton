@@ -331,4 +331,13 @@ describe('apps dashboard page server render', () => {
     expect(html).not.toContain('Map other issue')
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
   })
+
+  // covers: T9 (#5777)
+  it('Map tab: a "Show parked" switch (off at first) and a "Running now" button over the canvas', async () => {
+    const html = visible(await renderPage())
+    expect(html).toContain('data-c="Show parked"')
+    expect(html).toMatch(/<button data-c="Running now"[^>]*class="absolute bottom-3 left-3 z-10"/)
+    expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
+    expect(html).not.toContain('Map parked')
+  })
 })

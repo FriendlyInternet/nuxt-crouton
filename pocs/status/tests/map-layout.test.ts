@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_H, CARD_W, GROUP_MIN_W, mapLayout, mapStatusText, type FlowNode } from '../app/utils/map-layout'
+import { CARD_H, CARD_W, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, mapLayout, mapStatusText, type FlowNode } from '../app/utils/map-layout'
 import type { MapViewNode } from '../app/utils/dashboard'
 
 // #5744 — the Map tab's layout: epics as groups, tickets as cards, blocker→waiter connectors,
@@ -75,7 +75,7 @@ describe('map-layout', () => {
     const m = byId(nodes)
     expect(nodes.filter(n => n.type === 'mapGroup').map(n => n.id)).toEqual(['100'])
     expect(nodes.filter(n => n.parentNode === '100').map(n => n.id).sort()).toEqual(['101', '102', '103'])
-    expect(edges).toEqual([{ id: 'e-101-103', source: '101', target: '103', markerEnd: { type: 'arrowclosed' } }])
+    expect(edges).toEqual([{ id: 'e-101-103', source: '101', target: '103', style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH }, markerEnd: { type: 'arrowclosed', color: EDGE_COLOR } }])
     expect(m['103']!.position.y).toBeGreaterThan(m['101']!.position.y)
   })
 
@@ -156,7 +156,7 @@ describe('map-layout', () => {
   it('T8 — an epic waiting on another shown epic gets an edge between the two groups', () => {
     const { nodes, edges } = mapLayout([epic({ number: 1 }), epic({ number: 2, blockedBy: [1] })])
     expect(nodes.every(n => n.type === 'mapGroup')).toBe(true)
-    expect(edges).toEqual([{ id: 'e-1-2', source: '1', target: '2', markerEnd: { type: 'arrowclosed' } }])
+    expect(edges).toEqual([{ id: 'e-1-2', source: '1', target: '2', style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH }, markerEnd: { type: 'arrowclosed', color: EDGE_COLOR } }])
   })
 
   it('T9 — nothing is draggable or connectable, and every parent comes before its children', () => {
@@ -191,5 +191,127 @@ describe('map-layout', () => {
     }
     expect(mapStatusText(node({ number: 9, labels: { chore: true } }), all)).toBe('Recurring chore')
     expect(mapStatusText(node({ number: 9 }), all)).toBe('Not started')
+  })
+})
+
+// #5777 — "Show parked": the parked work as a second, dimmed set below; the not-parked part never moves.
+const parkedFixture = (): MapViewNode[] => [
+  epic({ number: 100, labels: { toTest: true } }),
+  node({ number: 101, parent: 100 }),
+  node({ number: 102, parent: 100, stage: 'working' }),
+  node({ number: 103, parent: 100, labels: { parked: true } }), // parked ticket in a not-parked epic
+  epic({ number: 104, parent: 100, labels: { parked: true } }), // parked epic in a not-parked epic
+  node({ number: 105, parent: 104 }),
+  epic({ number: 200, labels: { parked: true } }), // parked epic with two tickets
+  node({ number: 201, parent: 200 }),
+  node({ number: 202, parent: 200 }),
+  node({ number: 300, blockedBy: [201] }), // not-parked, waits on a parked ticket
+  node({ number: 400, work: false })
+]
+const parkedIds = ['103', '104', '105', '200', '201', '202']
+const box = (n: FlowNode) => ({ x: n.position.x, y: n.position.y, w: n.width, h: n.height, parent: n.parentNode })
+const bottomOf = (nodes: FlowNode[]) => Math.max(...nodes.filter(n => !n.parentNode).map(n => n.position.y + size(n).h))
+
+describe('map-layout — show parked (#5777)', () => {
+  // covers: T1
+  it('T1 — switch off equals no option; on differs only by the added parked nodes', () => {
+    const none = mapLayout(parkedFixture())
+    const off = mapLayout(parkedFixture(), { showParked: false })
+    const on = mapLayout(parkedFixture(), { showParked: true })
+    expect(off).toEqual(none)
+    expect(off.nodes.some(n => n.data.parked)).toBe(false)
+    for (const id of parkedIds) expect(off.nodes.map(n => n.id)).not.toContain(id)
+    const offIds = off.nodes.map(n => n.id)
+    expect(on.nodes.map(n => n.id).filter(id => !offIds.includes(id)).sort()).toEqual(parkedIds)
+    expect(on.nodes.slice(0, off.nodes.length).map(n => n.id)).toEqual(offIds)
+  })
+
+  // covers: T2
+  it('T2 — switch on: every not-parked node keeps its off-mode position, width and height', () => {
+    const off = byId(mapLayout(parkedFixture()).nodes)
+    const on = mapLayout(parkedFixture(), { showParked: true }).nodes
+    expect(on.filter(n => n.data.parked).length).toBe(parkedIds.length)
+    for (const n of on.filter(n => !n.data.parked)) expect(box(n)).toEqual(box(off[n.id]!))
+  })
+
+  // covers: T3
+  it('T3 — switch on: a parked epic with two tickets is a dimmed group below the rest; counts unchanged', () => {
+    const off = mapLayout(parkedFixture())
+    const on = mapLayout(parkedFixture(), { showParked: true })
+    const m = byId(on.nodes)
+    expect(m['200']!.type).toBe('mapGroup')
+    expect(m['200']!.parentNode).toBeUndefined()
+    expect(on.nodes.filter(n => n.parentNode === '200').map(n => n.id).sort()).toEqual(['201', '202'])
+    for (const id of ['200', '201', '202']) expect(m[id]!.data.parked).toBe(true)
+    expect(m['200']!.position.y).toBeGreaterThanOrEqual(bottomOf(off.nodes) + 2 * GAP)
+    expect(on.counts).toEqual(off.counts)
+    expect(on.counts).toEqual({ parkedEpics: 2, parkedTickets: 4, other: 1 })
+  })
+
+  // covers: T4
+  it('T4 — a parked ticket in a not-parked epic: off left out; on loose in the parked part, epic box unchanged', () => {
+    const off = byId(mapLayout(parkedFixture()).nodes)
+    const on = byId(mapLayout(parkedFixture(), { showParked: true }).nodes)
+    expect(off['103']).toBeUndefined()
+    expect(on['103']!.parentNode).toBeUndefined()
+    expect(on['103']!.type).toBe('mapTicket')
+    expect(on['103']!.data.parked).toBe(true)
+    expect(on['103']!.position.y).toBeGreaterThan(off['300']!.position.y)
+    expect({ w: on['100']!.width, h: on['100']!.height }).toEqual({ w: off['100']!.width, h: off['100']!.height })
+  })
+
+  // covers: T5
+  it('T5 — a parked epic in a not-parked epic: on a top-level group in the parked part, outer box unchanged', () => {
+    const off = byId(mapLayout(parkedFixture()).nodes)
+    const on = byId(mapLayout(parkedFixture(), { showParked: true }).nodes)
+    expect(on['104']!.type).toBe('mapGroup')
+    expect(on['104']!.parentNode).toBeUndefined()
+    expect(on['105']!.parentNode).toBe('104')
+    expect(box(on['100']!)).toEqual(box(off['100']!))
+  })
+
+  // covers: T6
+  it('T6 — a not-parked ticket waiting on a parked ticket: edge and "Waits on" only with the switch on', () => {
+    const off = mapLayout(parkedFixture())
+    const on = mapLayout(parkedFixture(), { showParked: true })
+    expect(off.edges).toEqual([])
+    expect(byId(off.nodes)['300']!.data.statusText).not.toMatch(/^Waits on/)
+    expect(on.edges.map(e => e.id)).toEqual(['e-201-300'])
+    expect(byId(on.nodes)['300']!.data.statusText).toBe('Waits on #201')
+  })
+
+  // covers: T7
+  it('T7 — switch on with today\'s shape: no overlap, every child inside its parent', () => {
+    const input = [
+      ...bigFixture(),
+      ...Array.from({ length: 10 }, (_, e) => epic({ number: 3000 + e, parent: e % 3 === 1 ? 3000 + e - 1 : null, labels: { parked: e % 3 !== 1 } })),
+      ...Array.from({ length: 12 }, (_, t) => node({
+        number: 4000 + t,
+        parent: t % 4 === 0 ? null : t % 4 === 1 ? 1000 + t : 3000 + (t % 10),
+        labels: { parked: t % 2 === 0 }
+      }))
+    ]
+    const off = mapLayout(input)
+    const on = mapLayout(input, { showParked: true })
+    expect(on.nodes.filter(n => n.data.parked).length).toBe(on.counts.parkedEpics + on.counts.parkedTickets)
+    expect(on.nodes.length).toBe(off.nodes.length + on.counts.parkedEpics + on.counts.parkedTickets)
+    expect(escapedChildren(on.nodes)).toEqual([])
+    expect(overlappingSiblings(on.nodes)).toEqual([])
+    const tops = on.nodes.filter(n => !n.parentNode)
+    const parkedTops = tops.filter(n => n.data.parked)
+    expect(parkedTops.length).toBeGreaterThan(0)
+    for (const p of parkedTops) for (const q of tops.filter(n => !n.data.parked)) expect(overlap(p, q)).toBe(false)
+  })
+
+  // covers: T8
+  it('T8 — every edge is EDGE_WIDTH wide with the same colour on line and arrowhead', () => {
+    const { edges } = mapLayout(bigFixture(), { showParked: true })
+    expect(edges.length).toBeGreaterThan(0)
+    expect(EDGE_WIDTH).toBe(2)
+    for (const e of edges) {
+      expect(e.style.strokeWidth).toBe(EDGE_WIDTH)
+      expect(e.style.stroke).toBe(EDGE_COLOR)
+      expect(e.markerEnd).toEqual({ type: 'arrowclosed', color: EDGE_COLOR })
+    }
   })
 })
