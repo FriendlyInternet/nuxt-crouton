@@ -658,7 +658,7 @@ defineExpose({ state })
         ref="historyRef"
         collection-name="pagesPages"
         :item-id="state.id"
-        :line-changes="(event) => historyLineChanges(event, t)"
+        :line-changes="(event: { metadata?: Record<string, unknown> | null }) => historyLineChanges(event, t)"
       >
         <template #item-actions="{ event }">
           <CroutonPagesEditorRestoreVersionButtons
