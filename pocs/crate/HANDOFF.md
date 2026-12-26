@@ -1,36 +1,86 @@
-# Crate — handoff
+# Crate v2 — handoff
 
-Tag a rekordbox library into genre **piles** on the phone. Epic #2204. Brief: the epic's first comment.
+Step 1 of epic #5801, ticket #5804. Crate starts again as a fresh crouton POC
+(`crouton init crate --poc --domain pmcp.dev`) with **one public page** that
+tests one thing: when a thumb slides from track to track, does each real audio
+file start fast enough to feel alive (target: ≤ ~250 ms, 4 of 5 starts, on the
+owner's phone)?
 
-## What it is
-- **tracks** (one per rekordbox TRACK; `tags` = the source of truth for Comments), **piles** (crouton hierarchy; a pile *is* a tag), **lookups** (cached Discogs/Bandcamp hints), **changes** (before/after per track *or per pile*, grouped per user action).
-- Library in via `scripts/import.mjs` on the Mac (XML + Dropbox listing → `/crate/import`). Tags out: Mac-side export (#2213, not built).
-- New music in via the ⬆ button (#2237): files upload into crate's own R2 storage and land in the inbox. They go into rekordbox last, through the export.
-- Audio: the rekordbox Cloud Option Dropbox folder (`/rekordbox/contents_2906839953`, team "Cloud Option DJ team"), via a PKCE-authorised app ("Krater"). The server 302s to `files/get_temporary_link`; access token + links cached in KV for 3.5 h.
+## The page (`/`, no sign-in)
 
-## Signed-off decisions (current truth)
-- Behaviours: see `spec.json` (signed off 2026-10-13).
-- Playback is the native `<audio>`. It starts at 30%, and Next plays inside the tap (iOS gesture rule). Dropbox links are `Content-Disposition: attachment`: opening one in a tab downloads it, while an `<audio>` element plays it.
-- Undo = server-side `crate_changes` groups. An undo is itself a group with `undoOf`, and undos are never undone.
-- Recent changes (#2209): clock icon in the header → `GET /crate/changes` (one entry per group, newest first; folding is `server/utils/crate-recent.ts`, tested). Tapping an entry puts its track on the deck.
-- Pile edits (#2211: rename, move, earlier/later, remove) go through `POST /crate/piles/:id/edit` and are undoable like tag writes: a pile row has `pileId` set, `trackId` null, and `before`/`after` = `{ name, parentId, order }` (`null` = pile doesn't exist). The plans are pure functions in `server/utils/crate-pile-ops.ts` (tested in `tests/`).
-- Renaming a pile renames the tag on every track. Moving one rewrites ancestor tags (adds the new parents, drops old parents nothing else needs). Removing one keeps the tag on tracks and moves its sub-piles up.
-- The library loads client-only (`server: false`): ~6.5k tracks is too big to inline into SSR HTML, and the team id only resolves after the session loads.
-- "Checked in crate" is the Comments word `crateapp` (owner, 2026-10-14, #2237). It's added only by ✓ Done on the deck, which works even when nothing changed, so tracks tagged before crate can be confirmed too. Next just skips. At the top level, the track list switches between Inbox (only `NEW`) and To check (no `crateapp` yet); the choice is remembered per device. rekordbox can filter on `crateapp`.
-- New music is uploaded into crate first, and goes into rekordbox last (owner, 2026-10-14, #2237): you file on the phone before rekordbox ever sees the track. An uploaded track's `rekordboxId` is `up_<29 hex of SHA-256>`, so the same file can't be uploaded twice. Its `audioPath` is `blob:crate/<team>/<hash>.<ext>`, and its `location` is `upload://<file name>`. The upload is refused when artist + title already exist (case, accents and "Original/Extended Mix" are ignored). The export will move filed uploads into `~/DJ/library/<Artist>/` and write them into the XML.
+- **Player** — tap = play/pause; slide = move through the current track.
+- **Pile** — five segments, one per track; entering a segment starts that track
+  30% in and times the start.
+- **Track** — one track (Funin and Sunin); slide = move through it, tap = keep playing.
+- **Start times** — `Last start: N ms · slowest of last 10: M ms`, timed from the
+  thumb entering a segment to audio actually playing (`playing` event in A, the
+  `AudioContext` clock moving in B — never the `play()` call).
+- **Sound refused** (iOS before the first tap) → "Tap once to turn the sound on";
+  the next tap anywhere resumes/retries. Load errors are shown, never silent.
 
-- Drag (#2210) is pointer events in `app/composables/useCrateDrag.ts` (iOS has no HTML5 DnD). Drop targets are marked in the DOM: `data-drop-pile` (+ `data-springs` when it has sub-piles), `data-drop-level`, `data-drop-up`. The spring runs on animation frames off the hover start (no timers), and hit-testing repeats every frame so a still finger meets the newly opened level. After a drop the deck returns to the level the drag started on. The handle is a grip button (⠿) at the right of the title row, NOT the whole title: owner feedback 2026-11-03, a title-wide handle swallowed the card's sideways swipe. It's kept out of the card's swipes (`data-no-swipe` for the carousel; touch events stopped so swipe up ≠ ✓ Done). Pointer capture starts only once a press becomes a drag.
-- Desktop keys: 1–9 toggle the n-th pile, Space play/pause, ↑↓ track, ←→ ±15 s, Enter next, ⌘Z undo, Esc up, `/` opens the list. Ignored while typing or with a sheet open.
+Code: `app/utils/slide-gesture.ts` (the rule, pure TS, unit-tested),
+`app/components/SlideButton.vue`, `app/composables/useCrateAudio.ts`,
+`app/utils/tracks.ts`, `app/pages/index.vue`.
 
-## Gotchas
-- Uploads stream straight into R2 through a `FixedLengthStream`: R2 refuses a stream of unknown length, and a Worker can't buffer 100 MB. Playback serves Range requests itself, because `blob.serve` sends the whole file and the deck starts at 30%. Local `nuxt dev` falls back to hub:blob's fs driver with no ranges. Test the real path with a `cloudflare_module` build plus `wrangler dev`.
-- Local dev's fs KV ignores `ttl`, so KV caches store their own expiry (`server/utils/dropbox.ts`); otherwise a stale Dropbox token breaks every play locally (401).
-- Constants from `server/utils` aren't auto-imported at runtime (typecheck passes, the Worker throws `X is not defined`), so import them explicitly.
-- D1 caps a query at 100 bound params, **including** `onConflictDoUpdate` set values (`rowsPerInsert(..., fixedParams)`). Local SQLite can't reproduce it. `crate-changes.ts` chunks its `IN (...)` lists and sends writes as batches for the same reason (a rename can touch hundreds of tracks).
-- Dropbox file names are lowercased and truncated: match on the normalised basename or a ≥12-char prefix, and prefer files without `(2)`.
-- Comments can hold `NEW, NEW`: "needs tags" = every tag is `NEW`.
-- Coverage: 5,320/6,447 tracks have audio; 802/831 inbox.
+VueUse `usePointerSwipe` was checked first: its 50 px default threshold, no
+across-the-button position and no tap suppression don't fit, so pointer events
+are wired with `useEventListener` + `setPointerCapture`.
 
-## Graduation requirements (open)
-- Export round-trip proven on the owner's rekordbox (cues/beatgrids intact).
-- Decide whether `crate_changes` generalises (a package-level "undoable tag writes"?), only after the app proves it.
+## Two start strategies (`?mode=a` / `?mode=b`)
+
+| | A — warm `<audio>` per track | B — Web Audio clips (default) |
+|---|---|---|
+| How | `preload="auto"`, primed at 30% | `Range: bytes=…` ~20 s around 30% (~640 KB), `decodeAudioData`, `AudioBufferSourceNode.start()` |
+| Desktop Chromium (CI, headless) | 2–3 ms for the 3 tracks that loaded; 2 of 5 never loaded (429) | ≤ 17 ms for 5 of 5 (one animation frame — B is timed per frame, A by event) |
+| Requests to the music host | ~3 range requests per track, ~37 MB | 5 requests, ~3.2 MB |
+
+B is the default: it started every track, and it is far lighter on the host
+(see the rate-limit risk below). Seeking inside a track in B hands over to that
+track's `<audio>` element (a clip only covers ~20 s). The real verdict is the
+owner's phone (ticket "How to test").
+
+## Tracks — played by URL, never committed
+
+All Kevin MacLeod, **CC BY 3.0**, hosted on Wikimedia Commons. Each URL answered
+a GET range request with `206` and `access-control-allow-origin: *` (checked
+26 Dec 2026). They are ~256 kbps originals (Commons keeps no 128 kbps copies).
+The page shows the credit line `Music: Kevin MacLeod (incompetech.com), CC BY 3.0`.
+
+| Title | Length | Source page |
+|---|---|---|
+| Delightful D | 3:04 | https://commons.wikimedia.org/wiki/File:Delightful_D_(ISRC_USUAN1600057).mp3 |
+| Lobby Time | 3:13 | https://commons.wikimedia.org/wiki/File:Lobby_Time_(ISRC_USUAN1600054).mp3 |
+| Funin and Sunin | 3:39 | https://commons.wikimedia.org/wiki/File:Funin_and_Sunin_(ISRC_USUAN1700011).mp3 |
+| Crinoline Dreams | 4:06 | https://commons.wikimedia.org/wiki/File:Crinoline_Dreams_(ISRC_USUAN1700073).mp3 |
+| Wagon Wheel | 5:04 | https://commons.wikimedia.org/wiki/File:Wagon_Wheel_(ISRC_USUAN1500051).mp3 |
+
+### ⚠️ Risk: Wikimedia rate-limits media downloads
+
+From the CI runner (a cloud IP), `upload.wikimedia.org` answered `429 Too many
+requests` with `retry-after: 600` after roughly ten media requests in a minute
+or two ("please contact noc@wikimedia.org to discuss a less disruptive
+approach"). Whether a phone on a home/mobile network hits that is unknown. To
+stay gentle, A staggers its preloads 400 ms apart and B fetches its five clips
+one after another. If the owner's phone shows "Could not load … rate-limiting",
+the next move is another public host (e.g. the Internet Archive) — still by URL,
+still never committed.
+
+## Rules for later steps — the old crate is never touched
+
+- Databases are **`crate-v2-db`** / **`crate-v2-staging-db`** (id-less until the
+  first deploy). Never `crate-db`, `crate-staging-db`, or the old staging ids
+  `2381e2df-be6b-4b79-bdf4-5fb34e1745dd` (D1) / `76d7981aca854f5d96659e2441ce8e38` (KV).
+- **No KV and no R2 in this step.** The app's `scripts/sync-wrangler-ids.mjs`
+  finds KV by the title `<worker>-KV`, i.e. `crate-KV` / `crate-staging-KV` —
+  the OLD crate's stores. A step that needs KV or storage gives it a new name,
+  never `crate-KV`, `crate-staging-KV`, `crate-blob` or `crate-staging-blob`.
+- `tests/old-crate-isolation.test.ts` and `tests/sync-ids-isolation.test.ts`
+  enforce this; keep them green.
+- Addresses stay: production `crate.pmcp.dev`, staging `crate-staging.pmcp.dev`.
+- `cf:staging` / `cf:deploy` go through `../../scripts/deploy-order.mjs`;
+  `cf:version` uploads a side-by-side version.
+
+## Tests
+
+`pnpm --filter crate test` — gesture rule, "sliding changes nothing else",
+old-crate isolation, sync-ids isolation.

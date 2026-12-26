@@ -19,7 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // Every app/POC/fixture with a sqlite migration history (#3141 plan, Fix 5).
 const FOLDERS = [
   'apps/kassa', 'apps/velo',
-  'pocs/alexdeforce', 'pocs/booking-demo', 'pocs/collection-pages', 'pocs/crate', 'pocs/crouton-builder', 'pocs/devframe-spike', 'pocs/gallery',
+  'pocs/alexdeforce', 'pocs/booking-demo', 'pocs/collection-pages', 'pocs/crouton-builder', 'pocs/devframe-spike', 'pocs/gallery',
   'pocs/kvr', 'pocs/notes', 'pocs/pins', 'pocs/sintlukas', 'pocs/snippets', 'pocs/status',
   'fixtures/minimal', 'fixtures/with-assets', 'fixtures/with-bookings', 'fixtures/with-collab',
   'fixtures/with-devtools', 'fixtures/with-maps', 'fixtures/with-mcp-oauth', 'fixtures/with-pages', 'fixtures/with-relations', 'fixtures/with-sales'
@@ -27,7 +27,7 @@ const FOLDERS = [
 
 // Brand-new apps whose first migration creates `user` (#4526): no user predates e-mail
 // verification, so there is nothing to backfill and no backfill migration.
-const FRESH = ['apps/kdm']
+const FRESH = ['apps/kdm', 'pocs/crate']
 
 const migrationsDir = folder => path.join(ROOT, folder, 'server/db/migrations/sqlite')
 
