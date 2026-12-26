@@ -42,5 +42,8 @@ go | no-go | needs-owner
 - 9: PASS|FAIL — evidence
 ### Question
 (only for needs-owner: ONE yes/no question for the owner, with your recommendation)
+### For the owner
+(Only for no-go and needs-owner: `Choose: …`.)
+One plain sentence for the owner, who reads it on a phone and has not seen this ticket: what it is about and what he has to do. Start with the kind of action and a colon (Test, Merge, Choose, Look, Do). At most 160 characters, no ticket numbers, no file names, no pipeline words.
 
 Writing no verdict file is a FAILED run.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { deliveryOpenLink, sendDelivery, validateDelivery } from '../app/utils/delivery-core'
+import { deliveryOpenLink, deliveryText, sendDelivery, validateDelivery } from '../app/utils/delivery-core'
 import { loginHrefFor } from '../app/utils/walk'
 import type { InboxCard } from '../app/utils/inbox-core'
 
@@ -69,5 +69,31 @@ describe('deliveryOpenLink', () => {
   it('no payload.app → no open link', () => {
     expect(deliveryOpenLink(deliveryCard({ to: '/x', steps: [] }))).toBeNull()
     expect(deliveryOpenLink(deliveryCard(null))).toBeNull()
+  })
+})
+
+describe('deliveryText (#5816)', () => {
+  // covers: T2
+  it('a full payload gives what and steps', () => {
+    expect(deliveryText(deliveryCard({ app: 'velo', what: 'A new Map tab.', steps: ['Open bookings', 'Add one'] })))
+      .toEqual({ what: 'A new Map tab.', steps: ['Open bookings', 'Add one'] })
+  })
+
+  // covers: T2
+  it('no what (or a blank one) → what null', () => {
+    expect(deliveryText(deliveryCard()).what).toBeNull()
+    expect(deliveryText(deliveryCard({ what: '   ', steps: [] })).what).toBeNull()
+    expect(deliveryText(deliveryCard({ what: 42, steps: [] })).what).toBeNull()
+  })
+
+  // covers: T2
+  it('steps that is not an array → []; empty strings dropped', () => {
+    expect(deliveryText(deliveryCard({ what: 'x', steps: 'Open it' })).steps).toEqual([])
+    expect(deliveryText(deliveryCard({ steps: ['Open it', '', '  ', 'Check'] })).steps).toEqual(['Open it', 'Check'])
+  })
+
+  // covers: T2
+  it('a null payload → nothing to print', () => {
+    expect(deliveryText(deliveryCard(null))).toEqual({ what: null, steps: [] })
   })
 })
