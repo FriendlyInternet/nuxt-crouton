@@ -15,6 +15,7 @@
  *   - the clock stopped = every hourly job "did not start": ONE problem, ONE mail. While it lasts,
  *     and until each job's next clock run after it returns, "did not start" is saved without a mail.
  *   - the watcher itself: runs it cannot read → `watcher: broken`, one mail; the job keeps its state.
+ *     The mail names the unreadable jobs; the raw error goes to the run's log only.
  *
  * MAIL ONCE (as key-canary-notify.mjs): the state sits in a hidden marker in one standing ticket.
  * A mail is due when something goes from ok to broken. Mail FIRST, save AFTER — a refused mail
@@ -148,7 +149,13 @@ export function findStandingIssue(items, log = () => {}) {
 }
 
 const CLOCK_LINE = 'The clock stopped: no scheduled job starts. Every hourly job has had no clock run for over 3 hours.'
-const watcherLine = (readErrors) => `The job watch cannot read the runs of ${Object.entries(readErrors).map(([wf, e]) => `${wf}: ${e}`).join('; ')}`
+/** Names the jobs it could not read, never the raw error (that goes to the run's log). */
+function watcherLine(readErrors, total) {
+  const wfs = Object.keys(readErrors)
+  const it = wfs.length === 1 ? 'it' : 'them'
+  return `The job watch could not read the history of ${wfs.length} of the ${total} scheduled jobs, so it is not watching ${it} now: ${wfs.join(', ')}`
+}
+const jobTotal = (verdicts, readErrors) => verdicts.length + Object.keys(readErrors).length
 const jobLine = (v) => `${v.workflow} — ${v.about} — ${v.reason} — ${v.runUrl}`
 
 const stable = (s) => JSON.stringify({ jobs: Object.fromEntries(Object.entries(s.jobs || {}).sort()), clock: s.clock || 'ok', clockBackAt: s.clockBackAt || null, watcher: s.watcher || 'ok' })
@@ -189,7 +196,7 @@ function freshProblems(p, state, verdicts, readErrors) {
   const prevJobs = p.jobs || {}
   const fresh = []
   if (state.clock === 'broken' && p.clock !== 'broken') fresh.push({ kind: 'clock', line: CLOCK_LINE })
-  if (state.watcher === 'broken' && p.watcher !== 'broken') fresh.push({ kind: 'watcher', line: watcherLine(readErrors) })
+  if (state.watcher === 'broken' && p.watcher !== 'broken') fresh.push({ kind: 'watcher', line: watcherLine(readErrors, jobTotal(verdicts, readErrors)) })
   for (const v of verdicts.filter((x) => x.broken && prevJobs[x.workflow] !== 'broken' && !isMuted(x, state))) {
     fresh.push({ kind: 'job', v, line: jobLine(v) })
   }
@@ -200,7 +207,7 @@ function freshProblems(p, state, verdicts, readErrors) {
 function standingLines(state, verdicts, readErrors) {
   const lines = []
   if (state.clock === 'broken') lines.push(CLOCK_LINE)
-  if (state.watcher === 'broken') lines.push(watcherLine(readErrors))
+  if (state.watcher === 'broken') lines.push(watcherLine(readErrors, jobTotal(verdicts, readErrors)))
   for (const v of verdicts.filter((x) => state.jobs[x.workflow] === 'broken')) {
     lines.push(jobLine(v) + (isMuted(v, state) ? ' (no mail: the clock was stopped)' : ''))
   }
@@ -228,12 +235,12 @@ function renderBody(state, lines, runUrl) {
 
 const SUBJECT = {
   clock: () => '⏰ The clock stopped: no scheduled job starts',
-  watcher: () => '⏰ Scheduled job broken: the job watch cannot read the runs',
+  watcher: () => '⏰ The job watch cannot read some scheduled jobs',
   job: (f) => `⏰ Scheduled job broken: ${f.v.workflow}`,
 }
 
 function subjectFor(fresh) {
-  return fresh.length > 1 ? `⏰ ${fresh.length} scheduled jobs broken` : SUBJECT[fresh[0].kind](fresh[0])
+  return fresh.length > 1 ? `⏰ ${fresh.length} problems with scheduled jobs` : SUBJECT[fresh[0].kind](fresh[0])
 }
 
 const allWorks = (state) => state.clock === 'ok' && state.watcher === 'ok' && Object.values(state.jobs).every((s) => s === 'ok')
@@ -259,8 +266,13 @@ export function decide(prev, verdicts, { now, readErrors = {}, runUrl = '' } = {
 // ── CLI ──────────────────────────────────────────────────────────────────────
 
 function defaultGh(args, env) {
-  return execFileSync('gh', args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'inherit'] })
+  return execFileSync('gh', args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 })
 }
+
+// Trim GitHub's answers to the fields this script reads, so they stay small (#5774).
+// PRs stay in the issue list: allPages stops at the first short page, and isOurs drops PRs.
+const ISSUES_JQ = '[.[] | {number, body, created_at, user: {login: .user.login}, pull_request}]'
+const RUNS_JQ = '{workflow_runs: [.workflow_runs[] | {id, event, status, conclusion, created_at, display_title, html_url, actor: {login: .actor.login}}]}'
 
 const HEADER = '> 🤖 **pi.dev harness** · agent pipeline (CI) · _job watch_'
 const errText = (e) => String(e?.message || e).split('\n')[0]
@@ -268,7 +280,7 @@ const errText = (e) => String(e?.message || e).split('\n')[0]
 /** The standing ticket → { issue } or { error }. */
 async function readStandingIssue(ctx) {
   try {
-    const items = await allPages((page) => ctx.ghJson(['api', `repos/${ctx.REPO}/issues?state=open&per_page=100&page=${page}`]))
+    const items = await allPages((page) => ctx.ghJson(['api', `repos/${ctx.REPO}/issues?state=open&per_page=100&page=${page}`, '--jq', ISSUES_JQ]))
     return { issue: findStandingIssue(items, ctx.log) }
   } catch (e) {
     return { error: errText(e) }
@@ -313,7 +325,7 @@ async function cancelledJobsStarted(ctx, clockRuns) {
 async function readJob(ctx, job, digests) {
   const wf = job.workflow
   const name = workflowName(ctx.readFile(`.github/workflows/${wf}`))
-  const res = await ctx.ghJson(['api', `repos/${ctx.REPO}/actions/workflows/${wf}/runs?event=workflow_dispatch&actor=nuxt-harness%5Bbot%5D&per_page=100`])
+  const res = await ctx.ghJson(['api', `repos/${ctx.REPO}/actions/workflows/${wf}/runs?event=workflow_dispatch&actor=nuxt-harness%5Bbot%5D&per_page=100`, '--jq', RUNS_JQ])
   const runs = res?.workflow_runs || []
   const jobsStarted = await cancelledJobsStarted(ctx, runs.filter((x) => isClockRun(x, name)).sort(byNewest))
   return jobVerdict(job, runs, { now: ctx.now, digests, jobsStarted, name, pretend: ctx.env.PRETEND_BROKEN || '' })

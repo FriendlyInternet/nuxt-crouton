@@ -5,7 +5,10 @@
 // unless a test swaps digests.yml.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, chmodSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { CLOCK_JOBS } from '../pocs/status/server/utils/clock-jobs.ts'
 import { main, workflowName, readMarker, writeMarker, MARKER, BOT_LOGIN, isClockRun, runOutcome } from './job-watch.mjs'
 
@@ -48,10 +51,17 @@ const API_ROUTES = [
   [/^repos\/o\/r\/actions\/workflows\/([^/]+)\/runs\?event=workflow_dispatch&actor=nuxt-harness%5Bbot%5D&per_page=100$/, (w, m) => workflowRuns(w, m[1])],
   [/^repos\/o\/r\/actions\/runs\/(\d+)\/jobs\?per_page=1$/, (w, m) => ({ total_count: w.jobCounts[m[1]] ?? 1, jobs: [] })],
 ]
-function fakeApi(w, path) {
+// The issues and runs reads must trim with --jq (#5774); the fake runs the real jq filter on its answer.
+const MUST_TRIM = [API_ROUTES[0][0], API_ROUTES[1][0]]
+function fakeApi(w, args) {
+  const path = args[1]
   for (const [re, handle] of API_ROUTES) {
     const m = path.match(re)
-    if (m) return JSON.stringify(handle(w, m))
+    if (!m) continue
+    const input = JSON.stringify(handle(w, m))
+    if (!MUST_TRIM.includes(re)) return input
+    if (args[2] !== '--jq') throw new Error(`missing --jq for ${path}`)
+    return execFileSync('jq', ['-c', args[3]], { input }).toString()
   }
   throw new Error(`unexpected api path ${path}`)
 }
@@ -65,13 +75,16 @@ const ISSUE_VERBS = {
 }
 function fakeGh(w) {
   return (args) => {
-    if (args[0] === 'api') return fakeApi(w, args[1])
+    if (args[0] === 'api') {
+      w.apiCalls = [...(w.apiCalls || []), args]
+      return fakeApi(w, args)
+    }
     w.mutations.push(args)
     ISSUE_VERBS[args[1]](w, args)
     return ''
   }
 }
-async function check(w, { now = NOW, env = {}, fetchStatus = 200 } = {}) {
+async function check(w, { now = NOW, env = {}, fetchStatus = 200, log = null } = {}) {
   const before = w.mails.length
   const mutationsBefore = w.mutations.length
   const fetch = async (url, init) => {
@@ -81,7 +94,7 @@ async function check(w, { now = NOW, env = {}, fetchStatus = 200 } = {}) {
   }
   const readFile = (p) => (p === '.github/digests.yml' && w.digests !== null ? w.digests : realRead(p))
   const fullEnv = { REPO: 'o/r', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@b', EMAIL_TO: 'c@d', GITHUB_EVENT_NAME: 'workflow_run', ...env }
-  const code = await main([], { gh: fakeGh(w), fetch, readFile, env: fullEnv, log: () => {}, now })
+  const code = await main([], { gh: fakeGh(w), fetch, readFile, env: fullEnv, log: (l) => log?.push(l), now })
   return { code, mailed: w.mails.slice(before), mutated: w.mutations.slice(mutationsBefore) }
 }
 const openTickets = (w) => w.issues.filter((i) => i.state === 'open')
@@ -241,7 +254,7 @@ test('T8 a job whose runs cannot be read: exit 1, one mail naming the job watch,
   const red = await check(w)
   assert.equal(red.code, 1)
   assert.equal(red.mailed.length, 1)
-  assert.match(red.mailed[0].text, /The job watch cannot read the runs of automerge-epic-subpr\.yml: HTTP 403/)
+  assert.match(red.mailed[0].text, /could not read the history of 1 of the 13 scheduled jobs, so it is not watching it now: automerge-epic-subpr\.yml/)
   assert.equal(savedState(w).watcher, 'broken')
   assert.equal(savedState(w).jobs[wf], 'broken', 'that job keeps its saved state')
   for (let i = 0; i < 2; i++) {
@@ -336,4 +349,84 @@ test('T11 job-watch.yml wiring', () => {
   assert.match(y, /run: node scripts\/job-watch\.mjs/)
   assert.equal(workflowName(realRead('.github/workflows/pi-key-canary.yml')), 'Provider key canary', 'the workflow_run trigger matches this name')
   assert.ok(!CLOCK_JOBS.some((j) => j.workflow === 'job-watch.yml'), 'the watcher is not a clock job')
+})
+
+// A fake `gh` PROGRAM on PATH, so the real defaultGh (execFileSync) runs. Each runs answer is ~1.5 MB.
+const FAKE_GH = `#!/usr/bin/env node
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const path = process.argv[3] || ''
+const runs = JSON.parse(readFileSync(join(__dirname, 'runs.json'), 'utf8'))
+let out
+if (/\\/issues\\?/.test(path)) out = '[]'
+else if (/\\/jobs\\?/.test(path)) out = '{"total_count":1,"jobs":[]}'
+else {
+  const wf = path.match(/workflows\\/([^/]+)\\/runs/)[1]
+  out = JSON.stringify({ workflow_runs: runs[wf] || [], padding: 'x'.repeat(1500000) })
+}
+process.stdout.write(out)
+`
+
+// covers: T13
+test('T13 the rule: the real gh call reads a 1.5 MB answer for all 13 jobs → exit 0, no unreadable job', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jw-'))
+  writeFileSync(join(dir, 'runs.json'), JSON.stringify(healthyRuns(NOW)))
+  writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}')
+  writeFileSync(join(dir, 'gh'), FAKE_GH)
+  chmodSync(join(dir, 'gh'), 0o755)
+  const log = []
+  const fullEnv = { REPO: 'o/r', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@b', EMAIL_TO: 'c@d', GITHUB_EVENT_NAME: 'workflow_run' }
+  const fetch = async () => ({ ok: true, status: 200 })
+  const code = await main([], { fetch, readFile: realRead, env: { ...process.env, ...fullEnv, PATH: `${dir}:${process.env.PATH}` }, log: (l) => log.push(l), now: NOW })
+  assert.equal(log.filter((l) => /unreadable/.test(l)).length, 0, log.join('\n'))
+  assert.equal(log.filter((l) => /: ok — /.test(l)).length, 13, log.join('\n'))
+  assert.equal(code, 0)
+})
+
+// covers: T14
+test('T14 every runs/issues read is trimmed with --jq; two standing tickets newest first → the oldest is closed, the newest stays open', async () => {
+  const w = world()
+  const ticket = (number, ageH) => ({ number, state: 'open', body: `${MARKER}\n${writeMarker({ jobs: { 'weekly.yml': 'broken' }, clock: 'ok', watcher: 'ok' })}`, user: { login: BOT_LOGIN }, created_at: iso(NOW - ageH * H) })
+  w.issues.push(ticket(911, 1), ticket(910, 50))
+  const r = await check(w)
+  assert.equal(r.code, 0)
+  const reads = w.apiCalls.filter((a) => /\/issues\?|\/runs\?event=/.test(a[1]))
+  assert.ok(reads.length >= 14, 'the issues page and 13 runs reads happened')
+  for (const a of reads) assert.equal(a[2], '--jq', a[1])
+  assert.ok(r.mutated.some((a) => a[1] === 'close' && a[2] === '910'), 'the oldest is closed')
+  assert.ok(!r.mutated.some((a) => a[2] === '911'), 'the newest is not touched')
+  assert.deepEqual(openTickets(w).map((i) => i.number), [911])
+})
+
+// covers: T15
+test('T15 two unreadable jobs: mail and ticket name both and say "2 of the 13", no raw error; the log has it', async () => {
+  const w = world()
+  w.unreadable.add('automerge-epic-subpr.yml')
+  w.unreadable.add('pipeline-metrics.yml')
+  const log = []
+  const r = await check(w, { log })
+  assert.equal(r.code, 1)
+  assert.equal(r.mailed.length, 1)
+  const want = /could not read the history of 2 of the 13 scheduled jobs, so it is not watching them now: automerge-epic-subpr\.yml, pipeline-metrics\.yml/
+  assert.match(r.mailed[0].text, want)
+  assert.doesNotMatch(r.mailed[0].text, /HTTP 403/)
+  const body = openTickets(w)[0].body
+  assert.match(body, want)
+  assert.doesNotMatch(body, /HTTP 403/)
+  for (const wf of ['automerge-epic-subpr.yml', 'pipeline-metrics.yml']) {
+    assert.ok(log.some((l) => l.startsWith(`${wf}: unreadable — HTTP 403`)), wf)
+  }
+})
+
+// covers: T16
+test('T16 subjects: one broken + one unreadable → "2 problems"; only unreadable → the job watch cannot read', async () => {
+  const a = world()
+  a.runs['weekly.yml'] = runsOf('weekly.yml', ['failure', 'success'])
+  a.unreadable.add('automerge-epic-subpr.yml')
+  assert.equal((await check(a)).mailed[0].subject, '⏰ 2 problems with scheduled jobs')
+
+  const b = world()
+  b.unreadable.add('automerge-epic-subpr.yml')
+  b.unreadable.add('pipeline-metrics.yml')
+  assert.equal((await check(b)).mailed[0].subject, '⏰ The job watch cannot read some scheduled jobs')
 })
