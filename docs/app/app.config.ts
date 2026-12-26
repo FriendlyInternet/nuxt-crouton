@@ -26,10 +26,6 @@ export default defineAppConfig({
     search: true,
     colorMode: true,
     links: [{
-      'icon': 'i-lucide-history',
-      'to': '/changelogs',
-      'aria-label': 'Changelog Tracker'
-    }, {
       'icon': 'i-lucide-github',
       'to': 'https://github.com/FriendlyInternet/nuxt-crouton',
       'target': '_blank',

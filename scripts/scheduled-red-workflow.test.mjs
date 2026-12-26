@@ -1,8 +1,8 @@
 // Scheduled jobs whose real work failed must end red after delivering what they could (#5756).
 //
 // The job watch only sees red. A refused Resend mail (`curl -sS` exits 0 on HTTP 4xx/5xx), a
-// missing digest, a failed drift report or a failed changelog sync behind continue-on-error all
-// used to leave the run green. Dependency-free text parse, in the style of weekly-workflow.test.mjs.
+// missing digest, a failed drift report behind continue-on-error all used to leave the run green.
+// Dependency-free text parse, in the style of weekly-workflow.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -16,13 +16,6 @@ const lastStep = text => {
   if (save >= 0 && lines.slice(save + 1).every(l => !/^ {6}- /.test(l))) lines = lines.slice(0, save)
   const i = lines.findLastIndex(l => /^ {6}- /.test(l))
   return lines.slice(i).join('\n')
-}
-const stepNamed = (text, name) => {
-  const lines = text.split('\n')
-  const start = lines.findIndex(l => l.includes(`- name: ${name}`))
-  assert.ok(start >= 0, `step "${name}" not found`)
-  const rel = lines.slice(start + 1).findIndex(l => /^ {6}- /.test(l) || /^ {0,4}\S/.test(l))
-  return lines.slice(start, rel < 0 ? lines.length : start + 1 + rel).join('\n')
 }
 
 for (const f of ['epic-digest.yml', 'skills-digest.yml', 'housekeeping.yml']) {
@@ -46,15 +39,5 @@ for (const f of ['epic-digest.yml', 'skills-digest.yml']) {
 test('housekeeping.yml: the last step ends red when the drift report failed', () => {
   const step = lastStep(read('housekeeping.yml'))
   assert.match(step, /steps\.drift\.outcome == 'failure'/)
-  assert.match(step, /exit 1/)
-})
-
-test('sync-changelogs.yml: the sync step keeps going, the last step ends red on its fault', () => {
-  const text = read('sync-changelogs.yml')
-  const sync = stepNamed(text, 'Run changelog sync')
-  assert.match(sync, /^\s*id: sync\s*$/m)
-  assert.match(sync, /^\s*continue-on-error: true\s*$/m) // # why: the sync must keep going so the data PR ships (#5756)
-  const step = lastStep(text)
-  assert.match(step, /steps\.sync\.outcome == 'failure'/)
   assert.match(step, /exit 1/)
 })
