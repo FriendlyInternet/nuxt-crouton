@@ -5,6 +5,7 @@
  *   • dedups: an existing rolling ticket → comment (or skip an already-recorded run), else create,
  *   • transient → no @-ping + `transient-infra` label; and
  *   • a workflow_dispatch run caveats its commit attribution (the #1617 misattribution).
+ *   • a stopped staging deploy is reported only when no newer push run replaced it (#5809)
  *
  *   node --test scripts/deploy-failure-report.test.mjs
  */
@@ -13,7 +14,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import {
   classifyLogs, slugFromPath, decideReport, runMarker, keyMarker,
-  lastErrorLine, parseFailedJobs, failedJobsMarker, decideRecovery, isMainWatch
+  lastErrorLine, parseFailedJobs, failedJobsMarker, decideRecovery, isMainWatch,
+  cancelledNeedsReport, stoppedNeedsReport, stoppedMarker, STOPPED_RECHECK_MS
 } from './deploy-failure-report.mjs'
 
 const runBase = {
@@ -288,6 +290,128 @@ test('recover job: only a green CI/E2E push/dispatch run on main; never deploys'
   assert.equal(recover(ev('E2E', 'push', 'failure')), false)
   assert.equal(recover(ev('E2E', 'push', 'success', 'feature')), false)
   assert.equal(recover(ev('Deploy Docs', 'push', 'success')), false)
+})
+
+// ── #5809: a stopped staging deploy that nothing replaced ────────────────────────────────────────
+const APPS = 'Deploy Apps (Cloudflare Workers)'
+const POCS = 'Deploy POCs (preview)'
+const stoppedRun = { ...runBase, id: 100, conclusion: 'cancelled' }
+const other = (id, extra = {}) => ({ id, name: APPS, event: 'push', head_branch: 'main', ...extra })
+
+test('#5809 T1 cancelledNeedsReport: only an unreplaced stopped push deploy of apps/POCs on main', () => {
+  for (const name of [APPS, POCS]) {
+    for (const conclusion of ['cancelled', 'timed_out']) {
+      const run = { ...stoppedRun, name, conclusion }
+      // a newer run of the same workflow, whatever its state → replaced
+      for (const extra of [{ status: 'queued' }, { status: 'in_progress' }, { conclusion: 'success' }, { conclusion: 'failure' }]) {
+        assert.equal(cancelledNeedsReport({ run, runs: [other(101, { name, ...extra }), other(99, { name })] }), false, `${name} ${conclusion} ${JSON.stringify(extra)}`)
+      }
+      // none newer: only older runs, or newer runs of other workflows / events / branches
+      assert.equal(cancelledNeedsReport({ run, runs: [other(99, { name }), other(50, { name })] }), true)
+      const otherName = name === APPS ? POCS : APPS
+      assert.equal(cancelledNeedsReport({ run, runs: [other(200, { name: otherName }), other(201, { name, event: 'workflow_dispatch' }), other(202, { name, head_branch: 'x' })] }), true)
+      assert.equal(cancelledNeedsReport({ run, runs: [] }), true)
+      // run list unreadable → report, not silence
+      assert.equal(cancelledNeedsReport({ run, runs: null }), true)
+    }
+  }
+  // two stopped in a row → only the newest reports
+  const runs = [other(101, { conclusion: 'cancelled' }), other(100, { conclusion: 'cancelled' })]
+  assert.equal(cancelledNeedsReport({ run: { ...stoppedRun, id: 100 }, runs }), false)
+  assert.equal(cancelledNeedsReport({ run: { ...stoppedRun, id: 101 }, runs }), true)
+  // not a stopped staging push run on main → false
+  assert.equal(cancelledNeedsReport({ run: { ...stoppedRun, conclusion: 'failure' }, runs: [] }), false)
+  for (const name of ['Deploy Docs', 'CI', 'E2E']) assert.equal(cancelledNeedsReport({ run: { ...stoppedRun, name }, runs: [] }), false, name)
+  for (const event of ['workflow_dispatch', 'pull_request']) assert.equal(cancelledNeedsReport({ run: { ...stoppedRun, event }, runs: [] }), false, event)
+  assert.equal(cancelledNeedsReport({ run: { ...stoppedRun, head_branch: 'x' }, runs: [] }), false)
+})
+
+const noComments = s => s.replace(/<!--[\s\S]*?-->/g, '')
+
+test('#5809 T2 decideReport for a stopped run: pinging ticket with its own wording, no "fail"', () => {
+  const d = decideReport({ run: stoppedRun, classification: { transient: true, reason: 'ignored' }, appLabel: 'app:x' })
+  assert.equal(d.action, 'create')
+  assert.equal(d.ping, true)
+  assert.ok(!d.labels.includes('transient-infra'))
+  assert.ok(d.labels.includes('app:x'))
+  assert.ok(d.body.includes(keyMarker(APPS, null)))
+  assert.ok(d.body.includes(stoppedMarker(100)))
+  assert.ok(!d.body.includes(runMarker(100)))
+  assert.match(d.body, /@pmcp/)
+  assert.match(d.body, /- _Conclusion: `cancelled`_/)
+  assert.equal(d.title, `⏹ ${APPS} stopped on main and was not replaced (post-merge)`)
+  for (const t of [d.title, noComments(d.body), d.commentPrefix]) assert.doesNotMatch(t, /fail/i)
+  const timedOut = decideReport({ run: { ...stoppedRun, name: POCS, conclusion: 'timed_out', path: '.github/workflows/deploy-pocs.yml' }, classification: real })
+  assert.doesNotMatch(noComments(timedOut.body), /fail/i)
+
+  const c = decideReport({ run: stoppedRun, classification: real, existing: { number: 42, text: 'prior' } })
+  assert.equal(c.action, 'comment')
+  assert.equal(c.issueNumber, 42)
+  assert.equal(c.ping, true)
+  assert.equal(c.commentPrefix, 'this deploy stopped and no newer deploy replaced it')
+  assert.match(c.body, /^⏹ stopped, not replaced · \[stopped run\]/)
+  assert.ok(c.body.includes(stoppedMarker(100)))
+  assert.doesNotMatch(noComments(c.body), /fail/i)
+})
+
+test('#5809 T3 dedup: the same stopped run is skipped; the same id failing later is still reported', () => {
+  const existing = { number: 42, text: `body ${stoppedMarker(100)}` }
+  assert.equal(decideReport({ run: stoppedRun, classification: real, existing }).action, 'skip')
+  const failed = decideReport({ run: { ...stoppedRun, conclusion: 'failure' }, classification: real, existing })
+  assert.equal(failed.action, 'comment')
+  assert.equal(failed.ping, true)
+  assert.equal(failed.commentPrefix, 'new failure on this deploy')
+  assert.ok(failed.body.includes(runMarker(100)))
+})
+
+test('#5809 T4 a re-run staging push deploy says it built main\'s newest code', () => {
+  const line = /it built main's newest code, not this commit/
+  assert.match(decideReport({ run: { ...runBase, run_attempt: 2 }, classification: real }).body, line)
+  assert.match(decideReport({ run: { ...runBase, name: POCS, run_attempt: 3 }, classification: real }).body, /attempt 3/)
+  assert.doesNotMatch(decideReport({ run: { ...runBase, run_attempt: 1 }, classification: real }).body, line)
+  assert.doesNotMatch(decideReport({ run: runBase, classification: real }).body, line)
+  assert.doesNotMatch(decideReport({ run: { ...runBase, name: 'Deploy Docs', run_attempt: 2 }, classification: real }).body, line)
+  assert.doesNotMatch(decideReport({ run: { ...runBase, name: 'CI', run_attempt: 2 }, classification: real }).body, line)
+  assert.doesNotMatch(decideReport({ run: { ...runBase, event: 'workflow_dispatch', run_attempt: 2 }, classification: real }).body, line)
+})
+
+test('#5809 T5 report job: a stopped push deploy of apps/POCs on main starts it; nothing else stopped does', () => {
+  assert.equal(report(ev(APPS, 'push', 'cancelled')), true)
+  assert.equal(report(ev(POCS, 'push', 'timed_out')), true)
+  const no = [ev('Deploy Docs', 'push', 'cancelled'), ev('CI', 'push', 'cancelled'), ev('E2E', 'push', 'cancelled'),
+    ev(APPS, 'workflow_dispatch', 'cancelled'), ev(POCS, 'pull_request', 'cancelled'), ev(APPS, 'push', 'cancelled', 'x')]
+  for (const e of no) assert.equal(report(e), false, JSON.stringify(e))
+  for (const e of [...no, ev(APPS, 'push', 'cancelled'), ev(POCS, 'push', 'timed_out')]) assert.equal(recover(e), false)
+})
+
+test('#5809 T6 report script lists push runs of this workflow and checks a stopped run before reading logs', () => {
+  const rep = watchdog.slice(watchdog.indexOf('  report:'), watchdog.indexOf('  recover:'))
+  assert.match(rep, /listWorkflowRuns\(\{[^}]*workflow_id: wr\.workflow_id/)
+  assert.match(rep, /listWorkflowRuns\(\{[^}]*event: 'push'/)
+  const check = rep.indexOf('stoppedNeedsReport({')
+  assert.ok(check > 0 && check < rep.indexOf('listJobsForWorkflowRun'), 'the stopped check runs before any log fetch')
+  assert.match(rep, /if \(!stopped\) \{ try \{/)
+})
+
+test('#5809 T6b stoppedNeedsReport: reads, waits 60 s if nothing replaced it, reads again', async () => {
+  const run = stoppedRun
+  const waits = []
+  const wait = async ms => { waits.push(ms) }
+  // replaced at once → no wait, false
+  let calls = 0
+  assert.equal(await stoppedNeedsReport({ run, wait, listRuns: async () => { calls++; return [other(101)] } }), false)
+  assert.deepEqual([calls, waits.length], [1, 0])
+  // a newer run appears during the wait → false after one 60 s wait
+  calls = 0
+  assert.equal(await stoppedNeedsReport({ run, wait, listRuns: async () => (++calls === 1 ? [other(99)] : [other(101), other(99)]) }), false)
+  assert.deepEqual([calls, waits], [2, [STOPPED_RECHECK_MS]])
+  assert.equal(STOPPED_RECHECK_MS, 60000)
+  // still nothing newer → true
+  assert.equal(await stoppedNeedsReport({ run, wait, listRuns: async () => [other(99)] }), true)
+  // the list cannot be read → logged and reported
+  const logs = []
+  assert.equal(await stoppedNeedsReport({ run, wait, log: m => logs.push(m), listRuns: async () => { throw new Error('403') } }), true)
+  assert.match(logs[0], /403/)
 })
 
 test('recover job finds the ticket by label (no 30-day window) and stops before any other call', () => {

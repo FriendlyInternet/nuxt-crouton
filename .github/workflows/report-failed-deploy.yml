@@ -10,9 +10,10 @@ name: Report failed post-merge deploy
 # failed job does not count). Only push/dispatch runs count — CI/E2E also run on PRs, and a
 # fork PR can have a head branch called `main`. Deploy tickets still never auto-close.
 #
-# Trigger: workflow_run[completed] of the deploy workflows. We act only on
-# conclusion==failure for a deploy that ran off `main` (post-merge; these deploys fire on
-# push to main now that trunk = staging, #347 — they don't run on PRs).
+# Trigger: workflow_run[completed] of the deploy workflows. We act on conclusion==failure for
+# a run off `main` (post-merge; trunk = staging, #347), and on a cancelled or timed-out push
+# deploy of apps or POCs on main that no newer push deploy replaced (#5809; it waits 60 s for a
+# newer run before reporting) — such a stop leaves sites on old code with nobody told.
 #
 # The DECISION is the pure, unit-tested scripts/deploy-failure-report.mjs (#1639); this
 # workflow only does the GitHub I/O. Three behaviours it replaced (they produced the
@@ -50,8 +51,11 @@ concurrency:
 jobs:
   report:
     if: >
-      github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       (contains(fromJSON('["cancelled","timed_out"]'), github.event.workflow_run.conclusion) &&
+        github.event.workflow_run.event == 'push' &&
+        contains(fromJSON('["Deploy Apps (Cloudflare Workers)","Deploy POCs (preview)"]'), github.event.workflow_run.name))) &&
       (!contains(fromJSON('["CI","E2E"]'), github.event.workflow_run.name) ||
        github.event.workflow_run.event == 'push' ||
        github.event.workflow_run.event == 'workflow_dispatch')
@@ -64,19 +68,20 @@ jobs:
           script: |
             const { owner, repo } = context.repo
             const wr = context.payload.workflow_run
-            const { classifyLogs, slugFromPath, decideReport, keyMarker, lastErrorLine } =
+            const { classifyLogs, slugFromPath, decideReport, keyMarker, lastErrorLine, stoppedNeedsReport, STOPPED } =
               await import(`${process.env.GITHUB_WORKSPACE}/scripts/deploy-failure-report.mjs`)
 
-            const run = {
-              id: wr.id, name: wr.name, event: wr.event, path: wr.path,
-              head_sha: wr.head_sha, head_commit: wr.head_commit, html_url: wr.html_url,
-              head_branch: wr.head_branch, repoFullName: `${owner}/${repo}`
-            }
+            const run = { id: wr.id, name: wr.name, event: wr.event, path: wr.path, conclusion: wr.conclusion, run_attempt: wr.run_attempt,
+              head_sha: wr.head_sha, head_commit: wr.head_commit, html_url: wr.html_url, head_branch: wr.head_branch, repoFullName: `${owner}/${repo}` }
             const slug = slugFromPath(run.path)
+            // ── a stopped staging deploy reports only if no newer push run replaced it (#5809; waits 60 s, rechecks) ──
+            const stopped = STOPPED.includes(wr.conclusion)
+            const listRuns = async () => (await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: wr.workflow_id, event: 'push', branch: 'main', per_page: 20 })).data.workflow_runs
+            if (stopped && !(await stoppedNeedsReport({ run, listRuns, log: core.info }))) { core.info('replaced by newer run — nothing to report'); return }
 
             // ── fetch the failed jobs' logs (best-effort) → classify transient vs real ──
             let logsText = ''; const failedJobs = []   // failedJobs: [{ name, lastErrorLine }] for CI/E2E tickets (#4784)
-            try {
+            if (!stopped) { try {
               const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
                 { owner, repo, run_id: run.id, per_page: 100 })
               for (const j of jobs.filter(j => j.conclusion === 'failure')) {
@@ -86,10 +91,9 @@ jobs:
                 logsText += '\n' + log
                 failedJobs.push({ name: j.name, lastErrorLine: lastErrorLine(log) })
               }
-            } catch (e) { core.info(`could not list jobs for run ${run.id}: ${e.message}`) }
-            // Bound the text we classify (tail — the error is at the end).
-            logsText = logsText.slice(-40000)
-            const classification = classifyLogs(logsText)
+            } catch (e) { core.info(`could not list jobs for run ${run.id}: ${e.message}`) } }
+            logsText = logsText.slice(-40000)   // bound the text we classify (tail — the error is at the end)
+            const classification = stopped ? { transient: false, reason: null } : classifyLogs(logsText)
             core.info(`classification: ${classification.transient ? 'transient' : 'real'} (${classification.reason || 'no signature'})`)
 
             // ── find the existing OPEN rolling ticket for this workflow[+slug] ──

@@ -121,10 +121,10 @@ An optional way of merging for one epic. The label `pipeline:v1`, or a repo sett
 
 ## The alarm after a merge
 
-- **A failed deploy on main opens one ticket and pings you.** There is one for all apps, one for all POCs and one for the docs. New failures are added as comments. Known network hiccups do not ping. Why: three separate tickets were opened for two hiccups and one solved fault. ([#1639](https://github.com/FriendlyInternet/nuxt-crouton/issues/1639), deploy-failure-report.mjs)
+- **A failed deploy on main opens one ticket and pings you.** There is one for all apps, one for all POCs and one for the docs. New failures are added as comments. An app or POC deploy on main that stopped (cancelled or out of time) with no newer deploy after it goes on the same ticket and pings too ([#5809](https://github.com/FriendlyInternet/nuxt-crouton/issues/5809)). Known network hiccups do not ping. Why: three separate tickets were opened for two hiccups and one solved fault. ([#1639](https://github.com/FriendlyInternet/nuxt-crouton/issues/1639), deploy-failure-report.mjs)
 - **You close deploy tickets yourself.** One that nobody touched for 30 days is no longer found, so a new one opens. Why: even a solved hiccup deserves a trace; no reason found for the 30 days. ([#1639](https://github.com/FriendlyInternet/nuxt-crouton/issues/1639), report-failed-deploy.yml)
 - **Red CI or E2E on main opens a "main is red" ticket.** It closes itself when every job that failed has passed again. Why: nothing reacted to a red main. ([#4784](https://github.com/FriendlyInternet/nuxt-crouton/issues/4784), report-failed-deploy.yml)
-- **Nothing else raises this alarm.** Other deploys, such as themes, are not watched. Cancelled and timed-out runs do not count. Why: no reason found. (report-failed-deploy.yml)
+- **Nothing else raises this alarm.** Other deploys, such as themes, are not watched. Cancelled and timed-out app and POC deploys count only when no newer deploy follows; for docs, CI and E2E they do not count. Why: a newer deploy catches up what a stopped one missed ([#5761](https://github.com/FriendlyInternet/nuxt-crouton/issues/5761)), so only an unreplaced one leaves a site on old code ([#5809](https://github.com/FriendlyInternet/nuxt-crouton/issues/5809), report-failed-deploy.yml).
 
 ## The test card
 

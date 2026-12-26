@@ -13,6 +13,8 @@
  *      `transient-infra` and does NOT @-ping; a real regression pings loudly as before.
  *   3. Honest attribution — a non-`push` run (e.g. workflow_dispatch) caveats that the commit
  *      shown is the branch tip at run time, not necessarily the cause (the #1617 misattribution).
+ *   4. Stopped, not replaced (#5809) — a cancelled/timed-out staging deploy with no newer push run
+ *      is reported on the same ticket with its own wording and run marker.
  */
 
 // Signatures that mean "the runner/Cloudflare hiccuped", not "the code is broken". Drawn from
@@ -58,6 +60,46 @@ export const HARD_SIGNATURES = [
 export const MAIN_WATCH = ['CI', 'E2E']
 export const isMainWatch = name => MAIN_WATCH.includes(String(name))
 export const MAIN_RED_LABEL = 'post-merge-red'
+
+// The staging deploys (#5809): a push run of one of these that was cancelled or hit its time
+// limit, with no newer push run on main after it, leaves sites on old code — so it is reported.
+// Only these two re-run main's newest code (deploy-app.yml `ref`, #5761).
+export const STAGING_DEPLOYS = ['Deploy Apps (Cloudflare Workers)', 'Deploy POCs (preview)']
+export const STOPPED = ['cancelled', 'timed_out']
+export const stoppedMarker = id => `<!-- run:${id}:stopped -->`
+
+/**
+ * Does a stopped staging deploy need a report? PURE (#5809).
+ *   run: { id, name, event, head_branch, conclusion }
+ *   runs: [{ id, name, event, head_branch }] of the workflow's recent runs, or null when the list
+ *         could not be read (→ report rather than stay silent).
+ * True only for a cancelled/timed-out push run on main of a staging deploy that no newer push run
+ * of the same workflow on main followed (whatever that newer run's status or conclusion).
+ */
+export function cancelledNeedsReport({ run, runs }) {
+  if (!run || !STOPPED.includes(run.conclusion)) return false
+  if (run.event !== 'push' || run.head_branch !== 'main' || !STAGING_DEPLOYS.includes(run.name)) return false
+  if (!Array.isArray(runs)) return true
+  return !runs.some(r => Number(r.id) > Number(run.id) && r.name === run.name && r.event === 'push' && r.head_branch === 'main')
+}
+
+export const STOPPED_RECHECK_MS = 60000
+
+/**
+ * The workflow's check for a stopped run (#5809): read the workflow's recent push runs on main
+ * (`listRuns`, the GitHub call), and if nothing replaced the run yet, wait a minute for a queued
+ * newer run to appear and read again. A list that cannot be read counts as "not replaced".
+ * Lives here, not in the workflow, so it is tested and the inline script does not grow (#3452).
+ */
+export async function stoppedNeedsReport({ run, listRuns, wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }) {
+  const read = async () => {
+    try { return (await listRuns()).map(r => ({ id: r.id, name: r.name, event: r.event, head_branch: r.head_branch })) }
+    catch (e) { log(`could not list runs of ${run.name}: ${e.message}`); return null }
+  }
+  let runs = await read()
+  if (cancelledNeedsReport({ run, runs })) { await wait(STOPPED_RECHECK_MS); runs = await read() }
+  return cancelledNeedsReport({ run, runs })
+}
 
 // Lines that end a failed job but say nothing about why (checked on run 46654013917).
 const NOISE_LINES = [
@@ -125,7 +167,14 @@ function attribution(run) {
   // A push deploy's head_sha IS the merge that triggered it. A workflow_dispatch (or any
   // non-push) run's head_sha is just the branch tip when it ran — NOT necessarily the cause
   // (the #1617 trap: a manual prod deploy blamed on an unrelated `[skip ci]` commit).
-  if (run.event === 'push') return line
+  if (run.event === 'push') {
+    // A re-run of a staging push deploy checks out main, not this commit (deploy-app.yml, #5761).
+    const attempt = Number(run.run_attempt)
+    if (attempt > 1 && STAGING_DEPLOYS.includes(run.name)) {
+      return `${line}\n  - ↻ _started again (attempt ${attempt}): it built main's newest code, not this commit._`
+    }
+    return line
+  }
   return `${line}\n  - ⚠️ _\`${run.event}\` run — this commit is the branch tip at run time, not necessarily the cause._`
 }
 
@@ -175,6 +224,55 @@ const WORDING = {
   }
 }
 
+// A stopped staging deploy that nothing replaced (#5809) — no "fail" wording: it did not fail.
+const STOPPED_WORDING = {
+  commentPrefix: 'this deploy stopped and no newer deploy replaced it',
+  mention: { ping: (n, b) => `🔴 **@pmcp — a post-merge deploy stopped: \`${n}\` on \`${b}\` ended without finishing and no newer deploy followed.**` },
+  intro: `Sites this deploy would have updated may still show older code. The next deploy on main catches them up (#5761); until then, start one by hand.`,
+  steps: n => [`1. Start \`${n}\` again from main ("Run workflow"), or re-run this run: a re-run builds main's newest code.`,
+    `2. Confirm it goes green. If it hit its time limit, find the slow step in the run.`],
+  footer: `<sub>🤖 **Claude Code** · agent pipeline (CI) · _post-merge deploy watchdog (#340, #1639, #5809)_</sub>`
+}
+
+function stoppedOccurrence(run) {
+  return [
+    `⏹ stopped, not replaced · [stopped run](${run.html_url}) · \`${run.event}\``,
+    attribution(run),
+    `- _Conclusion: \`${run.conclusion}\`_`,
+    stoppedMarker(run.id)
+  ].join('\n')
+}
+
+/** The report for a stopped staging deploy (#5809): always pings, never `transient-infra`. */
+function decideStopped({ run, existing, appLabel }) {
+  const slug = slugFromPath(run.path)
+  const w = STOPPED_WORDING
+  const { commentPrefix } = w
+  if (existing) {
+    if (String(existing.text || '').includes(stoppedMarker(run.id))) {
+      return { action: 'skip', reason: `stopped run ${run.id} already recorded on #${existing.number}`, ping: false }
+    }
+    return { action: 'comment', issueNumber: existing.number, ping: true, commentPrefix, body: stoppedOccurrence(run) }
+  }
+  const title = `⏹ ${run.name} stopped on ${run.head_branch} and was not replaced (post-merge)`
+  const body = [
+    w.mention.ping(run.name, run.head_branch),
+    '',
+    w.intro,
+    '',
+    '## Occurrences',
+    '',
+    stoppedOccurrence(run),
+    '',
+    '## 🧪 How to verify the fix',
+    ...w.steps(run.name),
+    '',
+    w.footer,
+    keyMarker(run.name, slug)
+  ].join('\n')
+  return { action: 'create', title, body, labels: reportLabels({ transient: false }, appLabel, false), ping: true, commentPrefix }
+}
+
 function reportLabels(classification, appLabel, main) {
   return ['type:fix', 'meta:agents', classification.transient && 'transient-infra', appLabel, main && MAIN_RED_LABEL].filter(Boolean)
 }
@@ -187,7 +285,8 @@ function failedJobsSection(jobs) {
 
 /**
  * Decide what to do with a failed post-merge deploy run. PURE.
- *   run: { id, name, event, path, head_sha, head_commit, html_url, head_branch, repoFullName }
+ *   run: { id, name, event, path, head_sha, head_commit, html_url, head_branch, repoFullName,
+ *          conclusion?, run_attempt? } — a stopped staging deploy takes its own path (#5809)
  *   classification: from classifyLogs()
  *   existing: { number, text } for the open rolling ticket, or null. `text` = its body + all
  *             comments joined (used to skip an already-recorded run id).
@@ -196,6 +295,8 @@ function failedJobsSection(jobs) {
  * Returns a `commentPrefix` the workflow puts before a pinging comment.
  */
 export function decideReport({ run, classification, existing = null, appLabel = null, failedJobs = [] }) {
+  // A cancelled/timed-out staging deploy (the workflow already checked nothing replaced it, #5809).
+  if (STOPPED.includes(run.conclusion) && STAGING_DEPLOYS.includes(run.name)) return decideStopped({ run, existing, appLabel })
   const slug = slugFromPath(run.path)
   const ping = !classification.transient
   const main = isMainWatch(run.name)
