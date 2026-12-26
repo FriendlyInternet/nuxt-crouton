@@ -91,6 +91,10 @@ jobs:
   detect:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # actions: read — a push reads this workflow's runs to find the last successful one (#5761).
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
       any: ${{ steps.set.outputs.any }}
@@ -105,6 +109,7 @@ jobs:
           DISPATCH_APP: ${{ github.event.inputs.app }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
         # One shared rule for apps + POCs (#3475): scripts/deploy-detect.mjs.
         run: node scripts/deploy-detect.mjs
 

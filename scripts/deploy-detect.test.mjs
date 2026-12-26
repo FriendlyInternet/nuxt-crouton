@@ -1,7 +1,7 @@
 /**
  * Contract for scripts/deploy-detect.mjs — the #1499 fix. Proves the detect decision:
  *   • never launders a failed diff into a silent empty result (fail loud / fall back),
- *   • prefers the merge's first-parent diff on push-to-main,
+ *   • diffs from the last fully successful deploy on push-to-main (#5761),
  *   • reproduces the watchPath matching of the old bash `[[ $f == $pat ]]` exactly, and
  *   • a crouton-sales-only merge always puts the consuming app (fanfare) in the matrix.
  *
@@ -9,10 +9,13 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
-  watchPathToRegExp, fileMatchesAny, computeMatrix, resolveChangedFiles, DetectError, ZERO_SHA,
-  deriveWatchPaths, loadApps
+  watchPathToRegExp, fileMatchesAny, computeMatrix, resolveChangedFiles, DetectError,
+  deriveWatchPaths, loadApps, pickPushBase, realGit, detect
 } from './deploy-detect.mjs'
 
 // A stand-in for the injected git: declared-resolvable refs + canned diffs.
@@ -22,17 +25,29 @@ import {
 // and three-dot were indistinguishable to it — every test passed against the wrong diff
 // form because the fake shared the code's assumption. `isResolvable` covers `a...b` too,
 // which is how the merge-base guard is exercised.
-const fakeGit = ({ resolvable = [], diffs = {}, mergeBase = true, ancestor = true }) => ({
+//
+// `logs` (#5761) answers `git log --first-parent --name-only a..b`, keyed `a..b` like `diffs`.
+// `ancestor` is a boolean or a function (a, b) => bool, so a test can describe a commit chain.
+const fakeGit = ({ resolvable = [], diffs = {}, logs = {}, mergeBase = true, ancestor = true }) => ({
   isResolvable: ref => resolvable.includes(ref),
   diff: (a, b) => diffs[`${a}..${b}`] || [],
+  log: (a, b) => logs[`${a}..${b}`] || [],
   diffFrom: (a, b) => diffs[`${a}...${b}`] || [],
   // Its own knob, because it is its own git question (`git merge-base`). The first cut of
   // this fix expressed it as isResolvable('a...b'); the fake said yes, real git says no —
   // a range is not a commit — and the guard threw on every PR (#2087).
   hasMergeBase: () => mergeBase,
   // `git merge-base --is-ancestor before after` — false for a force-push / rewritten history.
-  isAncestor: () => ancestor
+  isAncestor: (a, b) => (typeof ancestor === 'function' ? ancestor(a, b) : ancestor)
 })
+
+// A linear main history: each sha is an ancestor of every later one (and of itself).
+const chain = (...shas) => (a, b) => {
+  const ia = shas.indexOf(a)
+  const ib = shas.indexOf(b)
+  return ia >= 0 && ib >= 0 && ia <= ib
+}
+const runOf = (id, head_sha, conclusion) => ({ id, head_sha, conclusion })
 
 const APPS = [
   { app: 'fanfare', stagingUrl: 'https://kassa.pmcp.dev', productionUrl: 'https://kassa.friendlyinter.net', layerPackages: 'lp-f', requireWorkerSecrets: false, watchPaths: ['apps/fanfare/**', 'packages/crouton-sales/**', 'packages/crouton-core/**', 'pnpm-lock.yaml'] },
@@ -207,55 +222,221 @@ test('dispatch for an unknown app yields an empty matrix', () => {
 })
 
 // ── resolveChangedFiles: the #1499 core (never a silent empty) ─────────────────
-// Was `push prefers the first-parent diff (HEAD~1..HEAD)` — that pinned #2396. HEAD~1..HEAD
-// is only the net change when the push is ONE merge commit. A rebase merge (the repo's
-// no-squash policy) pushes N commits; HEAD~1..HEAD then sees only the last one, so apps that
-// only an earlier commit touched were silently not deployed.
-test('#2396: push diffs the WHOLE push (before..after), not just the last commit', () => {
+// Was `#2396: push diffs the WHOLE push (before..after)`. #5761 widens the range further: from
+// the last fully successful push run, so every commit of a rebase merge still counts (#2396)
+// AND the commits of a cancelled earlier push do too.
+test('#2396: push diffs the WHOLE range since the last successful run, not just the last commit', () => {
   const git = fakeGit({
-    resolvable: ['base1', 'HEAD~1'],
-    diffs: {
-      'base1..head1': ['packages/crouton-bookings/a.vue', 'packages/crouton-sales/b.vue'],
-      'HEAD~1..HEAD': ['packages/crouton-sales/b.vue']
-    }
+    ancestor: chain('base1', 'head1'),
+    logs: { 'base1..head1': ['packages/crouton-bookings/a.vue', 'packages/crouton-sales/b.vue'] },
+    diffs: { 'base1..head1': ['packages/crouton-sales/b.vue'] }
   })
-  const r = resolveChangedFiles({ event: 'push', baseSha: 'base1', headSha: 'head1', git })
-  assert.equal(r.source, 'push:before..after')
+  const r = resolveChangedFiles({ event: 'push', baseSha: 'ignored', headSha: 'head1', git, runs: [runOf(1, 'base1', 'success')], runId: 2 })
+  assert.equal(r.source, 'push:last-success..head')
   assert.deepEqual(r.files, ['packages/crouton-bookings/a.vue', 'packages/crouton-sales/b.vue'])
 })
 
 test('#2396 end to end: a rebase merge whose LAST commit misses velo still deploys velo', () => {
   const { files } = resolveChangedFiles({
-    event: 'push', baseSha: 'base1', headSha: 'head1',
+    event: 'push', headSha: 'head1', runs: [runOf(1, 'base1', 'success')], runId: 2,
     git: fakeGit({
-      resolvable: ['base1', 'HEAD~1'],
-      diffs: { 'base1..head1': ['packages/crouton-bookings/a.vue', 'packages/crouton-sales/b.vue'], 'HEAD~1..HEAD': ['packages/crouton-sales/b.vue'] }
+      ancestor: chain('base1', 'head1'),
+      logs: { 'base1..head1': ['packages/crouton-bookings/a.vue', 'packages/crouton-sales/b.vue'] }
     })
   })
   assert.deepEqual(names(computeMatrix({ event: 'push', changedFiles: files, apps: APPS })).sort(), ['fanfare', 'velo'])
 })
 
-test('push falls back to the first-parent diff when before is not an ancestor (force-push)', () => {
-  const git = fakeGit({ resolvable: ['base1', 'HEAD~1'], ancestor: false, diffs: { 'HEAD~1..HEAD': ['apps/velo/x.vue'] } })
-  const r = resolveChangedFiles({ event: 'push', baseSha: 'base1', headSha: 'head1', git })
-  assert.equal(r.source, 'push:first-parent')
+// Was `push falls back to the first-parent diff when before is not an ancestor (force-push)`.
+test('push skips a successful run that is not an ancestor (force-push) and uses an older one', () => {
+  const git = fakeGit({
+    ancestor: (a, b) => chain('old', 'head1')(a, b),
+    logs: { 'old..head1': ['apps/velo/x.vue'] }
+  })
+  const r = resolveChangedFiles({ event: 'push', headSha: 'head1', git, runs: [runOf(2, 'rewritten', 'success'), runOf(1, 'old', 'success')], runId: 3 })
+  assert.equal(r.base.head_sha, 'old')
   assert.deepEqual(r.files, ['apps/velo/x.vue'])
 })
 
-test('push falls back to the first-parent diff when before is the all-zero sha', () => {
-  const git = fakeGit({ resolvable: ['HEAD~1'], diffs: { 'HEAD~1..HEAD': ['apps/velo/x.vue'] } })
-  const r = resolveChangedFiles({ event: 'push', baseSha: ZERO_SHA, headSha: 'head1', git })
-  assert.equal(r.source, 'push:first-parent')
+// Was `push falls back to the first-parent diff when before is the all-zero sha`.
+test('push ignores the before-sha entirely (all-zero or not) and diffs from the last successful run', () => {
+  const git = fakeGit({ ancestor: chain('base1', 'head1'), logs: { 'base1..head1': ['apps/velo/x.vue'] } })
+  const r = resolveChangedFiles({ event: 'push', baseSha: '0'.repeat(40), headSha: 'head1', git, runs: [runOf(1, 'base1', 'success')], runId: 2 })
+  assert.equal(r.source, 'push:last-success..head')
 })
 
-test('push throws (does NOT return empty) when no base resolves — the #1499 silent-skip guard', () => {
-  const git = fakeGit({ resolvable: [] }) // neither HEAD~1 nor the before-sha resolve
-  assert.throws(() => resolveChangedFiles({ event: 'push', baseSha: 'ghost', headSha: 'head', git }), DetectError)
+// Was `push throws (does NOT return empty) when no base resolves — the #1499 silent-skip guard`.
+test('push with no successful run to diff from deploys every site, never an empty list', () => {
+  const r = resolveChangedFiles({ event: 'push', headSha: 'head', git: fakeGit({}), runs: [runOf(1, 'x', 'failure')], runId: 2 })
+  assert.equal(r.all, true)
+  assert.equal(r.source, 'push:no-successful-base')
+  assert.equal(computeMatrix({ event: 'push', all: true, apps: APPS }).include.length, APPS.length)
 })
 
-test('push with the all-zero before-sha and no HEAD~1 throws rather than emitting empty', () => {
-  const git = fakeGit({ resolvable: [] })
-  assert.throws(() => resolveChangedFiles({ event: 'push', baseSha: ZERO_SHA, headSha: 'head', git }), DetectError)
+// Was `push with the all-zero before-sha and no HEAD~1 throws rather than emitting empty`.
+test('push throws (does NOT guess) when the run list cannot be read — the #1499 silent-skip guard', () => {
+  assert.throws(() => resolveChangedFiles({ event: 'push', headSha: 'head', git: fakeGit({}), runs: null, runId: 2 }), DetectError)
+})
+
+// ── #5761: a cancelled or failed push run's sites are picked up by the next one ─────
+// Sites: A touches fanfare, B touches velo, C touches triage.
+const FILE = { A: 'apps/fanfare/a.vue', B: 'apps/velo/b.vue', C: 'apps/triage/c.vue', D: 'packages/crouton-sales/d.ts' }
+const pushEnv = (head, runId) => ({ EVENT: 'push', HEAD_SHA: head, BASE_SHA: 'before-is-ignored', GITHUB_RUN_ID: String(runId) })
+
+for (const missed of ['cancelled', 'failure']) {
+  // covers: T1
+  test(`#5761 T1: A green, B ${missed}, C now → the sites of B and C deploy`, async () => {
+    const git = fakeGit({ ancestor: chain('A', 'B', 'C'), logs: { 'A..C': [FILE.B, FILE.C] }, diffs: { 'A..C': [FILE.B, FILE.C] } })
+    const runs = [runOf(3, 'C', null), runOf(2, 'B', missed), runOf(1, 'A', 'success')]
+    const r = await detect({ env: pushEnv('C', 3), git, listRuns: async () => runs, apps: APPS })
+    assert.deepEqual(names(r).sort(), ['triage', 'velo'])
+    assert.ok(r.include.every(e => e.environment === 'staging'))
+  })
+}
+
+// covers: T2
+test('#5761 T2: two cancelled runs in a row → the next run has the sites of both', async () => {
+  const git = fakeGit({ ancestor: chain('A', 'B', 'C', 'D'), logs: { 'A..D': [FILE.B, FILE.C, FILE.D] } })
+  const runs = [runOf(4, 'D', null), runOf(3, 'C', 'cancelled'), runOf(2, 'B', 'cancelled'), runOf(1, 'A', 'success')]
+  const r = await detect({ env: pushEnv('D', 4), git, listRuns: async () => runs, apps: APPS })
+  assert.deepEqual(names(r).sort(), ['fanfare', 'triage', 'velo'])
+})
+
+// covers: T3
+test('#5761 T3: the base is the closest ancestor, whatever the list order (dates are not used)', () => {
+  const isAncestor = chain('A', 'B', 'C')
+  for (const runs of [[runOf(1, 'A', 'success'), runOf(2, 'B', 'success')], [runOf(2, 'B', 'success'), runOf(1, 'A', 'success')]]) {
+    assert.equal(pickPushBase({ runs, headSha: 'C', runId: 9, isAncestor }).head_sha, 'B')
+  }
+})
+test('#5761 T3: a run still in progress never counts — the older base gives more sites', async () => {
+  const isAncestor = chain('A', 'B', 'C')
+  const runs = [runOf(3, 'C', null), runOf(2, 'B', null), runOf(1, 'A', 'success')]
+  assert.equal(pickPushBase({ runs, headSha: 'C', runId: 3, isAncestor }).head_sha, 'A')
+  const git = fakeGit({ ancestor: isAncestor, logs: { 'A..C': [FILE.B, FILE.C] } })
+  const r = await detect({ env: pushEnv('C', 3), git, listRuns: async () => runs, apps: APPS })
+  assert.deepEqual(names(r).sort(), ['triage', 'velo'])
+})
+test('#5761 T3: a re-run that was green before never takes itself (or its own commit) as base', () => {
+  const runs = [runOf(3, 'C', 'success'), runOf(4, 'C', 'success'), runOf(2, 'B', 'success')]
+  const base = pickPushBase({ runs, headSha: 'C', runId: 3, isAncestor: chain('A', 'B', 'C') })
+  assert.equal(base.id, 2)
+  assert.equal(pickPushBase({ runs: [runOf(3, 'C', 'success')], headSha: 'C', runId: 3, isAncestor: chain('C') }), null)
+})
+
+// covers: T4
+test('#5761 T4: no successful run → every opted-in site goes to staging', async () => {
+  const r = await detect({ env: pushEnv('C', 3), git: fakeGit({}), listRuns: async () => [runOf(3, 'C', null), runOf(2, 'B', 'cancelled')], apps: APPS })
+  assert.deepEqual(names(r).sort(), ['fanfare', 'triage', 'velo'])
+  assert.ok(r.include.every(e => e.environment === 'staging'))
+  assert.equal(r.any, true)
+})
+test('#5761 T4: the run list cannot be read → detect throws (red run), never a guess', async () => {
+  assert.throws(() => resolveChangedFiles({ event: 'push', headSha: 'C', git: fakeGit({}), runs: null }), DetectError)
+  await assert.rejects(
+    detect({ env: pushEnv('C', 3), git: fakeGit({}), listRuns: async () => { throw new DetectError('cannot read the deploy run list: 502') }, apps: APPS }),
+    DetectError
+  )
+  await assert.rejects(detect({ env: pushEnv('C', 3), git: fakeGit({}), listRuns: async () => null, apps: APPS }), DetectError)
+})
+
+// covers: T5 — on a real throwaway git repository, through realGit.
+function tempRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-detect-'))
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+  const git = (...args) => execFileSync('git', args, { cwd: dir, env, encoding: 'utf8' }).trim()
+  const ensureDir = path => mkdirSync(join(dir, path, '..'), { recursive: true })
+  const put = (path, text) => {
+    ensureDir(path)
+    writeFileSync(join(dir, path), text)
+  }
+  const commit = (msg) => {
+    git('add', '-A')
+    git('commit', '-q', '-m', msg)
+    return git('rev-parse', 'HEAD')
+  }
+  const move = (a, b) => {
+    ensureDir(b)
+    renameSync(join(dir, a), join(dir, b))
+  }
+  git('init', '-q', '-b', 'main')
+  return { dir, git, put, commit, move }
+}
+async function matrixOnRepo(repo, base, head) {
+  const r = await detect({ env: pushEnv(head, 9), git: realGit(repo.dir), listRuns: async () => [runOf(1, base, 'success')], apps: APPS })
+  return names(r).sort()
+}
+test('#5761 T5: a change made and reverted between base and head still deploys its site', async () => {
+  const repo = tempRepo()
+  try {
+    repo.put('apps/fanfare/a.txt', 'a\n')
+    repo.put('apps/triage/t.txt', 'one\n')
+    const base = repo.commit('base')
+    repo.put('apps/triage/t.txt', 'two\n')
+    repo.commit('change')
+    repo.put('apps/triage/t.txt', 'one\n')
+    repo.put('apps/fanfare/a.txt', 'b\n')
+    const head = repo.commit('revert + fanfare')
+    assert.deepEqual(await matrixOnRepo(repo, base, head), ['fanfare', 'triage'])
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true })
+  }
+})
+test('#5761 T5: a file moved from site 1 to site 2 deploys both sites', async () => {
+  const repo = tempRepo()
+  try {
+    repo.put('apps/fanfare/moved.txt', 'same content, long enough to be detected as a rename\n'.repeat(5))
+    const base = repo.commit('base')
+    repo.move('apps/fanfare/moved.txt', 'apps/velo/moved.txt')
+    const head = repo.commit('move')
+    assert.deepEqual(await matrixOnRepo(repo, base, head), ['fanfare', 'velo'])
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true })
+  }
+})
+
+// covers: T6 — rule 2 on the text of deploy-app.yml: a re-started push deploy builds main.
+const DEPLOY_APP = readFileSync(new URL('../.github/workflows/deploy-app.yml', import.meta.url), 'utf8')
+const REF_EXPR = '${{ github.event_name == \'push\' && github.run_attempt != \'1\' && \'main\' || \'\' }}'
+test('#5761 T6: the deploy job has exactly one checkout and it carries the re-run ref', () => {
+  const job = DEPLOY_APP.slice(DEPLOY_APP.indexOf('\n  deploy:'))
+  const lines = job.split('\n')
+  const at = lines.findIndex(l => l.includes('uses: actions/checkout@'))
+  assert.ok(at >= 0, 'no checkout in the deploy job')
+  assert.equal(lines.filter(l => l.includes('actions/checkout@')).length, 1, 'a second checkout would undo the ref')
+  assert.equal(lines[at + 1].trim(), 'with:')
+  assert.equal(lines[at + 2].trim(), `ref: ${REF_EXPR}`)
+})
+test('#5761 T6: the ref expression is main only for a push started again', () => {
+  const line = DEPLOY_APP.split('\n').find(l => l.trim().startsWith('ref: ${{'))
+  const expr = line.trim().slice('ref: ${{'.length, -'}}'.length).trim()
+  // GitHub expressions with text values: == / != compare strings, && / || return operands.
+  const evaluate = github => new Function('github', `return (${expr.replace(/==/g, '===').replace(/!===/g, '!==')})`)(github)
+  assert.equal(evaluate({ event_name: 'push', run_attempt: '1' }), '')
+  assert.equal(evaluate({ event_name: 'push', run_attempt: '2' }), 'main')
+  assert.equal(evaluate({ event_name: 'push', run_attempt: '10' }), 'main')
+  assert.equal(evaluate({ event_name: 'pull_request', run_attempt: '2' }), '')
+  assert.equal(evaluate({ event_name: 'workflow_dispatch', run_attempt: '2' }), '')
+})
+
+// covers: T7 — pull requests and manual starts are unchanged and never read the run list.
+const noRuns = async () => {
+  throw new Error('listRuns must not be called off push')
+}
+test('#5761 T7: a pull request gives today\'s matrix and never asks for the run list', async () => {
+  const git = fakeGit({ resolvable: ['P'], diffs: { 'P...Q': ['packages/crouton-sales/x.ts', 'apps/triage/y.vue'] } })
+  const r = await detect({ env: { EVENT: 'pull_request', BASE_SHA: 'P', HEAD_SHA: 'Q' }, git, listRuns: noRuns, apps: APPS })
+  assert.deepEqual(r, computeMatrix({ event: 'pull_request', changedFiles: ['packages/crouton-sales/x.ts', 'apps/triage/y.vue'], apps: APPS }))
+  assert.deepEqual(names(r).sort(), ['fanfare', 'triage'])
+})
+test('#5761 T7: a manual start gives today\'s matrix and never asks for the run list', async () => {
+  const r = await detect({ env: { EVENT: 'workflow_dispatch', DISPATCH_APP: 'velo', DISPATCH_ENV: 'production' }, git: fakeGit({}), listRuns: noRuns, apps: APPS })
+  assert.deepEqual(r, computeMatrix({ event: 'workflow_dispatch', dispatchApp: 'velo', dispatchEnv: 'production', apps: APPS }))
+  assert.equal(r.include[0].environment, 'production')
+})
+test('#5761: an empty file list with a base on push still throws (#1499)', async () => {
+  const git = fakeGit({ ancestor: chain('A', 'C') })
+  await assert.rejects(detect({ env: pushEnv('C', 3), git, listRuns: async () => [runOf(1, 'A', 'success')], apps: APPS }), DetectError)
 })
 
 // Was `pull_request uses base..head`, asserting the two-dot form — the test pinned the bug
@@ -341,12 +522,18 @@ test('#2087: a PR that really does touch an app still deploys it', () => {
   assert.deepEqual(include.map(i => i.app), ['velo'])
 })
 
-test('#2087: the push path is untouched — still first-parent two-dot', () => {
+// Was `#2087: the push path is untouched — still first-parent two-dot`. The push path never uses
+// the PR's three-dot diff: it is the first-parent log plus the two-dot diff from the base.
+test('#2087: the push path never uses the three-dot diff — first-parent log + two-dot from the base', () => {
   const r = resolveChangedFiles({
-    event: 'push', baseSha: 'BEFORE', headSha: 'HEAD',
-    git: fakeGit({ resolvable: ['HEAD~1'], diffs: { 'HEAD~1..HEAD': ['apps/velo/x.ts'] } }),
+    event: 'push', baseSha: 'BEFORE', headSha: 'HEAD', runs: [runOf(1, 'BASE', 'success')], runId: 2,
+    git: fakeGit({
+      ancestor: chain('BASE', 'HEAD'),
+      logs: { 'BASE..HEAD': ['apps/velo/x.ts'] },
+      diffs: { 'BASE..HEAD': ['apps/velo/x.ts'], 'BASE...HEAD': ['apps/triage/wrong.ts'] }
+    }),
   })
-  assert.equal(r.source, 'push:first-parent')
+  assert.equal(r.source, 'push:last-success..head')
   assert.deepEqual(r.files, ['apps/velo/x.ts'])
 })
 

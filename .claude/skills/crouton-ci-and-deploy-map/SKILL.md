@@ -96,6 +96,8 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 
 **`pull_request` and `push` use the same dependency-derived watch list (#3475).** `scripts/deploy-detect.mjs` picks an app/POC only if the diff touches its own folder or a package it depends on (directly or through another package), so a `packages/*` PR previews only its consumers. The old `<!-- deploy-preview: full-watch -->` marker (`UI_SIGNOFF_MARKER`) and the "own folder only" PR rule (#1297) are gone.
 
+**A push deploy counts every change since the last fully successful deploy of the same workflow (#5761).** On `push` the diff base is the closest ancestor among that workflow's successful push runs on main (read through the Actions API with `GH_TOKEN`), not `github.event.before` — so the sites of a cancelled or failed earlier push are caught up. No successful run → every opted-in site; run list unreadable → red. An old push deploy that is started again checks out `main` (`deploy-app.yml` checkout `ref`), so it builds main's newest code, and `scripts/await-staging.mjs` then refuses production for the older commit once main has moved on.
+
 ### Inside deploy-app.yml (the reusable pipeline)
 
 Inputs: `app`, `workspace` (apps|pocs), `environment`, `staging-url`/`production-url`, `layer-packages`, `review-pr`. Key steps, in order (all verified in the file):
