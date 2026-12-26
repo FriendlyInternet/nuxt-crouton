@@ -97,7 +97,8 @@ beforeEach(() => {
 
 /** A Worker with the clock on (shared staging). */
 const clockOn = { context: { cloudflare: { env: { CLOCK_ENABLED: '1' } } } }
-const syncRow = (res: any) => res.data[13]
+const N = CLOCK_JOBS.length
+const syncRow = (res: any) => res.data[N]
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -107,8 +108,8 @@ describe('GET /api/status/clock', () => {
   // covers: T3
   it('one row per clock job, read from the clock runs list', async () => {
     const res = await (await handler())({})
-    expect(res.data).toHaveLength(14)
-    expect(res.data.slice(0, 13).map((r: any) => r.workflow)).toEqual(CLOCK_JOBS.map(j => j.workflow))
+    expect(res.data).toHaveLength(N + 1)
+    expect(res.data.slice(0, N).map((r: any) => r.workflow)).toEqual(CLOCK_JOBS.map(j => j.workflow))
     expect(res.error).toBeNull()
     const by = (wf: string) => res.data.find((r: any) => r.workflow === wf)
     expect(by('automerge-epic-subpr.yml').state).toBe('ok')
@@ -123,7 +124,7 @@ describe('GET /api/status/clock', () => {
   it('one workflow failing to read → that row unknown with the reason, the others fine', async () => {
     fail['automerge-epic-subpr.yml'] = 'GitHub 500 Internal Server Error'
     const res = await (await handler())({})
-    expect(res.data).toHaveLength(14)
+    expect(res.data).toHaveLength(N + 1)
     const bad = res.data.find((r: any) => r.workflow === 'automerge-epic-subpr.yml')
     expect(bad.state).toBe('unknown')
     expect(bad.error).toBe('GitHub 500 Internal Server Error')
@@ -135,7 +136,7 @@ describe('GET /api/status/clock', () => {
   it('a 403 on every read → every row unknown, saying the token needs Actions: read', async () => {
     for (const j of CLOCK_JOBS) fail[j.workflow] = 'GitHub 403 Forbidden'
     const res = await (await handler())({})
-    expect(res.data.slice(0, 13).every((r: any) => r.state === 'unknown' && r.error === 'the status token needs Actions: read')).toBe(true)
+    expect(res.data.slice(0, N).every((r: any) => r.state === 'unknown' && r.error === 'the status token needs Actions: read')).toBe(true)
     expect(res.error).toBe('the status token needs Actions: read')
   })
 })
@@ -187,8 +188,8 @@ describe('GET /api/status/clock — the inbox stuck check row (#4234)', () => {
     const at = '2026-11-19T10:31:00Z'
     await kv.setItem('clock:cards-sync:last', { at, ok: true, counts: { created: 1, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0, epicSync: 0 } }, readErrors: null })
     const res = await (await handler())(clockOn)
-    expect(res.data).toHaveLength(14)
-    expect(res.data.slice(0, 13).map((r: any) => r.workflow)).toEqual(CLOCK_JOBS.map(j => j.workflow))
+    expect(res.data).toHaveLength(N + 1)
+    expect(res.data.slice(0, N).map((r: any) => r.workflow)).toEqual(CLOCK_JOBS.map(j => j.workflow))
     expect(syncRow(res)).toEqual({
       workflow: 'inbox stuck check',
       schedule: 'every 30 min, and within 10 min of a change on GitHub',
