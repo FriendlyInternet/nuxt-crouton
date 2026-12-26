@@ -203,7 +203,6 @@ test('T11 — each rolled-out wrangler.jsonc: --migrate names the configured db,
     const committed = config.env.staging.d1_databases[0].database_id
     const expected = isRealDatabaseId(committed) ? 'migrate-first' : 'deploy-first'
     assert.equal(decideOrder(config, 'staging').order, expected, `${app} committed order`)
-    if (app === 'crate') assert.equal(expected, 'migrate-first', 'crate commits a real staging id')
 
     const synced = structuredClone(config)
     synced.env.staging.d1_databases[0].database_id = ID

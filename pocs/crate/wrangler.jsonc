@@ -7,6 +7,12 @@
   //
   // Bootstrap → committed: bindings start id-LESS so the first deploy
   // auto-provisions them; `pnpm sync:ids` then writes the ids back here.
+  //
+  // Crate v2 (#5804, epic #5801): new database names (crate-v2-*) so the old
+  // crate's data is never touched. NO KV and NO R2 here on purpose: the sync
+  // script finds KV by the title `<worker>-KV`, which would pick the OLD
+  // crate's store back up. A later step that needs KV/storage uses a NEW
+  // name — never the old crate's KV titles or bucket names (see HANDOFF.md).
   "name": "crate",
   "compatibility_date": "2024-09-02",
   "compatibility_flags": ["nodejs_compat"],
@@ -16,42 +22,24 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "crate-db",
+      "database_name": "crate-v2-db",
       "migrations_dir": "server/db/migrations/sqlite"
     }
   ],
-  "kv_namespaces": [
-    { "binding": "KV" }
-  ],
-  // Uploaded tracks (#2237) — waiting in crate until they're exported to the Mac.
-  "r2_buckets": [
-    { "binding": "BLOB", "bucket_name": "crate-blob" }
-  ],
 
-  // Staging environment — its OWN isolated D1 + KV, also id-less so they
-  // auto-provision on the first `pnpm cf:staging`. The env block is stripped
+  // Staging environment — its OWN isolated D1, also id-less so it
+  // auto-provisions on the first `pnpm cf:staging`. The env block is stripped
   // from the generated .output config (nitro#3429), so cf:staging re-injects it
   // via scripts/inject-wrangler-env.mjs before deploying.
   "env": {
     "staging": {
-      "vars": { "NUXT_CRATE_DEMO_SEED": "true" },
       "routes": [{ "pattern": "crate-staging.pmcp.dev", "custom_domain": true }],
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "crate-staging-db",
-          "migrations_dir": "server/db/migrations/sqlite",
-          "database_id": "2381e2df-be6b-4b79-bdf4-5fb34e1745dd"
+          "database_name": "crate-v2-staging-db",
+          "migrations_dir": "server/db/migrations/sqlite"
         }
-      ],
-      "kv_namespaces": [
-        {
-          "binding": "KV",
-          "id": "76d7981aca854f5d96659e2441ce8e38"
-        }
-      ],
-      "r2_buckets": [
-        { "binding": "BLOB", "bucket_name": "crate-staging-blob" }
       ]
     }
   }

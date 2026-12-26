@@ -11,30 +11,36 @@
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
     "postinstall": "nuxt prepare 2>/dev/null || true",
-    "cf:deploy": "NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node ../../scripts/deploy-order.mjs --deploy \"npx wrangler --cwd .output deploy\" --resync \"node scripts/sync-wrangler-ids.mjs\" --migrate \"npx wrangler d1 migrations apply crate-db --remote\"",
-    "cf:staging": "NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs && node ../../scripts/deploy-order.mjs --env staging --deploy \"npx wrangler deploy --config .output/server/wrangler.json --env staging\" --resync \"node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs\" --migrate \"npx wrangler d1 migrations apply crate-staging-db --env staging --remote\"",
+    "cf:deploy": "NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node ../../scripts/deploy-order.mjs --deploy \"npx wrangler --cwd .output deploy\" --resync \"node scripts/sync-wrangler-ids.mjs\" --migrate \"npx wrangler d1 migrations apply crate-v2-db --remote\"",
+    "cf:staging": "NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs && node ../../scripts/deploy-order.mjs --env staging --deploy \"npx wrangler deploy --config .output/server/wrangler.json --env staging\" --resync \"node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs\" --migrate \"npx wrangler d1 migrations apply crate-v2-staging-db --env staging --remote\"",
+    "cf:version": "NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/inject-wrangler-env.mjs && npx wrangler versions upload --config .output/server/wrangler.json --env staging",
     "sync:ids": "node scripts/sync-wrangler-ids.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "npx wrangler d1 migrations apply crate-db --local",
-    "db:migrate:prod": "npx wrangler d1 migrations apply crate-db --remote",
-    "db:migrate:staging": "npx wrangler d1 migrations apply crate-staging-db --env staging --remote"
+    "db:migrate": "npx wrangler d1 migrations apply crate-v2-db --local",
+    "db:migrate:prod": "npx wrangler d1 migrations apply crate-v2-db --remote",
+    "db:migrate:staging": "npx wrangler d1 migrations apply crate-v2-staging-db --env staging --remote",
+    "db:seed": "crouton-seed --db crate-v2-db",
+    "db:seed:staging": "crouton-seed --db crate-v2-staging-db --remote"
   },
   "dependencies": {
     "@fyit/crouton-core": "workspace:*",
+    "@fyit/crouton-auth": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
-    "@fyit/crouton-themes": "workspace:*",
     "@libsql/client": "catalog:",
+    "@nuxthub/core": "^0.10.0",
     "drizzle-orm": "catalog:",
+    "nanoid": "^5.0.0",
     "nuxt": "catalog:",
     "vue": "catalog:",
-    "vue-router": "catalog:"
+    "vue-router": "catalog:",
+    "@fyit/crouton-layout": "workspace:*"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",
     "@fyit/crouton-devtools": "workspace:*",
-    "@fyit/crouton-layout": "workspace:*",
     "drizzle-kit": "catalog:",
-    "vitest": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "^2.1.0",
     "wrangler": "catalog:"
   }
 }
