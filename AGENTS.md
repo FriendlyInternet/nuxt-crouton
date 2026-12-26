@@ -71,8 +71,8 @@ not merge.** Every change is built by the pipeline, so traffic control sees all 
 - **Follow up** — review the pipeline's PR; request changes by commenting on it, not by pushing.
 - **Never** commit to a feature branch, push, or merge from an interactive session.
 - **One driver per ticket** — a chat claims the epics/tickets it drives; never start, unblock or
-  rework a ticket another chat claimed — ask the owner. Don't start a ticket whose `Blocked-by:` is
-  still open.
+  rework a ticket another chat claimed — ask the owner. A ticket whose `Blocked-by:` is still open may be
+  started after the owner's yes; it waits and builds once its blockers close.
 - **Write tickets one at a time** — a chat writes the epic's step list and the first ticket, not every
   ticket up front; each later ticket is written just before it is built.
 

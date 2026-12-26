@@ -170,11 +170,19 @@ test('T4 decideClaimGuard allows the claiming chat and unclaimed tickets', () =>
 })
 
 // ── T5 ──
-test('T5 decideClaimGuard refuses work-this while a Blocked-by issue is open', () => {
-  const v = decideClaimGuard({ action: { kind: 'add-work-this', number: 3988 }, myChat: A, claims: chain, openBlockers: [3980] })
-  assert.equal(v.allow, false)
-  assert.match(v.reason, /#3988 waits on #3980 \(open\)/)
-  assert.equal(decideClaimGuard({ action: { kind: 'add-work-this', number: 3988 }, myChat: A, claims: chain, openBlockers: [] }).allow, true)
+// #5828: since #5805 a waiting ticket only starts by itself with a yes, and `work-this` is that yes —
+// so an open Blocked-by no longer refuses it. `openBlockers` is still passed to prove it is ignored.
+test('T5 decideClaimGuard allows work-this on a waiting ticket; only another chat\'s claim refuses', () => {
+  const own = decideClaimGuard({ action: { kind: 'add-work-this', number: 3988 }, myChat: A, claims: [{ issue: 3988, claim: epicClaim }], openBlockers: [3980] })
+  assert.deepEqual(own, { allow: true, reason: '' })
+  const ownEpic = decideClaimGuard({ action: { kind: 'add-work-this', number: 3897 }, myChat: A, claims: [{ issue: 3897, claim: epicClaim }], openBlockers: [3980] })
+  assert.deepEqual(ownEpic, { allow: true, reason: '' })
+  const unclaimed = decideClaimGuard({ action: { kind: 'add-work-this', number: 3988 }, myChat: A, claims: [{ issue: 3988, claim: null }], openBlockers: [3980] })
+  assert.deepEqual(unclaimed, { allow: true, reason: '' })
+  const other = decideClaimGuard({ action: { kind: 'add-work-this', number: 3988 }, myChat: B_CHAT, claims: chain, openBlockers: [3980] })
+  assert.equal(other.allow, false)
+  assert.match(other.reason, /claimed by c7f3a1 \(products\) via epic #3897/)
+  assert.doesNotMatch(other.reason, /waits on/)
 })
 
 // ── T6: the real hook, network replaced by a fixture ──
@@ -214,16 +222,26 @@ test('T6 hook allows the same command from the claiming chat', () => {
   assert.equal(r.status, 0, r.stderr)
 })
 
-test('T6 hook refuses a **Worker:** PR comment (mapped via Closes #N) and an open Blocked-by', () => {
+test('T6 hook refuses a **Worker:** PR comment (mapped via Closes #N)', () => {
   const { file } = fixture()
   const w = runHook(HOOK, { session_id: B_SESSION, tool_name: 'mcp__github__add_issue_comment', tool_input: { issue_number: 12, body: '> 🤖 x\n\n**Worker:** redo it' } },
     { CLAIM_FACTS_FILE: file })
   assert.equal(w.status, 2, w.stderr)
-  const blocked = fixture({ 3988: { state: 'OPEN', body: 'Blocked-by: #3980', labels: [], comments: [], parent: null } })
-  const b = runHook(HOOK, { session_id: A_SESSION, tool_name: 'Bash', tool_input: { command: 'gh issue edit 3988 --add-label work-this' } },
-    { CLAIM_FACTS_FILE: blocked.file })
+})
+
+// #5828: an open Blocked-by no longer refuses work-this; only another chat's claim does.
+test('T6 hook allows work-this on a ticket whose Blocked-by is open, unless another chat claimed it', () => {
+  const cmd = { command: 'gh issue edit 3988 --add-label work-this' }
+  const claimed = fixture({ 3988: { state: 'OPEN', body: 'Blocked-by: #3980', labels: [], comments: [], parent: 3897 } })
+  const a = runHook(HOOK, { session_id: A_SESSION, tool_name: 'Bash', tool_input: cmd }, { CLAIM_FACTS_FILE: claimed.file })
+  assert.equal(a.status, 0, a.stderr)
+  const b = runHook(HOOK, { session_id: B_SESSION, tool_name: 'Bash', tool_input: cmd }, { CLAIM_FACTS_FILE: claimed.file })
   assert.equal(b.status, 2, b.stderr)
-  assert.match(b.stderr, /waits on #3980 \(open\)/)
+  assert.match(b.stderr, /is claimed by c7f3a1/)
+  const unclaimed = fixture({ 3988: { state: 'OPEN', body: 'Blocked-by: #3980', labels: [], comments: [], parent: null } })
+  const u = runHook(HOOK, { session_id: A_SESSION, tool_name: 'Bash', tool_input: cmd }, { CLAIM_FACTS_FILE: unclaimed.file })
+  assert.equal(u.status, 0, u.stderr)
+  assert.doesNotMatch(u.stderr, /waits on/)
 })
 
 test('T6 hook refuses a loop sweep: a literal ticket is checked, a $n ticket is refused with no lookup', () => {
