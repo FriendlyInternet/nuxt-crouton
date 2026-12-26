@@ -15,6 +15,7 @@ import { computed, defineComponent, h, nextTick, ref, toValue, type Ref } from '
 import en from '../../../i18n/locales/en.json'
 import CroutonActivityItemHistory from '../CroutonActivityItemHistory.vue'
 import CroutonActivityTimeline from '../CroutonActivityTimeline.vue'
+import CroutonActivityLineChanges from '../CroutonActivityLineChanges.vue'
 import { agentLabel, eventCollectionLabel, eventItemTitle, formatRelativeTime } from '../../utils/event-display'
 import type { CroutonEvent } from '../../types/events'
 
@@ -77,6 +78,7 @@ const components = {
   UTooltip: slotOnly('UTooltip'),
   USkeleton: slotOnly('USkeleton'),
   CroutonActivityTimeline,
+  CroutonActivityLineChanges,
   CroutonEventDetail
 }
 
@@ -252,5 +254,67 @@ describe('one page\'s history (#4935)', () => {
     const wrapper = mountHistory()
     expect(wrapper.find('[data-empty]').text()).toBe('No changes yet')
     expect(wrapper.find('[data-alert]').exists()).toBe(false)
+  })
+})
+
+describe('a line can name what its save changed (#5798)', () => {
+  const titleSave = () => event('e1', {
+    metadata: { itemTitle: 'Home', locales: ['fr', 'nl'] },
+    changes: [{ fieldName: 'translations', oldValue: 'a', newValue: 'b' }]
+  })
+  const plainSave = () => event('e2', {
+    timestamp: '2026-11-30T10:00:00Z',
+    metadata: { itemTitle: 'Home', locales: ['fr'] },
+    changes: [{ fieldName: 'translations', oldValue: 'a', newValue: 'b' }]
+  })
+  const lineChanges = (e: CroutonEvent) => e.id === 'e1'
+    ? [{ label: 'Title', locale: 'fr', detail: '« Old » → « New »' }, { label: 'Status' }]
+    : []
+
+  // covers: T12
+  it('ItemHistory with line-changes: labels, a badge per change locale and the detail; no count, no metadata.locales badge, no "<collection> · <title>"; who-text and actions remain', () => {
+    result.data.value = [titleSave()]
+    const wrapper = mount(CroutonActivityItemHistory, {
+      props: { collectionName: 'pagesPages', itemId: 'p1', lineChanges },
+      slots: { 'item-actions': actionSlot },
+      global: { components }
+    })
+    const line = wrapper.find('[data-line="e1"]')
+    expect(line.findAll('[data-change-label]').map(l => l.text())).toEqual(['Title', 'Status'])
+    expect(line.findAll('[data-badge]').map(b => b.text())).toEqual(['FR'])
+    expect(line.findAll('[data-change-detail]').map(d => d.text())).toEqual(['« Old » → « New »'])
+    expect(line.text()).not.toContain('Home')
+    const description = line.find('[data-description]').text()
+    expect(description).toContain('Edited by Anna')
+    expect(description).not.toMatch(/field/)
+    expect(line.find('[data-action="e1"]').exists()).toBe(true)
+  })
+
+  // covers: T13
+  it('in one timeline only the line with changes is named; a line given [] keeps its title, count and badges', () => {
+    const wrapper = mount(CroutonActivityTimeline, {
+      props: { events: [titleSave(), plainSave()], showLocales: true, lineChanges },
+      global: { components }
+    })
+    const [named, plain] = wrapper.findAll('[data-line]')
+    expect(named!.find('[data-line-changes]').exists()).toBe(true)
+    expect(named!.text()).not.toContain('Home')
+    expect(plain!.find('[data-line-changes]').exists()).toBe(false)
+    expect(plain!.text()).toContain('Pages pages · Home')
+    expect(plain!.findAll('[data-badge]').map(b => b.text())).toEqual(['FR'])
+    expect(plain!.find('[data-description]').text()).toMatch(/Edited by Anna · .*field/)
+  })
+
+  // covers: T13
+  it('without the prop (the Activité page) every line is as today', () => {
+    const wrapper = mount(CroutonActivityTimeline, {
+      props: { events: [titleSave()], showLocales: true },
+      global: { components }
+    })
+    const line = wrapper.find('[data-line="e1"]')
+    expect(line.find('[data-line-changes]').exists()).toBe(false)
+    expect(line.text()).toContain('· Home')
+    expect(line.findAll('[data-badge]').map(b => b.text())).toEqual(['FR', 'NL'])
+    expect(line.find('[data-description]').text()).toMatch(/Edited by Anna · .*field/)
   })
 })

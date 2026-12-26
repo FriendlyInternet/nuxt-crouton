@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scaffoldApp } from '../../lib/scaffold-app.ts'
 
@@ -22,6 +24,9 @@ function mask(files: Array<{ path: string, content: string }>): Array<[string, s
   })
 }
 
+// The poc case lands at <repo>/pocs/demo-plain wherever vitest runs (#5792).
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+
 describe('scaffoldApp default output is unchanged by --site (#4263)', () => {
   // covers: T2
   it('app scaffold (no --site) matches the committed snapshot', async () => {
@@ -31,7 +36,7 @@ describe('scaffoldApp default output is unchanged by --site (#4263)', () => {
 
   // covers: T2
   it('poc scaffold (no --site) matches the committed snapshot', async () => {
-    const { files } = await scaffoldApp('demo-plain', { dryRun: true, outDir: 'pocs/demo-plain' })
+    const { files } = await scaffoldApp('demo-plain', { dryRun: true, cwd: repoRoot, outDir: 'pocs/demo-plain' })
     expect(mask(files)).toMatchSnapshot()
   })
 })

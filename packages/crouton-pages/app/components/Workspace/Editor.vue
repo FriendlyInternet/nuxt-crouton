@@ -6,6 +6,7 @@ import { buildEditorFallbackPath } from '../../utils/page-path'
 import { defaultEditorTab, editorTabOrder, type EditorTabId } from '../../utils/editor-tabs'
 import { emitsSaveAfterSubmit, listPageUnsavedChanges, pageLeaveHasChanges, submitForLeave, unsavedContentLocales } from '../../utils/page-unsaved'
 import { livePagePreview } from '../../utils/page-preview'
+import { historyLineChanges } from '../../utils/page-history'
 import { collabContentForSave, planLiveCopyFill, savedForCompare } from '../../utils/live-copy-html'
 import { discardLiveContent } from '../../utils/page-reset'
 import type { Schema } from '@tiptap/pm/model'
@@ -657,6 +658,7 @@ defineExpose({ state })
         ref="historyRef"
         collection-name="pagesPages"
         :item-id="state.id"
+        :line-changes="(event: { metadata?: Record<string, unknown> | null }) => historyLineChanges(event, t)"
       >
         <template #item-actions="{ event }">
           <CroutonPagesEditorRestoreVersionButtons
