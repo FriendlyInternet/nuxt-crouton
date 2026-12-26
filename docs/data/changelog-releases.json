@@ -1,6 +1,25 @@
 {
-  "lastSyncedAt": "2026-12-25T06:01:36.713Z",
+  "lastSyncedAt": "2026-12-26T06:01:31.906Z",
   "releases": [
+    {
+      "id": "vuejs/core:497089017",
+      "packageName": "vue",
+      "packageRepo": "vuejs/core",
+      "packagePriority": "critical",
+      "tagName": "v3.6.0-rc.21",
+      "name": "v3.6.0-rc.21",
+      "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+      "htmlUrl": "https://github.com/vuejs/core/releases/tag/v3.6.0-rc.21",
+      "publishedAt": "2026-12-25T08:05:44Z",
+      "isPrerelease": true,
+      "summary": "AI summary unavailable. See full release notes.",
+      "breakingChanges": [],
+      "newFeatures": [],
+      "importance": "minor",
+      "relevanceScore": 50,
+      "processedAt": "2026-12-26T06:01:06.070Z",
+      "model": "claude-3-5-haiku-20241022"
+    },
     {
       "id": "better-auth/better-auth:495370230",
       "packageName": "better-auth",
@@ -1880,25 +1899,6 @@
       "importance": "minor",
       "relevanceScore": 50,
       "processedAt": "2026-12-03T06:01:14.196Z",
-      "model": "claude-3-5-haiku-20241022"
-    },
-    {
-      "id": "vercel/ai:467038820",
-      "packageName": "ai",
-      "packageRepo": "vercel/ai",
-      "packagePriority": "high",
-      "tagName": "@ai-sdk/xai@5.0.55",
-      "name": "@ai-sdk/xai@5.0.55",
-      "body": "### Patch Changes\n\n- cb13b44: feat(xai): add the `responseFormat` and `storageOptions` image provider options and expose image URLs and stored-file details in `providerMetadata.xai.images`",
-      "htmlUrl": "https://github.com/vercel/ai/releases/tag/%40ai-sdk/xai%405.0.55",
-      "publishedAt": "2026-12-02T23:35:29Z",
-      "isPrerelease": false,
-      "summary": "AI summary unavailable. See full release notes.",
-      "breakingChanges": [],
-      "newFeatures": [],
-      "importance": "minor",
-      "relevanceScore": 50,
-      "processedAt": "2026-12-03T06:01:14.821Z",
       "model": "claude-3-5-haiku-20241022"
     }
   ]

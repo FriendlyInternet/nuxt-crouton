@@ -8,6 +8,10 @@
  * - URL query param sync (?item=<id>)
  * - Mobile: sidebar only, content opens in USlideover
  * - Keyboard shortcuts (N to create, / to search)
+ * - Leave guard (#5740): content calls `useWorkspaceLeaveGuard({ hasChanges, save, label })`;
+ *   select, create, close, the slide-over dismissal and a parent v-model change then ask
+ *   first and change nothing on no. `select`/`create`/`onClose` return Promise<boolean>;
+ *   with no guard registered they act at once, as before.
  *
  * Consumers provide their own sidebar and content via slots.
  * Used by crouton-pages workspace and crouton-flow workspace.
@@ -25,13 +29,16 @@
  *     <MySidebar @select="onSelect" @create="onCreate" />
  *   </template>
  *   <template #content="{ selectedId, mode, sessionKey }">
+ *     <!-- MyEditor calls useWorkspaceLeaveGuard(...) to ask before the item changes -->
  *     <MyEditor :key="sessionKey" :item-id="selectedId" />
  *   </template>
  * </CroutonWorkspaceLayout>
  *
  * sessionKey changes on select, on create, and when a create is saved — not when an existing item is saved.
  */
+import { provide } from 'vue'
 import { breakpointsTailwind, onKeyStroke } from '@vueuse/core'
+import { createWorkspaceGuards, workspaceLeaveGuardKey } from '../utils/workspace-leave-guard'
 
 interface Props {
   /** v-model for selected item ID */
@@ -86,13 +93,21 @@ const selectedId = ref<string | null>(props.modelValue)
 const mode = ref<'view' | 'create' | 'edit'>('view')
 const sessionKey = ref(0)
 
-// Sync with v-model
+// Leave guard (#5740): content registers here; every change of the shown item asks first
+const guards = createWorkspaceGuards()
+provide(workspaceLeaveGuardKey, guards.scope)
+
+// Sync with v-model — a change the content refused is emitted back to the parent
 watch(() => props.modelValue, (newVal) => {
   if (newVal !== selectedId.value) {
-    selectedId.value = newVal
-    if (newVal) {
-      mode.value = 'edit'
-    }
+    void guards.request(() => {
+      selectedId.value = newVal
+      if (newVal) {
+        mode.value = 'edit'
+      }
+    }).then((ok) => {
+      if (!ok) emit('update:modelValue', selectedId.value)
+    })
   }
 })
 
@@ -120,17 +135,22 @@ watch(selectedId, (newId) => {
   router.replace({ query })
 })
 
-// State machine handlers — passed to slots as callbacks
-function handleSelect(item: any) {
-  selectedId.value = typeof item === 'string' ? item : item.id
-  mode.value = 'edit'
-  sessionKey.value++
+// State machine handlers — passed to slots as callbacks.
+// select/create/close ask the registered guards first; resolve whether the change happened.
+function handleSelect(item: any): Promise<boolean> {
+  return guards.request(() => {
+    selectedId.value = typeof item === 'string' ? item : item.id
+    mode.value = 'edit'
+    sessionKey.value++
+  })
 }
 
-function handleCreate() {
-  selectedId.value = null
-  mode.value = 'create'
-  sessionKey.value++
+function handleCreate(): Promise<boolean> {
+  return guards.request(() => {
+    selectedId.value = null
+    mode.value = 'create'
+    sessionKey.value++
+  })
 }
 
 function handleSave(savedItem?: any) {
@@ -168,11 +188,9 @@ const isMobile = breakpoints.smaller('lg')
 
 const isContentPanelOpen = computed({
   get: () => showContent.value,
+  // Stays open until the guards said yes (the getter follows showContent)
   set: (value: boolean) => {
-    if (!value) {
-      selectedId.value = null
-      mode.value = 'view'
-    }
+    if (!value) void handleClose()
   }
 })
 
@@ -186,7 +204,7 @@ onKeyStroke('n', (e) => {
   const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
   if (!isInput && !showContent.value) {
     e.preventDefault()
-    handleCreate()
+    void handleCreate()
   }
 })
 
@@ -203,9 +221,11 @@ onKeyStroke('/', (e) => {
 // Close/deselect — collapses the detail (mobile: closes the slideover) and
 // returns to the sidebar list. Exposed to the content slot so a consumer can
 // render its own back affordance inside the detail (see contentProvidesBack).
-function handleClose() {
-  selectedId.value = null
-  mode.value = 'view'
+function handleClose(): Promise<boolean> {
+  return guards.request(() => {
+    selectedId.value = null
+    mode.value = 'view'
+  })
 }
 
 // Slot props bundle — reused across desktop and mobile content

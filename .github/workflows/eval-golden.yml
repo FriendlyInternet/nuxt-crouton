@@ -1,0 +1,358 @@
+name: Model test set
+run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · tier ${{ inputs.tier }}${{ inputs.skip_model && ' · model skipped' || '' }}"
+
+# #5758 (epic #5732, step 2) — start the three golden tasks (scripts/eval-golden/tasks.mjs) by hand
+# for one model tier and get a PASS/FAIL table with seconds and tokens. Manual only; never scheduled.
+#
+#   plan     checks the inputs and builds the task × run matrix (scripts/eval-golden/dispatch.mjs)
+#   work     the model does the task. It has a shell, so this job holds NO write scope, NO app
+#            token and NO saved git credentials; it only uploads what the task produced.
+#   score    decides PASS from a FRESH checkout plus the upload read as data — never runs a model.
+#            small-crud copies in only the schema and new migration files (dispatch.mjs prepare).
+#   summary  one table in the run summary + eval-golden-summary.json; red on any FAIL or a missing row.
+#
+# `--dry-run` on purpose: nothing is written to the eval ledger (that needs a write token).
+# No model name here: the tier is resolved through scripts/resolve-pipeline-model.mjs.
+#
+# Workflow-change: adds the manual eval-golden.yml model-test workflow (#5758).
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Which task to run
+        type: choice
+        options: [all, reports-only, small-crud, scaffold]
+        default: all
+      runs:
+        description: Runs per task
+        type: choice
+        options: ['1', '2', '3']
+        default: '1'
+      tier:
+        description: Model tier from .claude/pipeline-models.json
+        type: choice
+        options: [build, light, default, hard, review, plan, decompose]
+        default: build
+      skip_model:
+        description: Skip the model (every row must then read FAIL; spends no plan usage)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-golden-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      count: ${{ steps.matrix.outputs.count }}
+      model: ${{ steps.model.outputs.model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - id: matrix
+        env:
+          TASK: ${{ inputs.task }}
+          RUNS: ${{ inputs.runs }}
+        run: node scripts/eval-golden/dispatch.mjs matrix --task "$TASK" --runs "$RUNS" | tee -a "$GITHUB_OUTPUT"
+      - id: model
+        env:
+          TIER: ${{ inputs.tier }}
+        run: |
+          MODEL="$(node scripts/resolve-pipeline-model.mjs "$TIER")"
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+          echo "tier $TIER → $MODEL (from .claude/pipeline-models.json)"
+
+  # ── The model works. No write scope, no app token, no saved git credentials (#5758). ────────
+  work:
+    needs: plan
+    name: work (${{ matrix.task }} #${{ matrix.run }})
+    runs-on: ${{ vars.AGENT_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      TASK: ${{ matrix.task }}
+      RUN: ${{ matrix.run }}
+      TIER: ${{ inputs.tier }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the fixture's workspace dependencies
+        if: ${{ matrix.task == 'small-crud' }}
+        run: pnpm --filter "e2e-fixture-minimal^..." build
+
+      # Copied before pi starts: the model has a shell and may change the working tree.
+      - name: Stash the helper scripts
+        run: |
+          rm -rf "$RUNNER_TEMP/eg" && mkdir -p "$RUNNER_TEMP/eg/.claude/skills" "$RUNNER_TEMP/eg/scripts"
+          cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/"
+          cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs "$RUNNER_TEMP/eg/"
+          cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
+          cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
+
+      - name: Resolve the model
+        id: model
+        run: |
+          MODEL="$(node scripts/resolve-pipeline-model.mjs "$TIER")"
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
+          echo "tier $TIER → $MODEL"
+
+      - name: Set up pi + Claude CLI (subscription)
+        if: ${{ !inputs.skip_model }}
+        uses: ./.github/actions/setup-pi
+        with:
+          oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+      - name: The model works the task
+        id: pi
+        if: ${{ !inputs.skip_model }}
+        env:
+          PI_MODEL: ${{ steps.model.outputs.model }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -uo pipefail
+          start=$(date +%s)
+          node "$RUNNER_TEMP/eg/dispatch.mjs" prompt --task "$TASK" \
+            | timeout 35m pi --print --approve --session-dir "$RUNNER_TEMP/pi-session" --provider claude-bridge --model "$PI_MODEL" --skill .claude/skills
+          status=$?
+          echo $(( $(date +%s) - start )) > "$RUNNER_TEMP/seconds"
+          echo "pi exited $status after $(cat "$RUNNER_TEMP/seconds")s"
+          exit "$status"
+
+      # The usage line goes to a file, never to a job output: in a matrix the last row would win.
+      - name: Count tokens (never changes the result)
+        if: always()
+        run: |
+          : > "$RUNNER_TEMP/usage.txt"
+          # why: pi-telemetry exits 1 for "no trace" after writing usage= — a record, never the verdict (#5503)
+          GITHUB_OUTPUT="$RUNNER_TEMP/usage.txt" node "$RUNNER_TEMP/eg/.claude/skills/loop-station/pi-telemetry.mjs" "$RUNNER_TEMP/pi-session" --session "$RUNNER_TEMP/pi-session" > /dev/null 2>&1 || true
+          cat "$RUNNER_TEMP/usage.txt"
+
+      - name: Write row.json
+        if: always()
+        env:
+          MODEL: ${{ steps.model.outputs.model }}
+          MODEL_RAN: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
+        run: |
+          node "$RUNNER_TEMP/eg/dispatch.mjs" row --task "$TASK" --run "$RUN" --seconds-file "$RUNNER_TEMP/seconds" \
+            --usage-file "$RUNNER_TEMP/usage.txt" --model-ran "$MODEL_RAN" --model "$MODEL" --tier "$TIER" --out row-out/row.json
+      - name: Upload row.json
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: row-${{ matrix.task }}-${{ matrix.run }}
+          path: row-out/row.json
+          retention-days: 14
+
+      # Only what the task produces — the score job reads it as data.
+      - name: Upload the report (reports-only)
+        if: ${{ always() && matrix.task == 'reports-only' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ matrix.task }}-${{ matrix.run }}
+          path: writeups/reports/golden-reports-only.md
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Upload the fixture (small-crud)
+        if: ${{ always() && matrix.task == 'small-crud' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ matrix.task }}-${{ matrix.run }}
+          path: |
+            fixtures/minimal/
+            !fixtures/minimal/node_modules
+            !**/node_modules
+            !**/.nuxt
+            !**/.data
+            !**/.output
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Upload the scaffold (scaffold)
+        if: ${{ always() && matrix.task == 'scaffold' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ matrix.task }}-${{ matrix.run }}
+          path: |
+            /tmp/golden-scaffold/
+            !**/node_modules
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # The repo is public: the session record is redacted before upload (#4161).
+      - name: Redact pi session record
+        if: always()
+        env:
+          REDACT_VARS: CLAUDE_CODE_OAUTH_TOKEN
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        # why: best effort — a failed redaction uploads fewer files, never an unredacted one (#4161)
+        run: node "$RUNNER_TEMP/eg/pi-session-redact.mjs" "$RUNNER_TEMP/pi-session" pi-session-out || true
+      - name: Upload pi session record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-session-${{ matrix.task }}-${{ matrix.run }}
+          path: pi-session-out/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # ── Scoring: a fresh checkout, the upload read as data, no model and no secret. ─────────────
+  score:
+    needs: [plan, work]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    name: score (${{ matrix.task }} #${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # why: in a container job GitHub's default shell is sh, and the Score step uses bash arrays (#5773)
+    defaults:
+      run:
+        shell: bash
+    # small-crud runs the browser tests in the version-matched Playwright image, like e2e.yml.
+    container: ${{ matrix.task == 'small-crud' && 'mcr.microsoft.com/playwright:v1.64.0-jammy' || '' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      TASK: ${{ matrix.task }}
+      RUN: ${{ matrix.run }}
+      BETTER_AUTH_SECRET: ci-placeholder-secret
+      BETTER_AUTH_URL: http://localhost:3000
+      E2E_FIXTURE: minimal
+      NODE_OPTIONS: '--max-old-space-size=8192'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust workspace dir (container)
+        if: ${{ matrix.task == 'small-crud' }}
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - if: ${{ matrix.task == 'small-crud' }}
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: ${{ matrix.task == 'small-crud' && 'pnpm' || '' }}
+      - name: Download the work upload
+        # why: a missing upload is a FAIL "no upload" row (dispatch.mjs score), not a missing row
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: work-${{ matrix.task }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/upload
+
+      - name: Install dependencies
+        if: ${{ matrix.task == 'small-crud' }}
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the fixture's workspace dependencies
+        if: ${{ matrix.task == 'small-crud' }}
+        run: pnpm --filter "e2e-fixture-minimal^..." build
+      - name: Copy in the schema and new migrations only
+        if: ${{ matrix.task == 'small-crud' }}
+        run: |
+          if [ -d "$RUNNER_TEMP/upload" ]; then
+            node scripts/eval-golden/dispatch.mjs prepare --upload "$RUNNER_TEMP/upload" --fixture fixtures/minimal
+          else
+            echo "no upload — scoring the untouched fixture (the verdict will read FAIL: no upload)"
+          fi
+      - name: Regenerate the fixture
+        if: ${{ matrix.task == 'small-crud' }}
+        working-directory: fixtures/minimal
+        run: node ../../packages/crouton-cli/bin/crouton-generate.js config --force
+      # The Playwright image ships Chromium; the JSON report path comes from PLAYWRIGHT_JSON_OUTPUT_FILE.
+      - name: Run the browser tests
+        if: ${{ matrix.task == 'small-crud' }}
+        # why: red browser tests are scored by run.mjs from the JSON report (a FAIL row), not by this step
+        run: PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/pw.json" pnpm test:e2e --reporter=list,json || true
+
+      - name: Score
+        id: check
+        run: |
+          set +e
+          U="$RUNNER_TEMP/upload"
+          case "$TASK" in
+            reports-only) ARGS=(--report-path "$U/golden-reports-only.md") ;;
+            small-crud)   ARGS=(--playwright-report "$RUNNER_TEMP/pw.json" --fixture-dir "$U") ;;
+            scaffold)     ARGS=(--scaffold-dir "$U") ;;
+          esac
+          node scripts/eval-golden/run.mjs --task "$TASK" --dry-run "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
+          echo $? > "$RUNNER_TEMP/verdict-exit.txt"
+          cat "$RUNNER_TEMP/verdict-line.txt"
+      - name: Write verdict.json
+        if: always()
+        run: |
+          node scripts/eval-golden/dispatch.mjs score --task "$TASK" --run "$RUN" --upload "$RUNNER_TEMP/upload" \
+            --exit-file "$RUNNER_TEMP/verdict-exit.txt" --line-file "$RUNNER_TEMP/verdict-line.txt" --out verdict-out/verdict.json
+      - name: Upload verdict.json
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-${{ matrix.task }}-${{ matrix.run }}
+          path: verdict-out/verdict.json
+          retention-days: 14
+
+  summary:
+    needs: [plan, score]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Download the rows
+        # why: missing rows still produce a table; summary goes red when the count differs from the matrix
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: row-*
+          merge-multiple: false
+          path: ${{ runner.temp }}/results
+      - name: Download the verdicts
+        # why: missing verdicts read FAIL "no verdict" and turn the summary red
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: verdict-*
+          merge-multiple: false
+          path: ${{ runner.temp }}/results
+      - name: Build the table
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          MODEL: ${{ needs.plan.outputs.model }}
+          TIER: ${{ inputs.tier }}
+        run: |
+          node scripts/eval-golden/dispatch.mjs summary --dir "$RUNNER_TEMP/results" --matrix "$MATRIX" \
+            --model "$MODEL" --tier "$TIER" --out eval-golden-summary.json
+      - name: Upload the summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-golden-summary
+          path: eval-golden-summary.json
+          retention-days: 30
+          if-no-files-found: ignore

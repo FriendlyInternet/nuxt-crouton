@@ -53,13 +53,56 @@ gather→verify discipline as the rest of the eval-ledger tooling.
    `--dry-run` runs the check and prints the verdict without writing to the ledger
    (exit code mirrors the verdict — handy for a CI gate).
 
-## Dispatching on-demand (workflow, human-applied)
+## Dispatching on-demand (`eval-golden.yml`)
 
-Running this against a **candidate model on the mac-mini / a hosted runner** needs a
-`workflow_dispatch` entry point. This PR does **not** commit one — the operating
-token for this run has no `.github/workflows/**` write scope (#1076 convention) — so
-the workflow is embedded verbatim in the PR body under **"Workflow patch (human
-applies)"** for `@pmcp` to add.
+Actions → **Model test set** → Run workflow (#5758). Manual only; it never runs by itself.
+It runs on the subscription (`--provider claude-bridge`), so it spends plan usage, not money.
+
+**Inputs**
+
+| input | values | default |
+|---|---|---|
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold` | `all` |
+| `runs` | `1`–`3` runs per task | `1` |
+| `tier` | a tier from `.claude/pipeline-models.json` (resolved by `scripts/resolve-pipeline-model.mjs`; no model name in the workflow) | `build` |
+| `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
+
+**Jobs** (the decisions live in `dispatch.mjs`, tested by `dispatch.test.mjs`)
+
+1. `plan` — checks the inputs and builds the task × run matrix (`dispatch.mjs matrix`); an
+   unknown task or `runs` outside 1–3 fails here, before any other job starts.
+2. `work` — one per row. The model gets the task's `promptSummary` plus a short wrapper
+   (`dispatch.mjs prompt`: no commits, how to call the crouton CLI, and for `small-crud`
+   "no browser here, write the migration"). The job has a shell for the model, so it holds
+   **no write scope, no app token and no saved git credentials**, and never runs in a
+   container. It uploads only what the task produced, a `row.json` (seconds, token line)
+   and the redacted pi session (3 days).
+3. `score` — one per row, **no model and no secret**, on a fresh checkout. Only this job
+   decides PASS, from files the model could not edit; the upload is read as data. For
+   `small-crud` it copies in exactly `schemas/items.json` and **new**
+   `server/db/migrations/sqlite/NNNN_<name>.sql` files (`dispatch.mjs prepare` — nothing
+   else, no `meta/`, no overwrites; the dev server applies `.sql` files by name and never
+   reads the journal), regenerates, runs the browser tests in the Playwright image with
+   `PLAYWRIGHT_JSON_OUTPUT_FILE=… pnpm test:e2e --reporter=list,json`, then runs
+   `run.mjs --dry-run` with the model's own fixture as `--fixture-dir`. A missing upload
+   is FAIL `no upload`.
+4. `summary` — one table in the run summary and `eval-golden-summary.json` (task, run,
+   verdict, reason, seconds, tokens, model, tier). Red on any FAIL, or when the number of
+   scored rows differs from the matrix.
+
+`--dry-run` on purpose: nothing is written to the ledger (that would need a write token);
+rows can be added from the summary artifact later.
+
+**Known limits**
+
+- **Tokens read `not reported` on the subscription.** claude-bridge reports zero usage, so
+  an all-zero `usage=` line means "not reported", not "used nothing". A number is shown
+  only when input or output is above 0.
+- **`reports-only` and the a11y agent's own model.** `.claude/agents/a11y.md` names
+  `model: haiku`. pi-subagents discovers project agents under `.pi/agents` (which does not
+  exist), not `.claude/agents`, so pi cannot start that agent by name. Whether Claude Code
+  under claude-bridge starts its own Haiku subagent is not known; the redacted pi session
+  upload shows it. The table names the **tier's** model as the one being measured.
 
 ## Tests
 

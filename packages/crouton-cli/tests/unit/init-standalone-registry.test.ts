@@ -54,6 +54,29 @@ describe('standalone registry (#4709)', () => {
     expect(raw).not.toContain('workspace:')
     const pkg = JSON.parse(raw)
     expect({ ...pkg.dependencies, ...pkg.devDependencies }['@fyit/crouton-pages']).toBe(caret)
+    // guards: ticket T5 (#5770) — Claude's page tools are an in-repo addition only.
+    const nuxt = find(result.files, 'nuxt.config.ts')
+    for (const name of ['@fyit/crouton-collab', '@fyit/crouton-mcp-toolkit']) {
+      expect(nuxt).not.toContain(name)
+      expect(raw).not.toContain(name)
+    }
+    expect(nuxt).not.toContain('croutonMcpToolkit')
+    expect(nuxt).not.toContain('mcpOAuth')
+  })
+
+  // guards: ticket T5 (#5770)
+  it('T5 — outside the repo, --site --cf keeps nodejs_compat only and no collab/smoke in deploy.config.json', async () => {
+    const tmp = emptyTmp()
+    process.chdir(tmp)
+    await freshModules()
+    const { scaffoldApp } = await import('../../lib/scaffold-app.ts')
+    const result = await scaffoldApp('my-site', { site: true, cf: true, dryRun: true, cwd: tmp })
+    const flags = find(result.files, 'wrangler.jsonc').match(/"compatibility_flags":\s*(\[[^\]]*\])/)
+    expect(flags).not.toBeNull()
+    expect(JSON.parse(flags![1]!)).toEqual(['nodejs_compat'])
+    const deploy = JSON.parse(find(result.files, 'deploy.config.json'))
+    expect(deploy).not.toHaveProperty('collab')
+    expect(deploy).not.toHaveProperty('smoke')
   })
 
   it('T2 — outside the repo, features editor + assets land in extends and deps', async () => {

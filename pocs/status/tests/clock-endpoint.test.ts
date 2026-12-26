@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStorage } from 'unstorage'
 import memory from 'unstorage/drivers/memory'
+import { createError } from 'h3'
 import { CLOCK_JOBS } from '../server/utils/clock-jobs'
 import { CARDS_SYNC_SINCE } from '../server/utils/clock-status-core'
 
@@ -17,6 +18,10 @@ let laterError: string | null
 const CANCELLED_ID = 77
 /** KV the endpoint reads the clock sync's record from (`clock:cards-sync:last`, #4234). */
 let kv: ReturnType<typeof createStorage>
+/** #5781: the endpoint's `readAt` comes from ghReadAt (real behaviour in github-read-at.test.ts). */
+const READ_AT = { at: '2026-11-19T10:41:00.000Z', ok: true, problems: null, lastOkAt: '2026-11-19T10:41:00.000Z' }
+const ghReadAt = vi.fn((_e: unknown, _err: string | null) => READ_AT)
+let owner: boolean
 
 const NOW = '2026-11-19T10:45:00Z' // automerge (:10 slot) ran at 10:13; pipeline-metrics (:20 slot) ran at 10:22
 
@@ -67,8 +72,12 @@ function fakeGh(_event: unknown, path: string) {
 async function handler() {
   vi.resetModules()
   vi.stubGlobal('defineEventHandler', (h: unknown) => h)
-  vi.stubGlobal('requireStatusOwner', async () => {})
   vi.stubGlobal('ghFetch', fakeGh)
+  vi.stubGlobal('ghReadAt', ghReadAt)
+  vi.stubGlobal('createError', createError)
+  vi.stubGlobal('requireStatusOwner', async () => {
+    if (!owner) throw createError({ statusCode: 401, statusMessage: 'Unauthorized' })
+  })
   vi.stubGlobal('useStorage', () => kv)
   return (await import('../server/api/status/clock.get')).default as unknown as (e: unknown) => Promise<any>
 }
@@ -82,6 +91,8 @@ beforeEach(() => {
   jobsCount = 0
   laterError = null
   kv = createStorage({ driver: memory() })
+  owner = true
+  ghReadAt.mockClear()
 })
 
 /** A Worker with the clock on (shared staging). */
@@ -233,5 +244,34 @@ describe('GET /api/status/clock — the inbox stuck check row (#4234)', () => {
     expect(syncRow(res).state).toBe('ok')
     expect(syncRow(res).error).toBe('GitHub 500')
     expect(res.error).toBeNull()
+  })
+})
+
+// The endpoint's own `readAt` (#5781) — not the inbox row's KV record.
+describe('GET /api/status/clock — readAt (#5781)', () => {
+  // covers: T8
+  it('sends ghReadAt\'s record, called with the request and no error when every workflow read', async () => {
+    const event = { context: {} }
+    const res = await (await handler())(event)
+    expect(res.readAt).toEqual(READ_AT)
+    expect(ghReadAt).toHaveBeenCalledWith(event, null)
+  })
+
+  // covers: T8
+  it('one workflow failing → ghReadAt called with the first row\'s error', async () => {
+    fail['automerge-epic-subpr.yml'] = 'GitHub 500 Internal Server Error'
+    const event = { context: {} }
+    const res = await (await handler())(event)
+    expect(res.error).toBe('GitHub 500 Internal Server Error')
+    expect(ghReadAt).toHaveBeenCalledWith(event, 'GitHub 500 Internal Server Error')
+    expect(res.readAt).toEqual(READ_AT)
+  })
+
+  // covers: T8
+  it('refuses a non-owner with 401', async () => {
+    owner = false
+    const status = await (await handler())({ context: {} }).then(() => 200, (e: any) => e.statusCode)
+    expect(status).toBe(401)
+    expect(paths).toHaveLength(0)
   })
 })

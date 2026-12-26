@@ -109,7 +109,9 @@ One file sets the models, `.claude/pipeline-models.json`. A check fails a workfl
 
 ## Scheduled jobs
 
-The status app has a clock that ticks every 10 minutes and starts 13 jobs. No workflow has its own timer. A missed moment is skipped. The staging deploy switches the clock on. Why: GitHub ran only 26 of about 180 planned runs. ([#4133](https://github.com/FriendlyInternet/nuxt-crouton/issues/4133), clock-jobs.ts) Times are UTC.
+The status app has a clock that ticks every 10 minutes and starts 13 jobs. No clock job has its own timer. The one exception is the job watch (below): it must still run when the clock stops. A missed moment is skipped. The staging deploy switches the clock on. Why: GitHub ran only 26 of about 180 planned runs. ([#4133](https://github.com/FriendlyInternet/nuxt-crouton/issues/4133), clock-jobs.ts) Times are UTC.
+
+A clock job whose real work failed ends red after delivering what it could: the adviser's AI, the housekeeping drift report, a refused digest mail or no digest, the pipeline review without a report, the changelog sync. Why: the weekly advice failed four times behind a green run, and the job watch only sees red. ([#5756](https://github.com/FriendlyInternet/nuxt-crouton/issues/5756))
 
 - **Every hour, :17: merge check.** PRs where something changed; all of them at least every 6 hours. Why: your `ok` once waited for hours. ([#3361](https://github.com/FriendlyInternet/nuxt-crouton/issues/3361))
 - **Every hour, :23: pipeline numbers.** Saves the run history. Why: GitHub deletes it after 90 days. ([#3679](https://github.com/FriendlyInternet/nuxt-crouton/issues/3679))
@@ -118,12 +120,13 @@ The status app has a clock that ticks every 10 minutes and starts 13 jobs. No wo
 - **Daily 04:00: full end-to-end tests.** Why (code comment): the smaller selection per PR could hide a break. ([#622](https://github.com/FriendlyInternet/nuxt-crouton/issues/622))
 - **Daily 05:00: epic email.** ([#637](https://github.com/FriendlyInternet/nuxt-crouton/issues/637)) At the same time epics that are ready to close get a label. That is only written if a repo setting is on. Why: finished epics stayed open. ([#763](https://github.com/FriendlyInternet/nuxt-crouton/issues/763))
 - **Daily 06:00: housekeeping report.** Goes to one standing ticket and changes nothing. Why: find old branches and stuck tickets. ([#633](https://github.com/FriendlyInternet/nuxt-crouton/issues/633))
-- **Daily 06:00: changelogs for the docs site.** Why: no reason found.
+- **Daily 06:00: changelogs for the docs site.** Why: no reason found. It ends red when every package or every AI summary failed; the data PR still opens with what was fetched. Since 3 December no summary was written by the AI, so it is red until that is fixed. ([#5756](https://github.com/FriendlyInternet/nuxt-crouton/issues/5756), sync-changelogs-rule.ts)
 - **Daily 06:45: pipeline review.** Opens a review ticket after every 10 closed epics. Proposals become tickets only after your `ok`. ([#3254](https://github.com/FriendlyInternet/nuxt-crouton/issues/3254))
 - **Monday 06:30: quality numbers.** Made into a file that no workflow reads; the pipeline review collects its own. ([#3063](https://github.com/FriendlyInternet/nuxt-crouton/issues/3063))
-- **Monday 06:30: weekly chores.** Usage numbers, findings, the adviser, and cleaning merged branches (a dry run unless a repo setting is on). ([#2892](https://github.com/FriendlyInternet/nuxt-crouton/issues/2892)) On 7 December the adviser's AI was refused: "initiated by non-human actor". The raw findings were posted instead, and the run was green. The step now allows the pipeline bot ([#5145](https://github.com/FriendlyInternet/nuxt-crouton/issues/5145)).
+- **Monday 06:30: weekly chores.** Usage numbers, findings, the adviser, and cleaning merged branches (a dry run unless a repo setting is on). ([#2892](https://github.com/FriendlyInternet/nuxt-crouton/issues/2892)) On 7 December the adviser's AI was refused: "initiated by non-human actor". The raw findings were posted instead, and the run was green. The step now allows the pipeline bot ([#5145](https://github.com/FriendlyInternet/nuxt-crouton/issues/5145)). Since [#5756](https://github.com/FriendlyInternet/nuxt-crouton/issues/5756) a failed adviser still posts the raw findings, then ends the run red.
 - **First of the month, 05:00: skills email.** Why: notice unused or extra skills. ([#838](https://github.com/FriendlyInternet/nuxt-crouton/issues/838))
 - **The same clock refreshes the status app's inbox.** Every half hour, or when something changed on GitHub.
+- **Job watch: after every key check, and daily 09:40 on GitHub's own timer.** One mail when a scheduled job breaks (two failed runs in a row, or the last run for jobs that work only on some days, or no run for its period plus 2 hours), one mail when the clock stops; silent while all works; the standing ticket closes when all is well. Why: the weekly advice failed four Mondays with nobody told. ([#5755](https://github.com/FriendlyInternet/nuxt-crouton/issues/5755), job-watch.mjs)
 
 ## Started by hand, or beside the path
 

@@ -1,7 +1,28 @@
 // Pure helpers for the status app's GitHub reads — no Nitro auto-imports, so they unit-test.
+import type { ReadAtRecord } from '../../shared/read-at'
+
 export interface GhResult<T = unknown> {
   data: T | null
   error: string | null
+  /** When GitHub was really asked (ISO); a cached answer keeps its first time (#5781). */
+  fetchedAt?: string
+}
+
+/** One GitHub read made for a request, noted on `event.context.ghReads` by `ghFetch` (#5781). */
+export interface GhRead {
+  fetchedAt: string
+  ok: boolean
+}
+
+/**
+ * When an endpoint's GitHub answer was read: the oldest ok read is the age of the whole answer.
+ * No ok read (or none at all) → `ok: false` at `now`, with `error` as the problem.
+ */
+export function readAtFromReads(reads: GhRead[], error: string | null, now: string): ReadAtRecord {
+  const okTimes = reads.filter(r => r.ok).map(r => r.fetchedAt)
+  if (!okTimes.length) return { at: now, ok: false, problems: error, lastOkAt: null }
+  const oldest = okTimes.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a))
+  return { at: oldest, ok: true, problems: error ?? null, lastOkAt: oldest }
 }
 
 const GH_API = 'https://api.github.com'

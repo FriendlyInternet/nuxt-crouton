@@ -69,9 +69,13 @@ The delivery card (`app/components/cards/Delivery.vue`, rules in `app/utils/deli
 signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.app` → only the epic link.
 
 Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`);
-`/apps` is the six-tab page (Apps, To test, Decisions, Changelog, Clock, Pipeline).
+`/apps` is the seven-tab page (Apps, To test, Decisions, Changelog, Clock, Pipeline, Map).
 `/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
+
+Every GitHub read through `ghFetch` (`server/utils/github.ts`) carries `fetchedAt`, the time GitHub was really asked. A cached answer (cache `status-gh-2`, 5 min) keeps its first time, and `fresh: true` is now. Reads made with a request are noted on `event.context.ghReads`. `ghReadAt(event, error)` (pure rule `readAtFromReads` in `github-core.ts`) turns them into a `ReadAtRecord` whose `at` is the oldest ok read, or `ok: false` when none succeeded. The totest, decisions, changelog, clock and apps endpoints send it as `readAt`. `decisions` answers `data: null` instead of a 502 when both epic lists fail, and `apps` puts the inbox database error in `inboxError`, keeping `error` for GitHub only.
+Where the line shows (#5782): `ReadAt.vue` is the first child of every dashboard tab (Apps, To test, Decisions, Changelog, Clock, Pipeline), above filters and the loading line; nothing while the first load is pending. To test, Decisions, Changelog and Clock show their own endpoint's `readAt`. The Apps tab shows the apps and totest records joined by `olderReadAt` (`app/utils/read-at.ts`): both ok → the older one, problems joined; one failed → still ok, its text (or "to test could not be read") as problems; both failed → the warning. These tabs no longer pass `:error` to `LoadState` (the line carries it); the Apps tab keeps an alert for `inboxError` only.
+Re-read on return (#5782): `pages/apps.vue` keeps per endpoint `loadedAt`, the client time its last load finished (`loadFinishedAt`, set in `onMounted` for data that came with the page and on each `status` change; never reset to null). Selecting a tab, or the page becoming visible again, re-reads that tab via its `useFetch` `refresh` when `tabRereadDue` says so: 5 min (`TAB_REREAD_MS`) after `loadedAt`, visible and not pending; no known time → no re-read. The Apps tab re-reads both apps and totest. No timer.
 
 ## Connector for Claude
 
@@ -163,6 +167,22 @@ snapshot's `draftPrs`); before the first sync it answers `data: null` plus a tex
 The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app/utils/map-layout.ts`, #5744): it
 hides parked and non-work issues (counted), draws epics as groups and other tickets as cards, and returns Vue Flow
 nodes plus blocker→waiter edges. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
+
+## Map tab
+
+The **Map** tab (#5749, last tab, `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
+Data → layout → canvas: the page (`apps.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible (same
+`reread` as the board); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
+`CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
+minimap, no fit on mount. Node types: `mapGroup` → `MapGroupNode.vue` (an epic box: number link, chat dot, "To test", what it
+waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
+card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
+colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`;
+the handles only anchor the lines (invisible). Start view: `focusBounds` is set once after mount to a rectangle as wide as the
+column with the canvas's height-to-width ratio, so the column fills the width with its top (the running work) at the top; a
+re-read never moves the map. Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
+(`/api/crouton-flow/teams/[id]/flows/…`), whose `flow_configs` table is in migration `0009` (and crouton-collab's
+`/api/collab/*` routes; live sync stays off).
 
 ## Clock
 

@@ -1,16 +1,18 @@
 // Owner-only, cached, read-only GitHub reader for the /api/status/* routes.
 // Token = Worker secret GITHUB_TOKEN (repo secret STATUS_GITHUB_TOKEN, pushed by deploy-app.yml).
 import type { H3Event } from 'h3'
-import { ghGet, isOwnerSession, type GhResult } from './github-core'
+import type { ReadAtRecord } from '../../shared/read-at'
+import { ghGet, isOwnerSession, readAtFromReads, type GhRead, type GhResult } from './github-core'
 
 const cachedGh = defineCachedFunction(
   async (path: string, token: string): Promise<GhResult> => {
     const result = await ghGet(path, token)
     // Throw on error so failures are not cached for 5 minutes.
     if (result.error) throw new Error(result.error)
-    return result
+    // Stamped inside the cached function, so a cached answer keeps the time GitHub was really asked.
+    return { ...result, fetchedAt: new Date().toISOString() }
   },
-  { name: 'status-gh', maxAge: 60 * 5, swr: false, getKey: (path: string) => path }
+  { name: 'status-gh-2', maxAge: 60 * 5, swr: false, getKey: (path: string) => path }
 )
 
 export function githubToken(event: H3Event): string | undefined {
@@ -31,12 +33,33 @@ const tokenOf = (s: GhSource): string | undefined =>
 export async function ghFetch<T = unknown>(src: GhSource, path: string, opts: { fresh?: boolean } = {}): Promise<GhResult<T>> {
   const token = tokenOf(src)
   if (!token) return { data: null, error: 'GITHUB_TOKEN is not configured' }
+  let result: GhResult<T>
   try {
-    if (opts.fresh) return await ghGet(path, token) as GhResult<T> // bypass the cache: always live
-    return (await cachedGh(path, token)) as GhResult<T>
+    if (opts.fresh) {
+      const r = await ghGet(path, token) as GhResult<T> // bypass the cache: always live
+      result = { ...r, fetchedAt: new Date().toISOString() }
+    } else {
+      result = (await cachedGh(path, token)) as GhResult<T>
+    }
   } catch (e) {
-    return { data: null, error: e instanceof Error ? e.message : String(e) }
+    result = { data: null, error: e instanceof Error ? e.message : String(e) }
   }
+  noteRead(src, result)
+  return result
+}
+
+type ReadsContext = { ghReads?: GhRead[] }
+
+/** Note a read on the request (an H3Event only; a `{ token }` source has no request to note it on). */
+function noteRead(src: GhSource, result: GhResult<unknown>): void {
+  if (!('context' in src)) return
+  const ctx = src.context as ReadsContext
+  ;(ctx.ghReads ??= []).push({ fetchedAt: result.fetchedAt ?? new Date().toISOString(), ok: !result.error })
+}
+
+/** When this request's GitHub answer was read (the oldest ok read), as the `readAt` an endpoint sends (#5781). */
+export function ghReadAt(event: H3Event, error: string | null): ReadAtRecord {
+  return readAtFromReads((event.context as ReadsContext).ghReads ?? [], error, new Date().toISOString())
 }
 
 /** Throws 401 unless the caller is signed in as NUXT_STATUS_OWNER_EMAIL. Call first in every /api/status/* route. */

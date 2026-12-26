@@ -240,7 +240,7 @@ crouton init <name> --site --poc --owner-email <you@…>   # a small one-team, o
 ```
 
 Flags: `--poc` (→ `pocs/<name>`) · `--out <dir>` · `--features a,b,c` · `--theme <t>` · `-d sqlite|pg`
-· `--cf`/`--no-cf` (default: on in the monorepo, off elsewhere) · `--domain <zone>` (with `--poc`: staging route `<name>.<zone>`; a POC preview uses `--poc --domain pmcp.dev`) · `--site` (one team, one locale `en`, plain addresses via `hideLocaleInUrl`, empty `appDomains`; invite-only; `--owner-email` (asked in a terminal) names the owner; adds crouton-pages — see `packages/crouton-pages/CLAUDE.md`) · `--dry-run` · `--no-layout`. If a `crouton.config.js` already exists in the target,
+· `--cf`/`--no-cf` (default: on in the monorepo, off elsewhere) · `--domain <zone>` (with `--poc`: staging route `<name>.<zone>`; a POC preview uses `--poc --domain pmcp.dev`) · `--site` (one team, one locale `en`, plain addresses via `hideLocaleInUrl`, empty `appDomains`; invite-only; `--owner-email` (asked in a terminal) names the owner; adds crouton-pages; inside this repo also Claude's page tools at `/mcp` behind sign-in (crouton-collab + crouton-mcp-toolkit, `mcpOAuth`) and their deploy smoke reads — see `packages/crouton-pages/CLAUDE.md`) · `--dry-run` · `--no-layout`. If a `crouton.config.js` already exists in the target,
 init also generates its collections. **This is the command a POC-scaffold task runs — it is not
 undocumented; don't read `init-app.ts`/`scaffold-app.ts` to figure it out (that's the #1213/#1223
 30-min timeout).** Adding a collection to an *existing* app is the separate `crouton config` /

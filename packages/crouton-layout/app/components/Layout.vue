@@ -35,6 +35,7 @@ import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { useElementSize, useMediaQuery } from '@vueuse/core'
 import type { LayoutTree, LayoutNode, LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
 import {
+  applySizes,
   removeNode,
   setConfig,
   getNode,
@@ -42,7 +43,8 @@ import {
   type DropEdge,
 } from '../utils/layout-edit'
 import { withTreeExtras } from '../utils/layout-tree-extras'
-import { editEverySize, pointsOf, rewriteUnchanged, setShownAs } from '../utils/layout-sizes'
+import { editAtWidth, editEverySize, pointsOf, rewriteUnchanged, setShownAs } from '../utils/layout-sizes'
+import { clampShare, leafShareAt, sizesForShare } from '../utils/layout-share'
 import { isLeafButton, isLeafCollapsed } from '../utils/layout-responsive'
 import { startWidth } from '../utils/layout-start-width'
 import { WIDTH_BASE, WIDTH_MIN, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
@@ -230,6 +232,7 @@ const {
   movePointTo,
   removePointHere,
   startDrag,
+  endDrag,
   ignoreReflow,
 } = useLayoutWidthEdit({
   tree: () => editorTree.value ?? EMPTY_TREE,
@@ -267,9 +270,15 @@ const lineText = computed(() => {
     ? t('layout.block.widthScaled')
     : shownWidth.value >= WIDTH_BASE
       ? t('layout.block.widthBaseTag')
-      : t('layout.block.widthPoints', { count: points.value.length })
+      : pointsText(points.value.length)
   return `${shown} · ${tag}`
 })
+/** « aucun point d'arrêt », « 1 point d'arrêt », « {count} points d'arrêt » (`useT` has no plural form). */
+function pointsText(count: number) {
+  if (count === 0) return t('layout.block.widthPointsNone')
+  if (count === 1) return t('layout.block.widthPointsOne')
+  return t('layout.block.widthPoints', { count })
+}
 /** What a change does here — without folding, which this box cannot do. */
 const lineHint = computed(() =>
   pointHere.value == null && editWidth.value < WIDTH_BASE
@@ -490,11 +499,49 @@ const shownItems = computed(() => [
   { label: t('layout.block.shownBlock'), value: 'block' },
   { label: t('layout.block.shownButton'), value: 'button' },
 ])
-const shownLine = computed(() =>
-  shownAs.value === 'button'
-    ? t('layout.block.shownButtonLine')
-    : shownAs.value === 'block' ? t('layout.block.shownBlockLine') : t('layout.block.shownFoldedLine'),
+// ---- « Largeur » (#5763): the leaf's share of its row ----------------------
+/** The field at the shown width, or null where a width means nothing. Follows a drag and the slider. */
+const widthShare = computed(() =>
+  selectedLeaf.value && shownRoot.value && selectedPath.value !== null
+    ? leafShareAt(shownRoot.value, parsePathKey(selectedPath.value), shownWidth.value, resolved.value, blocks.value)
+    : null,
 )
+/** Bumped to remount the field, so it shows the value again instead of what was typed. */
+const widthKey = ref(0)
+/** A committed value: saved at the edit width like a drag; one emit, the selection stays. */
+function setWidth(v: number | null | undefined) {
+  const share = widthShare.value
+  if (!share || !editorTree.value) return
+  // An emptied field: show the value again.
+  if (v == null || Number.isNaN(v)) {
+    widthKey.value++
+    return
+  }
+  // The field re-sends the unchanged value on every blur and on Enter: nothing to do (before
+  // clamping, or a row with a button showing 14 under its least of 22 would save 22).
+  if (Math.round(v) === share.value) return
+  const typed = clampShare(share, v)
+  // Kept back to the value already shown (5 where the least is shown): show it again.
+  if (typed === share.value) {
+    widthKey.value++
+    return
+  }
+  endDrag()
+  // The box is drawn again; that is not a drag.
+  ignoreReflow()
+  emitTree(editAtWidth(editorTree.value, editWidth.value, view => ({
+    ...view,
+    root: applySizes(view.root, share.parentPath, sizesForShare(view.root, share, typed, resolved.value)),
+  })))
+}
+
+const shownLine = computed(() => {
+  if (shownAs.value === 'button') return t('layout.block.shownButtonLine')
+  if (shownAs.value !== 'block') return t('layout.block.shownFoldedLine')
+  return widthShare.value && widthShare.value.minPx > 0
+    ? t('layout.block.widthLeast', { width: widthShare.value.minPx })
+    : t('layout.block.shownBlockLine')
+})
 /** Choose block or button at the edit width, like a drag; one emit, the selection stays. */
 function setShown(v: string | number) {
   if (!editorTree.value || selectedPath.value === null) return
@@ -729,7 +776,7 @@ watch(storesKey, () => ignoreReflow())
           <!-- The scaled box: overflow-clip, so tapping a lower block never scrolls it -->
           <div
             data-testid="layout-clip"
-            class="overflow-clip"
+            class="mx-auto overflow-clip"
             :style="clipStyle"
           >
             <!-- The frame: the shown width, scaled to fit; one drag is one edit (#5575) -->
@@ -817,6 +864,26 @@ watch(storesKey, () => ignoreReflow())
           >
             {{ shownLine }}
           </p>
+          <!-- « Largeur » (#5763): the leaf's share of its row, when blocks are side by side -->
+          <div
+            v-if="widthShare"
+            data-testid="width-share-row"
+            class="flex items-center gap-2"
+          >
+            <span class="text-xs font-semibold uppercase tracking-wide text-muted">{{ t('layout.block.width') }}</span>
+            <!-- runtime-cost-ok: widthKey bumps only when a typed value was emptied or kept back to the value already shown; the field must remount to show that value again -->
+            <UInputNumber
+              :key="widthKey"
+              data-testid="width-share"
+              :model-value="widthShare.value"
+              :min="Math.min(widthShare.least, widthShare.value)"
+              :max="Math.max(widthShare.most, widthShare.value)"
+              :step="1"
+              size="xs"
+              @update:model-value="setWidth"
+            />
+            <span class="text-xs text-muted">%</span>
+          </div>
         </section>
 
         <!-- Group (#5264): the leaf's source; blocks in one group share one set of data -->

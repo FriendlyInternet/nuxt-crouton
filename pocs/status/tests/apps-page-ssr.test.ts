@@ -12,7 +12,9 @@ import { loginHrefFor } from '../app/utils/walk'
 // to the same output. Stubbed: Nuxt auto-imports (useFetch returns the fixture for each endpoint),
 // the Nuxt UI components (plain tags that print their label/title and every slot), and
 // ReplyButtons (prints kind + number), CroutonKanban (prints `readonly` and each column's cards
-// through the card component it was given). UTabs renders all six tab slots at once.
+// through the card component it was given). CroutonFlow (a client-only canvas: prints each ephemeral
+// node's id, type and parent and each edge, then the node through its registered node component).
+// UTabs renders all seven tab slots at once.
 
 const here = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(here, '../app')
@@ -70,6 +72,16 @@ const kanbanStub = defineComponent({
       .sort((a, b) => Number(a[p.orderField as string]) - Number(b[p.orderField as string]))
       .map(r => h(p.cardComponent as Component, { item: r, layout: 'kanban', collection: p.collection })))))
 })
+type StubNode = { id: string, type: string, parentNode?: string, draggable?: boolean, connectable?: boolean, data: unknown }
+const flowStub = defineComponent({
+  props: ['rows', 'additionalEdges', 'collection', 'dataMode', 'nodeTypeComponents', 'draggable', 'controls', 'minimap', 'fitViewOnMount', 'focusBounds'],
+  setup: p => () => h('flow', { 'data-mode': p.dataMode, 'data-controls': String(p.controls), 'data-fit': String(p.fitViewOnMount) }, [
+    ...(p.rows as StubNode[]).map(n => h('node', { 'data-id': n.id, 'data-type': n.type, 'data-parent': n.parentNode ?? '', 'data-locked': String(n.draggable === false && n.connectable === false) }, [
+      h((p.nodeTypeComponents as Record<string, { component: Component }>)[n.type]!.component, { id: n.id, data: n.data })
+    ])),
+    ...(p.additionalEdges as Array<{ source: string, target: string, markerEnd?: { type: string } }>).map(e => h('edge', { 'data-edge': `${e.source} to ${e.target}`, 'data-marker': e.markerEnd?.type ?? '' }))
+  ])
+})
 
 // Built from now so the changelog's "Today" header holds whenever the test runs.
 const TODAY_ISO = new Date().toISOString()
@@ -89,7 +101,8 @@ const FIXTURES: Record<string, unknown> = {
       { kind: 'pr', number: 12, title: 'Velo merged PR', url: 'https://gh/12', app: 'velo', what: '', steps: [], to: '', stagingUrl: null, mergedAt: '2026-11-14T08:00:00Z' },
       { kind: 'pr', number: 13, title: 'General merged PR', url: 'https://gh/13', app: null, what: 'Docs', steps: [], to: '', stagingUrl: null, mergedAt: null }
     ],
-    error: 'GitHub was slow'
+    error: 'GitHub was slow',
+    readAt: { at: TODAY_ISO, ok: true, problems: 'GitHub was slow', lastOkAt: TODAY_ISO }
   },
   '/api/status/decisions': {
     data: {
@@ -119,6 +132,29 @@ const FIXTURES: Record<string, unknown> = {
       { id: 'b2', number: 502, title: 'Board review ticket', url: 'https://gh/502', column: 'review', since: null, checksRed: true, pkg: null, order: 1 }
     ],
     error: null
+  },
+  '/api/status/map': {
+    data: {
+      updatedAt: '2026-12-25T10:00:00Z',
+      nodes: [
+        mapNode({ number: 700, title: 'Map epic', kind: 'epic', chat: 'sky', progress: { done: 25, total: 26 } }),
+        mapNode({ number: 701, title: 'Map blocker ticket', parent: 700, stage: 'working', labels: { area: 'crouton-flow' }, chat: 'mint', checksRed: true }),
+        mapNode({ number: 702, title: 'Map waiting ticket', parent: 700, blockedBy: [701], prNumber: 802, prDraft: true }),
+        mapNode({ number: 703, title: 'Map parked epic', kind: 'epic', labels: { parked: true } }),
+        mapNode({ number: 704, title: 'Map parked ticket', parent: 703 }),
+        mapNode({ number: 705, title: 'Map other issue', work: false })
+      ]
+    },
+    error: null
+  }
+}
+
+function mapNode(o: Record<string, unknown> & { labels?: Record<string, unknown> }) {
+  return {
+    url: `https://gh/${o.number}`, kind: 'ticket', parent: null, blockedBy: [], progress: null, chat: null, chatId: null,
+    work: true, stage: null, checksRed: false, prNumber: null, prDraft: false,
+    ...o,
+    labels: { parked: false, toTest: false, blocked: false, chore: false, area: null, ...o.labels }
   }
 }
 
@@ -136,12 +172,14 @@ async function renderPage(path = pagePath, fixtures = FIXTURES, status = 'succes
   vi.stubGlobal('useFetch', async (url: string) => ({ data: ref(fixtures[url] ?? null), status: ref(status), refresh: async () => {} }))
   const Page = await compile(path)
   const app = createSSRApp(defineComponent({ setup: () => () => h(Page) }))
-  for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch']) app.component(n, ui('div'))
+  for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress']) app.component(n, ui('div'))
   app.component('UButton', buttonStub)
   app.component('UTabs', tabsStub)
   app.component('UCollapsible', collapsibleStub)
   app.component('ReplyButtons', replyButtons)
   app.component('CroutonKanban', kanbanStub)
+  app.component('CroutonFlow', flowStub)
+  app.component('ReadAt', await compile(resolve(appDir, 'components/ReadAt.vue')))
   for (const f of readdirSync(dashboardDir).filter(f => f.endsWith('.vue'))) {
     app.component(`Dashboard${basename(f, '.vue')}`, await compile(join(dashboardDir, f)))
   }
@@ -180,7 +218,8 @@ describe('apps dashboard page server render', () => {
     const html = visible(await renderPage())
     expect(html).toContain('data-c="All"')
     expect(html).toContain('data-c="general"')
-    expect(html).toContain('data-c="GitHub was slow"') // the endpoint's error shows
+    expect(html).not.toContain('data-c="GitHub was slow"') // no amber box for the endpoint's error (#5782)
+    expect(html).toMatch(/GitHub read at \d\d:\d\d · [^<]*with problems<\/p><p class="text-xs text-dimmed">GitHub was slow</) // the line says it
     expect(html).toContain('Waiting for you')
     expect(html).toContain('Merged')
     expect(html).toContain('2026-11-14') // mergedAt shown
@@ -216,7 +255,7 @@ describe('apps dashboard page server render', () => {
 
   it('loading and empty states', async () => {
     const loading = visible(await renderPage(pagePath, {}, 'pending'))
-    expect(loading.match(/Loading…/g)?.length).toBe(6)
+    expect(loading.match(/Loading…/g)?.length).toBe(7)
     expect(loading).not.toContain('No apps found.')
     const empty = visible(await renderPage(pagePath, {}))
     expect(empty).toContain('No apps found.')
@@ -225,13 +264,14 @@ describe('apps dashboard page server render', () => {
     expect(empty).toContain('No changes yet.')
     expect(empty).toContain('No clock jobs.')
     expect(empty).toContain('Nothing in the pipeline right now.')
+    expect(empty).not.toContain('<flow') // no map before the first sync
     expect(empty).not.toContain('data-c="All"') // no filter buttons without options
   })
 
   // covers: T4
-  it('Clock tab: six tabs ending in Pipeline, a missed job listed before an ok one, badge words + run link', async () => {
+  it('Clock tab: seven tabs ending in Pipeline and Map, a missed job listed before an ok one, badge words + run link', async () => {
     const html = visible(await renderPage())
-    expect(html.match(/data-tab="[^"]+"/g)).toEqual(['Apps', 'To test', 'Decisions', 'Changelog', 'Clock', 'Pipeline'].map(t => `data-tab="${t}"`))
+    expect(html.match(/data-tab="[^"]+"/g)).toEqual(['Apps', 'To test', 'Decisions', 'Changelog', 'Clock', 'Pipeline', 'Map'].map(t => `data-tab="${t}"`))
     expect(html.indexOf('>housekeeping<')).toBeGreaterThan(-1)
     expect(html.indexOf('>housekeeping<')).toBeLessThan(html.indexOf('>pipeline-metrics<'))
     expect(html).toContain('daily 06:00 UTC')
@@ -261,7 +301,7 @@ describe('apps dashboard page server render', () => {
   it('tabs: below sm only the selected tab (Apps, at first) shows its label; from sm all do', async () => {
     const html = visible(await renderPage())
     expect(html).toContain('data-tab="Apps" data-tab-label>') // empty class: label always shown
-    for (const t of ['To test', 'Decisions', 'Changelog', 'Clock', 'Pipeline']) expect(html).toContain(`data-tab="${t}" data-tab-label="hidden sm:inline"`)
+    for (const t of ['To test', 'Decisions', 'Changelog', 'Clock', 'Pipeline', 'Map']) expect(html).toContain(`data-tab="${t}" data-tab-label="hidden sm:inline"`)
   })
 
   // covers: T6 (#4349)
@@ -275,5 +315,30 @@ describe('apps dashboard page server render', () => {
     expect(html).toContain('crouton-core') // package label without its prefix
     expect(html).toMatch(/data-column="In review">.*Board review ticket.*red check/)
     expect(html).toContain('2 tickets')
+  })
+
+  // covers: #5749 (Map tab)
+  it('Map tab: an ephemeral read-only canvas of the epic box, its two cards and one arrowed line; parked and other issues counted', async () => {
+    const html = visible(await renderPage())
+    expect(html).toContain('<flow data-mode="ephemeral" data-controls="false" data-fit="false">')
+    expect(html.match(/data-id="\d+" data-type="\w+" data-parent(="\d+")?/g)).toEqual([
+      'data-id="700" data-type="mapGroup" data-parent', // empty = top level
+      'data-id="701" data-type="mapTicket" data-parent="700"',
+      'data-id="702" data-type="mapTicket" data-parent="700"'
+    ])
+    expect(html).not.toContain('data-locked="false"')
+    expect(html).toContain('<edge data-edge="701 to 702" data-marker="arrowclosed">')
+    // The epic box: number link, chat, title, progress line.
+    expect(html).toContain('href="https://gh/700"')
+    expect(html).toContain('Map epic')
+    expect(html).toContain('25 of 26 done')
+    expect(html).toContain('sky')
+    // The cards: the Pipeline card as a link, with status, draft PR, area, chat and red check.
+    expect(html).toMatch(/<a href="https:\/\/gh\/702" target="_blank" rel="noopener" class="[^"]*h-full overflow-hidden/)
+    expect(html).toMatch(/Map waiting ticket.*Waits on #701.*draft PR #802/)
+    expect(html).toMatch(/Map blocker ticket.*Working.*mint.*crouton-flow.*red check/)
+    expect(html).not.toContain('Map parked')
+    expect(html).not.toContain('Map other issue')
+    expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
   })
 })

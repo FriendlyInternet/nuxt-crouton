@@ -20,6 +20,8 @@
  */
 
 import { readFileSync, existsSync, appendFileSync } from 'node:fs'
+// parser: scripts/lib/digests-config.mjs (shared with job-watch.mjs)
+import { parseDigests as parse } from '../../../scripts/lib/digests-config.mjs'
 
 const report = process.argv[2]
 if (!report) {
@@ -27,32 +29,6 @@ if (!report) {
   process.exit(1)
 }
 const file = process.env.DIGESTS_FILE || '.github/digests.yml'
-
-// Minimal parser for this 2-level shape (report → schedule/deliver/to). No YAML dep.
-function parse(text) {
-  const out = {}
-  let cur = null
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/#.*$/, '').replace(/\s+$/, '')
-    if (!line.trim()) continue
-    const top = line.match(/^(\S[^:]*):\s*$/)
-    if (top) {
-      cur = top[1].trim()
-      out[cur] = {}
-      continue
-    }
-    const field = line.match(/^\s+([\w-]+):\s*(.+)$/)
-    if (field && cur) {
-      const [, k, vRaw] = field
-      const v = vRaw.trim()
-      const list = v.match(/^\[(.*)\]$/)
-      out[cur][k] = list
-        ? list[1].split(',').map((s) => s.trim()).filter(Boolean)
-        : v
-    }
-  }
-  return out
-}
 
 const DOW = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 // Today's date: a SCHEDULE_TODAY override (YYYY-MM-DD) drives weekday, day-of-month, AND the

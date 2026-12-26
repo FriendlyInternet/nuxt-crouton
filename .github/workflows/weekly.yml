@@ -353,6 +353,13 @@ jobs:
       - uses: ./.github/actions/loop-station-trace
         if: always()
 
+      # The advice failed behind continue-on-error: the fallback above still delivered, now say so (#5756).
+      - name: End red when the advice failed
+        if: always() && steps.llm.outcome == 'failure'
+        run: |
+          echo "::error::The Loop Station advisor's AI step failed — raw findings were posted; see the gate-outage-check annotation."
+          exit 1
+
   cleanup:
     runs-on: ubuntu-latest
     timeout-minutes: 15

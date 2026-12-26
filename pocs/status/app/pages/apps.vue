@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// The dashboard: Apps · To test · Decisions · Changelog · Clock · Pipeline. The page fetches and owns the filter
+// The dashboard: Apps · To test · Decisions · Changelog · Clock · Pipeline · Map. The page fetches and owns the filter
 // state (so it survives switching tabs); each tab is its own component in components/dashboard/.
 import { sortClockRows } from '~/utils/dashboard'
 import { REREAD_MS, rereadDue } from '~/utils/inbox-core'
+import { loadFinishedAt, olderReadAt, tabRereadDue } from '~/utils/read-at'
 import type { ReadAtRecord } from '~~/shared/read-at'
-import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, OpenQuestion, ToTestGroup, ToTestItem } from '~/utils/dashboard'
+import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, MapViewNode, OpenQuestion, ToTestGroup, ToTestItem } from '~/utils/dashboard'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -14,7 +15,8 @@ const TABS = [
   { label: 'Decisions', slot: 'decisions', icon: 'i-lucide-scale' },
   { label: 'Changelog', slot: 'changelog', icon: 'i-lucide-list' },
   { label: 'Clock', slot: 'clock', icon: 'i-lucide-clock' },
-  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' }
+  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' },
+  { label: 'Map', slot: 'map', icon: 'i-lucide-map' }
 ]
 // On a phone (below sm) the tabs show their icon only, plus the label on the selected tab.
 const activeTab = ref('apps')
@@ -24,10 +26,11 @@ const tabs = computed(() => TABS.map(t => ({
   ui: { label: t.slot === activeTab.value ? '' : 'hidden sm:inline' }
 })))
 
-const { data: totest, status: totestStatus } = await useFetch<{ data: ToTestItem[] | null, error: string | null }>('/api/status/totest', { lazy: true })
-const { data: decisionsRes, status: decisionsStatus } = await useFetch<{ data: { decisions: Decision[], openQuestions: OpenQuestion[] } | null, error: string | null }>('/api/status/decisions', { lazy: true })
-const { data: changelogRes, status: changelogStatus } = await useFetch<{ data: ChangelogRow[] | null, error: string | null }>('/api/status/changelog', { lazy: true })
-const { data: clockRes, status: clockStatus } = await useFetch<{ data: ClockRow[] | null, error: string | null }>('/api/status/clock', { lazy: true })
+// Each GitHub-backed endpoint also answers `readAt`: when GitHub was read (#5781), shown at the top of its tab.
+const { data: totest, status: totestStatus, refresh: refreshTotest } = await useFetch<{ data: ToTestItem[] | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/totest', { lazy: true })
+const { data: decisionsRes, status: decisionsStatus, refresh: refreshDecisions } = await useFetch<{ data: { decisions: Decision[], openQuestions: OpenQuestion[] } | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/decisions', { lazy: true })
+const { data: changelogRes, status: changelogStatus, refresh: refreshChangelog } = await useFetch<{ data: ChangelogRow[] | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/changelog', { lazy: true })
+const { data: clockRes, status: clockStatus, refresh: refreshClock } = await useFetch<{ data: ClockRow[] | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/clock', { lazy: true })
 
 // --- Clock ---
 const clockRows = computed(() => sortClockRows(clockRes.value?.data ?? []))
@@ -35,18 +38,61 @@ const clockRows = computed(() => sortClockRows(clockRes.value?.data ?? []))
 // --- Pipeline (#4349) --- re-read every 30 s while the page is visible, as the inbox does (D1 + KV, no GitHub).
 const { data: boardRes, status: boardStatus, refresh: refreshBoard } = await useFetch<{ data: BoardRow[] | null, error: string | null, readAt: ReadAtRecord | null }>('/api/status/board', { lazy: true })
 const boardRows = computed(() => boardRes.value?.data ?? [])
+// --- Map (#5749) --- same 30 s re-read as the board (KV + D1 only, no GitHub).
+const { data: mapRes, status: mapStatus, refresh: refreshMap } = await useFetch<{ data: { nodes: MapViewNode[], updatedAt: string | null } | null, error: string | null }>('/api/status/map', { lazy: true })
+const mapNodes = computed(() => mapRes.value?.data?.nodes ?? null)
+
 const visibility = useDocumentVisibility()
-function rereadBoard() {
-  if (!rereadDue({ visible: visibility.value === 'visible', busy: boardStatus.value === 'pending' })) return
-  refreshBoard()
+function reread() {
+  const visible = visibility.value === 'visible'
+  if (rereadDue({ visible, busy: boardStatus.value === 'pending' })) refreshBoard()
+  if (rereadDue({ visible, busy: mapStatus.value === 'pending' })) refreshMap()
 }
-useIntervalFn(rereadBoard, REREAD_MS)
+useIntervalFn(reread, REREAD_MS)
 watch(visibility, (v) => {
-  if (v === 'visible') rereadBoard()
+  if (v === 'visible') {
+    reread()
+    rereadTab(activeTab.value)
+  }
 })
 
-// --- Apps ---
-const { data: appsRes, status: appsStatus } = await useFetch<{ data: AppRow[] | null, error: string | null }>('/api/status/apps', { lazy: true })
+// --- Apps --- (`error` is GitHub's; `inboxError` is the inbox database's, #5781)
+const { data: appsRes, status: appsStatus, refresh: refreshApps } = await useFetch<{ data: AppRow[] | null, error: string | null, inboxError?: string | null, readAt?: ReadAtRecord | null }>('/api/status/apps', { lazy: true })
+// The Apps tab shows apps and what waits to be tested: one line for both reads, the older one.
+const appsReadAt = computed(() => olderReadAt(appsRes.value?.readAt, totest.value?.readAt))
+
+// --- Re-read on return (#5782) --- a tab you select (or come back to) more than 5 min after the page got its
+// data reads GitHub again. `loadedAt` = client time each endpoint's last load finished; never reset to null.
+const ENDPOINTS = {
+  apps: { status: appsStatus, refresh: refreshApps },
+  totest: { status: totestStatus, refresh: refreshTotest },
+  decisions: { status: decisionsStatus, refresh: refreshDecisions },
+  changelog: { status: changelogStatus, refresh: refreshChangelog },
+  clock: { status: clockStatus, refresh: refreshClock }
+}
+type Endpoint = keyof typeof ENDPOINTS
+const TAB_ENDPOINTS: Record<string, Endpoint[]> = { 'apps': ['apps', 'totest'], 'to-test': ['totest'], 'decisions': ['decisions'], 'changelog': ['changelog'], 'clock': ['clock'] }
+const loadedAt = reactive<Record<Endpoint, number | null>>({ apps: null, totest: null, decisions: null, changelog: null, clock: null })
+function noteLoaded(key: Endpoint) {
+  const t = loadFinishedAt(ENDPOINTS[key].status.value, Date.now())
+  if (t !== null) loadedAt[key] = t
+}
+const endpointKeys = Object.keys(ENDPOINTS) as Endpoint[]
+// Data that came with the server-rendered page: the browser never sees that load finish.
+onMounted(() => endpointKeys.forEach(noteLoaded))
+for (const key of endpointKeys) watch(ENDPOINTS[key].status, () => noteLoaded(key))
+function rereadTab(tab: string) {
+  const keys = TAB_ENDPOINTS[tab]
+  if (!keys) return
+  const due = tabRereadDue({
+    loadedAt: keys.map(k => loadedAt[k]).filter((t): t is number => t !== null),
+    now: Date.now(),
+    visible: visibility.value === 'visible',
+    busy: keys.some(k => ENDPOINTS[k].status.value === 'pending')
+  })
+  if (due) keys.forEach(k => ENDPOINTS[k].refresh())
+}
+watch(activeTab, rereadTab)
 const appCards = computed(() => {
   const todo = (app: string) => items.value.filter(i => i.app === app)
   return (appsRes.value?.data ?? [])
@@ -95,22 +141,25 @@ const filteredRows = computed(() => {
     <UButton to="/" variant="ghost" color="neutral" icon="i-lucide-arrow-left" label="Inbox" class="mb-2" />
     <UTabs v-model="activeTab" :items="tabs" class="w-full">
       <template #apps>
-        <DashboardAppsTab :error="appsRes?.error" :pending="appsStatus === 'pending'" :cards="appCards" />
+        <DashboardAppsTab :error="appsRes?.inboxError" :pending="appsStatus === 'pending'" :cards="appCards" :read-at="appsReadAt" />
       </template>
       <template #to-test>
-        <DashboardToTestTab v-model:filter="appFilter" :error="totest?.error" :pending="totestStatus === 'pending'" :apps="apps" :groups="groups" />
+        <DashboardToTestTab v-model:filter="appFilter" :pending="totestStatus === 'pending'" :apps="apps" :groups="groups" :read-at="totest?.readAt" />
       </template>
       <template #decisions>
-        <DashboardDecisionsTab v-model:expanded="expanded" :error="decisionsRes?.error" :pending="decisionsStatus === 'pending'" :decisions="decisions" :open-questions="openQuestions" />
+        <DashboardDecisionsTab v-model:expanded="expanded" :pending="decisionsStatus === 'pending'" :decisions="decisions" :open-questions="openQuestions" :read-at="decisionsRes?.readAt" />
       </template>
       <template #changelog>
-        <DashboardChangelogTab v-model:search="search" v-model:area="areaFilter" v-model:show-chores="showChores" :error="changelogRes?.error" :pending="changelogStatus === 'pending'" :areas="areas" :rows="filteredRows" />
+        <DashboardChangelogTab v-model:search="search" v-model:area="areaFilter" v-model:show-chores="showChores" :pending="changelogStatus === 'pending'" :areas="areas" :rows="filteredRows" :read-at="changelogRes?.readAt" />
       </template>
       <template #clock>
-        <DashboardClockTab :error="clockRes?.error" :pending="clockStatus === 'pending'" :rows="clockRows" />
+        <DashboardClockTab :pending="clockStatus === 'pending'" :rows="clockRows" :read-at="clockRes?.readAt" />
       </template>
       <template #pipeline>
         <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :read-at="boardRes?.readAt" />
+      </template>
+      <template #map>
+        <DashboardMapTab :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
       </template>
     </UTabs>
   </UContainer>
