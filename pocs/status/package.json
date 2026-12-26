@@ -20,11 +20,14 @@
     "db:migrate:staging": "npx wrangler d1 migrations apply status-staging-db --env staging --remote"
   },
   "dependencies": {
+    "@fyit/crouton-collab": "workspace:*",
     "@fyit/crouton-core": "workspace:*",
     "@fyit/crouton-email": "workspace:*",
+    "@fyit/crouton-flow": "workspace:*",
     "@fyit/crouton-i18n": "workspace:*",
     "@fyit/crouton-mcp-toolkit": "workspace:*",
     "@libsql/client": "catalog:",
+    "@vue-flow/core": "^1.41.2",
     "drizzle-orm": "catalog:",
     "nuxt": "catalog:",
     "vue": "catalog:",

@@ -164,6 +164,22 @@ The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app
 hides parked and non-work issues (counted), draws epics as groups and other tickets as cards, and returns Vue Flow
 nodes plus blocker→waiter edges. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
 
+## Map tab
+
+The **Map** tab (#5749, last tab, `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
+Data → layout → canvas: the page (`apps.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible (same
+`reread` as the board); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
+`CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
+minimap, no fit on mount. Node types: `mapGroup` → `MapGroupNode.vue` (an epic box: number link, chat dot, "To test", what it
+waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
+card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
+colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`;
+the handles only anchor the lines (invisible). Start view: `focusBounds` is set once after mount to a rectangle as wide as the
+column with the canvas's height-to-width ratio, so the column fills the width with its top (the running work) at the top; a
+re-read never moves the map. Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
+(`/api/crouton-flow/teams/[id]/flows/…`), whose `flow_configs` table is in migration `0009` (and crouton-collab's
+`/api/collab/*` routes; live sync stays off).
+
 ## Clock
 
 The Worker's cron (`*/10 * * * *`, in `env.staging.triggers` of `wrangler.jsonc` only, so PR previews and

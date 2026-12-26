@@ -2645,12 +2645,18 @@ importers:
 
   pocs/status:
     dependencies:
+      '@fyit/crouton-collab':
+        specifier: workspace:*
+        version: link:../../packages/crouton-collab
       '@fyit/crouton-core':
         specifier: workspace:*
         version: link:../../packages/crouton-core
       '@fyit/crouton-email':
         specifier: workspace:*
         version: link:../../packages/crouton-email
+      '@fyit/crouton-flow':
+        specifier: workspace:*
+        version: link:../../packages/crouton-flow
       '@fyit/crouton-i18n':
         specifier: workspace:*
         version: link:../../packages/crouton-i18n
@@ -2660,6 +2666,9 @@ importers:
       '@libsql/client':
         specifier: 'catalog:'
         version: 0.17.4
+      '@vue-flow/core':
+        specifier: ^1.41.2
+        version: 1.48.1(vue@3.5.46(typescript@5.9.3))
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@cloudflare/workers-types@4.20260702.1)(@libsql/client@0.17.4)(@opentelemetry/api@1.9.0)(@prisma/client@5.22.0)(@types/better-sqlite3@7.6.13)(@types/pg@8.16.0)(better-sqlite3@12.6.2)(kysely@0.29.6)(pg@8.17.1)
