@@ -15,7 +15,20 @@ const h = vi.hoisted(() => {
     updates: [] as any[],
     inserts: [] as Array<{ t: any, v: any }>,
     PV: { id: 'pv.id', teamId: 'pv.teamId', pageId: 'pv.pageId', locale: 'pv.locale', createdAt: 'pv.createdAt' },
-    seq: 0
+    seq: 0,
+    /** `listPageUnsavedChanges` throws, so building History's `fields` fails (#5798). */
+    fieldsThrow: false
+  }
+})
+
+vi.mock('../app/utils/page-unsaved', async orig => {
+  const real = await orig() as Record<string, any>
+  return {
+    ...real,
+    listPageUnsavedChanges: (...a: any[]) => {
+      if (h.fieldsThrow) throw new Error('fields failed')
+      return real.listPageUnsavedChanges(...a)
+    }
   }
 })
 
@@ -79,6 +92,7 @@ describe('savePageContentForMcp (#5108)', () => {
     h.updates = []
     h.inserts = []
     h.seq = 0
+    h.fieldsThrow = false
     h.rows = [
       { id: 'pA', teamId: 'team_A', status: 'draft', title: 'Accueil', slug: 'accueil', content: JSON.stringify(doc('Bonjour')),
         translations: {
@@ -114,7 +128,7 @@ describe('savePageContentForMcp (#5108)', () => {
     expect(h.inserts).toHaveLength(1)
     expect(h.inserts[0]!.t).toBe(h.PV)
     expect(h.inserts[0]!.v).toMatchObject({ id: 'v1', teamId: 'team_A', pageId: 'pA', locale: 'fr', content: text, createdBy: 'u1' })
-    expect(res.data!.metadata).toEqual({ itemTitle: 'Accueil', locales: ['fr'], versions: { fr: 'v1' } })
+    expect(res.data!.metadata).toEqual({ itemTitle: 'Accueil', locales: ['fr'], versions: { fr: 'v1' }, fields: [{ field: 'content', locale: 'fr' }] })
     expect(res.data!.after).not.toHaveProperty('content')
   })
 
@@ -125,7 +139,7 @@ describe('savePageContentForMcp (#5108)', () => {
     expect(Object.keys(updates)).toEqual(['translations'])
     expect(updates.translations.fr).toEqual(h.rows[0].translations.fr)
     expect(updates.translations.nl.slug).toBe('welkom')
-    expect(res.data!.metadata).toEqual({ itemTitle: 'Welkom', locales: ['nl'], versions: { nl: 'v1' } })
+    expect(res.data!.metadata).toEqual({ itemTitle: 'Welkom', locales: ['nl'], versions: { nl: 'v1' }, fields: [{ field: 'content', locale: 'nl' }] })
   })
 
   it('text equal to the saved text writes nothing and keeps no version', async () => {
@@ -141,5 +155,24 @@ describe('savePageContentForMcp (#5108)', () => {
     const updates = h.updates[0][3]
     expect(updates.translations.en).toEqual({ content: JSON.stringify(doc('Hello')) })
     expect(updates).not.toHaveProperty('content')
+  })
+
+  // covers: T9
+  it('History names the changed text: fields is one content entry per saved language (#5798)', async () => {
+    const res = await savePageContentForMcp('team_A', 'u1', 'pA', { fr: doc('Salut'), nl: doc('Hoi') })
+    expect(res.data!.metadata.fields).toEqual([{ field: 'content', locale: 'fr' }, { field: 'content', locale: 'nl' }])
+  })
+
+  // covers: T10
+  it('building fields throws → the save still returns data with the rest of the metadata (#5798)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.fieldsThrow = true
+    const res = await savePageContentForMcp('team_A', 'u1', 'pA', { fr: doc('Bonjour à tous') })
+    expect(res.error).toBeNull()
+    expect(res.data!.saved).toEqual(['fr'])
+    expect(h.updates).toHaveLength(1)
+    expect(res.data!.metadata).toEqual({ itemTitle: 'Accueil', locales: ['fr'], versions: { fr: 'v1' } })
+    expect(err).toHaveBeenCalledWith('[pages-pages] History fields failed:', expect.any(Error))
+    err.mockRestore()
   })
 })

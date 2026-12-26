@@ -244,6 +244,36 @@ function restoreLocaleContent(translations: Record<string, any>, loc: string, va
   translations[loc] = { ...objectOrEmpty(translations[loc]), content: plainCopy(value) }
 }
 
+/** A flat API row (no `translations` column) is filed under one locale (moved from `usePageRecord`, #5798). */
+export function translationsFromFlatRow(row: Record<string, any>, locale: string): Record<string, Record<string, string>> {
+  const pick = (key: string) => row[key] || ''
+  return {
+    [locale]: {
+      title: pick('title'),
+      slug: pick('slug'),
+      seoTitle: pick('seoTitle'),
+      seoDescription: pick('seoDescription'),
+      content: pick('content'),
+    },
+  }
+}
+
+/** locale → saved content, from a record's translations (#4743). */
+export function contentByLocale(translations: unknown): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(objectOrEmpty(translations)).map(([loc, data]) => [loc, savedContent(data)]))
+}
+
+/** A translation's content, or null when it has none. */
+function savedContent(data: unknown): unknown {
+  return isObject(data) ? data.content ?? null : null
+}
+
+/** A row's translations: its `translations` when non-empty, else its flat columns filed under `defaultLocale` (#5798). */
+export function rowTranslations(row: Record<string, any>, defaultLocale: string): Record<string, any> {
+  const tr = parse(row.translations)
+  return isObject(tr) && Object.keys(tr).length > 0 ? tr : translationsFromFlatRow(row, defaultLocale)
+}
+
 /*
  * Settings half of "Not saved" (#5009): the Settings / SEO / toolbar fields write straight
  * into the page state, so the editor keeps a snapshot of them (taken from state on load and
