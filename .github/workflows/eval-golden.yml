@@ -5,8 +5,9 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # for one candidate model and get a PASS/FAIL table with seconds and tokens. Manual only; never scheduled.
 #
 #   plan     checks the inputs and builds the task × run matrix (scripts/eval-golden/dispatch.mjs)
-#   work     the model does the task. It has a shell, so this job holds NO write scope, NO app
-#            token and NO saved git credentials; it only uploads what the task produced.
+#   work     the model does the task, in eval-golden-work.yml, which is sent exactly ONE secret (the
+#            candidate's key, picked here). It has a shell, so it holds NO write scope, NO app token
+#            and NO saved git credentials; it scrubs and checks every file before it uploads (#5838).
 #   score    decides PASS from a FRESH checkout plus the upload read as data — never runs a model.
 #            small-crud copies in only the schema and new migration files (dispatch.mjs prepare).
 #   summary  one table in the run summary + eval-golden-summary.json; red on any FAIL or a missing row.
@@ -18,6 +19,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # checkout only; every other workflow stays on setup-pi's default pi and the committed bridge (#5791).
 #
 # Workflow-change: adds the manual eval-golden.yml model-test workflow (#5758).
+# Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
 
 on:
   workflow_dispatch:
@@ -57,6 +59,8 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       count: ${{ steps.matrix.outputs.count }}
       model: ${{ steps.model.outputs.model }}
+      provider: ${{ steps.model.outputs.provider }}
+      key: ${{ steps.model.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,167 +78,27 @@ jobs:
           CANDIDATE: ${{ inputs.candidate }}
         run: node scripts/eval-golden/candidates.mjs "$CANDIDATE" | tee -a "$GITHUB_OUTPUT"
 
-  # ── The model works. No write scope, no app token, no saved git credentials (#5758). ────────
+  # ── The model works, in eval-golden-work.yml, sent exactly one secret (#5758, #5838). ────────
+  # The key is picked from the candidate here, before that runner starts; a skipped run gets none.
   work:
     needs: plan
     name: work (${{ matrix.task }} #${{ matrix.run }})
-    runs-on: ${{ vars.AGENT_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 50
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    env:
-      TASK: ${{ matrix.task }}
-      RUN: ${{ matrix.run }}
-      CANDIDATE: ${{ inputs.candidate }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build the fixture's workspace dependencies
-        if: ${{ matrix.task == 'small-crud' }}
-        run: pnpm --filter "e2e-fixture-minimal^..." build
-
-      # Copied before pi starts: the model has a shell and may change the working tree.
-      - name: Stash the helper scripts
-        run: |
-          rm -rf "$RUNNER_TEMP/eg" && mkdir -p "$RUNNER_TEMP/eg/.claude/skills" "$RUNNER_TEMP/eg/scripts"
-          cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/"
-          cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
-          cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
-          cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
-
-      - name: Resolve the model
-        id: model
-        run: node scripts/eval-golden/candidates.mjs "$CANDIDATE" | tee -a "$GITHUB_OUTPUT"
-
-      # The test set's pi + pi-claude-bridge pair, written once in pins.json (#5791).
-      - name: Read the test-set pins
-        id: pins
-        run: node scripts/eval-golden/bridge-pin.mjs versions | tee -a "$GITHUB_OUTPUT"
-      # This checkout only, before setup-pi's preflight installs what .pi/settings.json lists (#5791).
-      - name: Point this checkout at the test-set pi-claude-bridge
-        env:
-          BRIDGE: ${{ steps.pins.outputs.bridge }}
-        run: node scripts/eval-golden/bridge-pin.mjs rewrite --settings .pi/settings.json --version "$BRIDGE"
-
-      - name: Set up pi + Claude CLI (subscription)
-        if: ${{ !inputs.skip_model }}
-        uses: ./.github/actions/setup-pi
-        with:
-          oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          pi-version: ${{ steps.pins.outputs.pi }}
-
-      # Before pi runs, and independent of it: a failed pi run still records which pi it was.
-      - name: Record the pi version
-        if: ${{ !inputs.skip_model }}
-        # why: the bridge version is read from what pi installed; none installed reads null in row.json, never a guess
-        run: |
-          pi --version > "$RUNNER_TEMP/pi-version"
-          node "$RUNNER_TEMP/eg/bridge-pin.mjs" installed --dir .pi/npm > "$RUNNER_TEMP/bridge-version" || true
-
-      - name: The model works the task
-        id: pi
-        if: ${{ !inputs.skip_model }}
-        env:
-          PI_PROVIDER: ${{ steps.model.outputs.provider }}
-          PI_MODEL: ${{ steps.model.outputs.model }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: |
-          set -uo pipefail
-          start=$(date +%s)
-          node "$RUNNER_TEMP/eg/dispatch.mjs" prompt --task "$TASK" \
-            | timeout 35m pi --print --approve --session-dir "$RUNNER_TEMP/pi-session" --provider "$PI_PROVIDER" --model "$PI_MODEL" --skill .claude/skills
-          status=$?
-          echo $(( $(date +%s) - start )) > "$RUNNER_TEMP/seconds"
-          echo "pi exited $status after $(cat "$RUNNER_TEMP/seconds")s"
-          exit "$status"
-
-      # The usage line goes to a file, never to a job output: in a matrix the last row would win.
-      - name: Count tokens (never changes the result)
-        if: always()
-        run: |
-          : > "$RUNNER_TEMP/usage.txt"
-          # why: pi-telemetry exits 1 for "no trace" after writing usage= — a record, never the verdict (#5503)
-          GITHUB_OUTPUT="$RUNNER_TEMP/usage.txt" node "$RUNNER_TEMP/eg/.claude/skills/loop-station/pi-telemetry.mjs" "$RUNNER_TEMP/pi-session" --session "$RUNNER_TEMP/pi-session" > /dev/null 2>&1 || true
-          cat "$RUNNER_TEMP/usage.txt"
-
-      - name: Write row.json
-        if: always()
-        env:
-          MODEL: ${{ steps.model.outputs.model }}
-          MODEL_RAN: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
-        run: |
-          node "$RUNNER_TEMP/eg/dispatch.mjs" row --task "$TASK" --run "$RUN" --seconds-file "$RUNNER_TEMP/seconds" \
-            --usage-file "$RUNNER_TEMP/usage.txt" --model-ran "$MODEL_RAN" --model "$MODEL" --candidate "$CANDIDATE" \
-            --pi-version-file "$RUNNER_TEMP/pi-version" --bridge-version-file "$RUNNER_TEMP/bridge-version" --out row-out/row.json
-      - name: Upload row.json
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: row-${{ matrix.task }}-${{ matrix.run }}
-          path: row-out/row.json
-          retention-days: 14
-
-      # Only what the task produces — the score job reads it as data.
-      - name: Upload the report (reports-only)
-        if: ${{ always() && matrix.task == 'reports-only' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: work-${{ matrix.task }}-${{ matrix.run }}
-          path: writeups/reports/golden-reports-only.md
-          retention-days: 14
-          if-no-files-found: ignore
-      - name: Upload the fixture (small-crud)
-        if: ${{ always() && matrix.task == 'small-crud' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: work-${{ matrix.task }}-${{ matrix.run }}
-          path: |
-            fixtures/minimal/
-            !fixtures/minimal/node_modules
-            !**/node_modules
-            !**/.nuxt
-            !**/.data
-            !**/.output
-          retention-days: 14
-          if-no-files-found: ignore
-      - name: Upload the scaffold (scaffold)
-        if: ${{ always() && matrix.task == 'scaffold' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: work-${{ matrix.task }}-${{ matrix.run }}
-          path: |
-            /tmp/golden-scaffold/
-            !**/node_modules
-          retention-days: 14
-          if-no-files-found: ignore
-
-      # The repo is public: the session record is redacted before upload (#4161).
-      - name: Redact pi session record
-        if: always()
-        env:
-          REDACT_VARS: CLAUDE_CODE_OAUTH_TOKEN
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        # why: best effort — a failed redaction uploads fewer files, never an unredacted one (#4161)
-        run: node "$RUNNER_TEMP/eg/pi-session-redact.mjs" "$RUNNER_TEMP/pi-session" pi-session-out || true
-      - name: Upload pi session record
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pi-session-${{ matrix.task }}-${{ matrix.run }}
-          path: pi-session-out/
-          retention-days: 3
-          if-no-files-found: ignore
+    uses: ./.github/workflows/eval-golden-work.yml
+    with:
+      task: ${{ matrix.task }}
+      run: ${{ matrix.run }}
+      candidate: ${{ inputs.candidate }}
+      skip_model: ${{ inputs.skip_model }}
+      provider: ${{ needs.plan.outputs.provider }}
+      model: ${{ needs.plan.outputs.model }}
+      key: ${{ needs.plan.outputs.key }}
+    secrets:
+      MODEL_KEY: ${{ !inputs.skip_model && needs.plan.outputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
 
   # ── Scoring: a fresh checkout, the upload read as data, no model and no secret. ─────────────
   score:

@@ -1,0 +1,230 @@
+name: Model test set — the model works
+
+# #5838 (epic #5732, step 3b) — the `work` job of eval-golden.yml, called once per task × run row.
+# The model has a shell here, so this file accepts EXACTLY ONE secret, MODEL_KEY: the caller picks it
+# from the candidate (scripts/eval-golden/candidates.mjs PROVIDER_KEYS) before the runner starts, so
+# no other key is ever on this machine (GitHub: a secret a job references can be read from the
+# runner's memory). No write scope, no app token, no saved git credentials.
+#
+# The repo is public and anyone signed in can download a run's uploads, so before any upload every
+# file is scrubbed of the key and then checked again (scripts/eval-golden/scrub-upload.mjs). A key
+# value left anywhere, or a symlink, fails the assert step, and no upload runs. This stops accidents,
+# not a model that disguises the key on purpose.
+#
+# Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        type: string
+        required: true
+      run:
+        type: number
+        required: true
+      candidate:
+        type: string
+        required: true
+      skip_model:
+        type: boolean
+        required: true
+      provider:
+        type: string
+        required: true
+      model:
+        type: string
+        required: true
+      key:
+        description: The NAME of the one secret the provider needs (never its value)
+        type: string
+        required: true
+    secrets:
+      MODEL_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  work:
+    runs-on: ${{ vars.AGENT_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    env:
+      TASK: ${{ inputs.task }}
+      RUN: ${{ inputs.run }}
+      CANDIDATE: ${{ inputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Copied before anything can fail and before pi starts: the model has a shell and may change
+      # the working tree, and the always() steps below still need their scripts.
+      - name: Stash the helper scripts
+        run: |
+          rm -rf "$RUNNER_TEMP/eg" && mkdir -p "$RUNNER_TEMP/eg/.claude/skills" "$RUNNER_TEMP/eg/scripts/eval-golden"
+          cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/scripts/"
+          cp scripts/eval-golden/scrub-upload.mjs "$RUNNER_TEMP/eg/scripts/eval-golden/"
+          cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
+          cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
+          cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the fixture's workspace dependencies
+        if: ${{ inputs.task == 'small-crud' }}
+        run: pnpm --filter "e2e-fixture-minimal^..." build
+
+      # The test set's pi + pi-claude-bridge pair, written once in pins.json (#5791).
+      - name: Read the test-set pins
+        id: pins
+        run: node scripts/eval-golden/bridge-pin.mjs versions | tee -a "$GITHUB_OUTPUT"
+      # This checkout only, before setup-pi's preflight installs what .pi/settings.json lists (#5791).
+      - name: Point this checkout at the test-set pi-claude-bridge
+        env:
+          BRIDGE: ${{ steps.pins.outputs.bridge }}
+        run: node scripts/eval-golden/bridge-pin.mjs rewrite --settings .pi/settings.json --version "$BRIDGE"
+
+      - name: Set up pi + Claude CLI (subscription)
+        if: ${{ !inputs.skip_model }}
+        uses: ./.github/actions/setup-pi
+        with:
+          oauth-token: ${{ inputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.MODEL_KEY || '' }}
+          pi-version: ${{ steps.pins.outputs.pi }}
+
+      # Before pi runs, and independent of it: a failed pi run still records which pi it was.
+      - name: Record the pi version
+        if: ${{ !inputs.skip_model }}
+        # why: the bridge version is read from what pi installed; none installed reads null in row.json, never a guess
+        run: |
+          pi --version > "$RUNNER_TEMP/pi-version"
+          # why: no bridge installed is recorded as null in row.json, never a failed step
+          node "$RUNNER_TEMP/eg/bridge-pin.mjs" installed --dir .pi/npm > "$RUNNER_TEMP/bridge-version" || true
+
+      - name: The model works the task
+        id: pi
+        if: ${{ !inputs.skip_model }}
+        env:
+          PI_PROVIDER: ${{ inputs.provider }}
+          PI_MODEL: ${{ inputs.model }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.MODEL_KEY || '' }}
+        run: |
+          set -uo pipefail
+          start=$(date +%s)
+          node "$RUNNER_TEMP/eg/dispatch.mjs" prompt --task "$TASK" \
+            | timeout 35m pi --print --approve --session-dir "$RUNNER_TEMP/pi-session" --provider "$PI_PROVIDER" --model "$PI_MODEL" --skill .claude/skills
+          status=$?
+          echo $(( $(date +%s) - start )) > "$RUNNER_TEMP/seconds"
+          echo "pi exited $status after $(cat "$RUNNER_TEMP/seconds")s"
+          exit "$status"
+
+      # The usage line goes to a file, never to a job output: in a matrix the last row would win.
+      - name: Count tokens (never changes the result)
+        if: always()
+        run: |
+          : > "$RUNNER_TEMP/usage.txt"
+          # why: pi-telemetry exits 1 for "no trace" after writing usage= — a record, never the verdict (#5503)
+          GITHUB_OUTPUT="$RUNNER_TEMP/usage.txt" node "$RUNNER_TEMP/eg/.claude/skills/loop-station/pi-telemetry.mjs" "$RUNNER_TEMP/pi-session" --session "$RUNNER_TEMP/pi-session" > /dev/null 2>&1 || true
+          cat "$RUNNER_TEMP/usage.txt"
+
+      - name: Write row.json
+        if: always()
+        env:
+          MODEL: ${{ inputs.model }}
+          MODEL_RAN: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
+        run: |
+          node "$RUNNER_TEMP/eg/dispatch.mjs" row --task "$TASK" --run "$RUN" --seconds-file "$RUNNER_TEMP/seconds" \
+            --usage-file "$RUNNER_TEMP/usage.txt" --model-ran "$MODEL_RAN" --model "$MODEL" --candidate "$CANDIDATE" \
+            --pi-version-file "$RUNNER_TEMP/pi-version" --bridge-version-file "$RUNNER_TEMP/bridge-version" --out row-out/row.json
+
+      # The repo is public: the session record is redacted before upload (#4161).
+      - name: Redact pi session record
+        if: always()
+        env:
+          REDACT_VARS: MODEL_KEY
+          MODEL_KEY: ${{ secrets.MODEL_KEY }}
+        # why: best effort — a failed redaction uploads fewer files, never an unredacted one (#4161); the assert below still checks
+        run: node "$RUNNER_TEMP/eg/scripts/pi-session-redact.mjs" "$RUNNER_TEMP/pi-session" pi-session-out || true
+
+      # The scrub and the assert skip node_modules, and the upload's relative exclude may not apply
+      # outside the workspace — so the scaffold's installed packages go before either runs (#5838).
+      - name: Drop installed packages from the scaffold
+        if: always()
+        # why: no scaffold (another task, or the model made none) is normal; the assert below still checks every path
+        run: find /tmp/golden-scaffold -name node_modules -type d -prune -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Remove key values from what gets uploaded
+        if: always()
+        env:
+          REDACT_VARS: MODEL_KEY
+          MODEL_KEY: ${{ secrets.MODEL_KEY }}
+        run: node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md fixtures/minimal /tmp/golden-scaffold row-out
+
+      # No upload below runs unless this passes: raw bytes, names and symlinks, every path (#5838).
+      - name: Assert no upload holds a key value
+        id: assert
+        if: always()
+        env:
+          REDACT_VARS: MODEL_KEY
+          MODEL_KEY: ${{ secrets.MODEL_KEY }}
+          KEY_EXPECTED: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
+        run: |
+          node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" assert --key-expected "$KEY_EXPECTED" \
+            writeups/reports/golden-reports-only.md fixtures/minimal /tmp/golden-scaffold row-out pi-session-out
+
+      - name: Upload row.json
+        if: ${{ always() && steps.assert.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: row-${{ inputs.task }}-${{ inputs.run }}
+          path: row-out/row.json
+          retention-days: 14
+
+      # Only what the task produces — the score job reads it as data.
+      - name: Upload the report (reports-only)
+        if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'reports-only' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ inputs.task }}-${{ inputs.run }}
+          path: writeups/reports/golden-reports-only.md
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Upload the fixture (small-crud)
+        if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'small-crud' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ inputs.task }}-${{ inputs.run }}
+          path: |
+            fixtures/minimal/
+            !fixtures/minimal/node_modules
+            !**/node_modules
+            !**/.nuxt
+            !**/.data
+            !**/.output
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Upload the scaffold (scaffold)
+        if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'scaffold' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ inputs.task }}-${{ inputs.run }}
+          path: |
+            /tmp/golden-scaffold/
+            !**/node_modules
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Upload pi session record
+        if: ${{ always() && steps.assert.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-session-${{ inputs.task }}-${{ inputs.run }}
+          path: pi-session-out/
+          retention-days: 3
+          if-no-files-found: ignore

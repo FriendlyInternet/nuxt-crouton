@@ -1,4 +1,4 @@
-// The pi pin of the Model test set (#5791): eval-golden.yml alone runs pi 1.11.0, records the
+// The pi pin of the Model test set (#5791): eval-golden-work.yml (the model job eval-golden.yml calls, #5838) alone runs pi 1.11.0, records the
 // version before pi starts, and every other workflow stays on setup-pi's default.
 // Reads workflow files as text, like scripts/*-wiring.test.mjs (no yaml dependency).
 // Run: node --test scripts/eval-golden/pi-pin.test.mjs
@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const WF_DIR = join(ROOT, '.github/workflows')
-const EVAL = 'eval-golden.yml'
+// The model's job lives in eval-golden-work.yml, called by eval-golden.yml (#5838).
+const EVAL = 'eval-golden-work.yml'
+const CALLER = 'eval-golden.yml'
 
 /** Steps of a workflow text, split on `- ` step starts at the given indent. */
 const splitSteps = (text, indent = '      ') => text.split(new RegExp(`\\n(?=${indent}- )`)).slice(1)
@@ -33,10 +35,12 @@ function setupPiSteps(text) {
 }
 
 const PINS = JSON.parse(readFileSync(join(ROOT, 'scripts/eval-golden/pins.json'), 'utf8'))
-const workJob = (wf) => wf.slice(wf.indexOf('\n  work:\n'), wf.indexOf('\n  score:\n'))
+/** The `work` job: in eval-golden-work.yml it is the only job, so it runs to the end of the file. */
+const workJob = (wf) => wf.slice(wf.indexOf('\n  work:\n'))
 
 // T3
-test('only eval-golden.yml passes pi-version to setup-pi, read from pins.json (1.11.0)', () => {
+// covers: T4
+test('only eval-golden-work.yml passes pi-version to setup-pi, read from pins.json (1.11.0)', () => {
   assert.equal(PINS.pi, '1.11.0')
   const files = readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
   let evalSteps = 0
@@ -64,6 +68,7 @@ test("setup-pi's pi-version default stays 1.5.0 for the pipeline", () => {
 })
 
 // T4
+// covers: T4
 test('"Record the pi version" runs after setup-pi and before pi, and does not depend on the pi step', () => {
   const wf = readFileSync(join(WF_DIR, EVAL), 'utf8')
   const work = workJob(wf)
@@ -92,7 +97,8 @@ test('the committed .pi/settings.json still pins pi-claude-bridge@0.9.3 for the 
   assert.notEqual(PINS['pi-claude-bridge'], '0.9.3', 'pins.json would then be a no-op')
 })
 
-test('no workflow other than eval-golden.yml rewrites .pi/settings.json', () => {
+// covers: T4
+test('no workflow other than eval-golden-work.yml rewrites .pi/settings.json', () => {
   // a write = bridge-pin.mjs rewrite, or a non-comment line naming .pi/settings.json next to a writer
   const writer = /bridge-pin\.mjs["']?\s+rewrite|sed\s+-i|>\s*\.pi\/settings\.json|writeFileSync|\bjq\b|\btee\b|\bmv\b|\bcp\b/
   for (const f of readdirSync(WF_DIR).filter((x) => /\.ya?ml$/.test(x))) {
@@ -103,6 +109,7 @@ test('no workflow other than eval-golden.yml rewrites .pi/settings.json', () => 
   }
 })
 
+// covers: T4
 test('the rewrite runs in the work job only, after reading pins.json and before setup-pi', () => {
   const wf = readFileSync(join(WF_DIR, EVAL), 'utf8')
   const steps = splitSteps(workJob(wf))
@@ -112,6 +119,6 @@ test('the rewrite runs in the work job only, after reading pins.json and before 
   assert.ok(pins >= 0 && rewrite >= 0 && setup >= 0, `pins=${pins} rewrite=${rewrite} setup=${setup}`)
   assert.ok(pins < rewrite && rewrite < setup, `order pins=${pins} rewrite=${rewrite} setup=${setup}`)
   assert.match(steps[rewrite], /BRIDGE:\s*\$\{\{\s*steps\.pins\.outputs\.bridge\s*\}\}/)
-  const rest = wf.slice(wf.indexOf('\n  score:\n'))
-  assert.doesNotMatch(rest, /bridge-pin\.mjs rewrite/)
+  // the caller's score and summary jobs (and the caller as a whole) never rewrite it
+  assert.doesNotMatch(readFileSync(join(WF_DIR, CALLER), 'utf8'), /bridge-pin\.mjs rewrite/)
 })
