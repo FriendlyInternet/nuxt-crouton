@@ -56,9 +56,11 @@ function fakeGithub(issues = [], { clock = NOW } = {}) {
   }
   return { github, db }
 }
+// `failed` records core.setFailed calls: post() ends the step red when no report was posted (#5756).
 const fakeCore = () => {
   const outputs = {}
-  return { outputs, setOutput: (k, v) => { outputs[k] = v }, info: () => {}, warning: () => {} }
+  const failed = []
+  return { outputs, failed, setOutput: (k, v) => { outputs[k] = v }, info: () => {}, warning: () => {}, setFailed: m => { failed.push(m) } }
 }
 const ctx = gh => ({ github: gh.github, context: { repo: { owner: 'o', repo: 'r' } }, core: fakeCore() })
 const reviewsIn = db => db.issues.filter(i => i.labels.some(l => l.name === 'pipeline-review'))
@@ -167,7 +169,9 @@ const REPORT = '## Top 3 causes\n1. lost hand-offs\n<!-- pipeline-review:report 
 test('T2 post: a non-empty model file posts one report with model markers removed', async () => {
   const d = tmp(); writeFileSync(join(d, 'review.md'), REPORT)
   const gh = fakeGithub([])
-  await post(ctx(gh), { issue: 9000, modelFile: join(d, 'review.md'), gapsFile: join(d, 'none.json'), runUrl: 'https://run/1' })
+  const core = fakeCore()
+  await post({ ...ctx(gh), core }, { issue: 9000, modelFile: join(d, 'review.md'), gapsFile: join(d, 'none.json'), runUrl: 'https://run/1' })
+  assert.deepEqual(core.failed, [], 'a posted report keeps the step green (#5756)')
   const cs = gh.db.comments[9000]
   assert.equal(cs.length, 1)
   assert.equal((cs[0].body.match(/<!--/g) || []).length, 1)
@@ -181,7 +185,10 @@ test('T2 post: missing or empty model file posts the skipped note with the run l
     const d = tmp()
     if (content !== null) writeFileSync(join(d, 'review.md'), content)
     const gh = fakeGithub([])
-    await post(ctx(gh), { issue: 9000, modelFile: join(d, 'review.md'), runUrl: 'https://run/2', writeResult: 'failure' })
+    const core = fakeCore()
+    await post({ ...ctx(gh), core }, { issue: 9000, modelFile: join(d, 'review.md'), runUrl: 'https://run/2', writeResult: 'failure' })
+    assert.equal(core.failed.length, 1, 'the skipped note ends the step red (#5756)')
+    assert.match(core.failed[0], /no report/)
     const cs = gh.db.comments[9000]
     assert.equal(cs.length, 1)
     assert.match(cs[0].body, /<!-- pipeline-review:skipped -->/)
@@ -195,8 +202,20 @@ test('T2 post: a second post after a report posts nothing', async () => {
   const gh = fakeGithub([])
   const args = { issue: 9000, modelFile: join(d, 'review.md'), runUrl: 'https://run/1' }
   await post(ctx(gh), args)
-  await post(ctx(gh), args)
+  const core = fakeCore()
+  await post({ ...ctx(gh), core }, args)
   assert.equal(gh.db.comments[9000].length, 1)
+  assert.deepEqual(core.failed, [], 'the "already has a report" no-op stays green (#5756)')
+})
+
+test('T1 post (#5756): a failed createComment marks the step failed instead of only warning', async () => {
+  const d = tmp(); writeFileSync(join(d, 'review.md'), REPORT)
+  const gh = fakeGithub([])
+  gh.github.rest.issues.createComment = async () => { throw new Error('boom') }
+  const core = fakeCore()
+  await post({ ...ctx(gh), core }, { issue: 9000, modelFile: join(d, 'review.md'), runUrl: 'https://run/3' })
+  assert.equal(core.failed.length, 1)
+  assert.match(core.failed[0], /posting on #9000 failed — boom/)
 })
 
 test('reviewState: ignores markers from outsiders and inside code spans', () => {

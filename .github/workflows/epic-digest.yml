@@ -59,7 +59,8 @@ jobs:
 
       # Deliver by email via Resend. Shares the sender var (RESEND_FROM) with
       # red-team-daily.yml; recipient is its own (DIGEST_REPORT_EMAIL). When the
-      # secret/vars are unset the step warns and skips so the job stays green.
+      # secret/vars are unset the step warns and skips so the job stays green; a refused
+      # mail or a missing digest ends red (#5756).
       - name: Email the digest (Resend)
         if: steps.gate.outputs.send == 'true'
         env:
@@ -70,8 +71,8 @@ jobs:
           HTML=$(ls -t epic-digest-*.html 2>/dev/null | head -1 || true)
           TXT=$(ls -t epic-digest-*.txt 2>/dev/null | head -1 || true)
           if [ -z "$HTML" ] || [ -z "$TXT" ]; then
-            echo "::warning::No rendered digest HTML/text found — nothing to email."
-            exit 0
+            echo "::error::No rendered digest HTML/text found — nothing to email."
+            exit 1
           fi
           if [ -z "$RESEND_API_KEY" ] || [ -z "$EMAIL_FROM" ] || [ -z "$EMAIL_TO" ]; then
             echo "::warning::RESEND_API_KEY / RESEND_FROM / DIGEST_REPORT_EMAIL not set — skipping email (nothing delivered)."
@@ -88,7 +89,7 @@ jobs:
             --rawfile html "$HTML" \
             --rawfile text "$TXT" \
             '{from:$from, to:[$to], subject:$subject, html:$html, text:$text}' \
-          | curl -sS -X POST https://api.resend.com/emails \
+          | curl -sS --fail-with-body -X POST https://api.resend.com/emails \
               -H "Authorization: Bearer $RESEND_API_KEY" \
               -H "Content-Type: application/json" \
               -d @- -w '\nHTTP %{http_code}\n'

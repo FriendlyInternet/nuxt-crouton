@@ -4,7 +4,7 @@
 //   node scripts/pipeline-review-run.mjs gather <issue> <since> <until> <outDir> --data-dir <dir>
 //          read-only: writes the bundle the model reads (the model gets NO token)
 //   node scripts/pipeline-review-run.mjs prompt <bundleDir> <outFile>   → the prompt on stdout (#3331)
-//   post   (github-script)  — post the review, or the skipped note; never throws
+//   post   (github-script)  — post the review, or the skipped note; ends the step red when no report was posted (#5756)
 //
 // Lookups use the REST list API, never search: search's index lags right after an issue is created,
 // so a second count run could miss the review just opened and open a duplicate.
@@ -204,7 +204,7 @@ const failedReason = dir => readOr(join(dir, 'numbers-failed.txt'), '').trim() |
 
 const readOr = (file, fallback) => { try { return readFileSync(file, 'utf8') } catch { return fallback } }
 
-/** Post the review (or the skipped note) on the review issue. Never throws. */
+/** Post the review (or the skipped note). Never throws; marks the step failed (core.setFailed) when no report was posted. */
 export async function post({ github, context, core }, { issue, modelFile, gapsFile, runUrl, writeResult } = {}) {
   const n = Number(issue)
   try {
@@ -214,9 +214,11 @@ export async function post({ github, context, core }, { issue, modelFile, gapsFi
     try { gaps = JSON.parse(readOr(gapsFile, 'null')) } catch { /* unreadable → no gaps line */ }
     const body = finalizeReport({ text: readOr(modelFile, ''), gaps }) || renderSkipped({ runUrl, gaps })
     await github.rest.issues.createComment({ ...context.repo, issue_number: n, body })
-    core.info(`pipeline review: posted ${body.includes('pipeline-review:report') ? 'the report' : `the skipped note (write: ${writeResult || '?'})`} on #${n}`)
+    const isReport = body.includes('pipeline-review:report')
+    core.info(`pipeline review: posted ${isReport ? 'the report' : `the skipped note (write: ${writeResult || '?'})`} on #${n}`)
+    if (!isReport) core.setFailed(`pipeline review: the model wrote no report — posted the skipped note on #${n}`)
   } catch (e) {
-    core.warning(`pipeline review: posting on #${n} failed — ${e.message}`)
+    core.setFailed(`pipeline review: posting on #${n} failed — ${e.message}`)
   }
 }
 
