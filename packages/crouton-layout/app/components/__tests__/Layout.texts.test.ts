@@ -13,6 +13,9 @@ import { defineComponent, h, inject, nextTick, ref } from 'vue'
 import type { LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry, CroutonLayoutBlockDefinition } from '@fyit/crouton-core/app/types/layout-block'
 import Layout from '../Layout.vue'
+import LayoutWidthSlider from '../LayoutWidthSlider.vue'
+import { editAtWidth } from '../../utils/layout-sizes'
+import { applySizes } from '../../utils/layout-edit'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorDropZones from '../LayoutEditorDropZones.vue' // the pane's drop zones (#5338)
 import LayoutSettingsSheet from '../LayoutSettingsSheet.vue'
@@ -193,6 +196,8 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       // block or button at this size (#5735)
       'shownAt', 'shownBlock', 'shownButton', 'shownBlockLine', 'shownButtonLine', 'shownFoldedLine',
       'shownRangeTo', 'shownRangeFromTo', 'shownRangeBase',
+      // « Largeur » and one / no point (#5763)
+      'width', 'widthLeast', 'widthPointsOne', 'widthPointsNone',
     ].sort()
     for (const messages of [en, nl, fr] as Messages[]) {
       const block = (messages.layout as Messages).block as Messages
@@ -201,6 +206,35 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
     expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou repliez un bloc pour créer un point d\'arrêt à {width} px')
     expect(lookup(fr as Messages, 'layout.block.widthOwn')).toBe('Votre écran · compte jusqu\'à {width} px')
     expect(lookup(fr as Messages, 'layout.block.makePointLine')).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à {width} px')
+  })
+
+  it('T6 (#5763) — the width line says no point, one point or two points in fr, nl and en', async () => {
+    const pair = (): LayoutNode => ({ type: 'split', direction: 'horizontal', children: [{ type: 'leaf', blockId: 'a', defaultSize: 50 }, { type: 'leaf', blockId: 'a', defaultSize: 50 }] })
+    const atPoint = (t: LayoutTree, w: number, sizes: number[]) => editAtWidth(t, w, v => ({ ...v, root: applySizes(v.root, [], sizes) }))
+    const zero = tree(pair())
+    const one = atPoint(zero, 479, [30, 70])
+    const two = atPoint(one, 719, [40, 60])
+    const cases: [Messages, string[]][] = [
+      [fr, ['aucun point d\'arrêt', '1 point d\'arrêt', '2 points d\'arrêt']],
+      [nl, ['geen breekpunten', '1 breekpunt', '2 breekpunten']],
+      [en, ['no breakpoints', '1 breakpoint', '2 breakpoints']],
+    ]
+    // A button that keeps its click and test id, so « Tailles » opens the slider.
+    const Button = defineComponent({ setup: (_, { slots, attrs }) => () => h('button', { ...attrs }, slots.default?.()) })
+    for (const [messages, texts] of cases) {
+      stubT(messages)
+      for (const [i, model] of [zero, one, two].entries()) {
+        const wrapper = mount(Layout, {
+          props: { modelValue: model },
+          global: { components: sheetComponents, stubs: { CroutonLayoutEditorPane: true, ...uiStubs, UButton: Button } },
+        })
+        await wrapper.find('[data-testid="layout-sizes-toggle"]').trigger('click')
+        wrapper.findComponent(LayoutWidthSlider).vm.$emit('update:width', 600)
+        await nextTick()
+        expect(wrapper.find('[data-testid="layout-width-text"]').text()).toBe(`600 px · ${texts[i]}`)
+        wrapper.unmount()
+      }
+    }
   })
 
   it('T5 — with the real pane, during a drag and for an unknown block, no English shows', async () => {
