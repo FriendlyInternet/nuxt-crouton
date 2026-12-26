@@ -11,7 +11,8 @@ import { buildAdminMenuGroups } from '../utils/admin-menu'
  *
  * Responsive behavior:
  * - Desktop (md+): Full horizontal pills
- * - Mobile: Condensed pills with hamburger drawer for pages
+ * - Mobile: condensed pill with a menu button; its popover holds a vertical
+ *   UNavigationMenu (main pages, and their sub-pages folded under a trigger)
  *
  * @example
  * <CroutonPagesNav />
@@ -56,6 +57,27 @@ const menuItems = computed<NavigationMenuItem[]>(() => {
       : undefined
   }))
 })
+
+// Phone menu (#5738): a main page with sub-pages becomes a fold-open trigger (no link,
+// open when the current page is inside it) whose first entry is the main page itself,
+// then its sub-pages. Every link closes the menu. The computer menu keeps `menuItems`.
+const mobileMenuItems = computed<NavigationMenuItem[]>(() =>
+  menuItems.value.map((item) => {
+    if (!item.children?.length) {
+      return { label: item.label, icon: item.icon, to: item.to, active: item.active, onSelect: closeDrawer }
+    }
+    return {
+      label: item.label,
+      icon: item.icon,
+      type: 'trigger' as const,
+      defaultOpen: !!item.active,
+      children: [
+        { label: item.label, to: item.to, exact: true, onSelect: closeDrawer },
+        ...item.children
+      ]
+    }
+  })
+)
 
 // Team logo in the public header (#2259). Read from the shared site settings
 // that crouton-admin's team-theme plugin loads (SSR) — no hard dependency.
@@ -183,7 +205,11 @@ const userPill = computed(() => {
         <NuxtLink v-if="teamLogo" :to="homePath" class="shrink-0 flex items-center ps-1 pe-1">
           <img :src="teamLogo" :alt="currentTeam?.name || ''" class="h-6 w-auto max-w-24 object-contain">
         </NuxtLink>
-        <UPopover v-model:open="drawerOpen" :content="{ side: 'bottom', align: 'start', sideOffset: 8 }">
+        <UPopover
+          v-model:open="drawerOpen"
+          :content="{ side: 'bottom', align: 'start', sideOffset: 8 }"
+          :ui="{ content: 'max-h-[var(--reka-popover-content-available-height)] max-w-[var(--reka-popover-content-available-width)] overflow-y-auto' }"
+        >
           <UButton
             :icon="drawerOpen ? 'i-lucide-x' : 'i-lucide-menu'"
             color="neutral"
@@ -193,20 +219,7 @@ const userPill = computed(() => {
           />
 
           <template #content>
-            <div class="p-1 min-w-48">
-              <!-- Navigation links -->
-              <NuxtLink
-                v-for="item in menuItems"
-                :key="item.label"
-                :to="item.to"
-                class="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-sm text-highlighted hover:bg-elevated transition-colors"
-                :class="item.active && 'bg-elevated font-medium'"
-                @click="closeDrawer"
-              >
-                <UIcon v-if="item.icon" :name="item.icon" class="size-4 text-muted shrink-0" />
-                {{ item.label }}
-              </NuxtLink>
-            </div>
+            <UNavigationMenu :items="mobileMenuItems" orientation="vertical" class="p-1 min-w-48" />
           </template>
         </UPopover>
       </div>
