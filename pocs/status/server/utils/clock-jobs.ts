@@ -37,7 +37,6 @@ export const CLOCK_JOBS: ClockJob[] = [
   { workflow: 'label-ready-epics.yml', every: 'day', hour: 5, minute: 0, since: STEP2, about: 'Marks epics that are done but still open as "ready to close" or "needs postmortem", so the digests can list them, and warns on an epic whose branch has finished work but nothing moving.' },
   { workflow: 'skills-digest.yml', every: 'month', day: 1, hour: 5, minute: 0, since: STEP2, about: 'Emails the monthly list of skills and what changed since the last one.' },
   { workflow: 'housekeeping.yml', every: 'day', hour: 6, minute: 0, since: STEP2, about: 'Emails the weekly drift report: stale branches, stuck tickets, epics ready to close. Report only, changes nothing.' },
-  { workflow: 'sync-changelogs.yml', every: 'day', hour: 6, minute: 0, since: STEP2, about: 'Pulls the latest package releases into the docs site\'s changelog, with a small data PR if anything changed.' },
   { workflow: 'quality-digest.yml', every: 'day', hour: 6, minute: 30, since: STEP2, about: 'Collects what the pipeline merged that week into a report. Wakes daily, runs on the set day.' },
   { workflow: 'weekly.yml', every: 'week', weekday: 1, hour: 6, minute: 30, since: STEP2, about: 'Monday chores in order: usage and findings roll-ups, the advisor\'s recommendations, clearing merged branches.' },
   { workflow: 'pipeline-review.yml', every: 'day', hour: 6, minute: 45, since: STEP2, about: 'Every 10 closed epics, opens a read-only review issue (top causes, code quality, proposals). Wakes daily to count.' }

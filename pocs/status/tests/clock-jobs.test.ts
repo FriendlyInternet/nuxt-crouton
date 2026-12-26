@@ -50,9 +50,10 @@ describe('dueJobs', () => {
       }
     }
     const daily = CLOCK_JOBS.filter(j => j.every === 'day')
+    // covers: T3
     expect(daily.map(j => j.workflow).sort()).toEqual([
       'e2e.yml', 'epic-digest.yml', 'housekeeping.yml', 'label-ready-epics.yml',
-      'pipeline-review.yml', 'quality-digest.yml', 'sync-changelogs.yml'
+      'pipeline-review.yml', 'quality-digest.yml'
     ])
     for (const j of daily) expect(counts[j.workflow], j.workflow).toBe(30)
     expect(when['weekly.yml']).toEqual(

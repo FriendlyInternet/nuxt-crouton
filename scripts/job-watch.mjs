@@ -2,7 +2,7 @@
 /**
  * job-watch.mjs (#5755) — one mail when a scheduled job breaks, none while everything works.
  *
- * WHY: the status app's clock starts 13 jobs (CLOCK_JOBS). Its Clock tab shows a failed or missed
+ * WHY: the status app's clock starts 12 jobs (CLOCK_JOBS). Its Clock tab shows a failed or missed
  * run, but nothing told anyone: the weekly advice failed four Mondays in a row unnoticed.
  *
  * THE RULE, per job in CLOCK_JOBS (only runs the clock started count — see isClockRun):

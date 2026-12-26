@@ -288,7 +288,7 @@ test('T8 a job whose runs cannot be read: exit 1, one mail naming the job watch,
   const red = await check(w)
   assert.equal(red.code, 1)
   assert.equal(red.mailed.length, 1)
-  assert.match(red.mailed[0].text, /could not read the history of 1 of the 13 scheduled jobs, so it is not watching it now: automerge-epic-subpr\.yml/)
+  assert.match(red.mailed[0].text, new RegExp(`could not read the history of 1 of the ${CLOCK_JOBS.length} scheduled jobs, so it is not watching it now: automerge-epic-subpr\\.yml`))
   assert.equal(savedState(w).watcher, 'broken')
   assert.equal(savedState(w).jobs[wf], 'broken', 'that job keeps its saved state')
   for (let i = 0; i < 2; i++) {
@@ -402,7 +402,7 @@ process.stdout.write(out)
 `
 
 // covers: T13
-test('T13 the rule: the real gh call reads a 1.5 MB answer for all 13 jobs → exit 0, no unreadable job', async () => {
+test('T13 the rule: the real gh call reads a 1.5 MB answer for all clock jobs → exit 0, no unreadable job', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jw-'))
   writeFileSync(join(dir, 'runs.json'), JSON.stringify(healthyRuns(NOW)))
   writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}')
@@ -413,7 +413,7 @@ test('T13 the rule: the real gh call reads a 1.5 MB answer for all 13 jobs → e
   const fetch = async () => ({ ok: true, status: 200 })
   const code = await main([], { fetch, readFile: realRead, env: { ...process.env, ...fullEnv, PATH: `${dir}:${process.env.PATH}` }, log: (l) => log.push(l), now: NOW })
   assert.equal(log.filter((l) => /unreadable/.test(l)).length, 0, log.join('\n'))
-  assert.equal(log.filter((l) => /: ok — /.test(l)).length, 13, log.join('\n'))
+  assert.equal(log.filter((l) => /: ok — /.test(l)).length, CLOCK_JOBS.length, log.join('\n'))
   assert.equal(code, 0)
 })
 
@@ -425,7 +425,7 @@ test('T14 every runs/issues read is trimmed with --jq; two standing tickets newe
   const r = await check(w)
   assert.equal(r.code, 0)
   const reads = w.apiCalls.filter((a) => /\/issues\?|\/runs\?event=/.test(a[1]))
-  assert.ok(reads.length >= 14, 'the issues page and 13 runs reads happened')
+  assert.ok(reads.length >= CLOCK_JOBS.length + 1, 'the issues page and one runs read per job')
   for (const a of reads) assert.equal(a[2], '--jq', a[1])
   assert.ok(r.mutated.some((a) => a[1] === 'close' && a[2] === '910'), 'the oldest is closed')
   assert.ok(!r.mutated.some((a) => a[2] === '911'), 'the newest is not touched')
@@ -433,7 +433,7 @@ test('T14 every runs/issues read is trimmed with --jq; two standing tickets newe
 })
 
 // covers: T15
-test('T15 two unreadable jobs: mail and ticket name both and say "2 of the 13", no raw error; the log has it', async () => {
+test('T15 two unreadable jobs: mail and ticket name both and say "2 of the N", no raw error; the log has it', async () => {
   const w = world()
   w.unreadable.add('automerge-epic-subpr.yml')
   w.unreadable.add('pipeline-metrics.yml')
@@ -441,7 +441,7 @@ test('T15 two unreadable jobs: mail and ticket name both and say "2 of the 13", 
   const r = await check(w, { log })
   assert.equal(r.code, 1)
   assert.equal(r.mailed.length, 1)
-  const want = /could not read the history of 2 of the 13 scheduled jobs, so it is not watching them now: automerge-epic-subpr\.yml, pipeline-metrics\.yml/
+  const want = new RegExp(`could not read the history of 2 of the ${CLOCK_JOBS.length} scheduled jobs, so it is not watching them now: automerge-epic-subpr\\.yml, pipeline-metrics\\.yml`)
   assert.match(r.mailed[0].text, want)
   assert.doesNotMatch(r.mailed[0].text, /HTTP 403/)
   const body = openTickets(w)[0].body
