@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readAtLine } from '../app/utils/read-at'
+import { loadFinishedAt, olderReadAt, readAtLine, tabRereadDue } from '../app/utils/read-at'
+import { readAtFromReads } from '../server/utils/github-core'
 import type { ReadAtRecord } from '../shared/read-at'
 
 // T1 (#5736): the "GitHub read at …" line. Pure rule; first match wins. December → Brussels = UTC+1.
@@ -57,5 +58,90 @@ describe('readAtLine', () => {
   // covers: T1
   it('times are Europe/Brussels: 09:40Z in December shows 10:40', () => {
     expect(readAtLine(rec({ lastOkAt: null, ok: false }), NOW).text).toBe('GitHub could not be read at 10:40')
+  })
+})
+
+// #5782: the Apps tab joins the apps + to test records.
+describe('olderReadAt', () => {
+  const apps = rec({ at: '2026-12-25T09:44:00Z', lastOkAt: '2026-12-25T09:44:00Z' }) // 10:44
+  const totest = rec({ at: '2026-12-25T09:40:00Z', lastOkAt: '2026-12-25T09:40:00Z' }) // 10:40
+  const failed = (problems: string | null) => rec({ at: '2026-12-25T09:42:00Z', ok: false, problems, lastOkAt: null })
+
+  it('both ok → the older `at` (10:40), in both argument orders', () => {
+    expect(olderReadAt(apps, totest)).toEqual(totest)
+    expect(olderReadAt(totest, apps)).toEqual(totest)
+    expect(readAtLine(olderReadAt(apps, totest)!, NOW).text).toBe('GitHub read at 10:40 · 2 minutes ago')
+  })
+
+  it('both ok → both problem texts joined', () => {
+    expect(olderReadAt({ ...apps, problems: 'a' }, { ...totest, problems: 'b' })).toEqual({ ...totest, problems: 'a; b' })
+  })
+
+  it('one failed → ok with the ok one\'s times and the failed one\'s text (or name) as problems', () => {
+    expect(olderReadAt(apps, failed('GitHub 500'))).toEqual({ ...apps, problems: 'GitHub 500' })
+    expect(olderReadAt(apps, failed(null))).toEqual({ ...apps, problems: 'to test could not be read' })
+    expect(olderReadAt(failed(null), totest)).toEqual({ ...totest, problems: 'apps could not be read' })
+    expect(readAtLine(olderReadAt(apps, failed('GitHub 500'))!, NOW).text).toMatch(/· with problems$/)
+  })
+
+  it('both failed → ok false, the later `at`, lastOkAt null', () => {
+    const early = { ...failed('x'), at: '2026-12-25T09:30:00Z' }
+    expect(olderReadAt(early, failed('y'))).toEqual({ at: '2026-12-25T09:42:00Z', ok: false, problems: 'x; y', lastOkAt: null })
+    expect(olderReadAt(failed('y'), early)).toEqual({ at: '2026-12-25T09:42:00Z', ok: false, problems: 'y; x', lastOkAt: null })
+  })
+
+  it('one missing (still loading) → the other as is; both missing → nothing', () => {
+    expect(olderReadAt(undefined, totest)).toEqual(totest)
+    expect(olderReadAt(apps, undefined)).toEqual(apps)
+    expect(olderReadAt(undefined, undefined)).toBeUndefined()
+  })
+})
+
+describe('tabRereadDue', () => {
+  const T = Date.parse('2026-12-25T09:45:00Z')
+  it('false 10 s after a load, even when its readAt.at is 4 min 50 s old (measured from loadedAt)', () => {
+    const readAt = rec({ at: new Date(T - 290_000).toISOString() })
+    expect(Date.parse(readAt.at)).toBe(T - 290_000)
+    expect(tabRereadDue({ loadedAt: [T], now: T + 10_000, visible: true, busy: false })).toBe(false)
+  })
+  it('true 5 min 1 s after while visible and not busy', () => {
+    expect(tabRereadDue({ loadedAt: [T], now: T + 301_000, visible: true, busy: false })).toBe(true)
+  })
+  it('false when hidden or busy', () => {
+    expect(tabRereadDue({ loadedAt: [T], now: T + 301_000, visible: false, busy: false })).toBe(false)
+    expect(tabRereadDue({ loadedAt: [T], now: T + 301_000, visible: true, busy: true })).toBe(false)
+  })
+  it('two loadedAt → true when either one is due', () => {
+    expect(tabRereadDue({ loadedAt: [T + 300_000, T], now: T + 301_000, visible: true, busy: false })).toBe(true)
+    expect(tabRereadDue({ loadedAt: [T + 300_000, T + 200_000], now: T + 301_000, visible: true, busy: false })).toBe(false)
+  })
+  it('empty list (first load still pending) → false', () => {
+    expect(tabRereadDue({ loadedAt: [], now: T, visible: true, busy: false })).toBe(false)
+  })
+})
+
+describe('loadFinishedAt', () => {
+  it('success / error → now; pending / idle → null', () => {
+    expect(loadFinishedAt('success', 123)).toBe(123)
+    expect(loadFinishedAt('error', 123)).toBe(123)
+    expect(loadFinishedAt('pending', 123)).toBeNull()
+    expect(loadFinishedAt('idle', 123)).toBeNull()
+  })
+})
+
+// #5782 step 6: the records the five endpoints send (`readAtFromReads`) give the existing lines.
+describe('endpoint records → readAtLine', () => {
+  it('nothing read → case 2, the warning with the error under it', () => {
+    const r = readAtFromReads([{ fetchedAt: minus(1), ok: false }], 'GitHub 502', '2026-12-25T09:40:00Z')
+    expect(readAtLine(r, NOW)).toEqual({ tone: 'warning', text: 'GitHub could not be read at 10:40', problems: 'GitHub 502' })
+  })
+  it('a normal read → case 4; a partial problem adds "· with problems"', () => {
+    const reads = [{ fetchedAt: minus(2, 30), ok: true }, { fetchedAt: minus(1), ok: true }]
+    expect(readAtLine(readAtFromReads(reads, null, NOW.toISOString()), NOW)).toEqual({ tone: 'muted', text: 'GitHub read at 10:40 · 2 minutes ago', problems: null })
+    expect(readAtLine(readAtFromReads([...reads, { fetchedAt: minus(0), ok: false }], 'GitHub 500 for /pulls/7', NOW.toISOString()), NOW).text).toBe('GitHub read at 10:40 · 2 minutes ago · with problems')
+  })
+  it('a page left open > 40 min without a re-read → case 3', () => {
+    const r = readAtFromReads([{ fetchedAt: minus(41), ok: true }], null, minus(41))
+    expect(readAtLine(r, NOW)).toEqual({ tone: 'warning', text: 'No read from GitHub since 10:01', problems: null })
   })
 })
