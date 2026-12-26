@@ -17,8 +17,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { failingLines } from './lib/log-tail.mjs'
 
-/** The scripts suite — must match ci.yml's. `node --test scripts/` treats the dir as a module path and fails on Node 22. */
-export const SCRIPTS_TEST_CMD = 'node --test scripts/*.test.mjs scripts/lib/*.test.mjs'
+/** The scripts suite — must be the same text as ci.yml's `run:` line. Globs are quoted so node expands them recursively; `node --test scripts/` treats the dir as a module path and fails on Node 22. */
+export const SCRIPTS_TEST_CMD = "node --test 'scripts/**/*.test.mjs' '.claude/**/*.test.mjs'"
 
 /** A conflicted package's tests. `--if-present` must come BEFORE the script name — after it, pnpm passes it to the script (#3900). */
 export function packageTestCmd(p) { return `pnpm --filter "./packages/${p}" run --if-present test` }

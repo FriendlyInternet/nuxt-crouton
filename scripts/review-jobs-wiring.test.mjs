@@ -72,7 +72,8 @@ test('pi-key-canary.yml: one run at a time, no persisted credentials, no tee, th
 })
 
 test('ci.yml runs the Loop Station suites', () => {
-  assert.match(wf('ci.yml'), /run: node --test scripts\/\*\.test\.mjs .*\.claude\/skills\/loop-station\/\*\.test\.mjs \.claude\/skills\/loop-station\/lib\/\*\.test\.mjs/)
+  // why: the recursive '.claude/**/*.test.mjs' glob is what picks up .claude/skills/loop-station/**
+  assert.match(wf('ci.yml'), /run: node --test 'scripts\/\*\*\/\*\.test\.mjs' '\.claude\/\*\*\/\*\.test\.mjs'/)
 })
 
 test('setup-pi preflight error names the plan limit, not only the token', () => {
