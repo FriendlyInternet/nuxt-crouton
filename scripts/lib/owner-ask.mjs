@@ -77,5 +77,8 @@ export function withAskLine(head, line) {
 
 /** PURE. The run-log warning when a comment that asks carries no usable sentence (fixed text only). */
 export function missingAskWarning(asks, cleaned) {
-  return asks && !cleaned ? '::warning::the reviewer wrote no usable "For the owner" sentence — the question goes out without it' : ''
+  return asks && !cleaned ? '::warning::no usable "For the owner" sentence was written — the question goes out without it' : ''
 }
+
+/** PURE. A plan's `ask` field as a string ('' for anything else) — never throws (#5849). */
+export const askText = (v) => (typeof v === 'string' ? v : '')

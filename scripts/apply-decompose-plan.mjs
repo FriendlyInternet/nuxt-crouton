@@ -40,6 +40,7 @@ import { basename } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { classifyHandoffError } from './lib/handoff.mjs'
 import { okAsk } from './lib/ok-ask.mjs'
+import { askParts, cleanAsk, missingAskWarning, MOCKUP_MISSING_ASK, askText } from './lib/owner-ask.mjs'
 import { writePipelineBlock, parsePipelineBlock } from './pipeline-context.mjs'
 import { splitterContext, walkAncestors, readEpicBranch } from './epic-base.mjs'
 import { epicBranchName } from './lib/pipeline-version.mjs'
@@ -78,6 +79,7 @@ export function parsePlan(raw) {
       signoff: {
         summary: s.summary.trim(),
         questions,
+        ask: askText(s.ask),
         // Optional rendered artifacts — best-effort; a bad one is skipped, the questions always post.
         schema: (s.schema && typeof s.schema === 'object' && s.schema.fields) ? { collection: String(s.schema.collection || 'collection'), fields: s.schema.fields } : null,
         diagram: (s.diagram && typeof s.diagram === 'object') ? s.diagram : null,
@@ -468,10 +470,15 @@ export function missingMockupReason(signoff, images = [], renderError = '') {
  */
 export function renderSignoffHoldBody({ signoff, art, rawBase, editUrl = null }) {
   // The marker is the FIRST line: label-router and on-comment recognise a real hold by it (#3238).
+  // #5849: the owner sentence's hidden line sits in the leading marker block (line 2); the visible
+  // sentence is its own paragraph right under the heading. No usable sentence → body as before.
+  const ask = askParts(signoff.ask, { asks: true })
   const lines = [SIGNOFF_MARKER]
+  if (ask.hidden) lines.push(ask.hidden.trimEnd())
   lines.push('> 🤖 **pi.dev harness** · agent pipeline (CI) · _design sign-off gate (#1821)_')
   lines.push('')
   lines.push(HOLD_HEADING)
+  if (ask.line) lines.push('', ask.line)
   lines.push('')
   lines.push(signoff.summary)
   lines.push('')
@@ -530,6 +537,8 @@ const ACTION_HANDLERS = {
       } catch (e) { state.log(`diagram scene save failed: ${e.message}`); editUrl = null }
     }
     const body = renderSignoffHoldBody({ signoff: a.signoff, art, rawBase, editUrl })
+    const w = missingAskWarning(true, cleanAsk(a.signoff.ask))
+    if (w) state.log(w)
     if (missingMockupReason(a.signoff, art.images, art.errors.ui)) state.mockupMissing = true
     const f = writeBody(`signoff-${a.issue}`, body)
     ghComment(exec, repo, a.issue, f)
@@ -690,6 +699,7 @@ export function applySignoffFallback(plan, { text = '', comments = [] } = {}) {
     signoff: {
       summary: 'This ticket asks for a design sign-off first, but the decomposer returned a single ticket with no mockup.',
       questions: [`${okAsk('builds without a mockup')}, or reply asking for one.`],
+      ask: MOCKUP_MISSING_ASK,
       schema: null,
       diagram: null,
       ui: null,
