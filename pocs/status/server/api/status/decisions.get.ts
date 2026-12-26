@@ -1,4 +1,4 @@
-// GET /api/status/decisions — decisions from open + recently closed epics, plus what waits on the owner.
+// GET /api/status/decisions — decisions from open + recently closed epics.
 import { parseDecisionsLog, type Decision } from '../../utils/decisions-core'
 
 const REPO = 'FriendlyInternet/nuxt-crouton'
@@ -17,13 +17,12 @@ interface GhIssue {
 export default defineEventHandler(async (event) => {
   await requireStatusOwner(event)
 
-  const [open, closed, questions] = await Promise.all([
+  const [open, closed] = await Promise.all([
     ghFetch<GhIssue[]>(event, `/repos/${REPO}/issues?labels=epic&state=open&per_page=100`),
-    ghFetch<GhIssue[]>(event, `/repos/${REPO}/issues?labels=epic&state=closed&sort=updated&direction=desc&per_page=50`),
-    ghFetch<GhIssue[]>(event, `/repos/${REPO}/issues?labels=status:needs-input&state=open&per_page=100`)
+    ghFetch<GhIssue[]>(event, `/repos/${REPO}/issues?labels=epic&state=closed&sort=updated&direction=desc&per_page=50`)
   ])
 
-  const error = open.error || closed.error || questions.error
+  const error = open.error || closed.error
   // Both epic lists failed: answer with no data (and when it was last read) instead of a 502 (#5781).
   if (open.error && closed.error) return { data: null, error, readAt: ghReadAt(event, error) }
 
@@ -37,9 +36,5 @@ export default defineEventHandler(async (event) => {
     .flatMap(i => parseDecisionsLog(i.body, i.number))
     .sort((a, b) => b.date.localeCompare(a.date))
 
-  const openQuestions = (questions.data ?? [])
-    .filter(i => !i.pull_request)
-    .map(i => ({ number: i.number, title: i.title, url: i.html_url }))
-
-  return { data: { decisions, openQuestions }, error, readAt: ghReadAt(event, error) } // #5781
+  return { data: { decisions }, error, readAt: ghReadAt(event, error) } // #5781
 })

@@ -107,6 +107,7 @@ const FIXTURES: Record<string, unknown> = {
   '/api/status/decisions': {
     data: {
       decisions: [{ date: '2026-11-10', epic: 3763, decision: 'Cards over tabs', why: 'Fewer taps', rejected: 'Keep tabs' }],
+      // An old server answer (during a deploy) still carries openQuestions: the page must not show them (#5790).
       openQuestions: [{ number: 99, title: 'Pick a colour', url: 'https://gh/99' }]
     },
     error: null
@@ -203,6 +204,7 @@ describe('apps dashboard page server render', () => {
     expect(html).toContain('data-href="/api/status/login/velo?key=pr77"')
     expect(html).toContain('<reply>pr:77</reply>')
     expect(html).toContain('href="https://github.com/FriendlyInternet/nuxt-crouton/pull/77"')
+    expect(html).toMatch(/GitHub read at \d\d:\d\d · [^<]*with problems<\/p><p class="text-xs text-dimmed">GitHub was slow</) // totest's read line, via olderReadAt
   })
 
   // covers: T4 (#3045)
@@ -214,26 +216,11 @@ describe('apps dashboard page server render', () => {
     expect(html).not.toContain('<reply>pr:78</reply>')
   })
 
-  it('To test tab: app filter, groups with staging link, waiting vs merged badge, sign-in only when the item has an app', async () => {
+  // covers: T3 (#5790)
+  it('Decisions + Changelog tabs: no "Waiting on you" card, decision row (closed), changelog rows', async () => {
     const html = visible(await renderPage())
-    expect(html).toContain('data-c="All"')
-    expect(html).toContain('data-c="general"')
-    expect(html).not.toContain('data-c="GitHub was slow"') // no amber box for the endpoint's error (#5782)
-    expect(html).toMatch(/GitHub read at \d\d:\d\d · [^<]*with problems<\/p><p class="text-xs text-dimmed">GitHub was slow</) // the line says it
-    expect(html).toContain('Waiting for you')
-    expect(html).toContain('Merged')
-    expect(html).toContain('2026-11-14') // mergedAt shown
-    expect(html).toContain('What changed')
-    expect(html).toContain('How to check')
-    expect(html).toContain('<reply>issue:11</reply>')
-    // General item (no app) has no sign-in button: the only login links are app ones.
-    expect(html).not.toContain('/api/status/login/null')
-  })
-
-  it('Decisions + Changelog tabs: open questions, decision row (closed), changelog rows', async () => {
-    const html = visible(await renderPage())
-    expect(html).toContain('Waiting on you (1)')
-    expect(html).toContain('Pick a colour')
+    expect(html).not.toContain('Waiting on you')
+    expect(html).not.toContain('Pick a colour')
     expect(html).toContain('Cards over tabs')
     expect(html).toContain('aria-expanded="false"')
     expect(html).not.toContain('Fewer taps') // detail only after a tap
@@ -253,13 +240,14 @@ describe('apps dashboard page server render', () => {
     expect(html).not.toContain('data-c="Pipeline"') // the chips count only shown rows
   })
 
+  // covers: T2 (#5790)
   it('loading and empty states', async () => {
     const loading = visible(await renderPage(pagePath, {}, 'pending'))
-    expect(loading.match(/Loading…/g)?.length).toBe(7)
+    expect(loading.match(/Loading…/g)?.length).toBe(6)
     expect(loading).not.toContain('No apps found.')
     const empty = visible(await renderPage(pagePath, {}))
     expect(empty).toContain('No apps found.')
-    expect(empty).toContain('Nothing to test yet.')
+    expect(empty).not.toContain('Nothing to test yet.')
     expect(empty).toContain('No decisions yet.')
     expect(empty).toContain('No changes yet.')
     expect(empty).toContain('No clock jobs.')
@@ -268,10 +256,12 @@ describe('apps dashboard page server render', () => {
     expect(empty).not.toContain('data-c="All"') // no filter buttons without options
   })
 
-  // covers: T4
-  it('Clock tab: seven tabs ending in Pipeline and Map, a missed job listed before an ok one, badge words + run link', async () => {
+  // covers: T4; T2 (#5790)
+  it('Clock tab: six tabs ending in Pipeline and Map, a missed job listed before an ok one, badge words + run link', async () => {
     const html = visible(await renderPage())
-    expect(html.match(/data-tab="[^"]+"/g)).toEqual(['Apps', 'To test', 'Decisions', 'Changelog', 'Clock', 'Pipeline', 'Map'].map(t => `data-tab="${t}"`))
+    expect(html).not.toContain('data-tab="To test"')
+    expect(html).not.toContain('data-c="general"')
+    expect(html.match(/data-tab="[^"]+"/g)).toEqual(['Apps', 'Decisions', 'Changelog', 'Clock', 'Pipeline', 'Map'].map(t => `data-tab="${t}"`))
     expect(html.indexOf('>housekeeping<')).toBeGreaterThan(-1)
     expect(html.indexOf('>housekeeping<')).toBeLessThan(html.indexOf('>pipeline-metrics<'))
     expect(html).toContain('daily 06:00 UTC')
@@ -301,7 +291,7 @@ describe('apps dashboard page server render', () => {
   it('tabs: below sm only the selected tab (Apps, at first) shows its label; from sm all do', async () => {
     const html = visible(await renderPage())
     expect(html).toContain('data-tab="Apps" data-tab-label>') // empty class: label always shown
-    for (const t of ['To test', 'Decisions', 'Changelog', 'Clock', 'Pipeline', 'Map']) expect(html).toContain(`data-tab="${t}" data-tab-label="hidden sm:inline"`)
+    for (const t of ['Decisions', 'Changelog', 'Clock', 'Pipeline', 'Map']) expect(html).toContain(`data-tab="${t}" data-tab-label="hidden sm:inline"`)
   })
 
   // covers: T6 (#4349)
@@ -340,5 +330,14 @@ describe('apps dashboard page server render', () => {
     expect(html).not.toContain('Map parked')
     expect(html).not.toContain('Map other issue')
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
+  })
+
+  // covers: T9 (#5777)
+  it('Map tab: a "Show parked" switch (off at first) and a "Running now" button over the canvas', async () => {
+    const html = visible(await renderPage())
+    expect(html).toContain('data-c="Show parked"')
+    expect(html).toMatch(/<button data-c="Running now"[^>]*class="absolute bottom-3 left-3 z-10"/)
+    expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
+    expect(html).not.toContain('Map parked')
   })
 })

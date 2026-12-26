@@ -1,17 +1,16 @@
 <script setup lang="ts">
-// The dashboard: Apps · To test · Decisions · Changelog · Clock · Pipeline · Map. The page fetches and owns the filter
+// The dashboard: Apps · Decisions · Changelog · Clock · Pipeline · Map. The page fetches and owns the filter
 // state (so it survives switching tabs); each tab is its own component in components/dashboard/.
 import { sortClockRows } from '~/utils/dashboard'
 import { REREAD_MS, rereadDue } from '~/utils/inbox-core'
 import { loadFinishedAt, olderReadAt, tabRereadDue } from '~/utils/read-at'
 import type { ReadAtRecord } from '~~/shared/read-at'
-import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, MapViewNode, OpenQuestion, ToTestGroup, ToTestItem } from '~/utils/dashboard'
+import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, MapViewNode, ToTestItem } from '~/utils/dashboard'
 
 definePageMeta({ middleware: 'auth' })
 
 const TABS = [
   { label: 'Apps', slot: 'apps', icon: 'i-lucide-layout-grid' },
-  { label: 'To test', slot: 'to-test', icon: 'i-lucide-flask-conical' },
   { label: 'Decisions', slot: 'decisions', icon: 'i-lucide-scale' },
   { label: 'Changelog', slot: 'changelog', icon: 'i-lucide-list' },
   { label: 'Clock', slot: 'clock', icon: 'i-lucide-clock' },
@@ -28,7 +27,7 @@ const tabs = computed(() => TABS.map(t => ({
 
 // Each GitHub-backed endpoint also answers `readAt`: when GitHub was read (#5781), shown at the top of its tab.
 const { data: totest, status: totestStatus, refresh: refreshTotest } = await useFetch<{ data: ToTestItem[] | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/totest', { lazy: true })
-const { data: decisionsRes, status: decisionsStatus, refresh: refreshDecisions } = await useFetch<{ data: { decisions: Decision[], openQuestions: OpenQuestion[] } | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/decisions', { lazy: true })
+const { data: decisionsRes, status: decisionsStatus, refresh: refreshDecisions } = await useFetch<{ data: { decisions: Decision[] } | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/decisions', { lazy: true })
 const { data: changelogRes, status: changelogStatus, refresh: refreshChangelog } = await useFetch<{ data: ChangelogRow[] | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/changelog', { lazy: true })
 const { data: clockRes, status: clockStatus, refresh: refreshClock } = await useFetch<{ data: ClockRow[] | null, error: string | null, readAt?: ReadAtRecord | null }>('/api/status/clock', { lazy: true })
 
@@ -58,6 +57,7 @@ watch(visibility, (v) => {
 
 // --- Apps --- (`error` is GitHub's; `inboxError` is the inbox database's, #5781)
 const { data: appsRes, status: appsStatus, refresh: refreshApps } = await useFetch<{ data: AppRow[] | null, error: string | null, inboxError?: string | null, readAt?: ReadAtRecord | null }>('/api/status/apps', { lazy: true })
+const items = computed(() => totest.value?.data ?? [])
 // The Apps tab shows apps and what waits to be tested: one line for both reads, the older one.
 const appsReadAt = computed(() => olderReadAt(appsRes.value?.readAt, totest.value?.readAt))
 
@@ -71,7 +71,7 @@ const ENDPOINTS = {
   clock: { status: clockStatus, refresh: refreshClock }
 }
 type Endpoint = keyof typeof ENDPOINTS
-const TAB_ENDPOINTS: Record<string, Endpoint[]> = { 'apps': ['apps', 'totest'], 'to-test': ['totest'], 'decisions': ['decisions'], 'changelog': ['changelog'], 'clock': ['clock'] }
+const TAB_ENDPOINTS: Record<string, Endpoint[]> = { 'apps': ['apps', 'totest'], 'decisions': ['decisions'], 'changelog': ['changelog'], 'clock': ['clock'] }
 const loadedAt = reactive<Record<Endpoint, number | null>>({ apps: null, totest: null, decisions: null, changelog: null, clock: null })
 function noteLoaded(key: Endpoint) {
   const t = loadFinishedAt(ENDPOINTS[key].status.value, Date.now())
@@ -100,29 +100,16 @@ const appCards = computed(() => {
     .sort((a, b) => b.toTest.length - a.toTest.length || a.app.localeCompare(b.app))
 })
 
-// --- To test ---
-const appFilter = ref<string | null>(null)
-const items = computed(() => totest.value?.data ?? [])
-const apps = computed(() => [...new Set(items.value.map(i => i.app ?? 'general'))].sort())
-const groups = computed<ToTestGroup[]>(() => {
-  const by = new Map<string, ToTestItem[]>()
-  for (const i of items.value) {
-    const key = i.app ?? 'general'
-    if (appFilter.value && appFilter.value !== key) continue
-    by.set(key, [...(by.get(key) ?? []), i])
-  }
-  return [...by.entries()].map(([app, list]) => ({ app, list, stagingUrl: list.find(i => i.stagingUrl)?.stagingUrl ?? null }))
-})
-
 // --- Decisions ---
 const decisions = computed(() => decisionsRes.value?.data?.decisions ?? [])
-const openQuestions = computed(() => decisionsRes.value?.data?.openQuestions ?? [])
 const expanded = ref<string | null>(null)
 
 // --- Changelog ---
 const search = ref('')
 const areaFilter = ref<string | null>(null)
 const showChores = ref(false)
+// Map tab's "Show parked" (#5777): kept here because UTabs unmounts a hidden tab; for the visit only.
+const showParked = ref(false)
 const rows = computed(() => changelogRes.value?.data ?? [])
 // Chores are hidden unless "Show chores" is on; the area chips count only what is shown.
 const shownRows = computed(() => rows.value.filter(r => showChores.value || r.kind !== 'chore'))
@@ -143,11 +130,8 @@ const filteredRows = computed(() => {
       <template #apps>
         <DashboardAppsTab :error="appsRes?.inboxError" :pending="appsStatus === 'pending'" :cards="appCards" :read-at="appsReadAt" />
       </template>
-      <template #to-test>
-        <DashboardToTestTab v-model:filter="appFilter" :pending="totestStatus === 'pending'" :apps="apps" :groups="groups" :read-at="totest?.readAt" />
-      </template>
       <template #decisions>
-        <DashboardDecisionsTab v-model:expanded="expanded" :pending="decisionsStatus === 'pending'" :decisions="decisions" :open-questions="openQuestions" :read-at="decisionsRes?.readAt" />
+        <DashboardDecisionsTab v-model:expanded="expanded" :pending="decisionsStatus === 'pending'" :decisions="decisions" :read-at="decisionsRes?.readAt" />
       </template>
       <template #changelog>
         <DashboardChangelogTab v-model:search="search" v-model:area="areaFilter" v-model:show-chores="showChores" :pending="changelogStatus === 'pending'" :areas="areas" :rows="filteredRows" :read-at="changelogRes?.readAt" />
@@ -159,7 +143,7 @@ const filteredRows = computed(() => {
         <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :read-at="boardRes?.readAt" />
       </template>
       <template #map>
-        <DashboardMapTab :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
+        <DashboardMapTab v-model:show-parked="showParked" :error="mapRes?.error" :pending="mapStatus === 'pending'" :nodes="mapNodes" />
       </template>
     </UTabs>
   </UContainer>

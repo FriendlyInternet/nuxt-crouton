@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A ticket on the Map tab (#5749): the Pipeline card at the layout's fixed card size, with badges for
 // its status, a draft PR, its area and its chat. Vue Flow passes the node's `data` (built by mapLayout).
-// The handles only anchor the connector lines: not connectable, not visible.
+// The handles only anchor the connector lines: not connectable, not visible. A parked card is dimmed (#5777).
 import { Handle, Position } from '@vue-flow/core'
 import { CARD_H, CARD_W } from '~/utils/map-layout'
 import type { FlowNode } from '~/utils/map-layout'
@@ -16,7 +16,7 @@ const item = computed(() => ({ ...props.data, pkg: props.data.labels.area }))
 </script>
 
 <template>
-  <div :style="{ width: `${CARD_W}px`, height: `${CARD_H}px` }">
+  <div :class="{ 'opacity-60': data.parked }" :style="{ width: `${CARD_W}px`, height: `${CARD_H}px` }">
     <Handle type="target" :position="Position.Top" :connectable="false" class="opacity-0" />
     <DashboardPipelineCard :item="item" fill>
       <UBadge :color="data.labels.blocked ? 'error' : 'neutral'" variant="subtle" size="sm">{{ data.statusText }}</UBadge>

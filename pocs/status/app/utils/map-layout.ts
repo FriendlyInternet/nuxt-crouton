@@ -1,6 +1,8 @@
 // Pure layout for the Map tab (#5744): turns GET /api/status/map's nodes into Vue Flow nodes and
 // blocker→waiter edges. No Nuxt auto-imports and no @vue-flow import, so it unit-tests on its own.
 // Same input → same output: every sort is by issue number, nothing reads the clock.
+// Parked work (#5777) is hidden and counted; with `showParked` it is laid out as a second set below
+// the not-parked one (which does not move), each of its nodes marked `data.parked: true`.
 import type { MapViewNode } from './dashboard'
 import { stageLabel } from './pipeline-columns'
 
@@ -11,6 +13,9 @@ export const PAD = 16
 export const HEADER = 96
 /** A group always fits two cards side by side. */
 export const GROUP_MIN_W = 2 * CARD_W + GAP + 2 * PAD
+/** The waits-on line and its arrowhead: one mid slate that reads on light and dark (#5777). */
+export const EDGE_COLOR = '#94a3b8'
+export const EDGE_WIDTH = 2
 
 /** The node shape Vue Flow reads (kept local so the app needs no @vue-flow/core here). */
 export interface FlowNode {
@@ -21,7 +26,7 @@ export interface FlowNode {
   height?: number
   style?: { width: string, height: string }
   parentNode?: string
-  data: MapViewNode & { statusText: string }
+  data: MapViewNode & { statusText: string, parked?: true }
   draggable: false
   connectable: false
   selectable: false
@@ -31,7 +36,8 @@ export interface FlowEdge {
   id: string
   source: string
   target: string
-  markerEnd: { type: 'arrowclosed' }
+  style: { stroke: string, strokeWidth: number }
+  markerEnd: { type: 'arrowclosed', color: string }
 }
 
 type Counts = { parkedEpics: number, parkedTickets: number, other: number }
@@ -81,17 +87,21 @@ function isParked(n: MapViewNode, byNum: ByNum): boolean {
   return false
 }
 
-/** Splits the input into the shown nodes and the counts of the hidden ones. */
-function partition(input: MapViewNode[], byNum: ByNum): { shownNodes: MapViewNode[], counts: Counts } {
+/** Splits the input into the not-parked nodes, the parked work nodes and the counts of the hidden ones. */
+function partition(input: MapViewNode[], byNum: ByNum): { shownNodes: MapViewNode[], parkedNodes: MapViewNode[], counts: Counts } {
   const counts: Counts = { parkedEpics: 0, parkedTickets: 0, other: 0 }
   const shownNodes: MapViewNode[] = []
+  const parkedNodes: MapViewNode[] = []
   for (const n of input) {
     if (n.work === false) counts.other++
     else if (!isParked(n, byNum)) shownNodes.push(n)
-    else if (n.kind === 'epic') counts.parkedEpics++
-    else counts.parkedTickets++
+    else {
+      parkedNodes.push(n)
+      if (n.kind === 'epic') counts.parkedEpics++
+      else counts.parkedTickets++
+    }
   }
-  return { shownNodes, counts }
+  return { shownNodes, parkedNodes, counts }
 }
 
 /** True when walking effective parents from `num` comes back to a node already met. */
@@ -226,35 +236,61 @@ function buildEdges(shownNodes: MapViewNode[], shown: Set<number>): FlowEdge[] {
   for (const n of shownNodes) {
     const blockers = [...new Set(n.blockedBy)].filter(b => b !== n.number && shown.has(b))
     for (const b of blockers) {
-      edges.push({ id: `e-${b}-${n.number}`, source: String(b), target: String(n.number), markerEnd: { type: 'arrowclosed' } })
+      edges.push({
+        id: `e-${b}-${n.number}`,
+        source: String(b),
+        target: String(n.number),
+        style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH },
+        markerEnd: { type: 'arrowclosed', color: EDGE_COLOR }
+      })
     }
   }
   return edges.sort((a, b) => Number(a.id > b.id) - Number(a.id < b.id))
 }
 
-/** Lays out the whole map: which issues show, where every group and card goes, and the connectors. */
-export function mapLayout(input: MapViewNode[]): MapLayout {
-  const byNum: ByNum = new Map(input.map(n => [n.number, n]))
-  const { shownNodes, counts } = partition(input, byNum)
-  const shown = new Set(shownNodes.map(n => n.number))
-  const eff = effectiveParents(shownNodes, shown)
+/**
+ * Lays out one set of nodes from y0 down: top groups by band, then loose cards. A parent counts only
+ * when it is in the set (`setNums`); `shown` (the numbers on the map) only feeds the status text.
+ * Returns the next free y.
+ */
+function placeSet(byNum: ByNum, shown: Set<number>, setNodes: MapViewNode[], y0: number, out: FlowNode[]): number {
+  const setNums = new Set(setNodes.map(n => n.number))
+  const eff = effectiveParents(setNodes, setNums)
   const ctx: Ctx = { byNum, shown, children: childrenOf(eff), boxes: new Map() }
 
-  const top = shownNodes.map(n => n.number).filter(n => eff.get(n) == null)
+  const top = setNodes.map(n => n.number).filter(n => eff.get(n) == null)
   const topGroups = top.filter(n => isGroup(ctx, n))
   for (const g of topGroups) layoutGroup(ctx, g)
   topGroups.sort((a, b) => band(ctx, a) - band(ctx, b) || b - a)
   const topW = Math.max(0, ...topGroups.map(g => ctx.boxes.get(g)!.w))
 
-  const nodes: FlowNode[] = []
-  let y = 0
+  let y = y0
   for (const g of topGroups) {
-    emitGroup(ctx, nodes, { num: g, x: 0, y }, null, topW)
+    emitGroup(ctx, out, { num: g, x: 0, y }, null, topW)
     y += ctx.boxes.get(g)!.h + GAP
   }
   const loose: Placed[] = []
-  rows(top.filter(n => !isGroup(ctx, n)).sort(newestFirst), 0, y, loose)
-  for (const p of loose) nodes.push(makeNode(ctx, p.num, p, null))
+  y = rows(top.filter(n => !isGroup(ctx, n)).sort(newestFirst), 0, y, loose)
+  for (const p of loose) out.push(makeNode(ctx, p.num, p, null))
+  return y
+}
 
-  return { nodes, edges: buildEdges(shownNodes, shown), counts }
+/** Lays out the whole map: which issues show, where every group and card goes, and the connectors. */
+export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } = {}): MapLayout {
+  const byNum: ByNum = new Map(input.map(n => [n.number, n]))
+  const { shownNodes, parkedNodes, counts } = partition(input, byNum)
+  const on = opts.showParked === true
+  const onMap = on ? [...shownNodes, ...parkedNodes] : shownNodes
+  const shown = new Set(onMap.map(n => n.number))
+
+  const nodes: FlowNode[] = []
+  const y = placeSet(byNum, shown, shownNodes, 0, nodes)
+  if (on) {
+    const parked: FlowNode[] = []
+    placeSet(byNum, shown, parkedNodes, y + GAP, parked)
+    for (const n of parked) n.data.parked = true
+    nodes.push(...parked)
+  }
+
+  return { nodes, edges: buildEdges(onMap, shown), counts }
 }
