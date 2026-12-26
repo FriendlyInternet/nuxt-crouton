@@ -10,6 +10,7 @@ crouton packages — if a consuming app would break, this catches it.
 e2e/                         # the harness (Playwright) — NOT a workspace package
   playwright.config.ts       # config; targets a fixture, sets up projects + webServer
   helpers.ts                 # shared, non-test module (config, auth flow, manifest loader)
+  open-db.cjs                # openDb(fixtureDir): the fixture's local sqlite, waits up to 10 s for a lock (CJS so node:test can load it, #5789)
   auth.setup.ts              # 'setup' project: log in / register + create team, save state
   auth.smoke.spec.ts         # auth feature itself: logout/re-login, logged-out guard, team switch (logged-out guard uses /admin/<team> when the fixture has no collections)
   collection.smoke.spec.ts   # generic, manifest-driven list + CRUD checks
@@ -337,6 +338,9 @@ dev-only) — don't switch the fixtures to a production build. Matcher unit test
 `node --test scripts/lib/console-guard.test.mjs`.
 
 ## Gotchas
+- **Read the fixture database only through openDb** (helpers.ts / open-db.cjs). The dev
+  server writes the same sqlite file (journal mode delete), and a client without timeout
+  fails at once with SQLITE_BUSY, which ends an expect.poll (#5789).
 - **Module format:** repo root is CommonJS, and Playwright 1.57 transpiles
   config/specs to CJS — use `__dirname`/`join`, **not** `import.meta.url`
   (it forces ESM output → "exports is not defined").

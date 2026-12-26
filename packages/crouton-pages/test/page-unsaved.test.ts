@@ -10,9 +10,9 @@ import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import * as Y from 'yjs'
 import { tiptapToYFragment, yFragmentToTiptap } from '@fyit/crouton-collab/shared/tiptap-yjs'
-import { createPageUnder, pageLeaveHasChanges } from '../app/utils/page-unsaved'
+import { createPageUnder, emitsSaveAfterSubmit, ghostRowCleared, newPageHasChanges, pageLeaveHasChanges, submitForLeave } from '../app/utils/page-unsaved'
 import { canonicalTiptap, isLiveContentUnsaved, isPageSettingsUnsaved, listPageUnsavedChanges, PAGE_SETTINGS_FIELDS, PAGE_SETTINGS_LOCALE_FIELDS, PAGE_UNSAVED_FIELD_LABELS, pageUnsavedFieldLabelKey, pickPageSettings, restorePageSettings } from '../app/utils/page-unsaved'
-import { usePageRecord } from '../app/composables/usePageRecord'
+import { usePageRecord, PAGE_DEFAULTS } from '../app/composables/usePageRecord'
 import { savedForCompare } from '../app/utils/live-copy-html'
 import { isVersionAlreadySaved } from '../app/utils/page-restore'
 import { contentChanged } from '../server/utils/page-content-save'
@@ -641,8 +641,95 @@ describe('pageLeaveHasChanges — when leaving a page in the workspace asks (#57
     expect(pageLeaveHasChanges({ ...saved, contentUnsaved: true, coEditing: false })).toBe(true)
   })
 
-  it('a new page with a title typed does not ask', () => {
-    expect(pageLeaveHasChanges({ isNew: true, settingsUnsaved: true, contentUnsaved: true, coEditing: false })).toBe(false)
+  it('a new page asks only when it changed (#5775), whatever the saved-page flags say', () => {
+    const fresh = { isNew: true, settingsUnsaved: true, contentUnsaved: true, coEditing: false }
+    expect(pageLeaveHasChanges({ ...fresh, newPageChanged: false })).toBe(false)
+    expect(pageLeaveHasChanges({ ...fresh })).toBe(false)
+    expect(pageLeaveHasChanges({ ...fresh, newPageChanged: true })).toBe(true)
+    expect(pageLeaveHasChanges({ ...fresh, newPageChanged: true, coEditing: true })).toBe(true)
+  })
+})
+
+describe('newPageHasChanges — a new page counts once anything was typed (#5775 T1)', () => {
+  const untouched = (parentId: string | null = null) => ({ ...PAGE_DEFAULTS, parentId })
+  const leave = (state: Record<string, any>, baseline: ReturnType<typeof pickPageSettings>, coEditing: boolean) =>
+    pageLeaveHasChanges({ isNew: true, newPageChanged: newPageHasChanges(state, baseline), settingsUnsaved: false, contentUnsaved: false, coEditing })
+
+  it('(regression) an untouched new page does not ask, with or without a pre-filled parent', () => {
+    for (const parent of [null, 'parent-9']) {
+      const state = untouched(parent)
+      const baseline = pickPageSettings(state)
+      expect(leave(state, baseline, false)).toBe(false)
+      expect(leave(state, baseline, true)).toBe(false)
+    }
+  })
+
+  it('a title typed asks', () => {
+    const state: Record<string, any> = untouched()
+    const baseline = pickPageSettings(state)
+    state.translations = { en: { title: 'Hello' } }
+    expect(leave(state, baseline, false)).toBe(true)
+  })
+
+  it('only text typed asks, with co-editing and without', () => {
+    const state: Record<string, any> = untouched()
+    const baseline = pickPageSettings(state)
+    state.translations = { nl: { content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hoi' }] }] } } }
+    expect(leave(state, baseline, false)).toBe(true)
+    expect(leave(state, baseline, true)).toBe(true)
+  })
+
+  it('an empty TipTap doc (one empty paragraph) is no text', () => {
+    const state: Record<string, any> = untouched()
+    const baseline = pickPageSettings(state)
+    state.translations = { en: { content: { type: 'doc', content: [{ type: 'paragraph' }] } } }
+    expect(newPageHasChanges(state, baseline)).toBe(false)
+  })
+
+  it('a setting changed asks', () => {
+    const state: Record<string, any> = untouched()
+    const baseline = pickPageSettings(state)
+    state.visibility = 'private'
+    expect(newPageHasChanges(state, baseline)).toBe(true)
+  })
+})
+
+describe('emitsSaveAfterSubmit — the guard\'s save on a new page does not open it (#5775 T1)', () => {
+  it.each([
+    [true, true, false],
+    [false, true, true],
+    [true, false, true],
+    [false, false, true],
+  ])('fromLeaveGuard=%s isNew=%s → %s', (fromLeaveGuard, isNew, expected) => {
+    expect(emitsSaveAfterSubmit({ fromLeaveGuard, isNew })).toBe(expected)
+  })
+})
+
+describe('submitForLeave — the flag is set only while the guard\'s submit runs (#5775 T1)', () => {
+  it('true during submit, false after it resolves', async () => {
+    let flag = false
+    const seen: boolean[] = []
+    await submitForLeave({ setFlag: (v) => { flag = v }, submit: async () => { seen.push(flag) } })
+    expect(seen).toEqual([true])
+    expect(flag).toBe(false)
+  })
+
+  it('false after submit rejects', async () => {
+    let flag = false
+    await expect(submitForLeave({ setFlag: (v) => { flag = v }, submit: async () => { throw new Error('boom') } })).rejects.toThrow('boom')
+    expect(flag).toBe(false)
+  })
+})
+
+describe('ghostRowCleared — the grey row goes when create mode is left (#5775 T1)', () => {
+  it.each([
+    ['create', 'view', true],
+    ['create', 'edit', true],
+    ['create', 'create', false],
+    ['edit', 'view', false],
+    [undefined, 'create', false],
+  ])('%s → %s: %s', (prev, next, expected) => {
+    expect(ghostRowCleared(prev, next)).toBe(expected)
   })
 })
 

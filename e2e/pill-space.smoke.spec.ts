@@ -22,13 +22,11 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
-import { collectionUrl, config, ensureAuthed, TEAM_FILE, FIXTURE } from './helpers'
+import { collectionUrl, config, ensureAuthed, openDb, TEAM_FILE, FIXTURE } from './helpers'
 
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1280, height: 844 }
 const FIXTURE_DIR = join(__dirname, '..', 'fixtures', FIXTURE)
-const DB_FILE = join(FIXTURE_DIR, '.data', 'db', 'sqlite.db')
 
 function teamSlug(): string {
   return JSON.parse(readFileSync(TEAM_FILE, 'utf8')).slug
@@ -36,15 +34,6 @@ function teamSlug(): string {
 
 function headers(base: string) {
   return { Origin: base, Referer: `${base}/` }
-}
-
-/** A libsql client on the fixture's local db (resolved from the fixture, like the app does). */
-function openDb(): any {
-  const req = createRequire(join(FIXTURE_DIR, 'package.json'))
-  let mod: any
-  try { mod = req('@libsql/client') }
-  catch { mod = createRequire(__filename)('@libsql/client') }
-  return mod.createClient({ url: `file:${DB_FILE}` })
 }
 
 async function teamId(page: Page, base: string, slug: string): Promise<string> {
@@ -237,7 +226,7 @@ if (FIXTURE === 'minimal') test.describe('pill space (minimal)', () => {
   // covers: T3
   test('/super-admin scrolls the page; last child clears the pill', async ({ page }) => {
     test.setTimeout(240000)
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     await db.execute({ sql: 'update user set superAdmin = 1 where email = ?', args: [config.testUser.email] })
     try {
       await page.setViewportSize(PHONE)
@@ -273,7 +262,7 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
     const page = await browser.newPage()
     await ensureAuthed(page, baseURL || 'http://localhost:3000')
     await page.close()
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     try {
       const { teamId: t, userId: u, now } = await seedContext(db)
       for (let n = 1; n <= 40; n++) {
@@ -288,7 +277,7 @@ if (FIXTURE === 'with-assets') test.describe('pill space (with-assets)', () => {
   })
 
   test.afterAll(() => {
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     return db.execute(`delete from crouton_assets where id like 'pill-seed-%'`).finally(() => db.close())
   })
 
@@ -324,7 +313,7 @@ if (FIXTURE === 'with-pages') test.describe('pill space (with-pages)', () => {
     const page = await browser.newPage()
     await ensureAuthed(page, baseURL || 'http://localhost:3000')
     await page.close()
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     try {
       const { teamId: t, userId: u, now } = await seedContext(db)
       for (let n = 1; n <= 30; n++) {
@@ -341,7 +330,7 @@ if (FIXTURE === 'with-pages') test.describe('pill space (with-pages)', () => {
   })
 
   test.afterAll(() => {
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     return db.execute(`delete from pages_pages where id like 'pill-seed-%'`).finally(() => db.close())
   })
 

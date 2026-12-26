@@ -33,9 +33,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
-import { collectionUrl, config, ensureAuthed, surfaceUrl, TEAM_FILE, FIXTURE } from './helpers'
+import { collectionUrl, config, ensureAuthed, openDb, surfaceUrl, TEAM_FILE, FIXTURE } from './helpers'
 
+/** The fixture's root; openDb reads its local sqlite file (with-pages seeds a page there). */
+const FIXTURE_DIR = join(__dirname, '..', 'fixtures', FIXTURE)
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1280, height: 844 }
 
@@ -464,16 +465,6 @@ if (FIXTURE === 'minimal') test.describe('document scroll (minimal)', () => {
   })
 })
 
-/** The fixture's local sqlite file (with-pages seeds a page there, as pill-on-top does). */
-function openDb(): any {
-  const dir = join(__dirname, '..', 'fixtures', FIXTURE)
-  const req = createRequire(join(dir, 'package.json'))
-  let mod: any
-  try { mod = req('@libsql/client') }
-  catch { mod = createRequire(__filename)('@libsql/client') }
-  return mod.createClient({ url: `file:${join(dir, '.data', 'db', 'sqlite.db')}` })
-}
-
 const FRAME_SEED = 'frame-fill-seed'
 
 if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () => {
@@ -481,7 +472,7 @@ if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () =
     const page = await browser.newPage()
     await ensureAuthed(page, baseURL || 'http://localhost:3000')
     await page.close()
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     try {
       const team = await db.execute({ sql: 'select id from organization where slug = ?', args: [teamSlug()] })
       const user = await db.execute({ sql: 'select id from user where email = ?', args: [config.testUser.email] })
@@ -501,7 +492,7 @@ if (FIXTURE === 'with-pages') test.describe('document scroll (with-pages)', () =
   })
 
   test.afterAll(() => {
-    const db = openDb()
+    const db = openDb(FIXTURE_DIR)
     return db.execute({ sql: 'delete from pages_pages where id = ?', args: [FRAME_SEED] }).finally(() => db.close())
   })
 
