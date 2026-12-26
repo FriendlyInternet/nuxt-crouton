@@ -45,5 +45,6 @@ export default defineEventHandler(async (event) => {
   }
   const env = (event?.context as { cloudflare?: { env?: Record<string, unknown> } } | undefined)?.cloudflare?.env
   rows.push(cardsSyncStatus(record, now, env?.CLOCK_ENABLED === '1'))
-  return { data: rows, error: firstError }
+  // When the GitHub reads behind these rows were made (#5781); the KV row is not a GitHub read.
+  return { data: rows, error: firstError, readAt: ghReadAt(event, firstError) }
 })

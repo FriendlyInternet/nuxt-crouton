@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ghGet, isOwnerSession } from '../server/utils/github-core'
+import { ghGet, isOwnerSession, readAtFromReads } from '../server/utils/github-core'
 
 describe('ghGet', () => {
   it('errors without a token and never calls fetch', async () => {
@@ -27,5 +27,33 @@ describe('isOwnerSession', () => {
     expect(isOwnerSession(null, 'a@b.c')).toBe(false)
     expect(isOwnerSession({ user: { email: 'x@b.c' } }, 'a@b.c')).toBe(false)
     expect(isOwnerSession({ user: { email: '' } }, '')).toBe(false)
+  })
+})
+
+describe('readAtFromReads (#5781)', () => {
+  const NOW = '2026-12-26T12:00:00.000Z'
+  // covers: T1
+  it('all reads ok → the oldest read time, no problems', () => {
+    expect(readAtFromReads([
+      { fetchedAt: '2026-12-26T11:58:00.000Z', ok: true },
+      { fetchedAt: '2026-12-26T11:55:00.000Z', ok: true },
+      { fetchedAt: '2026-12-26T11:59:00.000Z', ok: true }
+    ], null, NOW)).toEqual({ at: '2026-12-26T11:55:00.000Z', ok: true, problems: null, lastOkAt: '2026-12-26T11:55:00.000Z' })
+  })
+  // covers: T1
+  it('some reads failed → the oldest ok read time, ok, with the problem', () => {
+    expect(readAtFromReads([
+      { fetchedAt: '2026-12-26T11:50:00.000Z', ok: false },
+      { fetchedAt: '2026-12-26T11:57:00.000Z', ok: true }
+    ], 'GitHub 500', NOW)).toEqual({ at: '2026-12-26T11:57:00.000Z', ok: true, problems: 'GitHub 500', lastOkAt: '2026-12-26T11:57:00.000Z' })
+  })
+  // covers: T1
+  it('no read ok → not ok, now, no last ok time', () => {
+    expect(readAtFromReads([{ fetchedAt: '2026-12-26T11:50:00.000Z', ok: false }], 'GitHub 403', NOW))
+      .toEqual({ at: NOW, ok: false, problems: 'GitHub 403', lastOkAt: null })
+  })
+  // covers: T1
+  it('no reads at all → not ok', () => {
+    expect(readAtFromReads([], null, NOW)).toEqual({ at: NOW, ok: false, problems: null, lastOkAt: null })
   })
 })

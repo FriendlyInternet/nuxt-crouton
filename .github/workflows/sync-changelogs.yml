@@ -70,6 +70,9 @@ jobs:
           bash ../scripts/data-pr.sh start changelog
 
       - name: Run changelog sync
+        id: sync
+        # so the data PR still ships what was fetched; the last step ends the job red (#5756)
+        continue-on-error: true
         run: npx tsx scripts/sync-changelogs.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,6 +89,13 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           bash ../scripts/data-pr.sh publish changelog "chore(docs): sync changelog releases" data/changelog-releases.json
+
+      # The sync reported a fault behind continue-on-error: the data PR still shipped, now say so (#5756).
+      - name: End red when the changelog sync reported a fault
+        if: always() && steps.sync.outcome == 'failure'
+        run: |
+          echo "::error::The changelog sync reported a fault (every package or every AI summary failed) — see the 'Run changelog sync' step."
+          exit 1
       - name: Save GitHub call count
         if: always() && env.GH_WAIT_REAL != '' && hashFiles('.github/actions/gh-wait/save/action.yml') != ''
         continue-on-error: true # the call count is a record, never a reason to fail the job (#4776)

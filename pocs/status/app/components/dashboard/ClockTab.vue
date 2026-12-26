@@ -4,8 +4,10 @@
 // Rows arrive sorted (red first) from the page.
 import { ownerTime } from '~/utils/dashboard'
 import type { ClockRow } from '~/utils/dashboard'
+import type { ReadAtRecord } from '~~/shared/read-at'
 
-defineProps<{ error?: string | null, pending: boolean, rows: ClockRow[] }>()
+// `readAt` = when GitHub was read (ReadAt.vue); a GitHub error shows in that line, not as a box.
+defineProps<{ pending: boolean, rows: ClockRow[], readAt?: ReadAtRecord | null }>()
 
 const BADGE: Record<ClockRow['state'], { label: string, color: 'success' | 'info' | 'neutral' | 'error' }> = {
   'ok': { label: 'ran', color: 'success' },
@@ -24,7 +26,8 @@ const toggle = (workflow: string) => { open.value = { ...open.value, [workflow]:
 
 <template>
   <div class="space-y-4 py-4">
-    <DashboardLoadState :error="error" :pending="pending" :empty="rows.length ? null : 'No clock jobs.'" />
+    <ReadAt :read-at="readAt" />
+    <DashboardLoadState :pending="pending" :empty="rows.length ? null : 'No clock jobs.'" />
 
     <ul v-if="rows.length" class="divide-y divide-default rounded-lg border border-default">
       <li v-for="r in rows" :key="r.workflow">

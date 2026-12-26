@@ -101,7 +101,8 @@ const FIXTURES: Record<string, unknown> = {
       { kind: 'pr', number: 12, title: 'Velo merged PR', url: 'https://gh/12', app: 'velo', what: '', steps: [], to: '', stagingUrl: null, mergedAt: '2026-11-14T08:00:00Z' },
       { kind: 'pr', number: 13, title: 'General merged PR', url: 'https://gh/13', app: null, what: 'Docs', steps: [], to: '', stagingUrl: null, mergedAt: null }
     ],
-    error: 'GitHub was slow'
+    error: 'GitHub was slow',
+    readAt: { at: TODAY_ISO, ok: true, problems: 'GitHub was slow', lastOkAt: TODAY_ISO }
   },
   '/api/status/decisions': {
     data: {
@@ -178,6 +179,7 @@ async function renderPage(path = pagePath, fixtures = FIXTURES, status = 'succes
   app.component('ReplyButtons', replyButtons)
   app.component('CroutonKanban', kanbanStub)
   app.component('CroutonFlow', flowStub)
+  app.component('ReadAt', await compile(resolve(appDir, 'components/ReadAt.vue')))
   for (const f of readdirSync(dashboardDir).filter(f => f.endsWith('.vue'))) {
     app.component(`Dashboard${basename(f, '.vue')}`, await compile(join(dashboardDir, f)))
   }
@@ -216,7 +218,8 @@ describe('apps dashboard page server render', () => {
     const html = visible(await renderPage())
     expect(html).toContain('data-c="All"')
     expect(html).toContain('data-c="general"')
-    expect(html).toContain('data-c="GitHub was slow"') // the endpoint's error shows
+    expect(html).not.toContain('data-c="GitHub was slow"') // no amber box for the endpoint's error (#5782)
+    expect(html).toMatch(/GitHub read at \d\d:\d\d · [^<]*with problems<\/p><p class="text-xs text-dimmed">GitHub was slow</) // the line says it
     expect(html).toContain('Waiting for you')
     expect(html).toContain('Merged')
     expect(html).toContain('2026-11-14') // mergedAt shown
