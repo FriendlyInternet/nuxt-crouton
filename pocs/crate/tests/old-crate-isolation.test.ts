@@ -8,20 +8,9 @@ const wranglerText = readFileSync(`${root}wrangler.jsonc`, 'utf8')
 const pkg = JSON.parse(readFileSync(`${root}package.json`, 'utf8')) as { scripts: Record<string, string> }
 
 // JSONC → JSON: drop // comments outside strings (urls contain "//" inside strings).
+// One regex pass: a string literal is kept as-is, a // comment is dropped; then trailing commas go.
 function parseJsonc(text: string) {
-  let out = ''
-  let inStr = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!
-    if (inStr) {
-      out += c
-      if (c === '\\') out += text[++i] ?? ''
-      else if (c === '"') inStr = false
-    }
-    else if (c === '"') { inStr = true; out += c }
-    else if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; out += '\n' }
-    else out += c
-  }
+  const out = text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, m => (m.startsWith('"') ? m : ''))
   return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'))
 }
 const wrangler = parseJsonc(wranglerText)
