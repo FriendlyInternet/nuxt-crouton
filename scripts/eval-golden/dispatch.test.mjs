@@ -99,7 +99,7 @@ test('summary: one FAIL row makes it red, and the CLI exits 1', () => {
 
   const dir = tmp()
   verdicts.forEach((v) => write(join(dir, `verdict-${v.task}-1`, 'verdict.json'), JSON.stringify(v)))
-  const r = cli(['summary', '--dir', dir, '--matrix', JSON.stringify({ include: M3 }), '--model', 'm', '--tier', 'build', '--out', join(dir, 's.json')], { env: { ...process.env, GITHUB_STEP_SUMMARY: join(dir, 'sum.md') } })
+  const r = cli(['summary', '--dir', dir, '--matrix', JSON.stringify({ include: M3 }), '--model', 'm', '--candidate', 'build', '--out', join(dir, 's.json')], { env: { ...process.env, GITHUB_STEP_SUMMARY: join(dir, 'sum.md') } })
   assert.equal(r.status, 1)
   assert.match(readFileSync(join(dir, 'sum.md'), 'utf8'), /\| small-crud \| 1 \| ❌ FAIL \| x \|/)
   assert.equal(JSON.parse(readFileSync(join(dir, 's.json'), 'utf8')).failed, true)
@@ -226,10 +226,67 @@ test('row CLI writes row.json from the files the work job leaves', () => {
   const d = tmp()
   write(join(d, 'seconds'), '42\n')
   write(join(d, 'usage.txt'), 'usage={"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"turns":0}\n')
-  const r = cli(['row', '--task', 'scaffold', '--run', '1', '--seconds-file', join(d, 'seconds'), '--usage-file', join(d, 'usage.txt'), '--model-ran', 'true', '--model', 'm', '--tier', 'build', '--out', join(d, 'out/row.json')])
+  const r = cli(['row', '--task', 'scaffold', '--run', '1', '--seconds-file', join(d, 'seconds'), '--usage-file', join(d, 'usage.txt'), '--model-ran', 'true', '--model', 'm', '--candidate', 'build', '--out', join(d, 'out/row.json')])
   assert.equal(r.status, 0, r.stderr)
   const row = JSON.parse(readFileSync(join(d, 'out/row.json'), 'utf8'))
   assert.equal(row.seconds, 42)
   assert.equal(row.tokens, NOT_REPORTED)
   assert.equal(row.modelRan, true)
+})
+
+// #5791 T5 — every row records the candidate and the pi version that ran (or null when pi never ran).
+test('row: pi-version text is trimmed and stored with the candidate', () => {
+  const r = rowRecord({ task: 'scaffold', run: 1, seconds: 1, usageText: '', modelRan: true, model: 'm', candidate: 'haiku-5-5', piVersionText: '1.11.0\n' })
+  assert.equal(r.pi_version, '1.11.0')
+  assert.equal(r.candidate, 'haiku-5-5')
+  assert.equal('tier' in r, false)
+})
+
+test('row: no pi-version text → pi_version null, never a guessed version', () => {
+  assert.equal(rowRecord({ task: 't', run: 1, modelRan: false, candidate: 'build' }).pi_version, null)
+  assert.equal(rowRecord({ task: 't', run: 1, modelRan: false, candidate: 'build', piVersionText: '  \n' }).pi_version, null)
+})
+
+test('row: a failed pi run (modelRan true) keeps the recorded version', () => {
+  const r = rowRecord({ task: 't', run: 1, modelRan: true, usageText: '', candidate: 'build', piVersionText: '1.11.0' })
+  assert.equal(r.modelRan, true)
+  assert.equal(r.pi_version, '1.11.0')
+})
+
+test('row CLI writes candidate and pi_version from --candidate and --pi-version-file', () => {
+  const d = tmp()
+  write(join(d, 'pi-version'), '1.11.0\n')
+  const base = ['row', '--task', 'scaffold', '--run', '1', '--model-ran', 'true', '--model', 'm', '--candidate', 'haiku-5-5']
+  const r = cli([...base, '--pi-version-file', join(d, 'pi-version'), '--out', join(d, 'a/row.json')])
+  assert.equal(r.status, 0, r.stderr)
+  const row = JSON.parse(readFileSync(join(d, 'a/row.json'), 'utf8'))
+  assert.equal(row.candidate, 'haiku-5-5')
+  assert.equal(row.pi_version, '1.11.0')
+  // skip_model: the record step never ran, so the file is absent → null
+  const r2 = cli([...base, '--pi-version-file', join(d, 'absent'), '--out', join(d, 'b/row.json')])
+  assert.equal(r2.status, 0, r2.stderr)
+  assert.equal(JSON.parse(readFileSync(join(d, 'b/row.json'), 'utf8')).pi_version, null)
+})
+
+// #5791 T6 — the summary names the candidate and the pi version(s).
+test('summary: header names the candidate and pi version; every row carries both', () => {
+  const matrix = buildMatrix({ task: 'scaffold', runs: 2 })
+  const rows = [1, 2].map((run) => rowRecord({ task: 'scaffold', run, seconds: 5, usageText: '', modelRan: true, model: 'claude-haiku-5-5', candidate: 'haiku-5-5', piVersionText: '1.11.0\n' }))
+  const s = summarize({ matrix, verdicts: [pass('scaffold', 1), pass('scaffold', 2)], rows, model: 'claude-haiku-5-5', candidate: 'haiku-5-5' })
+  assert.match(s.table, /candidate `haiku-5-5`/)
+  assert.match(s.table, /pi 1\.11\.0/)
+  assert.equal(s.json.candidate, 'haiku-5-5')
+  assert.deepEqual(s.json.pi_versions, ['1.11.0'])
+  for (const r of s.json.rows) {
+    assert.equal(r.candidate, 'haiku-5-5')
+    assert.equal(r.pi_version, '1.11.0')
+  }
+})
+
+test('summary: all-null pi versions read "pi not run"', () => {
+  const rows = M3.map((e) => rowRecord({ task: e.task, run: 1, modelRan: false, candidate: 'build' }))
+  const s = summarize({ matrix: M3, verdicts: [], rows, model: 'm', candidate: 'build' })
+  assert.match(s.table, /pi not run/)
+  assert.deepEqual(s.json.pi_versions, [])
+  assert.ok(s.json.rows.every((r) => r.pi_version === null && r.candidate === 'build'))
 })

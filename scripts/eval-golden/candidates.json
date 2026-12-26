@@ -1,0 +1,10 @@
+[
+  { "id": "build", "provider": "claude-bridge", "tier": "build" },
+  { "id": "light", "provider": "claude-bridge", "tier": "light" },
+  { "id": "default", "provider": "claude-bridge", "tier": "default" },
+  { "id": "hard", "provider": "claude-bridge", "tier": "hard" },
+  { "id": "review", "provider": "claude-bridge", "tier": "review" },
+  { "id": "plan", "provider": "claude-bridge", "tier": "plan" },
+  { "id": "decompose", "provider": "claude-bridge", "tier": "decompose" },
+  { "id": "haiku-5-5", "provider": "claude-bridge", "model": "claude-haiku-5-5" }
+]

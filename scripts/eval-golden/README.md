@@ -64,7 +64,7 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
 |---|---|---|
 | `task` | `all`, `reports-only`, `small-crud`, `scaffold` | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
-| `tier` | a tier from `.claude/pipeline-models.json` (resolved by `scripts/resolve-pipeline-model.mjs`; no model name in the workflow) | `build` |
+| `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model); pi is pinned to `1.11.0` for this workflow only | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
 
 **Jobs** (the decisions live in `dispatch.mjs`, tested by `dispatch.test.mjs`)
@@ -87,8 +87,9 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
    `run.mjs --dry-run` with the model's own fixture as `--fixture-dir`. A missing upload
    is FAIL `no upload`.
 4. `summary` — one table in the run summary and `eval-golden-summary.json` (task, run,
-   verdict, reason, seconds, tokens, model, tier). Red on any FAIL, or when the number of
-   scored rows differs from the matrix.
+   verdict, reason, seconds, tokens, model, candidate, pi_version); the header names the model,
+   the candidate and the pi version (`not run` when pi was skipped). Red on any FAIL, or when
+   the number of scored rows differs from the matrix.
 
 `--dry-run` on purpose: nothing is written to the ledger (that would need a write token);
 rows can be added from the summary artifact later.
@@ -102,7 +103,7 @@ rows can be added from the summary artifact later.
   `model: haiku`. pi-subagents discovers project agents under `.pi/agents` (which does not
   exist), not `.claude/agents`, so pi cannot start that agent by name. Whether Claude Code
   under claude-bridge starts its own Haiku subagent is not known; the redacted pi session
-  upload shows it. The table names the **tier's** model as the one being measured.
+  upload shows it. The table names the **candidate's** model as the one being measured.
 
 ## Tests
 
