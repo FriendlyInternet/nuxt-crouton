@@ -170,4 +170,5 @@ No script removes these.
 - **`security` and `sec:critical`, `sec:high`, `sec:medium`, `sec:low`: security findings.** Added by the red-team agent or by hand. No script found that acts on them. Why: no reason found. (labels.yml)
 - **`a11y` and `frontend`: review findings.** Added by those agents or by hand. No script found that acts on them. Why: no reason found. (labels.yml)
 - **`initiative`: a group of epics.** Added by hand. Read by the epic digest. Why: no reason found. (epic-digest/gather.mjs)
+- **`initiative:*` (nine labels, one per goal): sorts epics by goal.** Added by hand, on issues only. Nothing acts on it yet. Why: so epics can be grouped by the goal they serve (#5802). (labels.yml)
 - **`spike`, `needs-triage`, `deps`: planning tags.** Added by hand. No script found that acts on them. Why: no reason found. (labels.yml)

@@ -49,6 +49,36 @@ test('check-log starts no pipeline workflow (#5334)', () => {
   assert.doesNotMatch(cases, /check-log\)/)
 })
 
+// covers: T3
+test('adding an initiative:* label starts no work (#5803)', () => {
+  const dir = new URL('../.github/workflows/', import.meta.url)
+  const onLabeled = readdirSync(dir).filter(f => f.endsWith('.yml')).filter((f) => {
+    const src = read(f)
+    // the `issues:` trigger under `on:` — a bare key (a permissions entry carries a value)
+    const m = src.match(/\n  issues:[ \t]*\n((?:    .*\n|\s*\n)*)/)
+    return !!m && /\btypes:\s*\[[^\]]*(?<!un)labeled\b/.test(m[1])
+  }).sort()
+  assert.deepEqual(onLabeled, ['label-router.yml'])
+
+  const cond = jobIf(read('label-router.yml'), 'route')
+  assert.doesNotMatch(cond, /startsWith/)
+  assert.doesNotMatch(cond, /initiative/)
+
+  const names = readFileSync(new URL('../.github/labels.yml', import.meta.url), 'utf8')
+    .split('\n')
+    .map(l => l.match(/^-\s*name:\s*["']?(.+?)["']?\s*$/))
+    .filter(Boolean)
+    .map(m => m[1])
+    .filter(n => n.startsWith('initiative:'))
+  assert.ok(names.length >= 9, `only ${names.length} initiative:* labels found in labels.yml`)
+  const botList = JSON.parse((cond.match(/fromJSON\('(\[[^\]]*\])'\)/) || [, '[]'])[1])
+  assert.ok(botList.length > 0, 'the bot-only label list was parsed')
+  for (const n of names) {
+    assert.ok(!labelTriggers(cond).includes(n), `${n} is a route trigger`)
+    assert.ok(!botList.includes(n), `${n} is in the bot-only route list`)
+  }
+})
+
 const GONE = 'delegate-' + 'hard'
 test('a label named like the retired hard lane starts no run', () => {
   for (const f of ['work-issue-pidev.yml', 'decompose-on-issue-pidev.yml', 'label-router.yml']) {
