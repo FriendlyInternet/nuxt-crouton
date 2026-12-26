@@ -1,13 +1,13 @@
 // scaffold-app.ts — Generate a complete crouton app scaffold
 import { randomBytes } from 'node:crypto'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync, readFileSync } from 'node:fs'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import consola from 'consola'
 import { readCatalogVersions } from './catalog-versions.ts'
 import { findModuleKey, loadModules } from './module-registry.ts'
-import { isCroutonMonorepo } from './utils/manifest-loader.ts'
+import { findPackagesDir, isCroutonMonorepo } from './utils/manifest-loader.ts'
 import { inspectPreservedConfig } from './utils/preserved-config.ts'
 import { authSchemaBlock } from './utils/update-schema-index.ts'
 
@@ -136,6 +136,8 @@ interface ScaffoldVars {
   site: boolean
   /** `--site` inside this repo (#5770): Claude's page tools behind sign-in, live sync, smoke reads. */
   claudeTools: boolean
+  /** Inside this repo, the app lands at apps/<x> or pocs/<x> (#5792): cf:deploy/cf:staging go through ../../scripts/deploy-order.mjs. */
+  deployOrder: boolean
   /** `--site` owner (#5192): written to `.env` as `CROUTON_OWNER_EMAIL`. */
   ownerEmail?: string
   /** A preserved config's collection sets `seed` — the generated seed.ts imports drizzle-seed (#4377). */
@@ -189,18 +191,10 @@ function tmplPackageJson(vars: ScaffoldVars): string {
     postinstall: 'nuxt prepare 2>/dev/null || true'
   }
   if (vars.cf) {
-    // Cloudflare Workers (static assets) deploy — the crouton standard.
-    // Each deploy: build → deploy (auto-provisions id-less D1/KV on first run) →
-    // sync ids back into wrangler.jsonc → remote D1 migrate. See `crouton deploy`.
-    scripts['cf:deploy'] = `NITRO_PRESET=cloudflare_module nuxt build && npx wrangler --cwd .output deploy && node scripts/sync-wrangler-ids.mjs && npx wrangler d1 migrations apply ${vars.name}-db --remote`
-    // Staging = its OWN isolated, auto-provisioned env. The env block is dropped
-    // from the generated .output config (nitro#3429), so re-inject it post-build,
-    // and again after sync so the migrate command sees the provisioned ids.
-    // NB: the migrate step must NOT pass --config .output/server/wrangler.json —
-    // wrangler resolves migrations_dir relative to the config dir, doubling
-    // `server/server/…` → "No migrations present" (#138). Drop --config so it
-    // resolves from the app-root source config (where the synced ids live).
-    scripts['cf:staging'] = `NUXT_PUBLIC_CROUTON_REVIEW=true NITRO_PRESET=cloudflare_module nuxt build && node scripts/inject-wrangler-env.mjs && npx wrangler deploy --config .output/server/wrangler.json --env staging && node scripts/sync-wrangler-ids.mjs && node scripts/inject-wrangler-env.mjs && npx wrangler d1 migrations apply ${vars.name}-staging-db --env staging --remote`
+    // Cloudflare Workers (static assets) deploy — the crouton standard. See `crouton deploy`.
+    const deploy = cfDeployScripts(vars.name, vars.deployOrder)
+    scripts['cf:deploy'] = deploy.prod
+    scripts['cf:staging'] = deploy.staging
     scripts['sync:ids'] = 'node scripts/sync-wrangler-ids.mjs'
     scripts['db:generate'] = 'drizzle-kit generate'
     scripts['db:migrate'] = `npx wrangler d1 migrations apply ${vars.name}-db --local`
@@ -748,18 +742,46 @@ export const passkeyClient = () => ({
 
 // ─── Main scaffold function ──────────────────────────────────────
 
+// cf:deploy (prod) and cf:staging. Inside this repo, apps/ and pocs/ go through
+// scripts/deploy-order.mjs (#5792): build → sync ids → migrate first when the db exists,
+// else deploy (auto-provision) → re-sync → migrate. Elsewhere build → deploy → sync → migrate.
+// Staging = its OWN isolated, auto-provisioned env. The env block is dropped
+// from the generated .output config (nitro#3429), so re-inject it post-build,
+// and again after sync so the migrate command sees the provisioned ids.
+// NB: the migrate step must NOT pass --config .output/server/wrangler.json —
+// wrangler resolves migrations_dir relative to the config dir, doubling
+// `server/server/…` → "No migrations present" (#138). Drop --config so it
+// resolves from the app-root source config (where the synced ids live).
+function cfDeployScripts(name: string, deployOrder: boolean): { prod: string, staging: string } {
+  const build = 'NITRO_PRESET=cloudflare_module nuxt build'
+  const stagingBuild = `NUXT_PUBLIC_CROUTON_REVIEW=true ${build}`
+  const sync = 'node scripts/sync-wrangler-ids.mjs'
+  const inject = 'node scripts/inject-wrangler-env.mjs'
+  const prodDeploy = 'npx wrangler --cwd .output deploy'
+  const stagingDeploy = 'npx wrangler deploy --config .output/server/wrangler.json --env staging'
+  const prodMigrate = `npx wrangler d1 migrations apply ${name}-db --remote`
+  const stagingMigrate = `npx wrangler d1 migrations apply ${name}-staging-db --env staging --remote`
+  if (deployOrder) {
+    return {
+      prod: `${build} && ${sync} && node ../../scripts/deploy-order.mjs --deploy "${prodDeploy}" --resync "${sync}" --migrate "${prodMigrate}"`,
+      staging: `${stagingBuild} && ${sync} && ${inject} && node ../../scripts/deploy-order.mjs --env staging --deploy "${stagingDeploy}" --resync "${sync} && ${inject}" --migrate "${stagingMigrate}"`
+    }
+  }
+  return {
+    prod: `${build} && ${prodDeploy} && ${sync} && ${prodMigrate}`,
+    staging: `${stagingBuild} && ${inject} && ${stagingDeploy} && ${sync} && ${inject} && ${stagingMigrate}`
+  }
+}
+
 export async function scaffoldApp(
   name: string,
   options: { features?: string[], theme?: string, dialect?: string, cf?: boolean, domain?: string, site?: boolean, ownerEmail?: string, dryRun?: boolean, outDir?: string, cwd?: string } = {}
 ): Promise<{ files: ScaffoldFile[], appDir: string, cf: boolean, standalone: boolean }> {
   const { dryRun = false, outDir, cwd = process.cwd() } = options
-  // Outside the crouton monorepo the app installs from npm (#3392): `./<name>`,
-  // `^<cli version>` for every @fyit/* dep, and Cloudflare only on --cf.
-  const standalone = !(await isCroutonMonorepo(cwd))
+  const { standalone, depVersion, appDir, deployOrder } = await resolveScaffoldTarget(name, cwd, outDir)
+  // Cloudflare only on --cf outside the monorepo (#3392).
   const cf = options.cf ?? !standalone
-  const depVersion = standalone ? `^${CROUTON_CLI_VERSION}` : 'workspace:*'
-  const appDir = outDir || (standalone ? name : join('apps', name))
-  const ctx = await resolveScaffoldContext(name, { ...options, cf, depVersion, outDir, appDir: resolve(cwd, appDir) })
+  const ctx = await resolveScaffoldContext(name, { ...options, cf, depVersion, outDir, appDir: resolve(cwd, appDir), deployOrder })
   const files = await buildScaffoldFiles(ctx, outDir, cf, await planPnpmWorkspace(standalone, resolve(cwd, appDir)))
 
   if (dryRun) {
@@ -772,15 +794,36 @@ export async function scaffoldApp(
   return { files, appDir, cf, standalone }
 }
 
+// Outside the crouton monorepo the app installs from npm (#3392): `./<name>` and
+// `^<cli version>` for every @fyit/* dep.
+async function resolveScaffoldTarget(name: string, cwd: string, outDir?: string) {
+  const standalone = !(await isCroutonMonorepo(cwd))
+  const depVersion = standalone ? `^${CROUTON_CLI_VERSION}` : 'workspace:*'
+  const appDir = outDir || (standalone ? name : join('apps', name))
+  const deployOrder = await landsInAppsOrPocs(standalone, cwd, resolve(cwd, appDir))
+  return { standalone, depVersion, appDir, deployOrder }
+}
+
+const DEPLOY_ORDER_ROOTS = ['apps', 'pocs']
+
+// #5792: inside this repo an app landing at apps/<x> or pocs/<x> deploys through ../../scripts/deploy-order.mjs.
+async function landsInAppsOrPocs(standalone: boolean, cwd: string, absAppDir: string): Promise<boolean> {
+  if (standalone) return false
+  const pkgs = await findPackagesDir(cwd)
+  const rel = pkgs ? relative(dirname(pkgs), absAppDir).split(sep) : []
+  return rel.length === 2 && DEPLOY_ORDER_ROOTS.includes(rel[0]!)
+}
+
 interface ScaffoldContext { vars: ScaffoldVars, frameworkPackages: string[], features: string[], authSecret: string }
 
 // Resolve name/features/extends/theme/i18n → the scaffold context (vars + framework packages).
 // fallow-ignore-next-line complexity — linear setup (features/extends/theme/i18n); untested helper inflates CRAP
 async function resolveScaffoldContext(
   name: string,
-  options: { features?: string[], theme?: string, dialect?: string, cf: boolean, depVersion: string, domain?: string, site?: boolean, ownerEmail?: string, outDir?: string, appDir?: string }
+  options: { features?: string[], theme?: string, dialect?: string, cf: boolean, depVersion: string, domain?: string, site?: boolean, ownerEmail?: string, outDir?: string, appDir?: string, deployOrder?: boolean }
 ): Promise<ScaffoldContext> {
   const { features: requested = [], theme, dialect = 'sqlite', cf, depVersion, domain, site, ownerEmail, outDir, appDir } = options
+  const inRepo = depVersion === 'workspace:*'
   if (!/^[a-z][a-z0-9-]*$/.test(name)) {
     throw new Error(`Invalid app name "${name}". Use lowercase letters, numbers, and hyphens.`)
   }
@@ -796,7 +839,7 @@ async function resolveScaffoldContext(
   }
   // --site needs crouton-pages (#4263); inside this repo also Claude's page tools (#5770).
   // Without --site the feature list is untouched.
-  const claudeTools = !!site && depVersion === 'workspace:*'
+  const claudeTools = !!site && inRepo
   const names = [...featureNames]
   for (const f of site ? ['pages', ...(claudeTools ? ['collab', 'mcp-toolkit'] : [])] : []) {
     if (!names.includes(f)) names.push(f)
@@ -817,7 +860,7 @@ async function resolveScaffoldContext(
   const poc = (outDir || '').startsWith('pocs/')
   // #5650: the pages image block uploads through core's /api/upload-image too (`--site` adds pages above).
   const blob = features.includes('assets') || features.includes('pages')
-  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, claudeTools, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
+  const vars: ScaffoldVars = { name, features, extends: frameworkPackages, theme, dialect, cf, depVersion, domain, poc, blob, site: !!site, claudeTools, deployOrder: !!options.deployOrder && inRepo, ownerEmail: site ? ownerEmail : undefined, needsDrizzleSeed: preserved.needsDrizzleSeed, modules }
   return { vars, frameworkPackages, features, authSecret: randomBytes(32).toString('hex') }
 }
 
