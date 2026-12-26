@@ -33,7 +33,7 @@ function healthyRuns(at = NOW) {
 
 /** A fake GitHub whose issues persist across checks, so a sequence of checks behaves like the real cron. */
 function world({ runs = healthyRuns(), issues = [], filler = 0, digests = null } = {}) {
-  const w = { runs, issues, filler, digests, jobCounts: {}, unreadable: new Set(), issuesBroken: false, mails: [], mutations: [], nextIssue: 500 }
+  const w = { runs, issues, filler, digests, jobCounts: {}, unreadable: new Set(), issuesBroken: false, mails: [], mutations: [], nextIssue: 500, firstAnswer: {}, waits: [] }
   return w
 }
 function issuesPage(w, page) {
@@ -44,6 +44,12 @@ function issuesPage(w, page) {
 }
 function workflowRuns(w, wf) {
   if (w.unreadable.has(wf)) throw new Error('HTTP 403: Resource not accessible by integration')
+  if (w.firstAnswer[wf]) {
+    // GitHub answering once with an old list (#5774): served on the next read only.
+    const old = w.firstAnswer[wf]
+    delete w.firstAnswer[wf]
+    return { total_count: old.length, workflow_runs: old }
+  }
   return { total_count: (w.runs[wf] || []).length, workflow_runs: w.runs[wf] || [] }
 }
 const API_ROUTES = [
@@ -94,7 +100,8 @@ async function check(w, { now = NOW, env = {}, fetchStatus = 200, log = null } =
   }
   const readFile = (p) => (p === '.github/digests.yml' && w.digests !== null ? w.digests : realRead(p))
   const fullEnv = { REPO: 'o/r', RESEND_API_KEY: 'k', EMAIL_FROM: 'a@b', EMAIL_TO: 'c@d', GITHUB_EVENT_NAME: 'workflow_run', ...env }
-  const code = await main([], { gh: fakeGh(w), fetch, readFile, env: fullEnv, log: (l) => log?.push(l), now })
+  const sleep = async (ms) => { w.waits.push(ms) }
+  const code = await main([], { gh: fakeGh(w), fetch, readFile, env: fullEnv, log: (l) => log?.push(l), now, sleep })
   return { code, mailed: w.mails.slice(before), mutated: w.mutations.slice(mutationsBefore) }
 }
 const openTickets = (w) => w.issues.filter((i) => i.state === 'open')
@@ -195,6 +202,33 @@ test('T5 a daily job with no clock run for 27 h → mail; for 25 h → nothing',
   const fine = world()
   fine.runs['e2e.yml'] = [clockRun('e2e.yml', NOW - 25 * H)]
   assert.equal((await check(fine)).mailed.length, 0)
+})
+
+// covers: T17
+test('T17 an old answer first, a good answer 60 s later → no mail, one wait', async () => {
+  const wf = 'automerge-epic-subpr.yml'
+  const w = world()
+  w.firstAnswer[wf] = [clockRun(wf, NOW - 49 * H)]
+  const r = await check(w)
+  assert.equal(r.code, 0)
+  assert.equal(r.mailed.length, 0)
+  assert.deepEqual(w.waits, [60_000])
+  assert.equal(openTickets(w).length, 0)
+})
+
+// covers: T17
+test('T17 both answers show no clock run for two jobs → one mail naming both, one wait for both', async () => {
+  const w = world()
+  w.runs['automerge-epic-subpr.yml'] = [clockRun('automerge-epic-subpr.yml', NOW - 49 * H)]
+  w.runs['e2e.yml'] = [clockRun('e2e.yml', NOW - 27 * H)]
+  const r = await check(w)
+  assert.equal(r.mailed.length, 1)
+  assert.match(r.mailed[0].text, /automerge-epic-subpr\.yml[^\n]*did not start: no clock run for 49 h/)
+  assert.match(r.mailed[0].text, /e2e\.yml[^\n]*did not start: no clock run for 27 h/)
+  assert.deepEqual(w.waits, [60_000])
+  const healthy = world()
+  await check(healthy)
+  assert.deepEqual(healthy.waits, [], 'nothing late → no wait')
 })
 
 // covers: T6

@@ -12,6 +12,8 @@
  *     pipeline-review.yml) the newest one is enough. "Failed" = failure, timed_out,
  *     startup_failure, or cancelled after a job had started. A cancelled run that started no job
  *     is skipped; skipped counts as good; a run still going is not finished.
+ *     A "did not start" is read twice, 60 s apart (one wait for all such jobs): GitHub can answer
+ *     once with an old run list (#5774), so only a second answer without a clock run counts.
  *   - the clock stopped = every hourly job "did not start": ONE problem, ONE mail. While it lasts,
  *     and until each job's next clock run after it returns, "did not start" is saved without a mail.
  *   - the watcher itself: runs it cannot read → `watcher: broken`, one mail; the job keeps its state.
@@ -331,7 +333,7 @@ async function readJob(ctx, job, digests) {
   return jobVerdict(job, runs, { now: ctx.now, digests, jobsStarted, name, pretend: ctx.env.PRETEND_BROKEN || '' })
 }
 
-async function readAllJobs(ctx, jobs, digests) {
+async function readJobsOnce(ctx, jobs, digests) {
   const verdicts = []
   const readErrors = {}
   for (const job of jobs) {
@@ -342,6 +344,27 @@ async function readAllJobs(ctx, jobs, digests) {
     }
   }
   return { verdicts, readErrors }
+}
+
+export const RECHECK_WAIT_MS = 60_000
+
+/**
+ * GitHub can answer once with an old run list (#5774): a job with a clock run 50 min ago read as
+ * "no clock run for 49 h". So a "did not start" counts only when a second reading, after ONE wait
+ * shared by all such jobs, says it too. "The clock stopped" is built from these verdicts, so it is covered.
+ */
+async function readAllJobs(ctx, jobs, digests) {
+  const first = await readJobsOnce(ctx, jobs, digests)
+  const doubtful = new Set(first.verdicts.filter((v) => v.kind === 'not-started').map((v) => v.workflow))
+  if (!doubtful.size) return first
+  ctx.log(`job-watch: ${[...doubtful].join(', ')} did not start — reading again in ${RECHECK_WAIT_MS / 1000} s`)
+  await ctx.sleep(RECHECK_WAIT_MS)
+  const second = await readJobsOnce(ctx, jobs.filter((j) => doubtful.has(j.workflow)), digests)
+  const again = Object.fromEntries(second.verdicts.map((v) => [v.workflow, v]))
+  return {
+    verdicts: first.verdicts.filter((v) => !doubtful.has(v.workflow) || again[v.workflow]).map((v) => again[v.workflow] || v),
+    readErrors: { ...first.readErrors, ...second.readErrors },
+  }
 }
 
 async function saveBody(ctx, issue, body) {
@@ -381,7 +404,7 @@ function logVerdicts(ctx, verdicts, readErrors, d) {
   ctx.log(`job-watch: ${d.action} ${JSON.stringify(d.state)}`)
 }
 
-function makeContext({ gh, fetch, readFile, env, log, now }) {
+function makeContext({ gh, fetch, readFile, env, log, now, sleep }) {
   const run = gh || ((args) => defaultGh(args, env))
   return {
     run,
@@ -391,13 +414,14 @@ function makeContext({ gh, fetch, readFile, env, log, now }) {
     env,
     log,
     now,
+    sleep,
     REPO: env.REPO,
     repo: env.REPO ? ['-R', env.REPO] : [],
     runUrl: env.RUN_URL || '',
   }
 }
 
-/** Exit code. Injected `gh(args)`, `fetch`, `readFile`, `env` and `now` keep it testable. */
+/** Exit code. Injected `gh(args)`, `fetch`, `readFile`, `env`, `now` and `sleep(ms)` keep it testable. */
 export async function main(argv, {
   gh,
   fetch = globalThis.fetch,
@@ -406,8 +430,9 @@ export async function main(argv, {
   log = console.log,
   now = Date.now(),
   jobs = CLOCK_JOBS,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
-  const ctx = makeContext({ gh, fetch, readFile, env, log, now })
+  const ctx = makeContext({ gh, fetch, readFile, env, log, now, sleep })
   const { issue, error } = await readStandingIssue(ctx)
   if (error) return cannotReadGitHub(ctx, error)
   const prev = issue ? readMarker(issue.body) || {} : null
