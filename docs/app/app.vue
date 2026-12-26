@@ -4,20 +4,6 @@ const { seo } = useAppConfig()
 const { data: rawNavigation } = await useAsyncData('navigation', () => queryCollectionNavigation('docs'))
 const { data: allSearchSections } = await useAsyncData('search-sections', () => queryCollectionSearchSections('docs'))
 
-// Add changelogs to navigation
-const navigation = computed(() => {
-  if (!rawNavigation.value) return []
-  return [
-    ...rawNavigation.value,
-    {
-      title: 'Changelog Tracker',
-      path: '/changelogs',
-      icon: 'i-lucide-history',
-      children: []
-    }
-  ]
-})
-
 // Group search sections by page path and keep only the first (main) section per page
 const searchSections = computed(() => {
   if (!allSearchSections.value) return []
@@ -41,16 +27,6 @@ const searchSections = computed(() => {
   return Array.from(pageMap.values())
 })
 
-// Quick links for search (appears as separate group, not tied to navigation)
-const searchLinks = [
-  {
-    label: 'Changelog Tracker',
-    description: 'AI-summarized releases from Nuxt ecosystem packages',
-    icon: 'i-lucide-history',
-    to: '/changelogs'
-  }
-]
-
 useHead({
   meta: [
     { name: 'viewport', content: 'width=device-width, initial-scale=1' }
@@ -69,7 +45,7 @@ useSeoMeta({
   twitterCard: 'summary_large_image'
 })
 
-provide('navigation', navigation)
+provide('navigation', rawNavigation)
 </script>
 
 <template>
@@ -89,8 +65,7 @@ provide('navigation', navigation)
     <ClientOnly>
       <LazyUContentSearch
         :files="searchSections"
-        :navigation="navigation"
-        :links="searchLinks"
+        :navigation="rawNavigation ?? undefined"
       />
     </ClientOnly>
   </UApp>

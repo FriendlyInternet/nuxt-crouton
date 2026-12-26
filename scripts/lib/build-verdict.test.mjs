@@ -218,6 +218,44 @@ test('#4143 guard: new files into a scope without its own new package.json are n
   assert.equal(r['2'].pass, false)
 })
 
+const siteDiff = () => add('pocs/zz-site/package.json')
+  + cp('pocs/status/wrangler.jsonc', 'pocs/zz-site/wrangler.jsonc')
+  + add('pocs/zz-site/nuxt.config.ts')
+  + mod('pocs/status/server/utils/app-urls.generated.json')
+  + mod('scripts/verify-existing-users-migration.test.mjs')
+  + mod('pnpm-lock.yaml')
+const appCopyDiff = () => add('apps/new/package.json')
+  + cp('apps/x/app/utils/sum.ts', 'apps/new/app/utils/sum.ts')
+  + mod('apps/x/app/pages/index.vue')
+// covers: T1 (#5841)
+test('#5841: a new site that also updates the status app\'s site list passes item 2 (replay)', () => {
+  const r = precheck(siteDiff(), '')
+  assert.equal(r['2'], undefined)
+})
+// covers: T2 (#5841)
+test('#5841: a new site that also updates the status app\'s site list fails item 2 when the look-alike file itself changes', () => {
+  const r = precheck(siteDiff() + mod('pocs/status/wrangler.jsonc'), '')
+  assert.equal(r['2'].pass, false)
+})
+// covers: T3 (#5841)
+test('#5841: a new shared package copied out of an app the diff edits still fails item 2', () => {
+  const d = add('packages/new/package.json')
+    + cp('apps/x/app/utils/sum.ts', 'packages/new/src/sum.ts')
+    + mod('apps/x/app/pages/index.vue')
+  const r = precheck(d, '')
+  assert.equal(r['2'].pass, false)
+})
+// covers: T4 (#5841)
+test('#5841: a new app copying app code from an edited app passes item 2 — the script gives this up; the AI reviewer\'s rule 2 still fails it', () => {
+  const r = precheck(appCopyDiff(), '')
+  assert.equal(r['2'], undefined)
+})
+// covers: T5 (#5841)
+test('#5841: a new app copying app code from an edited app fails item 2 when the ticket names the source', () => {
+  const r = precheck(appCopyDiff(), 'move `apps/x/app/utils/sum.ts` to `apps/new`')
+  assert.equal(r['2'].pass, false)
+})
+
 // covers: T2 (#5073)
 test('#3173: only the final hold carries the final marker, the ok wording and the optional ok-again line', () => {
   const d = decide(copiedDiff, TICKET, verdict('go', {}))
