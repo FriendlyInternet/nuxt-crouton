@@ -12,7 +12,8 @@
 //   node scripts/eval-golden/dispatch.mjs prompt  --task small-crud             → the prompt (stdout)
 //   node scripts/eval-golden/dispatch.mjs row     --task T --run N --seconds-file F --usage-file U
 //                                                 --model-ran true --model M --candidate C
-//                                                 --pi-version-file V --out row.json
+//                                                 --pi-version-file V --bridge-version-file B --out row.json
+//                                                 (B: what bridge-pin.mjs installed printed, #5791)
 //   node scripts/eval-golden/dispatch.mjs prepare --upload <dir> --fixture fixtures/minimal
 //   node scripts/eval-golden/dispatch.mjs score   --task T --run N --upload <dir>
 //                                                 --exit-file F --line-file L --out verdict.json
@@ -93,7 +94,7 @@ export function formatTokens(usageText) {
 }
 
 /** The row.json the `work` job writes: informational only (seconds, tokens), never the verdict. */
-export function rowRecord({ task, run, seconds, usageText, modelRan, model, candidate, piVersionText }) {
+export function rowRecord({ task, run, seconds, usageText, modelRan, model, candidate, piVersionText, bridgeVersionText }) {
   const s = seconds === undefined || seconds === null || String(seconds).trim() === '' ? NaN : Number(seconds)
   const usageLine = String(usageText || '').split('\n').map((l) => l.trim()).find((l) => l.startsWith('usage=')) || null
   return {
@@ -107,6 +108,8 @@ export function rowRecord({ task, run, seconds, usageText, modelRan, model, cand
     candidate: candidate || null,
     // `pi --version` output, trimmed; null when pi never ran (never a guessed version, #5791)
     pi_version: String(piVersionText ?? '').trim() || null,
+    // the pi-claude-bridge version pi installed under .pi/npm (bridge-pin.mjs installed); null when not run
+    bridge_version: String(bridgeVersionText ?? '').trim() || null,
   }
 }
 
@@ -188,12 +191,15 @@ export function summarize({ matrix, verdicts, rows, model, candidate }) {
       model: model || null,
       candidate: candidate || null,
       pi_version: r?.pi_version ?? null,
+      bridge_version: r?.bridge_version ?? null,
     }
   })
-  const versions = [...new Set(out.map((r) => r.pi_version).filter((v) => v !== null && v !== undefined && v !== ''))]
+  const distinct = (k) => [...new Set(out.map((r) => r[k]).filter((v) => v !== null && v !== undefined && v !== ''))]
+  const versions = distinct('pi_version')
+  const bridges = distinct('bridge_version')
   const failed = out.some((r) => r.verdict !== 'PASS') || (verdicts || []).length !== entries.length
   const table = [
-    `### Model test set — ${model || 'unknown model'} (candidate \`${candidate || '?'}\`, pi ${versions.join(', ') || 'not run'})`,
+    `### Model test set — ${model || 'unknown model'} (candidate \`${candidate || '?'}\`, pi ${versions.join(', ') || 'not run'}, pi-claude-bridge ${bridges.join(', ') || 'not run'})`,
     '',
     '| task | run | verdict | reason | seconds | tokens |',
     '|---|---|---|---|---|---|',
@@ -202,7 +208,7 @@ export function summarize({ matrix, verdicts, rows, model, candidate }) {
     `${(verdicts || []).length} of ${entries.length} row(s) scored · ${failed ? 'red' : 'green'}`,
     '',
   ].join('\n')
-  return { table, json: { model: model || null, candidate: candidate || null, pi_versions: versions, failed, rows: out }, failed }
+  return { table, json: { model: model || null, candidate: candidate || null, pi_versions: versions, bridge_versions: bridges, failed, rows: out }, failed }
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
@@ -272,6 +278,7 @@ export function main(argv, env = process.env) {
         model: a.model, candidate: a.candidate,
         // a missing or unreadable file reads '' and is stored as null
         piVersionText: readQuiet(a['pi-version-file']),
+        bridgeVersionText: readQuiet(a['bridge-version-file']),
       })
       writeJson(a.out, rec)
       console.log(JSON.stringify(rec))

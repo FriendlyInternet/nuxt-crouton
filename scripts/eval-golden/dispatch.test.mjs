@@ -283,6 +283,31 @@ test('summary: header names the candidate and pi version; every row carries both
   }
 })
 
+// #5791 revision — the bridge version that ran sits next to pi_version in row.json and the header.
+test('row CLI writes bridge_version from --bridge-version-file; absent → null', () => {
+  const d = tmp()
+  write(join(d, 'bridge-version'), '0.13.4\n')
+  const base = ['row', '--task', 'scaffold', '--run', '1', '--model-ran', 'true', '--model', 'm', '--candidate', 'build']
+  const r = cli([...base, '--bridge-version-file', join(d, 'bridge-version'), '--out', join(d, 'a/row.json')])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(JSON.parse(readFileSync(join(d, 'a/row.json'), 'utf8')).bridge_version, '0.13.4')
+  const r2 = cli([...base, '--bridge-version-file', join(d, 'absent'), '--out', join(d, 'b/row.json')])
+  assert.equal(r2.status, 0, r2.stderr)
+  assert.equal(JSON.parse(readFileSync(join(d, 'b/row.json'), 'utf8')).bridge_version, null)
+})
+
+test('summary: header and rows name the pi-claude-bridge version next to pi', () => {
+  const matrix = buildMatrix({ task: 'scaffold', runs: 1 })
+  const rows = [rowRecord({ task: 'scaffold', run: 1, modelRan: true, candidate: 'build', piVersionText: '1.11.0', bridgeVersionText: '0.13.4\n' })]
+  const s = summarize({ matrix, verdicts: [pass('scaffold', 1)], rows, model: 'm', candidate: 'build' })
+  assert.match(s.table, /pi 1\.11\.0, pi-claude-bridge 0\.13\.4\)/)
+  assert.deepEqual(s.json.bridge_versions, ['0.13.4'])
+  assert.equal(s.json.rows[0].bridge_version, '0.13.4')
+  const none = summarize({ matrix, verdicts: [], rows: [rowRecord({ task: 'scaffold', run: 1, modelRan: false, candidate: 'build' })], model: 'm', candidate: 'build' })
+  assert.match(none.table, /pi not run, pi-claude-bridge not run\)/)
+  assert.deepEqual(none.json.bridge_versions, [])
+})
+
 test('summary: all-null pi versions read "pi not run"', () => {
   const rows = M3.map((e) => rowRecord({ task: e.task, run: 1, modelRan: false, candidate: 'build' }))
   const s = summarize({ matrix: M3, verdicts: [], rows, model: 'm', candidate: 'build' })

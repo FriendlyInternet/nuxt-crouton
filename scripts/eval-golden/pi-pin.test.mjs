@@ -32,17 +32,22 @@ function setupPiSteps(text) {
   return out
 }
 
+const PINS = JSON.parse(readFileSync(join(ROOT, 'scripts/eval-golden/pins.json'), 'utf8'))
+const workJob = (wf) => wf.slice(wf.indexOf('\n  work:\n'), wf.indexOf('\n  score:\n'))
+
 // T3
-test('only eval-golden.yml passes pi-version to setup-pi, and its value is 1.11.0', () => {
+test('only eval-golden.yml passes pi-version to setup-pi, read from pins.json (1.11.0)', () => {
+  assert.equal(PINS.pi, '1.11.0')
   const files = readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
   let evalSteps = 0
   for (const f of files) {
     for (const step of setupPiSteps(readFileSync(join(WF_DIR, f), 'utf8'))) {
-      const pin = step.match(/^\s*pi-version:\s*['"]?([^'"\s]+)['"]?\s*$/m)
+      const pin = step.match(/^\s*pi-version:\s*(.+?)\s*$/m)
       if (f === EVAL) {
         evalSteps++
         assert.ok(pin, `${f}: setup-pi step has no pi-version`)
-        assert.equal(pin[1], '1.11.0')
+        // written once, in pins.json — never a second literal here
+        assert.match(step, /^\s*pi-version:\s*\$\{\{\s*steps\.pins\.outputs\.pi\s*\}\}\s*$/m)
       } else {
         assert.equal(pin, null, `${f} pins pi-version ${pin?.[1]}; only ${EVAL} may`)
       }
@@ -61,7 +66,7 @@ test("setup-pi's pi-version default stays 1.5.0 for the pipeline", () => {
 // T4
 test('"Record the pi version" runs after setup-pi and before pi, and does not depend on the pi step', () => {
   const wf = readFileSync(join(WF_DIR, EVAL), 'utf8')
-  const work = wf.slice(wf.indexOf('\n  work:\n'), wf.indexOf('\n  score:\n'))
+  const work = workJob(wf)
   assert.ok(work.length > 0, 'no work job')
   const steps = splitSteps(work)
   const setup = steps.findIndex((s) => /uses:\s*\.\/\.github\/actions\/setup-pi\b/.test(s))
@@ -75,4 +80,38 @@ test('"Record the pi version" runs after setup-pi and before pi, and does not de
   for (const bad of ['steps.pi', 'always()', 'failure()']) assert.ok(!ifText.includes(bad), `if contains ${bad}`)
   assert.equal(ifText, '${{ !inputs.skip_model }}')
   assert.match(steps[record], /pi --version > "\$RUNNER_TEMP\/pi-version"/)
+  // the bridge version comes from what pi installed under .pi/npm, not from the config
+  assert.match(steps[record], /bridge-pin\.mjs" installed --dir \.pi\/npm > "\$RUNNER_TEMP\/bridge-version"/)
+})
+
+// #5791 revision — the newer pi-claude-bridge is the test set's alone.
+test('the committed .pi/settings.json still pins pi-claude-bridge@0.9.3 for the pipeline', () => {
+  const s = JSON.parse(readFileSync(join(ROOT, '.pi/settings.json'), 'utf8'))
+  const bridge = s.packages.filter((p) => /^npm:pi-claude-bridge(@|$)/.test(p))
+  assert.deepEqual(bridge, ['npm:pi-claude-bridge@0.9.3'])
+  assert.notEqual(PINS['pi-claude-bridge'], '0.9.3', 'pins.json would then be a no-op')
+})
+
+test('no workflow other than eval-golden.yml rewrites .pi/settings.json', () => {
+  // a write = bridge-pin.mjs rewrite, or a non-comment line naming .pi/settings.json next to a writer
+  const writer = /bridge-pin\.mjs["']?\s+rewrite|sed\s+-i|>\s*\.pi\/settings\.json|writeFileSync|\bjq\b|\btee\b|\bmv\b|\bcp\b/
+  for (const f of readdirSync(WF_DIR).filter((x) => /\.ya?ml$/.test(x))) {
+    const lines = readFileSync(join(WF_DIR, f), 'utf8').split('\n').filter((l) => !/^\s*#/.test(l))
+    const hits = lines.filter((l) => /bridge-pin\.mjs["']?\s+rewrite/.test(l) || (/\.pi\/settings\.json/.test(l) && writer.test(l)))
+    if (f === EVAL) assert.equal(hits.length, 1, `${f}: expected exactly the one rewrite step, got ${hits.length}`)
+    else assert.deepEqual(hits, [], `${f} rewrites .pi/settings.json; only ${EVAL} may`)
+  }
+})
+
+test('the rewrite runs in the work job only, after reading pins.json and before setup-pi', () => {
+  const wf = readFileSync(join(WF_DIR, EVAL), 'utf8')
+  const steps = splitSteps(workJob(wf))
+  const pins = steps.findIndex((s) => /^\s*id: pins\s*$/m.test(s) && /bridge-pin\.mjs versions/.test(s))
+  const rewrite = steps.findIndex((s) => /bridge-pin\.mjs rewrite --settings \.pi\/settings\.json --version "\$BRIDGE"/.test(s))
+  const setup = steps.findIndex((s) => /uses:\s*\.\/\.github\/actions\/setup-pi\b/.test(s))
+  assert.ok(pins >= 0 && rewrite >= 0 && setup >= 0, `pins=${pins} rewrite=${rewrite} setup=${setup}`)
+  assert.ok(pins < rewrite && rewrite < setup, `order pins=${pins} rewrite=${rewrite} setup=${setup}`)
+  assert.match(steps[rewrite], /BRIDGE:\s*\$\{\{\s*steps\.pins\.outputs\.bridge\s*\}\}/)
+  const rest = wf.slice(wf.indexOf('\n  score:\n'))
+  assert.doesNotMatch(rest, /bridge-pin\.mjs rewrite/)
 })
