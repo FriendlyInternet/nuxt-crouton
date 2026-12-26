@@ -19,9 +19,7 @@ export interface AppRow {
   previews: Array<{ pr: number, title: string, updatedAt: string, url: string, asksOwner: boolean }>
 }
 export type AppCardRow = AppRow & { toTest: ToTestItem[] }
-export interface ToTestGroup { app: string, list: ToTestItem[], stagingUrl: string | null }
 export interface Decision { date: string, epic: number, decision: string, why: string, rejected: string }
-export interface OpenQuestion { number: number, title: string, url: string }
 /** Mirrors ChangelogRow in server/utils/changelog-core.ts. */
 export interface ChangelogRow {
   date: string

@@ -46,11 +46,13 @@ describe('GET /api/status/decisions — readAt (#5781)', () => {
     expect(ghReadAt).toHaveBeenCalledWith(event, 'GitHub 500')
   })
 
-  // covers: T5
-  it('a normal answer carries readAt', async () => {
+  // covers: T1 (#5790)
+  it('a normal answer carries readAt and only the decisions, read from the two epic lists', async () => {
     const { event, status, body } = await call()
     expect(status).toBe(200)
-    expect(body.data).toEqual({ decisions: [], openQuestions: [] })
+    expect(body.data).toEqual({ decisions: [] })
+    expect(ghFetch).toHaveBeenCalledTimes(2)
+    for (const [, path] of ghFetch.mock.calls) expect(path).not.toContain('needs-input')
     expect(body.error).toBeNull()
     expect(body.readAt).toEqual(READ_AT)
     expect(ghReadAt).toHaveBeenCalledWith(event, null)
