@@ -18,6 +18,8 @@ Real-time collaboration infrastructure for Nuxt Crouton using Yjs CRDTs. This pa
 | `server/routes/api/collab/[roomId]/ws.ts` | WebSocket endpoint (local dev via crossws) |
 | `server/routes/api/collab/token.get.ts` | HMAC token endpoint for cross-origin WS auth |
 | `server/database/migrations/0001_yjs_collab_states.sql` | D1 table for state persistence |
+| `server/utils/collabStoredRoom.ts` | `storedRoomPrefix(teamId, roomType)` (#5815) — the `room_type` + `room_id` prefix a team's rooms are stored under, derived through `parseRoomKey` like `CollabRoom.persist()`. **Colon trap:** `parseRoomKey` splits on the first two colons, so a team id with colons is stored under another type (`seed:org:test1` + `pagesPages` → `("org", "seed:test1:pagesPages:…")`) — never filter the table by hand. Dependency-free; the Worker bundles it |
+| `worker-template/src/listRooms.ts` | `POST /_crouton/rooms` (#5815) — lists one team's stored rooms of one type. Signed with `COLLAB_TOKEN_SECRET` (`signInternalRequest`), no CORS, no room token; refusals before any DB read. SQL `substr` prefix match (never `LIKE`: `_` is a wildcard), capped at 500 rooms / 4 MiB with `truncated: true` |
 | `app/types/collab.ts` | TypeScript types for collaboration |
 | `app/composables/useCollabConnection.ts` | Low-level WebSocket connection manager |
 | `app/composables/useCollabSync.ts` | High-level Yjs structure sync |
@@ -34,7 +36,7 @@ Real-time collaboration infrastructure for Nuxt Crouton using Yjs CRDTs. This pa
 | `app/composables/useCollabRoomUsers.ts` | Poll room users via HTTP (Phase 6) |
 | `app/components/CollabEditingBadge.vue` | "X editing" badge for list items (Phase 6) |
 | `server/utils/collabRoomStore.ts` | Shared in-memory room storage for local dev |
-| `server/utils/collabServerDoc.ts` | `readCollabRoomDoc` / `updateCollabRoomDoc` (#3982) — read or edit a live room from the app server. Worker mode signs a 60 s room token, `GET /state`, runs the edit, `POST /update` with only the diff; local mode edits the in-process room and pushes to its peers; production with no worker URL returns `{ error }` (never writes the record). Option `presence(doc)` (#4094, worker mode only) sends the editor's short-lived presence with the diff. `signalCollectionChange(teamId, collection)` (#4746) bumps `versions[collection]` in the team sync room (`collectionSyncRoom(teamId)` = `sync` / `team:<teamId>:sync`) so open lists refresh — pass the canonical team id; collab off → silent no-op, never throws. Exported as `@fyit/crouton-collab/server/utils/collabServerDoc` |
+| `server/utils/collabServerDoc.ts` | `readCollabRoomDoc` / `updateCollabRoomDoc` (#3982) — read or edit a live room from the app server. Worker mode signs a 60 s room token, `GET /state`, runs the edit, `POST /update` with only the diff; local mode edits the in-process room and pushes to its peers; production with no worker URL returns `{ error }` (never writes the record). `listCollabRoomStates({ teamId, roomType })` (#5815) returns every stored room of one type for a team (`{ available: true, rooms: [{ roomId, updatedAt, state }], truncated }`) via one signed `POST /_crouton/rooms`; local dev reads `collabRoomStore`; any non-200 (an older Worker answers 401), timeout or missing secret gives `{ available: false, reason }` — never an empty list, never throws. Option `presence(doc)` (#4094, worker mode only) sends the editor's short-lived presence with the diff. `signalCollectionChange(teamId, collection)` (#4746) bumps `versions[collection]` in the team sync room (`collectionSyncRoom(teamId)` = `sync` / `team:<teamId>:sync`) so open lists refresh — pass the canonical team id; collab off → silent no-op, never throws. Exported as `@fyit/crouton-collab/server/utils/collabServerDoc` |
 | `server/utils/collabServerPresence.ts` | Server-editor presence (#4094): `parseServerPresence` (whitelists the `X-Collab-Presence` header into the awareness wire shape, marked `server: true`), `encodeServerPresence`, `createServerPresenceStore` (per-clientId expiry, `SERVER_PRESENCE_TTL_MS` = 5 s). Never a session: not counted in join/leave/userCount |
 | `shared/tiptap-yjs.ts` | TipTap JSON ⇄ `Y.XmlFragment` converter in y-prosemirror's encoding (attributes kept raw, marks as text formatting), `seedYFragment` (the deterministic seed, #3983), `hasFragmentContent`, `editYFragment` (insert / replace / delete blocks at an index), `caretForFragmentEdit` (caret JSON + block for a server editor after an edit, #4094). Used by `useCollabLocalizedContent` and the server; exported as `@fyit/crouton-collab/shared/tiptap-yjs` |
 | `server/routes/api/collab/[roomId]/users.get.ts` | HTTP endpoint for room users |
@@ -210,7 +212,7 @@ The collab Durable Object ships as a standalone Worker:
 
 ```
 workers/collab-worker/
-├── src/index.ts          # Routes /{roomKey}/{action} to CollabRoom DO
+├── src/index.ts          # POST /_crouton/rooms → listRooms.ts (signed, matched first); else /{roomKey}/{action} → CollabRoom DO
 ├── wrangler.toml         # DO bindings, D1 binding, COLLAB_TOKEN_SECRET
 └── package.json
 ```
@@ -628,6 +630,7 @@ Raw Uint8Array containing Yjs update data.
 | `/state` (via DO) | GET | Get current Yjs state as binary |
 | `/update` (via DO) | POST | Apply a raw Yjs update from the app server (room token); broadcast to everyone + persist. Optional `X-Collab-Presence` header (URI-encoded JSON `{ clientId, user: { id?, name, color }, caret?, fragment?, block? }`) shows that editor in awareness + `/users` for 5 s after its last update; an empty body with a presence is allowed and changes no document (#4094) |
 | `/users` (via DO) | GET | Get current users JSON |
+| `/_crouton/rooms` (collab Worker) | POST | Server-to-server only (#5815): body `{ purpose: 'list-rooms', teamId, roomType }` signed with `COLLAB_TOKEN_SECRET` (`x-crouton-timestamp` / `x-crouton-signature`). Answers `{ rooms: [{ roomId, updatedAt, state (base64) }], truncated }`. Call it through `listCollabRoomStates` |
 
 ### Users Endpoint Response
 
