@@ -182,8 +182,8 @@ function tmplPackageJson(vars: ScaffoldVars): string {
     // runs `pnpm --filter <app> typecheck`, and `nuxt typecheck` runs `nuxt prepare` first so
     // auto-imports resolve (a raw `npx nuxt typecheck` without prepare false-fails on them).
     typecheck: 'nuxt typecheck',
-    // Runs the per-collection schema-smoke tests the generator emits (#785).
-    test: 'vitest run',
+    // Runs the app's tests (generated per-collection tests are opt-in via --tests, #2286), so a fresh scaffold has none: --passWithNoTests keeps the script green until it does (#5840).
+    test: 'vitest run --passWithNoTests',
     // Guarded: a whole-monorepo `pnpm install` (e.g. on Cloudflare) runs every
     // workspace's postinstall before the dist-consumed @fyit/* packages are built;
     // a bare `nuxt prepare` would error and abort the entire install. The guard
