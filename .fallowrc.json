@@ -33,6 +33,9 @@
     "**/app/assets/css/**",
     // Standalone executables invoked by CI/humans, not imported
     "scripts/**/*.mjs",
+    // Venue-box executables: copied into the node-server bundle and run by systemd
+    // (kassa's migrate.mjs, ExecStartPre — #5844), never imported
+    "apps/*/deploy/**/*.mjs",
     // Nuxt module runtime dirs are injected via @nuxt/kit resolver paths
     "packages/*/src/runtime/**",
     // Nuxt conventions: file-based page routes, app.config, Nitro server/utils auto-imports

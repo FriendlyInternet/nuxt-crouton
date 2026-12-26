@@ -329,8 +329,10 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.apps), 'kassa')
     # Dual-target smoke test: kassa must build for both the Cloudflare
     # (cloud) and node-server (venue/Pi) presets, or the unused path silently
-    # rots. The build itself is the smoke test — node-server boot was proven in
-    # #63. Scoped to kassa to stay fast. (Typecheck used to be skipped here
+    # rots. The node-server build is then copied to a temp folder and started
+    # there by scripts/venue-bundle-check.mjs (migrate, sign up, sign in, open the
+    # paired-tills page): a build that only runs inside the checkout passed here
+    # before (#5844). Scoped to kassa to stay fast. (Typecheck used to be skipped here
     # for a "known pre-existing baseline of type errors" — that baseline is
     # gone: kassa typechecks green and is gated by typecheck-apps, #1097.)
     name: Build kassa (${{ matrix.preset }})
@@ -373,6 +375,15 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=8192'
           # Build-time prerender needs a secret present; value is irrelevant in CI.
           BETTER_AUTH_SECRET: ci-placeholder
+
+      - name: Add the migrator to the bundle
+        # The installer's unit runs output/server/migrate.mjs before the server (#5844).
+        if: matrix.preset == 'node-server'
+        run: cp apps/kassa/deploy/migrate.mjs apps/kassa/.output/server/
+
+      - name: Start the bundle from a temp folder
+        if: matrix.preset == 'node-server'
+        run: node scripts/venue-bundle-check.mjs
 
   # Does every CHANGED .vue actually compile? (#2182) The pi worker self-heals its OWN broken
   # SFCs in-run (work-issue-pidev.yml), but a hand-written or other-lane PR has no such guard —

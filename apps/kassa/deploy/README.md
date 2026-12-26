@@ -19,7 +19,7 @@ still owns the network/mDNS/printer-route specifics (`configure-network.sh`,
 **On the target box:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/FriendlyInternet/nuxt-crouton/main/apps/fanfare/deploy/install.sh \
+curl -fsSL https://raw.githubusercontent.com/FriendlyInternet/nuxt-crouton/main/apps/kassa/deploy/install.sh \
   | sudo bash -s -- --release latest
 ```
 
@@ -80,14 +80,22 @@ Re-run the same command. The bundle is replaced, the device identity is left
 alone (`--reclaim` to re-pair), and the previous build stays at
 `/opt/fanfare/output.old` for a manual rollback.
 
+Data lives in `/opt/fanfare/.data` (outside `output`, so an update keeps it).
+On start the service applies new database migrations first
+(`output/server/migrate.mjs`, run by the unit's `ExecStartPre`); going back to
+`output.old` does **not** undo them. A release without `migrate.mjs` is too old
+for this installer, which stops and says so. The installer needs Node.js 22 or
+newer and installs it when missing.
+
 ## Publishing a bundle
 
 The installer downloads what `.github/workflows/release-venue-bundle.yml`
 publishes. Cut one from the Actions tab (**Release venue bundle** →
 *Run workflow* → tag e.g. `venue-2026.08.03`), or push a `venue-*` tag.
 
-It builds fanfare with `NITRO_PRESET=node-server` — the same build CI already
-proves on every PR — then attaches `fanfare-venue.tar.gz` plus a `.sha256` the
+It builds kassa with `NITRO_PRESET=node-server` and runs
+`scripts/venue-bundle-check.mjs`, which starts the bundle from a temp folder —
+the same check CI runs on every kassa PR — then attaches `fanfare-venue.tar.gz` plus a `.sha256` the
 installer verifies.
 
 ## Layout on the box
@@ -95,6 +103,7 @@ installer verifies.
 ```
 /opt/fanfare/output/          the Nitro server bundle
 /opt/fanfare/output.old/      previous bundle (rollback)
+/opt/fanfare/.data/           database (db/sqlite.db), uploads (blob), kv — kept across updates
 /opt/fanfare/BUNDLE.json      tag + commit + build time
 /etc/fanfare/fanfare.env      port, auth secret            (0600)
 /etc/fanfare/device.env       org, event, token, secret    (0600)
