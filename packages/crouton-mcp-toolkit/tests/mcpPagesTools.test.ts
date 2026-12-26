@@ -295,23 +295,31 @@ describe('Rule B — edits go into the live room only', () => {
     expect(room.updateCollabRoomDoc).not.toHaveBeenCalled()
   })
 
-  it('add_layout inserts a paneBlock with the checked tree and returns the narrow-width warnings', async () => {
+  it('add_layout inserts a paneBlock with the checked tree and returns its notes (warnings always present) (#5821)', async () => {
     const { deps, room, rooms } = makeDeps()
     const res = await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 1, layout: calendarBesideBookings }, deps)
     expect(res.isError).toBeUndefined()
     expect(room.updateCollabRoomDoc.mock.calls[0]![0]).toMatchObject({ roomId: 'pagesPages-pA' })
     const live = yFragmentToTiptap(rooms.get('team_A:pagesPages:pagesPages-pA')!.getXmlFragment('content-fr'))
     expect(live.content[1]).toMatchObject({ type: 'paneBlock', attrs: { height: 480, layout: { root: { type: 'split' } } } })
-    expect(json(res).warnings.length).toBeGreaterThan(0)
+    expect(json(res).warnings).toEqual([])
+    expect(json(res).notes).toEqual(checkLayoutForPlacement(calendarBesideBookings, deps.registry as any).notes)
+    expect(json(res).notes).toHaveLength(2)
     expectNoRecordWrites()
   })
 
-  it('add_layout refuses an unknown block or a tree not viable at 1280 without touching the room', async () => {
+  it('add_layout refuses an unknown block without touching the room; four calendars in a row are placed with notes (#5821)', async () => {
     const { deps, room } = makeDeps()
     const bad = await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 0, layout: { renderer: 'panes', root: { type: 'leaf', blockId: 'nope' } } }, deps)
     expect(bad.isError).toBe(true)
     expect(bad.content[0]!.text).toContain('nope')
     expect(room.updateCollabRoomDoc).not.toHaveBeenCalled()
+
+    const four = { renderer: 'panes', root: { type: 'split', direction: 'horizontal', children: [0, 1, 2, 3].map(() => ({ type: 'leaf', blockId: 'calendar' })) } }
+    const placed = await addLayoutTool(ctxA, { team: A, pageId: 'pA', locale: 'fr', index: 0, layout: four }, deps)
+    expect(placed.isError).toBeUndefined()
+    expect(json(placed).notes).toHaveLength(3)
+    expect(room.updateCollabRoomDoc).toHaveBeenCalledTimes(1)
   })
 
   it('read_page reads stored content until the room has some, then live', async () => {
