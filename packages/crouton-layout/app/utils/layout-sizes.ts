@@ -19,8 +19,8 @@
  */
 import type { LayoutBreakpoint, LayoutCollapseStyle, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_STYLE } from '@fyit/crouton-core/app/types/layout'
-import { isLeafButton, isLeafCollapsed, isSameShape, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands } from './layout-responsive'
-import { getNode, type NodePath } from './layout-edit'
+import { isLeafButton, isLeafCollapsed, isSameShape, isSubtreeButtons, layoutBands, prepareTiers, resolveLayoutAtWidth, toEditorBands } from './layout-responsive'
+import { applySizes, getNode, type NodePath } from './layout-edit'
 
 /** The layout as one size draws it. */
 export interface SizeView {
@@ -493,4 +493,73 @@ export function setShownAs(
   const paneId = (k: number) => ids.get(k) ?? leaves[k]!.id
   const copies = copyIds(leaves, tapped, paneId)
   return editAtWidth(t1, width, v => withShownAs(v, leaf.blockId, paneId(tapped)!, copies, as))
+}
+
+/** How one child of a dragged row ends: a block, a button, or no state (a sub-split, a nested box, a folded block). */
+export type RowChildAs = 'block' | 'button' | undefined
+
+/**
+ * A pane-id maker that hands out the same id for the same key (#5795): one per drag, so every
+ * step of one drag that gives a leaf a fresh pane id gives it the same one.
+ */
+export function memoPaneIds(makeId: () => string = randomPaneId): (key: string) => string {
+  const ids = new Map<string, string>()
+  return (key) => {
+    if (!ids.has(key)) ids.set(key, makeId())
+    return ids.get(key)!
+  }
+}
+
+/** Does any child of the split `node` get a state `as` that differs from how it is drawn in `r`? */
+export function rowAsDiffers(node: LayoutNode | null | undefined, as: readonly RowChildAs[], r: { collapsed: string[], buttons: string[] }): boolean {
+  if (node?.type !== 'split') return false
+  return node.children.some((c, i) => {
+    const a = as[i]
+    return !!a && c.type === 'leaf' && !isShownAs(c, r, a)
+  })
+}
+
+/**
+ * Save a drag of the row at `path` (#5795) with a state per child (`as`): first `setShownAs` at
+ * `width` for every child whose state changed (pane ids are made per child through
+ * `makeId("<i>:<n>")`, so one memo keeps them for the whole drag), then the shares: a child that
+ * is a button (or only buttons) keeps the share it had, the others split what is left in
+ * proportion to their drawn `sizes`. So « Bloc » afterwards gives the old width back. The new
+ * shares count at `width` like every edit (`editAtWidth`).
+ */
+export function resizeRow(
+  tree: LayoutTree,
+  width: number,
+  path: NodePath,
+  sizes: number[],
+  as: readonly RowChildAs[],
+  makeId: (key: string) => string = () => randomPaneId(),
+): LayoutTree {
+  let t = tree
+  as.forEach((a, i) => {
+    if (!a) return
+    let n = 0
+    t = setShownAs(t, [...path, i], width, a, () => makeId(`${i}:${n++}`))
+  })
+  const r = resolveLayoutAtWidth(prepareTiers(toEditorBands(t)), width)
+  const split = getNode(r.root, path)
+  if (split?.type !== 'split') return t
+  return editAtWidth(t, width, v => ({ ...v, root: applySizes(v.root, path, rowShares(split, sizes, r)) }))
+}
+
+/** The row's new shares: buttons keep theirs, the panes split the rest by their drawn sizes. */
+function rowShares(split: LayoutSplit, sizes: number[], r: { collapsed: string[], buttons: string[] }): number[] {
+  const kids = split.children
+  const prev = kids.map(c => c.defaultSize ?? 100 / kids.length)
+  const c = new Set(r.collapsed)
+  const b = new Set(r.buttons)
+  const kept = kids.map(k => isSubtreeButtons(k, c, b))
+  const sum = (pick: (i: number) => number) => kids.reduce((s, _k, i) => s + pick(i), 0)
+  const room = sum(i => prev[i]!) - sum(i => (kept[i] ? prev[i]! : 0))
+  const drawn = sum(i => (kept[i] ? 0 : Math.max(0, sizes[i] ?? 0)))
+  const panes = kept.filter(k => !k).length
+  return kids.map((_k, i) => {
+    if (kept[i]) return prev[i]!
+    return drawn > 0 ? (Math.max(0, sizes[i] ?? 0) / drawn) * room : room / panes
+  })
 }

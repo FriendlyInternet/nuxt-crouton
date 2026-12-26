@@ -91,6 +91,33 @@ describe('« Largeur » with the real number field (#5763 T5)', () => {
     finally { await ctx.close() }
   }, 90_000)
 
+  // #5795 T8: a row with a button is drawn with the splitter, so the least is really drawn.
+  it('in a row with a button, typing the least gives that pane its smallest width (±4 px)', async () => {
+    const tree: LayoutTree = {
+      renderer: 'panes',
+      root: { type: 'split', direction: 'horizontal', children: [leaf('a', 50), leaf('chart', 25), { type: 'leaf', blockId: 'b', id: 'p1', defaultSize: 25 }] },
+      breakpoints: [{ minWidth: 0, buttons: ['p1'] }],
+    }
+    const { ctx, page } = await start(tree)
+    try {
+      const c = (await page.locator(pane('1')).boundingBox())!
+      await page.mouse.click(c.x + c.width / 4, c.y + c.height / 2)
+      await page.waitForSelector(FIELD)
+      await page.waitForTimeout(400)
+      const least = Number(await page.locator(FIELD).getAttribute('aria-valuemin'))
+      expect(least).toBeGreaterThanOrEqual(28)
+      expect(Number(await page.locator(FIELD).inputValue())).toBeGreaterThan(least)
+      await page.locator(FIELD).click()
+      await page.locator(FIELD).fill(String(least))
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(900)
+      expect(await emitted(page)).toHaveLength(1)
+      const chart = (await page.locator(pane('1')).boundingBox())!
+      expect(Math.abs(chart.width - 280)).toBeLessThanOrEqual(4)
+    }
+    finally { await ctx.close() }
+  }, 90_000)
+
   it('« Tailles » → 479: the box sits in the middle of its area', async () => {
     const { ctx, page } = await start(pairTree())
     try {

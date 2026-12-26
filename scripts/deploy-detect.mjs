@@ -10,10 +10,12 @@
  * run reported success ("green but it didn't happen").
  *
  * Two guarantees here:
- *   1. `resolveChangedFiles` NEVER swallows a diff failure. On push-to-main it diffs the whole
- *      push (`before..after`, so every commit of a rebase merge counts — #2396), falls back to
- *      the first-parent diff (`HEAD~1..HEAD`) only when `before` can't be trusted, and if it
- *      cannot resolve ANY base it throws.
+ *   1. `resolveChangedFiles` NEVER swallows a diff failure. On push-to-main it counts every
+ *      change since the LAST FULLY SUCCESSFUL push run of the same workflow (`<base>..head`,
+ *      #5761) — so a site touched only by a cancelled or failed earlier push still deploys.
+ *      With no successful run to diff from it deploys every opted-in site; when the run list
+ *      cannot be read it throws (a fallback to the push's own range would make this run the
+ *      next base and hide what was missed).
  *   2. An EMPTY changed-file set on a triggered push/PR is treated as a compute failure,
  *      not "deploy nothing": the workflow's own `paths:` filter guarantees ≥1 watched file
  *      changed, so empty ⇒ the diff broke ⇒ fail loud (red run → report-failed-deploy
@@ -21,15 +23,15 @@
  *      workflow-only change matches no app — that's a non-empty file set with no app hit.)
  *
  *   CLI (used by the workflow):
- *     EVENT=push BASE_SHA=… HEAD_SHA=… node scripts/deploy-detect.mjs
+ *     EVENT=push HEAD_SHA=… GH_TOKEN=… GITHUB_REPOSITORY=… GITHUB_RUN_ID=… node scripts/deploy-detect.mjs
+ *     EVENT=pull_request BASE_SHA=… HEAD_SHA=… node scripts/deploy-detect.mjs
  *       → appends `matrix=…` and `any=…` to $GITHUB_OUTPUT; exit 1 (loud) on a broken diff.
  */
 import { execFileSync } from 'node:child_process'
 import { readdirSync, existsSync, readFileSync, appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { touchesPieces } from './gallery-links.mjs'
-
-export const ZERO_SHA = '0000000000000000000000000000000000000000'
+import { waitingFetch } from './lib/github-fetch.mjs'
 
 export class DetectError extends Error {}
 
@@ -93,19 +95,46 @@ function changeInclude(event, changedFiles, apps, workspace) {
   return include
 }
 
-export function computeMatrix({ event, changedFiles = [], dispatchApp = '', dispatchEnv = '', apps = [], workspace = 'apps' }) {
-  const include = event === 'workflow_dispatch'
-    ? dispatchInclude(dispatchApp, dispatchEnv, apps, workspace)
-    : changeInclude(event, changedFiles, apps, workspace)
+// `all` (#5761): a push with no successful earlier run to diff from deploys every opted-in site.
+export function computeMatrix({ event, changedFiles = [], dispatchApp = '', dispatchEnv = '', apps = [], workspace = 'apps', all = false }) {
+  let include
+  if (event === 'workflow_dispatch') include = dispatchInclude(dispatchApp, dispatchEnv, apps, workspace)
+  else if (all) include = apps.map(a => toEntry(a, 'staging'))
+  else include = changeInclude(event, changedFiles, apps, workspace)
   return { include, any: include.length > 0 }
 }
 
 /**
- * Resolve the changed-file list for a push/PR — the #1499 fix. `git` is injected so it's
- * testable: { isResolvable(ref)->bool, diff(a,b)->string[] }. Throws DetectError rather than
- * ever returning a silent empty list on failure.
+ * Pick the diff base for a push (#5761): the closest ANCESTOR of `headSha` among the
+ * successful push runs of this workflow, never this run itself and never `headSha` itself.
+ * Chosen by ancestry, never by date — a re-run changes dates. Unfinished runs never count, so
+ * a list that is a moment behind only yields an OLDER base (more sites), never fewer. PURE:
+ * `isAncestor(a, b)` is injected. Returns the run ({ id, head_sha, conclusion }) or null.
  */
-export function resolveChangedFiles({ event, baseSha, headSha, git }) {
+export function pickPushBase({ runs = [], headSha, runId, isAncestor }) {
+  const candidates = runs.filter(r => r
+    && r.conclusion === 'success'
+    && r.id !== runId
+    && r.head_sha
+    && r.head_sha !== headSha
+    && isAncestor(r.head_sha, headSha))
+  let best = null
+  for (const c of candidates) {
+    if (!best || isAncestor(best.head_sha, c.head_sha)) best = c
+  }
+  return best
+}
+
+// The log and the diff overlap almost entirely; keep each path once.
+const unique = list => [...new Set(list.filter(Boolean))]
+
+/**
+ * Resolve the changed-file list for a push/PR — the #1499 fix. `git` is injected so it's
+ * testable: { isResolvable, isAncestor, hasMergeBase, diff, diffFrom, log }. `runs` (push only)
+ * are this workflow's push runs on main. Throws DetectError rather than ever returning a silent
+ * empty list on failure. A push with no successful base returns `{ files: [], all: true }`.
+ */
+export function resolveChangedFiles({ event, baseSha, headSha, git, runs, runId }) {
   if (event === 'pull_request') {
     // A PR's base.sha is always a real, fetched commit — if it won't resolve, something is
     // genuinely wrong; don't paper over it.
@@ -132,23 +161,29 @@ export function resolveChangedFiles({ event, baseSha, headSha, git }) {
     }
     return { files: git.diffFrom(baseSha, headSha), source: 'pr:base...head' }
   }
-  // push-to-main: diff the WHOLE push, before..after (#2396). A rebase or fast-forward merge
-  // (this repo's no-squash policy) pushes N commits at once; the old `HEAD~1..HEAD` saw only
-  // the last one, so an app touched only by an earlier commit was silently not deployed. The
-  // checkout is at `after` (github.sha), so before..after is exactly what this push added —
-  // a concurrent push gets its own run with its own range. Only when `before` can't be
-  // trusted (all-zero on a new branch, not fetched, or not an ancestor after a force-push)
-  // fall back to the tip's first-parent diff; if neither resolves, fail loud (#1499).
-  if (baseSha && baseSha !== ZERO_SHA && git.isResolvable(baseSha) && git.isAncestor(baseSha, headSha)) {
-    return { files: git.diff(baseSha, headSha), source: 'push:before..after' }
+  // push-to-main (#5761): count every change since the last FULLY SUCCESSFUL push run of this
+  // workflow. Diffing only this push (`before..after`, #2396) lost changes: the concurrency
+  // group keeps ONE waiting push run and GitHub cancels the older one, so the range of a
+  // cancelled queued run belonged to nobody and its sites stayed on old code. The log keeps a
+  // change made and reverted in between; the diff keeps what an unusual merge dropped.
+  if (!Array.isArray(runs)) {
+    throw new DetectError('cannot read the deploy run list — refusing to guess a base on push (#5761)')
   }
-  if (git.isResolvable('HEAD~1')) return { files: git.diff('HEAD~1', 'HEAD'), source: 'push:first-parent' }
-  throw new DetectError('cannot resolve a diff base on push (no usable before-sha, no HEAD~1)')
+  const base = pickPushBase({ runs, headSha, runId, isAncestor: (a, b) => git.isAncestor(a, b) })
+  if (!base) return { files: [], all: true, source: 'push:no-successful-base' }
+  return {
+    files: unique([...git.log(base.head_sha, headSha), ...git.diff(base.head_sha, headSha)]),
+    source: 'push:last-success..head',
+    base
+  }
 }
 
 // ── CLI ───────────────────────────────────────────────────────────────────────
-function realGit() {
-  const run = args => execFileSync('git', args, { encoding: 'utf8' })
+// `cwd` is injectable so the test can run it on a throwaway repo. maxBuffer well above Node's
+// 1 MB: a base several merges back can list thousands of files.
+export function realGit(cwd) {
+  const run = args => execFileSync('git', args, { encoding: 'utf8', cwd, maxBuffer: 256 * 1024 * 1024 })
+  const lines = out => out.split('\n').map(s => s.trim()).filter(Boolean)
   return {
     isResolvable(ref) {
       try {
@@ -158,8 +193,14 @@ function realGit() {
         return false
       }
     },
+    // `--no-renames` so a moved file names BOTH paths (the site it left deploys too).
     diff(a, b) {
-      return run(['diff', '--name-only', a, b]).split('\n').map(s => s.trim()).filter(Boolean)
+      return lines(run(['diff', '--name-only', '--no-renames', a, b]))
+    },
+    // Every file any first-parent step touched between a and b (#5761) — keeps a change that
+    // was made and reverted in between, which the tree diff alone would miss.
+    log(a, b) {
+      return lines(run(['log', '-m', '--first-parent', '--name-only', '--no-renames', '--format=', `${a}..${b}`]))
     },
     // THREE-dot: from the merge base of a and b (#2087). A separate method, not a flag on
     // `diff`, so the injected fake can answer the two differently — the old fake returned one
@@ -256,39 +297,94 @@ export function loadApps(root = 'apps') {
   return out
 }
 
-function main() {
-  const event = process.env.EVENT || ''
-  const workspace = process.env.WORKSPACE || 'apps'
-  const apps = loadApps(workspace)
-
-  let changedFiles = []
-  if (event !== 'workflow_dispatch') {
-    const { files, source } = resolveChangedFiles({
-      event,
-      baseSha: process.env.BASE_SHA || '',
-      headSha: process.env.HEAD_SHA || '',
-      git: realGit()
-    })
-    changedFiles = files
-    console.log(`Changed files (${source}):`)
-    for (const f of changedFiles) console.log(`  ${f}`)
-    // The trigger's own paths: filter guarantees a watched file changed, so an empty set can
-    // only mean the diff failed to compute — fail loud instead of a silent green no-deploy.
-    if (changedFiles.length === 0) {
-      throw new DetectError(
-        `${event} triggered deploy-${workspace === 'pocs' ? 'pocs' : 'apps'} but the changed-file set is EMPTY — the diff failed to `
-        + `compute (see #1499). Refusing to report success with no deploy.`
-      )
+/**
+ * Read this workflow's push runs on main (#5761) — one page of 100. Waits out the rate limit
+ * (waitingFetch), 3 tries on a 5xx or a network error, then throws. The timeout lives in
+ * `fetchImpl` so every try gets its own (waitingFetch reuses `init`).
+ */
+export async function realListRuns(env, { fetchImpl = fetch, tries = 3 } = {}) {
+  const file = env.WORKSPACE === 'pocs' ? 'deploy-pocs.yml' : 'deploy-apps.yml'
+  const url = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/${file}/runs?event=push&branch=main&per_page=100`
+  const init = { headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' } }
+  const deps = { env, fetchImpl: (u, i) => fetchImpl(u, { ...i, signal: AbortSignal.timeout(30000) }) }
+  let last = null
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await waitingFetch(url, init, deps)
+      if (res.ok) {
+        const { workflow_runs = [] } = await res.json()
+        return workflow_runs.map(({ id, head_sha, conclusion }) => ({ id, head_sha, conclusion }))
+      }
+      last = new Error(`GET ${file} runs -> ${res.status}`)
+      if (res.status < 500) break
+    } catch (err) {
+      last = err
     }
   }
+  throw new DetectError(`cannot read the deploy run list: ${last?.message || 'unknown error'}`)
+}
 
-  const { include, any } = computeMatrix({
+/**
+ * The CLI decision, injectable (#5761): returns `{ include, any }`. Reads the run list only on
+ * a push — pull requests and manual starts never ask for it.
+ */
+function logChanges(r) {
+  if (r.base) console.log(`Diff base: run ${r.base.id} at ${r.base.head_sha} (last fully successful push run)`)
+  if (r.all) console.log('No successful earlier push run to diff from — deploying every opted-in site.')
+  console.log(`Changed files (${r.source}):`)
+  for (const f of r.files) console.log(`  ${f}`)
+}
+
+// push / pull_request: the changed files (or `all`), logged. Throws on a silent empty (#1499).
+async function changesFor({ env, event, workspace, git, listRuns }) {
+  const runs = event === 'push' ? await listRuns(env) : undefined
+  const r = resolveChangedFiles({
+    event,
+    baseSha: env.BASE_SHA || '',
+    headSha: env.HEAD_SHA || '',
+    git,
+    runs,
+    runId: Number(env.GITHUB_RUN_ID)
+  })
+  const all = r.all === true
+  logChanges({ ...r, all })
+  // The trigger's own paths: filter guarantees a watched file changed, so an empty set can
+  // only mean the diff failed to compute — fail loud instead of a silent green no-deploy.
+  if (r.files.length === 0 && !all) {
+    const name = workspace === 'pocs' ? 'pocs' : 'apps'
+    throw new DetectError(
+      `${event} triggered deploy-${name} but the changed-file set is EMPTY — the diff failed to `
+      + `compute (see #1499). Refusing to report success with no deploy.`
+    )
+  }
+  return { changedFiles: r.files, all }
+}
+
+export async function detect({ env, git, listRuns, apps }) {
+  const event = env.EVENT || ''
+  const workspace = env.WORKSPACE || 'apps'
+  const { changedFiles, all } = event === 'workflow_dispatch'
+    ? { changedFiles: [], all: false }
+    : await changesFor({ env, event, workspace, git, listRuns })
+
+  return computeMatrix({
     event,
     changedFiles,
-    dispatchApp: process.env.DISPATCH_APP || '',
-    dispatchEnv: process.env.DISPATCH_ENV || '',
+    dispatchApp: env.DISPATCH_APP || '',
+    dispatchEnv: env.DISPATCH_ENV || '',
     apps,
-    workspace
+    workspace,
+    all
+  })
+}
+
+async function main() {
+  const workspace = process.env.WORKSPACE || 'apps'
+  const { include, any } = await detect({
+    env: process.env,
+    git: realGit(),
+    listRuns: realListRuns,
+    apps: loadApps(workspace)
   })
   const matrix = JSON.stringify({ include })
   const out = process.env.GITHUB_OUTPUT
@@ -298,12 +394,10 @@ function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  try {
-    main()
-  } catch (err) {
-    // ::error:: surfaces in the run summary; a non-zero exit makes the run RED so the
-    // post-merge watchdog (report-failed-deploy.yml) engages — the whole point of #1499.
+  // ::error:: surfaces in the run summary; a non-zero exit makes the run RED so the
+  // post-merge watchdog (report-failed-deploy.yml) engages — the whole point of #1499.
+  main().catch((err) => {
     console.error(`::error::deploy-detect: ${err.message}`)
     process.exit(1)
-  }
+  })
 }

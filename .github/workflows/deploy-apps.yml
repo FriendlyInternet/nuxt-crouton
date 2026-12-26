@@ -114,13 +114,16 @@ jobs:
           DISPATCH_ENV: ${{ github.event.inputs.environment }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+          # Push only: reads this workflow's push runs to find the last fully successful one (#5761).
+          GH_TOKEN: ${{ github.token }}
         # The decision lives in the pure, unit-tested scripts/deploy-detect.mjs (mirrors
         # scripts/packages-guard.mjs). It fixes #1499: the old inline bash used
         # `git diff … 2>/dev/null || true`, which turned a FAILED diff into an empty one —
         # indistinguishable from "nothing changed" — so a merge that should have deployed was
         # silently skipped while the run went green. The script never swallows a diff failure:
-        # on push it prefers the merge's first-parent diff (robust to concurrent pushes) and
-        # exits NON-ZERO (loud red → report-failed-deploy fires) if it can't compute a diff or
+        # on push it diffs from the last fully successful push run of this workflow (so a
+        # cancelled or failed earlier push is caught up, #5761; no such run → every site; run
+        # list unreadable → red), BASE_SHA is used only for pull requests, and it exits NON-ZERO (loud red → report-failed-deploy fires) if it can't compute a diff or
         # the changed-file set comes back empty on a triggered push/PR. Contract:
         # scripts/deploy-detect.test.mjs (`node --test`).
         run: node scripts/deploy-detect.mjs

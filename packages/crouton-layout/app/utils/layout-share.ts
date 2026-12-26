@@ -14,14 +14,14 @@
  *  - least = `panelMinSizePct` rounded up, at least 5; most = what the pair holds minus the
  *    neighbour's least, rounded down. The parent's width comes from `nodeWidthsAt` with
  *    `collapsed: []` and only the leaves really drawn as a button;
- *  - a row drawn with the splitter shows the value kept between least and most (the splitter
- *    draws a pane at its least); a row holding a button shows the plain share.
+ *  - every side-by-side row is drawn with the splitter (#5795), so the value is always kept
+ *    between least and most (the splitter draws a pane at its least); the percent is of the
+ *    panes, without the buttons.
  */
 import type { LayoutLeaf, LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { getNode, type NodePath } from './layout-edit'
 import {
-  hasButtonAt,
   isLeafButton,
   isLeafCollapsed,
   isSubtreeButtons,
@@ -108,21 +108,21 @@ function neighbourOf(count: number, index: number, isPane: (i: number) => boolea
 const paneShare = (kids: LayoutNode[], i: number, { c, b }: Sets) => (isSubtreeButtons(kids[i]!, c, b) ? 0 : shareOf(kids, i))
 
 /** What the share sums need about one row. */
-interface RowCtx { kids: LayoutNode[], index: number, neighbour: number, pw: number, minWidthFor: (id: string) => number, sets: Sets, buttonRow: boolean }
+interface RowCtx { kids: LayoutNode[], index: number, neighbour: number, pw: number, minWidthFor: (id: string) => number, sets: Sets }
 
 /** Least, most and the shown value for the leaf in its row, or null when the pair cannot hold both leasts. */
-function rangeOf({ kids, index, neighbour, pw, minWidthFor, sets, buttonRow }: RowCtx): Pick<LeafShare, 'value' | 'least' | 'most'> | null {
+function rangeOf({ kids, index, neighbour, pw, minWidthFor, sets }: RowCtx): Pick<LeafShare, 'value' | 'least' | 'most'> | null {
   const paneSum = kids.reduce((sum, _k, i) => sum + paneShare(kids, i, sets), 0)
   const leastOf = (i: number) => Math.max(5, ceilPct(panelMinSizePct('horizontal', kids[i]!, pw, minWidthFor)))
   const least = leastOf(index)
   const most = floorPct(((shareOf(kids, index) + shareOf(kids, neighbour)) * 100) / paneSum - leastOf(neighbour))
   if (least > most) return null
   const raw = Math.round((shareOf(kids, index) * 100) / paneSum)
-  return { least, most, value: buttonRow ? raw : clamp(raw, least, most) }
+  return { least, most, value: clamp(raw, least, most) }
 }
 
 /** The field for a leaf drawn as a pane in a horizontal row, or null when the row stacks or has no pane neighbour. */
-function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSplit, leaf: LayoutLeaf }, width: number, resolved: DrawnSets, registry: CroutonLayoutBlockRegistry, sets: Sets): LeafShare | null {
+function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSplit, leaf: LayoutLeaf }, width: number, registry: CroutonLayoutBlockRegistry, sets: Sets): LeafShare | null {
   const { parent, leaf } = found
   const kids = parent.children
   const index = path[path.length - 1]!
@@ -130,7 +130,7 @@ function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSpl
   const minWidthFor = minWidthResolver(registry)
   const neighbour = splitStacks(parent, pw, minWidthFor) ? -1 : neighbourOf(kids.length, index, i => !isSubtreeButtons(kids[i]!, sets.c, sets.b))
   if (neighbour < 0) return null
-  const range = rangeOf({ kids, index, neighbour, pw, minWidthFor, sets, buttonRow: hasButtonAt(parent, resolved) })
+  const range = rangeOf({ kids, index, neighbour, pw, minWidthFor, sets })
   if (!range) return null
   return { ...range, minPx: minWidthFor(leaf.blockId), parentPath: path.slice(0, -1), index, neighbour }
 }
@@ -145,7 +145,7 @@ export function leafShareAt(
 ): LeafShare | null {
   const sets = { c: new Set(resolved.collapsed), b: new Set(resolved.buttons) }
   const found = paneInRow(root, path, sets)
-  return found ? shareInRow(root, path, found, width, resolved, registry, sets) : null
+  return found ? shareInRow(root, path, found, width, registry, sets) : null
 }
 
 /** A typed value, rounded and kept between the field's least and most. */

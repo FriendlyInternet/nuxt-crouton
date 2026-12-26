@@ -128,7 +128,7 @@ exact word they reply.
    passed (the `approve-epic` job in `on-comment.yml`, decided by
    `scripts/epic-merge-decision.mjs`); a check also red on main is not counted, and the merge note
    lists those (#4946, #5008).
-8. **Staging deploy.** `deploy-apps.yml` (`scripts/deploy-detect.mjs`) deploys the changed apps to staging
+8. **Staging deploy.** `deploy-apps.yml` (`scripts/deploy-detect.mjs`) deploys every app changed since the last fully successful deploy to staging
    (`scripts/await-staging.mjs` only makes a production deploy wait for staging of the same commit). Once every child of an epic is closed, no listed step is
    unfinished (`pendingDetail`, the check closing uses, #5714) and its merge is on staging, `post-test-card.yml` (`scripts/post-test-card.mjs`) posts one test card on the epic and
    sets `status:to-test`. Above the checks left for the owner, the card lists what the pipeline

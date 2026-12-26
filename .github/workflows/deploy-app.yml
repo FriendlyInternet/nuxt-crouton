@@ -170,7 +170,12 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       NODE_OPTIONS: '--max-old-space-size=8192'
     steps:
+      # Rule 2 (#5761): an old push deploy that is started again builds main's newest code, so it
+      # never puts older code over newer code. Empty ref = checkout's default (github.sha) for
+      # first attempts, pull requests and manual starts. Contract: scripts/deploy-detect.test.mjs T6.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'push' && github.run_attempt != '1' && 'main' || '' }}
       - if: ${{ hashFiles('.github/actions/gh-wait/action.yml') != '' }}
         uses: ./.github/actions/gh-wait
         with:

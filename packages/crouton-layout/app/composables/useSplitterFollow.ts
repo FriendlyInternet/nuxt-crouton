@@ -17,6 +17,11 @@
  *    the loop covers every one: the host's `@layout` handler asks `onLayout(sizes)` first and
  *    does nothing while it returns `true`. Following is never an edit.
  *
+ * A new constraint (`constraints`, #5795: a panel's min / max / collapsed size) makes reka lay the
+ * panels out again on its own, taking the room from one neighbour. That `layout` is never an
+ * edit: from the change until the next follow pass (on the next tick, after reka re-sized)
+ * `onLayout` returns `true`, and that pass always runs, so the panes end on the shown sizes.
+ *
  * Without a `resize` from the slot (a stub `USplitter` in a unit test) nothing registers and
  * the follow does nothing. Checked live in real Chrome by the `*.follow.browser.test.ts` files
  * (harness: `app/components/__tests__/live/harness.ts`).
@@ -47,10 +52,13 @@ export function useSplitterFollow(opts: {
   shown: () => number[] | null
   /** Whether this splitter follows at all (off for folded-in-place, stacked, hug…). */
   enabled: () => boolean
+  /** The panels' constraints (compared as JSON); a change re-lays the panels out, never an edit. */
+  constraints?: () => unknown
 }) {
   // Plain, non-reactive state: nothing here should re-render anything.
   const resizers: (Resize | undefined)[] = []
   let following = false
+  let settling = false
   let lastLayout: number[] | null = null
 
   function register(i: number, fn: Resize) {
@@ -63,7 +71,7 @@ export function useSplitterFollow(opts: {
   /** Record the splitter's layout; `true` = it came from the follow pass, swallow it. */
   function onLayout(sizes: number[]): boolean {
     lastLayout = [...sizes]
-    return following
+    return following || settling
   }
 
   function pass(target: number[]) {
@@ -89,18 +97,39 @@ export function useSplitterFollow(opts: {
     return moves ? target : null
   }
 
-  function follow() {
-    const target = targetToFollow()
+  function follow(force = false) {
+    const target = force ? forcedTarget() : targetToFollow()
     if (!target) return
     pass(target)
     // A minimum size blocked a step part-way: once more.
     if (!splitterSameSizes(lastLayout, target)) pass(target)
   }
 
+  /** After a constraint change: the shown sizes, even when the last layout already looks like them. */
+  function forcedTarget(): number[] | null {
+    const target = shownNow()
+    return target.length > 1 && ready(target.length) ? target : null
+  }
+
   // After the render, then a tick so panes that just mounted have registered with the group.
   watch(opts.shown, () => {
-    nextTick(follow)
+    nextTick(() => follow())
   }, { flush: 'post' })
+
+  if (opts.constraints) {
+    const key = () => JSON.stringify(opts.constraints!())
+    // `sync`: swallow from the very change on — reka re-sizes inside the same render.
+    watch(key, () => {
+      settling = true
+    }, { flush: 'sync' })
+    // After that render (reka has re-sized), one tick on: stop swallowing and follow.
+    watch(key, () => {
+      nextTick(() => {
+        settling = false
+        follow(true)
+      })
+    }, { flush: 'post' })
+  }
 
   /** Renderless child of a `#pane` slot: registers that panel's `resize` by index. */
   const PaneResize = defineComponent({
