@@ -6,12 +6,14 @@ const lbl = names => names.map(name => ({ name }))
 
 // A fake github-script world: `issues` maps number → { state, labels }, `found` is the search hit list.
 // An unknown issue number answers like the REST API: a 404. `comments` maps number → its comments.
-function world({ found = [], issues = {}, comments = {} } = {}) {
-  const calls = { addLabels: [], comments: [], updates: [] }
+// `events` maps number → its timeline (#5805); `calls.timeline` records each timeline read's issue number.
+function world({ found = [], issues = {}, comments = {}, events = {} } = {}) {
+  const calls = { addLabels: [], comments: [], updates: [], timeline: [] }
   const github = {
     paginate: async (fn, args) => {
       if (fn === github.rest.search.issuesAndPullRequests) return found
       if (fn === github.rest.issues.listComments) return [...(comments[args.issue_number] || []), ...calls.comments.filter(c => c.issue_number === args.issue_number)]
+      if (fn === github.rest.issues.listEventsForTimeline) { calls.timeline.push(args.issue_number); return events[args.issue_number] || [] }
       return []
     },
     request: async () => ({ data: [] }),
@@ -38,10 +40,15 @@ function world({ found = [], issues = {}, comments = {} } = {}) {
   return { github, core, context, calls, log }
 }
 
+// #5805: a person added `work-this` once — the ticket has a yes.
+const ev = (event, login) => ({ event, label: { name: 'work-this' }, actor: { login } })
+const YES = [ev('labeled', 'pmcp')]
+
 test('all blockers closed → release with delegate', async () => {
   const w = world({
     found: [{ number: 10, body: 'Blocked-by: #1, #2', labels: [] }],
     issues: { 1: { state: 'closed' }, 2: { state: 'closed' } },
+    events: { 10: YES },
   })
   await releaseReady(w)
   assert.equal(w.calls.addLabels.length, 1)
@@ -60,14 +67,14 @@ test('S2 an issue with sub-issues is not released; without sub-issues it is', as
   assert.equal(split.calls.comments.length, 0)
   assert.ok(split.log.some(m => m.includes('#10: already-split')))
 
-  const leaf = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } } })
+  const leaf = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } }, events: { 10: YES } })
   await releaseReady(leaf)
   assert.equal(leaf.calls.addLabels.length, 1)
   assert.deepEqual(leaf.calls.addLabels[0].labels, ['delegate'])
 })
 
 test('S3 a failed sub-issues read releases as today, with a warning', async () => {
-  const w = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } } })
+  const w = world({ found: [{ number: 10, body: BODY_4626, labels: [] }], issues: { 4625: { state: 'closed' } }, events: { 10: YES } })
   w.github.request = async () => { throw new Error('boom') }
   await releaseReady(w)
   assert.equal(w.calls.addLabels.length, 1)
@@ -134,9 +141,101 @@ test('a second release run on the same not-planned ticket posts no second questi
 })
 // covers: T4
 test('a blocker that 404s is missing and never holds → released', async () => {
-  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1, #2', labels: [] }], issues: { 1: { state: 'closed', state_reason: 'completed' } } })
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1, #2', labels: [] }], issues: { 1: { state: 'closed', state_reason: 'completed' } }, events: { 10: YES } })
   await releaseReady(w)
   assert.deepEqual(w.calls.addLabels.map(a => a.labels), [['delegate']])
+})
+
+// ── #5805: the release starts a ticket only when someone said yes to it ──
+const NO_YES = /^<!-- can-start:no-yes -->/
+const noYesComments = w => w.calls.comments.filter(c => c.issue_number === 10 && NO_YES.test(c.body))
+
+// covers: #5805 T1
+test('T1 blockers closed, no yes → no label and exactly one no-yes question, also on a second pass', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #5760', labels: lbl(['type:test']) }], issues: { 5760: { state: 'closed', state_reason: 'completed' } } })
+  await releaseReady(w)
+  await releaseReady(w)
+  assert.equal(w.calls.addLabels.length, 0)
+  assert.equal(noYesComments(w).length, 1)
+  assert.match(noYesComments(w)[0].body, /@\S+ ❓ This ticket can start now: what it waited for is done\. Nobody said yes to it yet\. To start it, add `work-this`\./)
+  assert.ok(w.log.some(m => m.includes('#10: no-yes')))
+})
+// covers: #5805 T1
+test('T1 work-this in the history → released with delegate, no question', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #5760', labels: [] }], issues: { 5760: { state: 'closed' } }, events: { 10: YES } })
+  await releaseReady(w)
+  assert.deepEqual(w.calls.addLabels.map(a => a.labels), [['delegate']])
+  assert.equal(noYesComments(w).length, 0)
+})
+// covers: #5805 T1
+test('T1 a saved start → released with that label, the ticket\'s own timeline never read', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #5760\n<!-- pipeline: epic=2 depth=1 dispatch=delegate-pi -->', labels: [] }], issues: { 5760: { state: 'closed' } } })
+  await releaseReady(w)
+  assert.deepEqual(w.calls.addLabels.map(a => a.labels), [['delegate-pi']])
+  assert.ok(!w.calls.timeline.includes(10), `timeline reads: ${w.calls.timeline}`)
+})
+// covers: #5805 T1
+test('T1 an open blocker → waits, the ticket\'s own timeline never read, no question', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1, #2', labels: [] }], issues: { 1: { state: 'closed' }, 2: { state: 'open' } } })
+  await releaseReady(w)
+  assert.ok(!w.calls.timeline.includes(10))
+  assert.equal(w.calls.comments.length, 0)
+})
+
+// covers: #5805 T3 — the whole road: a person's yes, the can-start hold takes work-this off, the blocker closes
+test('T3 yes → can-start hold → blocker closes → released once; a second pass (also after a review no-go) adds no second label', async () => {
+  const road = [ev('labeled', 'pmcp'), ev('unlabeled', 'nuxt-harness[bot]')]
+  const ticket = { number: 10, body: 'Blocked-by: #1', labels: [] }
+  const w = world({ found: [ticket], issues: { 1: { state: 'closed' } }, events: { 10: road },
+    comments: { 10: [{ body: '<!-- ticket-review --> no-go: rewrite needed' }] } })
+  await releaseReady(w)
+  assert.deepEqual(w.calls.addLabels.map(a => a.labels), [['delegate']])
+  ticket.labels = lbl(['delegate']) // the label the first pass added stays on
+  await releaseReady(w)
+  assert.equal(w.calls.addLabels.length, 1)
+  assert.equal(noYesComments(w).length, 0)
+})
+// covers: #5805 T3
+test('T3 the same road plus a person taking work-this off → asks, no label', async () => {
+  const road = [ev('labeled', 'pmcp'), ev('unlabeled', 'nuxt-harness[bot]'), ev('labeled', 'pmcp'), ev('unlabeled', 'pmcp')]
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1', labels: [] }], issues: { 1: { state: 'closed' } }, events: { 10: road } })
+  await releaseReady(w)
+  assert.equal(w.calls.addLabels.length, 0)
+  assert.equal(noYesComments(w).length, 1)
+})
+
+// covers: #5805 T4
+test('T4 the timeline read throws → warning, the question is posted, no label', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1', labels: [] }], issues: { 1: { state: 'closed' } } })
+  const paginate = w.github.paginate
+  w.github.paginate = async (fn, args) => {
+    if (fn === w.github.rest.issues.listEventsForTimeline && args.issue_number === 10) throw new Error('boom')
+    return paginate(fn, args)
+  }
+  await releaseReady(w)
+  assert.ok(w.log.some(m => m === '#10: timeline read failed (boom) — treated as no yes'))
+  assert.equal(noYesComments(w).length, 1)
+  assert.equal(w.calls.addLabels.length, 0)
+})
+
+// covers: #5805 T5
+test('T5 an earlier not-planned question does not hide the no-yes question, which is posted once', async () => {
+  const w = world({ found: [{ number: 10, body: 'Blocked-by: #1', labels: [] }], issues: { 1: { state: 'closed' } },
+    comments: { 10: [{ body: '<!-- can-start:blocker-not-planned -->\n@pmcp ❓ #1 was closed as not planned.' }] } })
+  await releaseReady(w)
+  await releaseReady(w)
+  assert.equal(noYesComments(w).length, 1)
+  assert.equal(w.calls.addLabels.length, 0)
+})
+
+// covers: #5805 (ticket T6 guard) — a yes does not override `parked` or `status:blocked`
+test('guard: parked or status:blocked still holds a ticket that has a yes', async () => {
+  for (const hold of ['parked', 'status:blocked']) {
+    const w = world({ found: [{ number: 10, body: 'Blocked-by: #1', labels: lbl([hold]) }], issues: { 1: { state: 'closed' } }, events: { 10: YES } })
+    await releaseReady(w)
+    assert.equal(w.calls.addLabels.length, 0, hold)
+    assert.equal(w.calls.comments.length, 0, hold)
+  }
 })
 
 test('issue with no Blocked-by is ignored', async () => {

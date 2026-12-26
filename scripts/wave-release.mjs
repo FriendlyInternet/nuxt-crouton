@@ -4,7 +4,7 @@
 //
 // Every function takes the github-script globals: `{ github, context, core }`.
 import * as gate from './wave-gate.mjs'
-import { formatNote } from './can-start.mjs'
+import { formatNote, hasYes } from './can-start.mjs'
 import { handoffGuard } from './handoff-exec.mjs'
 import { ownerMergeGo } from './lib/owner-merge-go.mjs'
 import { parsePipelineBlock } from './pipeline-context.mjs'
@@ -48,12 +48,15 @@ async function postHoldOnce({ github, context }, it, ref, doneNumber) {
     body: gate.formatHoldComment({ issueNumber: it.number, branch: ref, doneNumber }) })
 }
 
-/** #5203: the one-time "a blocker was closed as not planned — still go ahead?" question on a dependent. */
-export const ASK_MARKER = '<!-- can-start:blocker-not-planned -->'
+/**
+ * #5203: the one-time question on a dependent (a blocker closed as not planned; since #5805 also
+ * "nobody said yes yet"). Each kind of question has its own marker, so one never hides another.
+ */
 async function postAskOnce({ github, context }, it, decision) {
   const { owner, repo } = context.repo
+  const marker = `<!-- can-start:${decision.reason} -->`
   const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: it.number, per_page: 100 })
-  if (comments.some(c => (c.body || '').includes(ASK_MARKER))) return
+  if (comments.some(c => (c.body || '').includes(marker))) return
   await github.rest.issues.createComment({ owner, repo, issue_number: it.number, body: formatNote(decision) })
 }
 
@@ -103,7 +106,25 @@ async function isOtherEpic(ctx, it, blockers, branch) {
   return true
 }
 
-/** Decide one dependent and act on it: hold (red branch), ask (blocker not planned), skip, or release. */
+/**
+ * #5805: does this ticket have a yes? A saved start answers without a read. When the answer cannot
+ * matter (already started, split, or a blocker still open) → false without a read. Otherwise read
+ * the ticket's timeline; a failed read counts as no yes (warned), so the release asks instead.
+ */
+async function approvedOf({ github, context, core }, it, blockerFacts, hasSubIssues) {
+  if (hasYes({ body: it.body })) return true
+  if (gate.isDispatched(it.labels || []) || hasSubIssues || blockerFacts.some(b => b.state === 'open')) return false
+  const { owner, repo } = context.repo
+  try {
+    const events = await github.paginate(github.rest.issues.listEventsForTimeline, { owner, repo, issue_number: it.number, per_page: 100 })
+    return hasYes({ body: it.body, events })
+  } catch (e) {
+    core.warning(`#${it.number}: timeline read failed (${e.message}) — treated as no yes`)
+    return false
+  }
+}
+
+/** Decide one dependent and act on it: hold (red branch), ask (blocker not planned / no yes), skip, or release. */
 async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
   const { github, context, core } = ctx
   const { owner, repo } = context.repo
@@ -118,7 +139,8 @@ async function releaseOne(ctx, it, blockers, { onlyBlockedBy, branch }) {
   // `body` feeds releaseLabel (#1923): a child the decomposer created records the trigger label
   // it would have been dispatched with, so a blocked LEAF goes straight to its worker.
   const hasSubIssues = await hasSubIssuesOf(ctx, it.number)
-  const decision = gate.shouldRelease({ blockers: blockerFacts, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues })
+  const approved = await approvedOf(ctx, it, blockerFacts, hasSubIssues)
+  const decision = gate.shouldRelease({ blockers: blockerFacts, labels: it.labels, branchStatus: status, body: it.body, hasSubIssues, approved })
   if (!decision.release) {
     core.info(`#${it.number}: ${decision.reason}`)
     if (decision.reason === 'branch-red') await postHoldOnce(ctx, it, ref, doneNumber)
