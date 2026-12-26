@@ -51,8 +51,8 @@ watch(visibility, (v) => {
   if (v === 'visible') reread()
 })
 
-// --- Apps ---
-const { data: appsRes, status: appsStatus } = await useFetch<{ data: AppRow[] | null, error: string | null }>('/api/status/apps', { lazy: true })
+// --- Apps --- (`error` is GitHub's; `inboxError` is the inbox database's, #5781)
+const { data: appsRes, status: appsStatus } = await useFetch<{ data: AppRow[] | null, error: string | null, inboxError?: string | null }>('/api/status/apps', { lazy: true })
 const appCards = computed(() => {
   const todo = (app: string) => items.value.filter(i => i.app === app)
   return (appsRes.value?.data ?? [])
@@ -101,7 +101,7 @@ const filteredRows = computed(() => {
     <UButton to="/" variant="ghost" color="neutral" icon="i-lucide-arrow-left" label="Inbox" class="mb-2" />
     <UTabs v-model="activeTab" :items="tabs" class="w-full">
       <template #apps>
-        <DashboardAppsTab :error="appsRes?.error" :pending="appsStatus === 'pending'" :cards="appCards" />
+        <DashboardAppsTab :error="[appsRes?.error, appsRes?.inboxError].filter(Boolean).join('; ') || null" :pending="appsStatus === 'pending'" :cards="appCards" />
       </template>
       <template #to-test>
         <DashboardToTestTab v-model:filter="appFilter" :error="totest?.error" :pending="totestStatus === 'pending'" :apps="apps" :groups="groups" />

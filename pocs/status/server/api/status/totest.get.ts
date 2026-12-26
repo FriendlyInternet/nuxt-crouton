@@ -1,7 +1,7 @@
 // GET /api/status/totest — things waiting for the owner to try, with link + steps.
 // Primary: epics labelled status:to-test. Fallback: merged PRs touching an app that carry a
 // "How to test" section and have no owner "ok" reply.
-import { requireStatusOwner, ghFetch } from '../../utils/github'
+import { requireStatusOwner, ghFetch, ghReadAt } from '../../utils/github'
 import { appFromFiles, extractTargetPath, isGithubOnly, extractHowToTest, extractSteps, firstParagraph, hasOwnerOk, type ToTestItem } from '../../utils/totest-core'
 
 const REPO = 'FriendlyInternet/nuxt-crouton'
@@ -58,5 +58,6 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  return { data: items, error: errors.length ? errors.join('; ') : null }
+  const error = errors.length ? errors.join('; ') : null
+  return { data: items, error, readAt: ghReadAt(event, error) } // readAt: when GitHub was read (#5781)
 })

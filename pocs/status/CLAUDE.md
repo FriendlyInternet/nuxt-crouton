@@ -69,9 +69,11 @@ The delivery card (`app/components/cards/Delivery.vue`, rules in `app/utils/deli
 signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.app` → only the epic link.
 
 Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`);
-`/apps` is the six-tab page (Apps, To test, Decisions, Changelog, Clock, Pipeline).
+`/apps` is the seven-tab page (Apps, To test, Decisions, Changelog, Clock, Pipeline, Map).
 `/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
+
+Every GitHub read through `ghFetch` (`server/utils/github.ts`) carries `fetchedAt`, the time GitHub was really asked. A cached answer (cache `status-gh-2`, 5 min) keeps its first time, and `fresh: true` is now. Reads made with a request are noted on `event.context.ghReads`. `ghReadAt(event, error)` (pure rule `readAtFromReads` in `github-core.ts`) turns them into a `ReadAtRecord` whose `at` is the oldest ok read, or `ok: false` when none succeeded. The totest, decisions, changelog, clock and apps endpoints send it as `readAt`. `decisions` answers `data: null` instead of a 502 when both epic lists fail, and `apps` puts the inbox database error in `inboxError`, keeping `error` for GitHub only.
 
 ## Connector for Claude
 

@@ -24,7 +24,8 @@ export default defineEventHandler(async (event) => {
   ])
 
   const error = open.error || closed.error || questions.error
-  if (open.error && closed.error) throw createError({ statusCode: 502, statusMessage: error ?? 'GitHub unavailable' })
+  // Both epic lists failed: answer with no data (and when it was last read) instead of a 502 (#5781).
+  if (open.error && closed.error) return { data: null, error, readAt: ghReadAt(event, error) }
 
   const cutoff = Date.now() - RECENT_DAYS * 86_400_000
   const epics = [
@@ -40,5 +41,5 @@ export default defineEventHandler(async (event) => {
     .filter(i => !i.pull_request)
     .map(i => ({ number: i.number, title: i.title, url: i.html_url }))
 
-  return { data: { decisions, openQuestions }, error }
+  return { data: { decisions, openQuestions }, error, readAt: ghReadAt(event, error) } // #5781
 })
