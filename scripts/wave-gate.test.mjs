@@ -81,7 +81,7 @@ test('W9 a ### sub-heading stays inside ## Steps', () => {
 
 test('S1 an issue that already has sub-issues is never released', () => {
   assert.deepEqual(shouldRelease({ blockers: bs('closed'), labels: [], hasSubIssues: true }), { release: false, reason: 'already-split' })
-  assert.equal(shouldRelease({ blockers: bs('closed'), labels: [], hasSubIssues: false }).release, true)
+  assert.equal(shouldRelease({ blockers: bs('closed'), labels: [], hasSubIssues: false, approved: true }).release, true)
 })
 
 test('isDispatched catches every in-flight label, in either shape', () => {
@@ -144,13 +144,13 @@ test('no checks at all → unknown (must not hard-block a repo with no CI for th
 const CLOSED = bs('closed', 'closed')
 
 test('THE #1652 CASE: blockers closed but branch red → held', () => {
-  const d = shouldRelease({ blockers: bs('closed'), branchStatus: 'failure' })
+  const d = shouldRelease({ blockers: bs('closed'), branchStatus: 'failure', approved: true })
   assert.equal(d.release, false)
   assert.equal(d.reason, 'branch-red')
 })
 
 test('blockers closed and branch green → released', () => {
-  const d = shouldRelease({ blockers: CLOSED, branchStatus: 'success' })
+  const d = shouldRelease({ blockers: CLOSED, branchStatus: 'success', approved: true })
   assert.equal(d.release, true)
   assert.equal(d.reason, 'green')
 })
@@ -168,9 +168,9 @@ test('an already-dispatched issue is never re-released', () => {
 test('pending and unknown still RELEASE — the gate stops silent-bad, not slow', () => {
   // Deliberate: holding on pending/unknown would deadlock any chain whose ref has no CI,
   // and this workflow has no timer to rescue it.
-  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'pending' }).release, true)
-  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'unknown' }).release, true)
-  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'unknown' }).reason, 'ungated-unknown')
+  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'pending', approved: true }).release, true)
+  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'unknown', approved: true }).release, true)
+  assert.equal(shouldRelease({ blockers: CLOSED, branchStatus: 'unknown', approved: true }).reason, 'ungated-unknown')
 })
 
 test('no blockers → nothing to release', () => {
@@ -179,6 +179,15 @@ test('no blockers → nothing to release', () => {
 
 test('defaults are safe when called with nothing', () => {
   assert.equal(shouldRelease().release, false)
+})
+
+// covers: #5805 T1 — left out, `approved` is false: blockers done but nobody said yes → ask, no label
+test('R6 blockers closed, no yes → not released, ask (no-yes)', () => {
+  const d = shouldRelease({ blockers: [{ number: 5760, state: 'closed', stateReason: 'completed' }], labels: ['type:test'], body: 'Blocked-by: #5760' })
+  assert.equal(d.release, false)
+  assert.equal(d.reason, 'no-yes')
+  assert.equal(d.ask, true)
+  assert.equal(d.label, undefined)
 })
 
 // ── #5203: the release asks canStart first ──
@@ -203,11 +212,11 @@ test('R3 blocker completed and work-this on → already-dispatched, as today', (
 })
 // covers: T3
 test('R4 blocker completed, branch red → branch-red, as today', () => {
-  assert.deepEqual(shouldRelease({ blockers: [{ number: 10, state: 'closed', stateReason: 'completed' }], branchStatus: 'failure' }), { release: false, reason: 'branch-red' })
+  assert.deepEqual(shouldRelease({ blockers: [{ number: 10, state: 'closed', stateReason: 'completed' }], branchStatus: 'failure', approved: true }), { release: false, reason: 'branch-red' })
 })
 // covers: T3
 test('R5 a missing (404) blocker never holds the release; parked does', () => {
-  assert.equal(shouldRelease({ blockers: [{ number: 10, state: 'missing' }] }).release, true)
+  assert.equal(shouldRelease({ blockers: [{ number: 10, state: 'missing' }], approved: true }).release, true)
   assert.equal(shouldRelease({ blockers: [{ number: 10, state: 'closed' }], labels: ['parked'] }).reason, 'parked')
 })
 
@@ -249,7 +258,7 @@ test('an unrecognised dispatch value is NOT applied as a label', () => {
 
 test('shouldRelease carries the label through, and the comment names it', () => {
   const d = shouldRelease({
-    blockers: bs('closed'), labels: [], branchStatus: 'success',
+    blockers: bs('closed'), labels: [], branchStatus: 'success', approved: true,
     body: '<!-- pipeline: epic=1 depth=1 dispatch=work-this -->',
   })
   assert.equal(d.release, true)
