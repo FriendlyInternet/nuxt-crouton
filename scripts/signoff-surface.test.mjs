@@ -89,3 +89,64 @@ test('surfaceLine: the PR names its page whenever the plan does, held or not (#4
   const notVisual = decideSignoff({ uiTouched: 0, planText: VELO, previewApps: ['velo'] })
   assert.equal(surfaceLine(notVisual, ['velo']), '')
 })
+
+const look = s => `👁 What to look at: ${s}`
+const MAP_TAB = look('status /apps (Map tab) — you should see a "Show parked" switch')
+
+// covers: T1
+test('words after the page still read the app and the page (#5894)', () => {
+  const map = parseLookAt(MAP_TAB)
+  assert.equal(map.app, 'status')
+  assert.equal(map.path, '/apps')
+  assert.equal(map.where, '(Map tab)')
+  assert.equal(map.sight, 'a "Show parked" switch')
+  const gallery = parseLookAt(look('gallery /__review/CroutonLayoutResponsiveRenderer at a window width between 321 and 560 px — you should see two panes side by side'))
+  assert.equal(gallery.app, 'gallery')
+  assert.equal(gallery.path, '/__review/CroutonLayoutResponsiveRenderer')
+  assert.equal(gallery.sight, 'two panes side by side')
+  const velo = parseLookAt(look('velo /admin/test1/workspace?page=seed:page:test1:welcome at phone width — select the layout box'))
+  assert.equal(velo.app, 'velo')
+  assert.equal(velo.path, '/admin/test1/workspace?page=seed:page:test1:welcome')
+  assert.equal(velo.where, 'at phone width')
+  assert.equal(velo.sight, 'select the layout box')
+  const pipeline = parseLookAt(look('status /apps (Pipeline tab) and / — you should see the pipeline list'))
+  assert.equal(pipeline.app, 'status')
+  assert.equal(pipeline.path, '/apps')
+  assert.equal(pipeline.where, '(Pipeline tab) and /')
+})
+
+// covers: T2
+test('a line with words after the page is held; link and marker hold only the path', () => {
+  const d = decideSignoff({ uiTouched: 1, planText: MAP_TAB, previewApps: ['status'] })
+  assert.equal(d.hold, true)
+  assert.equal(d.reason, 'named')
+  assert.ok(d.note.includes('(Map tab)'))
+  assert.ok(d.link.endsWith('to=%2Fapps'))
+  assert.ok(!d.link.includes('Map'))
+  assert.equal(surfaceLine(d, ['status']), '<!-- review-surface: status /apps -->')
+})
+
+// covers: T3
+test('words after the page with no dash give the page without a sight; the reader is not widened', () => {
+  const x = parseLookAt(look('velo /x at phone width. Nothing changes on screen.'))
+  assert.equal(x.path, '/x')
+  assert.equal(x.sight, '')
+  const d = decideSignoff({ uiTouched: 1, planText: look('velo /x at phone width. Nothing changes on screen.'), previewApps: ['velo'] })
+  assert.equal(d.hold, false)
+  assert.equal(d.reason, 'no-sight')
+  assert.equal(surfaceLine(d, ['velo']), '<!-- review-surface: velo /x -->')
+  assert.equal(parseLookAt(look('the new button — you should see x')), null)
+  assert.equal(parseLookAt(look('see the preview after deploy — z')), null)
+  assert.equal(parseLookAt(look('crouton-builder /builder/<any page> — y')), null)
+  assert.deepEqual(parseLookAt(VELO), { app: 'velo', path: '/dashboard/test1', sight: 'the new empty-state card' })
+  assert.deepEqual(parseLookAt(look('none — scripts only')), { none: true, why: 'scripts only' })
+})
+
+// covers: T4
+test('a dash inside the sight keeps the sight whole', () => {
+  const map = parseLookAt(look("status /apps (Map tab) — you should see today's opening hours — big, with the closing time"))
+  assert.equal(map.where, '(Map tab)')
+  assert.equal(map.sight, "today's opening hours — big, with the closing time")
+  assert.deepEqual(parseLookAt(look("velo /a — you should see today's opening hours — big, with the closing time")),
+    { app: 'velo', path: '/a', sight: "today's opening hours — big, with the closing time" })
+})

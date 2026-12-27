@@ -19,6 +19,16 @@ function isSafePath(to) {
   return typeof to === 'string' && to.length <= 500 && /^\/(?!\/)/.test(to) && !/[\\\u0000-\u001f\u007f]/.test(to)
 }
 
+// Words after the page, e.g. "(Map tab)" or "at phone width" (#5894). The first spaced dash
+// ends them; the path must start with `/` and hold no `<`/`>` placeholder.
+function parseWithWhere(rest) {
+  const extra = /^(\S+)\s+(\/\S*)\s+(.+?)(?:\s+[—–]+\s*(?:you should see\s*)?(.*))?$/iu.exec(rest)
+  if (!extra) return null
+  const [, app, path] = extra
+  if (/[<>]/.test(path) || !/^[a-z0-9-]+$/.test(app) || !isSafePath(path)) return null
+  return { app, path, where: extra[3].trim(), sight: (extra[4] || '').trim() }
+}
+
 export function parseLookAt(text) {
   const m = LINE.exec(String(text ?? ''))
   if (!m) return null
@@ -26,7 +36,7 @@ export function parseLookAt(text) {
   const none = /^none\b\s*(?:[—–-]+\s*(.*))?$/iu.exec(rest)
   if (none) return { none: true, why: (none[1] || '').trim() }
   const parts = /^(\S+)\s+(\S+)(?:\s*[—–]+\s*(?:you should see\s*)?(.*))?$/iu.exec(rest)
-  if (!parts) return null
+  if (!parts) return parseWithWhere(rest)
   const app = parts[1]
   let path = parts[2]
   if (!/^[a-z0-9-]+$/.test(app)) return null
@@ -67,7 +77,7 @@ export function decideSignoff({ uiTouched, planText = '', issueBody = '', previe
   const link = `${STATUS}/${lookAt.app}?key=pr{{PR}}&to=${encodeURIComponent(lookAt.path)}`
   return {
     hold: true, lookAt, link, reason: 'named',
-    note: `\n\n👁 **What to look at:** [${lookAt.app} ${lookAt.path}](${link}) — you should see ${lookAt.sight}\n\nHeld for your sign-off: ${RELEASE_ASK}.\n\n${MARKER}`
+    note: `\n\n👁 **What to look at:** [${lookAt.app} ${lookAt.path}](${link})${lookAt.where ? ' ' + lookAt.where : ''} — you should see ${lookAt.sight}\n\nHeld for your sign-off: ${RELEASE_ASK}.\n\n${MARKER}`
   }
 }
 
