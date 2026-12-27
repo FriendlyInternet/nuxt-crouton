@@ -332,12 +332,20 @@ describe('apps dashboard page server render', () => {
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
   })
 
-  // covers: T9 (#5777)
-  it('Map tab: a "Show parked" switch (off at first) and a "Running now" button over the canvas', async () => {
+  // covers: T9 (#5777); T13 (#5872)
+  it('Map tab: a "Show parked" switch (off at first) and a "First column" button over the canvas', async () => {
     const html = visible(await renderPage())
     expect(html).toContain('data-c="Show parked"')
-    expect(html).toMatch(/<button data-c="Running now"[^>]*class="absolute bottom-3 left-3 z-10"/)
+    expect(html).toMatch(/<button data-c="First column"[^>]*class="absolute bottom-3 left-3 z-10"/)
+    expect(html).not.toContain('Running now')
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
     expect(html).not.toContain('Map parked')
+  })
+
+  // covers: T14 (#5872)
+  it('Map tab: one column heading per initiative; nodes without an initiative go under "None"', async () => {
+    const html = visible(await renderPage())
+    expect(html).toMatch(/<node data-id="h-none" data-type="mapHeading" data-parent data-locked="true">/)
+    expect(html).toMatch(/<span class="text-sm font-semibold text-muted">None<\/span><span class="text-sm text-muted"> · 1 epic, 2 tickets<\/span>/)
   })
 })

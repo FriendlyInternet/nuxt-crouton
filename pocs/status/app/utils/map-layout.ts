@@ -1,8 +1,11 @@
 // Pure layout for the Map tab (#5744): turns GET /api/status/map's nodes into Vue Flow nodes and
 // blocker→waiter edges. No Nuxt auto-imports and no @vue-flow import, so it unit-tests on its own.
 // Same input → same output: every sort is by issue number, nothing reads the clock.
-// Parked work (#5777) is hidden and counted; with `showParked` it is laid out as a second set below
-// the not-parked one (which does not move), each of its nodes marked `data.parked: true`.
+// One column per initiative (#5872): a top-level node's `initiative` picks its column (None last), each
+// column opens with a heading, columns sit side by side COLUMN_GAP apart.
+// Parked work (#5777) is hidden and counted; with `showParked` it is laid out dimmed under its own
+// column (the not-parked part does not move), each of its nodes marked `data.parked: true`; an
+// initiative with only parked work gets a column after every other one.
 import type { MapViewNode } from './dashboard'
 import { stageLabel } from './pipeline-columns'
 
@@ -16,6 +19,9 @@ export const GROUP_MIN_W = 2 * CARD_W + GAP + 2 * PAD
 /** The waits-on line and its arrowhead: one mid slate that reads on light and dark (#5777). */
 export const EDGE_COLOR = '#94a3b8'
 export const EDGE_WIDTH = 2
+/** Space between two initiative columns, and the height of a column's heading (#5872). */
+export const COLUMN_GAP = 56
+export const HEADING_H = 34
 
 /** The node shape Vue Flow reads (kept local so the app needs no @vue-flow/core here). */
 export interface FlowNode {
@@ -40,10 +46,26 @@ export interface FlowEdge {
   markerEnd: { type: 'arrowclosed', color: string }
 }
 
+/** A column's heading: the initiative's title and what the column holds. Not clickable. */
+export interface HeadingNode {
+  id: string
+  type: 'mapHeading'
+  position: { x: number, y: number }
+  width: number
+  height: number
+  style: { width: string, height: string }
+  draggable: false
+  connectable: false
+  selectable: false
+  data: { title: string, epics: number, tickets: number }
+}
+
 type Counts = { parkedEpics: number, parkedTickets: number, other: number }
 
 export interface MapLayout {
   nodes: FlowNode[]
+  /** One per column, in column order (#5872). */
+  headings: HeadingNode[]
   edges: FlowEdge[]
   counts: Counts
 }
@@ -248,12 +270,23 @@ function buildEdges(shownNodes: MapViewNode[], shown: Set<number>): FlowEdge[] {
   return edges.sort((a, b) => Number(a.id > b.id) - Number(a.id < b.id))
 }
 
+interface PreparedSet {
+  ctx: Ctx
+  /** The set's top-level numbers (groups and loose cards). */
+  top: number[]
+  /** Top-level groups, laid out, sorted by band then newest first. */
+  topGroups: number[]
+  /** Top-level cards, newest first. */
+  loose: number[]
+  /** The widest top group's box width (0 when there is none). */
+  width: number
+}
+
 /**
- * Lays out one set of nodes from y0 down: top groups by band, then loose cards. A parent counts only
- * when it is in the set (`setNums`); `shown` (the numbers on the map) only feeds the status text.
- * Returns the next free y.
+ * Prepares one set of nodes: effective parents, group boxes, top groups by band, loose cards. A parent
+ * counts only when it is in the set (`setNums`); `shown` (the numbers on the map) only feeds the status text.
  */
-function placeSet(byNum: ByNum, shown: Set<number>, setNodes: MapViewNode[], y0: number, out: FlowNode[]): number {
+function prepareSet(byNum: ByNum, shown: Set<number>, setNodes: MapViewNode[]): PreparedSet {
   const setNums = new Set(setNodes.map(n => n.number))
   const eff = effectiveParents(setNodes, setNums)
   const ctx: Ctx = { byNum, shown, children: childrenOf(eff), boxes: new Map() }
@@ -262,18 +295,52 @@ function placeSet(byNum: ByNum, shown: Set<number>, setNodes: MapViewNode[], y0:
   const topGroups = top.filter(n => isGroup(ctx, n))
   for (const g of topGroups) layoutGroup(ctx, g)
   topGroups.sort((a, b) => band(ctx, a) - band(ctx, b) || b - a)
-  const topW = Math.max(0, ...topGroups.map(g => ctx.boxes.get(g)!.w))
+  const loose = top.filter(n => !isGroup(ctx, n)).sort(newestFirst)
+  const width = Math.max(0, ...topGroups.map(g => ctx.boxes.get(g)!.w))
+  return { ctx, top, topGroups, loose, width }
+}
 
+/** Emits top groups (each `width` wide) then loose card rows from (x, y0) down. Returns the next free y. */
+function emitSet(ctx: Ctx, part: Part, x: number, y0: number, out: FlowNode[], width: number): number {
   let y = y0
-  for (const g of topGroups) {
-    emitGroup(ctx, out, { num: g, x: 0, y }, null, topW)
+  for (const g of part.groups) {
+    emitGroup(ctx, out, { num: g, x, y }, null, width)
     y += ctx.boxes.get(g)!.h + GAP
   }
   const loose: Placed[] = []
-  y = rows(top.filter(n => !isGroup(ctx, n)).sort(newestFirst), 0, y, loose)
+  y = rows(part.loose, x, y, loose)
   for (const p of loose) out.push(makeNode(ctx, p.num, p, null))
   return y
 }
+
+interface Part { groups: number[], loose: number[] }
+interface Column { key: string | null, title: string, live: Part, parked: Part }
+
+const isEmpty = (p: Part) => p.groups.length + p.loose.length === 0
+
+/** Files a set's top-level nodes into columns by their own `initiative` (missing = None). */
+function fileColumns(cols: Map<string | null, Column>, prep: PreparedSet, which: 'live' | 'parked'): void {
+  const file = (num: number, into: 'groups' | 'loose') => {
+    const ini = prep.ctx.byNum.get(num)!.initiative ?? null
+    const key = ini?.slug ?? null
+    let col = cols.get(key)
+    if (!col) {
+      col = { key, title: ini?.title ?? 'None', live: { groups: [], loose: [] }, parked: { groups: [], loose: [] } }
+      cols.set(key, col)
+    }
+    col[which][into].push(num)
+  }
+  for (const g of prep.topGroups) file(g, 'groups')
+  for (const c of prep.loose) file(c, 'loose')
+}
+
+/** The node and everything laid out inside it. */
+function subtree(ctx: Ctx, num: number): number[] {
+  return [num, ...(ctx.children.get(num) ?? []).flatMap(c => subtree(ctx, c))]
+}
+
+const byTitle = (a: Column, b: Column) =>
+  Number(a.key === null) - Number(b.key === null) || a.title.localeCompare(b.title) || (a.key ?? '').localeCompare(b.key ?? '')
 
 /** Lays out the whole map: which issues show, where every group and card goes, and the connectors. */
 export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } = {}): MapLayout {
@@ -283,14 +350,73 @@ export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } =
   const onMap = on ? [...shownNodes, ...parkedNodes] : shownNodes
   const shown = new Set(onMap.map(n => n.number))
 
-  const nodes: FlowNode[] = []
-  const y = placeSet(byNum, shown, shownNodes, 0, nodes)
-  if (on) {
-    const parked: FlowNode[] = []
-    placeSet(byNum, shown, parkedNodes, y + GAP, parked)
-    for (const n of parked) n.data.parked = true
-    nodes.push(...parked)
+  // Both sets are always prepared, so a column's width is the same with the switch on or off.
+  const live = prepareSet(byNum, shown, shownNodes)
+  const park = prepareSet(byNum, shown, parkedNodes)
+  const cols = new Map<string | null, Column>()
+  fileColumns(cols, live, 'live')
+  fileColumns(cols, park, 'parked')
+
+  const liveTops = (c: Column) => [...c.live.groups, ...c.live.loose]
+  const waitsOnYou = (c: Column) => liveTops(c).flatMap(n => subtree(live.ctx, n))
+    .some(n => byNum.get(n)!.stage === 'you' || byNum.get(n)!.labels.toTest)
+  const running = (c: Column) => liveTops(c).some(n => anyRunning(live.ctx, n))
+  const liveCols = [...cols.values()].filter(c => !isEmpty(c.live)).sort((a, b) =>
+    Number(a.key === null) - Number(b.key === null)
+    || Number(waitsOnYou(b)) - Number(waitsOnYou(a))
+    || Number(running(b)) - Number(running(a))
+    || byTitle(a, b))
+  // Parked-only initiatives go after every not-parked column, so the switch moves nothing already shown.
+  const parkedOnly = on ? [...cols.values()].filter(c => isEmpty(c.live)).sort(byTitle) : []
+
+  const widthOf = (c: Column) => Math.max(GROUP_MIN_W,
+    ...c.live.groups.map(g => live.ctx.boxes.get(g)!.w),
+    ...c.parked.groups.map(g => park.ctx.boxes.get(g)!.w))
+  let x = 0
+  const placed = [...liveCols, ...parkedOnly].map((c) => {
+    const at = { c, x, w: widthOf(c), epics: 0, tickets: 0, nextY: HEADING_H }
+    x += at.w + COLUMN_GAP
+    return at
+  })
+  const tally = (at: typeof placed[number], out: FlowNode[]) => {
+    for (const n of out) {
+      if (n.data.kind === 'epic') at.epics++
+      else at.tickets++
+    }
   }
 
-  return { nodes, edges: buildEdges(onMap, shown), counts }
+  const nodes: FlowNode[] = []
+  for (const at of placed) {
+    if (isEmpty(at.c.live)) continue
+    const out: FlowNode[] = []
+    at.nextY = emitSet(live.ctx, at.c.live, at.x, HEADING_H, out, at.w) + GAP
+    tally(at, out)
+    nodes.push(...out)
+  }
+  if (on) {
+    for (const at of placed) {
+      if (isEmpty(at.c.parked)) continue
+      const out: FlowNode[] = []
+      emitSet(park.ctx, at.c.parked, at.x, at.nextY, out, at.w)
+      for (const n of out) n.data.parked = true
+      tally(at, out)
+      nodes.push(...out)
+    }
+  }
+
+  const headings: HeadingNode[] = placed.map(at => ({
+    id: at.c.key === null ? 'h-none' : `h-${at.c.key}`,
+    type: 'mapHeading',
+    position: { x: at.x, y: 0 },
+    width: at.w,
+    height: HEADING_H,
+    style: { width: `${at.w}px`, height: `${HEADING_H}px` },
+    draggable: false,
+    connectable: false,
+    selectable: false,
+    data: { title: at.c.title, epics: at.epics, tickets: at.tickets }
+  }))
+
+  return { nodes, headings, edges: buildEdges(onMap, shown), counts }
 }
+
