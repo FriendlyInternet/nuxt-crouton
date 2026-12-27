@@ -96,6 +96,7 @@ function drawnIn(page: Page, preview: boolean): Promise<Drawn> {
   }, preview)
 }
 
+// fallow-ignore-next-line complexity -- a test table: one case per gap, each a straight list of measurements
 describe('T13 — « Largeur » follows the layout gap (#5851)', () => {
   for (const gap of [12, 8]) {
     const css = gap === 12 ? '' : `#app{--ui-layout-gap:${gap}px}`
@@ -155,6 +156,7 @@ const near = (a: number, b: number, what: string) => expect(Math.abs(a - b), wha
 
 describe('T14 — the page editor matches « Aperçu » for stacked columns and buttons (#5851)', () => {
   for (const c of CASES) {
+    // fallow-ignore-next-line complexity -- a straight list of spacing checks; the branches only skip absent parts
     it(`${c.name}: same left and width, one gap at the edge and between`, async () => {
       const { ctx, page } = await start(c.tree(), PHONE)
       try {

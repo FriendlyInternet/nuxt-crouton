@@ -39,6 +39,7 @@ const CASES: { name: string, root: LayoutNode, buttons?: string[] }[] = [
   { name: 'one block alone', root: leaf('a') },
 ]
 
+// fallow-ignore-next-line complexity -- a test table: cases × widths × heights, no logic of its own
 describe('T1 — one padding and one gap on the published page (#5851)', () => {
   for (const c of CASES) {
     for (const width of [390, 900]) {

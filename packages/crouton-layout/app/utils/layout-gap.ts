@@ -16,8 +16,13 @@ export const LAYOUT_GAP_FALLBACK = 12
 export const LAYOUT_PADDED_KEY: InjectionKey<boolean> = Symbol('crouton-layout-padded')
 
 /** The gap in px from `el`'s computed `padding-left` (`el` has `p-(--ui-layout-gap)`), else 12. */
+// Read through `globalThis`: this file is also type-checked in server contexts with no DOM lib,
+// where `window` / `getComputedStyle` are not declared names (server render: both absent → 12).
+type ComputedStyleFn = (el: Element) => { paddingLeft: string }
+
 export function readLayoutGap(el?: Element | null): number {
-  if (!el || typeof window === 'undefined' || typeof getComputedStyle !== 'function') return LAYOUT_GAP_FALLBACK
-  const px = Number.parseFloat(getComputedStyle(el).paddingLeft)
+  const computedStyle = (globalThis as { getComputedStyle?: ComputedStyleFn }).getComputedStyle
+  if (!el || typeof computedStyle !== 'function') return LAYOUT_GAP_FALLBACK
+  const px = Number.parseFloat(computedStyle(el).paddingLeft)
   return Number.isFinite(px) ? px : LAYOUT_GAP_FALLBACK
 }
