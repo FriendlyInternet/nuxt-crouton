@@ -7,7 +7,8 @@
 # many minutes. Shipping a prebuilt bundle is what makes "bare box → till in
 # one command" actually true.
 #
-# CI's `build-fanfare` job already proves this preset builds on every PR; this
+# CI's `build-kassa` job already proves this preset builds on every PR, and both
+# start it from a temp folder with scripts/venue-bundle-check.mjs (#5844); this
 # workflow is the same build, kept and published.
 name: Release venue bundle
 
@@ -68,6 +69,12 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=8192'
           # Build-time prerender needs a secret present; value is irrelevant.
           BETTER_AUTH_SECRET: ci-placeholder
+
+      - name: Add the migrator to the bundle
+        # The installer's unit runs output/server/migrate.mjs before the server, so
+        # a box makes and updates its own database (#5844). Copied before the check
+        # so the checked folder is the one packed.
+        run: cp apps/kassa/deploy/migrate.mjs apps/kassa/.output/server/
 
       - name: Add the arm64 native addon (#1680)
         # libsql ships its native addon as per-platform optional packages, so a
@@ -151,20 +158,10 @@ jobs:
           [ "$ASSETS"     -ge 50 ] || { echo "::error::only $ASSETS public assets — the app did not build"; exit 1; }
           [ "$MODULES"    -ge 50 ] || { echo "::error::only $MODULES bundled modules — dependencies were not traced"; exit 1; }
 
-          # --- and it must still actually boot
-          cd "$OUT"
-          BETTER_AUTH_SECRET=smoke NITRO_PORT=3999 node server/index.mjs & PID=$!
-          for _ in $(seq 1 30); do
-            if curl -fsS -o /dev/null "http://127.0.0.1:3999/" 2>/dev/null; then
-              echo "bundle is the real app AND boots"
-              kill $PID 2>/dev/null || true
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::the built bundle did not serve a response within 30s"
-          kill $PID 2>/dev/null || true
-          exit 1
+      - name: Start the bundle from a temp folder (#5844)
+        # Not inside the checkout: there the build path and the parent node_modules
+        # resolve, which hid a bundle that could not start on a venue box.
+        run: node scripts/venue-bundle-check.mjs
 
       - name: Assemble the bundle
         id: bundle
@@ -186,7 +183,7 @@ jobs:
             "commit": "${{ github.sha }}",
             "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "preset": "node-server",
-            "node": "20"
+            "node": "22"
           }
           JSON
 

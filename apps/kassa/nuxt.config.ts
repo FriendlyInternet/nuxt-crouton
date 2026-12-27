@@ -74,9 +74,17 @@ export default defineNuxtConfig({
       }
     }
   },
+  // node-server (venue/Pi) target: NuxtHub's defaults write the build machine's
+  // ABSOLUTE `.data` path into the bundle (db url + blob dir), so a downloaded
+  // bundle can't open its database anywhere else. Relative paths resolve against
+  // the service's WorkingDirectory (/opt/fanfare for install.sh, apps/kassa for
+  // deploy/pi/setup.sh). Cloudflare keeps the D1 default untouched. (#5844)
   hub: {
-    db: 'sqlite',
-    kv: true
+    db: isCloudflare
+      ? 'sqlite'
+      : { dialect: 'sqlite' as const, connection: { url: 'file:.data/db/sqlite.db' } },
+    kv: true,
+    ...(isCloudflare ? {} : { blob: { driver: 'fs' as const, dir: '.data/blob' } })
   },
 
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
@@ -142,6 +150,18 @@ export default defineNuxtConfig({
     // the imported subpaths — core + libsql — are pulled in; the unused mysql/pg
     // drivers are not). @libsql/client stays external and traces fine. The
     // Cloudflare build uses D1 (no libsql) so it's scoped out by isCloudflare. (#798)
-    externals: isCloudflare ? {} : { inline: ['drizzle-orm'] }
+    // Also inlined (#5844), each because the bundle otherwise can't start
+    // outside the checkout:
+    // - @nuxthub/db: external virtual module that re-imports server/db/schema.ts,
+    //   which imports a workspace package — kept as a bare name the bundle
+    //   doesn't ship.
+    // - @fyit/crouton-events: that workspace package (`Cannot find package
+    //   '@fyit/crouton-events'`).
+    // - @iconify/utils: same pnpm-path stripping as drizzle-orm — chunks import
+    //   `../../@iconify+utils@…/node_modules/@iconify/utils/lib/…` files that
+    //   don't exist.
+    externals: isCloudflare
+      ? {}
+      : { inline: ['drizzle-orm', '@nuxthub/db', '@fyit/crouton-events', '@iconify/utils'] }
   }
 })
