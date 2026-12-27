@@ -14,39 +14,43 @@ const showParked = defineModel<boolean>('showParked', { default: false })
 
 const nodeTypeComponents = {
   mapGroup: { component: resolveComponent('DashboardMapGroupNode') as Component, isContainer: true },
-  mapTicket: { component: resolveComponent('DashboardMapTicketNode') as Component }
+  mapTicket: { component: resolveComponent('DashboardMapTicketNode') as Component },
+  mapHeading: { component: resolveComponent('DashboardMapHeadingNode') as Component }
 }
 
 const layout = computed(() => mapLayout(props.nodes ?? [], { showParked: showParked.value }))
+// One heading per initiative column (#5872), then the boxes and cards.
+const rows = computed(() => [...layout.value.headings, ...layout.value.nodes])
 // mapLayout's edges are Vue Flow edges typed locally (its 'arrowclosed' is MarkerType.ArrowClosed).
 const edges = computed(() => layout.value.edges as unknown as Edge[])
 const counts = computed(() => {
   const c = layout.value.counts
   const parked = `${c.parkedEpics} parked ${c.parkedEpics === 1 ? 'epic' : 'epics'} and ${c.parkedTickets} parked ${c.parkedTickets === 1 ? 'ticket' : 'tickets'}`
-  const where = showParked.value ? 'are shown dimmed at the bottom' : 'are not shown'
+  const where = showParked.value ? 'are shown dimmed under their initiative' : 'are not shown'
   return `${parked} ${where}. ${c.other} other ${c.other === 1 ? 'issue is' : 'issues are'} not shown.`
 })
 
-// Start view: the column fills the canvas width with its top at the top, so the running work shows
-// first (fitting the whole board would shrink ~20 stacked groups to unreadable). CroutonFlow frames
-// this rectangle with fitBounds; it has the canvas's own height-to-width ratio, so width is the
-// limiting side; the width is the not-parked column's, so the parked part never changes it (#5777).
+// Start view: the first initiative column (#5872) fills the canvas width with its heading at the top,
+// so the column that needs you shows first at reading size (fitting the whole map would shrink the
+// columns to unreadable). CroutonFlow frames this rectangle with fitBounds; it has the canvas's own
+// height-to-width ratio, so width is the limiting side; a column's width is the same with the switch
+// on or off, so the parked part never changes it (#5777).
 // The camera moves only twice: on first load (focus is set once; the watch covers data that arrives
-// after mount) and on "Running now", which always assigns a fresh object so CroutonFlow's deep watch
+// after mount) and on "First column", which always assigns a fresh object so CroutonFlow's deep watch
 // fires even when the numbers are unchanged. The switch and the 30 s re-read never move the map.
 const canvas = ref<HTMLElement | null>(null)
 const focus = ref<{ x: number, y: number, width: number, height: number } | null>(null)
 function startView() {
   const el = canvas.value
-  const width = Math.max(0, ...layout.value.nodes.filter(n => !n.parentNode && !n.data.parked).map(n => n.position.x + (n.width ?? 0)))
-  if (!el || !width || !el.clientWidth) return null
-  return { x: 0, y: 0, width, height: width * el.clientHeight / el.clientWidth }
+  const h = layout.value.headings[0]
+  if (!el || !h || !h.width || !el.clientWidth) return null
+  return { x: h.position.x, y: 0, width: h.width, height: h.width * el.clientHeight / el.clientWidth }
 }
 function frame() {
   if (focus.value) return
   focus.value = startView()
 }
-function runningNow() {
+function firstColumn() {
   const v = startView()
   if (v) focus.value = { ...v }
 }
@@ -64,7 +68,7 @@ onMounted(frame)
       </div>
       <div ref="canvas" class="relative h-[calc(100dvh-11rem)] min-h-80 overflow-hidden rounded-md border border-default">
         <CroutonFlow
-          :rows="layout.nodes"
+          :rows="rows"
           :additional-edges="edges"
           collection="statusMap"
           data-mode="ephemeral"
@@ -75,7 +79,7 @@ onMounted(frame)
           :fit-view-on-mount="false"
           :focus-bounds="focus"
         />
-        <UButton icon="i-lucide-locate-fixed" label="Running now" color="neutral" variant="solid" size="sm" class="absolute bottom-3 left-3 z-10" @click="runningNow" />
+        <UButton icon="i-lucide-locate-fixed" label="First column" color="neutral" variant="solid" size="sm" class="absolute bottom-3 left-3 z-10" @click="firstColumn" />
       </div>
     </template>
   </div>

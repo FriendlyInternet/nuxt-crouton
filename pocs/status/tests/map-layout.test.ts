@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_H, CARD_W, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, mapLayout, mapStatusText, type FlowNode } from '../app/utils/map-layout'
+import { CARD_H, CARD_W, COLUMN_GAP, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, HEADING_H, mapLayout, mapStatusText, type FlowNode } from '../app/utils/map-layout'
 import type { MapViewNode } from '../app/utils/dashboard'
 
 // #5744 — the Map tab's layout: epics as groups, tickets as cards, blocker→waiter connectors,
@@ -314,5 +314,161 @@ describe('map-layout — show parked (#5777)', () => {
       expect(e.style.stroke).toBe(EDGE_COLOR)
       expect(e.markerEnd).toEqual({ type: 'arrowclosed', color: EDGE_COLOR })
     }
+  })
+})
+
+// #5872 — one column per initiative, side by side, each opening with a heading.
+const ini = (slug: string, title = `Goal ${slug.toUpperCase()}`) => ({ slug, title })
+const tops = (nodes: FlowNode[]) => nodes.filter(n => !n.parentNode)
+
+describe('map-layout — initiative columns (#5872)', () => {
+  // covers: T1
+  it('T1 — no initiative anywhere: one None heading at (0,0); the old column shifted down by exactly HEADING_H', () => {
+    const { nodes, headings } = mapLayout(bigFixture())
+    expect(HEADING_H).toBe(34)
+    expect(headings.map(h => [h.id, h.position, h.data.title])).toEqual([['h-none', { x: 0, y: 0 }, 'None']])
+    const t = tops(nodes)
+    for (const n of t) expect(n.position.x % (CARD_W + GAP)).toBe(0)
+    expect(t.every(n => n.position.x === 0 || n.type === 'mapTicket')).toBe(true)
+    // The old layout started at y = 0 and stacked each top node GAP below the previous row/group.
+    expect(t[0]!.position.y).toBe(HEADING_H)
+    const groups = t.filter(n => n.type === 'mapGroup')
+    groups.slice(1).forEach((g, i) => expect(g.position.y).toBe(groups[i]!.position.y + groups[i]!.height! + GAP))
+  })
+
+  // covers: T2
+  it('T2 — two epics with different initiatives: two headings, second column one width + COLUMN_GAP to the right', () => {
+    const { nodes, headings } = mapLayout([epic({ number: 1, initiative: ini('a') }), epic({ number: 2, initiative: ini('b') })])
+    expect(headings.map(h => h.id)).toEqual(['h-a', 'h-b'])
+    expect(headings[0]!.position).toEqual({ x: 0, y: 0 })
+    expect(headings[1]!.position).toEqual({ x: headings[0]!.width + COLUMN_GAP, y: 0 })
+    const m = byId(nodes)
+    expect(m['1']!.position).toEqual({ x: 0, y: HEADING_H })
+    expect(m['2']!.position).toEqual({ x: headings[1]!.position.x, y: HEADING_H })
+    expect(headings[1]!.height).toBe(HEADING_H)
+    expect(headings[1]!.style).toEqual({ width: `${headings[1]!.width}px`, height: `${HEADING_H}px` })
+  })
+
+  // covers: T3
+  it('T3 — an epic and a loose ticket with the same initiative share one column, the ticket below', () => {
+    const { nodes, headings } = mapLayout([epic({ number: 1, initiative: ini('a') }), node({ number: 2, initiative: ini('a') })])
+    expect(headings.map(h => h.id)).toEqual(['h-a'])
+    const m = byId(nodes)
+    expect(m['2']!.position.x).toBe(0)
+    expect(m['2']!.position.y).toBeGreaterThanOrEqual(m['1']!.position.y + m['1']!.height!)
+  })
+
+  // covers: T4
+  it('T4 — a ticket in an epic box with another initiative stays in the box\'s column', () => {
+    const { nodes, headings } = mapLayout([
+      epic({ number: 1, initiative: ini('a') }),
+      node({ number: 2, parent: 1, initiative: ini('b') })
+    ])
+    expect(headings.map(h => h.id)).toEqual(['h-a'])
+    expect(headings[0]!.data).toEqual({ title: 'Goal A', epics: 1, tickets: 1 })
+    expect(byId(nodes)['2']!.parentNode).toBe('1')
+  })
+
+  // covers: T5
+  it('T5 — no initiative: one column titled None, last, even when it holds work that waits on the owner', () => {
+    const { headings } = mapLayout([
+      node({ number: 1, stage: 'you' }),
+      epic({ number: 2 }),
+      epic({ number: 3, initiative: ini('z') })
+    ])
+    expect(headings.map(h => h.data.title)).toEqual(['Goal Z', 'None'])
+    expect(headings[1]!.id).toBe('h-none')
+  })
+
+  // covers: T6
+  it('T6 — order: waits on you, then running, then the rest; ties A→Z by title', () => {
+    const { headings } = mapLayout([
+      epic({ number: 1, initiative: ini('d', 'Delta') }),
+      epic({ number: 2, initiative: ini('c', 'Charlie') }),
+      epic({ number: 3, initiative: ini('r', 'Running') }),
+      node({ number: 4, parent: 3, stage: 'working' }),
+      epic({ number: 5, initiative: ini('y', 'Zulu you') }),
+      node({ number: 6, parent: 5, stage: 'you' }),
+      epic({ number: 7, initiative: ini('t', 'Yankee to test'), labels: { toTest: true } })
+    ])
+    // Both "you" columns tie on rule 2; a `stage: 'you'` node also counts as running, so Zulu wins rule 3.
+    expect(headings.map(h => h.data.title)).toEqual(['Zulu you', 'Yankee to test', 'Running', 'Charlie', 'Delta'])
+  })
+
+  const parkedColumns = (): MapViewNode[] => [
+    epic({ number: 1, initiative: ini('a', 'Alpha') }),
+    node({ number: 2, parent: 1 }),
+    node({ number: 3, initiative: ini('a', 'Alpha'), labels: { parked: true } }),
+    epic({ number: 4, initiative: ini('v', 'Launch velo'), labels: { parked: true } }),
+    node({ number: 5, parent: 4 }),
+    node({ number: 6 })
+  ]
+
+  // covers: T7
+  it('T7 — heading data counts the column\'s epics and tickets, parked ones only when shown; title unchanged', () => {
+    const off = mapLayout(parkedColumns())
+    expect(off.headings.map(h => h.data)).toEqual([
+      { title: 'Alpha', epics: 1, tickets: 1 },
+      { title: 'None', epics: 0, tickets: 1 }
+    ])
+    const on = mapLayout(parkedColumns(), { showParked: true })
+    expect(on.headings.map(h => h.data)).toEqual([
+      { title: 'Alpha', epics: 1, tickets: 2 },
+      { title: 'None', epics: 0, tickets: 1 },
+      { title: 'Launch velo', epics: 1, tickets: 1 }
+    ])
+  })
+
+  // covers: T8
+  it('T8 — switch off: no heading for an initiative with only parked work', () => {
+    expect(mapLayout(parkedColumns()).headings.map(h => h.id)).toEqual(['h-a', 'h-none'])
+  })
+
+  // covers: T9
+  it('T9 — switch on: the parked-only column comes after every column, None too, its nodes parked', () => {
+    const on = mapLayout(parkedColumns(), { showParked: true })
+    expect(on.headings.map(h => h.id)).toEqual(['h-a', 'h-none', 'h-v'])
+    const last = on.headings[2]!
+    const prev = on.headings[1]!
+    expect(last.position.x).toBe(prev.position.x + prev.width + COLUMN_GAP)
+    const m = byId(on.nodes)
+    for (const id of ['4', '5']) expect(m[id]!.data.parked).toBe(true)
+    expect(m['4']!.position).toEqual({ x: last.position.x, y: HEADING_H })
+  })
+
+  // covers: T10
+  it('T10 — switch on and off: not-parked nodes and their headings keep position and width (wide parked epic in column 1)', () => {
+    const input = [
+      ...parkedColumns(),
+      node({ number: 7, parent: 1, stage: 'you' }), // makes Alpha the first column
+      epic({ number: 10, initiative: ini('a', 'Alpha'), labels: { parked: true } }),
+      epic({ number: 11, parent: 10 }),
+      epic({ number: 12, parent: 11 }),
+      epic({ number: 20, initiative: ini('b', 'Bravo') })
+    ]
+    const off = mapLayout(input)
+    const on = mapLayout(input, { showParked: true })
+    expect(off.headings[0]!.id).toBe('h-a')
+    expect(off.headings[0]!.width).toBeGreaterThan(GROUP_MIN_W)
+    const keep = (h: { id: string, position: object, width?: number }) => ({ id: h.id, position: h.position, width: h.width })
+    expect(on.headings.slice(0, off.headings.length).map(keep)).toEqual(off.headings.map(keep))
+    const offNodes = byId(off.nodes)
+    for (const n of on.nodes.filter(n => !n.data.parked)) expect(box(n)).toEqual(box(offNodes[n.id]!))
+    expect(on.nodes.slice(0, off.nodes.length).map(n => n.id)).toEqual(off.nodes.map(n => n.id))
+  })
+
+  // covers: T11
+  it('T11 — a column\'s parked part starts at least 2 * GAP below its not-parked part', () => {
+    const off = mapLayout(parkedColumns())
+    const on = byId(mapLayout(parkedColumns(), { showParked: true }).nodes)
+    const alpha = off.nodes.filter(n => !n.parentNode && n.position.x === 0)
+    expect(on['3']!.position.x).toBe(0)
+    expect(on['3']!.position.y).toBeGreaterThanOrEqual(bottomOf(alpha) + 2 * GAP)
+  })
+
+  // covers: T12
+  it('T12 — an empty input: no nodes, no headings', () => {
+    expect(mapLayout([])).toEqual({ nodes: [], headings: [], edges: [], counts: { parkedEpics: 0, parkedTickets: 0, other: 0 } })
+    expect(mapLayout([], { showParked: true }).headings).toEqual([])
   })
 })
