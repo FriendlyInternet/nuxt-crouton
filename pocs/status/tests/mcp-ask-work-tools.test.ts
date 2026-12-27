@@ -115,6 +115,14 @@ describe('status /mcp ask_for_work + start_work (#5652)', () => {
     expect(t.description).toMatch(/Leave words about mockups or design sign-off out of the title, description and sight/)
   })
 
+  // covers: T7 (#5842)
+  it('ask_for_work says app is required for a site and is the new site\'s name, and has the still-to-do sentence', () => {
+    const t = tools.find(x => x.name === 'ask_for_work') as unknown as { description: string, inputSchema: Record<string, { description?: string }> }
+    expect(t.description).toMatch(/For a site, app is required and is the new site's name/)
+    expect(t.description).toMatch(/rest is listed as still to do/)
+    expect(t.inputSchema.app!.description).toMatch(/kind site/)
+  })
+
   it('both tools are registered on the status handler', () => {
     expect(tools.map(t => t.name)).toEqual(expect.arrayContaining(['ask_for_work', 'start_work']))
   })

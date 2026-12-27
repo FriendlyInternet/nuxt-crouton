@@ -13,11 +13,14 @@ export default defineMcpTool({
     + 'The ticket does not start. '
     + 'For a block, blockId and sight are required, and the block must be for a site that can show a block preview '
     + '(the tool names those sites when it refuses). '
+    + 'For a site, app is required and is the new site\'s name. '
+    + 'The ticket makes an empty trial site on staging; pages are added afterwards with the site\'s own page tools. '
+    + 'When the owner asks for more than an empty site, tell him the rest is listed as still to do. '
     + 'Leave words about mockups or design sign-off out of the title, description and sight: '
     + 'the pipeline reads them as a request for a picture before building.',
   inputSchema: {
     kind: z.enum(['block', 'site', 'other']).describe('What is asked for: a block, a site, or other work'),
-    app: z.string().optional().describe('The app it is for, e.g. "velo" (lower-case letters, digits and dashes)'),
+    app: z.string().optional().describe('The app it is for, e.g. "velo"; for kind site, required: the NEW site\'s name (lower-case letters, digits and dashes, starting with a letter)'),
     title: z.string().describe('The ticket title, one plain sentence (10 to 140 characters)'),
     description: z.string().describe('What the owner asked for, in his words (20 to 4000 characters)'),
     blockId: z.string().optional().describe('required for kind block: short id like "opening-hours"'),

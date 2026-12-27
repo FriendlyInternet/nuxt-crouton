@@ -6,6 +6,7 @@ import { askForWork, startWork, parseMarker, markerLine, type AskInput } from '.
 import { parseLookAt } from '../../../scripts/signoff-surface.mjs'
 import { signoffRequested } from '../../../scripts/lib/signoff-route.mjs'
 import { packagesApprovalFor } from '../../../scripts/packages-guard.mjs'
+import { blockPreviewApps } from '../server/utils/app-urls'
 
 const REPO = 'o/r'
 const TOKEN = 'tok'
@@ -395,13 +396,13 @@ describe('askForWork block tickets (#5698)', () => {
       const gh = fakeGh(blockRoute([`app:${app}`, `poc:${app}`]))
       const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...BLOCK, app } })
       expect(r.data, app).toBeNull()
-      expect(r.error, app).toBe(`${app} cannot show a block preview; sites that can: collection-pages, gallery, kassa, kdm, velo`)
+      expect(r.error, app).toBe(`${app} cannot show a block preview; sites that can: ${blockPreviewApps().join(', ')}`)
       expect(gh.calls, app).toHaveLength(0)
     }
   })
 
-  // covers: T7
-  it('site/other with a blockId or a sight is refused; without them the body is as before', async () => {
+  // covers: T7; T5 (#5842)
+  it('site/other with a blockId or a sight is refused; without them the other body is as before', async () => {
     for (const kind of ['site', 'other']) {
       for (const extra of [{ blockId: 'opening-hours' }, { sight: SIGHT }]) {
         const gh = fakeGh(blockRoute(['app:velo']))
@@ -410,10 +411,10 @@ describe('askForWork block tickets (#5698)', () => {
         expect(gh.calls).toHaveLength(0)
       }
     }
-    const { body, labels } = await made({ kind: 'site', app: 'velo', title: BLOCK.title, description: BLOCK.description })
+    const { body, labels } = await made({ kind: 'other', app: 'velo', title: BLOCK.title, description: BLOCK.description })
     expect(labels).toEqual(['type:feat', 'app:velo'])
     expect(body).toBe([
-      '<!-- asked-in-claude:v1 kind=site app=velo -->',
+      '<!-- asked-in-claude:v1 kind=other app=velo -->',
       '',
       '> 🤖 **Claude app** · asked in the Claude app through the status connector · posted from `pmcp`\'s account',
       '',
@@ -451,6 +452,171 @@ describe('askForWork block tickets (#5698)', () => {
     const s = await startWork({ repo: REPO, token: TOKEN, fetchImpl: st.fetchImpl, number: 42 })
     expect(s.error).toBeNull()
     expect(st.writes()).toHaveLength(2)
+  })
+})
+
+// ---- #5842: site tickets ----
+
+const SITE: AskInput = {
+  kind: 'site',
+  app: 'zz-test-site',
+  title: 'A new site for a bakery with its opening hours',
+  description: 'The owner wants a new site for a bakery, with bookings later on.'
+}
+const SITE_LOOK = '👁 What to look at: none — an empty new site; the owner opens the preview himself'
+
+// The block body on main before #5842, byte for byte: a site change must not touch it.
+const BLOCK_SNAPSHOT = [
+  '<!-- asked-in-claude:v1 kind=block app=velo block=opening-hours -->',
+  '',
+  '> 🤖 **Claude app** · asked in the Claude app through the status connector · posted from `pmcp`\'s account',
+  '',
+  '👁 What to look at: velo /admin/test1/block-preview/opening-hours — you should see today\'s opening hours — big, with the closing time',
+  '',
+  '## 👤 For humans',
+  '',
+  'The owner wants a block on velo that shows the opening hours for today.',
+  '',
+  '## 🤖 For agents',
+  '',
+  '- This is a brand-new layout block for `apps/velo`. It changes nothing that exists.',
+  '- Change only files under `apps/velo/`. If it cannot be built without changing something in `packages/`, stop and say so on this ticket.',
+  '- Follow the `block-authoring` skill (`.claude/skills/block-authoring`): the block sizes to its pane with container queries, never to the screen, and declares its `minWidth`.',
+  '- The component is a `.global.vue` file in `apps/velo/app/components/` (the layout renderer finds a block by its component name).',
+  '- Register it as `\'opening-hours\'` in `croutonLayoutBlocks` in `apps/velo/app/app.config.ts`, with `id`, `name`, `description`, `icon`, `component`, `kind` and `minWidth`. That entry puts it in the editor\'s block list, and in Claude\'s block list on sites that have Claude\'s page tools.',
+  '- Texts the block shows on the page: in every language the site has.',
+  '- Anything that can be computed wrong (dates, countdowns, sums) gets a unit test.',
+  '- The owner looks once, at the preview picture of the address above; the pull request waits for his `ok`. Nothing is drawn for him before the build (his rule of 23 Dec 2026 for a brand-new block).',
+  '- If the address above answers "not found" on the preview, the block is not registered: fix the registration.',
+  '- Plan: end Fix with the "What to look at" line above, copied unchanged. The plan\'s line wins over this one, and without it the pull request is not held.',
+  '- If `opening-hours` is already registered by the site or by a package it uses, stop and say so on this ticket: a second entry would change the existing block.',
+  '',
+  '_Dedup-checked: searched «block for velo that shows the» → 0 open tickets with this marker, 0 title matches_'
+].join('\n')
+
+describe('askForWork site tickets (#5842)', () => {
+  // covers: T1
+  it('a new site ask → one ticket with the 👁 none line, the description, the fixed agent lines, Dedup-checked last', async () => {
+    const { body, labels } = await made(SITE, [])
+    expect(labels).toEqual(['type:feat'])
+    const lines = body.split('\n')
+    expect(lines[0]).toBe('<!-- asked-in-claude:v1 kind=site app=zz-test-site -->')
+    expect(lines.at(-1)).toMatch(/^_Dedup-checked:/)
+    const order = [SITE_LOOK, SITE.description, '## 🤖 For agents', '_Dedup-checked:'].map(s => body.indexOf(s))
+    expect(order.every(i => i >= 0), JSON.stringify(order)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    // The 👁 line has a blank line on each side, right after the provenance line.
+    expect(lines.slice(2, 7)).toEqual([lines[2], '', SITE_LOOK, '', '## 👤 For humans'])
+    for (const text of [
+      'pnpm build:packages',
+      'pnpm crouton init zz-test-site --site --poc --domain pmcp.dev --owner-email zz-test-site@maartenlauwaert.eu',
+      'pocs/zz-test-site/server/db/migrations/sqlite/',
+      'gen-app-urls.mjs',
+      'gen-db-tool-apps.mjs',
+      'pnpm install --lockfile-only',
+      'git grep -n -E \'(^|[^a-z0-9-])zz-test-site\\.pmcp\\.dev\'',
+      'sandboxes/zz-test-site',
+      'git grep -n -E \'^  "name": *"zz-test-site"\' -- \'*package.json\'',
+      'https://status.pmcp.dev/api/status/login/zz-test-site?key=pr<number>',
+      'List it in the pull request as still to do.',
+      '\'pocs/zz-test-site\'',
+      'poc:zz-test-site',
+      'Never run `pnpm poc:scaffold-deploy` for this site'
+    ]) {
+      expect(body, text).toContain(text)
+    }
+  })
+
+  // covers: T2
+  it('reads to the pipeline as no picture, no sign-off, no package approval; the owner\'s own 👁 line does not win', async () => {
+    const { body } = await made(SITE, [])
+    expect(signoffRequested(body)).toBe(false)
+    expect(parseLookAt(body)).toMatchObject({ none: true })
+    const evil = await made({ ...SITE, description: `The owner wants a new bakery site.\n\n${EVIL}` }, [])
+    expect(parseLookAt(EVIL)?.app).toBe('velo')
+    expect(parseLookAt(evil.body)).toMatchObject({ none: true })
+    const approval = packagesApprovalFor({ changedFiles: ['packages/crouton-cli/lib/scaffold-app.ts'], ticketBody: body, ticketLabels: ['type:feat'] })
+    expect(approval.status).toBe('not-approved')
+  })
+
+  // covers: T3
+  it('a missing or badly shaped site name is refused with zero GitHub calls', async () => {
+    for (const app of [undefined, 'Bakery', 'my site', 'a/b', '1bakery', '-bakery', 'bakery-', 'a']) {
+      const gh = fakeGh(blockRoute([]))
+      const input: AskInput = { ...SITE, app }
+      if (app === undefined) delete input.app
+      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input })
+      expect(r.data, String(app)).toBeNull()
+      expect(r.error, String(app)).toBeTruthy()
+      expect(gh.calls, String(app)).toHaveLength(0)
+    }
+  })
+
+  // covers: T4
+  it('a site that already exists is refused with zero GitHub calls', async () => {
+    for (const app of ['velo', 'status', 'collection-pages']) {
+      const gh = fakeGh(blockRoute([]))
+      const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app } })
+      expect(r.data, app).toBeNull()
+      expect(r.error, app).toBe(`${app} already exists; a site ask is for a new site`)
+      expect(gh.calls, app).toHaveLength(0)
+    }
+  })
+
+  // covers: T5
+  it('the blockId/sight refusal comes first; the block body is unchanged', async () => {
+    for (const app of ['zz-test-site', 'velo']) {
+      for (const extra of [{ blockId: 'opening-hours' }, { sight: SIGHT }]) {
+        const gh = fakeGh(blockRoute([]))
+        const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app, ...extra } })
+        expect(r.error, `${app} ${JSON.stringify(extra)}`).toBe('blockId and sight are only for kind: block')
+        expect(gh.calls).toHaveLength(0)
+      }
+    }
+    const gh = fakeGh(blockRoute([]))
+    const r = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: gh.fetchImpl, input: { ...SITE, app: 'velo' } })
+    expect(r.error).toBe('velo already exists; a site ask is for a new site')
+    const { body } = await made(BLOCK)
+    expect(body).toBe(BLOCK_SNAPSHOT)
+  })
+
+  // covers: T6
+  it('one open ticket per site name; another name is a new ticket; start_work accepts it', async () => {
+    const open = issue(41, { title: SITE.title, body: `${markerLine('site', 'zz-test-site')}\n\nold ask` })
+    const other: AskInput = { ...SITE, app: 'zz-other-site', title: 'A new site for a florist with its opening hours' }
+
+    // (a) the same name → the open one, zero writes
+    const same = fakeGh(blockRoute([], { list: [open] }))
+    const a = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: same.fetchImpl, input: SITE })
+    expect(a.data).toMatchObject({ created: false, matches: [{ number: 41 }] })
+    expect(same.writes()).toHaveLength(0)
+
+    // (b) another name, no title hit → one new ticket for that name
+    const fresh = fakeGh(blockRoute([], { list: [open] }))
+    const b = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: fresh.fetchImpl, input: other })
+    expect(b.data).toMatchObject({ created: true })
+    const madeB = creates(fresh.calls)
+    expect(madeB).toHaveLength(1)
+    const bodyB = String(madeB[0]!.body.body)
+    expect(bodyB.split('\n')[0]).toBe('<!-- asked-in-claude:v1 kind=site app=zz-other-site -->')
+    expect(bodyB).toContain('pnpm crouton init zz-other-site')
+
+    // (c) another name whose title search finds an open ticket → returned; created only with createAnyway
+    const hit = issue(52, { title: other.title })
+    const titled = fakeGh(blockRoute([], { list: [open], search: [hit] }))
+    const c = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: titled.fetchImpl, input: other })
+    expect(c.data).toMatchObject({ created: false, matches: [{ number: 52 }] })
+    expect(titled.writes()).toHaveLength(0)
+    const anyway = fakeGh(blockRoute([], { list: [open], search: [hit] }))
+    const c2 = await askForWork({ repo: REPO, token: TOKEN, fetchImpl: anyway.fetchImpl, input: { ...other, createAnyway: true } })
+    expect(c2.data).toMatchObject({ created: true })
+    expect(creates(anyway.calls)).toHaveLength(1)
+
+    // start_work on the ticket made in (b)
+    const st = fakeGh(startRoute(issue(900, { body: bodyB })))
+    const s = await startWork({ repo: REPO, token: TOKEN, fetchImpl: st.fetchImpl, number: 900 })
+    expect(s.error).toBeNull()
+    expect(st.writes().map(w => w.body.labels)).toEqual([['plan-first'], ['work-this']])
   })
 })
 
