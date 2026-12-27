@@ -186,7 +186,7 @@ describe('GET /api/status/clock — the inbox stuck check row (#4234)', () => {
   // covers: T4
   it('a fresh ok record (10:31, NOW 10:45) → ok, last = the record\'s time, every 30 min, no link', async () => {
     const at = '2026-11-19T10:31:00Z'
-    await kv.setItem('clock:cards-sync:last', { at, ok: true, counts: { created: 1, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0, epicSync: 0 } }, readErrors: null })
+    await kv.setItem('clock:cards-sync:last', { at, ok: true, counts: { created: 1, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 } }, readErrors: null })
     const res = await (await handler())(clockOn)
     expect(res.data).toHaveLength(N + 1)
     expect(res.data.slice(0, N).map((r: any) => r.workflow)).toEqual(CLOCK_JOBS.map(j => j.workflow))

@@ -16,7 +16,9 @@
  *      already more than "it booted": it proves auth works end-to-end on the real Worker
  *      (D1 + secrets + better-auth), the thing typecheck can't see. A 5xx/network error
  *      on sign-in is retried (SMOKE_LOGIN_RETRY_DELAYS_MS, default 2s,5s,10s); a 4xx fails
- *      at once (#3654). The final failure carries a body excerpt so it names its cause.
+ *      at once (#3654) — except Cloudflare's own placeholder 404, which every request retries
+      on the same delays, at most SMOKE_PLACEHOLDER_BUDGET_MS (60s) per smoke (#5868). The
+      final failure carries a body excerpt so it names its cause.
  *      An answer with no user is retried on the same delays and each empty answer is
  *      logged with its status and body keys (#4744).
  *   2. CRUD + PUBLIC READ (only when the app declares one `smoke.crud` block or an array of
@@ -29,6 +31,14 @@
  *   4. SCREENSHOT (always) — drive the CI-preinstalled chromium to the app with the
  *      session cookie injected and capture screenshots/<app>-smoke.png, so the run
  *      leaves visual proof (reuses app-shots.mjs' browser discovery).
+ *
+ * CLOUDFLARE PLACEHOLDER (#5868) — right after a new Worker deploys, Cloudflare can answer
+ * with its own 404 page (`<html class="no-js ie6 oldie">`) before the app is reachable. Every
+ * request (sign-in, session, CRUD, reads) asks again on that page only, on the sign-in delays,
+ * sharing one SMOKE_PLACEHOLDER_BUDGET_MS cap (default 60000) across the whole smoke. When the
+ * cap is spent the placeholder answer is returned unchanged, so the caller fails as before. An
+ * app's own 404, a 401 or a 500 is never retried here. Retrying a POST/DELETE is safe: the
+ * placeholder never reached the app. See scripts/lib/smoke-placeholder.mjs.
  *
  * Exit code: non-zero if any attempted assertion FAILS (login can't authenticate, or a
  * declared CRUD step doesn't round-trip). A skipped check (no creds / no manifest) never
@@ -62,6 +72,7 @@ import { resolve } from 'node:path'
 import { runCrud } from './lib/smoke-crud.mjs'
 import { runReads } from './lib/smoke-reads.mjs'
 import { loginRetryDecision, loginRetryDelays } from './lib/smoke-login.mjs'
+import { isCloudflarePlaceholder, placeholderBudgetMs, placeholderRetryDecision } from './lib/smoke-placeholder.mjs'
 import { readSessionUser } from './lib/session-read.mjs'
 import { mergeCookies, cookieHeader } from './lib/review-login.mjs'
 
@@ -100,7 +111,32 @@ try { origin = new URL(args.url).origin } catch {
 let jar = new Map()
 const baseHeaders = { 'content-type': 'application/json', origin }
 
-async function http(method, path, body, { auth = true } = {}) {
+// shared across the whole smoke, so the 60s cap is per run, not per request (#5868)
+let placeholderWaitedMs = 0
+const placeholderBudget = placeholderBudgetMs()
+
+async function http(method, path, body, opts = {}) {
+  const delays = loginRetryDelays()
+  const maxAttempts = delays.length + 1
+  for (let attempt = 1; ; attempt++) {
+    const out = await httpOnce(method, path, body, opts)
+    const placeholder = isCloudflarePlaceholder({ status: out.res.status, text: out.text })
+    if (!placeholder) return out
+    const wait = delays[attempt - 1] ?? 0
+    const decision = placeholderRetryDecision({
+      placeholder, attempt, maxAttempts, waitedMs: placeholderWaitedMs, nextDelayMs: wait, budgetMs: placeholderBudget,
+    })
+    if (decision !== 'retry') {
+      info(`Cloudflare placeholder 404 on ${method} ${path} — stopped waiting (${placeholderWaitedMs}ms of ${placeholderBudget}ms)`)
+      return out
+    }
+    info(`Cloudflare placeholder 404 on ${method} ${path} — not the app yet, retrying in ${wait / 1000}s (attempt ${attempt}/${maxAttempts})`)
+    placeholderWaitedMs += wait
+    await new Promise(r => setTimeout(r, wait))
+  }
+}
+
+async function httpOnce(method, path, body, { auth = true } = {}) {
   const res = await fetch(`${origin}${path}`, {
     method,
     headers: {
@@ -110,11 +146,12 @@ async function http(method, path, body, { auth = true } = {}) {
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     redirect: 'manual',
   })
-  if (auth) mergeCookies(jar, res)
   let json = null
   let text = ''
   try { text = await res.clone().text() } catch { /* unreadable body */ }
   try { json = JSON.parse(text) } catch { /* non-JSON */ }
+  // a placeholder never comes from the app, so its cookies are never kept
+  if (auth && !isCloudflarePlaceholder({ status: res.status, text })) mergeCookies(jar, res)
   return { res, json, text }
 }
 
@@ -163,7 +200,7 @@ async function loginProof() {
       continue
     }
     const excerpt = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200)
-    const msg = `login: sign-in ${what} after ${attempt} attempt(s)${excerpt ? `: ${excerpt}` : ''}`
+    const msg = `login: sign-in ${what} after ${attempt} attempt(s) on POST /api/auth/sign-in/email${excerpt ? `: ${excerpt}` : ''}`
     failures.push(msg)
     fail(msg)
     return false

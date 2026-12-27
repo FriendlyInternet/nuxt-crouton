@@ -17,7 +17,7 @@ vi.mock('../layers/pipeline/collections/items/server/database/queries', () => ({
 }))
 
 let kv: ReturnType<typeof createStorage>
-const OK: CardsSyncRecord = { at: '2026-11-18T10:00:01Z', ok: true, counts: { created: 0, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0, epicSync: 0 } }, readErrors: null }
+const OK: CardsSyncRecord = { at: '2026-11-18T10:00:01Z', ok: true, counts: { created: 0, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 } }, readErrors: null }
 const tickSync = (run: TickSync['run']): TickSync => ({ run, store: () => kv })
 const at = (iso: string) => Date.parse(iso)
 
@@ -182,7 +182,7 @@ describe('onTick syncs after a GitHub webhook marked a change (#4309)', () => {
 
 describe('clockCardsSync', () => {
   const owner = async () => ({ teamId: 'team1', userId: 'u1' })
-  const out = { created: 2, updated: 1, stale: 0, answered: 0, stuck: { quiet: 1, draft: 0, epicSync: 0 } }
+  const out = { created: 2, updated: 1, stale: 0, answered: 0, stuck: { quiet: 1, draft: 0 } }
 
   // covers: T3
   it('no GITHUB_TOKEN → ok: false, nothing run', async () => {

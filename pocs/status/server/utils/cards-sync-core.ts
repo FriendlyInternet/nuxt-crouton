@@ -11,7 +11,6 @@
 //   scripts/owner-quiz.mjs (quiz marker, isQuizReply)
 //   scripts/lib/signoff-route.mjs (isHoldComment/ownerQuestionKind)
 //   scripts/traffic-control.mjs (PIPELINE_LABELS, WAITING_LABEL)
-//   scripts/sync-epic-branch.sh (epic-sync conflict marker + comment text)
 //   scripts/lib/pr-merge-gate.mjs (changedPaths, MERGE_DECISION/withoutMergeDecision, isIncubatorOnly → pocs/ prefix)
 //   scripts/lib/required-check-state.mjs (isDone/requiredCheckState/liveCheckRuns/RED_CONCLUSIONS)
 //   scripts/epic-merge-decision.mjs (REQUIRED_GATES)
@@ -43,12 +42,9 @@ const HEADING_OWN_LINE = new RegExp(`^${HOLD_HEADING}\\s*$`, 'm')
 // Stuck rules (#3880)
 export const PIPELINE_LABELS = ['delegate', 'delegate-pi', 'work-this']
 export const WAITING_LABEL = 'traffic:waiting'
-export const EPIC_SYNC_MARKER = '<!-- epic-sync:conflict -->'
-export const EPIC_SYNC_TEXT = 'no longer merges cleanly with main'
 export const DRAFT_BOT = 'nuxt-harness[bot]'
 export const QUIET_MS = 3 * 3_600_000
 export const DRAFT_MS = 3_600_000
-const EPIC_SYNC_BRANCH_RE = /merge `main` into `([^`]+)`/
 // Ready cards (#5007)
 export const REPO_FULL_NAME = 'FriendlyInternet/nuxt-crouton'
 export const READY_KEY_PREFIX = 'ready:'
@@ -120,17 +116,6 @@ export interface SyncItem {
   mergeableState?: string | null
   /** PR only: the head's check runs, workflow runs and statuses; undefined = not read. */
   checks?: PrChecks
-  readError?: boolean
-}
-
-/** An open epic found by the epic-sync search, with its whole comment thread. */
-export interface EpicSyncItem {
-  number: number
-  title: string
-  html_url: string
-  comments: GhComment[]
-  /** How far the branch is behind main's commit from the time of the conflict comment; null = branch missing. */
-  behindBy: number | null
   readError?: boolean
 }
 
@@ -609,7 +594,6 @@ export function changesFromFiles(files?: GhFile[]): ChangesPayload | null {
 export interface CollectInput {
   items: SyncItem[]
   quizItems?: QuizItem[]
-  epicItems?: EpicSyncItem[]
   /** Clock for the stuck rules (ms); default Date.now(). */
   now?: number
 }
@@ -619,7 +603,7 @@ export interface CollectInput {
  * skipped by the rest; an issue named by a claimed PR's `Closes #N` gets no link card. Delivery
  * (7) and quiz (8) are separate asks on the same epic and do not take part in claiming.
  */
-export function collectAsks({ items, quizItems = [], epicItems = [], now = Date.now() }: CollectInput): { asks: Ask[], unreadable: number[] } {
+export function collectAsks({ items, quizItems = [], now = Date.now() }: CollectInput): { asks: Ask[], unreadable: number[] } {
   const sink = new AskSink()
   const closers = new Set<number>()
   const stuck: StuckCtx = {
@@ -636,7 +620,6 @@ export function collectAsks({ items, quizItems = [], epicItems = [], now = Date.
   }
   for (const i of items.filter(isDeliveryItem)) sink.add(i.number, deliveryAsk(i))
   for (const q of quizItems) collectQuiz(q, sink)
-  for (const e of epicItems) collectEpicSync(e, sink)
   return { asks: sink.asks, unreadable: [...sink.unreadable] }
 }
 
@@ -756,45 +739,12 @@ function quietAsk(i: SyncItem, ctx: StuckCtx, closers: Set<number>): Ask | null 
   }
 }
 
-/** The newest pipeline-bot comment whose leading marker is the epic-sync conflict marker, or null. */
-export function epicSyncComment(comments: GhComment[] = []): GhComment | null {
-  for (let k = comments.length - 1; k >= 0; k--) {
-    const c = comments[k]!
-    if (isPipelineBot(c) && hasMarker(c.body, EPIC_SYNC_MARKER)) return c
-  }
-  return null
-}
-
-/** The epic branch named in the conflict comment (`` merge `main` into `<branch>` ``), or null. */
-export function epicSyncBranch(body: string | null | undefined): string | null {
-  return EPIC_SYNC_BRANCH_RE.exec(String(body ?? ''))?.[1] ?? null
-}
-
-/** Stuck rule `epic-sync` — the branch still lacks main's commit from the time of the conflict comment. */
-function collectEpicSync(e: EpicSyncItem, sink: AskSink) {
-  if (e.readError) return sink.skip(e.number)
-  const c = epicSyncComment(e.comments)
-  const branch = c ? epicSyncBranch(c.body) : null
-  if (!c || !branch || !(typeof e.behindBy === 'number' && e.behindBy > 0)) return
-  sink.add(e.number, {
-    kind: 'issue',
-    sourceType: 'issue',
-    sourceNumber: e.number,
-    sourceCommentId: String(c.id),
-    title: `Stuck: epic #${e.number} no longer merges with main`,
-    ask: `Merge \`main\` into \`${branch}\` and resolve the conflicts — open it on GitHub.`,
-    link: c.html_url || e.html_url,
-    payload: { stuck: 'epic-sync', branch },
-    askedAt: c.created_at
-  })
-}
-
-export interface StuckCounts { quiet: number, draft: number, epicSync: number }
+export interface StuckCounts { quiet: number, draft: number }
 
 /** Stuck cards waiting after this sync, per rule. */
 export function stuckCounts(asks: Ask[]): StuckCounts {
   const n = (v: string) => asks.filter(a => a.payload?.stuck === v).length
-  return { quiet: n('quiet'), draft: n('draft'), epicSync: n('epic-sync') }
+  return { quiet: n('quiet'), draft: n('draft') }
 }
 
 /** A rule's result: null = the rule does not apply; `{ ask: null }` = claimed, nothing waiting. */

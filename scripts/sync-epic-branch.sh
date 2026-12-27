@@ -10,13 +10,14 @@
 # WHAT. Called by work-issue-pidev.yml right before the worker starts (every sub-PR, new or
 # revised, passes through there). Fast-forward merge of origin/main into the epic branch,
 # pushed with the Harness App token so it cascades. A MERGE, never a rebase: the epic branch
-# is shared, so no force-push. On conflict: abort, post ONE 🔀 on the epic (deduped by a
-# marker), and exit 0 — the worker still runs on the stale base rather than stalling the wave.
+# is shared, so no force-push. On conflict: abort, log the warning and the conflicting files,
+# exit 0 — nothing is posted; the worker runs on the stale base and the pipeline merges main in
+# once the epic's pull request conflicts (scripts/lib/epic-conflict-resolver.mjs, #5885).
 #
 # Usage:
 #   scripts/sync-epic-branch.sh <epic-branch> <epic-issue-number>
-# Env: GH_TOKEN (Harness App token; used for the push URL and the conflict comment),
-#      GITHUB_REPOSITORY (owner/repo), GITHUB_SERVER_URL + GITHUB_RUN_ID (run link; optional).
+# Env: none required (GH_TOKEN is kept by the workflow for `origin`'s push credentials,
+#      which actions/checkout stored on the remote).
 #
 # Never fails the caller: every exit path is 0 except bad arguments.
 
@@ -24,11 +25,9 @@ set -uo pipefail
 
 EPIC_BRANCH="${1:-}"
 EPIC="${2:-}"
-REPO="${GITHUB_REPOSITORY:-}"
-MARKER='<!-- epic-sync:conflict -->'
 
-if [ -z "$EPIC_BRANCH" ] || [ -z "$EPIC" ] || [ -z "$REPO" ] || [ -z "${GH_TOKEN:-}" ]; then
-  echo "Usage: $0 <epic-branch> <epic-issue-number>  (needs GH_TOKEN + GITHUB_REPOSITORY)" >&2
+if [ -z "$EPIC_BRANCH" ] || [ -z "$EPIC" ]; then
+  echo "Usage: $0 <epic-branch> <epic-issue-number>" >&2
   exit 2
 fi
 
@@ -98,36 +97,7 @@ if ! git merge --no-edit --no-ff "$MAIN_SHA" \
   restore
   echo "::warning::epic-sync: merge conflict in ${EPIC_BRANCH}; worker runs on the stale base"
   echo "$CONFLICTS"
-
-  # One 🔀 on the epic, deduped: the same conflict must not ping on every worker start.
-  EXISTING="$(gh api "repos/${REPO}/issues/${EPIC}/comments?per_page=100" --jq "[.[] | select(.body | contains(\"${MARKER}\"))] | length" 2>/dev/null || echo 0)"
-  if [ "${EXISTING:-0}" = "0" ]; then
-    RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${REPO}/actions/runs/${GITHUB_RUN_ID:-}"
-    # shellcheck disable=SC2016  # literal backticks for markdown code spans, no expansion wanted
-    FILES="$(printf '%s\n' "$CONFLICTS" | sed 's/^/- `/; s/$/`/')"
-    # Heredoc to a FILE, not `$(cat <<EOF)` — the #1001/#1706 shell trap (#1727).
-    BODY_FILE="${RUNNER_TEMP:-/tmp}/epic-sync-comment.md"
-    cat > "$BODY_FILE" <<EOF
-${MARKER}
-> 🤖 **Claude Code** · agent pipeline (CI) · _epic branch sync (#2475)_
-
-🔀 **This epic's branch no longer merges cleanly with main — its next sub-PRs keep running the old pipeline code until it does.**
-
-**You:** merge \`main\` into \`${EPIC_BRANCH}\` and resolve the files below — or do nothing, and the work continues on the old base.
-**Depth:** ${RUN_URL}
-
-<details><summary>Conflicting files</summary>
-
-${FILES}
-
-</details>
-EOF
-    gh api -X POST "repos/${REPO}/issues/${EPIC}/comments" -F body=@"$BODY_FILE" --jq .html_url 2>/dev/null \
-      && echo "epic-sync: posted conflict comment on #${EPIC}" \
-      || echo "::warning::epic-sync: could not post conflict comment on #${EPIC}"
-  else
-    echo "epic-sync: conflict already reported on #${EPIC} — not re-posting"
-  fi
+  echo "epic-sync: nothing posted — the pipeline merges main in once the epic's pull request conflicts (#5885)"
   exit 0
 fi
 

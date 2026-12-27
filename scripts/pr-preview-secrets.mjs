@@ -4,16 +4,21 @@
  *
  *   node scripts/pr-preview-secrets.mjs <built-wrangler.json> <out-file>
  *
- * On 'generate' it writes {"BETTER_AUTH_SECRET": "<64 hex>"} to <out-file> (mode 0600) and prints
- * ONLY that path on stdout — pass it to `wrangler deploy --secrets-file`. Otherwise stdout is empty.
- * It never prints the secret, and it always exits 0 (a usage error is the one exit 2), so it can
+ * On 'generate' it writes {"BETTER_AUTH_SECRET": "<64 hex>"} to <out-file> (mode 0600) — plus
+ * COLLAB_TOKEN_SECRET when $RUNNER_TEMP/collab-token-secret exists and is non-empty (written by the
+ * collab Worker step earlier in the same job), so a collab preview's first version already has its
+ * co-editing key (#5868) — and prints ONLY that path on stdout — pass it to
+ * `wrangler deploy --secrets-file`. Otherwise stdout is empty. The later "Set COLLAB_TOKEN_SECRET"
+ * step still covers staging, production and existing previews.
+ * It never prints either secret, and it always exits 0 (a usage error is the one exit 2), so it can
  * never fail a deploy: the worst case is the old behaviour, where the Ensure step adds the secret.
  *
  * cwd must be the app dir, so `wrangler` resolves the same account the deploy uses.
  */
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { writeFileSync, chmodSync } from 'node:fs'
+import { writeFileSync, chmodSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { decideAuthSecret } from './lib/pr-preview-secrets.mjs'
 
 const [config, outFile] = process.argv.slice(2)
@@ -34,11 +39,23 @@ const decision = decideAuthSecret({
 
 if (decision === 'generate') {
   try {
-    const secret = randomBytes(32).toString('hex')
-    writeFileSync(outFile, JSON.stringify({ BETTER_AUTH_SECRET: secret }) + '\n', { mode: 0o600 })
+    const secrets = { BETTER_AUTH_SECRET: randomBytes(32).toString('hex') }
+    if (process.env.RUNNER_TEMP) {
+      try {
+        const collab = readFileSync(join(process.env.RUNNER_TEMP, 'collab-token-secret'), 'utf8').trim()
+        if (collab) secrets.COLLAB_TOKEN_SECRET = collab
+      }
+      catch (e) {
+        // ENOENT = not a collab app; anything else is worth a warning, never a failure
+        if (e.code !== 'ENOENT') console.error(`::warning::pr-preview-secrets: could not read the collab key (${e.message}) — the later step will set it.`)
+      }
+    }
+    writeFileSync(outFile, JSON.stringify(secrets) + '\n', { mode: 0o600 })
     chmodSync(outFile, 0o600)
     process.stdout.write(`${outFile}\n`)
-    console.error('pr-preview-secrets: first deploy carries a new BETTER_AUTH_SECRET (#4755)')
+    console.error(secrets.COLLAB_TOKEN_SECRET
+      ? 'pr-preview-secrets: first deploy carries a new BETTER_AUTH_SECRET and COLLAB_TOKEN_SECRET (#4755, #5868)'
+      : 'pr-preview-secrets: first deploy carries a new BETTER_AUTH_SECRET (#4755)')
   }
   catch (e) {
     console.error(`::warning::pr-preview-secrets: could not write ${outFile} (${e.message}) — the Ensure step will add the secret after the deploy.`)

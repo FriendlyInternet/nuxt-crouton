@@ -18,8 +18,11 @@ test('decideAuthSecret: present / generate / generate on missing Worker / skip o
 })
 
 /** Run the CLI with a fake `npx` that prints canned output and exits with `code`. */
-function runCli({ stdout = '', stderr = '', code = 0 }) {
+function runCli({ stdout = '', stderr = '', code = 0, collab }) {
   const dir = mkdtempSync(join(tmpdir(), 'pr-preview-secrets-'))
+  // RUNNER_TEMP always points at a fresh dir, so a real runner's collab file never leaks in (#5868)
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'pr-preview-runner-temp-'))
+  if (collab !== undefined) writeFileSync(join(runnerTemp, 'collab-token-secret'), `${collab}\n`)
   writeFileSync(join(dir, 'out.txt'), stdout)
   writeFileSync(join(dir, 'err.txt'), stderr)
   writeFileSync(join(dir, 'npx'), `#!/bin/sh\ncat "${join(dir, 'out.txt')}"\ncat "${join(dir, 'err.txt')}" >&2\nexit ${code}\n`)
@@ -28,7 +31,7 @@ function runCli({ stdout = '', stderr = '', code = 0 }) {
   const res = spawnSync(process.execPath, [CLI, 'wrangler.json', outFile], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: runnerTemp },
   })
   return { res, outFile }
 }
@@ -61,6 +64,31 @@ test('CLI when the list fails with an auth error: empty stdout, no file, a warni
   assert.equal(res.stdout, '')
   assert.equal(existsSync(outFile), false)
   assert.ok(res.stderr.startsWith('::warning::pr-preview-secrets:'))
+})
+
+// covers: T5 (#5868)
+test('CLI on a first collab preview also sends COLLAB_TOKEN_SECRET, never printing it', () => {
+  const { res, outFile } = runCli({ stderr: 'This Worker does not exist on your account [code: 10007]', code: 1, collab: 'abc123collab' })
+  assert.equal(res.status, 0)
+  assert.equal(res.stdout, `${outFile}\n`)
+  const json = JSON.parse(readFileSync(outFile, 'utf8'))
+  assert.deepEqual(Object.keys(json), ['BETTER_AUTH_SECRET', 'COLLAB_TOKEN_SECRET'])
+  assert.equal(json.COLLAB_TOKEN_SECRET, 'abc123collab')
+  assert.equal(statSync(outFile).mode & 0o777, 0o600)
+  for (const v of [json.BETTER_AUTH_SECRET, json.COLLAB_TOKEN_SECRET]) {
+    assert.ok(!res.stdout.includes(v))
+    assert.ok(!res.stderr.includes(v))
+  }
+  assert.match(res.stderr, /COLLAB_TOKEN_SECRET/)
+})
+
+// covers: T5 (#5868)
+test('CLI with no collab file sends only BETTER_AUTH_SECRET; present + collab file → no file', () => {
+  const first = runCli({ stderr: 'This Worker does not exist on your account [code: 10007]', code: 1 })
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(first.outFile, 'utf8'))), ['BETTER_AUTH_SECRET'])
+  const present = runCli({ stdout: '[{"name":"BETTER_AUTH_SECRET","type":"secret_text"}]', collab: 'abc123collab' })
+  assert.equal(present.res.stdout, '')
+  assert.equal(existsSync(present.outFile), false)
 })
 
 test('CLI usage error exits 2', () => {

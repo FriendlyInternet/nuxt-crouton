@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  EPIC_SYNC_MARKER, SIGNOFF_PREVIEW_MARKER, cardKey, changesFromFiles, changesPayload, collectAsks, planSync, stuckCounts, whatChanged,
-  type Ask, type EpicSyncItem, type ExistingCard, type GhComment, type GhCommit, type GhEvent, type GhUser, type QuizItem, type SyncItem
+  SIGNOFF_PREVIEW_MARKER, cardKey, changesFromFiles, changesPayload, collectAsks, planSync, stuckCounts, whatChanged,
+  type Ask, type ExistingCard, type GhComment, type GhCommit, type GhEvent, type GhUser, type QuizItem, type SyncItem
 } from '../server/utils/cards-sync-core'
 
 // Pure rules of POST /api/cards/sync (#3777). Fixtures are built inline with small builders.
@@ -319,25 +319,12 @@ describe('cards-sync-core', () => {
 
 const NOW = Date.parse(T(100))
 const ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString()
-const BRANCH = 'epic/9-some-epic'
-const conflictBody = (branch = BRANCH) => [
-  EPIC_SYNC_MARKER,
-  '> 🤖 **pi.dev harness** · epic branch sync',
-  '',
-  '## 🔴 Epic branch no longer merges cleanly with main',
-  '',
-  `Someone needs to merge \`main\` into \`${branch}\` and resolve the conflicts.`
-].join('\n')
 
 const quietTicket = (n = 100, h = 4, labels = ['work-this']) => issue(n, { labels, updatedAt: ago(h) })
 const botDraft = (n = 110, h = 2, o: Partial<SyncItem> = {}) => pr(n, { draft: true, updatedAt: ago(h), body: `Closes #${n + 1}`, closesIssue: n + 1, ...o })
-const conflictEpic = (n = 120, behindBy: number | null = 3, by: GhUser = BOT): EpicSyncItem => ({
-  number: n, title: `Epic ${n}`, html_url: `https://github.com/o/r/issues/${n}`, behindBy,
-  comments: [comment(OWNER, 'hi', ago(30)), comment(by, conflictBody(), ago(20))]
-})
 
-function stuckSync(input: { items?: SyncItem[], epicItems?: EpicSyncItem[], now?: number }, existing: ExistingCard[] = [], gone: Record<string, { comments: GhComment[] }> = {}) {
-  const { asks, unreadable } = collectAsks({ items: input.items ?? [], epicItems: input.epicItems ?? [], now: input.now ?? NOW })
+function stuckSync(input: { items?: SyncItem[], now?: number }, existing: ExistingCard[] = [], gone: Record<string, { comments: GhComment[] }> = {}) {
+  const { asks, unreadable } = collectAsks({ items: input.items ?? [], now: input.now ?? NOW })
   const plan = planSync({ asks, unreadable, existing, gone, listsComplete: true })
   return { asks, plan, cards: apply(existing, plan) }
 }
@@ -358,9 +345,9 @@ describe('cards-sync-core — stuck rules (#3880)', () => {
     const blocked = { ...quietTicket(100, 4, ['work-this', 'status:blocked']), events: [event('status:blocked', ago(5))] }
     expect(collectAsks({ items: [blocked], now: NOW }).asks.map(a => a.payload.stuck)).toEqual([undefined])
     expect(collectAsks({ items: [quietTicket(100, 4, ['work-this', 'traffic:waiting'])], now: NOW }).asks).toEqual([])
-    // an epic with work-this and a conflict comment → only the epic-sync card
+    // an epic with work-this → no quiet card
     const epicTicket = quietTicket(120, 40, ['epic', 'work-this'])
-    expect(stuckOf(collectAsks({ items: [epicTicket], epicItems: [conflictEpic(120)], now: NOW }).asks)).toEqual([['epic-sync', 'issue', 120]])
+    expect(collectAsks({ items: [epicTicket], now: NOW }).asks).toEqual([])
     // its open PR is labelled status:needs-merge (old) → the PR's review card, no quiet card
     const merge = pr(102, { user: MALLORY, updatedAt: ago(10), labels: ['status:needs-merge'], events: [event('status:needs-merge', ago(10))], body: 'Closes #100', closesIssue: 100 })
     expect(collectAsks({ items: [merge, quietTicket()], now: NOW }).asks.map(a => [a.kind, a.sourceNumber, a.payload.stuck])).toEqual([['review', 102, undefined]])
@@ -420,53 +407,24 @@ describe('cards-sync-core — stuck rules (#3880)', () => {
     expect(collectAsks({ items: [botDraft(110, 2), blockedIssue], now: NOW }).asks.map(a => [a.sourceNumber, a.payload.stuck])).toEqual([[111, undefined]])
   })
 
-  it('S4. epic-sync: behind → card; caught up or branch gone → stale; sub-PR merge → still waiting; another user\'s marker → none', () => {
-    const epic = conflictEpic(120, 3)
-    const at = (behindBy: number | null) => ({ ...epic, behindBy }) // same comment thread, new compare result
-    const first = stuckSync({ epicItems: [epic] })
-    expect(stuckOf(first.asks)).toEqual([['epic-sync', 'issue', 120]])
-    expect(first.asks[0]!.payload).toEqual({ stuck: 'epic-sync', branch: BRANCH })
-    expect(first.asks[0]!.ask).toContain(BRANCH)
-    // a sub-PR merge moved the branch but main's commit is still missing (behindBy still > 0) → waiting
-    const subPr = stuckSync({ epicItems: [at(1)] }, first.cards, noReplies(first.cards))
-    expect(subPr.plan.update).toEqual([])
-    expect(subPr.cards.map(c => c.state)).toEqual(['waiting'])
-    // main merged in (behind_by 0) → stale
-    expect(stuckSync({ epicItems: [at(0)] }, first.cards, noReplies(first.cards)).cards.map(c => c.state)).toEqual(['stale'])
-    // branch deleted (compare 404 → null) → stale
-    expect(stuckSync({ epicItems: [at(null)] }, first.cards, noReplies(first.cards)).cards.map(c => c.state)).toEqual(['stale'])
-    // the same marker in a comment by another user → no card
-    expect(collectAsks({ items: [], epicItems: [conflictEpic(120, 3, MALLORY)], now: NOW }).asks).toEqual([])
-    // an unreadable epic → no ask, its number skipped
-    expect(collectAsks({ items: [], epicItems: [{ ...conflictEpic(120), readError: true }], now: NOW }).unreadable).toEqual([120])
-  })
-
   it('S5. askedAt and sourceCommentId come from the named sources', () => {
-    const epic = conflictEpic(120, 3)
-    const c = epic.comments[1]!
-    const { asks } = collectAsks({ items: [botDraft(110, 2, { headSha: 'deadbeef' }), quietTicket(100, 4)], epicItems: [epic], now: NOW })
+    const { asks } = collectAsks({ items: [botDraft(110, 2, { headSha: 'deadbeef' }), quietTicket(100, 4)], now: NOW })
     const by = Object.fromEntries(asks.map(a => [a.payload.stuck as string, a]))
     expect([by.quiet!.askedAt, by.quiet!.sourceCommentId]).toEqual([ago(4), `quiet:${ago(4)}`])
     expect(by.quiet!.title).toBe('Stuck: no pipeline activity on #100 for 4 h')
     expect([by.draft!.askedAt, by.draft!.sourceCommentId]).toEqual([ago(2), `draft:deadbeef:${ago(2)}`])
-    expect([by['epic-sync']!.askedAt, by['epic-sync']!.sourceCommentId, by['epic-sync']!.link]).toEqual([c.created_at, String(c.id), c.html_url])
     for (const a of asks) expect(a.kind).toBe('issue')
   })
 
-  it('S6. the morning of 13 Nov as fixtures → three cards', () => {
+  it('S6. the morning of 13 Nov as fixtures → two cards', () => {
     const now = Date.parse('2026-11-13T08:00:00Z')
     // #3873: a bot draft PR left for a "Ready for review" tap
     const draftPr = pr(3873, { draft: true, updatedAt: '2026-11-12T21:14:00Z', body: 'Closes #3862', closesIssue: 3862, headSha: 'a1b2c3' })
     // #3813: a work-this ticket gone quiet after its run hit the time limit and posted nothing
     const timedOut = issue(3813, { labels: ['work-this', 'poc:status'], updatedAt: '2026-11-12T22:05:00Z', comments: [comment(BOT, '<!-- work-run:3813 -->\n> 🤖 Working this now', '2026-11-12T22:05:00Z')] })
-    // #3193: an epic whose branch no longer merges with main
-    const epic: EpicSyncItem = {
-      number: 3193, title: 'Epic 3193', html_url: 'https://github.com/o/r/issues/3193', behindBy: 12,
-      comments: [comment(BOT, conflictBody('epic/3193-x'), '2026-11-12T18:00:00Z')]
-    }
-    const { asks } = collectAsks({ items: [draftPr, timedOut, quietTicket(3862, 30)], epicItems: [epic], now })
-    expect(stuckOf(asks)).toEqual([['draft', 'pr', 3873], ['quiet', 'issue', 3813], ['epic-sync', 'issue', 3193]])
-    expect(stuckCounts(asks)).toEqual({ quiet: 1, draft: 1, epicSync: 1 })
+    const { asks } = collectAsks({ items: [draftPr, timedOut, quietTicket(3862, 30)], now })
+    expect(stuckOf(asks)).toEqual([['draft', 'pr', 3873], ['quiet', 'issue', 3813]])
+    expect(stuckCounts(asks)).toEqual({ quiet: 1, draft: 1 })
   })
 })
 

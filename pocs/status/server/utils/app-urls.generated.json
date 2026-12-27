@@ -44,6 +44,12 @@
     "reviewTeam": "test1",
     "blockPreview": true
   },
+  "lime-test": {
+    "stagingUrl": "https://lime-test.pmcp.dev",
+    "dir": "pocs",
+    "reviewTeam": "test1",
+    "blockPreview": true
+  },
   "loop-station": {
     "stagingUrl": "https://loop-station.pmcp.dev",
     "reviewLogin": false,
