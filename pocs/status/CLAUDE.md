@@ -69,7 +69,10 @@ The delivery card (`app/components/cards/Delivery.vue`, rules in `app/utils/deli
 signed in via `loginHrefFor` → `/api/status/login/<payload.app>`; no `payload.app` → only the epic link.
 It also prints `payload.what` (the first line of the epic's "For humans" text, ≤280 chars, set by `whatChanged` in `server/utils/cards-sync-core.ts`; no key when the epic has none) as "What changed", and `payload.steps` as a numbered "How to check" list, both as plain text and only when present (`deliveryText`, #5816).
 
-Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`);
+Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answer rules in `app/utils/inbox-core.ts`;
+each card is drawn by `app/components/cards/Card.vue` (picks the view's component) and answered through `cardSendFor` in
+`app/utils/card-answers.ts`, #5880 — a card is drawn and answered by the same code wherever it is shown; whoever shows it
+owns the list of cards, an answered card leaves that list, a failed answer leaves it in);
 `/apps` is the six-tab page (Apps, Decisions, Changelog, Clock, Pipeline, Map).
 `/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
