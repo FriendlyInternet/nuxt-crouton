@@ -251,7 +251,12 @@
       },
       { "path": "/test1/fr", "expectIncludes": " lang=\"fr\"" },
       { "path": "/test1/nl", "expectIncludes": " lang=\"nl\"" },
-      { "path": "/test1/en", "expectIncludes": " lang=\"en\"" }
+      { "path": "/test1/en", "expectIncludes": " lang=\"en\"" },
+      {
+        "path": "/api/teams/{teamId}/pages-unsaved",
+        "expectStatus": [200],
+        "expectIncludes": "\"live\":\"ok\""
+      }
     ]
   }
 }

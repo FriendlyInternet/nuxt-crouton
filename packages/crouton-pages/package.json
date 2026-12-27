@@ -71,10 +71,14 @@
     "@fyit/crouton-editor": "workspace:0.2.4",
     "@fyit/crouton-layout": "workspace:0.2.4",
     "@nuxt/ui": "^4.3.0",
-    "nuxt": "^4.0.0"
+    "nuxt": "^4.0.0",
+    "yjs": "^13.6.0"
   },
   "peerDependenciesMeta": {
     "@fyit/crouton-collab": {
+      "optional": true
+    },
+    "yjs": {
       "optional": true
     }
   },

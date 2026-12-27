@@ -36,7 +36,12 @@
       { "path": "/mcp", "expectStatus": 401 },
       { "path": "/.well-known/oauth-authorization-server" },
       { "path": "/.well-known/oauth-protected-resource" },
-      { "path": "/api/auth/oauth2/get-consents" }
+      { "path": "/api/auth/oauth2/get-consents" },
+      {
+        "path": "/api/teams/{teamId}/pages-unsaved",
+        "expectStatus": [200],
+        "expectIncludes": "\"live\":\"ok\""
+      }
     ]
   }
 }
