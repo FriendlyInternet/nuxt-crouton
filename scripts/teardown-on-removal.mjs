@@ -11,6 +11,7 @@
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { planTeardown } from './teardown-plan.mjs'
+import { readLastVersion } from './lib/teardown-names.mjs'
 
 const git = args => {
   const r = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
@@ -26,13 +27,22 @@ export function planForRange(before, after, run = git) {
   // by teardown-plan (same app name still present) rather than a removal.
   const deletedPaths = lines(run(['diff', '--no-renames', '--name-only', '--diff-filter=D', before, after, '--', 'pocs', 'apps']))
   const remainingPaths = lines(run(['ls-tree', '-r', '--name-only', after, 'pocs', 'apps']))
+  // Each file's own last version at `before` (#5897): the same push need not have deleted it, and
+  // the folder's newest commit need not have touched it.
   const configsByApp = {}
+  const deployConfigsByApp = {}
+  const seen = new Set()
   for (const p of deletedPaths) {
-    const m = /^(pocs|apps)\/([^/]+)\/wrangler\.jsonc$/.exec(p)
-    if (!m) continue
-    try { configsByApp[m[2]] = run(['show', `${before}:${p}`]) } catch { /* plan falls back to convention */ }
+    const m = /^(pocs|apps)\/([^/]+)\//.exec(p)
+    if (!m || seen.has(`${m[1]}/${m[2]}`)) continue
+    seen.add(`${m[1]}/${m[2]}`)
+    const dir = `${m[1]}/${m[2]}`
+    const wr = readLastVersion(`${dir}/wrangler.jsonc`, run, before)
+    if (wr != null) configsByApp[m[2]] = wr
+    const dc = readLastVersion(`${dir}/deploy.config.json`, run, before)
+    if (dc != null) deployConfigsByApp[m[2]] = dc
   }
-  return planTeardown({ deletedPaths, remainingPaths, configsByApp })
+  return planTeardown({ deletedPaths, remainingPaths, configsByApp, deployConfigsByApp })
 }
 
 function main() {
