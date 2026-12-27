@@ -162,7 +162,12 @@ the old snapshot stays. It makes no extra GitHub read; the KV store is passed in
 Per open issue (PRs dropped): `parent` from `parent_issue_url` (a closed parent → `parent: null` + `closedParent`),
 `blockedBy` from `Blocked-by:` lines (`scripts/lib/parse-blockers.mjs`, open numbers only), epic `progress` from
 `sub_issues_summary`, reduced labels, `chat` (a `CHAT_COLORS` name or null) + `chatId` from `claimsByTicket`, and `work`
-(false with no `type:*` and no `epic` label — kept, so the tab can count hidden ones). `GET /api/status/map` is
+(false with no `type:*` and no `epic` label — kept, so the tab can count hidden ones), and `initiative` (`{ slug, title }`
+or null, #5854): an issue's single `initiative:<slug>` label, `title` = the label's GitHub description with `Goal: `
+removed and the first letter upper-cased (the description's wording on purpose, so names live in one place; no
+description → the slug); two or more such labels → null; an epic never inherits; a ticket without its own label takes
+its nearest open epic's result, skipping tickets in between (one with two or more labels, a closed parent or a loop →
+null). `mapView` returns `initiative: null` for snapshots written before this field. `GET /api/status/map` is
 owner-only, reads KV + D1 only, and joins `stage`/`checksRed` (`boardView`), `prNumber` (the row) and `prDraft` (the
 snapshot's `draftPrs`); before the first sync it answers `data: null` plus a text, never a 500.
 The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app/utils/map-layout.ts`, #5744): it
