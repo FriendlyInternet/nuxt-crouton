@@ -49,6 +49,13 @@ const buttonStub = defineComponent({
   inheritAttrs: false,
   setup: (_, { slots, attrs }) => () => h('button', { 'data-c': label(attrs), 'data-href': attrs.href, 'data-color': attrs.color, 'data-variant': attrs.variant, 'class': attrs.class, 'aria-expanded': attrs['aria-expanded'] }, [label(attrs), ...Object.values(slots).map(s => s?.())])
 })
+// ULink (raw): with `to` an <a> carrying href/target/rel, without it a <button type="button"> (or its `as`), like the real one.
+const linkStub = defineComponent({
+  inheritAttrs: false,
+  setup: (_, { slots, attrs }) => () => attrs.to
+    ? h('a', { href: attrs.to, target: attrs.target, rel: attrs.rel, class: attrs.class }, slots.default?.())
+    : h((attrs.as as string | undefined) ?? 'button', { type: 'button', class: attrs.class }, slots.default?.())
+})
 // UTabs prints each tab's label (data-tab) and its label class (data-tab-label) before every slot.
 const tabsStub = defineComponent({
   inheritAttrs: false,
@@ -176,6 +183,7 @@ async function renderPage(path = pagePath, fixtures = FIXTURES, status = 'succes
   const app = createSSRApp(defineComponent({ setup: () => () => h(Page) }))
   for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress', 'UModal']) app.component(n, ui('div'))
   app.component('UButton', buttonStub)
+  app.component('ULink', linkStub)
   app.component('UTabs', tabsStub)
   app.component('UCollapsible', collapsibleStub)
   app.component('ReplyButtons', replyButtons)

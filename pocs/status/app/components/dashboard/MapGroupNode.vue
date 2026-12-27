@@ -21,7 +21,7 @@ const waits = computed(() => props.data.labels.blocked || props.data.statusText.
   <div class="size-full rounded-lg border-2 border-default bg-muted/40 p-3" :class="{ 'opacity-60': data.parked }" :style="box">
     <Handle type="target" :position="Position.Top" :connectable="false" class="opacity-0" />
     <div class="flex flex-wrap items-center gap-1 text-xs">
-      <button type="button" class="font-medium text-highlighted hover:underline">#{{ data.number }}</button>
+      <ULink as="button" raw class="font-medium text-highlighted hover:underline">#{{ data.number }}</ULink>
       <UBadge v-if="data.chat" color="neutral" variant="outline" size="sm">
         <span class="size-2 rounded-full" :style="{ backgroundColor: hex ?? undefined }" />{{ data.chat }}
       </UBadge>

@@ -2,9 +2,10 @@
 // The Map tab's opened card (#5895): a tapped ticket card or epic box grows open in place, over the
 // canvas. Built on UModal with `:portal="false"`, rendered inside MapTab's `[contain:layout]` canvas box,
 // so its cover and panel stay inside that box (the pattern of crouton-sales' OrderInterface). The modal
-// gives role=dialog, the title as its name, Esc, close on a cover tap, the close button and the focus trap.
-// Only the grow is ours: the modal's own animation is off and the panel grows from the tapped node's
-// place on screen to its open size (about 200 ms), shrinking back on close; with "reduce motion" it just appears.
+// gives role=dialog, the title as its name, Esc, close on a cover tap and the focus trap; the close button is ours.
+// Only the grow is ours: the modal's own animation is off and our panel (the `#content` slot, held by a
+// template ref, so nothing reaches into the modal's markup) grows from the tapped node's place on screen
+// to its open size (about 200 ms), shrinking back on close; with "reduce motion" it just appears.
 // The questions are the inbox cards (CardsCard, by its auto-import name) from the page's own list.
 import { tapLine } from '~/utils/map-open'
 import { chatHex } from '~/utils/chat-colors'
@@ -18,7 +19,6 @@ const props = defineProps<{
   group: boolean
   /** Where the tapped node is on screen, or null (then the panel just appears). */
   from: DOMRect | null
-  canvas: HTMLElement | null
   cards: InboxCard[]
   pending: boolean
   error?: string | null
@@ -27,20 +27,20 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const dot = computed(() => chatHex(props.node.chat))
+// The modal's content box only places the panel; the panel inside it carries the look and the grow.
 const ui = computed(() => ({
   overlay: 'absolute inset-0 z-20',
   content: [
-    'absolute z-30 translate-x-0 translate-y-0 w-auto max-w-none overflow-hidden origin-top-left',
+    'absolute z-30 translate-x-0 translate-y-0 w-auto max-w-none bg-transparent divide-y-0 rounded-none shadow-none ring-0',
     props.group
       ? 'inset-3 max-h-none'
       : 'inset-x-3 top-3 max-h-[calc(100%-1.5rem)]'
-  ].join(' '),
-  body: 'min-h-0 overflow-y-auto space-y-3'
+  ].join(' ')
 }))
 
 const GROW_MS = 200
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-const panel = () => props.canvas?.querySelector<HTMLElement>('[role="dialog"]') ?? null
+const panelEl = useTemplateRef<HTMLElement>('panelEl')
 
 /** The transform that puts the open panel over the tapped node's rectangle. */
 function shrunk(el: HTMLElement): string | null {
@@ -53,7 +53,7 @@ function shrunk(el: HTMLElement): string | null {
 
 onMounted(async () => {
   await nextTick()
-  const el = panel()
+  const el = panelEl.value
   if (!el || reduceMotion()) return
   const t = shrunk(el)
   if (!t) return
@@ -68,7 +68,7 @@ let closing = false
 function close() {
   if (closing) return
   closing = true
-  const el = panel()
+  const el = panelEl.value
   const t = el && !reduceMotion() ? shrunk(el) : null
   if (!el || !t) return emit('close')
   el.style.transition = `transform ${GROW_MS}ms ease-in`
@@ -86,25 +86,33 @@ function close() {
     :ui="ui"
     @update:open="(v: boolean) => { if (!v) close() }"
   >
-    <template #body>
-      <div class="flex flex-wrap items-center gap-1 text-xs">
-        <span class="font-medium text-muted">#{{ node.number }}</span>
-        <UBadge :color="node.labels.blocked ? 'error' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
-        <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
-          <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
-        </UBadge>
+    <template #content="{ close: dismiss }">
+      <div ref="panelEl" class="flex min-h-0 flex-1 origin-top-left flex-col divide-y divide-default overflow-hidden rounded-lg bg-default shadow-lg ring ring-default">
+        <div class="flex min-h-(--ui-header-height) items-center gap-1.5 p-4 sm:px-6">
+          <p class="flex-1 font-semibold text-highlighted" aria-hidden="true">{{ node.title }}</p>
+          <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Close" @click="dismiss()" />
+        </div>
+        <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+          <div class="flex flex-wrap items-center gap-1 text-xs">
+            <span class="font-medium text-muted">#{{ node.number }}</span>
+            <UBadge :color="node.labels.blocked ? 'error' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
+            <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
+              <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
+            </UBadge>
+          </div>
+          <p v-if="node.cards.length === 0" class="text-sm text-muted">Nothing is asked of you here.</p>
+          <p v-else-if="!cards.length && pending" class="text-sm text-muted">Loading…</p>
+          <p v-else-if="!cards.length && error" class="text-sm text-error">{{ error }}</p>
+          <div v-for="card in cards" :key="card.id" class="space-y-1">
+            <CardsCard :card="card" :send="sendFor(card)" />
+            <p v-if="tapLine(card)" class="text-xs text-muted">{{ tapLine(card) }}</p>
+          </div>
+          <a :href="node.url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+            Open on GitHub
+            <UIcon name="i-lucide-external-link" class="size-4" />
+          </a>
+        </div>
       </div>
-      <p v-if="node.cards.length === 0" class="text-sm text-muted">Nothing is asked of you here.</p>
-      <p v-else-if="!cards.length && pending" class="text-sm text-muted">Loading…</p>
-      <p v-else-if="!cards.length && error" class="text-sm text-error">{{ error }}</p>
-      <div v-for="card in cards" :key="card.id" class="space-y-1">
-        <CardsCard :card="card" :send="sendFor(card)" />
-        <p v-if="tapLine(card)" class="text-xs text-muted">{{ tapLine(card) }}</p>
-      </div>
-      <a :href="node.url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-        Open on GitHub
-        <UIcon name="i-lucide-external-link" class="size-4" />
-      </a>
     </template>
   </UModal>
 </template>

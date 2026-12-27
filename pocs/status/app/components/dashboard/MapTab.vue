@@ -121,7 +121,6 @@ watch(() => props.inbox, (after, before) => {
           :node="open.data"
           :group="open.type === 'mapGroup'"
           :from="openFrom"
-          :canvas="canvas"
           :cards="openCards(open.data, inbox)"
           :pending="inboxPending"
           :error="inboxError"

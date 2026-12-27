@@ -9,21 +9,19 @@ import type { BoardRow } from '~/utils/dashboard'
 // The kanban also passes `layout` and `collection`; this card needs neither, so they are not
 // declared and must not land on the <a> as attributes.
 defineOptions({ inheritAttrs: false })
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   item: Pick<BoardRow, 'number' | 'title' | 'url' | 'checksRed'> & { pkg?: string | null, age?: string }
   fill?: boolean
   link?: boolean
 }>(), { fill: false, link: true })
-
-const target = computed(() => (props.link
-  ? { is: 'a', attrs: { href: props.item.url, target: '_blank', rel: 'noopener' } }
-  : { is: 'button', attrs: { type: 'button' } }))
 </script>
 
 <template>
-  <component
-    :is="target.is"
-    v-bind="target.attrs"
+  <ULink
+    raw
+    :to="link ? item.url : undefined"
+    :target="link ? '_blank' : undefined"
+    :rel="link ? 'noopener' : undefined"
     class="block w-full rounded-md border border-default bg-default p-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
     :class="{ 'h-full overflow-hidden': fill }"
   >
@@ -36,5 +34,5 @@ const target = computed(() => (props.link
       <UBadge v-if="item.pkg" color="neutral" variant="subtle" size="sm">{{ item.pkg }}</UBadge>
       <UBadge v-if="item.checksRed" color="error" variant="subtle" size="sm" icon="i-lucide-circle-x">red check</UBadge>
     </span>
-  </component>
+  </ULink>
 </template>
