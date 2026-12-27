@@ -11,7 +11,13 @@ name: Model test set — the model works
 # value left anywhere, or a symlink, fails the assert step, and no upload runs. This stops accidents,
 # not a model that disguises the key on purpose.
 #
+# A candidate with its own key (a Mistral model, MISTRAL_API_KEY) skips setup-pi's two Claude checks
+# (`claude-preflight: false`) and gets its model checked instead: "Preflight — pi lists the
+# candidate's model" (scripts/eval-golden/list-model.mjs). A missing key stops the job at
+# "Check the candidate's key", before anything is installed (#5866).
+#
 # Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
+# Workflow-change: a keyed candidate checks its key early, skips the Claude preflights and gets a model preflight (#5866).
 
 on:
   workflow_call:
@@ -71,10 +77,23 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/eg" && mkdir -p "$RUNNER_TEMP/eg/.claude/skills" "$RUNNER_TEMP/eg/scripts/eval-golden"
           cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/scripts/"
-          cp scripts/eval-golden/scrub-upload.mjs "$RUNNER_TEMP/eg/scripts/eval-golden/"
+          cp scripts/eval-golden/scrub-upload.mjs scripts/eval-golden/list-model.mjs "$RUNNER_TEMP/eg/scripts/eval-golden/"
           cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
           cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
           cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
+
+      # A missing key stops here, within a minute, naming the secret to save (#5866).
+      - name: Check the candidate's key
+        if: ${{ !inputs.skip_model }}
+        env:
+          MODEL_KEY: ${{ secrets.MODEL_KEY }}
+          KEY_NAME: ${{ inputs.key }}
+        run: |
+          if [ -z "${MODEL_KEY:-}" ]; then
+            echo "::error::$KEY_NAME is not set — save it as a repository secret (Settings → Secrets and variables → Actions). Never paste a key in a comment."
+            exit 1
+          fi
+          echo "key check: $KEY_NAME is set"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -92,12 +111,24 @@ jobs:
           BRIDGE: ${{ steps.pins.outputs.bridge }}
         run: node scripts/eval-golden/bridge-pin.mjs rewrite --settings .pi/settings.json --version "$BRIDGE"
 
-      - name: Set up pi + Claude CLI (subscription)
+      - name: Set up pi
         if: ${{ !inputs.skip_model }}
         uses: ./.github/actions/setup-pi
         with:
           oauth-token: ${{ inputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.MODEL_KEY || '' }}
           pi-version: ${{ steps.pins.outputs.pi }}
+          claude-preflight: ${{ inputs.provider == 'claude-bridge' }}
+
+      # Runs after setup-pi installed the pinned pi (the default pi does not list every model).
+      # pi lists a keyed provider's models only when its key variable holds a value, so a literal
+      # placeholder is enough to list — the real key never reaches this step (#5866).
+      - name: Preflight — pi lists the candidate's model
+        if: ${{ !inputs.skip_model }}
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          MODEL: ${{ inputs.model }}
+          MISTRAL_API_KEY: placeholder-for-listing
+        run: node "$RUNNER_TEMP/eg/scripts/eval-golden/list-model.mjs" --provider "$PROVIDER" --model "$MODEL"
 
       # Before pi runs, and independent of it: a failed pi run still records which pi it was.
       - name: Record the pi version
@@ -115,6 +146,7 @@ jobs:
           PI_PROVIDER: ${{ inputs.provider }}
           PI_MODEL: ${{ inputs.model }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.MODEL_KEY || '' }}
+          MISTRAL_API_KEY: ${{ inputs.key == 'MISTRAL_API_KEY' && secrets.MODEL_KEY || '' }}
         run: |
           set -uo pipefail
           start=$(date +%s)

@@ -20,6 +20,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 #
 # Workflow-change: adds the manual eval-golden.yml model-test workflow (#5758).
 # Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
+# Workflow-change: lets a Mistral candidate run with only MISTRAL_API_KEY (#5866).
 
 on:
   workflow_dispatch:
@@ -37,7 +38,7 @@ on:
       candidate:
         description: Candidate from scripts/eval-golden/candidates.json
         type: choice
-        options: [build, light, default, hard, review, plan, decompose, haiku-5-5]
+        options: [build, light, default, hard, review, plan, decompose, haiku-5-5, mistral-5-flash]
         default: build
       skip_model:
         description: Skip the model (every row must then read FAIL; spends no plan usage)
@@ -98,7 +99,7 @@ jobs:
       model: ${{ needs.plan.outputs.model }}
       key: ${{ needs.plan.outputs.key }}
     secrets:
-      MODEL_KEY: ${{ !inputs.skip_model && needs.plan.outputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+      MODEL_KEY: ${{ !inputs.skip_model && (needs.plan.outputs.key == 'CLAUDE_CODE_OAUTH_TOKEN' && secrets.CLAUDE_CODE_OAUTH_TOKEN || needs.plan.outputs.key == 'MISTRAL_API_KEY' && secrets.MISTRAL_API_KEY) || '' }}
 
   # ── Scoring: a fresh checkout, the upload read as data, no model and no secret. ─────────────
   score:

@@ -60,6 +60,50 @@ test('only eval-golden-work.yml passes pi-version to setup-pi, read from pins.js
   assert.ok(evalSteps >= 1, `${EVAL} calls setup-pi`)
 })
 
+// covers: T3 — only the Model test set switches off the Claude preflights, for a keyed candidate (#5866)
+test('only eval-golden-work.yml passes claude-preflight to setup-pi, as provider == claude-bridge', () => {
+  const files = readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
+  let evalSteps = 0
+  for (const f of files) {
+    for (const step of setupPiSteps(readFileSync(join(WF_DIR, f), 'utf8'))) {
+      const sw = step.match(/^\s*claude-preflight:\s*(.+?)\s*$/m)
+      if (f === EVAL) {
+        evalSteps++
+        assert.ok(sw, `${f}: setup-pi step has no claude-preflight`)
+        assert.equal(sw[1], "${{ inputs.provider == 'claude-bridge' }}")
+      } else {
+        assert.equal(sw, null, `${f} passes claude-preflight; only ${EVAL} may`)
+      }
+    }
+  }
+  assert.ok(evalSteps >= 1, `${EVAL} calls setup-pi`)
+})
+
+// covers: T3
+test("setup-pi's claude-preflight defaults to 'true' and guards exactly the two Claude steps", () => {
+  const action = readFileSync(join(ROOT, '.github/actions/setup-pi/action.yml'), 'utf8')
+  const sw = action.match(/^ {2}claude-preflight:\n((?: {4}.*\n)+)/m)
+  assert.ok(sw, 'no claude-preflight input')
+  assert.match(sw[1], /^ {4}default:\s*'true'\s*$/m)
+  assert.match(sw[1], /^ {4}required:\s*false\s*$/m)
+  const token = action.match(/^ {2}oauth-token:\n((?: {4}.*\n)+)/m)
+  assert.ok(token, 'no oauth-token input')
+  assert.match(token[1], /^ {4}required:\s*false\s*$/m)
+  const steps = splitSteps(action.slice(action.indexOf('\n  steps:\n')), '    ')
+  const named = (re) => {
+    const s = steps.filter((x) => re.test(x))
+    assert.equal(s.length, 1, `expected one step matching ${re}`)
+    return s[0]
+  }
+  const guard = "${{ inputs.claude-preflight == 'true' }}"
+  const ifOf = (s) => (s.match(/^ {6}if:\s*(.+?)\s*$/m) || [])[1] ?? null
+  assert.equal(ifOf(named(/- name: Preflight — the subscription token answers/)), guard)
+  assert.equal(ifOf(named(/- name: Preflight — pi registers the claude-bridge provider/)), guard)
+  assert.equal(ifOf(named(/- name: Install pi /)), null, 'the install step must always run')
+  assert.equal(ifOf(named(/- name: Allow the repo's project MCP servers/)), null, 'the MCP step must always run')
+  assert.equal(steps.filter((s) => ifOf(s) !== null).length, 2, 'only the two Claude steps carry an if')
+})
+
 test("setup-pi's pi-version default stays 1.5.0 for the pipeline", () => {
   const action = readFileSync(join(ROOT, '.github/actions/setup-pi/action.yml'), 'utf8')
   const block = action.match(/^ {2}pi-version:\n((?: {4}.*\n)+)/m)
