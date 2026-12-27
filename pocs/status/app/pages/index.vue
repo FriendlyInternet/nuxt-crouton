@@ -3,16 +3,11 @@
 // cards (no GitHub call), then the browser syncs from GitHub (POST /api/cards/sync) in the
 // background and lists again. While the tab is visible it re-reads the stored cards every 30 s and
 // when it becomes visible again (#4309: the clock syncs after a GitHub webhook), never syncing itself.
-// Load/list/answer rules: utils/inbox-core.ts.
-import { sendDelivery } from '~/utils/delivery-core'
-import CardsEdit from '~/components/cards/Edit.vue'
-import CardsReview from '~/components/cards/Review.vue'
-import CardsIssue from '~/components/cards/Issue.vue'
-import CardsDelivery from '~/components/cards/Delivery.vue'
-import CardsQuizCard from '~/components/cards/QuizCard.vue'
-import CardsPlaceholder from '~/components/cards/Placeholder.vue'
+// Load/list rules: utils/inbox-core.ts; drawing and answering a card: components/cards/Card.vue + utils/card-answers.ts.
+import CardsCard from '~/components/cards/Card.vue'
+import { cardSendFor } from '~/utils/card-answers'
 import type { ReadAtRecord } from '~~/shared/read-at'
-import { REREAD_MS, cardView, errorText, nothingWaits, refreshInbox, relistInbox, rereadDue, submitAnswer, waitingCards, type InboxCard, type InboxLoadState, type SendAnswer } from '~/utils/inbox-core'
+import { REREAD_MS, errorText, nothingWaits, refreshInbox, relistInbox, rereadDue, waitingCards, type InboxCard, type InboxLoadState } from '~/utils/inbox-core'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -54,53 +49,13 @@ function refresh() {
   })
 }
 
-const sendToServer: SendAnswer = async (cardId, body) => {
-  try {
-    await $fetch(`/api/cards/${cardId}/answer`, { method: 'POST', body })
-    return { status: 200, error: null }
-  } catch (e: any) {
-    return { status: e?.statusCode ?? 500, error: e?.data?.statusMessage ?? e?.statusMessage ?? null }
-  }
-}
-
-// A delivery card's "Works" button is ReplyButtons' ok → sent as `works` (posts `ok` on the epic).
-const sendDeliveryToServer: SendAnswer = (cardId, body) =>
-  sendDelivery({ cardId, verdict: body.verdict === 'ok' ? 'works' : 'not-ok', note: body.note })
-
-// ReplyButtons calls this; on success the card leaves the list (and unmounts).
-const answerFor = (cardId: string, send: SendAnswer = sendToServer) => async (verdict: 'ok' | 'not-ok', note: string) => {
-  const res = await submitAnswer({ cards: cards.value, cardId, input: { verdict, note }, send })
-  cards.value = res.cards
-  return { error: res.error }
-}
-
-// A quiz card sends its `1B 2A 3C` line; on success the card leaves the list, on failure it stays.
-const quizFor = (cardId: string) => async (answer: string) => {
-  try {
-    await $fetch(`/api/cards/${cardId}/answer`, { method: 'POST', body: { answer } })
-    cards.value = cards.value.filter(x => x.id !== cardId)
-    return { error: null }
-  } catch (e) {
-    return { error: errorText(e, 'Could not send.') }
-  }
-}
-
-// One component per card view; answerable views also get their `send`.
-const cardComponents = {
-  edit: CardsEdit,
-  review: CardsReview,
-  issue: CardsIssue,
-  delivery: CardsDelivery,
-  quiz: CardsQuizCard,
-  placeholder: CardsPlaceholder
-}
-const cardProps = (c: InboxCard) => {
-  const view = cardView(c)
-  if (view === 'delivery') return { card: c, send: answerFor(c.id, sendDeliveryToServer) }
-  if (view === 'quiz') return { card: c, send: quizFor(c.id) }
-  if (view === 'edit' || view === 'review') return { card: c, send: answerFor(c.id) }
-  return { card: c }
-}
+// Each card's answer path (#5880, utils/card-answers.ts): this page owns the list, $fetch posts.
+// On success the card leaves the list (and unmounts); on failure it stays.
+const sendFor = (c: InboxCard) => cardSendFor(
+  c,
+  { get: () => cards.value, set: (next) => { cards.value = next } },
+  (cardId, body) => $fetch(`/api/cards/${cardId}/answer`, { method: 'POST', body })
+)
 
 // The GitHub limit banner (#4909): CI jobs waiting for GitHub's rate limit. Extra, never a page error —
 // a failed read keeps the last value. Read on load and on the 30 s re-read below (no second timer).
@@ -189,7 +144,7 @@ watch(visibility, (v) => {
       <p v-else-if="showNothing" class="text-muted">Nothing waits on you.</p>
       <p v-else-if="refreshing && !cards.length && !loadError" class="text-muted">Checking GitHub…</p>
 
-      <component :is="cardComponents[cardView(c)]" v-for="c in cards" :key="c.id" v-bind="cardProps(c)" />
+      <CardsCard v-for="c in cards" :key="c.id" :card="c" :send="sendFor(c)" />
     </div>
   </UContainer>
 </template>
