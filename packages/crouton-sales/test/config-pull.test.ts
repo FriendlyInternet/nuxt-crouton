@@ -107,13 +107,111 @@ describe('cloud → till config pull', () => {
     expect(res.kept.filter(k => k.entityType === 'product')).toMatchObject([{ entityId: 'p1', reason: 'older' }])
   })
 
-  it('a till edit made during a live event survives a newer cloud edit', async () => {
-    for (const db of [till, cloud]) db.update(salesEvents).set({ status: 'active' }).run()
-    till.update(salesProducts).set({ price: 4, updatedAt: new Date(T0 + 60_000) } as any).run()
-    cloud.update(salesProducts).set({ price: 8, updatedAt: new Date(T0 + 120_000) } as any).run()
-    const res = await pull()
-    expect(prices(till)).toEqual({ p1: 4 })
-    expect(res.kept.find(k => k.entityId === 'p1')?.reason).toBe('till-wins-live')
+  describe('while the event is live (#5876)', () => {
+    // $onUpdate would stamp now, so updatedAt is set explicitly.
+    const goLive = () => {
+      for (const db of [till, cloud]) db.update(salesEvents).set({ status: 'active', updatedAt: new Date(T0) } as any).run()
+    }
+    const tillEvent = () => till.select().from(salesEvents).where(eq(salesEvents.id, 'ev1')).all()[0]
+
+    it('a price changed online reaches the till within one pull', async () => {
+      goLive()
+      cloud.update(salesProducts).set({ price: 8, updatedAt: new Date(T0 + 60_000) } as any).run()
+      const res = await pull()
+      expect(prices(till)).toEqual({ p1: 8 })
+      expect(res.kept).toEqual([])
+    })
+
+    it('closing the event and changing its pin online reach the till within one pull', async () => {
+      goLive()
+      cloud.update(salesEvents).set({ status: 'closed', isCurrent: false, helperPin: '9999', updatedAt: new Date(T0 + 60_000) } as any).run()
+      await pull()
+      expect(tillEvent()).toMatchObject({ status: 'closed', isCurrent: false, helperPin: '9999' })
+    })
+
+    it('a product deleted online disappears from the till within one pull', async () => {
+      goLive()
+      await captureConfigWrite(cloud, { entityType: 'product', operation: 'delete', entityId: 'p1', teamId: 'A', now: T0 + 60_000 })
+      cloud.delete(salesProducts).run()
+      await pull()
+      expect(ids(till)).toEqual([])
+      expect(till.select().from(salesSyncTombstones).all()).toHaveLength(1)
+    })
+
+    it('an unsent till edit is kept until it is sent, then the last change counts', async () => {
+      goLive()
+      // Till edit while offline.
+      await captureConfigWrite(till, { entityType: 'product', operation: 'update', entityId: 'p1', teamId: 'A', data: { price: 4 }, now: T0 + 60_000 })
+      till.update(salesProducts).set({ price: 4, updatedAt: new Date(T0 + 60_000) } as any).run()
+      // A later online edit.
+      cloud.update(salesProducts).set({ price: 8, updatedAt: new Date(T0 + 120_000) } as any).run()
+
+      const before = await pull()
+      expect(prices(till)).toEqual({ p1: 4 })
+      expect(before.kept.find(k => k.entityId === 'p1')?.reason).toBe('till-wins-live')
+
+      await push()
+      await pull()
+      expect(prices(till)).toEqual({ p1: 4 })
+      expect(prices(cloud)).toEqual({ p1: 4 })
+
+      // A second online edit, now that the till's change is sent.
+      cloud.update(salesProducts).set({ price: 9, updatedAt: new Date(T0 + 180_000) } as any).run()
+      await push()
+      await pull()
+      expect(prices(till)).toEqual({ p1: 9 })
+      expect(prices(cloud)).toEqual({ p1: 9 })
+    })
+
+    it('a sent till edit to the event does not block closing it online', async () => {
+      goLive()
+      await captureConfigWrite(till, { entityType: 'event', operation: 'update', entityId: 'ev1', teamId: 'A', data: { title: 'Fest 2' }, now: T0 + 60_000 })
+      till.update(salesEvents).set({ title: 'Fest 2', updatedAt: new Date(T0 + 60_000) } as any).run()
+      await push()
+      expect(cloud.select().from(salesEvents).all()[0].title).toBe('Fest 2')
+
+      cloud.update(salesEvents).set({ status: 'closed', updatedAt: new Date(T0 + 120_000) } as any).run()
+      await pull()
+      expect(tillEvent()).toMatchObject({ status: 'closed', title: 'Fest 2' })
+    })
+
+    it('an online change arrives even when the till clock offset jumps, and same-second edits end on the last', async () => {
+      goLive()
+      let calls = 0
+      const pullShifted = () => pullConfigChanges(till, {
+        url: 'http://cloud/ingest', deviceId: 'till-1', deviceSecret: 's', tables, tombstones,
+        pullFetcher: async (_u, init: any) => {
+          const reply = await collectConfigChanges(cloud, 'A', Number(init.query.since), { limit: init.query.limit, skip: init.query.skip, tables, tombstones })
+          calls++
+          return calls >= 2 ? { ...reply, serverNow: Date.now() + 10 * 3_600_000 } : reply
+        },
+      })
+      await pullShifted()
+      cloud.update(salesProducts).set({ price: 8, updatedAt: new Date(T0 + 60_000) } as any).run()
+      const res = await pullShifted()
+      expect(prices(till)).toEqual({ p1: 8 })
+      expect(res.kept).toEqual([])
+
+      cloud.update(salesProducts).set({ price: 5, updatedAt: new Date(T0 + 180_000) } as any).run()
+      await pullShifted()
+      expect(prices(till)).toEqual({ p1: 5 })
+      cloud.update(salesProducts).set({ price: 6, updatedAt: new Date(T0 + 180_000) } as any).run()
+      await pullShifted()
+      expect(prices(till)).toEqual({ p1: 6 })
+    })
+
+    it('a pull with no new online changes applies and keeps nothing', async () => {
+      goLive()
+      cloud.update(salesProducts).set({ price: 8, updatedAt: new Date(T0 + 60_000) } as any).run()
+      const first = await pull()
+      expect(first.applied).toBeGreaterThanOrEqual(1)
+      const stamp = till.select().from(salesProducts).all()[0].updatedAt
+
+      const again = await pull()
+      expect(again.applied).toBe(0)
+      expect(again.kept).toEqual([])
+      expect(till.select().from(salesProducts).all()[0].updatedAt).toEqual(stamp)
+    })
   })
 
   it('an equal timestamp keeps the till version on both sides', async () => {

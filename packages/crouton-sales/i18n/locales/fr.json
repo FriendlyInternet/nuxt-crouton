@@ -215,7 +215,7 @@
       "noLostEdits": "Aucune modification de caisse n'a été remplacée.",
       "cloudWon": "La version en ligne a été conservée",
       "title": "Synchronisation",
-      "explain": "La caisse retient quand vous modifiez quelque chose, même hors ligne. À la reconnexion, la dernière modification l'emporte. Pendant un événement en cours, la caisse a toujours la priorité. Les modifications de caisse remplacées ainsi sont listées ci-dessous."
+      "explain": "La caisse retient quand vous modifiez quelque chose, même hors ligne. À la reconnexion, la dernière modification l'emporte. Pendant un événement en cours, une modification faite sur la caisse est d'abord envoyée ; ensuite, la dernière modification compte. Les modifications de caisse remplacées ainsi sont listées ci-dessous."
     },
     "dashboard": {
       "revenue": "Chiffre d'affaires",

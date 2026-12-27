@@ -6,7 +6,9 @@
  * same winner:
  *   - latest edit wins (`updatedAt`; a delete marker counts at `deletedAt`)
  *   - equal timestamps break the tie by `deviceId`, never by arrival order
- *   - while the row's event is live the till wins outright
+ *   - while the row's event is live, the cloud takes what the till sends; the
+ *     till keeps its version only for a row it changed and has not sent yet,
+ *     otherwise it takes the online version
  *
  * Timestamps must be server-corrected first (`clockOffset` / `correctTimestamp`).
  */
@@ -28,9 +30,11 @@ export interface ConflictContext {
   eventLive: boolean
   /** The side running this call: `incoming` came from the other side. */
   side: ConflictSide
+  /** Till side only: this till changed the row and has not sent it yet. */
+  unsentEdit?: boolean
 }
 
-export type ConflictReason = 'till-wins-live' | 'newer' | 'older' | 'tie-break'
+export type ConflictReason = 'till-wins-live' | 'online-wins-live' | 'newer' | 'older' | 'tie-break'
 
 export interface ConflictResult {
   decision: 'keep' | 'apply'
@@ -43,15 +47,21 @@ export function versionTime(v: ConfigVersion): number {
   return Math.max(v.updatedAt, v.deletedAt ?? Number.NEGATIVE_INFINITY)
 }
 
+/** While the event is live: the till goes first, but only with a change it has not sent yet. */
+function liveVerdict(side: ConflictSide, unsentEdit?: boolean): ConflictResult {
+  // The cloud applying: incoming came from the till.
+  if (side === 'cloud') return { decision: 'apply', reason: 'till-wins-live' }
+  // The till applying a cloud edit: keep only its own unsent change.
+  if (unsentEdit) return { decision: 'keep', reason: 'till-wins-live' }
+  return { decision: 'apply', reason: 'online-wins-live' }
+}
+
 export function resolveConflict(
   local: ConfigVersion,
   incoming: ConfigVersion,
-  { eventLive, side }: ConflictContext,
+  { eventLive, side, unsentEdit }: ConflictContext,
 ): ConflictResult {
-  if (eventLive) {
-    // Incoming came from the till when the cloud applies, and from the cloud when the till applies.
-    return { decision: side === 'cloud' ? 'apply' : 'keep', reason: 'till-wins-live' }
-  }
+  if (eventLive) return liveVerdict(side, unsentEdit)
 
   const l = versionTime(local)
   const i = versionTime(incoming)

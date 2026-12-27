@@ -216,7 +216,7 @@
       "noLostEdits": "No till changes were replaced.",
       "cloudWon": "The online version was kept",
       "title": "Sync",
-      "explain": "The till remembers when you change something, even offline. When it reconnects, the latest change wins. During a live event the till always goes first. Till changes that were replaced this way are listed below."
+      "explain": "The till remembers when you change something, even offline. When it reconnects, the latest change wins. During a live event, a change made on the till is sent first; after that the last change counts. Till changes that were replaced this way are listed below."
     },
     "dashboard": {
       "revenue": "Revenue",

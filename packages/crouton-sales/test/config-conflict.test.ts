@@ -22,13 +22,18 @@ describe('resolveConflict', () => {
     expect(resolveConflict(a, b, cloud).reason).toBe('tie-break')
   })
 
-  it('till wins while the event is live', () => {
+  it('while the event is live the till keeps only an unsent edit; otherwise the online version applies', () => {
     const newerCloud = { updatedAt: 999 }
     const olderTill = { updatedAt: 1 }
     // cloud applying an incoming till edit
-    expect(resolveConflict(newerCloud, olderTill, { eventLive: true, side: 'cloud' }).decision).toBe('apply')
-    // till applying an incoming cloud edit
-    expect(resolveConflict(olderTill, newerCloud, { eventLive: true, side: 'till' }).decision).toBe('keep')
+    expect(resolveConflict(newerCloud, olderTill, { eventLive: true, side: 'cloud' })).toEqual({ decision: 'apply', reason: 'till-wins-live' })
+    // till with an unsent edit applying an incoming cloud edit
+    expect(resolveConflict(olderTill, newerCloud, { eventLive: true, side: 'till', unsentEdit: true })).toEqual({ decision: 'keep', reason: 'till-wins-live' })
+    // till without one: the online version applies, whatever the timestamps say
+    const online = { decision: 'apply', reason: 'online-wins-live' }
+    expect(resolveConflict(olderTill, newerCloud, { eventLive: true, side: 'till' })).toEqual(online)
+    expect(resolveConflict(newerCloud, olderTill, { eventLive: true, side: 'till' })).toEqual(online)
+    expect(resolveConflict({ updatedAt: 5 }, { updatedAt: 5 }, { eventLive: true, side: 'till', unsentEdit: false })).toEqual(online)
   })
 
   it('a delete marker beats an older edit and loses to a newer one', () => {
