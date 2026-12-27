@@ -90,8 +90,8 @@ function planNotes(kind, s, config) {
   if (kind === 'app') notes.push('Production is not touched. Remove it by hand with teardown-app.yml (typed confirm).')
   if (!config) notes.push('No wrangler.jsonc found — names follow the crouton naming convention.')
   if (s.collab) notes.push(`Also the live-sync worker \`${s.collab.worker}\` and its database \`${s.collab.d1}\`.`)
-  for (const b of s.buckets) notes.push(`Not removed by this job yet: bucket \`${b}\` (wrangler r2 bucket delete ${b})`)
-  for (const r of s.routes) notes.push(`Not removed by this job yet: address \`${r}\` (check it no longer serves)`)
+  for (const b of s.buckets) notes.push(`Also the bucket \`${b}\` (refused, and reported, if not empty).`)
+  for (const r of s.routes) notes.push(`Also checks address \`${r}\` stops serving once the Worker is gone.`)
   return notes
 }
 

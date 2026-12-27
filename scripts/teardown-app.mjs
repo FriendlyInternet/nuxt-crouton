@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * teardown-app.mjs — delete a crouton app's Cloudflare resources (Worker + D1 + KV).
+ * teardown-app.mjs — delete a crouton app's Cloudflare resources (Worker + D1 + KV + R2, then
+ * checks the address).
  *
  * The inverse of a `/deploy` bootstrap: where deploy auto-provisions a Worker and
  * its D1 + KV, this removes them. It's the destructive half of the `/remove-app`
@@ -26,7 +27,11 @@
  * Safety (#2864): every D1 is exported (`wrangler d1 export`) BEFORE anything is
  * deleted — if an export fails, nothing is deleted. After deleting, each resource is
  * looked up again by exact name; anything still there is "NOT DELETED" and the exit
- * code is non-zero.
+ * code is non-zero. A bucket Cloudflare refuses to delete (e.g. not empty) is `left`, an
+ * address that still serves after the Worker is gone is `left`, and finding nothing at all
+ * under the planned names is a failure too (#5901) — a green no-op is how a removed site kept
+ * serving. `--results <file>` writes the outcome as JSON for the PR comment
+ * (scripts/teardown-report.mjs).
  *
  * Guardrails (mirror db-clone's prod guard):
  *   - `--dry-run` prints the planned wrangler commands and exits WITHOUT invoking
@@ -43,7 +48,7 @@ import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { findWranglerConfig, isAlreadyGone, parseJsonc, runWrangler } from './lib/wrangler-d1.mjs'
-import { readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolveScope, readLastVersion } from './lib/teardown-names.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -52,21 +57,16 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 // args
 // ---------------------------------------------------------------------------
 
+const FLAGS = { '--dry-run': 'dryRun', '--yes': 'yes', '-y': 'yes', '--help': 'help', '-h': 'help' }
+const VALUES = { '--app': 'app', '--scope': 'scope', '--confirm': 'confirm', '--backup-dir': 'backupDir', '--results': 'results' }
+
 function parseArgs(argv) {
   const out = { dryRun: false, yes: false, scope: 'staging' }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--dry-run') out.dryRun = true
-    else if (a === '--yes' || a === '-y') out.yes = true
-    else if (a === '--help' || a === '-h') out.help = true
-    else if (a === '--app') out.app = argv[++i]
-    else if (a === '--scope') out.scope = argv[++i]
-    else if (a === '--confirm') out.confirm = argv[++i]
-    else if (a === '--backup-dir') out.backupDir = argv[++i]
-    else if (a.startsWith('--backup-dir=')) out.backupDir = a.slice(13)
-    else if (a.startsWith('--app=')) out.app = a.slice(6)
-    else if (a.startsWith('--scope=')) out.scope = a.slice(8)
-    else if (a.startsWith('--confirm=')) out.confirm = a.slice(10)
+    const [flag, inline] = a.split(/=(.*)/s, 2)
+    if (FLAGS[a]) out[FLAGS[a]] = true
+    else if (VALUES[flag]) out[VALUES[flag]] = inline ?? argv[++i]
     else {
       console.error(`Unknown argument: ${a}`)
       out.help = true
@@ -75,7 +75,7 @@ function parseArgs(argv) {
   return out
 }
 
-const HELP = `teardown-app — delete a crouton app's Cloudflare resources (Worker + D1 + KV)
+const HELP = `teardown-app — delete a crouton app's Cloudflare resources (Worker + D1 + KV + R2, then check the address)
 
 Usage:
   node scripts/teardown-app.mjs --app <name> --scope <staging|prod|both> [--dry-run] [--confirm <name>]
@@ -86,6 +86,7 @@ Options:
   --dry-run         Print the planned wrangler deletes and exit; touches nothing, needs no creds
   --confirm <name>  Required to delete a PROD scope: must equal the prod worker name
   --backup-dir <d>  Where D1 exports are written before deletion (default: teardown-backups)
+  --results <file>  Write what happened per part as JSON (for the PR comment); not on --dry-run
   --yes, -y         Skip the typed prod confirmation (still only for explicit prod teardown)
   -h, --help        Show this help
 
@@ -228,6 +229,87 @@ function tryDelete(label, args, run = wrangler, log = console) {
   }
 }
 
+/**
+ * The useful line of a wrangler error: the one carrying Cloudflare's `[code: …]`, else the last
+ * non-blank line that is not the generic "wrangler exited …" wrapper.
+ */
+export function errorReason(msg) {
+  const lines = String(msg ?? '').split('\n').map(l => l.replace(/^[✘\s]*(\[ERROR\]\s*)?/, '').trim()).filter(Boolean)
+  return lines.find(l => /\[code: \d+\]/.test(l))
+    ?? lines.filter(l => !/^wrangler exited with code/.test(l)).at(-1)
+    ?? lines[0]
+    ?? 'unknown error'
+}
+
+/**
+ * Delete one R2 bucket (#5901). Gone already → absent; any other refusal (most often "not empty
+ * [code: 10008]") → left, with Cloudflare's reason and how to finish by hand.
+ */
+export function deleteBucket(b, run = wrangler, log = console) {
+  try {
+    run(['r2', 'bucket', 'delete', b])
+    log.log(`    ✓ deleted bucket ${b}`)
+    return { status: 'deleted' }
+  } catch (err) {
+    const msg = String(err.message || '')
+    if (isAlreadyGone(msg)) {
+      log.log(`    – bucket ${b} already gone`)
+      return { status: 'absent' }
+    }
+    const reason = `Cloudflare refused: ${errorReason(msg)} — empty it, then wrangler r2 bucket delete ${b}`
+    log.error(`    ✗ bucket ${b} left: ${reason}`)
+    return { status: 'left', reason }
+  }
+}
+
+/** HTTP status of one GET (no redirects followed), 0 when nothing answers. */
+export function probeAddress(url) {
+  const r = spawnSync('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '15', url], { encoding: 'utf8' })
+  return Number(String(r.stdout ?? '').trim()) || 0
+}
+
+const sleepSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+
+const serves = code => code >= 200 && code < 400
+
+/**
+ * Does the app's address still serve once its Worker is gone? Custom-domain removal can lag the
+ * Worker delete, so try up to `tries` times, stopping at the first non-serving answer.
+ */
+export function checkAddress(pattern, workerStatus, { probe = probeAddress, wait = sleepSync, tries = 3, log = console } = {}) {
+  const host = String(pattern).replace(/\/.*$/, '')
+  if (host.startsWith('*')) {
+    log.error(`    ! address ${host}: wildcard route — check by hand`)
+    return { type: 'address', name: host, status: 'left', reason: 'wildcard route — check by hand' }
+  }
+  let code = 0
+  for (let i = 0; i < tries; i++) {
+    if (i > 0) wait(10_000)
+    code = probe(`https://${host}`)
+    if (!serves(code)) break
+  }
+  if (serves(code)) {
+    const reason = `still serves (HTTP ${code}) — some Worker still holds this address: Cloudflare → Workers & Pages → Domains, remove ${host}`
+    log.error(`    ✗ address ${host} ${reason}`)
+    return { type: 'address', name: host, status: 'left', reason }
+  }
+  const status = workerStatus === 'deleted' ? 'deleted' : 'absent'
+  log.log(`    ✓ address ${host} no longer serves (HTTP ${code || 'no answer'})`)
+  return { type: 'address', name: host, status }
+}
+
+/**
+ * The one verdict on a teardown (#5901): anything failed, not deleted or left is bad, and finding
+ * NOTHING under the planned names is a failure too — it means the names were wrong, not that the
+ * app is gone. Pure.
+ */
+export function teardownVerdict({ aborted = null, results = [] } = {}) {
+  const bad = results.filter(r => ['failed', 'not-deleted', 'left'].includes(r.status)).length
+  const nothingFound = !aborted && results.every(r => r.status === 'absent')
+  const ok = !aborted && !bad && !nothingFound
+  return { ok, nothingFound, bad, exitCode: ok ? 0 : 1 }
+}
+
 /** Exact-title KV lookup (case-insensitive, never a prefix match). Throws if the list fails. */
 export function findKvId(kvTitle, run = wrangler) {
   const list = JSON.parse(run(['kv', 'namespace', 'list'], { capture: true }))
@@ -244,8 +326,9 @@ export function resourceExists(type, s, run = wrangler) {
     const list = JSON.parse(run(['kv', 'namespace', 'list'], { capture: true }))
     return list.some(n => (s.kvId && n.id === s.kvId) || String(n.title).toLowerCase() === s.kvTitle.toLowerCase())
   }
+  const args = type === 'bucket' ? ['r2', 'bucket', 'info', s.name] : ['deployments', 'list', '--name', s.worker]
   try {
-    run(['deployments', 'list', '--name', s.worker], { capture: true })
+    run(args, { capture: true })
     return true
   } catch (err) {
     if (isAlreadyGone(err.message)) return false
@@ -255,60 +338,86 @@ export function resourceExists(type, s, run = wrangler) {
 
 /**
  * Back up, delete, then verify. `run` is the wrangler runner (injectable — tests need no
- * Cloudflare). Returns { aborted, results: [{type, name, status}] } with status
- * deleted | absent | failed | not-deleted.
+ * Cloudflare; `probe`/`wait` make the address check network- and sleep-free). Returns
+ * { aborted, results: [{type, name, status, reason?}] } with status
+ * deleted | absent | failed | not-deleted | left.
  *
  * 1. Export EVERY D1 first. An export that fails for any reason except "already gone" aborts
  *    before anything is deleted (case 6).
- * 2. Delete worker, D1, KV; an already-gone resource is "absent", not a failure (case 8).
+ * 2. Delete worker, D1, KV, R2 buckets; an already-gone resource is "absent", not a failure
+ *    (case 8). A bucket Cloudflare refuses to delete is "left" with the reason (#5901).
  * 3. Look each resource up again; one still present is "not-deleted" (case 7). A lookup that
  *    itself errors also counts as not verified → not-deleted, never silently OK.
+ * 4. Request each custom-domain address; one that still serves is "left" (#5901).
  */
-export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-backups', log = console } = {}) {
+export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-backups', log = console, probe = probeAddress, wait = sleepSync } = {}) {
   // A live-sync (collab) Worker + D1 is its own unit: backed up, deleted and verified like the
   // app's, but it has no KV (#5897).
   const units = scopes.flatMap(s => [s, ...(s.collab ? [{ env: `${s.env} (live sync)`, worker: s.collab.worker, d1: s.collab.d1, kvTitle: null, kvId: null }] : [])])
-  const skipD1 = new Set()
+  const aborted = backupAll(units, run, backupDir, log)
+  if (aborted) return { aborted, results: [] }
+
+  const results = []
+  const targets = []
+  for (const s of units) deleteUnit(s, run, log, results, targets)
+  verifyAll(results, targets, run, log)
+
+  // Address: the probe is its own verification, so it is pushed after the verify loop.
+  for (const s of scopes) {
+    const workerStatus = results.find(r => r.type === 'worker' && r.name === s.worker)?.status
+    for (const pattern of s.routes ?? []) results.push(checkAddress(pattern, workerStatus, { probe, wait, log }))
+  }
+  return { aborted: null, results }
+}
+
+/** Export every D1 first (case 6); returns the abort reason, or null when all backed up or already gone. */
+function backupAll(units, run, backupDir, log) {
   for (const s of units) {
     const out = join(backupDir, `${s.d1}.sql`)
     try {
       run(['d1', 'export', s.d1, '--remote', '--output', out])
       log.log(`    ✓ exported D1 ${s.d1} → ${out}`)
     } catch (err) {
-      if (isAlreadyGone(err.message)) {
-        log.log(`    – D1 ${s.d1} already gone (nothing to back up)`)
-        skipD1.add(s.d1)
-      } else {
+      if (!isAlreadyGone(err.message)) {
         log.error(`    ✗ could not back up D1 ${s.d1}: ${err.message}\n      Nothing was deleted.`)
-        return { aborted: `D1 export failed for ${s.d1}`, results: [] }
+        return `D1 export failed for ${s.d1}`
       }
+      log.log(`    – D1 ${s.d1} already gone (nothing to back up)`)
     }
   }
+  return null
+}
 
-  const results = []
-  const targets = []
-  for (const s of units) {
-    log.log(`  Tearing down ${s.env} …`)
-    results.push({ type: 'worker', name: s.worker, status: tryDelete(`worker ${s.worker}`, ['delete', '--name', s.worker], run, log) })
-    targets.push([s, 'worker', s.worker])
-    results.push({ type: 'd1', name: s.d1, status: tryDelete(`D1 ${s.d1}`, ['d1', 'delete', s.d1, '-y'], run, log) })
-    targets.push([s, 'd1', s.d1])
-
-    if (!s.kvTitle) continue
-    let kvId = s.kvId
-    try { kvId ??= findKvId(s.kvTitle, run) } catch (err) { log.error(`    ! could not list KV namespaces: ${err.message}`) }
-    if (kvId) {
-      results.push({ type: 'kv', name: s.kvTitle, status: tryDelete(`KV ${s.kvTitle} (${kvId})`, ['kv', 'namespace', 'delete', '--namespace-id', kvId], run, log) })
-    } else {
-      log.log(`    – KV ${s.kvTitle} already gone`)
-      results.push({ type: 'kv', name: s.kvTitle, status: 'absent' })
-    }
-    targets.push([{ ...s, kvId }, 'kv', s.kvTitle])
+/** Delete one unit's worker, D1, buckets and KV; push each result and its verify target (index-aligned). */
+function deleteUnit(s, run, log, results, targets) {
+  const add = (result, target) => { results.push(result); targets.push(target) }
+  log.log(`  Tearing down ${s.env} …`)
+  add({ type: 'worker', name: s.worker, status: tryDelete(`worker ${s.worker}`, ['delete', '--name', s.worker], run, log) }, [s, 'worker'])
+  add({ type: 'd1', name: s.d1, status: tryDelete(`D1 ${s.d1}`, ['d1', 'delete', s.d1, '-y'], run, log) }, [s, 'd1'])
+  for (const b of s.buckets ?? []) {
+    const { status, reason } = deleteBucket(b, run, log)
+    add({ type: 'bucket', name: b, status, ...(reason ? { reason } : {}) }, [{ ...s, name: b }, 'bucket'])
   }
+  if (s.kvTitle) {
+    const { kvId, status } = deleteKv(s, run, log)
+    add({ type: 'kv', name: s.kvTitle, status }, [{ ...s, kvId }, 'kv'])
+  }
+}
 
-  // Verify: the effect, not the exit code.
+function deleteKv(s, run, log) {
+  let kvId = s.kvId
+  try { kvId ??= findKvId(s.kvTitle, run) } catch (err) { log.error(`    ! could not list KV namespaces: ${err.message}`) }
+  if (!kvId) {
+    log.log(`    – KV ${s.kvTitle} already gone`)
+    return { kvId, status: 'absent' }
+  }
+  return { kvId, status: tryDelete(`KV ${s.kvTitle} (${kvId})`, ['kv', 'namespace', 'delete', '--namespace-id', kvId], run, log) }
+}
+
+/** Verify: the effect, not the exit code. A lookup that errors also counts as not-deleted. */
+function verifyAll(results, targets, run, log) {
   results.forEach((r, i) => {
-    if (r.status === 'failed') return
+    if (r.status === 'failed' || r.status === 'left') return
     const [s, type] = targets[i]
     try {
       if (resourceExists(type, s, run)) {
@@ -320,7 +429,6 @@ export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-
       log.error(`    ✗ NOT DELETED: could not verify ${type} ${r.name}: ${err.message}`)
     }
   })
-  return { aborted: null, results }
 }
 
 function confirmTyped(expected) {
@@ -375,8 +483,8 @@ function printPlan(scopes) {
       printCmd(['delete', '--name', s.collab.worker])
       printCmd(['d1', 'delete', s.collab.d1, '-y'])
     }
-    const left = [...(s.buckets ?? []).map(b => `bucket ${b}`), ...(s.routes ?? []).map(r => `address ${r}`)]
-    if (left.length) console.log(`    left for now: ${left.join(', ')} (not removed by this job yet)`)
+    for (const b of s.buckets ?? []) printCmd(['r2', 'bucket', 'delete', b])
+    for (const r of s.routes ?? []) console.log(`    check https://${String(r).replace(/\/.*$/, '')} stops serving`)
   }
   console.log('')
 }
@@ -397,15 +505,29 @@ async function confirmProd(args, prodWorker) {
   return false
 }
 
-/** Print the outcome; returns true when anything was not deleted. */
+/** Print the outcome; returns the verdict (its exitCode is the process exit code). */
 function reportResults(results) {
+  const verdict = teardownVerdict({ aborted: null, results })
   const count = st => results.filter(r => r.status === st).length
-  const bad = count('failed') + count('not-deleted')
   for (const r of results.filter(r => r.status === 'not-deleted' || r.status === 'failed')) {
     console.error(`  ✗ NOT DELETED: ${r.type} ${r.name}`)
   }
-  console.log(`\n  ${bad ? '⚠' : '✅'} Done. ${count('deleted')} deleted (verified gone), ${count('absent')} already gone, ${count('failed')} failed, ${count('not-deleted')} NOT DELETED.\n`)
-  return bad > 0
+  for (const r of results.filter(r => r.status === 'left')) console.error(`  ✗ LEFT: ${r.type} ${r.name} — ${r.reason}`)
+  const counts = `${count('deleted')} deleted (verified gone), ${count('absent')} already gone, ${count('left')} left, ${count('failed')} failed, ${count('not-deleted')} NOT DELETED.`
+  if (verdict.nothingFound) {
+    console.log('\n  ⚠ Nothing found under these names — nothing was removed. Check the names against Cloudflare.')
+    console.log(`    ${counts}\n`)
+  } else {
+    console.log(`\n  ${verdict.exitCode === 0 ? '✅ Done.' : '⚠ Not everything was removed.'} ${counts}\n`)
+  }
+  return verdict
+}
+
+/** Write the results file the PR comment is built from (scripts/teardown-report.mjs). */
+function writeResults(file, app, aborted, results) {
+  if (!file) return
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${JSON.stringify({ app, aborted, results, verdict: teardownVerdict({ aborted, results }) }, null, 2)}\n`)
 }
 
 /** Live config (or git history), kind and the resolved scopes for one teardown. */
@@ -455,12 +577,13 @@ async function main() {
   const backupDir = args.backupDir || 'teardown-backups'
   mkdirSync(backupDir, { recursive: true })
   const { aborted, results } = executeTeardown(scopes, { backupDir })
+  writeResults(args.results, args.app, aborted, results)
   if (aborted) {
     console.error(`\n  ✗ Aborted: ${aborted}. Nothing was deleted.\n`)
     process.exit(1)
   }
 
-  if (reportResults(results)) process.exit(1)
+  process.exit(reportResults(results).exitCode)
 }
 
 // Run only as a CLI — importing this module (e.g. from teardown-app.test.mjs, #1894) must not
