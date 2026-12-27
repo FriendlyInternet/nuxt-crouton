@@ -9,6 +9,9 @@
  *
  * `settings: true` (#5735, opt-in so the other live tests keep their taps): the real
  * settings sheet (`CroutonLayoutSettingsSheet` → Nuxt UI `UDrawer` / `USlideover`) and `UTabs`.
+ *
+ * `preview: true` (#5851, opt-in): « Aperçu » draws the real `CroutonLayoutResponsiveRenderer`
+ * → `CroutonLayoutRenderer` (otherwise it draws nothing), so a test can compare it with the editor.
  */
 import { createApp, defineComponent, h, shallowRef, type Component } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
@@ -41,6 +44,8 @@ const { default: LayoutEditorPane } = await import('../../LayoutEditorPane.vue')
 const { default: LayoutEditorDropZones } = await import('../../LayoutEditorDropZones.vue')
 const { default: LayoutEditorNestedPane } = await import('../../LayoutEditorNestedPane.vue')
 const { default: LayoutSettingsSheet } = await import('../../LayoutSettingsSheet.vue')
+const { default: LayoutResponsiveRenderer } = await import('../../LayoutResponsiveRenderer.vue')
+const { default: LayoutRenderer } = await import('../../LayoutRenderer.vue')
 
 const TestBlock = testBlock('test-block h-full w-full')
 
@@ -51,7 +56,7 @@ const inserter = useActiveLayoutInserter()
 ;(window as unknown as Record<string, unknown>).__t = {
   emitted,
   resizes: [],
-  mount(cfg: { tree: LayoutTree, canvasHeight?: string, settings?: boolean }) {
+  mount(cfg: { tree: LayoutTree, canvasHeight?: string, settings?: boolean, preview?: boolean }) {
     model.value = cfg.tree
     const app = createApp(defineComponent({
       setup: () => () => h(Layout as Component, {
@@ -84,6 +89,14 @@ const inserter = useActiveLayoutInserter()
       CroutonLayoutResponsiveRenderer: Empty
     }
     if (cfg.settings) Object.assign(comps, { CroutonLayoutSettingsSheet: LayoutSettingsSheet, UTabs, UDrawer, USlideover })
+    if (cfg.preview) {
+      Object.assign(comps, {
+        CroutonLayoutResponsiveRenderer: LayoutResponsiveRenderer,
+        CroutonLayoutRenderer: LayoutRenderer,
+        CroutonLayoutCollapseHandle: Empty,
+        CroutonPanel: Empty
+      })
+    }
     for (const [name, c] of Object.entries(comps)) app.component(name, c)
     app.mount('#app')
   },

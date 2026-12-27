@@ -92,9 +92,9 @@ function paneInRow(root: LayoutNode, path: NodePath, sets: Sets): { parent: Layo
 }
 
 /** The parent's width as the page editor draws it: folded blocks are panes, only real buttons take none. */
-function drawnWidth(root: LayoutNode, parent: LayoutNode, width: number, { c, b }: Sets, registry: CroutonLayoutBlockRegistry): number {
+function drawnWidth(root: LayoutNode, parent: LayoutNode, width: number, { c, b }: Sets, registry: CroutonLayoutBlockRegistry, gap: number): number {
   const drawnButtons = leavesOf(root).filter(l => isLeafButton(l, b, c)).map(l => l.id ?? l.blockId)
-  return nodeWidthsAt(root, width, { collapsed: [], buttons: drawnButtons }, registry).get(parent) ?? 0
+  return nodeWidthsAt(root, width, { collapsed: [], buttons: drawnButtons }, registry, gap).get(parent) ?? 0
 }
 
 /** The next index after `index` for which `isPane` holds, else the previous one, else -1. */
@@ -122,11 +122,11 @@ function rangeOf({ kids, index, neighbour, pw, minWidthFor, sets }: RowCtx): Pic
 }
 
 /** The field for a leaf drawn as a pane in a horizontal row, or null when the row stacks or has no pane neighbour. */
-function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSplit, leaf: LayoutLeaf }, width: number, registry: CroutonLayoutBlockRegistry, sets: Sets): LeafShare | null {
+function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSplit, leaf: LayoutLeaf }, width: number, registry: CroutonLayoutBlockRegistry, sets: Sets, gap: number): LeafShare | null {
   const { parent, leaf } = found
   const kids = parent.children
   const index = path[path.length - 1]!
-  const pw = drawnWidth(root, parent, width, sets, registry)
+  const pw = drawnWidth(root, parent, width, sets, registry, gap)
   const minWidthFor = minWidthResolver(registry)
   const neighbour = splitStacks(parent, pw, minWidthFor) ? -1 : neighbourOf(kids.length, index, i => !isSubtreeButtons(kids[i]!, sets.c, sets.b))
   if (neighbour < 0) return null
@@ -135,17 +135,23 @@ function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSpl
   return { ...range, minPx: minWidthFor(leaf.blockId), parentPath: path.slice(0, -1), index, neighbour }
 }
 
-/** The « Largeur » field for the leaf at `path` in `root` drawn `width` wide, or null when there is no field. */
+/**
+ * The « Largeur » field for the leaf at `path` in `root` drawn `width` wide, or null when there is
+ * no field. `gap` (#5851) is the layout gap in px: the row's width is worked out as the page draws
+ * it (outer padding and the gaps between taken off), so the field is there only where the page
+ * draws the row side by side.
+ */
 export function leafShareAt(
   root: LayoutNode,
   path: NodePath,
   width: number,
   resolved: DrawnSets,
   registry: CroutonLayoutBlockRegistry,
+  gap = 0,
 ): LeafShare | null {
   const sets = { c: new Set(resolved.collapsed), b: new Set(resolved.buttons) }
   const found = paneInRow(root, path, sets)
-  return found ? shareInRow(root, path, found, width, registry, sets) : null
+  return found ? shareInRow(root, path, found, width, registry, sets, gap) : null
 }
 
 /** A typed value, rounded and kept between the field's least and most. */

@@ -11,6 +11,7 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import { LAYOUT_EDIT_KEY, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
+import { LAYOUT_PADDED_KEY } from '../../utils/layout-gap'
 
 beforeEach(() => {
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
@@ -41,7 +42,8 @@ function render(blockId: string, folded?: string[]) {
   return mount(LayoutEditorPane, {
     props: { node: { type: 'leaf', blockId }, path: [0] },
     global: {
-      provide: { [LAYOUT_EDIT_KEY as symbol]: editor },
+      // The pane inside the layout's edge space (#5851) — as `Layout.vue` draws it.
+      provide: { [LAYOUT_EDIT_KEY as symbol]: editor, [LAYOUT_PADDED_KEY as symbol]: true },
       stubs: { UBadge: Badge, CroutonLayoutEditorDropZones: true },
     },
   })

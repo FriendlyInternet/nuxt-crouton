@@ -52,7 +52,7 @@ function stackClass(i: number): string {
   <div
     v-if="stacked"
     data-testid="editor-stack"
-    class="flex h-full w-full flex-col gap-px overflow-y-auto"
+    class="flex h-full w-full flex-col gap-(--ui-layout-gap) overflow-y-auto"
   >
     <template
       v-for="run in runs"
@@ -61,7 +61,7 @@ function stackClass(i: number): string {
       <div
         v-if="run.buttons"
         data-testid="editor-button-row"
-        class="flex w-full shrink-0 flex-wrap gap-1.5"
+        class="flex w-full shrink-0 flex-wrap gap-(--ui-layout-gap)"
       >
         <div
           v-for="i in run.items"
@@ -87,7 +87,7 @@ function stackClass(i: number): string {
   <div
     v-else
     data-testid="editor-button-split"
-    class="flex h-full w-full gap-px"
+    class="flex h-full w-full gap-(--ui-layout-gap)"
     :class="node.direction === 'vertical' ? 'flex-col' : 'flex-row'"
   >
     <div

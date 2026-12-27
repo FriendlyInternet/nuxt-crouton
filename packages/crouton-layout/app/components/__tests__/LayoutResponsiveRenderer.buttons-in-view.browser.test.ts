@@ -30,6 +30,8 @@ const registry: CroutonLayoutBlockRegistry = {
 
 // Tailwind is not loaded here: only the utilities that decide geometry on this render.
 const CSS = '*{box-sizing:border-box}body{margin:0;font:14px sans-serif}'
+  // The layout gap (#5851): the variable at its default, and its two utilities.
+  + ':root{--ui-layout-gap:12px}.p-\\(--ui-layout-gap\\){padding:var(--ui-layout-gap)}.gap-\\(--ui-layout-gap\\){gap:var(--ui-layout-gap)}'
   + '.relative{position:relative}.flex{display:flex}.flex-col{flex-direction:column}.flex-1{flex:1 1 0%}.flex-wrap{flex-wrap:wrap}'
   + '.content-start{align-content:flex-start}.items-start{align-items:flex-start}.gap-1\\.5{gap:6px}.p-1\\.5{padding:6px}'
   + '.shrink-0{flex-shrink:0}.min-w-0{min-width:0}.min-h-0{min-height:0}.h-full{height:100%}.w-full{width:100%}'
@@ -132,7 +134,8 @@ const tree = (root: LayoutNode, buttons: string[]): LayoutTree => ({
   breakpoints: [{ minWidth: 0, buttons }, { minWidth: 600, buttons: [] }],
 })
 
-const SPACE = { min: 4, max: 10 }
+// The layout gap (#5851): 12 px from the box's edge, ±1.
+const SPACE = { min: 11, max: 13 }
 
 /** The whole button inside the box, not touching the left edge. */
 function expectInside(b: Rect, box: Rect, what: string) {
@@ -187,7 +190,8 @@ describe('T9 in a fixed-height box the button stays in view (#5687)', () => {
     const b = s.buttons['Bookings chart']!
     expectInside(b, s.box, 'button')
     expectAtBottom(b, s.box, 'button')
-    expect(Math.abs(s.panes.list!.y - s.box.y), 'first block flush with the top').toBeLessThanOrEqual(1)
+    // One layout gap below the box's top (#5851).
+    expect(Math.abs(s.panes.list!.y - s.box.y - 12), 'first block one gap below the top').toBeLessThanOrEqual(1)
     expect(s.panes.list!.h).toBeGreaterThan(50)
     expect(s.panes.more!.h).toBeGreaterThan(50)
     expectLastRowReachable(s, 'list')

@@ -86,13 +86,15 @@ async function render(): Promise<string> {
 }
 
 const theme = readFileSync(createRequire(import.meta.url).resolve('tailwindcss/theme.css'), 'utf8')
+// The package's own `--ui-layout-gap` (#5851).
+const gapCss = readFileSync(createRequire(import.meta.url).resolve('../../assets/css/layout-gap.css'), 'utf8')
 
 async function cssFor(markup: string): Promise<string> {
   const tokens = new Set<string>()
   for (const m of markup.matchAll(/class="([^"]*)"/g)) {
     for (const t of m[1]!.split(/\s+/)) if (t) tokens.add(t)
   }
-  const compiler = await compile(`${theme}\n@tailwind utilities;`)
+  const compiler = await compile(`${theme}\n${gapCss}\n@tailwind utilities;`)
   return compiler.build([...tokens])
 }
 

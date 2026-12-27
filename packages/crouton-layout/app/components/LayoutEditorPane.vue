@@ -24,8 +24,13 @@
  * each button its own width, every pane at least its smallest width. Only a stacked row with a
  * button, a row of only buttons, and a vertical split with a direct buttons-only child skip the
  * splitter for `CroutonLayoutEditorButtonSplit` (no handle there).
+ *
+ * Layout gap (#5851): the outermost editor pane (nothing « already padded » above it) wraps
+ * itself in `p-(--ui-layout-gap)` (`editor-padded`) and provides `LAYOUT_PADDED_KEY`; the inner
+ * pane then draws as before. A stacked column has the gap between its panes; a row with a line
+ * keeps its 1 px handle (step 11b).
  */
-import { computed, inject, ref, shallowRef } from 'vue'
+import { computed, inject, provide, ref, shallowRef } from 'vue'
 import { useElementSize, useResizeObserver } from '@vueuse/core'
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
 import { hasButtonAt, isLeafButton, isLeafCollapsed, isSubtreeButtons } from '../utils/layout-responsive'
@@ -37,8 +42,13 @@ import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/use
 import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
 import { useSplitterFollow, splitterSameSizes } from '../composables/useSplitterFollow'
 import type { RowChildAs } from '../utils/layout-sizes'
+import { LAYOUT_PADDED_KEY } from '../utils/layout-gap'
 
 const props = defineProps<{ node: LayoutNode, path: number[] }>()
+
+// The layout gap (#5851): the outermost editor pane draws the layout's edge space once.
+const padSelf = !inject(LAYOUT_PADDED_KEY, false)
+if (padSelf) provide(LAYOUT_PADDED_KEY, true)
 
 const editor = inject<LayoutEditApi>(LAYOUT_EDIT_KEY)!
 const { blocks, resolveComponentName, sanitizeConfig, getBlock } = useCroutonLayoutBlocks()
@@ -205,9 +215,21 @@ function onLayout(sizes: number[]) {
 </script>
 
 <template>
+  <!-- The outermost pane (#5851): the layout's edge space, then the pane itself -->
+  <div
+    v-if="padSelf"
+    data-testid="editor-padded"
+    class="h-full w-full p-(--ui-layout-gap)"
+  >
+    <LayoutEditorPane
+      :node="node"
+      :path="path"
+    />
+  </div>
+
   <!-- A leaf drawn as a button at the shown width (#5735): as big as its button, tap selects -->
   <LayoutEditorButtonPane
-    v-if="buttonLeaf"
+    v-else-if="buttonLeaf"
     :node="buttonLeaf"
     :path="path"
   />
@@ -296,7 +318,7 @@ function onLayout(sizes: number[]) {
     <div
       v-else-if="stacked"
       data-testid="editor-stack"
-      class="flex h-full w-full flex-col gap-px overflow-y-auto"
+      class="flex h-full w-full flex-col gap-(--ui-layout-gap) overflow-y-auto"
     >
       <div
         v-for="(child, i) in node.children"

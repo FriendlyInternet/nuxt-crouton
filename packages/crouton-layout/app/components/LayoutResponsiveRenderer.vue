@@ -32,6 +32,11 @@
  * open paths (`openAt`, measured; `openFold`, published) go through `showLeaf`. A block
  * button (#5688) always opens over the page on the published path, whatever `foldedOpen`
  * says (`openButton`, provided under `LAYOUT_BUTTON_OPEN_KEY`; null off that path).
+ *
+ * LAYOUT GAP (#5851): the outermost layout has `p-(--ui-layout-gap)` once — on the container
+ * wrapper (CSS path), or on a wrapper around the measured / in-place renderer (given width) —
+ * and provides `LAYOUT_PADDED_KEY` so nothing below pads again. The gap in px (`gapPx`) is read
+ * from that wrapper's `padding-left` (`readLayoutGap`), 12 before mount.
  */
 import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, useId, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
@@ -40,6 +45,7 @@ import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTre
 import { DEFAULT_COLLAPSE_RECIPE, isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, isSubtreeCollapsed, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_PADDED_KEY, readLayoutGap } from '../utils/layout-gap'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
@@ -116,8 +122,25 @@ const stackCss = computed(() => (props.bounded
   ? stackedButtonCss(cqId, plan.value, (s, t) => splitStackAt(s, plan.value.collapsed[t] ?? [], overlayBlocks.value))
   : ''))
 const bandCss = computed(() => layoutBandCss(cqId, plan.value.tiers) + stackCss.value)
+// The layout gap (#5851): this layout has the padding, nothing below pads again.
+provide(LAYOUT_PADDED_KEY, true)
+/** The padded wrapper of the measured / in-place renderer (given width). */
+const paddedRef = ref<HTMLElement | null>(null)
+/** The padded container wrapper (CSS path). */
+const cssWrapperRef = ref<HTMLElement | null>(null)
+/** The gap in px, read from the padded wrapper's `padding-left` — 12 before mount. */
+const gapPx = ref(LAYOUT_GAP_FALLBACK)
+function readGap() {
+  const el = paddedRef.value ?? cssWrapperRef.value
+  if (el) gapPx.value = readLayoutGap(el)
+}
 const mounted = ref(false)
-onMounted(() => { mounted.value = true })
+onMounted(() => {
+  mounted.value = true
+  readGap()
+})
+// Read again when the width changes, so a theme switch is picked up.
+watch([measured, effectiveWidth], () => nextTick(readGap))
 // The measured band, only after mount (width 0 = unknown → every pane stays mounted).
 // It never decides what is drawn — the CSS does; this only unmounts what CSS hides.
 const currentTier = computed<number | null>(() =>
@@ -132,7 +155,8 @@ provide(LAYOUT_VARIANTS_KEY, activeVariants)
 provide(LAYOUT_TIER_PLAN_KEY, computed(() => (cssPath ? { plan: plan.value, tier: currentTier.value, id: cqId } : null)))
 // The known container width → the recursive renderer falls back to it when its own
 // ResizeObserver reads 0 (transform-scaled device frame), so min-width + auto-stack hold.
-provide(LAYOUT_CONTAINER_WIDTH_KEY, effectiveWidth)
+// The inner width (#5851): the box minus its two paddings.
+provide(LAYOUT_CONTAINER_WIDTH_KEY, computed(() => Math.max(0, effectiveWidth.value - 2 * gapPx.value)))
 provide(LAYOUT_INERT_BLOCKS_KEY, toRef(props, 'inertBlocks'))
 
 // --- Buttons at a given `width` (#5689) -----------------------------------------
@@ -144,7 +168,7 @@ const widthButtons = computed<LayoutWidthButtonsContext | null>(() => {
   const root = visibleRoot.value
   if (!widthHasButtons.value || !root) return null
   const r = resolved.value
-  return { buttons: [...r.buttons], collapsed: [...r.collapsed], widths: nodeWidthsAt(root, effectiveWidth.value, r, overlayBlocks.value) }
+  return { buttons: [...r.buttons], collapsed: [...r.collapsed], widths: nodeWidthsAt(root, effectiveWidth.value, r, overlayBlocks.value, gapPx.value) }
 })
 provide(LAYOUT_WIDTH_BUTTONS_KEY, widthButtons)
 // The whole layout is buttons at this width (incl. a one-block layout): one wrapping row.
@@ -503,13 +527,18 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
          stay in their slots as motion handles (provided via LAYOUT_COLLAPSE_KEY) and the
          splitter hands their space back to siblings. No gutter rail. Never on the CSS path. -->
     <template v-if="inPlace">
-      <CroutonLayoutRenderer
-        :node="resolved.root"
-        :interactive="interactive"
-        :bounded="bounded"
-        class="min-w-0 flex-1"
-        @layout-change="onInnerLayout"
-      />
+      <div
+        ref="paddedRef"
+        class="min-w-0 flex-1 p-(--ui-layout-gap)"
+      >
+        <CroutonLayoutRenderer
+          :node="resolved.root"
+          :interactive="interactive"
+          :bounded="bounded"
+          class="h-full w-full"
+          @layout-change="onInnerLayout"
+        />
+      </div>
     </template>
 
     <!-- gutter-tabs (default), generalised to PER-EDGE rails (#852): each collapsed pane leaves
@@ -532,7 +561,8 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
                  root has an inline `display`, which would beat a hide class on it). -->
             <div
               v-if="cssPath"
-              class="h-full w-full"
+              ref="cssWrapperRef"
+              class="h-full w-full p-(--ui-layout-gap)"
               :class="hideClasses(cqId, rootAwayTiers)"
               :style="stackCss ? 'container-type:inline-size' : undefined"
             >
@@ -543,25 +573,31 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
                 :bounded="bounded"
               />
             </div>
-            <!-- measured path: the survivors, reflowed -->
-            <CroutonLayoutRenderer
+            <!-- measured path: the survivors, reflowed — padded once (#5851) -->
+            <div
               v-else-if="visibleRoot && !widthRootAway"
-              :node="visibleRoot"
-              :interactive="interactive"
-              :bounded="bounded"
-              @layout-change="onInnerLayout"
-            />
+              ref="paddedRef"
+              class="h-full w-full p-(--ui-layout-gap)"
+            >
+              <CroutonLayoutRenderer
+                :node="visibleRoot"
+                :interactive="interactive"
+                :bounded="bounded"
+                @layout-change="onInnerLayout"
+              />
+            </div>
             <!-- CSS path (#5687): where the whole layout is buttons (incl. a one-block
                  layout), its buttons show here in one wrapping row. -->
             <LayoutBlockButton
               row
               :items="rootButtonItems"
-              :row-class="buttonRowClass"
+              :row-class="`p-(--ui-layout-gap) ${buttonRowClass}`"
             />
             <!-- given width (#5689): the whole layout is buttons at that width -->
             <LayoutBlockButton
               row
               :items="widthRootItems"
+              row-class="p-(--ui-layout-gap)"
             />
             <div
               v-if="showMessage"
@@ -617,7 +653,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             @click="close()"
           />
         </div>
-        <div class="min-h-0 flex-1 overflow-auto">
+        <div class="min-h-0 flex-1 overflow-auto p-(--ui-layout-gap)">
           <component
             :is="overlayComponent"
             v-if="overlayComponent"

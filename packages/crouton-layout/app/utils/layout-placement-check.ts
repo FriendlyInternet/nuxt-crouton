@@ -22,6 +22,7 @@
 import type { LayoutBreakpoint, LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { parseLayoutTree } from './layout-serialize'
+import { LAYOUT_GAP_FALLBACK } from './layout-gap'
 import { minWidthResolver, splitStacks, type MinWidthResolver } from './layout-viability'
 import {
   isLeafButton,
@@ -97,7 +98,8 @@ function stackNotesAt(tree: LayoutTree, w: number, registry: CroutonLayoutBlockR
   const r = resolveLayoutAtWidth(prepareTiers(tree), w)
   const visible = partitionCollapsed(r.root, r.collapsed).visible
   if (!visible) return []
-  const widths = nodeWidthsAt(visible, w, r, registry)
+  // The default layout gap (#5851): a site that sets another `--ui-layout-gap` can be a few px off.
+  const widths = nodeWidthsAt(visible, w, r, registry, LAYOUT_GAP_FALLBACK)
   const b = new Set(r.buttons)
   const c = new Set(r.collapsed)
   const label = (child: LayoutNode) => leavesOf(child)

@@ -36,7 +36,7 @@ withDefaults(defineProps<{
   items: LayoutBlockButtonItem[]
   /** Wrap the items in one wrapping row (the responsive renderer's root buttons). */
   row?: boolean
-  /** The row's classes (per-band hide classes); only with `row`. */
+  /** The row's classes (per-band hide classes, the outer padding #5851); only with `row`. */
   rowClass?: string
   /**
    * A stacked split's group classes (#5687): wraps the items in one `display: contents`
@@ -105,7 +105,7 @@ const [DefineItem, ReuseItem] = createReusableTemplate<{ item: LayoutBlockButton
   <div
     v-if="row && items.length"
     data-crouton-button-row
-    class="flex flex-wrap content-start items-start gap-1.5 p-1.5"
+    class="flex flex-wrap content-start items-start gap-(--ui-layout-gap)"
     :class="rowClass"
   >
     <ReuseItem

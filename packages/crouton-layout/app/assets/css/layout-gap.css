@@ -1,0 +1,7 @@
+/*
+ * The layout gap (#5851): the padding of the outermost layout and the gap of every split,
+ * Tailwind's own `gap-3` / `p-3` (12 px), tied to `--spacing`. In `@layer theme` so an app's
+ * `@theme`, `@layer base` or plain `:root` value wins. Use `gap-(--ui-layout-gap)` /
+ * `p-(--ui-layout-gap)` in classes and `var(--ui-layout-gap)` in inline styles.
+ */
+@layer theme { :where(:root) { --ui-layout-gap: calc(var(--spacing, 0.25rem) * 3) } }
