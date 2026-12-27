@@ -12,6 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { PROVIDER_KEYS } from './eval-golden/candidates.mjs'
 
 const text = readFileSync('.github/workflows/eval-golden.yml', 'utf8')
 const workText = readFileSync('.github/workflows/eval-golden-work.yml', 'utf8')
@@ -82,13 +83,21 @@ test('no secret name other than MODEL_KEY in the model file, and no secrets: inh
   for (const t of [text, workText]) assert.doesNotMatch(t, /secrets:\s*inherit/)
 })
 
-// covers: T3
+// covers: T2 — the caller sends exactly the PROVIDER_KEYS secrets, each guarded by its own name (#5838, #5866)
 test("the caller's only secret is the candidate's key, never sent to a skipped run", () => {
-  const refs = code(all.work).match(/secrets\.[A-Za-z0-9_]+/g) || []
-  assert.equal(refs.length, 1, `work references ${refs.length} secrets`)
-  const m = all.work.match(/\n    secrets:\n      MODEL_KEY: \$\{\{ !inputs\.skip_model && needs\.plan\.outputs\.key == '([A-Z0-9_]+)' && secrets\.([A-Z0-9_]+) \|\| '' \}\}\n/)
-  assert.ok(m, 'work passes MODEL_KEY in the agreed shape')
-  assert.equal(m[1], m[2], 'the key name compared and the secret sent must be the same')
+  const m = all.work.match(/\n    secrets:\n      MODEL_KEY: \$\{\{ (.+) \}\}\n/)
+  assert.ok(m, 'work passes MODEL_KEY')
+  const expr = m[1]
+  assert.ok(expr.startsWith('!inputs.skip_model &&'), `a skipped run must get no key: ${expr}`)
+  assert.ok(expr.endsWith("|| ''"), `the expression must fall back to '': ${expr}`)
+  const refs = [...expr.matchAll(/secrets\.([A-Z0-9_]+)/g)]
+  for (const r of refs) {
+    const before = expr.slice(0, r.index)
+    assert.ok(before.endsWith(`needs.plan.outputs.key == '${r[1]}' && `), `secrets.${r[1]} is not guarded by its own name`)
+  }
+  assert.deepEqual(refs.map(r => r[1]).sort(), Object.values(PROVIDER_KEYS).sort(), 'the caller sends exactly the PROVIDER_KEYS secrets')
+  const allRefs = code(all.work).match(/secrets\.[A-Za-z0-9_]+/g) || []
+  assert.equal(allRefs.length, refs.length, 'no secret outside the MODEL_KEY line')
   // and the plan job hands over the key's NAME from candidates.mjs
   assert.match(all.plan, /\n      key: \$\{\{ steps\.model\.outputs\.key \}\}\n/)
   assert.match(all.plan, /\n      provider: \$\{\{ steps\.model\.outputs\.provider \}\}\n/)
@@ -136,6 +145,46 @@ test('no upload runs unless the assert passed; scrub and assert run first, alway
     const i = steps.findIndex(s => nameOf(s) === n)
     assert.ok(i >= 0 && i < scrub, `${n} must come before the scrub`)
   }
+})
+
+// covers: T2 — a provider key env line reads MODEL_KEY only when the candidate's key has that name (#5866)
+test('every provider key env line has the guarded shape; only the pi step reads MISTRAL_API_KEY from the secret', () => {
+  const names = new Set(Object.values(PROVIDER_KEYS))
+  for (const line of code(workText).split('\n')) {
+    const m = line.match(/^\s*([A-Z0-9_]+): \$\{\{.*secrets\.MODEL_KEY/)
+    if (!m || !names.has(m[1])) continue
+    assert.equal(line.trim(), `${m[1]}: \${{ inputs.key == '${m[1]}' && secrets.MODEL_KEY || '' }}`)
+  }
+  const steps = stepsOf(work.work)
+  const readers = steps.filter(s => /^\s*MISTRAL_API_KEY: .*secrets\.MODEL_KEY/m.test(code(s)))
+  assert.equal(readers.length, 1, 'exactly one step reads MISTRAL_API_KEY from the secret')
+  assert.match(readers[0], /^\s*id: pi\s*$/m)
+  const pre = steps.find(s => nameOf(s) === "Preflight — pi lists the candidate's model")
+  assert.ok(pre, 'no model preflight step')
+  assert.match(pre, /^\s*MISTRAL_API_KEY: placeholder-for-listing\s*$/m)
+  assert.doesNotMatch(pre, /secrets\./)
+})
+
+// covers: T2 — the key check runs before the install; the model preflight right after setup-pi (#5866)
+test('the key check and the model preflight sit in the right places', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const stash = at('Stash the helper scripts')
+  const key = at("Check the candidate's key")
+  const install = at('Install dependencies')
+  const setup = steps.findIndex(s => /uses:\s*\.\/\.github\/actions\/setup-pi\b/.test(s))
+  const pre = at("Preflight — pi lists the candidate's model")
+  const record = at('Record the pi version')
+  assert.ok(stash >= 0 && key >= 0 && install >= 0, `stash=${stash} key=${key} install=${install}`)
+  assert.ok(stash < key && key < install, `order stash=${stash} key=${key} install=${install}`)
+  assert.ok(setup >= 0 && pre >= 0 && record >= 0, `setup=${setup} pre=${pre} record=${record}`)
+  assert.ok(setup < pre && pre < record, `order setup=${setup} pre=${pre} record=${record}`)
+  assert.match(steps[key], /is not set/)
+  assert.match(steps[key], /exit 1/)
+  assert.equal(ifOf(steps[key]), '${{ !inputs.skip_model }}')
+  assert.equal(ifOf(steps[pre]), '${{ !inputs.skip_model }}')
+  assert.match(steps[pre], /list-model\.mjs" --provider "\$PROVIDER" --model "\$MODEL"/)
+  assert.match(steps[stash], /scripts\/eval-golden\/list-model\.mjs/)
 })
 
 test('score and summary run no model and see no model secret', () => {

@@ -28,10 +28,17 @@ test('haiku-5-5 resolves to claude-bridge + claude-haiku-5-5 with no tier', () =
   assert.deepEqual(resolveCandidate(LIST, MODELS, 'haiku-5-5'), { id: 'haiku-5-5', provider: 'claude-bridge', model: 'claude-haiku-5-5', tier: null, key: 'CLAUDE_CODE_OAUTH_TOKEN' })
 })
 
-// covers: T1 — a provider with no key in PROVIDER_KEYS is refused, naming the provider (#5838)
+// covers: T1 — mistral-5-flash runs on its own key, MISTRAL_API_KEY (#5866)
+test('mistral-5-flash resolves to mistral + mistral-5-flash with key MISTRAL_API_KEY', () => {
+  assert.deepEqual(resolveCandidate(LIST, MODELS, 'mistral-5-flash'), { id: 'mistral-5-flash', provider: 'mistral', model: 'mistral-5-flash', tier: null, key: 'MISTRAL_API_KEY' })
+  assert.equal(PROVIDER_KEYS.mistral, 'MISTRAL_API_KEY')
+})
+
+// covers: T1 — a provider with no key in PROVIDER_KEYS is refused, naming the provider (#5838, #5866)
 test('a candidate whose provider has no key is refused, naming the provider', () => {
-  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'mistral', model: 'm' }], MODELS, 'x'), /provider "mistral", which has no key in PROVIDER_KEYS/)
+  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'deepseek', model: 'm' }], MODELS, 'x'), /provider "deepseek", which has no key in PROVIDER_KEYS/)
   assert.equal(PROVIDER_KEYS['claude-bridge'], 'CLAUDE_CODE_OAUTH_TOKEN')
+  assert.equal(PROVIDER_KEYS.mistral, 'MISTRAL_API_KEY')
   assert.ok(Object.isFrozen(PROVIDER_KEYS))
   for (const c of LIST) assert.ok(PROVIDER_KEYS[c.provider], `${c.id} has a provider with no key`)
 })
@@ -73,6 +80,13 @@ test('the CLI prints provider, model, tier and key lines for $GITHUB_OUTPUT', ()
   const h = cli(['haiku-5-5'])
   assert.equal(h.status, 0, h.stderr)
   assert.equal(h.stdout, 'provider=claude-bridge\nmodel=claude-haiku-5-5\ntier=\nkey=CLAUDE_CODE_OAUTH_TOKEN\n')
+})
+
+// covers: T1
+test('the CLI prints key=MISTRAL_API_KEY for mistral-5-flash', () => {
+  const m = cli(['mistral-5-flash'])
+  assert.equal(m.status, 0, m.stderr)
+  assert.equal(m.stdout, 'provider=mistral\nmodel=mistral-5-flash\ntier=\nkey=MISTRAL_API_KEY\n')
 })
 
 // T2 — the workflow's choice list is the candidate list, in file order.

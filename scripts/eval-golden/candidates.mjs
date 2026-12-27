@@ -9,6 +9,7 @@
 //
 //   node scripts/eval-golden/candidates.mjs build      → provider=claude-bridge / model=… / tier=build / key=CLAUDE_CODE_OAUTH_TOKEN
 //   node scripts/eval-golden/candidates.mjs haiku-5-5  → provider=claude-bridge / model=claude-haiku-5-5 / tier= / key=CLAUDE_CODE_OAUTH_TOKEN
+//   node scripts/eval-golden/candidates.mjs mistral-5-flash → provider=mistral / model=mistral-5-flash / tier= / key=MISTRAL_API_KEY
 //
 // `key` is the NAME of the one repository secret the provider needs (PROVIDER_KEYS). The workflow
 // passes only that secret to the model's job (eval-golden-work.yml, #5838).
@@ -24,7 +25,7 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== und
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== ''
 
 /** Provider to the name of the one repository secret it needs. A provider not listed is refused (#5838). */
-export const PROVIDER_KEYS = Object.freeze({ 'claude-bridge': 'CLAUDE_CODE_OAUTH_TOKEN' })
+export const PROVIDER_KEYS = Object.freeze({ 'claude-bridge': 'CLAUDE_CODE_OAUTH_TOKEN', mistral: 'MISTRAL_API_KEY' })
 
 /** Throws when one candidate's id or provider is missing. */
 function checkIdentity(c) {
