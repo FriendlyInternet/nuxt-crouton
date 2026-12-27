@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createError } from 'h3'
 import { createStorage } from 'unstorage'
 import memory from 'unstorage/drivers/memory'
-import { BOT, EPIC_BRANCH, MAIN_SHA, OLD, boardMock, fetchSpy, gh, resetGh } from './helpers/gh-routes'
+import { BOT, OLD, boardMock, fetchSpy, gh, resetGh } from './helpers/gh-routes'
 
 // Drives the REAL handler (server/api/cards/sync.post.ts) with the REAL owner check and GitHub
 // reader (server/utils/github.ts + github-core.ts) — only Nitro globals, global fetch, the card
@@ -99,12 +99,12 @@ describe('POST /api/cards/sync', () => {
   // covers: T1
   it('owner → one review card per sign-off PR, then a second call < 60 s later is throttled with no GitHub call', async () => {
     const first = await run()
-    expect(first.body).toEqual({ created: 2, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0, epicSync: 0 } })
+    expect(first.body).toEqual({ created: 2, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 } })
     expect(createInboxCard).toHaveBeenCalledTimes(2)
     expect((createInboxCard.mock.calls[0] as any[])[0]).toMatchObject({ kind: 'review', sourceType: 'pr', teamId: 'team1', owner: 'u1', state: 'waiting' })
     fetchSpy.mockClear()
     const second = await run()
-    expect(second.body).toEqual({ created: 0, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0, epicSync: 0 }, throttled: true })
+    expect(second.body).toEqual({ created: 0, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 }, throttled: true })
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -125,33 +125,10 @@ describe('POST /api/cards/sync', () => {
   it('#3880: open PRs are read past page 1 — 100 old bot drafts on page 1, sign-off PRs on page 2', async () => {
     gh.pagedPulls = true
     const out = await run()
-    expect(out.body.stuck).toEqual({ quiet: 0, draft: 100, epicSync: 0 })
+    expect(out.body.stuck).toEqual({ quiet: 0, draft: 100 })
     expect(out.body.created).toBe(102)
     const pages = fetchSpy.mock.calls.map(c => new URL(String(c[0]))).filter(u => u.pathname.endsWith('/pulls')).map(u => u.searchParams.get('page'))
     expect(pages).toEqual(['1', '2'])
-  })
-
-  // covers: T1
-  it('#3880: epic-sync compares the branch against main\'s commit from the comment time', async () => {
-    gh.epicBehind = 1 // e.g. a sub-PR merge moved the branch, but that main commit is still missing
-    const out = await run()
-    expect(out.body.stuck).toEqual({ quiet: 0, draft: 0, epicSync: 1 })
-    const card = createInboxCard.mock.calls.map(c => (c as any[])[0]).find(c => c.sourceNumber === 900)
-    expect(card).toMatchObject({ kind: 'issue', sourceType: 'issue', sourceCommentId: '9001', payload: { stuck: 'epic-sync', branch: EPIC_BRANCH } })
-    expect(fetchSpy.mock.calls.some(c => String(c[0]).includes(`/compare/${MAIN_SHA}...${EPIC_BRANCH}`))).toBe(true)
-  })
-
-  // covers: T1
-  it('#3880: epic-sync branch caught up (behind_by 0) or deleted (404) → no card, no error', async () => {
-    for (const behind of [0, null]) {
-      kv = createStorage({ driver: memory() })
-      createInboxCard.mockClear()
-      gh.epicBehind = behind
-      const out = await run()
-      expect(out.body.stuck.epicSync).toBe(0)
-      expect(out.body.error).toBeUndefined()
-      expect(out.body.skipped).toBeUndefined()
-    }
   })
 
   // covers: T1

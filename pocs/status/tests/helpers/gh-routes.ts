@@ -8,7 +8,6 @@ import { vi } from 'vitest'
 const SIGNOFF = '<!-- deploy-preview: full-watch -->'
 const EPIC_COMMENT_AT = '2026-11-10T12:00:00Z'
 export const EPIC_BRANCH = 'epic/900-thing'
-export const MAIN_SHA = 'mainsha900'
 export const BOT = { login: 'nuxt-harness[bot]', type: 'Bot' }
 export const OLD = '2026-11-01T00:00:00Z'
 
@@ -17,7 +16,7 @@ export const gh = {
   failComments: null as number | null,
   /** #3880: page 1 of open PRs is 100 bot drafts (#1000–#1099) and page 2 holds the sign-off PRs. */
   pagedPulls: false,
-  /** #3880: one open epic (#900) with a bot conflict comment; `behind_by` of the compare. */
+  /** #3880/#5885: one open epic (#900) still carrying the old bot conflict note (the rule is gone). */
   epicBehind: undefined as number | null | undefined,
   /** PR number → its changed files (served 100 per page); unset → no files. */
   prFiles: {} as Record<number, Array<{ filename: string, additions?: number, deletions?: number }>>,
@@ -168,11 +167,6 @@ function checkRunsRoute(sha: string) {
   const runs = gh.checkRuns[sha] ?? GREEN_RUNS
   return json({ total_count: runs.length, check_runs: runs })
 }
-const mainCommitsRoute = (url: URL) => json(url.searchParams.get('until') === EPIC_COMMENT_AT ? [{ sha: MAIN_SHA }] : [])
-function compareRoute(url: URL) {
-  if (!url.pathname.endsWith(`/compare/${MAIN_SHA}...${EPIC_BRANCH}`)) return json({ message: 'wrong base' }, 422)
-  return gh.epicBehind === null ? json({ message: 'Not Found' }, 404) : json({ behind_by: gh.epicBehind })
-}
 function commentsRoute(n: number) {
   if (n === 900) return json([EPIC_CONFLICT])
   if (gh.quizComments[n]) return json(gh.quizComments[n])
@@ -206,8 +200,6 @@ const ROUTES: Array<[RegExp, (url: URL, m: RegExpExecArray) => Response]> = [
   [/\/commits\/([^/]+)\/status$/, () => (gh.failReady === 'status' ? boom() : json({ state: 'pending', total_count: 0, statuses: [] }))],
   [/\/actions\/runs$/, () => (gh.failReady === 'actions' ? boom() : json({ total_count: 0, workflow_runs: [] }))],
   [/\/issues\/(\d+)\/sub_issues$/, (_u, m) => json(gh.subIssues[Number(m[1])] ?? [])],
-  [/\/repos\/[^/]+\/[^/]+\/commits$/, url => mainCommitsRoute(url)],
-  [/\/compare\//, url => compareRoute(url)],
   [/\/issues\/(\d+)\/comments$/, (_u, m) => commentsRoute(Number(m[1]))],
   [/\/issues\/(\d+)\/events$/, (_u, m) => json(gh.events[Number(m[1])] ?? [])],
   [/\/pulls\/(\d+)\/commits$/, (_u, m) => prCommitsRoute(m[1]!)],
