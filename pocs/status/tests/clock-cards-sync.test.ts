@@ -75,13 +75,14 @@ describe('onTick runs the inbox card sync', () => {
     const run = vi.fn(async () => OK)
     const env = { CLOCK_ENABLED: '1', HARNESS_APP_ID: '1', HARNESS_APP_PRIVATE_KEY: await pkcs8Pem(), HARNESS_APP_INSTALLATION_ID: '42' }
     const f = vi.fn(async () => ({ ok: false, status: 401, statusText: 'Unauthorized', json: async () => ({}) }))
-    // 05:00: epic-digest + label-ready-epics are due, so the tick tries to mint.
+    // 05:00: label-ready-epics is due, so the tick tries to mint.
     expect(await onTick(at('2026-11-18T05:00:00Z'), env, f as any, tickSync(run))).toEqual([])
     expect(f.mock.calls.some(c => String(c[0]).includes('/access_tokens'))).toBe(true)
     expect(run).toHaveBeenCalledTimes(1)
     expect(await kv.getItem('clock:cards-sync:last')).toEqual(OK)
   })
 
+  // covers: T2
   // covers: T3
   it('a throwing sync → a record { ok: false, error }, no throw, and the slot\'s dispatches still go out', async () => {
     const env = { CLOCK_ENABLED: '1', HARNESS_APP_ID: '1', HARNESS_APP_PRIVATE_KEY: await pkcs8Pem(), HARNESS_APP_INSTALLATION_ID: '42' }
@@ -90,10 +91,11 @@ describe('onTick runs the inbox card sync', () => {
       : { ok: true, status: 204 })
     const run = vi.fn(async () => { throw new Error('D1 down') })
     const out = await onTick(at('2026-11-18T05:00:00Z'), env, f as any, tickSync(run))
-    expect(out).toEqual([{ workflow: 'epic-digest.yml', status: 204 }, { workflow: 'label-ready-epics.yml', status: 204 }])
+    expect(out).toEqual([{ workflow: 'label-ready-epics.yml', status: 204 }])
     expect(await kv.getItem('clock:cards-sync:last')).toMatchObject({ ok: false, error: 'D1 down' })
   })
 
+  // covers: T2
   // covers: T3
   it('owner or team not found → no GitHub read, the error recorded, the dispatches still made', async () => {
     const env = { CLOCK_ENABLED: '1', GITHUB_TOKEN: 'owner-token', NUXT_STATUS_OWNER_EMAIL: 'o@x.test', HARNESS_APP_ID: '1', HARNESS_APP_PRIVATE_KEY: await pkcs8Pem(), HARNESS_APP_INSTALLATION_ID: '42' }
@@ -103,7 +105,7 @@ describe('onTick runs the inbox card sync', () => {
     const clock = await clockCardsSync()
     const deps: CardsSyncDeps = { findOwnerTeam: async () => null, store: () => kv, run: vi.fn() as any }
     const out = await onTick(at('2026-11-18T05:00:00Z'), env, f as any, tickSync(e => clock(e, deps)))
-    expect(out.map(r => r.status)).toEqual([204, 204])
+    expect(out.map(r => r.status)).toEqual([204])
     expect(deps.run).not.toHaveBeenCalled()
     expect(await kv.getItem('clock:cards-sync:last')).toMatchObject({ ok: false, error: 'owner or team not found (NUXT_STATUS_OWNER_EMAIL / test1)' })
   })

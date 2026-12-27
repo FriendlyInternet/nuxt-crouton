@@ -69,7 +69,7 @@ All three share one pattern: a claude-code-action run writes a `<name>-verdict.j
 
 ### Digests & scheduled reports (real cadence in §4)
 
-`epic-digest.yml` · `housekeeping.yml` · `skills-digest.yml` · `label-ready-epics.yml` · `weekly.yml` (Monday: `usage` → `findings` → `advisor`, plus the `cleanup` branch janitor) · `loop-station-inventory.yml` (push-triggered; **commits** to `writeups/loop-station/history.jsonl`) · `docs-eval.yml` (manual: asks Claude the 20 docs questions, #3169).
+`housekeeping.yml` · `skills-digest.yml` · `label-ready-epics.yml` · `weekly.yml` (Monday: `usage` → `findings` → `advisor`, plus the `cleanup` branch janitor) · `loop-station-inventory.yml` (push-triggered; **commits** to `writeups/loop-station/history.jsonl`) · `docs-eval.yml` (manual: asks Claude the 20 docs questions, #3169).
 
 ### Housekeeping / ops (event-driven or dispatch-only)
 
@@ -186,7 +186,6 @@ Do not trust "daily" labels; the truth is `on.schedule` + `.github/digests.yml`.
 | Workflow | Cron in file | Real cadence |
 |---|---|---|
 | `e2e.yml` | `0 4 * * *` | Nightly full-matrix backstop — genuinely daily |
-| `epic-digest.yml` | `0 5 * * *` | Daily wake-up; real send day from `digests.yml` via `schedule.mjs` (retrofit #1139) |
 | `label-ready-epics.yml` | `0 5 * * *` | Daily (labels only when `vars.LABEL_READY_EPICS_APPLY` allows) |
 | `skills-digest.yml` | `0 5 1 * *` | **Monthly (1st)** — cron fires on the 1st; `.github/digests.yml` `monthly:1` is a second guard |
 | `housekeeping.yml` | `0 6 * * *` | Daily per digests.yml (`schedule: daily`) |

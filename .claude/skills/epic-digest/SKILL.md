@@ -1,11 +1,11 @@
 ---
 name: epic-digest
 layer: method
-description: Generate the daily "where are we?" digest from GitHub epics — last 24h of activity plus a progress snapshot per open epic. Use for "daily digest", "epic report", "status rapport", "where are we on the epics".
+description: Generate the "where are we?" digest from GitHub epics on request — last 24h of activity plus a progress snapshot per open epic. Use for "daily digest", "epic report", "status rapport", "where are we on the epics".
 allowed-tools: mcp__github__search_issues, mcp__github__list_issues, mcp__github__issue_read, Read, Write, Bash
 ---
 
-# Epic Digest — the daily "where are we?" email
+# Epic Digest — the "where are we?" report
 
 Turns the GitHub issue tree (`FriendlyInternet/nuxt-crouton`) into a **skimmable digest**: a
 **"🧪 Needs your eyes"** band up top (what *landed*, one skimmable line per item — title, type
@@ -172,27 +172,21 @@ node .claude/skills/epic-digest/render.mjs writeups/reports/.epic-digest.data.js
 # options: --out-dir DIR   --date 20260618   --format md   (default: out-dir=writeups/reports, date=today, format=all)
 ```
 Dependency-free (no npm deps, no network). Default writes the `.html` + `.txt`;
-`--format md` writes a GitHub-flavoured `.md` instead (used by the daily job).
+`--format md` writes a GitHub-flavoured `.md` instead.
 
-## Automated daily run (no LLM)
-The interactive flow above gathers via GitHub MCP. The **scheduled** daily digest
-runs entirely deterministically — `.github/workflows/epic-digest.yml` (cron
-`0 5 * * *`, ~06:00 Europe/Brussels) does:
+## Headless run by hand (no LLM)
+The daily mail (the `epic-digest` workflow) was removed in #5845 on the owner's word of
+26 Dec 2026. The interactive flow above gathers via GitHub MCP; `gather.mjs` still runs
+headless by hand, entirely deterministically:
 ```bash
 GITHUB_TOKEN=… node .claude/skills/epic-digest/gather.mjs > digest.data.json   # API → same JSON shape
 node .claude/skills/epic-digest/render.mjs digest.data.json --out-dir .         # email-safe HTML + .txt
-# → email the HTML (+ text mirror) via Resend
 ```
 - **`gather.mjs`** parses `Hypothesis` (or legacy `The bet`) / `We'll know by` from each epic body and
   **computes** `whereWeAre` from child counts — no model in the loop. It also detects **initiatives**
   (super-epics; `label:initiative` or an `Initiative:` title), rolls their member epics up into
   `initiatives[]`, and removes them from `epics[]` — no model in the loop.
-- **Delivery is email-only, via Resend** (#551). The job emails the rendered HTML
-  (+ text mirror) when `secrets.RESEND_API_KEY`, `vars.RESEND_FROM` (shared with the
-  red-team daily) and `vars.DIGEST_REPORT_EMAIL` are set; unset ⇒ the step warns and
-  skips so the job stays green. The old standing-issue comment rail was retired (it
-  produced duplicate GitHub-notification mail).
-- The render is the same `render.mjs`, so the hand-run and the cron stay in lockstep.
+- The render is the same `render.mjs`, so the MCP flow and the headless run stay in lockstep.
 
 ## Step 5 — Hand off
 - Show the user where the files landed and a short text summary of the headline

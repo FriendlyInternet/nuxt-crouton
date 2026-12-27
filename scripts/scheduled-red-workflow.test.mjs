@@ -18,7 +18,7 @@ const lastStep = text => {
   return lines.slice(i).join('\n')
 }
 
-for (const f of ['epic-digest.yml', 'skills-digest.yml', 'housekeeping.yml']) {
+for (const f of ['skills-digest.yml', 'housekeeping.yml']) {
   test(`${f}: every Resend curl fails on an HTTP error`, () => {
     const curls = read(f).split('\n').filter(l => /curl\b.*api\.resend\.com\/emails/.test(l))
     assert.ok(curls.length > 0, 'no Resend curl found')
@@ -26,7 +26,7 @@ for (const f of ['epic-digest.yml', 'skills-digest.yml', 'housekeeping.yml']) {
   })
 }
 
-for (const f of ['epic-digest.yml', 'skills-digest.yml']) {
+for (const f of ['skills-digest.yml']) {
   test(`${f}: no rendered digest ends red`, () => {
     const lines = read(f).split('\n')
     const i = lines.findIndex(l => l.includes('No rendered digest HTML/text found'))

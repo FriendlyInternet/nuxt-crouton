@@ -52,7 +52,7 @@ describe('dueJobs', () => {
     const daily = CLOCK_JOBS.filter(j => j.every === 'day')
     // covers: T3
     expect(daily.map(j => j.workflow).sort()).toEqual([
-      'e2e.yml', 'epic-digest.yml', 'housekeeping.yml', 'label-ready-epics.yml',
+      'e2e.yml', 'housekeeping.yml', 'label-ready-epics.yml',
       'pipeline-review.yml', 'quality-digest.yml'
     ])
     for (const j of daily) expect(counts[j.workflow], j.workflow).toBe(30)
@@ -62,14 +62,16 @@ describe('dueJobs', () => {
     expect(when['skills-digest.yml']).toEqual(['2026-11-01T05:00:00.000Z'])
   })
 
+  // covers: T1
   // covers: #4170 T2
   it('two jobs at the same time are both due in that slot, and not in the next', () => {
-    expect(names(at('2026-11-18T05:00:00Z'))).toEqual(['epic-digest.yml', 'label-ready-epics.yml'])
-    expect(names(at('2026-11-18T05:09:59Z'))).toEqual(['epic-digest.yml', 'label-ready-epics.yml'])
-    expect(names(at('2026-11-18T05:10:00Z'))).not.toContain('epic-digest.yml')
-    expect(names(at('2026-11-18T05:10:00Z'))).not.toContain('label-ready-epics.yml')
+    // Monday 23 Nov 2026, 06:30 UTC: quality-digest (daily) and weekly (Mondays) share the slot
+    expect(names(at('2026-11-23T06:30:00Z'))).toEqual(['quality-digest.yml', 'weekly.yml'])
+    expect(names(at('2026-11-23T06:39:59Z'))).toEqual(['quality-digest.yml', 'weekly.yml'])
+    expect(names(at('2026-11-23T06:40:00Z'))).not.toContain('quality-digest.yml')
+    expect(names(at('2026-11-23T06:40:00Z'))).not.toContain('weekly.yml')
     // a daily job is not due at its minute in another hour
-    expect(names(at('2026-11-18T06:00:00Z'))).not.toContain('epic-digest.yml')
+    expect(names(at('2026-11-23T07:30:00Z'))).not.toContain('quality-digest.yml')
   })
 
   // covers: #4170 T3
@@ -87,7 +89,7 @@ describe('dueJobs', () => {
 })
 
 describe('a clock run gates like a timed run', () => {
-  const DIGESTS = ['epic-digest.yml', 'housekeeping.yml', 'quality-digest.yml', 'skills-digest.yml']
+  const DIGESTS = ['housekeeping.yml', 'quality-digest.yml', 'skills-digest.yml']
   const files = [...new Set([...CLOCK_JOBS.map(j => j.workflow), ...DIGESTS])]
   // inputs whose defaults already equal the timed run's behaviour
   const SAFE = new Set(['apply', 'pr', 'threshold', 'dry_run', 'since', 'until', 'max_calls'])

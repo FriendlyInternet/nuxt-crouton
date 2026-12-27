@@ -128,8 +128,8 @@ children (mutually-exclusive, at most one):
   on a comment (left by the `postmortem` skill), else `status:needs-postmortem`;
 - ≥1 sub-issue `status:in-progress` → `status:in-progress` (the opening side, #980);
 - otherwise (open-but-idle or no children) → none.
-It removes any managed label the epic no longer qualifies for. The same labels drive the daily
-epic-digest email's bands, so both digests agree. Dry-run by default; set repo var
+It removes any managed label the epic no longer qualifies for. The same labels drive the
+epic-digest report's bands, so both digests agree. Dry-run by default; set repo var
 `LABEL_READY_EPICS_APPLY=true` to write.
 
 ## Tuning

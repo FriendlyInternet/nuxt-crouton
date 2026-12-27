@@ -161,7 +161,6 @@ export const FLOWS = [
     trigger: 'On a schedule — no human',
     when: 'Deterministic digests + the daily security sweep run themselves.',
     skills: [
-      { name: 'epic-digest', at: 'daily' },
       { name: 'housekeeping', at: 'weekly' },
       { name: 'skills-digest', at: 'monthly' },
       { name: 'red-team', at: 'daily deep' }

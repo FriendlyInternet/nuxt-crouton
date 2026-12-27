@@ -176,7 +176,7 @@ const SYNC_SLOT_MS = 30 * 60_000
 const SYNC_FRESH_MS = READ_FRESH_MS
 
 /**
- * The Clock tab's 14th row: the inbox stuck check, built from the clock sync's KV record
+ * The Clock tab's 12th row: the inbox stuck check, built from the clock sync's KV record
  * (`clock:cards-sync:last`), not from a workflow's runs. `clockOn` = this Worker has CLOCK_ENABLED=1;
  * without it no record can arrive, so no record is "not on the clock yet", never a miss.
  */
