@@ -14,9 +14,10 @@ branches, and the tracking epic/sub-issues**.
 
 > **The removal PR is the whole flow (#2865).** Merging a PR that deletes `pocs/<app>` or
 > `apps/<app>` runs `.github/workflows/teardown-on-removal.yml` on main: it exports the database,
-> deletes the Worker + D1 + KV (staging only), deletes the app's branches (exact-name rule; branches
-> with an open PR are left alone), and comments on the removing PR with what was and wasn't deleted.
-> The job goes red if anything is left. **Production of a launched `apps/` app is never touched by
+> deletes the Worker + D1 + KV + R2 bucket (staging only), checks the address stops serving, deletes
+> the app's branches (exact-name rule; branches with an open PR are left alone), and comments on the
+> removing PR with each part's result (deleted / not found under this name / left: how to remove /
+> NOT DELETED). The job goes red if anything is left or nothing was found. **Production of a launched `apps/` app is never touched by
 > it** — and the manual `teardown-app.yml` dispatch below is for that (typed confirm), and for
 > catch-up on apps removed before this existed. Note: if any file stays under the app's folder
 > (e.g. a kept `HANDOFF.md`), the app counts as not removed and nothing is torn down.
@@ -49,7 +50,7 @@ docs references — those land as a normal **PR** on a feature branch.
 | # | Surface | Who does it | How |
 |---|---------|-------------|-----|
 | 1 | **Code** — `pocs/<app>` or `apps/<app>` (+ `deploy.config.json`, layers, schemas, the per-app CI caller `deploy-<app>.yml`) | the agent (PR) | `git rm -r` (default `--delete`) or `git mv` to `retired/` (`--archive`) — commit via `/commit`, open PR |
-| 2 | **Cloudflare** — Worker + D1 + KV (+ the live-sync Worker and its D1 when `deploy.config.json` has `"collab": true`), named from the config's `env.staging` block for staging and its top-level block for prod | **CI** (`teardown-app.yml`) | `scripts/teardown-app.mjs` → `wrangler delete` / `d1 delete` / `kv namespace delete` |
+| 2 | **Cloudflare** — Worker + D1 + KV (+ the live-sync Worker and its D1 when `deploy.config.json` has `"collab": true`) + R2 buckets (a non-empty one is reported left) + an address check, named from the config's `env.staging` block for staging and its top-level block for prod | **CI** (`teardown-app.yml`) | `scripts/teardown-app.mjs` → `wrangler delete` / `d1 delete` / `kv namespace delete` / `r2 bucket delete` |
 | 3 | **GitHub** — delete the app's branches (`epic/<NN>-<app>`, `feat/*-<app>`, `claude/*-<app>`), close the epic + sub-issues/PRs with a note | **CI** (`teardown-app.yml`) | github-script via the Harness App token |
 | 4 | **Labels** (optional) — drop `app:<app>` / `poc:<app>` from `.github/labels.yml` | the agent (PR) | `Edit` |
 | 5 | **Docs/refs** — sweep `docs/` + `writeups/` for references, flag/remove | the agent (PR) | `Grep` then `Edit` |

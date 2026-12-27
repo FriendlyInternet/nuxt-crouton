@@ -18,7 +18,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { detectAppKind, resolveScope, plannedEnvs, needsProdGuard, findAppHistory, executeTeardown } from './teardown-app.mjs'
+import { detectAppKind, resolveScope, plannedEnvs, needsProdGuard, findAppHistory, executeTeardown, teardownVerdict } from './teardown-app.mjs'
+import { buildReport } from './teardown-report.mjs'
 import { parseJsonc } from './lib/wrangler-d1.mjs'
 
 const LIME_RAW = readFileSync(new URL('../pocs/lime-test/wrangler.jsonc', import.meta.url), 'utf8')
@@ -204,7 +205,7 @@ const silent = { log() {}, error() {} }
 const scope = { env: 'staging', worker: 'foo', d1: 'foo-db', kvTitle: 'foo-kv', kvId: null }
 
 /** A fake Cloudflare: tracks what exists; `stubborn` resources survive their delete. */
-function fakeCf({ exists = ['worker:foo', 'd1:foo-db', 'kv:foo-kv'], failExport = false, stubborn = [] } = {}) {
+function fakeCf({ exists = ['worker:foo', 'd1:foo-db', 'kv:foo-kv'], failExport = false, stubborn = [], refuse = null } = {}) {
   const live = new Set(exists)
   const calls = []
   const kill = (key) => { if (!stubborn.includes(key)) live.delete(key) }
@@ -235,6 +236,16 @@ function fakeCf({ exists = ['worker:foo', 'd1:foo-db', 'kv:foo-kv'], failExport 
     'deployments': (args) => {
       need(`worker:${args[3]}`, 'This Worker does not exist [code: 10007]')
       return '[]'
+    },
+    'r2 bucket delete': (args) => {
+      need(`bucket:${args[3]}`, 'The specified bucket does not exist [code: 10006]')
+      if (refuse) throw new Error(`wrangler exited with code 1: npx wrangler r2 bucket delete ${args[3]}\n✘ [ERROR] ${refuse}`)
+      kill(`bucket:${args[3]}`)
+      return ''
+    },
+    'r2 bucket info': (args) => {
+      need(`bucket:${args[3]}`, 'The specified bucket does not exist [code: 10006]')
+      return '{}'
     },
   }
   const run = (args) => {
@@ -295,4 +306,72 @@ test('case 8: resources already gone are "absent", not failures', () => {
   const { aborted, results } = executeTeardown([scope], { run: cf.run, log: silent })
   assert.equal(aborted, null)
   assert.deepEqual(results.map(r => r.status), ['absent', 'absent', 'absent'])
+})
+
+// ── #5901: bucket, address, one verdict, report from results ────────────────────────────────────
+const LIME_SCOPE = resolveScope('lime-test', 'staging', LIME, 'poc', { collab: true })
+const LIME_ALL = [
+  'worker:lime-test-staging', 'd1:lime-test-staging-db', 'kv:lime-test-staging-kv', 'bucket:lime-test-staging-blob',
+  'worker:lime-test-collab-staging', 'd1:lime-test-collab-staging-db',
+]
+const noWait = () => {}
+const plan = [{ app: 'lime-test', notes: [] }]
+
+test('T8 (#5901): nothing found anywhere → every part "not found under this name", no Done, exit 1', () => {
+  const cf = fakeCf({ exists: [] })
+  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  assert.equal(out.aborted, null)
+  assert.deepEqual(out.results.map(r => r.type), ['worker', 'd1', 'bucket', 'kv', 'worker', 'd1', 'address'])
+  assert.ok(out.results.every(r => r.status === 'absent'))
+  const v = teardownVerdict(out)
+  assert.equal(v.nothingFound, true)
+  assert.equal(v.exitCode, 1)
+  const { body, bad } = buildReport({ apps: ['lime-test'], plan, resultsByApp: { 'lime-test': out }, runUrl: 'https://run' })
+  assert.equal(bad, true)
+  assert.ok(!body.includes('Done'))
+  assert.ok(!/\bdeleted\b/.test(body), body)
+  assert.equal(body.match(/not found under this name/g).length, 7)
+})
+
+test('T9 (#5901): bucket refused (not empty) → the rest deleted, bucket left with the reason, exit 1', () => {
+  const cf = fakeCf({ exists: LIME_ALL, refuse: 'The bucket you tried to delete is not empty [code: 10008]' })
+  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  const bucket = out.results.find(r => r.type === 'bucket')
+  assert.equal(bucket.status, 'left')
+  assert.match(bucket.reason, /not empty/)
+  for (const r of out.results.filter(r => r.type !== 'bucket')) assert.equal(r.status, 'deleted', `${r.type} ${r.name}`)
+  assert.equal(teardownVerdict(out).exitCode, 1)
+  const { body } = buildReport({ apps: ['lime-test'], plan, resultsByApp: { 'lime-test': out }, runUrl: 'https://run' })
+  assert.match(body, /left: bucket `lime-test-staging-blob` — Cloudflare refused: The bucket you tried to delete is not empty/)
+  assert.ok(body.startsWith('🔴'))
+  assert.ok(!body.includes('Done'))
+})
+
+test('T10 (#5901): an address that still serves is left after 3 probes and 2 waits', () => {
+  const cf = fakeCf({ exists: LIME_ALL })
+  let probes = 0
+  let waits = 0
+  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => (probes++, 200), wait: () => waits++ })
+  const addr = out.results.find(r => r.type === 'address')
+  assert.equal(addr.name, 'lime-test.pmcp.dev')
+  assert.equal(addr.status, 'left')
+  assert.match(addr.reason, /still serves \(HTTP 200\)/)
+  assert.equal(probes, 3)
+  assert.equal(waits, 2)
+  assert.equal(teardownVerdict(out).exitCode, 1)
+})
+
+test('T13 (#5901): verify covers the bucket — a bucket that survives its delete is not-deleted', () => {
+  const cf = fakeCf({ exists: LIME_ALL, stubborn: ['bucket:lime-test-staging-blob'] })
+  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  assert.equal(out.results.find(r => r.type === 'bucket').status, 'not-deleted')
+  assert.ok(cf.calls.includes('r2 bucket info lime-test-staging-blob'))
+  assert.equal(teardownVerdict(out).exitCode, 1)
+})
+
+test('#5901: everything deleted and the address gone → verdict ok, exit 0', () => {
+  const cf = fakeCf({ exists: LIME_ALL })
+  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  assert.ok(out.results.every(r => r.status === 'deleted'), JSON.stringify(out.results))
+  assert.deepEqual(teardownVerdict(out), { ok: true, nothingFound: false, bad: 0, exitCode: 0 })
 })
