@@ -16,10 +16,15 @@
  * origin, the till's write has a device id), so both sides settle on the
  * till's version.
  *
+ * Live event (#5876): while the event is live the till keeps its version only
+ * for a row it changed and has not sent yet (an outbox entry with `synced_at`
+ * null); any other row takes the online version. A re-offered row whose content
+ * is unchanged is not rewritten.
+ *
  * Time: a row the till applies is stored with `updatedAt = cloudTime - offset`,
  * so correcting it by the offset later gives back exactly the cloud's time.
  */
-import { and, asc, eq, gte } from 'drizzle-orm'
+import { and, asc, eq, gte, isNull } from 'drizzle-orm'
 import { CONFIG_ENTITY_TYPES, type ConfigEntityType } from './config-capture'
 import { correctTimestamp, resolveConflict, type ConfigVersion, type ConflictReason } from './config-conflict'
 import { syncAuthHeaders, type PushOptions } from './cloud-sync-pusher'
@@ -60,6 +65,26 @@ const toMs = (v: unknown): number | null => {
 
 async function loadTombstones() {
   return (await import('../database/schema')).salesSyncTombstones
+}
+
+async function loadOutbox() {
+  return (await import('../database/schema')).salesSyncOutbox
+}
+
+const normalise = (v: unknown): unknown => {
+  if (v instanceof Date) return v.getTime()
+  if (v == null) return null
+  if (typeof v === 'object') return JSON.stringify(v)
+  return v
+}
+
+/** The till row already holds these values (ignoring `id` and `updatedAt`). */
+const IGNORED_KEYS = new Set(['id', 'updatedAt'])
+
+function sameContent(row: Record<string, unknown>, values: Record<string, unknown>): boolean {
+  return Object.entries(values)
+    .filter(([key]) => !IGNORED_KEYS.has(key))
+    .every(([key, value]) => normalise(row[key]) === normalise(value))
 }
 
 export interface CollectOptions {
@@ -153,6 +178,8 @@ export interface ApplyPulledOptions {
   offsetMs?: number
   tables?: Record<OutboxEntityType, any>
   tombstones?: any
+  /** Injectable for tests; the till's outbox (unsent edits win while live). */
+  outbox?: any
 }
 
 /** Till side: apply pulled changes with the conflict rule. Never writes the outbox. */
@@ -162,6 +189,7 @@ export async function applyPulledChanges(db: any, changes: ConfigChange[], opts:
   if (changes.length === 0) return result
   const tables = opts.tables ?? await loadTables()
   const tombstones = opts.tombstones ?? await loadTombstones()
+  let outbox = opts.outbox
   const offset = opts.offsetMs ?? getClockOffset()
   const origin = opts.deviceId || 'till'
 
@@ -187,13 +215,26 @@ export async function applyPulledChanges(db: any, changes: ConfigChange[], opts:
       ? { updatedAt: change.at, deletedAt: change.at, deviceId: null }
       : { updatedAt: change.at, deletedAt: null, deviceId: null }
 
+    const values = isDelete ? null : coerceToColumns(table, { ...change.row, id: change.entityId, updatedAt: change.at - offset })
+    // A re-offered row (the pull boundary is inclusive) the till already holds: nothing to do.
+    if (row && values && sameContent(row, values)) continue
+
     let local: ConfigVersion | null = null
     if (row) local = { updatedAt: correctTimestamp(toMs(row.updatedAt) ?? 0, offset), deviceId: origin }
     else if (mark) local = { updatedAt: 0, deletedAt: correctTimestamp(toMs(mark.deletedAt) ?? 0, offset), deviceId: origin }
 
     if (local) {
       const status = await liveEventStatus(db, tables, { entityType: change.entityType as OutboxEntityType, entityId: change.entityId, payload: {} }, row, change.row ?? {})
-      const verdict = resolveConflict(local, incoming, { eventLive: status === 'active', side: 'till' })
+      const eventLive = status === 'active'
+      let unsentEdit = false
+      if (eventLive) {
+        outbox ??= await loadOutbox()
+        const [pending] = await db.select({ seq: outbox.seq }).from(outbox)
+          .where(and(eq(outbox.entityType, change.entityType), eq(outbox.entityId, change.entityId), isNull(outbox.syncedAt)))
+          .limit(1)
+        unsentEdit = !!pending
+      }
+      const verdict = resolveConflict(local, incoming, { eventLive, side: 'till', unsentEdit })
       if (verdict.decision === 'keep') {
         result.kept.push({ entityType: change.entityType, entityId: change.entityId, reason: verdict.reason, local, incoming })
         continue
@@ -211,8 +252,7 @@ export async function applyPulledChanges(db: any, changes: ConfigChange[], opts:
       }
     }
     else {
-      const values = coerceToColumns(table, { ...change.row, id: change.entityId, updatedAt: change.at - offset })
-      await upsertRow(db, table, change.entityId, values)
+      await upsertRow(db, table, change.entityId, values!)
       // A newer cloud edit brings a deleted row back.
       if (mark) await db.delete(tombstones).where(and(eq(tombstones.entityType, change.entityType), eq(tombstones.entityId, change.entityId)))
     }
@@ -230,6 +270,8 @@ export interface PullOptions extends PushOptions {
   maxPages?: number
   tables?: Record<OutboxEntityType, any>
   tombstones?: any
+  /** Injectable for tests; the till's outbox. */
+  outbox?: any
   /** Injectable for tests; the cursor table. */
   pullState?: any
   /** Injectable HTTP client for tests. */
@@ -281,7 +323,7 @@ export async function pullConfigChanges(db: any, opts: PullOptions = {}): Promis
     updateClockOffset(reply?.serverNow, sentAt, Date.now())
     const changes = Array.isArray(reply?.changes) ? reply.changes : []
     const res = await applyPulledChanges(db, changes, {
-      teamId: opts.teamId, deviceId, tables: opts.tables, tombstones: opts.tombstones,
+      teamId: opts.teamId, deviceId, tables: opts.tables, tombstones: opts.tombstones, outbox: opts.outbox,
     })
     out.pages++
     out.applied += res.applied
