@@ -276,7 +276,8 @@
       "allLanguages": "All languages",
       "resultLine": "{shown} of {total} pages",
       "noFilterMatch": "No pages match these filters",
-      "clearFiltersToMove": "Clear the filters to move pages"
+      "clearFiltersToMove": "Clear the filters to move pages",
+      "notSaved": "Not saved"
     },
     "seo": {
       "pageTitle": "Page Title",
