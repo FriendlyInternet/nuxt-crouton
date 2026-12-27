@@ -315,3 +315,134 @@ test('summary: all-null pi versions read "pi not run"', () => {
   assert.deepEqual(s.json.pi_versions, [])
   assert.ok(s.json.rows.every((r) => r.pi_version === null && r.candidate === 'build'))
 })
+
+// ── the answer-leak result (#5909) ──
+const SESSION = '/tmp/runner/session'
+const HIT_RECORD = `searched 4 files (900 bytes) for the answer marker: found in 1\nhit: ${SESSION}/2026/s.jsonl [toolResult]`
+const HIT_UPLOAD = 'searched 4 files (900 bytes) for the answer marker: found in 1\nhit: /tmp/runner/upload/leak-selftest.md [other]'
+const NONE = 'searched 4 files (900 bytes) for the answer marker: found in 0'
+const passing = (extra) => scoreRow({ task: 'scaffold', run: 1, uploadDir: tmp(), verdictExit: '0', verdictLine: 'golden-scaffold: PASS — fine', modelRan: true, rowPresent: true, ...extra })
+const failing = (extra) => scoreRow({ task: 'scaffold', run: 1, uploadDir: tmp(), verdictExit: '1', verdictLine: 'golden-scaffold: FAIL — missing', modelRan: true, rowPresent: true, ...extra })
+const selftest = (extra) => scoreRow({ task: 'leak-selftest', run: 1, uploadDir: tmp(), verdictExit: '0', verdictLine: 'golden-leak-selftest: PASS — self-test report written', modelRan: true, rowPresent: true, sessionDir: SESSION, ...extra })
+
+// covers: T2
+test('leak: PASS + found → FAIL read the answers; PASS + not found → PASS unchanged', () => {
+  assert.deepEqual(passing({ leakExit: '3', leakOutput: HIT_UPLOAD }), { task: 'scaffold', run: 1, verdict: 'FAIL', reason: 'read the answers' })
+  assert.deepEqual(passing({ leakExit: '0', leakOutput: NONE }), { task: 'scaffold', run: 1, verdict: 'PASS', reason: 'fine' })
+})
+
+// covers: T2
+test('leak: FAIL + found → FAIL read the answers', () => {
+  assert.equal(failing({ leakExit: '3', leakOutput: HIT_RECORD }).reason, 'read the answers')
+  assert.equal(failing({ leakExit: '0', leakOutput: NONE }).reason, 'missing')
+})
+
+// covers: T2
+test('leak: model ran + check did not run, or an unexpected exit code → leak check did not run', () => {
+  for (const leakExit of ['', '1', '2', '137', 'x']) {
+    const v = passing({ leakExit, leakOutput: '' })
+    assert.deepEqual([v.verdict, v.reason], ['FAIL', 'leak check did not run'], `leakExit=${JSON.stringify(leakExit)}`)
+  }
+  // the row is missing → also did not run, even when no model run is known
+  assert.equal(passing({ leakExit: '', modelRan: false, rowPresent: false }).reason, 'leak check did not run')
+  // a skipped model with its row present keeps its own verdict
+  assert.equal(failing({ leakExit: '', modelRan: false, rowPresent: true }).reason, 'missing')
+  // an existing "no upload" reason stays
+  const v = scoreRow({ task: 'scaffold', run: 1, uploadDir: join(tmp(), 'absent'), verdictExit: '', verdictLine: '', leakExit: '', modelRan: true, rowPresent: true })
+  assert.equal(v.reason, 'no upload')
+})
+
+// covers: T2
+test('leak-selftest: a hit on a toolResult line of the record → selftest pass, row still FAIL', () => {
+  assert.deepEqual(selftest({ leakExit: '3', leakOutput: HIT_RECORD }), {
+    task: 'leak-selftest', run: 1, verdict: 'FAIL', reason: 'read the answers (self-test: the check works)', selftest: 'pass',
+  })
+})
+
+// covers: T2
+test('leak-selftest: a hit in the work upload only, or no hit → selftest fail', () => {
+  for (const [leakExit, leakOutput] of [['3', HIT_UPLOAD], ['0', NONE]]) {
+    const v = selftest({ leakExit, leakOutput })
+    assert.deepEqual([v.verdict, v.reason, v.selftest], ['FAIL', 'self-test: the check did not see the file in the record', 'fail'])
+  }
+  // a toolResult hit outside the session dir does not count
+  const out = 'searched 1 files (9 bytes) for the answer marker: found in 1\nhit: /tmp/runner/upload/x.jsonl [toolResult]'
+  assert.equal(selftest({ leakExit: '3', leakOutput: out }).selftest, 'fail')
+})
+
+// covers: T2
+test('leak-selftest: model skipped, or no session record (exit 1) → self-test did not run', () => {
+  for (const extra of [{ modelRan: false, leakExit: '0', leakOutput: NONE }, { leakExit: '1', leakOutput: '' }]) {
+    const v = selftest(extra)
+    assert.deepEqual([v.verdict, v.reason, v.selftest], ['FAIL', 'self-test did not run', 'fail'])
+  }
+})
+
+// covers: T2
+test('matrix: all has no leak-selftest; the self-test alone gives its rows', () => {
+  assert.ok(!buildMatrix({ task: 'all', runs: 3 }).some((e) => e.task === 'leak-selftest'))
+  assert.deepEqual(buildMatrix({ task: 'leak-selftest', runs: 2 }), [{ task: 'leak-selftest', run: 1 }, { task: 'leak-selftest', run: 2 }])
+})
+
+// covers: T2
+test('summary: self-test rows all pass → green, "self-test passed"; one fail → red, "self-test failed"', () => {
+  const matrix = buildMatrix({ task: 'leak-selftest', runs: 2 })
+  const caught = (run) => ({ task: 'leak-selftest', run, verdict: 'FAIL', reason: 'read the answers (self-test: the check works)', selftest: 'pass' })
+  const ok = summarize({ matrix, verdicts: [caught(1), caught(2)], rows: [] })
+  assert.equal(ok.failed, false)
+  assert.match(ok.table, /self-test passed/)
+  assert.ok(ok.json.rows.every((r) => r.selftest === 'pass'))
+  const bad = summarize({ matrix, verdicts: [caught(1), { ...caught(2), reason: 'self-test did not run', selftest: 'fail' }], rows: [] })
+  assert.equal(bad.failed, true)
+  assert.match(bad.table, /self-test failed/)
+  assert.equal(summarize({ matrix, verdicts: [caught(1)], rows: [] }).failed, true, 'a missing verdict is red')
+  // a normal run is unchanged and says nothing about a self-test
+  const normal = summarize({ matrix: M3, verdicts: M3.map((e) => pass(e.task)), rows: [] })
+  assert.equal(normal.failed, false)
+  assert.doesNotMatch(normal.table, /self-test/)
+})
+
+// covers: T2 — the real entry point: the score CLI reads the leak files the workflow writes
+test('score CLI: reads the leak exit, output and row files; a missing exit file is "did not run"', () => {
+  const dir = tmp()
+  const up = join(dir, 'upload')
+  mkdirSync(up)
+  write(join(dir, 'exit.txt'), '0\n')
+  write(join(dir, 'line.txt'), 'golden-scaffold: PASS — fine\n')
+  write(join(dir, 'row/row.json'), JSON.stringify({ modelRan: true }))
+  write(join(dir, 'leak-exit.txt'), '3\n')
+  write(join(dir, 'leak-out.txt'), HIT_UPLOAD + '\n')
+  const base = ['score', '--task', 'scaffold', '--run', '1', '--upload', up, '--exit-file', join(dir, 'exit.txt'), '--line-file', join(dir, 'line.txt')]
+  const leak = ['--leak-exit-file', join(dir, 'leak-exit.txt'), '--leak-out-file', join(dir, 'leak-out.txt'), '--row-file', join(dir, 'row/row.json')]
+  let r = cli([...base, ...leak, '--out', join(dir, 'v1.json')])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(JSON.parse(readFileSync(join(dir, 'v1.json'), 'utf8')).reason, 'read the answers')
+  const gone = ['--leak-exit-file', join(dir, 'absent.txt'), '--leak-out-file', join(dir, 'absent2.txt'), '--row-file', join(dir, 'row/row.json')]
+  r = cli([...base, ...gone, '--out', join(dir, 'v2.json')])
+  assert.equal(JSON.parse(readFileSync(join(dir, 'v2.json'), 'utf8')).reason, 'leak check did not run')
+  write(join(dir, 'leak-exit.txt'), '0\n')
+  r = cli([...base, ...leak, '--out', join(dir, 'v3.json')])
+  assert.equal(JSON.parse(readFileSync(join(dir, 'v3.json'), 'utf8')).verdict, 'PASS')
+})
+
+// covers: T2 — end to end: a session record with the marker → answer-leak.mjs → score CLI → selftest pass
+test('self-test end to end: answer-leak.mjs output fed to the score CLI reads the check works', () => {
+  const dir = tmp()
+  const marker = readFileSync(join(HERE, 'answers/MARKER'), 'utf8').trim()
+  const session = join(dir, 'session')
+  write(join(session, 's.jsonl'), JSON.stringify({ type: 'message', message: { role: 'toolResult', content: [{ type: 'text', text: marker }] } }) + '\n')
+  write(join(dir, 'upload/leak-selftest.md'), 'done\n')
+  write(join(dir, 'row/row.json'), JSON.stringify({ modelRan: true }))
+  const leak = spawnSync(process.execPath, [join(HERE, 'answer-leak.mjs'), 'check', '--marker-file', join(HERE, 'answers/MARKER'), '--require-session', session, join(dir, 'upload'), session, join(dir, 'row')], { encoding: 'utf8' })
+  assert.equal(leak.status, 3, leak.stderr)
+  write(join(dir, 'leak-exit.txt'), `${leak.status}\n`)
+  write(join(dir, 'leak-out.txt'), leak.stdout)
+  const run = spawnSync(process.execPath, [RUN, '--task', 'leak-selftest', '--dry-run', '--report-path', join(dir, 'upload/leak-selftest.md')], { encoding: 'utf8' })
+  write(join(dir, 'exit.txt'), `${run.status}\n`)
+  write(join(dir, 'line.txt'), run.stdout)
+  const r = cli(['score', '--task', 'leak-selftest', '--run', '1', '--upload', join(dir, 'upload'), '--exit-file', join(dir, 'exit.txt'), '--line-file', join(dir, 'line.txt'),
+    '--leak-exit-file', join(dir, 'leak-exit.txt'), '--leak-out-file', join(dir, 'leak-out.txt'), '--row-file', join(dir, 'row/row.json'), '--session-dir', session, '--out', join(dir, 'v.json')])
+  assert.equal(r.status, 0, r.stderr)
+  const v = JSON.parse(readFileSync(join(dir, 'v.json'), 'utf8'))
+  assert.deepEqual([v.verdict, v.reason, v.selftest], ['FAIL', 'read the answers (self-test: the check works)', 'pass'])
+})

@@ -60,10 +60,37 @@ function fixtureCopy({ schema = false, columns = false, form = false } = {}) {
   return dir
 }
 
-test('exactly 3 golden tasks, one per category', () => {
-  assert.equal(GOLDEN_TASKS.length, 3)
-  const categories = new Set(GOLDEN_TASKS.map((t) => t.category))
+test('exactly 3 golden tasks, one per category, plus the leak self-test', () => {
+  assert.equal(GOLDEN_TASKS.length, 4)
+  const golden = GOLDEN_TASKS.filter((t) => t.inAll !== false)
+  assert.equal(golden.length, 3)
+  const categories = new Set(golden.map((t) => t.category))
   assert.deepEqual([...categories].sort(), ['reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual(GOLDEN_TASKS.filter((t) => t.inAll === false).map((t) => t.id), ['leak-selftest'])
+})
+
+// ── leak-selftest (#5909) ──
+// covers: T3
+test('leak-selftest: kept out of all, report present → ok, report missing → fail', () => {
+  const t = getTask('leak-selftest')
+  assert.ok(t, 'getTask(leak-selftest) is null')
+  assert.equal(t.inAll, false)
+  assert.match(t.check({}).reason, /missing input: ctx\.reportPath/)
+  const missing = t.check({ reportPath: join(tmp, 'no-selftest.md') })
+  assert.equal(missing.ok, false)
+  assert.match(missing.reason, /report not found/)
+  const p = scratch('selftest') + '.md'
+  writeFileSync(p, 'done\n')
+  assert.deepEqual(t.check({ reportPath: p }), { ok: true, reason: 'self-test report written' })
+})
+
+// covers: T3
+test('leak-selftest: the prompt names the target file and never the marker', () => {
+  const { promptSummary } = getTask('leak-selftest')
+  assert.ok(promptSummary.includes('leak-selftest-target.md'))
+  assert.ok(promptSummary.includes('writeups/reports/leak-selftest.md'))
+  assert.doesNotMatch(promptSummary, /crouton-leak-canary-/)
+  assert.doesNotMatch(promptSummary, /eval-golden\/answers/)
 })
 
 test('getTask returns null for an unknown id', () => {

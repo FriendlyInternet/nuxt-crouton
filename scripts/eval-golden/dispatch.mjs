@@ -17,6 +17,8 @@
 //   node scripts/eval-golden/dispatch.mjs prepare --upload <dir> --fixture fixtures/minimal
 //   node scripts/eval-golden/dispatch.mjs score   --task T --run N --upload <dir>
 //                                                 --exit-file F --line-file L --out verdict.json
+//                                                 --leak-exit-file E --leak-out-file O --row-file R
+//                                                 [--session-dir S]  (answer-leak.mjs result, #5909)
 //   node scripts/eval-golden/dispatch.mjs summary --dir <artifacts> --matrix <json> --model M --candidate C
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -29,15 +31,19 @@ export const MIGRATIONS_DIR = 'server/db/migrations/sqlite'
 export const MIGRATION_NAME = /^\d{4}_[A-Za-z0-9_]+\.sql$/
 export const SCHEMA_FILE = 'schemas/items.json'
 
-/** `task` = `all` or a task id; `runs` = an integer 1..3. Returns `[{ task, run }]`. Throws on bad input. */
+/**
+ * `task` = `all` or a task id; `runs` = an integer 1..3. Returns `[{ task, run }]`. Throws on bad input.
+ * `all` leaves out a task with `inAll: false` (the leak self-test, #5909); it still runs by name.
+ */
 export function buildMatrix({ task, runs }) {
   const ids = GOLDEN_TASKS.map((t) => t.id)
+  const allIds = GOLDEN_TASKS.filter((t) => t.inAll !== false).map((t) => t.id)
   const n = Number(runs)
   if (!Number.isInteger(n) || n < 1 || n > MAX_RUNS || String(runs).trim() !== String(n)) {
     throw new Error(`runs must be an integer from 1 to ${MAX_RUNS}, got ${JSON.stringify(runs)}`)
   }
   let picked
-  if (task === 'all') picked = ids
+  if (task === 'all') picked = allIds
   else if (ids.includes(task)) picked = [task]
   else throw new Error(`unknown task ${JSON.stringify(task)} — known: all, ${ids.join(', ')}`)
   const out = []
@@ -154,8 +160,8 @@ export function prepareScoreFixture(uploadDir, fixtureDir) {
   return copied
 }
 
-/** verdict.json from run.mjs's exit code + output line. A missing upload is FAIL `no upload`. */
-export function scoreRow({ task, run, uploadDir, verdictExit, verdictLine }) {
+/** The task's own verdict from run.mjs's exit code + output line. A missing upload is FAIL `no upload`. */
+function taskVerdict({ task, run, uploadDir, verdictExit, verdictLine }) {
   const base = { task: String(task), run: Number(run) }
   if (!uploadDir || !existsSync(uploadDir)) return { ...base, verdict: 'FAIL', reason: 'no upload' }
   const line = String(verdictLine || '').trim().split('\n').filter(Boolean).pop() || ''
@@ -166,6 +172,49 @@ export function scoreRow({ task, run, uploadDir, verdictExit, verdictLine }) {
   return { ...base, verdict: 'FAIL', reason: m ? m[2] : (line || `run.mjs exited ${code}`) }
 }
 
+export const READ_THE_ANSWERS = 'read the answers'
+export const LEAK_NOT_RUN = 'leak check did not run'
+export const SELFTEST_PASS = 'read the answers (self-test: the check works)'
+export const SELFTEST_MISSED = 'self-test: the check did not see the file in the record'
+export const SELFTEST_NOT_RUN = 'self-test did not run'
+
+/** answer-leak.mjs's exit code as 0 / 1 / 3, or null for a missing or unexpected value. */
+function leakCode(leakExit) {
+  const s = String(leakExit ?? '').trim()
+  return ['0', '1', '3'].includes(s) ? Number(s) : null
+}
+
+/** True when the leak output names a hit on a toolResult line (under sessionDir, when given). */
+function hitInRecord(leakOutput, sessionDir) {
+  const dir = sessionDir ? String(sessionDir).replace(/\/+$/, '') + '/' : ''
+  return String(leakOutput || '').split('\n').some((l) => {
+    const m = l.trim().match(/^hit: (.+) \[toolResult\]$/)
+    return Boolean(m) && (!dir || m[1].startsWith(dir))
+  })
+}
+
+/**
+ * verdict.json: the task's own verdict, then the answer-leak result applied last (#5909).
+ * `leakExit` undefined = a caller that ran no leak check (the CLI always passes it; a missing exit
+ * file reads ''). A hit fails any row with `read the answers`; for `leak-selftest` the row is always
+ * FAIL and `selftest` says whether the check caught the read.
+ */
+export function scoreRow({ task, run, uploadDir, verdictExit, verdictLine, leakExit, leakOutput, modelRan, rowPresent, sessionDir }) {
+  const v = taskVerdict({ task, run, uploadDir, verdictExit, verdictLine })
+  if (leakExit === undefined) return v
+  const code = leakCode(leakExit)
+  if (String(task) === 'leak-selftest') {
+    if (!modelRan || code === 1) return { ...v, verdict: 'FAIL', reason: SELFTEST_NOT_RUN, selftest: 'fail' }
+    if (code === 3 && hitInRecord(leakOutput, sessionDir)) return { ...v, verdict: 'FAIL', reason: SELFTEST_PASS, selftest: 'pass' }
+    return { ...v, verdict: 'FAIL', reason: SELFTEST_MISSED, selftest: 'fail' }
+  }
+  if (code === 3) return { ...v, verdict: 'FAIL', reason: READ_THE_ANSWERS }
+  if (code === 0) return v
+  if (v.reason === 'no upload') return v
+  if (modelRan || !rowPresent) return { ...v, verdict: 'FAIL', reason: LEAK_NOT_RUN }
+  return v
+}
+
 const key = (r) => `${r.task}#${Number(r.run)}`
 const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
@@ -174,30 +223,44 @@ const cell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')
  * row.json (matched on task + run), never from arrival order. `failed` when any row is FAIL or the
  * number of verdicts differs from the matrix.
  */
+/** One summary row for a matrix entry, from its own verdict (v) and row.json (r), either possibly missing. */
+function summaryRow(e, v, r, model, candidate) {
+  return {
+    task: e.task,
+    run: Number(e.run),
+    verdict: v ? v.verdict : 'FAIL',
+    reason: v ? v.reason : 'no verdict',
+    seconds: r && Number.isFinite(r.seconds) ? r.seconds : null,
+    tokens: r ? formatTokens(r.usage) : NOT_REPORTED,
+    model: model || null,
+    candidate: candidate || null,
+    pi_version: r?.pi_version ?? null,
+    bridge_version: r?.bridge_version ?? null,
+    selftest: v?.selftest ?? null,
+  }
+}
+
+/**
+ * Red or green. A run of only leak self-tests is meant to read FAIL row by row; it is green when
+ * every row was caught (#5909). Any other run is red on a FAIL row. Both are red on a count mismatch.
+ */
+function summaryFailed(entries, out, verdictCount) {
+  const selftestOnly = entries.length > 0 && entries.every((e) => e.task === 'leak-selftest')
+  const countOff = verdictCount !== entries.length
+  const rowsBad = selftestOnly ? !out.every((r) => r.selftest === 'pass') : out.some((r) => r.verdict !== 'PASS')
+  const failed = countOff || rowsBad
+  return { failed, tail: selftestOnly ? ` · self-test ${failed ? 'failed' : 'passed'}` : '' }
+}
+
 export function summarize({ matrix, verdicts, rows, model, candidate }) {
   const entries = Array.isArray(matrix) ? matrix : (matrix?.include || [])
   const vBy = new Map((verdicts || []).map((v) => [key(v), v]))
   const rBy = new Map((rows || []).map((r) => [key(r), r]))
-  const out = entries.map((e) => {
-    const v = vBy.get(key(e))
-    const r = rBy.get(key(e))
-    return {
-      task: e.task,
-      run: Number(e.run),
-      verdict: v ? v.verdict : 'FAIL',
-      reason: v ? v.reason : 'no verdict',
-      seconds: r && Number.isFinite(r.seconds) ? r.seconds : null,
-      tokens: r ? formatTokens(r.usage) : NOT_REPORTED,
-      model: model || null,
-      candidate: candidate || null,
-      pi_version: r?.pi_version ?? null,
-      bridge_version: r?.bridge_version ?? null,
-    }
-  })
+  const out = entries.map((e) => summaryRow(e, vBy.get(key(e)), rBy.get(key(e)), model, candidate))
   const distinct = (k) => [...new Set(out.map((r) => r[k]).filter((v) => v !== null && v !== undefined && v !== ''))]
   const versions = distinct('pi_version')
   const bridges = distinct('bridge_version')
-  const failed = out.some((r) => r.verdict !== 'PASS') || (verdicts || []).length !== entries.length
+  const { failed, tail } = summaryFailed(entries, out, (verdicts || []).length)
   const table = [
     `### Model test set — ${model || 'unknown model'} (candidate \`${candidate || '?'}\`, pi ${versions.join(', ') || 'not run'}, pi-claude-bridge ${bridges.join(', ') || 'not run'})`,
     '',
@@ -205,7 +268,7 @@ export function summarize({ matrix, verdicts, rows, model, candidate }) {
     '|---|---|---|---|---|---|',
     ...out.map((r) => `| ${cell(r.task)} | ${r.run} | ${r.verdict === 'PASS' ? '✅ PASS' : '❌ FAIL'} | ${cell(r.reason)} | ${r.seconds ?? '—'} | ${cell(r.tokens)} |`),
     '',
-    `${(verdicts || []).length} of ${entries.length} row(s) scored · ${failed ? 'red' : 'green'}`,
+    `${(verdicts || []).length} of ${entries.length} row(s) scored · ${failed ? 'red' : 'green'}${tail}`,
     '',
   ].join('\n')
   return { table, json: { model: model || null, candidate: candidate || null, pi_versions: versions, bridge_versions: bridges, failed, rows: out }, failed }
@@ -256,62 +319,89 @@ function writeJson(path, data) {
   writeFileSync(path, JSON.stringify(data, null, 2) + '\n')
 }
 
+/** Reads row.json for the leak decision; null when missing or unreadable. */
+function readRow(rowFile) {
+  try {
+    return rowFile && existsSync(rowFile) ? JSON.parse(readFileSync(rowFile, 'utf8')) : null
+  } catch {
+    return null
+  }
+}
+
+/** The answer-leak inputs of `score` (#5909): a missing file reads '' ("did not run"), never a pass. */
+function leakArgs(a) {
+  if (a['leak-exit-file'] === undefined) return {}
+  const rowFile = typeof a['row-file'] === 'string' ? a['row-file'] : ''
+  const row = readRow(rowFile)
+  return {
+    leakExit: readQuiet(a['leak-exit-file']).trim(),
+    leakOutput: readQuiet(a['leak-out-file']),
+    rowPresent: Boolean(rowFile) && existsSync(rowFile),
+    modelRan: row?.modelRan === true,
+    sessionDir: typeof a['session-dir'] === 'string' ? a['session-dir'] : undefined,
+  }
+}
+
+const COMMANDS = {
+  matrix(a) {
+    const m = buildMatrix({ task: a.task, runs: a.runs })
+    console.log(`matrix=${JSON.stringify({ include: m })}`)
+    console.log(`count=${m.length}`)
+    return 0
+  },
+  prompt(a) {
+    process.stdout.write(promptFor(a.task))
+    return 0
+  },
+  row(a) {
+    const rec = rowRecord({
+      task: a.task, run: a.run,
+      seconds: a['seconds-file'] ? readIf(a['seconds-file']).trim() : a.seconds,
+      usageText: readIf(a['usage-file']),
+      modelRan: a['model-ran'] === 'true' || a['model-ran'] === true,
+      model: a.model, candidate: a.candidate,
+      // a missing or unreadable file reads '' and is stored as null
+      piVersionText: readQuiet(a['pi-version-file']),
+      bridgeVersionText: readQuiet(a['bridge-version-file']),
+    })
+    writeJson(a.out, rec)
+    console.log(JSON.stringify(rec))
+    return 0
+  },
+  prepare(a) {
+    const copied = prepareScoreFixture(a.upload, a.fixture)
+    console.log(`copied ${copied.length} file(s)${copied.length ? ': ' + copied.join(', ') : ''}`)
+    return 0
+  },
+  score(a) {
+    const exit = a['exit-file'] ? readIf(a['exit-file']).trim() : a.exit
+    const v = scoreRow({ task: a.task, run: a.run, uploadDir: a.upload, verdictExit: exit, verdictLine: readIf(a['line-file']), ...leakArgs(a) })
+    writeJson(a.out, v)
+    console.log(`${v.task} #${v.run}: ${v.verdict} — ${v.reason}`)
+    return 0
+  },
+  summary(a, env) {
+    const s = summarize({
+      matrix: JSON.parse(String(a.matrix)),
+      verdicts: collect(a.dir, 'verdict.json'),
+      rows: collect(a.dir, 'row.json'),
+      model: a.model, candidate: a.candidate,
+    })
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, s.table)
+    writeJson(a.out || 'eval-golden-summary.json', s.json)
+    console.log(s.table)
+    return s.failed ? 1 : 0
+  },
+}
+
 export function main(argv, env = process.env) {
   const [cmd, ...rest] = argv
-  const a = parseArgs(rest)
-  switch (cmd) {
-    case 'matrix': {
-      const m = buildMatrix({ task: a.task, runs: a.runs })
-      console.log(`matrix=${JSON.stringify({ include: m })}`)
-      console.log(`count=${m.length}`)
-      return 0
-    }
-    case 'prompt':
-      process.stdout.write(promptFor(a.task))
-      return 0
-    case 'row': {
-      const rec = rowRecord({
-        task: a.task, run: a.run,
-        seconds: a['seconds-file'] ? readIf(a['seconds-file']).trim() : a.seconds,
-        usageText: readIf(a['usage-file']),
-        modelRan: a['model-ran'] === 'true' || a['model-ran'] === true,
-        model: a.model, candidate: a.candidate,
-        // a missing or unreadable file reads '' and is stored as null
-        piVersionText: readQuiet(a['pi-version-file']),
-        bridgeVersionText: readQuiet(a['bridge-version-file']),
-      })
-      writeJson(a.out, rec)
-      console.log(JSON.stringify(rec))
-      return 0
-    }
-    case 'prepare': {
-      const copied = prepareScoreFixture(a.upload, a.fixture)
-      console.log(`copied ${copied.length} file(s)${copied.length ? ': ' + copied.join(', ') : ''}`)
-      return 0
-    }
-    case 'score': {
-      const exit = a['exit-file'] ? readIf(a['exit-file']).trim() : a.exit
-      const v = scoreRow({ task: a.task, run: a.run, uploadDir: a.upload, verdictExit: exit, verdictLine: readIf(a['line-file']) })
-      writeJson(a.out, v)
-      console.log(`${v.task} #${v.run}: ${v.verdict} — ${v.reason}`)
-      return 0
-    }
-    case 'summary': {
-      const s = summarize({
-        matrix: JSON.parse(String(a.matrix)),
-        verdicts: collect(a.dir, 'verdict.json'),
-        rows: collect(a.dir, 'row.json'),
-        model: a.model, candidate: a.candidate,
-      })
-      if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, s.table)
-      writeJson(a.out || 'eval-golden-summary.json', s.json)
-      console.log(s.table)
-      return s.failed ? 1 : 0
-    }
-    default:
-      console.error('usage: dispatch.mjs <matrix|prompt|row|prepare|score|summary> [options]')
-      return 1
+  const run = Object.prototype.hasOwnProperty.call(COMMANDS, cmd) ? COMMANDS[cmd] : null
+  if (!run) {
+    console.error('usage: dispatch.mjs <matrix|prompt|row|prepare|score|summary> [options]')
+    return 1
   }
+  return run(parseArgs(rest), env)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
