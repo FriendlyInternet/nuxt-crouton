@@ -17,9 +17,11 @@
  *   both     → both of the above (prod half is guarded — see below)
  *
  * Resource names come from the app's wrangler.jsonc when it still exists; once the
- * code is deleted they come from the config at the LAST COMMIT that had the app's
- * folder (git history, #2864). Only if no history exists do they fall back to the
- * crouton naming CONVENTION above — and that is flagged loudly.
+ * code is deleted they come from the last commit that had that FILE (git history,
+ * #2864, #5897). Staging names come from `env.staging` when present (POCs too), and
+ * deploy.config.json `"collab": true` adds the live-sync Worker + D1. Only if no
+ * history exists do they fall back to the crouton naming CONVENTION above — and that
+ * is flagged loudly.
  *
  * Safety (#2864): every D1 is exported (`wrangler d1 export`) BEFORE anything is
  * deleted — if an export fails, nothing is deleted. After deleting, each resource is
@@ -42,6 +44,7 @@ import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { findWranglerConfig, isAlreadyGone, parseJsonc, runWrangler } from './lib/wrangler-d1.mjs'
 import { readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { resolveScope, readLastVersion } from './lib/teardown-names.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -109,13 +112,24 @@ function loadWrangler(app) {
   }
 }
 
+/** Parsed JSON file, or null when missing/unparseable. */
+function loadJson(p) {
+  try {
+    return JSON.parse(readFileSync(p, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 /**
  * Is `app` a POC or a launched app? (#1894)
  *
- * It matters because the two have DIFFERENT deploy shapes: `deploy-pocs.yml` gives a POC exactly
- * ONE worker, at the BASE name, carrying the `<app>.pmcp.dev` route — there is no `-staging`
- * sibling and no production counterpart. Resolving a POC the app way targets a worker that never
- * existed, so the teardown silently no-ops and the site keeps serving (the bookmark-stash case).
+ * It matters because a POC has no production counterpart: it has ONE deploy and no prod guard.
+ * That deploy goes through deploy-app.yml with `wrangler deploy --env staging`, so a POC whose
+ * config has an `env.staging` block runs as Worker `<name>-staging` with that block's names
+ * (#5897). Only a config WITHOUT `env.staging` (bookmark-stash, #1894) deployed at the base
+ * name. Resolving the wrong one targets a worker that never existed, so the teardown silently
+ * no-ops and the site keeps serving — see scripts/lib/teardown-names.mjs.
  *
  * Pure — the caller supplies the facts. A live directory outranks history (a promoted POC's old
  * history says `pocs/`); `historyKind` is what survives once the code is gone (#2864), read from
@@ -133,9 +147,10 @@ const KIND_DIRS = [['poc', 'pocs'], ['app', 'apps']]
 
 /**
  * Find the app's last life in git history (#2864): the newest commit touching `pocs/<app>/` or
- * `apps/<app>/`, the kind from that path, and the wrangler.jsonc content from that commit (or its
- * parent, when that commit is the deletion). `git(args)` returns stdout or throws — injectable.
- * Returns { kind, sha, path, config } (config null when no parseable wrangler.jsonc) or null.
+ * `apps/<app>/` gives the kind; wrangler.jsonc and deploy.config.json are each read from the
+ * last commit that touched THAT FILE (#5897 — the folder's last commit may not have).
+ * `git(args)` returns stdout or throws — injectable.
+ * Returns { kind, sha, path, config, deployConfig } (null when absent/unparseable) or null.
  */
 export function findAppHistory(app, git) {
   let best = null
@@ -149,14 +164,13 @@ export function findAppHistory(app, git) {
   }
   if (!best) return null
   const path = `${best.dir}/${app}/wrangler.jsonc`
-  let config = null
-  for (const ref of [best.sha, `${best.sha}^`]) {
-    try {
-      config = parseJsonc(git(['show', `${ref}:${path}`]))
-      break
-    } catch { /* not at this ref, or unparseable — try the parent */ }
+  const parse = (fn, text) => {
+    if (text == null) return null
+    try { return fn(text) } catch { return null }
   }
-  return { kind: best.kind, sha: best.sha, path, config }
+  const config = parse(parseJsonc, readLastVersion(path, git))
+  const deployConfig = parse(JSON.parse, readLastVersion(`${best.dir}/${app}/deploy.config.json`, git))
+  return { kind: best.kind, sha: best.sha, path, config, deployConfig }
 }
 
 const gitInRepo = args => {
@@ -182,28 +196,10 @@ export function needsProdGuard(kind, scope) {
 }
 
 /**
- * Resolve the { worker, d1, kvTitle, kvId } for one env scope. Prefers the real
- * names/ids from wrangler.jsonc; falls back to the crouton naming convention so a
- * teardown still works after the app's code has been deleted.
+ * Resolve the names for one env scope — lives in scripts/lib/teardown-names.mjs so the manual
+ * teardown and the auto-removal plan share ONE rule (#5897). Re-exported for existing imports.
  */
-export function resolveScope(app, env, config, kind = 'unknown') {
-  const isPoc = kind === 'poc'
-  const isProd = !isPoc && env === 'prod'
-  // A POC's single deploy lives at the BASE name — same slot a launched app calls prod.
-  const worker = (isProd || isPoc) ? app : `${app}-staging`
-  // KV auto-provisions under the title "<worker>-<binding>" (binding is KV) → lowercased.
-  const kvTitle = `${worker}-kv`
-  let d1 = `${worker}-db`
-  let kvId = null
-
-  const block = (isProd || isPoc) ? config : config?.env?.staging
-  if (block) {
-    const dbName = block.d1_databases?.[0]?.database_name
-    if (dbName) d1 = dbName
-    kvId = block.kv_namespaces?.[0]?.id ?? null
-  }
-  return { env, isProd, worker, d1, kvTitle, kvId }
-}
+export { resolveScope }
 
 // ---------------------------------------------------------------------------
 // wrangler wrappers (tolerant — a missing resource is reported, not fatal)
@@ -269,8 +265,11 @@ export function resourceExists(type, s, run = wrangler) {
  *    itself errors also counts as not verified → not-deleted, never silently OK.
  */
 export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-backups', log = console } = {}) {
+  // A live-sync (collab) Worker + D1 is its own unit: backed up, deleted and verified like the
+  // app's, but it has no KV (#5897).
+  const units = scopes.flatMap(s => [s, ...(s.collab ? [{ env: `${s.env} (live sync)`, worker: s.collab.worker, d1: s.collab.d1, kvTitle: null, kvId: null }] : [])])
   const skipD1 = new Set()
-  for (const s of scopes) {
+  for (const s of units) {
     const out = join(backupDir, `${s.d1}.sql`)
     try {
       run(['d1', 'export', s.d1, '--remote', '--output', out])
@@ -288,13 +287,14 @@ export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-
 
   const results = []
   const targets = []
-  for (const s of scopes) {
+  for (const s of units) {
     log.log(`  Tearing down ${s.env} …`)
     results.push({ type: 'worker', name: s.worker, status: tryDelete(`worker ${s.worker}`, ['delete', '--name', s.worker], run, log) })
     targets.push([s, 'worker', s.worker])
     results.push({ type: 'd1', name: s.d1, status: tryDelete(`D1 ${s.d1}`, ['d1', 'delete', s.d1, '-y'], run, log) })
     targets.push([s, 'd1', s.d1])
 
+    if (!s.kvTitle) continue
     let kvId = s.kvId
     try { kvId ??= findKvId(s.kvTitle, run) } catch (err) { log.error(`    ! could not list KV namespaces: ${err.message}`) }
     if (kvId) {
@@ -345,7 +345,7 @@ function printBanner({ args, kind, config, liveConfig, history }) {
       : 'no wrangler.jsonc anywhere — using crouton naming convention'
   console.log(`\n  teardown-app: ${args.app}`)
   console.log(`    source : ${source}`)
-  console.log(`    kind   : ${kind}${kind === 'poc' ? ' (one deploy, at the base name — no prod counterpart)' : ''}`)
+  console.log(`    kind   : ${kind}${kind === 'poc' ? ' (no prod counterpart; names from env.staging when present)' : ''}`)
   console.log(`    scope  : ${args.scope}${kind === 'poc' && args.scope !== 'staging' ? ` → a POC has one env; treating as its single deploy` : ''}\n`)
 
   // A plan built from a CONVENTION rather than the app's real config is a guess, and a guess
@@ -359,7 +359,7 @@ function printBanner({ args, kind, config, liveConfig, history }) {
   if (kind === 'unknown') {
     console.log('  ⚠ Could not tell whether this is a POC or a launched app (no directory, no')
     console.log('    poc:/app: label). Falling back to the launched-app layout and KEEPING the prod')
-    console.log('    guard. If it was a POC, its worker is at the base name.\n')
+    console.log('    guard. If it was a POC without env.staging, its worker is at the base name.\n')
   }
 }
 
@@ -370,6 +370,13 @@ function printPlan(scopes) {
     printCmd(['delete', '--name', s.worker])
     printCmd(['d1', 'delete', s.d1, '-y'])
     printCmd(['kv', 'namespace', 'delete', s.kvId ? `--namespace-id ${s.kvId}` : `(by title "${s.kvTitle}")`])
+    if (s.collab) {
+      console.log(`    live sync:`)
+      printCmd(['delete', '--name', s.collab.worker])
+      printCmd(['d1', 'delete', s.collab.d1, '-y'])
+    }
+    const left = [...(s.buckets ?? []).map(b => `bucket ${b}`), ...(s.routes ?? []).map(r => `address ${r}`)]
+    if (left.length) console.log(`    left for now: ${left.join(', ')} (not removed by this job yet)`)
   }
   console.log('')
 }
@@ -401,14 +408,8 @@ function reportResults(results) {
   return bad > 0
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2))
-  if (args.help || !args.app || !SCOPES.has(args.scope)) {
-    if (args.scope && !SCOPES.has(args.scope)) console.error(`Invalid --scope "${args.scope}" (use staging | prod | both)\n`)
-    console.log(HELP)
-    process.exit(args.help ? 0 : 1)
-  }
-
+/** Live config (or git history), kind and the resolved scopes for one teardown. */
+function gatherFacts(args) {
   const liveConfig = loadWrangler(args.app)
   const history = liveConfig ? null : findAppHistory(args.app, gitInRepo)
   const config = liveConfig ?? history?.config ?? null
@@ -417,8 +418,27 @@ async function main() {
     hasAppDir: existsSync(join(repoRoot, 'apps', args.app)),
     historyKind: history?.kind,
   })
-  const envs = plannedEnvs(kind, args.scope)
-  const scopes = envs.map(env => resolveScope(args.app, env, config, kind))
+  const deployConfig = liveConfig ? loadLiveDeployConfig(args.app) : (history?.deployConfig ?? null)
+  const collab = deployConfig?.collab === true
+  const scopes = plannedEnvs(kind, args.scope).map(env => resolveScope(args.app, env, config, kind, { collab }))
+  return { liveConfig, history, config, kind, scopes }
+}
+
+/** deploy.config.json next to the app's live wrangler.jsonc, or null. */
+function loadLiveDeployConfig(app) {
+  const p = findWranglerConfig(app, repoRoot)
+  return p ? loadJson(join(dirname(p), 'deploy.config.json')) : null
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2))
+  if (args.help || !args.app || !SCOPES.has(args.scope)) {
+    if (args.scope && !SCOPES.has(args.scope)) console.error(`Invalid --scope "${args.scope}" (use staging | prod | both)\n`)
+    console.log(HELP)
+    process.exit(args.help ? 0 : 1)
+  }
+
+  const { liveConfig, history, config, kind, scopes } = gatherFacts(args)
   const hasProd = needsProdGuard(kind, args.scope)
 
   printBanner({ args, kind, config, liveConfig, history })
