@@ -58,7 +58,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef } from 'v
 import { formLoadingInjectionKey, formStateInjectionKey } from '#ui/composables/useFormField'
 import { formChanged, snapshot } from '../utils/form-changed'
 import { recordFormGuardKey, submitAndWait } from '../utils/record-form-guard'
-import { useLeaveGuard } from '../composables/useLeaveGuard'
+import { useRecordFormGuard } from '../composables/useRecordFormGuard'
 import type { CroutonMutationEvent } from '../../crouton-hooks'
 
 defineOptions({ inheritAttrs: false })
@@ -141,12 +141,11 @@ const gone = new Promise<void>((resolve) => { markGone = resolve })
 
 // Inside Form.vue (modal / side panel): this form's leave guard, asked on ✕/Esc/outside tap
 const guarded = !!guardScope && props.action !== 'delete' && !!formState
-const leaveGuard = guarded
-  ? useLeaveGuard({
+const recordGuard = guarded
+  ? useRecordFormGuard({
       hasChanges: dirty,
       save: () => formEl ? submitAndWait(formEl, formLoading, gone) : Promise.resolve(),
-      label: guardScope!.label,
-      routeGuard: false
+      auto: false
     })
   : null
 
@@ -154,7 +153,7 @@ onBeforeUnmount(() => {
   removeFirstTouch()
   alive.value = false
   markGone()
-  if (leaveGuard) guardScope!.register(null)
+  recordGuard?.unregister()
 })
 
 onMounted(() => {
@@ -164,7 +163,7 @@ onMounted(() => {
     const form = anchor.value?.closest('form')
     if (form) {
       formEl = form
-      if (leaveGuard) guardScope!.register({ confirmLeave: leaveGuard.confirmLeave })
+      recordGuard?.register()
       firstTouchForm = form
       form.addEventListener('pointerdown', onFirstTouch, true)
       form.addEventListener('keydown', onFirstTouch, true)

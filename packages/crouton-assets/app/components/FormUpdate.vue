@@ -14,6 +14,12 @@ const state = ref({
   translations: (props.item.translations || {}) as Record<string, { alt?: string }>,
 })
 
+// Unsaved alt text: ask before ✕/Esc/outside tap closes the window (#5911).
+// Crop is not counted — a confirmed crop is saved at once.
+const altState = () => ({ alt: state.value.alt, translations: state.value.translations })
+const baseline = ref(snapshot(altState()))
+const hasChanges = computed(() => formChanged(baseline.value, altState()))
+
 const isImage = props.item.contentType?.startsWith('image/')
 const { generating: generatingAlt, generate: generateAlt } = useAltTextGenerator()
 const { hasApp } = useCroutonApps()
@@ -98,7 +104,8 @@ const handleRevert = async () => {
   try {
     await update(props.item.id, { pathname: originalPathname.value })
     currentPathname.value = originalPathname.value
-    emit('saved')
+    // Typed alt text stays: keep the window open (#5911)
+    if (!hasChanges.value) emit('saved')
   }
   finally {
     saving.value = false
@@ -113,12 +120,17 @@ const handleSave = async () => {
       data.translations = state.value.translations
     }
     await update(props.item.id, data)
+    baseline.value = snapshot(altState())
     emit('saved')
   }
   finally {
     saving.value = false
   }
 }
+
+// update() already shows its own error toast; a failed save leaves hasChanges true,
+// so the guard keeps the window open
+useRecordFormGuard({ hasChanges, save: () => handleSave().catch(() => {}) })
 </script>
 
 <template>
