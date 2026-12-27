@@ -77,7 +77,7 @@ describe('map-layout', () => {
     const m = byId(nodes)
     expect(nodes.filter(n => n.type === 'mapGroup').map(n => n.id)).toEqual(['100'])
     expect(nodes.filter(n => n.parentNode === '100').map(n => n.id).sort()).toEqual(['101', '102', '103'])
-    expect(edges).toEqual([{ id: 'e-101-103', source: '101', target: '103', style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH }, markerEnd: { type: 'arrowclosed', color: EDGE_COLOR } }])
+    expect(edges).toEqual([{ id: 'e-101-103', source: '101', target: '103', style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH }, markerEnd: { type: 'arrowclosed', color: EDGE_COLOR }, focusable: false }])
     expect(m['103']!.position.y).toBeGreaterThan(m['101']!.position.y)
   })
 
@@ -158,7 +158,7 @@ describe('map-layout', () => {
   it('T8 — an epic waiting on another shown epic gets an edge between the two groups', () => {
     const { nodes, edges } = mapLayout([epic({ number: 1 }), epic({ number: 2, blockedBy: [1] })])
     expect(nodes.every(n => n.type === 'mapGroup')).toBe(true)
-    expect(edges).toEqual([{ id: 'e-1-2', source: '1', target: '2', style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH }, markerEnd: { type: 'arrowclosed', color: EDGE_COLOR } }])
+    expect(edges).toEqual([{ id: 'e-1-2', source: '1', target: '2', style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH }, markerEnd: { type: 'arrowclosed', color: EDGE_COLOR }, focusable: false }])
   })
 
   it('T9 — nothing is draggable or connectable, and every parent comes before its children', () => {
@@ -178,6 +178,20 @@ describe('map-layout', () => {
       expect(n.connectable).toBe(false)
       if (n.parentNode) expect(index.get(n.parentNode)!).toBeLessThan(index.get(n.id)!)
     }
+  })
+
+  // #5895: Vue Flow makes every node and line a Tab stop unless it says otherwise; the button inside a card
+  // is meant to be its only Tab stop, and no heading or line may take one first.
+  it('T9b — every node, heading and line has focusable: false', () => {
+    const { nodes, headings, edges } = mapLayout([
+      epic({ number: 1 }),
+      node({ number: 2, parent: 1 }),
+      node({ number: 3, parent: 1, blockedBy: [2] })
+    ])
+    expect(nodes.length).toBeGreaterThan(0)
+    expect(headings.length).toBeGreaterThan(0)
+    expect(edges.length).toBeGreaterThan(0)
+    for (const n of [...nodes, ...headings, ...edges]) expect(n.focusable).toBe(false)
   })
 
   it('T10 — status text: first matching rule wins', () => {

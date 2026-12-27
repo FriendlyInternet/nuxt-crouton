@@ -125,7 +125,7 @@ export interface MapViewNode {
   checksRed: boolean
   prNumber: number | null
   prDraft: boolean
-  /** Ids of the waiting inbox cards on this issue or its PR, oldest first (#5890). Nothing reads it yet. */
+  /** Ids of the waiting inbox cards on this issue or its PR, oldest first (#5890). Read by the Map tab's opened card (#5895). */
   cards: string[]
 }
 export interface MapViewLabels { parked: boolean, toTest: boolean, blocked: boolean, chore: boolean, area: string | null }

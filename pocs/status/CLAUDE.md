@@ -192,16 +192,21 @@ too, so the not-parked part keeps its exact positions. The Pipeline column names
 ## Map tab
 
 The **Map** tab (#5749, last tab, `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
+A tap on a card or an epic box opens it in place (`MapOpenCard.vue`, a `UModal` with `:portal="false"` inside the
+`[contain:layout]` canvas): its waiting questions through `CardsCard`, read from the page's own inbox list
+(`/api/teams/<team>/inbox-cards`, re-read every 30 s), with a line saying what a tap posts (`tapLine`, `app/utils/map-open.ts`)
+and an "Open on GitHub" link. The panel closes when its last question is answered (#5895). Rule: a tap on the map opens; it
+never leaves the app. Dragging or pinching opens nothing.
 Data → layout → canvas: the page (`apps.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible (same
 `reread` as the board); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
 `CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
 minimap, no fit on mount. No overview map on purpose: the map is one tall column per initiative, so on a phone a minimap draws
 it unreadably small and Vue Flow's minimap ignores touch; "First column" does that job (#5777, #5872). No whole-map button
 either: CroutonFlow's smallest zoom is 0.1, too close for ten columns on a phone. Node types: `mapHeading` →
-`MapHeadingNode.vue` (one line: initiative title, then epics/tickets count; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number link, chat dot, "To test", what it
+`MapHeadingNode.vue` (one line: initiative title, then epics/tickets count; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), chat dot, "To test", what it
 waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
 card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
-colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`;
+colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`, and `focusable: false` (nodes, headings and lines), so the button inside a card is its only Tab stop;
 the handles only anchor the lines (invisible). Show parked (a page-level switch in `apps.vue`, kept for the visit, off at
 first) adds the parked work dimmed (`opacity-60`) under its own initiative's column; the counts line then says they are shown. Lines are 2 px
 with a matching arrowhead in one colour (`EDGE_COLOR`, `EDGE_WIDTH`). Start view: `focusBounds` is set on first load only,

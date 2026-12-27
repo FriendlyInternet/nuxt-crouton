@@ -153,7 +153,7 @@ const FIXTURES: Record<string, unknown> = {
 function mapNode(o: Record<string, unknown> & { labels?: Record<string, unknown> }) {
   return {
     url: `https://gh/${o.number}`, kind: 'ticket', parent: null, blockedBy: [], progress: null, chat: null, chatId: null,
-    work: true, stage: null, checksRed: false, prNumber: null, prDraft: false,
+    work: true, stage: null, checksRed: false, prNumber: null, prDraft: false, cards: [],
     ...o,
     labels: { parked: false, toTest: false, blocked: false, chore: false, area: null, ...o.labels }
   }
@@ -170,10 +170,11 @@ async function renderPage(path = pagePath, fixtures = FIXTURES, status = 'succes
   vi.stubGlobal('resolveComponent', resolveComponent)
   vi.stubGlobal('useIntervalFn', () => {})
   vi.stubGlobal('useDocumentVisibility', () => ref('visible'))
-  vi.stubGlobal('useFetch', async (url: string) => ({ data: ref(fixtures[url] ?? null), status: ref(status), refresh: async () => {} }))
+  vi.stubGlobal('useFetch', async (url: string) => ({ data: ref(fixtures[url] ?? null), error: ref(null), status: ref(status), refresh: async () => {} }))
+  vi.stubGlobal('useTeamContext', () => ({ getTeamId: () => 'team-1' }))
   const Page = await compile(path)
   const app = createSSRApp(defineComponent({ setup: () => () => h(Page) }))
-  for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress']) app.component(n, ui('div'))
+  for (const n of ['UContainer', 'UAlert', 'UBadge', 'UCard', 'UInput', 'USwitch', 'UProgress', 'UModal']) app.component(n, ui('div'))
   app.component('UButton', buttonStub)
   app.component('UTabs', tabsStub)
   app.component('UCollapsible', collapsibleStub)
@@ -318,18 +319,31 @@ describe('apps dashboard page server render', () => {
     ])
     expect(html).not.toContain('data-locked="false"')
     expect(html).toContain('<edge data-edge="701 to 702" data-marker="arrowclosed">')
-    // The epic box: number link, chat, title, progress line.
-    expect(html).toContain('href="https://gh/700"')
+    // The epic box: number (a button, #5895), chat, title, progress line.
+    expect(html).not.toContain('href="https://gh/700"')
+    expect(html).toMatch(/<button type="button" class="font-medium text-highlighted hover:underline">#700<\/button>/)
     expect(html).toContain('Map epic')
     expect(html).toContain('25 of 26 done')
     expect(html).toContain('sky')
-    // The cards: the Pipeline card as a link, with status, draft PR, area, chat and red check.
-    expect(html).toMatch(/<a href="https:\/\/gh\/702" target="_blank" rel="noopener" class="[^"]*h-full overflow-hidden/)
+    // The cards: the Pipeline card as a button (a tap opens it in place, #5895), with status, draft PR, area, chat and red check.
+    expect(html).toMatch(/<button type="button" class="[^"]*h-full overflow-hidden[^"]*"><span class="block text-xs text-muted">#702</)
+    expect(html).not.toContain('href="https://gh/702"')
     expect(html).toMatch(/Map waiting ticket.*Waits on #701.*draft PR #802/)
     expect(html).toMatch(/Map blocker ticket.*Working.*mint.*crouton-flow.*red check/)
     expect(html).not.toContain('Map parked')
     expect(html).not.toContain('Map other issue')
     expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
+  })
+
+  // covers: T3 (#5895)
+  it('Map tab: a tap on the map never leaves the app: no link inside the canvas; the Pipeline card keeps its link', async () => {
+    const html = visible(await renderPage())
+    const flow = html.slice(html.indexOf('<flow'), html.indexOf('</flow>'))
+    expect(flow).toContain('data-id="702"')
+    expect(flow).not.toMatch(/<a[\s>]/)
+    expect(flow).toMatch(/<button type="button"[^>]*><span class="block text-xs text-muted">#702</)
+    expect(html).toMatch(/data-column="Working"><a href="https:\/\/gh\/501" target="_blank" rel="noopener"/)
+    expect(html).not.toContain('role="dialog"') // nothing opened before a tap
   })
 
   // covers: T9 (#5777); T13 (#5872)

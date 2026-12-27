@@ -3,12 +3,26 @@
 // tickets are cards (MapTicketNode), a line with an arrow runs from a ticket to the one waiting on it.
 // The page fetches GET /api/status/map and re-reads it every 30 s while visible; the pure mapLayout
 // (utils/map-layout.ts) works out what shows and where. Read-only: nothing drags, nothing connects.
+// A tap on a card or an epic box opens it in place (#5895, MapOpenCard.vue): its waiting questions from the
+// page's inbox list. Rule: a tap on the map opens; it never leaves the app.
 import type { Component } from 'vue'
 import type { Edge } from '@vue-flow/core'
 import { mapLayout } from '~/utils/map-layout'
+import { closesAfterAnswer, openCards, openNode } from '~/utils/map-open'
 import type { MapViewNode } from '~/utils/dashboard'
+import type { InboxCard } from '~/utils/inbox-core'
+import type { cardSendFor } from '~/utils/card-answers'
 
-const props = defineProps<{ error?: string | null, pending: boolean, nodes: MapViewNode[] | null }>()
+const props = withDefaults(defineProps<{
+  error?: string | null
+  pending: boolean
+  nodes: MapViewNode[] | null
+  /** The page's own list of waiting inbox cards (#5895). */
+  inbox?: InboxCard[]
+  inboxPending?: boolean
+  inboxError?: string | null
+  sendFor?: (card: InboxCard) => ReturnType<typeof cardSendFor>
+}>(), { inbox: () => [], inboxPending: false, inboxError: null, sendFor: () => undefined })
 // "Show parked" (#5777): the page holds it (UTabs unmounts a hidden tab), off at first, never stored.
 const showParked = defineModel<boolean>('showParked', { default: false })
 
@@ -56,6 +70,25 @@ function firstColumn() {
 }
 watch([canvas, layout], frame, { flush: 'post' })
 onMounted(frame)
+
+// --- The opened card (#5895) --- one at a time, held by id and read from the current layout on every
+// render, so the 30 s re-read keeps it open (question cards are keyed by card.id: a typed note stays).
+const openId = ref<string | null>(null)
+const openFrom = ref<DOMRect | null>(null)
+const open = computed(() => openNode(openId.value, layout.value.nodes))
+watch(open, (n) => {
+  if (!n) openId.value = null
+})
+// nodeClick carries no node type: an id not among the boxes and cards is a heading, which opens nothing.
+function onNodeClick(id: string, _data: unknown, event: MouseEvent | TouchEvent) {
+  if (!layout.value.nodes.some(n => n.id === id)) return
+  openFrom.value = (event.target as Element | null)?.closest('.vue-flow__node')?.getBoundingClientRect() ?? null
+  openId.value = id
+}
+// The panel closes when its last question was answered (the page's list got it removed).
+watch(() => props.inbox, (after, before) => {
+  if (open.value && closesAfterAnswer(open.value.data, before ?? [], after ?? [])) openId.value = null
+})
 </script>
 
 <template>
@@ -66,7 +99,7 @@ onMounted(frame)
         <p class="text-xs text-muted">{{ counts }}</p>
         <USwitch v-model="showParked" label="Show parked" size="sm" />
       </div>
-      <div ref="canvas" class="relative h-[calc(100dvh-11rem)] min-h-80 overflow-hidden rounded-md border border-default">
+      <div ref="canvas" class="relative h-[calc(100dvh-11rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
         <CroutonFlow
           :rows="rows"
           :additional-edges="edges"
@@ -78,8 +111,22 @@ onMounted(frame)
           :minimap="false"
           :fit-view-on-mount="false"
           :focus-bounds="focus"
+          @node-click="onNodeClick"
         />
         <UButton icon="i-lucide-locate-fixed" label="First column" color="neutral" variant="solid" size="sm" class="absolute bottom-3 left-3 z-10" @click="firstColumn" />
+        <DashboardMapOpenCard
+          v-if="open"
+          :key="open.id"
+          :node="open.data"
+          :group="open.type === 'mapGroup'"
+          :from="openFrom"
+          :canvas="canvas"
+          :cards="openCards(open.data, inbox)"
+          :pending="inboxPending"
+          :error="inboxError"
+          :send-for="sendFor"
+          @close="openId = null"
+        />
       </div>
     </template>
   </div>
