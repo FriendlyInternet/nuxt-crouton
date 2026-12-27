@@ -276,7 +276,8 @@
       "allLanguages": "Alle talen",
       "resultLine": "{shown} van {total} pagina's",
       "noFilterMatch": "Geen pagina's voor deze filters",
-      "clearFiltersToMove": "Wis de filters om pagina's te verplaatsen"
+      "clearFiltersToMove": "Wis de filters om pagina's te verplaatsen",
+      "notSaved": "Niet opgeslagen"
     },
     "seo": {
       "pageTitle": "Paginatitel",

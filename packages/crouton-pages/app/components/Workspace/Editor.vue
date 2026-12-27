@@ -60,6 +60,8 @@ const availableLocales = computed(() =>
   (locales.value as Array<{ code: string, name: string }>).map(l => ({ code: l.code, name: l.name })),
 )
 const { teamSlug: teamSlugRef, getTeamId } = useTeamContext()
+// After a reset the page list re-asks which pages are unsaved (#5891)
+const { bumpReset } = usePagesUnsaved()
 
 // AI page generator
 const showAiGenerator = ref(false)
@@ -474,6 +476,7 @@ async function confirmThrowAway() {
       schema: () => fillSchema.value,
       setContentJson: (l, d, f) => collabLocalizedContent.setContentJson(l, d, f),
       restoreSettings,
+      afterReset: bumpReset,
     })
     if (result === 'done') {
       showThrowAwayConfirm.value = false

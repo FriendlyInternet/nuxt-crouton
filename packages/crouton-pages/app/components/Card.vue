@@ -106,9 +106,12 @@ const showInMenuLabel = computed(() =>
       <div class="text-sm font-medium truncate">
         {{ localizedTitle }}
       </div>
-      <div class="text-xs text-muted truncate">
-        /{{ localizedSlug }}
+      <!-- Unsaved live text (#5891): the slug truncates first, the label stays -->
+      <div v-if="item._unsavedText" class="text-xs text-muted flex items-center min-w-0" data-unsaved-label>
+        <span class="truncate">/{{ localizedSlug }}</span>
+        <span class="shrink-0 text-warning flex items-center gap-1">&nbsp;· <UIcon name="i-lucide-pencil" class="size-3" aria-hidden="true" />{{ t('pages.sidebar.notSaved') }}</span>
       </div>
+      <div v-else class="text-xs text-muted truncate">/{{ localizedSlug }}</div>
     </div>
 
     <!-- Icons on the right -->

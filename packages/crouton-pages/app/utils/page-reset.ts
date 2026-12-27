@@ -9,7 +9,9 @@
  * Rule: settings go back only once the text did — a failed reset changes nothing,
  * settings included (the same rule as offline, #5620).
  *
- * Pure (no Vue): `Workspace/Editor.vue` hands in the request and the live copy.
+ * Pure (no Vue): `Workspace/Editor.vue` hands in the request and the live copy,
+ * and an optional `afterReset`, called only on `'done'` (the page list re-asks which
+ * pages are unsaved, #5891).
  * Contract: `test/page-reset.test.ts`.
  */
 import type { Schema } from '@tiptap/pm/model'
@@ -38,6 +40,8 @@ export interface DiscardLiveDeps {
   schema: () => Schema | null
   setContentJson: (locale: string, doc: unknown, force: boolean) => void
   restoreSettings: () => void
+  /** Called once the reset is done (never on `'failed'`). */
+  afterReset?: () => void
 }
 
 interface RefusalBody { content?: unknown, data?: { content?: unknown } }
@@ -65,12 +69,23 @@ export async function discardLiveContent(deps: DiscardLiveDeps): Promise<'done' 
   try {
     await deps.post()
   } catch (err) {
-    const content = refusedContent(err)
-    if (content === null) return 'failed'
-    const doc = resetDocFromStored(content, deps.schema())
-    if (doc === null) return 'failed'
-    deps.setContentJson(deps.locale, doc, true)
+    if (!putBackStored(err, deps)) return 'failed'
   }
-  deps.restoreSettings()
+  finishReset(deps)
   return 'done'
+}
+
+/** On a 409 carrying convertible stored text, put it in the live copy; false = change nothing. */
+function putBackStored(err: unknown, deps: DiscardLiveDeps): boolean {
+  const content = refusedContent(err)
+  const doc = content === null ? null : resetDocFromStored(content, deps.schema())
+  if (doc === null) return false
+  deps.setContentJson(deps.locale, doc, true)
+  return true
+}
+
+/** The text is back: settings follow, then whoever wants to know (#5891). */
+function finishReset(deps: DiscardLiveDeps) {
+  deps.restoreSettings()
+  deps.afterReset?.()
 }

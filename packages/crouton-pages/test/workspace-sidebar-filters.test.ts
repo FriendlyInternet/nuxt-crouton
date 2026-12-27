@@ -5,9 +5,9 @@
  * empty state. Mounts the real Workspace/Sidebar.vue (with the real useReorderMode);
  * Nuxt UI / crouton-core components and the data composables are small stubs.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { Suspense, computed, defineComponent, h, readonly, ref, toRaw } from 'vue'
+import { Suspense, computed, defineComponent, h, nextTick, readonly, ref, toRaw, type Ref } from 'vue'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,6 +37,12 @@ const moveNode = vi.fn(async () => {})
 const reorderSiblings = vi.fn(async () => {})
 const refresh = vi.fn(async () => {})
 const notify = { warning: vi.fn(), add: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() }
+// #5891 usePagesUnsaved stub: `refreshUnsaved` is a different mock from the list's `refresh`
+const refreshUnsaved = vi.fn(async () => {})
+const unsavedList = ref<string[]>([])
+const resetTick = ref(0)
+const ghost = ref<any>(null)
+const mounted: Array<{ unmount: () => void }> = []
 let reorder: ReturnType<typeof realUseReorderMode>
 
 const page = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -55,6 +61,10 @@ beforeEach(() => {
   moveNode.mockClear()
   reorderSiblings.mockClear()
   refresh.mockClear()
+  refreshUnsaved.mockClear()
+  unsavedList.value = []
+  resetTick.value = 0
+  ghost.value = null
   Object.values(notify).forEach(fn => fn.mockClear())
   treeMounts = 0
   // the real useReorderMode leans on Nuxt's auto-imported vue helpers
@@ -67,7 +77,12 @@ beforeEach(() => {
   }))
   vi.stubGlobal('useI18n', () => ({ locale: ref('nl'), locales: ref([{ code: 'nl' }, { code: 'fr' }]) }))
   vi.stubGlobal('useLocalizedSlug', () => ({ getSlugForLocale: () => '' }))
-  vi.stubGlobal('useGhostPage', () => ({ ghost: ref(null) }))
+  vi.stubGlobal('useGhostPage', () => ({ ghost }))
+  vi.stubGlobal('usePagesUnsaved', () => ({
+    unsavedIds: computed(() => new Set(unsavedList.value)),
+    resetTick,
+    refresh: refreshUnsaved
+  }))
   vi.stubGlobal('useTreeDrag', () => ({ setExpanded: vi.fn() }))
   vi.stubGlobal('useCollectionQuery', async () => ({ items: pagesList, pending: ref(false), refresh }))
   vi.stubGlobal('useTreeMutation', () => ({ moveNode, reorderSiblings }))
@@ -124,7 +139,7 @@ const CroutonFilterButton = defineComponent({
 })
 let treeMounts = 0
 const renderNodes = (items: any[]): any[] => items.map(i =>
-  h('div', { 'data-node': i.id }, renderNodes(i.children ?? [])))
+  h('div', { 'data-node': i.id, 'data-unsaved': i._unsavedText ? '' : undefined }, renderNodes(i.children ?? [])))
 const CroutonTreeView = defineComponent({
   name: 'CroutonTreeView',
   props: { items: { type: Array, default: () => [] } },
@@ -135,19 +150,28 @@ const CroutonTreeView = defineComponent({
   }
 })
 
-async function mountSidebar() {
-  const Host = defineComponent({ render: () => h(Suspense, null, { default: () => h(Sidebar) }) })
+// #5891: renders the archived section's body too (the plain stub shows only the default slot)
+const UAccordionOpen = defineComponent({
+  name: 'UAccordion',
+  setup: (_p, { slots }) => () => h('div', { 'data-accordion': '' }, [slots.default?.(), slots['archived-body']?.()])
+})
+
+async function mountSidebar(selected?: Ref<string | null>, opts: { openAccordion?: boolean } = {}) {
+  const Host = defineComponent({
+    render: () => h(Suspense, null, { default: () => h(Sidebar, { modelValue: selected?.value ?? null }) })
+  })
   const wrapper = mount(Host, {
     global: {
       components: {
         UIcon, UButton, UInput, USelect, UCheckboxGroup, CroutonFilterButton, CroutonTreeView,
         UTooltip: passthrough('UTooltip', 'span'),
         USkeleton: passthrough('USkeleton'),
-        UAccordion: passthrough('UAccordion'),
+        UAccordion: opts.openAccordion ? UAccordionOpen : passthrough('UAccordion'),
         UBadge: passthrough('UBadge', 'span')
       }
     }
   })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -293,5 +317,58 @@ describe('#5242 empty states', () => {
     expect(w.find('[data-pages-empty]').text()).toContain('pages.empty')
     expect(w.find('[data-create-first]').exists()).toBe(true)
     expect(w.find('[data-filter-empty]').exists()).toBe(false)
+  })
+})
+
+describe('#5891 pages with unsaved live text', () => {
+  // earlier tests leave their Sidebars mounted on the same shared refs; start from none
+  beforeEach(() => { mounted.splice(0).forEach(w => w.unmount()) })
+  afterEach(() => { vi.useRealTimers() })
+
+  // covers: T8
+  it('asks once on mount, then once per 1.5 s burst of page/selection/reset changes, never reloading the list', async () => {
+    pagesList.value = [page('a'), page('b')]
+    const selected = ref<string | null>(null)
+    await mountSidebar(selected)
+    expect(refreshUnsaved).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+
+    // timers faked after mount: the debounce timer starts only on a change
+    vi.useFakeTimers()
+    pagesList.value = [...pagesList.value, page('c')]
+    await nextTick()
+    vi.advanceTimersByTime(500)
+    selected.value = 'a'
+    await nextTick()
+    vi.advanceTimersByTime(500)
+    resetTick.value++
+    await nextTick()
+
+    vi.advanceTimersByTime(1499)
+    expect(refreshUnsaved).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(refreshUnsaved).toHaveBeenCalledTimes(2)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  // covers: T8
+  it('flags exactly the named rows, live and archived, also in search results — never the ghost, never the page data', async () => {
+    pagesList.value = [page('a'), page('b'), page('x', { status: 'archived' })]
+    ghost.value = { id: '__ghost__', parentId: null, title: 'New', slug: '', status: 'draft', order: Infinity, _ghost: true }
+    unsavedList.value = ['a', 'x', '__ghost__']
+    const w = await mountSidebar(undefined, { openAccordion: true })
+
+    expect(w.find('[data-node="a"][data-unsaved]').exists()).toBe(true)
+    expect(w.find('[data-node="x"][data-unsaved]').exists()).toBe(true)
+    expect(w.find('[data-node="b"][data-unsaved]').exists()).toBe(false)
+    expect(w.find('[data-node="__ghost__"]').exists()).toBe(true)
+    expect(w.find('[data-node="__ghost__"][data-unsaved]').exists()).toBe(false)
+
+    w.findComponent(UInput).vm.$emit('update:modelValue', 'a')
+    await flushPromises()
+    expect(w.find('[data-node="a"][data-unsaved]').exists()).toBe(true)
+
+    expect(pagesList.value[0]._unsavedText).toBeUndefined()
+    expect(pagesList.value[2]._unsavedText).toBeUndefined()
   })
 })

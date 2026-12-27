@@ -11,7 +11,8 @@
  *   @create="handleCreate"
  * />
  */
-import { ref, computed, watch, type Component } from 'vue'
+import { ref, computed, watch, onMounted, type Component } from 'vue'
+import { watchDebounced } from '@vueuse/core'
 import CroutonPagesCardDirect from '../Card.vue'
 import { defaultPageFilters, countActivePageFilters, countPagesByValue, matchesPageFilters, type PageFilters } from '../../utils/page-filters'
 import { comparePageOrder } from '../../utils/page-order'
@@ -93,6 +94,15 @@ watch(ghostPage, (ghost) => {
 
 // Fetch pages data
 const { items: pages, pending, refresh } = await useCollectionQuery('pagesPages') as any
+
+// Pages with unsaved live text (#5891). `refreshUnsaved` only asks the server which pages
+// differ from their last save; it never reloads the list (that is `refresh`).
+const { unsavedIds, resetTick, refresh: refreshUnsaved } = usePagesUnsaved()
+onMounted(() => { refreshUnsaved() })
+// 1.5 s: the co-editing service writes a room 1 s after the last edit
+watchDebounced([pages, () => props.modelValue, resetTick], () => { refreshUnsaved() }, { debounce: 1500 })
+// A copy with `_unsavedText` for a page the server named; never the ghost row, never a mutation
+const withUnsaved = (p: any) => (p._ghost || !unsavedIds.value.has(p.id)) ? p : { ...p, _unsavedText: true }
 
 // Per-option counts (#5242): from the server list, never narrowed by other filters
 const pageCounts = computed(() => countPagesByValue(pages.value ?? []))
@@ -217,6 +227,7 @@ const archivedTree = computed(() => {
       items = [...items, ghostPage.value!]
     }
   }
+  items = items.map(withUnsaved)
   if (searchQuery.value.trim()) {
     return items.map((p: any) => ({ ...p, children: [] }))
   }
@@ -248,6 +259,7 @@ const pageTree = computed(() => {
       items = [...items, ghostPage.value]
     }
   }
+  items = items.map(withUnsaved)
 
   // When searching, show flat list (no hierarchy)
   if (searchQuery.value.trim()) {

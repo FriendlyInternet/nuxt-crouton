@@ -31,7 +31,8 @@ function deps(post: () => Promise<unknown>, s: Schema | null = schema) {
   const calls: string[] = []
   const setContentJson = vi.fn((_l: string, _d: unknown, _f: boolean) => { calls.push('setContentJson') })
   const restoreSettings = vi.fn(() => { calls.push('restoreSettings') })
-  return { calls, setContentJson, restoreSettings, deps: { locale: 'en', post, schema: () => s, setContentJson, restoreSettings } }
+  const afterReset = vi.fn()
+  return { calls, setContentJson, restoreSettings, afterReset, deps: { locale: 'en', post, schema: () => s, setContentJson, restoreSettings, afterReset } }
 }
 
 describe('discardLiveContent — nothing changes when the text can\'t come back (#5697 T3)', () => {
@@ -88,6 +89,38 @@ describe('discardLiveContent — the stored text comes back (#5697 T4)', () => {
     expect(await discardLiveContent(d.deps)).toBe('done')
     expect(d.setContentJson).not.toHaveBeenCalled()
     expect(d.restoreSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('discardLiveContent — afterReset only when the reset is done (#5891)', () => {
+  // covers: T10
+  it('200 → afterReset called once, after the settings', async () => {
+    const d = deps(() => Promise.resolve({ data: { pageId: 'P', locale: 'en' }, error: null }))
+    expect(await discardLiveContent(d.deps)).toBe('done')
+    expect(d.afterReset).toHaveBeenCalledTimes(1)
+    expect(d.afterReset.mock.invocationCallOrder[0]!).toBeGreaterThan(d.restoreSettings.mock.invocationCallOrder[0]!)
+  })
+
+  // covers: T10
+  it('409 with a newer HTML → afterReset called once', async () => {
+    const d = deps(() => Promise.reject(refused('<p>Newer text</p>')))
+    expect(await discardLiveContent(d.deps)).toBe('done')
+    expect(d.afterReset).toHaveBeenCalledTimes(1)
+  })
+
+  // covers: T10
+  it('409 with text that can\'t be converted → afterReset not called', async () => {
+    const d = deps(() => Promise.reject(refused('<video src="a.mp4"></video>')))
+    expect(await discardLiveContent(d.deps)).toBe('failed')
+    expect(d.afterReset).not.toHaveBeenCalled()
+  })
+
+  // covers: T10
+  it('503 → afterReset not called', async () => {
+    const err = Object.assign(new Error('down'), { status: 503 })
+    const d = deps(() => Promise.reject(err))
+    expect(await discardLiveContent(d.deps)).toBe('failed')
+    expect(d.afterReset).not.toHaveBeenCalled()
   })
 })
 
