@@ -25,7 +25,7 @@ vi.mock('@nuxt/kit', () => ({
   getLayerDirectories: () => kit.roots.map(root => ({ root }))
 }))
 
-import moduleDef, { findLayerPackage, DISCARD_LIVE_ROUTE } from '../server-collab/module'
+import moduleDef, { findLayerPackage, DISCARD_LIVE_ROUTE, PAGES_UNSAVED_ROUTE } from '../server-collab/module'
 
 const base = mkdtempSync(join(tmpdir(), 'discard-live-'))
 function root(name: string, pkg?: string): string {
@@ -58,17 +58,26 @@ describe('discard-live module setup (#4743 T6)', () => {
   beforeEach(() => { kit.handlers = []; kit.imports = [] })
   const setup = () => (moduleDef as any).setup({}, {})
 
-  it('registers the POST route once when crouton-collab is a layer', () => {
+  it('registers both routes once when crouton-collab is a layer (#5863 T3)', () => {
     kit.roots = [app, pages, collab]
     setup()
-    expect(kit.handlers).toEqual([{ route: DISCARD_LIVE_ROUTE, method: 'post', handler: '/resolved/discard-live.post' }])
+    expect(kit.handlers).toEqual([
+      { route: DISCARD_LIVE_ROUTE, method: 'post', handler: '/resolved/discard-live.post' },
+      { route: PAGES_UNSAVED_ROUTE, method: 'get', handler: '/resolved/pages-unsaved.get' }
+    ])
     expect(DISCARD_LIVE_ROUTE).toBe('/api/teams/:id/pages/:pageId/discard-live')
+    expect(PAGES_UNSAVED_ROUTE).toBe('/api/teams/:id/pages-unsaved')
   })
 
-  it('adds tiptapToYFragment as a server auto-import from the collab layer root', () => {
+  it('adds the tiptap-yjs helpers as server auto-imports from the collab layer root', () => {
     kit.roots = [app, pages, collab]
     setup()
-    expect(kit.imports).toEqual([{ name: 'tiptapToYFragment', from: join(collab, 'shared/tiptap-yjs') }])
+    const from = join(collab, 'shared/tiptap-yjs')
+    expect(kit.imports).toEqual([
+      { name: 'tiptapToYFragment', from },
+      { name: 'yFragmentToTiptap', from },
+      { name: 'hasFragmentContent', from }
+    ])
   })
 
   it('registers nothing without crouton-collab (kassa)', () => {
