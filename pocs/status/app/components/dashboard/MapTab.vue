@@ -114,6 +114,7 @@ watch(() => props.inbox, (after, before) => {
           @node-click="onNodeClick"
         />
         <UButton icon="i-lucide-locate-fixed" label="First column" color="neutral" variant="solid" size="sm" class="absolute bottom-3 left-3 z-10" @click="firstColumn" />
+        <!-- runtime-cost-ok: the key is the tapped card's id; a different card must rebuild the open panel from scratch (one panel at a time) -->
         <DashboardMapOpenCard
           v-if="open"
           :key="open.id"
