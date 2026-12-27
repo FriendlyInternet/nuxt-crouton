@@ -35,6 +35,23 @@ That code is the **only** thing anyone types on the box. Everything else — whi
 organization, which event, the device's token and its own secret — comes back
 from the claim and is written to `/etc/fanfare/device.env` (root-only, `0600`).
 
+### What a paired till does by itself
+
+Once paired, the till needs nothing else on the box:
+
+- It **pulls** the event, products, categories, locations and printers from the
+  online kassa, and its team (only the team's id, name and slug).
+- It **pushes** its orders to the online kassa whenever it is online.
+- Everything is **managed online**: change the menu there, not on the till.
+- Helpers log in on the till with the **event's PIN**. Nobody can create an
+  account on the till (sign-up is invite-only), and no account, password or team
+  member is ever sent to it.
+
+The installer switches this on in the service unit (`CROUTON_SALES_CLOUD_SYNC`,
+`CROUTON_SALES_CLOUD_SYNC_URL` from the `FANFARE_API_URL` in `device.env`, and
+`NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite`). A value you add by hand in
+`/etc/fanfare/fanfare.env` wins over the unit's.
+
 ### Preview without touching anything
 
 ```bash
@@ -78,7 +95,10 @@ with an unplugged printer should still boot so it can be fixed on site.
 
 Re-run the same command. The bundle is replaced, the device identity is left
 alone (`--reclaim` to re-pair), and the previous build stays at
-`/opt/fanfare/output.old` for a manual rollback.
+`/opt/fanfare/output.old` for a manual rollback. It also rewrites the service
+unit, so a till paired before cloud sync was switched on by the installer gets
+it now. To give a till to another team, see
+[Moving a till to another team](#moving-a-till-to-another-team).
 
 Data lives in `/opt/fanfare/.data` (outside `output`, so an update keeps it).
 On start the service applies new database migrations first
@@ -86,6 +106,26 @@ On start the service applies new database migrations first
 `output.old` does **not** undo them. A release without `migrate.mjs` is too old
 for this installer, which stops and says so. The installer needs Node.js 22 or
 newer and installs it when missing.
+
+## Moving a till to another team
+
+A till belongs to one team. Paired to another team while it still holds the old
+one, it syncs nothing and logs once per start:
+
+```
+[crouton-sales] this till belongs to team "<old>" but is paired to "<new>" — nothing is synced. See apps/kassa/deploy/README.md, "Moving a till to another team".
+```
+
+Move it in this order:
+
+1. Connect the till and check online that its last orders arrived.
+2. Stop the service: `sudo systemctl stop fanfare`.
+3. Move `/opt/fanfare/.data` away (e.g. `sudo mv /opt/fanfare/.data /opt/fanfare/.data.old`).
+4. Run the installer with `--reclaim` and the new team's pairing code.
+
+Why this order: orders that were not sent before step 4 can't be sent any more,
+and pairing without step 3 marks them as sent while they never arrived (they
+stay only in the moved database).
 
 ## Publishing a bundle
 
@@ -105,7 +145,7 @@ installer verifies.
 /opt/fanfare/output.old/      previous bundle (rollback)
 /opt/fanfare/.data/           database (db/sqlite.db), uploads (blob), kv — kept across updates
 /opt/fanfare/BUNDLE.json      tag + commit + build time
-/etc/fanfare/fanfare.env      port, auth secret            (0600)
+/etc/fanfare/fanfare.env      port, auth secret            (0600; a value set here wins over the unit's)
 /etc/fanfare/device.env       org, event, token, secret    (0600)
 /etc/systemd/system/fanfare.service
 ```

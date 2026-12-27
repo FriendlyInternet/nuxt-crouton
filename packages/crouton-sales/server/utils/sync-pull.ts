@@ -23,8 +23,15 @@
  *
  * Time: a row the till applies is stored with `updatedAt = cloudTime - offset`,
  * so correcting it by the offset later gives back exactly the cloud's time.
+ *
+ * Team (#5900): the pull reply also carries the paired team as
+ * `team: { id, name, slug }` (`loadPullTeam`). It goes one way only and only
+ * those three columns: the till keeps it as its one `organization` row
+ * (`ensureTillTeam`, written only when missing or changed) so a helper's PIN
+ * login finds the team. A till that already holds another team's organization
+ * applies nothing, keeps its cursor and logs one error per start.
  */
-import { and, asc, eq, gte, isNull } from 'drizzle-orm'
+import { and, asc, eq, gte, isNull, ne } from 'drizzle-orm'
 import { CONFIG_ENTITY_TYPES, type ConfigEntityType } from './config-capture'
 import { correctTimestamp, resolveConflict, type ConfigVersion, type ConflictReason } from './config-conflict'
 import { syncAuthHeaders, type PushOptions } from './cloud-sync-pusher'
@@ -55,7 +62,52 @@ export interface PullReply {
   skip: number
   hasMore: boolean
   serverNow: number
+  /** The paired device's team (#5900); absent from an online kassa that predates it. */
+  team?: PullTeam
 }
+
+/** The only team data that reaches a till. */
+export interface PullTeam {
+  id: string
+  name: string
+  slug: string
+}
+
+async function loadOrganization() {
+  return (await import('@fyit/crouton-auth/server/database/schema/auth')).organization
+}
+
+/** Cloud side: the team's id, name and slug, or null when unknown. */
+export async function loadPullTeam(db: any, teamId: string, organizationTable?: any): Promise<PullTeam | null> {
+  const org = organizationTable ?? await loadOrganization()
+  const [row] = await db.select({ id: org.id, name: org.name, slug: org.slug })
+    .from(org).where(eq(org.id, teamId)).limit(1)
+  return row ? { id: row.id, name: row.name, slug: row.slug } : null
+}
+
+/**
+ * Till side: keep the paired team as the till's one organization row.
+ * Writes only when the row is missing or its name/slug changed. Returns
+ * 'mismatch' (and writes nothing) when the till holds another organization.
+ */
+export async function ensureTillTeam(db: any, team: PullTeam, organizationTable?: any): Promise<{ status: 'ok' } | { status: 'mismatch', local: { id: string, name: string } }> {
+  const org = organizationTable ?? await loadOrganization()
+  const [other] = await db.select({ id: org.id, name: org.name }).from(org).where(ne(org.id, team.id)).limit(1)
+  if (other) return { status: 'mismatch', local: { id: other.id, name: other.name } }
+  await writeTeamRow(db, org, team)
+  return { status: 'ok' }
+}
+
+/** Insert the team row when missing, update it when name/slug changed, else write nothing. */
+async function writeTeamRow(db: any, org: any, team: PullTeam): Promise<void> {
+  const [row] = await db.select({ name: org.name, slug: org.slug }).from(org).where(eq(org.id, team.id)).limit(1)
+  const values = { name: team.name, slug: team.slug }
+  if (!row) await db.insert(org).values({ id: team.id, ...values })
+  else if (!sameContent(row, values)) await db.update(org).set(values).where(eq(org.id, team.id))
+}
+
+/** Mismatches already logged in this process (`<local id>-><remote id>`). */
+const loggedMismatches = new Set<string>()
 
 const toMs = (v: unknown): number | null => {
   if (v == null) return null
@@ -274,6 +326,8 @@ export interface PullOptions extends PushOptions {
   outbox?: any
   /** Injectable for tests; the cursor table. */
   pullState?: any
+  /** Injectable for tests; crouton-auth's organization table. */
+  organization?: any
   /** Injectable HTTP client for tests. */
   pullFetcher?: (url: string, init: Record<string, unknown>) => Promise<PullReply>
 }
@@ -321,6 +375,18 @@ export async function pullConfigChanges(db: any, opts: PullOptions = {}): Promis
       retry: 0,
     })
     updateClockOffset(reply?.serverNow, sentAt, Date.now())
+    if (reply?.team) {
+      const team = await ensureTillTeam(db, reply.team, opts.organization)
+      if (team.status === 'mismatch') {
+        const key = `${team.local.id}->${reply.team.id}`
+        if (!loggedMismatches.has(key)) {
+          loggedMismatches.add(key)
+          console.error(`[crouton-sales] this till belongs to team "${team.local.name}" but is paired to "${reply.team.name}" — nothing is synced. See apps/kassa/deploy/README.md, "Moving a till to another team".`)
+        }
+        // Apply nothing and keep the cursor.
+        break
+      }
+    }
     const changes = Array.isArray(reply?.changes) ? reply.changes : []
     const res = await applyPulledChanges(db, changes, {
       teamId: opts.teamId, deviceId, tables: opts.tables, tombstones: opts.tombstones, outbox: opts.outbox,
