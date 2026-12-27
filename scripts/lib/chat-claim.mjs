@@ -11,8 +11,7 @@
  *   - a claim is a hidden marker comment on the issue; the newest claim/release wins;
  *   - a claim is void when the issue is closed or the chat said nothing there for 24 h;
  *   - the guard refuses `work-this`, removing `status:blocked`, and `**Worker:**` comments on a
- *     ticket another live chat claimed (directly or through its parent epic), and `work-this`
- *     on a ticket whose `Blocked-by:` issue is still open;
+ *     ticket another live chat claimed (directly or through its parent epic);
  *   - the `adopt` check (#4517) refuses putting a ticket under an epic (`gh issue edit --parent`,
  *     `--add-sub-issue`, REST `sub_issues`, GraphQL `addSubIssue`, MCP `sub_issue_write`) when
  *     the ticket is already being built (`work-this` / `plan:approved` / `status:blocked`, or an
@@ -555,19 +554,14 @@ const who = (c) => `${c.chat}${c.name ? ` (${c.name})` : ''}`
  * action        — one item from detectGuardedActions (with `ticket` set when a PR was mapped)
  * myChat        — this chat's short id ('' when unknown)
  * claims        — [{ issue, claim }] from the ticket up its parent chain (nearest first)
- * openBlockers  — numbers from the ticket's `Blocked-by:` that are still open
  * → { allow, reason }
  */
-export function decideClaimGuard({ action, myChat = '', claims = [], openBlockers = [] } = {}) {
+export function decideClaimGuard({ action, myChat = '', claims = [] } = {}) {
   if (!action) return { allow: true, reason: '' }
   if (action.unresolved) {
-    return { allow: false, reason: `Blocked: can't tell which ticket this targets (${action.unresolved}) — run one command per ticket with its number written out, so each is checked against claims and Blocked-by` }
+    return { allow: false, reason: `Blocked: can't tell which ticket this targets (${action.unresolved}) — run one command per ticket with its number written out, so each is checked against claims` }
   }
   const ticket = action.ticket ?? action.number
-  if (action.kind === 'add-work-this' && openBlockers.length) {
-    const list = openBlockers.map(n => `#${n}`).join(', ')
-    return { allow: false, reason: `Blocked: #${ticket} waits on ${list} (open) — start it once that lands` }
-  }
   const nearest = claims.find(c => c && c.claim)
   if (!nearest || (myChat && nearest.claim.chat === String(myChat).toLowerCase())) return { allow: true, reason: '' }
   const via = nearest.issue !== ticket ? ` via epic #${nearest.issue}` : ''

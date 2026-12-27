@@ -86,6 +86,19 @@ test('formatNote: marker + provenance; only the ask mentions the owner', () => {
   assert.match(ask, /\n@\S+ ❓ #10 was closed as not planned\. Still go ahead\? To go ahead: delete the `Blocked-by: #10` line to go ahead, then add `work-this` again\./)
 })
 
+// ── #5828: a waiting epic with sub-tickets is never released (wave-gate `already-split`) ──
+// covers: T3
+test('formatNote: a waiting epic with sub-tickets says it does not start by itself', () => {
+  const one = formatNote({ action: 'wait', reason: 'blockers-open', whatMustChange: '#10 close', subIssues: 3 })
+  assert.match(one, /^<!-- can-start:blockers-open -->/)
+  assert.ok(one.includes('Not starting yet: waits until #10 closes. This one does not start by itself; add `work-this` again then.'), one)
+  assert.doesNotMatch(one, /starts by itself then/)
+  const two = formatNote({ action: 'wait', reason: 'blockers-open', whatMustChange: '#10, #11 close', subIssues: 3 })
+  assert.ok(two.includes('waits until #10, #11 close. This one does not start by itself'), two)
+  assert.equal(formatNote({ action: 'wait', reason: 'blockers-open', whatMustChange: '#10 close' }), formatNote(canStart({ blockers: [open(10)] })))
+  assert.match(formatNote(canStart({ blockers: [open(10)] })), /Not starting yet — waits until #10 close; it starts by itself then\./)
+})
+
 // ── #5805: hasYes + rule no-yes (T2) ──
 const ev = (event, login) => ({ event, label: { name: 'work-this' }, actor: { login } })
 // covers: #5805 T2
@@ -122,7 +135,7 @@ test('formatNote no-yes: marker, mentions the owner, says how to start', () => {
 })
 
 // ── runStart, the CLI core (T2) ── an in-process gh stub, like ticket-review-gate.test.mjs.
-function injected({ body = 'Blocked-by: #10', labels = ['work-this'], blockers = { 10: { state: 'open', stateReason: null } }, comments = [], throwOn = [], deleteGone = false, actor = 'pmcp' } = {}) {
+function injected({ body = 'Blocked-by: #10', labels = ['work-this'], blockers = { 10: { state: 'open', stateReason: null } }, comments = [], throwOn = [], deleteGone = false, actor = 'pmcp', subIssues = 0 } = {}) {
   const calls = []; const logs = []; const outputs = []; const posted = []
   const gh = (args) => {
     const s = args.join(' '); calls.push(args)
@@ -135,7 +148,7 @@ function injected({ body = 'Blocked-by: #10', labels = ['work-this'], blockers =
     if (s.includes('-X POST')) { posted.push(args.at(-1).replace(/^body=/, '')); return '{}' }
     if (/issues\/\d+\/comments/.test(s)) return [...comments, ...posted].map((b) => JSON.stringify({ body: b })).join('\n')
     const m = s.match(/^api repos\/o\/r\/issues\/(\d+) --jq/)
-    if (m && Number(m[1]) === 21) return JSON.stringify({ body, labels })
+    if (m && Number(m[1]) === 21) return JSON.stringify({ body, labels, subIssues })
     if (m) {
       const b = blockers[m[1]]
       if (!b) { const e = new Error('gh: Not Found (HTTP 404)'); e.stderr = 'gh: Not Found (HTTP 404)'; throw e }
@@ -158,6 +171,21 @@ test('CLI: wait takes work-this off, posts one note, writes held=true', async ()
   assert.equal(w.posted.length, 1)
   assert.match(w.posted[0], /^<!-- can-start:blockers-open -->/)
   assert.deepEqual(w.outputs, ['held=true'])
+})
+// covers: T4
+test('CLI: a waiting epic with sub-tickets gets the does-not-start-by-itself note; a plain ticket the usual one', async () => {
+  const epic = injected({ subIssues: 3 })
+  const r = await runStart('21', epic.deps)
+  assert.equal(r.action, 'wait')
+  assert.equal(deletes(epic.calls).length, 1)
+  assert.equal(epic.posted.length, 1)
+  assert.match(epic.posted[0], /^<!-- can-start:blockers-open -->/)
+  assert.ok(epic.posted[0].includes('waits until #10 closes. This one does not start by itself; add `work-this` again then.'), epic.posted[0])
+  assert.deepEqual(epic.outputs, ['held=true'])
+  const plain = injected()
+  await runStart('21', plain.deps)
+  assert.equal(plain.posted.length, 1)
+  assert.match(plain.posted[0], /waits until #10 close; it starts by itself then\./)
 })
 // covers: T2
 test('CLI: a repeat run with the same newest note posts nothing new', async () => {

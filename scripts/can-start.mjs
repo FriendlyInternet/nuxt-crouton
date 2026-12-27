@@ -18,6 +18,8 @@
 // A `missing` blocker (404) never holds: an issue nobody can read must not park a ticket forever.
 // `status:blocked` is NOT checked on the `work-this` path: holds add it mid-run and several flows
 // re-add `work-this` while it is still on (#5203 "Considered & rejected").
+// A waiting epic that already has sub-tickets gets a note that it does not start by itself
+// (`already-split` in wave-gate, #5828).
 //
 // CLI: on wait/ask it takes `work-this` off (so the release can add it back and fire a fresh event),
 // posts one note (skipped when the newest comment is the same note) and writes held=true to
@@ -101,6 +103,10 @@ export function formatNote(decision) {
     text = `⏸️ Parked — this ticket does not start while it has \`parked\`. To let it go: ${d.whatMustChange}.`
   } else if (d.reason === 'on-hold') {
     text = `⏸️ On hold — this ticket does not start while it has \`status:blocked\`. To let it go: ${d.whatMustChange}.`
+  } else if (d.reason === 'blockers-open' && d.subIssues > 0) {
+    const refs = String(d.whatMustChange || '').match(/#\d+/g) || []
+    const which = refs.join(', ')
+    text = `⏸️ Not starting yet: waits until ${which} ${refs.length > 1 ? 'close' : 'closes'}. This one does not start by itself; add \`work-this\` again then.`
   } else {
     text = `⏸️ Not starting yet — waits until ${d.whatMustChange}; it starts by itself then.`
   }
@@ -127,10 +133,11 @@ export function readBlockers(gh, repo, body) {
 
 /** Decide for issue n. → the canStart decision. Throws on any read error (the caller fails open). */
 function decide(gh, repo, n) {
-  const raw = JSON.parse(gh(['api', `repos/${repo}/issues/${n}`, '--jq', '{body, labels: [.labels[].name]}']))
+  const raw = JSON.parse(gh(['api', `repos/${repo}/issues/${n}`, '--jq', '{body, labels: [.labels[].name], subIssues: (.sub_issues_summary.total // 0)}']))
   const body = raw.body || ''
   const blockers = readBlockers(gh, repo, body)
-  return canStart({ labels: raw.labels, body, blockers, path: 'start' })
+  const d = canStart({ labels: raw.labels, body, blockers, path: 'start' })
+  return d.reason === 'blockers-open' ? { ...d, subIssues: Number(raw.subIssues) || 0 } : d
 }
 
 /** Take `work-this` off. → true when this run took it, false when another run already had (404). */

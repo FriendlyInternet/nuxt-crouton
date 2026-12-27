@@ -7,7 +7,6 @@
 // drives (`node scripts/claim.mjs claim <n>`); this hook refuses, for a ticket another live chat
 // claimed (directly or through its parent epic) — every ticket in every part of the command, #4521:
 //   - adding `work-this`, removing `status:blocked`, and a `**Worker:**` comment on its PR;
-// for any chat, adding `work-this` to a ticket whose `Blocked-by:` issue is still open;
 // and (#4517) putting a ticket under an epic (`--parent`, `--add-sub-issue`, REST `sub_issues`,
 // GraphQL `addSubIssue`, MCP `sub_issue_write`) when it is already being built — `work-this`,
 // `plan:approved`, `status:blocked` or an open `work-<n>` PR — unless this chat holds its claim.
@@ -25,7 +24,6 @@ import {
   hasWorkerLine, issueNodeId, shortChatId, ticketFromPr,
 } from '../../scripts/lib/chat-claim.mjs'
 import { claimChain, confirmedColor, loadFacts, noColorHint } from '../../scripts/claim.mjs'
-import { parseBlockers } from '../../scripts/wave-gate.mjs'
 
 /** A `--body-file` comment counts only when the file has a **Worker:** line. */
 function labelActionOf(action) {
@@ -49,11 +47,8 @@ function labelReason(facts, action, myChat) {
   }
   const issue = facts.issue(ticket)
   if (!confirmLabelChange(action, issue.labels)) return ''
-  const openBlockers = action.kind === 'add-work-this'
-    ? parseBlockers(issue.body).filter(b => String(facts.issue(b).state).toLowerCase() === 'open')
-    : []
   const claims = claimChain(facts, ticket, issue)
-  const verdict = decideClaimGuard({ action: { ...action, ticket }, myChat, claims, openBlockers })
+  const verdict = decideClaimGuard({ action: { ...action, ticket }, myChat, claims })
   return verdict.allow ? '' : verdict.reason
 }
 
