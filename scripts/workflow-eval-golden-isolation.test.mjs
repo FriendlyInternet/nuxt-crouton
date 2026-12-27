@@ -1,22 +1,27 @@
 // The model in eval-golden.yml must never share a job with a write token, and the verdict must come
 // from a job that runs no model (#5758, the same rule as workflow-model-isolation.test.mjs, #3068).
 //
-// The `work` job runs `pi --print --approve`, which gives the model a shell: it can rewrite any file
-// in its checkout. So that job holds no write scope, no token and no saved git credentials, and runs
-// on the plain runner (no container: Claude Code refuses bypassPermissions as root). `score` and
-// `summary` — the jobs that decide PASS — run no model and see no model secret.
+// The model's job runs `pi --print --approve`, which gives the model a shell: it can rewrite any file
+// in its checkout and read anything on the runner, its memory included. So that job lives in its own
+// file, eval-golden-work.yml, which accepts exactly ONE secret (MODEL_KEY) picked by the caller from
+// the candidate (#5838); it holds no write scope, no token and no saved git credentials, and runs on
+// the plain runner (no container: Claude Code refuses bypassPermissions as root). Nothing it produces
+// is uploaded unless the assert step found no key value in it. `score` and `summary` — the jobs that
+// decide PASS — run no model and see no model secret.
 // Dependency-free (no YAML parser), like workflow-model-isolation.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const text = readFileSync('.github/workflows/eval-golden.yml', 'utf8')
+const workText = readFileSync('.github/workflows/eval-golden-work.yml', 'utf8')
+const WORK_FILE = './.github/workflows/eval-golden-work.yml'
 
 /** @returns {Record<string,string>} job id → its raw text (2-space job headers under `jobs:`). */
-function jobs() {
+function jobs(src) {
   const out = {}
   let id = null
-  const lines = text.split('\n')
+  const lines = src.split('\n')
   for (const line of lines.slice(lines.findIndex(l => /^jobs:\s*$/.test(l)) + 1)) {
     const h = line.match(/^  ([A-Za-z0-9_-]+):\s*$/)
     if (h) { id = h[1]; out[id] = ''; continue }
@@ -25,13 +30,27 @@ function jobs() {
   return out
 }
 
-const all = jobs()
+/** Steps of one job body (6-space `- ` step starts). */
+const stepsOf = body => body.split(/\n(?=      - )/).slice(1)
+const nameOf = step => (step.match(/^\s*- name:\s*(.+?)\s*$/m) || [])[1] || ''
+const ifOf = step => ((step.match(/^\s*if:\s*(.+?)\s*$/m) || [])[1] || '')
+/** Non-comment lines only, so a comment that names a secret is not a reference. */
+const code = src => src.split('\n').filter(l => !/^\s*#/.test(l)).join('\n')
+
+const all = jobs(text)
+const work = jobs(workText)
 const runsModel = body => /\bpi --print\b/.test(body)
 const checkouts = body => body.match(/actions\/checkout@[\s\S]*?(?=\n      - |\n\S|$)/g) || []
 
-test('the four jobs exist and exactly one runs the model', () => {
+// covers: T3
+test('the four jobs exist; work calls eval-golden-work.yml, the only file that runs the model', () => {
   assert.deepEqual(Object.keys(all), ['plan', 'work', 'score', 'summary'])
-  assert.deepEqual(Object.entries(all).filter(([, b]) => runsModel(b)).map(([id]) => id), ['work'])
+  assert.match(all.work, new RegExp(`\\n    uses: ${WORK_FILE.replace(/[./]/g, '\\$&')}\\n`))
+  assert.doesNotMatch(all.work, /\n    (steps|runs-on|env|container):/, 'a calling job has no steps of its own')
+  assert.deepEqual(Object.entries(all).filter(([, b]) => runsModel(b)).map(([id]) => id), [])
+  assert.deepEqual(Object.keys(work), ['work'])
+  assert.ok(runsModel(work.work), 'eval-golden-work.yml runs pi --print')
+  assert.equal((code(text + workText).match(/\bpi --print\b/g) || []).length, 1, 'exactly one pi --print across the two files')
 })
 
 test('manual only, read-only at the top', () => {
@@ -42,8 +61,45 @@ test('manual only, read-only at the top', () => {
   assert.doesNotMatch(text, /:\s*write\b/)
 })
 
+// covers: T3
+test('eval-golden-work.yml is only ever called, read-only, and declares exactly one secret', () => {
+  const on = workText.slice(workText.indexOf('\non:'), workText.indexOf('\npermissions:'))
+  assert.match(on, /\n  workflow_call:\n/)
+  assert.doesNotMatch(on, /\n  (workflow_dispatch|schedule|push|pull_request|pull_request_target|issues|issue_comment|workflow_run):/)
+  assert.match(workText, /\npermissions:\n  contents: read\n/)
+  assert.doesNotMatch(workText, /:\s*write\b/)
+  const secrets = on.match(/\n {4}secrets:\n((?: {6,}.*\n?)+)/)
+  assert.ok(secrets, 'no secrets block under workflow_call')
+  assert.deepEqual(secrets[1].match(/^ {6}[A-Za-z0-9_]+(?=:)/gm).map(s => s.trim()), ['MODEL_KEY'])
+  assert.match(secrets[1], /required: false/)
+})
+
+// covers: T3
+test('no secret name other than MODEL_KEY in the model file, and no secrets: inherit anywhere', () => {
+  const names = [...new Set((code(workText).match(/secrets\.([A-Za-z0-9_]+)/g) || []).map(s => s.slice(8)))]
+  assert.deepEqual(names, ['MODEL_KEY'])
+  assert.doesNotMatch(code(workText), /secrets\[/)
+  for (const t of [text, workText]) assert.doesNotMatch(t, /secrets:\s*inherit/)
+})
+
+// covers: T3
+test("the caller's only secret is the candidate's key, never sent to a skipped run", () => {
+  const refs = code(all.work).match(/secrets\.[A-Za-z0-9_]+/g) || []
+  assert.equal(refs.length, 1, `work references ${refs.length} secrets`)
+  const m = all.work.match(/\n    secrets:\n      MODEL_KEY: \$\{\{ !inputs\.skip_model && needs\.plan\.outputs\.key == '([A-Z0-9_]+)' && secrets\.([A-Z0-9_]+) \|\| '' \}\}\n/)
+  assert.ok(m, 'work passes MODEL_KEY in the agreed shape')
+  assert.equal(m[1], m[2], 'the key name compared and the secret sent must be the same')
+  // and the plan job hands over the key's NAME from candidates.mjs
+  assert.match(all.plan, /\n      key: \$\{\{ steps\.model\.outputs\.key \}\}\n/)
+  assert.match(all.plan, /\n      provider: \$\{\{ steps\.model\.outputs\.provider \}\}\n/)
+  for (const k of ['task', 'run', 'candidate', 'skip_model', 'provider', 'model', 'key']) {
+    assert.match(all.work, new RegExp(`\\n      ${k}: \\$\\{\\{ `), `work does not pass ${k}`)
+  }
+})
+
+// covers: T3
 test('the model job holds no write token, keeps no git credentials and runs in no container', () => {
-  const body = all.work
+  const body = work.work
   assert.doesNotMatch(body, /:\s*write\b/, 'work has a write permission')
   assert.doesNotMatch(body, /create-github-app-token|GH_TOKEN|GITHUB_TOKEN|app-token|github\.token/, 'work can reach a token')
   assert.match(body, /\n    permissions:\n      contents: read\n/)
@@ -51,6 +107,35 @@ test('the model job holds no write token, keeps no git credentials and runs in n
   const cs = checkouts(body)
   assert.ok(cs.length > 0, 'work has no checkout?')
   for (const c of cs) assert.match(c, /persist-credentials:\s*false/, 'work checkout keeps credentials')
+})
+
+// covers: T3
+test('no upload runs unless the assert passed; scrub and assert run first, always', () => {
+  const steps = stepsOf(work.work)
+  const uploads = steps.map((s, i) => [s, i]).filter(([s]) => /uses:\s*actions\/upload-artifact@/.test(s))
+  assert.equal(uploads.length, 5, 'five uploads')
+  for (const [s] of uploads) assert.ok(ifOf(s).includes("steps.assert.outcome == 'success'"), `${nameOf(s)} is not gated on the assert`)
+  const scrub = steps.findIndex(s => nameOf(s) === 'Remove key values from what gets uploaded')
+  const check = steps.findIndex(s => /^\s*id: assert\s*$/m.test(s))
+  assert.ok(scrub >= 0 && check >= 0, `scrub=${scrub} assert=${check}`)
+  assert.equal(nameOf(steps[check]), 'Assert no upload holds a key value')
+  assert.ok(scrub < check, 'scrub before assert')
+  for (const [s, i] of uploads) assert.ok(check < i, `${nameOf(s)} comes before the assert`)
+  for (const i of [scrub, check]) assert.equal(ifOf(steps[i]), 'always()', `${nameOf(steps[i])} must run always()`)
+  assert.match(steps[scrub], /scrub-upload\.mjs" scrub /)
+  assert.match(steps[check], /scrub-upload\.mjs" assert --key-expected "\$KEY_EXPECTED"/)
+  for (const p of ['writeups/reports/golden-reports-only.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out']) {
+    assert.ok(steps[scrub].includes(p) && steps[check].includes(p), `${p} is not scrubbed and asserted`)
+  }
+  assert.ok(steps[check].includes('pi-session-out'), 'the session record is not asserted')
+  const stash = steps.findIndex(s => nameOf(s) === 'Stash the helper scripts')
+  const install = steps.findIndex(s => nameOf(s) === 'Install dependencies')
+  assert.ok(stash >= 0 && install >= 0 && stash < install, `stash=${stash} install=${install}`)
+  // row.json and the session record exist before they are scrubbed / asserted
+  for (const n of ['Write row.json', 'Redact pi session record', 'Drop installed packages from the scaffold']) {
+    const i = steps.findIndex(s => nameOf(s) === n)
+    assert.ok(i >= 0 && i < scrub, `${n} must come before the scrub`)
+  }
 })
 
 test('score and summary run no model and see no model secret', () => {
@@ -64,7 +149,7 @@ test('score and summary run no model and see no model secret', () => {
 
 test('the verdict comes from run.mjs in score, never from the work job', () => {
   assert.match(all.score, /scripts\/eval-golden\/run\.mjs --task "\$TASK" --dry-run/)
-  assert.doesNotMatch(all.work, /eval-golden\/run\.mjs/)
+  assert.doesNotMatch(all.work + workText, /eval-golden\/run\.mjs/)
   assert.match(all.score, /needs: \[plan, work\]/)
   assert.match(all.summary, /dispatch\.mjs summary/)
 })

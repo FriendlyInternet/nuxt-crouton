@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadCandidates, resolveCandidate } from './candidates.mjs'
+import { loadCandidates, PROVIDER_KEYS, resolveCandidate } from './candidates.mjs'
 import { VALID_TIERS } from '../resolve-pipeline-model.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -18,12 +18,22 @@ const LIST = loadCandidates()
 const cli = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', cwd: ROOT })
 
 // T1
+// covers: T1
 test('build resolves to claude-bridge + the build model from pipeline-models.json', () => {
-  assert.deepEqual(resolveCandidate(LIST, MODELS, 'build'), { id: 'build', provider: 'claude-bridge', model: MODELS.build.trim(), tier: 'build' })
+  assert.deepEqual(resolveCandidate(LIST, MODELS, 'build'), { id: 'build', provider: 'claude-bridge', model: MODELS.build.trim(), tier: 'build', key: 'CLAUDE_CODE_OAUTH_TOKEN' })
 })
 
+// covers: T1
 test('haiku-5-5 resolves to claude-bridge + claude-haiku-5-5 with no tier', () => {
-  assert.deepEqual(resolveCandidate(LIST, MODELS, 'haiku-5-5'), { id: 'haiku-5-5', provider: 'claude-bridge', model: 'claude-haiku-5-5', tier: null })
+  assert.deepEqual(resolveCandidate(LIST, MODELS, 'haiku-5-5'), { id: 'haiku-5-5', provider: 'claude-bridge', model: 'claude-haiku-5-5', tier: null, key: 'CLAUDE_CODE_OAUTH_TOKEN' })
+})
+
+// covers: T1 — a provider with no key in PROVIDER_KEYS is refused, naming the provider (#5838)
+test('a candidate whose provider has no key is refused, naming the provider', () => {
+  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'mistral', model: 'm' }], MODELS, 'x'), /provider "mistral", which has no key in PROVIDER_KEYS/)
+  assert.equal(PROVIDER_KEYS['claude-bridge'], 'CLAUDE_CODE_OAUTH_TOKEN')
+  assert.ok(Object.isFrozen(PROVIDER_KEYS))
+  for (const c of LIST) assert.ok(PROVIDER_KEYS[c.provider], `${c.id} has a provider with no key`)
 })
 
 test('every pipeline tier is a candidate and resolves', () => {
@@ -50,18 +60,19 @@ test('an entry with both model and tier, or neither, is refused', () => {
 })
 
 test('a duplicate id, a missing provider or an unknown tier is refused', () => {
-  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'p', tier: 'build' }, { id: 'x', provider: 'p', model: 'm' }], MODELS, 'x'), /duplicate/)
+  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'claude-bridge', tier: 'build' }, { id: 'x', provider: 'claude-bridge', model: 'm' }], MODELS, 'x'), /duplicate/)
   assert.throws(() => resolveCandidate([{ id: 'x', model: 'm' }], MODELS, 'x'), /no provider/)
-  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'p', tier: 'giant' }], MODELS, 'x'), /tier/)
+  assert.throws(() => resolveCandidate([{ id: 'x', provider: 'claude-bridge', tier: 'giant' }], MODELS, 'x'), /tier/)
 })
 
-test('the CLI prints provider, model and tier lines for $GITHUB_OUTPUT', () => {
+// covers: T1
+test('the CLI prints provider, model, tier and key lines for $GITHUB_OUTPUT', () => {
   const b = cli(['build'])
   assert.equal(b.status, 0, b.stderr)
-  assert.equal(b.stdout, `provider=claude-bridge\nmodel=${MODELS.build.trim()}\ntier=build\n`)
+  assert.equal(b.stdout, `provider=claude-bridge\nmodel=${MODELS.build.trim()}\ntier=build\nkey=CLAUDE_CODE_OAUTH_TOKEN\n`)
   const h = cli(['haiku-5-5'])
   assert.equal(h.status, 0, h.stderr)
-  assert.equal(h.stdout, 'provider=claude-bridge\nmodel=claude-haiku-5-5\ntier=\n')
+  assert.equal(h.stdout, 'provider=claude-bridge\nmodel=claude-haiku-5-5\ntier=\nkey=CLAUDE_CODE_OAUTH_TOKEN\n')
 })
 
 // T2 — the workflow's choice list is the candidate list, in file order.

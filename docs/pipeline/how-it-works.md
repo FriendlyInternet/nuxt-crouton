@@ -232,6 +232,7 @@ The table below is generated from the workflow files and the grouping in
 | [canary.yml](../../.github/workflows/canary.yml) | Canary rig (worker pipeline) | `workflow_dispatch` |
 | [docs-eval.yml](../../.github/workflows/docs-eval.yml) | Docs eval | `workflow_dispatch` |
 | [eval-golden.yml](../../.github/workflows/eval-golden.yml) | Model test set | `workflow_dispatch` |
+| [eval-golden-work.yml](../../.github/workflows/eval-golden-work.yml) | Model test set — the model works | `workflow_call` |
 | [epic-digest.yml](../../.github/workflows/epic-digest.yml) | epic-digest | `workflow_dispatch` |
 | [housekeeping.yml](../../.github/workflows/housekeeping.yml) | housekeeping | `workflow_dispatch` |
 | [job-watch.yml](../../.github/workflows/job-watch.yml) | Job watch | `workflow_run`, `schedule`, `workflow_dispatch` |

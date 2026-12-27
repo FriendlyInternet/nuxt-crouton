@@ -76,7 +76,9 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
    "no browser here, write the migration"). The job has a shell for the model, so it holds
    **no write scope, no app token and no saved git credentials**, and never runs in a
    container. It uploads only what the task produced, a `row.json` (seconds, token line,
-   `pi_version`, `bridge_version`) and the redacted pi session (3 days).
+   `pi_version`, `bridge_version`) and the redacted pi session (3 days). It runs in
+   `eval-golden-work.yml` and gets exactly one secret, `MODEL_KEY`. Every upload is scrubbed
+   and then checked first (see **Keys**).
 3. `score` — one per row, **no model and no secret**, on a fresh checkout. Only this job
    decides PASS, from files the model could not edit; the upload is read as data. For
    `small-crud` it copies in exactly `schemas/items.json` and **new**
@@ -105,6 +107,20 @@ The committed `.pi/settings.json` and `setup-pi`'s default stay on pi 1.5.0 with
 `pi-claude-bridge@0.9.3` for the pipeline (`pi-pin.test.mjs` checks both, and that no other
 workflow rewrites the settings). The bridge version in `row.json` is read from what pi
 installed under `.pi/npm` (`bridge-pin.mjs installed`), not from the config.
+
+**Keys** (#5838). The model's job gets **one key per run**: `candidates.mjs` maps the
+candidate's provider to the name of the one secret it needs (`PROVIDER_KEYS`; a provider not
+listed is refused), and `eval-golden.yml` passes only that secret, as `MODEL_KEY`, to
+`eval-golden-work.yml`, which declares no other. A run with `skip_model` is sent no key at all.
+Why: GitHub warns that a secret a job references can be read from that runner's memory, and
+the model has a shell there, so a second provider's key must never reach the same machine.
+Before anything is uploaded, `scrub-upload.mjs scrub` removes the key's value from the task's
+outputs and `row.json` (token shapes such as GitHub tokens are replaced too, as in the session
+record); then `scrub-upload.mjs assert` reads the raw bytes of every file (binary too) and
+every file and folder name, and fails on a leftover key value or on any symlink. No upload step
+runs unless that assert passed. It prints `checked N files for M keys` (`0 keys` on a skipped
+run). Its limit: it stops accidents, not a model that disguises the key on purpose, changes
+the check, or sends the key over the internet.
 
 **Known limits**
 
