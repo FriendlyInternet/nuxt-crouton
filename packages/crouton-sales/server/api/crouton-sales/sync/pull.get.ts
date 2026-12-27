@@ -6,10 +6,11 @@
  * deprecated shared key has no team, so it cannot pull.
  *
  * Query: since (epoch ms cursor, default 0), skip (from the previous reply), limit (default 200, max 500)
- * Reply: { changes, cursor, skip, hasMore, serverNow } — send `cursor` and `skip` back.
+ * Reply: { changes, cursor, skip, hasMore, serverNow, team? } — send `cursor` and `skip` back.
+ * `team` is the device's team as `{ id, name, slug }` (#5900); the till keeps it as its organization row.
  */
 import { authenticateSync, deviceOf } from '../../../utils/cloud-sync-auth'
-import { collectConfigChanges, DEFAULT_PULL_LIMIT } from '../../../utils/sync-pull'
+import { collectConfigChanges, DEFAULT_PULL_LIMIT, loadPullTeam } from '../../../utils/sync-pull'
 import { recordSyncPull } from '../../../utils/sync-status'
 
 // fallow-ignore-next-line complexity -- thin handler: query-param clamping only, the logic is unit-tested in sync-pull.ts
@@ -25,7 +26,7 @@ export default defineEventHandler(async (event) => {
   const skip = Number(query.skip)
   const db = useDB()
   await recordSyncPull(db, device)
-  return collectConfigChanges(
+  const reply = await collectConfigChanges(
     db,
     device.teamId,
     Number.isFinite(since) && since > 0 ? since : 0,
@@ -34,4 +35,6 @@ export default defineEventHandler(async (event) => {
       skip: Number.isFinite(skip) && skip > 0 ? Math.min(skip, 500) : 0,
     },
   )
+  const team = await loadPullTeam(db, device.teamId)
+  return team ? { ...reply, team } : reply
 })

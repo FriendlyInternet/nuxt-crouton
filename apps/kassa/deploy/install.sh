@@ -14,6 +14,10 @@
 #   * The pairing code is the ONLY thing an operator types. Everything the
 #     device needs afterwards (org, event, token, its own secret) comes back
 #     from the claim — no config file to hand-edit, no engineer, no SSH.
+#   * The unit switches cloud sync on once paired (CROUTON_SALES_CLOUD_SYNC*,
+#     from device.env's FANFARE_API_URL) and makes sign-up invite-only
+#     (NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite), so re-running the installer also
+#     fixes a till paired before that (#5900). fanfare.env overrides them.
 #   * Idempotent. Re-running upgrades the bundle and leaves an existing device
 #     identity alone unless --reclaim is passed. Data lives in $INSTALL_DIR/.data,
 #     outside output/, and the service migrates it on start (#5844).
@@ -40,7 +44,7 @@ SKIP_CLAIM=0
 DRY_RUN=0
 
 INSTALL_DIR="${FANFARE_INSTALL_DIR:-/opt/fanfare}"
-ETC_DIR="/etc/fanfare"
+ETC_DIR="${FANFARE_ETC_DIR:-/etc/fanfare}"
 ENV_FILE="$ETC_DIR/fanfare.env"
 DEVICE_FILE="$ETC_DIR/device.env"
 SERVICE_NAME="fanfare"
@@ -272,11 +276,27 @@ fi
 
 # ── 6. systemd unit ──────────────────────────────────────────────────────────
 UNIT="/etc/systemd/system/$SERVICE_NAME.service"
-log "writing $UNIT"
-if [ "$DRY_RUN" = 1 ]; then
-  echo "  would write $UNIT, then: systemctl enable --now $SERVICE_NAME"
-else
-  cat > "$UNIT" <<EOF
+
+# The sync lines come from device.env (where the till was paired), never from
+# --api-url, which can differ on a later run. Rendered after the claim (step 4)
+# so a pairing made in this same run is picked up.
+sync_env_lines() {
+  echo "Environment=NUXT_PUBLIC_CROUTON_AUTH_SIGNUP=invite"
+  [ -f "$DEVICE_FILE" ] || return 0
+  local u
+  # Why the fallback to true: under `set -euo pipefail` a grep with no match would exit the installer.
+  u="$(grep -E '^FANFARE_API_URL=' "$DEVICE_FILE" | tail -1 | cut -d= -f2- || true)"
+  u="${u%/}"
+  if [ -n "$u" ]; then
+    echo "Environment=CROUTON_SALES_CLOUD_SYNC=1"
+    echo "Environment=CROUTON_SALES_CLOUD_SYNC_URL=$u/api/crouton-sales/sync/ingest"
+  else
+    warn "device.env has no FANFARE_API_URL — cloud sync stays off; re-pair with --reclaim"
+  fi
+}
+
+render_unit() {
+  cat <<EOF
 [Unit]
 Description=Fanfare venue till (local-first POS)
 Documentation=https://github.com/$REPO
@@ -287,6 +307,8 @@ Wants=network-online.target
 Type=simple
 User=$RUN_USER
 WorkingDirectory=$INSTALL_DIR
+$(sync_env_lines)
+# A value set in an EnvironmentFile below wins over the Environment= lines above.
 EnvironmentFile=$ENV_FILE
 # Optional: absent until the device is claimed.
 EnvironmentFile=-$DEVICE_FILE
@@ -305,6 +327,15 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 EOF
+}
+
+log "writing $UNIT"
+if [ "$DRY_RUN" = 1 ]; then
+  echo "  would write $UNIT:"
+  render_unit
+  echo "  then: systemctl enable --now $SERVICE_NAME"
+else
+  render_unit > "$UNIT"
   systemctl daemon-reload
   systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
   systemctl restart "$SERVICE_NAME"
