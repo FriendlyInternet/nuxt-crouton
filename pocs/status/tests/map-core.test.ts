@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { mapKey, mapNodes, type MapIssue } from '../server/utils/map-core'
+import { mapKey, mapNodes, mapView, type MapCard, type MapIssue, type MapNode, type MapSnapshot } from '../server/utils/map-core'
+import { waitingNumbers, type BoardItem } from '../server/utils/board-core'
 import { activeClaim, claimsByTicket } from '../server/utils/claim-core'
 
 // #5704 — the Map tab's data: every open issue's epic, waits-on, progress, labels and chat colour,
@@ -228,5 +229,89 @@ describe('initiative (#5854)', () => {
   // covers: #5854 T15
   it('#5854 T15 "Goal: keep what exists current and working" → "Keep what exists current and working"', () => {
     expect(byNumber([issue(1, { labels: epicLab(MAINT) })])[1]!.initiative).toEqual({ slug: 'maintenance', title: 'Keep what exists current and working' })
+  })
+})
+
+// #5890 — each map node lists the ids of its waiting inbox cards (issue cards, and PR cards via the row's prNumber).
+describe('mapView cards (#5890)', () => {
+  const NOW = Date.parse('2026-12-27T12:00:00Z')
+  const mnode = (number: number, o: Partial<MapNode> = {}): MapNode => ({
+    number, title: `T ${number}`, url: `https://github.com/o/r/issues/${number}`, kind: 'ticket', parent: null, blockedBy: [],
+    labels: { parked: false, toTest: false, blocked: false, chore: false, area: null }, progress: null, chat: null, chatId: null, work: true, initiative: null, ...o
+  })
+  const snap = (nodes: MapNode[]): MapSnapshot => ({ nodes, draftPrs: [], updatedAt: '2026-12-27T10:00:00Z' })
+  const card = (id: string, sourceType: string, sourceNumber: number, o: Partial<MapCard> = {}): MapCard =>
+    ({ id, sourceType, sourceNumber, state: 'waiting', askedAt: '2026-12-27T09:00:00Z', ...o })
+  const view = (nodes: MapNode[], rows: BoardItem[], cards: MapCard[]) => {
+    const r = mapView(snap(nodes), rows, cards, NOW)
+    expect(r.error).toBeNull()
+    return Object.fromEntries(r.data!.nodes.map(n => [n.number, n]))
+  }
+
+  // covers: #5890 T1
+  it('T1 an issue card is listed on its node; a node with no card has []', () => {
+    const by = view([mnode(11), mnode(12)], [{ number: 11 }, { number: 12 }], [card('c1', 'issue', 11)])
+    expect(by[11]!.cards).toEqual(['c1'])
+    expect(by[12]!.cards).toEqual([])
+  })
+
+  // covers: #5890 T2
+  it('T2 a PR card is listed on the node whose row carries that prNumber', () => {
+    const by = view([mnode(12)], [{ number: 12, prNumber: 70 }], [card('c2', 'pr', 70)])
+    expect(by[12]!.cards).toEqual(['c2'])
+  })
+
+  // covers: #5890 T3
+  it('T3 an answered card is not listed', () => {
+    const by = view([mnode(11)], [{ number: 11 }], [card('c3', 'issue', 11, { state: 'answered' })])
+    expect(by[11]!.cards).toEqual([])
+  })
+
+  // covers: #5890 T4
+  it('T4 cards on one issue are ordered oldest askedAt first', () => {
+    const by = view([mnode(11)], [{ number: 11 }], [
+      card('a', 'issue', 11, { askedAt: '2026-12-27T09:00:00Z' }),
+      card('b', 'issue', 11, { askedAt: '2026-12-27T08:00:00Z' })
+    ])
+    expect(by[11]!.cards).toEqual(['b', 'a'])
+  })
+
+  // covers: #5890 T5
+  it('T5 a card on an unknown PR or on an issue missing from the snapshot is listed nowhere', () => {
+    const by = view([mnode(11), mnode(12)], [{ number: 11 }, { number: 12 }], [card('x', 'pr', 99), card('y', 'issue', 500)])
+    for (const n of Object.values(by)) expect(n.cards).toEqual([])
+  })
+
+  // covers: #5890 T6
+  it('T6 a card on an epic is listed on the epic, not on its children', () => {
+    const by = view(
+      [mnode(20, { kind: 'epic' }), mnode(21, { parent: 20 }), mnode(22, { parent: 20 })],
+      [{ number: 20 }, { number: 21 }, { number: 22 }],
+      [card('e', 'issue', 20)]
+    )
+    expect(by[20]!.cards).toEqual(['e'])
+    expect(by[21]!.cards).toEqual([])
+    expect(by[22]!.cards).toEqual([])
+  })
+
+  // covers: #5890 T7
+  it('T7 the nodes with cards are exactly the board\'s waiting numbers within the snapshot', () => {
+    const nodes = [mnode(1), mnode(2), mnode(3), mnode(4), mnode(5)]
+    const rows: BoardItem[] = [{ number: 1 }, { number: 2, prNumber: 80 }, { number: 3, prNumber: 81 }, { number: 4 }, { number: 5 }, { number: 6 }]
+    const cards: MapCard[] = [
+      card('k1', 'issue', 1),
+      card('k2', 'pr', 80),
+      card('k3', 'pr', 81, { state: 'answered' }),
+      card('k4', 'issue', 4, { state: 'answered' }),
+      card('k5', 'pr', 999),
+      card('k6', 'issue', 6),
+      card('k7', 'issue', 700)
+    ]
+    const by = view(nodes, rows, cards)
+    const withCards = new Set(Object.values(by).filter(n => n.cards.length > 0).map(n => n.number))
+    const inSnapshot = new Set(nodes.map(n => n.number))
+    const expected = new Set([...waitingNumbers(rows, cards, NOW)].filter(n => inSnapshot.has(n)))
+    expect(withCards).toEqual(expected)
+    expect(withCards).toEqual(new Set([1, 2]))
   })
 })
