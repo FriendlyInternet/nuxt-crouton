@@ -1,0 +1,96 @@
+{
+  "epic": 5711,
+  "runs": 52,
+  "epicRuns": 19,
+  "silent": [
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51691254428",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 5712
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51694252531",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5712
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51796975336",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5740
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51980846332",
+      "workflow": "work-issue-pidev.yml",
+      "stage": "work",
+      "child": 5775
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/51989797346",
+      "workflow": "build-review.yml",
+      "stage": "build-review",
+      "child": 5775
+    },
+    {
+      "ref": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/52009170758",
+      "workflow": "fix-ci-on-failure.yml",
+      "stage": "fix-ci",
+      "child": 5815
+    }
+  ],
+  "perChild": [
+    {
+      "issue": 5712,
+      "runs": 9,
+      "planRounds": 1,
+      "buildRounds": 3,
+      "revises": 2,
+      "silent": 2
+    },
+    {
+      "issue": 5740,
+      "runs": 7,
+      "planRounds": 2,
+      "buildRounds": 2,
+      "revises": 0,
+      "silent": 1
+    },
+    {
+      "issue": 5775,
+      "runs": 6,
+      "planRounds": 1,
+      "buildRounds": 2,
+      "revises": 0,
+      "silent": 2
+    },
+    {
+      "issue": 5815,
+      "runs": 7,
+      "planRounds": 1,
+      "buildRounds": 2,
+      "revises": 1,
+      "silent": 1
+    },
+    {
+      "issue": 5863,
+      "runs": 4,
+      "planRounds": 1,
+      "buildRounds": 1,
+      "revises": 0,
+      "silent": 0
+    }
+  ],
+  "timeToMainHours": 62,
+  "ownerTouches": {
+    "typed": 0,
+    "viaAgent": 1,
+    "links": [
+      "https://github.com/FriendlyInternet/nuxt-crouton/issues/5711#issuecomment-8048770870"
+    ]
+  },
+  "stepLine": "5 merged, 0 not planned",
+  "run": "https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/52111679325",
+  "stored_at": "2026-12-27T13:05:10.384Z"
+}
