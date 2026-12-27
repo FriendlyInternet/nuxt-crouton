@@ -6,5 +6,6 @@
   { "id": "review", "provider": "claude-bridge", "tier": "review" },
   { "id": "plan", "provider": "claude-bridge", "tier": "plan" },
   { "id": "decompose", "provider": "claude-bridge", "tier": "decompose" },
-  { "id": "haiku-5-5", "provider": "claude-bridge", "model": "claude-haiku-5-5" }
+  { "id": "haiku-5-5", "provider": "claude-bridge", "model": "claude-haiku-5-5" },
+  { "id": "mistral-5-flash", "provider": "mistral", "model": "mistral-5-flash" }
 ]

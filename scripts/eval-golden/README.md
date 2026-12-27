@@ -56,7 +56,9 @@ gather→verify discipline as the rest of the eval-ledger tooling.
 ## Dispatching on-demand (`eval-golden.yml`)
 
 Actions → **Model test set** → Run workflow (#5758). Manual only; it never runs by itself.
-It runs on the subscription (`--provider claude-bridge`), so it spends plan usage, not money.
+A Claude candidate runs on the subscription (`--provider claude-bridge`) and spends plan usage;
+`mistral-5-flash` runs on Mistral's paid API with `MISTRAL_API_KEY` and spends money (a few cents
+per run expected; the first run measures it).
 
 **Inputs**
 
@@ -64,7 +66,7 @@ It runs on the subscription (`--provider claude-bridge`), so it spends plan usag
 |---|---|---|
 | `task` | `all`, `reports-only`, `small-crud`, `scaffold` | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
-| `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
+| `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
 
 **Jobs** (the decisions live in `dispatch.mjs`, tested by `dispatch.test.mjs`)
@@ -109,11 +111,16 @@ workflow rewrites the settings). The bridge version in `row.json` is read from w
 installed under `.pi/npm` (`bridge-pin.mjs installed`), not from the config.
 
 **Keys** (#5838). The model's job gets **one key per run**: `candidates.mjs` maps the
-candidate's provider to the name of the one secret it needs (`PROVIDER_KEYS`; a provider not
-listed is refused), and `eval-golden.yml` passes only that secret, as `MODEL_KEY`, to
+candidate's provider to the name of the one secret it needs (`PROVIDER_KEYS`: `claude-bridge` →
+`CLAUDE_CODE_OAUTH_TOKEN`, `mistral` → `MISTRAL_API_KEY`; a provider not listed is refused), and `eval-golden.yml` passes only that secret, as `MODEL_KEY`, to
 `eval-golden-work.yml`, which declares no other. A run with `skip_model` is sent no key at all.
 Why: GitHub warns that a secret a job references can be read from that runner's memory, and
 the model has a shell there, so a second provider's key must never reach the same machine.
+A missing key stops the job at `Check the candidate's key`, before anything is installed, with
+"<NAME> is not set". A candidate with its own key (Mistral) skips setup-pi's two Claude checks
+(`claude-preflight: false`) and gets `Preflight — pi lists the candidate's model` instead
+(`list-model.mjs`, tested by `list-model.test.mjs`): pi must list the exact provider + model,
+with the same retry on `failed to install` as setup-pi (#5866).
 Before anything is uploaded, `scrub-upload.mjs scrub` removes the key's value from the task's
 outputs and `row.json` (token shapes such as GitHub tokens are replaced too, as in the session
 record); then `scrub-upload.mjs assert` reads the raw bytes of every file (binary too) and
@@ -124,9 +131,10 @@ the check, or sends the key over the internet.
 
 **Known limits**
 
-- **Tokens read `not reported` on the subscription.** claude-bridge reports zero usage, so
-  an all-zero `usage=` line means "not reported", not "used nothing". A number is shown
-  only when input or output is above 0.
+- **Tokens.** Claude runs show token numbers with the pinned bridge (0.13.x and later). Whether
+  Mistral runs report tokens is shown by their first run; `not reported` there is a finding,
+  not a failure. An all-zero `usage=` line means "not reported", not "used nothing"; a number
+  is shown only when input or output is above 0.
 - **`reports-only` and the a11y agent's own model.** `.claude/agents/a11y.md` names
   `model: haiku`. pi-subagents discovers project agents under `.pi/agents` (which does not
   exist), not `.claude/agents`, so pi cannot start that agent by name. Whether Claude Code
