@@ -1,5 +1,5 @@
 // The inbox card sync (#4234): read GitHub live and upsert one inbox card per ask that waits on the owner.
-// → { created, updated, stale, answered, stuck: { quiet, draft, epicSync }, error?, skipped? }
+// → { created, updated, stale, answered, stuck: { quiet, draft }, error?, skipped? }
 // Needs no request: it takes the GitHub token, the team and the owner, so both POST /api/cards/sync
 // (the inbox page on load) and the clock (server/utils/cards-sync-clock.ts, :00 and :30, or after a GitHub change) run it.
 // Rules: server/utils/cards-sync-core.ts. A failed GitHub read never changes a card: the item is
@@ -16,9 +16,9 @@ import { boardFromLists, closesIssue, type BoardIssue, type BoardItem, type Boar
 import { ghFetch, type GhSource } from './github'
 import { ghGetAll } from './gh-paged'
 import {
-  EPIC_SYNC_TEXT, PIPELINE_LABELS, SIGNOFF_PREVIEW_MARKER, cardKey, collectAsks, epicSyncBranch, epicSyncComment,
+  PIPELINE_LABELS, SIGNOFF_PREVIEW_MARKER, cardKey, collectAsks,
   goneCandidates, isOwnerUser, isPipelineBot, planSync, readyKind, stuckCounts,
-  type Ask, type EpicSyncItem, type ExistingCard, type GhCheckRun, type GhComment, type GhCommit, type GhEvent, type GhFile, type GhStatus,
+  type Ask, type ExistingCard, type GhCheckRun, type GhComment, type GhCommit, type GhEvent, type GhFile, type GhStatus,
   type GhUser, type GhWorkflowRun, type PrChecks, type QuizItem, type SyncItem
 } from './cards-sync-core'
 import { MAX_HOPS, activeClaim, applyClaims, claimsByTicket, type CardClaim } from './claim-core'
@@ -36,11 +36,9 @@ interface GhIssue { number: number, title: string, body: string | null, html_url
 interface GhPull extends GhIssue { head?: { sha?: string, ref?: string, repo?: { full_name?: string } | null }, base?: { ref?: string }, draft?: boolean }
 type Note = (e: string | null | undefined) => void
 
-export const NO_STUCK = { quiet: 0, draft: 0, epicSync: 0 }
+export const NO_STUCK = { quiet: 0, draft: 0 }
 /** The KV key holding when `teamId` last started a sync (ms since epoch). */
 export const cardsSyncThrottleKey = (teamId: string) => `cards-sync:last:${teamId}`
-/** A branch name as a URL path (keeps its `/`). */
-const branchPath = (b: string) => b.split('/').map(encodeURIComponent).join('/')
 
 const labelNames = (l: GhLabel[] = []) => l.map(x => x.name ?? '').filter(Boolean)
 
@@ -132,20 +130,17 @@ async function readLists(gh: GhSource, note: Note) {
   ])
   const since = new Date(Date.now() - QUIZ_DAYS * 86_400_000).toISOString().slice(0, 10)
   const q = `repo:${REPO} "Quick check" "reached main" in:comments updated:>=${since}`
-  // Stuck rule `epic-sync` (#3880): open epics whose sync posted the conflict comment.
-  const eq = `repo:${REPO} "${EPIC_SYNC_TEXT}" in:comments is:issue is:open label:epic`
   // GitHub refuses an untyped issue search (422, #4233): one typed search for issues, one for PRs.
-  const [quizIssues, quizPulls, epicSearch] = await Promise.all([
+  const [quizIssues, quizPulls] = await Promise.all([
     ghFetch<{ items?: GhIssue[] }>(gh, `/search/issues?q=${encodeURIComponent(`${q} is:issue`)}&per_page=100`, { fresh: true }),
-    ghFetch<{ items?: GhIssue[] }>(gh, `/search/issues?q=${encodeURIComponent(`${q} is:pull-request`)}&per_page=100`, { fresh: true }),
-    ghFetch<{ items?: GhIssue[] }>(gh, `/search/issues?q=${encodeURIComponent(eq)}&per_page=100`, { fresh: true })
+    ghFetch<{ items?: GhIssue[] }>(gh, `/search/issues?q=${encodeURIComponent(`${q} is:pull-request`)}&per_page=100`, { fresh: true })
   ])
-  const all = [blocked, toTest, pulls, ...pipeline, quizIssues, quizPulls, epicSearch]
+  const all = [blocked, toTest, pulls, ...pipeline, quizIssues, quizPulls]
   for (const r of all) note(r.error)
   note(open.error)
   return {
     blocked: blocked.data ?? [], toTest: toTest.data ?? [], pulls: pulls.data ?? [], open: open.error ? null : (open.data ?? null),
-    pipeline: pipeline.flatMap(r => r.data ?? []), quiz: [...(quizIssues.data?.items ?? []), ...(quizPulls.data?.items ?? [])], epics: epicSearch.data?.items ?? [],
+    pipeline: pipeline.flatMap(r => r.data ?? []), quiz: [...(quizIssues.data?.items ?? []), ...(quizPulls.data?.items ?? [])],
     complete: all.every(r => !r.error),
     // At least one list came back (#5736): false on a GitHub outage or with no token.
     anyRead: [...all, open].some(r => !r.error)
@@ -255,28 +250,6 @@ async function readQuiz(gh: GhSource, i: GhIssue, note: Note): Promise<QuizItem>
   return { number: i.number, isPr: !!i.pull_request, title: i.title, html_url: i.html_url, comments: c.data ?? [], readError: !!c.error }
 }
 
-/**
- * Epic-sync: how far the epic branch is behind main's commit from the time of the conflict comment
- * (a sub-PR merge does not count; any merge of main does). A missing branch (404) → behindBy null.
- */
-async function readEpic(gh: GhSource, i: GhIssue, note: Note): Promise<EpicSyncItem> {
-  const item: EpicSyncItem = { number: i.number, title: i.title, html_url: i.html_url, comments: [], behindBy: 0 }
-  const c = await comments(gh, i.number)
-  if (c.error) { note(c.error); item.readError = true; return item }
-  item.comments = c.data ?? []
-  const hit = epicSyncComment(item.comments)
-  const branch = hit ? epicSyncBranch(hit.body) : null
-  if (!hit || !branch) return item
-  const k = await ghFetch<Array<{ sha?: string }>>(gh, `/repos/${REPO}/commits?sha=main&until=${encodeURIComponent(hit.created_at)}&per_page=1`, { fresh: true })
-  const sha = k.data?.[0]?.sha
-  if (k.error || !sha) { note(k.error ?? `no main commit before ${hit.created_at}`); item.readError = true; return item }
-  const cmp = await ghFetch<{ behind_by?: number }>(gh, `/repos/${REPO}/compare/${sha}...${branchPath(branch)}`, { fresh: true })
-  if (cmp.error?.startsWith('GitHub 404')) item.behindBy = null
-  else if (cmp.error || typeof cmp.data?.behind_by !== 'number') { note(cmp.error); item.readError = true }
-  else item.behindBy = cmp.data.behind_by
-  return item
-}
-
 /** For every waiting card whose ask is gone: its comments since askedAt (no entry when that read failed). */
 async function readGone(gh: GhSource, cards: ExistingCard[], note: Note) {
   const gone: Record<string, { comments: GhComment[] }> = {}
@@ -334,11 +307,8 @@ async function collectFromGitHub(gh: GhSource, note: Note): Promise<{
   const issueItems = await Promise.all(newIssues([...lists.blocked, ...lists.toTest], seen).map(i => readIssue(gh, i, note)))
   // Issues only in the pipeline-label lists: no comment/event reads (the quiet rule needs labels + updated_at).
   const quietItems = newIssues(lists.pipeline, seen).map(issueItem)
-  const [quizItems, epicItems] = await Promise.all([
-    Promise.all(lists.quiz.map(i => readQuiz(gh, i, note))),
-    Promise.all(lists.epics.map(i => readEpic(gh, i, note)))
-  ])
-  const { asks, unreadable } = collectAsks({ items: [...prItems, ...issueItems, ...quietItems], quizItems, epicItems, now: Date.now() })
+  const quizItems = await Promise.all(lists.quiz.map(i => readQuiz(gh, i, note)))
+  const { asks, unreadable } = collectAsks({ items: [...prItems, ...issueItems, ...quietItems], quizItems, now: Date.now() })
   // an epic PR names no `Closes #N`: its branch number stands in (claim badge, "waits on you")
   const prTicket = Object.fromEntries(prItems.map(p => [p.number, p.closesIssue ?? p.epicIssue]))
   return { asks, unreadable, complete: lists.complete, prTicket, lists, prItems }
@@ -441,7 +411,7 @@ export interface CardsSyncOut {
   updated: number
   stale: number
   answered: number
-  stuck: { quiet: number, draft: number, epicSync: number }
+  stuck: { quiet: number, draft: number }
   error?: string
   skipped?: number[]
 }

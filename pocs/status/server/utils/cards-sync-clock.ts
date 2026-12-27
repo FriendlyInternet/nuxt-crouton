@@ -15,7 +15,7 @@ export interface CardsSyncRecord {
   at: string
   ok: boolean
   throttled?: boolean
-  counts?: { created: number, updated: number, stale: number, answered: number, stuck: { quiet: number, draft: number, epicSync: number } }
+  counts?: { created: number, updated: number, stale: number, answered: number, stuck: { quiet: number, draft: number } }
   /** GitHub read errors of a finished run (shown as the row's text; they don't make it fail). */
   readErrors?: string | null
   error?: string

@@ -364,7 +364,8 @@ jobs:
       # commits behind and #2470 ran the old screenshot code hours after the fix landed. Merge
       # main into the epic branch here, before pi checks it out — every sub-PR (new or revised)
       # passes through this step. A merge, never a rebase (shared branch). On conflict the script
-      # posts one 🔀 on the epic and exits 0, so a sync problem never stalls the wave.
+      # logs the files and exits 0 — nothing is posted; the pipeline merges main in once the
+      # epic's PR conflicts (#5885). A sync problem never stalls the wave.
       - name: Sync epic branch with main
         if: ${{ steps.ctx.outputs.epic_branch != '' }}
         continue-on-error: true

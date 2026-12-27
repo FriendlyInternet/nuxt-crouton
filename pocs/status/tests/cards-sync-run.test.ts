@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStorage, type Storage } from 'unstorage'
 import memory from 'unstorage/drivers/memory'
-import { OLD, boardMock, boardQueries, fetchSpy, gh, resetGh } from './helpers/gh-routes'
+import { EPIC_BRANCH, OLD, boardMock, boardQueries, fetchSpy, gh, resetGh } from './helpers/gh-routes'
 
 // T2 (#4234): runCardsSync — the sync with no request, as the clock calls it — reads GitHub with the
 // token it is given and writes the same cards as POST /api/cards/sync. It drives the REAL GitHub
@@ -44,7 +44,7 @@ describe('runCardsSync (no request)', () => {
   // covers: T2
   it('creates one review card per sign-off PR, like the endpoint, reading GitHub with the token it was given', async () => {
     const out = await sync()
-    expect(out).toEqual({ created: 2, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0, epicSync: 0 } })
+    expect(out).toEqual({ created: 2, updated: 0, stale: 0, answered: 0, stuck: { quiet: 0, draft: 0 } })
     expect(created.map(c => c.sourceNumber)).toEqual([10, 12])
     expect(created[0]).toMatchObject({ kind: 'review', sourceType: 'pr', teamId: 'team1', owner: 'u1', createdBy: 'u1', updatedBy: 'u1', state: 'waiting' })
     expect(fetchSpy).toHaveBeenCalled()
@@ -65,8 +65,22 @@ describe('runCardsSync (no request)', () => {
   it('reads open PRs past page 1 (100 drafts, then the sign-off PRs)', async () => {
     gh.pagedPulls = true
     const out = await sync()
-    expect(out.stuck).toEqual({ quiet: 0, draft: 100, epicSync: 0 })
+    expect(out.stuck).toEqual({ quiet: 0, draft: 100 })
     expect(out.created).toBe(102)
+  })
+
+  // covers: T3
+  it('#5885: an epic still carrying the old branch-conflict note makes no card, and a stored one goes stale', async () => {
+    gh.epicBehind = 3 // the old note is on GitHub and the branch is behind main
+    gh.existingCards = [{
+      id: 'es1', kind: 'issue', sourceType: 'issue', sourceNumber: 900, sourceCommentId: '9001', title: 'Stuck: epic #900 no longer merges with main',
+      ask: 'x', link: 'https://github.com/o/r/issues/900#issuecomment-9001', state: 'waiting', askedAt: '2026-11-10T12:00:00Z',
+      payload: { stuck: 'epic-sync', branch: EPIC_BRANCH }
+    }]
+    const out = await sync()
+    expect(out.stuck).toEqual({ quiet: 0, draft: 0 })
+    expect(created.filter(c => c.sourceNumber === 900)).toEqual([])
+    expect(updateInboxCard).toHaveBeenCalledWith('es1', 'team1', 'u1', { state: 'stale' }, { role: 'owner' })
   })
 
   // covers: T2
@@ -160,18 +174,19 @@ describe('runCardsSync — delivery card names the merged epic PR (#4501)', () =
 
 describe('runCardsSync writes the Pipeline board (#4349)', () => {
   // covers: T5
-  it('makes 21 GitHub reads for the default fixture (the 20 before the board + the full open-issue list, #5700)', async () => {
+  it('makes 20 GitHub reads for the default fixture (the 19 before the board + the full open-issue list, #5700)', async () => {
     await sync()
-    // 20 recorded on main a7ac050 before the board; #5700 adds one read of every open issue.
-    expect(fetchSpy).toHaveBeenCalledTimes(21)
+    // 20 recorded on main a7ac050 before the board; #5700 adds one read of every open issue;
+    // #5885 drops the epic-branch-conflict search.
+    expect(fetchSpy).toHaveBeenCalledTimes(20)
   })
 
   // covers: T5
-  it('upserts one row per pipeline issue, PRs folded into the issue they close, still with 21 reads (#5700)', async () => {
+  it('upserts one row per pipeline issue, PRs folded into the issue they close, still with 20 reads (#5700)', async () => {
     gh.labelled['work-this'] = [issue(11, ['work-this', 'poc:status']), issue(50, ['work-this'])]
     const out = await sync()
     expect(out.error).toBeUndefined()
-    expect(fetchSpy).toHaveBeenCalledTimes(21)
+    expect(fetchSpy).toHaveBeenCalledTimes(20)
     const byNumber = Object.fromEntries(gh.board.map(r => [r.number, r]))
     expect(Object.keys(byNumber).sort()).toEqual(['11', '50']) // #13 (PR 12's issue) has no pipeline label and no row
     expect(byNumber[11]).toMatchObject({ teamId: 'team1', owner: 'u1', title: 'Issue 11', labels: 'work-this,poc:status', prNumber: 10, prHeadSha: 'sha10', prBase: 'main', stage: 'you' })
