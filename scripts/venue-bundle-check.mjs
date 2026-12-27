@@ -13,6 +13,10 @@
 //   e) that account (marked verified) signs in, makes a team, and
 //      /admin/<team>/sales/devices answers 200
 //   f) the blob storage dir baked into the bundle is relative
+//   g) a second copy from its own temp folder, set up from install.sh --dry-run's
+//      unit and a claimed device.env, pairs with the first and syncs (menu, PIN,
+//      orders online/offline, no sign-up, live price, no accounts) — #5905,
+//      scripts/lib/venue-two-copies.mjs
 // Every part runs; all failures are listed (with the server log) before exit 1.
 //
 // No top-level npm import: `@libsql/client` is loaded from the copied bundle, and
@@ -22,9 +26,9 @@
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
-import { createServer } from 'node:net'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { checkTwoCopies, cleanEnv, freePort, startBundle, stopBundle } from './lib/venue-two-copies.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -171,13 +175,6 @@ function walkMjs(dir, { skipNodeModules }) {
   return files
 }
 
-const freePort = () => new Promise((ok, ko) => {
-  const s = createServer()
-  s.once('error', ko)
-  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) })
-})
-const sleep = ms => new Promise(r => setTimeout(r, ms))
-
 function makeReport() {
   const failures = []
   return {
@@ -218,24 +215,20 @@ function checkMigrate(ctx, r) {
   else r.pass(`b) migrated: applied ${first}, then 0`)
 }
 
+/** c) start the online copy; the port is picked once, so g) can restart it on the same one and folder. */
 async function startServer(ctx, r) {
-  const port = await freePort()
-  ctx.origin = `http://127.0.0.1:${port}`
-  const server = spawn(process.execPath, [join(ctx.out, 'server/index.mjs')], {
-    cwd: ctx.tmp,
-    env: { ...process.env, NITRO_PORT: String(port), NITRO_HOST: '127.0.0.1', BETTER_AUTH_SECRET: 'venue-check', BETTER_AUTH_URL: ctx.origin },
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
-  ctx.server = server
-  server.stdout.on('data', d => { ctx.log += d })
-  server.stderr.on('data', d => { ctx.log += d })
-  for (let t = 0; t < 60 && server.exitCode === null; t++) {
-    const status = await fetch(`${ctx.origin}/auth/login`).then(x => x.status, () => 0)
-    if (status === 200) { r.pass('c) server started from the temp folder, /auth/login 200'); return true }
-    await sleep(500)
+  ctx.port ??= await freePort()
+  ctx.origin = `http://127.0.0.1:${ctx.port}`
+  const env = {
+    ...cleanEnv(process.env),
+    NITRO_PORT: String(ctx.port),
+    NITRO_HOST: '127.0.0.1',
+    BETTER_AUTH_SECRET: 'venue-check',
+    BETTER_AUTH_URL: ctx.origin
   }
-  const exited = server.exitCode === null ? '' : ` (server exited ${server.exitCode})`
-  r.fail(`c) /auth/login did not answer 200 within 30 s${exited}`)
+  ctx.server = await startBundle({ out: ctx.out, cwd: ctx.tmp, port: ctx.port, env, onLog: (d) => { ctx.log += d } })
+  if (ctx.server) { r.pass('c) server started from the temp folder, /auth/login 200'); return true }
+  r.fail('c) /auth/login did not answer 200 within 30 s (see the online log)')
   return false
 }
 
@@ -264,27 +257,41 @@ async function checkSignUp(ctx, r, account) {
   return client
 }
 
-/** e) verified account → sign in → team → devices page. */
+/** e) verified account → sign in → team → devices page; the team for g), or null. */
 async function checkTeamFlow(ctx, r, account, client) {
   await client.execute({ sql: 'update user set emailVerified = 1 where email = ?', args: [account.email] })
   client.close()
   const si = await postJson(ctx, '/api/auth/sign-in/email', account)
   const cookie = si.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
-  if (si.status !== 200 || !cookie) return r.fail(`e) sign-in answered ${si.status}${cookie ? '' : ' (no session cookie)'}`)
+  if (si.status !== 200 || !cookie) return failNull(r, `e) sign-in answered ${si.status}${cookie ? '' : ' (no session cookie)'}`)
   const slug = 'venue-check'
   const org = await postJson(ctx, '/api/auth/organization/create', { name: 'Venue Check', slug }, cookie)
-  if (org.status !== 200) return r.fail(`e) organization/create answered ${await excerpt(org)}`)
+  if (org.status !== 200) return failNull(r, `e) organization/create answered ${await excerpt(org)}`)
+  const teamId = (await org.json())?.id
   // manual: a redirect to the login page must not count as a 200
   const page = await fetch(`${ctx.origin}/admin/${slug}/sales/devices`, { headers: { cookie }, redirect: 'manual' })
   const to = page.headers.get('location')
-  if (page.status !== 200) return r.fail(`e) /admin/${slug}/sales/devices answered ${page.status}${to ? ` → ${to}` : ''}`)
+  if (page.status !== 200) return failNull(r, `e) /admin/${slug}/sales/devices answered ${page.status}${to ? ` → ${to}` : ''}`)
   r.pass(`e) signed in, made team "${slug}", /admin/${slug}/sales/devices 200`)
+  return teamId ? { cookie, teamId, slug } : failNull(r, 'e) organization/create returned no id')
 }
+
+const failNull = (r, what) => { r.fail(what); return null }
 
 async function checkAuth(ctx, r) {
   const account = { email: `venue-check-${Date.now()}@example.com`, password: 'venue-check-password-1' }
   const client = await checkSignUp(ctx, r, account)
-  if (client) await checkTeamFlow(ctx, r, account, client)
+  const team = client ? await checkTeamFlow(ctx, r, account, client) : null
+  if (!team) return
+  await checkTwoCopies(ctx, r, {
+    ...team,
+    origin: ctx.origin,
+    port: ctx.port,
+    cwd: ctx.tmp,
+    out: ctx.out,
+    start: () => startServer(ctx, r),
+    stop: () => stopBundle(ctx.server)
+  })
 }
 
 function checkBlob(ctx, r) {
@@ -316,7 +323,8 @@ function finish(ctx, r) {
   }
   console.log(`\nvenue-bundle-check: ${r.failures.length} failure(s)`)
   for (const f of r.failures) console.log(`  - ${f}`)
-  console.log('\n--- server log ---\n' + (ctx.log.trim() || '(empty)'))
+  console.log('\n--- online log ---\n' + (ctx.log.trim() || '(empty)'))
+  if (ctx.pi) console.log('\n--- pi log ---\n' + (ctx.pi.piLog.trim() || '(empty)'))
   process.exit(1)
 }
 
@@ -327,13 +335,13 @@ async function main() {
     process.exit(2)
   }
   const tmp = mkdtempSync(join(tmpdir(), 'venue-check-'))
-  const ctx = { tmp, out: join(tmp, 'output'), server: null, log: '', origin: '' }
+  const ctx = { tmp, out: join(tmp, 'output'), server: null, log: '', origin: '', port: null, pi: null }
   cpSync(output, ctx.out, { recursive: true })
   console.log(`venue-bundle-check: copied ${output} → ${ctx.out}`)
 
   const restore = moveDataAside()
   const stop = () => { if (ctx.server?.exitCode === null) ctx.server.kill('SIGKILL') }
-  const onSig = () => { stop(); restore(); process.exit(130) }
+  const onSig = () => { stop(); ctx.pi?.killNow(); restore(); process.exit(130) }
   process.on('SIGINT', onSig)
   process.on('SIGTERM', onSig)
 
@@ -342,6 +350,7 @@ async function main() {
     await runChecks(ctx, r)
   } finally {
     stop()
+    await ctx.pi?.cleanup()
     restore()
     rmSync(tmp, { recursive: true, force: true })
   }
