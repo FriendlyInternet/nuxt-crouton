@@ -9,27 +9,43 @@
 // so the owner's first answer starts `answer-worker`; on-comment.yml decides what that does
 // (lib/answer-action.mjs answerAction: revise the open PR, restart the build, or re-plan, #5038).
 //
-// Node core + ./reply-record.mjs only. Runs from the full scripts/ copy (`$RUNNER_TEMP/pi-run/scripts`):
+// Node core + ./reply-record.mjs + ./owner-ask.mjs (pure) only. Runs from the full scripts/ copy (`$RUNNER_TEMP/pi-run/scripts`):
 // reply-record.mjs imports ../approval.mjs.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { recordMarker } from './reply-record.mjs'
+import { askParts, cleanAsk, missingAskWarning } from './owner-ask.mjs'
 
 const NEEDS = /^\s*\*\*Needs:\*\*\s*(answer|action|approval)\b/i
+const OWNER_LINE = /^\s*\*\*For the owner:\*\*\s*(.*)$/i
+
+/**
+ * PURE (#5849). Removes the FIRST `**For the owner:** …` line, wherever it stands, and returns its text.
+ * @param {string[]} lines
+ * @returns {{ask: string, lines: string[]}}
+ */
+export function takeOwnerLine(lines) {
+  const at = lines.findIndex((l) => OWNER_LINE.test(l))
+  if (at < 0) return { ask: '', lines }
+  return { ask: OWNER_LINE.exec(lines[at])[1].trim(), lines: [...lines.slice(0, at), ...lines.slice(at + 1)] }
+}
 const HEADER = '> 🤖 **pi.dev harness** · agent pipeline (CI) · _the worker\'s question during the build_'
 
 /**
  * PURE. The question's parts, or null for blank text. `lead` = the first non-blank line with a
  * leading `#…`, `🔀`, `Blocked —` stripped; `needs` = the `**Needs:**` value (default `answer`);
- * `rest` = the remaining lines minus that Needs line.
+ * `rest` = the remaining lines minus that Needs line; `ask` = the `**For the owner:**` sentence
+ * (#5849, taken out first). A file with only that sentence uses it as `lead` too.
  * @param {string} text
- * @returns {{lead: string, needs: string, rest: string}|null}
+ * @returns {{lead: string, needs: string, rest: string, ask: string}|null}
  */
 export function parseQuestion(text) {
-  const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)
+  const all = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)
+  if (!all.some((l) => l.trim())) return null
+  const { ask, lines } = takeOwnerLine(all)
   const at = lines.findIndex((l) => l.trim())
-  if (at < 0) return null
+  if (at < 0) return { lead: ask, needs: 'answer', rest: '', ask }
   const lead = lines[at].trim().replace(/^#+\s*/, '').replace(/^🔀\s*/u, '').replace(/^Blocked\s*[—–-]\s*/i, '').trim()
   let needs = 'answer'
   const rest = []
@@ -39,7 +55,7 @@ export function parseQuestion(text) {
     if (m) { needs = m[1].toLowerCase(); seen = true; continue }
     rest.push(l)
   }
-  return { lead, needs, rest: rest.join('\n').trim() }
+  return { lead, needs, rest: rest.join('\n').trim(), ask }
 }
 
 /**
@@ -57,9 +73,13 @@ export function questionComment({ text, prOpen, owner = 'pmcp' }) {
   const record = true
   const o = String(owner || 'pmcp')
   const mention = q.rest.includes(`@${o}`) ? '' : `@${o} `
+  const a = askParts(q.ask, { asks: true })
   const lines = []
   lines.push(recordMarker({ kind: 'worker-question', question: q.lead.slice(0, 200), needs: q.needs, accepts: ['other'], starts: { other: 'answer-worker' } }))
-  lines.push(HEADER, '', `## 🔀 Blocked — ${q.lead}`, `**Needs:** ${q.needs}`, '', `${mention}${q.rest}`.trim())
+  if (a.hidden) lines.push(a.hidden.trimEnd())
+  lines.push(HEADER, '', `## 🔀 Blocked — ${q.lead}`, `**Needs:** ${q.needs}`)
+  if (a.line) lines.push(a.line)
+  lines.push('', `${mention}${q.rest}`.trim())
   return { body: `${lines.join('\n')}\n`, record }
 }
 
@@ -86,6 +106,8 @@ export function postWorkerQuestion({ file, issue, owner, gh = defaultGh, fs = de
     prOpen = false
   }
   const c = questionComment({ text, prOpen, owner })
+  const w = missingAskWarning(true, cleanAsk(parseQuestion(text).ask))
+  if (w) log(w)
   const out = `${file}.comment.md`
   try {
     fs.writeFile(out, c.body)
