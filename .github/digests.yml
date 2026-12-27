@@ -31,16 +31,9 @@ housekeeping:
   deliver: [issue]
   # to: [you@example.com]   # only used when deliver includes email
 
-# Gated by schedule.mjs like the others (retrofit #1139; the cron is a daily cheap wake-up).
-# Delivered by email only (Resend) — the standing-issue rail was retired to stop the duplicate
-# GitHub-notification mail.
-epic-digest:
-  schedule: daily
-  deliver: [email]
-
 # Monthly roll-up of the skills in .claude/skills/ + a "what changed since last digest" band
-# (#838/#841). Email-only via Resend (recipient is the DIGEST_REPORT_EMAIL repo var, shared with
-# epic-digest). schedule.mjs is a second guard on the (1st-only) workflow cron of each month.
+# (#838/#841). Email-only via Resend (recipient is the DIGEST_REPORT_EMAIL repo var).
+# schedule.mjs is a second guard on the (1st-only) workflow cron of each month.
 skills-digest:
   schedule: monthly:1
   deliver: [email]

@@ -65,7 +65,7 @@ jobs:
         if: steps.gate.outputs.send == 'true'
         run: node .claude/skills/skills-digest/render.mjs skills.data.json --out-dir .
 
-      # Deliver by email via Resend. Shares RESEND_FROM / DIGEST_REPORT_EMAIL with epic-digest.
+      # Deliver by email via Resend. Uses RESEND_FROM / DIGEST_REPORT_EMAIL.
       # When the secret/vars are unset the step warns and skips so the job stays green;
       # a refused mail or a missing digest ends red (#5756).
       - name: Email the digest (Resend)

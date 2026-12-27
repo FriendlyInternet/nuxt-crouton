@@ -1,6 +1,6 @@
 // GET /api/status/clock — each clock job: last due slot, whether the clock ran it then, next due (owner-only, #4216).
 // One workflow's failed read makes that row `unknown` with the reason; it never fails the whole tab.
-// A 14th row, the inbox stuck check (#4234), comes from the clock sync's KV record, not from GitHub;
+// A 12th row, the inbox stuck check (#4234), comes from the clock sync's KV record, not from GitHub;
 // its read errors are that row's text and never the tab-wide error.
 // A cancelled clock run that never started a job (/runs/<id>/jobs total_count 0) counts as ran when a run of the
 // same workflow created within 20 min after it succeeded (#4269); those two reads happen only for such a row.

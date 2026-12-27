@@ -16,7 +16,7 @@ The canonical task tracker for this repo is **GitHub Issues** (`FriendlyInternet
 
 ## Write it as a hypothesis (assumption-first — the default for every epic & issue)
 
-**Frame work as an assumption, not a task list.** A task says "do X". A hypothesis says "we think *if* we do X, *then* Y will happen — and Y is what we want", so later we can look back and honestly say whether we were right. It's more human, it forces the *why* and the *how-we'll-know* up front, and it's what the daily digest surfaces. Use it for **every epic and issue as much as possible**; only trivial chores (a typo, a dep bump) may fall back to a plain task description.
+**Frame work as an assumption, not a task list.** A task says "do X". A hypothesis says "we think *if* we do X, *then* Y will happen — and Y is what we want", so later we can look back and honestly say whether we were right. It's more human, it forces the *why* and the *how-we'll-know* up front, and it's what the epic digest report (made on request) surfaces. Use it for **every epic and issue as much as possible**; only trivial chores (a typo, a dep bump) may fall back to a plain task description.
 
 The hypothesis has **4 parts**:
 

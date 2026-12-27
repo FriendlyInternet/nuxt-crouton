@@ -9,7 +9,7 @@
  * "Hypothesis" / "We'll know by" out of its body, computes a plain "Where we are"
  * from the child counts, and emits the exact JSON shape render.mjs consumes.
  *
- * This is the engine behind the scheduled daily run (.github/workflows/epic-digest.yml).
+ * Headless engine for the report made on request (no GitHub MCP needed).
  * The interactive /epic-digest skill gathers via GitHub MCP instead; both feed render.mjs.
  *
  * Env:

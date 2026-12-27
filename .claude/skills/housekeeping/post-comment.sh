@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Post the rendered housekeeping digest as a comment on the single standing
 # "🧹 Housekeeping" issue, creating that issue the first time if it doesn't exist.
-# Reuses one rolling issue (like the daily epic digest) so there's no notification spam.
+# Reuses one rolling issue so there's no notification spam.
 # Auth via gh + GH_TOKEN. Report-only — this touches nothing but its own standing issue.
 #
 #   GH_TOKEN=... DIGEST_BODY_FILE=housekeeping.md bash post-comment.sh

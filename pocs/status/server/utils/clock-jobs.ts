@@ -33,7 +33,6 @@ export const CLOCK_JOBS: ClockJob[] = [
   // #5503: hourly (was daily 07:00) — the subscription limit can land any hour.
   { workflow: 'pi-key-canary.yml', every: 'hour', minute: 53, since: '2026-12-21T12:00:00Z', about: 'Every hour, asks Claude on the subscription for one word and calls the paid API key; mails once when the plan limit is reached or close, or a key is empty or broken.' },
   { workflow: 'e2e.yml', every: 'day', hour: 4, minute: 0, since: STEP2, about: 'Boots each test app and checks that sign-in, create/edit/delete and the package screens still work — the full nightly run behind the per-PR checks.' },
-  { workflow: 'epic-digest.yml', every: 'day', hour: 5, minute: 0, since: STEP2, about: 'Emails the daily "where are we" roundup of the epics, on the days set in the digest settings.' },
   { workflow: 'label-ready-epics.yml', every: 'day', hour: 5, minute: 0, since: STEP2, about: 'Marks epics that are done but still open as "ready to close" or "needs postmortem", so the digests can list them, and warns on an epic whose branch has finished work but nothing moving.' },
   { workflow: 'skills-digest.yml', every: 'month', day: 1, hour: 5, minute: 0, since: STEP2, about: 'Emails the monthly list of skills and what changed since the last one.' },
   { workflow: 'housekeeping.yml', every: 'day', hour: 6, minute: 0, since: STEP2, about: 'Emails the weekly drift report: stale branches, stuck tickets, epics ready to close. Report only, changes nothing.' },

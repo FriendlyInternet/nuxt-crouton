@@ -145,7 +145,7 @@ describe('jobStatus', () => {
 })
 
 describe('jobStatus before the job moved to the clock', () => {
-  const EPIC_DIGEST = job('epic-digest.yml') // daily 05:00, on the clock since 19 Nov 07:45 UTC
+  const LABEL_READY = job('label-ready-epics.yml') // daily 05:00, on the clock since 19 Nov 07:45 UTC
   const clockRun = (wf: string, created_at: string): GhRun => ({
     id: 1, html_url: 'u', event: 'workflow_dispatch', status: 'completed', conclusion: 'success',
     created_at, display_title: wf, actor: { login: 'nuxt-harness[bot]' }
@@ -158,13 +158,13 @@ describe('jobStatus before the job moved to the clock', () => {
   })
 
   it('daily, lastDue 19 Nov 05:00 UTC (before its move) → before-clock', () => {
-    const s = jobStatus(EPIC_DIGEST, at('2026-11-19T12:00:00Z'), [], 'Epic digest')
+    const s = jobStatus(LABEL_READY, at('2026-11-19T12:00:00Z'), [], 'Label ready epics')
     expect(s.lastDue).toBe('2026-11-19T05:00:00.000Z')
     expect(s.state).toBe('before-clock')
   })
 
   it('the same daily job on 20 Nov 05:30 UTC with no clock run → missed', () => {
-    expect(jobStatus(EPIC_DIGEST, at('2026-11-20T05:30:00Z'), [], 'Epic digest').state).toBe('missed')
+    expect(jobStatus(LABEL_READY, at('2026-11-20T05:30:00Z'), [], 'Label ready epics').state).toBe('missed')
   })
 
   it('a clock run since the move means an old slot is the clock\'s again → missed', () => {
