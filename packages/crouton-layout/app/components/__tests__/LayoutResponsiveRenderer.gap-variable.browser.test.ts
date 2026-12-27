@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import type { LayoutNode } from '@fyit/crouton-core/app/types/layout'
-import { GAP_CSS, col, layout, leaf, render, row, spacingErrors, stubComposables, tree } from './gap-ssr'
+import { GAP_CSS, col, cssFor, layout, leaf, registry, render, row, spacingErrors, stubComposables, tree } from './gap-ssr'
 
 let browser: Browser
 let page: Page
@@ -40,6 +40,15 @@ describe('T2 — the site\'s --ui-layout-gap wins (#5851)', () => {
     expect(GAP_CSS).toContain('@layer theme')
     expect(GAP_CSS).toContain('--ui-layout-gap: calc(var(--spacing, 0.25rem) * 3)')
   })
+
+  it('every layout here uses only look-alike blocks, and the page CSS carries the package variable', async () => {
+    const ids = (n: LayoutNode): string[] => n.type === 'leaf' ? [n.blockId] : n.type === 'split' ? n.children.flatMap(ids) : []
+    for (const l of LAYOUTS) {
+      for (const id of ids(l.root)) expect(registry[id], `block ${id}`).toBeDefined()
+    }
+    const css = await cssFor(await render(tree(LAYOUTS[0]!.root), { bounded: true }))
+    expect(css).toContain('--ui-layout-gap')
+  }, 30_000)
 
   for (const site of SITES) {
     for (const l of LAYOUTS) {
