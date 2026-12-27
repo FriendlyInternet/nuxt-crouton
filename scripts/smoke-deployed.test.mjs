@@ -23,13 +23,23 @@ const seen = []
 // empty get-session injection (#4744): the next `sessionEmptyFirst` reads answer `{}` with HTTP 200
 let sessionEmptyFirst = 0
 let sessionCount = 0
+// Cloudflare placeholder injection (#5868): a "METHOD path" in placeholderOnce answers the
+// placeholder page once; a path equal to placeholderAlways answers it every time
+const placeholderOnce = new Set()
+let placeholderAlways = null
+const CF_PLACEHOLDER = '<!DOCTYPE html> <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]--> <title>Not found</title>'
+let appNotFoundHits = 0
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'smoke-e2e-'))
   server = createServer((req, res) => {
     const send = (code, body, headers = {}) => { res.writeHead(code, headers); res.end(body) }
+    const pkey = `${req.method} ${req.url}`
+    if (req.url === '/api/auth/sign-in/email') signInCount++
+    if (placeholderAlways === req.url) return send(404, CF_PLACEHOLDER, { 'content-type': 'text/html' })
+    if (placeholderOnce.has(pkey)) { placeholderOnce.delete(pkey); return send(404, CF_PLACEHOLDER, { 'content-type': 'text/html' }) }
+    if (req.url === '/api/pkg/teams/t1/missing') { appNotFoundHits++; return send(404, '{"statusMessage":"Not Found"}') }
     if (req.url === '/api/auth/sign-in/email') {
-      signInCount++
       if (signInFailures > 0) { signInFailures--; return send(signInFailStatus, signInFailBody) }
       return send(200, '{}', { 'set-cookie': 'sid=1; Path=/' })
     }
@@ -59,6 +69,15 @@ before(async () => {
   writeFileSync(join(dir, 'm.json'), JSON.stringify({
     smoke: { reads: [{ path: '/api/pkg/teams/{teamId}/sync-status', expectIncludes: 'ok' }] },
   }))
+  writeFileSync(join(dir, 'notfound.json'), JSON.stringify({
+    smoke: { reads: [{ path: '/api/pkg/teams/{teamId}/missing' }] },
+  }))
+  writeFileSync(join(dir, 'placeholder.json'), JSON.stringify({
+    smoke: {
+      crud: { create: { path: '/api/teams/{teamId}/things', body: { t: 'smoke-{rand}' } }, delete: { path: '/api/teams/{teamId}/things/{id}' } },
+      reads: [{ path: '/api/pkg/teams/{teamId}/sync-status', expectIncludes: 'ok' }],
+    },
+  }))
   writeFileSync(join(dir, 'crud.json'), JSON.stringify({
     smoke: {
       crud: [
@@ -78,15 +97,17 @@ before(async () => {
 after(() => server.close())
 
 // async, not spawnSync: the fake server lives in this process and must keep answering
-const run = (extra = []) => new Promise(done => execFile(process.execPath, [
+const run = (extra = [], env = {}) => new Promise(done => execFile(process.execPath, [
   script, '--url', url, '--manifest', join(dir, 'm.json'), '--out', dir, '--app', 'e2e', ...extra,
-], { timeout: 120000, env: { ...process.env, SMOKE_LOGIN_RETRY_DELAYS_MS: '10,10,10' } }, (err, stdout, stderr) => done({ status: err ? (err.code ?? 1) : 0, stdout, stderr })))
+], { timeout: 120000, env: { ...process.env, SMOKE_LOGIN_RETRY_DELAYS_MS: '10,10,10', ...env } }, (err, stdout, stderr) => done({ status: err ? (err.code ?? 1) : 0, stdout, stderr })))
 
+// covers: T4 (#5868)
 test('a read that returns 500 makes the smoke exit non-zero', async () => {
   syncStatus = 500
   const r = await run(['--email', 'a@b.c', '--password', 'x'])
   assert.equal(r.status, 1)
   assert.match(r.stderr, /sync-status.*HTTP 500/)
+  assert.doesNotMatch(r.stdout, /Cloudflare placeholder/)
 })
 
 test('the same read returning 200 passes', async () => {
@@ -142,6 +163,45 @@ test('reads declared but no login fails instead of silently skipping', async () 
   const r = await run()
   assert.equal(r.status, 1)
   assert.match(r.stderr, /reads: declared but not logged in/)
+})
+
+// covers: T1 (#5868)
+test('Cloudflare\'s placeholder 404 once on sign-in, create and read is retried → exit 0', async () => {
+  resetSignIn(0); seen.length = 0
+  placeholderOnce.add('POST /api/auth/sign-in/email')
+  placeholderOnce.add('POST /api/teams/t1/things')
+  placeholderOnce.add('GET /api/pkg/teams/t1/sync-status')
+  const r = await run(['--email', 'a@b.c', '--password', 'x', '--manifest', join(dir, 'placeholder.json')])
+  placeholderOnce.clear()
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(seen.filter(k => k === 'POST /api/teams/t1/things').length, 1)
+  assert.ok(seen.includes('DELETE /api/teams/t1/things/r1'))
+  const retries = r.stdout.match(/Cloudflare placeholder 404 on .* not the app yet, retrying/g) || []
+  assert.equal(retries.length, 3, r.stdout)
+  assert.match(r.stdout, /Cloudflare placeholder 404 on POST \/api\/auth\/sign-in\/email/)
+  assert.match(r.stdout, /Cloudflare placeholder 404 on POST \/api\/teams\/t1\/things/)
+  assert.match(r.stdout, /Cloudflare placeholder 404 on GET \/api\/pkg\/teams\/t1\/sync-status/)
+})
+
+// covers: T2 (#5868)
+test('an app\'s own JSON 404 on a read fails at once, no placeholder retry', async () => {
+  resetSignIn(0); appNotFoundHits = 0
+  const r = await run(['--email', 'a@b.c', '--password', 'x', '--manifest', join(dir, 'notfound.json')])
+  assert.equal(r.status, 1)
+  assert.equal(appNotFoundHits, 1)
+  assert.doesNotMatch(r.stdout, /Cloudflare placeholder/)
+})
+
+// covers: T3 (#5868)
+test('a placeholder that never goes away stops at the budget and fails sign-in', async () => {
+  resetSignIn(0)
+  placeholderAlways = '/api/auth/sign-in/email'
+  const r = await run(['--email', 'a@b.c', '--password', 'x'], { SMOKE_PLACEHOLDER_BUDGET_MS: '25' })
+  placeholderAlways = null
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /\/api\/auth\/sign-in\/email/)
+  assert.match(r.stdout, /stopped waiting \(20ms of 25ms\)/)
+  assert.equal(signInCount, 3)
 })
 
 const crudRun = () => run(['--email', 'a@b.c', '--password', 'x', '--manifest', join(dir, 'crud.json')])
