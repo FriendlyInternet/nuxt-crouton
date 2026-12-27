@@ -28,6 +28,7 @@ import type { PaneBlockAttrs } from '../../../types/blocks'
 import { seedPaneLayout } from '../../../utils/pane-layout-edit'
 import { PANE_HEIGHT_DEFAULT, paneBlockHeightStyle, paneBlockPx } from '../../../utils/pane-block-height'
 import { useActiveLayoutInserter } from '@fyit/crouton-layout/app/composables/useActiveLayoutInserter'
+import { foldsToButtons } from '@fyit/crouton-layout/app/utils/layout-folds'
 
 const props = defineProps<{
   node: { attrs: PaneBlockAttrs }
@@ -77,9 +78,10 @@ function setHeight(v: unknown) {
   props.updateAttributes({ height: v === 'screen' || v === 'content' ? v : PANE_HEIGHT_DEFAULT })
 }
 
-// Bridge the node attribute to CroutonLayout's v-model.
+// Bridge the node attribute to CroutonLayout's v-model. A saved fold reads as a button
+// (#5832); a tree without folds comes back as the same object, so a drag stays one edit.
 const layout = computed<LayoutTree | null>({
-  get: () => props.node.attrs.layout ?? null,
+  get: () => foldsToButtons(props.node.attrs.layout ?? null),
   set: (value) => props.updateAttributes({ layout: value })
 })
 

@@ -4,7 +4,9 @@
  * `seedPaneLayout` turns a pane block's untrusted `attrs.layout` into the working
  * copy the full-screen editor edits: validated by crouton-core's shape gate and
  * deep-copied, so the editor never mutates the document until Done. The gate keeps
- * `breakpoints`, `sources` and each leaf's `source` / `config` / `collapse`.
+ * `breakpoints`, `sources` and each leaf's `source` / `config` / `collapse`. A saved
+ * fold is then read as a button at the same widths (`foldsToButtons`, #5832), so
+ * Done without a change still compares equal to this seed and writes nothing.
  *
  * `isSameLayout` lets Done skip the write when nothing changed (so the page does
  * not turn "changed"). It is a key-order-insensitive deep-equal: the sanitizer
@@ -13,6 +15,7 @@
 import { toRaw } from 'vue'
 import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { sanitizeLayoutTree } from '@fyit/crouton-core/app/utils/layout-tree'
+import { foldsToButtons } from '@fyit/crouton-layout/app/utils/layout-folds'
 
 /** A validated deep copy of a pane block's layout, or `null` when there is none to edit. */
 export function seedPaneLayout(input: unknown): LayoutTree | null {
@@ -20,7 +23,7 @@ export function seedPaneLayout(input: unknown): LayoutTree | null {
   // holds Vue Proxies (a leaf's `config`), which structuredClone refuses (#5382);
   // a layout tree is JSON data (saved as JSON in page content), and JSON.stringify
   // reads through Proxies at any depth.
-  const tree = sanitizeLayoutTree(toRaw(input))
+  const tree = foldsToButtons(sanitizeLayoutTree(toRaw(input)))
   return tree ? JSON.parse(JSON.stringify(tree)) as LayoutTree : null
 }
 

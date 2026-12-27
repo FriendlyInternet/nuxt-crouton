@@ -214,7 +214,7 @@ describe('CroutonLayout texts come from the locale files (#5014)', () => {
       const block = (messages.layout as Messages).block as Messages
       expect(leafKeys(block).sort()).toEqual(expected)
     }
-    expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou repliez un bloc pour créer un point d\'arrêt à {width} px')
+    expect(lookup(fr as Messages, 'layout.editor.makePoint')).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à {width} px')
     expect(lookup(fr as Messages, 'layout.block.widthOwn')).toBe('Votre écran · compte jusqu\'à {width} px')
     expect(lookup(fr as Messages, 'layout.block.makePointLine')).toBe('Déplacez la ligne ou choisissez « Bouton » pour créer un point d\'arrêt à {width} px')
   })

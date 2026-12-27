@@ -39,7 +39,8 @@ const original = (): LayoutTree => ({
       { type: 'leaf', blockId: 'bookings-calendar', source: 'bookings' },
     ],
   },
-  breakpoints: [{ minWidth: 720, collapsed: [] }],
+  // #5832: `buttons`, not `collapsed` — the seed reads a saved fold as a button.
+  breakpoints: [{ minWidth: 720, buttons: [] }],
   sources: { bookings: { options: { scope: 'personal' } } },
 })
 
@@ -57,7 +58,7 @@ describe('seedPaneLayout', () => {
     expect(seed).not.toBe(input)
 
     seed.sources!.bookings!.options!.scope = 'team'
-    seed.breakpoints![0]!.collapsed!.push('bookings-list')
+    seed.breakpoints![0]!.buttons!.push('bookings-list')
     ;(seed.root as { children: LayoutNode[] }).children[0]!.defaultSize = 10
     expect(input).toEqual(original())
   })
@@ -114,6 +115,19 @@ describe('seedPaneLayout', () => {
     ;(cal.config as Record<string, unknown>).view = 'month'
     const srcCal = leaves(written.root).find(l => l.blockId === 'bookings-calendar-only')!
     expect(srcCal.config).toEqual({ view: 'week' })
+  })
+
+  // covers: T12 (#5832)
+  it('E7 — #5832: a saved fold seeds as a button at the same widths, with no `collapsed`', () => {
+    const input = { ...original(), breakpoints: [{ minWidth: 0, collapsed: ['bookings-list'] }], foldedOpen: 'page' as const }
+    const seed = seedPaneLayout(input)!
+    expect(seed.breakpoints).toEqual([{ minWidth: 0, buttons: ['bookings-list'] }])
+    expect('foldedOpen' in seed).toBe(false)
+    expect(seed.sources).toEqual(original().sources)
+    // Two seeds of the same saved fold are equal, so Done without a change writes nothing.
+    expect(isSameLayout(seed, seedPaneLayout(input))).toBe(true)
+    // The input is not touched.
+    expect(input.breakpoints).toEqual([{ minWidth: 0, collapsed: ['bookings-list'] }])
   })
 
   // covers: T2

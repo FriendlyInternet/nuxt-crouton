@@ -28,6 +28,7 @@
 import { computed } from 'vue'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import { collectDrawnLayoutStores } from '@fyit/crouton-layout/app/utils/layout-sources'
+import { foldsToButtons } from '@fyit/crouton-layout/app/utils/layout-folds'
 import { paneBlockGrows, paneBlockHeightStyle } from '../../../utils/pane-block-height'
 
 interface Props {
@@ -39,7 +40,8 @@ const props = defineProps<Props>()
 
 // Validated tree (or null → fallback). `sanitizeLayoutTree` is the crouton-core
 // shape guard; its return type (LayoutTree | null) is inferred via auto-import.
-const tree = computed(() => sanitizeLayoutTree(props.attrs?.layout))
+// On pages a saved fold is a button at the same widths (`foldsToButtons`, #5832).
+const tree = computed(() => foldsToButtons(sanitizeLayoutTree(props.attrs?.layout)))
 
 // The layout block registry (the same slice `useCroutonLayoutBlocks` reads; that
 // composable is not auto-imported in this package's own build).
