@@ -15,7 +15,8 @@
 #     device needs afterwards (org, event, token, its own secret) comes back
 #     from the claim — no config file to hand-edit, no engineer, no SSH.
 #   * Idempotent. Re-running upgrades the bundle and leaves an existing device
-#     identity alone unless --reclaim is passed.
+#     identity alone unless --reclaim is passed. Data lives in $INSTALL_DIR/.data,
+#     outside output/, and the service migrates it on start (#5844).
 #
 # Usage (on the target box):
 #   curl -fsSL <raw-url>/install.sh | sudo bash -s -- --release venue-2026.08.03
@@ -96,17 +97,23 @@ NODE_BIN="$(command -v node || true)"
 NODE_MAJOR=0
 [ -n "$NODE_BIN" ] && NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 
-if [ "$NODE_MAJOR" -lt 20 ]; then
-  log "installing Node.js 20 (found: ${NODE_BIN:-none} ${NODE_MAJOR:-})"
+# Node 22 is what CI builds and checks the bundle with.
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  log "installing Node.js 22 (found: ${NODE_BIN:-none} ${NODE_MAJOR:-})"
   if command -v apt-get >/dev/null 2>&1; then
-    run bash -c 'curl -fsSL https://deb.nodesource.com/setup_20.x | bash -'
+    run bash -c 'curl -fsSL https://deb.nodesource.com/setup_22.x | bash -'
     run apt-get install -y nodejs
   elif command -v dnf >/dev/null 2>&1; then
     run dnf install -y nodejs
   else
-    die "no supported package manager; install Node.js >= 20 manually, then re-run"
+    die "no supported package manager; install Node.js >= 22 manually, then re-run"
   fi
   NODE_BIN="$(command -v node || echo /usr/bin/node)"
+  # A distro package can still be older than 22 — check again, don't assume.
+  if [ "$DRY_RUN" != 1 ]; then
+    NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+    [ "$NODE_MAJOR" -ge 22 ] || die "Node.js is still ${NODE_MAJOR} after installing; install Node.js >= 22 manually, then re-run"
+  fi
 else
   log "node: $NODE_BIN ($("$NODE_BIN" -v))"
 fi
@@ -150,6 +157,10 @@ else
   fi
 
   tar -xzf "$TMP/$TARBALL" -C "$TMP"
+  # The service migrates its own database on start (ExecStartPre, #5844);
+  # a bundle without the migrator would start with no tables.
+  [ -f "$TMP/fanfare-venue/output/server/migrate.mjs" ] \
+    || die "release $RELEASE is too old for this installer (no migrate.mjs) — publish a new venue bundle"
   # Replace atomically-ish: keep the old tree until the new one is in place.
   rm -rf "$INSTALL_DIR/output.new"
   cp -R "$TMP/fanfare-venue/output" "$INSTALL_DIR/output.new"
@@ -279,6 +290,9 @@ WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=$ENV_FILE
 # Optional: absent until the device is claimed.
 EnvironmentFile=-$DEVICE_FILE
+# Data lives in $INSTALL_DIR/.data (outside output, so an update keeps it).
+# Apply new database migrations before the server opens the database (#5844).
+ExecStartPre=$NODE_BIN $INSTALL_DIR/output/server/migrate.mjs
 ExecStart=$NODE_BIN $INSTALL_DIR/output/server/index.mjs
 Restart=always
 RestartSec=3

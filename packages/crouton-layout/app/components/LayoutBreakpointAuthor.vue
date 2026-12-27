@@ -6,9 +6,11 @@
  *  1. Drag the width slider (320–1600) — or tap one of the four shortcut buttons above it
  *     (Narrow 479 · Medium 719 · Wide 959 · Extra wide 960, the widest width of each
  *     size) — and the scaled frame previews the layout at exactly that container width,
- *     drawn the way the published page draws it (`prepareTiers(toEditorBands(tree))`,
- *     folds as side tabs).
- *  2. Collapse a pane or drag a splitter (`editAtWidth` at the slider's width): below 960
+ *     drawn the way the published page draws it (`prepareTiers(toEditorBands(tree))`).
+ *     Pages hand it a tree whose folds are already buttons (`foldsToButtons`, #5832); a
+ *     tree that still has folds (the Builder) shows them as side tabs.
+ *  2. Choose « Bloc / Bouton » per block (one row per leaf, nested included, by plan path:
+ *     `setShownAs`, #5832) or drag a splitter (`editAtWidth` at the slider's width): below 960
  *     the change makes a breakpoint point at that width and counts from there down to the
  *     next smaller point; what a smaller point set itself stays, per field. At 960 and
  *     wider it changes the base. Opening a layout emits nothing. One drag is one edit:
@@ -32,8 +34,9 @@
  */
 import { computed, ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
-import type { LayoutTree } from '@fyit/crouton-core/app/types/layout'
-import { listBlocks } from '../utils/layout-responsive'
+import type { LayoutLeaf, LayoutNode, LayoutTree } from '@fyit/crouton-core/app/types/layout'
+import { isLeafButton, isLeafCollapsed } from '../utils/layout-responsive'
+import { setShownAs } from '../utils/layout-sizes'
 import { clampWidth, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
 import LayoutWidthSlider from './LayoutWidthSlider.vue'
 import LayoutPointControls from './LayoutPointControls.vue'
@@ -96,7 +99,7 @@ const {
   update,
 })
 
-/** The frame's tree: in-place collapse styles stripped, so folds show as side tabs (as published). */
+/** The frame's tree: in-place collapse styles stripped, so folds (a Builder tree) show as side tabs. */
 const frameTree = computed<LayoutTree>(() => ({
   ...prepared.value,
   ...(prepared.value.breakpoints
@@ -104,37 +107,47 @@ const frameTree = computed<LayoutTree>(() => ({
     : {}),
 }))
 
-const blocks = computed(() => listBlocks(resolved.value.root))
+/** One row per leaf of the shown layout (#5832), nested leaves included, with its plan path. */
+interface LeafRow { leaf: LayoutLeaf, path: number[], key: string, label?: string }
+function leafRows(n: LayoutNode, path: number[] = [], label?: string): LeafRow[] {
+  if (n.type === 'leaf') return [leafRow(n, path, label)]
+  if (n.type === 'nested') return leafRows(n.layout.root, [...path, 0], n.label ?? label)
+  return n.children.flatMap((c, i) => leafRows(c, [...path, i], label))
+}
+function leafRow(leaf: LayoutLeaf, path: number[], label?: string): LeafRow {
+  return { leaf, path, key: path.join('.'), ...(label ? { label } : {}) }
+}
+const leaves = computed(() => leafRows(resolved.value.root))
 
-// Where folded blocks open (#5015) — one setting for the whole layout, at every size.
-// "Inside" removes the key, so a round trip with no change emits the original tree.
-const foldedOpenItems = computed(() => [
-  { label: t('layout.editor.foldedOpenLayout'), value: 'layout' },
-  { label: t('layout.editor.foldedOpenPage'), value: 'page' },
+// « Bloc / Bouton » per leaf at the slider's width (#5832, as in `Layout.vue`, #5735).
+const shownItems = computed(() => [
+  { label: t('layout.block.shownBlock'), value: 'block' },
+  { label: t('layout.block.shownButton'), value: 'button' },
 ])
-const foldedOpenValue = computed(() => (tree.value.foldedOpen === 'page' ? 'page' : 'layout'))
-function setFoldedOpen(value: string | number) {
+/** How a leaf is shown at this width: a folded leaf (only in a Builder tree) has neither choice. */
+function shownAs(leaf: LayoutLeaf): 'block' | 'button' | undefined {
+  const c = new Set(resolved.value.collapsed)
+  if (isLeafCollapsed(leaf, c)) return undefined
+  return isLeafButton(leaf, new Set(resolved.value.buttons), c) ? 'button' : 'block'
+}
+function setShown(path: number[], v: string | number) {
+  if (v !== 'block' && v !== 'button') return
   endDrag()
-  if (value === foldedOpenValue.value) return
-  if (value === 'page') return update({ ...tree.value, foldedOpen: 'page' })
-  const { foldedOpen: _f, ...rest } = tree.value
-  update(rest)
+  const next = setShownAs(tree.value, path, simWidth.value, v)
+  if (next === tree.value) return
+  // The splitter reflows after the change; that is not a drag.
+  ignoreReflow()
+  update(next)
+}
+function blockName(leaf: LayoutLeaf) {
+  return getBlock(leaf.blockId)?.name ?? leaf.blockId
 }
 
-function onToggleCollapse(blockId: string) {
-  const current = resolved.value.collapsed
-  const collapsed = current.includes(blockId) ? current.filter(id => id !== blockId) : [...current, blockId]
-  endDrag()
-  // The splitter reflows after a fold; that is not a drag.
-  ignoreReflow()
-  editHere({ collapsed })
-}
-function isCollapsed(blockId: string) {
-  return resolved.value.collapsed.includes(blockId)
-}
 function onExpand(blockId: string) {
-  // Tapping a gutter tab / handle un-collapses it (an edit at this width).
-  onToggleCollapse(blockId)
+  // Tapping a fold tab (a Builder tree) takes that block out of the fold at this width.
+  endDrag()
+  ignoreReflow()
+  editHere({ collapsed: resolved.value.collapsed.filter(id => id !== blockId) })
 }
 
 /** The number field moved the point: the slider follows it. */
@@ -175,19 +188,6 @@ const stageHeight = computed(() => Math.round(FRAME_H * frameScale.value) + 32)
       :range="range"
     />
 
-    <!-- Where folded blocks open (#5015): inside the layout, or over the whole page -->
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs uppercase tracking-widest text-muted">{{ t('layout.editor.foldedOpen') }}</span>
-      <UTabs
-        :items="foldedOpenItems"
-        :model-value="foldedOpenValue"
-        :content="false"
-        size="xs"
-        @update:model-value="setFoldedOpen"
-      />
-      <span class="text-xs text-muted">{{ t('layout.editor.foldedOpenHint') }}</span>
-    </div>
-
     <!-- The scaled device preview -->
     <div
       ref="stageRef"
@@ -221,27 +221,31 @@ const stageHeight = computed(() => Math.round(FRAME_H * frameScale.value) + 32)
         />
 
         <div
-          v-for="b in blocks"
-          :key="b.blockId"
+          v-for="row in leaves"
+          :key="row.key"
           class="flex flex-wrap items-center gap-2 rounded-lg border border-default bg-default px-3 py-2"
+          data-testid="bp-leaf-row"
         >
           <UIcon
             name="i-lucide-box"
             class="size-3.5 text-muted"
           />
-          <span class="text-sm font-medium">{{ getBlock(b.blockId)?.name ?? b.blockId }}</span>
+          <span class="text-sm font-medium">{{ blockName(row.leaf) }}</span>
           <span
-            v-if="b.label"
+            v-if="row.label"
             class="text-[10px] text-muted"
-          >{{ b.label }}</span>
-          <div class="ml-auto flex items-center gap-2">
-            <UButton
-              :icon="isCollapsed(b.blockId) ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left'"
-              :label="isCollapsed(b.blockId) ? t('layout.editor.collapsed') : t('layout.editor.collapse')"
+          >{{ row.label }}</span>
+          <div
+            role="group"
+            :aria-label="blockName(row.leaf)"
+            class="ml-auto flex items-center gap-2"
+          >
+            <UTabs
+              :items="shownItems"
+              :model-value="shownAs(row.leaf)"
+              :content="false"
               size="xs"
-              :color="isCollapsed(b.blockId) ? 'primary' : 'neutral'"
-              :variant="isCollapsed(b.blockId) ? 'soft' : 'ghost'"
-              @click="onToggleCollapse(b.blockId)"
+              @update:model-value="(v: string | number) => setShown(row.path, v)"
             />
           </div>
         </div>
