@@ -30,7 +30,7 @@ const REPO = 'FriendlyInternet/nuxt-crouton'
 export const THROTTLE_MS = 60_000
 const QUIZ_DAYS = 14
 
-interface GhLabel { name?: string }
+interface GhLabel { name?: string, description?: string | null }
 interface GhIssue { number: number, title: string, body: string | null, html_url: string, state?: string, user?: GhUser, labels?: GhLabel[], pull_request?: { merged_at?: string | null } | null, updated_at?: string
   parent_issue_url?: string | null, sub_issues_summary?: { total?: number, completed?: number } | null }
 interface GhPull extends GhIssue { head?: { sha?: string, ref?: string, repo?: { full_name?: string } | null }, base?: { ref?: string }, draft?: boolean }

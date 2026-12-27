@@ -13,11 +13,14 @@ export interface MapIssue {
   title: string
   html_url: string
   body: string | null
-  labels?: Array<{ name?: string }>
+  labels?: Array<{ name?: string, description?: string | null }>
   pull_request?: unknown
   parent_issue_url?: string | null
   sub_issues_summary?: { total?: number, completed?: number } | null
 }
+
+/** An initiative an issue serves (#5854): the `initiative:<slug>` label and its description as the title. */
+export interface MapInitiative { slug: string, title: string }
 
 export interface MapNode {
   number: number
@@ -39,6 +42,11 @@ export interface MapNode {
   chatId: string | null
   /** False for an issue with no `type:*` and no `epic` label (the tab hides it and counts it). */
   work: boolean
+  /**
+   * The initiative it serves (#5854): its single `initiative:<slug>` label, else (tickets only) its nearest open
+   * epic's; two or more such labels, a closed parent or a parent loop → null.
+   */
+  initiative: MapInitiative | null
 }
 
 export interface MapSnapshot { nodes: MapNode[], draftPrs: number[], updatedAt: string }
@@ -108,15 +116,63 @@ function toNode(i: MapIssue, openSet: Set<number>, claims: Record<number, CardCl
     labels: mapLabels(names),
     progress: epic ? progressOf(i) : null,
     ...chatOf(claims?.[i.number]),
-    work: epic || names.some(n => n.startsWith('type:'))
+    work: epic || names.some(n => n.startsWith('type:')),
+    initiative: null
   }
+}
+
+const INITIATIVE_PREFIX = 'initiative:'
+
+/** The issue's own `initiative:<slug>` labels (the bare `initiative` label is not one). */
+function ownInitiatives(i: MapIssue): MapInitiative[] {
+  const out: MapInitiative[] = []
+  for (const l of i.labels ?? []) {
+    const name = l.name ?? ''
+    if (!name.startsWith(INITIATIVE_PREFIX)) continue
+    const slug = name.slice(INITIATIVE_PREFIX.length).trim()
+    if (!slug) continue
+    const desc = (l.description ?? '').replace(/^Goal:\s*/i, '').trim()
+    out.push({ slug, title: desc ? desc.charAt(0).toUpperCase() + desc.slice(1) : slug })
+  }
+  return out
+}
+
+/** Exactly one own initiative → it; none or several → null. */
+const ownResult = (list: MapInitiative[]) => (list.length === 1 ? list[0]! : null)
+
+/**
+ * The issue's initiative: an epic → its own result (never inherits); a ticket with own labels → its own result;
+ * a ticket without → walk open parents, skipping tickets with 0–1 labels, until the first epic (its own result).
+ * A ticket in between with 2+ labels, no / closed parent, or a loop → null.
+ */
+function resolveInitiative(issue: MapIssue, byNum: Map<number, MapIssue>, nodes: Map<number, MapNode>): MapInitiative | null {
+  const own = ownInitiatives(issue)
+  const self = nodes.get(issue.number)!
+  if (self.kind === 'epic' || own.length > 0) return ownResult(own)
+  const seen = new Set<number>([issue.number])
+  let p = self.parent
+  while (p !== null) {
+    if (seen.has(p)) return null
+    seen.add(p)
+    const node = nodes.get(p)
+    const parentIssue = byNum.get(p)
+    if (!node || !parentIssue) return null
+    const list = ownInitiatives(parentIssue)
+    if (node.kind === 'epic') return ownResult(list)
+    if (list.length >= 2) return null
+    p = node.parent
+  }
+  return null
 }
 
 /** Every open issue (PRs left out) as a map node. `claims` = `claimsByTicket` (null → no chat). */
 export function mapNodes({ open, claims }: { open: MapIssue[], claims: Record<number, CardClaim> | null }): MapNode[] {
   const issues = open.filter(i => !i.pull_request)
   const openSet = new Set(issues.map(i => i.number))
-  return issues.map(i => toNode(i, openSet, claims))
+  const nodes = issues.map(i => toNode(i, openSet, claims))
+  const byNum = new Map(issues.map(i => [i.number, i]))
+  const nodeByNum = new Map(nodes.map(n => [n.number, n]))
+  return nodes.map((n, idx) => ({ ...n, initiative: resolveInitiative(issues[idx]!, byNum, nodeByNum) }))
 }
 
 /** The endpoint's answer: the snapshot joined with the board as shown now (`boardView`) and the raw rows' PR. */
@@ -129,7 +185,7 @@ export function mapView(snapshot: MapSnapshot | null, rows: BoardItem[], cards: 
   const nodes = (snapshot.nodes ?? []).map((n): MapViewNode => {
     const v = view.get(n.number)
     const prNumber = raw.get(n.number)?.prNumber ?? null
-    return { ...n, stage: v?.column ?? null, checksRed: v?.checksRed ?? false, prNumber, prDraft: prNumber !== null && drafts.has(prNumber) }
+    return { ...n, initiative: n.initiative ?? null, stage: v?.column ?? null, checksRed: v?.checksRed ?? false, prNumber, prDraft: prNumber !== null && drafts.has(prNumber) }
   })
   return { data: { nodes, updatedAt: snapshot.updatedAt }, error: null }
 }

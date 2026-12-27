@@ -119,6 +119,8 @@ export interface MapViewNode {
   chatId: string | null
   /** False for an issue with no `type:*` and no `epic` label (hidden and counted). */
   work: boolean
+  /** The initiative it serves (#5854): own `initiative:<slug>` label, else (tickets) the nearest open epic's; else null. */
+  initiative: { slug: string, title: string } | null
   stage: BoardRow['column'] | null
   checksRed: boolean
   prNumber: number | null

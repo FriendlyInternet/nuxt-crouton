@@ -34,7 +34,7 @@ async function get() {
 
 const node = (number: number, o: Partial<MapNode> = {}): MapNode => ({
   number, title: `T ${number}`, url: `https://github.com/o/r/issues/${number}`, kind: 'ticket', parent: null, blockedBy: [],
-  labels: { parked: false, toTest: false, blocked: false, chore: false, area: null }, progress: null, chat: null, chatId: null, work: true, ...o
+  labels: { parked: false, toTest: false, blocked: false, chore: false, area: null }, progress: null, chat: null, chatId: null, work: true, initiative: null, ...o
 })
 
 beforeEach(() => {
@@ -78,6 +78,18 @@ describe('GET /api/status/map', () => {
     cards = [{ sourceType: 'issue', sourceNumber: 11, state: 'waiting', askedAt: '2026-12-24T09:00:00Z' }]
     const r = await get()
     expect(r.body.data.nodes[0].stage).toBe('you')
+  })
+
+  // covers: #5854 T12
+  it('#5854 T12 a snapshot written before the initiative field → every node has initiative: null', async () => {
+    const old = [node(11), node(12)].map(({ initiative: _drop, ...rest }) => rest)
+    await kv.setItem('status-map:team1', { nodes: old, draftPrs: [], updatedAt: 'x' })
+    const r = await get()
+    expect(r.body.data.nodes).toHaveLength(2)
+    for (const n of r.body.data.nodes) {
+      expect(n).toHaveProperty('initiative')
+      expect(n.initiative).toBeNull()
+    }
   })
 
   it('not the owner → 401', async () => {

@@ -58,6 +58,21 @@ describe('runCardsSync writes the Map snapshot (#5704)', () => {
     expect(Number.isNaN(Date.parse(snap.updatedAt))).toBe(false)
   })
 
+  // covers: #5854 T13
+  it('#5854 T13 a label description in the open list reaches the stored snapshot as the initiative title', async () => {
+    gh.openOnly = [
+      issue(50, ['epic'], { labels: [{ name: 'epic' }, { name: 'initiative:layout-engine', description: 'Goal: create a layout engine' }] }),
+      issue(60, ['meta:agents'])
+    ]
+    await sync()
+    const snap = await kv.getItem<any>(KEY)
+    const by = Object.fromEntries(snap.nodes.map((n: any) => [n.number, n]))
+    const want = { slug: 'layout-engine', title: 'Create a layout engine' }
+    expect(by[50].initiative).toEqual(want)
+    expect(by[11].initiative).toEqual(want)
+    expect(by[60].initiative).toBeNull()
+  })
+
   // covers: T7
   it('adds no GitHub read: the default fixture still makes exactly 21', async () => {
     resetGh()
