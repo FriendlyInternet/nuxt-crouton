@@ -93,7 +93,9 @@ characters, an e-mail address, `<!--`, a `Packages-approved:` line (any case, le
 characters, one line: no `\n`/`\r`/`\u2028`/`\u2029`; same e-mail/`<!--`/`Packages-approved:` rules) are required, and the app
 must be a site with a block preview (`siteFor` in `server/utils/app-urls.ts`: has `deploy.config.json` and depends on
 `@fyit/crouton-pages`; folder and review team come from `app-urls.generated.json`, team per `scripts/review-team.mjs`),
-else "<app> cannot show a block preview; sites that can: …"; other kinds refuse `blockId`/`sight`.
+else "<app> cannot show a block preview; sites that can: …"; other kinds refuse `blockId`/`sight` (checked first).
+For `kind: site` (#5842), `app` is required and is the NEW site's name (`^[a-z][a-z0-9-]{0,38}[a-z0-9]$`); a name `appTargetFor`
+knows (a folder with `deploy.config.json`) is refused with "<app> already exists; a site ask is for a new site".
 It then lists every page of the token account's open issues for the same marker (kind + app, and for a block the same
 block id or none) and searches open titles (epics left out; a title hit that is a block ticket for another app or block id
 is not counted); a match returns the matches and creates nothing unless `createAnyway: true`.
@@ -105,6 +107,11 @@ header, `## 👤 For humans` and a `Dedup-checked:` line. A block body has the l
 first-match reader always takes it), and a `## 🤖 For agents` section of fixed lines (folder only, block-authoring,
 `.global.vue`, `croutonLayoutBlocks` entry, i18n, unit tests, owner looks once at the preview, plan copies the 👁 line)
 before `Dedup-checked:`; none may hold a picture-before-building phrase (`SIGNOFF_PATTERN`, tests enforce it).
+A site body has `👁 What to look at: none — an empty new site; the owner opens the preview himself` right after the provenance
+header, and after the description a `## 🤖 For agents` list of fixed lines (`siteAgentLines`): the name-clash check, `pnpm build:packages`,
+the one `pnpm crouton init <name> --site --poc --domain pmcp.dev --owner-email <name>@maartenlauwaert.eu` command, never
+`poc:scaffold-deploy`, commit the migrations and `--lockfile-only` lockfile, regenerate `app-urls.generated.json` and the db-tool
+workflows, `FRESH`, the `poc:<name>` label, nothing in `packages/`, empty site only, the rest listed as still to do.
 `start_work` accepts a marker with or without `block=`. `start_work { number }` adds `plan-first` then `work-this` only to an open issue (not a PR) created by
 the token's account with the marker on its FIRST line (a trailing `\r` ignored) and none of `work-this`, `parked`,
 `status:blocked`, `no-plan`; anything else is refused with zero writes. A 403/404 names the missing "Issues: Read and write". Never call `fetch` as a property of an object (`gh.fetchImpl(...)`): Cloudflare Workers throw "Illegal invocation" when `fetch` runs with a non-global `this`; take it into a local first (`const { fetchImpl } = gh`). The test fake in `tests/ask-work-core.test.ts` enforces this (#5678).

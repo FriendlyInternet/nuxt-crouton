@@ -7,7 +7,7 @@
 import type { GhResult } from './github-core'
 import { ghPost } from './github-core'
 import { tokenLogin } from './cards-answer-core'
-import { blockPreviewApps, siteFor, type BlockSite } from './app-urls'
+import { appTargetFor, blockPreviewApps, siteFor, type BlockSite } from './app-urls'
 
 const GH_API = 'https://api.github.com'
 const PER_PAGE = 100
@@ -19,6 +19,8 @@ const KINDS: readonly AskKind[] = ['block', 'site', 'other']
 export const APP_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
 export const MARKER_RE = /^<!-- asked-in-claude:v1 kind=(block|site|other) app=([a-z0-9][a-z0-9-]{0,39}|-)(?: block=([a-z][a-z0-9-]{1,39}))? -->$/
 export const BLOCK_ID_RE = /^[a-z][a-z0-9-]{1,39}$/
+// A new site's name (#5842): the CLI's rule, 2 to 40 characters, not ending in a dash (it becomes <name>.pmcp.dev).
+export const SITE_NAME_RE = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/
 // Each one ends the 👁 line for the pipeline's reader (scripts/signoff-surface.mjs LINE has the `m` flag).
 const LINE_BREAK_RE = /[\n\r\u2028\u2029]/
 const EMAIL_RE = /[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/i
@@ -114,6 +116,17 @@ function blockError(ask: CheckedAsk): string | null {
   return null
 }
 
+/** The site-only input (#5842): a site ask names a NEW site; a deployed one is refused. */
+function siteError(ask: CheckedAsk): string | null {
+  if (ask.kind !== 'site') return null
+  if (!ask.app) return 'app is required for kind: site: the new site\'s name'
+  if (!SITE_NAME_RE.test(ask.app)) {
+    return 'app for kind: site is the new site\'s name: lower-case letters, digits and dashes, starting with a letter and not ending in a dash (2 to 40), e.g. "bakery"'
+  }
+  if (appTargetFor(ask.app) !== null) return `${ask.app} already exists; a site ask is for a new site`
+  return null
+}
+
 function shapeError(ask: CheckedAsk): string | null {
   if (!KINDS.includes(ask.kind)) return 'kind must be block, site or other'
   if (!inRange(ask.title, 10, 140)) return 'title must be 10 to 140 characters'
@@ -125,7 +138,7 @@ function shapeError(ask: CheckedAsk): string | null {
 /** Input rules, checked before any GitHub call. */
 export function checkAskInput(input: AskInput): GhResult<CheckedAsk> {
   const ask = normalizeAsk(input)
-  const error = shapeError(ask) ?? blockError(ask) ?? textError([ask.title, ask.description, ...(ask.sight !== undefined ? [ask.sight] : [])])
+  const error = shapeError(ask) ?? blockError(ask) ?? siteError(ask) ?? textError([ask.title, ask.description, ...(ask.sight !== undefined ? [ask.sight] : [])])
   if (error) return { data: null, error }
   if (ask.kind !== 'block') return { data: ask, error: null }
   const site = siteFor(ask.app!)
@@ -283,13 +296,46 @@ function blockAgentLines(folder: string, blockId: string): string[] {
   ]
 }
 
+/**
+ * The fixed lines every site ticket carries (#5842): the one command, the lists a new site must be
+ * added to, and the name-clash check. None may hold a SIGNOFF_PATTERN phrase (scripts/lib/signoff-route.mjs).
+ */
+function siteAgentLines(name: string): string[] {
+  return [
+    '## 🤖 For agents',
+    '',
+    `- This makes a brand-new trial site in \`pocs/${name}\`, on staging at \`https://${name}.pmcp.dev\`. It changes no existing site.`,
+    `- Before making anything, on main (skip this when this ticket's own pull request already has \`pocs/${name}\`): if \`apps/${name}\`, \`pocs/${name}\`, \`fixtures/${name}\`, \`workers/${name}\` or \`sandboxes/${name}\` exists, or \`git grep -n -E '(^|[^a-z0-9-])${name}\\.pmcp\\.dev'\` finds anything, or \`git grep -n -E '^  "name": *"${name}"' -- '*package.json'\` finds anything, stop and say so on this ticket. The first deploy would take that address over, and a second package with the same name would make \`pnpm --filter ${name}\` pick up both.`,
+    `- First run \`pnpm build:packages\`. Then, from the repo root, make the site with this one command and nothing else: \`pnpm crouton init ${name} --site --poc --domain pmcp.dev --owner-email ${name}@maartenlauwaert.eu\`. It must end with exit code 0 and "Migrations generated". Without the built packages it stops with an error at its migrations step.`,
+    '- Do not write or edit by hand any file the command writes. If the result is wrong, stop and say so on this ticket: the fix belongs in the command, not in this site.',
+    '- Never run `pnpm poc:scaffold-deploy` for this site: it rewrites `deploy.config.json` and drops the settings Claude\'s page tools need.',
+    `- Commit \`pocs/${name}/server/db/migrations/sqlite/\` (the \`.sql\` file and \`meta/\`). Without it the first deploy fails.`,
+    `- Do not commit \`pocs/${name}/.env\`.`,
+    '- Run `pnpm install --lockfile-only`, commit `pnpm-lock.yaml`, then run `pnpm install --frozen-lockfile`. Not plain `pnpm install`: it rewrites the whole lockfile.',
+    '- Run `node pocs/status/scripts/gen-app-urls.mjs` and commit `pocs/status/server/utils/app-urls.generated.json`.',
+    '- Run `node scripts/gen-db-tool-apps.mjs` and commit the two workflow files it changes.',
+    `- Add \`'pocs/${name}'\` to \`FRESH\` in \`scripts/verify-existing-users-migration.test.mjs\`.`,
+    `- Add the label \`poc:${name}\` to \`.github/labels.yml\`, next to the other \`poc:\` labels and in their shape.`,
+    '- Change nothing in `packages/`. If the site cannot be made without that, stop and say so on this ticket.',
+    '- This ticket makes the empty site only. No pages, texts, collections or theme beyond what the command writes: pages and texts are added afterwards through Claude\'s page tools on the deployed site.',
+    '- What the owner asks for above beyond an empty site (bookings, pages, texts) is not part of this ticket. List it in the pull request as still to do.',
+    `- Before the pull request: \`node --test scripts/deploy-order.test.mjs scripts/verify-existing-users-migration.test.mjs\`, \`node scripts/gen-db-tool-apps.mjs --check\`, \`pnpm --filter status test\`, \`pnpm --filter ${name} typecheck\` and \`pnpm --filter ${name} test\` all pass.`,
+    '- Plan: end Fix with the "What to look at" line above, copied unchanged. The plan\'s line wins over this one.',
+    `- The pull request says: the staging address, the test-login link \`https://status.pmcp.dev/api/status/login/${name}?key=pr<number>\`, and that the site's own owner account comes in a later step.`,
+    ''
+  ]
+}
+
 function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, title: number }, matches: IssueMatch[]): string {
   const anyway = matches.length ? `, created anyway: ${matches.map(m => `#${m.number}`).join(', ')}` : ''
   const block = ask.kind === 'block' && ask.site && ask.blockId ? { site: ask.site, blockId: ask.blockId } : null
+  const site = ask.kind === 'site' && ask.app ? ask.app : null
   // Our 👁 line comes before anything the owner or Claude wrote: the pipeline's reader takes the first one.
   const lookAt = block
     ? ['', `👁 What to look at: ${ask.app} /admin/${block.site.team}/block-preview/${block.blockId} — you should see ${ask.sight}`]
-    : []
+    : site
+      ? ['', '👁 What to look at: none — an empty new site; the owner opens the preview himself']
+      : []
   return [
     markerLine(ask.kind, ask.app, block?.blockId),
     '',
@@ -301,6 +347,7 @@ function ticketBody(ask: CheckedAsk, words: string[], counts: { marker: number, 
     ask.description,
     '',
     ...(block ? blockAgentLines(block.site.folder, block.blockId) : []),
+    ...(site ? siteAgentLines(site) : []),
     `_Dedup-checked: searched «${words.join(' ')}» → ${counts.marker} open tickets with this marker, ${counts.title} title matches${anyway}_`
   ].join('\n')
 }
