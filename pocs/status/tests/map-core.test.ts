@@ -124,3 +124,109 @@ describe('map-core', () => {
     expect(nodes[0]).toMatchObject({ parent: null, closedParent: 2, blockedBy: [] })
   })
 })
+
+describe('initiative (#5854)', () => {
+  const LE = { name: 'initiative:layout-engine', description: 'Goal: create a layout engine' }
+  const MAINT = { name: 'initiative:maintenance', description: 'Goal: keep what exists current and working' }
+  const lab = (...extra: Array<{ name: string, description?: string | null }>) => [{ name: 'type:feat' }, ...extra]
+  const epicLab = (...extra: Array<{ name: string, description?: string | null }>) => [{ name: 'epic' }, ...extra]
+  const under = (n: number) => `${URL}/${n}`
+  const LAYOUT = { slug: 'layout-engine', title: 'Create a layout engine' }
+
+  // covers: #5854 T1
+  it('#5854 T1 an epic with one initiative label → slug + title from the description (Goal: dropped, capitalised)', () => {
+    expect(byNumber([issue(1, { labels: epicLab(LE) })])[1]!.initiative).toEqual(LAYOUT)
+  })
+
+  // covers: #5854 T2
+  it('#5854 T2 a label with no description → title is the slug', () => {
+    const n = byNumber([
+      issue(1, { labels: epicLab({ name: 'initiative:layout-engine' }) }),
+      issue(2, { labels: epicLab({ name: 'initiative:layout-engine', description: null }) }),
+      issue(3, { labels: epicLab({ name: 'initiative:layout-engine', description: '' }) })
+    ])
+    for (const k of [1, 2, 3]) expect(n[k]!.initiative).toEqual({ slug: 'layout-engine', title: 'layout-engine' })
+  })
+
+  // covers: #5854 T3
+  it('#5854 T3 a ticket with no own label under that epic → the epic\'s initiative', () => {
+    const n = byNumber([issue(1, { labels: epicLab(LE) }), issue(2, { labels: lab(), parent_issue_url: under(1) })])
+    expect(n[2]!.initiative).toEqual(LAYOUT)
+  })
+
+  // covers: #5854 T4
+  it('#5854 T4 a ticket with its own label under an epic with another → its own', () => {
+    const n = byNumber([issue(1, { labels: epicLab(LE) }), issue(2, { labels: lab(MAINT), parent_issue_url: under(1) })])
+    expect(n[2]!.initiative).toEqual({ slug: 'maintenance', title: 'Keep what exists current and working' })
+  })
+
+  // covers: #5854 T5
+  it('#5854 T5 a ticket under a ticket under the epic → the epic\'s initiative', () => {
+    const n = byNumber([
+      issue(1, { labels: epicLab(LE) }),
+      issue(2, { labels: lab(), parent_issue_url: under(1) }),
+      issue(3, { labels: lab(), parent_issue_url: under(2) })
+    ])
+    expect(n[3]!.initiative).toEqual(LAYOUT)
+    expect(n[2]!.initiative).toEqual(LAYOUT)
+  })
+
+  // covers: #5854 T6
+  it('#5854 T6 an epic with two initiative labels → null, and its ticket → null', () => {
+    const n = byNumber([issue(1, { labels: epicLab(LE, MAINT) }), issue(2, { labels: lab(), parent_issue_url: under(1) })])
+    expect(n[1]!.initiative).toBeNull()
+    expect(n[2]!.initiative).toBeNull()
+  })
+
+  // covers: #5854 T7
+  it('#5854 T7 an unlabelled epic with "Initiative: none — reason" → null', () => {
+    const n = byNumber([issue(1, { labels: epicLab({ name: 'initiative' }), body: 'Initiative: none — a chore epic' })])
+    expect(n[1]!.initiative).toBeNull()
+  })
+
+  // covers: #5854 T8
+  it('#5854 T8 an unlabelled epic under a labelled epic → null (epics never inherit), and its ticket → null', () => {
+    const n = byNumber([
+      issue(1, { labels: epicLab(LE) }),
+      issue(2, { labels: epicLab(), parent_issue_url: under(1) }),
+      issue(3, { labels: lab(), parent_issue_url: under(2) })
+    ])
+    expect(n[2]!.initiative).toBeNull()
+    expect(n[3]!.initiative).toBeNull()
+  })
+
+  // covers: #5854 T9
+  it('#5854 T9 a ticket with two initiative labels under a labelled epic → null', () => {
+    const n = byNumber([issue(1, { labels: epicLab(LE) }), issue(2, { labels: lab(LE, MAINT), parent_issue_url: under(1) })])
+    expect(n[2]!.initiative).toBeNull()
+  })
+
+  // covers: #5854 T10
+  it('#5854 T10 a ticket whose parent is closed → null', () => {
+    const n = byNumber([issue(2, { labels: lab(), parent_issue_url: under(999) })])
+    expect(n[2]).toMatchObject({ closedParent: 999, initiative: null })
+  })
+
+  // covers: #5854 T11
+  it('#5854 T11 a parent loop (two tickets under each other) ends and returns null', () => {
+    const n = byNumber([issue(1, { labels: lab(), parent_issue_url: under(2) }), issue(2, { labels: lab(), parent_issue_url: under(1) })])
+    expect(n[1]!.initiative).toBeNull()
+    expect(n[2]!.initiative).toBeNull()
+  })
+
+  // covers: #5854 T14
+  it('#5854 T14 a ticket with no label under a labelled ticket under a labelled epic → the epic\'s; the middle keeps its own', () => {
+    const n = byNumber([
+      issue(1, { labels: epicLab(LE) }),
+      issue(2, { labels: lab(MAINT), parent_issue_url: under(1) }),
+      issue(3, { labels: lab(), parent_issue_url: under(2) })
+    ])
+    expect(n[3]!.initiative).toEqual(LAYOUT)
+    expect(n[2]!.initiative).toMatchObject({ slug: 'maintenance' })
+  })
+
+  // covers: #5854 T15
+  it('#5854 T15 "Goal: keep what exists current and working" → "Keep what exists current and working"', () => {
+    expect(byNumber([issue(1, { labels: epicLab(MAINT) })])[1]!.initiative).toEqual({ slug: 'maintenance', title: 'Keep what exists current and working' })
+  })
+})

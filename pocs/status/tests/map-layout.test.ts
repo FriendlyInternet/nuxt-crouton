@@ -16,6 +16,7 @@ const node = ({ labels, ...o }: NodeOpts): MapViewNode => ({
   chat: null,
   chatId: null,
   work: true,
+  initiative: null,
   stage: null,
   checksRed: false,
   prNumber: null,
