@@ -21,6 +21,7 @@ const node = ({ labels, ...o }: NodeOpts): MapViewNode => ({
   checksRed: false,
   prNumber: null,
   prDraft: false,
+  cards: [],
   ...o,
   labels: { parked: false, toTest: false, blocked: false, chore: false, area: null, ...labels }
 })

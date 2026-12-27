@@ -177,7 +177,9 @@ description → the slug); two or more such labels → null; an epic never inher
 its nearest open epic's result, skipping tickets in between (one with two or more labels, a closed parent or a loop →
 null). `mapView` returns `initiative: null` for snapshots written before this field. `GET /api/status/map` is
 owner-only, reads KV + D1 only, and joins `stage`/`checksRed` (`boardView`), `prNumber` (the row) and `prDraft` (the
-snapshot's `draftPrs`); before the first sync it answers `data: null` plus a text, never a 500.
+snapshot's `draftPrs`) and `cards` (#5890: ids of the waiting inbox cards on the issue or on its PR via the row's
+`prNumber`, oldest `askedAt` first, `[]` when none; the rule is `cardOwner` in `board-core.ts`, shared with the board's
+waits-on-you); before the first sync it answers `data: null` plus a text, never a 500.
 The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app/utils/map-layout.ts`, #5744): it
 hides non-work issues (counted) and parked ones (counted), draws epics as groups and other tickets as cards, and returns Vue Flow
 nodes plus blocker→waiter edges. It lays out one column per initiative (#5872; the top-level node's `initiative`, a

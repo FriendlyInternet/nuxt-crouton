@@ -38,7 +38,7 @@ export const closesIssue = (body: string | null | undefined) => {
   return m ? Number(m[1]) : null
 }
 
-const ms = (t: When) => {
+export const ms = (t: When) => {
   if (t === null || t === undefined || t === '') return null
   const n = t instanceof Date ? t.getTime() : typeof t === 'number' ? t : Date.parse(t)
   return Number.isNaN(n) ? null : n
@@ -345,13 +345,19 @@ export interface BoardRow {
 
 const PKG_RE = /^(?:pkg|poc|app):(.+)$/
 
-/** Issue number → the oldest `askedAt` of its waiting cards (a PR card maps through the rows' `prNumber`). */
-function waitingSince(rows: BoardItem[], cards: BoardCard[], now: number): Map<number, number> {
+/** Which issue a card belongs to: an issue card → its number; a PR card → the row whose prNumber it is (last row wins). */
+export function cardOwner(rows: BoardItem[]): (card: BoardCard) => number | undefined {
   const byPr = new Map<number, number>()
   for (const r of rows) if (hasPr(r)) byPr.set(r.prNumber!, r.number)
+  return c => c.sourceType === 'pr' ? byPr.get(c.sourceNumber) : c.sourceType === 'issue' ? c.sourceNumber : undefined
+}
+
+/** Issue number → the oldest `askedAt` of its waiting cards (a PR card maps through the rows' `prNumber`). */
+function waitingSince(rows: BoardItem[], cards: BoardCard[], now: number): Map<number, number> {
+  const owner = cardOwner(rows)
   const out = new Map<number, number>()
   for (const c of cards.filter(x => x.state === 'waiting')) {
-    const n = c.sourceType === 'pr' ? byPr.get(c.sourceNumber) : c.sourceType === 'issue' ? c.sourceNumber : undefined
+    const n = owner(c)
     if (n === undefined) continue
     out.set(n, Math.min(out.get(n) ?? Infinity, ms(c.askedAt) ?? now))
   }

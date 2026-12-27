@@ -68,6 +68,8 @@ describe('GET /api/status/map', () => {
     expect(r.body.data.updatedAt).toBe(snap.updatedAt)
     const by = Object.fromEntries(r.body.data.nodes.map((n: any) => [n.number, n]))
     expect(by[11]).toMatchObject({ stage: 'working', prNumber: null, prDraft: false, checksRed: false })
+    // covers: #5890 T9
+    expect(by[11].cards).toEqual([])
     expect(by[12]).toMatchObject({ stage: 'review', prNumber: 70, prDraft: true, checksRed: true })
     expect(by[13]).toMatchObject({ stage: 'review', prNumber: 71, prDraft: false })
   })
@@ -75,9 +77,11 @@ describe('GET /api/status/map', () => {
   it('a waiting inbox card moves the node to "you" at read time', async () => {
     await kv.setItem('status-map:team1', { nodes: [node(11)], draftPrs: [], updatedAt: 'x' })
     rows = [{ id: 'r11', number: 11, labels: 'work-this' }]
-    cards = [{ sourceType: 'issue', sourceNumber: 11, state: 'waiting', askedAt: '2026-12-24T09:00:00Z' }]
+    cards = [{ id: 'card11', sourceType: 'issue', sourceNumber: 11, state: 'waiting', askedAt: '2026-12-24T09:00:00Z' }]
     const r = await get()
     expect(r.body.data.nodes[0].stage).toBe('you')
+    // covers: #5890 T8
+    expect(r.body.data.nodes[0].cards).toEqual(['card11'])
   })
 
   // covers: #5854 T12

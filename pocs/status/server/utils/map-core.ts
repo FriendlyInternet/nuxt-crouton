@@ -5,7 +5,10 @@
 import { parseBlockers } from '../../../../scripts/lib/parse-blockers.mjs'
 import { CHAT_COLORS } from '../../app/utils/claim-badge'
 import type { CardClaim } from './claim-core'
-import { boardView, type BoardCard, type BoardItem, type Stage } from './board-core'
+import { boardView, cardOwner, ms, type BoardCard, type BoardItem, type Stage } from './board-core'
+
+/** An inbox card as the map reads it: the board's card plus its row id (#5890). */
+export type MapCard = BoardCard & { id?: string | null }
 
 /** One entry of GitHub's open-issue list, as far as the map reads it. */
 export interface MapIssue {
@@ -56,6 +59,8 @@ export interface MapViewNode extends MapNode {
   checksRed: boolean
   prNumber: number | null
   prDraft: boolean
+  /** Ids of the waiting inbox cards on this issue or its PR, oldest askedAt first (#5890). */
+  cards: string[]
 }
 
 /** The KV key of a team's map snapshot. */
@@ -175,17 +180,46 @@ export function mapNodes({ open, claims }: { open: MapIssue[], claims: Record<nu
   return nodes.map((n, idx) => ({ ...n, initiative: resolveInitiative(issues[idx]!, byNum, nodeByNum) }))
 }
 
+/**
+ * Issue number → ids of its waiting inbox cards (#5890), oldest `askedAt` first; cards with no readable time last,
+ * ties keep input order. A card belongs to an issue by `cardOwner` (the board's waits-on-you rule); cards with no
+ * id or no owning issue are dropped.
+ */
+export function cardsByIssue(rows: BoardItem[], cards: MapCard[]): Map<number, string[]> {
+  const owner = cardOwner(rows)
+  const grouped = new Map<number, Array<{ id: string, at: number | null }>>()
+  for (const c of cards) {
+    if (c.state !== 'waiting' || typeof c.id !== 'string' || !c.id) continue
+    const n = owner(c)
+    if (n === undefined) continue
+    const list = grouped.get(n) ?? []
+    list.push({ id: c.id, at: ms(c.askedAt) })
+    grouped.set(n, list)
+  }
+  const out = new Map<number, string[]>()
+  for (const [n, list] of grouped) {
+    list.sort((a, b) => {
+      const x = a.at ?? Infinity
+      const y = b.at ?? Infinity
+      return x === y ? 0 : x - y
+    })
+    out.set(n, list.map(e => e.id))
+  }
+  return out
+}
+
 /** The endpoint's answer: the snapshot joined with the board as shown now (`boardView`) and the raw rows' PR. */
-export function mapView(snapshot: MapSnapshot | null, rows: BoardItem[], cards: BoardCard[], now: number = Date.now()):
+export function mapView(snapshot: MapSnapshot | null, rows: BoardItem[], cards: MapCard[], now: number = Date.now()):
 { data: { nodes: MapViewNode[], updatedAt: string } | null, error: string | null } {
   if (!snapshot) return { data: null, error: 'No map yet: it is built by the next card sync.' }
   const view = new Map(boardView(rows, cards, now).map(r => [r.number, r]))
   const raw = new Map(rows.map(r => [r.number, r]))
   const drafts = new Set(snapshot.draftPrs ?? [])
+  const byIssue = cardsByIssue(rows, cards)
   const nodes = (snapshot.nodes ?? []).map((n): MapViewNode => {
     const v = view.get(n.number)
     const prNumber = raw.get(n.number)?.prNumber ?? null
-    return { ...n, initiative: n.initiative ?? null, stage: v?.column ?? null, checksRed: v?.checksRed ?? false, prNumber, prDraft: prNumber !== null && drafts.has(prNumber) }
+    return { ...n, initiative: n.initiative ?? null, stage: v?.column ?? null, checksRed: v?.checksRed ?? false, prNumber, prDraft: prNumber !== null && drafts.has(prNumber), cards: byIssue.get(n.number) ?? [] }
   })
   return { data: { nodes, updatedAt: snapshot.updatedAt }, error: null }
 }
