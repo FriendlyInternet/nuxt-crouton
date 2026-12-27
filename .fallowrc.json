@@ -33,6 +33,8 @@
     "**/app/assets/css/**",
     // Standalone executables invoked by CI/humans, not imported
     "scripts/**/*.mjs",
+    // Kassa venue-bundle migrator: copied to output/server/migrate.mjs and run by the systemd unit (#5844)
+    "apps/kassa/deploy/migrate.mjs",
     // Nuxt module runtime dirs are injected via @nuxt/kit resolver paths
     "packages/*/src/runtime/**",
     // Nuxt conventions: file-based page routes, app.config, Nitro server/utils auto-imports
