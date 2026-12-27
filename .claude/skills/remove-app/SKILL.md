@@ -49,7 +49,7 @@ docs references — those land as a normal **PR** on a feature branch.
 | # | Surface | Who does it | How |
 |---|---------|-------------|-----|
 | 1 | **Code** — `pocs/<app>` or `apps/<app>` (+ `deploy.config.json`, layers, schemas, the per-app CI caller `deploy-<app>.yml`) | the agent (PR) | `git rm -r` (default `--delete`) or `git mv` to `retired/` (`--archive`) — commit via `/commit`, open PR |
-| 2 | **Cloudflare** — Worker + D1 + KV for both scopes (`<app>` and `<app>-staging`) | **CI** (`teardown-app.yml`) | `scripts/teardown-app.mjs` → `wrangler delete` / `d1 delete` / `kv namespace delete` |
+| 2 | **Cloudflare** — Worker + D1 + KV (+ the live-sync Worker and its D1 when `deploy.config.json` has `"collab": true`), named from the config's `env.staging` block for staging and its top-level block for prod | **CI** (`teardown-app.yml`) | `scripts/teardown-app.mjs` → `wrangler delete` / `d1 delete` / `kv namespace delete` |
 | 3 | **GitHub** — delete the app's branches (`epic/<NN>-<app>`, `feat/*-<app>`, `claude/*-<app>`), close the epic + sub-issues/PRs with a note | **CI** (`teardown-app.yml`) | github-script via the Harness App token |
 | 4 | **Labels** (optional) — drop `app:<app>` / `poc:<app>` from `.github/labels.yml` | the agent (PR) | `Edit` |
 | 5 | **Docs/refs** — sweep `docs/` + `writeups/` for references, flag/remove | the agent (PR) | `Grep` then `Edit` |
@@ -88,7 +88,9 @@ node scripts/teardown-app.mjs --app <app> --scope staging --dry-run
 This needs **no credentials** — it prints the exact `wrangler` deletes it would
 run (resolving names from the app's `wrangler.jsonc`, or from the crouton naming
 convention `<app>[-staging]` / `<app>[-staging]-db` / `<app>[-staging]-kv` if the
-code is already gone).
+code is already gone) (the `env.staging` block when present — a POC deploys as
+`<name>-staging` too — and `deploy.config.json` for the live-sync parts; for removed
+code both files come from git history).
 
 ### Step 3 — Remove the code (agent, via PR)
 On a feature branch:

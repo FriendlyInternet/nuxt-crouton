@@ -8,14 +8,21 @@
  * production. That trains an operator to type a prod confirm as routine, which is the whole
  * point of the guard gone.
  *
- * A POC deployed by `deploy-pocs.yml` has exactly ONE deploy, at the BASE name, carrying the
- * `<app>.pmcp.dev` route. There is no prod counterpart to protect.
+ * A POC has exactly ONE deploy and no prod counterpart to protect. That deploy goes through
+ * deploy-app.yml with `wrangler deploy --env staging`, so a POC with an `env.staging` block runs
+ * as `<name>-staging` under that block's names; only a config WITHOUT `env.staging` (the
+ * bookmark-stash shape) sits at the BASE name (#5897).
  *
  *   node --test scripts/teardown-app.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { detectAppKind, resolveScope, plannedEnvs, needsProdGuard, findAppHistory, executeTeardown } from './teardown-app.mjs'
+import { parseJsonc } from './lib/wrangler-d1.mjs'
+
+const LIME_RAW = readFileSync(new URL('../pocs/lime-test/wrangler.jsonc', import.meta.url), 'utf8')
+const LIME = parseJsonc(LIME_RAW)
 
 // ── detectAppKind ─────────────────────────────────────────────────────────────────
 test('a live pocs/ directory identifies a POC', () => {
@@ -42,7 +49,7 @@ test('no directory and no history is unknown — must not be guessed as either',
   assert.equal(detectAppKind({ app: 'ghost' }), 'unknown')
 })
 
-// ── resolveScope: a POC's only deploy is at the BASE name ─────────────────────────
+// ── resolveScope: a POC uses env.staging when it has one, else the BASE name ────
 test('a POC resolves the BASE worker name, not <app>-staging — the #1894 bug', () => {
   const r = resolveScope('bookmark-stash', 'staging', null, 'poc')
   assert.equal(r.worker, 'bookmark-stash')
@@ -50,13 +57,36 @@ test('a POC resolves the BASE worker name, not <app>-staging — the #1894 bug',
   assert.equal(r.kvTitle, 'bookmark-stash-kv')
 })
 
-test('a POC reads its real names off the BASE wrangler block, not env.staging', () => {
-  const config = {
-    name: 'bookmark-stash',
-    d1_databases: [{ binding: 'DB', database_name: 'bookmark-stash-db' }],
-    env: { staging: { d1_databases: [{ database_name: 'bookmark-stash-staging-db' }] } },
+test('a POC reads its real names off env.staging when it has one, else the BASE block', () => {
+  // T2 (#5897)
+  const base = { name: 'bookmark-stash', d1_databases: [{ binding: 'DB', database_name: 'bookmark-stash-db' }] }
+  const noStaging = resolveScope('bookmark-stash', 'staging', base, 'poc')
+  assert.equal(noStaging.worker, 'bookmark-stash')
+  assert.equal(noStaging.d1, 'bookmark-stash-db')
+  const config = { ...base, env: { staging: { d1_databases: [{ database_name: 'bookmark-stash-staging-db' }] } } }
+  const withStaging = resolveScope('bookmark-stash', 'staging', config, 'poc')
+  assert.equal(withStaging.worker, 'bookmark-stash-staging')
+  assert.equal(withStaging.d1, 'bookmark-stash-staging-db')
+})
+
+test('T1: lime-test (real config) resolves to the names its staging deploy used', () => {
+  const r = resolveScope('lime-test', 'staging', LIME, 'poc')
+  assert.equal(r.worker, 'lime-test-staging')
+  assert.equal(r.d1, 'lime-test-staging-db')
+  assert.equal(r.kvTitle, 'lime-test-staging-kv')
+  assert.deepEqual(r.buckets, ['lime-test-staging-blob'])
+  assert.deepEqual(r.routes, ['lime-test.pmcp.dev'])
+  assert.equal(r.collab, null)
+})
+
+test('T3: env.staging.name overrides the worker name', () => {
+  const config = { name: 'foo', env: { staging: { name: 'custom-worker' } } }
+  for (const kind of ['poc', 'app']) {
+    const r = resolveScope('foo', 'staging', config, kind)
+    assert.equal(r.worker, 'custom-worker')
+    assert.equal(r.kvTitle, 'custom-worker-kv')
+    assert.equal(r.d1, 'custom-worker-db')
   }
-  assert.equal(resolveScope('bookmark-stash', 'staging', config, 'poc').d1, 'bookmark-stash-db')
 })
 
 test('a launched app keeps the existing staging/prod split', () => {
@@ -116,7 +146,7 @@ function fakeGit(files) {
 
 test('case 10: kind and config come from the last commit that had pocs/<app>/', () => {
   const git = fakeGit({
-    logs: { 'pocs/crouton-builder-demo/': 'abc123 200' },
+    logs: { 'pocs/crouton-builder-demo/': 'abc123 200', 'pocs/crouton-builder-demo/wrangler.jsonc': 'abc123' },
     // the last commit is the deletion, so the file only exists in its parent
     'abc123^:pocs/crouton-builder-demo/wrangler.jsonc': WR,
   })
@@ -136,6 +166,37 @@ test('case 10: the newer of pocs/ and apps/ history wins (promotion)', () => {
 
 test('case 10: no history at all returns null', () => {
   assert.equal(findAppHistory('ghost', fakeGit({})), null)
+})
+
+test('T5: a deleted folder yields both configs from history → staging + live-sync names', () => {
+  const git = fakeGit({
+    logs: {
+      'pocs/lime-test/': 'del1 500',
+      'pocs/lime-test/wrangler.jsonc': 'del1',
+      'pocs/lime-test/deploy.config.json': 'del1',
+    },
+    'del1^:pocs/lime-test/wrangler.jsonc': LIME_RAW,
+    'del1^:pocs/lime-test/deploy.config.json': '{"collab":true}',
+  })
+  const h = findAppHistory('lime-test', git)
+  assert.equal(h.kind, 'poc')
+  assert.deepEqual(h.deployConfig, { collab: true })
+  const r = resolveScope('lime-test', 'staging', h.config, h.kind, { collab: h.deployConfig.collab })
+  assert.equal(r.worker, 'lime-test-staging')
+  assert.equal(r.d1, 'lime-test-staging-db')
+  assert.deepEqual(r.collab, { worker: 'lime-test-collab-staging', d1: 'lime-test-collab-staging-db' })
+})
+
+test('T6: the config is found even when the folder\'s newest commit never touched it', () => {
+  const git = fakeGit({
+    // newest folder commit only changed HANDOFF.md; wrangler.jsonc is absent at new1 and new1^
+    logs: { 'pocs/lime-test/': 'new1 900', 'pocs/lime-test/wrangler.jsonc': 'old1' },
+    'old1:pocs/lime-test/wrangler.jsonc': LIME_RAW,
+  })
+  const h = findAppHistory('lime-test', git)
+  assert.ok(h.config, 'config must be read from the file\'s own last commit')
+  assert.equal(resolveScope('lime-test', 'staging', h.config, h.kind).worker, 'lime-test-staging')
+  assert.equal(h.deployConfig, null)
 })
 
 // ── cases 6, 7, 8: backup, verify, already gone ───────────────────────────────────
@@ -213,6 +274,20 @@ test('case 7: verification is exact-name — a similarly named D1 does not mask 
   const { results } = executeTeardown([scope], { run: cf.run, log: silent })
   assert.equal(results.find(r => r.type === 'd1').status, 'deleted')
   assert.ok(cf.live.has('d1:foo-db-2'))
+})
+
+test('T10: the live-sync worker and DB are backed up, deleted and verified; no KV for them', () => {
+  const s = { ...scope, collab: { worker: 'foo-collab-staging', d1: 'foo-collab-staging-db' } }
+  const cf = fakeCf({ exists: ['worker:foo', 'd1:foo-db', 'kv:foo-kv', 'worker:foo-collab-staging', 'd1:foo-collab-staging-db'] })
+  const { aborted, results } = executeTeardown([s], { run: cf.run, log: silent })
+  assert.equal(aborted, null)
+  const exportAt = cf.calls.findIndex(c => c.startsWith('d1 export foo-collab-staging-db --remote'))
+  const firstDelete = cf.calls.findIndex(c => c.startsWith('delete ') || c.startsWith('d1 delete'))
+  assert.ok(exportAt >= 0 && exportAt < firstDelete, 'collab DB exported before any delete')
+  assert.equal(results.find(r => r.type === 'worker' && r.name === 'foo-collab-staging').status, 'deleted')
+  assert.equal(results.find(r => r.type === 'd1' && r.name === 'foo-collab-staging-db').status, 'deleted')
+  assert.equal(results.filter(r => r.type === 'kv').length, 1, 'only the app unit has a KV')
+  assert.equal(cf.live.size, 0)
 })
 
 test('case 8: resources already gone are "absent", not failures', () => {

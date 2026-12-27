@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One ticket card (#4349): number, title, time in this column, package, red-check badge.
-// The whole card is a link to the ticket on GitHub (new tab). Rendered by CroutonKanban's card slot
+// On the Pipeline tab the whole card is a link to GitHub (new tab); the Map passes `link: false` and
+// gets a button (#5895), so a tap opens the card in place. Rendered by CroutonKanban's card slot
 // on the Pipeline tab, and by MapTicketNode on the Map tab (#5749), which passes `fill` (the card
 // fills its fixed-size node, title on two lines at most) and extra badges in the default slot.
 import type { BoardRow } from '~/utils/dashboard'
@@ -8,18 +9,20 @@ import type { BoardRow } from '~/utils/dashboard'
 // The kanban also passes `layout` and `collection`; this card needs neither, so they are not
 // declared and must not land on the <a> as attributes.
 defineOptions({ inheritAttrs: false })
-defineProps<{
+withDefaults(defineProps<{
   item: Pick<BoardRow, 'number' | 'title' | 'url' | 'checksRed'> & { pkg?: string | null, age?: string }
   fill?: boolean
-}>()
+  link?: boolean
+}>(), { fill: false, link: true })
 </script>
 
 <template>
-  <a
-    :href="item.url"
-    target="_blank"
-    rel="noopener"
-    class="block rounded-md border border-default bg-default p-2 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+  <ULink
+    raw
+    :to="link ? item.url : undefined"
+    :target="link ? '_blank' : undefined"
+    :rel="link ? 'noopener' : undefined"
+    class="block w-full rounded-md border border-default bg-default p-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
     :class="{ 'h-full overflow-hidden': fill }"
   >
     <span class="block text-xs text-muted">#{{ item.number }}</span>
@@ -31,5 +34,5 @@ defineProps<{
       <UBadge v-if="item.pkg" color="neutral" variant="subtle" size="sm">{{ item.pkg }}</UBadge>
       <UBadge v-if="item.checksRed" color="error" variant="subtle" size="sm" icon="i-lucide-circle-x">red check</UBadge>
     </span>
-  </a>
+  </ULink>
 </template>

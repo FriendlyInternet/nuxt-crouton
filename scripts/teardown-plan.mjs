@@ -3,14 +3,16 @@
  * Cloudflare app, database and storage must go. Pure — no Cloudflare, no git, no fs — so every
  * rule is unit-tested (scripts/teardown-plan.test.mjs). The workflow supplies the facts.
  *
- *   planTeardown({ deletedPaths, remainingPaths, configsByApp }) → [{ app, kind, envs, worker, d1, kvTitle, kvId, notes }]
+ *   planTeardown({ deletedPaths, remainingPaths, configsByApp, deployConfigsByApp })
+ *     → [{ app, kind, envs, worker, d1, kvTitle, kvId, collabWorker, collabD1, buckets, routes, notes }]
  *   branchMatchesApp(branch, app) → boolean
  *
  * `configsByApp[app]` is the app's LAST wrangler.jsonc before deletion, either parsed or as raw
- * JSONC text. Names come from it; the crouton naming convention is only the fallback when no
- * config exists.
+ * JSONC text; `deployConfigsByApp[app]` its last deploy.config.json (parsed or raw). Names come
+ * from scripts/lib/teardown-names.mjs — the same resolver the manual teardown uses (#5897).
  */
 import { parseJsonc } from './lib/wrangler-d1.mjs'
+import { resolveScope } from './lib/teardown-names.mjs'
 
 const ROOTS = { pocs: 'poc', apps: 'app' }
 
@@ -27,20 +29,6 @@ function loadConfig(raw) {
     return parseJsonc(raw)
   } catch {
     return null
-  }
-}
-
-/** One env's resource names: real config values win, the convention fills gaps. */
-function scopeFor(app, kind, env, config) {
-  const isBase = kind === 'poc' || env === 'prod'
-  const worker = isBase ? app : `${app}-staging`
-  const block = isBase ? config : config?.env?.staging
-  return {
-    env,
-    worker: isBase ? (config?.name || worker) : worker,
-    d1: block?.d1_databases?.[0]?.database_name || `${worker}-db`,
-    kvTitle: `${worker}-kv`,
-    kvId: block?.kv_namespaces?.[0]?.id ?? null,
   }
 }
 
@@ -62,22 +50,49 @@ function goneApps(deletedPaths, remainingPaths) {
   return [...touched.values()].filter(({ root, app }) => !stillThere.has(`${root}/${app}`) && !nameStillThere.has(app))
 }
 
-export function planTeardown({ deletedPaths = [], remainingPaths = [], configsByApp = {} } = {}) {
+export function planTeardown({ deletedPaths = [], remainingPaths = [], configsByApp = {}, deployConfigsByApp = {} } = {}) {
   const plan = []
   for (const { root, app } of goneApps(deletedPaths, remainingPaths)) {
     const kind = ROOTS[root]
     const config = loadConfig(configsByApp[app])
-    // A POC has one deploy at the base name. A launched app is staging only: production is manual.
+    const deployConfig = loadConfig(deployConfigsByApp[app])
+    // Every deploy is staging (POCs included). A launched app's production is manual.
     const envs = ['staging']
-    const notes = []
-    if (kind === 'app') notes.push('Production is not touched. Remove it by hand with teardown-app.yml (typed confirm).')
-    if (!config) notes.push('No wrangler.jsonc found — names follow the crouton naming convention.')
     for (const env of envs) {
-      const { worker, d1, kvTitle, kvId } = scopeFor(app, kind, env, config)
-      plan.push({ app, kind, envs: [env], worker, d1, kvTitle, kvId, notes })
+      const s = resolveScope(app, env, config, kind, { collab: deployConfig?.collab === true })
+      plan.push(planRow(app, kind, s, config))
     }
   }
   return plan
+}
+
+/** One plan row: the resolved names plus the notes the PR comment prints. */
+function planRow(app, kind, s, config) {
+  const { env, worker, d1, kvTitle, kvId, buckets, routes, collab } = s
+  return {
+    app,
+    kind,
+    envs: [env],
+    worker,
+    d1,
+    kvTitle,
+    kvId,
+    collabWorker: collab?.worker ?? null,
+    collabD1: collab?.d1 ?? null,
+    buckets,
+    routes,
+    notes: planNotes(kind, s, config),
+  }
+}
+
+function planNotes(kind, s, config) {
+  const notes = []
+  if (kind === 'app') notes.push('Production is not touched. Remove it by hand with teardown-app.yml (typed confirm).')
+  if (!config) notes.push('No wrangler.jsonc found — names follow the crouton naming convention.')
+  if (s.collab) notes.push(`Also the live-sync worker \`${s.collab.worker}\` and its database \`${s.collab.d1}\`.`)
+  for (const b of s.buckets) notes.push(`Not removed by this job yet: bucket \`${b}\` (wrangler r2 bucket delete ${b})`)
+  for (const r of s.routes) notes.push(`Not removed by this job yet: address \`${r}\` (check it no longer serves)`)
+  return notes
 }
 
 /** Exact app name followed by nothing, `-` or `/` — `crouton-builder` never matches `crouton-builder-demo`. */

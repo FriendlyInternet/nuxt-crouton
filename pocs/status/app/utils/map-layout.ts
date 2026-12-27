@@ -36,6 +36,7 @@ export interface FlowNode {
   draggable: false
   connectable: false
   selectable: false
+  focusable: false
 }
 
 export interface FlowEdge {
@@ -44,6 +45,7 @@ export interface FlowEdge {
   target: string
   style: { stroke: string, strokeWidth: number }
   markerEnd: { type: 'arrowclosed', color: string }
+  focusable: false
 }
 
 /** A column's heading: the initiative's title and what the column holds. Not clickable. */
@@ -57,6 +59,7 @@ export interface HeadingNode {
   draggable: false
   connectable: false
   selectable: false
+  focusable: false
   data: { title: string, epics: number, tickets: number }
 }
 
@@ -235,7 +238,8 @@ function makeNode(ctx: Ctx, num: number, p: { x: number, y: number }, parent: nu
     data: { ...n, statusText: mapStatusText(n, ctx.shown) },
     draggable: false,
     connectable: false,
-    selectable: false
+    selectable: false,
+    focusable: false
   }
   if (parent != null) node.parentNode = String(parent)
   return node
@@ -263,7 +267,8 @@ function buildEdges(shownNodes: MapViewNode[], shown: Set<number>): FlowEdge[] {
         source: String(b),
         target: String(n.number),
         style: { stroke: EDGE_COLOR, strokeWidth: EDGE_WIDTH },
-        markerEnd: { type: 'arrowclosed', color: EDGE_COLOR }
+        markerEnd: { type: 'arrowclosed', color: EDGE_COLOR },
+        focusable: false
       })
     }
   }
@@ -414,6 +419,7 @@ export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } =
     draggable: false,
     connectable: false,
     selectable: false,
+    focusable: false,
     data: { title: at.c.title, epics: at.epics, tickets: at.tickets }
   }))
 

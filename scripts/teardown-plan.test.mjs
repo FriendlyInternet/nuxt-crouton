@@ -5,7 +5,14 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { planTeardown, branchMatchesApp } from './teardown-plan.mjs'
+import { planForRange } from './teardown-on-removal.mjs'
+import { resolveScope } from './lib/teardown-names.mjs'
+import { parseJsonc } from './lib/wrangler-d1.mjs'
+
+const LIME_RAW = readFileSync(new URL('../pocs/lime-test/wrangler.jsonc', import.meta.url), 'utf8')
+const VELO_RAW = readFileSync(new URL('../apps/velo/wrangler.jsonc', import.meta.url), 'utf8')
 
 const pocConfig = `{
   // jsonc comment
@@ -88,6 +95,64 @@ test('11: branches match the exact app name followed by nothing, - or /', () => 
   assert.equal(branchMatchesApp('crouton-builder-demo', 'crouton-builder'), true)
   assert.equal(branchMatchesApp('crouton-builder', 'crouton-builder-demo'), false)
   assert.equal(branchMatchesApp('crouton-builders', 'crouton-builder'), false)
+})
+
+test('T4: a deploy.config.json with collab adds the live-sync worker and its database', () => {
+  const [p] = planTeardown({
+    deletedPaths: ['pocs/lime-test/wrangler.jsonc'],
+    configsByApp: { 'lime-test': LIME_RAW },
+    deployConfigsByApp: { 'lime-test': { collab: true } },
+  })
+  assert.equal(p.worker, 'lime-test-staging')
+  assert.equal(p.collabWorker, 'lime-test-collab-staging')
+  assert.equal(p.collabD1, 'lime-test-collab-staging-db')
+  assert.ok(p.notes.some(n => n.includes('lime-test-collab-staging') && n.includes('lime-test-collab-staging-db')))
+  assert.ok(p.notes.some(n => n.includes('bucket `lime-test-staging-blob`')))
+  assert.ok(p.notes.some(n => n.includes('address `lime-test.pmcp.dev`')))
+
+  const [v] = planTeardown({
+    deletedPaths: ['apps/velo/nuxt.config.ts'],
+    configsByApp: { velo: VELO_RAW },
+    deployConfigsByApp: { velo: '{ "collab": true }' },
+  })
+  assert.equal(v.worker, 'velo-staging')
+  assert.equal(v.collabWorker, 'velo-collab-staging')
+  assert.equal(v.collabD1, 'velo-collab-staging-db')
+})
+
+test('T7: the plan and the manual teardown use ONE resolver', () => {
+  const [p] = planTeardown({ deletedPaths: ['pocs/lime-test/wrangler.jsonc'], configsByApp: { 'lime-test': LIME_RAW } })
+  const r = resolveScope('lime-test', 'staging', parseJsonc(LIME_RAW), 'poc')
+  assert.equal(p.worker, 'lime-test-staging')
+  assert.equal(p.d1, 'lime-test-staging-db')
+  assert.equal(r.worker, p.worker)
+  assert.equal(r.d1, p.d1)
+  const src = readFileSync(new URL('./teardown-plan.mjs', import.meta.url), 'utf8')
+  assert.ok(!/function scopeFor/.test(src), 'teardown-plan.mjs must not carry its own resolver')
+})
+
+test('T11: planForRange reads both files at `before` for a deleted folder', () => {
+  const files = {
+    'b4:pocs/lime-test/wrangler.jsonc': LIME_RAW,
+    'b4:pocs/lime-test/deploy.config.json': '{"collab":true}',
+  }
+  const run = (args) => {
+    if (args[0] === 'diff') return 'pocs/lime-test/wrangler.jsonc\npocs/lime-test/deploy.config.json\npocs/lime-test/app/app.vue\n'
+    if (args[0] === 'ls-tree') return 'pocs/other/package.json\n'
+    if (args[0] === 'log') {
+      assert.equal(args[3], 'b4', 'history is read at `before`')
+      return `${args[3]}\n`
+    }
+    if (args[0] === 'show') {
+      const v = files[args[1]]
+      if (v === undefined) throw new Error('fatal: path does not exist')
+      return v
+    }
+    throw new Error('unexpected git ' + args.join(' '))
+  }
+  const [p] = planForRange('b4', 'aft', run)
+  assert.equal(p.worker, 'lime-test-staging')
+  assert.equal(p.collabWorker, 'lime-test-collab-staging')
 })
 
 test('6: teardown workflows never upload the database export (#3067)', async () => {
