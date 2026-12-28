@@ -951,6 +951,115 @@
         }
       ],
       "tokens": null
+    },
+    {
+      "n": 10,
+      "from": "2026-12-18T07:52:09Z",
+      "to": "2026-12-26T18:30:16Z",
+      "epics": [
+        5505,
+        5500,
+        4428,
+        5658,
+        4414,
+        2597,
+        5405,
+        5676,
+        5769,
+        5616
+      ],
+      "reviewed": 126,
+      "approved": 107,
+      "failed": {
+        "1": 5,
+        "2": 2,
+        "3": 5,
+        "4": 1,
+        "5": 5,
+        "6": 7,
+        "7": 2
+      },
+      "runs": 959,
+      "repair": 146,
+      "repairBy": {
+        "revise": 47,
+        "fix-ci": 43,
+        "conflict": 6,
+        "ticket-revise": 50
+      },
+      "sentBack": 18,
+      "tickets": {
+        "count": 112,
+        "median": 5546518
+      },
+      "stages": [
+        {
+          "stage": "build-review",
+          "runs": 195,
+          "withTokens": 135,
+          "median": 515482
+        },
+        {
+          "stage": "conflict",
+          "runs": 6,
+          "withTokens": 6,
+          "median": 645329
+        },
+        {
+          "stage": "decompose",
+          "runs": 41,
+          "withTokens": 41,
+          "median": 222381
+        },
+        {
+          "stage": "fix-ci",
+          "runs": 43,
+          "withTokens": 0,
+          "median": null
+        },
+        {
+          "stage": "plan",
+          "runs": 151,
+          "withTokens": 151,
+          "median": 1379686
+        },
+        {
+          "stage": "plan-review",
+          "runs": 149,
+          "withTokens": 132,
+          "median": 950425
+        },
+        {
+          "stage": "revise",
+          "runs": 47,
+          "withTokens": 44,
+          "median": 459730
+        },
+        {
+          "stage": "ticket-review",
+          "runs": 128,
+          "withTokens": 120,
+          "median": 1029318
+        },
+        {
+          "stage": "ticket-revise",
+          "runs": 50,
+          "withTokens": 49,
+          "median": 434712
+        },
+        {
+          "stage": "work",
+          "runs": 149,
+          "withTokens": 128,
+          "median": 1575997
+        }
+      ],
+      "tokens": {
+        "input": 31400,
+        "output": 9378013,
+        "cache_read": 940667828,
+        "cache_write": 40300977
+      }
     }
   ]
 }
