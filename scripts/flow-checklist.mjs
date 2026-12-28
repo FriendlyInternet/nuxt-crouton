@@ -102,7 +102,7 @@ export function tick(body, issue, step, { link, note, mockup } = {}) {
 }
 
 function gh(args, input) {
-  return execFileSync('gh', args, { encoding: 'utf8', input })
+  return execFileSync('gh', args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 })
 }
 
 /** Find-or-create then edit the ticket's single comment. `run` is injectable for tests. */

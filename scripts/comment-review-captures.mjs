@@ -15,7 +15,7 @@ if (!pr || !key || !repo || (files.length && !sha)) {
   process.exit(1)
 }
 const body = captureCommentBody({ key, repo, sha, files, artifactUrl: arg('artifact-url'), reasons: arg('reasons') })
-const gh = (args, input) => execFileSync('gh', ['api', ...args], { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'inherit'] })
+const gh = (args, input) => execFileSync('gh', ['api', ...args], { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 })
 try {
   const existing = JSON.parse(gh(['--paginate', `repos/${repo}/issues/${pr}/comments?per_page=100`, '--jq', '[.[] | {id, body}]']).replace(/\]\s*\[/g, ','))
   const hit = existing.find((c) => String(c.body || '').startsWith(captureMarker(key)))
