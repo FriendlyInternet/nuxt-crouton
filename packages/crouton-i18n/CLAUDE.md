@@ -13,7 +13,7 @@ Multi-language support layer for Nuxt Crouton. Provides database-backed translat
 | `app/composables/useTranslationsUi.ts` | Translations collection config |
 | `app/composables/uiTranslationRows.ts` | Pure helpers behind the admin Translations list (#4641): `buildTranslationRows` (merge locale-file keys with DB/team overrides; `id` = keyPath), `translationCategories`, `filterByCategory`, `rowDisplayText`. Import explicitly |
 | `server/utils/defaultTexts.ts` | `loadDefaultTexts(event, locale)` → flat `{ keyPath: text }` of the merged locale files for that one language, over `@nuxtjs/i18n`'s `event.context.nuxtI18n.loadMessages` (marked `@internal` in 10.6; throws on a missing context or changed shape; a 10.6.x version guard in `server/__tests__/defaultTexts.test.ts` fails CI on upgrade) (#5085) |
-| `app/collection-components/UiList.vue` | `TranslationsUiList` — admin Translations list, rendered through `CroutonCollection` (`layout="table"`) + `CroutonTableHeader`; category funnel filter in the header's `extraButtons`, own actions column, keeps the edit/override modal (#4641) |
+| `app/collection-components/UiList.vue` | `TranslationsUiList` — admin Translations list, rendered through `CroutonCollection` (`layout="table"`) + `CroutonTableHeader`; category funnel filter in the header's `extraButtons`, own actions column, keeps the edit/override modal (#4641); closing the modal (« Annuler », Esc, outside tap) with a changed key or value asks first through crouton-core's `useLeaveGuard`, and Save shows busy and runs once per opening (#5923) |
 | `app/collection-components/UiCard.vue` | `TranslationsUiCard` — one translation as a compact phone row (key, text, "overridden" badge, edit); shown below `lg` (#4641) |
 | `app/components/Input.vue` | Multi-language input component |
 | `app/components/Display.vue` | Translated content display |
@@ -229,4 +229,7 @@ langDir: './locales'
 
 ```bash
 pnpm typecheck && pnpm typecheck:packages  # from the repo root; see root CLAUDE.md "Post-change checks"
+pnpm --filter @fyit/crouton-i18n test     # vitest
 ```
+
+Component tests mount the real `.vue` file (`@vitejs/plugin-vue` in `vitest.config.ts`; a component with top-level `await` goes inside `Suspense`). Put them in `app/components/__tests__/`, because only the folders in `include` run (example: `uiListLeaveGuard.test.ts`).
