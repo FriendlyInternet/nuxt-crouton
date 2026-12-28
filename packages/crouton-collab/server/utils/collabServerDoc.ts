@@ -62,7 +62,7 @@ function resolveMode(options: CollabServerDocOptions): ResolvedMode {
       workerUrl = undefined
     }
   }
-  const allowLocal = options.allowLocal ?? Boolean((import.meta as { dev?: boolean }).dev)
+  const allowLocal = options.allowLocal ?? Boolean(import.meta.dev)
   return { workerUrl: workerUrl ? String(workerUrl) : null, allowLocal }
 }
 
