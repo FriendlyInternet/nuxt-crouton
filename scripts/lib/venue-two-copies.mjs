@@ -1,0 +1,383 @@
+// Two copies of the kassa venue bundle (#5905) — an "online" copy and a "Pi"
+// copy, each from its own temp folder. The Pi is set up exactly the way the
+// installer sets up a real box: its env comes from `install.sh --dry-run`'s
+// systemd unit plus a device.env written from a real pairing claim. Then it
+// must pair and sync with the online copy (menu, PIN, orders online and
+// offline, no sign-up, live price, no accounts).
+//
+// Node built-ins only (scripts/bare-node-imports.test.mjs): `@libsql/client` is
+// loaded from the copied bundle. The pure helpers are tested in
+// scripts/venue-two-copies.test.mjs.
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:net'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const INSTALL_SH = join(ROOT, 'apps/kassa/deploy/install.sh')
+
+// ── Pure helpers ────────────────────────────────────────────────────────────
+
+/** `{KEY: value}` from a systemd unit's `Environment=` lines (not `EnvironmentFile=`). */
+export function parseUnitEnvironment(unitText) {
+  const env = {}
+  for (const line of unitText.split('\n')) {
+    const m = /^\s*Environment=([^=\s]+)=(.*)$/.exec(line)
+    if (m) env[m[1]] = m[2]
+  }
+  return env
+}
+
+/** `{KEY: value}` from an env file; blank and `#` lines skipped, the last value wins. */
+export function parseEnvFile(text) {
+  const env = {}
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const i = line.indexOf('=')
+    if (i > 0) env[line.slice(0, i)] = line.slice(i + 1)
+  }
+  return env
+}
+
+/** The device.env text install.sh writes after a claim — the same keys, in the same order. */
+export function deviceEnvText(claim, apiUrl) {
+  const c = claim ?? {}
+  return [
+    `CROUTON_SALES_DEVICE_ID=${c.deviceId ?? ''}`,
+    `CROUTON_SALES_DEVICE_SECRET=${c.deviceSecret ?? ''}`,
+    `FANFARE_DEVICE_ID=${c.deviceId ?? ''}`,
+    `FANFARE_ORG_ID=${c.orgId ?? ''}`,
+    `FANFARE_EVENT_ID=${c.eventId ?? ''}`,
+    `FANFARE_DEVICE_TOKEN=${c.token ?? ''}`,
+    `FANFARE_DEVICE_SECRET=${c.deviceSecret ?? ''}`,
+    `FANFARE_API_URL=${apiUrl}`
+  ].join('\n') + '\n'
+}
+
+/** The keys install.sh writes into device.env (between `cat > "$DEVICE_FILE" <<EOF` and `EOF`). */
+export function installerDeviceEnvKeys(installShText) {
+  const lines = installShText.split('\n')
+  const start = lines.findIndex(l => l.includes('cat > "$DEVICE_FILE" <<EOF'))
+  if (start < 0) return []
+  const keys = []
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === 'EOF') break
+    const m = /^([A-Z][A-Z0-9_]*)=/.exec(line)
+    if (m) keys.push(m[1])
+  }
+  return keys
+}
+
+const PI_ONLY_KEY = /^(?:CROUTON_SALES_|FANFARE_)|^NUXT_PUBLIC_CROUTON_AUTH_SIGNUP$/
+
+/** A copy of `base` without any of the Pi's variables. */
+export function cleanEnv(base) {
+  return Object.fromEntries(Object.entries(base ?? {}).filter(([k]) => !PI_ONLY_KEY.test(k)))
+}
+
+/** The Pi's env: clean base, its port/origin, then the unit, then device.env (an EnvironmentFile wins). */
+export function piEnv({ base, port, origin, unit, device }) {
+  return {
+    ...cleanEnv(base),
+    NITRO_PORT: String(port),
+    NITRO_HOST: '127.0.0.1',
+    BETTER_AUTH_SECRET: 'venue-check',
+    BETTER_AUTH_URL: origin,
+    ...unit,
+    ...device
+  }
+}
+
+// ── Process helpers ─────────────────────────────────────────────────────────
+
+export const freePort = () => new Promise((ok, ko) => {
+  const s = createServer()
+  s.once('error', ko)
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) })
+})
+
+export const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/** Spawn `node <out>/server/index.mjs`; the child once /auth/login answers 200 within 30 s, else null. */
+export async function startBundle({ out, cwd, port, env, onLog }) {
+  const child = spawn(process.execPath, [join(out, 'server/index.mjs')], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  child.stdout.on('data', d => onLog?.(String(d)))
+  child.stderr.on('data', d => onLog?.(String(d)))
+  const origin = `http://127.0.0.1:${port}`
+  for (let t = 0; t < 60 && child.exitCode === null; t++) {
+    const status = await fetch(`${origin}/auth/login`).then(x => x.status, () => 0)
+    if (status === 200) return child
+    await sleep(500)
+  }
+  onLog?.(`\n[venue-check] /auth/login not 200 within 30 s (exit ${child.exitCode})\n`)
+  await stopBundle(child)
+  return null
+}
+
+/** SIGTERM, wait up to 5 s, then SIGKILL. */
+export async function stopBundle(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
+  const exited = new Promise(r => child.once('exit', r))
+  child.kill('SIGTERM')
+  const done = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)])
+  if (!done) { child.kill('SIGKILL'); await exited }
+}
+
+/** Poll `fn` every 1 s until truthy; elapsed ms, or null after `ms`. */
+export async function waitFor(_label, fn, ms = 90000) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    if (await Promise.resolve().then(fn).catch(() => false)) return Date.now() - t0
+    await sleep(1000)
+  }
+  return null
+}
+
+// ── Database + HTTP helpers ─────────────────────────────────────────────────
+
+async function query(out, dbPath, sql, args = []) {
+  const { createClient } = await import(pathToFileURL(join(out, 'server/node_modules/@libsql/client/lib-esm/node.js')).href)
+  const client = createClient({ url: pathToFileURL(dbPath).href })
+  try { return (await client.execute({ sql, args })).rows } finally { client.close() }
+}
+
+const count = async (out, dbPath, sql, args) => Number((await query(out, dbPath, sql, args))[0]?.n ?? -1)
+
+function send(origin, method, path, body, headers = {}) {
+  return fetch(`${origin}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', origin, ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  })
+}
+
+/** `{ status, json, text }` of a request. */
+async function call(origin, method, path, body, headers) {
+  const res = await send(origin, method, path, body, headers)
+  const text = await res.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* not JSON */ }
+  return { status: res.status, json, text: text.slice(0, 200) }
+}
+
+const idOf = json => json?.id ?? json?.data?.id ?? json?.[0]?.id
+
+// ── The steps (g1–g9) ───────────────────────────────────────────────────────
+// Each returns true on success; the first false stops the rest (they build on it).
+
+async function onlineCreate(s, what, body) {
+  const res = await call(s.online.origin, 'POST', `/api/teams/${s.online.teamId}/sales-${what}`, body, { cookie: s.online.cookie })
+  if (res.status !== 200 || !idOf(res.json)) throw new Error(`create ${what} answered ${res.status}: ${res.text}`)
+  return idOf(res.json)
+}
+
+async function makeMenu(s) {
+  s.eventId = await onlineCreate(s, 'events', {
+    title: 'Two copies', slug: 'two-copies', status: 'active', isCurrent: true, requiresClient: false, helperPin: s.pin
+  })
+  const eventId = s.eventId
+  s.locationId = await onlineCreate(s, 'locations', { eventId, title: 'Bar' })
+  s.categoryId = await onlineCreate(s, 'categories', { eventId, title: 'Drinks' })
+  s.productId = await onlineCreate(s, 'products', {
+    eventId, categoryId: s.categoryId, locationId: s.locationId, title: 'Cola', price: 2.5
+  })
+}
+
+async function claimDevice(s) {
+  const { origin, teamId, cookie } = s.online
+  const code = await call(origin, 'POST', `/api/crouton-sales/teams/${teamId}/devices/pairing-codes`, { eventId: s.eventId }, { cookie })
+  if (code.status !== 200 || !code.json?.code) throw new Error(`pairing code answered ${code.status}: ${code.text}`)
+  const claim = await call(origin, 'POST', '/api/crouton-sales/devices/claim', { code: code.json.code, deviceName: 'two-copies-pi' })
+  if (claim.status !== 200 || !claim.json?.deviceId) throw new Error(`claim answered ${claim.status}: ${claim.text}`)
+  return claim.json
+}
+
+function installerUnit(s) {
+  const res = spawnSync('bash', [INSTALL_SH, '--dry-run', '--skip-claim', '--release', 'venue-test'], {
+    cwd: ROOT, encoding: 'utf8', env: { ...process.env, FANFARE_ETC_DIR: s.etc, FANFARE_API_URL: '' }
+  })
+  if (res.status !== 0) throw new Error(`install.sh --dry-run exited ${res.status}: ${res.stderr.slice(-300)}`)
+  return parseUnitEnvironment(res.stdout)
+}
+
+async function g1Paired(s, r) {
+  try {
+    await makeMenu(s)
+    const claim = await claimDevice(s)
+    mkdirSync(s.etc, { recursive: true })
+    writeFileSync(s.deviceFile, deviceEnvText(claim, s.online.origin))
+    s.unit = installerUnit(s)
+  } catch (e) {
+    r.fail(`g1) ${e.message}`)
+    return false
+  }
+  const want = {
+    NUXT_PUBLIC_CROUTON_AUTH_SIGNUP: 'invite',
+    CROUTON_SALES_CLOUD_SYNC: '1',
+    CROUTON_SALES_CLOUD_SYNC_URL: `${s.online.origin}/api/crouton-sales/sync/ingest`
+  }
+  const wrong = Object.entries(want).filter(([k, v]) => s.unit[k] !== v).map(([k, v]) => `${k}=${s.unit[k] ?? '(missing)'} (want ${v})`)
+  if (wrong.length) { r.fail(`g1) install.sh's unit is wrong: ${wrong.join(', ')}`); return false }
+  r.pass('g1) online event + menu made, device paired with a real code, install.sh --dry-run switches sync on')
+  return true
+}
+
+async function g2PiStarts(s, r) {
+  cpSync(s.ctx.out, join(s.dir, 'output'), { recursive: true })
+  const mig = spawnSync(process.execPath, [join(s.dir, 'output/server/migrate.mjs')], { cwd: s.dir, encoding: 'utf8' })
+  if (mig.status !== 0) { r.fail(`g2) Pi migrate exited ${mig.status}: ${(mig.stdout + mig.stderr).slice(-300)}`); return false }
+  s.piPort = await freePort()
+  s.piOrigin = `http://127.0.0.1:${s.piPort}`
+  const env = piEnv({
+    base: process.env, port: s.piPort, origin: s.piOrigin, unit: s.unit, device: parseEnvFile(readFileSync(s.deviceFile, 'utf8'))
+  })
+  s.pi = await startBundle({ out: join(s.dir, 'output'), cwd: s.dir, port: s.piPort, env, onLog: (d) => { s.piLog += d } })
+  if (!s.pi) { r.fail('g2) the Pi copy did not start (/auth/login not 200 within 30 s)'); return false }
+  r.pass(`g2) Pi copy started from its own temp folder (${mig.stdout.trim()})`)
+  return true
+}
+
+async function g3Menu(s, r) {
+  const ms = await waitFor('menu', async () =>
+    await count(s.ctx.out, s.piDb, 'select count(*) as n from sales_events where id = ?', [s.eventId]) === 1
+    && await count(s.ctx.out, s.piDb, 'select count(*) as n from sales_products where id = ?', [s.productId]) === 1
+    && await count(s.ctx.out, s.piDb, 'select count(*) as n from sales_locations where id = ?', [s.locationId]) === 1)
+  if (ms === null) { r.fail('g3) event, product and location did not reach the Pi within 90 s'); return false }
+  r.pass(`g3) event, product and location on the Pi after ${ms} ms`)
+  return true
+}
+
+async function g4Pin(s, r) {
+  const res = await call(s.piOrigin, 'POST', '/api/auth/scoped-access/redeem', {
+    teamId: s.online.slug, resourceType: 'event', resourceId: s.eventId, secret: s.pin, displayName: 'Helper'
+  })
+  if (res.status !== 200 || !res.json?.token) { r.fail(`g4) PIN redeem on the Pi answered ${res.status}: ${res.text}`); return false }
+  s.token = res.json.token
+  r.pass('g4) the event\'s PIN works on the Pi')
+  return true
+}
+
+async function piOrder(s) {
+  const res = await call(s.piOrigin, 'POST', `/api/crouton-sales/events/${s.eventId}/orders`,
+    { items: [{ productId: s.productId, quantity: 1 }] }, { 'x-scoped-token': s.token })
+  if (res.status !== 200 || !res.json?.order?.id) throw new Error(`Pi order answered ${res.status}: ${res.text}`)
+  return res.json.order.id
+}
+
+const onlineHas = (s, ids) => async () => {
+  for (const id of ids) {
+    if (await count(s.ctx.out, s.onlineDb, 'select count(*) as n from sales_orders where id = ?', [id]) !== 1) return false
+  }
+  return true
+}
+
+async function g5OrderOnline(s, r) {
+  try { s.order1 = await piOrder(s) } catch (e) { r.fail(`g5) ${e.message}`); return false }
+  const ms = await waitFor('order 1', onlineHas(s, [s.order1]))
+  if (ms === null) { r.fail('g5) the Pi\'s order did not reach the online copy within 90 s'); return false }
+  r.pass(`g5) Pi order online after ${ms} ms`)
+  return true
+}
+
+const pushFailures = s => (s.piLog.match(/cloud sync push failed/g) ?? []).length
+
+async function offlineOrder(s) {
+  const before = pushFailures(s)
+  await s.online.stop()
+  s.order2 = await piOrder(s)
+  if (await waitFor('push failed', () => pushFailures(s) > before) === null) {
+    throw new Error('the Pi logged no "cloud sync push failed" within 90 s while the online copy was stopped')
+  }
+  if (!await s.online.start()) throw new Error('the online copy did not start again')
+}
+
+async function g6Offline(s, r) {
+  try { await offlineOrder(s) } catch (e) { r.fail(`g6) ${e.message}`); return false }
+  const ms = await waitFor('both orders', onlineHas(s, [s.order1, s.order2]))
+  if (ms === null) { r.fail('g6) the order taken offline did not reach the online copy within 90 s of its restart'); return false }
+  const n = await count(s.ctx.out, s.onlineDb, 'select count(*) as n from sales_orders where eventId = ?', [s.eventId])
+  if (n !== 2) { r.fail(`g6) the online copy has ${n} orders for the event (want 2, exactly once)`); return false }
+  r.pass(`g6) offline order sent after the online copy came back (${ms} ms), 2 orders online, each once`)
+  return true
+}
+
+async function g7NoSignUp(s, r) {
+  const email = `pi-signup-${Date.now()}@example.com`
+  const res = await call(s.piOrigin, 'POST', '/api/auth/sign-up/email', { email, password: 'venue-check-password-1', name: 'Pi' })
+  const n = await count(s.ctx.out, s.piDb, 'select count(*) as n from user where email = ?', [email])
+  if (n !== 0) { r.fail(`g7) sign-up on the Pi made ${n} account(s) (status ${res.status})`); return false }
+  r.pass(`g7) sign-up on the Pi made no account (status ${res.status})`)
+  return true
+}
+
+async function g8Price(s, r) {
+  const { origin, teamId, cookie } = s.online
+  const res = await call(origin, 'PATCH', `/api/teams/${teamId}/sales-products/${s.productId}`, { price: 3.75 }, { cookie })
+  if (res.status !== 200) { r.fail(`g8) price PATCH online answered ${res.status}: ${res.text}`); return false }
+  const ms = await waitFor('price', async () =>
+    Number((await query(s.ctx.out, s.piDb, 'select price from sales_products where id = ?', [s.productId]))[0]?.price) === 3.75)
+  if (ms === null) { r.fail('g8) the new price did not reach the Pi within 90 s'); return false }
+  r.pass(`g8) new price on the Pi after ${ms} ms`)
+  return true
+}
+
+/** What is wrong with the Pi's single organization row, or ''. */
+function orgProblem(rows, online) {
+  if (rows.length !== 1) return `${rows.length} organization rows (want 1)`
+  const o = rows[0]
+  const wrong = []
+  if (o.id !== online.teamId) wrong.push(`id ${o.id}`)
+  if (o.slug !== online.slug) wrong.push(`slug ${o.slug}`)
+  if (o.name !== online.name) wrong.push(`name ${o.name}`)
+  for (const k of ['logo', 'metadata', 'ownerId']) if (o[k] !== null) wrong.push(`${k} not null`)
+  for (const k of ['personal', 'isDefault']) if (Number(o[k]) !== 0) wrong.push(`${k} ${o[k]}`)
+  if (o.createdAt === null) wrong.push('createdAt null')
+  return wrong.join(', ')
+}
+
+async function g9NothingPrivate(s, r) {
+  const counts = {}
+  for (const t of ['user', 'account', 'member']) counts[t] = await count(s.ctx.out, s.piDb, `select count(*) as n from ${t}`)
+  const held = Object.entries(counts).filter(([, n]) => n !== 0).map(([t, n]) => `${t} ${n}`)
+  const org = orgProblem(await query(s.ctx.out, s.piDb, 'select * from organization'), s.online)
+  if (held.length || org) { r.fail(`g9) the Pi holds private data: ${[...held, org].filter(Boolean).join('; ')}`); return false }
+  r.pass('g9) the Pi holds no user, account or member; one organization row with only the team\'s id, name and slug')
+  return true
+}
+
+const STEPS = [g1Paired, g2PiStarts, g3Menu, g4Pin, g5OrderOnline, g6Offline, g7NoSignUp, g8Price, g9NothingPrivate]
+
+/**
+ * g) Pair a second ("Pi") copy with the online copy and prove it syncs.
+ * `online = { origin, port, cwd, out, cookie, teamId, slug, name?, start, stop }`.
+ * Sets `ctx.pi` at once (so a signal handler can clean up) and returns it: `{ piLog, cleanup }`.
+ */
+export async function checkTwoCopies(ctx, r, online) {
+  const dir = mkdtempSync(join(tmpdir(), 'venue-pi-'))
+  const s = {
+    ctx, r, online: { name: 'Venue Check', ...online }, dir, pin: '2468', pi: null, piLog: '',
+    etc: join(dir, 'etc'), deviceFile: join(dir, 'etc/device.env'),
+    piDb: join(dir, '.data/db/sqlite.db'), onlineDb: join(online.cwd, '.data/db/sqlite.db')
+  }
+  let cleaned = false
+  s.cleanup = async () => {
+    if (cleaned) return
+    cleaned = true
+    await stopBundle(s.pi)
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true })
+  }
+  // Synchronous, for a signal handler that exits right after.
+  s.killNow = () => {
+    if (s.pi?.exitCode === null) s.pi.kill('SIGKILL')
+    rmSync(dir, { recursive: true, force: true })
+  }
+  ctx.pi = s
+  for (const step of STEPS) {
+    const ok = await step(s, r).catch((e) => { r.fail(`${step.name}: ${e.message}`); return false })
+    if (!ok) break
+  }
+  return s
+}
