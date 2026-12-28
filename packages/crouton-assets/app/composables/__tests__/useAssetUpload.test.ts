@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, readonly } from 'vue'
+import { errorText } from '../../../../crouton-core/app/utils/error-text'
+
+// Toasts + translations (#5946); errorText is core's real function, as core's own test stubs it
+const notifyError = vi.fn()
+vi.stubGlobal('useNotify', () => ({ error: notifyError }))
+vi.stubGlobal('useT', () => ({ t: (k: string) => k }))
+vi.stubGlobal('errorText', errorText)
 
 // Mock team context
 let mockTeamId: string | null = 'test-team'
@@ -289,6 +296,52 @@ describe('useAssetUpload', () => {
           uploadedAt: expect.any(Date)
         })
       })
+    })
+  })
+
+  /**
+   * #5946 — a failed upload request tells the person why, once; a failed record save is
+   * left to core's useCollectionMutation (it already shows one).
+   */
+  describe('error notification (#5946)', () => {
+    const mockFile = new File(['x'], 'big.png', { type: 'image/png' })
+
+    it('a failed upload request shows one error with the server\'s reason', async () => {
+      mockFetch.mockRejectedValueOnce({
+        data: { statusText: 'File is required and must be a valid file' },
+        message: '[POST] "/api/upload-image": 400 Bad Request'
+      })
+
+      const { uploadAsset } = useAssetUpload()
+      await expect(uploadAsset(mockFile)).rejects.toBeTruthy()
+
+      expect(notifyError).toHaveBeenCalledTimes(1)
+      expect(notifyError).toHaveBeenCalledWith('mutations.creationFailed', {
+        description: 'File is required and must be a valid file'
+      })
+    })
+
+    it('a failed upload request with no reason falls back to the generic text', async () => {
+      mockFetch.mockRejectedValueOnce({})
+
+      const { uploadAsset } = useAssetUpload()
+      await expect(uploadAsset(mockFile)).rejects.toBeTruthy()
+
+      expect(notifyError).toHaveBeenCalledTimes(1)
+      expect(notifyError).toHaveBeenCalledWith('mutations.creationFailed', {
+        description: 'mutations.creationFailed'
+      })
+    })
+
+    it('a failed record save shows nothing from this composable', async () => {
+      mockFetch
+        .mockResolvedValueOnce({ pathname: 'uploads/big.png', contentType: 'image/png', size: 1, filename: 'big.png' })
+        .mockRejectedValueOnce(new Error('save failed'))
+
+      const { uploadAsset } = useAssetUpload()
+      await expect(uploadAsset(mockFile)).rejects.toThrow('save failed')
+
+      expect(notifyError).not.toHaveBeenCalled()
     })
   })
 
