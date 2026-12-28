@@ -321,7 +321,7 @@ onUnmounted(unhookMutation)
       color="error"
       variant="subtle"
       icon="i-lucide-alert-circle"
-      :title="loadError"
+      :title="loadError ?? undefined"
       :actions="[{ label: t('sales.common.retry'), color: 'error', variant: 'soft', onClick: loadOrderData }]"
     />
 
