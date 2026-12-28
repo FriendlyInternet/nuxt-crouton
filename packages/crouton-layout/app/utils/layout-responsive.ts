@@ -666,38 +666,45 @@ export function hasButtonAt(node: LayoutNode, resolved: Pick<ResolvedLayout, 'co
  * with a button is below its own stack width there (then it is a column, as on the published
  * page). A vertical split, or a horizontal one below its soft floor (stacked), gives each child
  * its whole width; side by side, the children drawn as a pane share it by their sizes (a child
- * that is only buttons takes none). Gaps and the buttons' own width are not counted.
+ * that is only buttons takes none). The buttons' own width is not counted.
+ *
+ * `gap` (#5851): the layout gap in px. The root is `width - 2·gap` (the outer padding), and a
+ * side-by-side row shares its width minus one gap between each two drawn children. `0` (the
+ * default) counts no gaps.
  */
 export function nodeWidthsAt(
   root: LayoutNode,
   width: number,
   resolved: Pick<ResolvedLayout, 'collapsed' | 'buttons'>,
   registry: CroutonLayoutBlockRegistry,
+  gap = 0,
 ): Map<LayoutNode, number> {
   const out = new Map<LayoutNode, number>()
   const away = (ch: LayoutNode) => isSubtreeAway(ch, new Set(resolved.collapsed), new Set(resolved.buttons))
   const walk = (node: LayoutNode, w: number): void => {
     out.set(node, w)
-    const widths = childWidthsAt(node, w, away, registry)
+    const widths = childWidthsAt(node, w, away, registry, gap)
     planChildren(node).forEach((ch, i) => walk(ch, widths[i]!))
   }
-  walk(root, Math.max(0, width))
+  walk(root, Math.max(0, width - 2 * gap))
   return out
 }
 
 /** `node`'s children's widths when it is `w` wide (`nodeWidthsAt`): stacked → all `w`, else shared. */
-function childWidthsAt(node: LayoutNode, w: number, away: (n: LayoutNode) => boolean, registry: CroutonLayoutBlockRegistry): number[] {
+function childWidthsAt(node: LayoutNode, w: number, away: (n: LayoutNode) => boolean, registry: CroutonLayoutBlockRegistry, gap: number): number[] {
   if (node.type !== 'split') return [w]
   if (node.direction === 'vertical' || w < Math.round(deriveSizing(node, registry).softMinWidth)) return node.children.map(() => w)
-  return sharedWidths(node, w, away)
+  return sharedWidths(node, w, away, gap)
 }
 
-/** Side by side: the panes share `w` by their sizes; a buttons-only child takes none. */
-function sharedWidths(split: LayoutSplit, w: number, away: (n: LayoutNode) => boolean): number[] {
+/** Side by side: the panes share `w` minus their gaps by their sizes; a buttons-only child takes none. */
+function sharedWidths(split: LayoutSplit, w: number, away: (n: LayoutNode) => boolean, gap: number): number[] {
   const n = split.children.length
   const shares = split.children.map(ch => (away(ch) ? 0 : (ch.defaultSize ?? 100 / n)))
+  const drawn = split.children.filter(ch => !away(ch)).length
+  const room = Math.max(0, w - gap * Math.max(0, drawn - 1))
   const total = shares.reduce((a, s) => a + s, 0) || 1
-  return shares.map(s => (w * s) / total)
+  return shares.map(s => (room * s) / total)
 }
 
 // --- Band rules (#4866, #5576) --------------------------------------------------
@@ -748,7 +755,7 @@ export function stackClass(id: string, key: readonly number[]): string {
  * split draws a button AND that split is stacked (its width below the band's stack
  * threshold `stackAt` — the same number as its `--s-<edge>`), the split becomes a column:
  * each group of consecutive buttons becomes one wrapping row (its own height, its place in
- * the order, 6 px around each button) and the panes share the rest, their content scrolling
+ * the order, the layout gap between buttons, no padding) and the panes share the rest, their content scrolling
  * inside. A group hidden at the band (`h-<id>-<edge>`, no button there) stays out. The split's own width is read from
  * its nearest container (its pane, or the plan root's wrapper), so this is CSS only.
  * Side by side, and at bands without a button, nothing applies. Only for `bounded`.
@@ -769,7 +776,7 @@ export function stackedButtonCss(
       const inner = `@container (not (min-width: ${stackAt(node, t)}px)){`
         + `.${n}{flex-direction:column!important;flex-wrap:nowrap!important}`
         + `.${n}-p{flex:1 1 0!important;min-height:0!important;max-height:none!important}`
-        + `.${n}-g:not(.h-${id}-${t}){display:flex!important;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:6px}}`
+        + `.${n}-g:not(.h-${id}-${t}){display:flex!important;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:var(--ui-layout-gap);padding:0}}`
       out.push(plan.tiers.length > 1 ? `@container ${id} ${bandQuery(plan.tiers, i)}{${inner}}` : inner)
     })
   }

@@ -23,6 +23,10 @@
  * each block's px floor to the splitter item's `minSize` (%) via
  * `panelMinSizePct`. Splitter primitives are SSR-safe (no <ClientOnly> needed);
  * the floor falls back to the authored `minSize` until the group has measured.
+ *
+ * Layout gap (#5851): every split's gap is `var(--ui-layout-gap)`. A renderer with nothing
+ * « already padded » above it (`LAYOUT_PADDED_KEY`) is the outermost layout: it puts
+ * `p-(--ui-layout-gap)` on its own root and provides the key, so nothing below pads again.
  */
 import {
   computed,
@@ -77,6 +81,7 @@ import { withDefaultSource } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { useSplitterFollow, splitterShownSizes } from '../composables/useSplitterFollow'
+import { LAYOUT_PADDED_KEY } from '../utils/layout-gap'
 
 const props = withDefaults(
   defineProps<{
@@ -101,6 +106,12 @@ const props = withDefaults(
   }>(),
   { interactive: true, bounded: false },
 )
+
+// The layout gap (#5851): a bare renderer (nothing « already padded » above) pads its own root once.
+const padded = inject(LAYOUT_PADDED_KEY, false)
+if (!padded) provide(LAYOUT_PADDED_KEY, true)
+/** The root's own padding: the outermost layout only. */
+const selfPad = padded ? '' : 'p-(--ui-layout-gap)'
 
 // A leaf/nested wrapper fills its pane when authoring (`interactive`) or bounded (#5222).
 const fill = computed(() => props.interactive || props.bounded)
@@ -429,8 +440,8 @@ const viewGridStyle = computed<CSSProperties>(() => {
   // but a tall one grows past it and the frame scrolls as one — no nested scrollbars. (#983)
   // Bounded (#5222): a fixed `height:100%` — the box keeps its height, panes scroll inside.
   const base: CSSProperties = boundedView.value
-    ? { gap: '1px', height: '100%', width: '100%' }
-    : { gap: '1px', minHeight: '100%', width: '100%' }
+    ? { gap: 'var(--ui-layout-gap)', height: '100%', width: '100%' }
+    : { gap: 'var(--ui-layout-gap)', minHeight: '100%', width: '100%' }
   if (props.node.type !== 'split') return { ...base, display: 'grid' }
   const plan = usePlan.value ? tierCtx.value!.plan : null
   if (viewHorizontal.value) return horizontalGridStyle(props.node, plan, base)
@@ -461,7 +472,8 @@ function viewChildStyle(i: number): CSSProperties {
   const rest = {
     flexShrink: '1',
     flexBasis: 'calc((var(--stack-at) - 100%) * 999)',
-    minWidth: `min(${floor}px, 100%)`,
+    // The floor includes the block's share of the gap (#5851), so the row stacks at the same width.
+    minWidth: `min(calc(${floor}px - var(--ui-layout-gap)), 100%)`,
     ...floorStyle,
   }
   const sizes = planSizes.value
@@ -508,8 +520,8 @@ function widthButtonItems(i: number): LayoutBlockButtonItem[] {
   for (let j = i; j < widthAway.value.length && widthAway.value[j]; j++) out.push(...items(j))
   return out
 }
-// Stacked (#5689): a run of buttons is one wrapping row with 6 px around — `stackedButtonCss`'s `-g`.
-const WIDTH_GROUP_STYLE = 'display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:6px'
+// Stacked (#5689): a run of buttons is one wrapping row, the layout gap between (#5851) — `stackedButtonCss`'s `-g`.
+const WIDTH_GROUP_STYLE = 'display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:var(--ui-layout-gap);padding:0'
 /** Given width (#5689): one entry per child for `CroutonLayoutWidthSplit` — its buttons or its pane. */
 const widthEntries = computed<LayoutWidthSplitEntry[]>(() => {
   if (!widthSplit.value || props.node.type !== 'split') return []
@@ -539,8 +551,8 @@ function childButtons(i: number): HoistedButton[] {
 }
 // Its own flex item / grid row (#5687): as wide and as tall as the button, never stretched.
 const BUTTON_ITEM_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;min-width:0'
-// In a fixed-height column (#5687): 6 px of space around the button, inside the box.
-const BUTTON_COLUMN_STYLE = 'flex:0 0 auto;max-width:calc(100% - 12px);align-self:flex-start;min-width:0;margin:6px'
+// In a fixed-height column (#5687): its own row, no margin — the grid's gap spaces it (#5851).
+const BUTTON_COLUMN_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;min-width:0'
 /**
  * A bounded horizontal split that draws a button (#5687) gets `stackClass` (+ `-p` / `-g` on
  * its panes / button groups): the responsive renderer's `stackedButtonCss` turns it into a
@@ -684,7 +696,7 @@ const PaneCollapseSync = defineComponent({
   <div
     v-if="node.type === 'leaf'"
     class="croutonpane w-full"
-    :class="[leafWrapperClass, coverLeaf && 'pointer-events-none select-none']"
+    :class="[leafWrapperClass, coverLeaf && 'pointer-events-none select-none', selfPad]"
     :inert="coverLeaf"
   >
     <!-- Collapsed in place (WS6 #875): the block becomes its style's resting handle,
@@ -720,7 +732,7 @@ const PaneCollapseSync = defineComponent({
   <div
     v-else-if="node.type === 'nested'"
     class="croutonpane w-full"
-    :class="fill ? 'h-full' : ''"
+    :class="[fill ? 'h-full' : '', selfPad]"
   >
     <CroutonLayoutRenderer
       :node="node.layout.root"
@@ -746,6 +758,7 @@ const PaneCollapseSync = defineComponent({
   <LayoutWidthSplit
     v-else-if="viewWidthSplit"
     ref="viewGridRef"
+    :class="selfPad"
     :grid-style="widthGridStyle"
     :entries="widthEntries"
     :interactive="false"
@@ -756,7 +769,7 @@ const PaneCollapseSync = defineComponent({
     v-else-if="viewSplit"
     ref="viewGridRef"
     class="croutonviewgrid"
-    :class="viewGridClass"
+    :class="[viewGridClass, selfPad]"
     :style="viewGridStyle"
   >
     <!-- A block drawn as a button at some bands (#5687): its own item just before its
@@ -794,6 +807,7 @@ const PaneCollapseSync = defineComponent({
     v-else-if="node.type === 'split'"
     ref="measureRef"
     class="h-full w-full"
+    :class="selfPad"
   >
     <!-- Split, STACKED — too narrow to fit side-by-side, so the columns reflow to a
          full-width vertical stack (responsive reflow, #852 follow-up). The wrapper keeps
@@ -813,7 +827,7 @@ const PaneCollapseSync = defineComponent({
     <div
       v-else-if="shouldStack"
       ref="groupRef"
-      class="flex h-full w-full flex-col gap-px overflow-y-auto"
+      class="flex h-full w-full flex-col gap-(--ui-layout-gap) overflow-y-auto"
     >
       <div
         v-for="(child, i) in node.children"
@@ -838,7 +852,7 @@ const PaneCollapseSync = defineComponent({
     <div
       v-else-if="hasHug"
       ref="groupRef"
-      class="flex h-full w-full gap-px"
+      class="flex h-full w-full gap-(--ui-layout-gap)"
       :class="node.direction === 'horizontal' ? 'flex-row overflow-x-auto' : 'flex-col overflow-y-auto'"
     >
       <div

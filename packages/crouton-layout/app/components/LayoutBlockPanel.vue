@@ -12,10 +12,15 @@
  * `title`. A full stack (`openBlockPanel` → `null`, which already warns) sets `open`
  * back to `false` and draws nothing. Anything that closes the entry (✕, Esc, closeAll)
  * sets `open` to `false`; the entry is removed on `after:leave` and on unmount.
+ *
+ * Layout gap (#5851): `CroutonPanel`'s body already has its padding, so this provides
+ * « already padded » (`LAYOUT_PADDED_KEY`) — always, also outside any layout (crouton-pages'
+ * button row) — and the renderer adds no layout padding of its own.
  */
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, provide, watch } from 'vue'
 import type { LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
 import { useBlockPanelEntry } from '../composables/useBlockPanelEntry'
+import { LAYOUT_PADDED_KEY } from '../utils/layout-gap'
 
 const props = defineProps<{
   /** A `croutonLayoutBlocks` id. */
@@ -26,6 +31,8 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { default: false })
 
 const { panelId, panelEntry, panelOpen, panelLevel, openEntry, close, onAfterLeave } = useBlockPanelEntry()
+
+provide(LAYOUT_PADDED_KEY, true)
 
 const node = computed<LayoutLeaf>(() => ({ type: 'leaf', id: props.blockId, blockId: props.blockId }))
 

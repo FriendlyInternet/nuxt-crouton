@@ -123,26 +123,33 @@ function isButtonLeaf(c: LayoutNode, b: Set<string>): boolean {
 }
 
 const near = (a: number, b: number, tol = 4) => Math.abs(a - b) <= tol
+/**
+ * The row inside the 1000 px box's 12 px edge space (#5851) is 976 px: a drag to `x` px of the
+ * old 1000 px row lands at the same percent of this one.
+ */
+const INNER = 1000 - 2 * 12
+const at = (x: number) => Math.round((x * INNER) / 1000)
 
 describe('a drag folds a block into its button and back (#5795 T5)', () => {
   it('the ticket table at 1000 px', async () => {
     const { ctx, page } = await start({ renderer: 'panes', root: split('horizontal', [leaf('a', 50), leaf('chart', 50)]) })
     try {
       const total = (await widths(page)).reduce((a, b) => a + b, 0)
-      // Row 1 — to 760: the chart stops at its smallest width, still a block; saved 72/28.
-      await drag(page, [760])
+      // Row 1 — to 760: the chart stops at its smallest width, still a block; saved 71/29
+      // (the row is 976 − 4 px handle = 972 px, #5851; it was 72/28 in a 996 px row).
+      await drag(page, [at(760)])
       let p = await panels(page)
       expect(p[1]!.button).toBe(false)
       expect(near(p[1]!.w, 280)).toBe(true)
-      expect(near(p[0]!.w, 717)).toBe(true)
+      expect(near(p[0]!.w, INNER - 280 - 4)).toBe(true)
       let saved = savedAt((await emitted(page)).at(-1)!, 1000)
       expect(saved.buttons).toEqual([])
       expect(saved.shares).toEqual([Math.round(p[0]!.w * 100 / total), Math.round(p[1]!.w * 100 / total)])
-      expect(saved.shares).toEqual([72, 28])
+      expect(saved.shares).toEqual([71, 29])
 
       // Row 2 — on to 850 in the same drag: the chart folds into its button; saved 50/50 (the
       // share it had at pointer-down), as a button.
-      await drag(page, [850], { press: false })
+      await drag(page, [at(850)], { press: false })
       p = await panels(page)
       expect(p[1]!.button).toBe(true)
       expect(p[1]!.w).toBeLessThan(140)
@@ -160,7 +167,7 @@ describe('a drag folds a block into its button and back (#5795 T5)', () => {
       expect(near(p[1]!.w, btn!.width, 2)).toBe(true)
 
       // Row 3 — from the button back to 700: a block again, 70/30.
-      await drag(page, [700])
+      await drag(page, [at(700)])
       p = await panels(page)
       expect(p[1]!.button).toBe(false)
       await release(page)
@@ -171,7 +178,7 @@ describe('a drag folds a block into its button and back (#5795 T5)', () => {
 
       // Row 4 — to 900 and back to 600 in one drag: 60/40, a block.
       const before = (await emitted(page)).length
-      await drag(page, [900, 600])
+      await drag(page, [at(900), at(600)])
       await release(page)
       await page.waitForTimeout(300)
       const all = await emitted(page)

@@ -16,6 +16,7 @@ import type { LayoutSplit } from '@fyit/crouton-core/app/types/layout'
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import LayoutEditorPane from '../LayoutEditorPane.vue'
 import { LAYOUT_EDIT_KEY } from '../../composables/useCroutonLayoutEdit'
+import { LAYOUT_PADDED_KEY } from '../../utils/layout-gap'
 
 const registry: CroutonLayoutBlockRegistry = {
   calendar: { id: 'calendar', name: 'Calendar', description: '', icon: '', component: 'TestBlock', minWidth: 520 },
@@ -134,6 +135,8 @@ function mountPane(node: LayoutSplit, splitter: 'stub' | 'reka' = 'stub') {
   }
   app = createApp(defineComponent({ render: () => h(LayoutEditorPane, { node, path: [] }) }))
   app.provide(LAYOUT_EDIT_KEY, editor as never)
+  // The pane inside the layout's edge space (#5851) — as `Layout.vue` draws it.
+  app.provide(LAYOUT_PADDED_KEY, true)
   app.component('CroutonLayoutEditorPane', LayoutEditorPane)
   app.component('USplitter', splitter === 'reka' ? RekaSplitter : StubSplitter)
   app.component('UBadge', defineComponent({ setup: (_, { slots }) => () => h('span', slots.default?.()) }))

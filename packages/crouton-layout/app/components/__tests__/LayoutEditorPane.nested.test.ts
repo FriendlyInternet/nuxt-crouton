@@ -17,6 +17,7 @@ import LayoutEditorPane from '../LayoutEditorPane.vue'
 import LayoutEditorNestedPane from '../LayoutEditorNestedPane.vue'
 import LayoutEditorDropZones from '../LayoutEditorDropZones.vue'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../../composables/useCroutonLayoutEdit'
+import { LAYOUT_PADDED_KEY } from '../../utils/layout-gap'
 
 beforeEach(() => {
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
@@ -53,7 +54,8 @@ function mountNested(node: LayoutNested, path = [1]) {
   const w = mount(LayoutEditorPane, {
     props: { node, path },
     global: {
-      provide: { [LAYOUT_EDIT_KEY as symbol]: api },
+      // The pane inside the layout's edge space (#5851) — as `Layout.vue` draws it.
+      provide: { [LAYOUT_EDIT_KEY as symbol]: api, [LAYOUT_PADDED_KEY as symbol]: true },
       components: { CroutonLayoutEditorNestedPane: LayoutEditorNestedPane, CroutonLayoutEditorDropZones: LayoutEditorDropZones },
       stubs: { CroutonLayoutRenderer: true, UButton: Btn },
     },

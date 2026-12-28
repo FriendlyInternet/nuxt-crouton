@@ -30,7 +30,7 @@
  * untrusted on the way back in — leaves are allowlisted by the registry and
  * config is sanitized at render.
  */
-import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useElementSize, useMediaQuery } from '@vueuse/core'
 import type { LayoutTree, LayoutNode, LayoutLeaf } from '@fyit/crouton-core/app/types/layout'
 import {
@@ -44,6 +44,7 @@ import {
 import { withTreeExtras } from '../utils/layout-tree-extras'
 import { editAtWidth, editEverySize, pointsOf, rewriteUnchanged, setShownAs } from '../utils/layout-sizes'
 import { clampShare, leafShareAt, sizesForShare } from '../utils/layout-share'
+import { LAYOUT_GAP_FALLBACK, readLayoutGap } from '../utils/layout-gap'
 import { isLeafButton, isLeafCollapsed } from '../utils/layout-responsive'
 import { startWidth } from '../utils/layout-start-width'
 import { WIDTH_BASE, WIDTH_MIN, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
@@ -491,10 +492,19 @@ const shownItems = computed(() => [
   { label: t('layout.block.shownButton'), value: 'button' },
 ])
 // ---- « Largeur » (#5763): the leaf's share of its row ----------------------
+// The layout gap in px (#5851), read from a probe inside the frame (`p-(--ui-layout-gap)`, its
+// `padding-left`), so a value a theme sets on any ancestor of the frame counts. 12 before mount.
+const gapProbe = ref<HTMLElement | null>(null)
+const gapPx = ref(LAYOUT_GAP_FALLBACK)
+function readGap() {
+  if (gapProbe.value) gapPx.value = readLayoutGap(gapProbe.value)
+}
+onMounted(readGap)
+watch([areaW, shownWidth], () => nextTick(readGap))
 /** The field at the shown width, or null where a width means nothing. Follows a drag and the slider. */
 const widthShare = computed(() =>
   selectedLeaf.value && shownRoot.value && selectedPath.value !== null
-    ? leafShareAt(shownRoot.value, parsePathKey(selectedPath.value), shownWidth.value, resolved.value, blocks.value)
+    ? leafShareAt(shownRoot.value, parsePathKey(selectedPath.value), shownWidth.value, resolved.value, blocks.value, gapPx.value)
     : null,
 )
 /** Bumped to remount the field, so it shows the value again instead of what was typed. */
@@ -771,6 +781,13 @@ watch(storesKey, () => ignoreReflow())
               :style="frameStyle"
               @pointerdown.capture="startDrag"
             >
+              <!-- The layout gap probe (#5851): drawn (`invisible`, not `hidden`), takes no taps -->
+              <span
+                ref="gapProbe"
+                aria-hidden="true"
+                data-testid="layout-gap-probe"
+                class="pointer-events-none invisible absolute p-(--ui-layout-gap)"
+              />
               <!-- Preview: the shown width's version -->
               <CroutonLayoutResponsiveRenderer
                 v-if="previewing && editorTree"

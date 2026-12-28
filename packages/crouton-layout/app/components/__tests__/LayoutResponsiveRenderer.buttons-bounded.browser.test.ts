@@ -24,6 +24,8 @@ const registry: CroutonLayoutBlockRegistry = {
 
 // Tailwind is not loaded here: only the utilities that decide geometry on this render.
 const CSS = '*{box-sizing:border-box}body{margin:0;font:14px sans-serif}'
+  // The layout gap (#5851): the variable at its default, and its two utilities.
+  + ':root{--ui-layout-gap:12px}.p-\\(--ui-layout-gap\\){padding:var(--ui-layout-gap)}.gap-\\(--ui-layout-gap\\){gap:var(--ui-layout-gap)}'
   + '.relative{position:relative}.flex{display:flex}.flex-col{flex-direction:column}.flex-1{flex:1 1 0%}.flex-wrap{flex-wrap:wrap}'
   + '.content-start{align-content:flex-start}.items-start{align-items:flex-start}.gap-1\\.5{gap:6px}.p-1\\.5{padding:6px}'
   + '.shrink-0{flex-shrink:0}.min-w-0{min-width:0}.min-h-0{min-height:0}.h-full{height:100%}.w-full{width:100%}'
@@ -109,8 +111,8 @@ describe('T5 a button in a column in a fixed-height box (#5687)', () => {
     expect(s.chartShown).toBe(false)
     expect(Math.abs(s.button.h - 32)).toBeLessThanOrEqual(1)
     expect(Math.abs(s.item.h - 32)).toBeLessThanOrEqual(1)
-    // 480 − button − its 6 px of space above and below − 1 px gap.
-    expect(Math.abs(s.list.h - (480 - s.item.h - 12 - 1))).toBeLessThanOrEqual(1)
+    // 480 − the box's 12 px padding above and below − button − one 12 px gap (#5851).
+    expect(Math.abs(s.list.h - (480 - 24 - s.item.h - 12))).toBeLessThanOrEqual(1)
     expect(s.item.y).toBeGreaterThanOrEqual(s.list.y + s.list.h)
   }, 30_000)
 })

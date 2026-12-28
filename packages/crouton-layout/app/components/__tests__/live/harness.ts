@@ -68,9 +68,12 @@ export async function buildEntry(entry: URL): Promise<{ js: string, css: string 
 async function utilityCss(js: string): Promise<string> {
   const { compile } = await import('tailwindcss')
   const theme = readFileSync(createRequire(import.meta.url).resolve('tailwindcss/theme.css'), 'utf8')
-  const compiler = await compile(`${theme}\n@tailwind utilities;`)
+  // The package's own `--ui-layout-gap` (#5851), as the app loads it through `nuxt.config` `css`.
+  const gap = readFileSync(resolve(here, '../../../assets/css/layout-gap.css'), 'utf8')
+  const compiler = await compile(`${theme}\n${gap}\n@tailwind utilities;`)
   const tokens = new Set(js.match(/[\w:./%[\]()-]+/g) ?? [])
-  return compiler.build([...tokens])
+  // Tailwind's preflight box model, as every app has it: a padded `w-full` box stays its width (#5851).
+  return `*,::before,::after{box-sizing:border-box}${compiler.build([...tokens])}`
 }
 
 /** A Chrome page with `#app` at the given size, running the bundle. Waits for `window.__t`. */

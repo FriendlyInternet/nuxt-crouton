@@ -236,38 +236,40 @@ describe('« Largeur » in the settings (#5763 T4)', () => {
     expect(text(w)).toBe('50')
   })
 
-  it('5 twice where the least is 28: emits once, then nothing and the field shows 28 again', async () => {
+  // #5851: the row is 1000 − 2·12 = 976 wide, so 280 px is 29 % and 220 px leaves 77 %.
+  it('5 twice where the least is 29: emits once, then nothing and the field shows 29 again', async () => {
     const { w, api } = start(tree(row([leaf('chart', 50), leaf('loc', 50)])), 1000)
     await nextTick()
     await select(api, [0])
-    expect(field(w).attributes('data-min')).toBe('28')
-    expect(field(w).attributes('data-max')).toBe('78')
+    expect(field(w).attributes('data-min')).toBe('29')
+    expect(field(w).attributes('data-max')).toBe('77')
     await typeEnter(w, '5')
     expect(emits(w)).toHaveLength(1)
-    expectSizes(sizesAt(emits(w)[0]!, 1000), [28, 72])
-    expect(shown(w)).toBe('28')
+    expectSizes(sizesAt(emits(w)[0]!, 1000), [29, 71])
+    expect(shown(w)).toBe('29')
     const before = mounts
     await typeEnter(w, '5')
     expect(emits(w)).toHaveLength(1)
     expect(mounts).toBe(before + 1)
-    expect(text(w)).toBe('28')
+    expect(text(w)).toBe('29')
   })
 
-  // #5795: a row with a button is drawn with the splitter, so it shows its least (22), not 14.
-  it('a row with a button shows 22, its least: focus-and-leave emits nothing; 5 saves nothing', async () => {
+  // #5795: a row with a button is drawn with the splitter, so it shows its least (23), not 14.
+  // #5851: the two panes share 1000 − 2·12 − 12 = 964 px, so 220 px is 23 %.
+  it('a row with a button shows 23, its least: focus-and-leave emits nothing; 5 saves nothing', async () => {
     const model = setShownAs(tree(row([leaf('loc', 10), leaf('bookings-filters', 30), leaf('chart', 60)])), [1], 960, 'button')
     const { w, api } = start(model, 1000)
     await nextTick()
     await select(api, [0])
-    expect(shown(w)).toBe('22')
-    expect(field(w).attributes('data-min')).toBe('22')
+    expect(shown(w)).toBe('23')
+    expect(field(w).attributes('data-min')).toBe('23')
     const before = mounts
     await focusAndLeave(w)
     expect(emits(w)).toEqual([])
     expect(mounts).toBe(before)
     await typeEnter(w, '5')
     expect(emits(w)).toEqual([])
-    expect(shown(w)).toBe('22')
+    expect(shown(w)).toBe('23')
   })
 
   it('below 960 an edit makes a breakpoint', async () => {
@@ -295,15 +297,16 @@ describe('« Largeur » in the settings (#5763 T4)', () => {
     expect(shown(w)).toBe('30')
   })
 
-  it('shown 1400 / edit 960: the least is from 1400 (20), and typing 10 saves 20 % at the 960 base', async () => {
+  // #5851: the row is 1400 − 2·12 = 1376 wide, so 280 px is 21 %.
+  it('shown 1400 / edit 960: the least is from 1400 (21), and typing 10 saves 21 % at the 960 base', async () => {
     const { w, api } = start(tree(row([leaf('chart', 50), leaf('loc', 50)])), 1400)
     await nextTick()
     await select(api, [0])
-    expect(field(w).attributes('data-min')).toBe('20')
+    expect(field(w).attributes('data-min')).toBe('21')
     await typeEnter(w, '10')
     const out = emits(w)
     expect(out).toHaveLength(1)
-    expectSizes(sizesAt(out[0]!, 960), [20, 80])
+    expectSizes(sizesAt(out[0]!, 960), [21, 79])
     expect(pointsOf(out[0]!)).toEqual([])
   })
 

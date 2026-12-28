@@ -27,6 +27,8 @@ const registry: CroutonLayoutBlockRegistry = {
 
 // Tailwind is not loaded here: only the utilities that decide geometry on this render.
 const CSS = '*{box-sizing:border-box}body{margin:0;font:14px sans-serif}'
+  // The layout gap (#5851): the variable at its default, and its two utilities.
+  + ':root{--ui-layout-gap:12px}.p-\\(--ui-layout-gap\\){padding:var(--ui-layout-gap)}.gap-\\(--ui-layout-gap\\){gap:var(--ui-layout-gap)}'
   + '.relative{position:relative}.flex{display:flex}.flex-col{flex-direction:column}.flex-1{flex:1 1 0%}.flex-wrap{flex-wrap:wrap}'
   + '.content-start{align-content:flex-start}.items-start{align-items:flex-start}.gap-1\\.5{gap:6px}.p-1\\.5{padding:6px}'
   + '.shrink-0{flex-shrink:0}.min-w-0{min-width:0}.min-h-0{min-height:0}.h-full{height:100%}.w-full{width:100%}'
@@ -116,7 +118,8 @@ describe('T3 a block drawn as a button in real Chrome (#5687)', () => {
     expect(list.shown).toBe(true)
     expect(s.panes.chart!.shown).toBe(false)
     expect(btn.shown).toBe(true)
-    expect(Math.abs(list.w - 356)).toBeLessThanOrEqual(1)
+    // The box minus its 12 px padding on both sides (#5851).
+    expect(Math.abs(list.w - (356 - 24))).toBeLessThanOrEqual(1)
     // Its own line, below the list.
     expect(btn.y).toBeGreaterThanOrEqual(list.y + list.h - 1)
     expect(btn.w).toBeGreaterThan(0)

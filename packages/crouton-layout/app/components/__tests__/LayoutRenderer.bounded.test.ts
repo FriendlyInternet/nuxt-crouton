@@ -78,7 +78,8 @@ describe('L1 bounded leaf fills and scrolls (#5222)', () => {
     const block = el.querySelector('[data-tag="a"]')!
     expect(block.className.trim()).toBe('w-full')
     const wrapper = block.parentElement!
-    expect(wrapper.className.split(/\s+/).sort()).toEqual(['croutonpane', 'w-full'])
+    // A bare renderer is the outermost layout: its root has the layout padding once (#5851).
+    expect(wrapper.className.split(/\s+/).sort()).toEqual(['croutonpane', 'p-(--ui-layout-gap)', 'w-full'])
   })
 
   // covers: T1

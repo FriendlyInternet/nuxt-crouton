@@ -44,9 +44,13 @@ is *narrow*, even though the viewport is huge. So:
 </template>
 ```
 
-Reference implementations in `packages/crouton-core/app/components/`:
-`LayoutSpikeList.vue`, `LayoutSpikeForm.vue`, `LayoutSpikeStats.vue` (each uses
-`@container`; throwaway spike blocks, but the responsiveness pattern is the model).
+A block has no outer padding or margin; the layout gives the space around and
+between blocks (`--ui-layout-gap`, 12 px by default, #5851). Keep the inside space
+only, and use `ring-inset` for focus rings that reach the edge.
+
+Reference implementation in `packages/crouton-layout/app/components/`:
+`LayoutSpikeStats.vue` (uses `@container`; a throwaway spike block, but the
+responsiveness pattern is the model).
 
 ## Declare the sizing contract
 

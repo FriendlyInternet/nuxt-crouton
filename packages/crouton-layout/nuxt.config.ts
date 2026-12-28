@@ -50,6 +50,9 @@ export default defineNuxtConfig({
     ]
   },
 
+  // The layout gap variable `--ui-layout-gap` (#5851), in `@layer theme` so an app's value wins.
+  css: [join(currentDir, 'app/assets/css/layout-gap.css')],
+
   // Auto-import composables (useCroutonLayout{Blocks,Edit,Store}).
   // app/utils/* is auto-scanned by Nuxt's layer system (as in core).
   imports: {

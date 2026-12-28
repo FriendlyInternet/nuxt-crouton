@@ -38,6 +38,8 @@ const TestShort = defineComponent({
 
 const CSS = '.h-full{height:100%}.w-full{width:100%}.overflow-auto{overflow:auto}.overflow-hidden{overflow:hidden}'
   + '.overscroll-contain{overscroll-behavior:contain}.min-h-0{min-height:0}.min-w-0{min-width:0}.croutonpane{container-type:inline-size}*{box-sizing:border-box}body{margin:0}'
+  // The layout gap (#5851): the variable at its default, and its two utilities.
+  + ':root{--ui-layout-gap:12px}.p-\\(--ui-layout-gap\\){padding:var(--ui-layout-gap)}.gap-\\(--ui-layout-gap\\){gap:var(--ui-layout-gap)}'
 
 let browser: Browser
 
@@ -208,8 +210,9 @@ describe('T7 bounded layout rule in real Chrome (#5222)', () => {
   it('(c) vertical 60/40: rows share the box and both blocks scroll inside', async () => {
     const m = await measure(await render(stackedRows), 900)
     expect(m.panes).toHaveLength(2)
-    expect(Math.abs(m.panes[0]! - 287)).toBeLessThanOrEqual(2)
-    expect(Math.abs(m.panes[1]! - 192)).toBeLessThanOrEqual(2)
+    // 480 − the 12 px padding above and below − one 12 px gap = 444, shared 60/40 (#5851).
+    expect(Math.abs(m.panes[0]! - 266.4)).toBeLessThanOrEqual(2)
+    expect(Math.abs(m.panes[1]! - 177.6)).toBeLessThanOrEqual(2)
     expect(m.short).toHaveLength(2)
     expect(m.short.every(([sh, ch]) => sh > ch)).toBe(true)
   }, 30_000)

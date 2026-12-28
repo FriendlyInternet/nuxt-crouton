@@ -4,6 +4,8 @@
  * when a child is only buttons there. `CroutonLayoutRenderer` decides everything (styles,
  * which child is a button or a pane) and passes one entry per child; this draws it: per
  * child its buttons (a wrapping group when the split is a column) or its pane, never both.
+ * Spacing (#5851): the grid's gap is `var(--ui-layout-gap)` (from `gridStyle`); buttons and
+ * groups carry no margin or padding of their own, so a button sits one gap from its neighbours.
  */
 import type { CSSProperties } from 'vue'
 import type { LayoutNode, LayoutSplit } from '@fyit/crouton-core/app/types/layout'

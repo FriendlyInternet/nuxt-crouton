@@ -28,6 +28,8 @@ const registry: CroutonLayoutBlockRegistry = {
 
 // Tailwind is not loaded here: only the utilities that decide geometry on this render.
 const CSS = '*{box-sizing:border-box}body{margin:0;font:14px sans-serif}'
+  // The layout gap (#5851): the variable at its default, and its two utilities.
+  + ':root{--ui-layout-gap:12px}.p-\\(--ui-layout-gap\\){padding:var(--ui-layout-gap)}.gap-\\(--ui-layout-gap\\){gap:var(--ui-layout-gap)}'
   + '.relative{position:relative}.flex{display:flex}.flex-col{flex-direction:column}.flex-1{flex:1 1 0%}.flex-wrap{flex-wrap:wrap}'
   + '.content-start{align-content:flex-start}.items-start{align-items:flex-start}.gap-1\\.5{gap:6px}.p-1\\.5{padding:6px}'
   + '.shrink-0{flex-shrink:0}.min-w-0{min-width:0}.min-h-0{min-height:0}.h-full{height:100%}.w-full{width:100%}'
@@ -201,12 +203,13 @@ describe('T7 in a fixed-height box at a given width the button stays in view (#5
     const s = await layout(await render(t, { width: 356 }), 356)
     const b = s.buttons.find(e => e[0] === 'Bookings chart')?.[1]
     expect(b, 'the button is drawn').toBeTruthy()
-    expect(b!.x - s.box.x, 'left space').toBeGreaterThanOrEqual(4)
+    // The layout gap (#5851): 12 px from the box's edge, ±1.
+    expect(b!.x - s.box.x, 'left space').toBeGreaterThanOrEqual(11)
     expect(b!.y).toBeGreaterThanOrEqual(s.box.y)
     expect(b!.x + b!.w).toBeLessThanOrEqual(s.box.x + s.box.w + 0.5)
     const gap = s.box.y + s.box.h - (b!.y + b!.h)
-    expect(gap, 'space below').toBeGreaterThanOrEqual(4)
-    expect(gap, 'space below').toBeLessThanOrEqual(10)
+    expect(gap, 'space below').toBeGreaterThanOrEqual(11)
+    expect(gap, 'space below').toBeLessThanOrEqual(13)
     const list = s.panes.find(p => p[0] === 'list')![1]
     expect(list.y + list.h).toBeLessThanOrEqual(b!.y + 0.5)
     const { row: r, buttons } = s.lastRows.list!

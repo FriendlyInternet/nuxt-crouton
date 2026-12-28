@@ -12,7 +12,7 @@ const stats = [
 </script>
 
 <template>
-  <div class="@container h-full overflow-auto p-4">
+  <div class="@container h-full overflow-auto">
     <div class="grid grid-cols-1 @sm:grid-cols-2 gap-3">
       <UCard
         v-for="s in stats"

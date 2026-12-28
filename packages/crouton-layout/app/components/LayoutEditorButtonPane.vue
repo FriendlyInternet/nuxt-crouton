@@ -24,7 +24,7 @@ const items = computed(() => [{ key: props.path.join('.'), blockId: props.node.b
     :data-path="path.join('.')"
     :data-block-id="node.blockId"
     data-shown-as="button"
-    class="relative p-1.5"
+    class="relative"
     :class="selected ? 'ring-2 ring-primary ring-inset' : 'ring-1 ring-default/60 ring-inset'"
     @click="editor.select(path)"
   >
