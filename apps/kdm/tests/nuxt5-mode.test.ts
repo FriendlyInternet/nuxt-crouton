@@ -1,5 +1,4 @@
-// T1 (#5888) — kdm runs in Nuxt 5 mode on Nuxt 4, keeps server auto-imports, and turns
-// viteEnvironmentApi off only on the dev server. Reads the real nuxt.config.ts (evaluated, not grepped).
+// T1 (#5888) — kdm runs in Nuxt 5 mode on Nuxt 4 and keeps server auto-imports. The dev-server viteEnvironmentApi setting now comes from crouton-collab (#5951). Reads the real nuxt.config.ts (evaluated, not grepped).
 import { createRequire } from 'node:module'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -18,10 +17,5 @@ describe('kdm — Nuxt 5 mode (#5888)', () => {
 
   it('keeps server auto-imports on', () => {
     expect(config.experimental?.nitroAutoImports).toBe(true)
-  })
-
-  it('switches viteEnvironmentApi off for the dev server only', () => {
-    expect(config.$development?.experimental?.viteEnvironmentApi).toBe(false)
-    expect(config.experimental?.viteEnvironmentApi).toBeUndefined()
   })
 })

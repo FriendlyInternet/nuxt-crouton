@@ -114,7 +114,7 @@
         :disabled="!selectedFile || uploading"
         block
         size="lg"
-        @click="handleUpload"
+        @click="upload"
       >
         {{ uploading ? t('assets.uploader.uploading') : t('assets.uploader.upload') }}
       </UButton>
@@ -219,27 +219,50 @@ const skipCrop = () => {
   metadata.value = { alt: '', translations: {} }
 }
 
-const handleUpload = async () => {
-  if (!selectedFile.value) return
+// True while a chosen file is not uploaded yet (crop step or metadata step). The host asks
+// before it drops this (#5946); the uploader registers no guard itself, because core keeps one
+// guard per record form and a picker inside a record form would replace and then delete it.
+const hasChanges = computed(() => !!pendingFile.value || !!selectedFile.value)
 
-  try {
-    const asset = await uploadAsset(
-      selectedFile.value,
-      {
-        alt: metadata.value.alt,
-        ...(hasMultipleLocales.value && { translations: metadata.value.translations }),
-      },
-      props.collection
-    )
+// One upload at a time: a second call while one runs gets the running promise
+let running: Promise<void> | null = null
 
-    // Reset state
-    selectedFile.value = null
-    previewUrl.value = undefined
-    metadata.value = { alt: '', translations: {} }
+/**
+ * Upload the chosen file, as the Upload button does. Never rejects: a failure is shown by
+ * useAssetUpload and leaves the file in place (so `hasChanges` stays true). In the crop step
+ * there is no finished picture yet, so it uploads nothing.
+ */
+const upload = (): Promise<void> => {
+  if (pendingFile.value) return Promise.resolve()
+  if (!selectedFile.value) return Promise.resolve()
+  if (running) return running
 
-    emit('uploaded', asset.id)
-  } catch (error) {
-    console.error('Upload failed:', error)
-  }
+  const file = selectedFile.value
+  running = (async () => {
+    try {
+      const asset = await uploadAsset(
+        file,
+        {
+          alt: metadata.value.alt,
+          ...(hasMultipleLocales.value && { translations: metadata.value.translations }),
+        },
+        props.collection
+      )
+
+      // Reset state
+      selectedFile.value = null
+      previewUrl.value = undefined
+      metadata.value = { alt: '', translations: {} }
+
+      emit('uploaded', asset.id)
+    } catch (error) {
+      console.error('Upload failed:', error)
+    } finally {
+      running = null
+    }
+  })()
+  return running
 }
+
+defineExpose({ hasChanges, upload })
 </script>

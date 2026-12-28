@@ -41,7 +41,7 @@ URLs always include `[team]` param (industry standard: Linear, Notion, Vercel, G
 | `types/config.ts` | `CroutonAuthConfig` configuration type |
 | `types/connector.ts` | `BetterAuthConnector` interface |
 | `app/utils/security.ts` | Client-side security utilities (public API for consumer apps) |
-| `app/utils/authClient.ts` | `useAuthClient()` (`CroutonAuthClient \| null` — null during SSR, guard it), `requireAuthClient()` (client-only paths, throws), `useAuthClientSafe()` (deprecated alias); auto-imported. `types/` holds types only (#5022) |
+| `app/utils/authClient.ts` | `useAuthClient()` (`CroutonAuthClient \| null` — null during SSR, guard it), `requireAuthClient()` (client-only paths, throws), `useAuthClientSafe()` (deprecated alias); auto-imported. `types/` holds types only (#5022); `AUTH_REQUEST_TIMEOUT_MS` (15 s) — every auth-client request aborts after it, and the error shows as `errors.error.timeout` (#5941) |
 | `app/utils/siteHomePath.ts` | `siteHomePath(resolvedRoute)` — where `RouteModal`'s "Go home" goes: the crouton-pages public site behind the window (`/<team>/<locale>` or `/<team>`), else `/` (#4623) |
 | `app/plugins/auth-401-redirect.client.ts` | Wraps `window.fetch`: a 401 from this site → confirm with `getSession({ query: { disableCookieCache: true } })` → clear state (`resetSessionState()`), open the login window with `redirect` = the current address. Why `window.fetch`: Nuxt's `$fetch`/`useFetch` import a fixed `#build/fetch` binding read before any plugin runs, so replacing `globalThis.$fetch` reaches nothing (#5966) |
 | `app/utils/sessionExpiry.ts` | The pure decision behind that plugin: `isWatched401(url, origin)`, `createSessionExpiryHandler(deps)`, `wrapFetch(orig, onUnauthorized)` (#5966) |
