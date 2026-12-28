@@ -22,8 +22,8 @@ import { detectAppKind, resolveScope, plannedEnvs, needsProdGuard, findAppHistor
 import { buildReport } from './teardown-report.mjs'
 import { parseJsonc } from './lib/wrangler-d1.mjs'
 
-const LIME_RAW = readFileSync(new URL('../pocs/lime-test/wrangler.jsonc', import.meta.url), 'utf8')
-const LIME = parseJsonc(LIME_RAW)
+const TRIAL_RAW = readFileSync(new URL('./fixtures/teardown/trial-site.wrangler.jsonc', import.meta.url), 'utf8')
+const TRIAL = parseJsonc(TRIAL_RAW)
 
 // ── detectAppKind ─────────────────────────────────────────────────────────────────
 test('a live pocs/ directory identifies a POC', () => {
@@ -70,13 +70,13 @@ test('a POC reads its real names off env.staging when it has one, else the BASE 
   assert.equal(withStaging.d1, 'bookmark-stash-staging-db')
 })
 
-test('T1: lime-test (real config) resolves to the names its staging deploy used', () => {
-  const r = resolveScope('lime-test', 'staging', LIME, 'poc')
-  assert.equal(r.worker, 'lime-test-staging')
-  assert.equal(r.d1, 'lime-test-staging-db')
-  assert.equal(r.kvTitle, 'lime-test-staging-kv')
-  assert.deepEqual(r.buckets, ['lime-test-staging-blob'])
-  assert.deepEqual(r.routes, ['lime-test.pmcp.dev'])
+test('T1: trial-site (real config) resolves to the names its staging deploy used', () => {
+  const r = resolveScope('trial-site', 'staging', TRIAL, 'poc')
+  assert.equal(r.worker, 'trial-site-staging')
+  assert.equal(r.d1, 'trial-site-staging-db')
+  assert.equal(r.kvTitle, 'trial-site-staging-kv')
+  assert.deepEqual(r.buckets, ['trial-site-staging-blob'])
+  assert.deepEqual(r.routes, ['trial-site.pmcp.dev'])
   assert.equal(r.collab, null)
 })
 
@@ -172,31 +172,31 @@ test('case 10: no history at all returns null', () => {
 test('T5: a deleted folder yields both configs from history → staging + live-sync names', () => {
   const git = fakeGit({
     logs: {
-      'pocs/lime-test/': 'del1 500',
-      'pocs/lime-test/wrangler.jsonc': 'del1',
-      'pocs/lime-test/deploy.config.json': 'del1',
+      'pocs/trial-site/': 'del1 500',
+      'pocs/trial-site/wrangler.jsonc': 'del1',
+      'pocs/trial-site/deploy.config.json': 'del1',
     },
-    'del1^:pocs/lime-test/wrangler.jsonc': LIME_RAW,
-    'del1^:pocs/lime-test/deploy.config.json': '{"collab":true}',
+    'del1^:pocs/trial-site/wrangler.jsonc': TRIAL_RAW,
+    'del1^:pocs/trial-site/deploy.config.json': '{"collab":true}',
   })
-  const h = findAppHistory('lime-test', git)
+  const h = findAppHistory('trial-site', git)
   assert.equal(h.kind, 'poc')
   assert.deepEqual(h.deployConfig, { collab: true })
-  const r = resolveScope('lime-test', 'staging', h.config, h.kind, { collab: h.deployConfig.collab })
-  assert.equal(r.worker, 'lime-test-staging')
-  assert.equal(r.d1, 'lime-test-staging-db')
-  assert.deepEqual(r.collab, { worker: 'lime-test-collab-staging', d1: 'lime-test-collab-staging-db' })
+  const r = resolveScope('trial-site', 'staging', h.config, h.kind, { collab: h.deployConfig.collab })
+  assert.equal(r.worker, 'trial-site-staging')
+  assert.equal(r.d1, 'trial-site-staging-db')
+  assert.deepEqual(r.collab, { worker: 'trial-site-collab-staging', d1: 'trial-site-collab-staging-db' })
 })
 
 test('T6: the config is found even when the folder\'s newest commit never touched it', () => {
   const git = fakeGit({
     // newest folder commit only changed HANDOFF.md; wrangler.jsonc is absent at new1 and new1^
-    logs: { 'pocs/lime-test/': 'new1 900', 'pocs/lime-test/wrangler.jsonc': 'old1' },
-    'old1:pocs/lime-test/wrangler.jsonc': LIME_RAW,
+    logs: { 'pocs/trial-site/': 'new1 900', 'pocs/trial-site/wrangler.jsonc': 'old1' },
+    'old1:pocs/trial-site/wrangler.jsonc': TRIAL_RAW,
   })
-  const h = findAppHistory('lime-test', git)
+  const h = findAppHistory('trial-site', git)
   assert.ok(h.config, 'config must be read from the file\'s own last commit')
-  assert.equal(resolveScope('lime-test', 'staging', h.config, h.kind).worker, 'lime-test-staging')
+  assert.equal(resolveScope('trial-site', 'staging', h.config, h.kind).worker, 'trial-site-staging')
   assert.equal(h.deployConfig, null)
 })
 
@@ -309,24 +309,24 @@ test('case 8: resources already gone are "absent", not failures', () => {
 })
 
 // ── #5901: bucket, address, one verdict, report from results ────────────────────────────────────
-const LIME_SCOPE = resolveScope('lime-test', 'staging', LIME, 'poc', { collab: true })
-const LIME_ALL = [
-  'worker:lime-test-staging', 'd1:lime-test-staging-db', 'kv:lime-test-staging-kv', 'bucket:lime-test-staging-blob',
-  'worker:lime-test-collab-staging', 'd1:lime-test-collab-staging-db',
+const TRIAL_SCOPE = resolveScope('trial-site', 'staging', TRIAL, 'poc', { collab: true })
+const TRIAL_ALL = [
+  'worker:trial-site-staging', 'd1:trial-site-staging-db', 'kv:trial-site-staging-kv', 'bucket:trial-site-staging-blob',
+  'worker:trial-site-collab-staging', 'd1:trial-site-collab-staging-db',
 ]
 const noWait = () => {}
-const plan = [{ app: 'lime-test', notes: [] }]
+const plan = [{ app: 'trial-site', notes: [] }]
 
 test('T8 (#5901): nothing found anywhere → every part "not found under this name", no Done, exit 1', () => {
   const cf = fakeCf({ exists: [] })
-  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  const out = executeTeardown([TRIAL_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
   assert.equal(out.aborted, null)
   assert.deepEqual(out.results.map(r => r.type), ['worker', 'd1', 'bucket', 'kv', 'worker', 'd1', 'address'])
   assert.ok(out.results.every(r => r.status === 'absent'))
   const v = teardownVerdict(out)
   assert.equal(v.nothingFound, true)
   assert.equal(v.exitCode, 1)
-  const { body, bad } = buildReport({ apps: ['lime-test'], plan, resultsByApp: { 'lime-test': out }, runUrl: 'https://run' })
+  const { body, bad } = buildReport({ apps: ['trial-site'], plan, resultsByApp: { 'trial-site': out }, runUrl: 'https://run' })
   assert.equal(bad, true)
   assert.ok(!body.includes('Done'))
   assert.ok(!/\bdeleted\b/.test(body), body)
@@ -334,26 +334,26 @@ test('T8 (#5901): nothing found anywhere → every part "not found under this na
 })
 
 test('T9 (#5901): bucket refused (not empty) → the rest deleted, bucket left with the reason, exit 1', () => {
-  const cf = fakeCf({ exists: LIME_ALL, refuse: 'The bucket you tried to delete is not empty [code: 10008]' })
-  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  const cf = fakeCf({ exists: TRIAL_ALL, refuse: 'The bucket you tried to delete is not empty [code: 10008]' })
+  const out = executeTeardown([TRIAL_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
   const bucket = out.results.find(r => r.type === 'bucket')
   assert.equal(bucket.status, 'left')
   assert.match(bucket.reason, /not empty/)
   for (const r of out.results.filter(r => r.type !== 'bucket')) assert.equal(r.status, 'deleted', `${r.type} ${r.name}`)
   assert.equal(teardownVerdict(out).exitCode, 1)
-  const { body } = buildReport({ apps: ['lime-test'], plan, resultsByApp: { 'lime-test': out }, runUrl: 'https://run' })
-  assert.match(body, /left: bucket `lime-test-staging-blob` — Cloudflare refused: The bucket you tried to delete is not empty/)
+  const { body } = buildReport({ apps: ['trial-site'], plan, resultsByApp: { 'trial-site': out }, runUrl: 'https://run' })
+  assert.match(body, /left: bucket `trial-site-staging-blob` — Cloudflare refused: The bucket you tried to delete is not empty/)
   assert.ok(body.startsWith('🔴'))
   assert.ok(!body.includes('Done'))
 })
 
 test('T10 (#5901): an address that still serves is left after 3 probes and 2 waits', () => {
-  const cf = fakeCf({ exists: LIME_ALL })
+  const cf = fakeCf({ exists: TRIAL_ALL })
   let probes = 0
   let waits = 0
-  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => (probes++, 200), wait: () => waits++ })
+  const out = executeTeardown([TRIAL_SCOPE], { run: cf.run, log: silent, probe: () => (probes++, 200), wait: () => waits++ })
   const addr = out.results.find(r => r.type === 'address')
-  assert.equal(addr.name, 'lime-test.pmcp.dev')
+  assert.equal(addr.name, 'trial-site.pmcp.dev')
   assert.equal(addr.status, 'left')
   assert.match(addr.reason, /still serves \(HTTP 200\)/)
   assert.equal(probes, 3)
@@ -362,16 +362,16 @@ test('T10 (#5901): an address that still serves is left after 3 probes and 2 wai
 })
 
 test('T13 (#5901): verify covers the bucket — a bucket that survives its delete is not-deleted', () => {
-  const cf = fakeCf({ exists: LIME_ALL, stubborn: ['bucket:lime-test-staging-blob'] })
-  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  const cf = fakeCf({ exists: TRIAL_ALL, stubborn: ['bucket:trial-site-staging-blob'] })
+  const out = executeTeardown([TRIAL_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
   assert.equal(out.results.find(r => r.type === 'bucket').status, 'not-deleted')
-  assert.ok(cf.calls.includes('r2 bucket info lime-test-staging-blob'))
+  assert.ok(cf.calls.includes('r2 bucket info trial-site-staging-blob'))
   assert.equal(teardownVerdict(out).exitCode, 1)
 })
 
 test('#5901: everything deleted and the address gone → verdict ok, exit 0', () => {
-  const cf = fakeCf({ exists: LIME_ALL })
-  const out = executeTeardown([LIME_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
+  const cf = fakeCf({ exists: TRIAL_ALL })
+  const out = executeTeardown([TRIAL_SCOPE], { run: cf.run, log: silent, probe: () => 0, wait: noWait })
   assert.ok(out.results.every(r => r.status === 'deleted'), JSON.stringify(out.results))
   assert.deepEqual(teardownVerdict(out), { ok: true, nothingFound: false, bad: 0, exitCode: 0 })
 })
