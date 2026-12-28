@@ -157,10 +157,10 @@ function realIo(env = process.env) {
     return r.json()
   }
   // send: a Cloudflare call with a method and optional JSON body; throws on HTTP error or success:false.
-  const send = async (method, url, token, body) => {
+  const send = async (method, url, token, body, doFetch = fetch) => {
     const headers = { authorization: `Bearer ${token}`, accept: 'application/json' }
     if (body !== undefined) headers['content-type'] = 'application/json'
-    const r = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    const r = await doFetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
     const j = await r.json().catch(() => ({}))
     if (r.status === 404) throw new Error(`${url} → not found (HTTP 404)`)
     if (!r.ok || j.success === false) throw new Error(`${method} ${url} → HTTP ${r.status}${j.errors?.[0]?.message ? `: ${j.errors[0].message}` : ''}`)

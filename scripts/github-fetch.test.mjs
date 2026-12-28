@@ -173,7 +173,6 @@ test('F8: none of the six scripts calls bare fetch( on a GitHub API URL', () => 
   const allowed = [
     /await fetch\(url\)/, // publish-review-captures: raw image URL check
     /fetch\(f\.download_url\)/, // record-run: raw file download
-    /await fetch\(url, \{ method, headers, body:/, // preview-sweep: Cloudflare API (not GitHub) write call
   ]
   for (const f of files) {
     const src = readFileSync(join(here, f), 'utf8')
