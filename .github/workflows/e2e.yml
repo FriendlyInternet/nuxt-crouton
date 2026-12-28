@@ -82,7 +82,7 @@ jobs:
             echo "relevant=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if echo "$files" | grep -qE '^(packages/|fixtures/|e2e/|pnpm-lock\.yaml$|\.github/workflows/e2e\.yml$)'; then
+          if echo "$files" | grep -qE '^(packages/|fixtures/|e2e/|pnpm-lock\.yaml$|\.github/workflows/e2e\.yml$|scripts/eval-golden/site-sign-in\.mjs$)'; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false  (no e2e-relevant paths — fixtures skip, E2E Gate still reports)" >&2
@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           # CI fixtures.
-          ALL="minimal with-pages with-bookings with-assets with-maps with-devtools with-sales with-collab with-relations with-mcp-oauth"
+          ALL="minimal with-pages with-bookings with-assets with-maps with-devtools with-sales with-collab with-relations with-mcp-oauth with-page-tools"
           # Packages whose change can affect EVERY fixture (shared base + generator + harness inputs).
           UNIVERSAL="crouton crouton-core crouton-i18n crouton-cli crouton-auth"
 
@@ -132,7 +132,7 @@ jobs:
               force_all=false
               while IFS= read -r f; do
                 [ -z "$f" ] && continue
-                case "$f" in
+                case "$f" in scripts/eval-golden/site-sign-in.mjs) add with-page-tools ;;   # test-site sign-in script → its fixture (#5945)
                   fixtures/*/*)
                     fx=$(printf '%s' "$f" | cut -d/ -f2)
                     case " $ALL " in *" $fx "*) add "$fx";; esac   # ignore non-CI fixtures
