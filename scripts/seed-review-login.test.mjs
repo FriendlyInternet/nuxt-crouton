@@ -126,17 +126,18 @@ async function runSeed(signUp, urlOverride) {
       ;({ status, body } = signUp(signUpCalls))
     } else if (req.url === '/api/auth/organization/create') status = 403
     res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(body))
+    // A string body is sent as-is (e.g. '' for an empty 500, #5939).
+    res.end(typeof body === 'string' ? body : JSON.stringify(body))
   })
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   const url = urlOverride ?? `http://127.0.0.1:${server.address().port}`
-  const code = await new Promise((resolve) => {
+  const { code, out } = await new Promise((resolve) => {
     execFile(process.execPath, [SCRIPT, '--url', url, '--email', 'review+t@example.com', '--password', 'pw'],
       { env: { ...process.env, SEED_SIGNUP_RETRY_DELAYS_MS: '0,0' } },
-      err => resolve(err ? err.code : 0))
+      (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: `${stdout}${stderr}` }))
   })
   await new Promise(r => server.close(r))
-  return { code, signUpCalls }
+  return { code, signUpCalls, out }
 }
 
 test('#3474 sign-up keeps failing with missing-secret error → non-zero', async () => {
@@ -483,16 +484,17 @@ function authDb() {
   return file
 }
 
-async function runInviteOnly(extraArgs) {
+async function runInviteOnly(extraArgs, signUp = () => INVITE_ONLY) {
   const seen = []
+  let signUpCalls = 0
   const server = createServer((req, res) => {
     seen.push(req.url)
     let status = 200
     let body = {}
-    if (req.url === '/api/auth/sign-up/email') ({ status, body } = INVITE_ONLY)
+    if (req.url === '/api/auth/sign-up/email') ({ status, body } = signUp(++signUpCalls))
     else if (req.url === '/api/auth/get-session') body = { user: { id: 'whatever' }, session: { activeOrganizationId: 'o1' } }
     res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(body))
+    res.end(typeof body === 'string' ? body : JSON.stringify(body))
   })
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   const url = `http://127.0.0.1:${server.address().port}`
@@ -502,7 +504,7 @@ async function runInviteOnly(extraArgs) {
       (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: `${stdout}${stderr}` }))
   })
   await new Promise(r => server.close(r))
-  return { ...result, seen }
+  return { ...result, seen, signUpCalls }
 }
 
 const rows = (file, sql) => {
@@ -751,4 +753,69 @@ test('new review user in an app that requires verification (invite-only hides it
   assert.equal(users.length, 1)
   assert.equal(users[0].emailVerified, 1)
   assert.equal(rows(file, 'SELECT * FROM "account" WHERE "providerId" = \'credential\'').length, 1)
+})
+
+// ── #5939: a site seconds old answers a bare 5xx — retried, and logged ───────────────────────────────
+// covers: T1
+test('#5939 signUpDecision: a 500 is retried, and gives up at the last attempt', () => {
+  const base = { ok: false, threw: false, maxAttempts: 7 }
+  assert.equal(signUpDecision({ ...base, status: 500, code: 'HTTP 500', attempt: 1 }), 'retry')
+  assert.equal(signUpDecision({ ...base, status: 500, code: 'HTTP 500', attempt: 7 }), 'give-up')
+})
+
+// covers: T2
+test('#5939 signUpDecision: 502, 503 and a 500 with a message are retried', () => {
+  const base = { ok: false, threw: false, attempt: 1, maxAttempts: 7 }
+  assert.equal(signUpDecision({ ...base, status: 502, code: 'HTTP 502' }), 'retry')
+  assert.equal(signUpDecision({ ...base, status: 503, code: 'HTTP 503' }), 'retry')
+  assert.equal(signUpDecision({ ...base, status: 500, code: 'Internal error' }), 'retry')
+})
+
+// covers: T3
+test('#5939 signUpDecision: refusals the site sends on purpose are unchanged', () => {
+  const base = { ok: false, threw: false, attempt: 1, maxAttempts: 7 }
+  assert.equal(signUpDecision({ ...base, status: 403, code: 'SIGNUP_INVITE_ONLY' }), 'invite-only')
+  assert.equal(signUpDecision({ ...base, status: 422, code: 'x' }), 'exists')
+  assert.equal(signUpDecision({ ...base, status: 400, code: 'INVALID_EMAIL' }), 'give-up')
+})
+
+// covers: T4
+test('#5939 sign-up answers an empty 500 twice, then invite-only → exit 0, each failed attempt logged', async () => {
+  const file = authDb()
+  const r = await runInviteOnly(['--sqlite', file], n => n < 3 ? { status: 500, body: '' } : INVITE_ONLY)
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.signUpCalls, 3)
+  assert.equal(rows(file, 'SELECT * FROM "user"').length, 1)
+  const lines = r.out.split('\n').filter(l => l.includes('sign-up: attempt'))
+  assert.equal(lines.length, 2, r.out)
+  for (const l of lines) {
+    assert.match(l, /HTTP 500/)
+    assert.match(l, /empty body/)
+  }
+})
+
+// covers: T5
+test('#5939 a site that keeps answering 500 is still reported → exit 1 after every attempt', async () => {
+  const r = await runSeed(() => ({ status: 500, body: '' }))
+  assert.equal(r.code, 1)
+  assert.equal(r.signUpCalls, 3)
+  assert.match(r.out, /after 3 attempt\(s\) \(last HTTP 500/)
+})
+
+// covers: T6
+test('#5939 existing account: sign-in answers 503 once, then 200 → reused, no password reset', async () => {
+  const file = r4Db({ withUser: true })
+  let signIns = 0
+  const r = await runR4(file, async (path) => {
+    if (path === '/api/auth/sign-in/email') {
+      signIns++
+      return signIns === 1 ? { status: 503, body: {} } : { body: { token: 'tok' }, headers: SESSION_COOKIE }
+    }
+    if (path === '/api/auth/get-session') return { body: { user: { id: 'u1' }, session: {} } }
+  })
+  assert.equal(r.code, 0, r.out)
+  assert.equal(row(file, `SELECT "password" FROM "account" WHERE "id" = 'a1'`).password, 'hash-of-an-old-password', 'no password reset')
+  assert.equal(r.calls.filter(c => c.url === '/api/auth/sign-in/email').length, 2)
+  assert.equal(r.calls.filter(c => c.url === '/api/auth/sign-up/email').length, 0)
+  assert.doesNotMatch(r.out, /resetting its password/)
 })
