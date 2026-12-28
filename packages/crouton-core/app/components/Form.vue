@@ -261,8 +261,9 @@ const getFormTitle = (state: CroutonState): string => {
 const getFormDescription = (state: CroutonState): string =>
   t(`form.descriptions.${state.action || 'manage'}`, { collection: getCollectionName(state.collection) })
 
-// Leave guards of the open modal / side-panel forms, by state id (#5712). Each form's
-// CroutonFormActionButton registers its own through the FormGuardScope around it.
+// Leave guards of the open modal / side-panel forms, by state id (#5712). Each form
+// registers its own through `useRecordFormGuard` (CroutonFormActionButton, or a form with
+// its own Save button such as the asset edit window) via the FormGuardScope around it.
 const guards = new Map<string, RecordFormGuard>()
 
 const FormGuardScope = defineComponent({
