@@ -68,7 +68,7 @@ jobs:
             }
 
   teardown-preview:
-    # Delete the preview Worker + D1 + KV of EVERY PR that is no longer open (scripts/preview-sweep.mjs),
+    # Delete the preview Worker + D1 + KV + file bucket of EVERY PR that is no longer open (scripts/preview-sweep.mjs),
     # not only of the PR that closed: GitHub starts no run for a PR closed while in conflict, so
     # that PR's previews are picked up by the next close. Red when something it tried to delete is
     # still there; it is its own job, so that never stops the other PR-close jobs.
