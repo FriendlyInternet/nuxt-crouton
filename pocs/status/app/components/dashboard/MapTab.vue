@@ -33,24 +33,24 @@ const nodeTypeComponents = {
 }
 
 const layout = computed(() => mapLayout(props.nodes ?? [], { showParked: showParked.value }))
-// One heading per initiative column (#5872), then the boxes and cards.
+// One heading per initiative section (#5918), then the boxes and cards.
 const rows = computed(() => [...layout.value.headings, ...layout.value.nodes])
 // mapLayout's edges are Vue Flow edges typed locally (its 'arrowclosed' is MarkerType.ArrowClosed).
 const edges = computed(() => layout.value.edges as unknown as Edge[])
 const counts = computed(() => {
   const c = layout.value.counts
   const parked = `${c.parkedEpics} parked ${c.parkedEpics === 1 ? 'epic' : 'epics'} and ${c.parkedTickets} parked ${c.parkedTickets === 1 ? 'ticket' : 'tickets'}`
-  const where = showParked.value ? 'are shown dimmed under their initiative' : 'are not shown'
+  const where = showParked.value ? 'are shown dimmed at the bottom, under their initiative' : 'are not shown'
   return `${parked} ${where}. ${c.other} other ${c.other === 1 ? 'issue is' : 'issues are'} not shown.`
 })
 
-// Start view: the first initiative column (#5872) fills the canvas width with its heading at the top,
-// so the column that needs you shows first at reading size (fitting the whole map would shrink the
-// columns to unreadable). CroutonFlow frames this rectangle with fitBounds; it has the canvas's own
-// height-to-width ratio, so width is the limiting side; a column's width is the same with the switch
+// Start view: the top of the map (#5918) fills the canvas width with the first heading at the top, so the
+// section that needs you shows first at reading size. Every heading is the map's full width, so framing
+// headings[0] frames the whole width. CroutonFlow frames this rectangle with fitBounds; it has the canvas's
+// own height-to-width ratio, so width is the limiting side; the map's width is the same with the switch
 // on or off, so the parked part never changes it (#5777).
 // The camera moves only twice: on first load (focus is set once; the watch covers data that arrives
-// after mount) and on "First column", which always assigns a fresh object so CroutonFlow's deep watch
+// after mount) and on "Top", which always assigns a fresh object so CroutonFlow's deep watch
 // fires even when the numbers are unchanged. The switch and the 30 s re-read never move the map.
 const canvas = ref<HTMLElement | null>(null)
 const focus = ref<{ x: number, y: number, width: number, height: number } | null>(null)
@@ -64,7 +64,7 @@ function frame() {
   if (focus.value) return
   focus.value = startView()
 }
-function firstColumn() {
+function top() {
   const v = startView()
   if (v) focus.value = { ...v }
 }
@@ -113,7 +113,7 @@ watch(() => props.inbox, (after, before) => {
           :focus-bounds="focus"
           @node-click="onNodeClick"
         />
-        <UButton icon="i-lucide-locate-fixed" label="First column" color="neutral" variant="solid" size="sm" class="absolute bottom-3 left-3 z-10" @click="firstColumn" />
+        <UButton icon="i-lucide-locate-fixed" label="Top" color="neutral" variant="solid" size="sm" class="absolute bottom-3 left-3 z-10" @click="top" />
         <!-- runtime-cost-ok: the key is the tapped card's id; a different card must rebuild the open panel from scratch (one panel at a time) -->
         <DashboardMapOpenCard
           v-if="open"

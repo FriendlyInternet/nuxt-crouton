@@ -1,11 +1,12 @@
 // Pure layout for the Map tab (#5744): turns GET /api/status/map's nodes into Vue Flow nodes and
 // blocker→waiter edges. No Nuxt auto-imports and no @vue-flow import, so it unit-tests on its own.
 // Same input → same output: every sort is by issue number, nothing reads the clock.
-// One column per initiative (#5872): a top-level node's `initiative` picks its column (None last), each
-// column opens with a heading, columns sit side by side COLUMN_GAP apart.
-// Parked work (#5777) is hidden and counted; with `showParked` it is laid out dimmed under its own
-// column (the not-parked part does not move), each of its nodes marked `data.parked: true`; an
-// initiative with only parked work gets a column after every other one.
+// The map is one column (#5918): one section per initiative, under each other. A top-level node's
+// `initiative` picks its section (None last); each section opens with a heading, SECTION_GAP below the
+// section above it. Every heading and top-level group is one width, the map's widest group.
+// Parked work (#5777) is hidden and counted; with `showParked` it is laid out dimmed in a parked part at
+// the bottom of the map, under its own initiative's heading (marked parked), so nothing already shown
+// moves; each of its nodes is marked `data.parked: true`.
 import type { MapViewNode } from './dashboard'
 import { stageLabel } from './pipeline-columns'
 
@@ -19,8 +20,8 @@ export const GROUP_MIN_W = 2 * CARD_W + GAP + 2 * PAD
 /** The waits-on line and its arrowhead: one mid slate that reads on light and dark (#5777). */
 export const EDGE_COLOR = '#94a3b8'
 export const EDGE_WIDTH = 2
-/** Space between two initiative columns, and the height of a column's heading (#5872). */
-export const COLUMN_GAP = 56
+/** Empty space above every section's heading but the first, and the height of a heading (#5918). */
+export const SECTION_GAP = 56
 export const HEADING_H = 34
 
 /** The node shape Vue Flow reads (kept local so the app needs no @vue-flow/core here). */
@@ -48,7 +49,7 @@ export interface FlowEdge {
   focusable: false
 }
 
-/** A column's heading: the initiative's title and what the column holds. Not clickable. */
+/** A section's heading: the initiative's title and what the section holds. Not clickable. */
 export interface HeadingNode {
   id: string
   type: 'mapHeading'
@@ -60,14 +61,14 @@ export interface HeadingNode {
   connectable: false
   selectable: false
   focusable: false
-  data: { title: string, epics: number, tickets: number }
+  data: { title: string, epics: number, tickets: number, parked?: true }
 }
 
 type Counts = { parkedEpics: number, parkedTickets: number, other: number }
 
 export interface MapLayout {
   nodes: FlowNode[]
-  /** One per column, in column order (#5872). */
+  /** One per section, top to bottom (#5918): the live sections, then (switch on) the parked part's. */
   headings: HeadingNode[]
   edges: FlowEdge[]
   counts: Counts
@@ -323,7 +324,7 @@ interface Column { key: string | null, title: string, live: Part, parked: Part }
 
 const isEmpty = (p: Part) => p.groups.length + p.loose.length === 0
 
-/** Files a set's top-level nodes into columns by their own `initiative` (missing = None). */
+/** Files a set's top-level nodes into sections by their own `initiative` (missing = None). */
 function fileColumns(cols: Map<string | null, Column>, prep: PreparedSet, which: 'live' | 'parked'): void {
   const file = (num: number, into: 'groups' | 'loose') => {
     const ini = prep.ctx.byNum.get(num)!.initiative ?? null
@@ -355,7 +356,7 @@ export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } =
   const onMap = on ? [...shownNodes, ...parkedNodes] : shownNodes
   const shown = new Set(onMap.map(n => n.number))
 
-  // Both sets are always prepared, so a column's width is the same with the switch on or off.
+  // Both sets are always prepared, so the map's width is the same with the switch on or off.
   const live = prepareSet(byNum, shown, shownNodes)
   const park = prepareSet(byNum, shown, parkedNodes)
   const cols = new Map<string | null, Column>()
@@ -371,57 +372,46 @@ export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } =
     || Number(waitsOnYou(b)) - Number(waitsOnYou(a))
     || Number(running(b)) - Number(running(a))
     || byTitle(a, b))
-  // Parked-only initiatives go after every not-parked column, so the switch moves nothing already shown.
-  const parkedOnly = on ? [...cols.values()].filter(c => isEmpty(c.live)).sort(byTitle) : []
+  // The parked part (switch on): the live sections' order, then parked-only initiatives by title; None last.
+  const parkedPart = on
+    ? [
+        ...liveCols.filter(c => c.key !== null),
+        ...[...cols.values()].filter(c => isEmpty(c.live)).sort(byTitle)
+      ].filter(c => c.key !== null && !isEmpty(c.parked))
+    : []
+  const noneParked = on ? cols.get(null) : undefined
+  if (noneParked && !isEmpty(noneParked.parked)) parkedPart.push(noneParked)
 
-  const widthOf = (c: Column) => Math.max(GROUP_MIN_W,
-    ...c.live.groups.map(g => live.ctx.boxes.get(g)!.w),
-    ...c.parked.groups.map(g => park.ctx.boxes.get(g)!.w))
-  let x = 0
-  const placed = [...liveCols, ...parkedOnly].map((c) => {
-    const at = { c, x, w: widthOf(c), epics: 0, tickets: 0, nextY: HEADING_H }
-    x += at.w + COLUMN_GAP
-    return at
-  })
-  const tally = (at: typeof placed[number], out: FlowNode[]) => {
-    for (const n of out) {
-      if (n.data.kind === 'epic') at.epics++
-      else at.tickets++
-    }
-  }
-
+  // One width for the whole map, live and parked alike, so the switch never changes it.
+  const w = Math.max(GROUP_MIN_W, live.width, park.width)
   const nodes: FlowNode[] = []
-  for (const at of placed) {
-    if (isEmpty(at.c.live)) continue
+  const headings: HeadingNode[] = []
+  let bottom = 0
+  const section = (c: Column, which: 'live' | 'parked') => {
+    const y = headings.length ? bottom + SECTION_GAP : 0
     const out: FlowNode[] = []
-    at.nextY = emitSet(live.ctx, at.c.live, at.x, HEADING_H, out, at.w) + GAP
-    tally(at, out)
+    // emitSet's next free y includes one trailing GAP; the section ends at its lowest node.
+    bottom = emitSet((which === 'live' ? live : park).ctx, c[which], 0, y + HEADING_H, out, w) - GAP
+    if (which === 'parked') for (const n of out) n.data.parked = true
+    const epics = out.filter(n => n.data.kind === 'epic').length
+    const slug = c.key === null ? 'none' : c.key
+    headings.push({
+      id: which === 'parked' ? `h-${slug}-parked` : `h-${slug}`,
+      type: 'mapHeading',
+      position: { x: 0, y },
+      width: w,
+      height: HEADING_H,
+      style: { width: `${w}px`, height: `${HEADING_H}px` },
+      draggable: false,
+      connectable: false,
+      selectable: false,
+      focusable: false,
+      data: { title: c.title, epics, tickets: out.length - epics, ...(which === 'parked' ? { parked: true as const } : {}) }
+    })
     nodes.push(...out)
   }
-  if (on) {
-    for (const at of placed) {
-      if (isEmpty(at.c.parked)) continue
-      const out: FlowNode[] = []
-      emitSet(park.ctx, at.c.parked, at.x, at.nextY, out, at.w)
-      for (const n of out) n.data.parked = true
-      tally(at, out)
-      nodes.push(...out)
-    }
-  }
-
-  const headings: HeadingNode[] = placed.map(at => ({
-    id: at.c.key === null ? 'h-none' : `h-${at.c.key}`,
-    type: 'mapHeading',
-    position: { x: at.x, y: 0 },
-    width: at.w,
-    height: HEADING_H,
-    style: { width: `${at.w}px`, height: `${HEADING_H}px` },
-    draggable: false,
-    connectable: false,
-    selectable: false,
-    focusable: false,
-    data: { title: at.c.title, epics: at.epics, tickets: at.tickets }
-  }))
+  for (const c of liveCols) section(c, 'live')
+  for (const c of parkedPart) section(c, 'parked')
 
   return { nodes, headings, edges: buildEdges(onMap, shown), counts }
 }
