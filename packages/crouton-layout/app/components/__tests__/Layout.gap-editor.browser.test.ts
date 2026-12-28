@@ -96,42 +96,55 @@ function drawnIn(page: Page, preview: boolean): Promise<Drawn> {
   }, preview)
 }
 
-// fallow-ignore-next-line complexity -- a test table: one case per gap, each a straight list of measurements
+/** « Aperçu » draws the two panes side by side (`side`) or stacked. */
+async function expectPreviewArrangement(page: Page, side: boolean) {
+  await togglePreview(page)
+  const pv = await drawnIn(page, true)
+  expect(pv.panes).toHaveLength(2)
+  const [p0, p1] = pv.panes
+  if (side) expect(Math.abs(p0!.y - p1!.y), 'side by side').toBeLessThanOrEqual(1)
+  else expect(p1!.y, 'stacked').toBeGreaterThanOrEqual(p0!.y + p0!.h - 0.5)
+  await togglePreview(page)
+}
+
+/** Select the first pane: the field is there only where the row is side by side. */
+async function expectWidthField(page: Page, side: boolean) {
+  await page.locator(`${FRAME} [data-testid="editor-pane"][data-path="0"]`).click()
+  await page.waitForTimeout(600)
+  expect(await page.locator(FIELD).count()).toBe(side ? 1 : 0)
+}
+
+/** Nothing is saved within 2 s of opening the box (`t0`). */
+async function expectNothingSavedSince(page: Page, t0: number) {
+  const wait = 2000 - (Date.now() - t0)
+  if (wait > 0) await page.waitForTimeout(wait)
+  expect(await emitted(page)).toEqual([])
+}
+
+/** Each gap, two box widths: one pixel short of side by side, and exactly side by side. */
+const T13_RUNS = [12, 8].flatMap(gap => [1040 + 2 * gap - 1, 1040 + 2 * gap].map(box => ({
+  gap,
+  box,
+  side: box === 1040 + 2 * gap,
+  css: gap === 12 ? '' : `#app{--ui-layout-gap:${gap}px}`
+})))
+
 describe('T13 — « Largeur » follows the layout gap (#5851)', () => {
-  for (const gap of [12, 8]) {
-    const css = gap === 12 ? '' : `#app{--ui-layout-gap:${gap}px}`
-    for (const box of [1040 + 2 * gap - 1, 1040 + 2 * gap]) {
-      const side = box === 1040 + 2 * gap
-      it(`gap ${gap}, box ${box}: ${side ? 'the field, side by side' : 'no field, stacked'} in « Aperçu »; nothing saved`, async () => {
-        const { ctx, page } = await start(tree(row(leaf('cal', 50), leaf('cal', 50))), box, css)
-        try {
-          const t0 = Date.now()
-          const probe = await page.locator('[data-testid="layout-gap-probe"]').evaluate(e => getComputedStyle(e).paddingLeft)
-          expect(probe, 'the probe reads the gap in use').toBe(`${gap}px`)
-          const frameW = await page.locator(FRAME).evaluate(e => e.getBoundingClientRect().width)
-          expect(frameW, 'the shown width is the column').toBe(box)
-
-          // « Aperçu » at that width.
-          await togglePreview(page)
-          const pv = await drawnIn(page, true)
-          expect(pv.panes).toHaveLength(2)
-          const [p0, p1] = pv.panes
-          if (side) expect(Math.abs(p0!.y - p1!.y), 'side by side').toBeLessThanOrEqual(1)
-          else expect(p1!.y, 'stacked').toBeGreaterThanOrEqual(p0!.y + p0!.h - 0.5)
-          await togglePreview(page)
-
-          // Select the first pane: the field is there only where the row is side by side.
-          await page.locator(`${FRAME} [data-testid="editor-pane"][data-path="0"]`).click()
-          await page.waitForTimeout(600)
-          expect(await page.locator(FIELD).count()).toBe(side ? 1 : 0)
-
-          const wait = 2000 - (Date.now() - t0)
-          if (wait > 0) await page.waitForTimeout(wait)
-          expect(await emitted(page)).toEqual([])
-        }
-        finally { await ctx.close() }
-      }, 90_000)
-    }
+  for (const { gap, box, side, css } of T13_RUNS) {
+    it(`gap ${gap}, box ${box}: ${side ? 'the field, side by side' : 'no field, stacked'} in « Aperçu »; nothing saved`, async () => {
+      const { ctx, page } = await start(tree(row(leaf('cal', 50), leaf('cal', 50))), box, css)
+      try {
+        const t0 = Date.now()
+        const probe = await page.locator('[data-testid="layout-gap-probe"]').evaluate(e => getComputedStyle(e).paddingLeft)
+        expect(probe, 'the probe reads the gap in use').toBe(`${gap}px`)
+        const frameW = await page.locator(FRAME).evaluate(e => e.getBoundingClientRect().width)
+        expect(frameW, 'the shown width is the column').toBe(box)
+        await expectPreviewArrangement(page, side)
+        await expectWidthField(page, side)
+        await expectNothingSavedSince(page, t0)
+      }
+      finally { await ctx.close() }
+    }, 90_000)
   }
 })
 
@@ -154,9 +167,45 @@ const CASES: { name: string, tree: () => LayoutTree, panes: number, buttons: num
 
 const near = (a: number, b: number, what: string) => expect(Math.abs(a - b), what).toBeLessThanOrEqual(1)
 
+/** One gap at the frame's left and top edge. */
+function expectEdgeSpace(ed: Drawn) {
+  const all = [...ed.panes, ...ed.buttons]
+  near(Math.min(...all.map(r => r.x)), GAP, 'left edge space')
+  near(Math.min(...all.map(r => r.y)), GAP, 'top edge space')
+}
+
+/** Stacked panes are one gap apart. */
+function expectPanesOneGapApart(panes: R[]) {
+  for (let i = 1; i < panes.length; i++) near(panes[i]!.y - (panes[i - 1]!.y + panes[i - 1]!.h), GAP, `pane ${i} below pane ${i - 1}`)
+}
+
+/** Buttons in a run are one gap apart; each button pane is as wide as its button. */
+function expectButtonRun(ed: Drawn) {
+  for (let i = 1; i < ed.buttons.length; i++) near(ed.buttons[i]!.x - (ed.buttons[i - 1]!.x + ed.buttons[i - 1]!.w), GAP, `button ${i} after button ${i - 1}`)
+  ed.buttonPanes.forEach((bp, i) => near(bp.w, ed.buttons[i]!.w, `button pane ${i} as wide as its button`))
+}
+
+/** The run of buttons sits one gap above the pane below it (when there are both). */
+function expectPaneBelowButtons(ed: Drawn) {
+  if (!ed.buttons.length || !ed.panes.length) return
+  const runBottom = Math.max(...ed.buttons.map(b => b.y + b.h))
+  near(ed.panes[0]!.y - runBottom, GAP, 'pane below the buttons')
+}
+
+/** « Aperçu » places the panes and the first `sameButtons` buttons like the editor. */
+function expectSamePlaces(ed: Drawn, pv: Drawn, sameButtons: number) {
+  pv.panes.forEach((p, i) => {
+    near(ed.panes[i]!.x, p.x, `pane ${i} left`)
+    near(ed.panes[i]!.w, p.w, `pane ${i} width`)
+  })
+  pv.buttons.slice(0, sameButtons).forEach((b, i) => {
+    near(ed.buttons[i]!.x, b.x, `button ${i} left`)
+    near(ed.buttons[i]!.w, b.w, `button ${i} width`)
+  })
+}
+
 describe('T14 — the page editor matches « Aperçu » for stacked columns and buttons (#5851)', () => {
   for (const c of CASES) {
-    // fallow-ignore-next-line complexity -- a straight list of spacing checks; the branches only skip absent parts
     it(`${c.name}: same left and width, one gap at the edge and between`, async () => {
       const { ctx, page } = await start(c.tree(), PHONE)
       try {
@@ -164,34 +213,16 @@ describe('T14 — the page editor matches « Aperçu » for stacked columns and 
         expect(ed.frame.w).toBe(PHONE)
         expect(ed.panes).toHaveLength(c.panes)
         expect(ed.buttons).toHaveLength(c.buttons)
-
-        // The first item sits one gap inside the frame.
-        const all = [...ed.panes, ...ed.buttons]
-        near(Math.min(...all.map(r => r.x)), GAP, 'left edge space')
-        near(Math.min(...all.map(r => r.y)), GAP, 'top edge space')
-        // Stacked panes are one gap apart.
-        for (let i = 1; i < ed.panes.length; i++) near(ed.panes[i]!.y - (ed.panes[i - 1]!.y + ed.panes[i - 1]!.h), GAP, `pane ${i} below pane ${i - 1}`)
-        // Buttons in a run are one gap apart; each button pane is as wide as its button.
-        for (let i = 1; i < ed.buttons.length; i++) near(ed.buttons[i]!.x - (ed.buttons[i - 1]!.x + ed.buttons[i - 1]!.w), GAP, `button ${i} after button ${i - 1}`)
-        ed.buttonPanes.forEach((bp, i) => near(bp.w, ed.buttons[i]!.w, `button pane ${i} as wide as its button`))
-        // The run of buttons sits one gap above the pane below it.
-        if (ed.buttons.length && ed.panes.length) {
-          const runBottom = Math.max(...ed.buttons.map(b => b.y + b.h))
-          near(ed.panes[0]!.y - runBottom, GAP, 'pane below the buttons')
-        }
+        expectEdgeSpace(ed)
+        expectPanesOneGapApart(ed.panes)
+        expectButtonRun(ed)
+        expectPaneBelowButtons(ed)
 
         await togglePreview(page)
         const pv = await drawnIn(page, true)
         expect(pv.panes).toHaveLength(c.panes)
         expect(pv.buttons).toHaveLength(c.buttons)
-        pv.panes.forEach((p, i) => {
-          near(ed.panes[i]!.x, p.x, `pane ${i} left`)
-          near(ed.panes[i]!.w, p.w, `pane ${i} width`)
-        })
-        pv.buttons.slice(0, c.sameButtons).forEach((b, i) => {
-          near(ed.buttons[i]!.x, b.x, `button ${i} left`)
-          near(ed.buttons[i]!.w, b.w, `button ${i} width`)
-        })
+        expectSamePlaces(ed, pv, c.sameButtons)
         expect(await emitted(page)).toEqual([])
       }
       finally { await ctx.close() }

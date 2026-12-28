@@ -39,20 +39,20 @@ const CASES: { name: string, root: LayoutNode, buttons?: string[] }[] = [
   { name: 'one block alone', root: leaf('a') },
 ]
 
-// fallow-ignore-next-line complexity -- a test table: cases × widths × heights, no logic of its own
+/** Every case at both widths, in a fixed-height box and fit to content. */
+const T1_RUNS = CASES.flatMap(c => [390, 900].flatMap(width =>
+  [480, null].map(height => ({ c, width, height }))))
+
+const modeName = (height: number | null) => height == null ? 'fit to content' : 'fixed height'
+
 describe('T1 — one padding and one gap on the published page (#5851)', () => {
-  for (const c of CASES) {
-    for (const width of [390, 900]) {
-      for (const height of [480, null]) {
-        const mode = height == null ? 'fit to content' : 'fixed height'
-        it(`${c.name} at ${width} px, ${mode}: every distance is 12 ±1`, async () => {
-          const html = await render(tree(c.root, c.buttons), { bounded: height != null })
-          const s = await layout(page, html, width, height)
-          expect(s.items.length, 'something is drawn').toBeGreaterThan(0)
-          expect(spacingErrors(s, 12)).toEqual([])
-        }, 30_000)
-      }
-    }
+  for (const { c, width, height } of T1_RUNS) {
+    it(`${c.name} at ${width} px, ${modeName(height)}: every distance is 12 ±1`, async () => {
+      const html = await render(tree(c.root, c.buttons), { bounded: height != null })
+      const s = await layout(page, html, width, height)
+      expect(s.items.length, 'something is drawn').toBeGreaterThan(0)
+      expect(spacingErrors(s, 12)).toEqual([])
+    }, 30_000)
   }
 })
 
