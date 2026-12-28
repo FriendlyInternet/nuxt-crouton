@@ -44,6 +44,7 @@ import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_RECIPE, isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, isSubtreeCollapsed, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
+import { deriveSizing } from '../utils/layout-viability'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import { LAYOUT_GAP_FALLBACK, LAYOUT_PADDED_KEY, readLayoutGap } from '../utils/layout-gap'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
@@ -116,10 +117,16 @@ const plan = computed(() => planLayoutTiers(props.tree))
 // letters, digits and `-`; the `cl` prefix makes it start with a letter and never a
 // reserved name (`none`/`and`/`not`/`or`).
 const cqId = `cl${(useId() ?? '').replace(/[^A-Za-z0-9-]/g, '')}`
-// Bounded (#5687): a stacked split keeps its buttons in view — its rules ride in the same
-// tag. Read from the plan root's wrapper, which is then a container (`''` → no change).
+// Bounded (#5687, #5878): a stacked split keeps its buttons in view and a `hug` block its
+// content height — its rules ride in the same tag. Read from the plan root's wrapper, which
+// is then a container (`''` → no change: no horizontal split).
 const stackCss = computed(() => (props.bounded
-  ? stackedButtonCss(cqId, plan.value, (s, t) => splitStackAt(s, plan.value.collapsed[t] ?? [], overlayBlocks.value))
+  ? stackedButtonCss(
+      cqId,
+      plan.value,
+      (s, t) => splitStackAt(s, plan.value.collapsed[t] ?? [], overlayBlocks.value),
+      n => deriveSizing(n, overlayBlocks.value).height === 'hug',
+    )
   : ''))
 const bandCss = computed(() => layoutBandCss(cqId, plan.value.tiers) + stackCss.value)
 // The layout gap (#5851): this layout has the padding, nothing below pads again.
@@ -161,12 +168,13 @@ provide(LAYOUT_INERT_BLOCKS_KEY, toRef(props, 'inertBlocks'))
 
 // --- Buttons at a given `width` (#5689) -----------------------------------------
 // The editors' frame: the width is known, so a block that is a button there is drawn as one
-// from that width's own list — no band plan, no container queries. Null when there is no
-// `width` or no leaf is a button at it (→ everything below draws exactly as before).
+// from that width's own list — no band plan, no container queries. Null only when there is
+// no `width`. Without a button `buttons` is empty, so no button is drawn, but the widths tell
+// a bounded split whether it is stacked (#5878).
 const widthHasButtons = computed(() => props.width !== undefined && hasButtonAt(resolved.value.root, resolved.value))
 const widthButtons = computed<LayoutWidthButtonsContext | null>(() => {
   const root = visibleRoot.value
-  if (!widthHasButtons.value || !root) return null
+  if (props.width === undefined || !root) return null
   const r = resolved.value
   return { buttons: [...r.buttons], collapsed: [...r.collapsed], widths: nodeWidthsAt(root, effectiveWidth.value, r, overlayBlocks.value, gapPx.value) }
 })

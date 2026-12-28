@@ -53,8 +53,9 @@ export const LAYOUT_CONTAINER_WIDTH_KEY: InjectionKey<Ref<number> | ComputedRef<
 export const LAYOUT_INERT_BLOCKS_KEY: InjectionKey<Ref<boolean> | ComputedRef<boolean>> = Symbol('crouton-layout-inert-blocks')
 
 /**
- * Buttons at ONE given width (#5689) — provided by `CroutonLayoutResponsiveRenderer` when it
- * has a `width` (the editors' frame) and some leaf is a button there. The published band plan
+ * Buttons at ONE given width (#5689) — provided by `CroutonLayoutResponsiveRenderer` whenever
+ * it has a `width` (the editors' frame); `buttons` is empty when no leaf is a button there, and
+ * the widths still tell a split whether it is stacked (#5878). The published band plan
  * (`LAYOUT_TIER_PLAN_KEY`) is not used on that path: the width is known, so a split decides
  * block-or-button per child from this one list and draws it with plain inline styles.
  * Absent / null ⇒ unchanged.
