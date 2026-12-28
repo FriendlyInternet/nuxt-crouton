@@ -170,5 +170,3 @@ packages/crouton-core/tests/nuxt-runtime/.nuxt
 pocs/status/.data
 fixtures/with-mcp-oauth/.data
 apps/kdm/.data
-
-fixtures/with-devtools/.data
