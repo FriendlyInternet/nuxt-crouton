@@ -99,7 +99,7 @@ const getClientLabel = (id: string): string => {
   return clientLabelsMap.value.get(id) || id
 }
 
-const { token } = useHelperAuth()
+const { token, reportRejected } = useHelperAuth()
 const nuxtApp = useNuxtApp()
 
 // Inline create from the select's create-item row (type a new name → Enter/+).
@@ -154,6 +154,8 @@ async function createClientWithTitle(title: string) {
     }
   }
   catch (error) {
+    // A refused helper token (401) is passed on to the panel (#5952).
+    reportRejected(error)
     console.error('Failed to create client:', error)
   }
   finally {
