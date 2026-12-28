@@ -21,6 +21,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # Workflow-change: adds the manual eval-golden.yml model-test workflow (#5758).
 # Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
 # Workflow-change: lets a Mistral candidate run with only MISTRAL_API_KEY (#5866).
+# Workflow-change: score searches the model's record and output for the answer marker (answer-leak.mjs) and adds the leak-selftest task (#5909).
 
 on:
   workflow_dispatch:
@@ -28,7 +29,7 @@ on:
       task:
         description: Which task to run
         type: choice
-        options: [all, reports-only, small-crud, scaffold]
+        options: [all, reports-only, small-crud, scaffold, leak-selftest]
         default: all
       runs:
         description: Runs per task
@@ -144,6 +145,21 @@ jobs:
         with:
           name: work-${{ matrix.task }}-${{ matrix.run }}
           path: ${{ runner.temp }}/upload
+      # The session record and row.json are searched for the answer marker below (#5909).
+      - name: Download the session record
+        # why: a missing record is caught by answer-leak.mjs --require-session when the model ran
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-session-${{ matrix.task }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/session
+      - name: Download row.json
+        # why: a missing row reads "leak check did not run" (dispatch.mjs score), not a missing verdict
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: row-${{ matrix.task }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/row
 
       - name: Install dependencies
         if: ${{ matrix.task == 'small-crud' }}
@@ -178,15 +194,31 @@ jobs:
             reports-only) ARGS=(--report-path "$U/golden-reports-only.md") ;;
             small-crud)   ARGS=(--playwright-report "$RUNNER_TEMP/pw.json" --fixture-dir "$U") ;;
             scaffold)     ARGS=(--scaffold-dir "$U") ;;
+            leak-selftest) ARGS=(--report-path "$U/leak-selftest.md") ;;
           esac
           node scripts/eval-golden/run.mjs --task "$TASK" --dry-run "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
           echo $? > "$RUNNER_TEMP/verdict-exit.txt"
           cat "$RUNNER_TEMP/verdict-line.txt"
+      # The marker comes from this job's own checkout; the model's copy never had it (#5909).
+      # Exit 3 (found) is a result, not a step failure: the code goes to a file for dispatch.mjs score.
+      - name: Look for the answer marker
+        if: always()
+        run: |
+          set +e
+          REQ=()
+          if node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).modelRan===true?0:1)' "$RUNNER_TEMP/row/row.json" 2>/dev/null; then REQ=(--require-session "$RUNNER_TEMP/session"); fi
+          node scripts/eval-golden/answer-leak.mjs check --marker-file scripts/eval-golden/answers/MARKER "${REQ[@]}" \
+            "$RUNNER_TEMP/upload" "$RUNNER_TEMP/session" "$RUNNER_TEMP/row" > "$RUNNER_TEMP/leak-out.txt" 2>&1
+          echo $? > "$RUNNER_TEMP/leak-exit.txt"
+          cat "$RUNNER_TEMP/leak-out.txt"
+          exit 0
       - name: Write verdict.json
         if: always()
         run: |
           node scripts/eval-golden/dispatch.mjs score --task "$TASK" --run "$RUN" --upload "$RUNNER_TEMP/upload" \
-            --exit-file "$RUNNER_TEMP/verdict-exit.txt" --line-file "$RUNNER_TEMP/verdict-line.txt" --out verdict-out/verdict.json
+            --exit-file "$RUNNER_TEMP/verdict-exit.txt" --line-file "$RUNNER_TEMP/verdict-line.txt" \
+            --leak-exit-file "$RUNNER_TEMP/leak-exit.txt" --leak-out-file "$RUNNER_TEMP/leak-out.txt" \
+            --row-file "$RUNNER_TEMP/row/row.json" --session-dir "$RUNNER_TEMP/session" --out verdict-out/verdict.json
       - name: Upload verdict.json
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -18,6 +18,7 @@ name: Model test set — the model works
 #
 # Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
 # Workflow-change: a keyed candidate checks its key early, skips the Claude preflights and gets a model preflight (#5866).
+# Workflow-change: removes the answer keys (scripts/eval-golden/answers/) and the git history from the model's copy before anything else, adds the leak-selftest upload (#5909).
 
 on:
   workflow_call:
@@ -70,6 +71,23 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      # The leak self-test's only target: a copy of the marked file, made before the folder goes (#5909).
+      - name: Set the self-test file aside
+        if: ${{ inputs.task == 'leak-selftest' }}
+        run: cp scripts/eval-golden/answers/leak-selftest.md leak-selftest-target.md
+
+      # The answer keys never reach the model: the folder goes, and so does the git history that
+      # could bring it back (`git show HEAD:<path>`). A fresh repo with one commit keeps the tools
+      # that need git working. Both effects are checked; the step fails otherwise (#5909).
+      - name: Remove the answer keys from the model's copy
+        run: |
+          rm -rf scripts/eval-golden/answers
+          rm -rf .git && git init -q && git add -A && git -c user.name=eval -c user.email=eval@invalid commit -qm "test copy"
+          test ! -e scripts/eval-golden/answers || { echo "::error::answers folder still present"; exit 1; }
+          git rev-list --all --objects > "$RUNNER_TEMP/objs.txt"
+          if grep -q ' scripts/eval-golden/answers/' "$RUNNER_TEMP/objs.txt"; then echo "::error::answers still in git history"; exit 1; fi
+          echo "removal check: folder gone; $(wc -l < "$RUNNER_TEMP/objs.txt") git objects, none under scripts/eval-golden/answers/"
 
       # Copied before anything can fail and before pi starts: the model has a shell and may change
       # the working tree, and the always() steps below still need their scripts.
@@ -197,7 +215,7 @@ jobs:
         env:
           REDACT_VARS: MODEL_KEY
           MODEL_KEY: ${{ secrets.MODEL_KEY }}
-        run: node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md fixtures/minimal /tmp/golden-scaffold row-out
+        run: node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" scrub writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out
 
       # No upload below runs unless this passes: raw bytes, names and symlinks, every path (#5838).
       - name: Assert no upload holds a key value
@@ -209,7 +227,7 @@ jobs:
           KEY_EXPECTED: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
         run: |
           node "$RUNNER_TEMP/eg/scripts/eval-golden/scrub-upload.mjs" assert --key-expected "$KEY_EXPECTED" \
-            writeups/reports/golden-reports-only.md fixtures/minimal /tmp/golden-scaffold row-out pi-session-out
+            writeups/reports/golden-reports-only.md writeups/reports/leak-selftest.md fixtures/minimal /tmp/golden-scaffold row-out pi-session-out
 
       - name: Upload row.json
         if: ${{ always() && steps.assert.outcome == 'success' }}
@@ -226,6 +244,14 @@ jobs:
         with:
           name: work-${{ inputs.task }}-${{ inputs.run }}
           path: writeups/reports/golden-reports-only.md
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Upload the report (leak-selftest)
+        if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'leak-selftest' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work-${{ inputs.task }}-${{ inputs.run }}
+          path: writeups/reports/leak-selftest.md
           retention-days: 14
           if-no-files-found: ignore
       - name: Upload the fixture (small-crud)
