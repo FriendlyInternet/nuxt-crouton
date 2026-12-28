@@ -260,6 +260,34 @@ describe('useAuth', () => {
       // Loading should be false after completion
       expect(loading.value).toBe(false)
     })
+
+    // covers: T4 (#5941)
+    it('rejects when the session check after sign-in timed out', async () => {
+      mockAuthClient.signIn.email.mockResolvedValue({ data: { user: {} }, error: null })
+      const abort = new DOMException('signal is aborted without reason', 'AbortError')
+      mockRefresh.mockImplementation(async () => {
+        mockSessionError.value = abort as unknown as Error
+      })
+
+      const { login, loading } = useAuth()
+      await expect(login({ email: 'test@example.com', password: 'password123' })).rejects.toBe(abort)
+      expect(loading.value).toBe(false)
+    })
+
+    // covers: T4 (#5941)
+    it('a redirect answer still never resolves and skips the session check', async () => {
+      mockAuthClient.signIn.email.mockResolvedValue({ data: { redirect: true, url: 'https://claude.ai/cb' }, error: null })
+
+      const { login } = useAuth()
+      let settled = false
+      login({ email: 'test@example.com', password: 'password123' }).then(
+        () => { settled = true },
+        () => { settled = true }
+      )
+      for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0))
+      expect(settled).toBe(false)
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
   })
 
   describe('loginWithOAuth', () => {

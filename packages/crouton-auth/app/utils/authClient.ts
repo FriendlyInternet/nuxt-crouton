@@ -1,6 +1,16 @@
 import type { CroutonAuthClient } from '../../types/auth-client'
 
 /**
+ * Time limit for every auth-client request, in milliseconds (#5941).
+ *
+ * Passed once as `fetchOptions.timeout` to `createAuthClient`, so a request that
+ * gets no answer (a stalled phone, a VPN) aborts with an `AbortError` instead of
+ * leaving the sign-in button spinning forever. `getErrorCode` maps that error to
+ * `NETWORK_TIMEOUT` (`errors.error.timeout`).
+ */
+export const AUTH_REQUEST_TIMEOUT_MS = 15_000
+
+/**
  * Get the auth client, or `null` when it isn't available.
  *
  * `auth-client.client.ts` is a CLIENT-ONLY plugin, so `$authClient` is
