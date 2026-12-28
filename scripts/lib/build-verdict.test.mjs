@@ -177,6 +177,19 @@ index 0..1
 @@ -0,0 +1 @@
 +a
 `
+const del = (p) => `diff --git a/${p} b/${p}
+deleted file mode 100644
+index 1..0
+--- a/${p}
++++ /dev/null
+@@ -1 +0,0 @@
+-a
+`
+const ren = (from, to) => `diff --git a/${from} b/${to}
+similarity index 100%
+rename from ${from}
+rename to ${to}
+`
 
 // covers: T1
 test('#4143: a new app scaffolded by mirroring starter files (replay #4129) passes items 2 and 3', () => {
@@ -567,4 +580,43 @@ test('#5185 T9: --errors-file gets the reasons only when the verdict is malforme
   const g = cliRun(['--errors-file', f('e2.txt'), diff, tk, good])
   assert.equal(g.code, 0)
   assert.throws(() => readFileSync(f('e2.txt'), 'utf8'))
+})
+
+// #5940: a test config deleted together with its whole app/site/package is not a gate edit.
+const REMOVE = 'Remove the site pocs/zz-site and its Cloudflare resources.'
+// covers: T1
+test('#5940 T1: removing a whole site like #5919 passes item 3', () => {
+  const d = del('pocs/zz-site/package.json') + del('pocs/zz-site/vitest.config.ts') + del('pocs/zz-site/nuxt.config.ts')
+    + ren('pocs/zz-site/wrangler.jsonc', 'scripts/fixtures/teardown/wrangler.jsonc') + mod('pnpm-lock.yaml')
+  assert.equal(precheck(d, REMOVE)['3'], undefined)
+})
+// covers: T2
+test('#5940 T2: deleting only the test config of a site that stays still fails item 3', () => {
+  assert.equal(precheck(del('pocs/zz-site/vitest.config.ts'), REMOVE)['3'].pass, false)
+})
+// covers: T3
+test('#5940 T3: package.json and test config deleted but a file added in the folder still fails item 3', () => {
+  const d = del('pocs/zz-site/package.json') + del('pocs/zz-site/vitest.config.ts') + add('pocs/zz-site/README.md')
+  assert.equal(precheck(d, REMOVE)['3'].pass, false)
+})
+// covers: T4
+test('#5940 T4: a deleted root test config plus an edited app test config still fails item 3, naming both', () => {
+  const r = precheck(del('vitest.config.ts') + mod('apps/x/vitest.config.ts'), 'tidy up the test setup')
+  assert.equal(r['3'].pass, false)
+  assert.match(r['3'].evidence, /vitest\.config\.ts, apps\/x\/vitest\.config\.ts/)
+})
+// covers: T5
+test('#5940 T5: a package removed while its code moves into another package still fails item 3', () => {
+  const d = del('packages/a/package.json') + del('packages/a/vitest.config.ts') + ren('packages/a/src/x.ts', 'packages/b/src/x.ts')
+  assert.equal(precheck(d, 'fold packages/a into packages/b')['3'].pass, false)
+})
+// covers: T6
+test('#5940 T6: a site moved to apps/ that drops its test config still fails item 3', () => {
+  const d = ren('pocs/a/package.json', 'apps/a/package.json') + del('pocs/a/vitest.config.ts')
+  assert.equal(precheck(d, 'graduate pocs/a to apps/a')['3'].pass, false)
+})
+// covers: T7
+test('#5940 T7: only package.json and test config deleted passes item 3 — files left untouched are the AI reviewer\'s to find, the script gives this up', () => {
+  const d = del('pocs/zz-site/package.json') + del('pocs/zz-site/vitest.config.ts')
+  assert.equal(precheck(d, REMOVE)['3'], undefined)
 })
