@@ -182,12 +182,15 @@ snapshot's `draftPrs`) and `cards` (#5890: ids of the waiting inbox cards on the
 waits-on-you); before the first sync it answers `data: null` plus a text, never a 500.
 The tab's layout is worked out by the pure `mapLayout` and `mapStatusText` (`app/utils/map-layout.ts`, #5744): it
 hides non-work issues (counted) and parked ones (counted), draws epics as groups and other tickets as cards, and returns Vue Flow
-nodes plus blocker→waiter edges. It lays out one column per initiative (#5872; the top-level node's `initiative`, a
-card inside a box stays in the box's column; no initiative → "None", last), side by side `COLUMN_GAP` apart, each opening
-with a `mapHeading` node (returned as `headings` beside `nodes`). Order: a column with work waiting on you or to test,
-then one with running work, then A→Z. With `showParked`, parked work goes dimmed (`data.parked: true`) under its own
-column, and an initiative with only parked work gets a column after None; a column's width counts its parked groups
-too, so the not-parked part keeps its exact positions. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
+nodes plus blocker→waiter edges. The map is one column (#5918): one section per initiative (#5872; the top-level node's
+`initiative`, a card inside a box stays in the box's section; no initiative → "None", last), under each other at x 0,
+each opening with a `mapHeading` node (returned as `headings` beside `nodes`, ids `h-<slug>` / `h-none`) `SECTION_GAP`
+below the section above it. Order top to bottom: a section with work waiting on you or to test, then one with running
+work, then A→Z. One width for the whole map: every heading and top-level group is as wide as the widest top group,
+parked ones included, so the switch never changes it. With `showParked`, a parked part is added at the bottom: parked
+work dimmed (`data.parked: true`) under headings `h-<slug>-parked` (`data.parked: true`), in the live sections' order,
+then parked-only initiatives A→Z, None last. A live heading counts only its not-parked work, a parked heading only its
+parked work; nothing already shown moves when the switch flips. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
 
 ## Map tab
 
@@ -200,19 +203,19 @@ never leaves the app. Dragging or pinching opens nothing.
 Data → layout → canvas: the page (`apps.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible (same
 `reread` as the board); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
 `CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
-minimap, no fit on mount. No overview map on purpose: the map is one tall column per initiative, so on a phone a minimap draws
-it unreadably small and Vue Flow's minimap ignores touch; "First column" does that job (#5777, #5872). No whole-map button
-either: CroutonFlow's smallest zoom is 0.1, too close for ten columns on a phone. Node types: `mapHeading` →
-`MapHeadingNode.vue` (one line: initiative title, then epics/tickets count; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), chat dot, "To test", what it
+minimap, no fit on mount. No overview map on purpose: the map is one tall column of initiative sections, so on a phone a
+minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" does that job (#5777, #5918). Node types:
+`mapHeading` → `MapHeadingNode.vue` (one line: initiative title, then epics/tickets count; a parked-part heading reads
+`<title> · parked · <counts>`, dimmed; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), chat dot, "To test", what it
 waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
 card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
 colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`, and `focusable: false` (nodes, headings and lines), so the button inside a card is its only Tab stop;
 the handles only anchor the lines (invisible). Show parked (a page-level switch in `apps.vue`, kept for the visit, off at
-first) adds the parked work dimmed (`opacity-60`) under its own initiative's column; the counts line then says they are shown. Lines are 2 px
+first) adds the parked work dimmed (`opacity-60`) at the bottom of the map, under its initiative's heading marked parked; the counts line then says they are shown. Lines are 2 px
 with a matching arrowhead in one colour (`EDGE_COLOR`, `EDGE_WIDTH`). Start view: `focusBounds` is set on first load only,
-to the first column (`headings[0]` x and width) with the canvas's height-to-width ratio, top at y=0, so that column fills
-the width with its heading at the top; neither the "Show parked" switch nor the 30 s re-read moves the camera. The
-"First column" button (bottom-left) sets a fresh rectangle for the same start view, so the camera returns even when the
+to the top of the map (`headings[0]` x and width, which is the map's full width) with the canvas's height-to-width ratio,
+top at y=0, so the map fills the width with its first heading at the top; neither the "Show parked" switch nor the 30 s
+re-read moves the camera. The "Top" button (bottom-left) sets a fresh rectangle for the same start view, so the camera returns even when the
 numbers are unchanged. Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
 (`/api/crouton-flow/teams/[id]/flows/…`), whose `flow_configs` table is in migration `0009` (and crouton-collab's
 `/api/collab/*` routes; live sync stays off).
