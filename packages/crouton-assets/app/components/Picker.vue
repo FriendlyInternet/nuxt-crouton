@@ -41,9 +41,27 @@ const mounted = useMounted()
 const isPhone = computed(() => mounted.value && phoneQuery.value)
 const UDrawerComponent = resolveComponent('UDrawer')
 const UModalComponent = resolveComponent('UModal')
-const overlay = computed(() => isPhone.value ? UDrawerComponent : UModalComponent)
-const overlayProps = computed(() => isPhone.value
-  ? { direction: 'bottom', ui: { content: 'h-[96dvh]' } }
+
+// The uploader on the upload step (template ref): it exposes `hasChanges` and `upload` (#5946)
+const uploader = ref<{ hasChanges: boolean, upload: () => Promise<void> } | null>(null)
+const isUploadStep = computed(() => step.value === 'upload')
+const uploaderHasFile = computed(() => isUploadStep.value && !!uploader.value?.hasChanges)
+
+// Overlay kind, fixed while the uploader holds a file: turning a phone past 640px would swap
+// the component and drop the file (#5946). Without a file it follows the width as before.
+const phoneOverlay = ref(isPhone.value)
+watch([isPhone, uploaderHasFile], () => {
+  if (!uploaderHasFile.value) phoneOverlay.value = isPhone.value
+}, { immediate: true })
+const overlay = computed(() => phoneOverlay.value ? UDrawerComponent : UModalComponent)
+// While a file is held a swipe would unmount the drawer content (vaul 0.4.1), so only the
+// (hidden) handle may drag it; Esc and an outside tap still ask.
+const overlayProps = computed(() => phoneOverlay.value
+  ? {
+      direction: 'bottom',
+      ui: { content: 'h-[96dvh]' },
+      ...(uploaderHasFile.value && { handleOnly: true, handle: false })
+    }
   : { size: 'xl' })
 
 const { t } = useI18n()
@@ -65,7 +83,33 @@ const { data: assets, pending, refresh } = await useFetch(
 const assetList = computed(() => (assets.value as Record<string, any>[] | null) ?? null)
 const findAsset = (id: string | null | undefined) => assetList.value?.find(a => a.id === id)
 const selectedAsset = computed(() => findAsset(modelValue.value))
-const isUploadStep = computed(() => step.value === 'upload')
+
+// Closing (Esc, outside tap) or going back with a chosen, not yet uploaded file asks first
+// (#5946). "Upload and close" goes through the normal handleUploaded path, which closes.
+const { confirmLeave } = useLeaveGuard({
+  hasChanges: uploaderHasFile,
+  save: () => uploader.value?.upload() ?? Promise.resolve(),
+  label: () => t('assets.picker.uploadTitle'),
+  routeGuard: false
+})
+let asking = false
+async function requestLeave(action: () => void): Promise<void> {
+  if (asking) return
+  if (!uploaderHasFile.value) return action()
+  asking = true
+  try {
+    // Act only if the file is still held ("close without uploading"); after a successful
+    // upload handleUploaded has already closed the picker
+    if (await confirmLeave() && uploaderHasFile.value) action()
+  } finally {
+    asking = false
+  }
+}
+
+const onOverlayOpen = (value: boolean) => {
+  if (value) open.value = true
+  else requestLeave(close)
+}
 
 const close = () => {
   open.value = false
@@ -131,8 +175,9 @@ useNuxtApp().hooks.hook('crouton:mutation', async (event: any) => {
     <component
       :is="overlay"
       v-if="mounted"
-      v-model:open="open"
+      :open="open"
       v-bind="overlayProps"
+      @update:open="onOverlayOpen"
     >
       <template #content>
         <div class="flex flex-col h-full min-h-0 sm:h-[80vh]">
@@ -146,7 +191,7 @@ useNuxtApp().hooks.hook('crouton:mutation', async (event: any) => {
                 variant="ghost"
                 :aria-label="t('assets.picker.back')"
                 data-picker-back
-                @click="step = 'library'"
+                @click="requestLeave(() => { step = 'library' })"
               />
               <h3 class="text-lg font-semibold truncate">
                 {{ isUploadStep ? t('assets.picker.uploadTitle') : t('assets.picker.title') }}
@@ -170,6 +215,7 @@ useNuxtApp().hooks.hook('crouton:mutation', async (event: any) => {
             class="flex-1 min-h-0 overflow-auto px-4 sm:px-6 py-4"
           >
             <CroutonAssetsUploader
+              ref="uploader"
               :collection="collectionKey"
               :crop="crop"
               @uploaded="handleUploaded"
