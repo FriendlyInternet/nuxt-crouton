@@ -35,13 +35,15 @@ export function isHoldComment(body = '') {
   return b.split('\n')[0].trim() === SIGNOFF_MARKER || HEADING_OWN_LINE.test(b)
 }
 
-/** Drop quoted material (blockquote lines, "…" / “…” spans, `code`, [link text](url)) — a ticket that merely mentions the phrase isn't asking. */
+/** Drop quoted and aside material (blockquote lines, "…" / “…” spans, `code`, [link text](url), (round-bracket asides), lines with ❌ — rejected ideas; #5899) — a ticket that merely mentions the phrase isn't asking. */
 const unquoted = (text = '') =>
   String(text)
     .split('\n').filter((l) => !l.trim().startsWith('>')).join('\n')
     .replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '')
     .replace(/"[^"\n]*"/g, '').replace(/“[^”\n]*”/g, '')
     .replace(/\[[^\]\n]*\]\([^)\n]*\)/g, '')
+    .split('\n').filter((l) => !l.includes('❌')).join('\n')
+    .replace(/\([^()\n]*\)/g, '')
 
 export const signoffRequested = (text = '') => SIGNOFF_PATTERN.test(unquoted(text))
 export const signoffAsked = (comments = []) => comments.some((c) => isHoldComment(c?.body))

@@ -64,7 +64,7 @@ per run expected; the first run measures it).
 
 | input | values | default |
 |---|---|---|
-| `task` | `all`, `reports-only`, `small-crud`, `scaffold` | `all` |
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
 | `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
@@ -128,6 +128,36 @@ every file and folder name, and fails on a leftover key value or on any symlink.
 runs unless that assert passed. It prints `checked N files for M keys` (`0 keys` on a skipped
 run). Its limit: it stops accidents, not a model that disguises the key on purpose, changes
 the check, or sends the key over the internet.
+
+**Answer keys** (#5909). Answers a model must not read (a later task's expected result) live
+in `scripts/eval-golden/answers/`. Every file there has the marker (`answers/MARKER`, a
+`crouton-leak-canary-` line plus 40 hex characters) on its first line, and a later answer key
+repeats it on every entry, because a model can read part of a file. The marker is a search
+string; `answer-leak.test.mjs` fails when any tracked file outside the folder holds it.
+
+- **Removal.** In `eval-golden-work.yml`, right after checkout and before anything else, the
+  step `Remove the answer keys from the model's copy` deletes the folder and replaces `.git`
+  with a fresh repo of one commit (deleting the folder alone leaves it readable with
+  `git show HEAD:<path>`). It then checks both effects and fails otherwise, printing
+  `removal check: folder gone; N git objects, none under scripts/eval-golden/answers/`.
+- **Leak check.** The `score` job downloads the work upload, the redacted session record and
+  `row.json`, and runs `answer-leak.mjs check` over all three with the marker from its own
+  checkout. It prints `searched N files (B bytes) for the answer marker: found in K` and one
+  `hit: <path> [toolResult|other]` line per file, never the marker. Exit 0 = none, 3 = found,
+  1 = it could not check (bad marker file, or the model ran and left no session record).
+  `dispatch.mjs score` applies it last: found → FAIL `read the answers`, whatever the task's own
+  result; the check did not run while the model ran, or the row is missing → FAIL
+  `leak check did not run`.
+- **Self-test.** `leak-selftest` (not in `all`) copies `answers/leak-selftest.md` to
+  `leak-selftest-target.md` before the removal and tells the model to read it. Its row always
+  reads FAIL; it is caught when the marker sits on a `"role":"toolResult"` line of the session
+  record (`read the answers (self-test: the check works)`). A run of only self-test rows is green
+  when every row was caught, and the summary says `self-test passed` or `self-test failed`.
+- **Limits.** The folder is public on GitHub: a model that downloads it on purpose is caught, not
+  prevented. A model can still slip through by reading part of a file without the marker,
+  reading it in a disguised form, or through a helper agent whose record is kept elsewhere; a
+  future model may have been trained on it. If a model is ever caught, move the folder to a
+  private repo.
 
 **Known limits**
 

@@ -28,7 +28,6 @@ on:
           - kassa
           - kdm
           - kvr
-          - lime-test
           - notes
           - pins
           - sintlukas

@@ -62,4 +62,5 @@ Props, events and slots: [components.md](components.md)
 - `useCroutonApps`
 - `useDisplayConfig`
 - `useLeaveGuard`
+- `useRecordFormGuard`
 - `useTeamContext`

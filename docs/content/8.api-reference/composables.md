@@ -433,6 +433,14 @@ useNotify()
 
 _Source: `packages/crouton-core/app/composables/useNotify.ts`_
 
+## useRecordFormGuard
+
+```ts
+useRecordFormGuard({ hasChanges, save, auto = true }: RecordFormGuardOptions): { register: () => void unregister: () => void }
+```
+
+_Source: `packages/crouton-core/app/composables/useRecordFormGuard.ts`_
+
 ## useRemoteCollectionRefresh
 
 Re-run `refresh` when a remote client changed `collection` (the

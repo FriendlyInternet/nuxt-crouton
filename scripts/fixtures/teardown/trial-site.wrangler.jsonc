@@ -1,5 +1,5 @@
 {
-  // Cloudflare WORKERS (static assets) config for lime-test.
+  // Cloudflare WORKERS (static assets) config for trial-site.
   //
   // Nitro's `cloudflare_module` preset (NITRO_PRESET in cf:deploy) reads this
   // file at build time and writes the deployable config to
@@ -7,14 +7,14 @@
   //
   // Bootstrap → committed: bindings start id-LESS so the first deploy
   // auto-provisions them; `pnpm sync:ids` then writes the ids back here.
-  "name": "lime-test",
+  "name": "trial-site",
   "compatibility_date": "2024-09-02",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "lime-test-db",
+      "database_name": "trial-site-db",
       "migrations_dir": "server/db/migrations/sqlite"
     }
   ],
@@ -22,7 +22,7 @@
     { "binding": "KV" }
   ],
   "r2_buckets": [
-    { "binding": "BLOB", "bucket_name": "lime-test-blob" }
+    { "binding": "BLOB", "bucket_name": "trial-site-blob" }
   ],
 
   // Staging environment — its OWN isolated D1 + KV, also id-less so they
@@ -31,11 +31,11 @@
   // via scripts/inject-wrangler-env.mjs before deploying.
   "env": {
     "staging": {
-      "routes": [{ "pattern": "lime-test.pmcp.dev", "custom_domain": true }],
+      "routes": [{ "pattern": "trial-site.pmcp.dev", "custom_domain": true }],
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "lime-test-staging-db",
+          "database_name": "trial-site-staging-db",
           "migrations_dir": "server/db/migrations/sqlite"
         }
       ],
@@ -43,7 +43,7 @@
         { "binding": "KV" }
       ],
       "r2_buckets": [
-        { "binding": "BLOB", "bucket_name": "lime-test-staging-blob" }
+        { "binding": "BLOB", "bucket_name": "trial-site-staging-blob" }
       ]
     }
   }

@@ -116,3 +116,53 @@ test('(19) bot notes after the hold do not change the answer; ownerQuestionKind 
   for (const n of notes) assert.equal(ownerQuestionKind(n.body), null)
   assert.equal(ownerQuestionKind('see <!-- pipeline-plan:v1 --> above'), null)
 })
+
+// #5899 — side remarks in round brackets and rejected ideas (lines with ❌) are not a request.
+const SIDE_REMARKS = [
+  'Not in this ticket: grouping on the Map tab (step 4b, mockup first), any change to the cards', // #5854
+  '- A mockup first → ❌ the route adds no design of its own', // #5686
+  '**Out of scope:** the phone design (mockup first, separate step)', // #5091
+  '**Not in this ticket:** any UI, and "Bring back this version" (step 3, mockup first).', // #5053
+]
+const REAL_REQUESTS = [
+  'Mockup first: post a before/after of the page',
+  '**Mockup first.** Show Maarten the box',
+  '**Hold for design sign-off first** (…)',
+  "UI change → before/after mockup first (owner's standing rule).",
+  'The look is shown to you as a mockup first.',
+]
+
+// covers: T9
+test('T9 (#5899): a side remark in round brackets or on a ❌ line is not a mockup request', () => {
+  for (const text of SIDE_REMARKS) {
+    assert.equal(signoffRoute({ text, comments: [] }).route, 'none', text)
+    assert.equal(mockupState({ text, comments: [] }), 'none', text)
+  }
+})
+
+// covers: T10
+test('T10 (#5899): real mockup-first requests are still held', () => {
+  for (const text of REAL_REQUESTS) {
+    assert.equal(signoffRoute({ text, comments: [] }).route, 'signoff', text)
+    assert.equal(mockupState({ text, comments: [] }), 'missing', text)
+  }
+})
+
+// covers: T11
+test('T11 (#5899): a side remark does not hide a real request elsewhere in the ticket', () => {
+  for (const remark of SIDE_REMARKS) {
+    const text = `${REAL_REQUESTS[0]}\n${remark}`
+    assert.equal(signoffRoute({ text, comments: [] }).route, 'signoff', text)
+    assert.equal(mockupState({ text, comments: [] }), 'missing', text)
+  }
+})
+
+test('T9 wiring (#5899): the real CLI prints none for a side remark and signoff for a real request', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'so-'))
+  const cli = fileURLToPath(new URL('./signoff-route.mjs', import.meta.url))
+  const c = join(dir, 'comments.json'); writeFileSync(c, '[]')
+  const run = (text, flag) => { const f = join(dir, 'i.md'); writeFileSync(f, text); return execFileSync('node', [cli, f, c, flag]).toString().trim() }
+  for (const r of SIDE_REMARKS) { assert.equal(run(r, '--route'), 'none', r); assert.equal(run(r, '--mockup'), 'none', r) }
+  assert.equal(run(REAL_REQUESTS[0], '--route'), 'signoff')
+  assert.equal(run(REAL_REQUESTS[0], '--mockup'), 'missing')
+})

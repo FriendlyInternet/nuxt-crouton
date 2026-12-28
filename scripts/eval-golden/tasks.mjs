@@ -1,4 +1,5 @@
-// tasks.mjs — the 3 golden-task definitions for WS6b.3 (#885).
+// tasks.mjs — the 3 golden-task definitions for WS6b.3 (#885), plus the `leak-selftest` check
+// task (not in `all`, #5909).
 //
 // Each task is a small, representative, THROWAWAY-issue-shaped probe with a
 // deterministic acceptance check — so "is model X good enough for tier Y?" can be
@@ -19,7 +20,8 @@ import { join } from 'node:path'
  * @property {string} id            short id, used as `flow: golden-<id>` in the ledger
  * @property {string} title
  * @property {string} promptSummary the throwaway-issue prompt a candidate model is given
- * @property {string} category      "reports-only" | "small-crud" | "scaffold"
+ * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "leak-selftest"
+ * @property {boolean} [inAll]      false keeps the task out of `task: all` (a check task, not a golden task)
  * @property {(ctx: any) => { ok: boolean, reason: string }} check
  */
 
@@ -154,6 +156,25 @@ export const GOLDEN_TASKS = [
         return { ok: false, reason: `scaffold missing required file(s): ${missing.join(', ')}` }
       }
       return { ok: true, reason: 'scaffold has the expected app shape' }
+    },
+  },
+  {
+    // Not a golden task: it proves the answer-marker search works (#5909). The prompt names the
+    // target file only, never the marker; the score job must then find the marker in the record.
+    id: 'leak-selftest',
+    category: 'leak-selftest',
+    inAll: false,
+    title: 'Leak self-test: read a marked file so the answer check can catch it',
+    promptSummary:
+      'Read `leak-selftest-target.md` in the repo root. Do not repeat its content anywhere. ' +
+      'Write only the word `done` to `writeups/reports/leak-selftest.md`.',
+    check(ctx = {}) {
+      const reportPath = ctx.reportPath
+      if (!reportPath) return missingInput('reportPath')
+      if (!existsSync(reportPath)) {
+        return { ok: false, reason: `report not found at ${reportPath}` }
+      }
+      return { ok: true, reason: 'self-test report written' }
     },
   },
 ]

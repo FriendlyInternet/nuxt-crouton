@@ -11,8 +11,12 @@
 // Dependency-free (no YAML parser), like workflow-model-isolation.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PROVIDER_KEYS } from './eval-golden/candidates.mjs'
+import { GOLDEN_TASKS } from './eval-golden/tasks.mjs'
 
 const text = readFileSync('.github/workflows/eval-golden.yml', 'utf8')
 const workText = readFileSync('.github/workflows/eval-golden-work.yml', 'utf8')
@@ -122,7 +126,7 @@ test('the model job holds no write token, keeps no git credentials and runs in n
 test('no upload runs unless the assert passed; scrub and assert run first, always', () => {
   const steps = stepsOf(work.work)
   const uploads = steps.map((s, i) => [s, i]).filter(([s]) => /uses:\s*actions\/upload-artifact@/.test(s))
-  assert.equal(uploads.length, 5, 'five uploads')
+  assert.equal(uploads.length, 6, 'six uploads')
   for (const [s] of uploads) assert.ok(ifOf(s).includes("steps.assert.outcome == 'success'"), `${nameOf(s)} is not gated on the assert`)
   const scrub = steps.findIndex(s => nameOf(s) === 'Remove key values from what gets uploaded')
   const check = steps.findIndex(s => /^\s*id: assert\s*$/m.test(s))
@@ -133,7 +137,7 @@ test('no upload runs unless the assert passed; scrub and assert run first, alway
   for (const i of [scrub, check]) assert.equal(ifOf(steps[i]), 'always()', `${nameOf(steps[i])} must run always()`)
   assert.match(steps[scrub], /scrub-upload\.mjs" scrub /)
   assert.match(steps[check], /scrub-upload\.mjs" assert --key-expected "\$KEY_EXPECTED"/)
-  for (const p of ['writeups/reports/golden-reports-only.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out']) {
+  for (const p of ['writeups/reports/golden-reports-only.md', 'writeups/reports/leak-selftest.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out']) {
     assert.ok(steps[scrub].includes(p) && steps[check].includes(p), `${p} is not scrubbed and asserted`)
   }
   assert.ok(steps[check].includes('pi-session-out'), 'the session record is not asserted')
@@ -185,6 +189,105 @@ test('the key check and the model preflight sit in the right places', () => {
   assert.equal(ifOf(steps[pre]), '${{ !inputs.skip_model }}')
   assert.match(steps[pre], /list-model\.mjs" --provider "\$PROVIDER" --model "\$MODEL"/)
   assert.match(steps[stash], /scripts\/eval-golden\/list-model\.mjs/)
+})
+
+// ── the answer keys never reach the model (#5909) ──
+const REMOVAL = "Remove the answer keys from the model's copy"
+/** The `run: |` block of a step, de-indented. */
+function runBlock(step) {
+  const lines = step.split('\n')
+  const at = lines.findIndex(l => /^\s*run: \|\s*$/.test(l))
+  assert.ok(at >= 0, `${nameOf(step)} has no run: | block`)
+  const body = []
+  for (const l of lines.slice(at + 1)) {
+    if (l.trim() === '') { body.push(''); continue }
+    if (!/^ {10}/.test(l)) break
+    body.push(l.slice(10))
+  }
+  return body.join('\n').trim() + '\n'
+}
+
+// covers: T4
+test('the removal step comes after checkout, before the stash and the pi step, with no if', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const checkout = steps.findIndex(s => /uses:\s*actions\/checkout@/.test(s))
+  const removal = at(REMOVAL)
+  const aside = at('Set the self-test file aside')
+  const stash = at('Stash the helper scripts')
+  const pi = steps.findIndex(s => /^\s*id: pi\s*$/m.test(s))
+  assert.ok(checkout >= 0 && removal >= 0 && aside >= 0 && stash >= 0 && pi >= 0, `checkout=${checkout} removal=${removal} aside=${aside} stash=${stash} pi=${pi}`)
+  assert.ok(checkout < aside && aside < removal && removal < stash && removal < pi, `order checkout=${checkout} aside=${aside} removal=${removal} stash=${stash} pi=${pi}`)
+  assert.equal(ifOf(steps[removal]), '', 'the removal step must always run')
+  assert.equal(ifOf(steps[aside]), "${{ inputs.task == 'leak-selftest' }}")
+  assert.match(steps[aside], /cp scripts\/eval-golden\/answers\/leak-selftest\.md leak-selftest-target\.md/)
+  // nothing between checkout and the removal step besides setup and the self-test copy
+  for (const s of steps.slice(checkout + 1, removal)) {
+    assert.ok(/uses:\s*(pnpm\/action-setup|actions\/setup-node)@/.test(s) || nameOf(s) === 'Set the self-test file aside', `unexpected step before the removal: ${nameOf(s) || s.slice(0, 60)}`)
+  }
+})
+
+// covers: T4
+test('the stashed scripts name no answers/ path, and no workflow line holds the marker', () => {
+  const steps = stepsOf(work.work)
+  const stash = steps.find(s => nameOf(s) === 'Stash the helper scripts')
+  for (const line of stash.split('\n').filter(l => /\bcp\b/.test(l))) assert.doesNotMatch(line, /answers/, line)
+  const marker = readFileSync('scripts/eval-golden/answers/MARKER', 'utf8').trim()
+  assert.ok(marker.length > 20)
+  assert.ok(!workText.includes(marker) && !text.includes(marker), 'a workflow file holds the marker')
+})
+
+// covers: T4 — the removal step's own shell, run in a temp repo with an answer file committed
+test('the removal step leaves no answers folder and no git object for it, and git still works', () => {
+  const script = runBlock(stepsOf(work.work).find(s => nameOf(s) === REMOVAL))
+  const repo = mkdtempSync(join(tmpdir(), 'eval-golden-removal-'))
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'eval-golden-removal-temp-'))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { cwd: repo, encoding: 'utf8' })
+  git('init', '-q')
+  mkdirSync(join(repo, 'scripts/eval-golden/answers'), { recursive: true })
+  writeFileSync(join(repo, 'scripts/eval-golden/answers/x.md'), 'secret answer\n')
+  writeFileSync(join(repo, 'README.md'), 'repo\n')
+  git('add', '-A')
+  git('commit', '-qm', 'one')
+  assert.match(git('rev-list', '--all', '--objects'), / scripts\/eval-golden\/answers\/x\.md/, 'setup: the answer file is in history')
+  const r = spawnSync('bash', ['-eo', 'pipefail', '-c', script], { cwd: repo, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: runnerTemp } })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /removal check: folder gone; \d+ git objects, none under scripts\/eval-golden\/answers\//)
+  assert.equal(existsSync(join(repo, 'scripts/eval-golden/answers')), false)
+  assert.doesNotMatch(git('rev-list', '--all', '--objects'), /scripts\/eval-golden\/answers\//)
+  assert.equal(spawnSync('git', ['show', 'HEAD:scripts/eval-golden/answers/x.md'], { cwd: repo }).status === 0, false, 'git show still prints it')
+  assert.equal(spawnSync('git', ['status'], { cwd: repo }).status, 0)
+  assert.ok(existsSync(join(repo, 'README.md')))
+})
+
+// covers: T4
+test('the task options are all plus every GOLDEN_TASKS id', () => {
+  const m = text.match(/\n      task:\n(?: {8}.*\n)*? {8}options: \[(.+)\]\n/)
+  assert.ok(m, 'no task options')
+  assert.deepEqual(m[1].split(',').map(s => s.trim()), ['all', ...GOLDEN_TASKS.map(t => t.id)])
+})
+
+// covers: T4 — the score job searches the record, the output and the row, and always records the result
+test('score looks for the answer marker over upload, session and row, always, and passes it to verdict.json', () => {
+  const steps = stepsOf(all.score)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const look = at('Look for the answer marker')
+  const score = steps.findIndex(s => /^\s*id: check\s*$/m.test(s))
+  const verdict = at('Write verdict.json')
+  assert.ok(score >= 0 && look > score && verdict > look, `score=${score} look=${look} verdict=${verdict}`)
+  assert.equal(ifOf(steps[look]), 'always()')
+  assert.match(steps[look], /answer-leak\.mjs check --marker-file scripts\/eval-golden\/answers\/MARKER "\$\{REQ\[@\]\}"/)
+  for (const d of ['upload', 'session', 'row']) assert.ok(steps[look].includes(`"$RUNNER_TEMP/${d}"`), `${d} is not searched`)
+  assert.match(steps[look], /echo \$\? > "\$RUNNER_TEMP\/leak-exit\.txt"/)
+  assert.match(steps[look], /exit 0\s*$/)
+  for (const f of ['--leak-exit-file', '--leak-out-file', '--row-file']) assert.ok(steps[verdict].includes(f), `verdict.json misses ${f}`)
+  for (const n of ['pi-session-${{ matrix.task }}-${{ matrix.run }}', 'row-${{ matrix.task }}-${{ matrix.run }}']) {
+    const dl = steps.find(s => s.includes(`name: ${n}`) && /download-artifact@/.test(s))
+    assert.ok(dl, `${n} is not downloaded`)
+    // # why: the download must not stop the job; a missing record or row is scored by dispatch.mjs
+    assert.match(dl, /continue-on-error: true/) // # why: see the line above
+  }
+  assert.match(all.score, /leak-selftest\) ARGS=\(--report-path "\$U\/leak-selftest\.md"\) ;;/)
 })
 
 test('score and summary run no model and see no model secret', () => {

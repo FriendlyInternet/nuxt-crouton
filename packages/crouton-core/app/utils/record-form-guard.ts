@@ -2,8 +2,10 @@
  * Record-form leave guard plumbing (#5712).
  *
  * Form.vue provides a `RecordFormGuardScope` around each open modal / side-panel form;
- * the form's `CroutonFormActionButton` creates that form's `useLeaveGuard` and registers
- * its `confirmLeave` there, so Form.vue can ask before it closes the form on ✕/Esc/outside tap.
+ * a form registers through `useRecordFormGuard` (`CroutonFormActionButton`, or a form with
+ * its own Save button such as the asset edit window), which creates that form's
+ * `useLeaveGuard` and registers its `confirmLeave` there, so Form.vue can ask before it
+ * closes the form on ✕/Esc/outside tap.
  *
  * `submitAndWait` is the guard's `save`: it submits the form like its Save button and
  * settles only once the submit is over — saved, invalid or failed — using Nuxt UI's form
