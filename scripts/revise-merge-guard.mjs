@@ -68,7 +68,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`::warning::worker left a merge of ${d.ref} in progress (${d.files} files) — pushing nothing (#3704)`)
   if (target) {
     const marker = markerFor(revStart)
-    const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 })
     try {
       let existing = ''
       try { existing = gh('api', `repos/${process.env.GITHUB_REPOSITORY}/issues/${target}/comments`, '--paginate', '--jq', '.[].body') } catch {}

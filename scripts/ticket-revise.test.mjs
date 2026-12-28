@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { decide, renderComment } from './lib/ticket-verdict.mjs'
 import { countRounds, route, sentBack, sentBackFromComment, findingsFor, latestVerdict, validate, ownerAnswer, withAnswer, questionRecord } from './ticket-revise.mjs'
 import { readRecord } from './lib/reply-record.mjs'
+import { parseBlockers } from './lib/parse-blockers.mjs'
 
 // ── #4957: the owner's answer to the rewrite's needs-owner hold ────────────────────────────────────────────────
 // covers: T4
@@ -122,6 +123,40 @@ test('4. validate refuses every frozen-line change and accepts a 🤖-prose-only
   }
   const ok = validate(OLD, swap('- edit `a.mjs`', '- edit `scripts/a.mjs` (checked: `grep -n run scripts/a.mjs` → line 4)'))
   assert.deepEqual(ok, { ok: true, errors: [] })
+})
+
+// --- #5934: the frozen `Blocked-by:` kind matches what parseBlockers reads ---
+const T = (...lines) => [...lines, '', '## 🧪 How to test', '1. run it'].join('\n')
+
+test('#5934 T1 rewording a sentence that mentions `Blocked-by:` mid-line is accepted', () => {
+  const oldBody = T('A sentence that mentions `Blocked-by:` mid-line.')
+  const newBody = T('This reworded sentence still mentions `Blocked-by:` in passing.')
+  assert.deepEqual(parseBlockers(oldBody), [])
+  assert.deepEqual(validate(oldBody, newBody), { ok: true, errors: [] })
+})
+
+test('#5934 T2 every wait-line shape parseBlockers counts is frozen: dropping it or changing #12 is refused', () => {
+  const shapes = ['Blocked-by: #12', '- Blocked-by: #12', '* Blocked-by: #12', '+ Blocked-by: #12', '  Blocked-by: #12', 'Blocked-by : #12']
+  for (const shape of shapes) {
+    const oldBody = T('Intro.', shape)
+    assert.deepEqual(parseBlockers(oldBody), [12], shape)
+    const dropped = validate(oldBody, T('Intro.'))
+    assert.equal(dropped.ok, false, `drop: ${shape}`)
+    const changed = validate(oldBody, T('Intro.', shape.replace('#12', '#13')))
+    assert.equal(changed.ok, false, `change: ${shape}`)
+  }
+})
+
+test('#5934 T3 moving the wait line into a fence or under ## Steps (or back out) is refused', () => {
+  const plain = T('Intro.', 'Blocked-by: #12')
+  const fenced = T('Intro.', '```', 'Blocked-by: #12', '```')
+  const steps = T('Intro.', '## Steps', 'Blocked-by: #12')
+  assert.deepEqual(parseBlockers(plain), [12])
+  assert.deepEqual(parseBlockers(fenced), [])
+  assert.deepEqual(parseBlockers(steps), [])
+  assert.equal(validate(plain, fenced).ok, false, 'into a fence')
+  assert.equal(validate(plain, steps).ok, false, 'under ## Steps')
+  assert.equal(validate(fenced, plain).ok, false, 'fence-only → plain text')
 })
 
 test('5. findingsFor: only the ❌ lines of ticket N, nothing from ticket N+1', () => {

@@ -8,6 +8,9 @@
  * Rule: the reviser only rewrites tickets the reviewer sent back (never a `go` one), and never adds,
  * removes or changes a `Packages-approved:` / `Workflow-change:` / `Blocked-by:` / `Unblocks:` line,
  * the issue's own `<!-- pipeline: … -->` line or the 🧪 section. `validate` is the trusted guard for that.
+ * A `Blocked-by:` line is one that STARTS with it (after an optional `- * +` bullet), as parseBlockers
+ * reads it; a mention mid-sentence is prose. `validate` also refuses any change in what `parseBlockers`
+ * reads — a wait line moved into a fence or under `## Steps` keeps its text but drops the wait.
  * Quoted examples of that line (inside backticks) may only be REMOVED, never added or changed (#5731):
  * stepOf (lib/epic-steps.mjs), plan-held.mjs and comment-route.mjs read quoted ones too, so a new
  * quoted example could re-route the ticket, while dropping one is a harmless clean-up.
@@ -34,6 +37,7 @@ import { fileURLToPath } from 'node:url'
 import { recordMarker, ownerText } from './lib/reply-record.mjs'
 import { isBareApproval } from './approval.mjs'
 import { ownPipelineLine } from './pipeline-context.mjs'
+import { parseBlockers } from './lib/parse-blockers.mjs'
 import {
   HARNESS_BOT, isHarnessBot, VERDICT_MARKER, MAX_ROUNDS, countRounds as countSubjectRounds, verdictCommentsFor,
 } from './lib/epic-steps.mjs'
@@ -94,7 +98,7 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
 const FROZEN = [
   ['Packages-approved:', /^\s*Packages-approved:/i],
   ['Workflow-change:', /^\s*Workflow-change:/i],
-  ['Blocked-by:', /Blocked-by:/i],
+  ['Blocked-by:', /^\s*(?:[-*+]\s+)?blocked-by\s*:/i],
   ['Unblocks:', /^\s*Unblocks:/i],
 ]
 const MARKER_RE = /<!--\s*pipeline:\s*[^>]*?-->/gi
@@ -133,6 +137,8 @@ export function validate(oldBody, newBody) {
   for (const [name, re] of FROZEN) {
     if (!same(linesOf(oldBody, re), linesOf(next, re))) errors.push(`a \`${name}\` line was added, removed or changed`)
   }
+  const waits = (b) => [...parseBlockers(b)].sort((x, y) => x - y)
+  if (!same(waits(oldBody), waits(next))) errors.push('the tickets this one waits on changed (`parseBlockers` differs)')
   const ownError = ownLineError(ownPipelineLine(oldBody), ownPipelineLine(next))
   if (ownError) errors.push(ownError)
   if (quotedAdded(String(oldBody || ''), next)) errors.push('a quoted `<!-- pipeline: … -->` example was added or changed — stepOf / plan-held / isPipelineOwned read quoted ones too')

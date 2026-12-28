@@ -23,7 +23,7 @@ export function ledgerRow(issue, comments) {
 export const ledgerPath = (row, runId, attempt) => `plan-ledger/${row.issue}-${runId}-${attempt}.json`
 
 function fetchComments(issue) {
-  const out = execFileSync('gh', ['api', '--paginate', `repos/{owner}/{repo}/issues/${issue}/comments?per_page=100`, '--jq', '.[] | {body}'], { encoding: 'utf8' })
+  const out = execFileSync('gh', ['api', '--paginate', `repos/{owner}/{repo}/issues/${issue}/comments?per_page=100`, '--jq', '.[] | {body}'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   return out.split('\n').filter(Boolean).map((l) => JSON.parse(l))
 }
 

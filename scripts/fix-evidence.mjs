@@ -33,7 +33,7 @@ export function mergedAt(timeline) {
 }
 
 const gh = (path, extra = []) =>
-  JSON.parse(execFileSync('gh', ['api', '--paginate', '--slurp', path, ...extra], { encoding: 'utf8' })).flat()
+  JSON.parse(execFileSync('gh', ['api', '--paginate', '--slurp', path, ...extra], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })).flat()
 const ghSend = args => execFileSync('gh', args, { encoding: 'utf8' })
 
 function runAnnotations(repo, runId, io) {

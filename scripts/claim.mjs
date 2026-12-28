@@ -35,7 +35,7 @@ import { ISSUE as COLOR_ISSUE, updateBoard } from './chat-color.mjs'
 
 export const MAX_HOPS = 3
 
-const realGh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const realGh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 })
 
 // REST only (#4625): `gh issue|pr ...` and `gh api graphql` go through GraphQL, which is blocked
 // in Claude Code chats — and this file runs from a chat. `gh api repos/...` is plain REST.

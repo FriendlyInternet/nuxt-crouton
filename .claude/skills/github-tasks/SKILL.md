@@ -208,6 +208,8 @@ Issues, sub-issues, and labels are managed through the GitHub MCP tools:
 
 ## Pipeline-ready epic (one command)
 
+The epic body says how it lands: `Lands: together` (steps collect on the epic branch, one PR to main at the end) or `Lands: one by one` (each step goes to main by itself). It is a line for people; no script reads it.
+
 An epic the agent pipeline can run needs: the hidden `<!-- pipeline: epic=N depth=1 epic_branch=… -->` block on each child, `Blocked-by: #NN` ordering, a `pkg:*` label (or a `Packages-approved:` line) so `packages-guard` accepts the worker's PR, and the `epic/<N>-<slug>` branch created before the first worker. Don't hand-build these — write a JSON plan `{ title, body, labels, packagesApproved?, children: [{ title, body, labels, blockedBy: [siblingIdx] }] }` and run:
 
 ```

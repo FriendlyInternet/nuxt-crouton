@@ -143,7 +143,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else if (cmd === 'finish-check-line') {
     console.log(readFinishCheckLine(a));
   } else if (cmd === 'append-finish-check') {
-    const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
     const r = appendFinishCheck({ outcomePath: a, branch: b, repo: process.env.GITHUB_REPOSITORY, gh });
     console.log(r.done ? `run record: ${r.line}` : `run record: finish-check line skipped (${r.why})`);
   } else if (cmd === 'tool-calls') {

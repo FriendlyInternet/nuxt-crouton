@@ -2,6 +2,25 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { evidenceNeeded, findEvidence, mergedAt, main } from './fix-evidence.mjs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, delimiter } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+test('#5934 T4 the CLI reads a list over 1 MB from gh (no ENOBUFS) and exits 0', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fakegh-'))
+  const fake = join(dir, 'gh')
+  writeFileSync(fake, "#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify([[{ number: 1, body: 'x'.repeat(2 * 1024 * 1024) }]]))\n")
+  chmodSync(fake, 0o755)
+  const script = fileURLToPath(new URL('./fix-evidence.mjs', import.meta.url))
+  const r = spawnSync(process.execPath, [script, '1'], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' },
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /no issue waits for evidence/)
+})
 
 test('evidenceNeeded reads the line, trims, strips backticks, null when absent', () => {
   assert.equal(evidenceNeeded('intro\nEvidence-needed: pi mcp: not blocked  \nmore'), 'pi mcp: not blocked')
