@@ -16,6 +16,10 @@ export default defineNuxtConfig({
     name: 'crouton-collab'
   },
 
+  // Dev server only: in Nuxt 5 mode, Nuxt 4.7.1 loads dependencies a second time for
+  // page rendering, so Yjs exists twice (#5888). Remove on the upgrade to Nuxt 5.
+  $development: { experimental: { viteEnvironmentApi: false } },
+
   // Addon layer: loaded directly or via crouton-flow. It only connects when collabWorkerUrl is set (opt-in, #3810) or in local dev.
 
   // Runtime config for collab worker URL (production WebSocket direct connection)
