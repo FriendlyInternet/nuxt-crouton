@@ -7,7 +7,8 @@
  * UI `USplitter` (reka), `./live/layout-box.entry.ts` (« Bookings chart » needs 280 px). Every
  * `update:modelValue` is recorded and fed back as the v-model.
  *
- * - 85/15 at 1000 and 80/20 at 719 open with the chart at about 280 px, and save nothing;
+ * - 85/15 at 1000 and 80/20 at 719 open with the chart at about 268 px (its 280 px minus one
+ *   gap, the page's own floor — step 11b of #3955), and save nothing;
  * - a layout that already has a button in a row saves nothing in its first 2 s, and its button
  *   pane is as wide as its button (±2 px);
  * - « Tailles » 1000 → 479 → 1000 saves nothing.
@@ -67,11 +68,13 @@ async function showShortcut(page: Page, i: number) {
 }
 
 describe('opening and changing the width save nothing (#5795 T6)', () => {
+  // Title kept from #5795; the chart's smallest width is now drawn as 280 − one gap (step 11b).
   it('85/15 at 1000 opens with the chart at about 280 px, and saves nothing', async () => {
     const { ctx, page } = await start({ renderer: 'panes', root: row([leaf('a', 85), leaf('chart', 15)]) })
     try {
       await page.waitForTimeout(2000)
-      expect(Math.abs((await paneWidth(page, 'chart')) - 280)).toBeLessThanOrEqual(4)
+      // 280 − one 12 px gap (step 11b): the page's floor.
+      expect(Math.abs((await paneWidth(page, 'chart')) - 268)).toBeLessThanOrEqual(4)
       expect(await page.locator(`${FRAME} [data-shown-as="button"]`).count()).toBe(0)
       expect(await emitted(page)).toEqual([])
     }
@@ -86,7 +89,7 @@ describe('opening and changing the width save nothing (#5795 T6)', () => {
       await page.waitForTimeout(800)
       await showShortcut(page, 1)
       await page.waitForTimeout(1200)
-      expect(Math.abs((await paneWidth(page, 'chart')) - 280)).toBeLessThanOrEqual(4)
+      expect(Math.abs((await paneWidth(page, 'chart')) - 268)).toBeLessThanOrEqual(4)
       expect(await page.locator(`${FRAME} [data-shown-as="button"]`).count()).toBe(0)
       expect(await emitted(page)).toEqual([])
     }

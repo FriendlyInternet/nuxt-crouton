@@ -245,17 +245,26 @@ export function resolveVariant(registry: CroutonLayoutBlockRegistry, blockId: st
  * to the authored `minSize` when the container hasn't measured yet (px ≤ 0) so
  * SSR / first paint stays stable. Capped at 90% so a single panel can't claim
  * the whole group (the splitter also clamps, but we keep the sum sane).
+ *
+ * `gap` / `count` (step 11b of #3955, optional): each of the `count - 1` handles is one gap
+ * wide and the splitter's percents are of the panels without them, so the floor is
+ * `max(0, px - gap) / (containerWidthPx - gap * (count - 1))` — the `- gap` is the page's own
+ * floor rule (`min(calc(<floor>px - var(--ui-layout-gap)), 100%)`). The defaults give the old sum.
  */
 export function panelMinSizePct(
   parentDirection: 'horizontal' | 'vertical',
   child: LayoutNode,
   containerWidthPx: number,
   minWidthFor: MinWidthResolver,
+  gap = 0,
+  count = 1,
 ): number {
   const authored = child.minSize ?? 0
   if (parentDirection !== 'horizontal' || containerWidthPx <= 0) return authored
   const px = subtreeMinWidth(child, minWidthFor)
   if (px <= 0) return authored
-  const pct = (px / containerWidthPx) * 100
+  const panels = containerWidthPx - gap * (count - 1)
+  if (panels <= 0) return authored
+  const pct = (Math.max(0, px - gap) / panels) * 100
   return Math.min(Math.max(pct, authored), 90)
 }

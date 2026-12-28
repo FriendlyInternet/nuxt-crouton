@@ -250,6 +250,37 @@ describe('panelMinSizePct — px floor → SplitterPanel min-size %', () => {
   it('is 0 for a fluid block with no authored minSize', () => {
     expect(panelMinSizePct('horizontal', { type: 'leaf', blockId: 'stats' }, 1000, r)).toBe(0)
   })
+
+  // T6 — step 11b of #3955: without the new arguments, today's numbers.
+  it('guard: without gap / count it gives the old numbers (32, 15, 10, 50, 90, 0)', () => {
+    expect(panelMinSizePct('horizontal', sidebar, 1000, r)).toBe(32)
+    expect(panelMinSizePct('vertical', { ...sidebar, minSize: 15 }, 1000, r)).toBe(15)
+    expect(panelMinSizePct('horizontal', { ...sidebar, minSize: 10 }, 0, r)).toBe(10)
+    expect(panelMinSizePct('horizontal', { ...sidebar, minSize: 50 }, 1000, r)).toBe(50)
+    expect(panelMinSizePct('horizontal', sidebar, 300, r)).toBe(90)
+    expect(panelMinSizePct('horizontal', { type: 'leaf', blockId: 'stats' }, 1000, r)).toBe(0)
+    // gap 0 / count 1 are the defaults.
+    expect(panelMinSizePct('horizontal', sidebar, 1000, r, 0, 1)).toBe(32)
+  })
+
+  it('with a gap and a count: (px − gap) / (W − gap·(count − 1)) — the handles are one gap wide', () => {
+    // 320 − 12 = 308 over 1000 − 12 = 988 → 31.17 %.
+    expect(panelMinSizePct('horizontal', sidebar, 1000, r, 12, 2)).toBeCloseTo(308 / 988 * 100, 6)
+    // Three children (a button counts): 308 over 1000 − 24 = 976.
+    expect(panelMinSizePct('horizontal', sidebar, 1000, r, 12, 3)).toBeCloseTo(308 / 976 * 100, 6)
+    // A vertical parent still keeps the authored size.
+    expect(panelMinSizePct('vertical', { ...sidebar, minSize: 15 }, 1000, r, 12, 2)).toBe(15)
+    // The authored floor still wins when larger; the 90 cap still holds.
+    expect(panelMinSizePct('horizontal', { ...sidebar, minSize: 50 }, 1000, r, 12, 2)).toBe(50)
+    expect(panelMinSizePct('horizontal', sidebar, 300, r, 12, 2)).toBe(90)
+  })
+
+  it('a floor smaller than the gap is 0, and no room for the panels keeps the authored size', () => {
+    const tiny: LayoutNode = { type: 'leaf', blockId: 'tiny' }
+    const tinyFor = (id: string) => (id === 'tiny' ? 8 : 0)
+    expect(panelMinSizePct('horizontal', tiny, 1000, tinyFor, 12, 2)).toBe(0)
+    expect(panelMinSizePct('horizontal', { ...sidebar, minSize: 7 }, 24, r, 12, 3)).toBe(7)
+  })
 })
 
 // #3865 — one row expression for the renderer's view grid and the Builder board.
