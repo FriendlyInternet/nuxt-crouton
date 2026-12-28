@@ -20,5 +20,11 @@ export default defineNuxtConfig({
     ]
   },
 
-  css: [join(currentDir, 'assets/css/main.css')]
+  css: [join(currentDir, 'assets/css/main.css')],
+
+  // ko-tech is our own file (assets/fonts/tt34.otf, @font-face in main.css).
+  // 'none' stops @nuxt/fonts asking every font website for it — one that is down broke the kassa build (#5935).
+  fonts: {
+    families: [{ name: 'ko-tech', provider: 'none' }]
+  }
 })
