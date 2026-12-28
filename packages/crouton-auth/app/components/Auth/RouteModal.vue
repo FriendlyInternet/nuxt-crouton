@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { localizeError } from '../../utils/errors'
+import { localizeError, isRequestTimeoutError } from '../../utils/errors'
 import { isValidEmail } from '../../utils/security'
 /**
  * AuthRouteModal
@@ -380,12 +380,21 @@ function validateForgotPassword(formState: Record<string, unknown>) {
 // account exists for the address (#5434).
 async function onForgotPasswordSubmit(event: FormSubmitEvent<{ email: string }>) {
   submitting.value = true
+  formError.value = null
   try {
     await forgotPassword(event.data.email)
     emailSent.value = true
     sentEmail.value = event.data.email
     notify.success(t('auth.emailSent'), { description: t('auth.resetLinkIfAccountExists') })
-  } catch {
+  } catch (e: unknown) {
+    // No answer at all (#5941): say so instead of a "check your inbox" for a
+    // request that never arrived. Reveals nothing about the account.
+    if (isRequestTimeoutError(e)) {
+      const message = localizeError(e, t)
+      formError.value = message
+      notify.error(t('common.error'), { description: message })
+      return
+    }
     // Don't reveal if email exists — always show success
     emailSent.value = true
     sentEmail.value = event.data.email
@@ -795,6 +804,17 @@ async function onForgotPasswordSubmit(event: FormSubmitEvent<{ email: string }>)
           >
             <template #description>
               {{ t('auth.resetPasswordDescription') }}
+            </template>
+
+            <template
+              v-if="formError"
+              #validation
+            >
+              <UAlert
+                color="error"
+                icon="i-lucide-alert-circle"
+                :title="formError"
+              />
             </template>
 
             <template #footer>

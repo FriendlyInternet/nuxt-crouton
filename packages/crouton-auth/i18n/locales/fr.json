@@ -404,7 +404,7 @@
     },
     "error": {
       "network": "Erreur réseau. Vérifiez votre connexion.",
-      "timeout": "Délai de la requête dépassé. Veuillez réessayer.",
+      "timeout": "Le site n'a pas répondu. Vérifiez votre connexion et réessayez.",
       "server": "Erreur serveur. Veuillez réessayer plus tard.",
       "unknown": "Une erreur inattendue s'est produite"
     },
