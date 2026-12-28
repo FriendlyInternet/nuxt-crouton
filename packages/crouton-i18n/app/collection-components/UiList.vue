@@ -154,7 +154,11 @@
     </CroutonCollection>
 
     <!-- Override Modal -->
-    <UModal v-model:open="showModal">
+    <!-- Closing (« Annuler », Esc, outside tap) with a change asks first (#5923) -->
+    <UModal
+      :open="showModal"
+      @update:open="(v: boolean) => v ? (showModal = true) : requestClose()"
+    >
       <template #content>
         <div class="p-6 space-y-4">
           <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -243,13 +247,14 @@
             <UButton
               color="neutral"
               variant="ghost"
-              @click="showModal = false"
+              @click="requestClose()"
             >
               {{ t('common.cancel') }}
             </UButton>
             <UButton
               color="primary"
-              @click="isNewMode ? createNew() : saveOverride()"
+              :loading="isSaving"
+              @click="save()"
             >
               {{ isNewMode ? t('common.create') : (editingItem?.hasOverride ? t('admin.translations.updateOverride') : t('admin.translations.createOverride')) }}
             </UButton>
@@ -371,11 +376,65 @@ const editingItem = ref<TranslationRow | null>(null)
 const overrideValues = ref<Record<string, string>>({})
 const newKeyPath = ref('')
 
+// Unsaved-changes guard (#5923). Each opening gets a number, so a save or a question
+// that ends late only ever closes the window it was started for.
+const openingId = ref(0)
+const baseline = shallowRef(snapshot({ newKeyPath: '', overrideValues: {} as Record<string, string> }))
+
+function startOpening() {
+  baseline.value = snapshot({ newKeyPath: newKeyPath.value, overrideValues: overrideValues.value })
+  openingId.value++
+}
+
+const hasChanges = computed(() =>
+  showModal.value && formChanged(baseline.value, { newKeyPath: newKeyPath.value, overrideValues: overrideValues.value })
+)
+
+// One save at a time per opening; "running" ends when the window closes, not after the refresh
+const savingOpening = ref<number | null>(null)
+let savingPromise: Promise<void> | null = null
+const isSaving = computed(() => showModal.value && savingOpening.value === openingId.value)
+
+function save(): Promise<void> {
+  if (!showModal.value) return Promise.resolve()
+  if (isSaving.value && savingPromise) return savingPromise
+  const mine = openingId.value
+  savingOpening.value = mine
+  const run = (isNewMode.value ? createNew() : saveOverride()).finally(() => {
+    if (savingOpening.value === mine) {
+      savingOpening.value = null
+      savingPromise = null
+    }
+  })
+  savingPromise = run
+  return run
+}
+
+const { confirmLeave } = useLeaveGuard({
+  hasChanges,
+  save,
+  label: () => isNewMode.value ? t('admin.translations.newTranslation') : t('admin.translations.editOverride')
+})
+
+let asking = false
+async function requestClose() {
+  // While a save runs, closing does nothing: "close without saving" can't still save
+  if (isSaving.value || asking) return
+  const mine = openingId.value
+  asking = true
+  try {
+    if (await confirmLeave() && openingId.value === mine) showModal.value = false
+  } finally {
+    asking = false
+  }
+}
+
 function openNewModal() {
   isNewMode.value = true
   editingItem.value = null
   newKeyPath.value = ''
   overrideValues.value = {}
+  startOpening()
   showModal.value = true
 }
 
@@ -384,82 +443,76 @@ function openOverrideModal(item: TranslationRow) {
   editingItem.value = item
   // Pre-fill with existing team values or empty
   overrideValues.value = { ...(item.teamValues ?? {}) }
+  startOpening()
   showModal.value = true
 }
 
-async function saveOverride() {
-  if (!editingItem.value) return
-
-  // Filter out empty values
+/** The non-empty values, or null (with the "at least one" warning) when there are none */
+function filledValues(): Record<string, string> | null {
   const values = Object.fromEntries(
     Object.entries(overrideValues.value).filter(([, v]) => v && v.trim())
   )
+  if (Object.keys(values).length > 0) return values
+  notify.warning(t('admin.translations.valueRequired'))
+  return null
+}
 
-  if (Object.keys(values).length === 0) {
-    notify.warning(t('admin.translations.valueRequired'))
-    return
-  }
-
+/**
+ * Runs a save request; on success closes the window, but only if it is still the opening
+ * the save started for (#5923), then reloads the list. Errors become a toast.
+ */
+async function sendThenClose(mine: number, request: () => Promise<string>, failKey: string) {
   try {
-    if (editingItem.value.hasOverride && editingItem.value.overrideId) {
-      // Update existing override
-      await $fetch(`/api/teams/${teamSlug.value}/translations-ui/${editingItem.value.overrideId}`, {
-        method: 'PATCH',
-        body: { values }
-      })
-      notify.success(t('admin.translations.overrideUpdated'))
-    } else {
-      // Create new override
-      await $fetch(`/api/teams/${teamSlug.value}/translations-ui`, {
-        method: 'POST',
-        body: {
-          keyPath: editingItem.value.keyPath,
-          category: editingItem.value.category,
-          namespace: editingItem.value.namespace,
-          values
-        }
-      })
-      notify.success(t('admin.translations.overrideCreated'))
-    }
-
-    showModal.value = false
+    notify.success(t(await request()))
+    if (openingId.value === mine) showModal.value = false
     await refresh()
   } catch (err: unknown) {
-    const errorMessage = err instanceof Error ? err.message : t('admin.translations.saveOverrideFailed')
-    notify.error(errorMessage)
+    notify.error(err instanceof Error ? err.message : t(failKey))
   }
 }
 
-async function createNew() {
-  const keyPath = newKeyPath.value.trim()
-  const category = keyPath.split('.')[0] || 'custom'
+/** PATCH an existing override or POST a new one; resolves to the success message key */
+async function sendOverride(item: TranslationRow, values: Record<string, string>): Promise<string> {
+  if (item.hasOverride && item.overrideId) {
+    await $fetch(`/api/teams/${teamSlug.value}/translations-ui/${item.overrideId}`, {
+      method: 'PATCH',
+      body: { values }
+    })
+    return 'admin.translations.overrideUpdated'
+  }
+  await $fetch(`/api/teams/${teamSlug.value}/translations-ui`, {
+    method: 'POST',
+    body: { keyPath: item.keyPath, category: item.category, namespace: item.namespace, values }
+  })
+  return 'admin.translations.overrideCreated'
+}
 
+async function saveOverride() {
+  const mine = openingId.value
+  const item = editingItem.value
+  if (!item) return
+  const values = filledValues()
+  if (!values) return
+  await sendThenClose(mine, () => sendOverride(item, values), 'admin.translations.saveOverrideFailed')
+}
+
+async function createNew() {
+  const mine = openingId.value
+  const keyPath = newKeyPath.value.trim()
   if (!keyPath) {
     notify.warning(t('admin.translations.keyPathRequired'))
     return
   }
-
-  const values = Object.fromEntries(
-    Object.entries(overrideValues.value).filter(([, v]) => v && v.trim())
-  )
-
-  if (Object.keys(values).length === 0) {
-    notify.warning(t('admin.translations.valueRequired'))
-    return
-  }
-
-  try {
+  const values = filledValues()
+  if (!values) return
+  const category = keyPath.split('.')[0] || 'custom'
+  await sendThenClose(mine, async () => {
     await $fetch(`/api/teams/${teamSlug.value}/translations-ui`, {
       method: 'POST',
       body: { keyPath, category, values }
     })
-    notify.success(t('admin.translations.translationCreated'))
-    showModal.value = false
-    await refresh()
-  } catch (err: unknown) {
-    const errorMessage = err instanceof Error ? err.message : t('admin.translations.createFailed')
-    notify.error(errorMessage)
-  }
+    return 'admin.translations.translationCreated'
+  }, 'admin.translations.createFailed')
 }
 
 async function deleteOverride(item: TranslationRow) {

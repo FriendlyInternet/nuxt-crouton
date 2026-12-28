@@ -60,6 +60,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
     "better-sqlite3": "^12.4.1",
     "drizzle-kit": "catalog:",
     "drizzle-orm": "catalog:"
