@@ -43,7 +43,13 @@ URLs always include `[team]` param (industry standard: Linear, Notion, Vercel, G
 | `app/utils/security.ts` | Client-side security utilities (public API for consumer apps) |
 | `app/utils/authClient.ts` | `useAuthClient()` (`CroutonAuthClient \| null` — null during SSR, guard it), `requireAuthClient()` (client-only paths, throws), `useAuthClientSafe()` (deprecated alias); auto-imported. `types/` holds types only (#5022) |
 | `app/utils/siteHomePath.ts` | `siteHomePath(resolvedRoute)` — where `RouteModal`'s "Go home" goes: the crouton-pages public site behind the window (`/<team>/<locale>` or `/<team>`), else `/` (#4623) |
+| `app/plugins/auth-401-redirect.client.ts` | Wraps `window.fetch`: a 401 from this site → confirm with `getSession({ query: { disableCookieCache: true } })` → clear state (`resetSessionState()`), open the login window with `redirect` = the current address. Why `window.fetch`: Nuxt's `$fetch`/`useFetch` import a fixed `#build/fetch` binding read before any plugin runs, so replacing `globalThis.$fetch` reaches nothing (#5966) |
+| `app/utils/sessionExpiry.ts` | The pure decision behind that plugin: `isWatched401(url, origin)`, `createSessionExpiryHandler(deps)`, `wrapFetch(orig, onUnauthorized)` (#5966) |
 | `seed/index.ts` | Seed provider (`@fyit/crouton-auth/seed`) — upserts the team `organization`; creates no login (#2357, #2365) |
+
+## Expired login while a page is open
+
+When a signed-in person's login ends, the next call that answers 401 opens the login window over the page; after signing in they are back on the same page with what they typed still there (the failed save is not repeated). The plugin does **nothing** when: the 401 is from another site or `/api/auth/`; nobody is signed in on this page (visitors, kassa helpers with a PIN); the login window is already open; a check is already running; or the server check returns a session (e.g. a refused helper token) or fails. State is cleared **before** the redirect — the other way round the `guest` guard reloads the page. The answer to the caller is never changed or delayed. Covered by `tests/unit/sessionExpiry.test.ts` and `e2e/session-expiry.smoke.spec.ts` (#5966).
 
 ## Public Utilities
 
@@ -75,6 +81,7 @@ const safeUrl = sanitizeRedirectUrl(redirectParam)  // '/' on external URLs
 | `useTwoFactor()` | 2FA enable/disable, TOTP verification, backup codes |
 | `usePasswordReset()` | Forgot password and reset flows |
 | `useSession()` | Reactive session state |
+| `resetSessionState()` | Clears the signed-in state on this page without signing out on the server (used by `useSession().clear()` and the 401 plugin, #5966) |
 | `useTeam()` | Team/organization management |
 | `useTeamContext()` | Current team context — provided by `@fyit/crouton-core` (needs core in the same app) |
 | `useTeamState()` | Team state management |

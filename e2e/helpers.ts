@@ -197,6 +197,16 @@ export interface AccountOverlaySpec {
   afterLogin: string
 }
 
+/**
+ * Expired-login check (crouton-auth, #5966): a test page whose `$fetch` and
+ * `useFetch` buttons call a team endpoint; after the login ends on the server
+ * the login window must open over it with `redirect` = the page.
+ */
+export interface SessionExpirySpec {
+  /** the fixture's test page; {team} is substituted with the team ID (not the slug) */
+  path: string
+}
+
 export interface FixtureManifest {
   /** Optional role-enforcement check; omit for fixtures without access declarations. */
   access?: AccessSpec
@@ -209,6 +219,8 @@ export interface FixtureManifest {
   maps?: MapsSpec
   /** Optional account-settings overlay check; omit for fixtures without crouton-auth's pill. */
   accountOverlay?: AccountOverlaySpec
+  /** Optional expired-login check; omit for fixtures without its test page. */
+  sessionExpiry?: SessionExpirySpec
   /** Optional app-form-overrides-package-form check. */
   ejectedForm?: EjectedFormSpec
   /** Optional app-list-overrides-package-list check. */

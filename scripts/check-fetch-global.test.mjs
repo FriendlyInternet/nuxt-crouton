@@ -101,3 +101,18 @@ test('CLI passes on a real-shaped .output and fails when #entry is unresolvable'
   assert.equal(bad.status, 1)
   assert.match(bad.stderr, /could not resolve #entry/)
 })
+
+// covers: T12
+test('T12: CLI default --expect is 4 (crouton-auth no longer reads globalThis.$fetch, #5966)', () => {
+  const script = new URL('./check-fetch-global.mjs', import.meta.url).pathname
+  // Setup only in the entry; four upload-call reader sites, like crouton-pages ships.
+  const chunks = {
+    [ENTRY]: 'var a=1;globalThis.$fetch||=$f.create({});',
+    'a.js': 'import{a}from"#entry";globalThis.$fetch(`/api/upload-image`);globalThis.$fetch(`/api/upload-image`);',
+    'b.js': 'import{a}from"#entry";globalThis.$fetch(`/api/upload-image`);',
+    'c.js': 'import{a}from"#entry";globalThis.$fetch(`/api/upload-image`);'
+  }
+  const r = spawnSync(process.execPath, [script, fakeOutput({ chunks })], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /4 reader site\(s\), all ok/)
+})

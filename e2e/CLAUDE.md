@@ -19,6 +19,7 @@ e2e/                         # the harness (Playwright) — NOT a workspace pack
   i18n.smoke.spec.ts         # generic, manifest-driven locale-switch check (optional)
   maps.smoke.spec.ts         # generic, manifest-driven maps mount + live geocode check (optional)
   account-overlay.smoke.spec.ts # manifest-driven (minimal): pill → account settings keeps the URL, one overlay, labels unclipped at 380px + desktop; /account?tab= lands on afterLogin with the overlay on that section (#3242)
+  session-expiry.smoke.spec.ts # manifest-driven (minimal): login ends while a page is open → $fetch and useFetch both open the login window with redirect=page, text kept after sign-in; signed-out visitor and refused helper token stay put (#5966)
   a11y.smoke.spec.ts         # generic, manifest-driven axe-core accessibility scan (per surface)
   assets.smoke.spec.ts       # with-assets only: upload a file via Media → it shows in the grid without a reload (#2315)
   bookings-fullscreen.smoke.spec.ts # with-bookings only: phone: no inline calendar; full screen keeps week/filter/day/view across close+reopen (#3079), one toolbar row + one labelled close, month leaves ≥200px for the list (#3046); desktop keeps the inline calendar

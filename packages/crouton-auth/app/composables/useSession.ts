@@ -550,6 +550,33 @@ function createSessionComputeds(ctx: SessionContext) {
   }
 }
 
+/**
+ * Clear the signed-in state on this page WITHOUT signing out on the server.
+ *
+ * Used by `useSession().clear()` (after its server sign-out) and by the
+ * auth-401-redirect plugin when the server says the login is already gone (#5966).
+ *
+ * Everything here is keyed to WHO is signed in, so logout has to tear all of it
+ * down. kassa is a shared till: the next person signs in on the same tab with
+ * no page reload, and without this they inherit the previous user's state.
+ *
+ *  - the in-flight promises: otherwise the next login can join the previous
+ *    user's still-pending fetch and adopt whatever it resolves to.
+ *  - the repair latch: otherwise a second user with a legacy org-less
+ *    session never gets the one repair attempt, and lands on "no team found".
+ */
+export function resetSessionState(): void {
+  const state = createSessionState()
+  inFlightSession = null
+  inFlightActiveOrg = null
+  state.triedDefaultOrgState.value = false
+
+  state.sessionState.value = null
+  state.userState.value = null
+  state.activeOrgState.value = null
+  state.userProfileState.value = null
+}
+
 export function useSession() {
   const authClient = useAuthClientSafe()
   const config = useRuntimeConfig()
@@ -591,24 +618,7 @@ export function useSession() {
     if (authClient) {
       await authClient.signOut()
     }
-
-    // Everything below this line is keyed to WHO is signed in, so logout has to
-    // tear all of it down. kassa is a shared till: the next person signs in on
-    // the same tab with no page reload, and without this they inherit the
-    // previous user's state.
-    //
-    //  - the in-flight promises: otherwise the next login can join the previous
-    //    user's still-pending fetch and adopt whatever it resolves to.
-    //  - the repair latch: otherwise a second user with a legacy org-less
-    //    session never gets the one repair attempt, and lands on "no team found".
-    inFlightSession = null
-    inFlightActiveOrg = null
-    ctx.triedDefaultOrgState.value = false
-
-    ctx.sessionState.value = null
-    ctx.userState.value = null
-    ctx.activeOrgState.value = null
-    ctx.userProfileState.value = null
+    resetSessionState()
   }
 
   async function updateUserProfile(data: { locale?: string | null }): Promise<void> {
