@@ -1,12 +1,9 @@
 // #4164 — the "Ready for your ok" note on a green, screenshotted draft. node --test scripts/lib/held-draft-ready.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { draftReadyNote, noteForPr, readyMarker, FULL_WATCH } from './held-draft-ready.mjs'
+import { draftReadyNote, noteForPr, readyMarker, FULL_WATCH, prFromRest, ciGateFrom, postReadyNote, runPost } from './held-draft-ready.mjs'
 
 const SHA = '04d3b2d7bdbfe3d435355d5a78b90ca4ccceea97'
 const base = { isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}`, ciGate: 'success', hasCapture: true, sha: SHA, comments: [] }
@@ -49,15 +46,147 @@ test('T5: only a work-<N> head', () => {
   assert.equal(noteForPr({ pr: { ...pr4660, headRefName: 'feature/x' }, comments: [capture], ciGate: 'success' }), null)
 })
 
-test('T5: the CLI the workflow runs — slurped pages in, the note out, exit 0 always', () => {
+// #5944 — `post <pr>`: the same check, run from both the build review and the screenshot job.
+const REPO = 'o/r'
+const restPr = { draft: true, body: `Held for your sign-off\n${FULL_WATCH}`, head: { ref: 'work-1', sha: SHA } }
+const gateOk = { total_count: 1, check_runs: [{ name: 'CI Gate', conclusion: 'success' }] }
+
+/** A fake GitHub: one shared comment list, paged by `pageSize`; records every write. */
+function fakeGitHub({ pr = restPr, runs = gateOk, store, pageSize = 100, endless = false, onFirstRead } = {}) {
+  const calls = []
+  let commentReads = 0
+  const readComments = async (url) => {
+    commentReads++
+    const page = Number(new URL(url, 'https://x').searchParams.get('page') || 1)
+    const items = store.list.slice((page - 1) * pageSize, page * pageSize)
+    const more = endless || page * pageSize < store.list.length
+    if (commentReads === 1 && onFirstRead) await onFirstRead()
+    return { data: items, link: more ? `<https://api.github.com/repos/${REPO}/issues/1/comments?per_page=100&page=${page + 1}>; rel="next"` : null }
+  }
+  const postComment = (url, init) => {
+    const c = { id: store.nextId++, created_at: '2026-12-28T09:00:00Z', user: { type: 'Bot' }, body: JSON.parse(init.body).body }
+    store.list.push(c)
+    return { data: c, link: null }
+  }
+  const deleteComment = (url) => {
+    const id = Number(url.split('/').pop())
+    store.list = store.list.filter((c) => c.id !== id)
+    return { data: null, link: null }
+  }
+  const getRoute = (url) => {
+    if (url === `/repos/${REPO}/pulls/1`) return { data: pr, link: null }
+    if (url.includes('/check-runs')) return { data: runs, link: null }
+    if (url.includes('/issues/1/comments')) return readComments(url)
+    return null
+  }
+  const routes = { GET: getRoute, POST: postComment, DELETE: deleteComment }
+  const api = async (url, init = {}) => {
+    const method = init.method || 'GET'
+    calls.push({ method, url, body: init.body })
+    const res = await routes[method]?.(url, init)
+    if (!res) throw new Error(`unexpected ${method} ${url}`)
+    return res
+  }
+  return { api, calls, posts: () => calls.filter((c) => c.method === 'POST') }
+}
+const newStore = (list) => ({ list: list.map((c, i) => ({ id: i + 1, created_at: '2026-12-28T08:00:00Z', ...c })), nextId: 100 })
+const filler = { user: { type: 'User' }, body: 'looks fine' }
+const quiet = () => {}
+
+// covers: T1
+test('T1: prFromRest maps the REST pull request to the gh names', () => {
+  assert.deepEqual(prFromRest(restPr), { isDraft: true, body: restPr.body, headRefName: 'work-1', headRefOid: SHA })
+  assert.deepEqual(prFromRest(null), { isDraft: undefined, body: undefined, headRefName: undefined, headRefOid: undefined })
+  assert.equal(ciGateFrom(gateOk.check_runs), 'success')
+  assert.equal(ciGateFrom([{ name: 'CI Gate', conclusion: 'failure' }]), 'missing')
+})
+
+// covers: T1
+test('T1: picture on page 2 — exactly one note for the head, then none on the next call', async () => {
+  const store = newStore([filler, capture])
+  const gh = fakeGitHub({ store, pageSize: 1 })
+  assert.equal(await postReadyNote({ pr: 1, repo: REPO, api: gh.api, log: quiet }), 'posted')
+  assert.equal(gh.posts().length, 1)
+  assert.ok(JSON.parse(gh.posts()[0].body).body.includes(readyMarker(SHA)))
+  assert.ok(gh.posts()[0].url.endsWith(`/repos/${REPO}/issues/1/comments`))
+  const gh2 = fakeGitHub({ store, pageSize: 1 })
+  assert.equal(await postReadyNote({ pr: 1, repo: REPO, api: gh2.api, log: quiet }), 'skipped: note already there')
+  assert.equal(gh2.posts().length, 0)
+})
+
+// covers: T1
+test('T1: the marker only on page 2 still stops a second note', async () => {
+  const store = newStore([capture, { user: { type: 'Bot' }, body: `x\n${readyMarker(SHA)}` }])
+  const gh = fakeGitHub({ store, pageSize: 1 })
+  await postReadyNote({ pr: 1, repo: REPO, api: gh.api, log: quiet })
+  assert.equal(gh.posts().length, 0)
+})
+
+// covers: T2
+test('T2: two jobs at once — one note stays (the oldest), the other is deleted', async () => {
+  const store = newStore([capture])
+  let release
+  const both = new Promise((r) => { release = r })
+  let seen = 0
+  const onFirstRead = () => { if (++seen === 2) release(); return both }
+  const a = fakeGitHub({ store, onFirstRead })
+  const b = fakeGitHub({ store, onFirstRead })
+  const res = await Promise.all([
+    postReadyNote({ pr: 1, repo: REPO, api: a.api, log: quiet }),
+    postReadyNote({ pr: 1, repo: REPO, api: b.api, log: quiet }),
+  ])
+  assert.equal(a.posts().length + b.posts().length, 2, 'both saw no note and posted')
+  const left = store.list.filter((c) => c.body.includes(readyMarker(SHA)))
+  assert.equal(left.length, 1)
+  assert.equal(left[0].id, 100, 'the oldest (same time, lower id) stays')
+  assert.deepEqual(res.sort(), ['deduped', 'posted'])
+  const deletes = [...a.calls, ...b.calls].filter((c) => c.method === 'DELETE')
+  assert.equal(deletes.length, 1)
+  assert.ok(deletes[0].url.endsWith(`/repos/${REPO}/issues/comments/101`))
+})
+
+// covers: T3
+test('T3: no post — and the reason is named — when a condition is missing', async () => {
+  const cases = [
+    [{ runs: { total_count: 0, check_runs: [] } }, [capture], 'CI Gate not green'],
+    [{ runs: { total_count: 1, check_runs: [{ name: 'CI Gate', conclusion: 'failure' }] } }, [capture], 'CI Gate not green'],
+    [{}, [filler], 'no picture yet'],
+    [{ pr: { ...restPr, draft: false } }, [capture], 'not a draft'],
+    [{ pr: { ...restPr, head: { ref: 'feature/x', sha: SHA } } }, [capture], 'not work-<N>'],
+    [{ endless: true }, [capture], 'too many comments'],
+  ]
+  for (const [opts, list, why] of cases) {
+    const lines = []
+    const gh = fakeGitHub({ store: newStore(list), ...opts })
+    const res = await postReadyNote({ pr: 1, repo: REPO, api: gh.api, log: (l) => lines.push(l) })
+    assert.equal(gh.posts().length, 0, why)
+    assert.ok(res.startsWith('skipped: ') && res.includes(why), `${why}: got ${res}`)
+    assert.equal(lines.length, 1)
+    assert.ok(lines[0].includes(why))
+  }
+})
+
+// covers: T4
+test('T4: the CLI never fails the step — a missing env is a warning, exit 0', () => {
   const cli = fileURLToPath(new URL('./held-draft-ready.mjs', import.meta.url))
-  const dir = mkdtempSync(join(tmpdir(), 'hdr-'))
-  try {
-    writeFileSync(join(dir, 'pr.json'), JSON.stringify(pr4660))
-    writeFileSync(join(dir, 'c.json'), JSON.stringify([[capture], []]))
-    const out = execFileSync(process.execPath, [cli, join(dir, 'pr.json'), join(dir, 'c.json'), 'success'], { encoding: 'utf8' })
-    assert.ok(out.includes(readyMarker(SHA)))
-    assert.equal(execFileSync(process.execPath, [cli, join(dir, 'pr.json'), join(dir, 'c.json'), 'missing'], { encoding: 'utf8' }), '')
-    assert.equal(execFileSync(process.execPath, [cli, join(dir, 'nope.json'), join(dir, 'c.json'), 'success'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), '')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  const run = (env) => spawnSync(process.execPath, [cli, 'post', '1'], { encoding: 'utf8', env: { ...process.env, ...env } })
+  const noToken = run({ GH_TOKEN: '', GITHUB_REPOSITORY: 'o/r' })
+  assert.equal(noToken.status, 0)
+  assert.match(noToken.stdout, /::warning::.*GH_TOKEN/)
+  const noRepo = run({ GH_TOKEN: 'x', GITHUB_REPOSITORY: '' })
+  assert.equal(noRepo.status, 0)
+  assert.match(noRepo.stdout, /::warning::.*GITHUB_REPOSITORY/)
+  const unknown = spawnSync(process.execPath, [cli, 'nope'], { encoding: 'utf8' })
+  assert.equal(unknown.status, 0)
+  assert.match(unknown.stdout, /::warning::/)
+})
+
+// covers: T4
+test('T4: runPost turns an API error into a warning and posts nothing', async () => {
+  const calls = []
+  const lines = []
+  const api = async (url, init = {}) => { calls.push(init.method || 'GET'); throw new Error('GitHub 502 on x') }
+  await runPost({ pr: 1, env: { GH_TOKEN: 't', GITHUB_REPOSITORY: REPO }, api, log: (l) => lines.push(l) })
+  assert.ok(lines.some((l) => l.startsWith('::warning::') && l.includes('502')))
+  assert.ok(!calls.includes('POST'))
 })
