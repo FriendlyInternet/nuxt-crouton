@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-12-28T00:20:15Z",
-  "data_commit": "c6d8366923dd439e4ce197d5ab585a3a635c235d",
+  "as_of": "2026-12-28T06:20:15Z",
+  "data_commit": "c6f1092b6f1c0beace407187694d4e386bfcfb2b",
   "gh_calls": {
     "by_hour": {
       "2026-12-22T00": {
@@ -2625,13 +2625,24 @@
       },
       "2026-12-28T05": {
         "by_workflow": {
-          "automerge-epic-subpr": 53
+          "automerge-epic-subpr": 53,
+          "pipeline-metrics": 3
         },
-        "core": 53,
+        "core": 56,
         "graphql": 0,
         "other": 0,
         "search": 0,
-        "total": 53
+        "total": 56
+      },
+      "2026-12-28T06": {
+        "by_workflow": {
+          "automerge-epic-subpr": 24
+        },
+        "core": 24,
+        "graphql": 0,
+        "other": 0,
+        "search": 0,
+        "total": 24
       }
     },
     "by_week": {
@@ -3668,25 +3679,25 @@
       },
       "2026-W53": {
         "automerge-epic-subpr": {
-          "core": 176,
+          "core": 200,
           "graphql": 0,
-          "jobs": 7,
+          "jobs": 8,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 176,
+          "total": 200,
           "w": 0
         },
         "pipeline-metrics": {
-          "core": 90,
+          "core": 93,
           "graphql": 0,
-          "jobs": 5,
+          "jobs": 6,
           "other": 0,
           "paged": 0,
           "refused": 0,
           "search": 0,
-          "total": 90,
+          "total": 93,
           "w": 0
         }
       }
@@ -18933,19 +18944,271 @@
           "green_same_sha": 0,
           "never_green": 0,
           "rate": 0,
+          "runs": 8
+        },
+        "e2e.yml/Detect relevant changes": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (minimal)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-assets)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-bookings)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-collab)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-devtools)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-maps)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-mcp-oauth)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-pages)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-relations)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E (with-sales)": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/E2E Gate": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "e2e.yml/detect": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "handoff-sweep.yml/sweep": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "housekeeping.yml/digest": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "job-watch.yml/watch": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "label-ready-epics.yml/label": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "pi-key-canary.yml/canary": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "pipeline-metrics.yml/metrics": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "report-failed-deploy.yml/recover": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "status.yml/pr-comment": {
+          "failed": 0,
+          "failed_alone": 0,
+          "failed_no_pr": 0,
+          "failed_with_others": 0,
+          "green_new_sha": 0,
+          "green_on_rerun": 0,
+          "green_same_sha": 0,
+          "never_green": 0,
+          "rate": 0,
           "runs": 1
         }
       },
       "jobs_coverage": {
-        "eligible_runs": 1,
-        "runs_with_jobs": 1
+        "eligible_runs": 37,
+        "runs_with_jobs": 37
       },
       "lines": {
         "building": {
           "failed": 0,
-          "runs": 0,
+          "runs": 1,
           "schedule_total": 0,
-          "workflow_rate": null
+          "workflow_rate": 0
         },
         "deploys": {
           "failed": 0,
@@ -18955,13 +19218,13 @@
         },
         "fixing": {
           "failed": 0,
-          "runs": 0,
+          "runs": 1,
           "schedule_total": 0,
-          "workflow_rate": null
+          "workflow_rate": 0
         },
         "merging": {
           "failed": 0,
-          "runs": 1,
+          "runs": 15,
           "schedule_total": 0,
           "workflow_rate": 0
         },
@@ -18973,20 +19236,65 @@
         },
         "scheduled": {
           "failed": 0,
-          "runs": 0,
+          "runs": 19,
           "schedule_total": 0,
-          "workflow_rate": null
+          "workflow_rate": 0
         },
         "tickets": {
           "failed": 0,
-          "runs": 0,
+          "runs": 1,
           "schedule_total": 0,
-          "workflow_rate": null
+          "workflow_rate": 0
         }
       },
       "schedules": {},
       "workflows": {
         "automerge-epic-subpr.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 8
+        },
+        "e2e.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "handoff-sweep.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "housekeeping.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "job-watch.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "label-ready-epics.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "pi-key-canary.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "pipeline-metrics.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 6
+        },
+        "report-failed-deploy.yml": {
+          "failed": 0,
+          "rate": 0,
+          "runs": 1
+        },
+        "status.yml": {
           "failed": 0,
           "rate": 0,
           "runs": 1
