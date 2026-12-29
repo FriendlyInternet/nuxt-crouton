@@ -20,8 +20,9 @@ name: Model test set — the model works
 # Workflow-change: a keyed candidate checks its key early, skips the Claude preflights and gets a model preflight (#5866).
 # Workflow-change: removes the answer keys (scripts/eval-golden/answers/) and the git history from the model's copy before anything else, adds the leak-selftest upload (#5909).
 # Workflow-change: the page-edit task starts and seeds a fresh test site, gives the model only its page tools (--tools 'site_*'), reads the pages back and uploads them; the site's token is removed and checked like the key (#5972).
+# Workflow-change: the site tasks (page-edit + the three layout tasks) come from one `dispatch.mjs site` output set right after the stash; every seed file is stashed; layout tasks also need add_layout + list_layout_blocks (#6018).
 #
-# page-edit (#5972): the site (fixtures/with-page-tools) runs on this machine for this run only. Its
+# Site tasks (page-edit #5972, layout-* #6018): the site (fixtures/with-page-tools) runs on this machine for this run only. Its
 # token is made here by site-sign-in.mjs, masked, kept in SITE_TOKEN and never a secret; pi reaches
 # the site through ~/.pi/agent/mcp.json, which holds the literal `${SITE_TOKEN}`, never the value.
 
@@ -102,9 +103,16 @@ jobs:
           cp scripts/pi-session-redact.mjs "$RUNNER_TEMP/eg/scripts/"
           cp scripts/eval-golden/scrub-upload.mjs scripts/eval-golden/list-model.mjs "$RUNNER_TEMP/eg/scripts/eval-golden/"
           cp scripts/eval-golden/dispatch.mjs scripts/eval-golden/tasks.mjs scripts/eval-golden/bridge-pin.mjs scripts/eval-golden/pins.json "$RUNNER_TEMP/eg/"
-          cp scripts/eval-golden/site-sign-in.mjs scripts/eval-golden/site-export.mjs scripts/eval-golden/site/page-edit.seed.json "$RUNNER_TEMP/eg/"
+          cp scripts/eval-golden/site-sign-in.mjs scripts/eval-golden/site-export.mjs scripts/eval-golden/site/*.seed.json "$RUNNER_TEMP/eg/"
           cp -r .claude/skills/loop-station "$RUNNER_TEMP/eg/.claude/skills/loop-station"
           cp -r scripts/lib "$RUNNER_TEMP/eg/scripts/lib"
+
+      # Set once, before anything below can fail, so the always() export still sees it (#6018).
+      # site=true|false, seed=<file in the stash>, tools=<what the site must list>; an unknown task fails here.
+      - name: Is this a site task
+        id: task
+        working-directory: ${{ runner.temp }}/eg
+        run: node dispatch.mjs site --task "$TASK" >> "$GITHUB_OUTPUT"
 
       # A missing key stops here, within a minute, naming the secret to save (#5866).
       - name: Check the candidate's key
@@ -125,12 +133,12 @@ jobs:
         if: ${{ inputs.task == 'small-crud' }}
         run: pnpm --filter "e2e-fixture-minimal^..." build
       - name: Build the test site's workspace dependencies
-        if: ${{ inputs.task == 'page-edit' }}
+        if: ${{ steps.task.outputs.site == 'true' }}
         run: pnpm --filter "e2e-fixture-with-page-tools^..." build
 
-      # page-edit (#5972): a fresh site for this run only, on the address its committed .env names.
+      # Site tasks (#5972, #6018): a fresh site for this run only, on the address its committed .env names.
       - name: Start the test site
-        if: ${{ inputs.task == 'page-edit' }}
+        if: ${{ steps.task.outputs.site == 'true' }}
         run: |
           nohup pnpm --filter e2e-fixture-with-page-tools dev --port 3000 > "$RUNNER_TEMP/site.log" 2>&1 &
           for i in $(seq 1 150); do
@@ -143,10 +151,12 @@ jobs:
 
       # The token is masked before anything else reads it, and goes on only through $GITHUB_ENV.
       - name: Sign in to the test site and seed it
-        if: ${{ inputs.task == 'page-edit' }}
+        if: ${{ steps.task.outputs.site == 'true' }}
+        env:
+          SEED: ${{ steps.task.outputs.seed }}
         run: |
           set -euo pipefail
-          node "$RUNNER_TEMP/eg/site-sign-in.mjs" --base http://localhost:3000 --seed "$RUNNER_TEMP/eg/page-edit.seed.json" > "$RUNNER_TEMP/site.json"
+          node "$RUNNER_TEMP/eg/site-sign-in.mjs" --base http://localhost:3000 --seed "$RUNNER_TEMP/eg/$SEED" > "$RUNNER_TEMP/site.json"
           tok=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token)' "$RUNNER_TEMP/site.json")
           echo "::add-mask::$tok"
           echo "SITE_TOKEN=$tok" >> "$GITHUB_ENV"
@@ -166,7 +176,9 @@ jobs:
 
       # Model or not: a site that lists no page tools fails the job, not the row (#5972).
       - name: Check the site lists its page tools
-        if: ${{ inputs.task == 'page-edit' }}
+        if: ${{ steps.task.outputs.site == 'true' }}
+        env:
+          TOOLS: ${{ steps.task.outputs.tools }}
         run: |
           set -euo pipefail
           curl -fsS -X POST http://localhost:3000/mcp -H "authorization: Bearer $SITE_TOKEN" \
@@ -176,7 +188,7 @@ jobs:
             const raw = require("fs").readFileSync(process.argv[1], "utf8")
             const line = raw.trimStart().startsWith("{") ? raw : (raw.split("\n").find((l) => l.startsWith("data:")) || "").slice(5)
             const names = (JSON.parse(line).result?.tools || []).map((t) => t.name)
-            const missing = ["edit_page", "save_page"].filter((n) => !names.includes(n))
+            const missing = process.env.TOOLS.split(",").filter((n) => n && !names.includes(n))
             console.log(`the site lists ${names.length} tool(s)`)
             if (missing.length) { console.log(`::error::the site does not list ${missing.join(", ")}`); process.exit(1) }' "$RUNNER_TEMP/tools.txt"
 
@@ -228,7 +240,7 @@ jobs:
           MISTRAL_API_KEY: ${{ inputs.key == 'MISTRAL_API_KEY' && secrets.MODEL_KEY || '' }}
         run: |
           set -uo pipefail
-          # page-edit gets only the site's page tools and no skills; every other task keeps --skill (#5972)
+          # a site task gets only the site's page tools and no skills; every other task keeps --skill (#5972)
           mapfile -t PI_ARGS < <(node "$RUNNER_TEMP/eg/dispatch.mjs" pi-args --task "$TASK")
           start=$(date +%s)
           node "$RUNNER_TEMP/eg/dispatch.mjs" prompt --task "$TASK" ${SITE_TEAM:+--team "$SITE_TEAM"} \
@@ -238,9 +250,9 @@ jobs:
           echo "pi exited $status after $(cat "$RUNNER_TEMP/seconds")s"
           exit "$status"
 
-      # page-edit (#5972): always writes site-out/pages.json, an { error } too, so the row is scored.
+      # Site tasks (#5972, #6018): always writes site-out/pages.json, an { error } too, so the row is scored.
       - name: Read the pages back
-        if: ${{ always() && inputs.task == 'page-edit' }}
+        if: ${{ always() && steps.task.outputs.site == 'true' }}
         env:
           MODEL_RAN: ${{ steps.pi.outcome != 'skipped' && steps.pi.outcome != '' }}
         run: |
@@ -268,7 +280,7 @@ jobs:
             --pi-version-file "$RUNNER_TEMP/pi-version" --bridge-version-file "$RUNNER_TEMP/bridge-version" --out row-out/row.json
 
       # The repo is public: the session record is redacted before upload (#4161).
-      # SITE_TOKEN (page-edit, #5972) comes from $GITHUB_ENV, never from a secret; empty in other tasks.
+      # SITE_TOKEN (site tasks, #5972) comes from $GITHUB_ENV, never from a secret; empty in other tasks.
       - name: Redact pi session record
         if: always()
         env:
@@ -342,8 +354,8 @@ jobs:
             !**/.output
           retention-days: 14
           if-no-files-found: ignore
-      - name: Upload the pages (page-edit)
-        if: ${{ always() && steps.assert.outcome == 'success' && inputs.task == 'page-edit' }}
+      - name: Upload the pages (site tasks)
+        if: ${{ always() && steps.assert.outcome == 'success' && steps.task.outputs.site == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: work-${{ inputs.task }}-${{ inputs.run }}

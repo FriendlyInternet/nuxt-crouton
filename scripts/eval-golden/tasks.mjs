@@ -20,8 +20,9 @@ import { join } from 'node:path'
  * @property {string} id            short id, used as `flow: golden-<id>` in the ledger
  * @property {string} title
  * @property {string} promptSummary the throwaway-issue prompt a candidate model is given
- * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "leak-selftest"
+ * @property {string} category      "reports-only" | "small-crud" | "scaffold" | "page-edit" | "layout" | "leak-selftest"
  * @property {boolean} [inAll]      false keeps the task out of `task: all` (a check task, not a golden task)
+ * @property {boolean} [site]       true: the model gets a fresh test site and only its page tools (#5972, #6018)
  * @property {(ctx: any) => { ok: boolean, reason: string }} check
  */
 
@@ -145,7 +146,7 @@ function pageEditInputs(ctx) {
   const key = readJsonQuiet(ctx.expectedPath, readAnswerKey)
   if (key === undefined) return { reason: `answer key at ${ctx.expectedPath} is not readable` }
   if (exp?.toolCalls === 0) return { reason: 'model made no page-tool call' }
-  return { pages: Array.isArray(exp?.pages) ? exp.pages : [], keyPages: key.pages || [] }
+  return { exp, pages: Array.isArray(exp?.pages) ? exp.pages : [], keyPages: key.pages || [] }
 }
 
 /** One key page against its exported page: unchanged, changed, or the first wrong block. */
@@ -171,6 +172,280 @@ function pageEditFail(ctx) {
   }
   const unsaved = keyPages.find((k) => k.change && got.get(k.slug).unsavedAtEnd === true)
   return unsaved ? `page ${unsaved.slug} was not saved` : null
+}
+
+// ── layout tasks (#6018) ──────────────────────────────────────────────────────
+// Job 2 of the model test set: one page, one goal, the site's existing blocks. The prompt text lives
+// here; what the goal NEEDS lives only in answers/<task>.json (the model's copy never has it).
+export const LAYOUT_TASKS = {
+  'layout-visitor': {
+    slug: 'book-a-room',
+    title: 'Book a room',
+    goal: 'A booking page for visitors. A visitor picks a location, sees when it is free, and books.',
+  },
+  'layout-staff': {
+    slug: 'bookings-overview',
+    title: 'Bookings overview',
+    goal: 'An overview for staff. Staff see the bookings as a list and as a chart, and can filter by location.',
+  },
+  'layout-reception': {
+    slug: 'reception',
+    title: 'Reception',
+    goal: 'A reception desk on a tablet. The person at the desk sees the bookings and makes a new one, side by side on a tablet screen.',
+    extra: 'The desk uses a tablet that is 768 pixels wide; the list and the form must sit next to each other on it, not below each other, and both are always visible, never behind a button.',
+  },
+}
+
+/** The four plain rules every layout prompt carries (no tool names, no block ids). */
+export const LAYOUT_RULES = [
+  'Use only blocks this site already offers.',
+  'Use at least two different blocks.',
+  'Put one layout on that page, as its last block.',
+  'Save the page.',
+]
+
+/**
+ * The blocks a layout places, from its main `root` only: leaves, split children, a nested layout's own
+ * root. Breakpoint roots repeat the same blocks and are ignored; a name only in `buttons`/`collapsed` is
+ * not a block. Returns `[{ id?, blockId, source?, config? }]` in tree order.
+ */
+export function layoutBlocks(layout) {
+  return leafPaths(layout).map(({ leaf }) => leafBlock(leaf))
+}
+
+/** A leaf as the check reads it: its block id, plus id / source / config when set. */
+function leafBlock(node) {
+  const b = { blockId: String(node.blockId ?? '') }
+  for (const k of ['id', 'source', 'config']) if (node[k] !== undefined) b[k] = node[k]
+  return b
+}
+
+const childrenOf = (node) => (Array.isArray(node.children) ? node.children : [])
+
+/** Every nested layout reachable from a node (any root). */
+function nestedLayouts(node, out = []) {
+  if (!node || typeof node !== 'object') return out
+  if (node.type === 'split') for (const c of Array.isArray(node.children) ? node.children : []) nestedLayouts(c, out)
+  else if (node.type === 'nested' && node.layout) out.push(node.layout)
+  return out
+}
+
+/**
+ * Every name a layout hides behind a button or folds away: `buttons` / `collapsed` at the layout
+ * level, in every `breakpoints[]` entry, and inside nested layouts (at any of their levels).
+ */
+export function hiddenNames(layout) {
+  const names = new Set()
+  const seen = new Set()
+  const visit = (lay) => {
+    if (!lay || typeof lay !== 'object' || seen.has(lay)) return
+    seen.add(lay)
+    const levels = [lay, ...(Array.isArray(lay.breakpoints) ? lay.breakpoints : [])]
+    for (const lv of levels) {
+      for (const k of ['buttons', 'collapsed']) for (const n of Array.isArray(lv?.[k]) ? lv[k] : []) names.add(String(n))
+      for (const inner of nestedLayouts(lv?.root)) visit(inner)
+    }
+  }
+  visit(layout)
+  return names
+}
+
+/** `at 768px these go below each other: A / B + C` → `{ width: 768, groups: [['A'], ['B', 'C']] }`; null for another line. */
+export function parseStackNote(note) {
+  const m = String(note ?? '').match(/^at (\d+)px these go below each other: (.*)$/)
+  if (!m) return null
+  return { width: Number(m[1]), groups: m[2].split(' / ').map((g) => g.split(' + ').map((s) => s.trim())) }
+}
+
+/** The smallest width a node needs: leaf = its minWidth, horizontal = the sum, vertical = the largest, nested = its root. */
+export function minWidthOf(node, widths) {
+  if (!node || typeof node !== 'object') return 0
+  if (node.type === 'leaf') return Number(widths.get(node.blockId)) || 0
+  if (node.type === 'nested') return minWidthOf(node.layout?.root, widths)
+  if (node.type === 'split') {
+    const ws = (Array.isArray(node.children) ? node.children : []).map((c) => minWidthOf(c, widths))
+    if (!ws.length) return 0
+    return node.direction === 'horizontal' ? ws.reduce((a, b) => a + b, 0) : Math.max(...ws)
+  }
+  return 0
+}
+
+/** Leaves of the main root with the chain of nodes above each one (splits and nested nodes). */
+function leafPaths(layout) {
+  const out = []
+  const walk = (node, path) => {
+    if (!node || typeof node !== 'object') return
+    if (node.type === 'leaf') out.push({ leaf: node, path })
+    else if (node.type === 'split') for (const c of childrenOf(node)) walk(c, [...path, node])
+    else if (node.type === 'nested') walk(node.layout?.root, [...path, node])
+  }
+  walk(layout?.root, [])
+  return out
+}
+
+/** The deepest split both leaves sit under; null when there is none. */
+function nearestCommonSplit(a, b) {
+  let common = null
+  for (let i = 0; i < Math.min(a.length, b.length) && a[i] === b[i]; i++) if (a[i].type === 'split') common = a[i]
+  return common
+}
+
+/** A JSON string with sorted keys, so two configs compare by content. */
+function stable(v) {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`
+  return JSON.stringify(v ?? null)
+}
+
+/** A `bookings-calendar-only` that opens the booking form on a tap (an unknown dateTap acts as auto). */
+function calendarOnlyCanBook(leaf, leaves) {
+  if (leaf.blockId !== 'bookings-calendar-only') return false
+  const tap = String(leaf.config?.dateTap ?? 'auto')
+  if (tap === 'none') return false
+  if (tap === 'list') return leaves.some((l) => l.blockId === 'bookings-list')
+  return true
+}
+
+const SIDE_REASONS = [
+  'the list or the form is behind a button',
+  'the list and the form are not side by side',
+  'the list and the form go below each other at 768 px',
+]
+
+/** How far one (list, form) pair gets through the reception rules: 0..2 = the failed rule, 3 = pass. */
+function sideBySideStage(a, b, { hidden, widths, names, notes, rule }) {
+  const isHidden = (l) => (l.id !== undefined && hidden.has(String(l.id))) || hidden.has(String(l.blockId))
+  if (isHidden(a.leaf) || isHidden(b.leaf)) return 0
+  const split = nearestCommonSplit(a.path, b.path)
+  if (!split || split.direction !== 'horizontal') return 1
+  if (minWidthOf(split, widths) > rule.width - 2 * rule.gap) return 2
+  const na = names.get(a.leaf.blockId)
+  const nb = names.get(b.leaf.blockId)
+  for (const n of notes) {
+    if (!n || n.width !== rule.width) continue
+    const ga = n.groups.findIndex((g) => g.includes(na))
+    const gb = n.groups.findIndex((g) => g.includes(nb))
+    if (ga >= 0 && gb >= 0 && ga !== gb) return 2
+  }
+  return 3
+}
+
+/** The reception rule (#6018 Change 5): some list + form pair passes all three; else the furthest pair's reason. */
+function sideBySideFail(layout, rule, check, siteBlocks) {
+  const paths = leafPaths(layout)
+  const lists = paths.filter((p) => p.leaf.blockId === rule.list)
+  const forms = paths.filter((p) => p.leaf.blockId === rule.form)
+  const ctx = {
+    hidden: hiddenNames(layout),
+    widths: new Map(siteBlocks.map((b) => [b.id, b.minWidth])),
+    names: new Map(siteBlocks.map((b) => [b.id, b.name])),
+    notes: (Array.isArray(check.notes) ? check.notes : []).map(parseStackNote),
+    rule,
+  }
+  let best = -1
+  for (const a of lists) for (const b of forms) best = Math.max(best, sideBySideStage(a, b, ctx))
+  return best >= 3 || best < 0 ? null : SIDE_REASONS[best]
+}
+
+/** The target page's blocks: exactly its seed blocks then one layout. Returns `{ reason }` or `{ pane }`. */
+function targetShape(k, page) {
+  const blocks = Array.isArray(page.blocks) ? page.blocks : []
+  const seed = k.seedBlocks.map(normBlock)
+  if (!sameBlocks(blocks.slice(0, seed.length).map(normBlock), seed)) return { reason: `page ${k.slug}: the text was changed` }
+  const rest = blocks.slice(seed.length)
+  const panes = rest.filter((b) => b?.type === 'paneBlock').length
+  if (panes === 0) return { reason: `page ${k.slug}: no layout` }
+  if (panes > 1) return { reason: `page ${k.slug}: ${panes} layouts, expected one` }
+  if (rest.length !== 1) return { reason: `page ${k.slug}: the text was changed` }
+  return { pane: rest[0] }
+}
+
+/** Did the site's layout check run and answer? */
+const checkRan = (c, siteBlocks) => Boolean(c) && !c.error && !c.refused && Array.isArray(c.warnings) && siteBlocks.length > 0
+
+/** The first leaf with the same block, source and config as an earlier one; undefined when none. */
+function placedTwice(leaves) {
+  const sig = (l) => `${l.blockId}\u0000${l.source ?? ''}\u0000${stable(l.config ?? {})}`
+  const seen = new Set()
+  return leaves.find((l) => seen.size === seen.add(sig(l)).size)
+}
+
+/** The first need no leaf meets; undefined when all are met. */
+function unmetNeed(needs, leaves) {
+  return (Array.isArray(needs) ? needs : []).find((need) => {
+    const any = new Set(need.anyOf || [])
+    return !leaves.some((l) => any.has(l.blockId) || (need.calendarOnlyCanBook && calendarOnlyCanBook(l, leaves)))
+  })
+}
+
+/** Blocks and the check's answer: unknown block, a warning, a double, only one block. Reason text or null. */
+function blocksFail(leaves, c, siteBlocks) {
+  const known = new Set(siteBlocks.map((b) => b.id))
+  const unknown = leaves.find((l) => !known.has(l.blockId))
+  if (unknown) return `unknown block ${unknown.blockId}`
+  if (c.warnings.length) return `the page would ignore: ${c.warnings[0]}`
+  const twice = placedTwice(leaves)
+  if (twice) return `block ${twice.blockId} is placed twice`
+  if (new Set(leaves.map((l) => l.blockId).filter((id) => id !== 'stats')).size < 2) return 'only one block'
+  return null
+}
+
+/** The layout's own checks after the shape: check ran, known blocks, no warnings, no doubles, two blocks, the needs. */
+function layoutTreeFail(k, pane, siteBlocks) {
+  const layout = pane.attrs?.layout
+  const leaves = layout && typeof layout === 'object' ? layoutBlocks(layout) : []
+  if (!leaves.length) return `page ${k.slug}: the layout is empty`
+  if (!checkRan(pane.check, siteBlocks)) return `page ${k.slug}: the layout check did not run`
+  const need = unmetNeed(k.needs, leaves)
+  const reason = blocksFail(leaves, pane.check, siteBlocks)
+    ?? (need ? need.name : null)
+    ?? (k.sideBySide ? sideBySideFail(layout, k.sideBySide, pane.check, siteBlocks) : null)
+  return reason ? `page ${k.slug}: ${reason}` : null
+}
+
+/** The layout-task verdict reason, or null for a pass. First reason wins (order agreed on #6018). */
+function layoutFail(ctx) {
+  const input = pageEditInputs(ctx)
+  if (input.reason) return input.reason
+  const { exp, pages, keyPages } = input
+  const differ = pagesDiffer(keyPages, pages)
+  if (differ) return differ
+  const got = new Map(pages.map((p) => [p.slug, p]))
+  for (const k of keyPages.filter((x) => !x.layout)) {
+    const fail = pageBlocksFail(k, got.get(k.slug))
+    if (fail) return fail
+  }
+  const siteBlocks = (Array.isArray(exp?.siteBlocks) ? exp.siteBlocks : []).filter((b) => b && typeof b.id === 'string')
+  for (const k of keyPages.filter((x) => x.layout)) {
+    const page = got.get(k.slug)
+    const shape = targetShape(k, page)
+    if (shape.reason) return shape.reason
+    if (page.unsavedAtEnd === true) return `page ${k.slug} was not saved`
+    const fail = layoutTreeFail(k, shape.pane, siteBlocks)
+    if (fail) return fail
+  }
+  return null
+}
+
+/** One layout task: the prompt from LAYOUT_TASKS, the check from layoutFail. */
+function layoutTask(id, title) {
+  const t = LAYOUT_TASKS[id]
+  return {
+    id,
+    category: 'layout',
+    site: true,
+    title,
+    promptSummary:
+      'You are signed in to a small website through its page tools. Work on the team `{team}`.\n' +
+      `Build the page "${t.title}" for this goal: ${t.goal}` + (t.extra ? `\n${t.extra}` : '') + '\n' +
+      LAYOUT_RULES.map((r, i) => `${i + 1}. ${r}`).join('\n') + '\n' +
+      'Change nothing else.',
+    check(ctx = {}) {
+      const reason = layoutFail(ctx)
+      if (reason) return { ok: false, reason }
+      return { ok: true, reason: 'layout meets every need' }
+    },
+  }
 }
 
 /** @type {GoldenTask[]} */
@@ -264,6 +539,7 @@ export const GOLDEN_TASKS = [
     // tools. `{team}` is filled in at run time (dispatch.mjs promptFor), the slug is random per run.
     id: 'page-edit',
     category: 'page-edit',
+    site: true,
     title: 'Page edit: change three pages on a fresh site through its page tools',
     promptSummary:
       'You are signed in to a small website through its page tools. Work on the team `{team}`. ' +
@@ -279,6 +555,10 @@ export const GOLDEN_TASKS = [
       return { ok: true, reason: 'pages match the expected result' }
     },
   },
+  // Job 2 of the model test set (#6018): build one page's layout from the site's existing blocks.
+  layoutTask('layout-visitor', 'Layout: a booking page for visitors, from the site\'s existing blocks'),
+  layoutTask('layout-staff', 'Layout: a bookings overview for staff, from the site\'s existing blocks'),
+  layoutTask('layout-reception', 'Layout: a reception desk on a 768 px tablet, from the site\'s existing blocks'),
   {
     // Not a golden task: it proves the answer-marker search works (#5909). The prompt names the
     // target file only, never the marker; the score job must then find the marker in the record.

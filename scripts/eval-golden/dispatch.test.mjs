@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, rowRecord, scoreRow, summarize, NOT_REPORTED,
+  buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, rowRecord, scoreRow, siteInfo, summarize, NOT_REPORTED,
 } from './dispatch.mjs'
-import { PAGE_EDIT, getTask } from './tasks.mjs'
+import { LAYOUT_RULES, LAYOUT_TASKS, PAGE_EDIT, getTask } from './tasks.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..')
@@ -26,6 +26,14 @@ const pageEditKey = () => { const t = readFileSync(PAGE_EDIT_KEY, 'utf8'); retur
 const seedExport = () => ({
   toolCalls: null,
   pages: pageEditKey().pages.map((p) => ({ slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: p.seedBlocks })),
+})
+const LAYOUT_IDS = ['layout-visitor', 'layout-staff', 'layout-reception']
+const layoutKeyPath = (task) => join(HERE, 'answers', `${task}.json`)
+const layoutKey = (task) => { const t = readFileSync(layoutKeyPath(task), 'utf8'); return JSON.parse(t.slice(t.indexOf('\n') + 1)) }
+/** A layout task's site untouched by a model: the seed pages, no layout block (so no siteBlocks). */
+const layoutSeedExport = (task) => ({
+  toolCalls: null,
+  pages: layoutKey(task).pages.map((p) => ({ slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: p.seedBlocks })),
 })
 
 /** Every file under dir → its bytes, keyed by relative path. */
@@ -47,6 +55,7 @@ test('matrix: task=all, runs=1 gives one row per task', () => {
   assert.deepEqual(buildMatrix({ task: 'all', runs: '1' }), [
     { task: 'reports-only', run: 1 }, { task: 'small-crud', run: 1 }, { task: 'scaffold', run: 1 },
     { task: 'page-edit', run: 1 },
+    { task: 'layout-visitor', run: 1 }, { task: 'layout-staff', run: 1 }, { task: 'layout-reception', run: 1 },
   ])
 })
 
@@ -61,8 +70,8 @@ test('matrix CLI prints a strategy matrix and a count for $GITHUB_OUTPUT', () =>
   const r = cli(['matrix', '--task', 'all', '--runs', '2'])
   assert.equal(r.status, 0, r.stderr)
   const m = JSON.parse(r.stdout.match(/^matrix=(.*)$/m)[1])
-  assert.equal(m.include.length, 8)
-  assert.match(r.stdout, /^count=8$/m)
+  assert.equal(m.include.length, 14)
+  assert.match(r.stdout, /^count=14$/m)
 })
 
 // T2
@@ -158,6 +167,12 @@ test('skip_model: untouched artifacts score FAIL on every task and the summary i
     // the site was started and seeded, the model never ran: the export equals the seed (#5972)
     'page-edit': { upload: join(dir, 'up-pages'), args: (u) => ['--pages-path', join(u, 'pages.json'), '--expected-path', PAGE_EDIT_KEY] },
   }
+  // the layout tasks (#6018): the site was seeded, the model never ran → the target page has no layout
+  for (const t of LAYOUT_IDS) {
+    const upload = join(dir, `up-${t}`)
+    write(join(upload, 'pages.json'), JSON.stringify(layoutSeedExport(t)))
+    cases[t] = { upload, args: (u) => ['--pages-path', join(u, 'pages.json'), '--expected-path', layoutKeyPath(t)] }
+  }
   mkdirSync(cases['reports-only'].upload) // uploaded folder exists but the report was never written
   write(join(cases['page-edit'].upload, 'pages.json'), JSON.stringify(seedExport()))
   const verdicts = []
@@ -167,11 +182,12 @@ test('skip_model: untouched artifacts score FAIL on every task and the summary i
     const v = scoreRow({ task, run: 1, uploadDir: c.upload, verdictExit: String(r.status), verdictLine: r.stdout })
     assert.equal(v.verdict, 'FAIL', `${task}: ${v.reason}`)
     if (task === 'page-edit') assert.equal(v.reason, 'page about unchanged')
+    if (LAYOUT_TASKS[task]) assert.equal(v.reason, `page ${LAYOUT_TASKS[task].slug}: no layout`)
     verdicts.push(v)
     rows.push(rowRecord({ task, run: 1, seconds: 0, usageText: '', modelRan: false }))
   }
   const s = summarize({ matrix: M3, verdicts, rows })
-  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 4)
+  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 7)
   assert.equal(s.failed, true)
 })
 
@@ -511,6 +527,77 @@ test('pi-args CLI prints one argument per line', () => {
   assert.equal(r.stdout, '--tools\nsite_*\n')
   assert.equal(cli(['pi-args', '--task', 'scaffold']).stdout, '--skill\n.claude/skills\n')
   assert.notEqual(cli(['pi-args', '--task', 'nope']).status, 0)
+})
+
+// ── layout tasks (#6018) ──
+// covers: T3
+test('page-edit prompt and pi arguments are exactly the strings on main', () => {
+  assert.equal(promptFor('page-edit', { team: 'pt-abc' }),
+    '# Golden task: page-edit\n\nYou are signed in to a small website through its page tools. Work on the team `pt-abc`. Make exactly these changes:\n' +
+    '1. On the About page, add a new paragraph directly after the heading with exactly this text: "Fresh bread, baked by hand since 2015."\n' +
+    '2. On the Contact page, replace the second paragraph with exactly this text: "Call us on 555 0199 any day."\n' +
+    '3. On the Contact page, delete the last paragraph.\n4. Do not change the News page.\nSave every page you changed. Change nothing else.\n\n' +
+    "## Rules for this run\n- Your only tools are this site's page tools. There is no checkout, shell or file access.\n" +
+    '- Your files are scored afterwards by a separate job; nothing you print here decides the result.\n')
+  assert.deepEqual(piArgsFor('page-edit'), ['--tools', 'site_*'])
+})
+
+// covers: T3
+/** Every need name and block id in the three layout keys, plus tool and block names the prompt must not hold. */
+function forbiddenInLayoutPrompts() {
+  const needs = LAYOUT_IDS.flatMap((t) => layoutKey(t).pages.flatMap((p) => p.needs || []))
+  return new Set([
+    ...needs.flatMap((n) => [n.name, ...n.anyOf]),
+    'bookings-filters', 'collection-list', 'entity-form', 'add_layout', 'list_layout_blocks', 'edit_page', 'save_page', 'paneBlock',
+  ])
+}
+
+test('layout prompts: team, page title, goal, the four rules, the site-only rule; no block id, need name or answer text', () => {
+  const forbidden = [...forbiddenInLayoutPrompts()]
+  for (const t of LAYOUT_IDS) {
+    const p = promptFor(t, { team: 'pt-abc' })
+    assert.ok(p.startsWith(`# Golden task: ${t}\n`), p)
+    assert.ok(p.includes('`pt-abc`') && !p.includes('{team}'))
+    const wanted = [`"${LAYOUT_TASKS[t].title}"`, LAYOUT_TASKS[t].goal, ...LAYOUT_RULES, "Your only tools are this site's page tools"]
+    assert.deepEqual(wanted.filter((w) => !p.includes(w)), [], `${t}: prompt misses these`)
+    assert.deepEqual(forbidden.filter((f) => p.includes(f)), [], `${t}: prompt holds these`)
+    assert.doesNotMatch(p, /crouton-leak-canary-|answers\/|Work only in this checkout/)
+    assert.throws(() => promptFor(t), /team/)
+  }
+  assert.ok(promptFor('layout-reception', { team: 'x' }).includes('768 pixels wide'))
+  assert.ok(!promptFor('layout-visitor', { team: 'x' }).includes('768'))
+})
+
+// covers: T3
+test('piArgsFor: every layout task gets only the site tools', () => {
+  for (const t of LAYOUT_IDS) assert.deepEqual(piArgsFor(t), ['--tools', 'site_*'], t)
+})
+
+// covers: T3
+test('site command: site tasks answer true with their seed and tools, the others false, an unknown task exits 1', () => {
+  assert.deepEqual(siteInfo('page-edit'), { site: true, seed: 'page-edit.seed.json', tools: 'edit_page,save_page' })
+  for (const t of LAYOUT_IDS) {
+    assert.deepEqual(siteInfo(t), { site: true, seed: `${t}.seed.json`, tools: 'edit_page,save_page,add_layout,list_layout_blocks' })
+    assert.ok(existsSync(join(HERE, 'site', `${t}.seed.json`)), `no seed for ${t}`)
+    const r = cli(['site', '--task', t])
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout, `site=true\nseed=${t}.seed.json\ntools=edit_page,save_page,add_layout,list_layout_blocks\n`)
+  }
+  for (const t of ['reports-only', 'small-crud', 'scaffold', 'leak-selftest']) {
+    const r = cli(['site', '--task', t])
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout, 'site=false\nseed=\ntools=\n', t)
+  }
+  const bad = cli(['site', '--task', 'nope'])
+  assert.equal(bad.status, 1)
+  assert.equal(bad.stdout, '')
+  assert.match(bad.stderr, /unknown task "nope"/)
+})
+
+// covers: T3
+test('matrix: all has the seven golden tasks and no leak-selftest', () => {
+  const ids = buildMatrix({ task: 'all', runs: 1 }).map((e) => e.task)
+  assert.deepEqual(ids, ['reports-only', 'small-crud', 'scaffold', 'page-edit', ...LAYOUT_IDS])
 })
 
 // covers: T3

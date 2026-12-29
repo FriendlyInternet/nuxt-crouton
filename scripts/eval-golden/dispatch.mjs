@@ -12,6 +12,7 @@
 //   node scripts/eval-golden/dispatch.mjs prompt  --task small-crud             → the prompt (stdout)
 //   node scripts/eval-golden/dispatch.mjs prompt  --task page-edit --team pt-…  (page-edit needs the team, #5972)
 //   node scripts/eval-golden/dispatch.mjs pi-args --task page-edit              → pi's tool arguments, one per line
+//   node scripts/eval-golden/dispatch.mjs site    --task layout-staff           → site=… seed=… tools=… (#6018)
 //   node scripts/eval-golden/dispatch.mjs row     --task T --run N --seconds-file F --usage-file U
 //                                                 --model-ran true --model M --candidate C
 //                                                 --pi-version-file V --bridge-version-file B --out row.json
@@ -57,14 +58,14 @@ const SCORED_LATER = '- Your files are scored afterwards by a separate job; noth
 
 /**
  * The prompt pi gets on stdin: the task's promptSummary plus the rules of this run.
- * `page-edit` (#5972) needs `team` (the test site's random team slug) and has no checkout or CLI rules:
- * its model has only the site's page tools.
+ * A site task (`page-edit` #5972, the layout tasks #6018) needs `team` (the test site's random team slug)
+ * and has no checkout or CLI rules: its model has only the site's page tools.
  */
 export function promptFor(taskId, { team } = {}) {
   const task = getTask(taskId)
   if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
-  if (task.id === 'page-edit') {
-    if (!team || typeof team !== 'string') throw new Error('page-edit needs --team <the test site\'s team slug>')
+  if (task.site) {
+    if (!team || typeof team !== 'string') throw new Error(`${task.id} needs --team <the test site's team slug>`)
     return [
       `# Golden task: ${task.id}`,
       '',
@@ -98,13 +99,28 @@ export function promptFor(taskId, { team } = {}) {
 }
 
 /**
- * pi's tool arguments for a task (#5972): `page-edit` gets only the site's page tools (pi-mcp-adapter
+ * pi's tool arguments for a task (#5972): a site task gets only the site's page tools (pi-mcp-adapter
  * names them `site_<tool>`) and no skills; every other task keeps the repo's skills and pi's own tools.
  */
 export function piArgsFor(taskId) {
   const task = getTask(taskId)
   if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
-  return task.id === 'page-edit' ? ['--tools', 'site_*'] : ['--skill', '.claude/skills']
+  return task.site ? ['--tools', 'site_*'] : ['--skill', '.claude/skills']
+}
+
+const PAGE_TOOLS = ['edit_page', 'save_page']
+const LAYOUT_TOOLS = ['add_layout', 'list_layout_blocks']
+
+/**
+ * What the work job needs to know about a task (#6018): is it a site task, which seed file it uses
+ * (empty otherwise), and which tools the site must list before the model starts. Throws on an unknown task.
+ */
+export function siteInfo(taskId) {
+  const task = getTask(taskId)
+  if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
+  if (!task.site) return { site: false, seed: '', tools: '' }
+  const tools = task.category === 'layout' ? [...PAGE_TOOLS, ...LAYOUT_TOOLS] : PAGE_TOOLS
+  return { site: true, seed: `${task.id}.seed.json`, tools: tools.join(',') }
 }
 
 /** Finds the `usage=` line in raw pi-telemetry output and parses it; null when absent or unparsable. */
@@ -394,6 +410,11 @@ const COMMANDS = {
     process.stdout.write(piArgsFor(a.task).join('\n') + '\n')
     return 0
   },
+  site(a) {
+    const s = siteInfo(a.task)
+    process.stdout.write(`site=${s.site}\nseed=${s.seed}\ntools=${s.tools}\n`)
+    return 0
+  },
   row(a) {
     const rec = rowRecord({
       task: a.task, run: a.run,
@@ -439,7 +460,7 @@ export function main(argv, env = process.env) {
   const [cmd, ...rest] = argv
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, cmd) ? COMMANDS[cmd] : null
   if (!run) {
-    console.error('usage: dispatch.mjs <matrix|prompt|pi-args|row|prepare|score|summary> [options]')
+    console.error('usage: dispatch.mjs <matrix|prompt|pi-args|site|row|prepare|score|summary> [options]')
     return 1
   }
   return run(parseArgs(rest), env)

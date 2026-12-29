@@ -169,7 +169,12 @@ test('the stash step lays the scripts out so scrub-upload.mjs runs from the stas
   const stashed = join(temp, 'eg', 'scripts', 'eval-golden', 'scrub-upload.mjs')
   assert.ok(existsSync(stashed), 'scrub-upload.mjs not stashed at eg/scripts/eval-golden/')
   assert.ok(existsSync(join(temp, 'eg', 'scripts', 'pi-session-redact.mjs')), 'pi-session-redact.mjs not stashed at eg/scripts/')
-  for (const f of ['dispatch.mjs', 'tasks.mjs', 'bridge-pin.mjs', 'pins.json', 'site-sign-in.mjs', 'site-export.mjs', 'page-edit.seed.json']) assert.ok(existsSync(join(temp, 'eg', f)), `${f} not stashed flat`)
+  for (const f of ['dispatch.mjs', 'tasks.mjs', 'bridge-pin.mjs', 'pins.json', 'site-sign-in.mjs', 'site-export.mjs', 'page-edit.seed.json',
+    'layout-visitor.seed.json', 'layout-staff.seed.json', 'layout-reception.seed.json']) assert.ok(existsSync(join(temp, 'eg', f)), `${f} not stashed flat`)
+  // the work job's `site` step runs dispatch.mjs from the stash and names a seed that is there (#6018)
+  const site = spawnSync(process.execPath, ['dispatch.mjs', 'site', '--task', 'layout-staff'], { encoding: 'utf8', cwd: join(temp, 'eg') })
+  assert.equal(site.status, 0, site.stderr)
+  assert.ok(existsSync(join(temp, 'eg', site.stdout.match(/^seed=(.+)$/m)[1])), 'the seed the site step names is not in the stash')
   // site-export.mjs runs from the stash: its ./site-sign-in.mjs import resolves there (#5972)
   const se = spawnSync(process.execPath, [join(temp, 'eg', 'site-export.mjs'), '--site-file', join(temp, 'none.json'), '--out', join(temp, 'p.json')], { encoding: 'utf8' })
   assert.equal(se.status, 0, se.stderr)

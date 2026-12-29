@@ -1,0 +1,32 @@
+crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c
+{
+  "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+  "pages": [
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "book-a-room",
+      "title": "Book a room",
+      "change": true,
+      "layout": true,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "Book a room" },
+        { "type": "paragraph", "text": "Here visitors book a room at one of our locations." }
+      ],
+      "needs": [
+        { "name": "no block to pick a location", "anyOf": ["bookings-locations", "bookings-calendar", "bookings-create", "bookings-map"], "calendarOnlyCanBook": true },
+        { "name": "no block that shows when it is free", "anyOf": ["bookings-calendar", "bookings-calendar-only", "bookings-create"] },
+        { "name": "no block to make a booking", "anyOf": ["bookings-create", "bookings-calendar"], "calendarOnlyCanBook": true }
+      ]
+    },
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "about",
+      "title": "About",
+      "change": false,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "About us" },
+        { "type": "paragraph", "text": "We rent out meeting rooms in three locations." }
+      ]
+    }
+  ]
+}

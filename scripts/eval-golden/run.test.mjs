@@ -101,3 +101,16 @@ test('page-edit with a seed-equal export → exit 1, FAIL page about unchanged; 
   assert.equal(none.status, 1)
   assert.match(none.stdout, /FAIL — missing input: ctx\.pagesPath/)
 })
+
+// ── layout tasks (#6018): the same flags reach the layout check through the real CLI ──
+// covers: T5
+test('layout-reception with a seed export (no model) → exit 1, FAIL page reception: no layout', () => {
+  const keyRel = 'scripts/eval-golden/answers/layout-reception.json'
+  const text = readFileSync(join(ROOT, keyRel), 'utf8')
+  const key = JSON.parse(text.slice(text.indexOf('\n') + 1))
+  const p = join(tmp, 'pages-reception-seed.json')
+  writeFileSync(p, JSON.stringify({ toolCalls: null, pages: key.pages.map((k) => ({ slug: k.slug, title: k.title, unsavedAtEnd: false, blocks: k.seedBlocks })) }))
+  const r = spawnSync(process.execPath, ['scripts/eval-golden/run.mjs', '--task', 'layout-reception', '--dry-run', '--pages-path', p, '--expected-path', keyRel], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^golden-layout-reception: FAIL — page reception: no layout$/m)
+})

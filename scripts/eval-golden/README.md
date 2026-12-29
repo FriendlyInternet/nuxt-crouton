@@ -14,6 +14,9 @@ throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 | `small-crud` | small-crud | add a `notes` field to the fixture's `items` collection, regenerate, keep the e2e smoke green | the fixture's Playwright JSON report has 0 failed / ≥1 passed spec, and, under `--fixture-dir`, `notes` is in `schemas/items.json`, in `mainItemsColumns` (useMainItems.ts) and in a `UFormField name="notes"` (_Form.vue) |
 | `scaffold` | scaffold | `crouton init golden-scaffold --out /tmp/golden-scaffold` — judged on files only, no build | the scaffold dir has `package.json` + `crouton.config.js` + `nuxt.config.ts` |
 | `page-edit` | page-edit | change three pages on a fresh test site through its page tools only (see **The page-edit task**) | the exported pages (`pages.json`) equal the answer key `answers/page-edit.json`; the first difference is the reason |
+| `layout-visitor` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | target page = seed + one layout; the site's layout check (`add_layout` again) has no warnings; only listed blocks; the goal's needs from `answers/<task>.json` |
+| `layout-staff` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | target page = seed + one layout; the site's layout check (`add_layout` again) has no warnings; only listed blocks; the goal's needs from `answers/<task>.json` |
+| `layout-reception` | layout | build one page from the site's existing blocks for a goal (see **The layout tasks**) | as above, plus the list and the form side by side and always visible at 768 px |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -65,7 +68,7 @@ per run expected; the first run measures it).
 
 | input | values | default |
 |---|---|---|
-| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `layout-visitor`, `layout-staff`, `layout-reception`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
 | `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
@@ -223,8 +226,11 @@ Job 1 of the test set: "change these pages exactly like this", through the page 
   only the site's page tools, no shell, no files. The prompt (`dispatch.mjs prompt --task
   page-edit --team <slug>`) names the run's random team and four instructions, no tool names.
 - **The export.** `site-export.mjs` (always, after the model) calls `save_page` then
-  `read_page` for each seeded page and `list_pages` for the site, by team id, and writes
-  `site-out/pages.json`:
+  `read_page` for each seeded page and `list_pages` for the site, by team id, then, only for a
+  layout block on a seeded page, `add_layout` once more with the same tree (recorded as
+  `check: { refused?, error?, warnings, notes }`) and `list_layout_blocks` (recorded as
+  `siteBlocks`); a layout block keeps `attrs: { layout, height }`; a page-edit export is
+  unchanged. It writes `site-out/pages.json`:
 
   ```json
   { "toolCalls": 4,
@@ -258,6 +264,58 @@ node scripts/eval-golden/run.mjs --task page-edit --dry-run --pages-path site-ou
 
 Starting the fixture adds `fixtures/with-page-tools/.data` to the root `.gitignore`; do not
 commit that line.
+
+### The layout tasks (#6018)
+
+Job 2 of the test set: "here is what the page is for, build it from the blocks this site already
+has". No code, no new blocks. Same footing as `page-edit`: a fresh site per run, only the site's
+page tools (`--tools 'site_*'`), a run where the model did nothing is a FAIL.
+
+- **The goals** (`tasks.mjs LAYOUT_TASKS`, the prompt text; the needs live only in the answer keys):
+  - `layout-visitor` → page "Book a room" (`book-a-room`): a visitor picks a location, sees when it is free, and books.
+  - `layout-staff` → page "Bookings overview" (`bookings-overview`): staff see the bookings as a list and as a chart, and can filter by location.
+  - `layout-reception` → page "Reception" (`reception`): the desk sees the bookings and makes a new one, side by side on a tablet that is 768 px wide; both always visible, never behind a button.
+- **The seeds** (`site/<task>.seed.json`): the target page (a heading and one sentence) and a
+  bystander page "About" that must stay as it is.
+- **The site-task switch.** `dispatch.mjs site --task T` prints `site=true|false`,
+  `seed=<task>.seed.json` and `tools=` (what the site must list: `edit_page,save_page`, plus
+  `add_layout,list_layout_blocks` for a layout task). The work job sets these once, right after the
+  stash, and every site step tests `steps.task.outputs.site == 'true'`.
+- **The prompt** gives the team, the page title, the goal, and four rules in plain words: use only
+  blocks this site already offers · use at least two different blocks · put one layout on that page,
+  as its last block · save the page. No tool names, no block ids, no example tree.
+- **The export** keeps the layout block's tree and asks the site's own check about it (see **The
+  export** above). The extra block that check adds is never in the export (the pages were read before).
+
+  ```json
+  { "type": "paneBlock", "text": "",
+    "attrs": { "layout": { "root": { "type": "split", "direction": "horizontal", "children": [
+                 { "type": "leaf", "blockId": "bookings-list" }, { "type": "leaf", "blockId": "bookings-create" }] } },
+               "height": 480 },
+    "check": { "warnings": [], "notes": ["at 375px these go below each other: Bookings list / New booking"] } }
+  ```
+
+- **The score**, first reason wins: as `page-edit` up to `pages differ` and `page about was changed`
+  → `page <slug>: no layout` / `<n> layouts, expected one` / `the text was changed` (the target must
+  be exactly its seed blocks then one layout block) → `page <slug> was not saved` → `the layout is
+  empty` → `the layout check did not run` (no `check`, a refused or failed check, no `siteBlocks`)
+  → `unknown block <id>` → `the page would ignore: <first warning>` → `block <id> is placed twice`
+  (same block, same `source`, same `config`) → `only one block` (`stats` does not count) → the
+  first need not met → PASS `layout meets every need`. The blocks are read from the main `root`
+  only (leaves, splits, nested layouts); a name only in `buttons` or a breakpoint root is not a block.
+- **The needs** (`answers/<task>.json`, `needs: [{ name, anyOf, calendarOnlyCanBook? }]`): visitor —
+  a block to pick a location, one that shows when it is free, one to make a booking; staff — a list
+  of bookings, a chart, a way to filter by location; reception — a list of bookings and a form. "A
+  calendar-only that can book" is `bookings-calendar-only` whose `dateTap` is not `none` (and not
+  `list` without a `bookings-list`).
+- **Reception's side-by-side rule** (`sideBySide` in its key): some list leaf and some form leaf
+  (1) are in no `buttons` / `collapsed` list at any level, (2) have a `horizontal` nearest common
+  split, (3) that split's smallest width is at most 744 px (768 − 2 × 12 px gaps; a leaf = its
+  `minWidth` from `siteBlocks`, horizontal = the sum, vertical = the largest, nested = its root) and
+  no `at 768px` note puts the two names in different ` / ` groups. A 768 note about other blocks
+  never fails it. Known gap: a squeezed row inside an outer row that itself stacks can slip through.
+- **Not scored here:** how the page looks, and whether a block shows data. Notes at other widths
+  never fail a row; they stay in the export for the pictures step.
 
 **Known difference from the Claude app:** with directly declared tools pi does not pass the
 connector's own instructions (the server's `instructions` text) to the model, so the model

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, getTask, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, getTask, hiddenNames, layoutBlocks, minWidthOf, parseStackNote, LAYOUT_TASKS, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -60,12 +60,14 @@ function fixtureCopy({ schema = false, columns = false, form = false } = {}) {
   return dir
 }
 
-test('exactly 4 golden tasks, one per category, plus the leak self-test', () => {
-  assert.equal(GOLDEN_TASKS.length, 5)
+test('exactly 7 golden tasks (three in the layout category), plus the leak self-test', () => {
+  assert.equal(GOLDEN_TASKS.length, 8)
   const golden = GOLDEN_TASKS.filter((t) => t.inAll !== false)
-  assert.equal(golden.length, 4)
+  assert.equal(golden.length, 7)
   const categories = new Set(golden.map((t) => t.category))
-  assert.deepEqual([...categories].sort(), ['page-edit', 'reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual([...categories].sort(), ['layout', 'page-edit', 'reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual(golden.filter((t) => t.category === 'layout').map((t) => t.id), ['layout-visitor', 'layout-staff', 'layout-reception'])
+  assert.deepEqual(GOLDEN_TASKS.filter((t) => t.site).map((t) => t.id), ['page-edit', 'layout-visitor', 'layout-staff', 'layout-reception'])
   assert.deepEqual(GOLDEN_TASKS.filter((t) => t.inAll === false).map((t) => t.id), ['leak-selftest'])
 })
 
@@ -379,4 +381,312 @@ test('page-edit: a long block is cut to 60 characters in the reason', () => {
   const r = pageEdit(exp)
   assert.equal(r.ok, false)
   assert.ok(r.reason.includes(`got "${'x'.repeat(57)}..."`), r.reason)
+})
+
+// ── layout tasks (#6018) ──
+// The site's 11 layout blocks as list_layout_blocks names them (packages/crouton-bookings + crouton-layout app.config).
+const SITE_BLOCKS = [
+  { id: 'bookings-calendar', name: 'Calendar', minWidth: 520 },
+  { id: 'bookings-calendar-only', name: 'Calendar (only)', minWidth: 460 },
+  { id: 'bookings-list', name: 'Bookings list', minWidth: 300 },
+  { id: 'bookings-locations', name: 'Locations', minWidth: 220 },
+  { id: 'bookings-filters', name: 'Options', minWidth: 40 },
+  { id: 'bookings-create', name: 'New booking', minWidth: 300 },
+  { id: 'bookings-map', name: 'Map', minWidth: 260 },
+  { id: 'bookings-chart', name: 'Bookings chart', minWidth: 280 },
+  { id: 'collection-list', name: 'List', minWidth: 0 },
+  { id: 'entity-form', name: 'Form', minWidth: 0 },
+  { id: 'stats', name: 'Stats', minWidth: 0 },
+]
+const LAYOUT_IDS = ['layout-visitor', 'layout-staff', 'layout-reception']
+const layoutKeyPath = (task) => join(ROOT, `scripts/eval-golden/answers/${task}.json`)
+const layoutKey = (task) => { const t = readFileSync(layoutKeyPath(task), 'utf8'); return JSON.parse(t.slice(t.indexOf('\n') + 1)) }
+const targetSlug = (task) => LAYOUT_TASKS[task].slug
+const lf = (b) => (typeof b === 'string' ? { type: 'leaf', blockId: b } : { type: 'leaf', ...b })
+const node = (x) => (typeof x === 'string' || !x.type ? lf(x) : x)
+const H = (...c) => ({ type: 'split', direction: 'horizontal', children: c.map(node) })
+const V = (...c) => ({ type: 'split', direction: 'vertical', children: c.map(node) })
+const nested = (root) => ({ type: 'nested', layout: { root } })
+const NOTE_375 = 'at 375px these go below each other: Bookings list / New booking'
+/** A minimal layout per task that meets every need. */
+const PASS = {
+  'layout-visitor': () => ({ root: H('bookings-create', 'bookings-map') }),
+  'layout-staff': () => ({ root: V(H('bookings-locations', 'bookings-list'), 'bookings-chart') }),
+  'layout-reception': () => ({ root: H('bookings-list', 'bookings-create') }),
+}
+
+/** The export site-export.mjs writes for a target page of seed + one layout block (layout null = none). */
+function layoutExport(task, layout, { check = { warnings: [], notes: [] }, siteBlocks = SITE_BLOCKS, unsaved = false, toolCalls = 6 } = {}) {
+  const pages = layoutKey(task).pages.map((p) => {
+    const blocks = structuredClone(p.seedBlocks)
+    if (p.layout && layout !== null) blocks.push({ type: 'paneBlock', text: '', attrs: { layout, height: 480 }, check: structuredClone(check) })
+    return { slug: p.slug, title: p.title, unsavedAtEnd: p.layout ? unsaved : false, blocks }
+  })
+  return { toolCalls, pages, siteBlocks }
+}
+const target = (task, exp) => exp.pages.find((p) => p.slug === targetSlug(task))
+const pane = (task, exp) => target(task, exp).blocks.find((b) => b.type === 'paneBlock')
+const runLayout = (task, exp) => getTask(task).check({ pagesPath: writeJson('layout', exp), expectedPath: layoutKeyPath(task) })
+const layoutPasses = (task, exp) => assert.deepEqual(runLayout(task, exp), { ok: true, reason: 'layout meets every need' })
+const layoutFails = (task, exp, reason) => {
+  const r = runLayout(task, exp)
+  assert.equal(r.ok, false, `${task}: expected FAIL "${reason}"`)
+  assert.equal(r.reason, reason)
+}
+
+// covers: T1
+test('layout keys: marker on line 1 and in every page, a target page with needs and a bystander, slugs match the prompt', () => {
+  for (const task of LAYOUT_IDS) {
+    const text = readFileSync(layoutKeyPath(task), 'utf8')
+    const marker = text.split('\n')[0]
+    assert.match(marker, /^crouton-leak-canary-[0-9a-f]{40}$/)
+    const key = layoutKey(task)
+    for (const p of key.pages) assert.equal(p.marker, marker)
+    const t = key.pages.filter((p) => p.layout)
+    assert.equal(t.length, 1)
+    assert.equal(t[0].slug, LAYOUT_TASKS[task].slug)
+    assert.equal(t[0].title, LAYOUT_TASKS[task].title)
+    assert.ok(t[0].change && t[0].needs.length >= 2)
+    assert.ok(key.pages.some((p) => p.change === false), `${task} has no bystander`)
+    for (const n of t[0].needs) for (const id of n.anyOf) assert.ok(SITE_BLOCKS.some((b) => b.id === id), `${task}: ${id} is no site block`)
+  }
+})
+
+// covers: T1
+test('layout seeds equal the answer keys\' seed blocks (same pages, same order)', () => {
+  for (const task of LAYOUT_IDS) {
+    const seed = JSON.parse(readFileSync(join(ROOT, `scripts/eval-golden/site/${task}.seed.json`), 'utf8'))
+    assert.deepEqual(seed.map((p) => p.slug), layoutKey(task).pages.map((p) => p.slug))
+    for (const p of layoutKey(task).pages) {
+      const md = seed.find((s) => s.slug === p.slug).markdown
+      assert.equal(md, `# ${p.seedBlocks[0].text}\n\n${p.seedBlocks[1].text}`)
+    }
+  }
+})
+
+for (const task of LAYOUT_IDS) {
+  const slug = targetSlug(task)
+  // covers: T1
+  test(`${task}: the minimal layout passes; the same with extra blocks still passes; toolCalls null passes`, () => {
+    layoutPasses(task, layoutExport(task, PASS[task]()))
+    layoutPasses(task, layoutExport(task, { root: V(PASS[task]().root, H('stats', 'bookings-filters')) }))
+    layoutPasses(task, layoutExport(task, PASS[task](), { toolCalls: null }))
+  })
+
+  // covers: T1
+  test(`${task}: inputs — no export file, an export error, no page-tool call, other pages`, () => {
+    const t = getTask(task)
+    assert.match(t.check({ pagesPath: join(tmp, 'none.json'), expectedPath: layoutKeyPath(task) }).reason, /^no page export at /)
+    layoutFails(task, { error: 'sign-in: x' }, 'site export failed: sign-in: x')
+    layoutFails(task, layoutExport(task, PASS[task](), { toolCalls: 0 }), 'model made no page-tool call')
+    const extra = layoutExport(task, PASS[task]())
+    extra.pages.push({ slug: 'menu', title: 'Menu', extra: true })
+    assert.match(runLayout(task, extra).reason, /^pages differ: /)
+  })
+
+  // covers: T1
+  test(`${task}: the bystander changed, or the needs met only on the bystander → page about was changed`, () => {
+    const exp = layoutExport(task, PASS[task]())
+    exp.pages.find((p) => p.slug === 'about').blocks[1].text = 'Other text.'
+    layoutFails(task, exp, 'page about was changed')
+    const only = layoutExport(task, null)
+    only.pages.find((p) => p.slug === 'about').blocks.push(structuredClone(pane(task, layoutExport(task, PASS[task]()))))
+    layoutFails(task, only, 'page about was changed')
+  })
+
+  // covers: T1
+  test(`${task}: no layout, two layouts, the text changed`, () => {
+    layoutFails(task, layoutExport(task, null), `page ${slug}: no layout`)
+    const two = layoutExport(task, PASS[task]())
+    target(task, two).blocks.push(structuredClone(pane(task, two)))
+    layoutFails(task, two, `page ${slug}: 2 layouts, expected one`)
+    const text = layoutExport(task, PASS[task]())
+    target(task, text).blocks[1].text = 'Something else.'
+    layoutFails(task, text, `page ${slug}: the text was changed`)
+    const after = layoutExport(task, PASS[task]())
+    target(task, after).blocks.push({ type: 'paragraph', text: 'After the layout.' })
+    layoutFails(task, after, `page ${slug}: the text was changed`)
+    const before = layoutExport(task, PASS[task]())
+    target(task, before).blocks.splice(2, 0, { type: 'paragraph', text: 'Before the layout.' })
+    layoutFails(task, before, `page ${slug}: the text was changed`)
+  })
+
+  // covers: T1
+  test(`${task}: not saved, an empty layout, the check did not run`, () => {
+    layoutFails(task, layoutExport(task, PASS[task](), { unsaved: true }), `page ${slug} was not saved`)
+    const empty = layoutExport(task, PASS[task]())
+    delete pane(task, empty).attrs.layout
+    layoutFails(task, empty, `page ${slug}: the layout is empty`)
+    const ran = `page ${slug}: the layout check did not run`
+    const noCheck = layoutExport(task, PASS[task]())
+    delete pane(task, noCheck).check
+    layoutFails(task, noCheck, ran)
+    layoutFails(task, layoutExport(task, PASS[task](), { check: { error: 'add_layout: HTTP 500', warnings: [], notes: [] } }), ran)
+    layoutFails(task, layoutExport(task, PASS[task](), { check: { refused: 'layout refused: bad', warnings: [], notes: [] } }), ran)
+    layoutFails(task, layoutExport(task, PASS[task](), { check: { notes: [] } }), ran)
+    layoutFails(task, layoutExport(task, PASS[task](), { siteBlocks: [] }), ran)
+    const noSite = layoutExport(task, PASS[task]())
+    delete noSite.siteBlocks
+    layoutFails(task, noSite, ran)
+  })
+
+  // covers: T1
+  test(`${task}: an unknown block, a warning, a block placed twice, only one block`, () => {
+    layoutFails(task, layoutExport(task, { root: H(PASS[task]().root, 'my-own-block') }), `page ${slug}: unknown block my-own-block`)
+    const warn = 'Map is not in this layout — the page ignores it'
+    layoutFails(task, layoutExport(task, PASS[task](), { check: { warnings: [warn, 'second'], notes: [] } }), `page ${slug}: the page would ignore: ${warn}`)
+    const first = layoutBlocks(PASS[task]())[0].blockId
+    layoutFails(task, layoutExport(task, { root: H(PASS[task]().root, first) }), `page ${slug}: block ${first} is placed twice`)
+    layoutFails(task, layoutExport(task, { root: lf(first) }), `page ${slug}: only one block`)
+  })
+}
+
+/**
+ * Each alternative of each need: `filler` meets the needs before it but not this one, so filler alone
+ * fails with this need's name, and filler + the alternative gets past it.
+ */
+const NEED_CASES = {
+  'layout-visitor': [
+    { filler: ['collection-list', 'entity-form'], alts: ['bookings-locations', 'bookings-calendar', 'bookings-create', 'bookings-map', 'bookings-calendar-only'] },
+    { filler: ['bookings-map', 'collection-list'], alts: ['bookings-calendar', 'bookings-calendar-only', 'bookings-create'] },
+    { filler: ['bookings-map', { blockId: 'bookings-calendar-only', config: { dateTap: 'none' } }], alts: ['bookings-create', 'bookings-calendar', 'bookings-calendar-only'] },
+  ],
+  'layout-staff': [
+    { filler: ['bookings-chart', 'collection-list'], alts: ['bookings-list', 'bookings-calendar'] },
+    { filler: ['bookings-list', 'collection-list'], alts: ['bookings-chart'] },
+    { filler: ['bookings-list', 'bookings-chart'], alts: ['bookings-locations', 'bookings-calendar', 'bookings-map'] },
+  ],
+  'layout-reception': [
+    { filler: ['bookings-create', 'collection-list'], alts: ['bookings-list'] },
+    { filler: ['bookings-list', 'collection-list'], alts: ['bookings-create'] },
+  ],
+}
+
+for (const task of LAYOUT_IDS) {
+  // covers: T1
+  test(`${task}: every need fails by its name, and each of its alternatives meets it`, () => {
+    const needs = layoutKey(task).pages.find((p) => p.layout).needs
+    assert.equal(needs.length, NEED_CASES[task].length)
+    needs.forEach((need, i) => {
+      const { filler, alts } = NEED_CASES[task][i]
+      const expected = `page ${targetSlug(task)}: ${need.name}`
+      layoutFails(task, layoutExport(task, { root: H(...filler) }), expected)
+      const wanted = new Set([...need.anyOf, ...(need.calendarOnlyCanBook ? ['bookings-calendar-only'] : [])])
+      assert.deepEqual(new Set(alts), wanted, `${task}: the cases do not cover every alternative of "${need.name}"`)
+      for (const alt of alts) {
+        const r = runLayout(task, layoutExport(task, { root: H(...filler, alt) }))
+        assert.notEqual(r.reason, expected, `${task}: ${alt} does not meet "${need.name}"`)
+      }
+    })
+  })
+}
+
+// covers: T1
+test('layout-visitor: create + map passes; create alone and create + stats fail as only one block', () => {
+  layoutPasses('layout-visitor', layoutExport('layout-visitor', { root: H('bookings-create', 'bookings-map') }))
+  layoutFails('layout-visitor', layoutExport('layout-visitor', { root: lf('bookings-create') }), 'page book-a-room: only one block')
+  layoutFails('layout-visitor', layoutExport('layout-visitor', { root: H('bookings-create', 'stats') }), 'page book-a-room: only one block')
+})
+
+// covers: T1
+test('layout-visitor: calendar-only dateTap none + locations fails to book; calendar-only (default) + list passes; list mode needs a list', () => {
+  const none = { blockId: 'bookings-calendar-only', config: { dateTap: 'none' } }
+  layoutFails('layout-visitor', layoutExport('layout-visitor', { root: H(none, 'bookings-locations') }), 'page book-a-room: no block to make a booking')
+  layoutPasses('layout-visitor', layoutExport('layout-visitor', { root: H('bookings-calendar-only', 'bookings-list') }))
+  const list = { blockId: 'bookings-calendar-only', config: { dateTap: 'list' } }
+  layoutFails('layout-visitor', layoutExport('layout-visitor', { root: H(list, 'bookings-locations') }), 'page book-a-room: no block to make a booking')
+  layoutPasses('layout-visitor', layoutExport('layout-visitor', { root: H(list, 'bookings-list') }))
+  layoutPasses('layout-visitor', layoutExport('layout-visitor', { root: H({ blockId: 'bookings-calendar-only', config: { dateTap: 'whatever' } }, 'bookings-map') }))
+})
+
+// covers: T1
+test('layout: a block in a nested layout counts; one only in buttons or only in a breakpoint root does not', () => {
+  layoutPasses('layout-visitor', layoutExport('layout-visitor', { root: H('bookings-create', nested(V('bookings-map'))) }))
+  layoutFails('layout-visitor', layoutExport('layout-visitor', { root: lf('bookings-create'), buttons: ['bookings-map'] }), 'page book-a-room: only one block')
+  layoutFails('layout-visitor', layoutExport('layout-visitor', { root: lf('bookings-create'), breakpoints: [{ minWidth: 0, root: H('bookings-create', 'bookings-map') }] }), 'page book-a-room: only one block')
+})
+
+// covers: T1
+test('layout: two charts with different config pass, with the same config fail as placed twice', () => {
+  const base = (a, b) => ({ root: V(H('bookings-locations', 'bookings-list'), H({ blockId: 'bookings-chart', config: a }, { blockId: 'bookings-chart', config: b })) })
+  layoutPasses('layout-staff', layoutExport('layout-staff', base({ preset: 'week' }, { preset: 'month' })))
+  layoutFails('layout-staff', layoutExport('layout-staff', base({ preset: 'week' }, { preset: 'week' })), 'page bookings-overview: block bookings-chart is placed twice')
+  // missing config = {}
+  layoutFails('layout-staff', layoutExport('layout-staff', base({}, undefined)), 'page bookings-overview: block bookings-chart is placed twice')
+})
+
+// covers: T1
+test('layout: two lists with sources bookings#mine / bookings#team pass; the same source and config fail', () => {
+  const two = (s1, s2) => ({ root: V(H({ blockId: 'bookings-list', source: s1 }, { blockId: 'bookings-list', source: s2 }), H('bookings-chart', 'bookings-map')) })
+  layoutPasses('layout-staff', layoutExport('layout-staff', two('bookings#mine', 'bookings#team')))
+  layoutFails('layout-staff', layoutExport('layout-staff', two('bookings#mine', 'bookings#mine')), 'page bookings-overview: block bookings-list is placed twice')
+})
+
+// ── layout-reception: the side-by-side rule, with the notes measured on the real check (#6018) ──
+const reception = (layout, notes = []) => layoutExport('layout-reception', layout, { check: { warnings: [], notes } })
+// covers: T1
+test('layout-reception: list + form in a row (only a 375 note) passes; the same in a column is not side by side', () => {
+  layoutPasses('layout-reception', reception({ root: H('bookings-list', 'bookings-create') }, [NOTE_375]))
+  layoutFails('layout-reception', reception({ root: V('bookings-list', 'bookings-create') }), 'page reception: the list and the form are not side by side')
+})
+
+// covers: T1
+test('layout-reception: locations + list + form in one row with the 768 note goes below each other', () => {
+  layoutFails('layout-reception', reception({ root: H('bookings-locations', 'bookings-list', 'bookings-create') }, ['at 768px these go below each other: Locations / Bookings list / New booking']),
+    'page reception: the list and the form go below each other at 768 px')
+})
+
+// covers: T1
+test('layout-reception: a 768 note about another row never fails it; a note grouping list + form together passes', () => {
+  layoutPasses('layout-reception', reception({ root: V(H('bookings-list', 'bookings-create'), H('bookings-locations', 'bookings-map', 'bookings-chart')) },
+    ['at 768px these go below each other: Locations / Map / Bookings chart', 'at 375px these go below each other: Bookings list / New booking']))
+  layoutPasses('layout-reception', reception({ root: H(H('bookings-list', 'bookings-create'), 'bookings-chart') }, ['at 768px these go below each other: Bookings list + New booking / Bookings chart']))
+  // the same pair split across groups by a 768 note fails even though it fits by width
+  layoutFails('layout-reception', reception({ root: H('bookings-list', 'bookings-create') }, ['at 768px these go below each other: Bookings list / New booking']),
+    'page reception: the list and the form go below each other at 768 px')
+})
+
+// covers: T1
+test('layout-reception: the form behind a button or folded (by id or block id, at any level) fails', () => {
+  const behind = 'page reception: the list or the form is behind a button'
+  const row = () => H('bookings-list', { blockId: 'bookings-create', id: 'f1' })
+  layoutFails('layout-reception', reception({ root: row(), buttons: ['f1'] }), behind)
+  layoutFails('layout-reception', reception({ root: row(), collapsed: ['bookings-create'] }), behind)
+  layoutFails('layout-reception', reception({ root: row(), breakpoints: [{ minWidth: 768, buttons: ['bookings-list'] }] }), behind)
+  layoutFails('layout-reception', reception({ root: row(), breakpoints: [{ minWidth: 0, collapsed: ['f1'] }] }), behind)
+})
+
+// covers: T1
+test('layout-reception: a pair wider than 744 px fails without any note; another pair that passes is enough', () => {
+  layoutFails('layout-reception', reception({ root: H('bookings-list', nested(H('bookings-create', 'bookings-calendar'))) }),
+    'page reception: the list and the form go below each other at 768 px')
+  // one list folded away, a second list beside the form: some pair passes
+  layoutPasses('layout-reception', reception({ root: V(H({ blockId: 'bookings-list', id: 'l2', source: 'bookings#team' }, 'bookings-create'), { type: 'leaf', blockId: 'bookings-list', id: 'l1' }), buttons: ['l1'] }))
+})
+
+// covers: T1
+test('layoutBlocks: leaves of the main root (through splits and nested layouts) with id/source/config; no breakpoint roots, no button names', () => {
+  const layout = {
+    root: H({ blockId: 'a', id: 'pa', source: 's#x', config: { k: 1 } }, nested(V('b', nested(lf('c'))))),
+    buttons: ['z'],
+    collapsed: ['y'],
+    breakpoints: [{ minWidth: 0, root: lf('w') }],
+  }
+  assert.deepEqual(layoutBlocks(layout), [{ blockId: 'a', id: 'pa', source: 's#x', config: { k: 1 } }, { blockId: 'b' }, { blockId: 'c' }])
+  assert.deepEqual(layoutBlocks(undefined), [])
+  assert.deepEqual(layoutBlocks({}), [])
+})
+
+// covers: T1
+test('hiddenNames, parseStackNote and minWidthOf', () => {
+  const layout = { root: H('a', nested(lf('b'))), buttons: ['x'], breakpoints: [{ minWidth: 768, collapsed: ['y'], root: H('a', { type: 'nested', layout: { root: lf('c'), buttons: ['n'] } }) }] }
+  layout.root.children[1].layout.collapsed = ['m']
+  assert.deepEqual([...hiddenNames(layout)].sort(), ['m', 'n', 'x', 'y'])
+  assert.deepEqual(parseStackNote('at 768px these go below each other: A / B + C'), { width: 768, groups: [['A'], ['B', 'C']] })
+  assert.equal(parseStackNote('something else'), null)
+  const w = new Map([['a', 300], ['b', 200], ['c', 100]])
+  assert.equal(minWidthOf(H('a', V('b', 'c')), w), 500)
+  assert.equal(minWidthOf(V('a', H('b', 'c')), w), 300)
+  assert.equal(minWidthOf(nested(H('a', 'b')), w), 500)
+  assert.equal(minWidthOf(lf('unknown'), w), 0)
 })
