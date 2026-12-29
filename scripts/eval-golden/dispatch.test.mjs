@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildMatrix, formatTokens, prepareScoreFixture, promptFor, rowRecord, scoreRow, summarize, NOT_REPORTED,
+  buildMatrix, formatTokens, piArgsFor, prepareScoreFixture, promptFor, rowRecord, scoreRow, summarize, NOT_REPORTED,
 } from './dispatch.mjs'
+import { PAGE_EDIT, getTask } from './tasks.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..')
@@ -18,6 +19,14 @@ const RUN = join(HERE, 'run.mjs')
 const tmp = () => mkdtempSync(join(tmpdir(), 'eval-golden-dispatch-'))
 const cli = (args, opts = {}) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...opts })
 const write = (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s) }
+const PAGE_EDIT_KEY = join(HERE, 'answers', 'page-edit.json')
+/** The answer key (line 1, the marker, dropped). */
+const pageEditKey = () => { const t = readFileSync(PAGE_EDIT_KEY, 'utf8'); return JSON.parse(t.slice(t.indexOf('\n') + 1)) }
+/** What site-export.mjs writes when nobody touched the seeded site. */
+const seedExport = () => ({
+  toolCalls: null,
+  pages: pageEditKey().pages.map((p) => ({ slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: p.seedBlocks })),
+})
 
 /** Every file under dir → its bytes, keyed by relative path. */
 function snapshot(dir) {
@@ -37,6 +46,7 @@ function snapshot(dir) {
 test('matrix: task=all, runs=1 gives one row per task', () => {
   assert.deepEqual(buildMatrix({ task: 'all', runs: '1' }), [
     { task: 'reports-only', run: 1 }, { task: 'small-crud', run: 1 }, { task: 'scaffold', run: 1 },
+    { task: 'page-edit', run: 1 },
   ])
 })
 
@@ -51,8 +61,8 @@ test('matrix CLI prints a strategy matrix and a count for $GITHUB_OUTPUT', () =>
   const r = cli(['matrix', '--task', 'all', '--runs', '2'])
   assert.equal(r.status, 0, r.stderr)
   const m = JSON.parse(r.stdout.match(/^matrix=(.*)$/m)[1])
-  assert.equal(m.include.length, 6)
-  assert.match(r.stdout, /^count=6$/m)
+  assert.equal(m.include.length, 8)
+  assert.match(r.stdout, /^count=8$/m)
 })
 
 // T2
@@ -145,19 +155,23 @@ test('skip_model: untouched artifacts score FAIL on every task and the summary i
     'reports-only': { upload: join(dir, 'up-reports'), args: (u) => ['--report-path', join(u, 'golden-reports-only.md')] },
     'small-crud': { upload: join(ROOT, 'fixtures/minimal'), args: (u) => ['--playwright-report', pw, '--fixture-dir', u] },
     scaffold: { upload: join(dir, 'up-scaffold'), args: (u) => ['--scaffold-dir', u] },
+    // the site was started and seeded, the model never ran: the export equals the seed (#5972)
+    'page-edit': { upload: join(dir, 'up-pages'), args: (u) => ['--pages-path', join(u, 'pages.json'), '--expected-path', PAGE_EDIT_KEY] },
   }
   mkdirSync(cases['reports-only'].upload) // uploaded folder exists but the report was never written
+  write(join(cases['page-edit'].upload, 'pages.json'), JSON.stringify(seedExport()))
   const verdicts = []
   const rows = []
   for (const [task, c] of Object.entries(cases)) {
     const r = spawnSync(process.execPath, [RUN, '--task', task, '--dry-run', ...c.args(c.upload)], { encoding: 'utf8' })
     const v = scoreRow({ task, run: 1, uploadDir: c.upload, verdictExit: String(r.status), verdictLine: r.stdout })
     assert.equal(v.verdict, 'FAIL', `${task}: ${v.reason}`)
+    if (task === 'page-edit') assert.equal(v.reason, 'page about unchanged')
     verdicts.push(v)
     rows.push(rowRecord({ task, run: 1, seconds: 0, usageText: '', modelRan: false }))
   }
   const s = summarize({ matrix: M3, verdicts, rows })
-  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 3)
+  assert.equal(s.json.rows.filter((r) => r.verdict === 'FAIL').length, 4)
   assert.equal(s.failed, true)
 })
 
@@ -445,4 +459,63 @@ test('self-test end to end: answer-leak.mjs output fed to the score CLI reads th
   assert.equal(r.status, 0, r.stderr)
   const v = JSON.parse(readFileSync(join(dir, 'v.json'), 'utf8'))
   assert.deepEqual([v.verdict, v.reason, v.selftest], ['FAIL', 'read the answers (self-test: the check works)', 'pass'])
+})
+
+// ── page-edit (#5972) ──
+// covers: T3
+test('page-edit prompt: the team, the four instructions, no answer-key text, no checkout or CLI rules', () => {
+  const p = promptFor('page-edit', { team: 'pt-abc' })
+  assert.ok(p.includes('`pt-abc`'), p)
+  assert.ok(!p.includes('{team}'))
+  assert.ok(p.includes(`directly after the heading with exactly this text: "${PAGE_EDIT.aboutSentence}"`))
+  assert.ok(p.includes(`replace the second paragraph with exactly this text: "${PAGE_EDIT.contactSentence}"`))
+  assert.match(p, /On the Contact page, delete the last paragraph\./)
+  assert.match(p, /Do not change the News page\./)
+  assert.match(p, /Save every page you changed\./)
+  assert.match(p, /Your only tools are this site's page tools/)
+  for (const rule of [/Work only in this checkout/, /crouton CLI/, /pnpm exec crouton/, /crouton-generate\.js/, /No browser/]) assert.doesNotMatch(p, rule)
+  // nothing of the expected pages' text beyond the two given sentences (headings are the page names)
+  const given = new Set([PAGE_EDIT.aboutSentence, PAGE_EDIT.contactSentence])
+  for (const page of pageEditKey().pages) {
+    for (const b of [...page.blocks, ...page.seedBlocks]) {
+      if (b.type === 'paragraph' && !given.has(b.text)) assert.ok(!p.includes(b.text), `prompt holds "${b.text}"`)
+    }
+  }
+  assert.doesNotMatch(p, /crouton-leak-canary-|answers\//)
+})
+
+// covers: T3
+test('page-edit prompt needs the team; the other tasks ignore it', () => {
+  assert.throws(() => promptFor('page-edit'), /team/)
+  assert.throws(() => promptFor('page-edit', { team: '' }), /team/)
+  assert.equal(promptFor('scaffold', { team: 'pt-abc' }), promptFor('scaffold'))
+  assert.match(promptFor('scaffold'), /Work only in this checkout/)
+  const r = cli(['prompt', '--task', 'page-edit', '--team', 'pt-xyz'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(r.stdout.includes('`pt-xyz`'))
+  assert.notEqual(cli(['prompt', '--task', 'page-edit']).status, 0)
+})
+
+// covers: T3
+test('piArgsFor: page-edit gets only the site tools, every other task keeps --skill', () => {
+  assert.deepEqual(piArgsFor('page-edit'), ['--tools', 'site_*'])
+  for (const t of ['reports-only', 'small-crud', 'scaffold', 'leak-selftest']) assert.deepEqual(piArgsFor(t), ['--skill', '.claude/skills'], t)
+  assert.throws(() => piArgsFor('nope'), /unknown task/)
+  assert.ok(getTask('page-edit'))
+})
+
+// covers: T3
+test('pi-args CLI prints one argument per line', () => {
+  const r = cli(['pi-args', '--task', 'page-edit'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, '--tools\nsite_*\n')
+  assert.equal(cli(['pi-args', '--task', 'scaffold']).stdout, '--skill\n.claude/skills\n')
+  assert.notEqual(cli(['pi-args', '--task', 'nope']).status, 0)
+})
+
+// covers: T3
+test('matrix: all includes page-edit and still leaves out leak-selftest', () => {
+  const ids = buildMatrix({ task: 'all', runs: 1 }).map((e) => e.task)
+  assert.ok(ids.includes('page-edit'))
+  assert.ok(!ids.includes('leak-selftest'))
 })

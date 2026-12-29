@@ -126,7 +126,7 @@ test('the model job holds no write token, keeps no git credentials and runs in n
 test('no upload runs unless the assert passed; scrub and assert run first, always', () => {
   const steps = stepsOf(work.work)
   const uploads = steps.map((s, i) => [s, i]).filter(([s]) => /uses:\s*actions\/upload-artifact@/.test(s))
-  assert.equal(uploads.length, 6, 'six uploads')
+  assert.equal(uploads.length, 7, 'seven uploads')
   for (const [s] of uploads) assert.ok(ifOf(s).includes("steps.assert.outcome == 'success'"), `${nameOf(s)} is not gated on the assert`)
   const scrub = steps.findIndex(s => nameOf(s) === 'Remove key values from what gets uploaded')
   const check = steps.findIndex(s => /^\s*id: assert\s*$/m.test(s))
@@ -137,7 +137,7 @@ test('no upload runs unless the assert passed; scrub and assert run first, alway
   for (const i of [scrub, check]) assert.equal(ifOf(steps[i]), 'always()', `${nameOf(steps[i])} must run always()`)
   assert.match(steps[scrub], /scrub-upload\.mjs" scrub /)
   assert.match(steps[check], /scrub-upload\.mjs" assert --key-expected "\$KEY_EXPECTED"/)
-  for (const p of ['writeups/reports/golden-reports-only.md', 'writeups/reports/leak-selftest.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out']) {
+  for (const p of ['writeups/reports/golden-reports-only.md', 'writeups/reports/leak-selftest.md', 'fixtures/minimal', '/tmp/golden-scaffold', 'row-out', 'site-out']) {
     assert.ok(steps[scrub].includes(p) && steps[check].includes(p), `${p} is not scrubbed and asserted`)
   }
   assert.ok(steps[check].includes('pi-session-out'), 'the session record is not asserted')
@@ -288,6 +288,62 @@ test('score looks for the answer marker over upload, session and row, always, an
     assert.match(dl, /continue-on-error: true/) // # why: see the line above
   }
   assert.match(all.score, /leak-selftest\) ARGS=\(--report-path "\$U\/leak-selftest\.md"\) ;;/)
+})
+
+// ── page-edit: a fresh test site, only its page tools (#5972) ──
+// covers: T5
+test('page-edit: the site steps sit before the model, the export after it with always(), and it is uploaded', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const pi = steps.findIndex(s => /^\s*id: pi\s*$/m.test(s))
+  const site = ['Build the test site\'s workspace dependencies', 'Start the test site', 'Sign in to the test site and seed it', 'Check the site lists its page tools'].map(at)
+  assert.ok(site.every(i => i >= 0) && pi >= 0, `site=${site} pi=${pi}`)
+  for (let i = 1; i < site.length; i++) assert.ok(site[i - 1] < site[i], `site steps out of order: ${site}`)
+  assert.ok(site[site.length - 1] < pi, 'the site steps must come before the model step')
+  for (const i of site) assert.equal(ifOf(steps[i]), "${{ inputs.task == 'page-edit' }}", `${nameOf(steps[i])} must run for page-edit, model or not`)
+  const exp = at('Read the pages back')
+  const redact = at('Redact pi session record')
+  assert.ok(pi < exp && exp < redact, `order pi=${pi} export=${exp} redact=${redact}`)
+  assert.equal(ifOf(steps[exp]), "${{ always() && inputs.task == 'page-edit' }}")
+  assert.match(steps[exp], /site-export\.mjs" --site-file "\$RUNNER_TEMP\/site\.json" --team-id/)
+  assert.match(steps[exp], /--out site-out\/pages\.json/)
+  const up = steps.find(s => nameOf(s) === 'Upload the pages (page-edit)')
+  assert.ok(up, 'no page-edit upload')
+  assert.equal(ifOf(up), "${{ always() && steps.assert.outcome == 'success' && inputs.task == 'page-edit' }}")
+  assert.match(up, /\n {10}path: site-out\/pages\.json\n/)
+  // the token is masked before it goes anywhere, and mcp.json holds the literal ${SITE_TOKEN}
+  const sign = steps[site[2]]
+  assert.ok(sign.indexOf('::add-mask::$tok') >= 0 && sign.indexOf('::add-mask::$tok') < sign.indexOf('SITE_TOKEN=$tok'), 'mask the token first')
+  assert.match(sign, /"Bearer \$\{SITE_TOKEN\}"/)
+  assert.match(sign, /exposure: "direct"/)
+  for (const t of ['edit_page', 'save_page']) assert.ok(steps[site[3]].includes(t), `the tools check does not look for ${t}`)
+  // the stash carries what the always() export needs
+  assert.match(steps[at('Stash the helper scripts')], /site-sign-in\.mjs scripts\/eval-golden\/site-export\.mjs scripts\/eval-golden\/site\/page-edit\.seed\.json/)
+})
+
+// covers: T5
+test('the model step takes its tool arguments from dispatch.mjs pi-args, never a literal --skill', () => {
+  const pi = stepsOf(work.work).find(s => /^\s*id: pi\s*$/m.test(s))
+  assert.match(pi, /mapfile -t PI_ARGS < <\(node "\$RUNNER_TEMP\/eg\/dispatch\.mjs" pi-args --task "\$TASK"\)/)
+  assert.match(pi, /pi --print [^\n]*"\$\{PI_ARGS\[@\]\}"/)
+  assert.doesNotMatch(code(pi), /--skill/)
+  assert.match(pi, /dispatch\.mjs" prompt --task "\$TASK" \$\{SITE_TEAM:\+--team "\$SITE_TEAM"\}/)
+})
+
+// covers: T5
+test('REDACT_VARS is MODEL_KEY,SITE_TOKEN in the redact, scrub and assert steps; SITE_TOKEN is no secret', () => {
+  const steps = stepsOf(work.work)
+  for (const n of ['Redact pi session record', 'Remove key values from what gets uploaded', 'Assert no upload holds a key value']) {
+    const s = steps.find(x => nameOf(x) === n)
+    assert.match(s, /^\s*REDACT_VARS: MODEL_KEY,SITE_TOKEN\s*$/m, n)
+  }
+  assert.equal((code(workText).match(/REDACT_VARS:/g) || []).length, 3)
+  assert.doesNotMatch(code(workText), /SITE_TOKEN: \$\{\{/)
+})
+
+// covers: T5
+test('score passes the uploaded pages and the answer key to run.mjs for page-edit', () => {
+  assert.match(all.score, /page-edit\) +ARGS=\(--pages-path "\$U\/pages\.json" --expected-path scripts\/eval-golden\/answers\/page-edit\.json\) ;;/)
 })
 
 test('score and summary run no model and see no model secret', () => {

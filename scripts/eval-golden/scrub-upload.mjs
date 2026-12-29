@@ -14,7 +14,8 @@
 //                                               every file and folder name; exit 1 when a key value
 //                                               is still there, on any symlink (the path itself
 //                                               included), or when a key was expected but none is
-//                                               in the env ("nothing to check for"). Prints
+//                                               in the env ("nothing to check for"; checked by
+//                                               the name MODEL_KEY, #5972). Prints
 //                                               `checked N files for M keys`. Output never holds a
 //                                               key value: names are printed with it replaced.
 //
@@ -84,7 +85,8 @@ export function scrubPaths(paths, secrets = []) {
 /** Check every file under `paths` holds no key value. Returns `{ ok, checked, keys, problems }`. */
 export function assertPaths(paths, secrets = [], { keyExpected = false } = {}) {
   const problems = []
-  if (keyExpected && secrets.length === 0) problems.push('nothing to check for: a key was expected but none is in the env')
+  // By name (#5972): the site's token (SITE_TOKEN) in the env must not stand in for a missing model key.
+  if (keyExpected && !secrets.some((s) => s.name === 'MODEL_KEY')) problems.push('nothing to check for: MODEL_KEY was expected but is not in the env')
   const { files, dirs, symlinks, errors } = walk(paths)
   const show = (p) => mask(p, secrets)
   for (const s of symlinks) problems.push(`${show(s)}: is a symlink`)

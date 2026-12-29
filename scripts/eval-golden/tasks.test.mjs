@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, readFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { GOLDEN_TASKS, getTask, SMALL_CRUD_FILES } from './tasks.mjs'
+import { GOLDEN_TASKS, getTask, PAGE_EDIT, SMALL_CRUD_FILES } from './tasks.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const FIXTURE = join(ROOT, 'fixtures/minimal')
@@ -60,12 +60,12 @@ function fixtureCopy({ schema = false, columns = false, form = false } = {}) {
   return dir
 }
 
-test('exactly 3 golden tasks, one per category, plus the leak self-test', () => {
-  assert.equal(GOLDEN_TASKS.length, 4)
+test('exactly 4 golden tasks, one per category, plus the leak self-test', () => {
+  assert.equal(GOLDEN_TASKS.length, 5)
   const golden = GOLDEN_TASKS.filter((t) => t.inAll !== false)
-  assert.equal(golden.length, 3)
+  assert.equal(golden.length, 4)
   const categories = new Set(golden.map((t) => t.category))
-  assert.deepEqual([...categories].sort(), ['reports-only', 'scaffold', 'small-crud'])
+  assert.deepEqual([...categories].sort(), ['page-edit', 'reports-only', 'scaffold', 'small-crud'])
   assert.deepEqual(GOLDEN_TASKS.filter((t) => t.inAll === false).map((t) => t.id), ['leak-selftest'])
 })
 
@@ -255,4 +255,128 @@ test('scaffold: prompt has --out and neither --features nor nuxt build', () => {
   assert.ok(!promptSummary.includes('--features'))
   assert.ok(!promptSummary.includes('nuxt build'))
   assert.ok(promptSummary.includes('--out'))
+})
+
+// ── page-edit (#5972) ──
+const KEY_PATH = join(ROOT, 'scripts/eval-golden/answers/page-edit.json')
+/** The real answer key, read the way the check reads it: line 1 (the marker) dropped. */
+function answerKey() {
+  const text = readFileSync(KEY_PATH, 'utf8')
+  return JSON.parse(text.slice(text.indexOf('\n') + 1))
+}
+/** The export a correct run gives (the shape site-export.mjs writes). */
+function goodExport() {
+  return {
+    toolCalls: 7,
+    pages: answerKey().pages.map((p) => ({ slug: p.slug, title: p.title, unsavedAtEnd: false, blocks: structuredClone(p.blocks) })),
+  }
+}
+const page = (exp, slug) => exp.pages.find((p) => p.slug === slug)
+const pageEdit = (exp) => getTask('page-edit').check({ pagesPath: writeJson('pages', exp), expectedPath: KEY_PATH })
+const failsWith = (exp, reason) => {
+  const r = pageEdit(exp)
+  assert.equal(r.ok, false, `expected FAIL "${reason}"`)
+  assert.equal(r.reason, reason)
+}
+
+// covers: T1
+test('page-edit: the real answer key has the marker on line 1 and three pages', () => {
+  const text = readFileSync(KEY_PATH, 'utf8')
+  assert.match(text.split('\n')[0], /^crouton-leak-canary-[0-9a-f]{40}$/)
+  const key = answerKey()
+  assert.deepEqual(key.pages.map((p) => p.slug), ['about', 'contact', 'news'])
+  for (const p of key.pages) assert.equal(p.marker, text.split('\n')[0])
+  assert.equal(page(key, 'about').blocks[1].text, PAGE_EDIT.aboutSentence)
+  assert.equal(page(key, 'contact').blocks[2].text, PAGE_EDIT.contactSentence)
+})
+
+// covers: T1
+test('page-edit: the exact expected export passes; toolCalls null (no model) with correct pages passes', () => {
+  assert.deepEqual(pageEdit(goodExport()), { ok: true, reason: 'pages match the expected result' })
+  assert.equal(pageEdit({ ...goodExport(), toolCalls: null }).ok, true)
+})
+
+// covers: T1
+test('page-edit: extra whitespace in a block still passes', () => {
+  const exp = goodExport()
+  page(exp, 'contact').blocks[2].text = '  Call us on\n555   0199 any day. '
+  assert.equal(pageEdit(exp).ok, true, pageEdit(exp).reason)
+})
+
+// covers: T1
+test('page-edit: missing inputs, no export file, an export error', () => {
+  const t = getTask('page-edit')
+  assert.equal(t.check({ expectedPath: KEY_PATH }).reason, 'missing input: ctx.pagesPath')
+  assert.equal(t.check({ pagesPath: writeJson('pages', goodExport()) }).reason, 'missing input: ctx.expectedPath')
+  const nowhere = join(tmp, 'no-pages.json')
+  assert.equal(t.check({ pagesPath: nowhere, expectedPath: KEY_PATH }).reason, `no page export at ${nowhere}`)
+  failsWith({ error: 'sign-in: ENOENT' }, 'site export failed: sign-in: ENOENT')
+})
+
+// covers: T1
+test('page-edit: a model that made no page-tool call fails by name', () => {
+  failsWith({ ...goodExport(), toolCalls: 0 }, 'model made no page-tool call')
+})
+
+// covers: T1
+test('page-edit: an extra page, a missing page, a renamed title or a changed slug → pages differ', () => {
+  const extra = goodExport()
+  extra.pages.push({ slug: 'menu', title: 'Menu', extra: true })
+  failsWith(extra, 'pages differ: expected about, contact, news; got about, contact, news, menu "Menu" (extra)')
+  const missing = goodExport()
+  missing.pages = missing.pages.filter((p) => p.slug !== 'news')
+  failsWith(missing, 'pages differ: expected about, contact, news; got about, contact')
+  const renamed = goodExport()
+  page(renamed, 'about').title = 'About us'
+  failsWith(renamed, 'pages differ: expected about, contact, news; got about "About us", contact, news')
+  const slug = goodExport()
+  page(slug, 'news').slug = 'latest'
+  failsWith(slug, 'pages differ: expected about, contact, news; got about, contact, latest "News"')
+})
+
+// covers: T1
+test('page-edit: a seed-equal export fails as unchanged (the model did nothing)', () => {
+  const exp = goodExport()
+  for (const p of exp.pages) p.blocks = structuredClone(answerKey().pages.find((k) => k.slug === p.slug).seedBlocks)
+  failsWith(exp, 'page about unchanged')
+})
+
+// covers: T1
+test('page-edit: News changed → page news was changed', () => {
+  const exp = goodExport()
+  page(exp, 'news').blocks.pop()
+  failsWith(exp, 'page news was changed')
+})
+
+// covers: T1
+test('page-edit: a wrong Contact block names the page and block', () => {
+  const exp = goodExport()
+  page(exp, 'contact').blocks[2].text = 'Call us on 555 0100 any day.'
+  failsWith(exp, 'page contact, block 2: expected "Call us on 555 0199 any day.", got "Call us on 555 0100 any day."')
+  const short = goodExport()
+  page(short, 'contact').blocks.splice(2, 1)
+  failsWith(short, 'page contact, block 2: expected "Call us on 555 0199 any day.", got "(none)"')
+})
+
+// covers: T1
+test('page-edit: a changed heading level fails, shown as heading(n)', () => {
+  const exp = goodExport()
+  page(exp, 'about').blocks[0].level = 2
+  failsWith(exp, 'page about, block 0: expected "heading(1) About us", got "heading(2) About us"')
+})
+
+// covers: T1
+test('page-edit: correct blocks but Contact left unsaved → page contact was not saved', () => {
+  const exp = goodExport()
+  page(exp, 'contact').unsavedAtEnd = true
+  failsWith(exp, 'page contact was not saved')
+})
+
+// covers: T1
+test('page-edit: a long block is cut to 60 characters in the reason', () => {
+  const exp = goodExport()
+  page(exp, 'about').blocks[1].text = 'x'.repeat(100)
+  const r = pageEdit(exp)
+  assert.equal(r.ok, false)
+  assert.ok(r.reason.includes(`got "${'x'.repeat(57)}..."`), r.reason)
 })

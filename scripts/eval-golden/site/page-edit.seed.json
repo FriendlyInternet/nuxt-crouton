@@ -1,0 +1,5 @@
+[
+  { "title": "About", "slug": "about", "markdown": "# About us\n\nWe are a small bakery on the corner of Mill Street.\n\nWe bake bread every morning before six.\n\nOur shop is closed on Mondays." },
+  { "title": "Contact", "slug": "contact", "markdown": "# Contact\n\nYou can reach us by phone during opening hours.\n\nOur phone number is 555 0100.\n\nWe do not answer email on weekends." },
+  { "title": "News", "slug": "news", "markdown": "# News\n\nThe new rye loaf is now on sale.\n\nWe will be closed on the first of May.\n\nThank you for ten good years." }
+]

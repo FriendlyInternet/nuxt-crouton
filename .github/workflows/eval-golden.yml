@@ -22,6 +22,7 @@ run-name: "eval-golden · ${{ inputs.task }} × ${{ inputs.runs }} · candidate 
 # Workflow-change: moves the model job into eval-golden-work.yml with one secret, scrub + assert before upload (#5838).
 # Workflow-change: lets a Mistral candidate run with only MISTRAL_API_KEY (#5866).
 # Workflow-change: score searches the model's record and output for the answer marker (answer-leak.mjs) and adds the leak-selftest task (#5909).
+# Workflow-change: adds the page-edit task (a fresh test site, only its page tools); score compares the uploaded pages.json with answers/page-edit.json (#5972).
 
 on:
   workflow_dispatch:
@@ -29,7 +30,7 @@ on:
       task:
         description: Which task to run
         type: choice
-        options: [all, reports-only, small-crud, scaffold, leak-selftest]
+        options: [all, reports-only, small-crud, scaffold, page-edit, leak-selftest]
         default: all
       runs:
         description: Runs per task
@@ -194,6 +195,7 @@ jobs:
             reports-only) ARGS=(--report-path "$U/golden-reports-only.md") ;;
             small-crud)   ARGS=(--playwright-report "$RUNNER_TEMP/pw.json" --fixture-dir "$U") ;;
             scaffold)     ARGS=(--scaffold-dir "$U") ;;
+            page-edit)    ARGS=(--pages-path "$U/pages.json" --expected-path scripts/eval-golden/answers/page-edit.json) ;;
             leak-selftest) ARGS=(--report-path "$U/leak-selftest.md") ;;
           esac
           node scripts/eval-golden/run.mjs --task "$TASK" --dry-run "${ARGS[@]}" > "$RUNNER_TEMP/verdict-line.txt" 2>&1
