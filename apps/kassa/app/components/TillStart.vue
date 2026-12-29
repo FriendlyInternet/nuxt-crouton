@@ -59,6 +59,7 @@ onBeforeUnmount(stopPolling)
           {{ t('sales.till.nextHelper') }}
         </UButton>
       </div>
+      <!-- runtime-cost-ok: the key is the current event's slug; it changes only when the owner switches the current event, and the panel must restart with that event's helper form -->
       <SalesPosPanel
         :key="till.eventSlug"
         class="flex-1 min-h-0"
