@@ -2,6 +2,9 @@
 /**
  * #5946 — the Médiathèque « Créer » window asks before ✕/Esc/outside tap drops a chosen,
  * not yet uploaded file.
+ * #5958 — with no `crop` prop (how crouton-core mounts it) the create window shows the crop
+ * step; an explicit `crop: false` still skips it. The tests below pass no `crop`, so they rely
+ * on the default.
  *
  * Mounts the real assets Form.vue with the real Uploader.vue (and the real FormUpdate.vue for
  * the update action) inside a real `recordFormGuardKey` scope (the shape crouton-core Form.vue's
@@ -133,7 +136,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function mountForm(action: 'create' | 'update' = 'create') {
+async function mountForm(action: 'create' | 'update' = 'create', extra: Record<string, any> = {}) {
   const { recordFormGuardKey } = await import('../../../../crouton-core/app/utils/record-form-guard')
   const Form = (await import('../Form.vue')).default
   const Uploader = (await import('../Uploader.vue')).default
@@ -153,11 +156,10 @@ async function mountForm(action: 'create' | 'update' = 'create') {
       return () => h(Form, {
         action,
         collection: 'croutonAssets',
-        // Explicit: an absent boolean prop is cast to false, so `crop ?? true` would not apply
-        crop: true,
         activeItem: action === 'update'
           ? { id: 'a1', filename: 'photo.jpg', pathname: 'photo.jpg', contentType: 'image/jpeg', alt: '' }
-          : undefined
+          : undefined,
+        ...extra
       })
     }
   })
@@ -203,6 +205,7 @@ describe('asset upload window — leave guard (#5946)', () => {
     expect(opens).toBe(0)
   })
 
+  // covers: T1
   it('crop step: asks; "upload and close" uploads nothing and stays changed', async () => {
     const f = await mountForm()
     await f.choose()
@@ -304,5 +307,23 @@ describe('asset upload window — leave guard (#5946)', () => {
     answers = ['stay']
     await expect(f.confirmLeave()).resolves.toBe(false)
     expect(opens).toBe(1)
+  })
+})
+
+describe('create window — crop default (#5958)', () => {
+  // covers: T1
+  it('no crop prop: choosing a picture shows the crop step, not the alt form', async () => {
+    const f = await mountForm()
+    await f.choose()
+    expect(f.wrapper.find('button[data-crop-confirm]').exists()).toBe(true)
+    expect(f.wrapper.find('input[data-alt]').exists()).toBe(false)
+  })
+
+  // covers: T2
+  it('crop: false: choosing a picture skips the crop step and shows the alt form', async () => {
+    const f = await mountForm('create', { crop: false })
+    await f.choose()
+    expect(f.wrapper.find('button[data-crop-confirm]').exists()).toBe(false)
+    expect(f.wrapper.find('input[data-alt]').exists()).toBe(true)
   })
 })

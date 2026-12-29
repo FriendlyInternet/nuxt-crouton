@@ -44,7 +44,7 @@ File: `app/components/Form.vue`
 | `collection` | `string` | - | no |  |
 | `action` | `string` | - | no |  |
 | `activeItem` | `Record<string, any>` | - | no |  |
-| `crop` | `boolean \| { aspectRatio?: number \| AspectRatioPreset \| undefined; }` | - | no |  |
+| `crop` | `boolean \| { aspectRatio?: number \| AspectRatioPreset \| undefined; }` | `true` | no |  |
 
 ## CroutonAssetsFormUpdate
 
