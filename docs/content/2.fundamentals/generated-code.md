@@ -23,7 +23,7 @@ For collection `products` in layer `shop`, in `layers/shop/collections/products/
 | `server/database/schema.ts` | the Drizzle table `shop_products` |
 | `server/database/queries.ts` | `getAllShopProducts`, `getShopProductsByIds`, `createShopProduct`, `updateShopProduct`, `deleteShopProduct` |
 | `types.ts` | the record type and `ShopProductFormProps` |
-| `seed.json` | sample rows you can edit |
+| `seed.json` | sample rows you can edit — kept on regenerate, even with `--force` |
 | `nuxt.config.ts`, `README.md` | the collection's layer config and a short description |
 
 Every route checks team membership first (`resolveTeamAndCheckMembership`). Update and delete also check ownership; see [Who may change what](/fundamentals/data-operations#who-may-change-what). What the routes accept: [Data operations](/fundamentals/data-operations#passing-query-parameters).
@@ -55,11 +55,13 @@ This means **a changed field file has no effect on an existing collection** unti
 
 ```bash
 npx crouton config --dry-run   # shows the plan, writes nothing
-npx crouton config --force     # rewrites every generated file, your edits included
+npx crouton config --force     # rewrites every generated file, your edits included — except seed.json
 npx crouton config --only products --force   # the same, for one collection
 ```
 
 `--force` replaces your edits in those files with no merge. Commit first, so you can bring your changes back from the diff. With `--force`, `schema.ts` is rewritten too, and the next migration changes the table to match.
+
+`seed.json` is the exception: it holds your example content, so an existing one is never rewritten, with or without `--force`. The run prints `kept example content: <path> (delete it to get fresh sample rows)` and warns when its rows no longer fit the schema. Delete the file to get fresh sample rows.
 
 ## Keeping your changes safe
 

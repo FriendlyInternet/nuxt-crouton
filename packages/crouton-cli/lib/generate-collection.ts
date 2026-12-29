@@ -28,6 +28,7 @@ import { pruneDanglingCollectionRefs } from './utils/prune-dangling-collections.
 import { getAllLayers, getAllCollectionsInLayer } from './utils/layer-discovery.ts'
 import { loadFields } from './utils/load-fields.ts'
 import { hierarchyFields } from './utils/system-fields.ts'
+import { seedFixtureWarnings } from './utils/seed-fixture-drift.ts'
 import { validateConfig } from './utils/validate-config.ts'
 import { updateLayerRootConfig, setupLayerI18n } from './utils/layer-config.ts'
 import { exportI18nSchema } from './utils/i18n-schema.ts'
@@ -1292,6 +1293,63 @@ async function buildRepeaterComponentFiles(base: string, fields: Field[], data: 
   return files
 }
 
+// A kept seed.json (#6017): say it was kept, then warn (never fail) where its rows
+// no longer fit the schema. An unreadable file gets one warning and the run goes on.
+function reportKeptSeedFixture(seedPath: string, data: Record<string, any>): void {
+  const rel = path.relative(process.cwd(), seedPath)
+  console.log(`  kept example content: ${rel} (delete it to get fresh sample rows)`)
+  const fixture = readKeptSeedFixture(seedPath, rel)
+  if (fixture === undefined) return
+  const warnings = seedFixtureWarnings({
+    label: `${data.layer}/${data.originalCollectionName}`,
+    fixture,
+    fields: data.fields,
+    hierarchy: data.hierarchy
+  })
+  warnings.forEach(w => console.log(`  ⚠ ${w}`))
+}
+
+// Parse a kept seed.json; on failure print one warning and return undefined.
+function readKeptSeedFixture(seedPath: string, rel: string): unknown {
+  try {
+    return JSON.parse(readFileSync(seedPath, 'utf8'))
+  }
+  catch (err) {
+    console.log(`  ⚠ could not read ${rel}: ${err instanceof Error ? err.message : String(err)}`)
+    return undefined
+  }
+}
+
+// The drizzle-seed seed.ts (--seed); follows --force like any scaffold file.
+function buildSeedTsFile(base: string, data: Record<string, any>, config: Record<string, any> | null, seedCount: number): GeneratedFile {
+  console.log(`  Generating seed.ts (${seedCount} records)`)
+  return {
+    path: path.join(base, 'server', 'database', 'seed.ts'),
+    content: generateSeedFile(data, {
+      seedCount,
+      teamId: config?.seed?.defaultTeamId || 'seed-team'
+    })
+  }
+}
+
+// The editable seed.json fixture, or null when the collection gets none
+// (hierarchy collections) or keeps the one it has (#6017).
+function buildSeedJsonFile(base: string, data: Record<string, any>): GeneratedFile | null {
+  // seed.json is example content, not code (#6017): an existing one is NEVER
+  // rewritten, with or without --force. It is checked against the schema instead
+  // (warnings only, exit 0). The check runs before generateSeedFixture so a
+  // hand-made seed.json of a hierarchy collection is kept and checked too.
+  const seedPath = path.join(base, 'seed.json')
+  if (existsSync(seedPath)) {
+    reportKeptSeedFixture(seedPath, data)
+    return null
+  }
+  const seedFixture = generateSeedFixture(data)
+  if (!seedFixture) return null
+  console.log(`  Generating seed.json (${seedFixture.rows.length} sample rows)`)
+  return { path: seedPath, content: `${JSON.stringify(seedFixture, null, 2)}\n` }
+}
+
 // Build the seed artifacts: the optional drizzle-seed seed.ts (--seed) and the
 // always-emitted editable seed.json fixture (#298).
 function buildSeedFiles(params: {
@@ -1302,34 +1360,15 @@ function buildSeedFiles(params: {
   seedCount: number
 }): GeneratedFile[] {
   const { base, data, config, seed, seedCount } = params
-  const files: GeneratedFile[] = []
-
-  // Generate seed file if --seed flag is enabled
-  if (seed) {
-    files.push({
-      path: path.join(base, 'server', 'database', 'seed.ts'),
-      content: generateSeedFile(data, {
-        seedCount,
-        teamId: config?.seed?.defaultTeamId || 'seed-team'
-      })
-    })
-    console.log(`  Generating seed.ts (${seedCount} records)`)
-  }
-
-  // Always emit an editable seed.json fixture with a few auto-derived sample
-  // rows, so a freshly deployed app's public surfaces aren't empty (#298). The
-  // app seed runner (crouton-seed) loads it; edit it to replace the samples with
-  // real content. Skipped for hierarchy collections (returns null).
-  const seedFixture = generateSeedFixture(data)
-  if (seedFixture) {
-    files.push({
-      path: path.join(base, 'seed.json'),
-      content: `${JSON.stringify(seedFixture, null, 2)}\n`,
-    })
-    console.log(`  Generating seed.json (${seedFixture.rows.length} sample rows)`)
-  }
-
-  return files
+  // seed.ts only with --seed. seed.json: an editable fixture with a few
+  // auto-derived sample rows, so a freshly deployed app's public surfaces aren't
+  // empty (#298). The app seed runner (crouton-seed) loads it; edit it to replace
+  // the samples with real content.
+  const files = [
+    seed ? buildSeedTsFile(base, data, config, seedCount) : null,
+    buildSeedJsonFile(base, data)
+  ]
+  return files.filter((f): f is GeneratedFile => f !== null)
 }
 
 // Build the per-collection tests — the schema-smoke test (#785) and the API

@@ -24,9 +24,10 @@ authenticates, and does CRUD** after a `packages/` change or dependency bump.
   only to be booted by the e2e harness. They're throwaway: each fixture's
   `.data/`, `.auth/`, `playwright-report/`, `test-results/` are gitignored.
 - **Generated files here must match the generator byte-for-byte.** CI regenerates
-  each fixture with `crouton config --force` and fails on any drift
+  each fixture with `crouton config --force` (after first deleting
+  `layers/*/collections/*/seed.json`, which `--force` keeps since #6017) and fails on any drift
   (`scripts/fixture-drift.mjs`, #3152). After changing a generator template, run
-  `cd fixtures/<name> && node ../../packages/crouton-cli/bin/crouton-generate.js config --force`
+  `cd fixtures/<name> && rm -f layers/*/collections/*/seed.json && node ../../packages/crouton-cli/bin/crouton-generate.js config --force`
   for every affected fixture and commit the result in the same PR.
 - **To change what gets smoked, edit the fixture's `e2e.manifest.json`** — it
   declares the collections to CRUD and any package `surfaces` to assert. The

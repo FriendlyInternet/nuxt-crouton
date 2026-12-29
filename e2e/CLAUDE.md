@@ -103,7 +103,7 @@ files — `scripts/fixture-drift.mjs`, #3152)**, then type-checks and lints it**
 before the Playwright smoke — so a generator template regression (the class of
 bug behind #195) turns CI red instead of only surfacing when someone scaffolds a
 new app. Keep the committed fixture output in sync: after changing a generator
-template, regenerate the fixtures (`cd fixtures/<name> && crouton config --force`)
+template, regenerate the fixtures (`cd fixtures/<name> && rm -f layers/*/collections/*/seed.json && crouton config --force` — seed.json is kept under --force since #6017)
 and commit the result. A generator PR that changes output is red until the
 regenerated fixtures are committed with it.
 
