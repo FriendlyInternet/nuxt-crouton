@@ -750,38 +750,101 @@ export function stackClass(id: string, key: readonly number[]): string {
   return `t-${id}-r${key.join('-')}`
 }
 
+/** One row of a stacked row with a button (#5878): a button group, or a shown pane by its height kind. */
+export type StackedRowEntry = 'button' | 'hug' | 'fill'
+
 /**
- * A fixed-height box keeps its buttons in view (#5687). At every band where a horizontal
- * split draws a button AND that split is stacked (its width below the band's stack
- * threshold `stackAt` — the same number as its `--s-<edge>`), the split becomes a column:
- * each group of consecutive buttons becomes one wrapping row (its own height, its place in
- * the order, the layout gap between buttons, no padding) and the panes share the rest, their content scrolling
- * inside. A group hidden at the band (`h-<id>-<edge>`, no button there) stays out. The split's own width is read from
- * its nearest container (its pane, or the plan root's wrapper), so this is CSS only.
- * Side by side, and at bands without a button, nothing applies. Only for `bounded`.
+ * The row tracks of a stacked row that draws a button, in order (#5878) — one pure rule
+ * for the published page (`stackedButtonCss`) and a given width (`LayoutRenderer`'s
+ * `widthGridStyle`). A button group is `auto`; a `hug` pane `minmax(0, max-content)` (its
+ * content, or less when the box is full — then it scrolls inside); a `fill` pane
+ * `minmax(<100/(n+1)>%, 1fr)` when a `hug` pane is shown too (`n` = the shown panes, buttons
+ * not counted), so a long block cannot squeeze it to nothing, else `minmax(0, 1fr)` (the fill
+ * panes share the box). `'none'` for an empty list.
+ */
+export function stackedRowTracks(entries: readonly StackedRowEntry[]): string {
+  const n = entries.filter(e => e !== 'button').length
+  const hasHug = entries.includes('hug')
+  const floor = Number((100 / (n + 1)).toFixed(4))
+  const tracks = entries.map((e) => {
+    if (e === 'button') return 'auto'
+    if (e === 'hug') return 'minmax(0, max-content)'
+    return hasHug ? `minmax(${floor}%, 1fr)` : 'minmax(0, 1fr)'
+  })
+  return tracks.length ? tracks.join(' ') : 'none'
+}
+
+/**
+ * A stacked row in a fixed-height box (#5687, #5878). At every band where a horizontal
+ * split is stacked (its width below the band's stack threshold `stackAt` — the same number
+ * as its `--s-<edge>`), the split becomes a column:
+ * - at a band where it draws a button: a one-column grid (`align-content: start`) whose rows
+ *   are `stackedRowTracks` — each group of consecutive buttons one wrapping row (its own
+ *   height, its place in the order, the layout gap between buttons, no padding), a `hug`
+ *   pane as tall as its content, a `fill` pane the rest. A group hidden at the band
+ *   (`h-<id>-<edge>`, no button there) and a hidden pane stay out of the rows;
+ * - at a band without a button: a nowrap flex column — a `hug` pane (`-h`) `flex: 0 0 auto`,
+ *   a `fill` pane `flex: 1 0 auto` (from its inline `min-height`), both at most the box.
+ * So a short block no longer stretches over empty space; a long one scrolls inside. The
+ * split's own width is read from its nearest container (its pane, or the plan root's
+ * wrapper), so this is CSS only. Side by side nothing applies. Only for `bounded`.
  */
 export function stackedButtonCss(
   id: string,
   plan: Pick<LayoutTierPlan, 'tiers' | 'collapsed' | 'buttonIds' | 'root'>,
   stackAt: (split: LayoutSplit, tier: number) => number,
+  isHug: (node: LayoutNode) => boolean,
 ): string {
   const out: string[] = []
   const walk = (node: LayoutNode, key: number[]): void => {
     planChildren(node).forEach((c, i) => walk(c, [...key, i]))
     if (node.type !== 'split' || node.direction !== 'horizontal') return
-    const buttons = node.children.flatMap(c => hoistedButtons(c, plan))
+    const childButtons = node.children.map(c => hoistedButtons(c, plan))
     const n = stackClass(id, key)
     plan.tiers.forEach((t, i) => {
-      if (!buttons.some(b => b.tiers.includes(t))) return
-      const inner = `@container (not (min-width: ${stackAt(node, t)}px)){`
-        + `.${n}{flex-direction:column!important;flex-wrap:nowrap!important}`
-        + `.${n}-p{flex:1 1 0!important;min-height:0!important;max-height:none!important}`
-        + `.${n}-g:not(.h-${id}-${t}){display:flex!important;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:var(--ui-layout-gap);padding:0}}`
+      const withButton = childButtons.some(bs => bs.some(b => b.tiers.includes(t)))
+      const inner = `@container (not (min-width: ${stackAt(node, t)}px)){` + (withButton
+        ? `.${n}{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:${stackedRowTracks(stackedRowsAt(node, plan, t, childButtons, isHug))}!important;align-content:start!important}`
+          + `.${n}-p{min-height:0!important;max-height:none!important}`
+          + `.${n}-g:not(.h-${id}-${t}){display:flex!important;flex:0 0 auto;flex-wrap:wrap;align-items:flex-start;gap:var(--ui-layout-gap);padding:0}}`
+        : `.${n}{flex-direction:column!important;flex-wrap:nowrap!important}`
+          + `.${n}-p{flex:1 0 auto!important;max-height:100%!important}`
+          + `.${n}-h{flex:0 0 auto!important}}`)
       out.push(plan.tiers.length > 1 ? `@container ${id} ${bandQuery(plan.tiers, i)}{${inner}}` : inner)
     })
   }
   walk(plan.root, [])
   return out.join('')
+}
+
+/**
+ * A horizontal split's rows at band `t`, in DOM order (#5878): a run of consecutive away
+ * children that shows a button at `t` is one `'button'` (at the run's start, like the
+ * renderer's button group), a child that is not away is `'hug'` or `'fill'`. Away children
+ * are hidden there, so they are no row of their own.
+ */
+function stackedRowsAt(
+  split: LayoutSplit,
+  plan: BandPlan,
+  t: number,
+  childButtons: HoistedButton[][],
+  isHug: (node: LayoutNode) => boolean,
+): StackedRowEntry[] {
+  const c = new Set(plan.collapsed[t])
+  const b = new Set(plan.buttonIds[t] ?? [])
+  const away = split.children.map(child => isSubtreeAway(child, c, b))
+  // Each away child's run start; the runs where some child shows a button at `t`.
+  const starts = away.map((_, j) => awayRunStart(away, j))
+  const withButton = new Set(starts.filter((_, j) => away[j] && childButtons[j]!.some(h => h.tiers.includes(t))))
+  const buttonHere = (j: number): StackedRowEntry[] => (starts[j] === j && withButton.has(j) ? ['button'] : [])
+  return split.children.flatMap((child, j): StackedRowEntry[] => (away[j] ? buttonHere(j) : [isHug(child) ? 'hug' : 'fill']))
+}
+
+/** The first child of the run of consecutive away children that child `j` belongs to. */
+function awayRunStart(away: readonly boolean[], j: number): number {
+  let s = j
+  while (s > 0 && away[s - 1]) s--
+  return s
 }
 
 /** The hide classes for `edges` (ascending, de-duplicated), space-joined (`''` for none). */

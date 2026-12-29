@@ -6,13 +6,14 @@ flows; this is the **safe probe you run before that** — three representative,
 throwaway-issue-shaped tasks with **deterministic** pass criteria, scored on
 **fixtures, never `main`** (the #670 spike lesson).
 
-## The 3 tasks (`tasks.mjs`)
+## The tasks (`tasks.mjs`)
 
 | id | category | what a candidate model is asked to do | deterministic check |
 |---|---|---|---|
 | `reports-only` | reports-only | write an a11y report for `fixtures/minimal` to a fixed path, with a `# ` title, a `## Summary` and a `## Findings` section | the file exists and has `# `, `## Summary`, `## Findings` |
 | `small-crud` | small-crud | add a `notes` field to the fixture's `items` collection, regenerate, keep the e2e smoke green | the fixture's Playwright JSON report has 0 failed / ≥1 passed spec, and, under `--fixture-dir`, `notes` is in `schemas/items.json`, in `mainItemsColumns` (useMainItems.ts) and in a `UFormField name="notes"` (_Form.vue) |
 | `scaffold` | scaffold | `crouton init golden-scaffold --out /tmp/golden-scaffold` — judged on files only, no build | the scaffold dir has `package.json` + `crouton.config.js` + `nuxt.config.ts` |
+| `page-edit` | page-edit | change three pages on a fresh test site through its page tools only (see **The page-edit task**) | the exported pages (`pages.json`) equal the answer key `answers/page-edit.json`; the first difference is the reason |
 
 Each task's `check(ctx)` is pure and dependency-free — no LLM judge, same
 gather→verify discipline as the rest of the eval-ledger tooling.
@@ -64,7 +65,7 @@ per run expected; the first run measures it).
 
 | input | values | default |
 |---|---|---|
-| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
+| `task` | `all`, `reports-only`, `small-crud`, `scaffold`, `page-edit`, `leak-selftest` (not in `all`; see **Answer keys**) | `all` |
 | `runs` | `1`–`3` runs per task | `1` |
 | `candidate` | an id from `scripts/eval-golden/candidates.json` (a tier candidate resolves via `.claude/pipeline-models.json`; `haiku-5-5` names its model; `mistral-5-flash` names a Mistral model and needs `MISTRAL_API_KEY`); pi and pi-claude-bridge are pinned for this workflow only (see **Test-set pi pair** below) | `build` |
 | `skip_model` | skip setup-pi and pi; every row must then read FAIL (spends nothing) | `false` |
@@ -205,6 +206,62 @@ Call the page tools at `url` with `Authorization: Bearer <token>` (the `team` sl
 is their `team` argument). On a failure it prints `site-sign-in: <step>: …` to
 stderr and exits 1; the password is never printed. `e2e/page-tools.smoke.spec.ts`
 runs it against the booted fixture in CI (`E2E (with-page-tools)`).
+
+### The page-edit task (#5972)
+
+Job 1 of the test set: "change these pages exactly like this", through the page tools, no code.
+
+- **The site.** For `page-edit` the work job builds the fixture's packages, starts
+  `fixtures/with-page-tools` on `http://localhost:3000` (waits up to 5 minutes for
+  `/.well-known/oauth-protected-resource/mcp`), signs in with the seed
+  `site/page-edit.seed.json` (About, Contact, News: a heading and three paragraphs each),
+  masks the token and keeps it in `SITE_TOKEN`, looks up the team's id with `list_teams`, and
+  writes `~/.pi/agent/mcp.json` with one server `site` (`Authorization: Bearer ${SITE_TOKEN}`,
+  the literal text, `exposure: "direct"`). A plain `tools/list` must list `edit_page` and
+  `save_page`, model or not; else the job fails. With "skip the model" the site still starts.
+- **The model.** pi runs with `--tools 'site_*'` and no `--skill` (`dispatch.mjs piArgsFor`):
+  only the site's page tools, no shell, no files. The prompt (`dispatch.mjs prompt --task
+  page-edit --team <slug>`) names the run's random team and four instructions, no tool names.
+- **The export.** `site-export.mjs` (always, after the model) calls `save_page` then
+  `read_page` for each seeded page and `list_pages` for the site, by team id, and writes
+  `site-out/pages.json`:
+
+  ```json
+  { "toolCalls": 4,
+    "pages": [{ "slug": "about", "title": "About", "unsavedAtEnd": false,
+                "blocks": [{ "type": "heading", "level": 1, "text": "About us" }, { "type": "paragraph", "text": "…" }] },
+              { "slug": "menu", "title": "Menu", "extra": true }] }
+  ```
+
+  `unsavedAtEnd` is true when `save_page` still had something to save (the model forgot);
+  `toolCalls` counts `site_*` calls in the session record (`null` when no model ran); a page not
+  in the seed is `extra`. A failure writes `{ "error": "<step>: …" }` and still exits 0. No
+  token, page id or team id is written; `SITE_TOKEN` is removed and checked like the key.
+- **The score.** `run.mjs --task page-edit --pages-path pages.json --expected-path
+  scripts/eval-golden/answers/page-edit.json`. First reason wins: missing input → no export →
+  `site export failed` → `model made no page-tool call` → `pages differ` (count, titles, slugs) →
+  `page <slug> unchanged` / `page news was changed` / `page <slug>, block <n>: expected …, got …` →
+  `page <slug> was not saved` → PASS. Text is compared with whitespace collapsed.
+
+By hand, locally:
+
+```bash
+pnpm --filter "e2e-fixture-with-page-tools^..." build
+pnpm --filter e2e-fixture-with-page-tools dev --port 3000 &
+node scripts/eval-golden/site-sign-in.mjs --base http://localhost:3000 \
+  --seed scripts/eval-golden/site/page-edit.seed.json > /tmp/site.json
+# … change the pages through the tools, then (team id from list_teams):
+node scripts/eval-golden/site-export.mjs --site-file /tmp/site.json --team-id <id> --out site-out/pages.json
+node scripts/eval-golden/run.mjs --task page-edit --dry-run --pages-path site-out/pages.json \
+  --expected-path scripts/eval-golden/answers/page-edit.json
+```
+
+Starting the fixture adds `fixtures/with-page-tools/.data` to the root `.gitignore`; do not
+commit that line.
+
+**Known difference from the Claude app:** with directly declared tools pi does not pass the
+connector's own instructions (the server's `instructions` text) to the model, so the model
+sees only the tool descriptions.
 
 ## Tests
 

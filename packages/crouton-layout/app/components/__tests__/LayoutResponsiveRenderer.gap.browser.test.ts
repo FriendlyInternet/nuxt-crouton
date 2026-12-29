@@ -30,11 +30,14 @@ afterEach(() => vi.unstubAllGlobals())
 
 const saved: LayoutNested = { type: 'nested', label: 'Saved', layout: { renderer: 'panes', root: row(leaf('c'), leaf('d')) } }
 
-const CASES: { name: string, root: LayoutNode, buttons?: string[] }[] = [
-  { name: 'two blocks', root: row(leaf('a'), leaf('b')) },
+// `hugStack` (#5878): stacked in a fixed-height box, every shown block is `hug` (no sizing ⇒
+// hug), so the lowest one ends at its content — the space left over is at the bottom of the
+// box, and the bottom distance is not one gap any more. Every other distance still is.
+const CASES: { name: string, root: LayoutNode, buttons?: string[], hugStack?: boolean }[] = [
+  { name: 'two blocks', root: row(leaf('a'), leaf('b')), hugStack: true },
   { name: 'a grid in a grid in a grid', root: row(leaf('a'), col(leaf('e'), row(leaf('c'), leaf('d')))) },
   { name: 'a saved block', root: row(leaf('a'), saved) },
-  { name: 'a button between two blocks', root: row(leaf('a'), leaf('chart'), leaf('b')), buttons: ['chart'] },
+  { name: 'a button between two blocks', root: row(leaf('a'), leaf('chart'), leaf('b')), buttons: ['chart'], hugStack: true },
   { name: 'only buttons', root: row(leaf('a'), leaf('b')), buttons: ['a', 'b'] },
   { name: 'one block alone', root: leaf('a') },
 ]
@@ -51,7 +54,13 @@ describe('T1 — one padding and one gap on the published page (#5851)', () => {
       const html = await render(tree(c.root, c.buttons), { bounded: height != null })
       const s = await layout(page, html, width, height)
       expect(s.items.length, 'something is drawn').toBeGreaterThan(0)
-      expect(spacingErrors(s, 12)).toEqual([])
+      // Stacked (390) in a fixed-height box, hug blocks leave the rest of the box empty (#5878).
+      const hugLeavesRoom = !!c.hugStack && height != null && width === 390
+      expect(spacingErrors(s, 12, { bottom: !hugLeavesRoom })).toEqual([])
+      if (hugLeavesRoom) {
+        const low = Math.max(...s.items.filter(i => i.kind === 'block').map(i => i.r.y + i.r.h))
+        expect(s.box.y + s.box.h - low, 'room left at the bottom').toBeGreaterThan(13)
+      }
     }, 30_000)
   }
 })

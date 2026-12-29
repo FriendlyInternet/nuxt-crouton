@@ -122,6 +122,41 @@ test('assert: a key expected but none in the env exits 1; none expected exits 0 
   assert.equal(bad.status, 1, out(bad))
 })
 
+// ── the test site's token (page-edit, #5972) ──
+const SITE_TOKEN = 'site-tok-0123456789abcdef'
+const SITE_ENV = { ...process.env, REDACT_VARS: 'MODEL_KEY,SITE_TOKEN', MODEL_KEY: KEY, SITE_TOKEN }
+
+// covers: T4
+test('a site-out file holding the site token is scrubbed; left in, the assert fails without printing it', () => {
+  const d = tmp()
+  const f = join(d, 'site-out', 'pages.json')
+  mkdirSync(dirname(f), { recursive: true })
+  writeFileSync(f, `{"error":"save_page about: Bearer ${SITE_TOKEN}"}\n`)
+  const left = run(['assert', '--key-expected', 'true', join(d, 'site-out')], SITE_ENV)
+  assert.equal(left.status, 1, out(left))
+  assert.ok(out(left).includes('pages.json: holds the value of SITE_TOKEN'), out(left))
+  assert.ok(!out(left).includes(SITE_TOKEN))
+  const s = run(['scrub', join(d, 'site-out')], SITE_ENV)
+  assert.equal(s.status, 0, out(s))
+  assert.equal(readFileSync(f, 'utf8'), '{"error":"save_page about: Bearer [REDACTED:SITE_TOKEN]"}\n')
+  const a = run(['assert', '--key-expected', 'true', join(d, 'site-out')], SITE_ENV)
+  assert.equal(a.status, 0, out(a))
+  assert.match(a.stdout, /^checked 1 files for 2 keys$/m)
+})
+
+// covers: T4
+test('--key-expected true with only SITE_TOKEN set and no MODEL_KEY exits 1', () => {
+  const d = tmp()
+  writeFileSync(join(d, 'a.txt'), 'a\n')
+  const r = run(['assert', '--key-expected', 'true', d], { ...process.env, REDACT_VARS: 'MODEL_KEY,SITE_TOKEN', MODEL_KEY: '', SITE_TOKEN })
+  assert.equal(r.status, 1, out(r))
+  assert.match(r.stdout, /nothing to check for: MODEL_KEY was expected but is not in the env/)
+  // no model (key not expected): the site token alone is checked and passes
+  const f = run(['assert', '--key-expected', 'false', d], { ...process.env, REDACT_VARS: 'MODEL_KEY,SITE_TOKEN', MODEL_KEY: '', SITE_TOKEN })
+  assert.equal(f.status, 0, out(f))
+  assert.match(f.stdout, /^checked 1 files for 1 keys$/m)
+})
+
 // covers: T2 — the real "Stash the helper scripts" block, run as the workflow runs it
 test('the stash step lays the scripts out so scrub-upload.mjs runs from the stash', () => {
   const wf = readFileSync(join(ROOT, '.github/workflows/eval-golden-work.yml'), 'utf8')
@@ -134,7 +169,11 @@ test('the stash step lays the scripts out so scrub-upload.mjs runs from the stas
   const stashed = join(temp, 'eg', 'scripts', 'eval-golden', 'scrub-upload.mjs')
   assert.ok(existsSync(stashed), 'scrub-upload.mjs not stashed at eg/scripts/eval-golden/')
   assert.ok(existsSync(join(temp, 'eg', 'scripts', 'pi-session-redact.mjs')), 'pi-session-redact.mjs not stashed at eg/scripts/')
-  for (const f of ['dispatch.mjs', 'tasks.mjs', 'bridge-pin.mjs', 'pins.json']) assert.ok(existsSync(join(temp, 'eg', f)), `${f} not stashed flat`)
+  for (const f of ['dispatch.mjs', 'tasks.mjs', 'bridge-pin.mjs', 'pins.json', 'site-sign-in.mjs', 'site-export.mjs', 'page-edit.seed.json']) assert.ok(existsSync(join(temp, 'eg', f)), `${f} not stashed flat`)
+  // site-export.mjs runs from the stash: its ./site-sign-in.mjs import resolves there (#5972)
+  const se = spawnSync(process.execPath, [join(temp, 'eg', 'site-export.mjs'), '--site-file', join(temp, 'none.json'), '--out', join(temp, 'p.json')], { encoding: 'utf8' })
+  assert.equal(se.status, 0, se.stderr)
+  assert.match(readFileSync(join(temp, 'p.json'), 'utf8'), /sign-in: /)
   // runs from there: the ../pi-session-redact.mjs import resolves inside the stash
   const d = tmp()
   writeFileSync(join(d, 'a.txt'), `x ${KEY}\n`)
