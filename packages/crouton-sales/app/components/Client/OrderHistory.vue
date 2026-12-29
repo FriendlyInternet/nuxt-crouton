@@ -21,7 +21,7 @@ const props = defineProps<{
 defineEmits<{ close: [] }>()
 
 const { t } = useT()
-const { token } = useHelperAuth()
+const { token, reportRejected } = useHelperAuth()
 const { format: formatPrice } = useSalesCurrency(() => props.currency)
 
 // Server-shaped by shapeMyOrders: items already carry a resolved productTitle +
@@ -60,7 +60,9 @@ async function loadOrders() {
     )
     loadError.value = false
   }
-  catch {
+  catch (err) {
+    // A refused helper token (401) is passed on to the panel (#5952).
+    reportRejected(err)
     loadError.value = true
   }
   finally {
