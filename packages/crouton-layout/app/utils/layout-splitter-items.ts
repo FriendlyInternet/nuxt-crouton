@@ -42,6 +42,23 @@ export function editorSplitterItems(
   return composeSplitterItems(split).map((item, i) => ({ ...item, minSize: mins[i] }))
 }
 
+/** One item the page editor draws for a buttons-only child (#5912): a leaf (or nested box) and its full path. */
+export interface EditorButtonItem {
+  node: LayoutNode
+  path: number[]
+}
+
+/**
+ * The items the page editor draws for a buttons-only child at `path` (#5912), the way the page
+ * hoists an away child's leaves (`hoistedButtons`): a split gives every leaf under it, in walk
+ * order, deeper splits flattened, each with its full path; a leaf or a `nested` box (drawn as one
+ * block, its inside not editable) is one item at its own path. The parent lays the items out.
+ */
+export function editorButtonItems(child: LayoutNode, path: number[]): EditorButtonItem[] {
+  if (child.type !== 'split') return [{ node: child, path }]
+  return child.children.flatMap((c, i) => editorButtonItems(c, [...path, i]))
+}
+
 /** What the page editor's row knows per child to draw it (#5795). */
 export interface EditorRowShape {
   /** A leaf that folds into its button by dragging (`collapsible` at its button's width). */
