@@ -365,7 +365,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR: ${{ steps.pr.outputs.pr }}
-        run: node "$RUNNER_TEMP/trusted/scripts/lib/held-draft-ready.mjs" post "$PR" || echo "::warning::held-draft-ready check on #$PR failed"
+        run: |
+          node "$RUNNER_TEMP/trusted/scripts/lib/held-draft-ready.mjs" post "$PR" || echo "::warning::held-draft-ready check on #$PR failed"
       # #5631: end the "Build review" check whatever happened — success when a verdict posted, else neutral
       # (never failure). Trusted default-branch copy, like the token-count step.
       - name: Close the Build review check
