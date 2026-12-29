@@ -444,3 +444,86 @@ test('#5720 T10: sub-issues without a body or number count one each, no throw', 
   const subIssues = [{ state: 'closed' }, { state: 'closed' }]
   assert.equal(stepsPending({ labels: ['epic'], subIssues, body: listBody(3) }), 1)
 })
+
+// ── #5978: tickets named under a step cover that step once ──────────────────────────────────────────
+// An unmarked ticket named `#<n>` in a step item's text covers that item (by position), once; a
+// `step=<k>` mark still wins; one named nowhere still counts as one step.
+const epicArgs = (body, subIssues) => ({ labels: ['epic'], comments: [], subIssues, body })
+const unmarked = (...nums) => nums.map((n) => sub(n, 'closed'))
+
+// covers: T1
+test('#5978 T1: #5711 replay — step 4 split into two tickets does not cover step 5 → 1', () => {
+  const body = '## Steps\n1. a #1\n2. b #2\n3. c #3\n4. d\n   - #4\n   - #5\n5. e\n'
+  assert.equal(stepsPending(epicArgs(body, unmarked(1, 2, 3, 4, 5))), 1)
+})
+
+// covers: T3
+test('#5978 T3: a mark beats a name', () => {
+  const body = '## Steps\n1. a\n2. b\n   - #11\n3. c #10 #12\n'
+  const subIssues = [sub(10, 'closed', 2), sub(11, 'closed'), NONE(12)]
+  assert.equal(stepsPending(epicArgs(body, subIssues)), 2)
+})
+
+// covers: T4
+test('#5978 T4: whole numbers only — #58 is not #5815', () => {
+  assert.equal(stepsPending(epicArgs('## Steps\n1. a (#5815, #5816)\n2. b #58\n', unmarked(5815, 5816))), 1)
+  assert.equal(stepsPending(epicArgs('## Steps\n1. a #5815\n2. b\n', unmarked(5815, 58))), 0)
+})
+
+// covers: T5
+test('#5978 T5: a struck item owns its own lines; a ticket named there counts as one', () => {
+  const body = '## Steps\n1. a\n2. ~~b~~\n   - #20\n3. c #21 #23\n4. d\n'
+  assert.equal(stepsPending(epicArgs(body, unmarked(20, 21, 23))), 1)
+})
+
+// covers: T6
+test('#5978 T6: a #n inside a fence or under a later heading is named nowhere', () => {
+  const body = '## Steps\n1. a #30 #34\n```\n#31\n```\n2. b\n3. c\n## Notes\n#35\n'
+  assert.equal(stepsPending(epicArgs(body, unmarked(30, 34, 31, 35))), 0)
+  const four = body.replace('3. c\n', '3. c\n4. d\n')
+  assert.equal(stepsPending(epicArgs(four, unmarked(30, 34, 31, 35))), 1)
+})
+
+// covers: T7
+test('#5978 T7: coverage is by position, not by the typed number', () => {
+  assert.equal(stepsPending(epicArgs('## Steps\n1. a #1\n1. b #2\n1. c #3\n', unmarked(1, 2, 3))), 0)
+  assert.equal(stepsPending(epicArgs('## Steps\n1. a #1 #4\n1. b #2\n1. c\n', unmarked(1, 4, 2))), 1)
+})
+
+// covers: T8
+test('#5978 T8: a struck step marked Dropped does not count; ~~old~~ new text does', () => {
+  assert.deepEqual(bodyStepNumbers('## Steps\n1. a\n2. ~~b~~ Dropped 26 Dec: why\n3. ~~c~~ — **Dropped**\n4. ~~old~~ new text\n'), [1, 4])
+})
+
+// covers: T9
+test('#5978 T9: a ticket named under two steps covers the first only', () => {
+  assert.equal(stepsPending(epicArgs('## Steps\n1. a #40\n2. b #40\n3. c #41 #42\n', unmarked(40, 41, 42))), 1)
+})
+
+// covers: T10
+test('#5978 T10: a mark and a name claiming one step cover it once', () => {
+  const a = '## Steps\n1. a\n2. b #3\n3. c\n'
+  assert.equal(stepsPending(epicArgs(a, [sub(1, 'closed', 1), sub(2, 'closed', 2), sub(3, 'closed')])), 1)
+  const b = '## Steps\n1. a #7\n1. b\n1. c\n'
+  assert.equal(stepsPending(epicArgs(b, [sub(6, 'closed', 1), sub(7, 'closed')])), 2)
+})
+
+// covers: T11
+test('#5978 T11: an item\'s text ends at a blank line + unindented paragraph, or at any heading', () => {
+  const para = '## Steps\n1. a\n2. b\n3. c #12 #14\n\nNotes: #13 also did step 1.\n'
+  assert.equal(stepsPending(epicArgs(para, unmarked(12, 13, 14))), 1)
+  const head = '## Steps\n1. a\n2. b\n3. c #12 #14\n### Notes\n#13 also did step 1.\n'
+  assert.equal(stepsPending(epicArgs(head, unmarked(12, 13, 14))), 1)
+})
+
+// covers: T12
+test('#5978 T12: the reason names the missing steps when every ticket is placed', () => {
+  const three = '## Steps\n1. a\n2. b #2\n3. c\n'
+  assert.equal(pendingDetail(epicArgs(three, [sub(1, 'closed', 1), sub(2, 'closed')])).reason,
+    '1 of 3 step(s) in the epic text have no ticket yet (step 3)')
+  assert.equal(pendingDetail(epicArgs(three, [sub(1, 'closed', 1), sub(9, 'closed')])).reason,
+    '1 of 3 step(s) in the epic text have no ticket yet')
+  const five = '## Steps\n1. a #1\n2. b #2\n3. c\n4. d #4\n5. e\n'
+  assert.equal(pendingDetail(epicArgs(five, unmarked(1, 2, 4))).reason,
+    '2 of 5 step(s) in the epic text have no ticket yet (steps 3, 5)')
+})

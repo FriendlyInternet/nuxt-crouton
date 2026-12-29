@@ -183,8 +183,9 @@ export function stepClosed(k, steps = [], issues = []) {
  * `##`/`###` heading whose text, with parenthesised parts removed, contains the word "step"/"steps"
  * (so "## Order (… only the next step …)" is not one). Counted: unindented `1.` / `1)` lines up to
  * the next heading of the same or higher level; deeper headings are skipped. Lines inside ``` / ~~~
- * fences are ignored, and an item whose text is entirely `~~…~~` (struck through) is not counted.
- * 0 when there is no steps heading. Only the first steps heading counts.
+ * fences are ignored, and an item whose text is entirely `~~…~~` (struck through), or struck
+ * through and followed by the word "Dropped" (`3. ~~x~~ Dropped 26 Dec: why`, #5978), is not
+ * counted. 0 when there is no steps heading. Only the first steps heading counts.
  */
 export function bodySteps(body = '') {
   return bodyStepNumbers(body).length
@@ -196,17 +197,50 @@ export function bodySteps(body = '') {
  * there is no steps heading.
  */
 export function bodyStepNumbers(body = '') {
+  return bodyStepItems(body).map((i) => i.typed)
+}
+
+/**
+ * PURE (#5978). The counted step items of the epic's own text, in order, as `{ typed, text }` —
+ * the one walk behind bodySteps/bodyStepNumbers and the named-ticket rule. An item's `text` is its
+ * own line plus the lines after it, up to the first of: the next unindented `1.`/`1)` line (counted
+ * or not — a struck item owns its own lines and is then dropped); any heading line, any level; a
+ * blank line followed by an unindented line that is not a numbered item; the end of the steps
+ * section. A blank line followed by an indented line keeps the text going. Fenced lines are gone.
+ */
+function bodyStepItems(body = '') {
+  const state = { out: [], current: null, blank: false }
+  for (const line of stepsSectionLines(body)) readStepLine(state, line)
+  return state.out.map((i) => ({ typed: i.typed, text: i.lines.join('\n') }))
+}
+
+/** The unfenced lines after the first steps heading, up to the next heading of the same or higher level. */
+function stepsSectionLines(body) {
   const lines = unfencedLines(body)
   const start = lines.findIndex((l) => stepsHeadingLevel(l) > 0)
   if (start < 0) return []
   const level = stepsHeadingLevel(lines[start])
-  const out = []
-  for (const line of lines.slice(start + 1)) {
-    const lv = headingLevel(line)
-    if (lv && lv <= level) break
-    if (isCountedItem(line)) out.push(Number(line.match(/^(\d+)[.)]/)[1]))
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex((l) => { const lv = headingLevel(l); return lv > 0 && lv <= level })
+  return end < 0 ? rest : rest.slice(0, end)
+}
+
+/**
+ * One line of the steps section into the walk state: `current` is the item collecting lines (a struck
+ * item collects too and is not in `out`); `blank` is whether the previous line was blank.
+ */
+function readStepLine(state, line) {
+  if (headingLevel(line)) { state.current = null; return }
+  if (/^\d+[.)]\s/.test(line)) {
+    state.current = { typed: Number(line.match(/^(\d+)[.)]/)[1]), lines: [line] }
+    if (isCountedItem(line)) state.out.push(state.current)
+    state.blank = false
+    return
   }
-  return out
+  if (!line.trim()) { state.blank = true; return }
+  if (state.blank && !/^\s/.test(line)) state.current = null
+  state.blank = false
+  if (state.current) state.current.lines.push(line)
 }
 
 /** The lines of a markdown text outside ``` / ~~~ fences (fence lines dropped too). */
@@ -229,10 +263,15 @@ function stepsHeadingLevel(line) {
   return /\bsteps?\b/i.test(text) ? lv : 0
 }
 
-/** An unindented `1.` / `1)` item whose text is not entirely struck through. */
+/**
+ * An unindented `1.` / `1)` item whose text is not entirely struck through, nor struck through and
+ * followed by "Dropped" (#5978: `~~x~~ Dropped 26 Dec`, `~~x~~ — **Dropped**`; `~~old~~ new` counts).
+ */
 function isCountedItem(line) {
   const item = line.match(/^\d+[.)]\s+(.*)$/)
-  return !!item && !/^~~.*~~$/.test(item[1].trim())
+  if (!item) return false
+  const text = item[1].trim()
+  return !/^~~.*~~$/.test(text) && !/^~~.*?~~[\s*\-–—]*dropped\b/i.test(text)
 }
 
 /** A split ticket's marker (plan-split.mjs SPLIT_MARKER), anywhere in its body (#5720). */
@@ -246,17 +285,34 @@ function subIssueMark(issue) {
   return k === undefined || k === null ? 'unmarked' : k
 }
 
-/** Distinct listed steps marked on sub-issues, plus one per unmarked sub-issue (#5720). */
-function stepsCovered(listed, subIssues) {
-  const set = new Set(listed)
+/**
+ * Which step items (by POSITION) sub-issues cover, plus how many unmarked sub-issues the list names
+ * nowhere (#5720, #5978). A `step=<k>` mark covers the first item typed k (a mark beats a name);
+ * `step=none`, an unlisted number or a split covers nothing; an unmarked ticket named `#<n>` in an
+ * item's text covers the first such item, so tickets named under one step count once (#5978: a
+ * split step must not hide a step nobody started); one named nowhere counts as one step, as before.
+ */
+function stepsCovered(items, subIssues) {
   const covered = new Set()
-  let unmarked = 0
+  let unnamed = 0
   for (const i of subIssues || []) {
-    const k = subIssueMark(i)
-    if (k === 'unmarked') unmarked++
-    else if (set.has(k)) covered.add(k)
+    const pos = coveredPosition(items, i)
+    if (pos === 'unnamed') unnamed++
+    else if (pos >= 0) covered.add(pos)
   }
-  return covered.size + unmarked
+  return { covered, unnamed }
+}
+
+/** The item position one sub-issue covers, -1 for none, or 'unnamed' (unmarked, named nowhere). */
+function coveredPosition(items, issue) {
+  const k = subIssueMark(issue)
+  if (k === 'split' || k === 'none') return -1
+  if (k !== 'unmarked') return items.findIndex((it) => it.typed === k)
+  const n = issue && issue.number
+  if (!Number.isInteger(n) || n <= 0) return 'unnamed'
+  const re = new RegExp(`#${n}(?!\\d)`)
+  const pos = items.findIndex((it) => re.test(it.text))
+  return pos >= 0 ? pos : 'unnamed'
 }
 
 /**
@@ -265,10 +321,13 @@ function stepsCovered(listed, subIssues) {
  *  - a `tickets:rolling` epic with a readable bot step list → steps with no ticket or an open one
  *    (the bot list wins; the epic text is ignored);
  *  - otherwise, when the epic's own text has a steps heading (bodySteps, #4936) → listed steps minus
- *    covered steps (distinct listed `step=<k>` marks on sub-issues, open or closed) minus unmarked
- *    sub-issues, never below 0. A sub-issue marked `step=none` (an extra ticket), a split ticket
- *    (`plan-split:v1`), or one marked with an unlisted/struck-through number counts 0; two tickets
- *    marked with the same step cover it once (#4936, #5720);
+ *    covered steps (distinct listed `step=<k>` marks on sub-issues, open or closed, plus unmarked
+ *    sub-issues named `#<n>` in a step item's text — the step they are named under, once) minus
+ *    unmarked sub-issues named nowhere, never below 0. A sub-issue marked `step=none` (an extra
+ *    ticket), a split ticket (`plan-split:v1`), or one marked with an unlisted/struck-through number
+ *    counts 0; two tickets marked with or named under the same step cover it once (#4936, #5720,
+ *    #5978: a split step must not hide a step nobody started). When every ticket is placed on a
+ *    step, the reason names the uncovered steps: `… yet (step 4)` / `… yet (steps 3, 5)`;
  *  - else 0 (fail open: "every sub-issue closed" is the finish line).
  */
 export function stepsPending({ labels = [], comments = [], subIssues = [], body = '' } = {}) {
@@ -286,11 +345,17 @@ export function pendingDetail({ labels = [], comments = [], subIssues = [], body
       return { pending, reason: `${pending} of ${steps.length} step(s) not finished` }
     }
   }
-  const listed = bodyStepNumbers(body)
-  const n = listed.length
+  const items = bodyStepItems(body)
+  const n = items.length
   if (n > 0) {
-    const pending = Math.max(0, n - stepsCovered(listed, subIssues))
-    return { pending, reason: `${pending} of ${n} step(s) in the epic text have no ticket yet` }
+    const { covered, unnamed } = stepsCovered(items, subIssues)
+    const pending = Math.max(0, n - covered.size - unnamed)
+    let reason = `${pending} of ${n} step(s) in the epic text have no ticket yet`
+    if (unnamed === 0 && pending > 0) {
+      const missing = [...new Set(items.filter((_, p) => !covered.has(p)).map((i) => i.typed))]
+      reason += missing.length === 1 ? ` (step ${missing[0]})` : ` (steps ${missing.join(', ')})`
+    }
+    return { pending, reason }
   }
   if (!rolling) return { pending: 0, reason: 'not a rolling epic' }
   return { pending: 0, reason: 'rolling epic with no bot step list — every sub-issue closed is the finish line' }
