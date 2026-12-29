@@ -70,8 +70,8 @@ async function endLogin(userId: string): Promise<void> {
 }
 
 /** Open the test page and wait until it is hydrated (a click before that does nothing). */
-async function openPage(page: Page, base: string, teamId: string): Promise<string> {
-  const url = surfaceUrl(base, teamId, spec!.path)
+async function openPage(page: Page, base: string, teamId: string, pagePath = spec!.path): Promise<string> {
+  const url = surfaceUrl(base, teamId, pagePath)
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   // Generous: the dev server compiles the route on first hit.
   await expect(page.getByTestId('se-result')).toBeAttached({ timeout: 180_000 })
@@ -100,7 +100,8 @@ if (spec) test.describe(`fixture "${FIXTURE}" session expiry`, () => {
         await v.page.getByRole('button', { name: button }).click()
 
         await expect(loginEmail(v.page)).toBeVisible({ timeout: 60_000 })
-        expect(new URL(v.page.url()).searchParams.get('redirect')).toBe(path)
+        // The window opens over the page without a navigation: the address stays.
+        expect(new URL(v.page.url()).pathname).toBe(path)
         await expect(textInput(v.page)).toHaveValue(KEPT)
 
         await loginEmail(v.page).fill(v.email)
@@ -112,6 +113,47 @@ if (spec) test.describe(`fixture "${FIXTURE}" session expiry`, () => {
         await expect(textInput(v.page)).toHaveValue(KEPT)
         expect(await v.page.evaluate(() => (window as any).__se_marker)).toBe('alive')
         expect(await isAuthenticated(v.page, base)).toBe(true)
+      }
+      finally {
+        await v.context.close()
+      }
+    })
+  }
+
+  // A page with unsaved changes asks before leaving (useLeaveGuard). The login
+  // window must open anyway — a navigation to /auth/login would be held by
+  // that question first (#5966, kassa preview).
+  const guardedPath = spec.guardedPath
+  if (guardedPath) for (const button of ['Save with $fetch', 'Save with useFetch']) {
+    // covers: T12
+    test(`T12: unsaved changes + login ends, "${button}" opens the login window, no leave question; after sign-in text kept, save works`, async ({ browser, baseURL }) => {
+      const base = baseURL || 'http://localhost:3000'
+      const v = await newVisitor(browser, base, true)
+      try {
+        expect(v.userId, 'sign-up returned a user id').toBeTruthy()
+        const path = await openPage(v.page, base, v.teamId, guardedPath)
+
+        await endLogin(v.userId!)
+        await textInput(v.page).fill(KEPT)
+        await v.page.getByRole('button', { name: button }).click()
+
+        await expect(loginEmail(v.page)).toBeVisible({ timeout: 60_000 })
+        // No "unsaved changes" question (its buttons carry data-answer).
+        await expect(v.page.locator('[data-answer]')).toHaveCount(0)
+        await expect(v.page.getByRole('dialog')).toHaveCount(1)
+        await expect(textInput(v.page)).toHaveValue(KEPT)
+
+        await loginEmail(v.page).fill(v.email)
+        await v.page.getByRole('dialog').locator('input[type="password"]').first().fill(PASSWORD)
+        await v.page.getByRole('dialog').getByRole('button', { name: SIGN_IN_BUTTON }).first().click()
+
+        await expect(v.page.getByRole('dialog')).toHaveCount(0, { timeout: 60_000 })
+        await expect(v.page.locator('[data-answer]')).toHaveCount(0)
+        await expect.poll(() => new URL(v.page.url()).pathname, { timeout: 30_000 }).toBe(path)
+        await expect(textInput(v.page)).toHaveValue(KEPT)
+
+        await v.page.getByRole('button', { name: button }).click()
+        await expect(v.page.getByTestId('se-result')).toHaveText('200', { timeout: 30_000 })
       }
       finally {
         await v.context.close()

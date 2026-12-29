@@ -2,8 +2,10 @@
  * Auth 401 Redirect Plugin (#5966)
  *
  * When the login of someone signed in on this page ends, the next call that
- * answers 401 opens the login window over the page (with `redirect` = the
- * current address), so they come back to where they were after signing in.
+ * answers 401 opens the login window over the page (coming back to the current
+ * address), so they stay where they were after signing in. With the standard
+ * `/auth/login` the window opens without a navigation, so a page with unsaved
+ * changes (`useLeaveGuard`) does not ask first; another login path navigates.
  *
  * It wraps `window.fetch`, NOT `globalThis.$fetch`: since Nuxt 4.6, `$fetch` and
  * `useFetch` use a fixed import from `#build/fetch` that was read before any
@@ -16,7 +18,7 @@
  * helper token). The answer is always returned unchanged.
  * The decision itself lives in `utils/sessionExpiry.ts`.
  */
-import { createSessionExpiryHandler, wrapFetch, type SessionCheckResult } from '../utils/sessionExpiry'
+import { createSessionExpiryHandler, openLogin, wrapFetch, type SessionCheckResult } from '../utils/sessionExpiry'
 import { resetSessionState, useSession } from '../composables/useSession'
 import { useAuthModal } from '../composables/useAuthModal'
 
@@ -46,7 +48,12 @@ export default defineNuxtPlugin((nuxtApp) => {
       return client.getSession({ query: { disableCookieCache: true } })
     },
     clearState: () => inApp(() => resetSessionState()),
-    redirect: address => inApp(() => navigateTo({ path: loginPath, query: { redirect: address } })),
+    // Standard login: open the window directly — a navigation would be held by
+    // useLeaveGuard's "unsaved changes" question first. Other paths navigate.
+    redirect: address => inApp(() => openLogin(loginPath, address, {
+      openWindow: to => useAuthModal().open('login', to, to),
+      navigate: (path, to) => navigateTo({ path, query: { redirect: to } })
+    })),
   })
 
   window.fetch = wrapFetch(window.fetch.bind(window), handler)

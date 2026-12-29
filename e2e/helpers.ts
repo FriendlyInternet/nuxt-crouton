@@ -205,6 +205,8 @@ export interface AccountOverlaySpec {
 export interface SessionExpirySpec {
   /** the fixture's test page; {team} is substituted with the team ID (not the slug) */
   path: string
+  /** optional: the same saves on a page with an unsaved-changes guard (useLeaveGuard); omit to skip T12 */
+  guardedPath?: string
 }
 
 export interface FixtureManifest {

@@ -101,6 +101,28 @@ async function confirmAndRedirect(url: string, deps: SessionExpiryDeps): Promise
   await deps.redirect(address)
 }
 
+/** The login path the auth modal router turns into the login window. */
+export const STANDARD_LOGIN_PATH = '/auth/login'
+
+export interface LoginOpeners {
+  /** Open the login window over the page, coming back to `address` afterwards. */
+  openWindow: (address: string) => unknown
+  /** Navigate to `loginPath?redirect=address`. */
+  navigate: (loginPath: string, address: string) => unknown
+}
+
+/**
+ * Send someone whose login ended to the login. With the standard
+ * `/auth/login` the window opens directly, WITHOUT a navigation: a navigation
+ * counts as leaving the page, so `useLeaveGuard` would ask "unsaved changes"
+ * first and the login window would wait behind that question. Any other login
+ * path is a real page, so it is navigated to.
+ */
+export function openLogin(loginPath: string, address: string, openers: LoginOpeners): unknown {
+  if (loginPath === STANDARD_LOGIN_PATH) return openers.openWindow(address)
+  return openers.navigate(loginPath, address)
+}
+
 /** The URL of a fetch input: a string, a `URL` or a `Request`. */
 function urlOf(input: unknown): string {
   if (input instanceof URL) return input.href

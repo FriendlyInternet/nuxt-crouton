@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { createSessionExpiryHandler, isWatched401, wrapFetch, type SessionExpiryDeps } from '../../app/utils/sessionExpiry'
+import { createSessionExpiryHandler, isWatched401, openLogin, wrapFetch, type SessionExpiryDeps } from '../../app/utils/sessionExpiry'
 
 const ORIGIN = 'https://app.example'
 const TEAM_URL = `${ORIGIN}/api/teams/t1/main-items`
@@ -165,5 +165,31 @@ describe('wrapFetch', () => {
     await Promise.resolve()
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
     expect(checkDone).toBe(false)
+  })
+})
+
+describe('openLogin', () => {
+  // The plugin (auth-401-redirect.client.ts) wires `redirect` exactly like this: through openLogin.
+  function wired(loginPath: string) {
+    const openWindow = vi.fn()
+    const navigate = vi.fn()
+    const { deps } = makeDeps({ redirect: (address: string) => openLogin(loginPath, address, { openWindow, navigate }) })
+    return { deps, openWindow, navigate }
+  }
+
+  it('the standard /auth/login opens the window directly, no navigation (a leave guard would hold it)', async () => {
+    const { deps, openWindow, navigate } = wired('/auth/login')
+    await createSessionExpiryHandler(deps)(TEAM_URL)
+    expect(openWindow).toHaveBeenCalledTimes(1)
+    expect(openWindow).toHaveBeenCalledWith('/admin/t1/items?tab=2#row-3')
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('another login path still navigates, with the address to come back to', async () => {
+    const { deps, openWindow, navigate } = wired('/custom/sign-in')
+    await createSessionExpiryHandler(deps)(TEAM_URL)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledWith('/custom/sign-in', '/admin/t1/items?tab=2#row-3')
+    expect(openWindow).not.toHaveBeenCalled()
   })
 })
