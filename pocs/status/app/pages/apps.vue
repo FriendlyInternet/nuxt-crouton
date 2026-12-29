@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// The dashboard: Apps · Decisions · Changelog · Clock · Pipeline · Map. The page fetches and owns the filter
-// state (so it survives switching tabs); each tab is its own component in components/dashboard/.
+// The dashboard: Apps · Decisions · Changelog · Clock · Pipeline (the map has its own page, pages/map.vue).
+// The page fetches and owns the filter state (so it survives switching tabs); each tab is its own component
+// in components/dashboard/.
 import { sortClockRows } from '~/utils/dashboard'
-import { REREAD_MS, errorText, relistInbox, rereadDue, waitingCards, type InboxCard, type InboxLoadState } from '~/utils/inbox-core'
-import { cardSendFor } from '~/utils/card-answers'
+import { REREAD_MS, rereadDue } from '~/utils/inbox-core'
 import { loadFinishedAt, olderReadAt, tabRereadDue } from '~/utils/read-at'
 import type { ReadAtRecord } from '~~/shared/read-at'
-import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, MapViewNode, ToTestItem } from '~/utils/dashboard'
+import type { AppRow, BoardRow, ChangelogRow, ClockRow, Decision, ToTestItem } from '~/utils/dashboard'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -15,8 +15,7 @@ const TABS = [
   { label: 'Decisions', slot: 'decisions', icon: 'i-lucide-scale' },
   { label: 'Changelog', slot: 'changelog', icon: 'i-lucide-list' },
   { label: 'Clock', slot: 'clock', icon: 'i-lucide-clock' },
-  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' },
-  { label: 'Map', slot: 'map', icon: 'i-lucide-map' }
+  { label: 'Pipeline', slot: 'pipeline', icon: 'i-lucide-square-kanban' }
 ]
 // On a phone (below sm) the tabs show their icon only, plus the label on the selected tab.
 const activeTab = ref('apps')
@@ -38,57 +37,11 @@ const clockRows = computed(() => sortClockRows(clockRes.value?.data ?? []))
 // --- Pipeline (#4349) --- re-read every 30 s while the page is visible, as the inbox does (D1 + KV, no GitHub).
 const { data: boardRes, status: boardStatus, refresh: refreshBoard } = await useFetch<{ data: BoardRow[] | null, error: string | null, readAt: ReadAtRecord | null }>('/api/status/board', { lazy: true })
 const boardRows = computed(() => boardRes.value?.data ?? [])
-// --- Map (#5749) --- same 30 s re-read as the board (KV + D1 only, no GitHub).
-const { data: mapRes, status: mapStatus, refresh: refreshMap } = await useFetch<{ data: { nodes: MapViewNode[], updatedAt: string | null } | null, error: string | null }>('/api/status/map', { lazy: true })
-// A failed re-read answers `data: null`: keep the last good nodes so the canvas and an opened card stay (#5895).
-const lastMap = ref<MapViewNode[] | null>(null)
-watch(mapRes, (r) => {
-  if (r?.data?.nodes) lastMap.value = r.data.nodes
-}, { immediate: true })
-const mapNodes = computed(() => mapRes.value?.data?.nodes ?? lastMap.value)
-
-// --- The Map's opened card (#5895) --- the page's own list of waiting inbox cards (same URL as the inbox
-// page, stored cards only, never syncs), re-read on the 30 s tick; a failed re-read keeps the list.
-const { getTeamId } = useTeamContext()
-const inboxUrl = `/api/teams/${getTeamId() ?? 'test1'}/inbox-cards`
-const { data: inboxRes, error: inboxFetchError, status: inboxStatus } = await useFetch<InboxCard[]>(inboxUrl, { lazy: true })
-const inboxCards = ref<InboxCard[]>([])
-const inboxLoadError = ref<string | null>(null)
-const inboxBusy = ref(false)
-watch(inboxRes, (d) => {
-  inboxCards.value = waitingCards(Array.isArray(d) ? d : [])
-}, { immediate: true })
-watch(inboxFetchError, (e) => {
-  inboxLoadError.value = e ? errorText(e, 'Could not load cards.') : null
-}, { immediate: true })
-function applyInbox(patch: Partial<InboxLoadState>) {
-  if (patch.cards !== undefined) inboxCards.value = patch.cards
-  if (patch.loading !== undefined) inboxBusy.value = patch.loading
-  if (patch.loadError !== undefined) inboxLoadError.value = patch.loadError
-}
-// Each card's answer path, as on the inbox page (utils/card-answers.ts). `set` also runs after a failed
-// answer, so the map is re-read only when the list got shorter (a card left it).
-const sendFor = (card: InboxCard) => cardSendFor(
-  card,
-  {
-    get: () => inboxCards.value,
-    set: (next) => {
-      const shorter = next.length < inboxCards.value.length
-      inboxCards.value = next
-      if (shorter) refreshMap()
-    }
-  },
-  (id, body) => $fetch(`/api/cards/${id}/answer`, { method: 'POST', body })
-)
 
 const visibility = useDocumentVisibility()
 function reread() {
   const visible = visibility.value === 'visible'
   if (rereadDue({ visible, busy: boardStatus.value === 'pending' })) refreshBoard()
-  if (rereadDue({ visible, busy: mapStatus.value === 'pending' })) refreshMap()
-  if (rereadDue({ visible, busy: inboxBusy.value || inboxStatus.value === 'pending' })) {
-    relistInbox({ list: () => $fetch<InboxCard[]>(inboxUrl), sync: () => Promise.resolve(null), update: applyInbox })
-  }
 }
 useIntervalFn(reread, REREAD_MS)
 watch(visibility, (v) => {
@@ -151,8 +104,6 @@ const expanded = ref<string | null>(null)
 const search = ref('')
 const areaFilter = ref<string | null>(null)
 const showChores = ref(false)
-// Map tab's "Show parked" (#5777): kept here because UTabs unmounts a hidden tab; for the visit only.
-const showParked = ref(false)
 const rows = computed(() => changelogRes.value?.data ?? [])
 // Chores are hidden unless "Show chores" is on; the area chips count only what is shown.
 const shownRows = computed(() => rows.value.filter(r => showChores.value || r.kind !== 'chore'))
@@ -184,18 +135,6 @@ const filteredRows = computed(() => {
       </template>
       <template #pipeline>
         <DashboardPipelineTab :error="boardRes?.error" :pending="boardStatus === 'pending'" :rows="boardRows" :read-at="boardRes?.readAt" />
-      </template>
-      <template #map>
-        <DashboardMapTab
-          v-model:show-parked="showParked"
-          :error="mapRes?.error"
-          :pending="mapStatus === 'pending'"
-          :nodes="mapNodes"
-          :inbox="inboxCards"
-          :inbox-pending="inboxStatus === 'pending' && !inboxCards.length"
-          :inbox-error="inboxLoadError"
-          :send-for="sendFor"
-        />
       </template>
     </UTabs>
   </UContainer>

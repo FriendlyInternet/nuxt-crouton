@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<{
   inboxError?: string | null
   sendFor?: (card: InboxCard) => ReturnType<typeof cardSendFor>
 }>(), { inbox: () => [], inboxPending: false, inboxError: null, sendFor: () => undefined })
-// "Show parked" (#5777): the page holds it (UTabs unmounts a hidden tab), off at first, never stored.
+// "Show parked" (#5777): the map page (pages/map.vue) holds it, off at first, never stored.
 const showParked = defineModel<boolean>('showParked', { default: false })
 
 const nodeTypeComponents = {
