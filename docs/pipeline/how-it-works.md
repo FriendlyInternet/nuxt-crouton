@@ -97,7 +97,8 @@ exact word they reply.
    Its diagnosis also reads the PR previews' browser console (`scripts/preview-console.mjs`, run in a step
    before the agent; the Cloudflare token never reaches the agent).
    A draft held for visual sign-off gets one 👀 Ready for your ok note once its CI Gate is green and its
-   screenshot is posted (`scripts/lib/held-draft-ready.mjs`).
+   screenshot is posted (checked both when CI finishes and when the screenshot job ends, #5944)
+   (`scripts/lib/held-draft-ready.mjs`).
    The reviewer is given the PR's `plan-checks` table (`scripts/lib/build-review-prompt.mjs`) as the
    record of which plan tests ran and passed on that commit, and judges only whether each test aims
    at the ticket's rule.
