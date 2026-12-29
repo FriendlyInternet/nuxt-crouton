@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import { appDir, cleanupPageSsr, renderPage as render, visible } from './helpers/page-ssr'
+
+// Server-renders the REAL pages/map.vue (#5960: the map moved out of the All apps tabs onto its own page)
+// with the REAL components/dashboard/* components, through the same stubs and fixtures as the apps page
+// test (tests/helpers/page-ssr.ts). These are the Map tab's cases from apps-page-ssr.test.ts, unchanged.
+
+const pagePath = resolve(appDir, 'pages/map.vue')
+const renderPage = (fixtures?: Record<string, unknown>, status?: string) => render(pagePath, fixtures, status)
+
+afterEach(cleanupPageSsr)
+
+describe('map page server render', () => {
+  // covers: #5749 (Map tab)
+  it('Map tab: an ephemeral read-only canvas of the epic box, its two cards and one arrowed line; parked and other issues counted', async () => {
+    const html = visible(await renderPage())
+    expect(html).toContain('<flow data-mode="ephemeral" data-controls="false" data-fit="false">')
+    expect(html.match(/data-id="\d+" data-type="\w+" data-parent(="\d+")?/g)).toEqual([
+      'data-id="700" data-type="mapGroup" data-parent', // empty = top level
+      'data-id="701" data-type="mapTicket" data-parent="700"',
+      'data-id="702" data-type="mapTicket" data-parent="700"'
+    ])
+    expect(html).not.toContain('data-locked="false"')
+    expect(html).toContain('<edge data-edge="701 to 702" data-marker="arrowclosed">')
+    // The epic box: number (a button, #5895), chat, title, progress line.
+    expect(html).not.toContain('href="https://gh/700"')
+    expect(html).toMatch(/<button type="button" class="font-medium text-highlighted hover:underline">#700<\/button>/)
+    expect(html).toContain('Map epic')
+    expect(html).toContain('25 of 26 done')
+    expect(html).toContain('sky')
+    // The cards: the Pipeline card as a button (a tap opens it in place, #5895), with status, draft PR, area, chat and red check.
+    expect(html).toMatch(/<button type="button" class="[^"]*h-full overflow-hidden[^"]*"><span class="block text-xs text-muted">#702</)
+    expect(html).not.toContain('href="https://gh/702"')
+    expect(html).toMatch(/Map waiting ticket.*Waits on #701.*draft PR #802/)
+    expect(html).toMatch(/Map blocker ticket.*Working.*mint.*crouton-flow.*red check/)
+    expect(html).not.toContain('Map parked')
+    expect(html).not.toContain('Map other issue')
+    expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
+  })
+
+  // covers: T3 (#5895) — the map half; the Pipeline card's link stays in apps-page-ssr.test.ts
+  it('Map tab: a tap on the map never leaves the app: no link inside the canvas', async () => {
+    const html = visible(await renderPage())
+    const flow = html.slice(html.indexOf('<flow'), html.indexOf('</flow>'))
+    expect(flow).toContain('data-id="702"')
+    expect(flow).not.toMatch(/<a[\s>]/)
+    expect(flow).toMatch(/<button type="button"[^>]*><span class="block text-xs text-muted">#702</)
+    expect(html).not.toContain('role="dialog"') // nothing opened before a tap
+  })
+
+  // covers: T9 (#5777); T13 (#5872, #5918)
+  it('Map tab: a "Show parked" switch (off at first) and a "Top" button over the canvas', async () => {
+    const html = visible(await renderPage())
+    expect(html).toContain('data-c="Show parked"')
+    expect(html).toMatch(/<button data-c="Top"[^>]*class="absolute bottom-3 left-3 z-10"/)
+    expect(html).not.toContain('Running now')
+    expect(html).toContain('1 parked epic and 1 parked ticket are not shown. 1 other issue is not shown.')
+    expect(html).not.toContain('Map parked')
+  })
+
+  // covers: T14 (#5872)
+  it('Map tab: one section heading per initiative; nodes without an initiative go under "None"', async () => {
+    const html = visible(await renderPage())
+    expect(html).toMatch(/<node data-id="h-none" data-type="mapHeading" data-parent data-locked="true">/)
+    expect(html).toMatch(/<span class="text-sm font-semibold text-muted">None<\/span><span class="text-sm text-muted"> · 1 epic, 2 tickets<\/span>/)
+  })
+
+  // covers: T2 (#5790) — the map's line of the loading/empty case
+  it('Map tab: no map before the first sync', async () => {
+    const empty = visible(await renderPage({}))
+    expect(empty).not.toContain('<flow')
+    // The page itself is only the map: no tabs.
+    expect(empty).not.toContain('data-tab=')
+  })
+})

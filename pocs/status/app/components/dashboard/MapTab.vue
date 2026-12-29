@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<{
   inboxError?: string | null
   sendFor?: (card: InboxCard) => ReturnType<typeof cardSendFor>
 }>(), { inbox: () => [], inboxPending: false, inboxError: null, sendFor: () => undefined })
-// "Show parked" (#5777): the page holds it (UTabs unmounts a hidden tab), off at first, never stored.
+// "Show parked" (#5777): the map page (pages/map.vue) holds it, off at first, never stored.
 const showParked = defineModel<boolean>('showParked', { default: false })
 
 const nodeTypeComponents = {
@@ -99,7 +99,7 @@ watch(() => props.inbox, (after, before) => {
         <p class="text-xs text-muted">{{ counts }}</p>
         <USwitch v-model="showParked" label="Show parked" size="sm" />
       </div>
-      <div ref="canvas" class="relative h-[calc(100dvh-11rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
+      <div ref="canvas" class="relative h-[calc(100dvh-15rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
         <CroutonFlow
           :rows="rows"
           :additional-edges="edges"

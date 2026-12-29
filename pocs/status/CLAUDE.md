@@ -71,8 +71,10 @@ Pages: `/` is the inbox (Waiting for you: waiting cards, newest first; list/answ
 each card is drawn by `app/components/cards/Card.vue` (picks the view's component) and answered through `cardSendFor` in
 `app/utils/card-answers.ts`, #5880 — a card is drawn and answered by the same code wherever it is shown; whoever shows it
 owns the list of cards, an answered card leaves that list, a failed answer leaves it in);
-`/apps` is the six-tab page (Apps, Decisions, Changelog, Clock, Pipeline, Map).
+`/apps` is the five-tab page (Apps, Decisions, Changelog, Clock, Pipeline); `/map` is the map on its own page (#5960, `pages/map.vue`);
+`/more` lists the two screens not in the bar (`/apps`, `/connections`).
 `/connections` lists Claude connections (address to paste, Revoke); `/auth/login` only forwards a connect request to `/signin`.
+The bottom bar (#5961, `components/AppBar.vue`: Inbox `/`, Map `/map`, More `/more`; which entry is marked is `barEntryFor` in `app/utils/app-bar.ts`, `/apps` and `/connections` mark More) lives only in the named layout `layouts/with-bar.vue`. Every signed-in page declares `layout: 'with-bar'` in its `definePageMeta` (`signin.vue` and `auth/` keep `layout: false`); `tests/app-bar-rule.test.ts` enforces it. The bar has no z-index on purpose (pop-ups and the feedback glasses stay on top; it keeps `pe-16` free for the glasses); page content with its own z-index gets `isolate` on its row (`ClockTab.vue`).
 The Changelog tags each merged PR from its linked issue's `app:`/`poc:`/`pkg:` label (one cached issue search in `changelog.get.ts`, rules in `server/utils/changelog-core.ts`; bookkeeping labels never decide a tag), groups rows by Brussels day and hides chores behind "Show chores".
 
 Every GitHub read through `ghFetch` (`server/utils/github.ts`) carries `fetchedAt`, the time GitHub was really asked. A cached answer (cache `status-gh-2`, 5 min) keeps its first time, and `fresh: true` is now. Reads made with a request are noted on `event.context.ghReads`. `ghReadAt(event, error)` (pure rule `readAtFromReads` in `github-core.ts`) turns them into a `ReadAtRecord` whose `at` is the oldest ok read, or `ok: false` when none succeeded. The totest, decisions, changelog, clock and apps endpoints send it as `readAt`. `decisions` answers `data: null` instead of a 502 when both epic lists fail, and `apps` puts the inbox database error in `inboxError`, keeping `error` for GitHub only.
@@ -163,7 +165,7 @@ and `checksSha`; it never marks dirty. The sync can't repair a missed `workflow_
 
 ## Map data
 
-The data for the Map tab (#5704; rules in `server/utils/map-core.ts`). The card sync stores one KV snapshot per team
+The data for the map page (#5704; rules in `server/utils/map-core.ts`). The card sync stores one KV snapshot per team
 (`status-map:<teamId>`, `writeMap` in `cards-sync-run.ts`) built from the full open-issue list plus the chat claims,
 only when the label lists (`complete`), the open list (not `null`) and the claims (not `null`) all read OK — otherwise
 the old snapshot stays. It makes no extra GitHub read; the KV store is passed in by both callers (endpoint and clock).
@@ -192,16 +194,16 @@ work dimmed (`data.parked: true`) under headings `h-<slug>-parked` (`data.parked
 then parked-only initiatives A→Z, None last. A live heading counts only its not-parked work, a parked heading only its
 parked work; nothing already shown moves when the switch flips. The Pipeline column names live in `app/utils/pipeline-columns.ts` (`PIPELINE_COLUMNS`).
 
-## Map tab
+## Map page
 
-The **Map** tab (#5749, last tab, `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
+The map (#5749; on its own page `/map` since #5960, `pages/map.vue` rendering `components/dashboard/MapTab.vue`) draws the map data on one canvas you drag and pinch.
 A tap on a card or an epic box opens it in place (`MapOpenCard.vue`, a `UModal` with `:portal="false"` inside the
 `[contain:layout]` canvas): its waiting questions through `CardsCard`, read from the page's own inbox list
 (`/api/teams/<team>/inbox-cards`, re-read every 30 s), with a line saying what a tap posts (`tapLine`, `app/utils/map-open.ts`)
 and an "Open on GitHub" link. The panel closes when its last question is answered (#5895). Rule: a tap on the map opens; it
 never leaves the app. Dragging or pinching opens nothing.
-Data → layout → canvas: the page (`apps.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible (same
-`reread` as the board); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
+Data → layout → canvas: the page (`map.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible and
+when the page becomes visible again (it never calls `/api/cards/sync`); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
 `CroutonFlow` (`@fyit/crouton-flow`, extended in `nuxt.config.ts`) draws them in `data-mode="ephemeral"`, no controls, no
 minimap, no fit on mount. No overview map on purpose: the map is one tall column of initiative sections, so on a phone a
 minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" does that job (#5777, #5918). Node types:
@@ -210,7 +212,7 @@ minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" do
 waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
 card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
 colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`, and `focusable: false` (nodes, headings and lines), so the button inside a card is its only Tab stop;
-the handles only anchor the lines (invisible). Show parked (a page-level switch in `apps.vue`, kept for the visit, off at
+the handles only anchor the lines (invisible). Show parked (a page-level switch in `map.vue`, kept for the visit, off at
 first) adds the parked work dimmed (`opacity-60`) at the bottom of the map, under its initiative's heading marked parked; the counts line then says they are shown. Lines are 2 px
 with a matching arrowhead in one colour (`EDGE_COLOR`, `EDGE_WIDTH`). Start view: `focusBounds` is set on first load only,
 to the top of the map (`headings[0]` x and width, which is the map's full width) with the canvas's height-to-width ratio,
