@@ -290,9 +290,64 @@ test('score looks for the answer marker over upload, session and row, always, an
   assert.match(all.score, /leak-selftest\) ARGS=\(--report-path "\$U\/leak-selftest\.md"\) ;;/)
 })
 
-// ── page-edit: a fresh test site, only its page tools (#5972) ──
+// ── site tasks: a fresh test site, only its page tools (page-edit #5972, layout-* #6018) ──
+const SITE_IF = "${{ steps.task.outputs.site == 'true' }}"
+// covers: T4
+test('the site-task output is set directly after the stash and before the key check, from the stash, by dispatch.mjs site', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps.findIndex(s => nameOf(s) === n)
+  const stash = at('Stash the helper scripts')
+  const task = steps.findIndex(s => /^\s*id: task\s*$/m.test(s))
+  assert.ok(stash >= 0 && task === stash + 1, `stash=${stash} task=${task}`)
+  assert.equal(at("Check the candidate's key"), task + 1, 'the key check must come right after the site-task step')
+  assert.equal(ifOf(steps[task]), '', 'the site-task step always runs')
+  assert.match(steps[task], /\n {8}working-directory: \$\{\{ runner\.temp \}\}\/eg\n/)
+  assert.match(steps[task], /run: node dispatch\.mjs site --task "\$TASK" >> "\$GITHUB_OUTPUT"/)
+  assert.match(work.work, /\n {6}TASK: \$\{\{ inputs\.task \}\}\n/)
+})
+
+// covers: T4
+test('no step condition still names page-edit; every site condition reads the site-task output', () => {
+  const steps = stepsOf(work.work)
+  for (const s of steps) assert.doesNotMatch(ifOf(s), /page-edit/, `${nameOf(s)} still tests the literal page-edit`)
+  const siteSteps = steps.filter(s => ifOf(s).includes('steps.task.outputs.site'))
+  assert.equal(siteSteps.length, 6, siteSteps.map(nameOf).join(', '))
+  for (const s of siteSteps) assert.match(ifOf(s), /steps\.task\.outputs\.site == 'true'/, nameOf(s))
+})
+
+// covers: T4
+test('the stash copies every seed; sign-in seeds from the step output; the tools check reads the tools output', () => {
+  const steps = stepsOf(work.work)
+  const at = n => steps[steps.findIndex(s => nameOf(s) === n)]
+  assert.match(at('Stash the helper scripts'), /site-sign-in\.mjs scripts\/eval-golden\/site-export\.mjs scripts\/eval-golden\/site\/\*\.seed\.json "\$RUNNER_TEMP\/eg\/"/)
+  const sign = at('Sign in to the test site and seed it')
+  assert.match(sign, /\n {10}SEED: \$\{\{ steps\.task\.outputs\.seed \}\}\n/)
+  assert.match(sign, /--seed "\$RUNNER_TEMP\/eg\/\$SEED"/)
+  assert.doesNotMatch(sign, /page-edit\.seed\.json/)
+  const tools = at('Check the site lists its page tools')
+  assert.match(tools, /\n {10}TOOLS: \$\{\{ steps\.task\.outputs\.tools \}\}\n/)
+  assert.match(tools, /process\.env\.TOOLS\.split\(","\)/)
+  assert.doesNotMatch(tools, /\["edit_page", "save_page"\]/)
+})
+
+// covers: T4 — the tools check's script, run on a real tools/list answer with the tools each task needs
+test('the tools check fails a layout task whose site lacks add_layout, and passes page-edit on the same site', () => {
+  const steps = stepsOf(work.work)
+  const step = steps[steps.findIndex(s => nameOf(s) === 'Check the site lists its page tools')]
+  const js = step.match(/node -e '\n([\s\S]*?)' "\$RUNNER_TEMP\/tools\.txt"/)[1]
+  const d = mkdtempSync(join(tmpdir(), 'eg-tools-'))
+  const f = join(d, 'tools.txt')
+  writeFileSync(f, 'event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: ['edit_page', 'save_page', 'read_page', 'list_layout_blocks'].map(name => ({ name })) } }) + '\n')
+  const tools = t => execFileSync(process.execPath, ['eval-golden/dispatch.mjs', 'site', '--task', t], { cwd: 'scripts', encoding: 'utf8' }).match(/^tools=(.*)$/m)[1]
+  const run = t => spawnSync(process.execPath, ['-e', js, f], { encoding: 'utf8', env: { ...process.env, TOOLS: tools(t) } })
+  const layout = run('layout-staff')
+  assert.equal(layout.status, 1, layout.stdout)
+  assert.match(layout.stdout, /::error::the site does not list add_layout/)
+  assert.equal(run('page-edit').status, 0)
+})
+
 // covers: T5
-test('page-edit: the site steps sit before the model, the export after it with always(), and it is uploaded', () => {
+test('site tasks: the site steps sit before the model, the export after it with always(), and it is uploaded', () => {
   const steps = stepsOf(work.work)
   const at = n => steps.findIndex(s => nameOf(s) === n)
   const pi = steps.findIndex(s => /^\s*id: pi\s*$/m.test(s))
@@ -300,25 +355,24 @@ test('page-edit: the site steps sit before the model, the export after it with a
   assert.ok(site.every(i => i >= 0) && pi >= 0, `site=${site} pi=${pi}`)
   for (let i = 1; i < site.length; i++) assert.ok(site[i - 1] < site[i], `site steps out of order: ${site}`)
   assert.ok(site[site.length - 1] < pi, 'the site steps must come before the model step')
-  for (const i of site) assert.equal(ifOf(steps[i]), "${{ inputs.task == 'page-edit' }}", `${nameOf(steps[i])} must run for page-edit, model or not`)
+  for (const i of site) assert.equal(ifOf(steps[i]), SITE_IF, `${nameOf(steps[i])} must run for every site task, model or not`)
   const exp = at('Read the pages back')
   const redact = at('Redact pi session record')
   assert.ok(pi < exp && exp < redact, `order pi=${pi} export=${exp} redact=${redact}`)
-  assert.equal(ifOf(steps[exp]), "${{ always() && inputs.task == 'page-edit' }}")
+  assert.equal(ifOf(steps[exp]), "${{ always() && steps.task.outputs.site == 'true' }}")
   assert.match(steps[exp], /site-export\.mjs" --site-file "\$RUNNER_TEMP\/site\.json" --team-id/)
   assert.match(steps[exp], /--out site-out\/pages\.json/)
-  const up = steps.find(s => nameOf(s) === 'Upload the pages (page-edit)')
-  assert.ok(up, 'no page-edit upload')
-  assert.equal(ifOf(up), "${{ always() && steps.assert.outcome == 'success' && inputs.task == 'page-edit' }}")
+  const up = steps.find(s => nameOf(s) === 'Upload the pages (site tasks)')
+  assert.ok(up, 'no site-task upload')
+  assert.equal(ifOf(up), "${{ always() && steps.assert.outcome == 'success' && steps.task.outputs.site == 'true' }}")
   assert.match(up, /\n {10}path: site-out\/pages\.json\n/)
   // the token is masked before it goes anywhere, and mcp.json holds the literal ${SITE_TOKEN}
   const sign = steps[site[2]]
   assert.ok(sign.indexOf('::add-mask::$tok') >= 0 && sign.indexOf('::add-mask::$tok') < sign.indexOf('SITE_TOKEN=$tok'), 'mask the token first')
   assert.match(sign, /"Bearer \$\{SITE_TOKEN\}"/)
   assert.match(sign, /exposure: "direct"/)
-  for (const t of ['edit_page', 'save_page']) assert.ok(steps[site[3]].includes(t), `the tools check does not look for ${t}`)
   // the stash carries what the always() export needs
-  assert.match(steps[at('Stash the helper scripts')], /site-sign-in\.mjs scripts\/eval-golden\/site-export\.mjs scripts\/eval-golden\/site\/page-edit\.seed\.json/)
+  assert.match(steps[at('Stash the helper scripts')], /site-sign-in\.mjs scripts\/eval-golden\/site-export\.mjs /)
 })
 
 // covers: T5
@@ -342,8 +396,12 @@ test('REDACT_VARS is MODEL_KEY,SITE_TOKEN in the redact, scrub and assert steps;
 })
 
 // covers: T5
-test('score passes the uploaded pages and the answer key to run.mjs for page-edit', () => {
-  assert.match(all.score, /page-edit\) +ARGS=\(--pages-path "\$U\/pages\.json" --expected-path scripts\/eval-golden\/answers\/page-edit\.json\) ;;/)
+test('score passes the uploaded pages and answers/$TASK.json to run.mjs for every site task', () => {
+  assert.match(all.score, /\n {12}page-edit\|layout-visitor\|layout-staff\|layout-reception\) ARGS=\(--pages-path "\$U\/pages\.json" --expected-path "scripts\/eval-golden\/answers\/\$TASK\.json"\) ;;\n/)
+  // the case line names exactly the site tasks
+  const line = all.score.match(/\n {12}([\w|-]+)\) ARGS=\(--pages-path/)[1]
+  assert.deepEqual(line.split('|'), GOLDEN_TASKS.filter(t => t.site).map(t => t.id))
+  for (const t of GOLDEN_TASKS.filter(x => x.site)) assert.ok(existsSync(`scripts/eval-golden/answers/${t.id}.json`), `no answer key for ${t.id}`)
 })
 
 test('score and summary run no model and see no model secret', () => {

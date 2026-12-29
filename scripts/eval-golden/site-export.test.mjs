@@ -32,7 +32,7 @@ const SITE = {
 }
 
 /** A fake site: pages by id, which ones have unsaved edits, every call recorded. */
-function fakeSite({ unsaved = [], toolError = null } = {}) {
+function fakeSite({ unsaved = [], toolError = null, layout = null, addLayout = null } = {}) {
   const calls = []
   const pages = {
     'p-about': { title: 'About', slug: 'about', blocks: [
@@ -45,8 +45,17 @@ function fakeSite({ unsaved = [], toolError = null } = {}) {
     ] },
     'p-menu': { title: 'Menu', slug: 'menu', blocks: [] },
   }
+  // #6018: a layout block as read_page returns it (tree with breakpoints and buttons, height)
+  if (layout) pages['p-contact'].blocks.push({ index: 2, type: 'paneBlock', attrs: { layout, height: 480 }, text: '' })
   const answer = (name, args) => {
     if (toolError === name) return { isError: true, text: 'page not found' }
+    if (name === 'add_layout') return addLayout ? addLayout(args) : { text: JSON.stringify({ pageId: args.pageId, warnings: [] }) }
+    if (name === 'list_layout_blocks') {
+      return { text: JSON.stringify([
+        { id: 'bookings-list', name: 'Bookings list', description: 'd', minWidth: 300, minHeight: 0, sizing: null, config: [] },
+        { id: 'stats', name: 'Stats', description: '', minHeight: 0, sizing: null, config: [] },
+      ]) }
+    }
     if (name === 'save_page') return { text: JSON.stringify(unsaved.includes(args.pageId) ? { saved: ['en'] } : { saved: [], note: 'nothing to save' }) }
     if (name === 'read_page') return { text: JSON.stringify({ source: 'live', blocks: pages[args.pageId].blocks }) }
     if (name === 'list_pages') {
@@ -164,6 +173,73 @@ test('toolCalls counts site_* and *__site_* toolCall items in a session dir', ()
   assert.equal(countSiteToolCalls(d), 3)
   assert.equal(countSiteToolCalls(tmp()), 0)
   assert.equal(countSiteToolCalls(undefined), null)
+})
+
+// ── layout tasks (#6018) ──
+const LAYOUT = {
+  root: { type: 'split', direction: 'horizontal', children: [{ type: 'leaf', blockId: 'bookings-list', id: 'l1' }, { type: 'leaf', blockId: 'stats' }] },
+  breakpoints: [{ minWidth: 0, root: { type: 'leaf', blockId: 'stats' }, buttons: ['l1'] }],
+}
+
+// covers: T2
+test('a page-edit export (no layout block) is byte-equal to today\'s, with no siteBlocks and no add_layout call', async () => {
+  const site = fakeSite({ unsaved: ['p-contact'] })
+  const out = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: site.fetch })
+  assert.equal(JSON.stringify(out, null, 2) + '\n', readFileSync(join(HERE, 'fixtures', 'page-edit-export.json'), 'utf8'))
+  assert.ok(!('siteBlocks' in out))
+  assert.ok(!site.calls.some((c) => c.name === 'add_layout' || c.name === 'list_layout_blocks'))
+})
+
+// covers: T2
+test('a layout block keeps attrs.layout + attrs.height whole; a paragraph is still { type, text }', async () => {
+  const out = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: fakeSite({ layout: LAYOUT }).fetch })
+  const contact = out.pages.find((p) => p.title === 'Contact')
+  assert.deepEqual(contact.blocks[1], { type: 'paragraph', text: 'Call us.' })
+  const { check, ...pane } = contact.blocks[2]
+  assert.deepEqual(pane, { type: 'paneBlock', text: '', attrs: { layout: LAYOUT, height: 480 } })
+  assert.deepEqual(check, { warnings: [], notes: [] })
+})
+
+// covers: T2
+test('the second add_layout runs after list_pages, on the same page with index = its block count and locale en; then list_layout_blocks', async () => {
+  const site = fakeSite({ layout: LAYOUT })
+  const out = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: site.fetch })
+  assert.deepEqual(site.calls.map((c) => c.name), ['save_page', 'read_page', 'save_page', 'read_page', 'list_pages', 'add_layout', 'list_layout_blocks'])
+  const add = site.calls.find((c) => c.name === 'add_layout').args
+  assert.deepEqual(add, { team: TEAM_ID, pageId: 'p-contact', locale: 'en', index: 3, layout: LAYOUT })
+  // the extra block is never in the export: pages were read before
+  assert.equal(out.pages.find((p) => p.title === 'Contact').blocks.length, 3)
+  assert.deepEqual(out.siteBlocks, [{ id: 'bookings-list', name: 'Bookings list', minWidth: 300 }, { id: 'stats', name: 'Stats', minWidth: 0 }])
+})
+
+// covers: T2
+test('warnings and notes are stored on the block; an answer without notes is notes: []', async () => {
+  const notes = ['at 375px these go below each other: Bookings list / Stats']
+  const withNotes = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: fakeSite({ layout: LAYOUT, addLayout: () => ({ text: JSON.stringify({ warnings: ['x is not in this layout — the page ignores it'], notes }) }) }).fetch })
+  assert.deepEqual(withNotes.pages[1].blocks[2].check, { warnings: ['x is not in this layout — the page ignores it'], notes })
+  const without = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: fakeSite({ layout: LAYOUT }).fetch })
+  assert.deepEqual(without.pages[1].blocks[2].check.notes, [])
+})
+
+// covers: T2
+test('a refused layout is check.refused, another failure check.error; the export goes on', async () => {
+  const refused = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: fakeSite({ layout: LAYOUT, addLayout: () => ({ isError: true, text: 'layout refused: unknown block x' }) }).fetch })
+  assert.ok(!refused.error, refused.error)
+  assert.deepEqual(refused.pages[1].blocks[2].check, { refused: 'layout refused: unknown block x', warnings: [], notes: [] })
+  assert.ok(Array.isArray(refused.siteBlocks))
+  const failed = await exportSite({ token: TOKEN, siteJson: SITE, teamId: TEAM_ID, fetch: fakeSite({ layout: LAYOUT, addLayout: () => ({ isError: true, text: 'page not found' }) }).fetch })
+  assert.ok(!failed.error, failed.error)
+  assert.deepEqual(failed.pages[1].blocks[2].check, { error: 'tool error: page not found', warnings: [], notes: [] })
+})
+
+// covers: T2
+test('a layout export holds no token, no page id, no team id or slug', async () => {
+  const d = tmp()
+  write(join(d, 'site.json'), JSON.stringify(SITE))
+  const { result } = await runCli(['--site-file', join(d, 'site.json'), '--team-id', TEAM_ID], { SITE_TOKEN: TOKEN }, fakeSite({ layout: LAYOUT }).fetch)
+  const text = JSON.stringify(result)
+  assert.ok(result.siteBlocks)
+  for (const s of [TOKEN, TEAM_ID, 'pt-abc', 'p-about', 'p-contact']) assert.ok(!text.includes(s), `output holds ${s}`)
 })
 
 // covers: T2

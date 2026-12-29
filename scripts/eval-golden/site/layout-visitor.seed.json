@@ -1,0 +1,4 @@
+[
+  { "title": "Book a room", "slug": "book-a-room", "markdown": "# Book a room\n\nHere visitors book a room at one of our locations." },
+  { "title": "About", "slug": "about", "markdown": "# About us\n\nWe rent out meeting rooms in three locations." }
+]

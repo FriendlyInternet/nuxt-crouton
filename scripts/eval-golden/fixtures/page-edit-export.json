@@ -1,0 +1,42 @@
+{
+  "toolCalls": null,
+  "pages": [
+    {
+      "slug": "about",
+      "title": "About",
+      "unsavedAtEnd": false,
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 1,
+          "text": "About us"
+        },
+        {
+          "type": "paragraph",
+          "text": "Fresh bread, baked by hand since 2015."
+        }
+      ]
+    },
+    {
+      "slug": "contact-us",
+      "title": "Contact",
+      "unsavedAtEnd": true,
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 2,
+          "text": "Contact"
+        },
+        {
+          "type": "paragraph",
+          "text": "Call us."
+        }
+      ]
+    },
+    {
+      "slug": "menu",
+      "title": "Menu",
+      "extra": true
+    }
+  ]
+}
