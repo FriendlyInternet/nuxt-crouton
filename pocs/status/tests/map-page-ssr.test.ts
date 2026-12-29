@@ -83,6 +83,36 @@ describe('map page server render', () => {
     expect(epicBox).not.toContain('Waits on you')
   })
 
+  // covers: #6002 — the "Waits on you" strip above the map
+  it('Map page: a "Waits on you" strip with one pill per node with questions ("· 2" for two) and a pill for a parked ticket\'s question', async () => {
+    const nodes = [
+      mapNode({ number: 810, title: 'Strip one-question ticket', cards: ['c-1'] }),
+      mapNode({ number: 811, title: 'Strip two-question ticket', cards: ['c-2', 'c-3'] }),
+      mapNode({ number: 812, title: 'Strip parked epic', kind: 'epic', labels: { parked: true } }),
+      mapNode({ number: 813, title: 'Strip parked ticket', parent: 812, cards: ['c-4'] })
+    ]
+    const card = (id: string, sourceNumber: number, title: string) => ({ id, kind: 'review', state: 'waiting', askedAt: '2026-12-01T00:00:00Z', title, ask: 'ok?', link: `https://gh/${sourceNumber}`, payload: null, sourceType: 'issue', sourceNumber })
+    const inbox = [card('c-1', 810, 'Q1'), card('c-2', 811, 'Q2'), card('c-3', 811, 'Q3'), card('c-4', 813, 'Parked question')]
+    const html = visible(await renderPage({
+      '/api/status/map': { data: { updatedAt: '2026-12-25T10:00:00Z', nodes }, error: null },
+      '/api/teams/team-1/inbox-cards': inbox
+    }))
+    const strip = html.slice(0, html.indexOf('<flow'))
+    expect(strip).toContain('Waits on you · 3')
+    expect(strip).toContain('#810 Strip one-question ticket')
+    expect(strip).toMatch(/#811 Strip two-question ticket<\/span><span class="shrink-0">· 2<\/span>/)
+    expect(strip).toContain('#813 Parked question')
+    expect(strip).not.toContain('Nothing waits on you.')
+    expect(html).not.toContain('role="dialog"') // a pill opens nothing before a tap
+  })
+
+  it('Map page: with an empty inbox the strip says "Nothing waits on you."', async () => {
+    const html = visible(await renderPage({ '/api/status/map': { data: { updatedAt: null, nodes: [mapNode({ number: 820, title: 'Calm ticket' })] }, error: null }, '/api/teams/team-1/inbox-cards': [] }))
+    const strip = html.slice(0, html.indexOf('<flow'))
+    expect(strip).toContain('Waits on you · 0')
+    expect(strip).toContain('Nothing waits on you.')
+  })
+
   // covers: T2 (#5790) — the map's line of the loading/empty case
   it('Map tab: no map before the first sync', async () => {
     const empty = visible(await renderPage({}))
