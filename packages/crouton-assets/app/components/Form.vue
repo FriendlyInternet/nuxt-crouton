@@ -1,12 +1,14 @@
 <script setup lang="ts">
 type AspectRatioPreset = 'free' | '1:1' | '16:9' | '4:3' | '3:2'
 
-const props = defineProps<{
+// `crop` defaults to true via withDefaults: an absent Boolean-typed prop is cast to false,
+// so a `crop ?? true` fallback never applied (#5958).
+const props = withDefaults(defineProps<{
   collection?: string
   action?: string
   activeItem?: Record<string, any>
   crop?: boolean | { aspectRatio?: number | AspectRatioPreset }
-}>()
+}>(), { crop: true })
 
 const { close } = useCrouton()
 
@@ -31,7 +33,7 @@ useRecordFormGuard({
     <CroutonAssetsUploader
       ref="uploader"
       :collection="collection"
-      :crop="crop ?? true"
+      :crop="crop"
       @uploaded="handleUploaded"
     />
   </div>
