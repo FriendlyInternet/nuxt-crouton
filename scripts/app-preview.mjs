@@ -17,11 +17,18 @@
  * plus hand-written SQL test data.
  *
  * Deliberately reuses the deploy path's pieces rather than re-implementing them:
- * the app's own `db:seed` script (crouton-seed writes `.data/db/sqlite.db`, the
- * file `nuxt dev` reads — #1612), `seed-review-login.mjs` (real HTTP auth, so
+ * the same `crouton-seed --db <wrangler d1 name> --team <team>` call the staging
+ * deploy makes (deploy-app.yml), honouring `"seed": false` in deploy.config.json
+ * (crouton-seed writes `.data/db/sqlite.db`, the file `nuxt dev` reads — #1612, #6009),
+ * `seed-review-login.mjs` (real HTTP auth, so
  * better-auth hashes the password exactly like a signup) and its `buildLoginUrl`
  * (URL-encoding included). Same `reviewLogin.landing` key from deploy.config.json
  * as CI, so local and preview land on the same surface.
+ *
+ * Before booting it builds the shared packages when a declared `dist/` target is
+ * missing (a fresh clone, #6009). It never reports success silently: the closing
+ * summary always says whether example content was loaded (and why not), and which
+ * team the login actually joined.
  *
  * Flags:
  *   --no-seed        skip the content seed (faster re-runs on an already-seeded DB)
@@ -29,13 +36,14 @@
  *   --email/--password/--landing   override the defaults
  */
 
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { buildLoginUrl } from './seed-review-login.mjs'
 import { teamForAppDir, DEFAULT_REVIEW_TEAM } from './review-team.mjs'
+import { parseJsonc, resolveDb } from './lib/wrangler-d1.mjs'
 
 const APP_DIRS = ['apps', 'pocs']
 // Deterministic + obviously disposable. Local-only: this account exists in a
@@ -85,23 +93,85 @@ export function readLanding(dir, read = p => readFileSync(p, 'utf8')) {
 }
 
 /**
- * The `pnpm` argv that seeds `team` for `app` locally (#4141). The default team keeps the
- * app's own `db:seed` exactly as before. Another team runs `crouton-seed --db <db> --team`
- * with the db the app's `db:seed` (or the `pnpm db:seed:local` it delegates to) names; an
- * app whose script names no `--db` gets the flag passed through to `db:seed` instead.
+ * How to seed `team` for `app` locally (#6009): the same `crouton-seed --db <name> --team`
+ * call the staging deploy makes, for every team. The db name is the top-level
+ * `d1_databases[0].database_name` of the app's wrangler.jsonc (what `resolveAppDb(app,
+ * 'prod')` reads; locally it is only a label). Returns `{ argv }` (pnpm args) or
+ * `{ skip: reason }` — `"seed": false` in deploy.config.json, no `@fyit/crouton-cli`
+ * dependency, or no D1 database. Pure: the reader is injected.
  */
-export function seedCommand(app, team, scripts = {}) {
-  if (team === DEFAULT_REVIEW_TEAM) return ['--filter', app, 'db:seed']
-  let script = scripts['db:seed'] || ''
-  const delegate = /^pnpm (?:run )?(\S+)$/.exec(script.trim())
-  if (delegate) script = scripts[delegate[1]] || ''
-  const db = /crouton-seed\b.*?--db[= ](\S+)/.exec(script)?.[1]
-  if (db) return ['--filter', app, 'exec', 'crouton-seed', '--db', db, '--team', team]
-  return ['--filter', app, 'db:seed', '--team', team]
+export function seedCommand(app, team, { dir, read = p => readFileSync(p, 'utf8') } = {}) {
+  let deploy = null
+  try { deploy = JSON.parse(read(`${dir}/deploy.config.json`)) } catch { deploy = null }
+  if (deploy?.seed === false) return { skip: 'opted out' }
+
+  let pkg = {}
+  try { pkg = JSON.parse(read(`${dir}/package.json`)) } catch { pkg = {} }
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+  if (!deps['@fyit/crouton-cli']) return { skip: 'no @fyit/crouton-cli dependency' }
+
+  let config
+  try { config = parseJsonc(read(`${dir}/wrangler.jsonc`)) } catch { return { skip: 'no D1 database: no wrangler.jsonc' } }
+  let name
+  try { name = resolveDb(config, app, 'prod').name } catch { return { skip: 'no D1 database in wrangler.jsonc' } }
+  return { argv: ['--filter', app, 'exec', 'crouton-seed', '--db', name, '--team', team] }
 }
 
-function readScripts(dir) {
-  try { return JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')).scripts || {} } catch { return {} }
+/** One closing-summary line saying whether example content was loaded, and why not (#6009). */
+export function seedSummary(result) {
+  if (!result) return ''
+  if (result.notRun) return 'example content: not seeded this run (--no-seed)'
+  if (result.ok) return `example content: loaded (team ${result.team})`
+  return `\x1b[33mno example content\x1b[0m: ${result.reason}`
+}
+
+/**
+ * The team the review login really joined, read from seed-review-login.mjs's stdout (#6009).
+ * Every fallback path ends with `created team "<name>"` (so it is checked first, even after
+ * an attach line); the seeded-team success path prints `set seeded team active for the session.`
+ */
+export function loginTeamFromOutput(stdout, expectedTeam) {
+  const created = /created team "([^"]+)"/.exec(stdout || '')
+  if (created) return { team: created[1], seeded: false }
+  if ((stdout || '').includes('set seeded team active for the session.')) return { team: expectedTeam, seeded: true }
+  return { team: null, seeded: false }
+}
+
+function joinedLine(joined, expectedTeam) {
+  if (!joined) return ''
+  if (joined.seeded) return `login team: ${joined.team}`
+  if (joined.team) return `\x1b[33mlogin is in a new empty team "${joined.team}", not ${expectedTeam}\x1b[0m — the example content is not visible to it`
+  return '\x1b[33mlogin team: unknown\x1b[0m — check the output above'
+}
+
+const DIST_TARGET = /^(\.\/)?dist\//
+
+function stringsIn(value) {
+  if (typeof value === 'string') return [value]
+  if (value && typeof value === 'object') return Object.values(value).flatMap(stringsIn)
+  return []
+}
+
+/**
+ * The `packages/<p>/<target>` paths a shared package declares (non-wildcard `dist/` strings in
+ * `main`, `exports`, `bin`) that are missing — i.e. packages that still need `build:packages`
+ * (#6009). A package with no such target (crouton-flow) is ignored. Pure: fs is injected.
+ * Known limit: an outdated `dist` counts as built.
+ */
+export function packagesNeedingBuild({ root = '.', readdir = readdirSync, read = p => readFileSync(p, 'utf8'), exists = existsSync } = {}) {
+  let names = []
+  try { names = readdir(`${root}/packages`) } catch { return [] }
+  const missing = []
+  for (const name of names) {
+    let pkg
+    try { pkg = JSON.parse(read(`${root}/packages/${name}/package.json`)) } catch { continue }
+    const targets = new Set([pkg.main, pkg.exports, pkg.bin].flatMap(stringsIn).filter(t => DIST_TARGET.test(t) && !t.includes('*')))
+    for (const t of targets) {
+      const path = `${root}/packages/${name}/${t.replace(/^\.\//, '')}`
+      if (!exists(path)) missing.push(path)
+    }
+  }
+  return missing
 }
 
 /**
@@ -184,11 +254,17 @@ export function planSteps({ ready, dbReady, seed, login }) {
   return { waitDb: true, seed: !!seed, login: !!login }
 }
 
-/** The closing message: the one-click block only when the login was made (#4538). */
-export function loginSummary({ ok, dir, devUrl, loginUrl, landing, rerun }) {
-  if (!ok) return `\n  \x1b[33mno review login was made\x1b[0m — re-run it with: ${rerun}\n`
+/**
+ * The closing message: the one-click block only when the login was made (#4538), plus
+ * the seed result and the team the login joined in every branch (#6009).
+ */
+export function loginSummary({ ok, dir, devUrl, loginUrl, landing, rerun, seed, joined, expectedTeam }) {
+  const seedLine = seedSummary(seed)
+  if (!ok) return `\n  \x1b[33mno review login was made\x1b[0m — re-run it with: ${rerun}\n${seedLine ? `  ${seedLine}\n` : ''}`
+  const extra = [seedLine, joinedLine(joined, expectedTeam)].filter(Boolean).map(l => `\n    ${l}`).join('')
   return `
   \x1b[32m\x1b[1m  ${dir} is up:\x1b[0m ${devUrl}
+${extra}
 
     \x1b[1mOne-click login\x1b[0m (prefilled, one click on Sign in):
     \x1b[36m${loginUrl}\x1b[0m
@@ -270,17 +346,35 @@ async function planAfterBoot(args, devUrl, dbPath) {
 // AFTER boot on purpose: the local seed needs the DB dev creates + migrates on
 // its first run (crouton-cli asserts this and errors otherwise).
 function runSeed(app, team, dir) {
-  const seedArgv = seedCommand(app, team, readScripts(dir))
-  log(`seeding demo content (team ${team}): pnpm ${seedArgv.join(' ')}`)
+  const cmd = seedCommand(app, team, { dir })
+  if (cmd.skip) {
+    log(`not seeding: ${cmd.skip}`)
+    return { ok: false, reason: cmd.skip }
+  }
+  log(`seeding demo content (team ${team}): pnpm ${cmd.argv.join(' ')}`)
   try {
-    execFileSync('pnpm', seedArgv, { stdio: 'inherit' })
-  } catch {
-    warn('db:seed failed (or the app has no db:seed) — continuing; the login below still works.')
+    execFileSync('pnpm', cmd.argv, { stdio: 'inherit' })
+    return { ok: true, team }
+  } catch (e) {
+    warn('crouton-seed failed — continuing; the login below still works.')
+    return { ok: false, reason: `crouton-seed failed (exit ${e?.status ?? '?'})` }
+  }
+}
+
+// ── 0. Build the shared packages on a fresh clone (#6009) ────────────────────
+// Known limit: an outdated dist counts as built — only a missing target triggers it.
+function ensurePackagesBuilt() {
+  if (packagesNeedingBuild().length === 0) return
+  log('shared packages are not built yet, building them (about 2 minutes)')
+  const res = spawnSync('pnpm', ['build:packages'], { stdio: 'inherit' })
+  if (res.status !== 0) {
+    warn(`pnpm build:packages failed (exit ${res.status ?? 1}) — stopping.`)
+    process.exit(res.status ?? 1)
   }
 }
 
 // ── 3. Mint the disposable review login ───────────────────────────────────────
-function runLogin({ args, team, dir, devUrl, dbPath }) {
+function runLogin({ args, team, dir, devUrl, dbPath, seed }) {
   const email = args.email || DEFAULT_EMAIL
   const password = args.password || DEFAULT_PASSWORD
   const loginArgv = [
@@ -293,18 +387,25 @@ function runLogin({ args, team, dir, devUrl, dbPath }) {
   ]
   log(`minting review login ${email}`)
   let loginOk = false
+  let out = ''
   try {
     // NODE_NO_WARNINGS: the local attach uses node:sqlite, which prints an
     // ExperimentalWarning that would be the loudest line in this output.
-    execFileSync('node', loginArgv, { stdio: 'inherit', env: { ...process.env, NODE_NO_WARNINGS: '1' } })
+    // stdout is captured (then echoed) to learn which team the login joined (#6009);
+    // warnings go to stderr and still stream live.
+    out = execFileSync('node', loginArgv, { stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } })
+    process.stdout.write(out)
     loginOk = true
-  } catch {
+  } catch (e) {
+    out = e?.stdout ?? ''
+    if (out) process.stdout.write(String(out))
     warn('review-login seed failed — see the output above.')
   }
+  const joined = loginTeamFromOutput(String(out), team)
 
   const landing = args.landing ?? readLanding(dir)
   const loginUrl = buildLoginUrl({ url: devUrl, email, password, landing })
-  console.log(loginSummary({ ok: loginOk, dir, devUrl, loginUrl, landing, rerun: `node ${loginArgv.join(' ')}` }))
+  console.log(loginSummary({ ok: loginOk, dir, devUrl, loginUrl, landing, rerun: `node ${loginArgv.join(' ')}`, seed, joined, expectedTeam: team }))
 }
 
 // One small function per step (#4538) — main only wires them in order.
@@ -312,6 +413,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   const target = resolveTarget(args)
   const team = resolveTeam(target.dir)
+  ensurePackagesBuilt()
 
   // ── 1. Boot dev, wait for the URL it prints, then for the app + db ──────────
   const devUrl = await bootDev(args, target)
@@ -321,8 +423,12 @@ async function main() {
   }
   const dbPath = `${target.dir}/.data/db/sqlite.db`
   const plan = await planAfterBoot(args, devUrl, dbPath)
-  if (plan.seed) runSeed(args.app, team, target.dir)
-  if (plan.login) runLogin({ args, team, dir: target.dir, devUrl, dbPath })
+  let seed
+  if (!args.seed) seed = { notRun: true }
+  else if (plan.seed) seed = runSeed(args.app, team, target.dir)
+  else seed = { ok: false, reason: 'local database not ready' }
+  if (plan.login) runLogin({ args, team, dir: target.dir, devUrl, dbPath, seed })
+  else console.log(`\n  ${seedSummary(seed)}\n`)
 }
 
 // Import-safe: the helpers above are unit-tested, so booting only happens as a CLI.
