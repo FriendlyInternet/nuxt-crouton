@@ -398,6 +398,8 @@ async function g10StartPage(s, r) {
   return true
 }
 
+const SHOT_EXTRA_PRODUCTS = 15
+
 const NEXT_HELPER = /Volgende helper|Next helper|Bénévole suivant/
 
 /** One width: PIN form, kassa with "Volgende helper" (then hand over once), returns the page. */
@@ -427,6 +429,16 @@ async function g11Shots(s, r) {
   mkdirSync(dir, { recursive: true })
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || '/usr/bin/google-chrome' })
   try {
+    // A long menu (16 products), so the pictures show that only the product list
+    // scrolls and the cart bar stays at the bottom of the screen.
+    for (let i = 1; i <= SHOT_EXTRA_PRODUCTS; i++) {
+      await onlineCreate(s, 'products', {
+        eventId: s.eventId, categoryId: s.categoryId, locationId: s.locationId, title: `Product ${i}`, price: 1 + i / 10
+      })
+    }
+    const menuMs = await waitFor('long menu', async () =>
+      await count(s.ctx.out, s.piDb, 'select count(*) as n from sales_products where eventId = ?', [s.eventId]) >= SHOT_EXTRA_PRODUCTS + 1)
+    if (menuMs === null) throw new Error(`${SHOT_EXTRA_PRODUCTS} extra products did not reach the Pi within 90 s`)
     const sizes = [[390, 844], [768, 1024]]
     const pages = []
     for (const [w, h] of sizes) pages.push(await shootTill(s, browser, dir, w, h))

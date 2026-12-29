@@ -86,6 +86,14 @@ export default defineNuxtConfig({
     kv: true,
     ...(isCloudflare ? {} : { blob: { driver: 'fs' as const, dir: '.data/blob' } })
   },
+  // node-server (venue/Pi) target: the Pi may have no internet, so every icon the
+  // code names goes into the app itself. Without this the browser fetches icons
+  // from api.iconify.design: @nuxt/icon 2.6.3 only points it at the Pi's own
+  // /api/_nuxt_icon when @iconify/vue's default sources are all iconify.design,
+  // and @iconify/vue 5.0.5 also lists simplesvg/unisvg — so the order-history
+  // button stayed blank on the till (#5964). Scans every layer (the packages'
+  // .vue and .ts, e.g. app.config icons). Cloudflare keeps fetching on demand.
+  ...(isCloudflare ? {} : { icon: { clientBundle: { scan: { globInclude: ['**/*.{vue,ts}'] } } } }),
 
   // Disable OG Image to reduce bundle size for Cloudflare (saves ~4MB)
   ogImage: { enabled: false },

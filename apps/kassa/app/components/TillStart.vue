@@ -53,7 +53,10 @@ onBeforeUnmount(stopPolling)
         {{ t('sales.till.noEvent', { field: t('sales.events.fields.isCurrent', 'Current Event') }) }}
       </p>
     </div>
-    <div v-else class="min-h-dvh flex flex-col">
+    <!-- Kassa (helper in): exactly one screen tall, so the panel's h-full has a
+         height to fill — the product list scrolls and the cart bar stays at the
+         bottom. PIN form (no helper yet): min-h-dvh, so it can scroll on a small screen. -->
+    <div v-else class="flex flex-col" :class="isHelper ? 'h-dvh' : 'min-h-dvh'">
       <div v-if="isHelper" class="flex justify-end px-3 py-2 border-b border-(--ui-border)">
         <UButton color="neutral" variant="outline" icon="i-lucide-user-round-plus" @click="logout()">
           {{ t('sales.till.nextHelper') }}
