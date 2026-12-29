@@ -36,7 +36,8 @@
  * LAYOUT GAP (#5851): the outermost layout has `p-(--ui-layout-gap)` once — on the container
  * wrapper (CSS path), or on a wrapper around the measured / in-place renderer (given width) —
  * and provides `LAYOUT_PADDED_KEY` so nothing below pads again. The gap in px (`gapPx`) is read
- * from that wrapper's `padding-left` (`readLayoutGap`), 12 before mount.
+ * from that wrapper's `padding-left` (`readLayoutGap`), 12 before mount, and provided under
+ * `LAYOUT_GAP_PX_KEY` so the splitters count one gap per handle (step 11b).
  */
 import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, useId, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
@@ -45,7 +46,7 @@ import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTre
 import { DEFAULT_COLLAPSE_RECIPE, isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
 import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, isSubtreeCollapsed, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
-import { LAYOUT_GAP_FALLBACK, LAYOUT_PADDED_KEY, readLayoutGap } from '../utils/layout-gap'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, LAYOUT_PADDED_KEY, readLayoutGap } from '../utils/layout-gap'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
 import { withDefaultSource, withDefaultSources } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
@@ -130,6 +131,8 @@ const paddedRef = ref<HTMLElement | null>(null)
 const cssWrapperRef = ref<HTMLElement | null>(null)
 /** The gap in px, read from the padded wrapper's `padding-left` — 12 before mount. */
 const gapPx = ref(LAYOUT_GAP_FALLBACK)
+// The splitters below count one gap per handle in their floors (step 11b).
+provide(LAYOUT_GAP_PX_KEY, gapPx)
 function readGap() {
   const el = paddedRef.value ?? cssWrapperRef.value
   if (el) gapPx.value = readLayoutGap(el)

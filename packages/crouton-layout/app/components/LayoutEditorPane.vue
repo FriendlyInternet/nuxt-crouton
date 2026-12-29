@@ -27,8 +27,8 @@
  *
  * Layout gap (#5851): the outermost editor pane (nothing « already padded » above it) wraps
  * itself in `p-(--ui-layout-gap)` (`editor-padded`) and provides `LAYOUT_PADDED_KEY`; the inner
- * pane then draws as before. A stacked column has the gap between its panes; a row with a line
- * keeps its 1 px handle (step 11b).
+ * pane then draws as before. A stacked column has the gap between its panes; a row's handle is
+ * one gap wide, the line in its middle (step 11b).
  */
 import { computed, inject, provide, ref, shallowRef } from 'vue'
 import { useElementSize, useResizeObserver } from '@vueuse/core'
@@ -37,18 +37,20 @@ import { hasButtonAt, isLeafButton, isLeafCollapsed, isSubtreeButtons } from '..
 import LayoutEditorButtonPane from './LayoutEditorButtonPane.vue'
 import LayoutEditorButtonSplit from './LayoutEditorButtonSplit.vue'
 import { deriveSizing, minWidthResolver, panelMinSizePct, splitStacks } from '../utils/layout-viability'
-import { drawnRowSizes, editorRowItems, editorSplitterItems, splitterHandleClass } from '../utils/layout-splitter-items'
+import { drawnRowSizes, editorHandleClass, editorRowItems, editorSplitterItems } from '../utils/layout-splitter-items'
 import { LAYOUT_EDIT_KEY, pathKey, type LayoutEditApi } from '../composables/useCroutonLayoutEdit'
 import { LAYOUT_GROUPS_KEY, groupColor } from '../utils/layout-groups'
 import { useSplitterFollow, splitterSameSizes } from '../composables/useSplitterFollow'
 import type { RowChildAs } from '../utils/layout-sizes'
-import { LAYOUT_PADDED_KEY } from '../utils/layout-gap'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, LAYOUT_PADDED_KEY } from '../utils/layout-gap'
 
 const props = defineProps<{ node: LayoutNode, path: number[] }>()
 
 // The layout gap (#5851): the outermost editor pane draws the layout's edge space once.
 const padSelf = !inject(LAYOUT_PADDED_KEY, false)
 if (padSelf) provide(LAYOUT_PADDED_KEY, true)
+// The gap in px (step 11b): each line is one gap wide, so the sums below count one gap per line.
+const gapPx = inject(LAYOUT_GAP_PX_KEY, ref(LAYOUT_GAP_FALLBACK))
 
 const editor = inject<LayoutEditApi>(LAYOUT_EDIT_KEY)!
 const { blocks, resolveComponentName, sanitizeConfig, getBlock } = useCroutonLayoutBlocks()
@@ -96,7 +98,7 @@ const { width: groupWidth } = useElementSize(measureRef)
 const minWidthFor = computed(() => minWidthResolver(blocks.value))
 function panelMin(child: LayoutNode): number {
   if (props.node.type !== 'split') return 0
-  return panelMinSizePct(props.node.direction, child, groupWidth.value, minWidthFor.value)
+  return panelMinSizePct(props.node.direction, child, groupWidth.value, minWidthFor.value, gapPx.value, props.node.children.length)
 }
 // Stack a horizontal split that doesn't fit side by side, at the page's own threshold (#5504).
 // Display only: `direction` and sizes in the tree stay as saved, and there is no handle.
@@ -120,8 +122,6 @@ const stackedHug = computed<boolean[]>(() =>
 // ---- Buttons in a row (#5795) ----------------------------------------------
 /** Before a button is measured, it is taken as this wide (px). */
 const BUTTON_START_PX = 100
-/** The `w-1` handle between two panels (px): the panels share the rest. */
-const HANDLE_PX = 4
 /** Per child index: the drawn width (px, padding included) of that child shown as buttons. */
 const buttonPx = ref<Record<number, number>>({})
 const buttonPxAt = (i: number) => buttonPx.value[i] ?? BUTTON_START_PX
@@ -153,7 +153,8 @@ function measureAttrs(i: number): Record<string, string | number> {
 /** Per child: its button width in percent of the row (what the panels share). */
 const buttonPct = computed<number[]>(() => {
   if (props.node.type !== 'split') return []
-  const panels = groupWidth.value - HANDLE_PX * (props.node.children.length - 1)
+  // Each line is one gap wide (`editorHandleClass`): the panels share the rest.
+  const panels = groupWidth.value - gapPx.value * (props.node.children.length - 1)
   return props.node.children.map((_c, i) => (panels > 0 ? Math.min(90, (buttonPxAt(i) / panels) * 100) : 0))
 })
 /** Per child: a leaf that folds into its button by dragging (a button now, or wider than its button). */
@@ -337,7 +338,7 @@ function onLayout(sizes: number[]) {
       :orientation="node.direction"
       :items="rowItems"
       class="h-full w-full"
-      :ui="{ handle: `bg-border hover:bg-primary transition-colors ${splitterHandleClass(node.direction, '1')}` }"
+      :ui="{ handle: editorHandleClass(node.direction, '1') }"
       @layout="onLayout"
     >
       <template #pane="{ index, resize }">

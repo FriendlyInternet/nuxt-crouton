@@ -44,7 +44,7 @@ import {
 import { withTreeExtras } from '../utils/layout-tree-extras'
 import { editAtWidth, editEverySize, pointsOf, rewriteUnchanged, setShownAs } from '../utils/layout-sizes'
 import { clampShare, leafShareAt, sizesForShare } from '../utils/layout-share'
-import { LAYOUT_GAP_FALLBACK, readLayoutGap } from '../utils/layout-gap'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, readLayoutGap } from '../utils/layout-gap'
 import { isLeafButton, isLeafCollapsed } from '../utils/layout-responsive'
 import { startWidth } from '../utils/layout-start-width'
 import { WIDTH_BASE, WIDTH_MIN, useLayoutWidthEdit } from '../composables/useLayoutWidthEdit'
@@ -496,6 +496,8 @@ const shownItems = computed(() => [
 // `padding-left`), so a value a theme sets on any ancestor of the frame counts. 12 before mount.
 const gapProbe = ref<HTMLElement | null>(null)
 const gapPx = ref(LAYOUT_GAP_FALLBACK)
+// The editors below count one gap per line in their sums (step 11b).
+provide(LAYOUT_GAP_PX_KEY, gapPx)
 function readGap() {
   if (gapProbe.value) gapPx.value = readLayoutGap(gapProbe.value)
 }

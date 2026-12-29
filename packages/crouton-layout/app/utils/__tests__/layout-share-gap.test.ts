@@ -56,7 +56,28 @@ describe('T15 — « Largeur » takes the layout gap (#5851)', () => {
     const sets = { collapsed: [] as string[], buttons: ['f'] }
     // No gap: 220 / 1000 → 22 %.
     expect(leafShareAt(root, [0], 1000, sets, registry)!.least).toBe(22)
-    // Gap 12: the panes share 1000 − 2·12 − 12 = 964 → 220 / 964 → 23 %.
-    expect(leafShareAt(root, [0], 1000, sets, registry, 12)!.least).toBe(23)
+    // Gap 12: the row is 1000 − 2·12 = 976; its 3 children have 2 lines, each one gap wide
+    // (step 11b), so the panels share 976 − 2·12 = 952, and the floor is the page's 220 − 12:
+    // 208 / 952 → 22 % (23 % before the line counted, one gap per line).
+    expect(leafShareAt(root, [0], 1000, sets, registry, 12)!.least).toBe(22)
+  })
+})
+
+const loc = () => row([leaf('loc', 50), leaf('chart', 50)])
+
+describe('T5 — « Largeur » counts one gap per line, like the splitter (step 11b of #3955)', () => {
+  it('« Locations » (220) | « Bookings chart » (280), 50/50, width 648, gap 24 → least 35, most 55', () => {
+    // The row is 648 − 2·24 = 600; the panels share 600 − 24 = 576.
+    // least = ceil((220 − 24) / 576) = 35; chart least = ceil((280 − 24) / 576) = 45 → most 55.
+    const s = leafShareAt(loc(), [0], 648, NONE, registry, 24)
+    expect(s).not.toBeNull()
+    expect(s!.least).toBe(35)
+    expect(s!.most).toBe(55)
+  })
+
+  it('the same row without a gap keeps the old sum: least 37, most 53', () => {
+    const s = leafShareAt(loc(), [0], 600, NONE, registry)
+    expect(s!.least).toBe(37)
+    expect(s!.most).toBe(53)
   })
 })
