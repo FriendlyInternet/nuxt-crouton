@@ -442,6 +442,11 @@
       "testPrintTimeout": "Aucune réponse — spooler hors ligne ou imprimante injoignable ?",
       "preview": "Aperçu"
     },
+    "till": {
+      "noTeam": "Pas encore de connexion avec la caisse en ligne.",
+      "noEvent": "Aucun événement en cours. Sur la caisse en ligne, activez « {field} » pour votre événement.",
+      "nextHelper": "Bénévole suivant"
+    },
     "helperLogin": {
       "title": "Connexion bénévole",
       "required": "Connexion bénévole requise pour prendre des commandes.",

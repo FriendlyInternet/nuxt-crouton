@@ -20,6 +20,7 @@ AI hint: use when app needs point of sale, product catalog, or order management
 - `SalesLayoutOrder`: Till layout block: name/client row + cart with the order button, fed by the `sales` layout store
 - `SalesLayoutProducts`: Till layout block: category tabs + products, fed by the `sales` layout store
 - `SalesPosOrdersList`: Orders table with status filtering
+- `SalesPosPanel`: Event-keyed POS panel: helper PIN form, then the till
 - `SalesSettingsPrintPreviewModal`: Receipt preview with test print
 - `SalesSettingsReceiptSettingsModal`: Receipt text customization modal
 
