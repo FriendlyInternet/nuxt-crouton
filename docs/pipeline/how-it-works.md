@@ -239,6 +239,7 @@ The table below is generated from the workflow files and the grouping in
 | [job-watch.yml](../../.github/workflows/job-watch.yml) | Job watch | `workflow_run`, `schedule`, `workflow_dispatch` |
 | [loop-station-inventory.yml](../../.github/workflows/loop-station-inventory.yml) | loop-station-inventory | `push`, `workflow_dispatch` |
 | [loop-station-refresh.yml](../../.github/workflows/loop-station-refresh.yml) | Loop-station refresh | `push`, `workflow_dispatch` |
+| [page-shot-trial.yml](../../.github/workflows/page-shot-trial.yml) | Page picture trial (manual, issue 6012) | `workflow_dispatch` |
 | [pi-key-canary.yml](../../.github/workflows/pi-key-canary.yml) | Provider key canary | `workflow_dispatch` |
 | [pipeline-metrics.yml](../../.github/workflows/pipeline-metrics.yml) | Pipeline metrics (collect + roll up run history) | `workflow_dispatch` |
 | [pipeline-review.yml](../../.github/workflows/pipeline-review.yml) | Pipeline review (every 10 closed epics) | `workflow_dispatch` |
