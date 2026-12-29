@@ -8,6 +8,13 @@
       "when": 1798468601846,
       "tag": "0000_clear_starfox",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798557489187,
+      "tag": "0001_thick_spiral",
+      "breakpoints": true
     }
   ]
 }
