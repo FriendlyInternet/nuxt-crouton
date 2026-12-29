@@ -194,3 +194,68 @@ describe('field drift stops a regeneration without --force (#5172)', () => {
     expect(res.stdout).not.toMatch(/had uncommitted edits, now overwritten: .*types\.ts/)
   })
 })
+
+// ── #6017: seed.json is example content — kept even under --force ──
+const SEED = `${BASE}/seed.json`
+const HAND_SEED = `${JSON.stringify({
+  table: 'shop_widgets',
+  key: null,
+  rows: [{ title: 'Nature', price: 3, translations: { fr: { title: 'Nature (fr)' } } }]
+}, null, 2)}\n`
+
+async function writeSeed(content: string) {
+  await writeFile(join(dir, SEED), content, 'utf8')
+}
+
+describe('seed.json is example content (#6017)', () => {
+  it('an existing seed.json is kept byte-for-byte under --force, with a kept line and no Generating line', async () => {
+    await writeSeed(HAND_SEED)
+    const res = await generate(['--force'])
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(await readFile(join(dir, SEED), 'utf8')).toBe(HAND_SEED)
+    expect(res.stdout).toContain('kept example content:')
+    expect(res.stdout).toContain('layers/shop/collections/widgets/seed.json')
+    expect(res.stdout).not.toMatch(/Generating seed\.json/)
+    expect(res.stdout).not.toMatch(/↻ rewrote seed\.json/)
+    expect(res.stdout).not.toMatch(/⚠ seed\.json/)
+  })
+
+  it('a deleted seed.json comes back with sample rows under --force', async () => {
+    await rm(join(dir, SEED))
+    const res = await generate(['--force'])
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    const fixture = JSON.parse(await readFile(join(dir, SEED), 'utf8'))
+    expect(fixture.rows.length).toBeGreaterThan(0)
+    expect(res.stdout).toMatch(/Generating seed\.json/)
+  })
+
+  it('without --force an existing seed.json is unchanged', async () => {
+    await writeSeed(HAND_SEED)
+    const res = await generate()
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(await readFile(join(dir, SEED), 'utf8')).toBe(HAND_SEED)
+  })
+
+  it('a --hierarchy collection with no seed.json still gets none', async () => {
+    const res = await runCLI(
+      ['generate', 'shop', 'folders', '--fields-file=widget-schema.json', '--noDb', '--hierarchy'],
+      dir
+    )
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(existsSync(join(dir, 'layers/shop/collections/folders/seed.json'))).toBe(false)
+  })
+
+  it('a kept seed.json with an unknown row key warns naming the collection and the key, exit 0', async () => {
+    await writeSeed(JSON.stringify({ table: 'shop_widgets', key: null, rows: [{ title: 'a', oldField: 1 }] }))
+    const res = await generate(['--force'])
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(res.stdout).toMatch(/⚠ .*shop\/widgets.*"oldField"/)
+  })
+
+  it('a kept seed.json with no value for a required field warns naming it, exit 0', async () => {
+    await writeSeed(JSON.stringify({ table: 'shop_widgets', key: null, rows: [{ price: 1 }] }))
+    const res = await generate(['--force'])
+    expect(res.exitCode, res.stdout + res.stderr).toBe(0)
+    expect(res.stdout).toMatch(/⚠ .*shop\/widgets.*required field "title"/)
+  })
+})

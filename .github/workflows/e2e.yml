@@ -215,7 +215,9 @@ jobs:
       # run instead of code that only breaks once someone scaffolds a new app.
       - name: Regenerate the fixture (prove current generator output)
         working-directory: fixtures/${{ matrix.fixture }}
-        run: node ../../packages/crouton-cli/bin/crouton-generate.js config --force
+        # seed.json is kept under --force (#6017), so delete it first: that keeps
+        # the drift gate proving today's seed generator output too.
+        run: rm -f layers/*/collections/*/seed.json && node ../../packages/crouton-cli/bin/crouton-generate.js config --force
 
       # Drift gate (#3152): the committed fixture must equal what the current
       # generator emits. `git status --porcelain` catches changed AND new files.

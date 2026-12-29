@@ -415,7 +415,7 @@ crouton db-pull --config ./custom-wrangler.jsonc
 | `--hierarchy` | Enable tree structure |
 | `--seed` | Generate seed data file (drizzle-seed) |
 | `--count <number>` | Number of seed records (default: 25) |
-| `--force` | Overwrite existing files |
+| `--force` | Overwrite existing files (an existing seed.json is always kept — delete it for fresh sample rows, #6017) |
 | `--no-translations` | Skip i18n fields |
 | `--no-db` | Skip the database step (migration + nuxt prepare) |
 | `--no-auto-merge` | Skip the setup questions of extended packages |
@@ -438,6 +438,12 @@ note refers to). Only the per-collection scaffold files are guarded this way; de
 machine-owned files (the schema index, type/query registries, `app.config.ts` entries) are
 rewritten every run regardless. Guarded by the write loop in `writeScaffold`
 (`lib/generate-collection.ts`).
+
+**seed.json is content (#6017).** An existing `seed.json` is never rewritten, with or without
+`--force`; the run prints `kept example content: <path> (delete it to get fresh sample rows)` and
+warns (exit 0) on a row key that is not a schema field/`translations`/auto/hierarchy column, and on a
+required field no row fills (not covered by `refFields`/`personFields`). Rules in
+`lib/utils/seed-fixture-drift.ts`; `seed.ts` (`--seed`) still follows `--force`.
 
 **Field-name stop (#5172).** Without `--force`, a run stops before writing anything when the
 schema's field names differ from the kept files — read from the `* - Fields:` line of the kept
