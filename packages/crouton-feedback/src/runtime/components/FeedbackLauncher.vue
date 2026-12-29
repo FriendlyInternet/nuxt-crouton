@@ -47,12 +47,10 @@ const showGlasses = computed(() => pillHosts.value === 0 || blocked.value)
 </script>
 
 <template>
-  <!-- z above eruda's panel (~1e7): eruda is full-screen, so the active-Console chip must
-       float OVER it to stay tappable — otherwise opening the console traps you with no close. -->
+  <!-- z-index via .crouton-feedback-root (unscoped style below): one above the menu popover's layer. -->
   <div
     v-if="hasTools"
-    class="fixed bottom-4 right-4 flex flex-col items-end gap-2"
-    style="z-index: 2147483646"
+    class="crouton-feedback-root fixed bottom-4 right-4 flex flex-col items-end gap-2"
     data-crouton-ui
   >
     <!-- active-tool quick toggles: one filled chip per active tool, tap to turn off -->
@@ -74,7 +72,13 @@ const showGlasses = computed(() => pillHosts.value === 0 || blocked.value)
       </button>
     </TransitionGroup>
 
-    <UPopover v-if="showGlasses" :content="{ side: 'top', align: 'end', sideOffset: 8 }">
+    <!-- the menu is teleported to <body>, so it does not inherit the root's z-index: give the
+         content the same layer class (Reka copies its computed z-index onto the wrapper, #5942). -->
+    <UPopover
+      v-if="showGlasses"
+      :content="{ side: 'top', align: 'end', sideOffset: 8 }"
+      :ui="{ content: 'crouton-feedback-layer' }"
+    >
       <UButton
         icon="i-lucide-glasses"
         color="neutral"
@@ -127,4 +131,15 @@ const showGlasses = computed(() => pillHosts.value === 0 || blocked.value)
 .crouton-chip-leave-active { transition: transform 0.18s ease, opacity 0.18s ease; }
 .crouton-chip-enter-from,
 .crouton-chip-leave-to { opacity: 0; transform: scale(0.6) translateY(8px); }
+</style>
+
+<style>
+/* Unscoped: the menu popover is teleported to <body>, so a scoped attribute would never reach it.
+   A plain class, not a Tailwind arbitrary one: this package isn't in any app's Tailwind scan (#5375).
+   z above eruda's panel (~1e7): eruda is full-screen, so the active-Console chip must
+   float OVER it to stay tappable — otherwise opening the console traps you with no close.
+   The menu gets it too so it opens above every pop-up, incl. the z-[60] sign-in pop-up (#5942);
+   the root (button + active-tool chips) sits one higher so a new chip stays tappable over the open menu. */
+.crouton-feedback-layer { z-index: 2147483646; }
+.crouton-feedback-root { z-index: 2147483647; }
 </style>
