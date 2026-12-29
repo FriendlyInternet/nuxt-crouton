@@ -134,7 +134,7 @@ jobs:
             const d = routeComment({
               comment, owner: process.env.OWNER_LOGIN,
               issue: { number: i.number, isPr, body: i.body, labels: (i.labels || []).map(l => (typeof l === 'string' ? l : l.name)),
-                planHeld: facts.planHeld },
+                planHeld: facts.planHeld, questionNewer: facts.questionNewer },
               pr,
               record: facts.record,
             })
