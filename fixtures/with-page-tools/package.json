@@ -28,7 +28,10 @@
     "@fyit/crouton-pages": "workspace:*",
     "@fyit/crouton-collab": "workspace:*",
     "@fyit/crouton-mcp-toolkit": "workspace:*",
-    "@fyit/crouton-layout": "workspace:*"
+    "@fyit/crouton-layout": "workspace:*",
+    "@fyit/crouton-bookings": "workspace:*",
+    "@fyit/crouton-maps": "workspace:*",
+    "@fyit/crouton-charts": "workspace:*"
   },
   "devDependencies": {
     "@fyit/crouton-cli": "workspace:*",

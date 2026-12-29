@@ -8,6 +8,9 @@
  * Opens no browser page, so it imports `test` from @playwright/test (the
  * helpers' `test` always opens one for the console guard), and talks to the
  * site with Node's fetch (Playwright's `request` carries the saved session).
+ *
+ * The fixture extends crouton-bookings (+ maps, charts) so list_layout_blocks
+ * names the eight bookings layout blocks next to crouton-layout's three (#5986).
  */
 import { test, expect } from '@playwright/test'
 import { execFile } from 'node:child_process'
@@ -81,6 +84,17 @@ test.describe(FIXTURE === 'with-page-tools' ? 'Page tools (#5945)' : 'Page tools
     const list = pages.data as Array<{ id: string, translations: Record<string, { slug: string }> }>
     expect(list.map(p => p.translations?.en?.slug).sort()).toEqual(SEED.map(s => s.slug).sort())
     expect(list.map(p => p.id).sort()).toEqual(site.pages.map(p => p.id).sort())
+  })
+
+  test('list_layout_blocks lists the eight bookings blocks', async () => {
+    const blocks = await call(site.url, site.token, 'list_layout_blocks')
+    expect(blocks.isError, blocks.text).toBe(false)
+    const ids = (blocks.data as Array<{ id: string }>).map(b => b.id)
+    expect(ids).toEqual(expect.arrayContaining([
+      'bookings-calendar', 'bookings-calendar-only', 'bookings-list', 'bookings-locations',
+      'bookings-filters', 'bookings-create', 'bookings-map', 'bookings-chart'
+    ]))
+    expect(ids).toEqual(expect.arrayContaining(['collection-list', 'entity-form', 'stats']))
   })
 
   test('read_page returns blocks; edit_page inserts a paragraph; save_page saves once', async () => {
