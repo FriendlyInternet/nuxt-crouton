@@ -111,6 +111,8 @@ beforeEach(() => {
   vi.stubGlobal('useRoute', () => ({ params: { team: 't1' } }))
   vi.stubGlobal('useNuxtApp', () => ({ hooks: { hook: vi.fn() } }))
   vi.stubGlobal('useFetch', async () => ({ data: library, pending: ref(false), refresh }))
+  // The uploader stub holds no file, so the guard never asks here (#5946)
+  vi.stubGlobal('useLeaveGuard', () => ({ confirmLeave: async () => true }))
   for (const [name, fn] of Object.entries(assetUtils)) vi.stubGlobal(name, fn)
 })
 

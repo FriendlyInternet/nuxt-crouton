@@ -54,8 +54,8 @@
  *
  * Exit 0 <=> a working review login exists (#1369, #2358, #3474). Anything else is
  * non-zero: usage error (2); an invalid --url, an unreachable Worker, a sign-up that
- * still fails after retries (the fresh Worker may not see its auth secret for a few
- * seconds), an existing account that refuses the password, or (with --seed-team)
+ * still fails after retries (a fresh Worker may not see its auth secret, or may answer
+ * 404/5xx, for a few seconds — retried for up to ~1 minute, #3474/#5939), an existing account that refuses the password, or (with --seed-team)
  * get-session still has no user id after the retries (1, #4744). The caller only
  * advertises a login on exit 0.
  *
@@ -66,7 +66,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { randomBytes, scrypt } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { readSessionUser } from './lib/session-read.mjs'
+import { readSessionUser, describeSessionAnswer } from './lib/session-read.mjs'
 
 function parseArgs(argv) {
   const out = {}
@@ -174,7 +174,18 @@ export function signUpDecision({ ok, status, code, threw, attempt, maxAttempts }
   if (!threw && status === 403 && /SIGNUP_INVITE_ONLY/.test(String(code ?? ''))) return 'invite-only'
   if (!threw && (status === 422 || /USER_ALREADY_EXISTS|already exists/i.test(String(code ?? '')))) return 'exists'
   if ((threw || isMissingSecretError(code)) && attempt < maxAttempts) return 'retry'
+  // #5939: a site seconds old can answer a bare 5xx before it is ready — retry it too.
+  if (!threw && status >= 500 && status < 600 && attempt < maxAttempts) return 'retry'
   return 'give-up'
+}
+
+/**
+ * One-line summary of a non-ok sign-up/sign-in answer (#5939): status, body keys,
+ * message — plus `empty body` when the site sent nothing. Never the request body.
+ */
+function describeAttempt({ status, json, text, threw }) {
+  const out = describeSessionAnswer({ status, json, text, threw })
+  return !threw && !String(text ?? '').trim() ? `${out}, empty body` : out
 }
 
 export function retryDelays(env = process.env) {
@@ -383,8 +394,10 @@ async function main() {
     })
     jar = mergeCookies(jar, res)
     let json = null
-    try { json = await res.json() } catch { /* non-JSON body */ }
-    return { res, json }
+    let text = ''
+    try { text = await res.text() } catch { /* unreadable body */ }
+    try { json = JSON.parse(text) } catch { /* non-JSON body */ }
+    return { res, json, text }
   }
 
   async function get(path) {
@@ -404,32 +417,38 @@ async function main() {
   const hasDb = !!(args.db || args.sqlite)
 
   // Sign in with the seed password, retrying while a fresh Worker has no auth
-  // secret yet (#3474). Returns null on a 200, else the refusal code.
+  // secret yet (#3474) or answers a 5xx (#5939). Returns null on a 200, else
+  // { code, status, attempts } of the last refusal.
   async function trySignIn() {
     for (let attempt = 1; ; attempt++) {
       let res = null
       let json = null
+      let text = ''
       let threw = null
       try {
-        ;({ res, json } = await post('/api/auth/sign-in/email', { email, password }))
+        ;({ res, json, text } = await post('/api/auth/sign-in/email', { email, password }))
       } catch (e) {
         threw = e
       }
       if (res?.ok) return null
+      const status = res?.status
+      info(`sign-in: attempt ${attempt}/${maxAttempts} not ok — ${describeAttempt({ status, json, text, threw })}`)
       const code = threw ? (threw?.message || String(threw)) : (json?.code || json?.message || `HTTP ${res.status}`)
-      if ((threw || isMissingSecretError(code)) && attempt < maxAttempts) {
+      const notReady = threw || isMissingSecretError(code) || (status >= 500 && status < 600)
+      if (notReady && attempt < maxAttempts) {
         await new Promise(r => setTimeout(r, delays[attempt - 1]))
         continue
       }
-      return code
+      return { code, status, attempts: attempt }
     }
   }
 
   // Exits 1 unless sign-in ends in a 200 (#3141).
   async function signInOrExit(why) {
-    const code = await trySignIn()
-    if (code === null) return
-    warn(`${why}: sign-in refused (${code}) — NOT advertising this login.`)
+    const refusal = await trySignIn()
+    if (refusal === null) return
+    const { code, status, attempts } = refusal
+    warn(`${why}: sign-in refused after ${attempts} attempt(s) (last HTTP ${status ?? 'none'}, ${code}) — NOT advertising this login.`)
     process.exit(1)
   }
 
@@ -451,7 +470,7 @@ async function main() {
   if (existing && refused === null) {
     info(`user ${email} already exists and takes the current password — reusing.`)
   } else if (existing) {
-    info(`user ${email} already exists but refuses sign-in (${refused}) — resetting its password and marking it verified.`)
+    info(`user ${email} already exists but refuses sign-in (${refused.code}) — resetting its password and marking it verified.`)
     try {
       // Take the address back first: revoke every session of it (#3141) — the reuse
       // path above revokes nothing.
@@ -471,14 +490,18 @@ async function main() {
   for (let attempt = 1; !existing; attempt++) {
     let res = null
     let json = null
+    let text = ''
     let threw = null
     try {
-      ;({ res, json } = await post('/api/auth/sign-up/email', { name, email, password }))
+      ;({ res, json, text } = await post('/api/auth/sign-up/email', { name, email, password }))
     } catch (e) {
       threw = e
     }
     const code = threw ? (threw?.message || String(threw)) : (json?.code || json?.message || `HTTP ${res.status}`)
     const decision = signUpDecision({ ok: !!res?.ok, status: res?.status, code, threw: !!threw, attempt, maxAttempts })
+    if (!['ok', 'exists', 'invite-only'].includes(decision)) {
+      info(`sign-up: attempt ${attempt}/${maxAttempts} not ok — ${describeAttempt({ status: res?.status, json, text, threw })}`)
+    }
     if (decision === 'ok') {
       signedUp = true
       info(`signed up ${email}`)
@@ -507,7 +530,7 @@ async function main() {
     }
     if (decision === 'retry') {
       const wait = delays[attempt - 1]
-      info(`sign-up: Worker not ready (${isMissingSecretError(code) ? 'no auth secret yet' : 'request error'}) — retrying in ${Math.round(wait / 1000)}s (attempt ${attempt}/${maxAttempts})`)
+      info(`sign-up: Worker not ready (${threw ? 'request error' : isMissingSecretError(code) ? 'no auth secret yet' : `HTTP ${res.status}`}) — retrying in ${Math.round(wait / 1000)}s (attempt ${attempt}/${maxAttempts})`)
       await new Promise(r => setTimeout(r, wait))
       continue
     }
@@ -551,7 +574,7 @@ async function main() {
       }
       break
     }
-    warn(`could not create the review login after ${attempt} attempt(s) (${code}) — NOT advertising it.`)
+    warn(`could not create the review login after ${attempt} attempt(s) (last HTTP ${res?.status ?? 'none'}, ${code}) — NOT advertising it.`)
     process.exit(1)
   }
 

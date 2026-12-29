@@ -180,7 +180,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
 
   // Network
   [AUTH_ERROR_CODES.NETWORK_ERROR]: 'Network error. Please check your connection.',
-  [AUTH_ERROR_CODES.NETWORK_TIMEOUT]: 'Request timed out. Please try again.',
+  [AUTH_ERROR_CODES.NETWORK_TIMEOUT]: 'The site did not answer. Check your connection and try again.',
   [AUTH_ERROR_CODES.SERVER_ERROR]: 'Server error. Please try again later.',
   [AUTH_ERROR_CODES.UNKNOWN_ERROR]: 'An unexpected error occurred'
 }
@@ -275,6 +275,17 @@ export function isAuthError(error: unknown): error is AuthError {
 }
 
 /**
+ * True for an aborted / timed-out request (#5941): the auth client's
+ * `fetchOptions.timeout` aborts with a bare `AbortError`, whose message names
+ * neither "timeout" nor "fetch", so it is recognised by its NAME.
+ */
+export function isRequestTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const name = (error as { name?: unknown }).name
+  return name === 'AbortError' || name === 'TimeoutError'
+}
+
+/**
  * Get user-friendly error message from any error
  */
 export function getErrorMessage(error: unknown): string {
@@ -282,34 +293,50 @@ export function getErrorMessage(error: unknown): string {
     return error.toUserMessage()
   }
 
+  const code = codeFromError(error, MESSAGE_PATTERNS)
+  return code ? DEFAULT_ERROR_MESSAGES[code] : rawErrorMessage(error)
+}
+
+/** The error's own text when it has one, else the unknown-error default. */
+function rawErrorMessage(error: unknown): string {
   if (error instanceof Error) {
-    // Check for common error patterns
-    const message = error.message.toLowerCase()
-
-    if (message.includes('network') || message.includes('fetch')) {
-      return DEFAULT_ERROR_MESSAGES[AUTH_ERROR_CODES.NETWORK_ERROR]
-    }
-
-    if (message.includes('timeout')) {
-      return DEFAULT_ERROR_MESSAGES[AUTH_ERROR_CODES.NETWORK_TIMEOUT]
-    }
-
-    if (message.includes('unauthorized') || message.includes('401')) {
-      return DEFAULT_ERROR_MESSAGES[AUTH_ERROR_CODES.AUTH_UNAUTHORIZED]
-    }
-
-    if (message.includes('forbidden') || message.includes('403')) {
-      return DEFAULT_ERROR_MESSAGES[AUTH_ERROR_CODES.AUTH_FORBIDDEN]
-    }
-
     return error.message
   }
-
   if (typeof error === 'string') {
     return error
   }
-
   return DEFAULT_ERROR_MESSAGES[AUTH_ERROR_CODES.UNKNOWN_ERROR]
+}
+
+/** Message fragments that name a code; first match wins. */
+type ErrorPattern = [AuthErrorCode, string[]]
+
+const CODE_PATTERNS: ErrorPattern[] = [
+  [AUTH_ERROR_CODES.NETWORK_ERROR, ['network', 'fetch']],
+  [AUTH_ERROR_CODES.NETWORK_TIMEOUT, ['timeout']]
+]
+
+// getErrorMessage also recognises auth status words; getErrorCode does not.
+const MESSAGE_PATTERNS: ErrorPattern[] = [
+  ...CODE_PATTERNS,
+  [AUTH_ERROR_CODES.AUTH_UNAUTHORIZED, ['unauthorized', '401']],
+  [AUTH_ERROR_CODES.AUTH_FORBIDDEN, ['forbidden', '403']]
+]
+
+/**
+ * Code for a non-AuthError: a timeout by its NAME first (#5941), then the
+ * first pattern found in the message. `null` when nothing matches.
+ */
+function codeFromError(error: unknown, patterns: ErrorPattern[]): AuthErrorCode | null {
+  if (isRequestTimeoutError(error)) {
+    return AUTH_ERROR_CODES.NETWORK_TIMEOUT
+  }
+  if (!(error instanceof Error)) {
+    return null
+  }
+  const message = error.message.toLowerCase()
+  const hit = patterns.find(([, words]) => words.some(w => message.includes(w)))
+  return hit ? hit[0] : null
 }
 
 /**
@@ -320,19 +347,7 @@ export function getErrorCode(error: unknown): AuthErrorCode {
     return error.code
   }
 
-  if (error instanceof Error) {
-    const message = error.message.toLowerCase()
-
-    if (message.includes('network') || message.includes('fetch')) {
-      return AUTH_ERROR_CODES.NETWORK_ERROR
-    }
-
-    if (message.includes('timeout')) {
-      return AUTH_ERROR_CODES.NETWORK_TIMEOUT
-    }
-  }
-
-  return AUTH_ERROR_CODES.UNKNOWN_ERROR
+  return codeFromError(error, CODE_PATTERNS) ?? AUTH_ERROR_CODES.UNKNOWN_ERROR
 }
 
 /**

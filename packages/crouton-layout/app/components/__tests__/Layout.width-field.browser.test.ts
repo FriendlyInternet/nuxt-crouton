@@ -80,8 +80,9 @@ describe('« Largeur » with the real number field (#5763 T5)', () => {
       expect(await emitted(page)).toHaveLength(1)
       const frame = (await page.locator(FRAME).boundingBox())!
       const left = (await page.locator(pane('0')).boundingBox())!
-      // 40 % of the row inside the frame's 12 px edge space on both sides (#5851).
-      expect(Math.abs(left.width - (frame.width - 2 * 12) * 0.4)).toBeLessThanOrEqual(4)
+      // 40 % of the panels: the row inside the frame's 12 px edge space on both sides (#5851),
+      // less the one 12 px handle between them (step 11b).
+      expect(Math.abs(left.width - (frame.width - 2 * 12 - 12) * 0.4)).toBeLessThanOrEqual(4)
       expect(await page.locator(FIELD).inputValue()).toBe('40')
 
       // The blur that follows adds no emit.
@@ -114,7 +115,8 @@ describe('« Largeur » with the real number field (#5763 T5)', () => {
       await page.waitForTimeout(900)
       expect(await emitted(page)).toHaveLength(1)
       const chart = (await page.locator(pane('1')).boundingBox())!
-      expect(Math.abs(chart.width - 280)).toBeLessThanOrEqual(4)
+      // Its smallest width minus one 12 px gap, the page's floor (step 11b).
+      expect(Math.abs(chart.width - (280 - 12))).toBeLessThanOrEqual(4)
     }
     finally { await ctx.close() }
   }, 90_000)

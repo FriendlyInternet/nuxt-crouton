@@ -6,7 +6,8 @@
  *
  * - `split` node → a `USplitter` whose items come from `rendererSplitterItems`
  *   (one pane per child, recursing), with a resize handle between panes. Nesting =
- *   a splitter inside a pane. Handles are hidden + disabled when `!interactive`;
+ *   a splitter inside a pane. Handles are one gap wide with a centred line; when
+ *   `!interactive` they are invisible (space kept) + disabled;
  *   in-place collapse runs through each pane slot's `collapse` / `expand` props
  *   (decided by `collapseAction`). In VIEW mode (`interactive=false`: a served page /
  *   Preview) without in-place collapse there's nothing to drag, so it renders plain
@@ -83,7 +84,7 @@ import { withDefaultSource } from '../utils/layout-sources'
 import { injectLayoutStoreScope, provideLayoutStoreScope } from '../composables/useLayoutStoreScope'
 import { useLayoutLeafBinding } from '../composables/useLayoutLeafBinding'
 import { useSplitterFollow, splitterShownSizes } from '../composables/useSplitterFollow'
-import { LAYOUT_PADDED_KEY } from '../utils/layout-gap'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, LAYOUT_PADDED_KEY } from '../utils/layout-gap'
 
 const props = withDefaults(
   defineProps<{
@@ -215,9 +216,12 @@ const minWidthFor = computed(() => minWidthResolver(blocks.value))
 const injectedWidth = inject(LAYOUT_CONTAINER_WIDTH_KEY, ref(0))
 const basisWidth = computed(() => groupWidth.value || injectedWidth.value)
 
+// The gap in px (step 11b): each handle is one gap wide, so a floor counts one gap per handle.
+const gapPx = inject(LAYOUT_GAP_PX_KEY, ref(LAYOUT_GAP_FALLBACK))
+
 function panelMin(child: LayoutNode): number {
   if (props.node.type !== 'split') return 0
-  return panelMinSizePct(props.node.direction, child, basisWidth.value, minWidthFor.value)
+  return panelMinSizePct(props.node.direction, child, basisWidth.value, minWidthFor.value, gapPx.value, props.node.children.length)
 }
 
 // Auto-stack to a full-width column (#852 follow-up): a horizontal split whose children
@@ -932,7 +936,7 @@ const PaneCollapseSync = defineComponent({
     </div>
 
     <!-- Split — USplitter (interactive, and view-only in-place collapse). Handles are
-         hidden + disabled when `!interactive`. -->
+         invisible (space kept) + disabled when `!interactive`, one gap wide. -->
     <USplitter
       v-else
       ref="groupRef"

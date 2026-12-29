@@ -59,6 +59,14 @@ vi.mock('../collections/events/server/database/schema', () => ({
   salesEvents: { id: 'events.id', teamId: 'events.teamId', isCurrent: 'events.isCurrent' }
 }))
 
+// #5952 — the claim's current event comes from the ONE shared lookup (also
+// used by GET /till). Its query/ordering is pinned in current-event.test.ts
+// against real SQLite; here only "claim uses it" is the subject.
+const findCurrentEvent = vi.fn()
+vi.mock('../server/utils/current-event', () => ({
+  findCurrentEvent: (...args: unknown[]) => findCurrentEvent(...args)
+}))
+
 // Record what each `where(...)` filtered on, so tests can assert a lookup is
 // team-scoped rather than only that it came back empty (#3992).
 const recordedWheres: unknown[] = []
@@ -82,6 +90,7 @@ const recordedUpdates: Array<{ set: Record<string, unknown> }> = []
 const makeDb = () => ({
   select: vi.fn(() => ({
     from: vi.fn().mockReturnThis(),
+    orderBy: vi.fn().mockReturnThis(),
     where: vi.fn(function (this: unknown, c: unknown) {
       recordedWheres.push(c)
       return this
@@ -124,12 +133,14 @@ describe('claimDevice', () => {
         role: 'device'
       }
     })
-    selectQueue = [[{ id: EVENT }]] // the isCurrent event
+    findCurrentEvent.mockResolvedValue({ id: EVENT, slug: 'kermis' }) // the isCurrent event
 
     const result = await claimDevice({ code: 'ABCD2345', deviceName: 'Bar till 1' })
 
     expect(result.ok).toBe(true)
     if (!result.ok) return
+    // covers: T5 — asked with the org id, its id becomes eventId
+    expect(findCurrentEvent).toHaveBeenCalledWith(db, ORG)
     expect(result.orgId).toBe(ORG)
     expect(result.eventId).toBe(EVENT)
     expect(result.deviceId).toBe('device:dev-1')
@@ -152,12 +163,14 @@ describe('claimDevice', () => {
         role: 'device'
       }
     })
-    selectQueue = [[]] // no isCurrent row
+    findCurrentEvent.mockResolvedValue(null) // no isCurrent row
 
     const result = await claimDevice({ code: 'ABCD2345', deviceName: 'Spare till' })
 
     expect(result.ok).toBe(true)
     if (!result.ok) return
+    // covers: T5
+    expect(findCurrentEvent).toHaveBeenCalledWith(db, ORG)
     // A till can be provisioned before the event exists — binding it to the
     // org is the durable part; the event is resolved again at use time.
     expect(result.eventId).toBeNull()
@@ -194,6 +207,7 @@ describe('claimDevice', () => {
     // No active-event lookup for a failed claim — a public endpoint must not
     // let an unauthenticated caller drive queries.
     expect(db.select).not.toHaveBeenCalled()
+    expect(findCurrentEvent).not.toHaveBeenCalled()
   })
 })
 

@@ -30,12 +30,17 @@ const props = withDefaults(defineProps<{
   /** Render a close button on the header's right — set when the panel runs
    *  inside the fullscreen kassa modal so the volunteer can exit. */
   closable?: boolean
+  /** Helper-only till mode (#5952): no staff-login link, no adopt/admin
+   *  auto-login, and a refused helper token (401) or a logout always lands on
+   *  the empty PIN form, emitting `session-ended`. */
+  helperOnly?: boolean
 }>(), {
   editable: true,
-  showHeader: true
+  showHeader: true,
+  helperOnly: false
 })
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ 'close': [], 'session-ended': [] }>()
 
 // Pass-through model so a host (workspace Shell) can drive the kassa's edit
 // mode from outside; unbound it stays OrderInterface-local.
@@ -77,7 +82,9 @@ const {
   teamId: sessionTeamId,
   login,
   loginAsAdmin,
-  adoptScopedSession
+  adoptScopedSession,
+  logout,
+  rejected
 } = useHelperAuth()
 
 const publicEvent = ref<PublicEvent | null>(null)
@@ -89,6 +96,10 @@ const initialLoading = ref(true)
 // Editing is only offered to real team sessions — the crouton create forms
 // post to team-scoped endpoints a helper token can't reach.
 const editable = computed(() => props.editable && loggedIn.value)
+
+// Template conditions kept here so the template stays a flat list of states.
+const showLoadError = computed(() => !!loadError.value && isHelper.value)
+const interfaceClosable = computed(() => props.closable && !props.showHeader)
 
 const sessionMatchesEvent = computed(() =>
   !!publicEvent.value
@@ -139,11 +150,41 @@ async function loadOrderData() {
     if (req === orderDataReq) orderData.value = data
   }
   catch (err: any) {
-    if (req === orderDataReq) {
-      loadError.value = err?.data?.message || err?.statusMessage || t('sales.helperLogin.loadDataError')
+    if (req !== orderDataReq) return
+    if (props.helperOnly && isUnauthorized(err)) {
+      await endHelperSession({ revoke: true })
+      return
     }
+    loadError.value = err?.data?.message || err?.statusMessage || t('sales.helperLogin.loadDataError')
   }
 }
+
+// helperOnly (#5952): end the helper session and show the empty PIN form.
+// `ended` makes a polling child's repeated 401s emit only once; a successful
+// login resets it. logout() (not clearSession()) so the shared event session
+// is cleared too — otherwise the panel would adopt it again.
+let ended = false
+async function endHelperSession({ revoke }: { revoke: boolean }) {
+  if (ended) return
+  ended = true
+  if (revoke) await logout()
+  orderData.value = null
+  loadError.value = null
+  loginError.value = ''
+  formState.helperName = ''
+  formState.pin = ''
+  emit('session-ended')
+}
+
+// A child (order history, client create, checkout) got a 401.
+watch(rejected, () => {
+  if (props.helperOnly && orderData.value) endHelperSession({ revoke: true })
+})
+
+// The page called logout() (e.g. "Volgende helper") — already revoked.
+watch(isHelper, (now) => {
+  if (props.helperOnly && !now && orderData.value) endHelperSession({ revoke: false })
+})
 
 async function onLoginSubmit() {
   if (!publicEvent.value) return
@@ -165,6 +206,7 @@ async function onLoginSubmit() {
   })
   submitting.value = false
   if (success) {
+    ended = false
     await loadOrderData()
   }
   else {
@@ -181,10 +223,11 @@ onMounted(async () => {
     //    the event's helper PIN — the volunteer never sees a second PIN form)
     // 2) team members mint an admin helper token (no PIN)
     // 3) fall through to the inline PIN form
-    if (!sessionMatchesEvent.value) {
+    // helperOnly (a till, #5952): neither — a helper always types the PIN.
+    if (!props.helperOnly && !sessionMatchesEvent.value) {
       adoptScopedSession({ teamId: publicEvent.value.teamId, eventId: publicEvent.value.id })
     }
-    if (!sessionMatchesEvent.value && loggedIn.value) {
+    if (!props.helperOnly && !sessionMatchesEvent.value && loggedIn.value) {
       await loginAsAdmin({ teamId: publicEvent.value.teamId, eventId: publicEvent.value.id })
     }
     await loadOrderData()
@@ -265,7 +308,7 @@ onUnmounted(unhookMutation)
           :currency="orderData.event.currency"
           :editable="editable"
           :hide-edit-toggle="hideEditToggle"
-          :closable="closable && !showHeader"
+          :closable="interfaceClosable"
           v-model:edit-mode="editMode"
           @close="emit('close')"
         />
@@ -274,11 +317,11 @@ onUnmounted(unhookMutation)
 
     <!-- order-data fetch failed (auth ok, but server errored) -->
     <UAlert
-      v-else-if="loadError && isHelper"
+      v-else-if="showLoadError"
       color="error"
       variant="subtle"
       icon="i-lucide-alert-circle"
-      :title="loadError"
+      :title="loadError ?? undefined"
       :actions="[{ label: t('sales.common.retry'), color: 'error', variant: 'soft', onClick: loadOrderData }]"
     />
 
@@ -333,7 +376,7 @@ onUnmounted(unhookMutation)
         <!-- Staff door: a team member signs in with their account and returns
              here as admin (the workspace shell renders for logged-in members).
              Separate backend from the volunteer PIN — same screen, two doors. -->
-        <div class="text-center pt-1">
+        <div v-if="!helperOnly" class="text-center pt-1">
           <UButton
             :to="staffLoginUrl"
             variant="link"

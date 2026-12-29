@@ -11,6 +11,15 @@ const props = defineProps<{
 const { close } = useCrouton()
 
 const handleUploaded = () => close()
+
+// Create: ✕/Esc/outside tap asks before a chosen, not yet uploaded file is dropped (#5946).
+// Update registers nothing here, so FormUpdate's own guard (#5911) is never overwritten.
+const uploader = ref<{ hasChanges: boolean, upload: () => Promise<void> } | null>(null)
+useRecordFormGuard({
+  hasChanges: () => uploader.value?.hasChanges ?? false,
+  save: () => uploader.value?.upload() ?? Promise.resolve(),
+  auto: props.action === 'create'
+})
 </script>
 
 <template>
@@ -20,6 +29,7 @@ const handleUploaded = () => close()
     class="p-6"
   >
     <CroutonAssetsUploader
+      ref="uploader"
       :collection="collection"
       :crop="crop ?? true"
       @uploaded="handleUploaded"

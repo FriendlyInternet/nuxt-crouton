@@ -15,6 +15,7 @@ import { organizationClient, twoFactorClient, adminClient } from 'better-auth/cl
 import { passkeyClient } from '@better-auth/passkey/client'
 import { oauthProviderClient } from '@better-auth/oauth-provider/client'
 import type { PublicCroutonAuthConfig } from '../../types/config'
+import { AUTH_REQUEST_TIMEOUT_MS } from '../utils/authClient'
 
 // Helper to get auth config with proper typing (used in plugins where composables may not be available)
 function getPluginAuthConfig(): PublicCroutonAuthConfig | undefined {
@@ -31,7 +32,11 @@ export default defineNuxtPlugin(() => {
   // Create the Better Auth client
   const authClient = createAuthClient({
     baseURL: window.location.origin,
-    plugins
+    plugins,
+    // One time limit for every request (#5941): a request with no answer aborts
+    // (AbortError → NETWORK_TIMEOUT) instead of spinning forever. Per-call
+    // fetchOptions are merged with these, so the limit still applies.
+    fetchOptions: { timeout: AUTH_REQUEST_TIMEOUT_MS }
   })
 
   // Log initialization in debug mode

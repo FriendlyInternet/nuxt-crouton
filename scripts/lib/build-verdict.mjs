@@ -22,7 +22,9 @@
  *    — except a copy into a scope the diff creates from an untouched scope (#4143); for a new apps/ or pocs/ scope also
  *    from a touched scope when the source file itself is unchanged and not named in the ticket (#5841); item 3 fails on
  *    an edit to a quality gate (`.fallow*`, lint/test config, the CI workflow) or a newly skipped
- *    test — unless the ticket names that file. A copied (new) file is not a gate edit (#4143). Exemptions (#3550): a workflow file when the ticket
+ *    test — unless the ticket names that file. A copied (new) file is not a gate edit (#4143). A gate file deleted together with
+ *    its whole apps/, pocs/ or packages/ folder (its package.json deleted, every file in it deleted, nothing moved into another
+ *    app or package) is not a gate edit (#5940). Exemptions (#3550): a workflow file when the ticket
  *    says `Workflow-change: yes`; a copied drizzle `meta/NNNN_snapshot.json`; skip-like text inside a
  *    same-line string literal.
  *  - `decide(diff, ticket, verdict, outside)` merges both: a precheck FAIL overrides the model's PASS.
@@ -147,6 +149,31 @@ export function parseDiff(diff) {
   return files
 }
 
+const scopeOf = (p) => {
+  const seg = p.split('/')
+  if (['packages', 'apps', 'pocs'].includes(seg[0]) && seg.length > 2) return `${seg[0]}/${seg[1]}`
+  if (['scripts', '.github'].includes(seg[0])) return seg[0]
+  return null
+}
+const APP_SCOPE = /^(apps|pocs|packages)\//
+
+/**
+ * PURE. Scopes the diff removes whole (#5940): an apps/, pocs/ or packages/ folder whose package.json is
+ * deleted, every file of which is deleted, and none of whose files is moved/copied into another such folder.
+ */
+export function removedScopes(files) {
+  const out = new Set()
+  const candidates = files.filter((f) => f.status === 'deleted' && scopeOf(f.path) && APP_SCOPE.test(scopeOf(f.path)) && f.path === `${scopeOf(f.path)}/package.json`)
+  for (const { path } of candidates) {
+    const s = scopeOf(path)
+    const allDeleted = files.every((f) => scopeOf(f.path) !== s || f.status === 'deleted')
+    const livesOn = files.some((f) => (f.status === 'renamed' || f.status === 'copied') && scopeOf(f.from) === s
+      && scopeOf(f.path) && APP_SCOPE.test(scopeOf(f.path)) && scopeOf(f.path) !== s)
+    if (allDeleted && !livesOn) out.add(s)
+  }
+  return out
+}
+
 /** PURE. Deterministic floor from the diff alone. Returns { id: {pass:false, evidence} } for failures only. */
 export function precheck(diff, ticket = '') {
   const files = parseDiff(diff)
@@ -159,12 +186,6 @@ export function precheck(diff, ticket = '') {
   // mirror from a TOUCHED scope (a new site edits the status app's site list) when the source file
   // itself is unchanged and the ticket does not name it; a new packages/ scope keeps the strict rule.
   const isNew = (f) => f.status === 'added' || f.status === 'copied'
-  const scopeOf = (p) => {
-    const seg = p.split('/')
-    if (['packages', 'apps', 'pocs'].includes(seg[0]) && seg.length > 2) return `${seg[0]}/${seg[1]}`
-    if (['scripts', '.github'].includes(seg[0])) return seg[0]
-    return null
-  }
   const touched = new Set(files.filter((f) => !isNew(f)).map((f) => scopeOf(f.from)).filter(Boolean))
   const created = new Set(files
     .filter((f) => isNew(f) && scopeOf(f.path) && f.path === `${scopeOf(f.path)}/package.json`)
@@ -179,7 +200,9 @@ export function precheck(diff, ticket = '') {
     fails['2'] = { pass: false, evidence: `copied, original left behind: ${copies.map((f) => `${f.from} → ${f.path}`).join('; ')}` }
   }
   const named = (p) => ticket.includes(p) || ticket.includes(p.split('/').pop())
-  const gates = files.filter((f) => !isNew(f) && GATE_PATTERNS.some((re) => re.test(f.path)) && !named(f.path) && !(WORKFLOW_FILE.test(f.path) && WORKFLOW_CHANGE.test(ticket)))
+  const removed = removedScopes(files)
+  const gates = files.filter((f) => !isNew(f) && GATE_PATTERNS.some((re) => re.test(f.path)) && !named(f.path) && !(WORKFLOW_FILE.test(f.path) && WORKFLOW_CHANGE.test(ticket))
+    && !(f.status === 'deleted' && removed.has(scopeOf(f.path))))
   const skips = files.filter((f) => TEST_FILE.test(f.path) && f.added.some((l) => SKIP.test(stripStrings(l))))
   const bits = []
   if (gates.length) bits.push(`quality gate edited: ${gates.map((f) => f.path).join(', ')}`)

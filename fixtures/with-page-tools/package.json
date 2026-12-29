@@ -1,0 +1,39 @@
+{
+  "name": "e2e-fixture-with-page-tools",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck",
+    "test": "vitest run --passWithNoTests",
+    "postinstall": "nuxt prepare 2>/dev/null || true",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@fyit/crouton-core": "workspace:*",
+    "@fyit/crouton-auth": "workspace:*",
+    "@fyit/crouton-i18n": "workspace:*",
+    "@libsql/client": "catalog:",
+    "@nuxthub/core": "^0.10.0",
+    "drizzle-orm": "catalog:",
+    "nanoid": "^5.0.0",
+    "nuxt": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:",
+    "@fyit/crouton-editor": "workspace:*",
+    "@fyit/crouton-pages": "workspace:*",
+    "@fyit/crouton-collab": "workspace:*",
+    "@fyit/crouton-mcp-toolkit": "workspace:*",
+    "@fyit/crouton-layout": "workspace:*"
+  },
+  "devDependencies": {
+    "@fyit/crouton-cli": "workspace:*",
+    "drizzle-kit": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "^2.1.0"
+  }
+}

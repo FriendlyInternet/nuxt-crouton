@@ -135,17 +135,18 @@ describe('a drag folds a block into its button and back (#5795 T5)', () => {
     const { ctx, page } = await start({ renderer: 'panes', root: split('horizontal', [leaf('a', 50), leaf('chart', 50)]) })
     try {
       const total = (await widths(page)).reduce((a, b) => a + b, 0)
-      // Row 1 — to 760: the chart stops at its smallest width, still a block; saved 71/29
-      // (the row is 976 − 4 px handle = 972 px, #5851; it was 72/28 in a 996 px row).
+      // Row 1 — to 760: the chart stops at its smallest width minus one gap (280 − 12 = 268, the
+      // page's own floor, step 11b), still a block. The handle is one gap wide (12 px, was 4).
       await drag(page, [at(760)])
       let p = await panels(page)
       expect(p[1]!.button).toBe(false)
-      expect(near(p[1]!.w, 280)).toBe(true)
-      expect(near(p[0]!.w, INNER - 280 - 4)).toBe(true)
+      expect(near(p[1]!.w, 280 - 12)).toBe(true)
+      expect(near(p[0]!.w, INNER - (280 - 12) - 12)).toBe(true)
       let saved = savedAt((await emitted(page)).at(-1)!, 1000)
       expect(saved.buttons).toEqual([])
       expect(saved.shares).toEqual([Math.round(p[0]!.w * 100 / total), Math.round(p[1]!.w * 100 / total)])
-      expect(saved.shares).toEqual([71, 29])
+      // The panels share 976 − 12 = 964 px: 696 / 268 → 72/28 (71/29 with the 4 px handle).
+      expect(saved.shares).toEqual([72, 28])
 
       // Row 2 — on to 850 in the same drag: the chart folds into its button; saved 50/50 (the
       // share it had at pointer-down), as a button.
@@ -166,7 +167,9 @@ describe('a drag folds a block into its button and back (#5795 T5)', () => {
       const btn = await page.locator(`${FRAME} [data-testid="editor-button-measure"]`).first().boundingBox()
       expect(near(p[1]!.w, btn!.width, 2)).toBe(true)
 
-      // Row 3 — from the button back to 700: a block again, 70/30.
+      // Row 3 — from the button back to 700: a block again, 71/29 (70/30 with the 4 px handle:
+      // reka converts the pointer's move against the row with its handles, now one 12 px gap,
+      // so the line lands a few px short of the pointer — the accepted drag follow, step 11b).
       await drag(page, [at(700)])
       p = await panels(page)
       expect(p[1]!.button).toBe(false)
@@ -174,7 +177,9 @@ describe('a drag folds a block into its button and back (#5795 T5)', () => {
       await page.waitForTimeout(300)
       saved = savedAt((await emitted(page)).at(-1)!, 1000)
       expect(saved.buttons).toEqual([])
-      expect(saved.shares).toEqual([70, 30])
+      p = await panels(page)
+      expect(saved.shares).toEqual([Math.round(p[0]!.w * 100 / (p[0]!.w + p[1]!.w)), Math.round(p[1]!.w * 100 / (p[0]!.w + p[1]!.w))])
+      expect(saved.shares).toEqual([71, 29])
 
       // Row 4 — to 900 and back to 600 in one drag: 60/40, a block.
       const before = (await emitted(page)).length

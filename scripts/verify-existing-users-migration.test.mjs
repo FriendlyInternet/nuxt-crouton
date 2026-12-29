@@ -27,7 +27,7 @@ const FOLDERS = [
 
 // Brand-new apps whose first migration creates `user` (#4526): no user predates e-mail
 // verification, so there is nothing to backfill and no backfill migration.
-const FRESH = ['apps/kdm']
+const FRESH = ['apps/kdm', 'fixtures/with-page-tools']
 
 const migrationsDir = folder => path.join(ROOT, folder, 'server/db/migrations/sqlite')
 

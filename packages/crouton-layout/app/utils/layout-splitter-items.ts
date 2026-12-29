@@ -149,14 +149,37 @@ function fitMinSizes(mins: number[]): number[] {
  * Handle classes per orientation. Plain `w-`/`h-` utilities (not
  * `data-[orientation=…]:` variants) so tailwind-merge replaces the theme's
  * `w-2`/`h-2` thickness. Literal class strings so Tailwind's scanner sees them.
+ * Only the compose pane uses this thin handle; the page editors use {@link editorHandleClass}.
  */
 const HANDLE_CLASS = {
-  horizontal: { px: 'w-px', 1: 'w-1' },
-  vertical: { px: 'h-px', 1: 'h-1' },
+  horizontal: { px: 'w-px' },
+  vertical: { px: 'h-px' },
 } as const
 
-export function splitterHandleClass(direction: 'horizontal' | 'vertical', thickness: 'px' | '1'): string {
+export function splitterHandleClass(direction: 'horizontal' | 'vertical', thickness: 'px'): string {
   return HANDLE_CLASS[direction][thickness]
+}
+
+/**
+ * The page editors' handle (step 11b of #3955): as wide (vertical: as tall) as `--ui-layout-gap`,
+ * no background of its own, with the visible line as a centred full-length `::after` — 1 px
+ * (`px`, the full-screen editor) or 4 px (`1`, the page editor). Plain `w-`/`h-` so tailwind-merge
+ * replaces the theme's `w-2`/`h-2`; the theme's `relative` and focus outline stay. Literal class
+ * strings so Tailwind's scanner sees them.
+ */
+const EDITOR_HANDLE_CLASS = {
+  horizontal: {
+    px: 'w-(--ui-layout-gap) bg-transparent after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:w-px after:bg-border after:transition-colors hover:after:bg-primary',
+    1: 'w-(--ui-layout-gap) bg-transparent after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:w-1 after:bg-border after:transition-colors hover:after:bg-primary',
+  },
+  vertical: {
+    px: 'h-(--ui-layout-gap) bg-transparent after:absolute after:inset-x-0 after:top-1/2 after:-translate-y-1/2 after:h-px after:bg-border after:transition-colors hover:after:bg-primary',
+    1: 'h-(--ui-layout-gap) bg-transparent after:absolute after:inset-x-0 after:top-1/2 after:-translate-y-1/2 after:h-1 after:bg-border after:transition-colors hover:after:bg-primary',
+  },
+} as const
+
+export function editorHandleClass(direction: 'horizontal' | 'vertical', thickness: 'px' | '1'): string {
+  return EDITOR_HANDLE_CLASS[direction][thickness]
 }
 
 /** In-place collapse context for {@link rendererSplitterItems}. */
@@ -198,13 +221,18 @@ export function rendererSplitterItems(
 }
 
 /**
- * Renderer handle: today's 1px `bg-border` divider when interactive; `hidden`
- * (paired with USplitter's `disabled`) when not — a view-only in-place-collapse
- * split shows no draggable seam.
+ * Renderer handle: one gap wide (`editorHandleClass(dir, 'px')`, a 1 px centred line) when
+ * interactive; `invisible` with the gap width (paired with USplitter's `disabled`) when not —
+ * the panes keep their gap, no draggable seam, out of the tab order.
  */
+const INVISIBLE_HANDLE_CLASS = {
+  horizontal: 'invisible w-(--ui-layout-gap)',
+  vertical: 'invisible h-(--ui-layout-gap)',
+} as const
+
 export function rendererHandleClass(direction: 'horizontal' | 'vertical', interactive: boolean): string {
-  if (!interactive) return 'hidden'
-  return `bg-border hover:bg-primary transition-colors ${splitterHandleClass(direction, 'px')}`
+  if (!interactive) return INVISIBLE_HANDLE_CLASS[direction]
+  return editorHandleClass(direction, 'px')
 }
 
 /**

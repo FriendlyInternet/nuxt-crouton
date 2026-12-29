@@ -11,9 +11,6 @@ export default defineNuxtConfig({
   future: { compatibilityVersion: 5 },
   // Keep server auto-imports on; Nuxt 5 mode flips the default off (#5437)
   experimental: { nitroAutoImports: true },
-  // Dev server only: in Nuxt 5 mode, Nuxt 4.7.1 loads dependencies a second time for
-  // page rendering, so Yjs exists twice (#5888). Remove on the upgrade to Nuxt 5.
-  $development: { experimental: { viteEnvironmentApi: false } },
   devtools: { enabled: true },
   extends: [
     '@fyit/crouton-core',

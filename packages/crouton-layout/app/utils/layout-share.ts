@@ -108,12 +108,13 @@ function neighbourOf(count: number, index: number, isPane: (i: number) => boolea
 const paneShare = (kids: LayoutNode[], i: number, { c, b }: Sets) => (isSubtreeButtons(kids[i]!, c, b) ? 0 : shareOf(kids, i))
 
 /** What the share sums need about one row. */
-interface RowCtx { kids: LayoutNode[], index: number, neighbour: number, pw: number, minWidthFor: (id: string) => number, sets: Sets }
+interface RowCtx { kids: LayoutNode[], index: number, neighbour: number, pw: number, minWidthFor: (id: string) => number, sets: Sets, gap: number }
 
 /** Least, most and the shown value for the leaf in its row, or null when the pair cannot hold both leasts. */
-function rangeOf({ kids, index, neighbour, pw, minWidthFor, sets }: RowCtx): Pick<LeafShare, 'value' | 'least' | 'most'> | null {
+function rangeOf({ kids, index, neighbour, pw, minWidthFor, sets, gap }: RowCtx): Pick<LeafShare, 'value' | 'least' | 'most'> | null {
   const paneSum = kids.reduce((sum, _k, i) => sum + paneShare(kids, i, sets), 0)
-  const leastOf = (i: number) => Math.max(5, ceilPct(panelMinSizePct('horizontal', kids[i]!, pw, minWidthFor)))
+  // One gap per line, like the splitter (step 11b): the same floor as a drag stops at.
+  const leastOf = (i: number) => Math.max(5, ceilPct(panelMinSizePct('horizontal', kids[i]!, pw, minWidthFor, gap, kids.length)))
   const least = leastOf(index)
   const most = floorPct(((shareOf(kids, index) + shareOf(kids, neighbour)) * 100) / paneSum - leastOf(neighbour))
   if (least > most) return null
@@ -130,7 +131,7 @@ function shareInRow(root: LayoutNode, path: NodePath, found: { parent: LayoutSpl
   const minWidthFor = minWidthResolver(registry)
   const neighbour = splitStacks(parent, pw, minWidthFor) ? -1 : neighbourOf(kids.length, index, i => !isSubtreeButtons(kids[i]!, sets.c, sets.b))
   if (neighbour < 0) return null
-  const range = rangeOf({ kids, index, neighbour, pw, minWidthFor, sets })
+  const range = rangeOf({ kids, index, neighbour, pw, minWidthFor, sets, gap })
   if (!range) return null
   return { ...range, minPx: minWidthFor(leaf.blockId), parentPath: path.slice(0, -1), index, neighbour }
 }

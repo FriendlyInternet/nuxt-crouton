@@ -20,11 +20,49 @@ export interface UploadAssetResult {
   alt?: string
 }
 
+const toError = (err: unknown): Error => err instanceof Error ? err : new Error('Upload failed')
+
+const hasTranslations = (metadata: AssetMetadata): boolean =>
+  !!metadata.translations && Object.keys(metadata.translations).length > 0
+
+/** The asset record to create for an uploaded file */
+const assetRecord = (file: File, metadata: AssetMetadata, uploadResult: UploadResponse) => ({
+  filename: metadata.filename || file.name,
+  pathname: uploadResult.pathname,
+  contentType: uploadResult.contentType,
+  size: uploadResult.size,
+  alt: metadata.alt || '',
+  ...(hasTranslations(metadata) && { translations: metadata.translations }),
+  uploadedAt: new Date()
+})
+
 export const useAssetUpload = () => {
   const { getTeamId } = useTeamContext()
+  const notify = useNotify()
+  const { t } = useT()
   const uploading = ref(false)
   const error = ref<Error | null>(null)
   const progress = ref(0)
+
+  /**
+   * Send the file to blob storage. A failed request (too big, wrong type) tells the person why
+   * (#5946); a failed record save is already shown by core's useCollectionMutation.
+   */
+  const uploadFile = async (file: File): Promise<UploadResponse> => {
+    const formData = new FormData()
+    formData.append('file', file)
+    try {
+      return await $fetch<UploadResponse>('/api/upload-image', {
+        method: 'POST',
+        body: formData
+      })
+    } catch (err) {
+      notify.error(t('mutations.creationFailed'), {
+        description: errorText(err, t('mutations.creationFailed'))
+      })
+      throw err
+    }
+  }
 
   /**
    * Upload a file to blob storage and create an asset record
@@ -48,37 +86,22 @@ export const useAssetUpload = () => {
 
     try {
       // Step 1: Upload file to blob storage
-      const formData = new FormData()
-      formData.append('file', file)
-
-      const uploadResult = await $fetch<UploadResponse>('/api/upload-image', {
-        method: 'POST',
-        body: formData
-      })
+      const uploadResult = await uploadFile(file)
 
       progress.value = 50
 
       // Step 2: Create asset record in database
-      const teamId = getTeamId()
-      if (!teamId) {
+      if (!getTeamId()) {
         throw new Error('Team context not available')
       }
 
-      const asset: UploadAssetResult = await create({
-        filename: metadata.filename || file.name,
-        pathname: uploadResult.pathname,
-        contentType: uploadResult.contentType,
-        size: uploadResult.size,
-        alt: metadata.alt || '',
-        ...(metadata.translations && Object.keys(metadata.translations).length > 0 && { translations: metadata.translations }),
-        uploadedAt: new Date()
-      })
+      const asset: UploadAssetResult = await create(assetRecord(file, metadata, uploadResult))
 
       progress.value = 100
 
       return asset
     } catch (err) {
-      error.value = err instanceof Error ? err : new Error('Upload failed')
+      error.value = toError(err)
       throw error.value
     } finally {
       uploading.value = false
