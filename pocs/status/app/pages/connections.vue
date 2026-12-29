@@ -9,7 +9,7 @@
 import type { ClaudeConnection, Fetcher, OAuthConsentRow } from '~/utils/claudeConnections'
 import { fetchClientNames, revokeClaudeConnection, toClaudeConnections } from '~/utils/claudeConnections'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', layout: 'with-bar' })
 
 const toast = useToast()
 
