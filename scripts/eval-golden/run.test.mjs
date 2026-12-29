@@ -66,3 +66,38 @@ test('--dry-run never writes to the ledger', () => {
   run('--fixture-dir', fixture, '--model', 'x/y', '--harness', 'pi')
   assert.equal(existsSync(ledger), false)
 })
+
+// ── page-edit (#5972): --pages-path and --expected-path reach the check through the real CLI ──
+const KEY = 'scripts/eval-golden/answers/page-edit.json'
+function pagesExport(which) {
+  const text = readFileSync(join(ROOT, KEY), 'utf8')
+  const key = JSON.parse(text.slice(text.indexOf('\n') + 1))
+  const p = join(tmp, `pages-${which}.json`)
+  writeFileSync(p, JSON.stringify({
+    toolCalls: which === 'good' ? 5 : null,
+    pages: key.pages.map((k) => ({ slug: k.slug, title: k.title, unsavedAtEnd: false, blocks: which === 'good' ? k.blocks : k.seedBlocks })),
+  }))
+  return p
+}
+const runPages = (...args) => spawnSync(
+  process.execPath,
+  ['scripts/eval-golden/run.mjs', '--task', 'page-edit', '--dry-run', ...args],
+  { cwd: ROOT, encoding: 'utf8' },
+)
+
+// covers: T6
+test('page-edit with the expected export → exit 0, PASS', () => {
+  const r = runPages('--pages-path', pagesExport('good'), '--expected-path', KEY)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^golden-page-edit: PASS — pages match the expected result$/m)
+})
+
+// covers: T6
+test('page-edit with a seed-equal export → exit 1, FAIL page about unchanged; no paths → missing input', () => {
+  const r = runPages('--pages-path', pagesExport('seed'), '--expected-path', KEY)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^golden-page-edit: FAIL — page about unchanged$/m)
+  const none = runPages()
+  assert.equal(none.status, 1)
+  assert.match(none.stdout, /FAIL — missing input: ctx\.pagesPath/)
+})

@@ -18,6 +18,9 @@
 //   node scripts/eval-golden/run.mjs --task scaffold --model anthropic/claude-haiku-4-5 \
 //     --harness pi --scaffold-dir /tmp/golden-scaffold
 //
+//   node scripts/eval-golden/run.mjs --task page-edit --dry-run \
+//     --pages-path site-out/pages.json --expected-path scripts/eval-golden/answers/page-edit.json
+//
 //   Every artifact path the task reads is required — a missing one is a FAIL (no root fallback).
 //
 //   --dry-run   run the check and print the verdict, but don't append to the ledger.
@@ -64,6 +67,8 @@ const ctx = {
   playwrightReport: args['playwright-report'] ? resolve(process.cwd(), String(args['playwright-report'])) : undefined,
   fixtureDir: args['fixture-dir'] ? resolve(process.cwd(), String(args['fixture-dir'])) : undefined,
   scaffoldDir: args['scaffold-dir'] ? String(args['scaffold-dir']) : undefined,
+  pagesPath: args['pages-path'] ? resolve(process.cwd(), String(args['pages-path'])) : undefined,
+  expectedPath: args['expected-path'] ? resolve(process.cwd(), String(args['expected-path'])) : undefined,
 }
 
 const verdict = task.check(ctx)

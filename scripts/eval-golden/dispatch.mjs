@@ -10,6 +10,8 @@
 //
 //   node scripts/eval-golden/dispatch.mjs matrix  --task all --runs 1          → matrix=… count=…
 //   node scripts/eval-golden/dispatch.mjs prompt  --task small-crud             → the prompt (stdout)
+//   node scripts/eval-golden/dispatch.mjs prompt  --task page-edit --team pt-…  (page-edit needs the team, #5972)
+//   node scripts/eval-golden/dispatch.mjs pi-args --task page-edit              → pi's tool arguments, one per line
 //   node scripts/eval-golden/dispatch.mjs row     --task T --run N --seconds-file F --usage-file U
 //                                                 --model-ran true --model M --candidate C
 //                                                 --pi-version-file V --bridge-version-file B --out row.json
@@ -51,10 +53,28 @@ export function buildMatrix({ task, runs }) {
   return out
 }
 
-/** The prompt pi gets on stdin: the task's promptSummary plus the rules of this run. */
-export function promptFor(taskId) {
+const SCORED_LATER = '- Your files are scored afterwards by a separate job; nothing you print here decides the result.'
+
+/**
+ * The prompt pi gets on stdin: the task's promptSummary plus the rules of this run.
+ * `page-edit` (#5972) needs `team` (the test site's random team slug) and has no checkout or CLI rules:
+ * its model has only the site's page tools.
+ */
+export function promptFor(taskId, { team } = {}) {
   const task = getTask(taskId)
   if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
+  if (task.id === 'page-edit') {
+    if (!team || typeof team !== 'string') throw new Error('page-edit needs --team <the test site\'s team slug>')
+    return [
+      `# Golden task: ${task.id}`,
+      '',
+      task.promptSummary.split('{team}').join(team),
+      '',
+      '## Rules for this run',
+      "- Your only tools are this site's page tools. There is no checkout, shell or file access.",
+      SCORED_LATER,
+    ].join('\n') + '\n'
+  }
   const lines = [
     `# Golden task: ${task.id}`,
     '',
@@ -65,7 +85,7 @@ export function promptFor(taskId) {
     '- The crouton CLI is not on PATH. Call it as `pnpm exec crouton …` from the repo root, or as',
     '  `node ../../packages/crouton-cli/bin/crouton-generate.js …` from inside a fixture folder',
     '  (e.g. `node ../../packages/crouton-cli/bin/crouton-generate.js config --force` in `fixtures/minimal`).',
-    '- Your files are scored afterwards by a separate job; nothing you print here decides the result.',
+    SCORED_LATER,
   ]
   if (task.id === 'small-crud') {
     lines.push(
@@ -75,6 +95,16 @@ export function promptFor(taskId) {
     )
   }
   return lines.join('\n') + '\n'
+}
+
+/**
+ * pi's tool arguments for a task (#5972): `page-edit` gets only the site's page tools (pi-mcp-adapter
+ * names them `site_<tool>`) and no skills; every other task keeps the repo's skills and pi's own tools.
+ */
+export function piArgsFor(taskId) {
+  const task = getTask(taskId)
+  if (!task) throw new Error(`unknown task ${JSON.stringify(taskId)}`)
+  return task.id === 'page-edit' ? ['--tools', 'site_*'] : ['--skill', '.claude/skills']
 }
 
 /** Finds the `usage=` line in raw pi-telemetry output and parses it; null when absent or unparsable. */
@@ -296,8 +326,8 @@ const readQuiet = (p) => {
   }
 }
 
-/** Every `<name>` file under dir (any depth), parsed as JSON; unreadable ones skipped. */
-function collect(dir, name) {
+/** Every file under dir (any depth) whose name passes `keep`; an unreadable folder is skipped. */
+export function filesUnder(dir, keep) {
   const found = []
   const walk = (d) => {
     let ents = []
@@ -305,12 +335,19 @@ function collect(dir, name) {
     for (const e of ents) {
       const p = join(d, e.name)
       if (e.isDirectory()) walk(p)
-      else if (e.isFile() && e.name === name) {
-        try { found.push(JSON.parse(readFileSync(p, 'utf8'))) } catch { /* skip */ }
-      }
+      else if (e.isFile() && keep(e.name)) found.push(p)
     }
   }
   walk(dir)
+  return found
+}
+
+/** Every `<name>` file under dir (any depth), parsed as JSON; unreadable ones skipped. */
+function collect(dir, name) {
+  const found = []
+  for (const p of filesUnder(dir, (n) => n === name)) {
+    try { found.push(JSON.parse(readFileSync(p, 'utf8'))) } catch { /* skip */ }
+  }
   return found
 }
 
@@ -350,7 +387,11 @@ const COMMANDS = {
     return 0
   },
   prompt(a) {
-    process.stdout.write(promptFor(a.task))
+    process.stdout.write(promptFor(a.task, { team: typeof a.team === 'string' ? a.team : undefined }))
+    return 0
+  },
+  'pi-args'(a) {
+    process.stdout.write(piArgsFor(a.task).join('\n') + '\n')
     return 0
   },
   row(a) {
@@ -398,7 +439,7 @@ export function main(argv, env = process.env) {
   const [cmd, ...rest] = argv
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, cmd) ? COMMANDS[cmd] : null
   if (!run) {
-    console.error('usage: dispatch.mjs <matrix|prompt|row|prepare|score|summary> [options]')
+    console.error('usage: dispatch.mjs <matrix|prompt|pi-args|row|prepare|score|summary> [options]')
     return 1
   }
   return run(parseArgs(rest), env)
