@@ -120,6 +120,17 @@ test('T4: a deploy.config.json with collab adds the live-sync worker and its dat
   assert.equal(v.collabD1, 'velo-collab-staging-db')
 })
 
+// guard (#5989 T4)
+test('T4 (#5989): a deleted pocs/canary with no config gets no guessed bucket, address or live sync', () => {
+  const [p] = planTeardown({ deletedPaths: ['pocs/canary/x'] })
+  assert.equal(p.kind, 'poc')
+  assert.equal(p.worker, 'canary')
+  assert.deepEqual(p.buckets, [])
+  assert.deepEqual(p.routes, [])
+  assert.equal(p.collabWorker, null)
+  assert.equal(p.collabD1, null)
+})
+
 test('T7: the plan and the manual teardown use ONE resolver', () => {
   const [p] = planTeardown({ deletedPaths: ['pocs/trial-site/wrangler.jsonc'], configsByApp: { 'trial-site': TRIAL_RAW } })
   const r = resolveScope('trial-site', 'staging', parseJsonc(TRIAL_RAW), 'poc')

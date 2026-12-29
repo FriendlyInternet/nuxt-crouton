@@ -22,7 +22,9 @@
  * #2864, #5897). Staging names come from `env.staging` when present (POCs too), and
  * deploy.config.json `"collab": true` adds the live-sync Worker + D1. Only if no
  * history exists do they fall back to the crouton naming CONVENTION above — and that
- * is flagged loudly.
+ * is flagged loudly. Such a never-in-repo site's staging scope also gets the guessed file
+ * bucket (<name>-staging-blob), address (<name>.pmcp.dev) and live-sync Worker + D1, each
+ * tried under its usual name and reported like any other part (#5989).
  *
  * Safety (#2864): every D1 is exported (`wrangler d1 export`) BEFORE anything is
  * deleted — if an export fails, nothing is deleted. After deleting, each resource is
@@ -221,7 +223,7 @@ function tryDelete(label, args, run = wrangler, log = console) {
   } catch (err) {
     const msg = String(err.message || '')
     if (isAlreadyGone(msg)) {
-      log.log(`    – ${label} already gone`)
+      log.log(`    – ${label} not found`)
       return 'absent'
     }
     log.error(`    ✗ failed to delete ${label}: ${msg}`)
@@ -253,7 +255,7 @@ export function deleteBucket(b, run = wrangler, log = console) {
   } catch (err) {
     const msg = String(err.message || '')
     if (isAlreadyGone(msg)) {
-      log.log(`    – bucket ${b} already gone`)
+      log.log(`    – bucket ${b} not found`)
       return { status: 'absent' }
     }
     const reason = `Cloudflare refused: ${errorReason(msg)} — empty it, then wrangler r2 bucket delete ${b}`
@@ -275,8 +277,10 @@ const serves = code => code >= 200 && code < 400
 /**
  * Does the app's address still serve once its Worker is gone? Custom-domain removal can lag the
  * Worker delete, so try up to `tries` times, stopping at the first non-serving answer.
+ * `guessed` (#5989): the address came from the naming convention, not a config, so a site that
+ * still serves may be someone else's — the reason says so.
  */
-export function checkAddress(pattern, workerStatus, { probe = probeAddress, wait = sleepSync, tries = 3, log = console } = {}) {
+export function checkAddress(pattern, workerStatus, { probe = probeAddress, wait = sleepSync, tries = 3, log = console, guessed = false } = {}) {
   const host = String(pattern).replace(/\/.*$/, '')
   if (host.startsWith('*')) {
     log.error(`    ! address ${host}: wildcard route — check by hand`)
@@ -289,7 +293,9 @@ export function checkAddress(pattern, workerStatus, { probe = probeAddress, wait
     if (!serves(code)) break
   }
   if (serves(code)) {
-    const reason = `still serves (HTTP ${code}) — some Worker still holds this address: Cloudflare → Workers & Pages → Domains, remove ${host}`
+    const reason = guessed
+      ? `still serves (HTTP ${code}) — this address was a guess and may belong to another site: check in Cloudflare which Worker holds it before you remove anything`
+      : `still serves (HTTP ${code}) — some Worker still holds this address: Cloudflare → Workers & Pages → Domains, remove ${host}`
     log.error(`    ✗ address ${host} ${reason}`)
     return { type: 'address', name: host, status: 'left', reason }
   }
@@ -348,12 +354,22 @@ export function resourceExists(type, s, run = wrangler) {
  *    (case 8). A bucket Cloudflare refuses to delete is "left" with the reason (#5901).
  * 3. Look each resource up again; one still present is "not-deleted" (case 7). A lookup that
  *    itself errors also counts as not verified → not-deleted, never silently OK.
- * 4. Request each custom-domain address; one that still serves is "left" (#5901).
+ * 4. Request each custom-domain address; one that still serves is "left" (#5901). A GUESSED
+ *    address (#5989) is requested once before anything is deleted: if it does not serve then,
+ *    it is "absent" and not checked again.
  */
 export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-backups', log = console, probe = probeAddress, wait = sleepSync } = {}) {
   // A live-sync (collab) Worker + D1 is its own unit: backed up, deleted and verified like the
   // app's, but it has no KV (#5897).
   const units = scopes.flatMap(s => [s, ...(s.collab ? [{ env: `${s.env} (live sync)`, worker: s.collab.worker, d1: s.collab.d1, kvTitle: null, kvId: null }] : [])])
+  const notServing = new Set()
+  for (const s of scopes.filter(x => x.guessed)) {
+    for (const host of s.routes ?? []) {
+      if (serves(probe(`https://${host}`))) continue
+      notServing.add(host)
+      log.log(`    – address ${host} not found (does not serve)`)
+    }
+  }
   const aborted = backupAll(units, run, backupDir, log)
   if (aborted) return { aborted, results: [] }
 
@@ -365,7 +381,10 @@ export function executeTeardown(scopes, { run = wrangler, backupDir = 'teardown-
   // Address: the probe is its own verification, so it is pushed after the verify loop.
   for (const s of scopes) {
     const workerStatus = results.find(r => r.type === 'worker' && r.name === s.worker)?.status
-    for (const pattern of s.routes ?? []) results.push(checkAddress(pattern, workerStatus, { probe, wait, log }))
+    for (const pattern of s.routes ?? []) {
+      if (s.guessed && notServing.has(pattern)) results.push({ type: 'address', name: pattern, status: 'absent' })
+      else results.push(checkAddress(pattern, workerStatus, { probe, wait, log, guessed: !!s.guessed }))
+    }
   }
   return { aborted: null, results }
 }
@@ -382,7 +401,7 @@ function backupAll(units, run, backupDir, log) {
         log.error(`    ✗ could not back up D1 ${s.d1}: ${err.message}\n      Nothing was deleted.`)
         return `D1 export failed for ${s.d1}`
       }
-      log.log(`    – D1 ${s.d1} already gone (nothing to back up)`)
+      log.log(`    – D1 ${s.d1} not found (nothing to back up)`)
     }
   }
   return null
@@ -408,7 +427,7 @@ function deleteKv(s, run, log) {
   let kvId = s.kvId
   try { kvId ??= findKvId(s.kvTitle, run) } catch (err) { log.error(`    ! could not list KV namespaces: ${err.message}`) }
   if (!kvId) {
-    log.log(`    – KV ${s.kvTitle} already gone`)
+    log.log(`    – KV ${s.kvTitle} not found`)
     return { kvId, status: 'absent' }
   }
   return { kvId, status: tryDelete(`KV ${s.kvTitle} (${kvId})`, ['kv', 'namespace', 'delete', '--namespace-id', kvId], run, log) }
@@ -445,7 +464,29 @@ function confirmTyped(expected) {
 // main
 // ---------------------------------------------------------------------------
 
-function printBanner({ args, kind, config, liveConfig, history }) {
+/**
+ * The warning for a plan built from the crouton naming CONVENTION rather than the app's real
+ * config (#1894). A guess that matches nothing used to exit 0; since #5901 it fails (exit 1),
+ * so the warning says that — and says which parts are tried under usual names (#5989) and which
+ * are NOT looked for at all. Pure: returns the lines.
+ */
+export function inferredWarning(scopes = []) {
+  const lines = [
+    '⚠ No wrangler.jsonc found (live or in git history; is the clone shallow?) — every name below is a GUESS from the crouton naming convention, not read from the app.',
+    'A run that finds nothing under these names fails (exit 1). Verify against Cloudflare before trusting the result.',
+  ]
+  for (const s of scopes) {
+    if (s.guessed) {
+      const collab = s.collab ? `${s.collab.worker} + ${s.collab.d1}` : 'none'
+      lines.push(`For ${s.env} the file bucket (${(s.buckets ?? []).join(', ')}), the address (${(s.routes ?? []).join(', ')}) and the live-sync parts (${collab}) are also tried under their usual names.`)
+    } else {
+      lines.push(`${s.env}: file bucket, address and live-sync parts are NOT looked for.`)
+    }
+  }
+  return lines
+}
+
+function printBanner({ args, kind, config, liveConfig, history, scopes }) {
   const source = liveConfig
     ? findWranglerConfig(args.app, repoRoot)
     : config
@@ -456,13 +497,12 @@ function printBanner({ args, kind, config, liveConfig, history }) {
   console.log(`    kind   : ${kind}${kind === 'poc' ? ' (no prod counterpart; names from env.staging when present)' : ''}`)
   console.log(`    scope  : ${args.scope}${kind === 'poc' && args.scope !== 'staging' ? ` → a POC has one env; treating as its single deploy` : ''}\n`)
 
-  // A plan built from a CONVENTION rather than the app's real config is a guess, and a guess
-  // that matches nothing exits 0 and reads as success (#1894). Say so loudly, not in passing.
+  // A plan built from a CONVENTION is a guess (#1894); finding nothing fails since #5901.
+  // Say so loudly, and say which parts are guessed or not looked for (#5989).
   if (!config) {
-    console.log('  ⚠ No wrangler.jsonc found (live or in git history; is the clone shallow?) — every name below is INFERRED from the crouton naming')
-    console.log('    convention, not read from the app. If the app deployed under different names,')
-    console.log('    this plan deletes NOTHING and still reports success. Verify against Cloudflare')
-    console.log('    (or the app\'s branch) before trusting a green run.\n')
+    const lines = inferredWarning(scopes)
+    lines.forEach((l, i) => console.log(`  ${i ? '  ' : ''}${l}`))
+    console.log('')
   }
   if (kind === 'unknown') {
     console.log('  ⚠ Could not tell whether this is a POC or a launched app (no directory, no')
@@ -513,7 +553,7 @@ function reportResults(results) {
     console.error(`  ✗ NOT DELETED: ${r.type} ${r.name}`)
   }
   for (const r of results.filter(r => r.status === 'left')) console.error(`  ✗ LEFT: ${r.type} ${r.name} — ${r.reason}`)
-  const counts = `${count('deleted')} deleted (verified gone), ${count('absent')} already gone, ${count('left')} left, ${count('failed')} failed, ${count('not-deleted')} NOT DELETED.`
+  const counts = `${count('deleted')} deleted (verified gone), ${count('absent')} not found, ${count('left')} left, ${count('failed')} failed, ${count('not-deleted')} NOT DELETED.`
   if (verdict.nothingFound) {
     console.log('\n  ⚠ Nothing found under these names — nothing was removed. Check the names against Cloudflare.')
     console.log(`    ${counts}\n`)
@@ -563,7 +603,7 @@ async function main() {
   const { liveConfig, history, config, kind, scopes } = gatherFacts(args)
   const hasProd = needsProdGuard(kind, args.scope)
 
-  printBanner({ args, kind, config, liveConfig, history })
+  printBanner({ args, kind, config, liveConfig, history, scopes })
 
   printPlan(scopes)
 

@@ -12,22 +12,39 @@
  * scripts/teardown-app.test.mjs and scripts/teardown-plan.test.mjs.
  */
 import { collabWorkerName } from './collab-worker.mjs'
+import { resolveStagingUrl } from '../scaffold-poc-deploy.mjs'
 
 /**
  * Resolve { env, isProd, worker, d1, kvTitle, kvId, buckets, routes, collab } for one env.
  * Real names from the config win; the crouton naming convention fills the gaps.
  * `collab: true` (deploy.config.json `"collab": true`) adds the live-sync Worker and its D1.
+ *
+ * #5989 — a site the repo has NEVER seen (no config, kind `unknown`: no folder, no history) has
+ * nothing to read its bucket, address or live sync from. For its STAGING scope only, those parts
+ * are guessed under their usual names too — bucket `<worker>-blob`, address `<app>.pmcp.dev`,
+ * live-sync `<app>-collab-staging` + `-db` — and the scope carries `guessed: true`. Kind `poc` or
+ * `app` without a config (e.g. pocs/canary) and every prod scope keep exactly the base result.
  */
 export function resolveScope(app, env, config, kind = 'unknown', { collab = false } = {}) {
   const isProd = kind !== 'poc' && env === 'prod'
   const { worker, block } = pickBlock(app, config, isProd, kind === 'poc')
-  return {
+  const scope = {
     env,
     isProd,
     worker,
     ...namesFromBlock(worker, block),
     collab: collab ? collabParts(app, isProd) : null,
   }
+  if (!config && kind === 'unknown' && env === 'staging') {
+    return {
+      ...scope,
+      buckets: [`${worker}-blob`],
+      routes: [new URL(resolveStagingUrl(app, '')).host],
+      collab: collabParts(app, false),
+      guessed: true,
+    }
+  }
+  return scope
 }
 
 /** Which Worker name and which config block (top-level or env.staging) one env deployed with. */
