@@ -9,7 +9,8 @@
  *   (d) the Developer slide-out is marked as our own UI in the real page, so
  *       Annotate turns on AND off from its row (not swallowed as an annotation);
  *   (e) on a phone the admin pill sits in the closed ☰ menu (#5194): still no floating
- *       button (the hidden sidebar copy counts as the host), and ☰ → initials → Developer works.
+ *       button (the hidden sidebar copy counts as the host), and ☰ → initials → Developer works;
+ *   (f) signed out, the menu opens above the z-[60] sign-in pop-up and Console turns on (#5942).
  *
  * Registered only on with-devtools (it loads crouton-feedback), like pill-space.smoke.spec.ts.
  */
@@ -86,6 +87,26 @@ if (FIXTURE === 'with-devtools') test.describe('feedback tools in the initials m
     const page = await context.newPage()
     await page.goto(`${base}/auth/login`, { waitUntil: 'domcontentloaded' })
     await expect(glasses(page)).toBeVisible({ timeout: 180000 })
+    await context.close()
+  })
+
+  // covers: T1 (#5942) (f)
+  test('signed out: the menu opens above the sign-in pop-up; Console turns on with it open', async ({ browser, baseURL }) => {
+    test.setTimeout(240000)
+    const base = baseURL || 'http://localhost:3000'
+    const context = await browser.newContext({ storageState: undefined, viewport: { width: 390, height: 844 } })
+    const page = await context.newPage()
+    await page.goto(`${base}/auth/login`, { waitUntil: 'domcontentloaded' })
+    // The sign-in pop-up (z-[60], it has text fields); the 👓 popover is a role=dialog too, once open.
+    const dialog = page.getByRole('dialog').filter({ has: page.getByRole('textbox') })
+    await expect(dialog).toBeVisible({ timeout: 180000 })
+    await expect(glasses(page)).toBeVisible({ timeout: 180000 })
+
+    await glasses(page).click()
+    // A normal click (no force): before #5942 the sign-in overlay intercepted it.
+    await page.getByRole('switch', { name: 'Toggle Console', includeHidden: true }).click({ timeout: 30000 })
+    await expect(chipFor(page, 'Console')).toBeVisible({ timeout: 60000 })
+    await expect(dialog).toBeVisible()
     await context.close()
   })
 

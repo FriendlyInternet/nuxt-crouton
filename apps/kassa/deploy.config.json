@@ -70,6 +70,10 @@
         "expectStatus": [403, 503]
       },
       {
+        "path": "/api/crouton-sales/till",
+        "expectStatus": [404]
+      },
+      {
         "path": "/api/teams/{teamId}/sales-events"
       },
       {

@@ -404,7 +404,7 @@
     },
     "error": {
       "network": "Netwerkfout. Controleer je verbinding.",
-      "timeout": "Time-out van het verzoek. Probeer het opnieuw.",
+      "timeout": "De site antwoordde niet. Controleer je verbinding en probeer het opnieuw.",
       "server": "Serverfout. Probeer het later opnieuw.",
       "unknown": "Er is een onverwachte fout opgetreden"
     },

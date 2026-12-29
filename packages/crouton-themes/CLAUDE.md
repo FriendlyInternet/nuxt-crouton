@@ -338,6 +338,8 @@ Hardware-inspired styling based on the Teenage Engineering KO II sampler.
 - `variant="ko"` for UButton, UInput, UCard
 - Color mappings: primary→orange, neutral→dark, error→red, secondary→pink, info→blue
 
+**Own font:** `ko-tech` (`assets/fonts/tt34.otf`) is listed in `ko/nuxt.config.ts` as `fonts.families: [{ name: 'ko-tech', provider: 'none' }]` — rule: a theme that brings its own font file lists it with `provider: 'none'` so the build never searches font websites for it (#5935).
+
 **Custom Components:**
 - `<KoLed>` - LED indicators with glow animations (off, on, blink, fast, alive)
 - `<KoKnob>` - Rotary controls with drag interaction
@@ -401,6 +403,8 @@ export default defineNuxtConfig({
      }
    })
    ```
+
+   If the theme ships its own font file, list each family in `fonts.families` with `provider: 'none'` (#5935).
 
 3. Create `app.config.ts` with Nuxt UI overrides:
    ```ts

@@ -404,7 +404,7 @@
     },
     "error": {
       "network": "Network error. Please check your connection.",
-      "timeout": "Request timed out. Please try again.",
+      "timeout": "The site did not answer. Check your connection and try again.",
       "server": "Server error. Please try again later.",
       "unknown": "An unexpected error occurred"
     },

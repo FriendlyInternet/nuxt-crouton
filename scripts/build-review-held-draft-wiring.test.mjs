@@ -14,18 +14,23 @@ const skipBranch = () => {
   return wf.slice(from, to)
 }
 
-test('T2: the skip branch reads CI Gate for the head with no INPUT_PR guard', () => {
+test('T2: the skip branch checks a work-<N> draft with no INPUT_PR guard (CI Gate is read by the script, #5944)', () => {
   const s = skipBranch()
-  assert.match(s, /commits\/\$SHA\/check-runs/)
-  assert.match(s, /select\(\.name=="CI Gate" and \.conclusion=="success"\)/)
+  assert.match(s, /\[ "\$\{REF#work-\}" != "\$REF" \] && \[ "\$\(echo "\$J" \| jq -r \.isDraft\)" = true \]/)
   assert.doesNotMatch(s, /INPUT_PR/)
 })
 
-test('T2: the skip branch runs held-draft-ready.mjs and posts with a warning fallback', () => {
+test('T2: the skip branch runs held-draft-ready.mjs post with a warning fallback', () => {
   const s = skipBranch()
-  assert.match(s, /node scripts\/lib\/held-draft-ready\.mjs/)
-  assert.match(s, /gh pr comment "\$PR" --body "\$NOTE" \|\| echo "::warning::/)
-  assert.match(s, /\} \|\| echo "::warning::/, 'the whole block cannot trip set -e')
+  assert.match(s, /node scripts\/lib\/held-draft-ready\.mjs post "\$PR" \|\| echo "::warning::/, 'the call cannot trip set -e')
+})
+
+// covers: T6
+test('T6: the old inline shell (check-runs, slurp, gh pr comment) is gone from the skip branch', () => {
+  const s = skipBranch()
+  assert.match(s, /node scripts\/lib\/held-draft-ready\.mjs post "\$PR" \|\| echo "::warning::/)
+  assert.doesNotMatch(s, /gh api --paginate --slurp/)
+  assert.doesNotMatch(s, /gh pr comment "\$PR" --body "\$NOTE"/)
 })
 
 test('T2: the verdict step computes needsOwnerOk from the trusted copy and passes --needs-ok', () => {

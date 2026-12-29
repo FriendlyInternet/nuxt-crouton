@@ -22,7 +22,7 @@
  */
 import type { User } from '../../types'
 import { useAuthClient, requireAuthClient } from '../utils/authClient'
-import { AuthError, AUTH_ERROR_CODES } from '../utils/errors'
+import { AuthError, AUTH_ERROR_CODES, isRequestTimeoutError } from '../utils/errors'
 import { magicLinkCallbackURL } from '../utils/magicLinkCallback'
 import { sanitizeRedirectUrl } from '../utils/security'
 
@@ -219,6 +219,12 @@ export function useAuth() {
 
       // Pull the new session into shared state (the server already set its org)
       await refresh()
+
+      // useSession swallows a failed session fetch into `error`. A session check
+      // that timed out must not look like a finished sign-in (#5941).
+      if (isRequestTimeoutError(sessionError.value)) {
+        throw sessionError.value
+      }
 
       if (debug) {
         console.log('[@crouton/auth] login: after refresh', {

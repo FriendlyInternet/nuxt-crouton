@@ -1,0 +1,4 @@
+{
+  "packages": ["crouton-pages", "crouton-editor", "crouton-collab", "crouton-mcp-toolkit", "crouton-layout"],
+  "collections": []
+}

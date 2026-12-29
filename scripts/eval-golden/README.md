@@ -171,6 +171,41 @@ string; `answer-leak.test.mjs` fails when any tracked file outside the folder ho
   under claude-bridge starts its own Haiku subagent is not known; the redacted pi session
   upload shows it. The table names the **candidate's** model as the one being measured.
 
+## The test site (#5945)
+
+A job that changes a page through the site connector needs a site to work on. A test
+run holds no staging login, so it starts its own: `fixtures/with-page-tools`, a
+throwaway site (local sqlite, committed dummy `.env`, never deployed) with
+crouton-pages, live editing (crouton-collab) and Claude's page tools
+(`croutonMcpToolkit.pages: true` + `croutonAuth.mcpOAuth`).
+
+`site-sign-in.mjs` signs in to its connector the way the Claude app does, with no
+person and no browser (Node built-ins only): it signs up a throwaway user, creates a
+team, registers a client, authorizes with PKCE, accepts the consent and exchanges
+the code for a token, then seeds pages with the `create_page` tool.
+
+```bash
+# 1. start the site (after `pnpm install` and building the packages)
+pnpm --filter e2e-fixture-with-page-tools dev --port 3000
+
+# 2. sign in and seed it (seed.json: [{ "title", "slug", "markdown" }, …])
+node scripts/eval-golden/site-sign-in.mjs --base http://localhost:3000 --seed seed.json
+```
+
+`--base` must equal the site's `BETTER_AUTH_URL` (the fixture's `.env` says
+`http://localhost:3000`); the script checks this first and stops if not. It prints one
+JSON line on stdout:
+
+```json
+{ "url": "http://localhost:3000/mcp", "token": "<access token>", "team": "pt-…",
+  "pages": [{ "id": "…", "title": "About us", "slug": "about-us" }] }
+```
+
+Call the page tools at `url` with `Authorization: Bearer <token>` (the `team` slug
+is their `team` argument). On a failure it prints `site-sign-in: <step>: …` to
+stderr and exits 1; the password is never printed. `e2e/page-tools.smoke.spec.ts`
+runs it against the booted fixture in CI (`E2E (with-page-tools)`).
+
 ## Tests
 
 ```bash
