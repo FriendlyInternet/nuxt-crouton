@@ -9,6 +9,8 @@
 // The questions are the inbox cards (CardsCard, by its auto-import name) from the page's own list.
 // Each ticket it waits on (on the map) is a line with "Show on map" (#5994): the card closes, then emits
 // `show` with that number so MapTab moves the camera there.
+// A question with no place on the map (#6002, a loose pill in the strip) opens the same panel with `loose`
+// instead of `node`: its number and title, no status badge, no "Waits on" lines, just the question.
 import { tapLine } from '~/utils/map-open'
 import { chatHex } from '~/utils/chat-colors'
 import { statusTone } from '~/utils/map-layout'
@@ -17,7 +19,10 @@ import type { InboxCard } from '~/utils/inbox-core'
 import type { cardSendFor } from '~/utils/card-answers'
 
 const props = withDefaults(defineProps<{
-  node: FlowNode['data']
+  /** The opened map node; absent for a loose question (then `loose` is set). */
+  node?: FlowNode['data'] | null
+  /** A question with no place on the map: the card's source number and title. */
+  loose?: { number: number, title: string } | null
   /** An epic box (or any group): fills the canvas minus a margin; a ticket is as tall as its content. */
   group: boolean
   /** Where the tapped node is on screen, or null (then the panel just appears). */
@@ -28,11 +33,23 @@ const props = withDefaults(defineProps<{
   sendFor: (card: InboxCard) => ReturnType<typeof cardSendFor>
   /** The tickets it waits on that are on the map, in `blockedBy` order. */
   waits?: { number: number, title: string }[]
-}>(), { error: null, waits: () => [] })
+}>(), { node: null, loose: null, error: null, waits: () => [] })
 const emit = defineEmits<{ close: [], show: [number] }>()
 
-const dot = computed(() => chatHex(props.node.chat))
-const tone = computed(() => statusTone(props.node))
+const dot = computed(() => props.node ? chatHex(props.node.chat) : null)
+const tone = computed(() => props.node ? statusTone(props.node) : null)
+const head = computed(() => props.node ?? props.loose ?? { number: 0, title: '' })
+// "Open on GitHub": the node's url, or the loose question's own link.
+const url = computed(() => props.node?.url ?? props.cards[0]?.link ?? '')
+// The one grey/red line above the questions: nothing asked here, still loading, or the load error.
+const note = computed<{ text: string, error: boolean } | null>(() => {
+  if (props.node && props.node.cards.length === 0) {
+    return { text: tone.value === 'hold' ? 'On hold. This app has no question for you here; the notes on GitHub say more.' : 'Nothing is asked of you here.', error: false }
+  }
+  if (props.cards.length) return null
+  if (props.pending) return { text: 'Loading…', error: false }
+  return props.error ? { text: props.error, error: true } : null
+})
 // The modal's content box only places the panel; the panel inside it carries the look and the grow.
 const ui = computed(() => ({
   overlay: 'absolute inset-0 z-20',
@@ -99,39 +116,37 @@ function showOn(n: number) {
     :open="true"
     :portal="false"
     :transition="false"
-    :title="node.title"
+    :title="head.title"
     :ui="ui"
     @update:open="(v: boolean) => { if (!v) close() }"
   >
     <template #content="{ close: dismiss }">
       <div ref="panelEl" class="flex min-h-0 flex-1 origin-top-left flex-col divide-y divide-default overflow-hidden rounded-lg bg-default shadow-lg ring ring-default">
         <div class="flex min-h-(--ui-header-height) items-center gap-1.5 p-4 sm:px-6">
-          <p class="flex-1 font-semibold text-highlighted" aria-hidden="true">{{ node.title }}</p>
+          <p class="flex-1 font-semibold text-highlighted" aria-hidden="true">{{ head.title }}</p>
           <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Close" @click="dismiss()" />
         </div>
         <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
           <div class="flex flex-wrap items-center gap-1 text-xs">
-            <span class="font-medium text-muted">#{{ node.number }}</span>
-            <UBadge :color="tone === 'you' ? 'warning' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
-            <UBadge v-if="node.waitsText" color="neutral" variant="outline" size="sm">{{ node.waitsText }}</UBadge>
-            <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
-              <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
-            </UBadge>
+            <span class="font-medium text-muted">#{{ head.number }}</span>
+            <template v-if="node">
+              <UBadge :color="tone === 'you' ? 'warning' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
+              <UBadge v-if="node.waitsText" color="neutral" variant="outline" size="sm">{{ node.waitsText }}</UBadge>
+              <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
+                <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
+              </UBadge>
+            </template>
           </div>
           <div v-for="w in waits" :key="w.number" class="flex flex-wrap items-center gap-x-2 text-sm">
             <p class="text-muted">Waits on #{{ w.number }} · {{ w.title }}</p>
             <UButton variant="link" size="xs" label="Show on map" @click="showOn(w.number)" />
           </div>
-          <p v-if="node.cards.length === 0" class="text-sm text-muted">
-            {{ tone === 'hold' ? 'On hold. This app has no question for you here; the notes on GitHub say more.' : 'Nothing is asked of you here.' }}
-          </p>
-          <p v-else-if="!cards.length && pending" class="text-sm text-muted">Loading…</p>
-          <p v-else-if="!cards.length && error" class="text-sm text-error">{{ error }}</p>
+          <p v-if="note" class="text-sm" :class="note.error ? 'text-error' : 'text-muted'">{{ note.text }}</p>
           <div v-for="card in cards" :key="card.id" class="space-y-1">
             <CardsCard :card="card" :send="sendFor(card)" />
             <p v-if="tapLine(card)" class="text-xs text-muted">{{ tapLine(card) }}</p>
           </div>
-          <a :href="node.url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+          <a :href="url" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
             Open on GitHub
             <UIcon name="i-lucide-external-link" class="size-4" />
           </a>

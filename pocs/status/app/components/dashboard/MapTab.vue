@@ -5,10 +5,13 @@
 // (utils/map-layout.ts) works out what shows and where. Read-only: nothing drags, nothing connects.
 // A tap on a card or an epic box opens it in place (#5895, MapOpenCard.vue): its waiting questions from the
 // page's inbox list. Rule: a tap on the map opens; it never leaves the app.
+// Above the map, the "Waits on you" strip (#6002, MapWaitsStrip.vue, pills from utils/map-strip.ts): a tap on a
+// pill moves the map to that node; a question with no place on the map opens by itself in the same panel.
 import type { Component } from 'vue'
 import type { Edge } from '@vue-flow/core'
 import { boxOf, GAP, mapLayout, mapWaits } from '~/utils/map-layout'
 import { closesAfterAnswer, openCards, openNode } from '~/utils/map-open'
+import { mapStrip, pickPill } from '~/utils/map-strip'
 import type { MapViewNode } from '~/utils/dashboard'
 import type { InboxCard } from '~/utils/inbox-core'
 import type { cardSendFor } from '~/utils/card-answers'
@@ -50,8 +53,8 @@ const counts = computed(() => {
 // own height-to-width ratio, so width is the limiting side; the map's width is the same with the switch
 // on or off, so the parked part never changes it (#5777).
 // The camera moves only three times: on first load (focus is set once; the watch covers data that arrives
-// after mount), on "Top", and on "Show on map" in the opened card (#5994). Both of those always assign a
-// fresh object so CroutonFlow's deep watch fires even when the numbers are unchanged. The switch and
+// after mount), on "Top", and on "Show on map" in the opened card (#5994) or a tap on a node's pill in the
+// "Waits on you" strip (#6002, the same showOn). Those always assign a fresh object so CroutonFlow's deep watch fires even when the numbers are unchanged. The switch and
 // the 30 s re-read never move the map.
 const canvas = ref<HTMLElement | null>(null)
 const focus = ref<{ x: number, y: number, width: number, height: number } | null>(null)
@@ -95,11 +98,29 @@ watch(open, (n) => {
 function onNodeClick(id: string, _data: unknown, event: MouseEvent | TouchEvent) {
   if (!layout.value.nodes.some(n => n.id === id)) return
   openFrom.value = (event.target as Element | null)?.closest('.vue-flow__node')?.getBoundingClientRect() ?? null
+  looseId.value = null
   openId.value = id
 }
-// The panel closes when its last question was answered (the page's list got it removed).
+
+// --- The "Waits on you" strip (#6002) --- one pill per node with open questions, one per question with no
+// place on the map. A node's pill only moves the map (it never opens the card); a loose pill opens its
+// question in the same panel, held by card id and read from the inbox on every render. One panel at a time.
+const pills = computed(() => mapStrip(layout.value.nodes, props.inbox))
+const looseId = ref<string | null>(null)
+const loose = computed(() => looseId.value === null ? null : props.inbox.find(c => c.id === looseId.value) ?? null)
+function onPick(key: string) {
+  const { looseId: id, show } = pickPill(pills.value, key)
+  if (show !== null) showOn(show)
+  if (id !== null) {
+    openId.value = null
+    looseId.value = id
+  }
+}
+
+// A panel closes when its last question was answered (the page's list got it removed).
 watch(() => props.inbox, (after, before) => {
   if (open.value && closesAfterAnswer(open.value.data, before ?? [], after ?? [])) openId.value = null
+  if (looseId.value !== null && !(after ?? []).some(c => c.id === looseId.value)) looseId.value = null
 })
 </script>
 
@@ -107,11 +128,12 @@ watch(() => props.inbox, (after, before) => {
   <div class="space-y-3 py-4">
     <DashboardLoadState :error="error" :pending="pending && !nodes" :empty="pending || error || layout.nodes.length ? null : 'Nothing on the map right now.'" />
     <template v-if="nodes">
+      <DashboardMapWaitsStrip :pills="pills" :pending="inboxPending" :error="inboxError" @pick="onPick" />
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs text-muted">{{ counts }}</p>
         <USwitch v-model="showParked" label="Show parked" size="sm" />
       </div>
-      <div ref="canvas" class="relative h-[calc(100dvh-15rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
+      <div ref="canvas" class="relative h-[calc(100dvh-17.25rem)] min-h-80 overflow-hidden rounded-md border border-default [contain:layout]">
         <CroutonFlow
           :rows="rows"
           :additional-edges="edges"
@@ -140,6 +162,19 @@ watch(() => props.inbox, (after, before) => {
           :waits="openWaits"
           @close="openId = null"
           @show="showOn"
+        />
+        <!-- runtime-cost-ok: the key is the loose question's card id; another question rebuilds the panel (one panel at a time) -->
+        <DashboardMapOpenCard
+          v-else-if="loose"
+          :key="`loose-${loose.id}`"
+          :loose="{ number: loose.sourceNumber, title: loose.title }"
+          :group="false"
+          :from="null"
+          :cards="[loose]"
+          :pending="inboxPending"
+          :error="inboxError"
+          :send-for="sendFor"
+          @close="looseId = null"
         />
       </div>
     </template>
