@@ -1,0 +1,56 @@
+{
+  "issue": 5711,
+  "source": "https://github.com/FriendlyInternet/nuxt-crouton/issues/5711#issuecomment-8127287156",
+  "labels": [
+    "epic",
+    "status:to-test",
+    "status:blocked"
+  ],
+  "comments": [
+    {
+      "body": "<!-- test-card -->\n## 🧪 Test card — Closing a record form or leaving the page editor with unsaved changes asks first\n\n**App:** Velo\n**Try it:** https://velo.pmcp.dev\n**Log in as:** review+velo-main@example.com (no password here — use the review sign-in link)\n\n**Already checked by the pipeline**\n\n- [Closing a record form with unsaved changes asks first: save and close, close without saving, or stay](https://github.com/FriendlyInternet/nuxt-crouton/pull/5717)\n- [Leaving a saved page in the page editor with unsaved changes asks first](https://github.com/FriendlyInternet/nuxt-crouton/pull/5767)\n- [Leaving a brand-new page that was never saved asks first](https://github.com/FriendlyInternet/nuxt-crouton/pull/5796)\n- [The co-editing service can hand over all of one team's live page copies in one call (groundwork, nothing visible yet)](https://github.com/FriendlyInternet/nuxt-crouton/pull/5826)\n- [The site can tell which pages hold typed text that was never saved (server half of the « Non enregistré » label; nothing visible)](https://github.com/FriendlyInternet/nuxt-crouton/pull/5879)\n\n- Check: Open the app and try what \"Closing a record form or leaving the page editor with unsaved changes asks first\" changed\n\nReply `ok` → marks the test passed and closes the step, or `not ok: <what is wrong>`.",
+      "userType": "Bot",
+      "userLogin": "github-actions[bot]",
+      "authorAssociation": "CONTRIBUTOR"
+    },
+    {
+      "body": "<!-- ticket-review:v1 --><!-- ticket-review-verdict:no-go --><!-- ticket-review-subject:5891 -->\n\n\n\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket review on `claude-opus-5-5`_\n\n🔴 **Tickets sent back** — 1 of 1 would build something wrong. Rewriting them from this review now (round 1 of 3).\n**Next:** none.\n\n<details><summary>Review checklist per ticket</summary>\n\n#### ❌ #5891 In the page list, a page with typed but unsaved text shows « Non enregistré » — no-go\n\n- ❌ **3. No unverified assumptions** — (1) the instruction `watchDebounced([pages, () => props.modelValue, resetTick], refresh, { debounce: 1500 })` in `Sidebar.vue` takes for granted that `refresh` there means the new composable's `refresh()`, but `Sidebar.vue:95` already binds `refresh` to the page list's own reload (`const { items: pages, pending, refresh } = await useCollectionQuery('pagesPages')`, also used at `:124` and `:310`). Followed literally, the timer reloads the page list instead of asking `pages-unsaved`; that reload changes `pages`, which starts the timer again, so the list reloads every 1.5 s forever and no label ever shows. The test file has the same clash: `test/workspace-sidebar-filters.test.ts` already has a `refresh` mock for the list reload, so \"mount → one `refresh`\" can be checked against the wrong function. The ticket must name the composable's function under another name (e.g. `const { refresh: refreshUnsaved } = usePagesUnsaved()`) and say the tests count calls on that one. Everything else I checked holds: route and answer shape (`server-collab/pages-unsaved.get.ts:19-21,47-62`",
+      "userType": "Bot",
+      "userLogin": "nuxt-harness[bot]",
+      "authorAssociation": "CONTRIBUTOR"
+    },
+    {
+      "body": "<!-- pipeline-note -->\n<!-- ticket-rewrite:5891 -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n🔁 Rewrote #5891 from the review; checking again.",
+      "userType": "Bot",
+      "userLogin": "nuxt-harness[bot]",
+      "authorAssociation": "CONTRIBUTOR"
+    },
+    {
+      "body": "<!-- ticket-review:v1 --><!-- ticket-review-verdict:go --><!-- ticket-review-subject:5891 -->\n\n\n\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket review on `claude-opus-5-5`_\n\n✅ **Ticket approved** — #5891 can start.\n**Next:** none.\n\n<details><summary>Review checklist per ticket</summary>\n\n#### ✅ #5891 In the page list, a page with typed but unsaved text shows « Non enregistré » — go\n\n- ✅ **3. No unverified assumptions** — earlier (1) fixed: the ticket now says `const { refresh: refreshUnsaved } = usePagesUnsaved()`, leaves the list's own `refresh` (`Sidebar.vue:95`, used at `:124` and `:310`) alone, forbids passing it to the timer, and has the tests count calls on a separate `refreshUnsaved` mock, not the existing `refresh` mock (`workspace-sidebar-filters.test.ts:38,72`). Re-checked on main `6de9a8ab6`: the endpoint's answer shape and team check (`server-collab/pages-unsaved.get.ts:20-22,46-62`); `collabWorkerUrl` defaults to `''` and exists only in the collab layer (`crouton-collab/nuxt.config.ts:22-24`), read the same way at `collabServerDoc.ts:60`, and local dev reads the in-process rooms (`:194-197`); velo and kdm load crouton-collab (`apps/velo/nuxt.config.ts:39`, `apps/kdm/nuxt.config.ts:19`) and kassa does not (`apps/kassa/nuxt.config.ts:39`); `getTeamId` and a reactive `teamId` for clearing on a team change (`useTeamContext.ts:44,81`); `discardLiveContent` returns `'done'` on two paths (`page-reset.ts:64-76`) and is called from `confirmThrowAway` (`Editor.vue:445,471`); `pageTree` and `archivedTree` copy the items, and both make flat copies while sear",
+      "userType": "Bot",
+      "userLogin": "nuxt-harness[bot]",
+      "authorAssociation": "CONTRIBUTOR"
+    },
+    {
+      "body": "<!-- ticket-review:v1 --><!-- ticket-review-verdict:no-go --><!-- ticket-review-subject:5911 -->\n\n\n\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket review on `claude-opus-5-5`_\n\n🔴 **Tickets sent back** — 1 of 1 would build something wrong. Rewriting them from this review now (round 1 of 3).\n**Next:** none.\n\n<details><summary>Review checklist per ticket</summary>\n\n#### ❌ #5911 Closing the picture edit window with a typed alt text asks first — no-go\n\n- ❌ **3. No unverified assumptions** — (1) the ticket says to update `docs/llms.txt` \"where composables are listed\" and puts `docs/llms.txt` on the Packages-approved line apart from the package lists, but there is no `docs/llms.txt` at the repo root (`ls docs/llms.txt` → no such file). The composables list is `packages/crouton-core/docs/llms.txt:64` (`- \\`useLeaveGuard\\``), and that file is not in the approved crouton-core file list, so a worker following the ticket word for word either cannot find the file or is stopped by the packages edit guard. The ticket must name the real path and approve it. (2) \"`Form.vue` and `record-form-guard.ts` need no change\" was not checked against their comments. `Form.vue:264-265` (\"Each form's CroutonFormActionButton registers its own through the FormGuardScope\") and `record-form-guard.ts:4-6` (\"the form's `CroutonFormActionButton` creates that form's `useLeaveGuard` and registers its `confirmLeave` there\") become false once the asset window registers too. Form.vue is also listed as out of scope, so the worker can neither fix the comment nor leave it true. The ticket should allow a c",
+      "userType": "Bot",
+      "userLogin": "nuxt-harness[bot]",
+      "authorAssociation": "CONTRIBUTOR"
+    },
+    {
+      "body": "<!-- pipeline-note -->\n<!-- reply-record:v1 {\"kind\":\"ticket-revise-question\",\"tickets\":[5911],\"subject\":\"5911\",\"question\":\"- #5911: The approved file list names a docs file that does not exist, and it leaves out the two places whose notes would become wrong. May this step also edit crouton-core's real composables list (`p\",\"accepts\":[\"ok\",\"other\"],\"starts\":{\"ok\":\"answer-ticket-revise\",\"other\":\"answer-ticket-revise\"}} -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _ticket rewrite (#3787)_\n\n## 🔀 Blocked — a sent-back ticket needs your decision\n**Needs:** answer\n\n@pmcp — no ticket was changed; the review stops here until you reply.\n\n<details><summary>Details</summary>\n\n- #5911: The approved file list names a docs file that does not exist, and it leaves out the two places whose notes would become wrong. May this step also edit crouton-core's real composables list (`packages/crouton-core/docs/llms.txt`) and change only the explanatory comments in crouton-core's `Form.vue` and `record-form-guard.ts` (no code changes), so the notes still say who can register \"unsaved changes\"? yes/no\n\n\n[run log](https://github.com/FriendlyInternet/nuxt-crouton/actions/runs/52145523724)\n\n</details>",
+      "userType": "Bot",
+      "userLogin": "nuxt-harness[bot]",
+      "authorAssociation": "CONTRIBUTOR"
+    }
+  ],
+  "reply": {
+    "body": "ok",
+    "userType": "User",
+    "authorAssociation": "COLLABORATOR",
+    "userLogin": "pmcp"
+  },
+  "want": "answer-ticket-revise",
+  "today": "answer-ticket-revise",
+  "note": "#5977: the owner's ok (27 Dec 18:21) came after the test card (8121021524, 13:06) and after a ticket rewrite's question (8126315101, 17:33). It answers the question; the card stays open. Comments from the card on, long bodies trimmed (markers kept); the reply receipt later edited into the question is left out."
+}

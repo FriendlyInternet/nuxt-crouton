@@ -8,7 +8,8 @@ import {
   currentOverrideDecision, overrideComment, parseCommentLines, approvedPromptSection, approvedHeader,
   holdFacts, approvePlan, NEEDS_REASON, BOT,
 } from './plan-held.mjs'
-import { recordMarker } from './lib/reply-record.mjs'
+import { recordMarker, questionNewer } from './lib/reply-record.mjs'
+import { CARD_MARKER } from './test-card.mjs'
 import { REJECTED_RECORD } from './lib/plan-verdict.mjs'
 
 const plan = (login = BOT) => ({ body: '<!-- pipeline-plan:v1 -->\nplan', user: { login } })
@@ -120,14 +121,14 @@ const thread = [PLAN, NOGO, PLAN, NOGO].map((body, i) => ({ id: 100 + i, body, u
 test('holdFacts: twice-rejected blocked issue ⇒ planHeld true, no record, one paginate', async () => {
   const github = fakeGithub(thread)
   const issue = { number: 7, labels: [{ name: 'status:blocked' }] }
-  assert.deepEqual(await holdFacts({ github, repo: { owner: 'o', repo: 'r' }, issue }), { planHeld: true, record: null, recordComment: null })
+  assert.deepEqual(await holdFacts({ github, repo: { owner: 'o', repo: 'r' }, issue }), { planHeld: true, record: null, recordComment: null, questionNewer: false })
   assert.deepEqual(github.calls, [['paginate', true, { owner: 'o', repo: 'r', issue_number: 7, per_page: 100 }]])
 })
 test('holdFacts: the final no-go carries its record ⇒ planHeld true and the record, still one paginate', async () => {
   const withRecord = NOGO.replace('-->\n🔴', `-->\n${recordMarker(REJECTED_RECORD)}\n🔴`)
   const github = fakeGithub([PLAN, NOGO, PLAN, withRecord].map((body, i) => ({ id: 200 + i, body, user: { type: 'Bot' } })))
   const issue = { number: 7, labels: [{ name: 'status:blocked' }] }
-  assert.deepEqual(await holdFacts({ github, repo: {}, issue }), { planHeld: true, record: REJECTED_RECORD, recordComment: 203 })
+  assert.deepEqual(await holdFacts({ github, repo: {}, issue }), { planHeld: true, record: REJECTED_RECORD, recordComment: 203, questionNewer: false })
   assert.equal(github.calls.length, 1)
 })
 // covers: T3
@@ -136,20 +137,20 @@ test('holdFacts: reads the login, so an owner answer already given closes a work
   const q = { id: 301, body: `${recordMarker(WQ)}\n> 🤖 **pi.dev harness** · agent pipeline (CI)\n\n## 🔀 Blocked — A or B?`, user: { type: 'Bot', login: 'nuxt-harness[bot]' } }
   const answer = { id: 302, body: 'A', user: { type: 'User', login: 'pmcp' } }
   const issue = { number: 7, labels: [{ name: 'status:blocked' }, { name: 'plan:approved' }] }
-  assert.deepEqual(await holdFacts({ github: fakeGithub([q, answer]), repo: {}, issue }), { planHeld: false, record: WQ, recordComment: 301 }, 'the first answer still reads the record')
-  assert.deepEqual(await holdFacts({ github: fakeGithub([q, answer, { id: 303, body: 'ok', user: { type: 'User', login: 'pmcp' } }]), repo: {}, issue }), { planHeld: false, record: null, recordComment: null })
+  assert.deepEqual(await holdFacts({ github: fakeGithub([q, answer]), repo: {}, issue }), { planHeld: false, record: WQ, recordComment: 301, questionNewer: true }, 'the first answer still reads the record (no card, so the question is newer)')
+  assert.deepEqual(await holdFacts({ github: fakeGithub([q, answer, { id: 303, body: 'ok', user: { type: 'User', login: 'pmcp' } }]), repo: {}, issue }), { planHeld: false, record: null, recordComment: null, questionNewer: false })
 })
 
 test('holdFacts: no status:blocked, or a PR ⇒ nothing, no API call', async () => {
   const github = fakeGithub(thread)
-  assert.deepEqual(await holdFacts({ github, repo: {}, issue: { number: 7, labels: [] } }), { planHeld: false, record: null, recordComment: null })
-  assert.deepEqual(await holdFacts({ github, repo: {}, issue: { number: 7, pull_request: {}, labels: ['status:blocked'] } }), { planHeld: false, record: null, recordComment: null })
+  assert.deepEqual(await holdFacts({ github, repo: {}, issue: { number: 7, labels: [] } }), { planHeld: false, record: null, recordComment: null, questionNewer: false })
+  assert.deepEqual(await holdFacts({ github, repo: {}, issue: { number: 7, pull_request: {}, labels: ['status:blocked'] } }), { planHeld: false, record: null, recordComment: null, questionNewer: false })
   assert.deepEqual(github.calls, [])
 })
 test('holdFacts: human-pasted verdicts (even with a record) ⇒ nothing', async () => {
   const withRecord = NOGO.replace('-->\n🔴', `-->\n${recordMarker(REJECTED_RECORD)}\n🔴`)
   const github = fakeGithub([PLAN, NOGO, PLAN, withRecord].map((body) => ({ body, user: { type: 'User' } })))
-  assert.deepEqual(await holdFacts({ github, repo: {}, issue: { number: 7, labels: ['status:blocked'] } }), { planHeld: false, record: null, recordComment: null })
+  assert.deepEqual(await holdFacts({ github, repo: {}, issue: { number: 7, labels: ['status:blocked'] } }), { planHeld: false, record: null, recordComment: null, questionNewer: false })
 })
 // covers: T4 (#4207)
 test('holdFacts: recordComment is the REST id of the comment carrying the open record, else null', async () => {
@@ -157,9 +158,40 @@ test('holdFacts: recordComment is the REST id of the comment carrying the open r
   const ask = '<!-- plan-review:v1 -->\n<!-- plan-review-verdict:needs-owner -->\n' + `${recordMarker(Q)}\n🔀 **Needs your call** — A?`
   const comments = [{ id: 11, body: PLAN, user: { type: 'Bot' } }, { id: 12, body: ask, user: { type: 'Bot' } }, { id: 13, body: 'yes', user: { type: 'User', login: 'pmcp' } }]
   const issue = { number: 7, labels: ['status:blocked'] }
-  assert.deepEqual(await holdFacts({ github: fakeGithub(comments), repo: {}, issue }), { planHeld: false, record: Q, recordComment: 12 })
+  assert.deepEqual(await holdFacts({ github: fakeGithub(comments), repo: {}, issue }), { planHeld: false, record: Q, recordComment: 12, questionNewer: false })
   const approved = { number: 7, labels: ['status:blocked', 'plan:approved'] }
-  assert.deepEqual(await holdFacts({ github: fakeGithub(comments), repo: {}, issue: approved }), { planHeld: false, record: null, recordComment: null })
+  assert.deepEqual(await holdFacts({ github: fakeGithub(comments), repo: {}, issue: approved }), { planHeld: false, record: null, recordComment: null, questionNewer: false })
+})
+
+// ── #5977: questionNewer — is the open question newer than the test card? ──────────────────────────────────────
+// The #5711 shapes: the card from github-actions[bot], the ticket rewrite's question from nuxt-harness[bot].
+const TRQ = { kind: 'ticket-revise-question', tickets: [5911], subject: '5911', question: 'q', accepts: ['ok', 'other'], starts: { ok: 'answer-ticket-revise', other: 'answer-ticket-revise' } }
+const cardC = (id = 1, login = 'github-actions[bot]') => ({ id, body: `${CARD_MARKER}\n## 🧪 Test card — x\n\nReply \`ok\``, user: { type: 'Bot', login } })
+const trq = (id = 2) => ({ id, body: `<!-- pipeline-note -->\n${recordMarker(TRQ)}\n> 🤖 **pi.dev harness** · agent pipeline (CI)\n\n## 🔀 Blocked — a sent-back ticket needs your decision`, user: { type: 'Bot', login: 'nuxt-harness[bot]' } })
+const okC = (id = 9) => ({ id, body: 'ok', user: { type: 'User', login: 'pmcp' } })
+const flat = (list) => list.map((c) => ({ body: c.body, userType: c.user.type, userLogin: c.user.login }))
+const EPIC = ['epic', 'status:to-test', 'status:blocked']
+
+// covers: T6
+test('#5977 T6 questionNewer: true only when an open worker/ticket-rewrite question is newer than the pipeline test card', async () => {
+  const qn = (list, labels = EPIC) => questionNewer({ comments: flat(list), labels, owner: 'pmcp' })
+  assert.equal(qn([cardC(), trq(), okC()]), true, 'card then question → true')
+  assert.equal(qn([trq(), cardC(), okC()]), false, 'question then card → false')
+  assert.equal(qn([cardC(), trq(), { id: 5, body: 'yes', user: { type: 'User', login: 'pmcp' } }, okC()]), false, 'question already answered → false')
+  assert.equal(qn([cardC(), okC()]), false, 'no question → false')
+  const Q = { kind: 'plan-question', question: 'A?', accepts: ['ok', 'other'], starts: { ok: 'replan-with-yes', other: 'replan-with-feedback' } }
+  const verdict = { id: 3, body: `<!-- plan-review:v1 -->\n<!-- plan-review-verdict:needs-owner -->\n${recordMarker(Q)}\n🔀 A?`, user: { type: 'Bot', login: 'nuxt-harness[bot]' } }
+  assert.equal(qn([cardC(), verdict, okC()]), false, 'a plan verdict record → false')
+  assert.equal(qn([trq(), okC()]), true, 'no card at all → true')
+  assert.equal(qn([trq(), cardC(1, 'someone-elses-app[bot]'), okC()]), true, 'a card from a bot outside PIPELINE_AUTHORS is not the card')
+  assert.equal(qn([cardC(), trq(), okC()], ['epic', 'status:to-test']), false, 'not held → no open record → false')
+  // The REST shape works too (a `user` object, no flat fields).
+  assert.equal(questionNewer({ comments: [cardC(), trq(), okC()], labels: EPIC, owner: 'pmcp' }), true)
+
+  // Through holdFacts, the route step's real entry point.
+  const issue = { number: 5711, labels: EPIC.map((name) => ({ name })) }
+  assert.deepEqual(await holdFacts({ github: fakeGithub([cardC(), trq(), okC()]), repo: {}, issue }), { planHeld: false, record: TRQ, recordComment: 2, questionNewer: true })
+  assert.deepEqual(await holdFacts({ github: fakeGithub([trq(), cardC(3), okC()]), repo: {}, issue }), { planHeld: false, record: TRQ, recordComment: 2, questionNewer: false })
 })
 
 // ── approvePlan: the approve-plan job ───────────────────────────────────────────────────────
@@ -259,6 +291,8 @@ test('on-comment.yml has a job per new router choice and passes planHeld + recor
   assert.match(onComment, /await holdFacts\(/)
   assert.match(onComment, /planHeld: facts\.planHeld/)
   assert.match(onComment, /record: facts\.record/)
+  // covers: T7 (#5977)
+  assert.match(onComment, /questionNewer: facts\.questionNewer/)
   assert.match(onComment, /starts: \$\{\{ steps\.route\.outputs\.starts \}\}/)
   assert.match(onComment, /core\.setOutput\('starts', d\.starts \|\| ''\)/)
   assert.match(onComment, /approvePlan\(\{ github, context, core \}\)/)

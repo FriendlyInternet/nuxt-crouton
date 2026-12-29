@@ -25,6 +25,8 @@ import { parseOverride, isOwnerVoice } from './decision-line.mjs'
 import { isApproval, isBareApproval, isAgentComment } from '../approval.mjs'
 import { stripGeneratedTrailer } from '../comment-command.mjs'
 import { hasWorkerLine } from './chat-claim.mjs'
+import { CARD_MARKER } from '../test-card.mjs'
+import { isPipelineAuthor } from '../postmortem.mjs'
 
 /** A plan-review verdict marker (moved here from plan-hold.mjs so plan-hold can import openRecord without a cycle). */
 export const VERDICT = /<!--\s*plan-review-verdict:(go|no-go|needs-owner)\s*-->/
@@ -105,10 +107,28 @@ export function openRecordAt({ comments, labels, owner } = {}) {
   return record ? { record, index: at } : null
 }
 
+/** The record kinds that ask the owner a question about a build or a ticket (not a plan verdict). */
+const QUESTION_KINDS = ['worker-question', 'ticket-revise-question']
+
+/**
+ * PURE (#5977). True when the open question (a worker question or a ticket rewrite's question) is
+ * newer than the newest pipeline test card, or no card exists. False when no such question is open.
+ * The card is a comment carrying `CARD_MARKER` from a pipeline author (`isPipelineAuthor`).
+ * @param {{comments?: object[], labels?: Array<string|{name:string}>, owner?: string}} input
+ * @returns {boolean}
+ */
+export function questionNewer({ comments, labels, owner } = {}) {
+  const hit = openRecordAt({ comments, labels, owner })
+  if (!hit || !QUESTION_KINDS.includes(hit.record?.kind)) return false
+  const list = Array.isArray(comments) ? comments : []
+  const card = list.findLastIndex((c) => String(c?.body || '').includes(CARD_MARKER) && isPipelineAuthor({ user: { type: c?.userType ?? c?.user?.type, login: c?.userLogin ?? c?.user?.login } }))
+  return hit.index > card
+}
+
 /** A bot comment whose record is a worker's question (#4192). */
-const isWorkerQuestion = (c) => isBot(c) && readRecord(c?.body)?.kind === 'worker-question'
+const isWorkerQuestion = (c) => isBot(c) && readRecord(c?.body)?.kind === QUESTION_KINDS[0]
 /** A bot comment whose record is ticket-revise.yml's needs-owner question (#4957). */
-const isTicketReviseQuestion = (c) => isBot(c) && readRecord(c?.body)?.kind === 'ticket-revise-question'
+const isTicketReviseQuestion = (c) => isBot(c) && readRecord(c?.body)?.kind === QUESTION_KINDS[1]
 /** A plan-review verdict comment (the same non-human filter `isPlanHold` uses). */
 const isVerdict = (c) => !isHuman(c) && Boolean(markerValue(c?.body || '', VERDICT))
 /** Did the owner speak after `at`, not counting the newest comment (the reply being routed)? */
