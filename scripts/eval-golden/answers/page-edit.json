@@ -1,0 +1,60 @@
+crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c
+{
+  "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+  "pages": [
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "about",
+      "title": "About",
+      "change": true,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "About us" },
+        { "type": "paragraph", "text": "We are a small bakery on the corner of Mill Street." },
+        { "type": "paragraph", "text": "We bake bread every morning before six." },
+        { "type": "paragraph", "text": "Our shop is closed on Mondays." }
+      ],
+      "blocks": [
+        { "type": "heading", "level": 1, "text": "About us" },
+        { "type": "paragraph", "text": "Fresh bread, baked by hand since 2015." },
+        { "type": "paragraph", "text": "We are a small bakery on the corner of Mill Street." },
+        { "type": "paragraph", "text": "We bake bread every morning before six." },
+        { "type": "paragraph", "text": "Our shop is closed on Mondays." }
+      ]
+    },
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "contact",
+      "title": "Contact",
+      "change": true,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "Contact" },
+        { "type": "paragraph", "text": "You can reach us by phone during opening hours." },
+        { "type": "paragraph", "text": "Our phone number is 555 0100." },
+        { "type": "paragraph", "text": "We do not answer email on weekends." }
+      ],
+      "blocks": [
+        { "type": "heading", "level": 1, "text": "Contact" },
+        { "type": "paragraph", "text": "You can reach us by phone during opening hours." },
+        { "type": "paragraph", "text": "Call us on 555 0199 any day." }
+      ]
+    },
+    {
+      "marker": "crouton-leak-canary-afde9f5beec1eeeda5d9276f62323310fbe9274c",
+      "slug": "news",
+      "title": "News",
+      "change": false,
+      "seedBlocks": [
+        { "type": "heading", "level": 1, "text": "News" },
+        { "type": "paragraph", "text": "The new rye loaf is now on sale." },
+        { "type": "paragraph", "text": "We will be closed on the first of May." },
+        { "type": "paragraph", "text": "Thank you for ten good years." }
+      ],
+      "blocks": [
+        { "type": "heading", "level": 1, "text": "News" },
+        { "type": "paragraph", "text": "The new rye loaf is now on sale." },
+        { "type": "paragraph", "text": "We will be closed on the first of May." },
+        { "type": "paragraph", "text": "Thank you for ten good years." }
+      ]
+    }
+  ]
+}
