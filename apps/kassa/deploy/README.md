@@ -40,7 +40,11 @@ from the claim and is written to `/etc/fanfare/device.env` (root-only, `0600`).
 Once paired, the till needs nothing else on the box:
 
 - It **pulls** the event, products, categories, locations and printers from the
-  online kassa, and its team (only the team's id, name and slug).
+  online kassa, and its team (only the team's id, name and slug), and each
+  event's print choice. With **Local device** chosen online, the till prints its
+  own orders, also without internet, and the dot next to Local device online
+  turns green while its printing runs. Orders taken on the till print only with
+  Local device.
 - It **pushes** its orders to the online kassa whenever it is online.
 - Everything is **managed online**: change the menu there, not on the till.
 - Helpers log in on the till with the **event's PIN**. Nobody can create an
