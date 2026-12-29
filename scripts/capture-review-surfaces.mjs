@@ -264,7 +264,7 @@ export function deriveSurfaces({ changedFiles, app, team = DEFAULT_REVIEW_TEAM, 
  * An epic PR (`epicPr`, #4911) keeps the first two rules, then takes the pages its merged step PRs
  * named (`stepBodies`, newest first; `origin: 'step'`), then the held exit, then the start page.
  * Declared and derived surfaces are tagged `checkLanding` (the browser must stay on their path);
- * the manifest / start page is not (a logged-in `/` redirects on purpose on crate and kassa).
+ * the manifest / start page is not (a logged-in `/` redirects on purpose on kassa).
  */
 const heldReason = app => `held for visual sign-off but declares no review-surface for ${app} — not capturing the start page (#2433)`
 

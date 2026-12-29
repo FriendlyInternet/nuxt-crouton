@@ -150,6 +150,13 @@ index 1..2 100644
 -a
 +b
 `
+// #5976: a modified file with the given removed/added lines.
+const modWith = (p, { removed = [], added = [] } = {}) => `diff --git a/${p} b/${p}
+index 1..2 100644
+--- a/${p}
++++ b/${p}
+@@ -1,${removed.length} +1,${added.length} @@
+${removed.map((l) => `-${l}\n`).join('')}${added.map((l) => `+${l}\n`).join('')}`
 
 test('#3160: copy of an untouched file outside the ticket and edited packages passes item 2', () => {
   const d = cp('packages/canary-target/vitest.config.ts', 'packages/crouton-devtools/vitest.config.ts') + mod('packages/crouton-devtools/a.ts')
@@ -619,4 +626,78 @@ test('#5940 T6: a site moved to apps/ that drops its test config still fails ite
 test('#5940 T7: only package.json and test config deleted passes item 3 — files left untouched are the AI reviewer\'s to find, the script gives this up', () => {
   const d = del('pocs/zz-site/package.json') + del('pocs/zz-site/vitest.config.ts')
   assert.equal(precheck(d, REMOVE)['3'], undefined)
+})
+
+// #5976 — a move out of a file that stays, and a new fixtures/<x>/ test site, are not copies.
+const MOVED = ['export function renderPage() {', '  const html = await fetchPage()', '  return parse(html)', '  // keeps the ssr shape', '}']
+const KEPT = ['export const keep = 1', 'export const other = 2', 'export function stays() {', '  return keep + other', '}', 'const more = keep * 2', 'export default more']
+const SRC = 'packages/a/tests/page.test.ts'
+const DST = 'packages/a/tests/helpers/page-ssr.ts'
+const reader = (files) => (p) => { if (!(p in files)) throw new Error(`no ${p}`); return files[p] }
+const T1_DIFF = () => modWith(SRC, { removed: MOVED, added: ["import { renderPage } from './helpers/page-ssr'"] }) + cp(SRC, DST)
+const T1_READ = () => reader({ [DST]: MOVED.join('\n'), [SRC]: ["import { renderPage } from './helpers/page-ssr'", ...KEPT].join('\n') })
+
+// covers: T1
+test('#5976 T1: code moved out of a file that stays (gone from the source) passes item 2', () => {
+  assert.equal(precheck(T1_DIFF(), `split ${SRC}`, T1_READ())['2'], undefined)
+})
+// covers: T2
+test('#5976 T2: a real copy whose source is also edited (lines still in the source) fails item 2', () => {
+  const d = modWith(SRC, { added: ['export const extra = 3'] }) + cp(SRC, DST)
+  const r = reader({ [DST]: MOVED.join('\n'), [SRC]: [...MOVED, ...KEPT, 'export const extra = 3'].join('\n') })
+  assert.equal(precheck(d, '', r)['2'].pass, false)
+})
+// covers: T3
+test('#5976 T3: mostly left behind (2 gone, 7 still) fails item 2', () => {
+  const gone = MOVED.slice(0, 2)
+  const d = modWith(SRC, { removed: gone }) + cp(SRC, DST)
+  const r = reader({ [DST]: [...gone, ...KEPT].join('\n'), [SRC]: KEPT.join('\n') })
+  assert.equal(precheck(d, '', r)['2'].pass, false)
+})
+// covers: T4
+test('#5976 T4: without a reader, or with a reader that throws, a move falls back to failing item 2', () => {
+  assert.equal(precheck(T1_DIFF(), '')['2'].pass, false)
+  assert.equal(precheck(T1_DIFF(), '', () => { throw new Error('boom') })['2'].pass, false)
+  assert.equal(precheck(T1_DIFF(), '', () => undefined)['2'].pass, false)
+})
+// covers: T5
+test('#5976 T5: a copy whose source is unchanged, within an edited package, still fails item 2 with a reader', () => {
+  const d = cp('packages/a/x.ts', 'packages/a/y.ts') + mod('packages/a/z.ts')
+  const r = reader({ 'packages/a/x.ts': KEPT.join('\n'), 'packages/a/y.ts': KEPT.join('\n') })
+  assert.equal(precheck(d, '', r)['2'].pass, false)
+})
+// covers: T6
+test('#5976 T6: a new fixtures/<x>/ test site starting from an unchanged file passes item 2', () => {
+  const tk = 'mirror fixtures/a/.gitignore'
+  assert.equal(precheck(cp('fixtures/c/package.json', 'fixtures/b/package.json') + cp('fixtures/a/.gitignore', 'fixtures/b/.gitignore'), tk)['2'], undefined)
+  assert.equal(precheck(add('fixtures/b/package.json') + cp('fixtures/a/.gitignore', 'fixtures/b/.gitignore'), tk)['2'], undefined)
+})
+// covers: T7
+test('#5976 T7: an existing fixtures site, or a source edited in the same diff, still fails item 2', () => {
+  const tk = 'mirror fixtures/a/.gitignore'
+  assert.equal(precheck(mod('fixtures/b/package.json') + cp('fixtures/a/.gitignore', 'fixtures/b/.gitignore'), tk)['2'].pass, false)
+  const d = cp('fixtures/c/package.json', 'fixtures/b/package.json') + cp('fixtures/a/.gitignore', 'fixtures/b/.gitignore') + mod('fixtures/a/.gitignore')
+  assert.equal(precheck(d, tk)['2'].pass, false)
+})
+// covers: T8
+test('#5976 T8: the CLI reads the PR head with git show, so a real move gets a go', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'v5976-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' })
+  const put = (p, s) => { execFileSync('mkdir', ['-p', join(dir, p, '..')]); writeFileSync(join(dir, p), s) }
+  git('init', '-q')
+  put(SRC, `${[...MOVED, ...KEPT].join('\n')}\n`)
+  git('add', '.'); git('commit', '-qm', 'source')
+  put(SRC, `${["import { renderPage } from './helpers/page-ssr'", ...KEPT].join('\n')}\n`)
+  put(DST, `${[...MOVED, ...KEPT.slice(0, 2)].join('\n')}\n`)
+  git('add', '.'); git('commit', '-qm', 'move')
+  const diff = git('diff', '-C', '--find-copies-harder', 'HEAD~1', 'HEAD')
+  assert.match(diff, /copy from /, 'git must report the move as a copy for this test to mean anything')
+  const f = (n, s) => { const p = join(dir, n); writeFileSync(p, s); return p }
+  const d = f('d.patch', diff); const tk = f('t.md', `split ${SRC}`); const v = f('v.md', verdict('go', {}))
+  const cli = (args) => execFileSync(process.execPath, [VERDICT_CLI, ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  const out = JSON.parse(cli([d, tk, v]))
+  assert.equal(out.overridden.includes('2'), false)
+  assert.equal(out.verdict, 'go')
+  assert.doesNotMatch(cli(['render', d, tk, v, '1', 'm']), /copied, original left behind/)
 })

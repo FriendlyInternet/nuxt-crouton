@@ -77,4 +77,11 @@ describe('inbox page server render', () => {
     expect(html).not.toContain('Loading…')
     expect(fetchCalls).toEqual([]) // no sync (or any $fetch) during the server render
   })
+
+  // The bottom bar (layouts/with-bar.vue) does that job now (#5961).
+  it('no "All apps" or "Connections" button on top of the inbox', async () => {
+    const html = await renderPage([])
+    expect(html).not.toContain('data-c="All apps"')
+    expect(html).not.toContain('data-c="Connections"')
+  })
 })

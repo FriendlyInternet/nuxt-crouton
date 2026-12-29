@@ -61,8 +61,10 @@ import {
   widthBandPlan,
   splitStackAt,
   stackClass,
+  stackedRowTracks,
   tierVisibleChildren,
   type HoistedButton,
+  type StackedRowEntry,
 } from '../utils/layout-responsive'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import LayoutWidthSplit, { type LayoutWidthSplitEntry } from './LayoutWidthSplit.vue'
@@ -341,6 +343,16 @@ const widthStacked = computed(() => {
   const w = widthCtx.value?.widths.get(props.node) ?? injectedWidth.value
   return w < viewStackThreshold.value
 })
+/**
+ * A bounded horizontal split below its own stack width at a given width, button or not
+ * (#5878): a column whose `hug` panes keep their content height (no plan — inline styles;
+ * the published page does it in `stackedButtonCss`). With a button `widthStacked` draws it.
+ */
+const widthColumn = computed(() => {
+  const ctx = widthCtx.value
+  if (!boundedView.value || usePlan.value || !viewHorizontal.value || !ctx) return false
+  return (ctx.widths.get(props.node) ?? injectedWidth.value) < viewStackThreshold.value
+})
 /** Template branches: a view-mode split with a button at a given width (#5689), else the view split. */
 const viewWidthSplit = computed(() => !props.interactive && widthSplit.value)
 const viewSplit = computed(() => props.node.type === 'split' && !props.interactive && !inPlace.value)
@@ -384,7 +396,9 @@ function horizontalGridStyle(node: LayoutSplit, plan: TierPlan | null, base: CSS
     ? { alignItems: 'stretch', alignContent: 'stretch', overflowY: 'auto' }
     : { alignItems: 'flex-start', alignContent: 'flex-start' }
   const flex: CSSProperties = { ...base, display: 'flex', flexWrap: 'wrap', ...align }
-  if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px` }
+  // Stacked at a given width (#5878): a nowrap column, so a `hug` pane keeps its content height.
+  const column: CSSProperties = widthColumn.value ? { flexDirection: 'column', flexWrap: 'nowrap' } : {}
+  if (!plan) return { ...flex, '--stack-at': `${viewStackThreshold.value}px`, ...column }
   const vars: Record<string, string> = {}
   for (const t of plan.tiers) vars[`--s-${t}`] = `${splitStackAt(node, plan.collapsed[t] ?? [], blocks.value)}px`
   return { ...flex, ...vars }
@@ -406,11 +420,20 @@ function interleavedTracks(node: LayoutSplit, plan: TierPlan, t: number, paneTra
   return tracks.length ? tracks.join(' ') : 'none'
 }
 
-/** Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus away children; a button is `auto` (#5687). */
+/**
+ * Bounded rows at tier `t` (#5222): that size checkpoint's own sizes, minus away children; a
+ * button is `auto` (#5687). Exactly one pane left and it is `hug` (#5878): nobody to share
+ * with, so it is as tall as its content (`minmax(0, max-content)`, the grid `align-content: start`).
+ */
 function boundedTierRows(node: LayoutSplit, plan: TierPlan, t: number): string {
   const n = node.children.length
+  const c = new Set(plan.collapsed[t])
+  const b = new Set(plan.buttonIds?.[t] ?? [])
+  const shown = node.children.filter(ch => !isSubtreeAway(ch, c, b)).length
   // `planSizes[t]` is indexed by the original child position, folded children included.
-  return interleavedTracks(node, plan, t, (c, i) => `minmax(0, ${planSizes.value?.[t]?.[i] ?? c.defaultSize ?? 100 / n}fr)`)
+  return interleavedTracks(node, plan, t, (ch, i) => (shown === 1 && stackedHug.value[i]
+    ? 'minmax(0, max-content)'
+    : `minmax(0, ${planSizes.value?.[t]?.[i] ?? ch.defaultSize ?? 100 / n}fr)`))
 }
 
 /** Page-flow rows at tier `t` (#983): each shown pane's track (its folds pulled), a button is `auto` (#5687). */
@@ -436,7 +459,9 @@ function verticalGridStyle(node: LayoutSplit, plan: TierPlan | null): CSSPropert
     }
     vars[`--r-${t}`] = pageTierRows(node, plan, t)
   }
-  return vars
+  // Bounded (#5878): a lone `hug` pane's row ends at its content — keep it at the top. No
+  // effect while the `fr` rows fill the box.
+  return props.bounded ? { ...vars, alignContent: 'start' } : vars
 }
 
 const viewGridStyle = computed<CSSProperties>(() => {
@@ -480,35 +505,58 @@ function viewChildStyle(i: number): CSSProperties {
     minWidth: `min(calc(${floor}px - var(--ui-layout-gap)), 100%)`,
     ...floorStyle,
   }
+  // Stacked at a given width (#5878): a `hug` pane its content height, a `fill` pane grows
+  // from its `minHeight`; both at most the box (`maxHeight` in `floorStyle`).
+  if (widthColumn.value) {
+    const { flexShrink: _s, flexBasis: _b, ...col } = rest
+    return { ...col, flex: fit ? '0 0 auto' : '1 0 auto' }
+  }
   const sizes = planSizes.value
   if (!sizes) return { flexGrow: String(size), ...rest }
   const vars: Record<string, string> = {}
   for (const t of tierCtx.value!.plan.tiers) vars[`--g-${t}`] = String(sizes[t]?.[i] ?? size)
   return { ...vars, ...rest }
 }
-/** Given width (#5689): one `auto` row per button, then the pane's `fr` share unless it is away. */
+/**
+ * Given width (#5689): one `auto` row per button, then the pane's `fr` share unless it is away.
+ * Exactly one pane left and it is `hug` (#5878): `minmax(0, max-content)`, like `boundedTierRows`.
+ */
 function widthRows(node: LayoutSplit): string {
   const n = node.children.length
+  const shown = node.children.filter((_, i) => !widthAway.value[i]).length
   const tracks: string[] = []
   node.children.forEach((c, i) => {
     for (const _b of widthChildButtons.value[i] ?? []) tracks.push('auto')
-    if (!widthAway.value[i]) tracks.push(`minmax(0, ${c.defaultSize ?? 100 / n}fr)`)
+    if (widthAway.value[i]) return
+    tracks.push(shown === 1 && stackedHug.value[i] ? 'minmax(0, max-content)' : `minmax(0, ${c.defaultSize ?? 100 / n}fr)`)
   })
   return tracks.length ? tracks.join(' ') : 'none'
+}
+/** Given width, stacked with a button (#5878): the rows in DOM order — one per button group (at its run's start) or pane. */
+function widthStackedRows(): StackedRowEntry[] {
+  const entries: StackedRowEntry[] = []
+  widthAway.value.forEach((away, i) => {
+    if (!away) entries.push(stackedHug.value[i] ? 'hug' : 'fill')
+    else if (widthButtonItems(i).length) entries.push('button')
+  })
+  return entries
 }
 /** Given width (#5689): the split's own style — the no-plan view style, rows or column added. */
 const widthGridStyle = computed<CSSProperties>(() => {
   const s = viewGridStyle.value
   if (props.node.type !== 'split') return s
-  if (!viewHorizontal.value) return { ...s, gridTemplateRows: widthRows(props.node) }
-  return widthStacked.value ? { ...s, flexDirection: 'column', flexWrap: 'nowrap' } : s
+  if (!viewHorizontal.value) return { ...s, gridTemplateRows: widthRows(props.node), alignContent: 'start' }
+  // Stacked (#5878): a one-column grid with the page's rows (`stackedRowTracks`).
+  return widthStacked.value
+    ? { ...s, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: stackedRowTracks(widthStackedRows()), alignContent: 'start' }
+    : s
 })
-/** Given width (#5689): child `i`'s pane — stacked, the panes share the rest of the height. */
+/** Given width (#5689): child `i`'s pane — stacked, the grid rows size the panes (`stackedRowTracks`). */
 function widthChildStyle(i: number): CSSProperties {
   const base = viewChildStyle(i)
   if (!widthStacked.value) return base
-  const rest = Object.fromEntries(Object.entries(base).filter(([k]) => !['flexGrow', 'flexShrink', 'flexBasis', 'minHeight', 'maxHeight'].includes(k)))
-  return { ...rest, flex: '1 1 0', minHeight: '0' }
+  const rest = Object.fromEntries(Object.entries(base).filter(([k]) => !['flex', 'flexGrow', 'flexShrink', 'flexBasis', 'minHeight', 'maxHeight'].includes(k)))
+  return { ...rest, minHeight: '0' }
 }
 /**
  * Given width (#5689): the buttons drawn just before child `i`'s pane. Stacked, a run of
@@ -558,14 +606,14 @@ const BUTTON_ITEM_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;mi
 // In a fixed-height column (#5687): its own row, no margin — the grid's gap spaces it (#5851).
 const BUTTON_COLUMN_STYLE = 'flex:0 0 auto;max-width:100%;align-self:flex-start;min-width:0'
 /**
- * A bounded horizontal split that draws a button (#5687) gets `stackClass` (+ `-p` / `-g` on
- * its panes / button groups): the responsive renderer's `stackedButtonCss` turns it into a
- * column where it is stacked, so its buttons stay in view. `''` otherwise — nothing changes.
+ * A bounded horizontal split, with or without a button (#5687, #5878), gets `stackClass` (+ `-p`
+ * on its panes, `-h` on a `hug` pane, `-g` on its button groups): the responsive renderer's
+ * `stackedButtonCss` turns it into a column where it is stacked, so its buttons stay in view
+ * and a short block keeps its content height. `''` otherwise — nothing changes.
  */
 const stackName = computed(() => {
   const ctx = tierCtx.value
   if (!props.bounded || !viewHorizontal.value || !ctx || props.node.type !== 'split') return ''
-  if (!props.node.children.some((_, i) => childButtons(i).length)) return ''
   return stackClass(ctx.id, findPlanPath(ctx.plan.root, props.node) ?? [])
 })
 /** At band `t`, the first child of the run of buttons that child `j`'s buttons belong to. */
@@ -609,7 +657,18 @@ function viewChildClass(i: number): string {
   if (!usePlan.value || !ctx) return ''
   const grow = viewHorizontal.value && !hugAlongAxis.value[i] ? `g-${ctx.id}` : ''
   const stack = stackName.value ? `${stackName.value}-p` : ''
-  return [grow, hideClasses(ctx.id, paneHideTiers(i)), stack].filter(Boolean).join(' ')
+  const hug = stackName.value && stackedHug.value[i] ? `${stackName.value}-h` : ''
+  return [grow, hideClasses(ctx.id, paneHideTiers(i)), stack, hug].filter(Boolean).join(' ')
+}
+/**
+ * The stacked branch's pane at a given width (#5878, the full-screen editor): at most the box
+ * (`max-h-full`), a `hug` pane its content height, a `fill` pane grows from its `minHeight` —
+ * the published page's column. Without a given width: no style (the `min-h-72` floor).
+ */
+function stackPaneStyle(i: number): CSSProperties | undefined {
+  if (!widthCtx.value) return undefined
+  if (stackedHug.value[i]) return { flex: '0 0 auto' }
+  return { flex: '1 0 auto', minHeight: `${Math.round(childSizings.value[i]?.minHeight ?? 0)}px` }
 }
 /** After mount: CSS already hides this pane at the measured tier → unmount its content. */
 function hiddenNow(i: number): boolean {
@@ -838,7 +897,8 @@ const PaneCollapseSync = defineComponent({
         :key="i"
         data-crouton-pane
         class="croutonpane w-full shrink-0"
-        :class="{ 'min-h-72': !stackedHug[i] }"
+        :class="widthCtx ? 'max-h-full overflow-auto' : { 'min-h-72': !stackedHug[i] }"
+        :style="stackPaneStyle(i)"
       >
         <CroutonLayoutRenderer
           :node="child"

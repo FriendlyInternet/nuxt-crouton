@@ -31,8 +31,9 @@ const toggle = (workflow: string) => { open.value = { ...open.value, [workflow]:
 
     <ul v-if="rows.length" class="divide-y divide-default rounded-lg border border-default">
       <li v-for="r in rows" :key="r.workflow">
-        <!-- The button stretches over the whole row (after:inset-0); the run link sits above it. -->
-        <div class="relative flex flex-wrap items-start justify-between gap-x-3 gap-y-1 p-3">
+        <!-- The button stretches over the whole row (after:inset-0); the run link sits above it. `isolate` keeps
+             that inside the row, so the link scrolls under the bottom bar (#5961). -->
+        <div class="relative isolate flex flex-wrap items-start justify-between gap-x-3 gap-y-1 p-3">
           <button
             type="button"
             class="min-w-0 text-left after:absolute after:inset-0"

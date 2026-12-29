@@ -28,11 +28,6 @@
     "reviewTeam": "test1",
     "blockPreview": true
   },
-  "crate": {
-    "stagingUrl": "https://crate-staging.pmcp.dev",
-    "dir": "pocs",
-    "reviewTeam": "test1"
-  },
   "crouton-builder": {
     "stagingUrl": "https://crouton-builder.pmcp.dev",
     "dir": "pocs",
