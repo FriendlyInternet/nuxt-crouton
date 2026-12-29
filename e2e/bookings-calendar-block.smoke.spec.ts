@@ -187,12 +187,18 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
       const scroll = root.locator(':scope > [data-part="scroll"]')
       const px = (l: Locator, prop: string) => l.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
 
+      // The preview box draws the layout scaled down (a CSS transform) when its area is narrower
+      // than the layout, so getBoundingClientRect() gives scaled screen pixels while
+      // getComputedStyle() gives layout pixels. Divide rect distances by this scale; it must be > 0.
+      const scale = await root.evaluate(e => e.getBoundingClientRect().width / (e as HTMLElement).offsetWidth)
+      expect(scale).toBeGreaterThan(0)
+
       // week view: the top row's first child starts at the block's left edge
       const [rootLeft, firstLeft] = await Promise.all([
         root.evaluate(e => e.getBoundingClientRect().left),
         top.evaluate(e => (e.children[0] as HTMLElement).getBoundingClientRect().left),
       ])
-      expect(Math.abs(firstLeft - rootLeft)).toBeLessThanOrEqual(1)
+      expect(Math.abs(firstLeft - rootLeft) / scale).toBeLessThanOrEqual(1)
       expect(await px(top, 'padding-bottom')).toBe('12px')
       expect(await px(sticky, 'padding-bottom')).toBe('12px')
       // the List block (the scroll area's last element: the Map renders nothing while « Carte » is off)
@@ -217,11 +223,12 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
       const grid = root.locator('[data-flat-month] > :last-child').first()
       await expect(grid).toBeAttached()
       expect(await px(grid, 'margin-left')).toBe('0px')
-      const [gridBottom, listTop] = await Promise.all([
-        grid.evaluate(e => e.getBoundingClientRect().bottom),
-        scroll.evaluate(e => e.getBoundingClientRect().top),
-      ])
-      expect(Math.abs(listTop - gridBottom - 12)).toBeLessThanOrEqual(1)
+      const { gridBottom, listTop } = await root.evaluate((e) => {
+        const g = e.querySelector('[data-flat-month] > :last-child') as HTMLElement
+        const s = e.querySelector(':scope > [data-part="scroll"]') as HTMLElement
+        return { gridBottom: g.getBoundingClientRect().bottom, listTop: s.getBoundingClientRect().top }
+      })
+      expect(Math.abs((listTop - gridBottom) / scale - 12)).toBeLessThanOrEqual(1)
 
       // the month title still sticks right under the top row while the block scrolls
       const titleRow = root.getByRole('button', { name: 'Previous month' }).first().locator('xpath=../..')
@@ -230,7 +237,7 @@ test.describe('the « Calendar » block composes Locations tabs + Options / Cale
       const bottomOf = (l: Locator) => l.evaluate(e => e.getBoundingClientRect().bottom)
       await expect.poll(async () => {
         const [topBottom, titleTop] = await Promise.all([bottomOf(top), titleRow.evaluate(e => e.getBoundingClientRect().top)])
-        return Math.abs(titleTop - topBottom)
+        return Math.abs(titleTop - topBottom) / scale
       }).toBeLessThanOrEqual(2)
     }
     finally {
