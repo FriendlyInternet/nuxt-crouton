@@ -154,14 +154,16 @@ describe('« Bouton » draws the block as a button in the box (#5735 T6)', () =>
       expect(await emitted(page)).toHaveLength(2)
       const b = (await page.locator(pane('1.0')).boundingBox())!
       const c = (await page.locator(pane('1.1')).boundingBox())!
-      // The sub-split's box is as high as its button row.
-      const sub = await page.evaluate(() => {
-        const el = document.querySelector('[data-testid="editor-pane"][data-path="1.0"]')!
-        const box = el.closest('[data-testid="editor-button-split"], [data-testid="editor-stack"]')!
-        return box.getBoundingClientRect().height
+      // As on the page (#5912): in the vertical split the two buttons sit one under the other,
+      // one gap apart, same left.
+      const gap = await page.evaluate(() => {
+        const v = getComputedStyle(document.querySelector('[data-testid="layout-frame"]')!).getPropertyValue('--ui-layout-gap')
+        return Number.parseFloat(v) || 12
       })
-      expect(Math.abs(b.y - c.y)).toBeLessThan(1)
-      expect(sub).toBeLessThan(Math.max(b.height, c.height) + 4)
+      expect(Math.abs(b.x - c.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(c.y - (b.y + b.height) - gap)).toBeLessThanOrEqual(1)
+      // No empty height: from b's top to c's bottom is just the two buttons and one gap.
+      expect(c.y + c.height - b.y).toBeLessThanOrEqual(b.height + c.height + gap + 4)
       // The block above takes the rest of the box.
       const a = (await page.locator(pane('0')).boundingBox())!
       expect(a.height).toBeGreaterThan(300)
