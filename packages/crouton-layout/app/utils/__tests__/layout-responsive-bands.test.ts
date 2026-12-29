@@ -70,10 +70,8 @@ describe('planLayoutTiers on a marked tree (T2)', () => {
     const plan = planLayoutTiers(MARKED)
     expect(plan.tiers).toEqual([0, 561, 851])
     expect(plan.sizes.get('')).toEqual({ 0: [40, 60], 561: [50, 50], 851: [60, 40] })
+    // The fold is read from `collapsed` (the plan has no `folds` list since #6004).
     expect(plan.collapsed).toEqual({ 0: ['stats'], 561: [], 851: [] })
-    expect(plan.folds).toHaveLength(1)
-    expect(plan.folds[0]!.leaf.id).toBe('stats')
-    expect(plan.folds[0]!.tiers).toEqual([0])
     expect(plan.ignoredShapeTiers).toEqual([])
   })
 

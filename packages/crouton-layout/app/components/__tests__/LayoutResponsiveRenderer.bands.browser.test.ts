@@ -5,7 +5,7 @@
  * The server HTML of `CroutonLayoutResponsiveRenderer` (`interactive=false`) is loaded into
  * real Chrome (`playwright-core`, `channel: 'chrome'`) with no script, inside boxes of 560,
  * 560.5, 561, 850, 850.5 and 851 px, plus an inline stylesheet for the few utility classes
- * the render uses. Rules: below 561 `stats` is hidden; from 561 up to (not incl.) 851 the
+ * the render uses. Rules: below 561 `stats` is a button (its pane hidden); from 561 up to (not incl.) 851 the
  * two panes are 50/50; from 851 they are 60/40 (a half pixel belongs to the smaller band).
  * A row whose block floors sum above the box stacks, and a bounded vertical split's row
  * heights follow `--r-<band>`.
@@ -102,8 +102,9 @@ const MARKED: LayoutTree = {
   exactBreakpoints: true,
   root: row(40, 60),
   breakpoints: [
-    { minWidth: 0, collapsed: ['stats'] },
-    { minWidth: 561, collapsed: [], root: row(50, 50) },
+    // (#6004: the published path reads a fold as a button, so band 0 is written as one.)
+    { minWidth: 0, buttons: ['stats'] },
+    { minWidth: 561, buttons: [], root: row(50, 50) },
     { minWidth: 851, root: row(60, 40) },
   ],
 }

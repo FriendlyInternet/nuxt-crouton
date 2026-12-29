@@ -2,7 +2,9 @@
  * A PUBLISHED layout (`interactive=false`, no `width`) is drawn once, by the server,
  * for every size at once (#4866, part 2 of #4772): sizes / stacking / rows as inline
  * `--g/--s/--r-<t>` vars switched by the id-scoped classes of the host's one band `<style>`
- * (#5576), folded panes and their tabs hidden per tier. Nothing is measured first.
+ * (#5576), block buttons hidden per tier. Nothing is measured first. A saved fold is drawn
+ * as a button there (#6004), so the published path never draws a side tab or the
+ * « Every pane is tucked » message — these trees are written with `buttons`.
  *
  * Read the server HTML with `shownAt(el, t)`: an element is shown at tier `t` when
  * neither it nor any ancestor carries `t`'s hide class (`h-<id>-<t>`).
@@ -14,7 +16,7 @@ import type { LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crou
 import type { CroutonLayoutBlockRegistry } from '@fyit/crouton-core/app/types/layout-block'
 import LayoutRenderer from '../LayoutRenderer.vue'
 import LayoutResponsiveRenderer from '../LayoutResponsiveRenderer.vue'
-import { ALL_TIERS, partitionCollapsed, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../../utils/layout-responsive'
+import { ALL_TIERS, isLeafButton, partitionCollapsed, prepareTiers, resolveLayoutAtWidth, type LayoutTier } from '../../utils/layout-responsive'
 import { pageRowTracks } from '../../utils/layout-viability'
 
 const registry: CroutonLayoutBlockRegistry = {
@@ -49,7 +51,8 @@ function app(tree: LayoutTree) {
   a.component('CroutonLayoutRenderer', LayoutRenderer)
   a.component('CroutonLayoutCollapseHandle', defineComponent({ render: () => null }))
   a.component('UIcon', defineComponent({ render: () => null }))
-  a.component('UButton', defineComponent({ render: () => h('button', { class: 'u-button' }) }))
+  // The label inside, like the real UButton (a block button is labelled with the block name).
+  a.component('UButton', defineComponent({ props: { label: { type: String, default: '' } }, setup: p => () => h('button', { class: 'u-button' }, p.label) }))
   for (const t of ['a', 'b', 'c', 'd']) a.component(`Test${t.toUpperCase()}`, block(t))
   return a
 }
@@ -85,8 +88,9 @@ function cssVar(el: Element, name: string): string | null {
 }
 const leaf = (blockId: string, extra: Partial<LayoutLeaf> = {}): LayoutLeaf => ({ type: 'leaf', blockId, config: { v: 'main' }, ...extra })
 const tabs = (el: Element) => Array.from(el.querySelectorAll('button')).filter(b => (b.getAttribute('title') ?? '').startsWith('layout.editor.expandBlock:'))
-// The title names the pane label, else the block id (no leaf here has a label).
-const tabBlock = (b: Element) => (b.getAttribute('title') ?? '').replace(/^layout\.editor\.expandBlock:/, '')
+/** Block buttons (`[data-crouton-button]`), by the block id behind their label (the registry name). */
+const blockButtons = (el: Element) => Array.from(el.querySelectorAll('[data-crouton-button]'))
+const buttonBlock = (b: Element) => Object.values(registry).find(r => r.name === b.textContent?.trim())?.id ?? '?'
 const message = (el: Element) => Array.from(el.querySelectorAll('div')).find(d => d.children.length === 0 && (d.textContent ?? '').includes('Every pane is tucked')) ?? null
 
 // --- expected (the editor's view) --------------------------------------------
@@ -103,7 +107,10 @@ function splitsOf(n: LayoutNode | null): LayoutSplit[] {
 }
 function expectedAt(tree: LayoutTree, t: LayoutTier) {
   const r = resolveLayoutAtWidth(prepareTiers(tree), t)
-  return partitionCollapsed(r.root, r.collapsed)
+  const c = new Set(r.collapsed)
+  const b = new Set(r.buttons)
+  const buttonIds = leafNodes(r.root).filter(l => isLeafButton(l, b, c)).map(l => l.blockId)
+  return { ...partitionCollapsed(r.root, r.collapsed), buttonIds }
 }
 
 // --- actual (the server HTML at tier t) ---------------------------------------
@@ -114,7 +121,9 @@ const isVertical = (g: Element) => /display:\s*grid/.test(g.getAttribute('style'
 const shownChildren = (g: Element, t: LayoutTier) => Array.from(g.children).filter(c => c.hasAttribute('data-crouton-pane') && shownAt(c, t))
 const trackCount = (tracks: string) => (tracks.match(/minmax\([^)]*\)|\bauto\b/g) ?? []).length
 
-const sortedIds = (n: LayoutNode) => leafIds(n).sort().join(',')
+/** The blocks drawn as buttons at the tier being checked (no `data-tag` pane of their own). */
+let away: string[] = []
+const sortedIds = (n: LayoutNode) => leafIds(n).filter(id => !away.includes(id)).sort().join(',')
 
 /** Shown panes = the expected visible leaves, each with the expected leaf's config. */
 function checkPanes(el: Element, t: LayoutTier, expLeaves: LayoutLeaf[]) {
@@ -146,7 +155,8 @@ function checkGrow(g: Element, s: LayoutSplit, t: LayoutTier) {
 /** Every expected split's sizes / rows, and one row track per shown child everywhere. */
 function checkSplits(el: Element, t: LayoutTier, visible: LayoutNode | null) {
   const grids = Array.from(el.querySelectorAll('.croutonviewgrid')).filter(g => shownAt(g, t))
-  splitsOf(visible).forEach(s => checkSplit(matchGrid(grids, s, t), s, t))
+  // A split whose every leaf is a button is drawn as buttons only (no grid to match).
+  splitsOf(visible).filter(s => sortedIds(s) !== '').forEach(s => checkSplit(matchGrid(grids, s, t), s, t))
   grids.filter(isVertical).forEach(g => checkTracks(g, t))
 }
 
@@ -156,16 +166,20 @@ function checkSplit(g: Element, s: LayoutSplit, t: LayoutTier) {
   expect(cssVar(g, `--r-${t}`), `--r-${t} of {${sortedIds(s)}}`).toBe(pageRowTracks(s.children, registry))
 }
 
-/** A vertical grid has exactly one row track per shown child. */
+/** A grid child that takes a row: a pane, or a block button drawn in its place (#5687). */
+const isTrackChild = (c: Element) => c.hasAttribute('data-crouton-pane') || c.hasAttribute('data-crouton-button') || c.hasAttribute('data-crouton-button-group')
+/** A vertical grid has exactly one row track per shown child (pane or button). */
 function checkTracks(g: Element, t: LayoutTier) {
-  expect(trackCount(cssVar(g, `--r-${t}`) ?? ''), `tracks @${t}`).toBe(shownChildren(g, t).length)
+  expect(trackCount(cssVar(g, `--r-${t}`) ?? ''), `tracks @${t}`).toBe(Array.from(g.children).filter(c => isTrackChild(c) && shownAt(c, t)).length)
 }
 
-/** T10's check at one tier: panes, configs, tabs, horizontal sizes and vertical row tracks. */
+/** T10's check at one tier: panes, configs, buttons (no tabs), horizontal sizes and vertical row tracks. */
 function checkTier(tree: LayoutTree, el: Element, t: LayoutTier) {
   const exp = expectedAt(tree, t)
-  checkPanes(el, t, exp.visible ? leafNodes(exp.visible) : [])
-  expect(tabs(el).filter(b => shownAt(b, t)).map(tabBlock).sort(), `tabs @${t}`).toEqual(exp.collapsed.map(c => c.blockId).sort())
+  away = exp.buttonIds
+  checkPanes(el, t, exp.visible ? leafNodes(exp.visible).filter(l => !exp.buttonIds.includes(l.blockId)) : [])
+  expect(tabs(el).filter(b => shownAt(b, t)), `tabs @${t}`).toHaveLength(0)
+  expect(blockButtons(el).filter(b => shownAt(b, t)).map(buttonBlock).sort(), `buttons @${t}`).toEqual([...exp.buttonIds].sort())
   checkSplits(el, t, exp.visible)
 }
 function leafNodes(n: LayoutNode): LayoutLeaf[] {
@@ -185,22 +199,15 @@ const T2_TREE: LayoutTree = {
   }],
 }
 
-const RAILS_TREE: LayoutTree = {
+/** `a` a button at 0, `b` a button at 720 (#6004: the published path draws saved folds this way). */
+const BUTTONS_TREE: LayoutTree = {
   renderer: 'panes',
-  root: {
-    type: 'split',
-    direction: 'horizontal',
-    children: [
-      leaf('a', { collapse: { edge: 'right', affordance: 'tab' } }),
-      leaf('b', { collapse: { edge: 'right', affordance: 'tab' } }),
-      leaf('c'),
-    ],
-  },
+  root: { type: 'split', direction: 'horizontal', children: [leaf('a'), leaf('b'), leaf('c')] },
   breakpoints: [
-    { minWidth: 0, collapsed: ['a'] },
-    { minWidth: 480, collapsed: [] },
-    { minWidth: 720, collapsed: ['b'] },
-    { minWidth: 960, collapsed: [] },
+    { minWidth: 0, buttons: ['a'] },
+    { minWidth: 480, buttons: [] },
+    { minWidth: 720, buttons: ['b'] },
+    { minWidth: 960, buttons: [] },
   ],
 }
 
@@ -216,18 +223,18 @@ const T10_TREE: LayoutTree = {
   renderer: 'panes',
   root: nestedMain(),
   breakpoints: [
-    { minWidth: 0, collapsed: ['a'] },
+    { minWidth: 0, buttons: ['a'] },
     // a different shape (an extra leaf) → ignored for sizes
     {
       minWidth: 480,
-      collapsed: [],
+      buttons: [],
       root: { type: 'split', direction: 'horizontal', children: [leaf('a', { defaultSize: 10 }), leaf('d', { defaultSize: 10 }), { type: 'split', direction: 'vertical', defaultSize: 80, children: [leaf('b'), leaf('c')] }] },
     },
-    { minWidth: 720, collapsed: ['b'] },
+    { minWidth: 720, buttons: ['b'] },
     // same shape, new horizontal sizes, an OLDER config on c
     {
       minWidth: 960,
-      collapsed: [],
+      buttons: [],
       root: {
         type: 'split',
         direction: 'horizontal',
@@ -242,12 +249,12 @@ const T10_TREE: LayoutTree = {
 const SINGLE_TREE: LayoutTree = {
   renderer: 'panes',
   root: leaf('a'),
-  breakpoints: [{ minWidth: 0, collapsed: ['a'] }, { minWidth: 480, collapsed: [] }],
+  breakpoints: [{ minWidth: 0, buttons: ['a'] }, { minWidth: 480, buttons: [] }],
 }
 const BOTH_TREE: LayoutTree = {
   renderer: 'panes',
   root: { type: 'split', direction: 'horizontal', children: [leaf('a'), leaf('b')] },
-  breakpoints: [{ minWidth: 720, collapsed: ['a', 'b'] }, { minWidth: 960, collapsed: [] }],
+  breakpoints: [{ minWidth: 720, buttons: ['a', 'b'] }, { minWidth: 960, buttons: [] }],
 }
 
 describe('published layout is drawn by the server at every size (#4866)', () => {
@@ -267,32 +274,14 @@ describe('published layout is drawn by the server at every size (#4866)', () => 
     expect(html.match(/<style/g)).toHaveLength(1)
   })
 
-  it('(T6) rails: each tab hides opposite its pane; a rail hides only where all its tabs hide', async () => {
-    const { el } = await ssr(RAILS_TREE)
-    const paneA = el.querySelector('[data-tag="a"]')!.closest('[data-crouton-pane]')!
-    const paneB = el.querySelector('[data-tag="b"]')!.closest('[data-crouton-pane]')!
-    const tabA = tabs(el).find(b => tabBlock(b) === 'a')!
-    const tabB = tabs(el).find(b => tabBlock(b) === 'b')!
-    expect(tabA && tabB).toBeTruthy()
-    for (const t of ALL_TIERS) {
-      expect(shownAt(paneA, t), `pane a @${t}`).toBe(t !== 0)
-      expect(shownAt(tabA, t), `tab a @${t}`).toBe(t === 0)
-      expect(shownAt(paneB, t), `pane b @${t}`).toBe(t !== 720)
-      expect(shownAt(tabB, t), `tab b @${t}`).toBe(t === 720)
-    }
-    const rail = tabA.parentElement!
-    expect(tabB.parentElement).toBe(rail)
-    expect(ALL_TIERS.filter(t => shownAt(rail, t))).toEqual([0, 720])
-  })
-
   it('(T8) hydrates without a mismatch', async () => {
-    const { html } = await ssr(RAILS_TREE)
+    const { html } = await ssr(BUTTONS_TREE)
     const el = document.createElement('div')
     el.innerHTML = html
     document.body.appendChild(el)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const client = app(RAILS_TREE)
+    const client = app(BUTTONS_TREE)
     const warnings: string[] = []
     client.config.warnHandler = msg => { warnings.push(msg) }
     client.mount(el)
@@ -302,35 +291,34 @@ describe('published layout is drawn by the server at every size (#4866)', () => 
   })
 
   describe('(T10) matches the editor at every size', () => {
-    it('nested split with folds, a same-shape 960 root (older config) and a different-shape 480 root', async () => {
+    it('nested split with buttons, a same-shape 960 root (older config) and a different-shape 480 root', async () => {
       const { el } = await ssr(T10_TREE)
       for (const t of ALL_TIERS) checkTier(T10_TREE, el, t)
       expect(message(el)).toBeNull()
     })
 
-    it('single leaf folded at 0: message + tab at 0, the pane elsewhere', async () => {
+    it('single leaf a button at 0: the button at 0, the pane elsewhere, no message', async () => {
       const { el } = await ssr(SINGLE_TREE)
       for (const t of ALL_TIERS) checkTier(SINGLE_TREE, el, t)
-      const msg = message(el)!
-      const tabA = tabs(el)[0]!
+      expect(message(el)).toBeNull()
+      expect(tabs(el)).toHaveLength(0)
       const pane = el.querySelector('[data-tag="a"]')!
       for (const t of ALL_TIERS) {
-        expect(shownAt(msg, t), `message @${t}`).toBe(t === 0)
-        expect(shownAt(tabA, t), `tab @${t}`).toBe(t === 0)
+        expect(blockButtons(el).filter(b => shownAt(b, t)), `button @${t}`).toHaveLength(t === 0 ? 1 : 0)
         expect(shownAt(pane, t), `pane @${t}`).toBe(t !== 0)
       }
     })
 
-    it('[a, b] both folded at 720: the content wrapper hides there, message + both tabs show', async () => {
+    it('[a, b] both buttons at 720: the content wrapper hides there, both buttons show, no message', async () => {
       const { el } = await ssr(BOTH_TREE)
       for (const t of ALL_TIERS) checkTier(BOTH_TREE, el, t)
-      const msg = message(el)!
-      const wrapper = msg.previousElementSibling!
+      expect(message(el)).toBeNull()
+      expect(tabs(el)).toHaveLength(0)
+      const wrapper = el.querySelector('.croutonviewgrid')!.closest('.h-full.w-full')!
       expect(wrapper.querySelector('.croutonviewgrid')).not.toBeNull()
       for (const t of ALL_TIERS) {
         expect(shownAt(wrapper, t), `content @${t}`).toBe(t !== 720)
-        expect(shownAt(msg, t), `message @${t}`).toBe(t === 720)
-        expect(tabs(el).filter(b => shownAt(b, t))).toHaveLength(t === 720 ? 2 : 0)
+        expect(blockButtons(el).filter(b => shownAt(b, t)).map(buttonBlock).sort(), `buttons @${t}`).toEqual(t === 720 ? ['a', 'b'] : [])
       }
     })
   })

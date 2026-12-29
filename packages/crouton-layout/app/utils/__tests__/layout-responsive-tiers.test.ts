@@ -90,17 +90,17 @@ describe('planLayoutTiers', () => {
     expect(plan.collapsed[720]).toEqual(['b'])
   })
 
-  it('(T4) folds list the base leaf with the tiers it folds at', () => {
+  it('(T4) collapsed lists the folded leaf at the tiers it folds at', () => {
     const tree: LayoutTree = {
       renderer: 'panes',
       root: split([leaf('a'), leaf('b')]),
       breakpoints: [{ minWidth: 0, collapsed: ['b'] }, { minWidth: 720, collapsed: [] }],
     }
     const plan = planLayoutTiers(tree)
-    expect(plan.folds).toHaveLength(1)
-    expect(plan.folds[0]!.leaf).toBe((tree.root as { children: LayoutNode[] }).children[1])
-    expect(plan.folds[0]!.tiers).toEqual([0, 480])
-    expect(plan.folds[0]!.key).toBe('1')
+    expect(plan.root).toBe(tree.root)
+    // Folded at 0 and 480 (480 inherits the 0 checkpoint), not from 720.
+    expect(plan.collapsed[0]).toEqual(['b'])
+    expect(plan.collapsed[480]).toEqual(['b'])
     expect(plan.collapsed[720]).toEqual([])
   })
 })

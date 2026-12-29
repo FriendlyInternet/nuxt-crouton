@@ -6,9 +6,10 @@
  * breakpoint) into the same layout with buttons, without touching the saved data — the
  * buttons are only written with the next real edit.
  *
- * Called by crouton-pages only (render, the full-screen editor's seed, the page editor's
- * box). Not by crouton-core's `sanitizeLayoutTree` or the renderers: the Builder keeps its
- * own hiding in `collapsed`.
+ * Called by crouton-pages (render, the full-screen editor's seed, the page editor's box) and
+ * by `CroutonLayoutResponsiveRenderer` on its published path (#6004, for its plan and its
+ * resolved layout). Not by crouton-core's
+ * `sanitizeLayoutTree`, nor at a given width: the Builder keeps its own hiding in `collapsed`.
  *
  * Pure (no Vue, no DOM).
  */

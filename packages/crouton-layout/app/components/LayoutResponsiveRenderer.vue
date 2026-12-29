@@ -26,12 +26,17 @@
  * (`exactBreakpoints`) changes at its exact widths. The host's one `useElementSize` only
  * unmounts panes the CSS already hides, after mount.
  *
- * PAGE PANEL (#5015): with `tree.foldedOpen === 'page'` and no `width` (published or view
- * mode, never the editor frame), a folded pane opens in the page-level `CroutonPanel`
- * with a `'block'` entry in `useCrouton()`'s stack instead of the in-box drawer. Both
- * open paths (`openAt`, measured; `openFold`, published) go through `showLeaf`. A block
- * button (#5688) always opens over the page on the published path, whatever `foldedOpen`
- * says (`openButton`, provided under `LAYOUT_BUTTON_OPEN_KEY`; null off that path).
+ * FOLDS ARE BUTTONS ON THE PUBLISHED PATH (#6004): the tree is read through
+ * `foldsToButtons` first — for both the band plan and the resolved layout — so a saved fold
+ * is a block button at the same widths. The published path draws no side tabs and no
+ * « Every pane is tucked »; those only appear at a given `width` (the editors' frame, where
+ * the Builder keeps its own hiding in `collapsed`).
+ *
+ * PAGE PANEL (#5015, #5688): on the published path a block button opens in the page-level
+ * `CroutonPanel` with a `'block'` entry in `useCrouton()`'s stack (`openButton`, provided
+ * under `LAYOUT_BUTTON_OPEN_KEY`; null off that path). A full stack falls back to the in-box
+ * drawer. A side tab (`openAt`, given width) always opens the in-box drawer. Both go through
+ * `showLeaf`. `tree.foldedOpen` is still read and saved, but nothing draws from it.
  *
  * LAYOUT GAP (#5851): the outermost layout has `p-(--ui-layout-gap)` once — on the container
  * wrapper (CSS path), or on a wrapper around the measured / in-place renderer (given width) —
@@ -41,11 +46,12 @@
  */
 import { computed, nextTick, onMounted, provide, ref, shallowRef, toRef, useId, watch } from 'vue'
 import { useElementSize, createReusableTemplate } from '@vueuse/core'
-import type { CollapsedPane, PlanFold } from '../utils/layout-responsive'
+import type { CollapsedPane } from '../utils/layout-responsive'
 import type { LayoutCollapseEdge, LayoutLeaf, LayoutNode, LayoutSplit, LayoutTree } from '@fyit/crouton-core/app/types/layout'
 import { DEFAULT_COLLAPSE_RECIPE, isInPlaceCollapse } from '@fyit/crouton-core/app/types/layout'
-import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, isSubtreeCollapsed, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
+import { awayTiers, bandAt, findPlanPath, foldedLeaves, hasButtonAt, hideClasses, hoistedButtons, isSubtreeAway, layoutBandCss, nodeWidthsAt, normalizeCollapseStyle, planLayoutTiers, splitStackAt, stackedButtonCss, widthBandPlan } from '../utils/layout-responsive'
 import { deriveSizing } from '../utils/layout-viability'
+import { foldsToButtons } from '../utils/layout-folds'
 import LayoutBlockButton, { type LayoutBlockButtonItem } from './LayoutBlockButton.vue'
 import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, LAYOUT_PADDED_KEY, readLayoutGap } from '../utils/layout-gap'
 import { collectLayoutStores } from '@fyit/crouton-core/app/utils/layout-stores'
@@ -104,16 +110,21 @@ const hostRef = ref<HTMLElement | null>(null)
 const { width: measured } = useElementSize(hostRef)
 const effectiveWidth = computed(() => (props.width !== undefined ? props.width : measured.value))
 
-const { resolved, visibleRoot, collapsedPanes, variants, activeBreakpoint } = useCroutonLayoutResponsive(
-  toRef(props, 'tree'),
-  effectiveWidth,
-)
-
 // The CSS (published) path — a setup-time constant on purpose: a host never flips a mounted
 // renderer between editor and published mode, and a constant keeps the server and the
 // browser on the same branch (no hydration mismatch).
 const cssPath = !props.interactive && props.width === undefined
-const plan = computed(() => planLayoutTiers(props.tree))
+// The tree as drawn (#6004): on the published path a saved fold is read as a button at the
+// same widths — for the plan AND the resolved layout, so no side tab comes back through
+// `collapsedPanes`. Same object when nothing is folded (e.g. PaneBlock's already-converted tree).
+const drawnTree = computed(() => (cssPath ? foldsToButtons(props.tree) : props.tree))
+
+const { resolved, visibleRoot, collapsedPanes, variants, activeBreakpoint } = useCroutonLayoutResponsive(
+  drawnTree,
+  effectiveWidth,
+)
+
+const plan = computed(() => planLayoutTiers(drawnTree.value))
 // This host's container name (#5576): same on server and client (`useId`), cleaned to
 // letters, digits and `-`; the `cl` prefix makes it start with a letter and never a
 // reserved name (`none`/`and`/`not`/`or`).
@@ -212,15 +223,12 @@ const openPane = shallowRef<CollapsedPane | null>(null)
 // The open leaf's path in the root it came from — used to re-find it when a width change
 // swaps every leaf object (a checkpoint's saved `root` copy, `resolveLayoutAtWidth`).
 let openKey: string | null = null
-// What opened the CSS-path leaf (#5688): a fold tab or a block button — the tier
-// close-watch checks the matching plan list.
+// What opened the CSS-path leaf (#5688): a block button — the tier close-watch checks the
+// plan's buttons. (`'fold'` = a side tab at a given width; the watch ignores it.)
 let openFrom: 'fold' | 'button' | null = null
 const overlayEdge = ref<LayoutCollapseEdge>('right')
 
-// Page mode (#5015): the layout opens its folds over the whole page — never in the editor
-// frame (`width` set), whose full-screen host must keep its own Esc.
 const { t } = useT()
-const pageMode = computed(() => props.tree.foldedOpen === 'page' && props.width === undefined)
 // This renderer's `'block'` entry in the panel stack (#5532: shared with CroutonLayoutBlockPanel).
 const {
   panelId,
@@ -238,11 +246,11 @@ function pathKey(leaf: LayoutLeaf): string | null {
   return p ? p.join('.') : null
 }
 /**
- * The one open step both paths share (measured `openAt`, published `openFold`): point the
- * drawer at `leaf`, then — when `page` (default: page mode; a block button forces it on the
- * published path, #5688) — open (or reuse) the page panel's stack entry.
+ * The one open step both paths share (side tab `openAt`, block button `openButton`): point the
+ * drawer at `leaf`, then — when `page` (a block button on the published path, #5688) — open
+ * (or reuse) the page panel's stack entry. A side tab always opens the in-box drawer.
  */
-function showLeaf(leaf: LayoutLeaf, pane: CollapsedPane, key: string | null, page = pageMode.value) {
+function showLeaf(leaf: LayoutLeaf, pane: CollapsedPane, key: string | null, page = false) {
   overlayEdge.value = pane.recipe.edge ?? 'right'
   openPane.value = pane
   openLeaf.value = leaf
@@ -303,26 +311,6 @@ function panesOnEdge(edge: LayoutCollapseEdge) {
 // One tuck-affordance chip (tab / button / dot), reused in all four edge rails.
 const [DefineTuck, ReuseTuck] = createReusableTemplate<{ pane: CollapsedPane, pick: () => void, extraClass?: string }>()
 
-// --- CSS-path rails (#4866) ---------------------------------------------------
-// Every leaf that folds at SOME band gets a tab, always in the DOM; each tab hides at the
-// bands it isn't folded at. A rail hides only where ALL its tabs hide (intersection).
-function foldPane(fold: PlanFold): CollapsedPane {
-  return { blockId: fold.leaf.blockId, ...(fold.label ? { label: fold.label } : {}), recipe: fold.recipe }
-}
-function tabHideTiers(fold: PlanFold): number[] {
-  return plan.value.tiers.filter(t => !fold.tiers.includes(t))
-}
-function foldsOnEdge(edge: LayoutCollapseEdge) {
-  return plan.value.folds.map((fold, fi) => ({ fold, fi })).filter(e => e.fold.recipe.edge === edge)
-}
-function railHideClass(edge: LayoutCollapseEdge): string {
-  const list = foldsOnEdge(edge)
-  return hideClasses(cqId, plan.value.tiers.filter(t => list.every(e => tabHideTiers(e.fold).includes(t))))
-}
-// Bands at which the WHOLE layout is folded (no parent pane wrapper to hide).
-const wholeFoldedTiers = computed<number[]>(() =>
-  plan.value.tiers.filter(t => isSubtreeCollapsed(plan.value.root, new Set(plan.value.collapsed[t]))),
-)
 // Bands at which the whole layout is away — folded or all buttons (#5687): the content
 // wrapper hides there, and the root's buttons show in one wrapping row instead.
 const rootAwayTiers = computed<number[]>(() => awayTiers(plan.value.root, plan.value))
@@ -339,17 +327,10 @@ const rootButtonItems = computed<LayoutBlockButtonItem[]>(() => rootButtons.valu
 })))
 
 // --- One rail skeleton for both paths ------------------------------------------
-/** One tab in a rail: its pane, what a click does, and (CSS path) its per-tier hide classes. */
+/** One tab in a rail: its pane, what a click does, and extra classes. */
 interface RailEntry { key: string, pane: CollapsedPane, pick: () => void, extraClass: string }
 function railEntries(edge: LayoutCollapseEdge): RailEntry[] {
-  if (cssPath) {
-    return foldsOnEdge(edge).map(({ fold, fi }) => ({
-      key: fold.key,
-      pane: foldPane(fold),
-      pick: () => openFold(fi),
-      extraClass: hideClasses(cqId, tabHideTiers(fold)),
-    }))
-  }
+  // The published path has no folds left (#6004), so this is empty there.
   return panesOnEdge(edge).map(({ pane, i }) => ({ key: `${pane.blockId}-${i}`, pane, pick: () => peek(i), extraClass: '' }))
 }
 const RAIL_CLASS: Record<LayoutCollapseEdge, string> = {
@@ -357,9 +338,6 @@ const RAIL_CLASS: Record<LayoutCollapseEdge, string> = {
   bottom: 'flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-t border-default bg-elevated/50 p-1.5',
   left: 'flex shrink-0 flex-col items-center justify-center gap-1.5 border-r border-default bg-elevated/50 p-1.5',
   right: 'flex shrink-0 flex-col items-center justify-center gap-1.5 border-l border-default bg-elevated/50 p-1.5',
-}
-function railClass(edge: LayoutCollapseEdge): string {
-  return cssPath ? `${RAIL_CLASS[edge]} ${railHideClass(edge)}` : RAIL_CLASS[edge]
 }
 const [DefineRail, ReuseRail] = createReusableTemplate<{ edge: LayoutCollapseEdge }>()
 
@@ -372,10 +350,9 @@ function tuckTitle(pane: CollapsedPane): string {
   return t('layout.editor.expandBlock', { name: pane.label || pane.blockId })
 }
 
-// The "Every pane is tucked" message: CSS path → present when the layout is wholly folded at
-// some tier, hidden at every other tier; measured path → when nothing is visible.
-const showMessage = computed(() => (cssPath ? wholeFoldedTiers.value.length > 0 : !visibleRoot.value))
-const messageClass = computed(() => (cssPath ? hideClasses(cqId, plan.value.tiers.filter(t => !wholeFoldedTiers.value.includes(t))) : ''))
+// The "Every pane is tucked" message: only at a given width, when nothing is visible. The
+// published path has no folds (#6004) — a wholly-away layout shows its buttons instead.
+const showMessage = computed(() => !cssPath && !visibleRoot.value)
 
 // Store scope (#3650): reuse one above, else provide our own from the whole tree (so the
 // tree's `sources` options apply) — the `CroutonLayoutRenderer` below then finds it, and
@@ -425,14 +402,6 @@ watch([foldedLeafList, () => resolved.value.root], ([list]) => {
   openPane.value = collapsedPanes.value[i] ?? openPane.value
 })
 
-// CSS path (#4772 Do 4): a tab opens its `PlanFold.leaf` (by reference — `plan.root` is the
-// tree's own root); the drawer closes once the measured tier no longer folds it.
-function openFold(fi: number) {
-  const f = plan.value.folds[fi]
-  if (!f) return
-  openFrom = 'fold'
-  showLeaf(f.leaf, foldPane(f), f.key)
-}
 // A block button (#5688): open its leaf (the plan's own object) over the page, from the
 // right, titled with the registry name (no `label` → `blockName`).
 function openButton(leaf: LayoutLeaf) {
@@ -446,15 +415,10 @@ function openButton(leaf: LayoutLeaf) {
 }
 provide(LAYOUT_BUTTON_OPEN_KEY, computed(() => (cssPath ? openButton : null)))
 watch([currentTier, plan], ([t, p]) => {
-  if (!cssPath || !openLeaf.value || t == null) return
-  if (openFrom === 'button') {
-    // Stays open while the band still shows it as a button; closes once drawn or folded.
-    const b = p.buttons.find(x => x.leaf === openLeaf.value)
-    if (!b || !b.tiers.includes(t)) close()
-    return
-  }
-  const f = p.folds.find(x => x.leaf === openLeaf.value)
-  if (!f || !f.tiers.includes(t)) close()
+  if (!cssPath || !openLeaf.value || t == null || openFrom !== 'button') return
+  // Stays open while the band still shows it as a button; closes once drawn.
+  const b = p.buttons.find(x => x.leaf === openLeaf.value)
+  if (!b || !b.tiers.includes(t)) close()
 })
 
 // Provide the in-place collapse context to the recursive renderer — only when an
@@ -509,7 +473,7 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
   >
     <!-- published path (#5576): this layout's band rules — numbers + id only -->
     <component :is="'style'" v-if="cssPath">{{ bandCss }}</component>
-    <!-- one tuck affordance, reused in every rail (measured + CSS paths) -->
+    <!-- one tuck affordance, reused in every rail (given width only, #6004) -->
     <DefineTuck v-slot="{ pane, pick, extraClass }">
       <UButton
         type="button"
@@ -527,9 +491,9 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
       </UButton>
     </DefineTuck>
 
-    <!-- one edge rail, shared by both paths (`railEntries` picks the tabs) -->
+    <!-- one edge rail (`railEntries` picks the tabs; none on the published path) -->
     <DefineRail v-slot="{ edge }">
-      <div v-if="railEntries(edge).length" :class="railClass(edge)">
+      <div v-if="railEntries(edge).length" :class="RAIL_CLASS[edge]">
         <ReuseTuck v-for="entry in railEntries(edge)" :key="entry.key" :pane="entry.pane" :pick="entry.pick" :extra-class="entry.extraClass" />
       </div>
     </DefineRail>
@@ -555,10 +519,9 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
     <!-- gutter-tabs (default), generalised to PER-EDGE rails (#852): each collapsed pane leaves
          to the edge its recipe names, as its chosen affordance (tab / button / dot). The rails
          reserve space so the visible content reflows inside them.
-         PUBLISHED / CSS path (#4866): the same skeleton, but every band is drawn at once,
-         switched by the id-scoped classes of this host's band style tag (#5576). Rails come
-         from the plan's folds — each tab hides at the bands it isn't folded; a rail hides only
-         where all its tabs do. -->
+         PUBLISHED / CSS path (#4866): every band is drawn at once, switched by the id-scoped
+         classes of this host's band style tag (#5576). Its folds are read as block buttons
+         (#6004, `foldsToButtons`), so it draws no rails and no « Every pane is tucked ». -->
     <template v-else>
       <div class="flex h-full w-full flex-col">
         <ReuseRail edge="top" />
@@ -567,8 +530,8 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
           <ReuseRail edge="left" />
 
           <div class="min-w-0 flex-1">
-            <!-- CSS path: the whole plan root; folded panes hide per tier inside it. When the
-                 WHOLE layout is folded at a tier, this wrapper hides there (the renderer's grid
+            <!-- CSS path: the whole plan root; buttons show per tier inside it. When the
+                 WHOLE layout is away at a tier, this wrapper hides there (the renderer's grid
                  root has an inline `display`, which would beat a hide class on it). -->
             <div
               v-if="cssPath"
@@ -613,7 +576,6 @@ defineExpose({ activeBreakpoint, collapseStyle, openLeaf, currentTier })
             <div
               v-if="showMessage"
               class="grid h-full w-full place-items-center p-6 text-center text-sm text-muted"
-              :class="messageClass"
             >
               Every pane is tucked — tap one on an edge to bring it back.
             </div>
