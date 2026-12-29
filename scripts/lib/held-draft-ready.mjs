@@ -1,18 +1,21 @@
 // held-draft-ready.mjs — the one "Ready for your ok" note on a draft held for visual sign-off (#4164).
 //
-// The build review skips a draft PR (scripts/build-review-pick.mjs). A pipeline draft held for visual
-// sign-off (`<!-- deploy-preview: full-watch -->` in its body) used to get only a log line once its
-// CI Gate went green and its screenshot was posted, so the owner was never told it was ready.
-// This decides whether to post ONE note per head commit, and posts it. It is checked both when CI
-// finishes (build-review.yml) and when the screenshot job ends (preview-screenshot.yml, #5944), so
-// the order in which the two land does not matter.
+// A pipeline draft held for visual sign-off (`<!-- deploy-preview: full-watch -->` in its body) is read
+// by the build review BEFORE the owner is asked (scripts/build-review-pick.mjs, #6003). This decides
+// whether to post ONE note per head commit, and posts it: only when CI Gate is green, the screenshot is
+// posted AND the build review said go on that commit (#6003 — asked earlier, a later no-go voided his
+// `ok` and he had to type it twice). His `ok` then merges it. It is checked when the go is posted and
+// when a review is skipped as already done (build-review.yml), and when the screenshot job ends
+// (preview-screenshot.yml, #5944), so the order in which they land does not matter.
 //
 //   node scripts/lib/held-draft-ready.mjs post <pr>
 //     reads GH_TOKEN + GITHUB_REPOSITORY; posts the note when every condition holds, then removes a
 //     duplicate if another job posted at the same time. Always exits 0 — it must never fail a step.
 import { fileURLToPath } from 'node:url'
 import { hasCaptureEvidence } from './review-captures.mjs'
-import { okAsk } from './ok-ask.mjs'
+import { okAsk, mergeEffect } from './ok-ask.mjs'
+import { reviewState } from './build-review-state.mjs'
+import { PIPELINE_BOTS } from './pipeline-author.mjs'
 import { fetchAllPages } from './gh-paginate.mjs'
 import { waitingFetch } from './github-fetch.mjs'
 
@@ -21,16 +24,20 @@ export const FULL_WATCH = '<!-- deploy-preview: full-watch -->'
 
 export const readyMarker = (sha) => `<!-- held-draft-ready:${sha} -->`
 
-/** PURE. The note, or null when it must not (or need not) be posted. */
-export function draftReadyNote({ isDraft, body, ciGate, hasCapture, sha, comments = [] } = {}) {
+/** PURE. Did our build reviewer say go on this commit (newest verdict wins)? #6003 */
+const hasGo = (comments, sha) => reviewState({ comments: comments || [], headSha: sha, bots: PIPELINE_BOTS }).kind === 'other'
+
+/** PURE. The note, or null when it must not (or need not) be posted. `base` names where `ok` merges (#6003). */
+export function draftReadyNote({ isDraft, body, ciGate, hasCapture, sha, comments = [], base = '' } = {}) {
   if (isDraft !== true) return null
   if (!String(body || '').includes(FULL_WATCH)) return null
   if (ciGate !== 'success') return null
   if (!hasCapture) return null
   if (!sha) return null
+  if (!hasGo(comments, sha)) return null
   const marker = readyMarker(sha)
   if ((comments || []).some((c) => String(c?.body || '').includes(marker))) return null
-  return `<!-- pipeline-note -->\n${marker}\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review_\n\n👀 **Ready for your ok** — checks are green and the screenshots are in. ${okAsk('releases the draft PR (does not merge)', { notOk: '…' })}.`
+  return `<!-- pipeline-note -->\n${marker}\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _build review_\n\n👀 **Ready for your ok** — checks are green, the screenshots are in and the build review found nothing wrong. ${okAsk(mergeEffect(base), { notOk: '…' })}.`
 }
 
 /** PURE. Composes draftReadyNote from the gh shapes; only for a pipeline `work-<N>` head. */
@@ -43,12 +50,13 @@ export function noteForPr({ pr, comments = [], ciGate } = {}) {
     hasCapture: hasCaptureEvidence(comments),
     sha: pr?.headRefOid,
     comments,
+    base: pr?.baseRefName,
   })
 }
 
 /** PURE. The REST pull-request object in the gh `pr view --json` names noteForPr reads. */
 export function prFromRest(j) {
-  return { isDraft: j?.draft, body: j?.body, headRefName: j?.head?.ref, headRefOid: j?.head?.sha }
+  return { isDraft: j?.draft, body: j?.body, headRefName: j?.head?.ref, headRefOid: j?.head?.sha, baseRefName: j?.base?.ref }
 }
 
 /** PURE. 'success' when a CI Gate check run concluded success, else 'missing'. */
@@ -85,6 +93,7 @@ function skipReason({ pr, comments, ciGate }) {
   if (ciGate !== 'success') return 'CI Gate not green'
   if (!hasCaptureEvidence(comments)) return 'no picture yet'
   if (!pr.headRefOid) return 'no head commit'
+  if (!hasGo(comments, pr.headRefOid)) return 'no build review go on this commit yet'
   return 'note already there'
 }
 

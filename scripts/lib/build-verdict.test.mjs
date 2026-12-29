@@ -701,3 +701,53 @@ test('#5976 T8: the CLI reads the PR head with git show, so a real move gets a g
   assert.equal(out.verdict, 'go')
   assert.doesNotMatch(cli(['render', d, tk, v, '1', 'm']), /copied, original left behind/)
 })
+
+// covers: T9 (#6003) — on a draft held for the owner's look a go asks no `ok`: the ready note asks it later.
+const READY_NEXT = '**Next:** you get "Ready for your ok" here once the picture is in.'
+test('T9 (#6003): render --pr-json {isDraft:true} → the go points at the ready note, no ok ask, no "Next: none"', (t) => {
+  const f = tmp(t)
+  const diff = f('d.patch', cleanDiff); const tk = f('t.md', TICKET)
+  const go = f('go.md', verdict('go', {}))
+  const draft = f('draft.json', JSON.stringify({ isDraft: true, labels: [], baseRefName: 'main', headRefName: 'work-1' }))
+  const r = cliRun(['render', diff, tk, go, '1', 'm', '', '--base', 'main', '--pr-json', draft, '--needs-ok'])
+  assert.equal(r.code, 0, r.err)
+  assert.ok(r.out.includes(READY_NEXT), r.out)
+  assert.doesNotMatch(r.out, /Reply `ok`/)
+  assert.ok(!r.out.includes('**Next:** none.'))
+})
+
+// covers: T9 (#6003)
+test('T9 (#6003): a ready PR, no --pr-json, or a missing/unreadable file → today\'s go text', (t) => {
+  const f = tmp(t)
+  const diff = f('d.patch', cleanDiff); const tk = f('t.md', TICKET)
+  const go = f('go.md', verdict('go', {}))
+  const ready = f('ready.json', JSON.stringify({ isDraft: false }))
+  const junk = f('junk.json', '{not json')
+  const today = '**Next:** Reply `ok` → merges into main.'
+  for (const extra of [['--pr-json', ready], [], ['--pr-json', f('missing.json')], ['--pr-json', junk]]) {
+    const r = cliRun(['render', diff, tk, go, '1', 'm', '', '--base', 'main', ...extra, '--needs-ok'])
+    assert.equal(r.code, 0, r.err)
+    assert.ok(r.out.includes(today), `${extra.join(' ')}: ${r.out}`)
+    assert.ok(!r.out.includes(READY_NEXT))
+  }
+  // without --needs-ok a ready PR still says "Next: none."
+  assert.ok(cliRun(['render', diff, tk, go, '1', 'm', '', '--pr-json', ready]).out.includes('**Next:** none.'))
+})
+
+// covers: T9 (#6003)
+test('T9 (#6003): a no-go or a question on a draft keeps its text', (t) => {
+  const f = tmp(t)
+  const diff = f('d.patch', cleanDiff); const tk = f('t.md', TICKET)
+  const draft = f('draft.json', JSON.stringify({ isDraft: true }))
+  const nogoV = f('nogo.md', verdict('no-go', { 4: 'FAIL — extra file' }))
+  const ownerV = f('owner.md', verdict('needs-owner', {}))
+  for (const v of [nogoV, ownerV]) {
+    const plain = cliRun(['render', diff, tk, v, '1', 'm', '', '--base', 'main'])
+    const onDraft = cliRun(['render', diff, tk, v, '1', 'm', '', '--base', 'main', '--pr-json', draft])
+    assert.equal(onDraft.code, 0, onDraft.err)
+    assert.equal(onDraft.out, plain.out)
+    assert.ok(!onDraft.out.includes(READY_NEXT))
+  }
+  const d = decide(cleanDiff, TICKET, verdict('go', {}))
+  assert.ok(renderComment(d, { needsOk: true, draft: true, base: 'main' }).includes(READY_NEXT))
+})

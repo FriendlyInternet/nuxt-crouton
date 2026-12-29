@@ -82,6 +82,29 @@ test('(j) mayNeedReview: young green gate → true; pending gate, draft or non-b
   assert.equal(mayNeedReview({ pr: pr({ author: { login: 'pmcp' } }), checks: gate() }), false)
 })
 
+// covers: T3 (#6003) — a draft held for the owner's look is a forgotten-review candidate too
+test('T3: a held draft, CI Gate green 20 min, no review → needs review; an unmarked draft → no', async () => {
+  const { FULL_WATCH } = await import('./lib/held-draft-ready.mjs')
+  const g = gate({ completed_at: '2026-11-02T11:40:00Z' })
+  assert.equal(run({ pr: pr({ isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}` }), checks: g }), true)
+  assert.equal(mayNeedReview({ pr: pr({ isDraft: true, body: FULL_WATCH }), checks: g }), true)
+  assert.equal(run({ pr: pr({ isDraft: true, body: 'Held for your sign-off' }), checks: g }), false)
+  assert.equal(run({ pr: pr({ isDraft: true }), checks: g }), false)
+})
+
+// covers: T3 (#6003) — the sweep step lets isPipelinePr decide about drafts, so it must pass the body
+test('T3: automerge-epic-subpr.yml sweep — isWork no longer drops drafts, pr carries body', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = readFileSync(new URL('../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')
+  const isWork = wf.split('\n').find((l) => l.includes('const isWork = x =>'))
+  assert.ok(isWork, 'isWork present')
+  assert.doesNotMatch(isWork, /draft/)
+  const prLine = wf.split('\n').find((l) => /const pr = \{ headRefName: p\.head\.ref/.test(l))
+  assert.ok(prLine, 'pr object present')
+  assert.match(prLine, /body: p\.body/)
+  assert.match(prLine, /isDraft: p\.draft/)
+})
+
 test('(no-fallback) workflow sweep step fails when the helper import fails', async () => {
   const { readFileSync } = await import('node:fs')
   const wf = readFileSync(new URL('../.github/workflows/automerge-epic-subpr.yml', import.meta.url), 'utf8')

@@ -147,9 +147,12 @@ test('checks-held note, test card, visual draft notes, epic→main PR and red pi
   const held = decideSignoff({ uiTouched: 1, planText: '### Fix\n👁 What to look at: velo /dashboard/test1 — you should see the card', previewApps: ['velo'] })
   assert.equal(held.hold, true)
   assert.equal(count(held.note), 1)
-  assert.match(held.note, /Reply `ok` → releases the draft PR \(does not merge\)/)
-  const ready = draftReadyNote({ isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}`, ciGate: 'success', hasCapture: true, sha: 'a'.repeat(40), comments: [] })
+  // #6003: the owner is asked once the build review said go; his ok then merges it.
+  assert.match(held.note, /asked for your ok once the checks are green and the build review said go; Reply `ok` → merges it once the checks and the review are green/)
+  const goOnSha = { user: { login: 'nuxt-harness[bot]', type: 'Bot' }, created_at: '2026-12-28T07:00:00Z', body: `<!-- build-review-sha:${'a'.repeat(40)} -->\n<!-- build-review-verdict:go -->` }
+  const ready = draftReadyNote({ isDraft: true, body: `Held for your sign-off\n${FULL_WATCH}`, ciGate: 'success', hasCapture: true, sha: 'a'.repeat(40), comments: [goOnSha], base: 'main' })
   assert.equal(count(ready), 1)
+  assert.match(ready, /Reply `ok` → merges into main/)
   assert.equal(count(signoffPingBody({ epicNumber: 3, owner: 'o', title: 'T' })), 1)
   const pr = buildEpicMainPr({ epicNumber: 7, epicBranch: 'epic/7-x', epicTitle: 'Epic: Thing', subIssues: [{ number: 1, title: 'a' }], carry: { packagesPrs: [], approved: [], unapproved: [], line: null }, declared: [], owner: 'pmcp' })
   assert.equal(count(pr.body), 1)

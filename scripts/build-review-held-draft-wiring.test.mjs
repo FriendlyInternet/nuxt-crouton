@@ -14,23 +14,47 @@ const skipBranch = () => {
   return wf.slice(from, to)
 }
 
-test('T2: the skip branch checks a work-<N> draft with no INPUT_PR guard (CI Gate is read by the script, #5944)', () => {
+// #6003 replaces the #4164/#5944 skip-branch cases: a held draft is now reviewed, so the note waits for the go.
+// covers: T8 (#6003)
+test('T8 (#6003): the skip branch no longer posts the ready note (nor the old inline shell)', () => {
   const s = skipBranch()
-  assert.match(s, /\[ "\$\{REF#work-\}" != "\$REF" \] && \[ "\$\(echo "\$J" \| jq -r \.isDraft\)" = true \]/)
-  assert.doesNotMatch(s, /INPUT_PR/)
-})
-
-test('T2: the skip branch runs held-draft-ready.mjs post with a warning fallback', () => {
-  const s = skipBranch()
-  assert.match(s, /node scripts\/lib\/held-draft-ready\.mjs post "\$PR" \|\| echo "::warning::/, 'the call cannot trip set -e')
-})
-
-// covers: T6
-test('T6: the old inline shell (check-runs, slurp, gh pr comment) is gone from the skip branch', () => {
-  const s = skipBranch()
-  assert.match(s, /node scripts\/lib\/held-draft-ready\.mjs post "\$PR" \|\| echo "::warning::/)
+  assert.doesNotMatch(s, /held-draft-ready/)
   assert.doesNotMatch(s, /gh api --paginate --slurp/)
   assert.doesNotMatch(s, /gh pr comment "\$PR" --body "\$NOTE"/)
+})
+
+// covers: T8 (#6003)
+test('T8 (#6003): the pick step reads the body, so build-review-pick.mjs can see the full-watch marker', () => {
+  const from = wf.indexOf('- name: Pick the PR to review')
+  const step = wf.slice(from, wf.indexOf('- name:', from + 10))
+  assert.match(step, /J="\$\(gh pr view "\$PR" --json [^\n)]*\bbody\b/)
+  assert.match(step, /echo "\$J" \| node scripts\/build-review-pick\.mjs/)
+})
+
+// covers: T8 (#6003)
+test('T8 (#6003): the "already reviewed" branch checks the note for a draft, with a warning fallback', () => {
+  const line = wf.split('\n').find((l) => l.includes('already reviewed ($DEDUP) — skip'))
+  assert.ok(line, 'already-reviewed line present')
+  assert.match(line, /\[ "\$\(echo "\$J" \| jq -r \.isDraft\)" = true \] && \{ node scripts\/lib\/held-draft-ready\.mjs post "\$PR" \|\| echo "::warning::/)
+  assert.match(line, /skip=true/)
+})
+
+// covers: T8 (#6003)
+test('T8 (#6003): a step after "Post the verdict" posts the note from the trusted copy once a verdict posted', () => {
+  const post = wf.indexOf('- name: Post the verdict')
+  const from = wf.indexOf('- name: Ready-for-your-ok note', post)
+  assert.ok(from > post, 'note step comes after Post the verdict')
+  const step = wf.slice(from, wf.indexOf('- name:', from + 10))
+  assert.match(step, /if: \$\{\{ !cancelled\(\) && steps\.post\.outputs\.posted == '1' \}\}/)
+  assert.match(step, /continue-on-error: true # why:/)
+  assert.match(step, /GH_TOKEN: \$\{\{ steps\.app-token\.outputs\.token \}\}/)
+  assert.match(step, /node "\$RUNNER_TEMP\/trusted\/scripts\/lib\/held-draft-ready\.mjs" post "\$PR" \|\| echo "::warning::/)
+})
+
+// covers: T9 (#6003)
+test('T9 (#6003): the go reads isDraft and render gets --pr-json', () => {
+  assert.match(wf, /gh pr view "\$PR" --json labels,baseRefName,headRefName,isDraft > "\$D\/nok-pr\.json"/)
+  assert.match(wf, /build-verdict\.mjs" render [^\n]*--pr-json "\$D\/nok-pr\.json"/)
 })
 
 test('T2: the verdict step computes needsOwnerOk from the trusted copy and passes --needs-ok', () => {

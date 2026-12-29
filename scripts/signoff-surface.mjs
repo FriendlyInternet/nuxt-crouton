@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url'
 import { computeMatrix, loadApps } from './deploy-detect.mjs'
 import { okAsk } from './lib/ok-ask.mjs'
 
-const RELEASE_ASK = okAsk('releases the draft PR (does not merge)', { notOk: 'what is wrong' })
+// #6003: the build review reads a held draft first; the owner is asked once it said go, and his `ok` merges it.
+const RELEASE_ASK = `You are asked for your ok once the checks are green and the build review said go; ${okAsk('merges it once the checks and the review are green', { notOk: 'what is wrong' })}`
 
 const LINE = /^[ \t>*-]*👁\s*\*{0,2}What to look at:?\*{0,2}:?\s*(.+)$/mu
 const STATUS = 'https://status.pmcp.dev/api/status/login'

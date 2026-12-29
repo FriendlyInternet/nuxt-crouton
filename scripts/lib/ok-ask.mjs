@@ -12,6 +12,13 @@ export function okAsk(effect, { notOk } = {}) {
   return `Reply \`ok\` → ${effect}${tail}`
 }
 
+/**
+ * What an `ok` that merges does, by the PR's base branch (#6003: moved here from build-verdict.mjs so the
+ * build review's go and the held draft's ready note word it the same way).
+ * @param {string} [base] — the PR's base branch ('' → just "merges")
+ */
+export const mergeEffect = (base) => base === 'main' ? 'merges into main' : base ? 'merges into the epic branch' : 'merges'
+
 // A hand-written ask: "reply `ok`" / "reply **`lgtm`**" / "Reply \`approve\`", backticks optionally escaped (as in source).
 export const HAND_ASK_RE = /\breply \*{0,2}\\?`(?:ok|lgtm|approve)\\?`/i
 

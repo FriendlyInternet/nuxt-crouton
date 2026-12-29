@@ -1254,7 +1254,7 @@ jobs:
             DRAFT_FLAG="$(sed -n 's/^DRAFT=//p' <<<"$DV")"; HOLD_NOTE="$(sed -n 's/^NOTE_B64=//p' <<<"$DV" | base64 -d 2>/dev/null)${HOLD_NOTE}"
             # #3411: say WHICH files lack a test on the ticket too, not just in the run record.
             if [ "$TESTS_MISSING" = "1" ]; then
-              gh issue comment "$ISSUE" --body "$(printf '<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _tests gate (#3411)_\n\n🧪 **Drafted: no test for** `%s`. Build review skips drafts, so it will not run until a test is added (comment on the PR asking for one) or the PR is marked ready by hand.' "${PKG_LOGIC_FILES//,/\`, \`}")" || true
+              gh issue comment "$ISSUE" --body "$(printf '<!-- pipeline-note -->\n> 🤖 **pi.dev harness** · agent pipeline (CI) · _tests gate (#3411)_\n\n🧪 **Drafted: no test for** `%s`. Build review skips drafts that are not held for a look, so it will not run until a test is added (comment on the PR asking for one) or the PR is marked ready by hand.' "${PKG_LOGIC_FILES//,/\`, \`}")" || true  # why: the ticket note is extra information; a failed post must not stop the PR from opening (#3411)
             fi
             # #2054: a UI-held draft is invisible everywhere except the PR's draft flag —
             # the board, the epic digest, and the issue-side `resume-on-comment.yml` route
@@ -1351,7 +1351,7 @@ jobs:
               # Name the missing test in the run record, or the draft state is unexplained (#1885).
               [ "$TESTS_MISSING" = "1" ] && {
                 echo
-                echo "🧪 **Drafted: no test for** \`${PKG_LOGIC_FILES//,/\`, \`}\`. Build review skips drafts, so it won't run until a test is added (comment on this PR asking for one) or you mark the PR ready by hand."
+                echo "🧪 **Drafted: no test for** \`${PKG_LOGIC_FILES//,/\`, \`}\`. Build review skips drafts that are not held for a look, so it won't run until a test is added (comment on this PR asking for one) or you mark the PR ready by hand."
               }
               # #2057 — make a missing capture LOUD in the one comment a reviewer actually
               # reads, not just a line in the PR body nobody re-checks after the first read.

@@ -38,6 +38,8 @@
  *   (both modes take an optional `--outside <outside.json>` and `--errors-file <path>` anywhere in argv;
  *    `--errors-file` gets the parser's reasons when the verdict is malformed, #5185)
  *   node scripts/lib/build-verdict.mjs render <diff-file> <ticket-file> <verdict-file> <round> <model>
+ *   (render also takes `--pr-json <file>`: `gh pr view --json isDraft` of the PR; on a draft a go asks no `ok` —
+ *    the held draft's "Ready for your ok" note asks it once the picture is in, #6003. Missing/unreadable → not a draft)
  *   node scripts/lib/build-verdict.mjs stop-line <log-file> [pi-outcome]   → " — it stopped at: `<line>`" (#3696; 'skipped' → the reviewer never started, #5543)
  *   node scripts/lib/build-verdict.mjs malformed <verdict-file> <errors-file> <details-out> → job-log block + <details> file (#5185)
  *   exit 1 when the verdict is malformed (the workflow then fails loudly instead of approving).
@@ -47,7 +49,7 @@ import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { OUTSIDE_REVIEW_WAIT_MIN } from './outside-review.mjs'
-import { okAsk } from './ok-ask.mjs'
+import { okAsk, mergeEffect } from './ok-ask.mjs'
 import { askParts, cleanAsk, missingAskWarning, statedAsk, withAskLine } from './owner-ask.mjs'
 
 export const REVIEW_MARKER = '<!-- build-review:v1 -->'
@@ -308,8 +310,10 @@ export function outsideLine(o = NO_OUTSIDE) {
 /** PURE. The typed-brief comment (plain language, depth collapsed). */
 // #4164: `needsOk` — the PR still needs the owner's `ok` to merge (needsOwnerOk), so a `go` says so instead of "Next: none".
 // #5073: `base` — the PR's base branch, so the one ask line names where an `ok` merges it ('' → just "merges").
-export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk = false, base = '' } = {}) {
-  const effect = base === 'main' ? 'merges into main' : base ? 'merges into the epic branch' : 'merges'
+// #6003: `draft` — the PR is still a draft (held for the owner's look): a go asks no `ok` and says the ready note follows.
+export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk = false, base = '', draft = false } = {}) {
+  const effect = mergeEffect(base)
+  const ok = needsOk && !draft
   const asIs = `**Needs:** answer — ${okAsk(`${effect} as is`)}, or reply with how this should change.`
   const final = d.verdict === 'no-go' && round >= MAX_ROUNDS
   const o = d.outside || NO_OUTSIDE
@@ -319,9 +323,9 @@ export function renderComment(d, { round = 1, model = '', okAgain = '', needsOk 
     ...(answered.length ? ['', 'Outside review answers:', ...answered] : []),
   ].join('\n')
   const reasons = d.failed.map((id) => `- ${ITEMS.find((r) => r.id === id).name.split(' (')[0]}: ${d.items[id].evidence}`).join('\n')
-  const ask = askParts(d.ask, { asks: asksOwner(d, { round, needsOk }), hiddenAnyway: d.verdict === 'go' })
+  const ask = askParts(d.ask, { asks: asksOwner(d, { round, needsOk: ok }), hiddenAnyway: d.verdict === 'go' })
   const head = withAskLine({
-    go: '✅ **Build checked against its ticket** — nothing wrong found, safe to merge.\n**Next:** ' + (needsOk ? `${okAsk(effect)}.` : 'none.'),
+    go: '✅ **Build checked against its ticket** — nothing wrong found, safe to merge.\n**Next:** ' + (draft ? 'you get "Ready for your ok" here once the picture is in.' : ok ? `${okAsk(effect)}.` : 'none.'),
     'no-go': final
       ? `🔴 **Build rejected twice** — ${d.failed.length} problem(s) remain. Held for you.\n${asIs}${okAgain ? `\n${okAgain}` : ''}`
       : `🔴 **Build sent back** (round ${round} of ${MAX_ROUNDS}) — ${d.failed.length} problem(s) found.\n**Worker:** fix these, then push again:\n${reasons}`,
@@ -395,6 +399,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const needsOk = ni >= 0 && Boolean(args.splice(ni, 1).length)
   const bi = args.indexOf('--base')
   const base = bi >= 0 ? (args.splice(bi, 2)[1] || '') : ''
+  const pi = args.indexOf('--pr-json')
+  const prJsonFile = pi >= 0 ? (args.splice(pi, 2)[1] || '') : ''
+  let draft = false
+  if (prJsonFile) { try { draft = JSON.parse(readFileSync(prJsonFile, 'utf8'))?.isDraft === true } catch { draft = false } }
   const ei = args.indexOf('--errors-file')
   const errorsFile = ei >= 0 ? (args.splice(ei, 2)[1] || '') : ''
   const writeErrors = (text) => { if (errorsFile) { try { writeFileSync(errorsFile, text) } catch (e) { console.error(e.message) } } }
@@ -415,9 +423,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   catch (e) { console.error(e.message); writeErrors(e.message); process.exit(1) }
   if (!d.ok) { console.error(d.errors.join('\n')); writeErrors(d.errors.join('\n')) }
   if (render && d.ok) {
-    const w = missingAskWarning(asksOwner(d, { round: Number(round) || 1, needsOk }), cleanAsk(d.ask))
+    const w = missingAskWarning(asksOwner(d, { round: Number(round) || 1, needsOk: needsOk && !draft }), cleanAsk(d.ask))
     if (w) console.error(w)
   }
-  console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '', okAgain: okAgain || '', needsOk, base }) : JSON.stringify(d))
+  console.log(render && d.ok ? renderComment(d, { round: Number(round) || 1, model: model || '', okAgain: okAgain || '', needsOk, base, draft }) : JSON.stringify(d))
   process.exit(d.ok ? 0 : 1)
 }

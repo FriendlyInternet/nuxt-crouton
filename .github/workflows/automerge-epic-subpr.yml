@@ -487,11 +487,11 @@ jobs:
             let lastFullSweepAt
             try { lastFullSweepAt = fs.readFileSync(stampFile, 'utf8').trim() || undefined } catch { lastFullSweepAt = undefined }
             const scope = sweepScope({ eventName: context.eventName, inputsPr: context.payload.inputs?.pr, candidates: process.env.CANDIDATES, lastFullSweepAt })
-            const isWork = x => !x.draft && /^work-\d+$/.test(x.head.ref)
+            const isWork = x => /^work-\d+$/.test(x.head.ref)
             const checkOne = async (p) => {
               const sha = p.head.sha
               const checks = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 })
-              const pr = { headRefName: p.head.ref, baseRefName: p.base.ref, headRefOid: sha, state: 'OPEN', isDraft: p.draft, author: { login: p.user.login } }
+              const pr = { headRefName: p.head.ref, baseRefName: p.base.ref, headRefOid: sha, state: 'OPEN', isDraft: p.draft, author: { login: p.user.login }, body: p.body }
               // Cheap early exit: no comment read unless the gate is green (#5002: an ok-released PR skips the 15-minute wait).
               // mayNeedReview: fallback while main's scripts don't have it yet (the job checks out the default branch); remove once on main
               if (typeof mayNeedReview === 'function' ? !mayNeedReview({ pr, checks }) : !needsReview({ pr, checks, comments: [] })) return

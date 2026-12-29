@@ -109,7 +109,7 @@ jobs:
           if [ -n "$INPUT_PR" ]; then PR="$INPUT_PR"
           else PR="$(gh pr list --repo "${{ github.repository }}" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')"; fi
           if [ -z "$PR" ]; then echo "no open PR for $HEAD_BRANCH — nothing to review"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          J="$(gh pr view "$PR" --json number,headRefName,headRefOid,baseRefName,isDraft,author,labels,state)"
+          J="$(gh pr view "$PR" --json number,headRefName,headRefOid,baseRefName,isDraft,author,labels,state,body)"
           echo "$J"
           REF="$(echo "$J" | jq -r .headRefName)"; BASE="$(echo "$J" | jq -r .baseRefName)"
           SHA="$(echo "$J" | jq -r .headRefOid)"
@@ -117,9 +117,6 @@ jobs:
           if ! echo "$J" | node scripts/build-review-pick.mjs; then
             echo "not a ready pipeline PR — skip"
             case "$REF" in work-*) echo "::notice::build review skipped #$PR (base $BASE): not a ready pipeline PR (draft, closed, non-bot author or unexpected base)"; echo "build review skipped #$PR (base \`$BASE\`): not a ready pipeline PR" >> "$GITHUB_STEP_SUMMARY";; esac
-            # #4164: a green full-watch draft with its screenshot gets one "Ready for your ok" note (held-draft-ready.mjs puts the pipeline-note marker first). Never fails the step.
-            # #5944: the screenshot job runs the same command, so a picture that lands after CI Gate still gets its note.
-            if [ "${REF#work-}" != "$REF" ] && [ "$(echo "$J" | jq -r .isDraft)" = true ]; then node scripts/lib/held-draft-ready.mjs post "$PR" || echo "::warning::held-draft-ready check on #$PR failed"; fi
             echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # CI Gate must have reported success for this exact head.
@@ -136,7 +133,8 @@ jobs:
             [ -n "$BODY_KEY" ] && DEDUP="<!-- build-review-body:$SHA:$BODY_KEY -->"
           elif [ "$INPUT_REASON" = "outside" ]; then DEDUP="<!-- build-review-outside:$SHA -->"; fi
           if gh api --paginate "repos/${{ github.repository }}/issues/$PR/comments?per_page=100" --jq '.[] | select(.user.login == "nuxt-harness[bot]" or .user.login == "github-actions[bot]") | .body' | grep -qF "$DEDUP"; then
-            echo "already reviewed ($DEDUP) — skip"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            # #6003: a hand-started review can finish before CI is green — then this is the run that posts a held draft's ready note (needs the go).
+            echo "already reviewed ($DEDUP) — skip"; [ "$(echo "$J" | jq -r .isDraft)" = true ] && { node scripts/lib/held-draft-ready.mjs post "$PR" || echo "::warning::held-draft-ready check on #$PR failed"; }; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if [ -n "$INPUT_PR" ] && [ -z "$INPUT_REASON" ] && [ -z "$INPUT_BRANCH" ] && gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" | node scripts/lib/build-review-check.mjs running; then echo "a review of $SHA is already running — skip"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           {
@@ -334,13 +332,13 @@ jobs:
           fi
           # #4164: a go that still needs the owner's ok says "reply ok to merge" (needsOwnerOk, trusted copy). Any failure → today's "Next: none".
           NEEDS_OK=""; R="repos/${{ github.repository }}"
-          if [ "$VERDICT" = go ]; then { gh pr view "$PR" --json labels,baseRefName,headRefName > "$D/nok-pr.json" && gh api --paginate --slurp "$R/pulls/$PR/files?per_page=100" > "$D/nok-files.json" && gh api --paginate --slurp "$R/issues/$PR/comments?per_page=100" > "$D/nok-comments.json" && gh api --paginate --slurp "$R/pulls/$PR/commits?per_page=100" > "$D/nok-commits.json" && NEEDS_OK="$(T="$RUNNER_TEMP/trusted/scripts/lib" D="$D" node --input-type=module -e '
+          if [ "$VERDICT" = go ]; then { gh pr view "$PR" --json labels,baseRefName,headRefName,isDraft > "$D/nok-pr.json" && gh api --paginate --slurp "$R/pulls/$PR/files?per_page=100" > "$D/nok-files.json" && gh api --paginate --slurp "$R/issues/$PR/comments?per_page=100" > "$D/nok-comments.json" && gh api --paginate --slurp "$R/pulls/$PR/commits?per_page=100" > "$D/nok-commits.json" && NEEDS_OK="$(T="$RUNNER_TEMP/trusted/scripts/lib" D="$D" node --input-type=module -e '
             import { readFileSync as r } from "node:fs"; const e = process.env, j = (f) => JSON.parse(r(e.D + "/nok-" + f + ".json", "utf8")), flat = (f) => j(f).flat(), pr = j("pr")
             const { needsOwnerOk, changedPaths } = await import(e.T + "/pr-merge-gate.mjs"); const { ownerMergeGo } = await import(e.T + "/owner-merge-go.mjs")
             const go = ownerMergeGo({ comments: flat("comments"), commits: flat("commits"), owner: e.OWNER_LOGIN })
             if (needsOwnerOk({ baseRef: pr.baseRefName, headRef: pr.headRefName, labels: [...pr.labels.map((l) => l.name), "build:approved"], files: changedPaths(flat("files")), headReview: { kind: "other" }, go })) process.stdout.write("1")')"; } || { NEEDS_OK=""; echo "::warning::needs-ok check failed — Next: none"; }; fi
           { printf '<!-- build-review-sha:%s -->\n' "$SHA"; [ -n "$BODY_KEY" ] && printf '<!-- build-review-body:%s:%s -->\n' "$SHA" "$BODY_KEY"; [ "$REASON" = "outside" ] && printf '<!-- build-review-outside:%s -->\n' "$SHA"
-            node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" render "$D/diff.patch" "$D/issue.md" "$D/verdict.md" "$ROUND" "$MODEL" "$OKAGAIN" --outside "$D/outside.json" --base "$BASE" ${NEEDS_OK:+--needs-ok}; } > "$D/comment.md"
+            node "$RUNNER_TEMP/trusted/scripts/lib/build-verdict.mjs" render "$D/diff.patch" "$D/issue.md" "$D/verdict.md" "$ROUND" "$MODEL" "$OKAGAIN" --outside "$D/outside.json" --base "$BASE" --pr-json "$D/nok-pr.json" ${NEEDS_OK:+--needs-ok}; } > "$D/comment.md"
           # remove-then-add: re-adding a label the PR already carries fires no event.
           gh pr edit "$PR" --remove-label "build:approved" 2>/dev/null || true
           COMMENT_URL="$(gh pr comment "$PR" --body-file "$D/comment.md")"
@@ -359,6 +357,16 @@ jobs:
               fi
               ;;
           esac
+      # #6003: a go on a draft held for the owner's look → one "Ready for your ok" note, when the checks are green and the
+      # picture is in (else the screenshot job posts it later, #5944). The script skips a ready PR, a no-go or a question itself.
+      - name: Ready-for-your-ok note (#6003)
+        if: ${{ !cancelled() && steps.post.outputs.posted == '1' }}
+        continue-on-error: true # why: the note is a notification, never a reason to fail the review (#6003)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ steps.pr.outputs.pr }}
+        run: |
+          node "$RUNNER_TEMP/trusted/scripts/lib/held-draft-ready.mjs" post "$PR" || echo "::warning::held-draft-ready check on #$PR failed"
       # #5631: end the "Build review" check whatever happened — success when a verdict posted, else neutral
       # (never failure). Trusted default-branch copy, like the token-count step.
       - name: Close the Build review check
