@@ -1591,6 +1591,7 @@
         "SalesClientCartTotal",
         "SalesClientSelector",
         "SalesClientOfflineBanner",
+        "SalesPosPanel",
         "SalesPosOrdersList",
         "SalesAdminPosSidebar",
         "SalesSettingsReceiptSettingsModal",

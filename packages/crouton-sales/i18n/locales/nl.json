@@ -444,6 +444,11 @@
       "testPrintTimeout": "Geen antwoord — spooler offline of printer onbereikbaar?",
       "preview": "Voorbeeld"
     },
+    "till": {
+      "noTeam": "Nog geen verbinding met de online kassa.",
+      "noEvent": "Geen huidig evenement. Zet op de online kassa '{field}' aan bij je evenement.",
+      "nextHelper": "Volgende helper"
+    },
     "helperLogin": {
       "title": "Helper-login",
       "required": "Helper-login vereist om bestellingen op te nemen.",

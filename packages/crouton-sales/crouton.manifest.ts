@@ -163,6 +163,7 @@ export default defineCroutonManifest({
       { name: 'SalesClientCartTotal', description: 'Order total with item count' },
       { name: 'SalesClientSelector', description: 'Client selector with create-on-type' },
       { name: 'SalesClientOfflineBanner', description: 'Offline mode indicator' },
+      { name: 'SalesPosPanel', description: 'Event-keyed POS panel: helper PIN form, then the till' },
       { name: 'SalesPosOrdersList', description: 'Orders table with status filtering' },
       { name: 'SalesAdminPosSidebar', description: 'Admin navigation sidebar' },
       { name: 'SalesSettingsReceiptSettingsModal', description: 'Receipt text customization modal' },
