@@ -40,6 +40,13 @@ signed-off behaviour); this file is the architecture and the decisions behind it
   content height, top-aligned (`!h-auto !items-start`); a split with one visible child draws
   that child alone; leaves render `page` context; the frame scrolls as one page. `h-full` /
   `min-height: 100%` only inside a grid cell (`inGridCell`), like the renderer there.
+- **The board uses the layout gap (#5984).** Each pane renders through its own
+  `CroutonLayoutRenderer`, so `BoardTree` provides « already padded » (`LAYOUT_PADDED_KEY`) and the
+  builder page has `p-(--ui-layout-gap)` once, on its frame (`data-board-root`), reading the gap in px
+  off it (`readLayoutGap` → `LAYOUT_GAP_PX_KEY`). Rows and stacked panes are one `--ui-layout-gap`
+  apart, a handle is one gap wide with a 1 px line, and `boardPaneMinPct` counts one gap per handle
+  with the page's floor rule (`minWidth - gap`). `HiddenBlocks` provides the key too: a revealed block
+  has the overlay's padding only. Checked by `tests/board-vs-preview.test.ts` (T9).
 - **Board drag is one pointer gesture** (`board-drag.ts`): hold-then-drag with `elementFromPoint`
   hit-testing and `touchmove` cancelled only while a drag is live. No HTML5 drag — it never starts
   on iOS. Width authoring is a scaled frame (`useBoardWidth`), presets plus a free drag.

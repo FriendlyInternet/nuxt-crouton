@@ -9,8 +9,16 @@
  *   `BOARD_HIDDEN_KEY`); the host `provide`s it and calls `open` from there.
  * - `open(blockId)` shows the block as its recipe says: slideover from its edge,
  *   bottom sheet, modal, or full page.
+ * - Layout gap (#5984): the overlay's own body already pads its content (Nuxt UI 4.13.2:
+ *   slideover and modal body `p-4 sm:p-6`, drawer container `p-4`), so this layer provides
+ *   « already padded » to the three renderers and adds no padding of its own.
  */
+import { provide } from 'vue'
+import { LAYOUT_PADDED_KEY } from '@fyit/crouton-layout/app/utils/layout-gap'
 import { collapsePlacement, collapseReveal, type HiddenItem } from '~/utils/board-hidden'
+
+// The overlay pads; the revealed block's renderer must not pad a second time (#5984).
+provide(LAYOUT_PADDED_KEY, true)
 
 const props = defineProps<{ items: HiddenItem[] }>()
 

@@ -110,6 +110,8 @@ beforeEach(() => {
   vi.stubGlobal('layoutStoreId', layoutStoreId)
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
+  // The package renderer reads its labels through the auto-imported `useT` (crouton-i18n).
+  vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),
     resolveComponentName: (id: string) => registry[id]?.component ?? null,

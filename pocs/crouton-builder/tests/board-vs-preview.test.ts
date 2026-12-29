@@ -7,10 +7,13 @@
  * served page / Preview renders). Only the pane-width read-out differs, because happy-dom
  * has no layout engine:
  *  - board: reka publishes each panel's size on `data-panel-size` (%), and the panels
- *    share the group width minus the 6px handles;
- *  - preview: the renderer's own inline styles (flex-grow, `min-width: min(Npx, 100%)`,
- *    `--stack-at`) are resolved with the browser's flex algorithm (`resolveFlexRow`) —
- *    free space by flex-grow, a pane under its min-width frozen at it, repeat.
+ *    share the group width minus the handles, each one layout gap wide (#5984);
+ *  - preview: the renderer's own inline styles (flex-grow,
+ *    `min-width: min(calc(Npx - var(--ui-layout-gap)), 100%)`, `--stack-at`) are resolved
+ *    with the browser's flex algorithm (`resolveFlexRow`) — free space by flex-grow, a pane
+ *    under its min-width frozen at it, repeat — with one layout gap between panes.
+ * happy-dom resolves no CSS variable, so `--ui-layout-gap` is read as its fallback, 12px
+ * (`LAYOUT_GAP_FALLBACK`): the value the board counts its handles with when nothing is measured.
  * `useElementSize` is pinned to the frame width (536px, the owner's "Fit" screenshot).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
@@ -24,6 +27,8 @@ import { pageRowTracks } from '../../../packages/crouton-layout/app/utils/layout
 import { partitionCollapsed } from '../../../packages/crouton-layout/app/utils/layout-responsive'
 import { LAYOUT_RENDER_CONTEXT_KEY } from '../../../packages/crouton-layout/app/composables/useCroutonLayoutRenderContext'
 import { expandGroups } from '../app/utils/board-groups'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_PADDED_KEY } from '../../../packages/crouton-layout/app/utils/layout-gap'
+import { boardPaneMinPct } from '../app/utils/board-pane-min'
 
 const frameWidth = ref(536)
 vi.mock('@vueuse/core', async (orig) => ({
@@ -44,13 +49,18 @@ const leaf = (blockId: string, defaultSize?: number): LayoutNode =>
 const row = (children: LayoutNode[]): LayoutSplit => ({ type: 'split', direction: 'horizontal', children } as any)
 const col = (children: LayoutNode[]): LayoutSplit => ({ type: 'split', direction: 'vertical', children } as any)
 
-const BOARD_HANDLE = 6
-const PREVIEW_GAP = 1
+// #5984: the board's handle and the page's gap are the same layout gap.
+const BOARD_HANDLE = LAYOUT_GAP_FALLBACK
+const PREVIEW_GAP = LAYOUT_GAP_FALLBACK
+/** A pane keeps its block's minWidth minus its share of the gap — the page's own floor rule. */
+const floorOf = (minWidth: number) => minWidth - PREVIEW_GAP
 
 beforeEach(() => {
   frameWidth.value = 536
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
+  // The package renderer reads its labels through the auto-imported `useT` (crouton-i18n).
+  vi.stubGlobal('useT', () => ({ t: (key: string) => key }))
   vi.stubGlobal('useCroutonLayoutBlocks', () => ({
     blocks: ref(registry),
     resolveComponentName: (id: string) => registry[id]?.component ?? null,
@@ -134,8 +144,10 @@ function resolveFlexRow(w: ReturnType<typeof mountPreview>, width = frameWidth.v
   if (width <= stackAt) return { stacked: true, widths: panes.map(() => width) }
   const grow = panes.map(p => Number(p.style.flexGrow))
   const floor = panes.map((p) => {
-    const m = /min\((\d+(?:\.\d+)?)px/.exec(p.style.minWidth)
-    return Math.min(m ? Number(m[1]) : 0, width)
+    // `min(calc(<n>px - var(--ui-layout-gap)), 100%)` (#5851) — or a bare `min(<n>px, 100%)`.
+    const m = /min\((calc\()?(\d+(?:\.\d+)?)px(\s*-\s*var\(--ui-layout-gap\)\))?/.exec(p.style.minWidth)
+    const px = m ? Number(m[2]) - (m[3] ? PREVIEW_GAP : 0) : 0
+    return Math.min(Math.max(0, px), width)
   })
   const free = width - PREVIEW_GAP * (panes.length - 1)
   const frozen: (number | null)[] = panes.map(() => null)
@@ -165,8 +177,8 @@ describe('editor (BoardTree) vs preview (LayoutRenderer) at 536px (#3746)', () =
     expect(preview.stacked).toBe(false)
     const b = boardWidths(board)
     within2pct(b, preview.widths)
-    expect(b[1]!).toBeGreaterThanOrEqual(260 - 0.5)
-    expect(preview.widths[1]!).toBeGreaterThanOrEqual(260)
+    expect(b[1]!).toBeGreaterThanOrEqual(floorOf(260) - 0.5)
+    expect(preview.widths[1]!).toBeGreaterThanOrEqual(floorOf(260))
   })
 
   it('1b · the owner\'s top row [stats 20, form 80] matches too (stats floored at 200px)', async () => {
@@ -175,7 +187,7 @@ describe('editor (BoardTree) vs preview (LayoutRenderer) at 536px (#3746)', () =
     await nextTick() // reka's first layout pass (the clamp)
     const b = boardWidths(board)
     within2pct(b, resolveFlexRow(mountPreview(node)).widths)
-    expect(b[0]!).toBeGreaterThanOrEqual(200 - 0.5)
+    expect(b[0]!).toBeGreaterThanOrEqual(floorOf(200) - 0.5)
   })
 
   it('1c · a nested split pane gets the same width on both sides', async () => {
@@ -196,7 +208,7 @@ describe('editor (BoardTree) vs preview (LayoutRenderer) at 536px (#3746)', () =
     await nextTick()
     await nextTick()
     const b = boardWidths(board)
-    expect(b[1]!).toBeGreaterThanOrEqual(260 - 0.5)
+    expect(b[1]!).toBeGreaterThanOrEqual(floorOf(260) - 0.5)
     // reka's clamp on open must not edit the page (no `resize` → not unsaved)
     expect(board.emitted('resize')).toBeFalsy()
   })
@@ -209,11 +221,11 @@ describe('editor (BoardTree) vs preview (LayoutRenderer) at 536px (#3746)', () =
     handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }))
     await nextTick()
     const b = boardWidths(board)
-    expect(b[1]!).toBeGreaterThanOrEqual(260 - 0.5)
+    expect(b[1]!).toBeGreaterThanOrEqual(floorOf(260) - 0.5)
     const resizes = board.emitted('resize') as [unknown, number[]][] | undefined
     expect(resizes?.length).toBeGreaterThan(0)
     const sizes = resizes!.at(-1)![1]
-    expect((sizes[1]! / 100) * (536 - BOARD_HANDLE)).toBeGreaterThanOrEqual(260 - 0.5)
+    expect((sizes[1]! / 100) * (536 - BOARD_HANDLE)).toBeGreaterThanOrEqual(floorOf(260) - 0.5)
   })
 
   it('4 · a row whose minimums exceed the width stacks on both sides', async () => {
@@ -411,5 +423,121 @@ describe('groups on the board (#3906)', () => {
     expect(one.findAll('[data-handoff="pane-grip"]')).toHaveLength(2)
     expect(one.find('[data-handoff="group-grip"]').exists()).toBe(false)
     expect(one.find('[data-board-group]').exists()).toBe(false)
+  })
+})
+
+// #5984 (T9) — the board and the preview have the same space between blocks: the layout gap
+// (`--ui-layout-gap`, #5851) between rows, between stacked panes and as the handle's width, and
+// the layout padding once — on the builder frame, never again inside each pane's renderer.
+const SELF_PAD = 'p-(--ui-layout-gap)'
+const padded = (root: Element) => [root, ...Array.from(root.querySelectorAll('*'))].filter(el => el.classList.contains(SELF_PAD))
+
+describe('the board uses the layout gap (#5984)', () => {
+  it('T9a · rows: the board grid and the page grid have the same gap — the layout gap', async () => {
+    const node = col([leaf('artists-stats'), leaf('artists-list')])
+    const board = mountBoard(node)
+    await nextTick()
+    const preview = previewGrids(mountPreview(node))[0]!
+    expect(preview.style.gap).toBe('var(--ui-layout-gap)')
+    expect(boardGrids(board)[0]!.style.gap).toBe(preview.style.gap)
+  })
+
+  it('T9b · side by side: the handle is one layout gap wide (a centred 1px line), and the widths match the page with that gap', async () => {
+    const node = row([leaf('artists-stats', 80), leaf('artists-list', 20)])
+    const board = mountBoard(node)
+    await nextTick()
+    const handle = board.find('[data-handoff="pane-resize-handle"]')
+    expect(handle.attributes('data-orientation')).toBe('horizontal')
+    expect(handle.classes()).toEqual(expect.arrayContaining([
+      'data-[orientation=horizontal]:w-(--ui-layout-gap)',
+      'data-[orientation=horizontal]:after:w-px',
+      'bg-transparent',
+    ]))
+    expect(handle.classes()).not.toContain('data-[orientation=horizontal]:w-1.5')
+    // panes share the width minus one gap on both sides; the list keeps 260 - gap
+    const b = boardWidths(board)
+    const p = resolveFlexRow(mountPreview(node)).widths
+    expect(b.reduce((s, w) => s + w, 0)).toBeCloseTo(536 - LAYOUT_GAP_FALLBACK, 6)
+    expect(p.reduce((s, w) => s + w, 0)).toBeCloseTo(536 - LAYOUT_GAP_FALLBACK, 6)
+    within2pct(b, p)
+    expect(Math.abs(b[1]! - p[1]!)).toBeLessThanOrEqual(0.5)
+  })
+
+  it('T9c · the floor follows the gap the page measured (LAYOUT_GAP_PX_KEY)', () => {
+    // at a 24px gap the pane floors at (260 - 24) of (536 - 24)
+    expect(boardPaneMinPct('horizontal', leaf('artists-list'), 536, 1, registry, 24)).toBeCloseTo((236 / 512) * 100, 6)
+  })
+
+  it('T9d · stacked: the board column has the layout gap between its panes, like the page row', async () => {
+    frameWidth.value = 390
+    const node = row([leaf('artists-stats', 20), leaf('artists-form', 80)])
+    const board = mountBoard(node)
+    await nextTick()
+    const stack = board.find('[data-handoff="board-stack"]')
+    expect(stack.classes()).toContain('gap-(--ui-layout-gap)')
+    expect(stack.classes()).not.toContain('gap-px')
+    expect(previewGrids(mountPreview(node))[0]!.style.gap).toBe('var(--ui-layout-gap)')
+  })
+
+  it('T9e · each board pane\'s renderer is « already padded »: no pane pads itself, while a bare page renderer pads once', async () => {
+    const node = col([leaf('artists-stats'), row([leaf('artists-list'), leaf('artists-stats')])])
+    const board = mountBoardReal(node)
+    await nextTick()
+    expect(board.findAll('[data-handoff="board-pane"]')).toHaveLength(3)
+    expect(board.findAll('[data-ctx]')).toHaveLength(3)
+    expect(padded(board.element)).toHaveLength(0)
+    // the page (outermost renderer) has the padding exactly once, on its own root
+    const preview = mountPreview(node)
+    const pads = padded(preview.element)
+    expect(pads).toHaveLength(1)
+    expect(pads[0]).toBe(previewGrids(preview)[0])
+  })
+})
+
+// #5984 — a hidden block revealed in the Builder (slideover, sheet, modal) has the overlay's
+// padding only: HiddenBlocks provides « already padded » to the three renderers and adds none.
+describe('hidden-block reveal: the overlay\'s padding only (#5984)', () => {
+  let HiddenBlocks: Component
+  beforeAll(async () => {
+    HiddenBlocks = (await import('../app/components/board/HiddenBlocks.vue')).default
+  })
+  // Each overlay stub draws its body slot, like Nuxt UI does inside its padded body.
+  const overlay = (name: string) => defineComponent({
+    name,
+    props: ['open'],
+    setup: (_, { slots }) => () => h('div', { 'data-overlay': name }, slots.body?.()),
+  })
+  const item = (reveal: string) => ({
+    key: 'artists-list', blockId: 'artists-list', label: 'List', icon: '',
+    leaf: { type: 'leaf', blockId: 'artists-list' }, recipe: { edge: 'right', affordance: 'tab', placement: 'nav', reveal },
+  })
+
+  for (const [reveal, name] of [['slideover', 'USlideover'], ['sheet', 'UDrawer'], ['modal', 'UModal']] as const) {
+    it(`${reveal}: the revealed block renders with no padding of its own`, async () => {
+      const w = mount(HiddenBlocks, {
+        props: { items: [item(reveal)] },
+        attachTo: document.body,
+        global: {
+          components: { ...rendererComponents, USlideover: overlay('USlideover'), UDrawer: overlay('UDrawer'), UModal: overlay('UModal'), UButton: defineComponent({ render: () => h('button') }) },
+        },
+      })
+      ;(w.vm as unknown as { open: (k: string) => void }).open('artists-list')
+      await nextTick()
+      const box = w.find(`[data-overlay="${name}"]`)
+      expect(box.exists()).toBe(true)
+      expect(box.find('[data-ctx]').exists()).toBe(true)
+      expect(padded(box.element)).toHaveLength(0)
+      w.unmount()
+    })
+  }
+
+  it('the key is what makes the difference: the same leaf in a bare renderer pads itself', async () => {
+    const bare = mount(LayoutRenderer, { props: { node: leaf('artists-list'), interactive: false }, global: { components: rendererComponents } })
+    expect(padded(bare.element)).toHaveLength(1)
+    const inside = mount(LayoutRenderer, {
+      props: { node: leaf('artists-list'), interactive: false },
+      global: { components: rendererComponents, provide: { [LAYOUT_PADDED_KEY as symbol]: true } },
+    })
+    expect(padded(inside.element)).toHaveLength(0)
   })
 })
