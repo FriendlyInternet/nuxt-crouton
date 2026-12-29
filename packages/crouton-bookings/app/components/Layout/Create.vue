@@ -69,7 +69,7 @@ onBeforeUnmount(() => emit('detach'))
 </script>
 
 <template>
-  <div class="@container h-full overflow-auto p-2 @md:p-3">
+  <div class="@container h-full overflow-auto [&_:focus-visible]:-outline-offset-3">
     <p v-if="readOnly" class="text-sm text-muted">
       {{ t('bookings.createCard.readOnly') }}
     </p>

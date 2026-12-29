@@ -57,7 +57,7 @@ onBeforeUnmount(() => emit('detach'))
 </script>
 
 <template>
-  <div class="@container w-full min-w-0">
+  <div class="@container w-full min-w-0 [&_:focus-visible]:-outline-offset-3">
     <!-- Wide box: the buttons, like the Panel's list header -->
     <div class="hidden @3xs:flex justify-end" data-options="wide">
       <CroutonBookingsListToggles
