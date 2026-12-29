@@ -2,9 +2,10 @@
  * T5 (#5687) — a button in a column inside a fixed-height box, in real Chrome with no
  * script. A bounded vertical split (« Locations » over « Bookings chart ») in a 356×480
  * box, the chart a button: the button keeps its own height (about 32 px, not stretched),
- * with 6 px of space around it, the list gets the rest of the box (480 − button − 12 px −
- * the 1 px gap), and the split's
- * `--r-<band>` gives the button an `auto` track.
+ * with one gap above it, and the split's `--r-<band>` gives the button an `auto` track.
+ * #5878: the list is the only pane left and is `hug` (no sizing ⇒ hug), so it is as tall as
+ * its content (120 px, track `minmax(0, max-content)`), the button one gap under it — it
+ * used to get the rest of the box (480 − 24 − button − 12 = 412 px).
  *
  * No skip: if Chrome cannot launch, this test fails (a skipped test reads like a pass).
  */
@@ -102,17 +103,20 @@ const TREE: LayoutTree = {
 describe('T5 a button in a column in a fixed-height box (#5687)', () => {
   it('the button keeps its height, the other block gets the rest, its track is auto', async () => {
     const html = await render(TREE)
-    // The split's band-0 row tracks: the list's share, then `auto` for the button.
+    // The split's band-0 row tracks: the lone hug list at its content (#5878, was
+    // `minmax(0, 50fr)`), then `auto` for the button.
     const rows = /--r-0:([^;"]+)/.exec(html)?.[1]?.trim()
-    expect(rows).toBe('minmax(0, 50fr) auto')
+    expect(rows).toBe('minmax(0, max-content) auto')
     expect(/--r-480:([^;"]+)/.exec(html)?.[1]?.trim()).toBe('minmax(0, 50fr) minmax(0, 50fr)')
 
     const s = await layout(html, 356)
     expect(s.chartShown).toBe(false)
     expect(Math.abs(s.button.h - 32)).toBeLessThanOrEqual(1)
     expect(Math.abs(s.item.h - 32)).toBeLessThanOrEqual(1)
-    // 480 − the box's 12 px padding above and below − button − one 12 px gap (#5851).
-    expect(Math.abs(s.list.h - (480 - 24 - s.item.h - 12))).toBeLessThanOrEqual(1)
+    // #5878: the list is its content's 120 px (was 480 − 24 − button − 12 = 412 px), the
+    // button one 12 px gap under it (#5851) instead of at the bottom of the box.
+    expect(Math.abs(s.list.h - 120)).toBeLessThanOrEqual(1)
     expect(s.item.y).toBeGreaterThanOrEqual(s.list.y + s.list.h)
+    expect(Math.abs(s.item.y - (s.list.y + s.list.h) - 12)).toBeLessThanOrEqual(1)
   }, 30_000)
 })
