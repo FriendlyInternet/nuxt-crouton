@@ -7,7 +7,7 @@
 // page's inbox list. Rule: a tap on the map opens; it never leaves the app.
 import type { Component } from 'vue'
 import type { Edge } from '@vue-flow/core'
-import { mapLayout } from '~/utils/map-layout'
+import { boxOf, GAP, mapLayout, mapWaits } from '~/utils/map-layout'
 import { closesAfterAnswer, openCards, openNode } from '~/utils/map-open'
 import type { MapViewNode } from '~/utils/dashboard'
 import type { InboxCard } from '~/utils/inbox-core'
@@ -49,9 +49,10 @@ const counts = computed(() => {
 // headings[0] frames the whole width. CroutonFlow frames this rectangle with fitBounds; it has the canvas's
 // own height-to-width ratio, so width is the limiting side; the map's width is the same with the switch
 // on or off, so the parked part never changes it (#5777).
-// The camera moves only twice: on first load (focus is set once; the watch covers data that arrives
-// after mount) and on "Top", which always assigns a fresh object so CroutonFlow's deep watch
-// fires even when the numbers are unchanged. The switch and the 30 s re-read never move the map.
+// The camera moves only three times: on first load (focus is set once; the watch covers data that arrives
+// after mount), on "Top", and on "Show on map" in the opened card (#5994). Both of those always assign a
+// fresh object so CroutonFlow's deep watch fires even when the numbers are unchanged. The switch and
+// the 30 s re-read never move the map.
 const canvas = ref<HTMLElement | null>(null)
 const focus = ref<{ x: number, y: number, width: number, height: number } | null>(null)
 function startView() {
@@ -68,6 +69,13 @@ function top() {
   const v = startView()
   if (v) focus.value = { ...v }
 }
+/** "Show on map": the start view's width, with that ticket (or box) GAP below the top of the canvas. */
+function showOn(num: number) {
+  const box = boxOf(layout.value.nodes, String(num))
+  const v = startView()
+  if (!box || !v) return
+  focus.value = { x: v.x, y: Math.max(0, box.y - GAP), width: v.width, height: v.height }
+}
 watch([canvas, layout], frame, { flush: 'post' })
 onMounted(frame)
 
@@ -76,6 +84,10 @@ onMounted(frame)
 const openId = ref<string | null>(null)
 const openFrom = ref<DOMRect | null>(null)
 const open = computed(() => openNode(openId.value, layout.value.nodes))
+// The opened node's blockers that are on the map, with their titles (#5994).
+const openWaits = computed(() => open.value
+  ? mapWaits(open.value.data, new Map(layout.value.nodes.map(n => [n.data.number, n.data])))
+  : [])
 watch(open, (n) => {
   if (!n) openId.value = null
 })
@@ -125,7 +137,9 @@ watch(() => props.inbox, (after, before) => {
           :pending="inboxPending"
           :error="inboxError"
           :send-for="sendFor"
+          :waits="openWaits"
           @close="openId = null"
+          @show="showOn"
         />
       </div>
     </template>

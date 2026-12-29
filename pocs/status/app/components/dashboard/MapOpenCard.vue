@@ -7,13 +7,16 @@
 // template ref, so nothing reaches into the modal's markup) grows from the tapped node's place on screen
 // to its open size (about 200 ms), shrinking back on close; with "reduce motion" it just appears.
 // The questions are the inbox cards (CardsCard, by its auto-import name) from the page's own list.
+// Each ticket it waits on (on the map) is a line with "Show on map" (#5994): the card closes, then emits
+// `show` with that number so MapTab moves the camera there.
 import { tapLine } from '~/utils/map-open'
 import { chatHex } from '~/utils/chat-colors'
+import { statusTone } from '~/utils/map-layout'
 import type { FlowNode } from '~/utils/map-layout'
 import type { InboxCard } from '~/utils/inbox-core'
 import type { cardSendFor } from '~/utils/card-answers'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   node: FlowNode['data']
   /** An epic box (or any group): fills the canvas minus a margin; a ticket is as tall as its content. */
   group: boolean
@@ -23,10 +26,13 @@ const props = defineProps<{
   pending: boolean
   error?: string | null
   sendFor: (card: InboxCard) => ReturnType<typeof cardSendFor>
-}>()
-const emit = defineEmits<{ close: [] }>()
+  /** The tickets it waits on that are on the map, in `blockedBy` order. */
+  waits?: { number: number, title: string }[]
+}>(), { error: null, waits: () => [] })
+const emit = defineEmits<{ close: [], show: [number] }>()
 
 const dot = computed(() => chatHex(props.node.chat))
+const tone = computed(() => statusTone(props.node))
 // The modal's content box only places the panel; the panel inside it carries the look and the grow.
 const ui = computed(() => ({
   overlay: 'absolute inset-0 z-20',
@@ -65,15 +71,26 @@ onMounted(async () => {
 })
 
 let closing = false
+// The ticket "Show on map" asked for: shown once the card has closed.
+let target: number | null = null
+function finish() {
+  emit('close')
+  if (target != null) emit('show', target)
+}
 function close() {
   if (closing) return
   closing = true
   const el = panelEl.value
   const t = el && !reduceMotion() ? shrunk(el) : null
-  if (!el || !t) return emit('close')
+  if (!el || !t) return finish()
   el.style.transition = `transform ${GROW_MS}ms ease-in`
   el.style.transform = t
-  setTimeout(() => emit('close'), GROW_MS)
+  setTimeout(finish, GROW_MS)
+}
+function showOn(n: number) {
+  if (closing) return
+  target = n
+  close()
 }
 </script>
 
@@ -95,12 +112,19 @@ function close() {
         <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
           <div class="flex flex-wrap items-center gap-1 text-xs">
             <span class="font-medium text-muted">#{{ node.number }}</span>
-            <UBadge :color="node.labels.blocked ? 'error' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
+            <UBadge :color="tone === 'you' ? 'warning' : 'neutral'" variant="subtle" size="sm">{{ node.statusText }}</UBadge>
+            <UBadge v-if="node.waitsText" color="neutral" variant="outline" size="sm">{{ node.waitsText }}</UBadge>
             <UBadge v-if="node.chat" color="neutral" variant="outline" size="sm">
               <span class="size-2 rounded-full" :style="{ backgroundColor: dot ?? undefined }" />{{ node.chat }}
             </UBadge>
           </div>
-          <p v-if="node.cards.length === 0" class="text-sm text-muted">Nothing is asked of you here.</p>
+          <div v-for="w in waits" :key="w.number" class="flex flex-wrap items-center gap-x-2 text-sm">
+            <p class="text-muted">Waits on #{{ w.number }} · {{ w.title }}</p>
+            <UButton variant="link" size="xs" label="Show on map" @click="showOn(w.number)" />
+          </div>
+          <p v-if="node.cards.length === 0" class="text-sm text-muted">
+            {{ tone === 'hold' ? 'On hold. This app has no question for you here; the notes on GitHub say more.' : 'Nothing is asked of you here.' }}
+          </p>
           <p v-else-if="!cards.length && pending" class="text-sm text-muted">Loading…</p>
           <p v-else-if="!cards.length && error" class="text-sm text-error">{{ error }}</p>
           <div v-for="card in cards" :key="card.id" class="space-y-1">

@@ -95,7 +95,8 @@ const flowStub = defineComponent({
 // Built from now so the changelog's "Today" header holds whenever the test runs.
 const TODAY_ISO = new Date().toISOString()
 
-function mapNode(o: Record<string, unknown> & { labels?: Record<string, unknown> }) {
+/** One map node with every field set; a test passes its own nodes through `renderPage` (#5994). */
+export function mapNode(o: Record<string, unknown> & { labels?: Record<string, unknown> }) {
   return {
     url: `https://gh/${o.number}`, kind: 'ticket', parent: null, blockedBy: [], progress: null, chat: null, chatId: null,
     work: true, stage: null, checksRed: false, prNumber: null, prDraft: false, cards: [],
