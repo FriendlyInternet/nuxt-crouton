@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_H, CARD_W, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, HEADING_H, mapLayout, mapStatusText, SECTION_GAP, type FlowNode, type HeadingNode } from '../app/utils/map-layout'
+import { boxOf, CARD_H, CARD_W, EDGE_COLOR, EDGE_WIDTH, GAP, GROUP_MIN_W, HEADING_H, mapLayout, mapStatusText, mapWaits, mapWaitsText, SECTION_GAP, statusTone, type FlowNode, type HeadingNode } from '../app/utils/map-layout'
 import type { MapViewNode } from '../app/utils/dashboard'
 
 // #5744 — the Map tab's layout: epics as groups, tickets as cards, blocker→waiter connectors,
@@ -194,10 +194,39 @@ describe('map-layout', () => {
     for (const n of [...nodes, ...headings, ...edges]) expect(n.focusable).toBe(false)
   })
 
+  // #5994: each badge means one thing; "Blocked" is gone.
   it('T10 — status text: first matching rule wins', () => {
     const all = new Set([1, 2, 3, 4, 5])
-    expect(mapStatusText(node({ number: 9, labels: { blocked: true }, blockedBy: [1] }), all)).toBe('Blocked')
-    expect(mapStatusText(node({ number: 9, blockedBy: [1], stage: 'working' }), all)).toBe('Waits on #1')
+    const st = (o: Omit<NodeOpts, 'number'>) => mapStatusText(node({ number: 9, ...o }), all)
+    const wt = (o: Omit<NodeOpts, 'number'>) => mapWaitsText(node({ number: 9, ...o }), all)
+    const tone = (o: Omit<NodeOpts, 'number'>) => statusTone(node({ number: 9, ...o }))
+    // Waits on you: a card here, or the board's `you` stage; an epic with a card too.
+    expect(st({ labels: { blocked: true }, cards: ['c1'] })).toBe('Waits on you')
+    expect(st({ stage: 'you', labels: { blocked: true } })).toBe('Waits on you')
+    expect(st({ cards: ['c1'], kind: 'epic' })).toBe('Waits on you')
+    // Queued wins over the card and the stop mark.
+    expect(st({ stage: 'queued', labels: { blocked: true }, cards: ['c1'] })).toBe('Queued')
+    expect(tone({ stage: 'queued', labels: { blocked: true }, cards: ['c1'] })).toBe('plain')
+    // On hold: the stop mark, no card here; its blockers move to the second badge.
+    expect(st({ labels: { blocked: true } })).toBe('On hold')
+    expect(st({ labels: { blocked: true }, blockedBy: [1] })).toBe('On hold')
+    expect(wt({ labels: { blocked: true }, blockedBy: [1] })).toBe('Waits on #1')
+    // Waits on #n as the status: no second badge.
+    expect(st({ blockedBy: [1], stage: 'working' })).toBe('Waits on #1')
+    expect(wt({ blockedBy: [1], stage: 'working' })).toBeNull()
+    expect(st({ cards: ['c1'], blockedBy: [1] })).toBe('Waits on you')
+    expect(wt({ cards: ['c1'], blockedBy: [1] })).toBe('Waits on #1')
+    // To test wins.
+    expect(st({ stage: 'test', labels: { toTest: true }, cards: ['c1'] })).toBe('To test')
+    expect(tone({ stage: 'test', labels: { toTest: true }, cards: ['c1'] })).toBe('plain')
+    expect(st({ kind: 'epic', labels: { toTest: true }, cards: ['c1'] })).not.toBe('Waits on you')
+    expect(tone({ kind: 'epic', labels: { toTest: true }, cards: ['c1'] })).toBe('plain')
+    expect(st({ labels: { toTest: true, blocked: true } })).not.toBe('On hold')
+    // One case per tone.
+    expect(tone({ cards: ['c1'] })).toBe('you')
+    expect(tone({ labels: { blocked: true } })).toBe('hold')
+    expect(tone({ stage: 'working' })).toBe('plain')
+    expect(st({ blockedBy: [1], stage: 'working' })).toBe('Waits on #1')
     expect(mapStatusText(node({ number: 9, blockedBy: [1, 2] }), all)).toBe('Waits on #1, #2')
     expect(mapStatusText(node({ number: 9, blockedBy: [1, 2, 3, 4] }), all)).toBe('Waits on #1, #2 +2')
     expect(mapStatusText(node({ number: 9, blockedBy: [8], stage: 'review' }), all)).toBe('In review')
@@ -207,6 +236,34 @@ describe('map-layout', () => {
     }
     expect(mapStatusText(node({ number: 9, labels: { chore: true } }), all)).toBe('Recurring chore')
     expect(mapStatusText(node({ number: 9 }), all)).toBe('Not started')
+  })
+
+  it('T10b — the layout puts the second badge on every node; mapWaits lists the blockers on the map with titles', () => {
+    const { nodes } = mapLayout([
+      node({ number: 1, title: 'First' }),
+      node({ number: 2, title: 'Second' }),
+      node({ number: 3, blockedBy: [2, 99, 1], labels: { blocked: true } })
+    ])
+    const n = byId(nodes)
+    expect(n['3']!.data.statusText).toBe('On hold')
+    expect(n['3']!.data.waitsText).toBe('Waits on #2, #1')
+    expect(n['1']!.data.waitsText).toBeNull()
+    const byNum = new Map(nodes.map(x => [x.data.number, x.data]))
+    expect(mapWaits(n['3']!.data, byNum)).toEqual([{ number: 2, title: 'Second' }, { number: 1, title: 'First' }])
+    expect(mapWaits(n['1']!.data, byNum)).toEqual([])
+  })
+
+  it('T10c — boxOf: a node\'s rectangle on the canvas, adding up its parents\' positions', () => {
+    const { nodes } = mapLayout([epic({ number: 1 }), node({ number: 2, parent: 1 }), node({ number: 3 })])
+    const n = byId(nodes)
+    const e = n['1']!
+    const c = n['2']!
+    const loose = n['3']!
+    expect(c.parentNode).toBe('1')
+    expect(boxOf(nodes, '1')).toEqual({ x: e.position.x, y: e.position.y, width: e.width, height: e.height })
+    expect(boxOf(nodes, '3')).toEqual({ x: loose.position.x, y: loose.position.y, width: CARD_W, height: CARD_H })
+    expect(boxOf(nodes, '2')).toEqual({ x: e.position.x + c.position.x, y: e.position.y + c.position.y, width: CARD_W, height: CARD_H })
+    expect(boxOf(nodes, '404')).toBeNull()
   })
 })
 
@@ -417,6 +474,17 @@ describe('map-layout — initiative sections (#5918)', () => {
     const topDown = [...headings].sort((a, b) => a.position.y - b.position.y)
     expect(topDown.map(h => h.data.title)).toEqual(['Zulu you', 'Yankee to test', 'Running', 'Charlie', 'Delta'])
     expect(headings.every(h => h.position.x === 0)).toBe(true)
+  })
+
+  // #5994: a question card is a "waits on you" signal on its own (an epic has no `you` stage).
+  it('T6b — an epic whose only signal is a card id sorts before a section with running work', () => {
+    const { headings } = mapLayout([
+      epic({ number: 3, initiative: ini('r', 'Alpha running') }),
+      node({ number: 4, parent: 3, stage: 'working' }),
+      epic({ number: 5, initiative: ini('y', 'Zulu card'), cards: ['c1'] })
+    ])
+    const topDown = [...headings].sort((a, b) => a.position.y - b.position.y)
+    expect(topDown.map(h => h.data.title)).toEqual(['Zulu card', 'Alpha running'])
   })
 
   const parkedColumns = (): MapViewNode[] => [

@@ -33,7 +33,7 @@ export interface FlowNode {
   height?: number
   style?: { width: string, height: string }
   parentNode?: string
-  data: MapViewNode & { statusText: string, parked?: true }
+  data: MapViewNode & { statusText: string, waitsText: string | null, parked?: true }
   draggable: false
   connectable: false
   selectable: false
@@ -77,17 +77,70 @@ export interface MapLayout {
 const RUNNING = new Set(['working', 'review', 'you'])
 const newestFirst = (a: number, b: number) => b - a
 
+/**
+ * Who the status badge says the node waits for (#5994): `you` = an open question card here (or the board's
+ * `you` stage), `hold` = the stop mark with no card here, else `plain`. Queued and to test win over both,
+ * as on the Pipeline tab. The three map components pick the badge colour from this.
+ */
+export type StatusTone = 'you' | 'hold' | 'plain'
+export function statusTone(node: MapViewNode): StatusTone {
+  const inLine = node.stage === 'queued' || node.labels.toTest
+  if (node.stage === 'you' || (node.cards.length > 0 && !inLine)) return 'you'
+  if (node.labels.blocked && !inLine) return 'hold'
+  return 'plain'
+}
+
+/** "Waits on #a, #b +n" for the node's blockers on the map, or null when none is on it. */
+function waitsOn(node: MapViewNode, shown: Set<number>): string | null {
+  const waits = node.blockedBy.filter(b => shown.has(b))
+  if (!waits.length) return null
+  const head = waits.slice(0, 2).map(b => `#${b}`).join(', ')
+  return `Waits on ${head}${waits.length > 2 ? ` +${waits.length - 2}` : ''}`
+}
+
 /** The one-line status of a card: first matching rule wins. `shown` = the numbers on the map. */
 export function mapStatusText(node: MapViewNode, shown: Set<number>): string {
-  if (node.labels.blocked) return 'Blocked'
-  const waits = node.blockedBy.filter(b => shown.has(b))
-  if (waits.length) {
-    const head = waits.slice(0, 2).map(b => `#${b}`).join(', ')
-    return `Waits on ${head}${waits.length > 2 ? ` +${waits.length - 2}` : ''}`
-  }
+  const tone = statusTone(node)
+  if (tone === 'you') return 'Waits on you'
+  if (tone === 'hold') return 'On hold'
+  const waits = waitsOn(node, shown)
+  if (waits) return waits
   if (node.stage) return stageLabel(node.stage)
   if (node.labels.chore) return 'Recurring chore'
   return 'Not started'
+}
+
+/** The second badge: "Waits on #n" when the status already says "Waits on you" or "On hold", else null. */
+export function mapWaitsText(node: MapViewNode, shown: Set<number>): string | null {
+  return statusTone(node) === 'plain' ? null : waitsOn(node, shown)
+}
+
+/** The node's blockers that are on the map, in `blockedBy` order, with their titles (the opened card's list). */
+export function mapWaits(node: MapViewNode, byNum: Map<number, { title: string }>): { number: number, title: string }[] {
+  const out: { number: number, title: string }[] = []
+  for (const b of new Set(node.blockedBy)) {
+    const hit = b === node.number ? undefined : byNum.get(b)
+    if (hit) out.push({ number: b, title: hit.title })
+  }
+  return out
+}
+
+/** A node's rectangle on the canvas: its position plus every parent group's (a child's is relative). */
+export function boxOf(nodes: FlowNode[], id: string): { x: number, y: number, width: number, height: number } | null {
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const node = byId.get(id)
+  if (!node) return null
+  let x = 0
+  let y = 0
+  const seen = new Set<string>()
+  let cur: FlowNode | undefined = node
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id)
+    x += cur.position.x
+    y += cur.position.y
+    cur = cur.parentNode == null ? undefined : byId.get(cur.parentNode)
+  }
+  return { x, y, width: node.width ?? CARD_W, height: node.height ?? CARD_H }
 }
 
 interface Placed { num: number, x: number, y: number }
@@ -220,7 +273,7 @@ function layoutGroup(ctx: Ctx, g: number): GroupBox {
 
 function anyRunning(ctx: Ctx, num: number): boolean {
   const n = ctx.byNum.get(num)!
-  if ((n.stage && RUNNING.has(n.stage)) || n.labels.blocked) return true
+  if ((n.stage && RUNNING.has(n.stage)) || n.labels.blocked || statusTone(n) === 'you') return true
   return (ctx.children.get(num) ?? []).some(c => anyRunning(ctx, c))
 }
 
@@ -236,7 +289,7 @@ function makeNode(ctx: Ctx, num: number, p: { x: number, y: number }, parent: nu
     id: String(num),
     type: isGroup(ctx, num) ? 'mapGroup' : 'mapTicket',
     position: { x: p.x, y: p.y },
-    data: { ...n, statusText: mapStatusText(n, ctx.shown) },
+    data: { ...n, statusText: mapStatusText(n, ctx.shown), waitsText: mapWaitsText(n, ctx.shown) },
     draggable: false,
     connectable: false,
     selectable: false,
@@ -365,7 +418,7 @@ export function mapLayout(input: MapViewNode[], opts: { showParked?: boolean } =
 
   const liveTops = (c: Column) => [...c.live.groups, ...c.live.loose]
   const waitsOnYou = (c: Column) => liveTops(c).flatMap(n => subtree(live.ctx, n))
-    .some(n => byNum.get(n)!.stage === 'you' || byNum.get(n)!.labels.toTest)
+    .some(n => statusTone(byNum.get(n)!) === 'you' || byNum.get(n)!.labels.toTest)
   const running = (c: Column) => liveTops(c).some(n => anyRunning(live.ctx, n))
   const liveCols = [...cols.values()].filter(c => !isEmpty(c.live)).sort((a, b) =>
     Number(a.key === null) - Number(b.key === null)

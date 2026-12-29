@@ -5,6 +5,7 @@
 // The handles only anchor the connector lines: not connectable, not visible. A parked box is dimmed (#5777).
 // The number is a button (its keyboard way in): a tap on the box opens it in place, the GitHub link is in there (#5895).
 import { Handle, Position } from '@vue-flow/core'
+import { statusTone } from '~/utils/map-layout'
 import type { FlowNode } from '~/utils/map-layout'
 import { chatHex } from '~/utils/chat-colors'
 
@@ -14,7 +15,9 @@ const props = defineProps<{ data: FlowNode['data'] }>()
 const hex = computed(() => chatHex(props.data.chat))
 // A light tint of the chat colour; neutral border and background when no chat holds it.
 const box = computed(() => (hex.value ? { borderColor: hex.value, backgroundColor: `color-mix(in srgb, ${hex.value} 8%, transparent)` } : {}))
-const waits = computed(() => props.data.labels.blocked || props.data.statusText.startsWith('Waits on'))
+// The status badge shows only for "Waits on you" (yellow), "On hold" and "Waits on #n" (grey), never red (#5994).
+const tone = computed(() => statusTone(props.data))
+const waits = computed(() => tone.value !== 'plain' || props.data.statusText.startsWith('Waits on'))
 </script>
 
 <template>
@@ -26,7 +29,8 @@ const waits = computed(() => props.data.labels.blocked || props.data.statusText.
         <span class="size-2 rounded-full" :style="{ backgroundColor: hex ?? undefined }" />{{ data.chat }}
       </UBadge>
       <UBadge v-if="data.labels.toTest" color="success" variant="subtle" size="sm">To test</UBadge>
-      <UBadge v-if="waits" :color="data.labels.blocked ? 'error' : 'warning'" variant="subtle" size="sm">{{ data.statusText }}</UBadge>
+      <UBadge v-if="waits" :color="tone === 'you' ? 'warning' : 'neutral'" variant="subtle" size="sm">{{ data.statusText }}</UBadge>
+      <UBadge v-if="data.waitsText" color="neutral" variant="outline" size="sm">{{ data.waitsText }}</UBadge>
     </div>
     <p class="mt-1 line-clamp-2 text-sm/5 font-semibold">{{ data.title }}</p>
     <div v-if="data.progress" class="mt-1 flex items-center gap-2 text-xs text-muted">

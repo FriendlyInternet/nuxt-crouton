@@ -200,7 +200,7 @@ The map (#5749; on its own page `/map` since #5960, `pages/map.vue` rendering `c
 A tap on a card or an epic box opens it in place (`MapOpenCard.vue`, a `UModal` with `:portal="false"` inside the
 `[contain:layout]` canvas): its waiting questions through `CardsCard`, read from the page's own inbox list
 (`/api/teams/<team>/inbox-cards`, re-read every 30 s), with a line saying what a tap posts (`tapLine`, `app/utils/map-open.ts`)
-and an "Open on GitHub" link. The panel closes when its last question is answered (#5895). Rule: a tap on the map opens; it
+and an "Open on GitHub" link, plus a "Waits on #n · title" line per blocker on the map, with a "Show on map" button that closes the card and frames that ticket at the top of the canvas (#5994). On hold with no question here, it says the notes on GitHub say more. The panel closes when its last question is answered (#5895). Rule: a tap on the map opens; it
 never leaves the app. Dragging or pinching opens nothing.
 Data → layout → canvas: the page (`map.vue`) fetches `GET /api/status/map` and re-reads it every 30 s while visible and
 when the page becomes visible again (it never calls `/api/cards/sync`); `mapLayout` turns the nodes into Vue Flow nodes + edges + the hidden counts (shown as one line);
@@ -208,9 +208,9 @@ when the page becomes visible again (it never calls `/api/cards/sync`); `mapLayo
 minimap, no fit on mount. No overview map on purpose: the map is one tall column of initiative sections, so on a phone a
 minimap draws it unreadably small and Vue Flow's minimap ignores touch; "Top" does that job (#5777, #5918). Node types:
 `mapHeading` → `MapHeadingNode.vue` (one line: initiative title, then epics/tickets count; a parked-part heading reads
-`<title> · parked · <counts>`, dimmed; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), chat dot, "To test", what it
-waits on, title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
-card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus status / draft PR / chat badges). Chat names become
+`<title> · parked · <counts>`, dimmed; not clickable), `mapGroup` → `MapGroupNode.vue` (an epic box: number (a button: a tap opens the box, #5895), chat dot, "To test", its status badge
+("Waits on you" yellow, "On hold" grey, "Waits on #n" grey, a second badge when both), title, progress bar; border + light tint in the chat colour) and `mapTicket` → `MapTicketNode.vue` (the Pipeline
+card, `PipelineCard.vue` with `fill`, at the layout's 220 × 118, plus badges in this order: status, waits-on, red check, draft PR, chat (package last); what does not fit in 220 × 118 is cut from the end). Badge rule (#5994, `statusTone`/`mapStatusText` in `app/utils/map-layout.ts`): "Waits on you" = an open question card here (not when queued or to test); "On hold" = `status:blocked` with no card here; "Queued"/"To test" as on the Pipeline tab; "Waits on #n" = an open `Blocked-by:` ticket on the map. No "Blocked"; a status badge is never red. Chat names become
 colours only in `app/utils/chat-colors.ts` (`chatHex`). Read-only: every node has `draggable: false`, `connectable: false`, and `focusable: false` (nodes, headings and lines), so the button inside a card is its only Tab stop;
 the handles only anchor the lines (invisible). Show parked (a page-level switch in `map.vue`, kept for the visit, off at
 first) adds the parked work dimmed (`opacity-60`) at the bottom of the map, under its initiative's heading marked parked; the counts line then says they are shown. Lines are 2 px
@@ -218,7 +218,7 @@ with a matching arrowhead in one colour (`EDGE_COLOR`, `EDGE_WIDTH`). Start view
 to the top of the map (`headings[0]` x and width, which is the map's full width) with the canvas's height-to-width ratio,
 top at y=0, so the map fills the width with its first heading at the top; neither the "Show parked" switch nor the 30 s
 re-read moves the camera. The "Top" button (bottom-left) sets a fresh rectangle for the same start view, so the camera returns even when the
-numbers are unchanged. Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
+numbers are unchanged; "Show on map" (opened card) sets a fresh rectangle of the same width with that ticket at the top (`boxOf`). Extending crouton-flow also brings its admin Flows page (`/admin/[team]/flows`) and API
 (`/api/crouton-flow/teams/[id]/flows/…`), whose `flow_configs` table is in migration `0009` (and crouton-collab's
 `/api/collab/*` routes; live sync stays off).
 
