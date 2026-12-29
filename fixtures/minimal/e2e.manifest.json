@@ -21,5 +21,9 @@
   "accountOverlay": {
     "path": "/admin/{team}/crouton/mainItems",
     "afterLogin": "/"
+  },
+  "sessionExpiry": {
+    "path": "/session-expiry-check/{team}",
+    "guardedPath": "/session-expiry-guarded/{team}"
   }
 }

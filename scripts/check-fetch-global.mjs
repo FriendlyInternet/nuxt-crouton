@@ -3,7 +3,9 @@
 // loads Nuxt's setup (`globalThis.$fetch||=`, the 4.7 `nuxt:fetch-global`
 // plugin) before it reads it (#4496).
 //
-// Usage: node scripts/check-fetch-global.mjs <app>/.output [--expect 5]
+// Usage: node scripts/check-fetch-global.mjs <app>/.output [--expect 4]
+// (4 = crouton-pages' upload calls; crouton-auth's 401 plugin no longer
+// touches globalThis.$fetch since #5966)
 //
 // A reader site is `globalThis.$fetch(` or `globalThis.$fetch=` (not `||=`).
 // A chunk passes if its first setup comes before its first reader, or if its
@@ -98,9 +100,9 @@ function main (argv) {
   const args = argv.slice(2)
   const dir = args.find(a => !a.startsWith('--'))
   const ei = args.indexOf('--expect')
-  const expectReaders = ei !== -1 ? Number(args[ei + 1]) : 5
+  const expectReaders = ei !== -1 ? Number(args[ei + 1]) : 4
   if (!dir) {
-    console.error('usage: node scripts/check-fetch-global.mjs <app>/.output [--expect 5]')
+    console.error('usage: node scripts/check-fetch-global.mjs <app>/.output [--expect 4]')
     return 2
   }
   const outputDir = resolve(dir)
