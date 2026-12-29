@@ -14,6 +14,11 @@
  * panes; a split with one visible child draws that child in its place (the page does,
  * `partitionCollapsed`).
  *
+ * Layout gap (#5984): the board starts one renderer per pane (BoardPane), so each would
+ * count as the outermost layout and pad itself. The board provides « already padded »
+ * (`LAYOUT_PADDED_KEY`) instead; the builder page puts the padding once, on its frame. Rows,
+ * stacked panes and handles are one `--ui-layout-gap` apart, like the served page.
+ *
  * Deliberately in the POC (consume-vs-grow): once it holds up on a phone, the
  * splitter + drop layer is the candidate for extraction into crouton-layout.
  */
@@ -26,6 +31,8 @@ import { boardPaneMinPct } from '../../utils/board-pane-min'
 import { boardFloorStyle, boardStackThreshold, toChildSizes, visibleDefaultSizes, visibleSubtree } from '../../utils/board-visible'
 import { GROUP_KEY, isGroup } from '../../utils/board-groups'
 import { useElementSize } from '@vueuse/core'
+import { inject, provide, ref } from 'vue'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, LAYOUT_PADDED_KEY } from '@fyit/crouton-layout/app/utils/layout-gap'
 
 defineOptions({ name: 'BoardTree' })
 
@@ -49,6 +56,11 @@ const emit = defineEmits<{
   select: [at: NodePath]
 }>()
 
+// The board's panes never pad themselves: the frame has the layout padding once (#5984).
+provide(LAYOUT_PADDED_KEY, true)
+// The gap in px (the builder page measures it on its frame): each handle is one gap wide.
+const gapPx = inject(LAYOUT_GAP_PX_KEY, ref(LAYOUT_GAP_FALLBACK))
+
 const isHidden = computed(() => props.node.type === 'leaf' && isLeafCollapsed(props.node, props.hidden))
 // Original indices are kept so paths (drops, selection) stay valid.
 const visibleChildren = computed(() =>
@@ -65,7 +77,7 @@ const isVertical = computed(() => props.node.type === 'split' && props.node.dire
 const gridStyle = computed(() => ({
   display: 'grid',
   gridTemplateRows: pageRowTracks(visibleChildren.value.map(v => visibleSubtree(v.child, props.hidden) ?? v.child), blocks.value),
-  gap: '1px',
+  gap: 'var(--ui-layout-gap)',
   width: '100%',
   ...(props.inGridCell ? { minHeight: '100%' } : {}),
 }))
@@ -92,7 +104,7 @@ const stacked = computed(() => stackThreshold.value > 0 && splitWidth.value > 0 
 const column = computed(() => {
   if (onlyChild.value) return { handoff: 'board-only', class: props.inGridCell ? 'h-full w-full' : 'w-full', style: undefined }
   if (isVertical.value) return { handoff: 'board-grid', class: undefined, style: gridStyle.value }
-  if (stacked.value) return { handoff: 'board-stack', class: 'flex w-full flex-col gap-px', style: undefined }
+  if (stacked.value) return { handoff: 'board-stack', class: 'flex w-full flex-col gap-(--ui-layout-gap)', style: undefined }
   return null
 })
 // A grid cell sizes like the page's cell; a stacked pane is floored at its block's minimum
@@ -123,7 +135,7 @@ const groupAttrs = computed(() => framedGroup.value
 // grabbed; each pane is floored at its block's minimum height. The group remounts when
 // the visible set changes.
 const panelMin = (child: LayoutNode) => props.node.type === 'split'
-  ? boardPaneMinPct(props.node.direction, visibleSubtree(child, props.hidden) ?? child, splitWidth.value, visibleChildren.value.length - 1, blocks.value)
+  ? boardPaneMinPct(props.node.direction, visibleSubtree(child, props.hidden) ?? child, splitWidth.value, visibleChildren.value.length - 1, blocks.value, gapPx.value)
   : 0
 // Visible panes' sizes re-normalised to 100 for reka (#3828); stored sizes are untouched.
 const panelDefaults = computed(() => visibleDefaultSizes(visibleChildren.value.map(v => v.child)))
@@ -182,7 +194,7 @@ function onLayout(sizes: number[]) {
       <template v-for="({ child, i }, vi) in visibleChildren" :key="i">
         <SplitterResizeHandle
           v-if="vi > 0"
-          class="relative shrink-0 self-stretch bg-border hover:bg-primary data-[state=drag]:bg-primary transition-colors data-[orientation=horizontal]:w-1.5 data-[orientation=vertical]:h-1.5"
+          class="relative shrink-0 self-stretch bg-transparent after:absolute after:bg-border after:transition-colors hover:after:bg-primary data-[state=drag]:after:bg-primary data-[orientation=horizontal]:w-(--ui-layout-gap) data-[orientation=horizontal]:after:inset-y-0 data-[orientation=horizontal]:after:left-1/2 data-[orientation=horizontal]:after:-translate-x-1/2 data-[orientation=horizontal]:after:w-px data-[orientation=vertical]:h-(--ui-layout-gap) data-[orientation=vertical]:after:inset-x-0 data-[orientation=vertical]:after:top-1/2 data-[orientation=vertical]:after:-translate-y-1/2 data-[orientation=vertical]:after:h-px"
           data-handoff="pane-resize-handle"
           @dragging="onDragging"
         />

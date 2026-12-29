@@ -29,6 +29,7 @@ import { placeBlock, movePaneToTarget, type BoardTarget } from '~/utils/board-ta
 import { paletteBlocksOf } from '~/utils/palette-blocks'
 import { boardLayoutStores } from '~/utils/block-sources'
 import { usePaletteMenu } from '~/utils/palette-menu'
+import { LAYOUT_GAP_FALLBACK, LAYOUT_GAP_PX_KEY, readLayoutGap } from '@fyit/crouton-layout/app/utils/layout-gap'
 import type { BuilderPage } from '~~/layers/builder/collections/pages/types'
 
 definePageMeta({ middleware: ['auth'] })
@@ -66,6 +67,14 @@ const {
 
 const boardEl = ref<HTMLElement | null>(null)
 const { frameWidth, effWidth, scale, frameStyle, widthLabel, widthMenu: makeWidthMenu, onWidthDown } = useBoardWidth(boardEl)
+
+// The layout gap (#5984): the frame has the page's padding once (`p-(--ui-layout-gap)`, like the
+// served page's outermost renderer) and the board's panes don't pad again (BoardTree). The gap in
+// px is read off that padding, so the board's handles (one gap wide) are counted in its floors.
+const boardRootEl = ref<HTMLElement | null>(null)
+const boardGapPx = ref(LAYOUT_GAP_FALLBACK)
+watch(boardRootEl, (el) => { if (el) boardGapPx.value = readLayoutGap(el) })
+provide(LAYOUT_GAP_PX_KEY, boardGapPx)
 
 // ── The tree, resolved at the current width ───────────────────────────────────
 // The variant's tree holds the base root + authored breakpoints (min-width locks
@@ -303,7 +312,7 @@ async function viewPage() {
         Everything on this page is hidden at this width — use the triggers, or tap the eye-off count to show blocks again.
       </div>
       <div v-else-if="root" class="board-frame" :class="{ 'board-frame--scaled': scale < 1 }" :style="frameStyle" :data-width="effWidth" data-board-frame>
-        <div data-board-root class="w-full">
+        <div ref="boardRootEl" data-board-root class="w-full p-(--ui-layout-gap)">
           <BoardTree :key="boardKey" :node="root" :selected="selected" :hidden="hiddenSet" @resize="onResize" @select="onSelect" />
         </div>
       </div>
